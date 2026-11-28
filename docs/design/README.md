@@ -76,6 +76,7 @@ Verification, Review notes, Dependencies and merge order, Follow-up.
 
 | Date | Document | Status |
 | --- | --- | --- |
+| 2026-11-28 | [i4sim hotspot 12: body validation and small grids](2026-11-28-i4sim-hotspot-12.md): `validate(Body)` tests a body's fields together, `SpatialGrid` floors by truncation and rebuilds a grid of few boxes without its cells, and Lab's stall observation is assigned in place; 6–12% fewer i4sim instructions, every result unchanged | implemented |
 | 2026-11-28 | [Engine hotspots of a long i4sim run](2026-11-28-i4sim-engine-hotspots.md): stall legs on demand, `SpatialGrid` cells without a division and small grids tested box by box, steering inputs validated once; a million i4sim ticks 23–35% faster, every result unchanged | implemented |
 | 2026-11-26 | [CI image measured: a shorter mirror budget instead](2026-11-26-ci-image-measurement.md): a prebuilt CI image would save seconds; the Azure mirror's budget goes from five minutes to 90 seconds, here and in Kinetra-Lab | implemented |
 | 2026-11-26 | [Frame read-back on Runtime](2026-11-26-frame-read-back.md): `read_back(true)` makes `end()` copy each frame before the swap, and `frame()` returns it; Kinetra's and Kinetra-Lab's graphics tests and Lab's capture tool use it | implemented |
