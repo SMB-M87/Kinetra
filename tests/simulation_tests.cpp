@@ -473,13 +473,16 @@ TEST_CASE("a spatial grid finds boxes that touch on a cell edge") {
 }
 
 TEST_CASE("a spatial grid gives the same indices over few boxes and over many") {
-    // A query whose cells could hold most boxes tests every box instead of visiting the
-    // cells. Over 3 and over 400 boxes, small, large and empty areas take either way.
+    // A grid of at most 32 boxes keeps no cells, and a query whose cells could hold most boxes
+    // tests every box instead of visiting the cells. One grid rebuilt over 3, 32, 33 and 400
+    // boxes and back, with small, large and empty areas, takes every way.
     const auto many = random_boxes();
     const std::vector<Aabb> few(many.begin(), many.begin() + 3);
-    for (const auto *boxes : {&few, &many}) {
+    const std::vector<Aabb> most(many.begin(), many.begin() + 32);
+    const std::vector<Aabb> more(many.begin(), many.begin() + 33);
+    SpatialGrid grid(3);
+    for (const auto *boxes : {&few, &many, &most, &more, &few}) {
         CAPTURE(boxes->size());
-        SpatialGrid grid(3);
         grid.rebuild(*boxes);
         auto areas = *boxes;
         areas.push_back({{-300, -300}, {300, 300}});
