@@ -126,7 +126,7 @@ after the plan ends. Demo, Dotio and i4sim use it; i4sim maps its factory states
 in `Kinetra::Simulation`, beside the passing coordinator. After each step the caller supplies
 its movers, each with:
 
-- its body;
+- its body, a `ValidBody`;
 - the point it heads for now;
 - its goal;
 - the steps it went without progress, as the caller measures progress;
@@ -148,7 +148,10 @@ threshold an episode starts, with the first evidence that applies at that moment
 The episode keeps that diagnosis. It ends, with an event, when the observation starts afresh:
 the count stops growing, the goal changes, or the mover is no longer observed. A footprint is
 the box around a body's bounds, as for passing. Every value is the caller's tuning, with no
-defaults, and every input is validated before anything changes. The detector changes no
+defaults, and every input is validated before anything changes. The bodies are valid by
+their type, so a step checks only the rest; a caller whose movers only move keeps last step's
+entries and moves each body with `ValidBody::move_to()`, which checks only the motion, instead
+of validating every body every step. The detector changes no
 motion; the remedies decide what to do with an episode
 ([ADR 0018](../decisions/0018-stall-remedies-in-the-engine.md)).
 `pushing_neighbor()` is the push test on its own (`pushing_neighbors()` for every mover at

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <bit>
+#include <cstdint>
+#include <initializer_list>
 #include <kinetra/simulation/spatial_grid.h>
 #include <optional>
 #include <utility>
@@ -120,12 +123,16 @@ std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const B
 /// convex counterclockwise vertices centered on its area centroid.
 void validate(const Body &body);
 
-/// A Body that validate() accepted. Only the constructor makes one, and the body cannot be
-/// changed afterwards, so a function that takes a ValidBody need not validate it again: a
-/// caller that passes the same bodies to several functions, as steering in a tick does,
-/// validates each once. Copies stay valid; a move copies, so the source stays valid too.
+/// A Body that validate() accepted. The constructors make one; afterwards only an assignment
+/// of another ValidBody and move_to(), which checks what it changes, change it, so a function that takes a
+/// ValidBody need not validate it again: a caller that passes the same bodies to several functions, as
+/// steering in a tick does, validates each once, and one whose bodies only move from step to step, as a stall
+/// observation's do, checks only their motion. Copies stay valid; a move copies, so the source stays valid
+/// too.
 class ValidBody {
   public:
+    /// The default Body, which validate() accepts.
+    ValidBody() = default;
     /// Throws as validate() does.
     explicit ValidBody(Body body) : body_(std::move(body)) { validate(body_); }
     ValidBody(const ValidBody &) = default;
@@ -133,8 +140,30 @@ class ValidBody {
     ~ValidBody() = default;
     const Body &body() const { return body_; }
     operator const Body &() const { return body_; }
+    /// Sets the body's position, velocity and acceleration, keeping its other fields. Of these
+    /// three validate() asks only that they be finite, so that is all this checks: it throws
+    /// std::invalid_argument for a nonfinite component and leaves the body unchanged then.
+    void move_to(Vec2 position, Vec2 velocity, Vec2 acceleration) {
+        // Inline and without a branch per component, as a caller moves every body every step.
+        // On the bits, so that it holds whatever floating-point flags a caller compiles with: a
+        // value is finite when its magnitude bits lie below those of infinity, so their
+        // difference has its top bit set, and the bitwise and of the differences has it exactly
+        // when every component is finite.
+        constexpr std::uint32_t magnitude = 0x7fffffffu, infinity = 0x7f800000u, top = 0x80000000u;
+        std::uint32_t below_infinity = top;
+        for (const float value :
+             {position.x, position.y, velocity.x, velocity.y, acceleration.x, acceleration.y})
+            below_infinity &= (std::bit_cast<std::uint32_t>(value) & magnitude) - infinity;
+        if ((below_infinity & top) == 0)
+            reject_motion();
+        body_.position = position;
+        body_.velocity = velocity;
+        body_.acceleration = acceleration;
+    }
 
   private:
+    /// Throws the std::invalid_argument of move_to().
+    [[noreturn]] static void reject_motion();
     Body body_;
 };
 

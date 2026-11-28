@@ -116,7 +116,7 @@ int main() {
         return 22;
     kinetra::StallDetector stalls;
     std::vector<kinetra::StallMover> stalled(1);
-    stalled[0].body = rectangle;
+    stalled[0].body = kinetra::ValidBody(rectangle);
     stalled[0].target = {30, 0};
     stalled[0].destination = {30, 0};
     stalled[0].no_progress = 1;

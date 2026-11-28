@@ -711,6 +711,33 @@ TEST_CASE("a valid body is one that validate() accepts, and stays valid when cop
     CHECK(assigned.body().vertices == polygon.vertices);
 }
 
+TEST_CASE("a default valid body is the default body, and move_to changes only its motion") {
+    const ValidBody fresh;
+    CHECK_NOTHROW(validate(fresh));
+    CHECK(fresh.body().shape == Body{}.shape);
+    CHECK(fresh.body().radius == Body{}.radius);
+    ValidBody valid{regular_polygon(5, 3)};
+    const Body before = valid.body();
+    valid.move_to({4, -2}, {0.5f, 0.25f}, {-1, 1});
+    const auto &moved = valid.body();
+    CHECK(moved.position == Vec2{4, -2});
+    CHECK(moved.velocity == Vec2{0.5f, 0.25f});
+    CHECK(moved.acceleration == Vec2{-1, 1});
+    CHECK(moved.vertices == before.vertices);
+    CHECK(moved.mass == before.mass);
+    CHECK(moved.angle == before.angle);
+    CHECK_NOTHROW(validate(valid));
+    // A nonfinite component is rejected, whichever of the three it is in, and the body stays.
+    const float nan = std::numeric_limits<float>::quiet_NaN(),
+                infinity = std::numeric_limits<float>::infinity();
+    CHECK_THROWS_AS(valid.move_to({nan, 0}, {}, {}), std::invalid_argument);
+    CHECK_THROWS_AS(valid.move_to({}, {0, infinity}, {}), std::invalid_argument);
+    CHECK_THROWS_AS(valid.move_to({}, {}, {-infinity, 0}), std::invalid_argument);
+    CHECK(valid.body().position == Vec2{4, -2});
+    CHECK(valid.body().velocity == Vec2{0.5f, 0.25f});
+    CHECK(valid.body().acceleration == Vec2{-1, 1});
+}
+
 TEST_CASE("steering valid bodies gives what steering the bodies gives") {
     // Random boxes, some of them touching or overlapping, with whole-number scenes that put
     // many exactly edge to edge, near a vertical and a horizontal wall.

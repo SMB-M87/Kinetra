@@ -42,12 +42,14 @@ constexpr RightOfWaySettings window{40};
 
 StallMover mover(const Frame &frame, Vec2 position, Vec2 target, Vec2 velocity, std::uint64_t no_progress,
                  StallMoverState state = StallMoverState::observed) {
+    Body body;
+    body.shape = Shape::box;
+    body.motion = Motion::controlled;
+    body.position = frame.at(position);
+    body.half_extents = Vec2{0.5f, 0.5f} * frame.scale;
+    body.velocity = velocity * frame.scale;
     StallMover m;
-    m.body.shape = Shape::box;
-    m.body.motion = Motion::controlled;
-    m.body.position = frame.at(position);
-    m.body.half_extents = Vec2{0.5f, 0.5f} * frame.scale;
-    m.body.velocity = velocity * frame.scale;
+    m.body = ValidBody(body);
     m.target = frame.at(target);
     m.destination = m.target;
     m.no_progress = no_progress;
@@ -80,7 +82,7 @@ TEST_CASE("a stalled mover pushed back gets the right of way for the window") {
         CHECK_FALSE(fallback.granted(1));
 
         // It keeps the right of way through the window, whatever it does, then loses it.
-        movers[0].body.velocity = {};
+        movers[0].body.move_to(movers[0].body.body().position, {}, {});
         for (std::uint64_t now = 102; now < 101 + window.window_steps; ++now)
             CHECK(fallback.step(movers, tuning, window, now).empty());
         events = fallback.step(movers, tuning, window, 101 + window.window_steps);
@@ -115,7 +117,7 @@ TEST_CASE("no right of way below the threshold, without a push, or for a mover n
         }
         SUBCASE("no push") {
             auto movers = pushed_pair(frame, tuning.threshold_steps);
-            movers[1].body.velocity = {};
+            movers[1].body.move_to(movers[1].body.body().position, {}, {});
             RightOfWay fallback;
             CHECK(fallback.step(movers, tuning, window, 0).empty());
         }
@@ -196,7 +198,7 @@ TEST_CASE("ends stay in mover order when a shorter span leaves holders out") {
         auto movers = pushed_pair(frame, tuning.threshold_steps);
         auto second = pushed_pair(frame, tuning.threshold_steps);
         for (auto &m : second) {
-            m.body.position += Vec2{0, 10} * frame.scale;
+            m.body.move_to(m.body.body().position + Vec2{0, 10} * frame.scale, m.body.body().velocity, {});
             m.target += Vec2{0, 10} * frame.scale;
             m.destination += Vec2{0, 10} * frame.scale;
         }
@@ -221,8 +223,8 @@ TEST_CASE("a pusher that holds the right of way against the mover gets none in r
         REQUIRE(fallback.granted(0));
         // Holding the right of way, mover 0 drives east at its goal; mover 1, bound west, now
         // backs off east before it: pushed back by mover 0 in turn, and stalled too.
-        movers[0].body.velocity = Vec2{0.03f, 0} * frame.scale;
-        movers[1].body.velocity = Vec2{0.03f, 0} * frame.scale;
+        movers[0].body.move_to(movers[0].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
+        movers[1].body.move_to(movers[1].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
         movers[1].no_progress = tuning.threshold_steps;
         REQUIRE(pushing_neighbor(movers, 1, tuning) == 0u);
         CHECK(fallback.step(movers, tuning, window, 1).empty());
@@ -245,9 +247,9 @@ TEST_CASE("a mover that a right of way names as its pusher gets none, whoever pu
         REQUIRE(events[0].pusher == 2u);
         // Mover 1 now drives east at its goal, and mover 2 backs off east before it, stalled too.
         // Mover 0 closes in on mover 2 as well and, lower in mover order, is its first pusher.
-        movers[0].body.velocity = Vec2{0.03f, -0.03f} * frame.scale;
-        movers[1].body.velocity = Vec2{0.03f, 0} * frame.scale;
-        movers[2].body.velocity = Vec2{0.03f, 0} * frame.scale;
+        movers[0].body.move_to(movers[0].body.body().position, Vec2{0.03f, -0.03f} * frame.scale, {});
+        movers[1].body.move_to(movers[1].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
+        movers[2].body.move_to(movers[2].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
         movers[2].no_progress = tuning.threshold_steps;
         REQUIRE(pushing_neighbor(movers, 2, tuning) == 0u);
         CHECK(fallback.step(movers, tuning, window, 1).empty());
@@ -271,7 +273,7 @@ TEST_CASE("a mover whose pusher holds a right of way gets none") {
         REQUIRE(events[0].pusher == 2u);
         // Mover 0, still backing west, now pushes mover 1 back from its goal, stalled too. A right
         // of way for mover 1 would make each a fixed body to the other.
-        movers[1].body.velocity = Vec2{-0.03f, 0} * frame.scale;
+        movers[1].body.move_to(movers[1].body.body().position, Vec2{-0.03f, 0} * frame.scale, {});
         movers[1].no_progress = tuning.threshold_steps;
         REQUIRE(pushing_neighbor(movers, 1, tuning) == 0u);
         CHECK(fallback.step(movers, tuning, window, 1).empty());

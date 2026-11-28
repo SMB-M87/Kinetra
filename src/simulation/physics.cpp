@@ -328,6 +328,10 @@ void resolve(Body &a, Body &b, const Contact &c) {
 
 } // namespace
 
+void ValidBody::reject_motion() {
+    throw std::invalid_argument("A valid body moves only to a finite position, velocity and acceleration");
+}
+
 void validate(const Body &b) {
     // Steering, contacts and stall detection validate every body they read, several times a
     // step. So the fields are tested together, without a branch per field: first that every

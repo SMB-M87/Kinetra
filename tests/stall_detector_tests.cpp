@@ -40,12 +40,14 @@ StallObservation settings(const Frame &frame) {
 /// units per step.
 StallMover mover(const Frame &frame, Vec2 position, Vec2 target, Vec2 velocity = {},
                  StallMoverState state = StallMoverState::observed) {
+    Body body;
+    body.shape = Shape::box;
+    body.motion = Motion::controlled;
+    body.position = frame.at(position);
+    body.half_extents = Vec2{0.5f, 0.5f} * frame.scale;
+    body.velocity = velocity * frame.scale;
     StallMover m;
-    m.body.shape = Shape::box;
-    m.body.motion = Motion::controlled;
-    m.body.position = frame.at(position);
-    m.body.half_extents = Vec2{0.5f, 0.5f} * frame.scale;
-    m.body.velocity = velocity * frame.scale;
+    m.body = ValidBody(body);
     m.target = frame.at(target);
     m.destination = m.target;
     m.state = state;
@@ -133,8 +135,10 @@ TEST_CASE("a round standing mover blocks through its bounding box") {
         const auto tuning = settings(frame);
         StallDetector detector;
         auto round = mover(frame, {1.2f, 0}, {1.2f, 0}, {}, StallMoverState::standing);
-        round.body.shape = Shape::circle;
-        round.body.radius = 0.4f * frame.scale;
+        Body circle = round.body;
+        circle.shape = Shape::circle;
+        circle.radius = 0.4f * frame.scale;
+        round.body = ValidBody(circle);
         std::vector<StallMover> movers{mover(frame, {0, 0}, {5, 0}), round};
         const auto events = observe(detector, movers, tuning, tuning.threshold_steps);
         REQUIRE(events.size() == 1);
@@ -257,7 +261,7 @@ TEST_CASE("two reversals of at least the excursion make an episode oscillating")
         const float offsets[] = {0, 0.03f, 0.03f, 0, -0.03f, -0.03f, 0, 0.03f, 0.03f, 0.03f};
         std::vector<StallEvent> events;
         for (const float y : offsets) {
-            movers[0].body.position = frame.at({0, y});
+            movers[0].body.move_to(frame.at({0, y}), {}, {});
             ++movers[0].no_progress;
             for (const auto &event : detector.observe(movers, tuning, movers[0].no_progress))
                 events.push_back(event);
@@ -353,7 +357,7 @@ TEST_CASE("the first observation anchors at the mover even when its goal is the 
     const float xs[] = {10, 9.97f, 9.94f, 9.91f, 9.94f, 9.97f, 9.97f, 9.97f, 9.97f, 9.97f};
     std::vector<StallEvent> events;
     for (const float x : xs) {
-        movers[0].body.position = {x, 0};
+        movers[0].body.move_to({x, 0}, {}, {});
         ++movers[0].no_progress;
         for (const auto &event : detector.observe(movers, tuning, movers[0].no_progress))
             events.push_back(event);
@@ -395,9 +399,6 @@ TEST_CASE("invalid settings or movers throw before anything changes") {
     CHECK_THROWS_AS(detector.observe(bad_movers, tuning, 0), std::invalid_argument);
     bad_movers = movers;
     bad_movers[0].state = StallMoverState(7);
-    CHECK_THROWS_AS(detector.observe(bad_movers, tuning, 0), std::invalid_argument);
-    bad_movers = movers;
-    bad_movers[0].body.half_extents = {-1, 1};
     CHECK_THROWS_AS(detector.observe(bad_movers, tuning, 0), std::invalid_argument);
     // Nothing changed: the next valid step completes the observation.
     ++movers[0].no_progress;

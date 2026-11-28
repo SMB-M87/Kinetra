@@ -28,10 +28,12 @@ enum class StallMoverState {
 /// One mover as the detector sees it after a step. Lengths are in world units and
 /// velocities in world units per step, as the caller chooses them.
 struct StallMover {
-    /// The mover's body; it must pass validate(), also for an absent mover, as the target
-    /// and destination must be finite. Its footprint is the axis-aligned box around its
-    /// bounds, centered on its position.
-    Body body;
+    /// The mover's body, valid by its type, also for an absent mover, as the target and
+    /// destination must be finite. Its footprint is the axis-aligned box around its bounds,
+    /// centered on its position. A caller whose movers only move from step to step keeps
+    /// last step's entries and updates each with ValidBody::move_to(), which checks only the
+    /// motion, instead of validating every body anew.
+    ValidBody body;
     /// The point the mover heads for now, such as the next waypoint of its route. Its leg
     /// runs from the body's position to this point.
     Vec2 target;
@@ -112,8 +114,8 @@ struct StallEvent {
 };
 
 /// Throws std::invalid_argument for settings outside their documented ranges, or for a mover
-/// with an invalid body, a nonfinite target or destination, or a state outside
-/// StallMoverState: what StallDetector::observe() and RightOfWay::step() reject.
+/// with a nonfinite target or destination or a state outside StallMoverState: what
+/// StallDetector::observe() and RightOfWay::step() reject. Bodies are valid by their type.
 void validate(const StallObservation &settings, std::span<const StallMover> movers);
 
 /// The first neighbor, in mover order, that pushes `movers[index]` back: the mover moves back
@@ -151,8 +153,7 @@ class StallDetector {
     /// episodes that ended or started: first those of movers beyond a shorter span than the
     /// last step's, which end, then the others in mover order. Throws
     /// std::invalid_argument before changing anything for invalid settings, or for a mover
-    /// with an invalid body, a nonfinite target or destination, or a state outside
-    /// StallMoverState.
+    /// with a nonfinite target or destination or a state outside StallMoverState.
     std::vector<StallEvent> observe(std::span<const StallMover> movers, const StallObservation &settings,
                                     std::uint64_t now);
     /// The diagnosis of `mover`'s active episode, if it has one.
