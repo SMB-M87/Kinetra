@@ -1,5 +1,8 @@
 #pragma once
 
+#include <bit>
+#include <cstdint>
+#include <initializer_list>
 #include <kinetra/simulation/spatial_grid.h>
 #include <optional>
 #include <utility>
@@ -120,12 +123,12 @@ std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const B
 /// convex counterclockwise vertices centered on its area centroid.
 void validate(const Body &body);
 
-/// A Body that validate() accepted. The constructors make one, and only move_to() changes
-/// it afterwards, checking what it changes, so a function that takes a ValidBody need not
-/// validate it again: a caller that passes the same bodies to several functions, as steering
-/// in a tick does, validates each once, and one whose bodies only move from step to step, as
-/// a stall observation's do, checks only their motion. Copies stay valid; a move copies, so
-/// the source stays valid too.
+/// A Body that validate() accepted. The constructors make one; afterwards only an assignment
+/// of another ValidBody and move_to(), which checks what it changes, change it, so a function that takes a
+/// ValidBody need not validate it again: a caller that passes the same bodies to several functions, as
+/// steering in a tick does, validates each once, and one whose bodies only move from step to step, as a stall
+/// observation's do, checks only their motion. Copies stay valid; a move copies, so the source stays valid
+/// too.
 class ValidBody {
   public:
     /// The default Body, which validate() accepts.
@@ -141,12 +144,17 @@ class ValidBody {
     /// three validate() asks only that they be finite, so that is all this checks: it throws
     /// std::invalid_argument for a nonfinite component and leaves the body unchanged then.
     void move_to(Vec2 position, Vec2 velocity, Vec2 acceleration) {
-        // Inline and without a branch per component, as a caller moves every body every step:
-        // a finite value times zero is a zero, and the sum of zeros is zero, while an infinite
-        // or NaN value times zero is NaN, which makes the sum NaN, unequal to zero.
-        const float zero = position.x * 0.f + position.y * 0.f + velocity.x * 0.f + velocity.y * 0.f +
-                           acceleration.x * 0.f + acceleration.y * 0.f;
-        if (!(zero == 0.f))
+        // Inline and without a branch per component, as a caller moves every body every step.
+        // On the bits, so that it holds whatever floating-point flags a caller compiles with: a
+        // value is finite when its magnitude bits lie below those of infinity, so their
+        // difference has its top bit set, and the bitwise and of the differences has it exactly
+        // when every component is finite.
+        constexpr std::uint32_t magnitude = 0x7fffffffu, infinity = 0x7f800000u, top = 0x80000000u;
+        std::uint32_t below_infinity = top;
+        for (const float value :
+             {position.x, position.y, velocity.x, velocity.y, acceleration.x, acceleration.y})
+            below_infinity &= (std::bit_cast<std::uint32_t>(value) & magnitude) - infinity;
+        if ((below_infinity & top) == 0)
             reject_motion();
         body_.position = position;
         body_.velocity = velocity;
