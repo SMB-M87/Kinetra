@@ -328,6 +328,16 @@ void resolve(Body &a, Body &b, const Contact &c) {
 
 } // namespace
 
+void ValidBody::move_to(Vec2 position, Vec2 velocity, Vec2 acceleration) {
+    if (!all_finite(
+            std::array{position.x, position.y, velocity.x, velocity.y, acceleration.x, acceleration.y}))
+        throw std::invalid_argument(
+            "Invalid body: finite state, positive mass/dimensions and material values in [0,1] required");
+    body_.position = position;
+    body_.velocity = velocity;
+    body_.acceleration = acceleration;
+}
+
 void validate(const Body &b) {
     // Steering, contacts and stall detection validate every body they read, several times a
     // step. So the fields are tested together, without a branch per field: first that every

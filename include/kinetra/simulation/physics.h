@@ -120,12 +120,16 @@ std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const B
 /// convex counterclockwise vertices centered on its area centroid.
 void validate(const Body &body);
 
-/// A Body that validate() accepted. Only the constructor makes one, and the body cannot be
-/// changed afterwards, so a function that takes a ValidBody need not validate it again: a
-/// caller that passes the same bodies to several functions, as steering in a tick does,
-/// validates each once. Copies stay valid; a move copies, so the source stays valid too.
+/// A Body that validate() accepted. The constructors make one, and only move_to() changes
+/// it afterwards, checking what it changes, so a function that takes a ValidBody need not
+/// validate it again: a caller that passes the same bodies to several functions, as steering
+/// in a tick does, validates each once, and one whose bodies only move from step to step, as
+/// a stall observation's do, checks only their motion. Copies stay valid; a move copies, so
+/// the source stays valid too.
 class ValidBody {
   public:
+    /// The default Body, which validate() accepts.
+    ValidBody() = default;
     /// Throws as validate() does.
     explicit ValidBody(Body body) : body_(std::move(body)) { validate(body_); }
     ValidBody(const ValidBody &) = default;
@@ -133,6 +137,10 @@ class ValidBody {
     ~ValidBody() = default;
     const Body &body() const { return body_; }
     operator const Body &() const { return body_; }
+    /// Sets the body's position, velocity and acceleration, keeping its other fields. Of these
+    /// three validate() asks only that they be finite, so that is all this checks: it throws
+    /// std::invalid_argument for a nonfinite component and leaves the body unchanged then.
+    void move_to(Vec2 position, Vec2 velocity, Vec2 acceleration);
 
   private:
     Body body_;
