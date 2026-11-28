@@ -2,6 +2,7 @@
 #include <cmath>
 #include <kinetra/simulation/steering.h>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace kinetra {
@@ -95,9 +96,10 @@ void check_acceleration(Vec2 acceleration) {
 }
 } // namespace
 
-Vec2 constrain_borders(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
-                       const PrioritySteering &s) {
-    validate(a);
+namespace {
+/// constrain_borders() after the agent's validation.
+Vec2 constrain_validated(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
+                         const PrioritySteering &s) {
     if (a.shape != Shape::box || a.angle != 0)
         throw std::invalid_argument("Border steering requires an axis-aligned box and finite acceleration");
     check_acceleration(acceleration);
@@ -108,9 +110,41 @@ Vec2 constrain_borders(const Body &a, Vec2 acceleration, std::span<const Segment
     return constrain_valid(a, acceleration, borders, s);
 }
 
-SteeringForces priority_steer(const Body &a, Vec2 target, std::span<const Body> neighbors,
-                              std::span<const Segment> borders, const PrioritySteering &s, bool arrival) {
-    validate(a);
+const Body &body_of(const Body &body) {
+    return body;
+}
+const Body &body_of(const ValidBody &body) {
+    return body.body();
+}
+
+/// The push out of `other` that priority_steer() adds to its collision force, if `a`
+/// penetrates it. Both are unrotated boxes, so collide() would compute each axis's
+/// overlap as below and find no contact, or one without penetration, unless both are
+/// positive. The same expressions skip it, with its validation of both bodies and its
+/// rotation of their axes, for the many neighbors that do not touch.
+std::optional<Vec2> overlap_push(const Body &a, const Body &other) {
+    const float overlap_x =
+        a.half_extents.x + other.half_extents.x - std::abs(other.position.x - a.position.x);
+    const float overlap_y =
+        a.half_extents.y + other.half_extents.y - std::abs(other.position.y - a.position.y);
+    if (overlap_x <= 0 || overlap_y <= 0)
+        return std::nullopt;
+    if (auto contact = collide(a, other); contact && contact->penetration > 0) {
+        const Vec2 diff = a.position - other.position;
+        return length(diff) > 0.01f ? normalized(diff) * std::max(1.f, 10 / length(diff)) : -contact->normal;
+    }
+    return std::nullopt;
+}
+
+void check_neighbor(const Body &other) {
+    if (other.shape != Shape::box || other.angle != 0)
+        throw std::invalid_argument("Priority steering neighbors must be axis-aligned boxes");
+}
+
+/// priority_steer() after the agent's validation; validates each neighbor when `Validate`.
+template <bool Validate, class Neighbor>
+SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Neighbor> neighbors,
+                                 std::span<const Segment> borders, const PrioritySteering &s, bool arrival) {
     for (float v : {s.max_speed, s.max_acceleration, s.arrival_radius, s.border_distance, s.border_strength,
                     s.border_lookahead, s.prediction_step, s.safety_multiplier})
         if (!std::isfinite(v) || v <= 0)
@@ -120,25 +154,13 @@ SteeringForces priority_steer(const Body &a, Vec2 target, std::span<const Body> 
         throw std::invalid_argument("Priority steering requires an axis-aligned box and bounded prediction");
     SteeringForces result;
     int predicted = 0;
-    for (const auto &other : neighbors) {
-        validate(other);
-        if (other.shape != Shape::box || other.angle != 0)
-            throw std::invalid_argument("Priority steering neighbors must be axis-aligned boxes");
-        // Both are axis-aligned boxes, so collide() would compute each axis's overlap as
-        // below and find no contact, or one without penetration, unless both are positive.
-        // The same expressions skip it, with its validation of both bodies and its rotation
-        // of their axes, for the many neighbors that do not touch.
-        const float overlap_x =
-            a.half_extents.x + other.half_extents.x - std::abs(other.position.x - a.position.x);
-        const float overlap_y =
-            a.half_extents.y + other.half_extents.y - std::abs(other.position.y - a.position.y);
-        if (overlap_x <= 0 || overlap_y <= 0) {
-            // No penetration: nothing to push apart.
-        } else if (auto contact = collide(a, other); contact && contact->penetration > 0) {
-            const Vec2 diff = a.position - other.position;
-            result.collision +=
-                length(diff) > 0.01f ? normalized(diff) * std::max(1.f, 10 / length(diff)) : -contact->normal;
-        }
+    for (const auto &neighbor : neighbors) {
+        const Body &other = body_of(neighbor);
+        if constexpr (Validate)
+            validate(other);
+        check_neighbor(other);
+        if (const auto push = overlap_push(a, other))
+            result.collision += *push;
         if (length(a.velocity) == 0 ||
             distance(a.position, other.position) >
                 length(a.half_extents) + length(other.half_extents) +
@@ -247,6 +269,43 @@ SteeringForces priority_steer(const Body &a, Vec2 target, std::span<const Body> 
     result.acceleration = constrain_valid(a, acceleration, borders, s);
     result.border = result.acceleration - acceleration;
     return result;
+}
+} // namespace
+
+Vec2 constrain_borders(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
+                       const PrioritySteering &s) {
+    validate(a);
+    return constrain_validated(a, acceleration, borders, s);
+}
+
+Vec2 constrain_borders(const ValidBody &a, Vec2 acceleration, std::span<const Segment> borders,
+                       const PrioritySteering &s) {
+    return constrain_validated(a.body(), acceleration, borders, s);
+}
+
+SteeringForces priority_steer(const Body &a, Vec2 target, std::span<const Body> neighbors,
+                              std::span<const Segment> borders, const PrioritySteering &s, bool arrival) {
+    validate(a);
+    return steer_by_priority<true>(a, target, neighbors, borders, s, arrival);
+}
+
+SteeringForces priority_steer(const ValidBody &a, Vec2 target, std::span<const ValidBody> neighbors,
+                              std::span<const Segment> borders, const PrioritySteering &s, bool arrival) {
+    return steer_by_priority<false>(a.body(), target, neighbors, borders, s, arrival);
+}
+
+Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors) {
+    const Body &a = agent.body();
+    if (a.shape != Shape::box || a.angle != 0)
+        throw std::invalid_argument("Priority steering requires an axis-aligned box and bounded prediction");
+    Vec2 collision{};
+    for (const auto &neighbor : neighbors) {
+        const Body &other = neighbor.body();
+        check_neighbor(other);
+        if (const auto push = overlap_push(a, other))
+            collision += *push;
+    }
+    return collision;
 }
 } // namespace kinetra
 

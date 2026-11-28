@@ -32,6 +32,10 @@ struct Steering {
 /// Throws std::invalid_argument for an invalid body,
 /// a nonfinite target or settings outside the ranges documented on Steering.
 Vec2 steer(const Body &agent, Vec2 target, std::span<const Body> obstacles, const Steering &settings = {});
+/// steer() for bodies validated already: the same result, and the same exceptions for the
+/// target and settings, without validating `agent` or `obstacles` again.
+Vec2 steer(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obstacles,
+           const Steering &settings = {});
 
 } // namespace kinetra
 
@@ -76,6 +80,10 @@ struct SteeringForces {
 /// outside the ranges documented on PrioritySteering.
 Vec2 constrain_borders(const Body &agent, Vec2 acceleration, std::span<const Segment> borders,
                        const PrioritySteering &settings);
+/// constrain_borders() for an agent validated already: the same result and exceptions,
+/// without validating `agent` again.
+Vec2 constrain_borders(const ValidBody &agent, Vec2 acceleration, std::span<const Segment> borders,
+                       const PrioritySteering &settings);
 /// Priority: existing overlaps, then predicted collisions, then arrival; borders
 /// constrain the result. border reports the applied acceleration correction.
 /// Neighbors exclude the agent. Borders must be horizontal or vertical segments.
@@ -86,6 +94,17 @@ Vec2 constrain_borders(const Body &agent, Vec2 acceleration, std::span<const Seg
 SteeringForces priority_steer(const Body &agent, Vec2 target, std::span<const Body> neighbors,
                               std::span<const Segment> borders, const PrioritySteering &settings,
                               bool arrival = true);
+/// priority_steer() for bodies validated already: the same forces and exceptions, without
+/// validating `agent` or `neighbors` again.
+SteeringForces priority_steer(const ValidBody &agent, Vec2 target, std::span<const ValidBody> neighbors,
+                              std::span<const Segment> borders, const PrioritySteering &settings,
+                              bool arrival = true);
+/// The `collision` force of priority_steer() alone, bit for bit: the push out of every
+/// neighbor that `agent` penetrates, summed in the order of `neighbors`. A caller that uses
+/// no other force of priority_steer(), as one that steers with steer() and only recovers
+/// overlaps this way, skips the prediction, seek and border work. Throws
+/// std::invalid_argument when `agent` or a neighbor is not an unrotated box.
+Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors);
 } // namespace kinetra
 
 namespace kinetra {

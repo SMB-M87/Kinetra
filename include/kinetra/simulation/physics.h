@@ -2,6 +2,7 @@
 
 #include <kinetra/simulation/spatial_grid.h>
 #include <optional>
+#include <utility>
 
 namespace kinetra {
 
@@ -118,6 +119,24 @@ std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const B
 /// least 0.0001, restitution and friction lie in [0, 1], and a polygon has 3..32 strictly
 /// convex counterclockwise vertices centered on its area centroid.
 void validate(const Body &body);
+
+/// A Body that validate() accepted. Only the constructor makes one, and the body cannot be
+/// changed afterwards, so a function that takes a ValidBody need not validate it again: a
+/// caller that passes the same bodies to several functions, as steering in a tick does,
+/// validates each once. Copies stay valid; a move copies, so the source stays valid too.
+class ValidBody {
+  public:
+    /// Throws as validate() does.
+    explicit ValidBody(Body body) : body_(std::move(body)) { validate(body_); }
+    ValidBody(const ValidBody &) = default;
+    ValidBody &operator=(const ValidBody &) = default;
+    ~ValidBody() = default;
+    const Body &body() const { return body_; }
+    operator const Body &() const { return body_; }
+
+  private:
+    Body body_;
+};
 
 /// Impulse simulation with a spatial broad phase. Body indices remain stable
 /// until clear(); no removal API. Acceleration persists until changed by the caller.
