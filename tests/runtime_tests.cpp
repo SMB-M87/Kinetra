@@ -236,6 +236,18 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         runtime.end();
         pixels = runtime.frame().pixel(168, 119);
         REQUIRE_MESSAGE(pixels[1] > 200, "Small debug vector vanished at camera zoom");
+        // A force: 40 pixels long, its filled head 10 pixels wide, so a pixel 4 above the
+        // shaft near the head is lit, where a vector draws nothing.
+        runtime.begin({0, 0, 0, 1});
+        draw_debug_force(runtime, {}, {0.0001f, 0}, {0, 1, 0});
+        runtime.end();
+        REQUIRE_MESSAGE(runtime.frame().pixel(195, 119)[1] > 200,
+                        "Small debug force vanished at camera zoom");
+        REQUIRE_MESSAGE(runtime.frame().pixel(189, 116)[1] > 100, "Debug force head is not filled");
+        runtime.begin({0, 0, 0, 1});
+        draw_debug_vector(runtime, {}, {0.0001f, 0}, {0, 1, 0});
+        runtime.end();
+        REQUIRE_MESSAGE(runtime.frame().pixel(189, 116)[1] < 50, "A debug vector reached the force's head");
     }
     // Read a full circle back to verify both coverage and a fractional-alpha edge.
     runtime.camera.pixels_per_unit = 50;

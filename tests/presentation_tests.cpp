@@ -1,11 +1,12 @@
 // Window-free tests for the header-only presentation helpers: the bitmap glyph table
 // (bitmap_text.h), the HUD lines and error wrapping (hud_text.h), camera zoom stepping (camera.h), the rate
-// counter, frame times and frame limiter (timing.h), angle interpolation (math.h) and debug-menu rows
-// (debug_menu.h).
+// counter, frame times and frame limiter (timing.h), angle interpolation (math.h), debug-menu rows
+// (debug_menu.h) and debug arrows (debug_arrow.h).
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/debug_arrow.h>
 #include <kinetra/view/debug_menu.h>
 #include <kinetra/view/inspector.h>
 #include <kinetra/view/timing.h>
@@ -398,4 +399,39 @@ TEST_CASE("invalid debug number steps are rejected") {
     CHECK_THROWS_AS(kinetra::debug_number("X", value, {0, std::numeric_limits<float>::infinity(), 1}),
                     std::invalid_argument);
     CHECK_THROWS_AS(kinetra::debug_count("X", count, 3, 1), std::invalid_argument);
+}
+
+TEST_CASE("a vector arrow keeps the shape draw_debug_vector always drew") {
+    // At 20 pixels per unit: |vector| long when longer than 1.5 units and 24 pixels, two
+    // 5-pixel head lines at 0.6 rad from the tip, and a 2-pixel shaft up to the tip.
+    const float ppu = 20;
+    const auto arrow = kinetra::debug_arrow({1, 1}, {3, 4}, ppu, kinetra::vector_arrow);
+    REQUIRE(arrow);
+    const kinetra::Vec2 direction{0.6f, 0.8f};
+    CHECK(arrow->tip == kinetra::Vec2{1, 1} + direction * 5.f);
+    CHECK(arrow->shaft_end == arrow->tip);
+    CHECK(arrow->right == arrow->tip - kinetra::rotated(direction, 0.6f) * (5.f / ppu));
+    CHECK(arrow->left == arrow->tip - kinetra::rotated(direction, -0.6f) * (5.f / ppu));
+    CHECK(arrow->width == 2.f / ppu);
+    CHECK_FALSE(arrow->filled_head);
+    // A short vector grows to 1.5 units at this zoom, and to 24 pixels when zoomed out.
+    CHECK(kinetra::debug_arrow({}, {0.1f, 0}, ppu, kinetra::vector_arrow)->length() == doctest::Approx(1.5f));
+    CHECK(kinetra::debug_arrow({}, {0.1f, 0}, 4, kinetra::vector_arrow)->length() == doctest::Approx(6.f));
+    CHECK_FALSE(kinetra::debug_arrow({}, {}, ppu, kinetra::vector_arrow));
+}
+
+TEST_CASE("a force arrow is thicker, at least 40 pixels long and ends in a filled head") {
+    const float ppu = 50;
+    const auto arrow = kinetra::debug_arrow({}, {0.01f, 0}, ppu, kinetra::force_arrow);
+    REQUIRE(arrow);
+    CHECK(arrow->filled_head);
+    CHECK(arrow->length() * ppu == doctest::Approx(40.f));
+    CHECK(arrow->width * ppu == doctest::Approx(3.f));
+    // The head is about 12 pixels long and 10 wide; the shaft stops at its base, so the
+    // shaft's end never pokes out of the tip.
+    CHECK((arrow->tip.x - arrow->shaft_end.x) * ppu == doctest::Approx(12.f).epsilon(0.01));
+    CHECK((arrow->left.y - arrow->right.y) * ppu == doctest::Approx(10.f).epsilon(0.03));
+    CHECK(arrow->left.x == doctest::Approx(arrow->shaft_end.x));
+    // A long force keeps its length: no world-unit minimum stretches a force.
+    CHECK(kinetra::debug_arrow({}, {0, 3}, ppu, kinetra::force_arrow)->length() == doctest::Approx(3.f));
 }

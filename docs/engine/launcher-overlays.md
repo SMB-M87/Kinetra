@@ -137,6 +137,7 @@ An application's HUD is the text it lays over its view, outside any panel. [hud_
 Header-only helpers for the glue every interactive session needs:
 - `zoom(camera, steps, limits)` ([camera.h](../../include/kinetra/view/camera.h)) applies `zoom_factor` per wheel step and clamps to `ZoomLimits`. Zero steps still clamp, so new limits take effect at once.
 - `RateCounter` ([timing.h](../../include/kinetra/view/timing.h)) turns counted frames, updates or decisions into a per-second rate over fixed windows (0.5 s by default).
+- **Debug arrows.** `debug_arrow(position, vector, pixels_per_unit, style)` ([debug_arrow.h](../../include/kinetra/view/debug_arrow.h)) gives an arrow's shaft and head in world coordinates without a window, so every application draws velocities and forces alike and can draw the part of an arrow within its own body from the same numbers. Two styles keep a force apart from a velocity at every zoom: `vector_arrow` (a 2-pixel shaft and two 5-pixel head lines, at least 1.5 units and 24 pixels long) and `force_arrow` (a 3-pixel shaft and a filled head 12 pixels long and 10 wide, at least 40 pixels long, with no minimum in world units). `draw_debug_vector` and `draw_debug_force` in [debug_view.h](../../include/kinetra/runtime/debug_view.h) draw them; `draw_debug_arrow` draws an arrow already computed.
 
 ## Tests
 
