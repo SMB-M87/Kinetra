@@ -42,10 +42,16 @@ bool ray_box(Vec2 origin, Vec2 velocity, Vec2 extent, float horizon, float &hit,
     return exit >= 0;
 }
 
-} // namespace
+const Body &body_of(const Body &body) {
+    return body;
+}
+const Body &body_of(const ValidBody &body) {
+    return body.body();
+}
 
-Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
-    validate(a);
+/// steer() after the agent's validation; validates each obstacle when `Validate`.
+template <bool Validate, class Obstacle>
+Vec2 steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles, const Steering &s) {
     for (float v : {s.max_speed, s.max_acceleration, s.response_time, s.slow_radius, s.stop_radius,
                     s.lookahead, s.clearance, s.separation_radius, s.separation_weight})
         if (!std::isfinite(v) || v < 0)
@@ -59,8 +65,10 @@ Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const St
     const Vec2 desired = normalized(offset) * speed;
     Vec2 acceleration = limited((desired - a.velocity) / s.response_time, s.max_acceleration);
     Vec2 separation{};
-    for (const auto &neighbor : obstacles) {
-        validate(neighbor);
+    for (const auto &entry : obstacles) {
+        const Body &neighbor = body_of(entry);
+        if constexpr (Validate)
+            validate(neighbor);
         const Vec2 away = a.position - neighbor.position;
         const float gap = length(away);
         if (gap > 0 && gap < s.separation_radius)
@@ -74,8 +82,9 @@ Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const St
     const float agent_radius = bounding_radius(a);
     float nearest = std::numeric_limits<float>::max();
     Vec2 avoidance_normal{};
-    // The separation loop above validated every obstacle.
-    for (const Body &obstacle : obstacles) {
+    // The separation loop above validated every obstacle, or they were valid already.
+    for (const auto &entry : obstacles) {
+        const Body &obstacle = body_of(entry);
         const float radius = agent_radius + s.clearance;
         Vec2 extent = obstacle.shape == Shape::circle
                           ? Vec2{obstacle.radius + radius, obstacle.radius + radius}
@@ -105,6 +114,17 @@ Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const St
         acceleration = limited((avoid_velocity - a.velocity) / s.response_time, s.max_acceleration);
     }
     return acceleration;
+}
+
+} // namespace
+
+Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
+    validate(a);
+    return steer_validated<true>(a, target, obstacles, s);
+}
+
+Vec2 steer(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles, const Steering &s) {
+    return steer_validated<false>(a.body(), target, obstacles, s);
 }
 
 } // namespace kinetra

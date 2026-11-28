@@ -21,7 +21,7 @@ Headless mechanisms use world units, seconds and radians. Positive rotation is c
 | [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | Row-major occupancy collision and first blocked segment fraction |
 | [camera.h](../../include/kinetra/view/camera.h) | Logical screen pixels Y-down ↔ world Y-up; validates finite positive viewport/zoom |
 
-`normalized({0,0})` returns zero; degenerate segment distance reduces to point distance. Arithmetic helpers generally follow IEEE floating-point propagation; `finite` lets boundaries reject invalid vectors. Body, camera, grid, navigation and clock entry points validate their contracts. AABB touching counts as overlap.
+`normalized({0,0})` returns zero; degenerate segment distance reduces to point distance. Arithmetic helpers generally follow IEEE floating-point propagation; `finite` lets boundaries reject invalid vectors. Body, camera, grid, navigation and clock entry points validate their contracts. A `ValidBody` is a body that `validate()` accepted and that cannot change; steering takes it in place of a `Body` without validating it again, so a caller that passes the same bodies to several calls validates each once. AABB touching counts as overlap.
 
 | Motion enum | Integration | Contact translation | Collision rotation / restitution |
 | --- | --- | --- | --- |

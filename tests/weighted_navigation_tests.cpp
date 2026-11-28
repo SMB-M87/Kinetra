@@ -11,6 +11,7 @@
 #include <random>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -688,6 +689,153 @@ TEST_CASE("priority steering pushes away from the same neighbors as collide() fi
         if (whole)
             CHECK_MESSAGE(touching >= 5, "too few scenes touch edge to edge to test the boundary");
     }
+}
+
+TEST_CASE("a valid body is one that validate() accepts, and stays valid when copied or moved") {
+    Body invalid = cruiser();
+    invalid.mass = 0;
+    CHECK_THROWS_AS(ValidBody{invalid}, std::invalid_argument);
+    invalid = cruiser();
+    invalid.position.x = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_AS(ValidBody{invalid}, std::invalid_argument);
+    const Body polygon = regular_polygon(5, 3);
+    ValidBody valid{polygon};
+    CHECK(valid.body().vertices == polygon.vertices);
+    // A move copies, so the source keeps its vertices and stays a valid body.
+    const ValidBody moved = std::move(valid);
+    CHECK(moved.body().vertices == polygon.vertices);
+    CHECK(valid.body().vertices == polygon.vertices);
+    CHECK_NOTHROW(validate(valid));
+    ValidBody assigned{cruiser()};
+    assigned = moved;
+    CHECK(assigned.body().vertices == polygon.vertices);
+}
+
+TEST_CASE("steering valid bodies gives what steering the bodies gives") {
+    // Random boxes, some of them touching or overlapping, with whole-number scenes that put
+    // many exactly edge to edge, near a vertical and a horizontal wall.
+    std::mt19937 rng(23);
+    const Segment walls[]{{{0, -100}, {0, 100}}, {{-100, 0}, {100, 0}}};
+    Steering recovery;
+    recovery.max_speed = 2;
+    recovery.max_acceleration = 0.6f;
+    recovery.response_time = 1;
+    recovery.slow_radius = 4;
+    recovery.stop_radius = 0.01f;
+    recovery.lookahead = 8;
+    recovery.clearance = 2;
+    recovery.separation_radius = 12;
+    recovery.rectangular_clearance = true;
+    int colliding = 0;
+    for (const bool whole : {false, true}) {
+        std::uniform_real_distribution<float> position(-5, 30), extent(1, 6), speed(-2, 2);
+        auto value = [&](std::uniform_real_distribution<float> &d) {
+            const float v = d(rng);
+            return whole ? std::round(v) : v;
+        };
+        auto box = [&] {
+            Body body;
+            body.shape = Shape::box;
+            body.position = {value(position), value(position)};
+            body.half_extents = {value(extent), value(extent)};
+            body.velocity = {value(speed), value(speed)};
+            return body;
+        };
+        for (int scene = 0; scene < 400; ++scene) {
+            const Body agent = box();
+            std::vector<Body> neighbors;
+            for (int k = 0; k < 6; ++k)
+                neighbors.push_back(box());
+            const ValidBody valid_agent{agent};
+            std::vector<ValidBody> valid_neighbors;
+            for (const auto &neighbor : neighbors)
+                valid_neighbors.emplace_back(neighbor);
+            const Vec2 target{value(position), value(position)};
+            for (const bool arrival : {false, true}) {
+                const auto expected =
+                    priority_steer(agent, target, neighbors, walls, steering_settings(), arrival);
+                const auto actual =
+                    priority_steer(valid_agent, target, valid_neighbors, walls, steering_settings(), arrival);
+                CHECK(actual.border == expected.border);
+                CHECK(actual.collision == expected.collision);
+                CHECK(actual.predictive == expected.predictive);
+                CHECK(actual.seek == expected.seek);
+                CHECK(actual.acceleration == expected.acceleration);
+                if (expected.collision != Vec2{})
+                    ++colliding;
+            }
+            CHECK(steer(valid_agent, target, valid_neighbors, recovery) ==
+                  steer(agent, target, neighbors, recovery));
+            const Vec2 acceleration{value(speed) / 4, value(speed) / 4};
+            CHECK(constrain_borders(valid_agent, acceleration, walls, steering_settings()) ==
+                  constrain_borders(agent, acceleration, walls, steering_settings()));
+        }
+    }
+    CHECK(colliding >= 100);
+    // The same exceptions for what the bodies do not decide.
+    const ValidBody agent{cruiser()};
+    auto settings = steering_settings();
+    settings.max_speed = 0;
+    CHECK_THROWS_AS(priority_steer(agent, {0, 0}, {}, {}, settings), std::invalid_argument);
+    CHECK_THROWS_AS(constrain_borders(agent, {0, 0}, {}, settings), std::invalid_argument);
+    CHECK_THROWS_AS(
+        priority_steer(agent, {std::numeric_limits<float>::infinity(), 0}, {}, {}, steering_settings()),
+        std::invalid_argument);
+    recovery.response_time = 0;
+    CHECK_THROWS_AS(steer(agent, {0, 0}, {}, recovery), std::invalid_argument);
+    Body circle;
+    const ValidBody round{circle};
+    CHECK_THROWS_AS(priority_steer(round, {0, 0}, {}, {}, steering_settings()), std::invalid_argument);
+    CHECK_THROWS_AS(priority_steer(agent, {0, 0}, std::span(&round, 1), {}, steering_settings()),
+                    std::invalid_argument);
+}
+
+TEST_CASE("overlap recovery is priority steering's collision force") {
+    std::mt19937 rng(11);
+    int penetrating = 0;
+    for (const bool whole : {false, true}) {
+        std::uniform_real_distribution<float> position(0, 30), extent(1, 6), speed(-2, 2);
+        auto value = [&](std::uniform_real_distribution<float> &d) {
+            const float v = d(rng);
+            return whole ? std::round(v) : v;
+        };
+        auto box = [&] {
+            Body body;
+            body.shape = Shape::box;
+            body.position = {value(position), value(position)};
+            body.half_extents = {value(extent), value(extent)};
+            body.velocity = {value(speed), value(speed)};
+            return body;
+        };
+        for (int scene = 0; scene < 500; ++scene) {
+            const Body agent = box();
+            std::vector<Body> neighbors;
+            std::vector<ValidBody> valid;
+            for (int k = 0; k < 6; ++k) {
+                neighbors.push_back(box());
+                valid.emplace_back(neighbors.back());
+            }
+            // A neighbor at the agent's own position takes the contact normal instead.
+            if (scene % 50 == 0) {
+                neighbors.back().position = agent.position;
+                valid.back() = ValidBody{neighbors.back()};
+            }
+            const Vec2 expected =
+                priority_steer(agent, {100, 100}, neighbors, {}, steering_settings()).collision;
+            const Vec2 actual = overlap_recovery(ValidBody{agent}, valid);
+            INFO("actual (", actual.x, ", ", actual.y, "), expected (", expected.x, ", ", expected.y, ")");
+            CHECK(actual == expected);
+            if (expected != Vec2{})
+                ++penetrating;
+        }
+    }
+    CHECK(penetrating >= 100);
+    CHECK(overlap_recovery(ValidBody{cruiser()}, {}) == Vec2{});
+    Body rotated = cruiser();
+    rotated.angle = 0.1f;
+    const ValidBody turned{rotated};
+    CHECK_THROWS_AS(overlap_recovery(turned, {}), std::invalid_argument);
+    CHECK_THROWS_AS(overlap_recovery(ValidBody{cruiser()}, std::span(&turned, 1)), std::invalid_argument);
 }
 
 TEST_CASE("passing predicts an opposing conflict within the horizon") {
