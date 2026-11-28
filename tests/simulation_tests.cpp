@@ -498,6 +498,76 @@ TEST_CASE("a spatial grid gives the same indices over few boxes and over many") 
     }
 }
 
+TEST_CASE("a spatial grid of few boxes rejects the boxes a grid of many rejects") {
+    // A grid of at most 32 boxes checks a box against the limits of cells() without computing
+    // its cells, and lets cells() decide near a limit. Boxes on either side of each limit,
+    // within one cell of it, are rejected by both grids alike, and leave the index as it was.
+    const auto many = random_boxes();
+    const std::vector<Aabb> few(many.begin(), many.begin() + 3);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::vector<Aabb> candidates{
+        {{0, 0}, {99999.5f, 0.5f}},
+        {{0, 0}, {100000, 0.5f}},
+        {{0, 0}, {315.5f, 315.5f}},
+        {{0, 0}, {316.5f, 316.5f}},
+        {{-0.5f, -0.5f}, {315, 315}},
+        {{1e9f, -1e9f}, {1e9f, -1e9f}},
+        {{999999872, 0}, {999999872, 0}},
+        {{1.00000006e9f, 0}, {1.00000006e9f, 0}},
+        {{0, -1.00000006e9f}, {0, -1.00000006e9f}},
+        {{-999999872, -999999872}, {-999999872, -999999872}},
+        {{-0.f, -0.f}, {0, 0}},
+        {{-2.5f, -1}, {-1, -0.f}},
+        {{1, 0}, {0, 1}},
+        {{nan, 0}, {1, 1}},
+        {{0, 0}, {inf, 1}},
+        {{-inf, 0}, {1, 1}},
+    };
+    SpatialGrid small(1), large(1);
+    for (const auto &candidate : candidates) {
+        CAPTURE(candidate.min.x);
+        CAPTURE(candidate.min.y);
+        CAPTURE(candidate.max.x);
+        CAPTURE(candidate.max.y);
+        small.rebuild(few);
+        large.rebuild(many);
+        auto with_few = few, with_many = many;
+        with_few.push_back(candidate);
+        with_many.push_back(candidate);
+        bool small_threw = false, large_threw = false;
+        try {
+            small.rebuild(with_few);
+        } catch (const std::invalid_argument &) {
+            small_threw = true;
+        }
+        try {
+            large.rebuild(with_many);
+        } catch (const std::invalid_argument &) {
+            large_threw = true;
+        }
+        CHECK(small_threw == large_threw);
+        const Aabb area{{-50, -50}, {50, 50}};
+        std::vector<std::size_t> expected;
+        const auto &kept = small_threw ? few : with_few;
+        for (std::size_t j = 0; j < kept.size(); ++j)
+            if (kept[j].overlaps(area))
+                expected.push_back(j);
+        CHECK(small.query(area) == expected);
+    }
+}
+
+TEST_CASE("a spatial grid of few boxes finds nothing outside them") {
+    // Without cells it has no extent to clip a query to, and tests its boxes against any area.
+    SpatialGrid grid(2);
+    grid.rebuild(std::vector<Aabb>{{{-3, -3}, {-1, -1}}, {{4, 4}, {6, 6}}});
+    CHECK(grid.query({{100, 100}, {101, 101}}).empty());
+    CHECK(grid.query({{-5e4f, 7}, {5e4f, 7.5f}}).empty());
+    CHECK(grid.query({{-1, -1}, {4, 4}}) == std::vector<std::size_t>{0, 1});
+    CHECK(grid.query({{-0.5f, -0.5f}, {3.5f, 3.5f}}).empty());
+    CHECK_THROWS_AS(grid.query({{0, 0}, {200000, 0.5f}}), std::invalid_argument);
+}
+
 TEST_CASE("a spatial query is checked against its limits on whole cells") {
     // At most 100,000 cells per area and cell coordinates within ±10^9.
     SpatialGrid grid(1);

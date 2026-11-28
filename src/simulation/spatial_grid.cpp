@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <kinetra/simulation/spatial_grid.h>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -68,11 +69,48 @@ SpatialGrid::CellRange SpatialGrid::cells(Aabb a) const {
     return {int(x0), int(y0), int(x1), int(y1)};
 }
 
+bool SpatialGrid::clearly_within_limits(Aabb a) const {
+    if (!finite(a.min) || !finite(a.max) || a.min.x > a.max.x || a.min.y > a.max.y)
+        return false;
+    // The products cells() floors. Flooring lowers a value by less than one, so with a margin
+    // of two cells cells() takes its fast path and accepts the box, without a floor.
+    const double x0 = double(a.min.x) * inverse_cell_size_;
+    const double y0 = double(a.min.y) * inverse_cell_size_;
+    const double x1 = double(a.max.x) * inverse_cell_size_;
+    const double y1 = double(a.max.y) * inverse_cell_size_;
+    return std::min(x0, y0) > 2 - max_cell_coordinate && std::max(x1, y1) < max_cell_coordinate - 2 &&
+           (x1 - x0 + 4) * (y1 - y0 + 4) <= max_cells_per_box;
+}
+
 std::uint64_t SpatialGrid::key(int x, int y) {
     return (std::uint64_t(std::uint32_t(x)) << 32) | std::uint32_t(y);
 }
 
 void SpatialGrid::rebuild(std::span<const Aabb> bounds) {
+    // A grid of a few boxes keeps no cells: every query tests each box. It only checks that
+    // cells() would accept every box, so it rejects the same boxes, without their cells, which
+    // cost more than the rest of a rebuild. With no extent to clip to, a query tests the boxes
+    // even where it lies outside their cells, and finds none there: an overlapping box shares
+    // a cell with the query.
+    if (bounds.size() <= scan_max_boxes) {
+        for (const auto &b : bounds)
+            if (!clearly_within_limits(b))
+                cells(b);
+        try {
+            bounds_.assign(bounds.begin(), bounds.end());
+        } catch (...) {
+            bounds_.clear();
+            ranges_.clear();
+            extent_ = {0, 0, -1, -1};
+            storage_ = Storage::none;
+            throw;
+        }
+        ranges_.clear();
+        extent_ = {std::numeric_limits<int>::min(), std::numeric_limits<int>::min(),
+                   std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
+        storage_ = Storage::none;
+        return;
+    }
     // Validate every box before the index changes, so a throw leaves it intact. The ranges
     // go into the spare buffer, whose storage is kept across rebuilds.
     auto &ranges = spare_ranges_;
@@ -97,13 +135,10 @@ void SpatialGrid::rebuild(std::span<const Aabb> bounds) {
         extent_ = extent;
         const std::int64_t width = std::int64_t(extent.max_x) - extent.min_x + 1;
         const std::int64_t height = std::int64_t(extent.max_y) - extent.min_y + 1;
-        // No cells for a few boxes, which every query tests one by one; otherwise a dense
-        // array of cells when the occupied area is small next to the entries, so its memory
-        // stays proportional to the boxes, and a hash map of cells when it is not.
-        if (ranges_.size() <= scan_max_boxes) {
-            storage_ = Storage::none;
-        } else if (width * height <= dense_cells_per_entry * entries + dense_extra_cells &&
-                   width * height <= max_dense_cells) {
+        // A dense array of cells when the occupied area is small next to the entries, so its
+        // memory stays proportional to the boxes, and a hash map of cells when it is not.
+        if (width * height <= dense_cells_per_entry * entries + dense_extra_cells &&
+            width * height <= max_dense_cells) {
             storage_ = Storage::dense;
             index_dense(int(width), std::size_t(width * height), std::size_t(entries));
         } else {
@@ -180,7 +215,7 @@ void SpatialGrid::query(Aabb area, std::vector<std::size_t> &result) const {
     // Only cells that hold boxes can contribute.
     const int x0 = std::max(q.min_x, extent_.min_x), x1 = std::min(q.max_x, extent_.max_x);
     const int y0 = std::max(q.min_y, extent_.min_y), y1 = std::min(q.max_y, extent_.max_y);
-    if (ranges_.empty() || x0 > x1 || y0 > y1)
+    if (bounds_.empty() || x0 > x1 || y0 > y1)
         return;
     // Over few boxes, testing each in index order is cheaper than visiting the query's
     // cells, finding each box in the first of them and sorting, and gives the same indices.
