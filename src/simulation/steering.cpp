@@ -49,9 +49,10 @@ const Body &body_of(const ValidBody &body) {
     return body.body();
 }
 
-/// steer() after the agent's validation; validates each obstacle when `Validate`.
+/// steer_forces() after the agent's validation; validates each obstacle when `Validate`.
 template <bool Validate, class Obstacle>
-Vec2 steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles, const Steering &s) {
+SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
+                            const Steering &s) {
     for (float v : {s.max_speed, s.max_acceleration, s.response_time, s.slow_radius, s.stop_radius,
                     s.lookahead, s.clearance, s.separation_radius, s.separation_weight})
         if (!std::isfinite(v) || v < 0)
@@ -63,7 +64,8 @@ Vec2 steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obsta
     const float speed =
         s.max_speed * std::clamp((distance - s.stop_radius) / (s.slow_radius - s.stop_radius), 0.f, 1.f);
     const Vec2 desired = normalized(offset) * speed;
-    Vec2 acceleration = limited((desired - a.velocity) / s.response_time, s.max_acceleration);
+    SteerForces forces;
+    forces.seek = limited((desired - a.velocity) / s.response_time, s.max_acceleration);
     Vec2 separation{};
     for (const auto &entry : obstacles) {
         const Body &neighbor = body_of(entry);
@@ -74,11 +76,11 @@ Vec2 steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obsta
         if (gap > 0 && gap < s.separation_radius)
             separation += normalized(away) * (1 - gap / s.separation_radius);
     }
-    acceleration =
-        limited(acceleration + separation * (s.max_acceleration * s.separation_weight), s.max_acceleration);
+    forces.separation = separation * (s.max_acceleration * s.separation_weight);
+    forces.acceleration = limited(forces.seek + forces.separation, s.max_acceleration);
     const Vec2 travel = length(a.velocity) > 0.2f ? a.velocity : desired;
     if (length(travel) < 0.00001f)
-        return acceleration;
+        return forces;
     const float agent_radius = bounding_radius(a);
     float nearest = std::numeric_limits<float>::max();
     Vec2 avoidance_normal{};
@@ -111,19 +113,29 @@ Vec2 steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obsta
             tangent = -tangent;
         // Give avoidance priority over arrival so a direct goal cannot cancel it.
         const Vec2 avoid_velocity = normalized(avoidance_normal * 0.8f + tangent) * s.max_speed;
-        acceleration = limited((avoid_velocity - a.velocity) / s.response_time, s.max_acceleration);
+        forces.avoidance = limited((avoid_velocity - a.velocity) / s.response_time, s.max_acceleration);
+        forces.acceleration = forces.avoidance;
     }
-    return acceleration;
+    return forces;
 }
 
 } // namespace
 
 Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
+    return steer_forces(a, target, obstacles, s).acceleration;
+}
+
+Vec2 steer(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles, const Steering &s) {
+    return steer_validated<false>(a.body(), target, obstacles, s).acceleration;
+}
+
+SteerForces steer_forces(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
     validate(a);
     return steer_validated<true>(a, target, obstacles, s);
 }
 
-Vec2 steer(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles, const Steering &s) {
+SteerForces steer_forces(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles,
+                         const Steering &s) {
     return steer_validated<false>(a.body(), target, obstacles, s);
 }
 
