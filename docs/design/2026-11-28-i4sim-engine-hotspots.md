@@ -75,7 +75,7 @@ Lab: `labs/i4sim/src/simulation/motion_step.cpp`, the `external/Kinetra` pointer
 | Steering and its invalid input unchanged | `kinetra_tests`, `kinetra_navigation_tests` | Targeted |
 | Whole runs unchanged | `kinetra_i4sim --output` on `test-environment`, `1680x960+`, `3840x2400`, `4320x2400` (200,000 ticks) and `8640x4800` (30,000 ticks), seeds 42 and 7, against `main` after every step: `summary.json` byte-identical | Targeted |
 | The benchmark's results unchanged, contacts included | `kinetra_i4sim_motion_benchmark --ticks 50000` in ten modes against `main`: every column but `elapsed_ms` and `ticks_per_second` equal | Targeted |
-| Demo, Dotio and i4sim goldens unchanged | Lab's `ctest` | Full |
+| Demo, Dotio and i4sim goldens unchanged; Demo's speed, which shares the grid and `steer()` | Lab's `ctest`; Demo's dense-crowd soak timed against `main` | Full |
 | The speed | `kinetra_i4sim --ticks 1000000 --seed 42` on `test-environment` and `3840x2400`, `--ticks 200000` on `8640x4800`, `main` and the branch interleaved, the median of three | Targeted |
 
 ## Review
@@ -95,7 +95,8 @@ On 2026-11-28, cloud machine with four cores, GCC 13.3, `release` preset unless 
 
 - After every step: the ten summaries byte-identical to `main`'s.
 - `kinetra_i4sim_motion_benchmark --ticks 50000`, `main` and the branch, in ten modes: default; `--predictive-passing`; `--recovery`; `--profile reciprocal` with parking, junction and corridor traffic; `--profile rvo`; `--profile original`; `--make-way --departure-check --right-of-way`; `--no-safety-stop`, also with `--profile reciprocal` and `--profile original`, which have contacts (`8640x4800`: 384 and 726). Every column but the times equal.
-- Kinetra `ctest --preset headless`: 324 of 324. Lab `ctest --preset release -LE graphics`: 415 of 415.
+- Kinetra `ctest --preset headless`: 324 of 324. Lab `ctest --preset release -LE graphics`: 415 of 415. Lab `ctest --preset dev -LE soak -R '^kinetra_(i4sim|demo|dotio|lab)'` after building the logic tests: 363 of 370; the other seven run the `kinetra_demo` and `kinetra_dotio` executables and the Dotio benchmark, which that build left out, and passed in the `release` run.
+- Demo, which uses `World`'s grid, its own neighbor grid and `steer()`: its three dense-crowd soak cases (`kinetra_demo_crowd_tests -tc='a dense crowd*'`), `main` and the branch interleaved, three runs each: 31.5 s and 31.8 s, medians, unchanged within the machine's variation.
 - New tests: *a spatial grid gives the same indices over few boxes and over many* fails 3 of 409 assertions with a scan that skips index 0; *a spatial query is checked against its limits on whole cells* fails with the limit check removed. *A spatial grid finds boxes that touch on a cell edge* passes with a mutant that takes the low corners by division, see *Review*.
 - Per step, interleaved with the step before, medians of five or seven runs of 300,000 ticks (the machine's rate varied by up to 10% between runs): `3840x2400` stall legs +9%, cells +4.5%, validation +4.9%, Lab's contacts +4.1%, box-by-box queries +3.0% (`test-environment` +7.8%, `8640x4800` at 20,000 ticks +6.2%); no cells for a few boxes −0.9% to +10.5% between floors and series, with 3.7% fewer instructions.
 - The speed, `main` and the branch interleaved, three runs each, medians: `test-environment` from 462,000 to 623,000 ticks per second (+35%), `3840x2400` from 156,000 to 191,000 (+23%), `8640x4800` at 200,000 ticks from 14,000 to 15,200 (+9%). Instructions on `3840x2400`: 3.65 to 2.98 billion in 40,000 ticks (−18%).
