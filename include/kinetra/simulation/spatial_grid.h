@@ -44,9 +44,12 @@ class SpatialGrid {
         return std::size_t(y - extent_.min_y) * std::size_t(width_) + std::size_t(x - extent_.min_x);
     }
     float cell_size_;
+    double inverse_cell_size_;
     std::vector<Aabb> bounds_;
     // Cells each stored box covers, and the cells all of them cover.
     std::vector<CellRange> ranges_;
+    // The ranges of the previous rebuild, kept for their storage.
+    std::vector<CellRange> spare_ranges_;
     CellRange extent_{0, 0, -1, -1};
     // Dense storage, when the covered area is small next to the number of entries: the boxes
     // of cell c are ids_[starts_[c]] up to ids_[starts_[c + 1]], ascending, for the cells of
