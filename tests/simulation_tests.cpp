@@ -796,6 +796,59 @@ TEST_CASE("a negative separation radius is rejected") {
     CHECK_THROWS_AS(steer(agent, agent.position, neighbor, settings), std::invalid_argument);
 }
 
+TEST_CASE("steer_forces names the part of steer() that decides its acceleration") {
+    // Seek alone, seek with separation, and avoidance that replaces both: the result equals
+    // steer() bit for bit, and each part is the one steer() applied.
+    Body agent = circle({0, 0}, 0.2f);
+    Steering settings;
+    settings.separation_radius = 2;
+    const auto same = [&](std::span<const Body> obstacles, Vec2 target) {
+        const auto forces = steer_forces(agent, target, obstacles, settings);
+        CHECK(forces.acceleration == steer(agent, target, obstacles, settings));
+        std::vector<ValidBody> valid;
+        for (const auto &body : obstacles)
+            valid.emplace_back(body);
+        const auto validated = steer_forces(ValidBody(agent), target, valid, settings);
+        CHECK(validated.acceleration == forces.acceleration);
+        CHECK(validated.seek == forces.seek);
+        CHECK(validated.separation == forces.separation);
+        CHECK(validated.avoidance == forces.avoidance);
+        return forces;
+    };
+    const auto seeking = same({}, {10, 0});
+    CHECK(seeking.seek.x > 0);
+    CHECK(seeking.separation == Vec2{});
+    CHECK(seeking.avoidance == Vec2{});
+    CHECK(seeking.acceleration == seeking.seek);
+
+    // A neighbor behind and to the side, outside the swept path: separation pushes away.
+    const std::array<Body, 1> beside{circle({-0.5f, 1}, 0.2f)};
+    const auto separating = same(beside, {10, 0});
+    CHECK(separating.separation.y < 0);
+    CHECK(separating.avoidance == Vec2{});
+    CHECK(separating.acceleration ==
+          limited(separating.seek + separating.separation, settings.max_acceleration));
+
+    // An obstacle straight ahead: avoidance replaces the other two.
+    agent.velocity = {3, 0};
+    const std::array<Body, 1> ahead{box({2, 0}, {0.4f, 1}, 0.3f)};
+    settings.separation_radius = 0;
+    const auto avoiding = same(ahead, {10, 0});
+    CHECK(avoiding.avoidance != Vec2{});
+    CHECK(avoiding.acceleration == avoiding.avoidance);
+    CHECK(avoiding.seek.x > 0);
+}
+
+TEST_CASE("steer_forces rejects what steer rejects") {
+    const Body agent = circle({0, 0}, 0.2f);
+    Steering settings;
+    settings.separation_radius = -1;
+    CHECK_THROWS_AS(steer_forces(agent, {1, 0}, {}, settings), std::invalid_argument);
+    Body broken = agent;
+    broken.radius = -1;
+    CHECK_THROWS_AS(steer_forces(broken, {1, 0}, {}, Steering{}), std::invalid_argument);
+}
+
 TEST_CASE("the fixed clock ticks independently of the rendering frequency") {
     FixedClock a(0.01, 16), b(0.01, 16);
     int ticks_a = 0, ticks_b = 0;
