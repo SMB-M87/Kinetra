@@ -472,6 +472,29 @@ TEST_CASE("a spatial grid finds boxes that touch on a cell edge") {
     }
 }
 
+TEST_CASE("a spatial grid gives the same indices over few boxes and over many") {
+    // A query whose cells could hold most boxes tests every box instead of visiting the
+    // cells. Over 3 and over 400 boxes, small, large and empty areas take either way.
+    const auto many = random_boxes();
+    const std::vector<Aabb> few(many.begin(), many.begin() + 3);
+    for (const auto *boxes : {&few, &many}) {
+        CAPTURE(boxes->size());
+        SpatialGrid grid(3);
+        grid.rebuild(*boxes);
+        auto areas = *boxes;
+        areas.push_back({{-300, -300}, {300, 300}});
+        areas.push_back({{-10, -10}, {10, 10}});
+        areas.push_back({{500, 500}, {501, 501}});
+        for (const auto &area : areas) {
+            std::vector<std::size_t> expected;
+            for (std::size_t j = 0; j < boxes->size(); ++j)
+                if ((*boxes)[j].overlaps(area))
+                    expected.push_back(j);
+            CHECK(grid.query(area) == expected);
+        }
+    }
+}
+
 TEST_CASE("a spatial query is checked against its limits on whole cells") {
     // At most 100,000 cells per area and cell coordinates within ±10^9.
     SpatialGrid grid(1);

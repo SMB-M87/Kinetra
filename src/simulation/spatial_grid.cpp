@@ -16,6 +16,8 @@ constexpr std::int64_t dense_extra_cells = 1024;
 // Limits of one box or query: its cell coordinates and the cells it spans.
 constexpr double max_cell_coordinate = 1000000000;
 constexpr double max_cells_per_box = 100000;
+// A query over cells that could hold most boxes tests every box instead; see query().
+constexpr std::int64_t scan_boxes_per_cell = 4;
 } // namespace
 
 SpatialGrid::SpatialGrid(float size) : cell_size_(size), inverse_cell_size_(1 / double(size)) {
@@ -159,6 +161,15 @@ void SpatialGrid::query(Aabb area, std::vector<std::size_t> &result) const {
     const int y0 = std::max(q.min_y, extent_.min_y), y1 = std::min(q.max_y, extent_.max_y);
     if (ranges_.empty() || x0 > x1 || y0 > y1)
         return;
+    // Over few boxes, testing each in index order is cheaper than visiting the query's
+    // cells, finding each box in the first of them and sorting, and gives the same indices.
+    const std::int64_t query_cells = (std::int64_t(x1) - x0 + 1) * (std::int64_t(y1) - y0 + 1);
+    if (std::int64_t(bounds_.size()) <= scan_boxes_per_cell * query_cells) {
+        for (std::size_t id = 0; id < bounds_.size(); ++id)
+            if (bounds_[id].overlaps(area))
+                result.push_back(id);
+        return;
+    }
     // A box that spans several cells of the query is reported only from the first of them,
     // its lowest x and y in the query, so no result repeats.
     auto visit = [&](int x, int y, std::size_t id) {
