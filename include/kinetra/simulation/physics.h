@@ -140,9 +140,22 @@ class ValidBody {
     /// Sets the body's position, velocity and acceleration, keeping its other fields. Of these
     /// three validate() asks only that they be finite, so that is all this checks: it throws
     /// std::invalid_argument for a nonfinite component and leaves the body unchanged then.
-    void move_to(Vec2 position, Vec2 velocity, Vec2 acceleration);
+    void move_to(Vec2 position, Vec2 velocity, Vec2 acceleration) {
+        // Inline and without a branch per component, as a caller moves every body every step:
+        // a finite value times zero is a zero, and the sum of zeros is zero, while an infinite
+        // or NaN value times zero is NaN, which makes the sum NaN, unequal to zero.
+        const float zero = position.x * 0.f + position.y * 0.f + velocity.x * 0.f + velocity.y * 0.f +
+                           acceleration.x * 0.f + acceleration.y * 0.f;
+        if (!(zero == 0.f))
+            reject_motion();
+        body_.position = position;
+        body_.velocity = velocity;
+        body_.acceleration = acceleration;
+    }
 
   private:
+    /// Throws the std::invalid_argument of move_to().
+    [[noreturn]] static void reject_motion();
     Body body_;
 };
 

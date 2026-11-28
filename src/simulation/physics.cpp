@@ -328,14 +328,9 @@ void resolve(Body &a, Body &b, const Contact &c) {
 
 } // namespace
 
-void ValidBody::move_to(Vec2 position, Vec2 velocity, Vec2 acceleration) {
-    if (!all_finite(
-            std::array{position.x, position.y, velocity.x, velocity.y, acceleration.x, acceleration.y}))
-        throw std::invalid_argument(
-            "Invalid body: finite state, positive mass/dimensions and material values in [0,1] required");
-    body_.position = position;
-    body_.velocity = velocity;
-    body_.acceleration = acceleration;
+void ValidBody::reject_motion() {
+    throw std::invalid_argument(
+        "Invalid body: finite state, positive mass/dimensions and material values in [0,1] required");
 }
 
 void validate(const Body &b) {
