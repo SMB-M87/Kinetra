@@ -118,8 +118,9 @@ StallDiagnosis diagnose(std::span<const Leg> legs, std::span<const StallMover> m
 
 void validate(const StallObservation &settings, std::span<const StallMover> movers) {
     validate_settings(settings);
+    // The bodies are ValidBody values: validated when they were made or moved, so a step
+    // checks only what a mover adds to its body.
     for (const auto &mover : movers) {
-        kinetra::validate(mover.body);
         if (!std::isfinite(mover.target.x) || !std::isfinite(mover.target.y) ||
             !std::isfinite(mover.destination.x) || !std::isfinite(mover.destination.y))
             throw std::invalid_argument("Stall movers require a finite target and destination");
@@ -207,12 +208,12 @@ std::vector<StallEvent> StallDetector::observe(std::span<const StallMover> mover
             // step anchors it at the mover, whatever its goal.
             track.started = watching;
             track.goal = mover.destination;
-            track.anchor = mover.body.position;
+            track.anchor = mover.body.body().position;
         }
         track.last_no_progress = mover.no_progress;
         if (!watching || track.episode)
             continue;
-        track.observe_position(mover.body.position, settings.excursion);
+        track.observe_position(mover.body.body().position, settings.excursion);
         if (++track.observations >= settings.threshold_steps) {
             if (legs.empty())
                 legs = legs_of(movers);
