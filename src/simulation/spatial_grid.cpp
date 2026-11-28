@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <kinetra/simulation/spatial_grid.h>
 #include <stdexcept>
 #include <utility>
@@ -20,6 +22,18 @@ constexpr double max_cells_per_box = 100000;
 // most `scan_max_boxes` keeps no cells at all; see query().
 constexpr std::int64_t scan_boxes_per_cell = 4;
 constexpr std::size_t scan_max_boxes = 32;
+
+/// std::floor() of `value`. A grid rebuilt every tick floors four coordinates of every box,
+/// and without SSE4.1 std::floor() takes a longer sequence than a conversion to an integer.
+/// Truncation toward zero and a step down for a negative fraction give the same integer; a
+/// value of 2^52 or more in magnitude, an infinity or NaN is returned as it is, as std::floor()
+/// returns it. Only the sign of a zero can differ, which no caller sees.
+double floor_of(double value) {
+    if (!(std::abs(value) < 0x1p52))
+        return value;
+    const double truncated = double(std::int64_t(value));
+    return truncated > value ? truncated - 1 : truncated;
+}
 } // namespace
 
 SpatialGrid::SpatialGrid(float size) : cell_size_(size), inverse_cell_size_(1 / double(size)) {
@@ -34,10 +48,10 @@ SpatialGrid::CellRange SpatialGrid::cells(Aabb a) const {
     // coordinate, so a stored box and a query that overlap still share a cell and every
     // query returns the same indices; only the cell of a coordinate next to a cell edge can
     // differ, by one, which no caller sees.
-    const double x0 = std::floor(double(a.min.x) * inverse_cell_size_);
-    const double y0 = std::floor(double(a.min.y) * inverse_cell_size_);
-    const double x1 = std::floor(double(a.max.x) * inverse_cell_size_);
-    const double y1 = std::floor(double(a.max.y) * inverse_cell_size_);
+    const double x0 = floor_of(double(a.min.x) * inverse_cell_size_);
+    const double y0 = floor_of(double(a.min.y) * inverse_cell_size_);
+    const double x1 = floor_of(double(a.max.x) * inverse_cell_size_);
+    const double y1 = floor_of(double(a.max.y) * inverse_cell_size_);
     // Bound index conversion and per-query work before integer conversion/allocation. The
     // limits apply to the cells of the division, as they always did: within one cell per
     // edge of a limit, those are computed for the check, so the same areas are rejected.
