@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/overlay_style.h>
+#include <kinetra/view/debug_arrow.h>
 #include <kinetra/view/debug_menu.h>
 #include <optional>
 #include <span>
@@ -309,22 +310,33 @@ inline void draw_debug_box(Runtime &runtime, Vec2 center, Vec2 half, float angle
                      2.f / runtime.camera.pixels_per_unit, color);
 }
 
+/// Draws `arrow` (debug_arrow.h): its shaft, then its head as two lines or a filled triangle.
+inline void draw_debug_arrow(Runtime &runtime, const DebugArrow &arrow, Color color) {
+    runtime.line(arrow.start, arrow.shaft_end, arrow.width, color);
+    if (arrow.filled_head) {
+        const Vec2 head[]{arrow.tip, arrow.left, arrow.right};
+        runtime.polygon(head, color);
+        return;
+    }
+    runtime.line(arrow.tip, arrow.right, arrow.width, color);
+    runtime.line(arrow.tip, arrow.left, arrow.width, color);
+}
+
 /// Debug widths and nonzero vectors remain legible across camera zoom levels.
 ///
-/// Draws `vector` as an arrow from `position`, at least 1.5 world units and 24 screen
-/// pixels long; a zero vector draws nothing.
+/// Draws `vector` as an arrow from `position` in the vector style (vector_arrow), at least 1.5
+/// world units and 24 screen pixels long; a zero vector draws nothing.
 inline void draw_debug_vector(Runtime &runtime, Vec2 position, Vec2 vector, Color color) {
-    const float magnitude = length(vector);
-    if (magnitude == 0)
-        return;
-    const Vec2 direction = vector / magnitude;
-    const float size = std::max({magnitude, 1.5f, 24.f / runtime.camera.pixels_per_unit});
-    const Vec2 end = position + direction * size;
-    const float head = 5.f / runtime.camera.pixels_per_unit;
-    const float width = 2.f / runtime.camera.pixels_per_unit;
-    runtime.line(position, end, width, color);
-    runtime.line(end, end - rotated(direction, 0.6f) * head, width, color);
-    runtime.line(end, end - rotated(direction, -0.6f) * head, width, color);
+    if (const auto arrow = debug_arrow(position, vector, runtime.camera.pixels_per_unit, vector_arrow))
+        draw_debug_arrow(runtime, *arrow, color);
+}
+
+/// Draws the force `vector` as an arrow from `position` in the force style (force_arrow): a
+/// thicker shaft and a filled head, at least 40 screen pixels long, so a force never looks
+/// like a velocity; a zero vector draws nothing.
+inline void draw_debug_force(Runtime &runtime, Vec2 position, Vec2 vector, Color color) {
+    if (const auto arrow = debug_arrow(position, vector, runtime.camera.pixels_per_unit, force_arrow))
+        draw_debug_arrow(runtime, *arrow, color);
 }
 
 /// Layout of the frame-time graph in logical screen pixels.

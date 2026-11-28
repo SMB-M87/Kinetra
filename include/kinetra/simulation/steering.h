@@ -37,6 +37,22 @@ Vec2 steer(const Body &agent, Vec2 target, std::span<const Body> obstacles, cons
 Vec2 steer(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obstacles,
            const Steering &settings = {});
 
+/// The parts of steer(), for diagnostics and debug drawing, in the order steer() applies them.
+struct SteerForces {
+    /// `seek`: arrival toward the target, capped at `max_acceleration`. `separation`: the push
+    /// away from neighbors within `separation_radius`, before the cap; zero without one.
+    /// `avoidance`: the acceleration that replaces seek and separation when an obstacle lies
+    /// ahead within `lookahead`; zero otherwise. `acceleration`: what steer() returns.
+    Vec2 seek{}, separation{}, avoidance{}, acceleration{};
+};
+/// steer() with its parts: `acceleration` equals steer() bit for bit, with the same
+/// exceptions. A caller that draws or inspects the parts calls this instead of steer().
+SteerForces steer_forces(const Body &agent, Vec2 target, std::span<const Body> obstacles,
+                         const Steering &settings = {});
+/// steer_forces() for bodies validated already, without validating them again.
+SteerForces steer_forces(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obstacles,
+                         const Steering &settings = {});
+
 } // namespace kinetra
 
 namespace kinetra {

@@ -277,6 +277,8 @@ receive bounded recovery, not a collision-free guarantee. `SteeringForces::borde
 reports the applied acceleration correction (at most twice the acceleration cap),
 not an unbounded inverse-square diagnostic force. Arrival can be disabled at intermediate waypoints. The caller supplies settings for its distance and time scales, including border recovery, arrival and prediction. Caller-owned integration and clock must use consistent units. Neighbor spans exclude the agent. Coincident bodies receive a finite separating force. Unsupported rotated/circular bodies and invalid settings throw.
 
+`steer_forces` returns the parts of `steer`, as `SteerForces`: `seek`, the arrival acceleration capped at `max_acceleration`; `separation`, the push from neighbors within `separation_radius` before the cap; `avoidance`, the acceleration toward the tangent of the nearest obstacle ahead within `lookahead`, which replaces the other two, or zero; and `acceleration`, which equals `steer` bit for bit, with the same exceptions.
+
 `tangent_steer` is experimental tangent/spring local steering translated from i4sim. It returns bounded acceleration with explicit speed, force and horizon; callers keep integration and boundary/contact handling. It is not a collision-free velocity solver.
 
 A passing target can feed any solver through a caller adapter. The solvers keep their own footprint models and diagnostics, so an application can combine overlap correction or border constraints with another controller. See [ADR 0011](../decisions/0011-weighted-navigation-and-priority-steering.md) and [weighted navigation tests](../../tests/weighted_navigation_tests.cpp).

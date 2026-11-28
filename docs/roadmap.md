@@ -31,12 +31,12 @@ Within each section the first item comes first. The order was proposed on 2026-1
 
 - **No default footer position in `MenuLayout`** · launcher · added 2026-11-27
   `MenuLayout::footer_center(float x = 150)` defaults to EXIT on a page without LAUNCHER; on a page with LAUNCHER, 150 is the gap between LAUNCHER and EXIT, so a caller that clicks EXIT through the default misses without an error. Drop the default and let callers take the place from `LaunchMenu::footer_x()`, which Kinetra-Lab's tour and tests already do. Found in the review of #70.
-- **Shared steering force diagnostics** · simulation, runtime, with Lab · added 2026-11-27
-  Identify which steering and avoidance solvers can expose the applied acceleration and its components so Lab can display them consistently. Keep optional diagnostics out of ordinary headless runs where possible. Share readable screen-space arrow geometry, including a visible arrowhead, across applications. If the force alone cannot explain a predicted encounter, evaluate whether diagnostics can expose the neighbor that contributed to it.
-  Next step: trace the existing force outputs, starting with `SteeringForces` and reciprocal avoidance, and compare them with the values currently drawn in each lab. See [steering API](../include/kinetra/simulation/steering.h) and [Lab's debug drawing follow-up](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#next).
 - **Measure and improve weighted route search** · navigation, with Lab · added 2026-11-27
   Separate route-search cost from the Lab's occupancy weights and local clearance policy. Compare expanded nodes, execution time and route availability on identical weighted and unweighted inputs. Consider a work budget if the measurements show it helps. Measure the effect on route validity and on contacts and blockages in Lab runs.
   Next step: profile i4sim's current route search on a long run and turn a representative costly search into a headless engine fixture. See [weighted grid API](../include/kinetra/simulation/weighted_grid.h) and [Lab's routing comparison](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#later).
+- **Show the neighbor behind a predicted encounter** · simulation, with Lab · added 2026-11-28
+  Steering's forces now reach every lab as arrows (`steer_forces`, `SteeringForces`, the force arrows of `debug_arrow.h`; [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-28-steering-force-arrows.md)), but a predictive or avoidance force does not say which neighbor caused it. Evaluate whether `steer_forces`, `priority_steer` and `avoid_collisions` can name that neighbor cheaply, for a line from the agent to it. `tangent_steer`, which no lab calls, still returns only its acceleration.
+  Next step: find where each solver picks its nearest encounter (`steer`'s nearest hit, `priority_steer`'s prediction loop) and what a returned index would cost a headless run.
 
 ## Ideas
 
