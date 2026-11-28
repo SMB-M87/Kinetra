@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <kinetra/simulation/physics.h>
 #include <limits>
 #include <stdexcept>
@@ -8,6 +10,18 @@ namespace kinetra {
 namespace {
 
 constexpr float contact_slop = 0.001f;
+
+/// Whether every value is finite, as std::isfinite() decides for each, without a branch per
+/// value, so the compiler can test several at once. A value is finite when its magnitude bits
+/// lie below those of infinity. Their difference then has its top bit set, and the bitwise and
+/// of the differences has it exactly when every value is finite.
+template <std::size_t N> bool all_finite(const std::array<float, N> &values) {
+    constexpr std::uint32_t magnitude = 0x7fffffffu, infinity = 0x7f800000u, top = 0x80000000u;
+    std::uint32_t below_infinity = top;
+    for (const float value : values)
+        below_infinity &= (std::bit_cast<std::uint32_t>(value) & magnitude) - infinity;
+    return (below_infinity & top) != 0;
+}
 
 float inner_radius(const Body &body) {
     if (body.shape == Shape::circle)
@@ -315,13 +329,24 @@ void resolve(Body &a, Body &b, const Contact &c) {
 } // namespace
 
 void validate(const Body &b) {
-    if ((b.shape != Shape::circle && b.shape != Shape::box && b.shape != Shape::polygon) ||
-        (b.motion != Motion::fixed && b.motion != Motion::controlled && b.motion != Motion::dynamic) ||
-        !finite(b.position) || !finite(b.velocity) || !finite(b.acceleration) || !finite(b.half_extents) ||
-        !std::isfinite(b.angle) || !std::isfinite(b.angular_velocity) || !std::isfinite(b.mass) ||
-        !std::isfinite(b.radius) || !std::isfinite(b.restitution) || !std::isfinite(b.friction) ||
-        b.mass < 0.0001f || b.radius < 0.0001f || b.half_extents.x < 0.0001f || b.half_extents.y < 0.0001f ||
-        b.restitution < 0 || b.restitution > 1 || b.friction < 0 || b.friction > 1)
+    // Steering, contacts and stall detection validate every body they read, several times a
+    // step. So the fields are tested together, without a branch per field: first that every
+    // value is finite, then each bound as a comparison of a value with its lower limit, where
+    // `-restitution < -1` is `restitution > 1`. Once every value is finite, each comparison
+    // decides as it did; with a nonfinite value the body is rejected whatever they give.
+    const std::array bounded{b.mass,        b.radius,   b.half_extents.x, b.half_extents.y,
+                             b.restitution, b.friction, -b.restitution,   -b.friction};
+    constexpr std::array<float, 8> lower{0.0001f, 0.0001f, 0.0001f, 0.0001f, 0, 0, -1, -1};
+    bool out_of_range = false;
+    for (std::size_t i = 0; i < bounded.size(); ++i)
+        out_of_range |= bounded[i] < lower[i];
+    const bool invalid =
+        !all_finite(std::array{b.position.x, b.position.y, b.velocity.x, b.velocity.y, b.acceleration.x,
+                               b.acceleration.y, b.half_extents.x, b.half_extents.y, b.radius, b.angle,
+                               b.angular_velocity, b.mass, b.restitution, b.friction}) |
+        out_of_range | (unsigned(b.shape) > unsigned(Shape::polygon)) |
+        (unsigned(b.motion) > unsigned(Motion::dynamic));
+    if (invalid)
         throw std::invalid_argument(
             "Invalid body: finite state, positive mass/dimensions and material values in [0,1] required");
     if (b.shape == Shape::polygon) {

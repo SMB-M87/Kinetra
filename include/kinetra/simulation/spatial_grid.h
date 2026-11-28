@@ -37,6 +37,7 @@ class SpatialGrid {
         int min_x, min_y, max_x, max_y;
     };
     CellRange cells(Aabb area) const;
+    bool clearly_within_limits(Aabb area) const;
     void index_dense(int width, std::size_t cell_count, std::size_t entries);
     void index_sparse();
     static std::uint64_t key(int x, int y);
@@ -46,7 +47,8 @@ class SpatialGrid {
     float cell_size_;
     double inverse_cell_size_;
     std::vector<Aabb> bounds_;
-    // Cells each stored box covers, and the cells all of them cover.
+    // Cells each stored box covers, and the cells all of them cover; neither is kept for a
+    // grid without cells, whose extent is then unbounded.
     std::vector<CellRange> ranges_;
     // The ranges of the previous rebuild, kept for their storage.
     std::vector<CellRange> spare_ranges_;

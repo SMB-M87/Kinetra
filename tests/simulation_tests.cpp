@@ -498,6 +498,76 @@ TEST_CASE("a spatial grid gives the same indices over few boxes and over many") 
     }
 }
 
+TEST_CASE("a spatial grid of few boxes rejects the boxes a grid of many rejects") {
+    // A grid of at most 32 boxes checks a box against the limits of cells() without computing
+    // its cells, and lets cells() decide near a limit. Boxes on either side of each limit,
+    // within one cell of it, are rejected by both grids alike, and leave the index as it was.
+    const auto many = random_boxes();
+    const std::vector<Aabb> few(many.begin(), many.begin() + 3);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::vector<Aabb> candidates{
+        {{0, 0}, {99999.5f, 0.5f}},
+        {{0, 0}, {100000, 0.5f}},
+        {{0, 0}, {315.5f, 315.5f}},
+        {{0, 0}, {316.5f, 316.5f}},
+        {{-0.5f, -0.5f}, {315, 315}},
+        {{1e9f, -1e9f}, {1e9f, -1e9f}},
+        {{999999872, 0}, {999999872, 0}},
+        {{1.00000006e9f, 0}, {1.00000006e9f, 0}},
+        {{0, -1.00000006e9f}, {0, -1.00000006e9f}},
+        {{-999999872, -999999872}, {-999999872, -999999872}},
+        {{-0.f, -0.f}, {0, 0}},
+        {{-2.5f, -1}, {-1, -0.f}},
+        {{1, 0}, {0, 1}},
+        {{nan, 0}, {1, 1}},
+        {{0, 0}, {inf, 1}},
+        {{-inf, 0}, {1, 1}},
+    };
+    SpatialGrid small(1), large(1);
+    for (const auto &candidate : candidates) {
+        CAPTURE(candidate.min.x);
+        CAPTURE(candidate.min.y);
+        CAPTURE(candidate.max.x);
+        CAPTURE(candidate.max.y);
+        small.rebuild(few);
+        large.rebuild(many);
+        auto with_few = few, with_many = many;
+        with_few.push_back(candidate);
+        with_many.push_back(candidate);
+        bool small_threw = false, large_threw = false;
+        try {
+            small.rebuild(with_few);
+        } catch (const std::invalid_argument &) {
+            small_threw = true;
+        }
+        try {
+            large.rebuild(with_many);
+        } catch (const std::invalid_argument &) {
+            large_threw = true;
+        }
+        CHECK(small_threw == large_threw);
+        const Aabb area{{-50, -50}, {50, 50}};
+        std::vector<std::size_t> expected;
+        const auto &kept = small_threw ? few : with_few;
+        for (std::size_t j = 0; j < kept.size(); ++j)
+            if (kept[j].overlaps(area))
+                expected.push_back(j);
+        CHECK(small.query(area) == expected);
+    }
+}
+
+TEST_CASE("a spatial grid of few boxes finds nothing outside them") {
+    // Without cells it has no extent to clip a query to, and tests its boxes against any area.
+    SpatialGrid grid(2);
+    grid.rebuild(std::vector<Aabb>{{{-3, -3}, {-1, -1}}, {{4, 4}, {6, 6}}});
+    CHECK(grid.query({{100, 100}, {101, 101}}).empty());
+    CHECK(grid.query({{-5e4f, 7}, {5e4f, 7.5f}}).empty());
+    CHECK(grid.query({{-1, -1}, {4, 4}}) == std::vector<std::size_t>{0, 1});
+    CHECK(grid.query({{-0.5f, -0.5f}, {3.5f, 3.5f}}).empty());
+    CHECK_THROWS_AS(grid.query({{0, 0}, {200000, 0.5f}}), std::invalid_argument);
+}
+
 TEST_CASE("a spatial query is checked against its limits on whole cells") {
     // At most 100,000 cells per area and cell coordinates within ±10^9.
     SpatialGrid grid(1);
@@ -845,6 +915,75 @@ TEST_CASE("invalid bodies are rejected when added to a world") {
     b = Body{};
     b.position.x = std::numeric_limits<float>::quiet_NaN();
     CHECK_THROWS_AS(world.add(b), std::invalid_argument);
+}
+
+TEST_CASE("bodies are rejected exactly as by a check of each field in turn") {
+    // validate() tests the fields together, without a branch per field; it must accept and
+    // reject the bodies that a check of each field in turn accepts and rejects.
+    auto checked_in_turn = [](const Body &b) {
+        return (b.shape == Shape::circle || b.shape == Shape::box || b.shape == Shape::polygon) &&
+               (b.motion == Motion::fixed || b.motion == Motion::controlled || b.motion == Motion::dynamic) &&
+               finite(b.position) && finite(b.velocity) && finite(b.acceleration) && finite(b.half_extents) &&
+               std::isfinite(b.angle) && std::isfinite(b.angular_velocity) && std::isfinite(b.mass) &&
+               std::isfinite(b.radius) && std::isfinite(b.restitution) && std::isfinite(b.friction) &&
+               b.mass >= 0.0001f && b.radius >= 0.0001f && b.half_extents.x >= 0.0001f &&
+               b.half_extents.y >= 0.0001f && b.restitution >= 0 && b.restitution <= 1 && b.friction >= 0 &&
+               b.friction <= 1;
+    };
+    auto accepted = [](const Body &b) {
+        try {
+            validate(b);
+            return true;
+        } catch (const std::invalid_argument &) {
+            return false;
+        }
+    };
+    const float big = std::numeric_limits<float>::max();
+    const float tiny = std::numeric_limits<float>::denorm_min();
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const std::vector<float> values{0,       -0.f,
+                                    tiny,    -tiny,
+                                    0.0001f, std::nextafter(0.0001f, 0.f),
+                                    1,       std::nextafter(1.f, 2.f),
+                                    -1,      0.5f,
+                                    big,     -big,
+                                    inf,     -inf,
+                                    nan,     -nan};
+    const std::vector<float Body::*> scalars{&Body::radius, &Body::angle,       &Body::angular_velocity,
+                                             &Body::mass,   &Body::restitution, &Body::friction};
+    const std::vector<Vec2 Body::*> vectors{&Body::position, &Body::velocity, &Body::acceleration,
+                                            &Body::half_extents};
+    int rejected = 0;
+    for (const float value : values) {
+        CAPTURE(value);
+        for (const auto field : scalars) {
+            Body b;
+            b.*field = value;
+            CHECK(accepted(b) == checked_in_turn(b));
+            rejected += !checked_in_turn(b);
+        }
+        for (const auto field : vectors)
+            for (const bool y : {false, true}) {
+                Body b;
+                (y ? (b.*field).y : (b.*field).x) = value;
+                CHECK(accepted(b) == checked_in_turn(b));
+                rejected += !checked_in_turn(b);
+            }
+    }
+    CHECK(rejected > 50);
+    for (const int shape : {-1, 0, 1, 2, 3}) {
+        Body b;
+        b.shape = Shape(shape);
+        if (b.shape == Shape::polygon)
+            b = regular_polygon(5, 1);
+        CHECK(accepted(b) == checked_in_turn(b));
+    }
+    for (const int motion : {-1, 0, 1, 2, 3}) {
+        Body b;
+        b.motion = Motion(motion);
+        CHECK(accepted(b) == checked_in_turn(b));
+    }
 }
 
 TEST_CASE("a zero steering response time is rejected") {
