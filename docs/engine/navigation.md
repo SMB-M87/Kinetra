@@ -252,7 +252,8 @@ must also constrain the segment. The caller supplies a route whose leading
 waypoint is reachable and decides when to replan if the raster changes.
 
 `priority_steer` accepts axis-aligned boxes and axis-aligned border segments. It returns overlap, predictive and seek forces plus capped acceleration. Immediate
-overlap recovery precedes prediction and arrival. `constrain_borders` then limits
+overlap recovery precedes prediction and arrival; `overlap_recovery` returns that
+recovery force alone, for a caller that steers by other means. `constrain_borders` then limits
 normal velocity toward expanded wall segments while preserving feasible tangential
 steering and braking. This function can also constrain another steering profile.
 It assumes one semi-implicit integration step per call. Its stopping bound includes
