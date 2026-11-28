@@ -447,6 +447,68 @@ TEST_CASE("one spatial grid switches between its dense and hashed cells") {
     CHECK(matches(compact));
 }
 
+TEST_CASE("a spatial grid finds boxes that touch on a cell edge") {
+    // Cells come from a product with the reciprocal of the cell size, which can put a
+    // coordinate on a cell edge one cell lower than a division would. Boxes and points on the
+    // edges of cell sizes whose reciprocal is not exact must still meet every query that
+    // touches them.
+    for (const float size : {0.1f, 0.3f, 3.f, 7.7f}) {
+        CAPTURE(size);
+        std::vector<Aabb> boxes;
+        for (int k = -20; k <= 20; ++k) {
+            const float edge = float(k) * size;
+            boxes.push_back({{edge, edge}, {edge, edge}});
+            boxes.push_back({{edge - size, -edge}, {edge, -edge + size / 2}});
+        }
+        SpatialGrid grid(size);
+        grid.rebuild(boxes);
+        for (const auto &area : boxes) {
+            std::vector<std::size_t> expected;
+            for (std::size_t j = 0; j < boxes.size(); ++j)
+                if (boxes[j].overlaps(area))
+                    expected.push_back(j);
+            CHECK(grid.query(area) == expected);
+        }
+    }
+}
+
+TEST_CASE("a spatial grid gives the same indices over few boxes and over many") {
+    // A grid of at most 32 boxes keeps no cells, and a query whose cells could hold most boxes
+    // tests every box instead of visiting the cells. One grid rebuilt over 3, 32, 33 and 400
+    // boxes and back, with small, large and empty areas, takes every way.
+    const auto many = random_boxes();
+    const std::vector<Aabb> few(many.begin(), many.begin() + 3);
+    const std::vector<Aabb> most(many.begin(), many.begin() + 32);
+    const std::vector<Aabb> more(many.begin(), many.begin() + 33);
+    SpatialGrid grid(3);
+    for (const auto *boxes : {&few, &many, &most, &more, &few}) {
+        CAPTURE(boxes->size());
+        grid.rebuild(*boxes);
+        auto areas = *boxes;
+        areas.push_back({{-300, -300}, {300, 300}});
+        areas.push_back({{-10, -10}, {10, 10}});
+        areas.push_back({{500, 500}, {501, 501}});
+        for (const auto &area : areas) {
+            std::vector<std::size_t> expected;
+            for (std::size_t j = 0; j < boxes->size(); ++j)
+                if ((*boxes)[j].overlaps(area))
+                    expected.push_back(j);
+            CHECK(grid.query(area) == expected);
+        }
+    }
+}
+
+TEST_CASE("a spatial query is checked against its limits on whole cells") {
+    // At most 100,000 cells per area and cell coordinates within ±10^9.
+    SpatialGrid grid(1);
+    grid.rebuild(random_boxes());
+    CHECK_NOTHROW(grid.query({{0, 0}, {99999.5f, 0.5f}}));
+    CHECK_THROWS_AS(grid.query({{0, 0}, {100000, 0.5f}}), std::invalid_argument);
+    CHECK_NOTHROW(grid.query({{1e9f, -1e9f}, {1e9f, -1e9f}}));
+    CHECK_THROWS_AS(grid.query({{1.00000006e9f, 0}, {1.00000006e9f, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(grid.query({{0, -1.00000006e9f}, {0, -1.00000006e9f}}), std::invalid_argument);
+}
+
 TEST_CASE("a rejected spatial query leaves the caller's buffer unchanged") {
     SpatialGrid grid(1);
     grid.rebuild(random_boxes());

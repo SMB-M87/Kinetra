@@ -24,7 +24,8 @@ Within each section the first item comes first. The order was proposed on 2026-1
 
 - **Speed up shared simulation paths in long headless runs** · simulation, with Lab · added 2026-11-27
   Use reproducible Lab runs to find where the engine spends time in steering, collision checks and spatial queries. Reduce per-tick cost and verify that faster runs preserve the expected behavior. The engine already supplies the typed rate controls, frame pacing and tick budget used by windowed labs.
-  Next step: profile a million-tick i4sim run after Lab's surroundings optimization, isolate the busiest engine path and measure before and after with the same layout, seeds and settings. Use Demo or Dotio to check the impact where they use the same path. See [engine timing](engine/runtime.md#sessions-and-timing) and [Lab's performance roadmap](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#next).
+  On 2026-11-28 the stall detector's legs, `SpatialGrid`'s cells and small grids, and repeated steering validation made a million i4sim ticks 23–35% faster, every result unchanged ([design](design/2026-11-28-i4sim-engine-hotspots.md)).
+  Next step: the remaining validation, about 10% on `3840x2400`, mostly of the same bodies by steering and the stall detector in one tick, which a validated span of bodies would remove (an API change), and `SpatialGrid::query` and `cells` (9% and 8%) ([open points](design/2026-11-28-i4sim-engine-hotspots.md#open-points)). Use Demo or Dotio to check the impact where they use the same path. See [engine timing](engine/runtime.md#sessions-and-timing) and [Lab's performance roadmap](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#next).
 
 ## Later
 

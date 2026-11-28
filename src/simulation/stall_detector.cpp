@@ -182,7 +182,9 @@ void StallDetector::Track::observe_position(Vec2 position, float excursion) {
 std::vector<StallEvent> StallDetector::observe(std::span<const StallMover> movers,
                                                const StallObservation &settings, std::uint64_t now) {
     validate(settings, movers);
-    const auto legs = legs_of(movers);
+    // Only a new episode reads the legs. Computing every mover's footprint is most of the
+    // cost of a step, and almost every step starts no episode, so they wait until one does.
+    std::vector<Leg> legs;
     std::vector<StallEvent> events;
     // Movers beyond the span are gone: their episodes end, and an index that comes back
     // starts afresh.
@@ -212,6 +214,8 @@ std::vector<StallEvent> StallDetector::observe(std::span<const StallMover> mover
             continue;
         track.observe_position(mover.body.position, settings.excursion);
         if (++track.observations >= settings.threshold_steps) {
+            if (legs.empty())
+                legs = legs_of(movers);
             track.episode = diagnose(legs, movers, i, track.reversals, settings, now);
             events.push_back({StallEvent::Kind::started, i, *track.episode});
         }

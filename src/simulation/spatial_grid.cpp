@@ -13,9 +13,16 @@ constexpr std::int64_t max_dense_cells = std::int64_t(1) << 22;
 // a few hundred boxes over a compact area always qualifies.
 constexpr std::int64_t dense_cells_per_entry = 4;
 constexpr std::int64_t dense_extra_cells = 1024;
+// Limits of one box or query: its cell coordinates and the cells it spans.
+constexpr double max_cell_coordinate = 1000000000;
+constexpr double max_cells_per_box = 100000;
+// A query over cells that could hold most boxes tests every box instead, and a grid of at
+// most `scan_max_boxes` keeps no cells at all; see query().
+constexpr std::int64_t scan_boxes_per_cell = 4;
+constexpr std::size_t scan_max_boxes = 32;
 } // namespace
 
-SpatialGrid::SpatialGrid(float size) : cell_size_(size) {
+SpatialGrid::SpatialGrid(float size) : cell_size_(size), inverse_cell_size_(1 / double(size)) {
     if (!std::isfinite(size) || size <= 0)
         throw std::invalid_argument("Grid cell size must be finite and positive");
 }
@@ -23,14 +30,27 @@ SpatialGrid::SpatialGrid(float size) : cell_size_(size) {
 SpatialGrid::CellRange SpatialGrid::cells(Aabb a) const {
     if (!finite(a.min) || !finite(a.max) || a.min.x > a.max.x || a.min.y > a.max.y)
         throw std::invalid_argument("Invalid spatial query bounds");
-    const double x0 = std::floor(double(a.min.x) / cell_size_);
-    const double y0 = std::floor(double(a.min.y) / cell_size_);
-    const double x1 = std::floor(double(a.max.x) / cell_size_);
-    const double y1 = std::floor(double(a.max.y) / cell_size_);
-    // Bound index conversion and per-query work before integer conversion/allocation.
-    if (std::min(x0, y0) < -1000000000 || std::max(x1, y1) > 1000000000 ||
-        (x1 - x0 + 1) * (y1 - y0 + 1) > 100000)
-        throw std::invalid_argument("Spatial bounds exceed grid limits");
+    // A product with the reciprocal instead of four divisions. Both are monotonic in the
+    // coordinate, so a stored box and a query that overlap still share a cell and every
+    // query returns the same indices; only the cell of a coordinate next to a cell edge can
+    // differ, by one, which no caller sees.
+    const double x0 = std::floor(double(a.min.x) * inverse_cell_size_);
+    const double y0 = std::floor(double(a.min.y) * inverse_cell_size_);
+    const double x1 = std::floor(double(a.max.x) * inverse_cell_size_);
+    const double y1 = std::floor(double(a.max.y) * inverse_cell_size_);
+    // Bound index conversion and per-query work before integer conversion/allocation. The
+    // limits apply to the cells of the division, as they always did: within one cell per
+    // edge of a limit, those are computed for the check, so the same areas are rejected.
+    if (std::min(x0, y0) - 1 < -max_cell_coordinate || std::max(x1, y1) + 1 > max_cell_coordinate ||
+        (x1 - x0 + 3) * (y1 - y0 + 3) > max_cells_per_box) {
+        const double dx0 = std::floor(double(a.min.x) / cell_size_);
+        const double dy0 = std::floor(double(a.min.y) / cell_size_);
+        const double dx1 = std::floor(double(a.max.x) / cell_size_);
+        const double dy1 = std::floor(double(a.max.y) / cell_size_);
+        if (std::min(dx0, dy0) < -max_cell_coordinate || std::max(dx1, dy1) > max_cell_coordinate ||
+            (dx1 - dx0 + 1) * (dy1 - dy0 + 1) > max_cells_per_box)
+            throw std::invalid_argument("Spatial bounds exceed grid limits");
+    }
     return {int(x0), int(y0), int(x1), int(y1)};
 }
 
@@ -39,8 +59,10 @@ std::uint64_t SpatialGrid::key(int x, int y) {
 }
 
 void SpatialGrid::rebuild(std::span<const Aabb> bounds) {
-    // Validate every box before the index changes, so a throw leaves it intact.
-    std::vector<CellRange> ranges;
+    // Validate every box before the index changes, so a throw leaves it intact. The ranges
+    // go into the spare buffer, whose storage is kept across rebuilds.
+    auto &ranges = spare_ranges_;
+    ranges.clear();
     ranges.reserve(bounds.size());
     std::int64_t entries = 0;
     CellRange extent{0, 0, -1, -1};
@@ -57,23 +79,28 @@ void SpatialGrid::rebuild(std::span<const Aabb> bounds) {
     // cell storage belongs to other boxes.
     try {
         bounds_.assign(bounds.begin(), bounds.end());
-        ranges_ = std::move(ranges);
+        std::swap(ranges_, ranges);
         extent_ = extent;
         const std::int64_t width = std::int64_t(extent.max_x) - extent.min_x + 1;
         const std::int64_t height = std::int64_t(extent.max_y) - extent.min_y + 1;
-        // A dense array of cells when the occupied area is small next to the entries, so its
-        // memory stays proportional to the boxes; a hash map of cells otherwise.
-        dense_ = !ranges_.empty() && width * height <= dense_cells_per_entry * entries + dense_extra_cells &&
-                 width * height <= max_dense_cells;
-        if (dense_)
+        // No cells for a few boxes, which every query tests one by one; otherwise a dense
+        // array of cells when the occupied area is small next to the entries, so its memory
+        // stays proportional to the boxes, and a hash map of cells when it is not.
+        if (ranges_.size() <= scan_max_boxes) {
+            storage_ = Storage::none;
+        } else if (width * height <= dense_cells_per_entry * entries + dense_extra_cells &&
+                   width * height <= max_dense_cells) {
+            storage_ = Storage::dense;
             index_dense(int(width), std::size_t(width * height), std::size_t(entries));
-        else
+        } else {
+            storage_ = Storage::hashed;
             index_sparse();
+        }
     } catch (...) {
         bounds_.clear();
         ranges_.clear();
         extent_ = {0, 0, -1, -1};
-        dense_ = false;
+        storage_ = Storage::none;
         starts_.clear();
         ids_.clear();
         buckets_.clear();
@@ -141,6 +168,15 @@ void SpatialGrid::query(Aabb area, std::vector<std::size_t> &result) const {
     const int y0 = std::max(q.min_y, extent_.min_y), y1 = std::min(q.max_y, extent_.max_y);
     if (ranges_.empty() || x0 > x1 || y0 > y1)
         return;
+    // Over few boxes, testing each in index order is cheaper than visiting the query's
+    // cells, finding each box in the first of them and sorting, and gives the same indices.
+    const std::int64_t query_cells = (std::int64_t(x1) - x0 + 1) * (std::int64_t(y1) - y0 + 1);
+    if (storage_ == Storage::none || std::int64_t(bounds_.size()) <= scan_boxes_per_cell * query_cells) {
+        for (std::size_t id = 0; id < bounds_.size(); ++id)
+            if (bounds_[id].overlaps(area))
+                result.push_back(id);
+        return;
+    }
     // A box that spans several cells of the query is reported only from the first of them,
     // its lowest x and y in the query, so no result repeats.
     auto visit = [&](int x, int y, std::size_t id) {
@@ -150,7 +186,7 @@ void SpatialGrid::query(Aabb area, std::vector<std::size_t> &result) const {
     };
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x) {
-            if (dense_) {
+            if (storage_ == Storage::dense) {
                 const auto c = cell_index(x, y);
                 for (auto k = starts_[c]; k < starts_[c + 1]; ++k)
                     visit(x, y, ids_[k]);

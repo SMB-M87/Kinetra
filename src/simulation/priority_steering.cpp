@@ -5,15 +5,11 @@
 #include <stdexcept>
 
 namespace kinetra {
-Vec2 constrain_borders(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
-                       const PrioritySteering &s) {
-    validate(a);
-    if (a.shape != Shape::box || a.angle != 0 || !finite(acceleration))
-        throw std::invalid_argument("Border steering requires an axis-aligned box and finite acceleration");
-    for (float v :
-         {s.max_speed, s.max_acceleration, s.border_distance, s.border_strength, s.border_lookahead})
-        if (!std::isfinite(v) || v <= 0)
-            throw std::invalid_argument("Border steering settings must be finite and positive");
+namespace {
+/// constrain_borders() for an agent, acceleration and settings it accepts: a valid
+/// unrotated box, a finite acceleration and positive settings. Throws only for borders.
+Vec2 constrain_valid(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
+                     const PrioritySteering &s) {
     acceleration = limited(acceleration, s.max_acceleration);
     Vec2 lower{-s.max_acceleration, -s.max_acceleration};
     Vec2 upper{s.max_acceleration, s.max_acceleration};
@@ -91,6 +87,25 @@ Vec2 constrain_borders(const Body &a, Vec2 acceleration, std::span<const Segment
     const float c = dot(required, required) - s.max_acceleration * s.max_acceleration;
     const float t = (-b + std::sqrt(std::max(0.f, b * b - dot(extra, extra) * c))) / dot(extra, extra);
     return required + extra * std::clamp(t, 0.f, 1.f);
+}
+
+void check_acceleration(Vec2 acceleration) {
+    if (!finite(acceleration))
+        throw std::invalid_argument("Border steering requires an axis-aligned box and finite acceleration");
+}
+} // namespace
+
+Vec2 constrain_borders(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
+                       const PrioritySteering &s) {
+    validate(a);
+    if (a.shape != Shape::box || a.angle != 0)
+        throw std::invalid_argument("Border steering requires an axis-aligned box and finite acceleration");
+    check_acceleration(acceleration);
+    for (float v :
+         {s.max_speed, s.max_acceleration, s.border_distance, s.border_strength, s.border_lookahead})
+        if (!std::isfinite(v) || v <= 0)
+            throw std::invalid_argument("Border steering settings must be finite and positive");
+    return constrain_valid(a, acceleration, borders, s);
 }
 
 SteeringForces priority_steer(const Body &a, Vec2 target, std::span<const Body> neighbors,
@@ -227,7 +242,9 @@ SteeringForces priority_steer(const Body &a, Vec2 target, std::span<const Body> 
                        : length(result.predictive) > 0 ? result.predictive
                                                        : result.seek;
     const Vec2 acceleration = limited(force, s.max_acceleration);
-    result.acceleration = constrain_borders(a, acceleration, borders, s);
+    // priority_steer() checked the agent and every setting constrain_borders() checks.
+    check_acceleration(acceleration);
+    result.acceleration = constrain_valid(a, acceleration, borders, s);
     result.border = result.acceleration - acceleration;
     return result;
 }

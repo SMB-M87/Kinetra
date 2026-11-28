@@ -74,8 +74,8 @@ Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const St
     const float agent_radius = bounding_radius(a);
     float nearest = std::numeric_limits<float>::max();
     Vec2 avoidance_normal{};
+    // The separation loop above validated every obstacle.
     for (const Body &obstacle : obstacles) {
-        validate(obstacle);
         const float radius = agent_radius + s.clearance;
         Vec2 extent = obstacle.shape == Shape::circle
                           ? Vec2{obstacle.radius + radius, obstacle.radius + radius}
