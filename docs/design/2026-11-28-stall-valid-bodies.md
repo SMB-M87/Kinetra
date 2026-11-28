@@ -76,7 +76,7 @@ Lab: `labs/i4sim/include/i4sim/simulation/detail/geometry.h`, `labs/i4sim/src/si
 
 On 2026-11-28, `headless` preset (Release, GCC 13.3), cloud machine with four cores, against Lab `a196b46` (hotspot 15) with Kinetra `222eacd`:
 
-- Kinetra: the library and its tests built with `KINETRA_WARNINGS` in Release, no warnings; `ctest` 331 of 331. The external consumer (`tests/consumer`, without graphics) builds and returns 0.
+- Kinetra: the library and its tests built with `KINETRA_WARNINGS` in Release, no warnings; `ctest` 331 of 331, and 335 of 335 after merging Kinetra `main` with Kinetra#87 (`bdce123`), on which Lab's checks below were run again: the summaries, every headless test and the `dev` build with the runtime. The external consumer (`tests/consumer`, without graphics) builds and returns 0.
 - Lab: the ten summaries (five floors, seeds 42 and 7) byte-identical to Lab `main`'s after every step; the motion benchmark in twelve modes equal to Lab `main`'s but the times, two of them with RIGHT OF WAY, whose movers take their bodies through `assign_valid()` too.
 - Lab: `ctest --preset dev -R '^kinetra_i4sim'` 208 of 208, the i4sim targets built in `dev`, where warnings in `labs/i4sim` are errors: no warnings; every headless target built and `ctest -LE soak` 359 of 359.
 - Instructions (millions), seed 42:
@@ -120,7 +120,7 @@ The next step of *Speed up shared simulation paths in long headless runs*: `Stal
 
 ### Verification
 
-See [Verification](#verification): Kinetra's 331 tests and the external consumer; in Lab the ten summaries byte-identical, the motion benchmark in twelve modes equal but the times, i4sim's 208 tests in `dev` without warnings and Lab's 359 headless tests; instructions and pinned-core rates against hotspot 15.
+See [Verification](#verification): Kinetra's 335 tests and the external consumer; in Lab the ten summaries byte-identical, the motion benchmark in twelve modes equal but the times, i4sim's 208 tests in `dev` without warnings and Lab's 359 headless tests; instructions and pinned-core rates against hotspot 15.
 
 ### Review notes
 
@@ -128,7 +128,7 @@ See [Review](#review).
 
 ### Dependencies and merge order
 
-Kinetra-Lab's pull request on `ccr-2631fa8a-j80gp9` records this branch's head and uses the new `StallMover`; this pull request merges first, with a merge commit, then Lab's, then the pointer-only pull request that `lab-pointer` opens.
+Kinetra-Lab#175 (`ccr-2631fa8a-j80gp9`) records this branch's head and uses the new `StallMover`; this pull request merges first, with a merge commit, then Lab's, then the pointer-only pull request that `lab-pointer` opens. Kinetra#87 (steering force diagnostics) merged before it by agreement, and this branch took Kinetra `main` after it.
 
 ### Follow-up
 
