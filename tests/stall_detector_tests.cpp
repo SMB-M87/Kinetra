@@ -515,6 +515,7 @@ TEST_CASE("progress, or movers that do not match it, throw before anything chang
         detector.observe(progress, tuning, 1,
                          []() -> std::span<const StallMover> { throw std::runtime_error("no movers"); }),
         std::runtime_error);
+    CHECK_THROWS_AS(detector.observe(progress, tuning, 1, StallMovers{}), std::invalid_argument);
 
     // Nothing changed: the next valid step completes both observations.
     const auto events = detector.observe(progress, tuning, 1, given(movers));

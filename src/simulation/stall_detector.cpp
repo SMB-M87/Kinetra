@@ -238,7 +238,9 @@ std::vector<StallEvent> StallDetector::observe(std::span<const StallProgress> pr
     if (!finite_values)
         throw std::invalid_argument("Stall progress requires a finite position and destination");
     if (!states)
-        throw std::invalid_argument("Stall movers require a valid state");
+        throw std::invalid_argument("Stall progress requires a valid state");
+    if (!movers)
+        throw std::invalid_argument("Stall progress requires a function for the movers in full");
     std::span<const StallMover> full;
     if (onset) {
         full = movers();
@@ -256,7 +258,8 @@ std::vector<StallEvent> StallDetector::observe(std::span<const StallMover> mover
         const auto &mover = movers[i];
         progress_[i] = {mover.body.body().position, mover.destination, mover.no_progress, mover.state};
     }
-    return observe(progress_, settings, now, [movers] { return movers; });
+    // The movers are at hand and valid: no search for an onset, and no check against them.
+    return advance(progress_, movers, settings, now);
 }
 
 std::vector<StallEvent> StallDetector::advance(std::span<const StallProgress> progress,
@@ -295,6 +298,10 @@ std::vector<StallEvent> StallDetector::advance(std::span<const StallProgress> pr
             continue;
         track.observe_position(mover.position, settings.excursion);
         if (++track.observations >= settings.threshold_steps) {
+            // observe() asked for the movers because Track::starts_episode() found this
+            // onset; a rule changed in one place and not the other would index past them.
+            if (movers.size() != progress.size())
+                throw std::logic_error("Stall detector started an episode its search did not find");
             if (legs.empty())
                 legs = legs_of(movers);
             track.episode = diagnose(legs, movers, i, track.reversals, settings, now);

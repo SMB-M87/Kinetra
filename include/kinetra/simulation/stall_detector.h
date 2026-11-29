@@ -180,9 +180,9 @@ class StallDetector {
     /// `progress`, each with the position of its body, destination, progress count and state
     /// of its progress entry. Throws std::invalid_argument before changing anything for
     /// invalid settings, for progress with a nonfinite position or destination or a state
-    /// outside StallMoverState, and for movers that validate() rejects or that do not match
-    /// the progress; an exception from `movers` passes through, also before anything
-    /// changes.
+    /// outside StallMoverState, for an empty `movers`, and for movers that validate() rejects
+    /// or that do not match the progress; an exception from `movers` passes through, also
+    /// before anything changes.
     std::vector<StallEvent> observe(std::span<const StallProgress> progress, const StallObservation &settings,
                                     std::uint64_t now, const StallMovers &movers);
     /// Observes movers that the caller has in full: the progress of `movers`, and `movers`
