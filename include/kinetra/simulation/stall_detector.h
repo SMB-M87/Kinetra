@@ -151,6 +151,25 @@ void validate(const StallObservation &settings, std::span<const StallMover> move
 std::optional<std::size_t> pushing_neighbor(std::span<const StallMover> movers, std::size_t index,
                                             const StallObservation &settings);
 
+/// The first observed neighbor, in mover order, that opposes `movers[index]` head-on: each
+/// blocks the other's leg within reach, their legs point against each other (the cosine of the
+/// angle between them is below `opposing_cosine`), and neither moves along its own leg faster
+/// than `stop_speed`. Nothing when no neighbor opposes it. The detector's `opposing_mover`
+/// reason uses this test, after a standing blocker on the leg. Throws as validate() does, and
+/// std::out_of_range for an `index` outside `movers`.
+std::optional<std::size_t> opposing_neighbor(std::span<const StallMover> movers, std::size_t index,
+                                             const StallObservation &settings);
+
+/// The unit direction in which `movers[yielder]` clears the leg of `movers[holder]`, for a
+/// head-on pair whose holder has the right of way: across the holder's leg to the side the
+/// yielder lies on, and back along the leg, away from the holder, as much. A yielder on the
+/// leg's axis steps to its right as it faces the holder, the side on which avoid_collisions()
+/// passes. Nothing once the yielder no longer blocks the holder's leg within reach (as for
+/// `opposing_mover`), for a holder at its target, or for one mover given twice. Throws as
+/// validate() does, and std::out_of_range for an index outside `movers`.
+std::optional<Vec2> clearing_direction(std::span<const StallMover> movers, std::size_t holder,
+                                       std::size_t yielder, const StallObservation &settings);
+
 /// pushing_neighbor() for every mover at once, validating once: entry `i` names the neighbor
 /// pushing `movers[i]` back, if any. Throws as validate() does.
 std::vector<std::optional<std::size_t>> pushing_neighbors(std::span<const StallMover> movers,
