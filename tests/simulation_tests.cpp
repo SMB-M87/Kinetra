@@ -1,8 +1,9 @@
 // Contract tests for the core simulation: collision geometry, world stepping and contact
-// response (physics.h), spatial and collision grids, steering, the fixed clock and camera,
-// invalid input, and a 400-body stability run.
+// response (physics.h), spatial and collision grids, steering, the clocks and camera, seeded
+// uniform values, invalid input, and a 400-body stability run.
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/collision_grid.h>
+#include <kinetra/simulation/random.h>
 #include <kinetra/simulation/steering.h>
 #include <kinetra/view/camera.h>
 
@@ -866,6 +867,91 @@ TEST_CASE("the fixed clock bounds its catch-up backlog") {
         clock.advance(0.01);
     CHECK(clock.advance(10) == 16);
     CHECK(clock.interpolation() < 1);
+}
+
+TEST_CASE("a duration in seconds lasts its nearest whole number of ticks, at least one") {
+    CHECK(ticks_in(2, 200) == 400);
+    CHECK_MESSAGE(ticks_in(0.33, 120) == 40, "39.6 ticks round up");
+    CHECK_MESSAGE(ticks_in(0.33, 100) == 33, "a count that is whole stays as it is");
+    CHECK_MESSAGE(ticks_in(0.012, 100) == 1, "1.2 ticks round down");
+    CHECK_MESSAGE(ticks_in(0.05, 1) == 1, "no rule shrinks to zero ticks");
+    CHECK(ticks_in(0, 120) == 1);
+    // A rate that comes from a float step, as an application with a fixed step passes it.
+    const float step = 1.f / 120;
+    CHECK(ticks_in(4, 1.0 / step) == 480);
+}
+
+TEST_CASE("a duration too long to count, or none at all, still gives a count") {
+    constexpr auto never = std::numeric_limits<std::uint64_t>::max();
+    CHECK(ticks_in(1e300, 60) == never);
+    CHECK(ticks_in(std::numeric_limits<double>::infinity(), 60) == never);
+    CHECK(ticks_in(std::numeric_limits<double>::quiet_NaN(), 60) == never);
+    CHECK(ticks_in(1, std::numeric_limits<double>::quiet_NaN()) == never);
+    CHECK_MESSAGE(ticks_in(-3, 60) == 1, "a negative duration is one tick, not a wrapped count");
+    CHECK(ticks_in(3, -60) == 1);
+    CHECK(ticks_in(3, 0) == 1);
+}
+
+TEST_CASE("a uniform value is built from the raw bits of one draw") {
+    // The C++ standard fixes the sequence of a default-seeded std::mt19937: its first value
+    // is 3499211612. The value below is that draw's top 24 bits over 2^24, on every platform.
+    std::mt19937 random, reference;
+    CHECK(uniform_unit(random) == static_cast<float>(3499211612u >> 8) / 16777216.f);
+    reference.discard(1);
+    // Compared outside the assertion: doctest would print both generators' whole state.
+    const bool one_draw = random == reference;
+    CHECK_MESSAGE(one_draw, "one value takes exactly one draw");
+
+    std::mt19937 a(42), b(42), c(42), d(42);
+    const float unit = uniform_unit(a);
+    CHECK(uniform_signed_unit(b) == unit * 2 - 1);
+    CHECK(uniform_between(c, -3, 5) == -3 + 8 * unit);
+    CHECK(uniform_index(d, 10) == static_cast<int>(unit * 10));
+    const bool same_draws = a == b && b == c && c == d;
+    CHECK_MESSAGE(same_draws, "every function takes one draw");
+}
+
+TEST_CASE("uniform values stay inside their range") {
+    std::mt19937 random(2026);
+    float lowest = 1, highest = 0;
+    bool negative = false, positive = false;
+    std::array<int, 7> seen{};
+    for (int i = 0; i < 20000; ++i) {
+        const float unit = uniform_unit(random);
+        REQUIRE(unit >= 0);
+        REQUIRE(unit < 1);
+        lowest = std::min(lowest, unit);
+        highest = std::max(highest, unit);
+        const float signed_unit = uniform_signed_unit(random);
+        REQUIRE(signed_unit >= -1);
+        REQUIRE(signed_unit < 1);
+        (signed_unit < 0 ? negative : positive) = true;
+        const float between = uniform_between(random, 100, 108);
+        REQUIRE(between >= 100);
+        REQUIRE(between < 108);
+        const float reversed = uniform_between(random, 5, -3);
+        REQUIRE(reversed <= 5);
+        REQUIRE(reversed > -3);
+        const int index = uniform_index(random, 7);
+        REQUIRE(index >= 0);
+        REQUIRE(index < 7);
+        ++seen[static_cast<std::size_t>(index)];
+    }
+    CHECK(lowest < 0.01f);
+    CHECK(highest > 0.99f);
+    CHECK(negative);
+    CHECK(positive);
+    for (const int count : seen)
+        CHECK_MESSAGE(count > 2000, "every index of seven comes up about one time in seven");
+    CHECK(uniform_index(random, 1) == 0);
+}
+
+TEST_CASE("an index range without an index is refused before a draw") {
+    std::mt19937 random(7), untouched(7);
+    CHECK_THROWS_AS((void)uniform_index(random, 0), std::invalid_argument);
+    CHECK_THROWS_AS((void)uniform_index(random, -4), std::invalid_argument);
+    const bool unchanged = random == untouched;
+    CHECK_MESSAGE(unchanged, "a refused call leaves the generator where it was");
 }
 
 TEST_CASE("the tick clock runs its rate in ticks per second whatever the frame rate") {

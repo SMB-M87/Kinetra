@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 namespace kinetra {
@@ -82,6 +83,19 @@ class TickClock {
   private:
     double rate_{}, owed_{};
 };
+
+/// The whole ticks that `seconds` last at `ticks_per_second`: `round(seconds *
+/// ticks_per_second)`, and at least one, so a rule given in seconds never shrinks to no
+/// ticks at a low rate. A count too large for 64 bits, or not a number, gives the largest
+/// count: a duration that never ends in a run. A negative duration or rate gives one tick.
+/// Never throws.
+[[nodiscard]] inline std::uint64_t ticks_in(double seconds, double ticks_per_second) {
+    const double ticks = seconds * ticks_per_second;
+    // llround is undefined past its range; the comparison is also false for NaN.
+    if (!(ticks < 9e18))
+        return std::numeric_limits<std::uint64_t>::max();
+    return static_cast<std::uint64_t>(std::max<long long>(1, std::llround(ticks)));
+}
 
 /// How many ticks fit in a share of wall-clock time, from what earlier ticks cost.
 ///

@@ -55,6 +55,7 @@ flowchart TD
     Right["right_of_way.h<br/>RightOfWay"]
     MakeWay["make_way.h<br/>MakeWay"]
     Clock["clock.h<br/>FixedClock, TickClock, TickBudget (header-only)"]
+    Random["random.h<br/>uniform values from a seeded generator (header-only)"]
     Grid --> Math
     Physics --> Grid
     CGrid --> Physics
@@ -70,7 +71,7 @@ flowchart TD
     MakeWay --> Math
 ```
 
-*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission and the fixed clock stand alone, so a consumer can use one without the others.
+*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission, the clocks and the seeded uniform values stand alone, so a consumer can use one without the others.
 
 | Public header | Source | Responsibility | Contract |
 | --- | --- | --- | --- |
@@ -88,7 +89,8 @@ flowchart TD
 | [right_of_way.h](../../include/kinetra/simulation/right_of_way.h) | [right_of_way.cpp](right_of_way.cpp) | A temporary right of way for a stalled mover that a neighbor pushes back or opposes head-on | [Navigation](../../docs/engine/navigation.md#right-of-way) |
 | [make_way.h](../../include/kinetra/simulation/make_way.h) | [make_way.cpp](make_way.cpp) | Temporary yielding trips, checked refuges and return | [Navigation](../../docs/engine/navigation.md#making-way) |
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | [traffic.cpp](traffic.cpp) | Occupancy-aware FIFO admission to one conflict zone | [Navigation](../../docs/engine/navigation.md#traffic-admission) |
-| [clock.h](../../include/kinetra/simulation/clock.h) | header-only | `FixedClock`: elapsed seconds to whole simulation ticks, with a bounded backlog; `TickClock`: a rate in ticks per second to the ticks due, at most a limit; `TickBudget`: the ticks that fit in a share of a frame, from their measured cost | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
+| [clock.h](../../include/kinetra/simulation/clock.h) | header-only | `FixedClock`: elapsed seconds to whole simulation ticks, with a bounded backlog; `TickClock`: a rate in ticks per second to the ticks due, at most a limit; `TickBudget`: the ticks that fit in a share of a frame, from their measured cost; `ticks_in`: the whole ticks a duration in seconds lasts at a rate, at least one | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
+| [random.h](../../include/kinetra/simulation/random.h) | header-only | Uniform values from the raw bits of a seeded `std::mt19937` that the caller owns: a value in [0, 1), in [-1, 1) or between two bounds, and an index; one draw each, the same on every standard library | The header's `///` summaries |
 
 The header summaries (`///`) state each function's units, preconditions and errors; the contract pages explain the behavior in depth.
 
@@ -156,7 +158,7 @@ A caller that does not draw them calls `steer`, or `overlap_recovery` for i4sim'
 ## Invariants and contracts
 
 - **Headless.** No source here includes SDL, OpenGL or a Lab header; the external consumer builds this target without the runtime.
-- **Determinism.** No function uses randomness or global mutable state, so equal inputs give equal outputs on one machine. Cross-machine bitwise equality is not promised, but angles do not depend on the C library, except in rare double-rounding cases and under `-ffast-math`: simulation code calls `kinetra::atan2` and `kinetra::asin` from `math.h`, never `std::atan2` or `std::asin` on floats.
+- **Determinism.** No function keeps a random generator or global mutable state, so equal inputs give equal outputs on one machine. The uniform values of `random.h` come from a generator the caller seeds and passes in, and from its raw bits, which the C++ standard fixes, never from a standard distribution, which differs between standard libraries. Cross-machine bitwise equality is not promised, but angles do not depend on the C library, except in rare double-rounding cases and under `-ffast-math`: simulation code calls `kinetra::atan2` and `kinetra::asin` from `math.h`, never `std::atan2` or `std::asin` on floats.
 - **Validation at the boundary.** Public entry points validate their input and throw `std::invalid_argument` (or `std::out_of_range` for indices), before changing state. `Navigation::rebuild`, for example, checks the area and every obstacle before it replaces its snapshot, so a rejected rebuild leaves the previous one in use. `local_extents`, `bounding_radius` and `bounds` do not validate. The header summaries say which functions throw what.
 - **Values, not references.** `World` and `Navigation` copy the bodies they are given. `CollisionGrid` is the one borrowed view: its cell span must outlive the query.
 - **Stable indices.** A `World` body keeps its index until `clear()`; there is no removal.

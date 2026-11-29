@@ -22,7 +22,7 @@ Within each section the first item comes first. The order was proposed on 2026-1
 
 - **The foundation: shared mechanisms move to Kinetra** · simulation, view, runtime, launcher, with Lab · added 2026-11-29
   The engine's part of Lab's [item of the same name](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#now), under [ADR 0019](decisions/0019-mechanisms-without-game-rules.md): the mechanisms that Demo, Dotio and i4sim share move into Kinetra, in a stack of five steps, each a pull request here with Lab's use of it. (1) Uniform values from a seeded engine, and seconds to whole ticks. (2) Run control around `TickClock` (pause, single tick, rate, tick cap) and the blend of the poses before and after a tick. (3) The half of Lab's shared helpers that holds no Lab policy: debug-menu sections and layer rows, input without keys, the pause of a modal panel, the camera shift, zoom steps, the inspector's layout, and route lines. (4) Small geometry helpers that the applications write two to six times. (5) One launcher frame with supplied input and time, a synthetic input device, and the screen point of a menu row.
-  Next step: step 1. Where: [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-29-code-structure.md), branch `docs/engine-boundary` for the rule, then one `refactor/<topic>` branch per step.
+  Step 1 is built on `refactor/seeded-random`: `simulation/random.h` and `ticks_in` in `clock.h`. Next step: step 2, on `refactor/run-control`. Where: [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-29-code-structure.md#the-foundation), one `refactor/<topic>` branch per step.
 
 ## Next
 
