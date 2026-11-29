@@ -331,6 +331,95 @@ TEST_CASE("a debug list shows its value and closes with its section or after a c
     CHECK_MESSAGE(!folds.list_open("PLANNER"), "a list belongs to the section it was opened in");
 }
 
+TEST_CASE("debug choices list every value while open, mark the current one and close after a choice") {
+    enum class Planner { heat, plain, off };
+    const auto name = [](Planner planner) {
+        return std::string(planner == Planner::heat ? "HEAT" : planner == Planner::plain ? "PLAIN" : "OFF");
+    };
+    kinetra::DebugFolds folds("MOTION");
+    Planner planner = Planner::plain;
+    int chosen = 0;
+    const auto rows = [&] {
+        std::vector<kinetra::DebugEntry> entries;
+        folds.choices<Planner>(entries, {.label = "PLANNER",
+                                         .values = {Planner::heat, Planner::plain, Planner::off},
+                                         .name = name,
+                                         .current = [&] { return planner; },
+                                         .choose =
+                                             [&](Planner choice) {
+                                                 planner = choice;
+                                                 ++chosen;
+                                             }});
+        return entries;
+    };
+
+    auto closed = rows();
+    REQUIRE_MESSAGE(closed.size() == 1, "a closed list is its heading alone");
+    CHECK(closed[0].label == "PLANNER");
+    CHECK(closed[0].kind == kinetra::DebugEntryKind::group);
+    CHECK(closed[0].depth == 1);
+    CHECK(closed[0].value() == "PLAIN");
+    CHECK_FALSE(closed[0].active());
+    closed[0].action();
+    CHECK(folds.list_open("PLANNER"));
+
+    auto open = rows();
+    REQUIRE(open.size() == 4);
+    CHECK(open[0].active());
+    const char *labels[] = {"HEAT", "PLAIN", "OFF"};
+    for (std::size_t i = 0; i < 3; ++i) {
+        CAPTURE(i);
+        CHECK(open[i + 1].label == labels[i]);
+        CHECK(open[i + 1].kind == kinetra::DebugEntryKind::choice);
+        CHECK(open[i + 1].depth == 2);
+        CHECK_MESSAGE(open[i + 1].active() == (i == 1), "only the value in effect is marked");
+    }
+    open[3].action();
+    CHECK(planner == Planner::off);
+    CHECK_MESSAGE(!folds.list_open("PLANNER"), "a choice closes its list");
+    CHECK_MESSAGE(rows()[0].value() == "OFF", "the heading shows the new value");
+
+    rows()[0].action();
+    rows()[3].action();
+    CHECK_MESSAGE(chosen == 2, "the value in effect is passed on as well, for the setting to judge");
+    CHECK_FALSE(folds.list_open("PLANNER"));
+}
+
+TEST_CASE("debug choices sit one level below their heading and need all three functions") {
+    kinetra::DebugFolds folds;
+    bool flag = true;
+    const auto name = [](bool on) { return std::string(on ? "ON" : "OFF"); };
+    std::vector<kinetra::DebugEntry> entries;
+    folds.choices<bool>(entries, {.label = "MODE",
+                                  .values = {true, false},
+                                  .name = name,
+                                  .current = [&] { return flag; },
+                                  .choose = [&](bool on) { flag = on; },
+                                  .depth = 2});
+    entries[0].action();
+    entries.clear();
+    folds.choices<bool>(entries, {.label = "MODE",
+                                  .values = {true, false},
+                                  .name = name,
+                                  .current = [&] { return flag; },
+                                  .choose = [&](bool on) { flag = on; },
+                                  .depth = 2});
+    REQUIRE(entries.size() == 3);
+    CHECK(entries[0].depth == 2);
+    CHECK(entries[1].depth == 3);
+    CHECK(entries[2].depth == 3);
+
+    const auto before = entries.size();
+    CHECK_THROWS_AS(folds.choices<bool>(entries, {.label = "MODE", .values = {true}, .name = name}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(folds.choices<bool>(entries, {.label = "MODE",
+                                                  .values = {true},
+                                                  .current = [&] { return flag; },
+                                                  .choose = [&](bool on) { flag = on; }}),
+                    std::invalid_argument);
+    CHECK_MESSAGE(entries.size() == before, "a refused list appends nothing");
+}
+
 TEST_CASE("a debug check row flips its borrowed flag") {
     bool flag = false;
     auto row = kinetra::debug_check("VECTORS", flag, 2);
