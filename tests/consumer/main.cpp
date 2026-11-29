@@ -4,6 +4,7 @@
 #include <kinetra/simulation/navigation.h>
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/passing_coordinator.h>
+#include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/stall_detector.h>
 #include <kinetra/simulation/steering.h>
@@ -12,6 +13,7 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/timing.h>
 
+#include <random>
 #include <span>
 #include <vector>
 
@@ -44,6 +46,10 @@ int main() {
     const auto rectangle_avoidance = kinetra::avoid_collisions(agent, {1, 0}, {&parked, 1}, 1.f / 60);
     if (!rectangle_avoidance.feasible)
         return 16;
+    // Seeded values and durations in ticks are header-only and need no other header.
+    std::mt19937 random(7);
+    if (kinetra::uniform_index(random, 3) > 2 || kinetra::ticks_in(0.5, 60) != 30)
+        return 26;
     auto polygon = kinetra::regular_polygon(5, 1);
     if (kinetra::bounding_radius(polygon) < 0.99f)
         return 10;
