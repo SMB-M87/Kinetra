@@ -21,7 +21,7 @@ ADRs preserve the context and trade-offs behind Kinetra's boundaries: what was d
 | [0006](0006-variants-and-dotio-port.md) | Variants and Dotio boundaries | Historical; session ownership amended by [0008](0008-public-engine-and-consumers.md) |
 | [0007](0007-module-tests-and-streamed-dotio.md) | Module tests and streamed Dotio world | Historical; Dotio lives in Kinetra-Lab ([0009](0009-core-and-lab.md)) |
 | [0008](0008-public-engine-and-consumers.md) | Public engine mechanisms and independent consumers | Accepted; repository placement and packaging superseded by [0009](0009-core-and-lab.md) |
-| [0009](0009-core-and-lab.md) | Separate core library from Lab consumers | Accepted; launcher ownership superseded by [0010](0010-generic-launcher-in-core.md) |
+| [0009](0009-core-and-lab.md) | Separate core library from Lab consumers | Accepted; launcher ownership superseded by [0010](0010-generic-launcher-in-core.md); what belongs in the core amended by [0019](0019-mechanisms-without-game-rules.md) |
 | [0010](0010-generic-launcher-in-core.md) | Generic launcher in Kinetra | Accepted; amended by [0014](0014-session-navigation-requests.md) |
 | [0011](0011-weighted-navigation-and-priority-steering.md) | Weighted navigation and priority steering | Accepted |
 | [0012](0012-traffic-admission.md) | Occupancy-aware traffic admission | Accepted |
@@ -31,8 +31,9 @@ ADRs preserve the context and trade-offs behind Kinetra's boundaries: what was d
 | [0016](0016-predictive-passing.md) | Predictive passing shares geometry | Accepted; plan lifecycle amended by [0017](0017-passing-coordinator.md) |
 | [0017](0017-passing-coordinator.md) | A passing coordinator for applications without factory rules | Accepted; amended by [0018](0018-stall-remedies-in-the-engine.md) |
 | [0018](0018-stall-remedies-in-the-engine.md) | Stall detection and remedies in the engine, and i4sim on the passing coordinator | Accepted; amends [0017](0017-passing-coordinator.md) |
+| [0019](0019-mechanisms-without-game-rules.md) | A mechanism without game rules lives in the engine, also with one consumer | Accepted; amends [0009](0009-core-and-lab.md) |
 
-*Reading the table:* 0001 to 0007 were written while the applications lived in this repository; their application rules now belong to Kinetra-Lab. [0009](0009-core-and-lab.md) defines the current boundary between Kinetra and Lab.
+*Reading the table:* 0001 to 0007 were written while the applications lived in this repository; their application rules now belong to Kinetra-Lab. [0009](0009-core-and-lab.md) defines the current boundary between Kinetra and Lab, and [0019](0019-mechanisms-without-game-rules.md) says which Lab code belongs on Kinetra's side of it.
 
 ## Reading and maintenance
 
