@@ -56,10 +56,18 @@ SteerForces steer_forces(const ValidBody &agent, Vec2 target, std::span<const Va
 } // namespace kinetra
 
 namespace kinetra {
+/// The longest prediction that priority_steer() and tangent_steer() accept, in caller time
+/// units (steps). A caller with a fixed horizon in seconds needs `horizon × steps per second`
+/// steps, so this bounds how fine its step can be: 1024 steps of a 0.16-second horizon are
+/// 6400 steps per second. A neighbor costs prediction work only when it is near enough to
+/// meet the agent within the horizon, and then in proportion to the steps.
+inline constexpr int longest_prediction_steps = 1024;
+
 /// Axis-aligned rectangular steering, expressed in caller-selected time units.
 /// Returns bounded acceleration; integration remains the caller's responsibility.
 ///
-/// Every float must be finite and positive, and `prediction_steps` lie in [0, 64].
+/// Every float must be finite and positive, and `prediction_steps` lie in
+/// [0, `longest_prediction_steps`].
 /// Supply tuning for the caller's distance and time scales.
 struct PrioritySteering {
     /// Speed per time unit and acceleration per squared time unit. Seek slows down
@@ -130,7 +138,7 @@ namespace kinetra {
 /// Neighbors within `horizon` steps of travel push the agent along the tangent of their
 /// enclosing circle. `max_speed` and `max_force` are per caller time unit; with `arrival`
 /// the agent slows down near the target. Throws std::invalid_argument for a nonfinite
-/// target, nonpositive limits or a horizon above 64.
+/// target, nonpositive limits or a horizon above `longest_prediction_steps`.
 Vec2 tangent_steer(const Body &agent, Vec2 target, std::span<const Body> neighbors, float max_speed,
                    float max_force, float horizon, bool arrival = true);
 } // namespace kinetra

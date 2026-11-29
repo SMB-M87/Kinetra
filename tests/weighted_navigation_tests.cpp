@@ -532,8 +532,22 @@ TEST_CASE("tangent steering stays finite and within its acceleration limit") {
                   "Tangent arrival acceleration exceeded limit");
 }
 
-TEST_CASE("tangent steering rejects an unbounded horizon") {
-    CHECK_THROWS_AS(tangent_steer(cruiser(), {100, 20}, {}, 2, .6f, 65), std::invalid_argument);
+TEST_CASE("tangent steering accepts the longest prediction and rejects a longer one") {
+    const float longest = float(longest_prediction_steps);
+    CHECK(finite(tangent_steer(cruiser(), {100, 20}, {}, 2, .6f, longest)));
+    CHECK_THROWS_AS(tangent_steer(cruiser(), {100, 20}, {}, 2, .6f, longest + 1), std::invalid_argument);
+}
+
+TEST_CASE("priority steering accepts the longest prediction and rejects a longer one") {
+    auto settings = steering_settings();
+    const Body mover = cruiser_at({0, 0}, {1, 0});
+    const Body neighbors[]{cruiser_at({40, 0}, {-1, 0})};
+    settings.prediction_steps = longest_prediction_steps;
+    CHECK(length(priority_steer(mover, {100, 0}, neighbors, {}, settings).predictive) > 0);
+    settings.prediction_steps = longest_prediction_steps + 1;
+    CHECK_THROWS_AS(priority_steer(mover, {100, 0}, neighbors, {}, settings), std::invalid_argument);
+    settings.prediction_steps = -1;
+    CHECK_THROWS_AS(priority_steer(mover, {100, 0}, neighbors, {}, settings), std::invalid_argument);
 }
 
 TEST_CASE("priority steering keeps a step that only rounding puts inside the extent") {
@@ -580,22 +594,28 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
     // Random scenes at Lab's scales: unit boxes, and i4sim's millimeters with a horizon of 32
     // steps; whole-number positions and speeds make exact ties between steps more likely.
     // Further scales use a fractional step, a non-default safety margin, negative and large
-    // coordinates. The reference is compiled in this file, so both copies of the expression
-    // must round alike: this holds without contraction into fused multiply-adds, as on the
-    // targets CI builds.
+    // coordinates, and the long horizons of a fine step: i4sim's 0.16 seconds at 1600 steps
+    // per second (256 steps) and the longest prediction, with fewer scenes, since the
+    // reference tests every pair of steps. The reference is compiled in this file, so both
+    // copies of the expression must round alike: this holds without contraction into fused
+    // multiply-adds, as on the targets CI builds.
     std::mt19937 rng(41);
     struct Scale {
         float base, position, extent, speed, step, safety;
         int steps;
         bool whole;
+        int scenes = 300;
     };
     for (const Scale scale :
          {Scale{0, 40, 2, 2, 1, 1.025f, 8, false}, Scale{0, 40, 2, 2, 1, 1.025f, 8, true},
           Scale{0, 9000, 400, 12, 1, 1.025f, 32, false}, Scale{0, 9000, 400, 12, 1, 1.025f, 32, true},
           Scale{-500, 40, 2, 2, 0.1f, 1.5f, 24, false},
-          Scale{1000000, 9000, 400, 12, 1.f / 3, 1.1f, 32, false}}) {
+          Scale{1000000, 9000, 400, 12, 1.f / 3, 1.1f, 32, false},
+          Scale{0, 3000, 400, 1.5f, 1, 1.025f, 256, false, 100},
+          Scale{0, 3000, 400, 0.375f, 1, 1.025f, longest_prediction_steps, false, 100}}) {
         CAPTURE(scale.base);
         CAPTURE(scale.step);
+        CAPTURE(scale.steps);
         auto settings = steering_settings(70);
         settings.max_speed = scale.speed;
         settings.prediction_steps = scale.steps;
@@ -621,7 +641,7 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
             return body;
         };
         int overlaps = 0;
-        for (int scene = 0; scene < 300; ++scene) {
+        for (int scene = 0; scene < scale.scenes; ++scene) {
             Body mover = box();
             if (length(mover.velocity) == 0)
                 mover.velocity = {1, 0};

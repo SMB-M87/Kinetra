@@ -150,7 +150,7 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
         if (!std::isfinite(v) || v <= 0)
             throw std::invalid_argument("Priority steering settings must be finite and positive");
     if (a.shape != Shape::box || a.angle != 0 || !finite(target) || s.prediction_steps < 0 ||
-        s.prediction_steps > 64)
+        s.prediction_steps > longest_prediction_steps)
         throw std::invalid_argument("Priority steering requires an axis-aligned box and bounded prediction");
     SteeringForces result;
     int predicted = 0;
@@ -314,7 +314,7 @@ Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, 
                    float horizon, bool arrival) {
     validate(a);
     if (!finite(target) || !std::isfinite(speed) || speed <= 0 || !std::isfinite(force) || force <= 0 ||
-        !std::isfinite(horizon) || horizon <= 0 || horizon > 64)
+        !std::isfinite(horizon) || horizon <= 0 || horizon > float(longest_prediction_steps))
         throw std::invalid_argument("Invalid tangent steering settings");
     const Vec2 desired = normalized(target - a.position);
     Vec2 repulsion{};
