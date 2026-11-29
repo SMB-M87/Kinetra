@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace kinetra {
 /// How a debug-menu row shows its state, and what its state means.
@@ -63,6 +64,25 @@ struct DebugEntry {
     bool rule_above{};
 };
 
+/// A setting with a fixed set of values, of which one is in effect, as a list of a debug
+/// menu (see DebugFolds::choices). `Value` is what the setting holds, usually an enum.
+///
+/// The functions borrow whatever made them, like a DebugEntry's.
+template <typename Value> struct DebugChoices {
+    /// Text of the heading row, and the list's name among the lists of its DebugFolds.
+    std::string label;
+    /// The values, in the order of their rows.
+    std::vector<Value> values{};
+    /// Row text of a value; the heading shows the text of the value in effect.
+    std::function<std::string(Value)> name{};
+    /// The value in effect.
+    std::function<Value()> current{};
+    /// Applies the value of a clicked row, also when it is the one in effect.
+    std::function<void(Value)> choose{};
+    /// Nesting level of the heading; the values sit one level deeper.
+    int depth{1};
+};
+
 /// Remembers which section and which list of a debug menu are open, and makes their heading
 /// rows.
 ///
@@ -104,6 +124,29 @@ class DebugFolds {
     bool list_open(std::string_view label) const { return list_ == label; }
     /// Closes the open list; a choice row calls this after it applied its value.
     void close_list() { list_.clear(); }
+    /// Appends the rows of the list `setting` to `entries`: its heading (see list()) and,
+    /// while the list is open, one choice row per value, active for the value in effect. A
+    /// click on a value passes it to `setting.choose` and then closes the list. Throws
+    /// std::invalid_argument for a missing function, before it appends anything.
+    template <typename Value> void choices(std::vector<DebugEntry> &entries, DebugChoices<Value> setting) {
+        if (!setting.name || !setting.current || !setting.choose)
+            throw std::invalid_argument("Invalid debug choices");
+        entries.push_back(list(
+            setting.label, [name = setting.name, current = setting.current] { return name(current()); },
+            setting.depth));
+        if (!list_open(setting.label))
+            return;
+        for (const Value value : setting.values)
+            entries.push_back({.label = setting.name(value),
+                               .action =
+                                   [this, choose = setting.choose, value] {
+                                       choose(value);
+                                       close_list();
+                                   },
+                               .kind = DebugEntryKind::choice,
+                               .active = [current = setting.current, value] { return current() == value; },
+                               .depth = setting.depth + 1});
+    }
 
   private:
     std::string section_, list_;

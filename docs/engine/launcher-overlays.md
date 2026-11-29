@@ -36,6 +36,7 @@ A request is state, not an event: it stays set until the host acts on it, once, 
 - **Footer.** EXIT, LAUNCHER where the menu shows it, and PREVIOUS and NEXT when the list has more than one page. Without LAUNCHER they sit at panel x 50 (PREVIOUS), 150 (EXIT) and 250 (NEXT); with it at 100 (LAUNCHER) and 200 (EXIT), or with paging at 37.5, 112.5, 187.5 and 262.5 in the order PREVIOUS, LAUNCHER, EXIT, NEXT. Each is clickable `MenuLayout::footer_half_width` (36) panel pixels either side of its center. `LaunchMenu::footer_x(button)` gives a button's x on the current page, for `MenuLayout::footer_center()`.
 - **Previews.** Supply an immutable `RgbaImage` in at least one `LaunchChoice::preview` to enable the preview panel on the application list. It shows the highlighted application's image and up to four lines of its description. The panel sits beside the list in landscape windows and below it in portrait windows. Configuration pages use the centered list. Use `LaunchMenu::layout(viewport)` to position scripted clicks on the current page.
 - **`SessionHost`** owns one session and remembers its `selection()`. A factory that throws leaves the current session and camera untouched. The first advance after a transition gets zero elapsed time and empty input, so the selecting click and the construction time never reach the new session.
+  `SessionHost::step()` is one frame of the running session: it advances the session and serves its request, and returns a `SessionStep` (`running`, `menu` or `exit`). `menu` and `configurations` destroy the session, the latter on that application's page of the `LaunchMenu` it is given; `exit` is left to the caller. A loop of its own, such as a tool that records frames, calls it and so serves the requests as `run_launcher` does.
 - **`run_launcher`** is the standard loop over a `SessionHost` and a `LaunchMenu`:
 
 ```mermaid
@@ -107,7 +108,8 @@ Zoom and toggle rows must come before help sections; the constructor throws `std
   | --- | --- |
   | `DebugEntry` | One row: `label`, `kind`, `action`, `active`, `value`, `decrease` / `increase`, `set`, `depth`, `swatch`, `rule_above` |
   | `DebugEntryKind` | `button` (a command), `check` (on or off), `choice` (one value of a list), `group` (a heading that opens rows) |
-  | `DebugFolds` | Keeps one section and one list open and makes their heading rows; a list closes with its section |
+  | `DebugFolds` | Keeps one section and one list open and makes their heading rows; a list closes with its section. `choices()` appends a whole list: its heading and, while it is open, one `choice` row per value |
+  | `DebugChoices<Value>` | What `DebugFolds::choices()` takes: a setting's `label`, its `values`, and the functions `name`, `current` and `choose`; a click on a value passes it to `choose` and closes the list |
   | `debug_check`, `debug_number`, `debug_count` | Rows over a borrowed `bool`, `float` or `int`; a number steps by an amount or a factor within limits, rounded to four decimals so a step up and down returns to the same value |
   | `debug_number_text` | Three significant digits, short enough to end before the buttons |
 
@@ -143,9 +145,9 @@ Header-only helpers for the glue every interactive session needs:
 
 | Behavior | Suite | Needs a window |
 | --- | --- | --- |
-| Menu paging and configuration, the error panel and its capture over the menu, `SessionHost` transitions, debug-menu clicks, buttons and scale | `kinetra_launcher` ([launcher_tests.cpp](../../tests/launcher_tests.cpp)) | No |
+| Menu paging and configuration, the error panel and its capture over the menu, `SessionHost` transitions and the requests its `step()` serves, debug-menu clicks, buttons and scale | `kinetra_launcher` ([launcher_tests.cpp](../../tests/launcher_tests.cpp)) | No |
 | Overlay layout, rows, capture and actions, Ctrl and Shift+Ctrl, showing and hiding the debug menu | `kinetra_settings_view` ([settings_view_tests.cpp](../../tests/settings_view_tests.cpp)) | No |
-| Glyph table, HUD lines and error wrapping, zoom stepping, rate counter, frame limiter, debug folds and rows | `kinetra_presentation` ([presentation_tests.cpp](../../tests/presentation_tests.cpp)) | No |
+| Glyph table, HUD lines and error wrapping, zoom stepping, rate counter, frame limiter, debug folds, choice lists and rows | `kinetra_presentation` ([presentation_tests.cpp](../../tests/presentation_tests.cpp)) | No |
 | `run_session` and `run_launcher` requests, menu key and Escape policy; the drawn panels, the error panel and a HUD error among them; frame pacing | `kinetra_engine_graphics` ([runtime_tests.cpp](../../tests/runtime_tests.cpp)) | Yes |
 
 The external consumer links the public launcher, session and overlay API. Commands are in [testing](../testing.md).

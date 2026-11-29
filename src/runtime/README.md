@@ -87,7 +87,7 @@ flowchart LR
 | [inspector.h](../../include/kinetra/view/inspector.h) | Snapshot with ordered diagnostic groups and rows | Header-only, usable headless | [Agent inspector](../../docs/engine/launcher-overlays.md#agent-inspector) |
 | [launcher.h](../../include/kinetra/runtime/launcher.h) | `LaunchMenu`, `SessionHost`, `run_launcher` | `Kinetra::Launcher` | [Launcher](../../docs/engine/launcher-overlays.md#launcher) |
 | [bitmap_text.h](../../include/kinetra/runtime/bitmap_text.h), [overlay_style.h](../../include/kinetra/runtime/overlay_style.h), [debug_view.h](../../include/kinetra/runtime/debug_view.h), [help_view.h](../../include/kinetra/runtime/help_view.h) | Glyphs and text, the panels' shared style, debug menu, help panel | Header-only; drawing calls need `Kinetra::Runtime` | [Debug menu, help and text](../../docs/engine/launcher-overlays.md#debug-menu-help-and-text) |
-| [debug_menu.h](../../include/kinetra/view/debug_menu.h) | `DebugEntry`, `DebugFolds` and the row helpers: a debug menu as data | Header-only; usable headless | [Debug menu, help and text](../../docs/engine/launcher-overlays.md#debug-menu-help-and-text) |
+| [debug_menu.h](../../include/kinetra/view/debug_menu.h) | `DebugEntry`, `DebugFolds`, `DebugChoices` and the row helpers: a debug menu as data | Header-only; usable headless | [Debug menu, help and text](../../docs/engine/launcher-overlays.md#debug-menu-help-and-text) |
 | [debug_arrow.h](../../include/kinetra/view/debug_arrow.h) | `ArrowStyle`, `vector_arrow`, `force_arrow`, `debug_arrow()`: a debug arrow's geometry, drawn by `draw_debug_vector` and `draw_debug_force` | Header-only; usable headless | [Presentation helpers](../../docs/engine/launcher-overlays.md#presentation-helpers) |
 | [camera.h](../../include/kinetra/view/camera.h), [timing.h](../../include/kinetra/view/timing.h) | `Camera2D` and zoom, `RateCounter`, `FrameTimes`, `FrameLimiter` | Header-only; usable headless. `FixedClock` is in the simulation layer ([clock.h](../../include/kinetra/simulation/clock.h)) | [Runtime](../../docs/engine/runtime.md), [presentation helpers](../../docs/engine/launcher-overlays.md#presentation-helpers) |
 
@@ -146,7 +146,7 @@ After a transition the clock restarts, so building a world does not count as sim
 
 | Suite | Covers | Needs a window |
 | --- | --- | --- |
-| `kinetra_launcher` | Menu paging and configuration, `SessionHost` transitions, debug-menu clicks and buttons | No |
+| `kinetra_launcher` | Menu paging and configuration, `SessionHost` transitions and the requests its `step()` serves, debug-menu clicks and buttons | No |
 | `kinetra_settings_view` | Overlay layout, rows, capture and actions, Ctrl and Shift+Ctrl, the debug menu's visibility | No |
 | `kinetra_presentation` | Glyph table, zoom stepping, rate counter, frame limiter, debug folds and rows | No |
 | `kinetra_engine_graphics` | Input, rendering, resize, frame read-back, the drawn panels, frame pacing, `run_session` and `run_launcher` requests and bindings | Yes (`KINETRA_TEST_GRAPHICS`) |

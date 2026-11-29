@@ -179,6 +179,16 @@ struct ApplicationRegistration {
     /// given. Must not return null. Exceptions propagate to the caller of start().
     std::function<std::unique_ptr<Session>(Camera2D &, std::size_t)> create;
 };
+/// What SessionHost::step() left behind.
+enum class SessionStep {
+    /// The session runs on.
+    running,
+    /// No session runs: the session asked for the menu or for its configurations and was
+    /// destroyed, or none ran to begin with.
+    menu,
+    /// The session asked to exit. It is still alive; the caller ends its loop.
+    exit,
+};
 /// Optional host for standard or custom launchers. Factory failure leaves the old
 /// session and camera intact; successful transitions suppress selection input/time.
 ///
@@ -204,6 +214,13 @@ class SessionHost {
     /// Advances the running session. Its first advance after start() gets zero elapsed time
     /// and empty input, so the click that started it is not replayed. No-op in the menu.
     void advance(double elapsed, const Input &input, Camera2D &camera);
+    /// One frame of the running session: advances it as advance() does, then serves its
+    /// Session::request(). `menu` destroys the session, so it never coexists with the next
+    /// one; `configurations` does the same and opens `menu` on the configuration page of
+    /// the application that ran (LaunchMenu::show_configurations), which must be a menu of
+    /// this host's choices(); `exit` is left to the caller. Returns what that left behind.
+    /// In the menu it does nothing and returns SessionStep::menu.
+    SessionStep step(double elapsed, const Input &input, Camera2D &camera, LaunchMenu &menu);
 
   private:
     std::vector<ApplicationRegistration> applications_;

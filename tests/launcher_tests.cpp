@@ -33,6 +33,9 @@ struct TestSession : Session {
     }
     void render(Runtime &) override {}
     std::string title() override { return "TEST"; }
+    /// What the session asks of its host after an advance.
+    SessionRequest asked{SessionRequest::none};
+    SessionRequest request() const override { return asked; }
 };
 } // namespace
 
@@ -439,6 +442,46 @@ TEST_CASE("session host isolates transitions and releases sessions") {
     host.return_to_menu();
     CHECK_MESSAGE((!host.session() && destroyed == 1), "return did not release session");
     CHECK_MESSAGE(!host.selection(), "the menu still reports a running selection");
+}
+
+TEST_CASE("a session host's step advances its session and serves each request") {
+    int destroyed = 0;
+    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<TestSession>(destroyed);
+    };
+    SessionHost host(
+        {{{"FIRST", "PLAIN", {}, 0}, create}, {{"SECOND", "CONFIGURED", {"A", "B"}, 0}, create}});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    Input click;
+    click.clicked = true;
+    const auto running = [&] { return static_cast<TestSession *>(host.session()); };
+
+    CHECK_MESSAGE(host.step(0.25, click, camera, menu) == SessionStep::menu, "nothing runs in the menu");
+
+    host.start({1, 1}, camera);
+    CHECK(host.step(5, click, camera, menu) == SessionStep::running);
+    CHECK_MESSAGE((running()->elapsed == 0 && !running()->clicked), "selection input or time leaked");
+    CHECK(host.step(0.25, click, camera, menu) == SessionStep::running);
+    CHECK_MESSAGE((running()->elapsed == 0.25 && running()->clicked), "the step did not advance");
+
+    running()->asked = SessionRequest::exit;
+    CHECK(host.step(0.5, click, camera, menu) == SessionStep::exit);
+    CHECK_MESSAGE((host.session() && destroyed == 0), "exit is the caller's: the session stays");
+    CHECK_MESSAGE(running()->elapsed == 0.5, "the request is read after the advance");
+
+    running()->asked = SessionRequest::menu;
+    CHECK(host.step(0.25, click, camera, menu) == SessionStep::menu);
+    CHECK_MESSAGE((!host.session() && !host.selection() && destroyed == 1), "menu releases the session");
+    CHECK_MESSAGE(!menu.configuring(), "menu leaves the menu's page alone");
+
+    host.start({1, 1}, camera);
+    running()->asked = SessionRequest::configurations;
+    CHECK(host.step(0.25, click, camera, menu) == SessionStep::menu);
+    CHECK_MESSAGE((!host.session() && destroyed == 2), "configurations releases the session");
+    CHECK_MESSAGE(menu.configuring(), "the page of what ran is open");
+    CHECK(menu.description() == "CONFIGURED");
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "B", "on the configuration that ran");
 }
 
 namespace {

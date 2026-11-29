@@ -36,6 +36,9 @@ Within each section the first item comes first. The order was proposed on 2026-1
 - **Show the neighbor behind a predicted encounter** · simulation, with Lab · added 2026-11-28
   Steering's forces now reach every lab as arrows (`steer_forces`, `SteeringForces`, the force arrows of `debug_arrow.h`; [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-28-steering-force-arrows.md)), but a predictive or avoidance force does not say which neighbor caused it. Evaluate whether `steer_forces`, `priority_steer` and `avoid_collisions` can name that neighbor cheaply, for a line from the agent to it. `tangent_steer`, which no lab calls, still returns only its acceleration.
   Next step: find where each solver picks its nearest encounter (`steer`'s nearest hit, `priority_steer`'s prediction loop) and what a returned index would cost a headless run.
+- **Split the large classes** · runtime, simulation, with Lab · added 2026-11-29
+  The engine's part of Lab's [item of the same name](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#later), from a survey on 2026-11-29: `Runtime::Impl` in `src/runtime/runtime.cpp` holds the window, the key map, the batched renderer, texture upload, frame read-back and frame pacing in about 27 fields; `World::step` in `src/simulation/physics.cpp` is 144 lines with five lambdas for force integration, the continuous event loop and six correction passes; `kinetra/runtime/debug_view.h` bundles the debug menu, the debug shapes and the frame-time graph in one header. Each split keeps the public headers and every result as they are.
+  Next step: after Lab's phases, a design for the split of `Runtime::Impl` into window, renderer and frame pacer. Depends on: Lab's item, which comes first.
 
 ## Ideas
 
