@@ -76,6 +76,7 @@ Verification, Review notes, Dependencies and merge order, Follow-up.
 
 | Date | Document | Status |
 | --- | --- | --- |
+| 2026-11-29 | [i4sim hotspot 18: stall progress, and the movers only at an onset](2026-11-29-stall-progress.md): `StallDetector::observe()` takes a `StallProgress` per mover and asks for the movers in full only in a step in which an episode starts; 4.4–5.0% fewer i4sim instructions, every result unchanged | implemented |
 | 2026-11-28 | [i4sim hotspot 16: valid bodies for the stall detector](2026-11-28-stall-valid-bodies.md): `StallMover` holds a `ValidBody`, and `ValidBody::move_to()` moves one checking only its motion, so the detector no longer validates every mover every step; 2.0–2.6% fewer i4sim instructions, every result unchanged | implemented |
 | 2026-11-28 | [i4sim hotspot 14: valid bodies and steering diagnostics on demand](2026-11-28-valid-bodies.md): `ValidBody`, which steering takes without validating it again, and `overlap_recovery()`; i4sim validates each steering body once a tick and computes priority steering's diagnostic forces only for a view; 11–13% fewer i4sim instructions, every result unchanged | implemented |
 | 2026-11-28 | [i4sim hotspot 12: body validation and small grids](2026-11-28-i4sim-hotspot-12.md): `validate(Body)` tests a body's fields together, `SpatialGrid` floors by truncation and rebuilds a grid of few boxes without its cells, and Lab's stall observation is assigned in place; 6–12% fewer i4sim instructions, every result unchanged | implemented |

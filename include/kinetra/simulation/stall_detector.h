@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <vector>
@@ -45,6 +46,27 @@ struct StallMover {
     /// Its part in this step.
     StallMoverState state{StallMoverState::observed};
 };
+
+/// What the detector reads of a mover in every step: whether it watches the mover, whether
+/// the mover's observation restarts and where it moved. The rest of a mover, its body and
+/// target, matters only to the diagnosis at the onset of an episode, which
+/// StallDetector::observe() asks for then. observe() rejects a nonfinite position or
+/// destination and a state outside StallMoverState.
+struct StallProgress {
+    /// The mover's position, in world units: the position of its body. Finite.
+    Vec2 position;
+    /// The final goal of the trip, as StallMover::destination. Finite.
+    Vec2 destination;
+    /// Consecutive steps without progress, as StallMover::no_progress.
+    std::uint64_t no_progress{};
+    /// Its part in this step, as StallMover::state.
+    StallMoverState state{StallMoverState::observed};
+};
+
+/// The movers of a step in full, in the order of its StallProgress span, for the diagnosis
+/// of an episode that starts. The span must stay valid until StallDetector::observe()
+/// returns.
+using StallMovers = std::function<std::span<const StallMover>()>;
 
 /// Tuning of a StallDetector, in world units and steps. There are no defaults.
 struct StallObservation {
@@ -115,7 +137,8 @@ struct StallEvent {
 
 /// Throws std::invalid_argument for settings outside their documented ranges, or for a mover
 /// with a nonfinite target or destination or a state outside StallMoverState: what
-/// StallDetector::observe() and RightOfWay::step() reject. Bodies are valid by their type.
+/// RightOfWay::step() rejects, and StallDetector::observe() of the movers in full. Bodies are
+/// valid by their type.
 void validate(const StallObservation &settings, std::span<const StallMover> movers);
 
 /// The first neighbor, in mover order, that pushes `movers[index]` back: the mover moves back
@@ -149,11 +172,22 @@ std::vector<std::optional<std::size_t>> pushing_neighbors(std::span<const StallM
 /// slots absent. Results are deterministic for the same inputs. Not thread-safe.
 class StallDetector {
   public:
-    /// Observes the movers after a step at the caller's clock value `now`, and returns the
-    /// episodes that ended or started: first those of movers beyond a shorter span than the
-    /// last step's, which end, then the others in mover order. Throws
-    /// std::invalid_argument before changing anything for invalid settings, or for a mover
-    /// with a nonfinite target or destination or a state outside StallMoverState.
+    /// Observes the movers after a step at the caller's clock value `now`, from their
+    /// `progress`, and returns the episodes that ended or started: first those of movers
+    /// beyond a shorter span than the last step's, which end, then the others in mover
+    /// order. Only in a step in which an episode starts it calls `movers`, once, for the
+    /// movers in full, whose bodies, targets and states the diagnosis reads: as many as
+    /// `progress`, each with the position of its body, destination, progress count and state
+    /// of its progress entry. Throws std::invalid_argument before changing anything for
+    /// invalid settings, for progress with a nonfinite position or destination or a state
+    /// outside StallMoverState, for an empty `movers`, and for movers that validate() rejects
+    /// or that do not match the progress; an exception from `movers` passes through, also
+    /// before anything changes.
+    std::vector<StallEvent> observe(std::span<const StallProgress> progress, const StallObservation &settings,
+                                    std::uint64_t now, const StallMovers &movers);
+    /// Observes movers that the caller has in full: the progress of `movers`, and `movers`
+    /// for the diagnosis. Throws std::invalid_argument before changing anything for what
+    /// validate() rejects, also in a step in which no episode starts.
     std::vector<StallEvent> observe(std::span<const StallMover> movers, const StallObservation &settings,
                                     std::uint64_t now);
     /// The diagnosis of `mover`'s active episode, if it has one.
@@ -163,6 +197,11 @@ class StallDetector {
     void clear() { tracks_.clear(); }
 
   private:
+    /// Observes progress and settings that observe() accepted, with the movers in full when
+    /// an episode starts in this step and an empty span otherwise.
+    std::vector<StallEvent> advance(std::span<const StallProgress> progress,
+                                    std::span<const StallMover> movers, const StallObservation &settings,
+                                    std::uint64_t now);
     /// The observation of one mover.
     struct Track {
         /// Whether an observed step anchored the track; until then the goal and anchor
@@ -177,8 +216,15 @@ class StallDetector {
         unsigned reversals{};
         std::uint64_t observations{}, last_no_progress{};
         std::optional<StallDiagnosis> episode;
+        /// Whether a step with `mover`, which the detector watches, starts the observation
+        /// afresh.
+        bool restarts(const StallProgress &mover) const;
+        /// Whether a step with `mover` starts an episode.
+        bool starts_episode(const StallProgress &mover, std::uint64_t threshold_steps) const;
         void observe_position(Vec2 position, float excursion);
     };
     std::vector<Track> tracks_;
+    /// The progress of the movers given in full, refilled by every such step.
+    std::vector<StallProgress> progress_;
 };
 } // namespace kinetra

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -405,4 +406,127 @@ TEST_CASE("invalid settings or movers throw before anything changes") {
     const auto events = detector.observe(movers, tuning, 1);
     REQUIRE(events.size() == 1);
     CHECK(events[0].kind == StallEvent::Kind::started);
+}
+
+namespace {
+/// The progress of `movers`, as a caller that has them in full would pass it.
+std::vector<StallProgress> progress_of(const std::vector<StallMover> &movers) {
+    std::vector<StallProgress> progress;
+    for (const auto &m : movers)
+        progress.push_back({m.body.body().position, m.destination, m.no_progress, m.state});
+    return progress;
+}
+} // namespace
+
+TEST_CASE("the progress overload asks for the movers only when an episode starts, as the full one decides") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        for (const std::uint64_t threshold : {std::uint64_t{1}, std::uint64_t{10}}) {
+            CAPTURE(threshold);
+            auto tuning = settings(frame);
+            tuning.threshold_steps = threshold;
+            StallDetector full, by_progress;
+            std::vector<StallMover> movers{
+                mover(frame, {0, 0}, {5, 0}),
+                mover(frame, {1.2f, 0.3f}, {1.2f, 0.3f}, {}, StallMoverState::standing),
+                mover(frame, {0, 3}, {5, 3}), mover(frame, {0, -3}, {5, -3}, {}, StallMoverState::busy)};
+            int calls = 0, onsets = 0;
+            for (std::uint64_t step = 1; step <= 40; ++step) {
+                CAPTURE(step);
+                for (auto &m : movers)
+                    ++m.no_progress;
+                // A restart with an onset in the same step under a threshold of one, a new
+                // goal, a mover that comes under another control and back, and one that
+                // gets a count of its own.
+                if (step == 15)
+                    movers[0].destination = frame.at({0, 5});
+                if (step == 20)
+                    movers[2].state = StallMoverState::busy;
+                if (step == 22)
+                    movers[2].state = StallMoverState::observed;
+                if (step == 25)
+                    movers[3].state = StallMoverState::observed;
+                if (step == 30)
+                    movers[0].no_progress = 1;
+                movers[2].body.move_to(frame.at({0.01f * static_cast<float>(step % 3), 3}), {}, {});
+                const auto expected = full.observe(movers, tuning, step);
+                const auto progress = progress_of(movers);
+                const auto events =
+                    by_progress.observe(progress, tuning, step, [&]() -> std::span<const StallMover> {
+                        ++calls;
+                        return movers;
+                    });
+                REQUIRE(events.size() == expected.size());
+                bool started = false;
+                for (std::size_t i = 0; i < events.size(); ++i) {
+                    CHECK(events[i].kind == expected[i].kind);
+                    CHECK(events[i].mover == expected[i].mover);
+                    CHECK(events[i].diagnosis.detected_at == expected[i].diagnosis.detected_at);
+                    CHECK(events[i].diagnosis.reason == expected[i].diagnosis.reason);
+                    CHECK(events[i].diagnosis.blocker == expected[i].diagnosis.blocker);
+                    started = started || events[i].kind == StallEvent::Kind::started;
+                }
+                onsets += started ? 1 : 0;
+                CHECK(calls == onsets);
+                for (std::size_t i = 0; i < movers.size(); ++i)
+                    CHECK(by_progress.episode(i).has_value() == full.episode(i).has_value());
+            }
+            // Every mover's episode started at least once, mover 0 against its blocker.
+            CHECK(onsets >= 3);
+        }
+    }
+}
+
+TEST_CASE("progress, or movers that do not match it, throw before anything changes") {
+    const Frame frame{{0, 0}, 1};
+    const auto tuning = settings(frame);
+    StallDetector detector;
+    std::vector<StallMover> movers{mover(frame, {0, 0}, {5, 0}), mover(frame, {0, 3}, {5, 3})};
+    observe(detector, movers, tuning, tuning.threshold_steps - 1);
+    for (auto &m : movers)
+        ++m.no_progress;
+    const auto progress = progress_of(movers);
+    const auto given = [](std::vector<StallMover> &full) {
+        return [&full]() -> std::span<const StallMover> { return full; };
+    };
+    auto bad_progress = progress;
+    bad_progress[1].position = {std::numeric_limits<float>::infinity(), 0};
+    CHECK_THROWS_AS(detector.observe(bad_progress, tuning, 1, given(movers)), std::invalid_argument);
+    bad_progress = progress;
+    bad_progress[1].destination = {0, std::nanf("")};
+    CHECK_THROWS_AS(detector.observe(bad_progress, tuning, 1, given(movers)), std::invalid_argument);
+    bad_progress = progress;
+    bad_progress[1].state = StallMoverState(7);
+    CHECK_THROWS_AS(detector.observe(bad_progress, tuning, 1, given(movers)), std::invalid_argument);
+
+    const auto mismatch = [&](auto change) {
+        auto bad = movers;
+        change(bad);
+        CHECK_THROWS_AS(detector.observe(progress, tuning, 1, given(bad)), std::invalid_argument);
+    };
+    mismatch([](std::vector<StallMover> &m) { m.pop_back(); });
+    mismatch([](std::vector<StallMover> &m) { m.push_back(m.back()); });
+    mismatch([](std::vector<StallMover> &m) { m[1].body.move_to({0, 3.5f}, {}, {}); });
+    mismatch([](std::vector<StallMover> &m) { m[1].destination = {5, 4}; });
+    mismatch([](std::vector<StallMover> &m) { ++m[1].no_progress; });
+    mismatch([](std::vector<StallMover> &m) { m[1].state = StallMoverState::busy; });
+    mismatch([](std::vector<StallMover> &m) { m[1].target = {std::nanf(""), 0}; });
+    CHECK_THROWS_AS(
+        detector.observe(progress, tuning, 1,
+                         []() -> std::span<const StallMover> { throw std::runtime_error("no movers"); }),
+        std::runtime_error);
+    CHECK_THROWS_AS(detector.observe(progress, tuning, 1, StallMovers{}), std::invalid_argument);
+
+    // Nothing changed: the next valid step completes both observations.
+    const auto events = detector.observe(progress, tuning, 1, given(movers));
+    REQUIRE(events.size() == 2);
+    CHECK(events[0].kind == StallEvent::Kind::started);
+    CHECK(events[1].kind == StallEvent::Kind::started);
+    // A step without an onset does not ask for the movers, so it cannot reject them.
+    for (auto &m : movers)
+        ++m.no_progress;
+    CHECK(detector
+              .observe(progress_of(movers), tuning, 2,
+                       []() -> std::span<const StallMover> { throw std::runtime_error("not asked"); })
+              .empty());
 }
