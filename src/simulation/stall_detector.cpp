@@ -15,6 +15,31 @@ bool positive(float value) {
     return std::isfinite(value) && value > 0;
 }
 
+bool valid_state(StallMoverState state) {
+    return state == StallMoverState::observed || state == StallMoverState::busy ||
+           state == StallMoverState::standing || state == StallMoverState::absent;
+}
+
+/// Whether the detector watches the mover in this step: it follows its own route and has
+/// gone at least a step without progress.
+bool watched(const StallProgress &mover) {
+    return mover.state == StallMoverState::observed && mover.no_progress > 0;
+}
+
+/// Throws unless `movers` are the movers of `progress` in full.
+void check_movers(std::span<const StallMover> movers, std::span<const StallProgress> progress) {
+    bool match = movers.size() == progress.size();
+    for (std::size_t i = 0; match && i < movers.size(); ++i) {
+        const auto &mover = movers[i];
+        const auto &step = progress[i];
+        match = mover.body.body().position == step.position && mover.destination == step.destination &&
+                mover.no_progress == step.no_progress && mover.state == step.state;
+    }
+    if (!match)
+        throw std::invalid_argument("Stall movers must match their progress: as many, each with its "
+                                    "position, destination, progress count and state");
+}
+
 void validate_settings(const StallObservation &settings) {
     if (settings.threshold_steps == 0 || !positive(settings.excursion) ||
         settings.oscillation_reversals == 0 || !nonnegative(settings.lookahead) ||
@@ -121,11 +146,9 @@ void validate(const StallObservation &settings, std::span<const StallMover> move
     // The bodies are ValidBody values: validated when they were made or moved, so a step
     // checks only what a mover adds to its body.
     for (const auto &mover : movers) {
-        if (!std::isfinite(mover.target.x) || !std::isfinite(mover.target.y) ||
-            !std::isfinite(mover.destination.x) || !std::isfinite(mover.destination.y))
+        if (!finite(mover.target) || !finite(mover.destination))
             throw std::invalid_argument("Stall movers require a finite target and destination");
-        if (mover.state != StallMoverState::observed && mover.state != StallMoverState::busy &&
-            mover.state != StallMoverState::standing && mover.state != StallMoverState::absent)
+        if (!valid_state(mover.state))
             throw std::invalid_argument("Stall movers require a valid state");
     }
 }
@@ -146,6 +169,21 @@ std::vector<std::optional<std::size_t>> pushing_neighbors(std::span<const StallM
     for (std::size_t i = 0; i < movers.size(); ++i)
         pushers[i] = pushing(legs, movers, i, settings);
     return pushers;
+}
+
+bool StallDetector::Track::restarts(const StallProgress &mover) const {
+    // A caller can restart its progress count and count the next step at once, with the
+    // goal unchanged; a count that does not grow is a new observation.
+    return !started || goal != mover.destination || mover.no_progress <= last_no_progress;
+}
+
+bool StallDetector::Track::starts_episode(const StallProgress &mover, std::uint64_t threshold_steps) const {
+    if (!watched(mover))
+        return false;
+    // A restarted observation counts this step as its first.
+    if (restarts(mover))
+        return threshold_steps <= 1;
+    return !episode && observations + 1 >= threshold_steps;
 }
 
 void StallDetector::Track::observe_position(Vec2 position, float excursion) {
@@ -180,27 +218,69 @@ void StallDetector::Track::observe_position(Vec2 position, float excursion) {
     }
 }
 
+std::vector<StallEvent> StallDetector::observe(std::span<const StallProgress> progress,
+                                               const StallObservation &settings, std::uint64_t now,
+                                               const StallMovers &movers) {
+    validate_settings(settings);
+    // One pass checks the progress and looks for a mover whose episode starts in this step.
+    // Only a new episode reads the movers in full, and almost every step starts none: ask for
+    // them only in a step that does, and before any track changes, so that a rejected or
+    // failing call leaves the detector as it was.
+    bool finite_values = true, states = true, onset = false;
+    const Track fresh;
+    for (std::size_t i = 0; i < progress.size(); ++i) {
+        const auto &mover = progress[i];
+        finite_values = finite_values && finite(mover.position) && finite(mover.destination);
+        states = states && valid_state(mover.state);
+        const auto &track = i < tracks_.size() ? tracks_[i] : fresh;
+        onset = onset || track.starts_episode(mover, settings.threshold_steps);
+    }
+    if (!finite_values)
+        throw std::invalid_argument("Stall progress requires a finite position and destination");
+    if (!states)
+        throw std::invalid_argument("Stall movers require a valid state");
+    std::span<const StallMover> full;
+    if (onset) {
+        full = movers();
+        check_movers(full, progress);
+        validate(settings, full);
+    }
+    return advance(progress, full, settings, now);
+}
+
 std::vector<StallEvent> StallDetector::observe(std::span<const StallMover> movers,
                                                const StallObservation &settings, std::uint64_t now) {
     validate(settings, movers);
-    // Only a new episode reads the legs. Computing every mover's footprint is most of the
-    // cost of a step, and almost every step starts no episode, so they wait until one does.
+    progress_.resize(movers.size());
+    for (std::size_t i = 0; i < movers.size(); ++i) {
+        const auto &mover = movers[i];
+        progress_[i] = {mover.body.body().position, mover.destination, mover.no_progress, mover.state};
+    }
+    return observe(progress_, settings, now, [movers] { return movers; });
+}
+
+std::vector<StallEvent> StallDetector::advance(std::span<const StallProgress> progress,
+                                               std::span<const StallMover> movers,
+                                               const StallObservation &settings, std::uint64_t now) {
+    // Computing every mover's footprint is most of the cost of a diagnosis, so the legs wait
+    // until the first one.
     std::vector<Leg> legs;
     std::vector<StallEvent> events;
     // Movers beyond the span are gone: their episodes end, and an index that comes back
     // starts afresh.
-    for (std::size_t i = movers.size(); i < tracks_.size(); ++i)
+    for (std::size_t i = progress.size(); i < tracks_.size(); ++i)
         if (tracks_[i].episode)
             events.push_back({StallEvent::Kind::ended, i, *tracks_[i].episode});
-    tracks_.resize(movers.size());
-    for (std::size_t i = 0; i < movers.size(); ++i) {
-        const auto &mover = movers[i];
+    tracks_.resize(progress.size());
+    for (std::size_t i = 0; i < progress.size(); ++i) {
+        const auto &mover = progress[i];
         auto &track = tracks_[i];
-        const bool watching = mover.state == StallMoverState::observed && mover.no_progress > 0;
-        // A caller can restart its progress count and count the next step at once, with the
-        // goal unchanged; a count that does not grow is a new observation.
-        if (!watching || !track.started || track.goal != mover.destination ||
-            mover.no_progress <= track.last_no_progress) {
+        const bool watching = watched(mover);
+        // A track that never started holds no episode and nothing a later step reads: the
+        // step that next watches the mover starts it afresh.
+        if (!watching && !track.started)
+            continue;
+        if (!watching || track.restarts(mover)) {
             if (track.episode)
                 events.push_back({StallEvent::Kind::ended, i, *track.episode});
             track = Track{};
@@ -208,12 +288,12 @@ std::vector<StallEvent> StallDetector::observe(std::span<const StallMover> mover
             // step anchors it at the mover, whatever its goal.
             track.started = watching;
             track.goal = mover.destination;
-            track.anchor = mover.body.body().position;
+            track.anchor = mover.position;
         }
         track.last_no_progress = mover.no_progress;
         if (!watching || track.episode)
             continue;
-        track.observe_position(mover.body.body().position, settings.excursion);
+        track.observe_position(mover.position, settings.excursion);
         if (++track.observations >= settings.threshold_steps) {
             if (legs.empty())
                 legs = legs_of(movers);

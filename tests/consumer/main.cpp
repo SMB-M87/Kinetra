@@ -12,6 +12,7 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/timing.h>
 
+#include <span>
 #include <vector>
 
 #ifdef CONSUMER_GRAPHICS
@@ -123,6 +124,14 @@ int main() {
     if (stalls.observe(stalled, {1, 1, 2, 5, {}, 0.1f, -0.8f, 1.6f, 0.2f}, 0).size() != 1 ||
         !stalls.episode(0))
         return 23;
+    kinetra::StallDetector by_progress;
+    const std::vector<kinetra::StallProgress> progress{
+        {rectangle.position, {30, 0}, 1, kinetra::StallMoverState::observed}};
+    if (by_progress
+            .observe(progress, {1, 1, 2, 5, {}, 0.1f, -0.8f, 1.6f, 0.2f}, 0,
+                     [&]() -> std::span<const kinetra::StallMover> { return stalled; })
+            .size() != 1)
+        return 25;
     kinetra::RightOfWay right_of_way;
     if (!right_of_way.step(stalled, {1, 1, 2, 5, {}, 0.1f, -0.8f, 1.6f, 0.2f}, {10}, 0).empty() ||
         right_of_way.granted(0))
