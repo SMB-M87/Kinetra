@@ -310,6 +310,22 @@ void SessionHost::advance(double elapsed, const Input &input, Camera2D &camera) 
     } else
         session_->advance(elapsed, input, camera);
 }
+SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &camera, LaunchMenu &menu) {
+    if (!session_)
+        return SessionStep::menu;
+    advance(elapsed, input, camera);
+    const SessionRequest request = session_->request();
+    if (request == SessionRequest::exit)
+        return SessionStep::exit;
+    if (request != SessionRequest::menu && request != SessionRequest::configurations)
+        return SessionStep::running;
+    const auto ran = selection_;
+    // Destroyed before the menu draws, so a session never coexists with the next one.
+    return_to_menu();
+    if (request == SessionRequest::configurations && ran)
+        menu.show_configurations(*ran);
+    return SessionStep::menu;
+}
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings) {
     if (frame_limit < 0)
@@ -345,18 +361,11 @@ int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applicat
         if (switched)
             previous = Clock::now();
         if (host.session()) {
-            host.advance(elapsed, runtime.input(), runtime.camera);
-            const SessionRequest request = host.session()->request();
-            if (request == SessionRequest::exit)
+            const SessionStep step = host.step(elapsed, runtime.input(), runtime.camera, menu);
+            if (step == SessionStep::exit)
                 break;
-            if (request == SessionRequest::menu || request == SessionRequest::configurations) {
-                const auto ran = host.selection();
-                // Destroy before the menu draws, so a session never coexists with the next one.
-                host.return_to_menu();
-                if (request == SessionRequest::configurations && ran)
-                    menu.show_configurations(*ran);
+            if (step == SessionStep::menu)
                 switched = true;
-            }
         }
         if (host.session())
             host.session()->render(runtime);
