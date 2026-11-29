@@ -1,6 +1,6 @@
 # 0009: Separate core library from Lab consumers
 
-Status: accepted; generic launcher ownership superseded by [0010](0010-generic-launcher-in-core.md). Kinetra holds the reusable core; applications live in Kinetra-Lab.
+Status: accepted; generic launcher ownership superseded by [0010](0010-generic-launcher-in-core.md); what belongs in the core amended by [0019](0019-mechanisms-without-game-rules.md). Kinetra holds the reusable core; applications live in Kinetra-Lab.
 
 ## Table of contents
 

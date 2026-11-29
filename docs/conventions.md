@@ -97,7 +97,7 @@ Names say what something means in the domain, not how it is stored: `remaining_t
 - Replace `bool` parameters with an `enum class` or separate functions; beyond four parameters, introduce a parameter struct.
 - Use a plain aggregate (`struct` with public members) only for data without invariants. As soon as members must stay consistent, make the data private and expose operations.
 - A class that changes for several unrelated reasons (divergent change) is split by reason, for example route planning versus traffic coordination.
-- Duplicate code across applications that is a reusable mechanism moves to Kinetra. Duplicate application policy moves to a shared Lab helper.
+- A mechanism without game rules that is an engine topic lives in Kinetra, also when one application uses it; it does not wait for a second copy ([ADR 0019](decisions/0019-mechanisms-without-game-rules.md)). Duplicate application policy moves to a shared Lab helper.
 
 ## Errors
 

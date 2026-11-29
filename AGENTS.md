@@ -113,7 +113,8 @@ Details and examples are in the [conventions](docs/conventions.md).
 
 ## Architecture boundaries
 
-- Reusable mechanisms belong in Kinetra; game-specific policies belong in applications.
+- Mechanisms belong in Kinetra; game-specific policies belong in applications. A mechanism that holds no game rule and is an engine topic (simulation, view, runtime or launcher) lives in Kinetra, also when one application uses it; a tuning value or label it holds becomes a parameter ([ADR 0019](docs/decisions/0019-mechanisms-without-game-rules.md)). Numbers from the command line, the program's path, JSON readers, image file writers and test helpers are no engine topic and stay in Kinetra-Lab.
+- A mechanism that moves in from one application is made general first: unit-bound tolerances become arguments, and its tests run under translation and at another scale of world units. A move may rename, split or remove existing public API, with Kinetra-Lab and the external-consumer test following in the same stack.
 - Math, physics, collision, spatial queries, navigation and steering stay headless; they never depend on SDL or OpenGL.
 - Engine modules never depend on Lab applications or their headers.
 - External consumers use the public `include/kinetra/` headers and the `Kinetra::` CMake targets. Keep GLAD/OpenGL and SDL types out of public interfaces.
