@@ -183,7 +183,7 @@ A caller that does not draw them calls `steer`, or `overlap_recovery` for i4sim'
 | `kinetra_passing_coordinator` | `kinetra_passing_coordinator_tests` | Passing plans at two world scales: completion, side choice, obstruction, waits, priority between plans, mover states, both timeouts, cancellation and retry delays, footprints of every shape, slow braking, queries beyond the grid |
 | `kinetra_make_way` | `kinetra_make_way_tests` | Alternate routes, nearest checked refuge, bounded searches, deadlines, cancellation, obstruction and checked return |
 | `kinetra_right_of_way` | `kinetra_right_of_way_tests` | The right of way at two world scales: grant and window, a new window at once, no grant, early end, the end on a new goal, none for a holder's pusher or for a mover whose pusher holds one, a shorter span in mover order, the shared push test for one mover and every mover; at one scale a window past the clock's end and invalid input |
-| `kinetra_stall_detector` | `kinetra_stall_detector_tests` | Stall episodes at two world scales: threshold and end, every reason and its order, restarts, absent movers, invalid input |
+| `kinetra_stall_detector` | `kinetra_stall_detector_tests` | Stall episodes at two world scales: threshold and end, every reason and its order, restarts, absent movers, invalid input, the movers asked for only at an onset |
 | `kinetra_avoidance` | `kinetra_avoidance_tests` | Limits, infeasibility, rectangles and crowds of 2 to 16 agents |
 | `kinetra_traffic` | `kinetra_traffic_tests` | FIFO order, eligibility, occupancy and invalid snapshots |
 
