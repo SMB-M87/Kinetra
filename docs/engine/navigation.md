@@ -162,29 +162,45 @@ movers in full passes them as before. The detector changes no
 motion; the remedies decide what to do with an episode
 ([ADR 0018](../decisions/0018-stall-remedies-in-the-engine.md)).
 `pushing_neighbor()` is the push test on its own (`pushing_neighbors()` for every mover at
-once), and `validate()` the input check the detector and the right of way share.
+once), `opposing_neighbor()` the head-on test, and `validate()` the input check the detector and
+the right of way share.
 
 ## Right of way
 
 [right_of_way.h](../../include/kinetra/simulation/right_of_way.h) provides `RightOfWay`, a
-temporary motion fallback for a mover that a neighbor pushes away from its goal. Each step the
-caller passes the movers as for the stall detector, with the same tuning and a window in steps.
+temporary motion fallback for a mover that a neighbor keeps from its goal: one that a neighbor
+pushes back, or one of two that stand head-on. Each step the caller passes the movers as for
+the stall detector, with the same tuning and a window in steps.
 
-- An observed mover whose steps without progress reach the detector's threshold, and that
-  `pushing_neighbor()` finds pushed back, gets the right of way until the window has passed.
+- An observed mover whose steps without progress reach the detector's threshold gets the right
+  of way until the window has passed when `pushing_neighbor()` finds it pushed back, or else
+  when `opposing_neighbor()` finds a neighbor opposing it head-on. Of a head-on pair the first
+  to reach the threshold gets it, and the first in mover order when both do in one step.
+  `grant()` names the neighbor and the reason, `pushed_back` or `opposing_mover`; so do the
+  `granted` events.
 - It loses it earlier when its goal changes, or when it is no longer observed: it arrived,
   stopped, came under another control or is absent, or a shorter span leaves it out.
 - When its window passes while it is still stalled and pushed, it gets a new one in the same
-  step. A holder's pusher never holds a right of way itself: a mover gets none while its
-  pusher holds one, or while a right of way names it as the pusher, so a holder and its pusher
-  never each wait for the other to make room. Two holders that are not each other's pusher can
-  still meet.
+  step. A head-on pair takes turns instead: the holder whose window passed gets none in that
+  step, so its neighbor, if still stalled and head-on, gets the next one. The neighbor a right
+  of way names never holds one itself: a mover gets none while the neighbor it stalls against
+  holds one, or while a right of way names it, so a holder and its neighbor never each wait for
+  the other to make room. Two holders that do not name each other can still meet.
 
 The fallback changes no motion itself. The caller keeps steering a mover with the right of way
 at its target, and stops counting on it to make room. i4sim passes it to its other movers as a
 fixed body: under reciprocal avoidance they take the whole avoidance instead of half, and
 under its seek-and-avoid steering they avoid it as a standing body. The holder still avoids
 them itself.
+
+That is enough for a pusher, which drives on past the holder, but not for a head-on pair: a
+neighbor that avoids a fixed body nose to nose only stops. `clearing_direction()` gives the
+neighbor of a head-on holder a way out: across the holder's leg to the side it lies on, and
+back along the leg as much, until it no longer blocks the leg within reach. On the leg's axis
+it steps to its right as it faces the holder, the side on which `avoid_collisions()` passes.
+i4sim steers the neighbor at a point ahead in that direction while the right of way lasts and
+the neighbor blocks the leg, then lets it go on along its route
+([design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-29-i4sim-head-on-standstills.md)).
 The window is the caller's tuning; i4sim's 480 ticks were measured against shorter windows and
 against a return as soon as progress resumes, which did worse than no fallback
 ([design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-27-stall-remedies-in-the-engine.md)).

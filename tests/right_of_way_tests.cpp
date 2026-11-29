@@ -1,6 +1,6 @@
-// Contract tests for the right-of-way fallback and the push test it shares with the stall
-// detector. Every case but the invalid-input and clock-end ones runs at two world scales, the
-// second away from the origin.
+// Contract tests for the right-of-way fallback, the push and head-on tests it shares with the
+// stall detector, and the direction in which a head-on holder's neighbor clears its leg. Every case but the
+// invalid-input and clock-end ones runs at two world scales, the second away from the origin.
 #include <kinetra/simulation/right_of_way.h>
 
 #include <doctest/doctest.h>
@@ -62,6 +62,13 @@ std::vector<StallMover> pushed_pair(const Frame &frame, std::uint64_t no_progres
     return {mover(frame, {0, 0}, {0.3f, 0}, {-0.03f, 0}, no_progress),
             mover(frame, {1.2f, 0.2f}, {-5, 0}, {-0.03f, 0}, 0)};
 }
+
+/// Mover 0, bound east, and mover 1, bound west, stand nose to nose, `offset` apart across the
+/// leg, each heading for the place behind the other.
+std::vector<StallMover> head_on_pair(const Frame &frame, std::uint64_t first, std::uint64_t second,
+                                     float offset = 0) {
+    return {mover(frame, {0, 0}, {5, 0}, {}, first), mover(frame, {1.05f, offset}, {-4, offset}, {}, second)};
+}
 } // namespace
 
 TEST_CASE("a stalled mover pushed back gets the right of way for the window") {
@@ -77,7 +84,7 @@ TEST_CASE("a stalled mover pushed back gets the right of way for the window") {
         REQUIRE(events.size() == 1);
         CHECK(events[0].kind == RightOfWayEvent::Kind::granted);
         CHECK(events[0].mover == 0);
-        CHECK(events[0].pusher == 1u);
+        CHECK(events[0].neighbor == 1u);
         CHECK(fallback.granted(0));
         CHECK_FALSE(fallback.granted(1));
 
@@ -244,7 +251,7 @@ TEST_CASE("a mover that a right of way names as its pusher gets none, whoever pu
                                        mover(frame, {1.2f, 0.2f}, {-5, 0}, {-0.03f, 0}, 0)};
         auto events = fallback.step(movers, tuning, window, 0);
         REQUIRE(events.size() == 1);
-        REQUIRE(events[0].pusher == 2u);
+        REQUIRE(events[0].neighbor == 2u);
         // Mover 1 now drives east at its goal, and mover 2 backs off east before it, stalled too.
         // Mover 0 closes in on mover 2 as well and, lower in mover order, is its first pusher.
         movers[0].body.move_to(movers[0].body.body().position, Vec2{0.03f, -0.03f} * frame.scale, {});
@@ -270,7 +277,7 @@ TEST_CASE("a mover whose pusher holds a right of way gets none") {
         auto events = fallback.step(movers, tuning, window, 0);
         REQUIRE(events.size() == 1);
         REQUIRE(events[0].mover == 0);
-        REQUIRE(events[0].pusher == 2u);
+        REQUIRE(events[0].neighbor == 2u);
         // Mover 0, still backing west, now pushes mover 1 back from its goal, stalled too. A right
         // of way for mover 1 would make each a fixed body to the other.
         movers[1].body.move_to(movers[1].body.body().position, Vec2{-0.03f, 0} * frame.scale, {});
@@ -356,4 +363,168 @@ TEST_CASE("invalid input throws before anything changes") {
     REQUIRE(events.size() == 1);
     CHECK(events[0].kind == RightOfWayEvent::Kind::ended);
     CHECK(events[0].mover == 0);
+}
+
+TEST_CASE("one of two movers stalled head-on gets the right of way, the first in mover order") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto tuning = observation(frame);
+        RightOfWay fallback;
+        auto movers = head_on_pair(frame, tuning.threshold_steps - 1, tuning.threshold_steps - 1);
+        CHECK(fallback.step(movers, tuning, window, 0).empty());
+        movers[0].no_progress = movers[1].no_progress = tuning.threshold_steps;
+        const auto events = fallback.step(movers, tuning, window, 1);
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].kind == RightOfWayEvent::Kind::granted);
+        CHECK(events[0].mover == 0);
+        CHECK(events[0].neighbor == 1u);
+        CHECK(events[0].reason == StallReason::opposing_mover);
+        REQUIRE(fallback.grant(0));
+        CHECK(fallback.grant(0)->reason == StallReason::opposing_mover);
+        // The neighbor it names gets none, however long it stays stalled.
+        movers[1].no_progress = 5 * tuning.threshold_steps;
+        CHECK(fallback.step(movers, tuning, window, 2).empty());
+        CHECK_FALSE(fallback.granted(1));
+    }
+}
+
+TEST_CASE("of a head-on pair the first to reach the threshold gets the right of way, then they take turns") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto tuning = observation(frame);
+        RightOfWay fallback;
+        auto movers = head_on_pair(frame, tuning.threshold_steps - 1, tuning.threshold_steps);
+        auto events = fallback.step(movers, tuning, window, 0);
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].mover == 1);
+        CHECK(events[0].neighbor == 0u);
+        movers[0].no_progress = tuning.threshold_steps;
+        CHECK(fallback.step(movers, tuning, window, 1).empty());
+        CHECK_FALSE(fallback.granted(0));
+        // After the window, still head-on, the pair takes turns: the neighbor gets the next one,
+        // whatever the mover order, and the holder gets the one after.
+        events = fallback.step(movers, tuning, window, window.window_steps);
+        REQUIRE(events.size() == 2);
+        CHECK(events[0].kind == RightOfWayEvent::Kind::ended);
+        CHECK(events[0].mover == 1);
+        CHECK(events[1].kind == RightOfWayEvent::Kind::granted);
+        CHECK(events[1].mover == 0);
+        CHECK(events[1].neighbor == 1u);
+        events = fallback.step(movers, tuning, window, 2 * window.window_steps);
+        REQUIRE(events.size() == 2);
+        CHECK(events[1].mover == 1);
+    }
+}
+
+TEST_CASE("no right of way for a head-on pair that makes headway, turns aside or is not observed") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto tuning = observation(frame);
+        const auto stalled = tuning.threshold_steps;
+        SUBCASE("headway") {
+            auto movers = head_on_pair(frame, stalled, stalled);
+            movers[1].body.move_to(movers[1].body.body().position, Vec2{-0.03f, 0} * frame.scale, {});
+            RightOfWay fallback;
+            CHECK(fallback.step(movers, tuning, window, 0).empty());
+        }
+        SUBCASE("legs not opposed") {
+            auto movers = head_on_pair(frame, stalled, stalled);
+            movers[1].target = movers[1].destination = frame.at({1.05f, 5});
+            RightOfWay fallback;
+            CHECK(fallback.step(movers, tuning, window, 0).empty());
+        }
+        SUBCASE("apart across the leg") {
+            RightOfWay fallback;
+            CHECK(fallback.step(head_on_pair(frame, stalled, stalled, 1.2f), tuning, window, 0).empty());
+        }
+        for (const auto state : {StallMoverState::busy, StallMoverState::standing, StallMoverState::absent}) {
+            CAPTURE(int(state));
+            auto movers = head_on_pair(frame, stalled, 0);
+            movers[1].state = state;
+            RightOfWay fallback;
+            CHECK(fallback.step(movers, tuning, window, 0).empty());
+        }
+    }
+}
+
+TEST_CASE("a push comes before a head-on neighbor") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto tuning = observation(frame);
+        // Mover 0, pushed back by mover 1, also stands head-on with mover 2 behind it.
+        auto movers = pushed_pair(frame, tuning.threshold_steps);
+        movers.push_back(mover(frame, {-1.05f, 0}, {4, 0}, {}, 0));
+        movers[0].target = movers[0].destination = frame.at({-5, 0});
+        movers[0].body.move_to(movers[0].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
+        movers[1].body.move_to(frame.at({-2.2f, 0.2f}), Vec2{0.03f, 0} * frame.scale, {});
+        movers[1].target = movers[1].destination = frame.at({5, 0});
+        REQUIRE(pushing_neighbor(movers, 0, tuning) == 1u);
+        RightOfWay fallback;
+        const auto events = fallback.step(movers, tuning, window, 0);
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].neighbor == 1u);
+        CHECK(events[0].reason == StallReason::pushed_back);
+    }
+}
+
+TEST_CASE("the head-on test is the stall detector's opposing_mover reason") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto tuning = observation(frame);
+        auto movers = head_on_pair(frame, 0, 0);
+        CHECK(opposing_neighbor(movers, 0, tuning) == 1u);
+        CHECK(opposing_neighbor(movers, 1, tuning) == 0u);
+        StallDetector detector;
+        std::optional<StallDiagnosis> diagnosis;
+        for (std::uint64_t step = 1; step <= tuning.threshold_steps; ++step) {
+            movers[0].no_progress = movers[1].no_progress = step;
+            for (const auto &event : detector.observe(movers, tuning, step))
+                if (event.mover == 0)
+                    diagnosis = event.diagnosis;
+        }
+        REQUIRE(diagnosis);
+        CHECK(diagnosis->reason == StallReason::opposing_mover);
+        CHECK(diagnosis->blocker == 1u);
+        // A neighbor that is not observed opposes nothing.
+        movers[1].state = StallMoverState::busy;
+        CHECK_FALSE(opposing_neighbor(movers, 0, tuning));
+        CHECK_THROWS_AS(opposing_neighbor(movers, 2, tuning), std::out_of_range);
+    }
+}
+
+TEST_CASE("a head-on holder's neighbor clears its leg aside and back until it no longer blocks it") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto tuning = observation(frame);
+        const float half = std::sqrt(0.5f);
+        // Holder 0 heads east; its neighbor, a little south of the axis, steps south and east.
+        auto movers = head_on_pair(frame, 0, 0, 0.1f);
+        auto direction = clearing_direction(movers, 0, 1, tuning);
+        REQUIRE(direction);
+        CHECK(direction->x == doctest::Approx(half));
+        CHECK(direction->y == doctest::Approx(half));
+        // North of the axis, it steps north.
+        movers = head_on_pair(frame, 0, 0, -0.1f);
+        direction = clearing_direction(movers, 0, 1, tuning);
+        REQUIRE(direction);
+        CHECK(direction->y == doctest::Approx(-half));
+        // On the axis it steps to its right as it faces the holder: across the leg by
+        // perpendicular(), as avoid_collisions() passes.
+        movers = head_on_pair(frame, 0, 0);
+        direction = clearing_direction(movers, 0, 1, tuning);
+        REQUIRE(direction);
+        CHECK(direction->x == doctest::Approx(half));
+        CHECK(direction->y == doctest::Approx(half));
+        // Holder 1, heading west, sends mover 0 west and to its own side.
+        direction = clearing_direction(movers, 1, 0, tuning);
+        REQUIRE(direction);
+        CHECK(direction->x == doctest::Approx(-half));
+        CHECK(direction->y == doctest::Approx(-half));
+        // Once off the leg, or with the holder at its target, it needs to clear nothing.
+        CHECK_FALSE(clearing_direction(head_on_pair(frame, 0, 0, 1.2f), 0, 1, tuning));
+        movers[0].target = movers[0].body.body().position;
+        CHECK_FALSE(clearing_direction(movers, 0, 1, tuning));
+        CHECK_FALSE(clearing_direction(movers, 1, 1, tuning));
+        CHECK_THROWS_AS(clearing_direction(movers, 0, 2, tuning), std::out_of_range);
+    }
 }

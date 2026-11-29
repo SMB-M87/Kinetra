@@ -110,29 +110,37 @@ std::vector<Leg> legs_of(std::span<const StallMover> movers) {
     return legs;
 }
 
+/// Whether `mover` and `other` oppose each other head-on: each blocks the other's leg, their
+/// legs point against each other, and neither makes headway along its own.
+bool opposes(const Leg &mover, const Leg &other, const StallObservation &settings) {
+    // Reciprocal avoidance can keep a pair moving sideways in place. Judge speed along
+    // each leg to tell that from making headway.
+    return std::abs(dot(mover.body.velocity, mover.heading)) <= settings.stop_speed &&
+           std::abs(dot(other.body.velocity, other.heading)) <= settings.stop_speed &&
+           dot(mover.heading, other.heading) < settings.opposing_cosine &&
+           blocks_leg(mover, other.body, settings) && blocks_leg(other, mover.body, settings);
+}
+
+/// The first observed neighbor, in mover order, opposing `movers[index]` head-on.
+std::optional<std::size_t> opposing(std::span<const Leg> legs, std::span<const StallMover> movers,
+                                    std::size_t index, const StallObservation &settings) {
+    for (std::size_t i = 0; i < legs.size(); ++i)
+        if (i != index && movers[i].state == StallMoverState::observed &&
+            opposes(legs[index], legs[i], settings))
+            return i;
+    return std::nullopt;
+}
+
 StallDiagnosis diagnose(std::span<const Leg> legs, std::span<const StallMover> movers, std::size_t index,
                         unsigned reversals, const StallObservation &settings, std::uint64_t now) {
     const auto &mover = legs[index];
-    std::optional<std::size_t> opposing;
-    for (std::size_t i = 0; i < legs.size(); ++i) {
-        const auto state = movers[i].state;
-        if (i == index || state == StallMoverState::absent || !blocks_leg(mover, legs[i].body, settings))
-            continue;
-        if (state == StallMoverState::standing)
+    // A standing blocker on the leg comes first, wherever it lies in mover order.
+    for (std::size_t i = 0; i < legs.size(); ++i)
+        if (i != index && movers[i].state == StallMoverState::standing &&
+            blocks_leg(mover, legs[i].body, settings))
             return {now, StallReason::stationary_blocker, i};
-        if (opposing || state != StallMoverState::observed)
-            continue;
-        const auto &other = legs[i];
-        // Reciprocal avoidance can keep a pair moving sideways in place. Judge speed along
-        // each leg to tell that from making headway.
-        if (std::abs(dot(mover.body.velocity, mover.heading)) <= settings.stop_speed &&
-            std::abs(dot(other.body.velocity, other.heading)) <= settings.stop_speed &&
-            dot(mover.heading, other.heading) < settings.opposing_cosine &&
-            blocks_leg(other, mover.body, settings))
-            opposing = i;
-    }
-    if (opposing)
-        return {now, StallReason::opposing_mover, opposing};
+    if (const auto other = opposing(legs, movers, index, settings))
+        return {now, StallReason::opposing_mover, other};
     if (const auto pusher = pushing(legs, movers, index, settings))
         return {now, StallReason::pushed_back, pusher};
     return {now,
@@ -159,6 +167,35 @@ std::optional<std::size_t> pushing_neighbor(std::span<const StallMover> movers, 
     if (index >= movers.size())
         throw std::out_of_range("Stall mover index out of range");
     return pushing(legs_of(movers), movers, index, settings);
+}
+
+std::optional<std::size_t> opposing_neighbor(std::span<const StallMover> movers, std::size_t index,
+                                             const StallObservation &settings) {
+    validate(settings, movers);
+    if (index >= movers.size())
+        throw std::out_of_range("Stall mover index out of range");
+    return opposing(legs_of(movers), movers, index, settings);
+}
+
+std::optional<Vec2> clearing_direction(std::span<const StallMover> movers, std::size_t holder,
+                                       std::size_t yielder, const StallObservation &settings) {
+    validate(settings, movers);
+    if (holder >= movers.size() || yielder >= movers.size())
+        throw std::out_of_range("Stall mover index out of range");
+    if (holder == yielder)
+        return std::nullopt;
+    const auto h = detail::footprint(movers[holder].body);
+    const auto y = detail::footprint(movers[yielder].body);
+    const Leg leg{h, movers[holder].target, normalized(movers[holder].target - h.position)};
+    if (leg.heading == Vec2{} || !blocks_leg(leg, y, settings))
+        return std::nullopt;
+    // On the leg's axis the yielder steps to its right as it faces the holder: the side on
+    // which avoid_collisions() passes. Backing off as well gives it room to turn aside, where a
+    // step straight across stopped against a third mover or a wall more often (design:
+    // Kinetra-Lab's head-on standstills).
+    const auto across = perpendicular(leg.heading);
+    const auto aside = dot(y.position - h.position, across) < 0 ? -across : across;
+    return normalized(aside + leg.heading);
 }
 
 std::vector<std::optional<std::size_t>> pushing_neighbors(std::span<const StallMover> movers,
