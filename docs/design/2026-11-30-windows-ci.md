@@ -119,14 +119,65 @@ Verification level: Full in both repositories (CI and CMake change). The pull re
 
 ## Review
 
-To be filled in.
+The author's review of the whole diff in both repositories, against `main`:
+
+- **Gate.** `checks` reads `needs.windows.result`, which GitHub sets to `failure` when any matrix entry failed and to `cancelled` when the run was cancelled; both fail the gate, as the runs below show. The docs-only branch requires `windows` to be `skipped` as well as `linux`.
+- **No-Mesa check.** The step fails when the case passes (Mesa not needed), when it crashes or fails for another reason (no message), and passes only on the runtime's own error. It is the check that found the runtime's crash.
+- **Sign conversions.** Every change is an explicit conversion of the same value or a loop counter that never was negative; no public type changed. The fingerprint, golden and recorded cases pass unchanged with GCC and Clang, on Linux and on Windows.
+- **Text-event guard.** It skips only where SDL reports sdl2-compat on Windows, the one place the crash was measured, prints the version it read (2.32.74 in both entries), and leaves the check on Linux's SDL2. A first fix, the window's id on the event, was measured not to help and reverted (`a810d06`).
+- **Found while reviewing:** the guard read the SDL version twice (fixed in `111712a`); the version message printed its dots as numbers (fixed in `51f0e9c`).
 
 ## Verification
 
-To be filled in.
+Runs of the pull requests' CI (GitHub run ids, all on 2026-11-30):
+
+| Check | Result |
+| --- | --- |
+| Final Kinetra run 46484067315 (`111712a`) | `linux`, `windows (UCRT64)`, `windows (CLANG64)` and `checks` passed; Windows jobs 2:05 (UCRT64) and 2:54 (CLANG64) in parallel with `linux` 1:40 |
+| Compilers and libraries | UCRT64: GCC 16.2.0 (MSYS2 Rev7); CLANG64: Clang 23.1.6 with libc++; both sdl2-compat 2.32.74 and Mesa 26.3.1 (`opengl32.dll`, `libgallium_wgl.dll` and others, from `pacman -Ql`) |
+| Kinetra's suites on Windows | `windows-headless` 393 of 393 and `windows-native` 479 of 479 in both entries, the same 479 as Linux's `ci`, 26 of them `graphics`; no compiler warning in either build log |
+| Graphics really use Mesa | Without Mesa's DLL the same case failed: first with a segmentation fault (run 46482915133, the temporary control), then, after the runtime fix, with "OpenGL 3.3 is not available; the driver offers 1.1.0" in both entries (run 46484067315) |
+| External consumer on Windows | Built and exited with 0 in both entries |
+| Kinetra-Lab run LAB_RUN | LAB_RESULT |
+| Lab's tests on Windows | 539 of 539 in UCRT64 (run 46477960107), 55 of them `graphics`, every `kinetra_smoke:*` run included; Linux runs 541: `kinetra_verify_impact` and `kinetra_i4sim_benchmark_unicode_log_names` are Linux-only by design (`tools/verify/CMakeLists.txt`, `UNIX` in `labs/i4sim/CMakeLists.txt`) |
+| A Windows failure fails `checks` | Kinetra runs 46477798610 and 46478670933 and Lab run 46477960107: a Windows entry failed, `linux` passed, `checks` failed. Before the change: Lab run 46188633210, `windows=failure` and `checks=success` |
+| A cancelled run fails `checks` | Kinetra run 46483760774: jobs cancelled by a newer push, `checks` failed |
+| Docs-only skip | Not run: no docs-only pull request was opened. Checked by reading the expression, which requires both `linux` and `windows` to be `skipped` |
+| Sign conversions, locally | Kinetra and Lab built with GCC 13.3 and Clang 18 (`KINETRA_WARNINGS`, `KINETRA_LAB_WARNINGS`): no warning. Kinetra 479 of 479 with both; Lab 541 of 541 with both, once the submodule was initialized for `kinetra_capture`'s media case |
+| Changed tests, locally | `ctest --preset ci -R 'input drawing and resizing|invalid tick rates|frame limiter rejects|following a rate keeps'`: 4 of 4 |
+| Docs | `python3 tools/check_docs.py` in both repositories; `check_copies.py` with the old wordings of the platform line, the CI sentence and the warning set, every hit read |
+
+What CI found, each fixed in its own commit:
+
+| Fault | Found by | Fix |
+| --- | --- | --- |
+| Three throw checks that Clang reads as declarations (`TickClock(std::numeric_limits<double>::infinity())`) | CLANG64, run 46477798610 | `fd5474a` |
+| 79 engine and 69 Lab sign conversions that Clang reports and GCC did not | CLANG64 | `24f42eb`, `b8fc70a`; Lab `ffab4d7` |
+| A pushed `SDL_TEXTINPUT` crashes inside SDL3 through sdl2-compat | UCRT64 and CLANG64, gdb backtrace in run 46478670933 | Guard in `004ec1b` |
+| The runtime crashed, instead of throwing, on a context older than OpenGL 3.3 | The no-Mesa control, run 46482915133 | `2a66990` |
 
 ## Pull request
 
-To be filled in.
+**Kinetra** · title: `ci(windows): require Windows builds with GCC and Clang`
+
+Summary: Windows becomes a required platform. A `windows` matrix runs Kinetra's suites, the headless build and the external consumer in MSYS2 with GCC (UCRT64) and Clang (CLANG64), the graphics cases on Mesa's software OpenGL, and `checks` needs it. Four faults it found are fixed.
+
+Changes: the `windows` job and the gate in `ci.yml`; `windows-native` and `windows-headless` presets; `-Wsign-conversion` in the shared warning set and explicit conversions in the simulation; the runtime throws on a context older than OpenGL 3.3; three throw checks made portable; the text-event guard; ADR 0020; AGENTS.md, README, testing, development, conventions, runtime docs and the `verify` skill.
+
+Design, verification and review: this document.
+
+Dependencies and merge order: merges first, with a merge commit; Kinetra-Lab's pull request follows with its pointer on this branch.
+
+Follow-up: the open points below.
+
+**Kinetra-Lab** · title: `ci(windows): require Windows builds with GCC and Clang`
+
+Summary: `checks` requires the `windows` job, now a matrix of UCRT64 (GCC) and CLANG64 (Clang); the graphics suites and the smoke runs of every executable run on Windows with Mesa's software OpenGL. Lab's sign conversions are explicit, and the pointer follows Kinetra's branch.
+
+Design: Kinetra's design document. Merge order: after the Kinetra pull request.
 
 ## Open points
+
+- **sdl2-compat text events.** On Windows, sdl2-compat 2.32.74 crashes inside SDL3's `SDL_PushEvent` on a pushed `SDL_TEXTINPUT` (backtrace in run 46478670933, without symbols). The cause is not known; whether it also happens on Linux's sdl2-compat (Arch) was not measured. Reporting it to sdl2-compat is the user's decision.
+- **Clang on Linux** and **MSVC** stay outside CI ([ADR 0020](../decisions/0020-windows-supported-with-gcc-and-clang.md)).
+- **Docs-only skip** was not run against a real docs-only pull request after this change; the next one shows it.
