@@ -1,6 +1,6 @@
 # Refactor program, base step 1: the math sweep
 
-Status: accepted · Branch: `ccr-97da8b8a-xhyxez`, with Kinetra-Lab `ccr-97da8b8a-xhyxez` · Related: [Lab's refactor program](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-refactor-program.md#lanes), [roadmap](../roadmap.md#now), [ADR 0019](../decisions/0019-mechanisms-without-game-rules.md)
+Status: implemented · Branch: `ccr-97da8b8a-xhyxez`, with Kinetra-Lab `ccr-97da8b8a-xhyxez` · Related: [Lab's refactor program](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-refactor-program.md#lanes), [roadmap](../roadmap.md#now), [ADR 0019](../decisions/0019-mechanisms-without-game-rules.md)
 
 The first step of the refactor program's base step, which the user put first in both roadmaps on 2026-11-30 and asked to pick up on 2026-11-30: the small pure functions that the labs each wrote by hand move to Kinetra, and every lab calls them, with the bits it computed before. It comes before the lab lanes so that parallel lanes do not each add the same function ([program, decisions](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-refactor-program.md#the-program)).
 
@@ -93,16 +93,37 @@ Kinetra-Lab: Dotio `ai/wander.cpp`, `application.h`, `application.cpp`; Demo `wo
 
 ## Review
 
-To be filled in after the author's review.
+The author's review of the complete diff in both repositories:
+
+- **A mutation that did not compile ran the old test binary.** The first mutation of `loop_length` called the overload with a start, declared below it, so the build failed and `ctest` ran the binary from before; it "passed". Rerun with a mutant that compiles and a check of the build's status: the case fails. `loop_length` now stands below both overloads.
+- **A loop on which the order of the legs did not matter.** The first loop case gave the same float with the closing leg added first or last, so it could not show the order the contract names. It now uses a loop, found by a search over float sums, on which the two orders differ (23.2218647 against 23.2218628).
+- **`math.h` used `std::size_t` without `<cstddef>`.** Included.
+- **Kinetra's remaining `rotated({1, 0}, angle)`** in `physics.cpp:50` and `runtime.cpp:475` stay: physics would change in the sign of a zero at an angle of -0, and neither is a copy the program listed.
+- **2 pi literals that spread points around a circle** (Demo's scenarios and terrain, Kinetra's debug circle and `regular_polygon`) are no wrapped angle and stay.
+- **Tests that compute an expected value by hand** stay as they are (*Goals and non-goals*).
 
 ## Verification
 
-To be filled in with the commands and results.
+Kinetra at `3e1ca9f` and the include fix after it, Lab at its branch with the pointer on Kinetra's branch.
+
+| Scenario | Command | Result |
+| --- | --- | --- |
+| Lab before the change | `cmake --preset headless`, `cmake --build --preset headless`, `ctest --preset headless -j4` on Lab `main` `93b1c79` | 435 of 435 passed |
+| Kinetra's suites, the new cases included, warning-free | `cmake --build --preset dev`, `ctest --preset dev -j4` in Kinetra | 470 of 470 passed, no warning |
+| Each new case fails without its rule | One mutation at a time, rebuilt and run with `ctest --preset dev -R '<case>'`: `fmod` for `remainder`; sine and cosine swapped; X mirrored (a `static_assert` fails); center as a difference (a `static_assert` fails); margin inverted; first leg skipped; start never moved on; closing leg dropped; closing leg added first; a polygon's last edge only; a box's X only | Each fails on its case; restored, all pass |
+| No recorded result changes in Lab (goldens, fingerprints, pressure lines, characterizations, soaks) | `cmake --build --preset headless`, `ctest --preset headless -j4` | 435 of 435 passed, as before |
+| Lab's Full-level targets, warning-free | The `dev` targets and regex of `python3 tools/verify/verify_impact.py`: `cmake --build --preset dev --target …`, `ctest --preset dev -R '…'` | Built with no warning; 467 of 467 passed |
+| Presentation, capture and smoke runs | `cmake --build --preset graphics --target kinetra_demo_presentation_tests kinetra_demo kinetra_i4sim_presentation_tests kinetra_i4sim kinetra_capture`, `xvfb-run -a ctest --preset graphics -L graphics -R '<regex of the tool>'` | Built with no warning; 27 of 27 passed |
+| No copy stays behind | `git grep --recurse-submodules -n -F` for `route_remaining`, `finite_vector`, `i4sim::flip_y`, `std::remainder`, `6.283185`, `rotated({1, 0}`, `cos(heading)`, and a regular expression for a box's center and half extents; `check_copies.py --base origin/main` with each name | Only the Kinetra functions themselves and the cases under *Review* remain; every page hit names the new home |
+| Docs | `python3 tools/check_docs.py` in both repositories | All links resolve |
+| Full | Both pull requests' CI | See the pull requests |
 
 ## Pull request
 
-To be filled in before the push.
+**feat(simulation): the math sweep, the labs' pure functions in Kinetra with the same bits**
+
+Summary: step 1 of the refactor program's base step. `wrapped_angle`, `unit_vector`, `flip_y`, `polyline_length`, `loop_length`, `Aabb::center`, `half_extents` and `expanded` in `math.h`, and `inner_radius` public in `physics.h`, each with the arithmetic the labs used; Kinetra's own copies and every lab call them (Kinetra-Lab's pull request), and every recorded result is unchanged. Merges before Kinetra-Lab's, with a merge commit.
 
 ## Open points
 
-- None yet.
+- The rest of the base step stays on the [roadmap](../roadmap.md#next): `Pipeline`, `Every`, `StateMachine`, `EventLog`, `ContactTracker`, `LayerSet`, and Lab's CI check with its allowlist, which keeps new copies of these functions out of Lab.

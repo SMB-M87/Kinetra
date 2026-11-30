@@ -76,7 +76,7 @@ Verification, Review notes, Dependencies and merge order, Follow-up.
 
 | Date | Document | Status |
 | --- | --- | --- |
-| 2026-11-30 | [Refactor program, base step 1: the math sweep](2026-11-30-math-sweep.md): the wrapped angle, a heading's unit vector, polyline and loop length, a box's center, half extents and margin, the Y mirror and `inner_radius` in Kinetra's public API, every lab and Kinetra itself on them with the same bits | accepted |
+| 2026-11-30 | [Refactor program, base step 1: the math sweep](2026-11-30-math-sweep.md): the wrapped angle, a heading's unit vector, polyline and loop length, a box's center, half extents and margin, the Y mirror and `inner_radius` in Kinetra's public API, every lab and Kinetra itself on them with the same bits | implemented |
 | 2026-11-30 | [Windows in the required CI](2026-11-30-windows-ci.md): Kinetra and Kinetra-Lab require Windows with GCC (UCRT64) and Clang (CLANG64), Kinetra's own suites run there, and graphics cases run on Mesa's software OpenGL | implemented |
 | 2026-11-29 | [i4sim hotspot 18: stall progress, and the movers only at an onset](2026-11-29-stall-progress.md): `StallDetector::observe()` takes a `StallProgress` per mover and asks for the movers in full only in a step in which an episode starts; 4.4–5.0% fewer i4sim instructions, every result unchanged | implemented |
 | 2026-11-28 | [i4sim hotspot 16: valid bodies for the stall detector](2026-11-28-stall-valid-bodies.md): `StallMover` holds a `ValidBody`, and `ValidBody::move_to()` moves one checking only its motion, so the detector no longer validates every mover every step; 2.0–2.6% fewer i4sim instructions, every result unchanged | implemented |
