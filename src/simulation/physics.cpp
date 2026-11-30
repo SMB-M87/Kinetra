@@ -23,19 +23,6 @@ template <std::size_t N> bool all_finite(const std::array<float, N> &values) {
     return (below_infinity & top) != 0;
 }
 
-float inner_radius(const Body &body) {
-    if (body.shape == Shape::circle)
-        return body.radius;
-    if (body.shape == Shape::box)
-        return std::min(body.half_extents.x, body.half_extents.y);
-    float radius = std::numeric_limits<float>::max();
-    for (std::size_t i = 0; i < body.vertices.size(); ++i) {
-        const auto a = body.vertices[i], b = body.vertices[(i + 1) % body.vertices.size()];
-        radius = std::min(radius, cross(a, b) / length(b - a));
-    }
-    return radius;
-}
-
 float inverse_mass(const Body &b) {
     return b.motion == Motion::fixed ? 0 : 1 / b.mass;
 }
@@ -401,6 +388,19 @@ float bounding_radius(const Body &b) {
     return radius;
 }
 
+float inner_radius(const Body &body) {
+    if (body.shape == Shape::circle)
+        return body.radius;
+    if (body.shape == Shape::box)
+        return std::min(body.half_extents.x, body.half_extents.y);
+    float radius = std::numeric_limits<float>::max();
+    for (std::size_t i = 0; i < body.vertices.size(); ++i) {
+        const auto a = body.vertices[i], b = body.vertices[(i + 1) % body.vertices.size()];
+        radius = std::min(radius, cross(a, b) / length(b - a));
+    }
+    return radius;
+}
+
 Body regular_polygon(int sides, float radius) {
     if (sides < 3 || sides > 32 || !std::isfinite(radius) || radius < 0.0001f)
         throw std::invalid_argument("Regular polygon requires 3..32 sides and positive finite radius");
@@ -481,7 +481,7 @@ void integrate(Body &body, float seconds, float damping) {
         return;
     body.velocity = (body.velocity + body.acceleration * seconds) * std::max(0.f, 1 - damping * seconds);
     body.position += body.velocity * seconds;
-    body.angle = std::remainder(body.angle + body.angular_velocity * seconds, 6.28318530718f);
+    body.angle = wrapped_angle(body.angle + body.angular_velocity * seconds);
 }
 
 std::optional<float> segment_circle(Vec2 start, Vec2 end, Vec2 center, float radius) {
@@ -779,7 +779,7 @@ void World::step(float dt) {
             if (b.motion == Motion::fixed)
                 continue;
             b.position += b.velocity * seconds;
-            b.angle = std::remainder(b.angle + b.angular_velocity * seconds, 6.28318530718f);
+            b.angle = wrapped_angle(b.angle + b.angular_velocity * seconds);
         }
     };
     // Integrate forces once per substep, then advance all bodies on one event timeline.
