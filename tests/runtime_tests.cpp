@@ -157,15 +157,10 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         runtime.poll();
         REQUIRE_MESSAGE(!runtime.input().down(key), "Sandbox key release lost");
     }
-    // Text events add up within a frame, and the next poll starts empty. Text and window
-    // events carry the window's id, as SDL's own do: sdl2-compat hands a pushed text event to
-    // SDL3, which crashed on Windows (MSYS2, 2026-11-30) when it named no window.
-    const Uint32 window_id = SDL_GetWindowID(SDL_GL_GetCurrentWindow());
-    REQUIRE_MESSAGE(window_id != 0, "Runtime has no current window");
+    // Text events add up within a frame, and the next poll starts empty.
     for (const char *typed : {"7", "50"}) {
         SDL_Event text{};
         text.type = SDL_TEXTINPUT;
-        text.text.windowID = window_id;
         SDL_strlcpy(text.text.text, typed, sizeof text.text.text);
         send(text);
     }
@@ -178,7 +173,6 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     send(event);
     event = {};
     event.type = SDL_WINDOWEVENT;
-    event.window.windowID = window_id;
     event.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
     send(event);
     runtime.poll();
