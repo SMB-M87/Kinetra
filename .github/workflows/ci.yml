@@ -251,16 +251,19 @@ jobs:
       - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
         run: cmake --workflow --preset windows-native
 
-      # Temporary control: without Mesa's opengl32.dll beside it, a graphics case must fail.
-      - name: A graphics case without Mesa fails (temporary)
+      # The same graphics case without Mesa's opengl32.dll beside it gets Windows' own OpenGL
+      # 1.1. It must fail with the runtime's error, not pass (which would mean the cases above
+      # did not need Mesa) and not crash.
+      - name: Without OpenGL 3.3 the runtime reports it
         run: |
           mkdir -p no-mesa
           cp build-windows-native/kinetra_engine_runtime_tests.exe no-mesa/
-          if ./no-mesa/kinetra_engine_runtime_tests.exe -tc="read-back frames hold the drawn pixels*"; then
+          if output=$(./no-mesa/kinetra_engine_runtime_tests.exe -tc="read-back frames hold the drawn pixels*" 2>&1); then
             echo "::error title=Mesa not shown::The graphics case passed without Mesa's opengl32.dll"
             exit 1
           fi
-          echo "The graphics case failed without Mesa's opengl32.dll, as expected."
+          printf '%s\n' "$output"
+          grep -q "OpenGL 3.3 is not available" <<< "$output"
 
       - name: External consumer
         run: |
