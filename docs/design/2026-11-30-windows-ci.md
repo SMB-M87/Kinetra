@@ -144,6 +144,7 @@ Runs of the pull requests' CI (GitHub run ids, all on 2026-11-30):
 | A Windows failure fails `checks` | Kinetra runs 46477798610 and 46478670933 and Lab run 46477960107: a Windows entry failed, `linux` passed, `checks` failed. Before the change: Lab run 46188633210, `windows=failure` and `checks=success` |
 | A cancelled run fails `checks` | Kinetra run 46483760774: jobs cancelled by a newer push, `checks` failed |
 | Docs-only skip | Not run: no docs-only pull request was opened. Checked by reading the expression, which requires both `linux` and `windows` to be `skipped` |
+| `main` merged during the work | Kinetra #106 and Kinetra-Lab #213 merged while these pull requests ran; both branches merged their `main` (`e2a1d5c`, Lab `fac87e1`), the Lab pointer moved to `141c3d6`, which holds the Kinetra commit Lab `main` recorded, and the merged code built warning-free with GCC and Clang |
 | Sign conversions, locally | Kinetra and Lab built with GCC 13.3 and Clang 18 (`KINETRA_WARNINGS`, `KINETRA_LAB_WARNINGS`): no warning. Kinetra 479 of 479 with both; Lab 541 of 541 with both, once the submodule was initialized for `kinetra_capture`'s media case |
 | Changed tests, locally | `ctest --preset ci -R 'input drawing and resizing|invalid tick rates|frame limiter rejects|following a rate keeps'`: 4 of 4 |
 | Docs | `python3 tools/check_docs.py` in both repositories; `check_copies.py` with the old wordings of the platform line, the CI sentence and the warning set, every hit read |
@@ -156,6 +157,7 @@ What CI found, each fixed in its own commit:
 | 79 engine and 69 Lab sign conversions that Clang reports and GCC did not | CLANG64 | `24f42eb`, `b8fc70a`; Lab `ffab4d7` |
 | A pushed `SDL_TEXTINPUT` crashes inside SDL3 through sdl2-compat | UCRT64 and CLANG64, gdb backtrace in run 46478670933 | Guard in `004ec1b` |
 | The runtime crashed, instead of throwing, on a context older than OpenGL 3.3 | The no-Mesa control, run 46482915133 | `2a66990` |
+| The trail's NaN check, merged from `main` (#106), had the same declaration form | Local Clang 18 build after the merge | `141c3d6` |
 | Dotio's maze differed with libc++: `std::shuffle`'s use of the generator is the library's | CLANG64 in Lab, run 46483931975 (fingerprint `0x6042ae60cf160291` against the recorded `0x9d126f5dc5068339`) | Lab `d788bb6`, checked against `std::shuffle` on libstdc++ in 1,000,000 shuffles over 20,000 seeds |
 
 ## Pull request
