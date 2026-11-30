@@ -112,9 +112,9 @@ std::optional<Contact> boxes(const Body &a, const Body &b) {
     const auto aa = axes(a), ba = axes(b);
     const std::array<Vec2, 4> candidates{aa[0], aa[1], ba[0], ba[1]};
     float penetration = std::numeric_limits<float>::max();
-    int reference_axis = 0;
+    std::size_t reference_axis = 0;
     Vec2 normal;
-    for (int i = 0; i < 4; ++i) {
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
         const Vec2 axis = candidates[i];
         const float separation = dot(b.position - a.position, axis);
         const float ar = projected_radius(a, axis), br = projected_radius(b, axis);
@@ -131,12 +131,12 @@ std::optional<Contact> boxes(const Body &a, const Body &b) {
     const Body &inc = reference_axis < 2 ? b : a;
     const Vec2 ref_normal = reference_axis < 2 ? normal : -normal;
     const auto ref_axes = axes(ref), inc_axes = axes(inc);
-    const int face_axis = reference_axis % 2;
+    const std::size_t face_axis = reference_axis % 2;
     const Vec2 tangent = ref_axes[1 - face_axis];
     const float face_extent = face_axis == 0 ? ref.half_extents.x : ref.half_extents.y;
     const float side_extent = face_axis == 0 ? ref.half_extents.y : ref.half_extents.x;
     const Vec2 face_center = ref.position + ref_normal * face_extent;
-    const int incident_axis =
+    const std::size_t incident_axis =
         std::abs(dot(inc_axes[0], ref_normal)) > std::abs(dot(inc_axes[1], ref_normal)) ? 0 : 1;
     const Vec2 inc_normal =
         inc_axes[incident_axis] * (dot(inc_axes[incident_axis], ref_normal) > 0 ? -1.f : 1.f);
@@ -744,8 +744,8 @@ void World::step(float dt) {
         validate(b);
     candidate_pairs_ = 0;
     sweep_budget_exhausted_ = false;
-    const auto moving_count = std::count_if(bodies_.begin(), bodies_.end(),
-                                            [](const Body &b) { return b.motion != Motion::fixed; });
+    const auto moving_count = static_cast<std::size_t>(std::count_if(
+        bodies_.begin(), bodies_.end(), [](const Body &b) { return b.motion != Motion::fixed; }));
     const std::size_t event_budget = 8 * std::max<std::size_t>(1, moving_count);
     // The caller may have changed a fixed body since the last step. The index itself is
     // rebuilt at the first pass, where a bad box throws as it would from one grid.

@@ -139,7 +139,7 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
     const std::array<Vec2, 4> corners{{low, {high.x, low.y}, high, {low.x, high.y}}};
     const std::array<Vec2, 4> outward{{{0, -1}, {1, 0}, {0, 1}, {-1, 0}}};
     std::array<bool, 4> visible{};
-    for (int i = 0; i < 4; ++i)
+    for (std::size_t i = 0; i < corners.size(); ++i)
         visible[i] = dot_precise(outward[i], corners[i]) < 0;
     // Slab test of the relative travel segment against the Minkowski box.
     double enter = 0, leave = 1;
@@ -175,7 +175,7 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
             normal = candidate;
         }
     };
-    for (int i = 0; i < 4; ++i) {
+    for (std::size_t i = 0; i < corners.size(); ++i) {
         if (overlapping || visible[i]) {
             const Vec2 edge = corners[(i + 1) % 4] - corners[i];
             const double square = dot_precise(edge, edge);

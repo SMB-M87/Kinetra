@@ -1,11 +1,20 @@
 #include <kinetra/simulation/weighted_grid.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <queue>
 #include <stdexcept>
 
 namespace kinetra {
+namespace {
+/// The vector index of a cell id. Ids are `int` in the public API; a negative one becomes an
+/// index past every vector's end, which `at()` rejects as before.
+std::size_t slot(int id) {
+    return static_cast<std::size_t>(id);
+}
+} // namespace
+
 WeightedGrid::WeightedGrid(Vec2 dimension, Vec2 size) : cell_size_(size) {
     if (!finite(dimension) || !finite(size) || size.x <= 0 || size.y <= 0 || dimension.x < size.x ||
         dimension.y < size.y || dimension.x / size.x > 100000 || dimension.y / size.y > 100000)
@@ -14,7 +23,7 @@ WeightedGrid::WeightedGrid(Vec2 dimension, Vec2 size) : cell_size_(size) {
     height_ = int(std::floor(dimension.y / size.y));
     if (static_cast<long long>(width_) * height_ > 1000000)
         throw std::invalid_argument("Weighted grid exceeds one million cells");
-    blocked_.resize(width_ * height_);
+    blocked_.resize(slot(width_ * height_));
     weights_.resize(blocked_.size());
 }
 int WeightedGrid::cell(Vec2 p) const {
@@ -24,18 +33,18 @@ int WeightedGrid::cell(Vec2 p) const {
     return int(p.y / cell_size_.y) * width_ + int(p.x / cell_size_.x);
 }
 Vec2 WeightedGrid::center(int id) const {
-    static_cast<void>(blocked_.at(id));
+    static_cast<void>(blocked_.at(slot(id)));
     return {(static_cast<float>(id % width_) + 0.5f) * cell_size_.x,
             (static_cast<float>(id / width_) + 0.5f) * cell_size_.y};
 }
 bool WeightedGrid::blocked(int id) const {
-    return id < 0 || id >= int(blocked_.size()) || blocked_[id];
+    return id < 0 || id >= int(blocked_.size()) || blocked_[slot(id)];
 }
 void WeightedGrid::block(int id, bool value) {
-    blocked_.at(id) = value;
+    blocked_.at(slot(id)) = value;
 }
 float WeightedGrid::weight(int id) const {
-    return weights_.at(id);
+    return weights_.at(slot(id));
 }
 void WeightedGrid::weights(std::span<const float> values) {
     if (values.size() != weights_.size())
@@ -98,25 +107,25 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
     std::vector<double> cost(blocked_.size(), std::numeric_limits<double>::infinity());
     std::vector<int> previous(blocked_.size(), -1);
     std::vector<bool> closed(blocked_.size());
-    cost[first] = 0;
+    cost[slot(first)] = 0;
     open.emplace(heuristic(first), first);
     while (!open.empty()) {
         const int current = open.top().second;
         open.pop();
         // A cell can be queued several times; only its cheapest entry settles it.
-        if (closed[current])
+        if (closed[slot(current)])
             continue;
         if (accept(current)) {
             std::vector<Vec2> route{point(current)};
             for (int id = current; id != first;) {
-                id = previous[id];
+                id = previous[slot(id)];
                 if (id != first)
                     route.push_back(center(id));
             }
             std::reverse(route.begin(), route.end());
             return route;
         }
-        closed[current] = true;
+        closed[slot(current)] = true;
         const int x = current % width_, y = current / width_;
         for (int dy = -1; dy <= 1; ++dy)
             for (int dx = -1; dx <= 1; ++dx) {
@@ -129,10 +138,10 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                 if (!clear(point(current), point(next), extent))
                     continue;
                 const double step = distance(point(current), point(next));
-                const double candidate = cost[current] + step * (1.0 + weights_[next]);
-                if (candidate < cost[next]) {
-                    cost[next] = candidate;
-                    previous[next] = current;
+                const double candidate = cost[slot(current)] + step * (1.0 + weights_[slot(next)]);
+                if (candidate < cost[slot(next)]) {
+                    cost[slot(next)] = candidate;
+                    previous[slot(next)] = current;
                     open.emplace(candidate + heuristic(next), next);
                 }
             }

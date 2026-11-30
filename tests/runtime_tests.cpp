@@ -290,7 +290,7 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         for (int x = 70; x < 250; ++x) {
             const float dx = static_cast<float>(x) + 0.5f - 160, dy = static_cast<float>(y) + 0.5f - 120;
             const float distance = std::sqrt(dx * dx + dy * dy);
-            const auto green = image[(y * 320 + x) * 4 + 1];
+            const auto green = image[static_cast<std::size_t>((y * 320 + x) * 4 + 1)];
             if (distance < 85.5f)
                 REQUIRE_MESSAGE(green > 240, "Circle polygon left an interior gap");
             if (green > 10 && green < 240)
