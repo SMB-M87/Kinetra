@@ -70,11 +70,6 @@ inline Vec2 limited(Vec2 v, float maximum) {
     const float n = length(v);
     return n > maximum && n > 0 ? v * (maximum / n) : v;
 }
-/// `v` rotated by `angle` radians; positive angles rotate counterclockwise.
-inline Vec2 rotated(Vec2 v, float angle) {
-    const float c = std::cos(angle), s = std::sin(angle);
-    return {c * v.x - s * v.y, s * v.x + c * v.y};
-}
 /// Whether both components are finite (neither infinite nor NaN).
 inline bool finite(Vec2 v) {
     return std::isfinite(v.x) && std::isfinite(v.y);
@@ -99,6 +94,27 @@ inline float atan2(float y, float x) {
 /// precondition as atan2(); GCC and Clang do narrow this one to `asinf` under `-ffast-math`.
 inline float asin(float x) {
     return static_cast<float>(std::asin(static_cast<double>(x)));
+}
+/// Sine of `x` radians. Correctly rounded on every C library, in the same way and with the
+/// same exception and precondition as atan2(): `sinf` differs in the last bit between glibc
+/// and Windows' C runtime.
+inline float sin(float x) {
+    return static_cast<float>(std::sin(static_cast<double>(x)));
+}
+/// Cosine of `x` radians, with the rounding, exception and precondition of sin().
+inline float cos(float x) {
+    return static_cast<float>(std::cos(static_cast<double>(x)));
+}
+/// e to the power `x`, with the rounding, exception and precondition of sin(). Infinite
+/// above about 88.7, like `expf`.
+inline float exp(float x) {
+    return static_cast<float>(std::exp(static_cast<double>(x)));
+}
+
+/// `v` rotated by `angle` radians; positive angles rotate counterclockwise.
+inline Vec2 rotated(Vec2 v, float angle) {
+    const float c = kinetra::cos(angle), s = kinetra::sin(angle);
+    return {c * v.x - s * v.y, s * v.x + c * v.y};
 }
 
 /// Moves `position` by `move` without losing what the sum's rounding drops: the dropped part
