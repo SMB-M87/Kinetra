@@ -65,6 +65,7 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
         s.max_speed * std::clamp((distance - s.stop_radius) / (s.slow_radius - s.stop_radius), 0.f, 1.f);
     const Vec2 desired = normalized(offset) * speed;
     SteerForces forces;
+    forces.desired = desired;
     forces.seek = limited((desired - a.velocity) / s.response_time, s.max_acceleration);
     Vec2 separation{};
     for (const auto &entry : obstacles) {
@@ -84,9 +85,10 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     const float agent_radius = bounding_radius(a);
     float nearest = std::numeric_limits<float>::max();
     Vec2 avoidance_normal{};
+    std::size_t nearest_index = 0;
     // The separation loop above validated every obstacle, or they were valid already.
-    for (const auto &entry : obstacles) {
-        const Body &obstacle = body_of(entry);
+    for (std::size_t index = 0; index < obstacles.size(); ++index) {
+        const Body &obstacle = body_of(obstacles[index]);
         const float radius = agent_radius + s.clearance;
         Vec2 extent = obstacle.shape == Shape::circle
                           ? Vec2{obstacle.radius + radius, obstacle.radius + radius}
@@ -102,10 +104,17 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
                     rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, hit, normal) &&
             hit < nearest) {
             nearest = hit;
+            nearest_index = index;
             avoidance_normal = rotated(normal, obstacle.angle);
         }
     }
     if (nearest < std::numeric_limits<float>::max()) {
+        // Where the ray met the expanded bounds: the agent along `travel`, the obstacle along
+        // the velocity that the relative velocity took from it.
+        const Body &obstacle = body_of(obstacles[nearest_index]);
+        const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
+        forces.encounter = Encounter{nearest_index, nearest, a.position + travel * nearest,
+                                     obstacle.position + obstacle_velocity * nearest};
         Vec2 tangent = perpendicular(avoidance_normal);
         // Keep a consistent passing side relative to the goal. Choosing the side
         // closest to the goal flips every time a centered agent crosses its ray.

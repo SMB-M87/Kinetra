@@ -1,6 +1,9 @@
 #pragma once
 
+#include <kinetra/simulation/encounter.h>
 #include <kinetra/simulation/physics.h>
+
+#include <optional>
 
 namespace kinetra {
 
@@ -51,6 +54,15 @@ struct SteerForces {
     /// `avoidance`: the acceleration that replaces seek and separation when an obstacle lies
     /// ahead within `lookahead`; zero otherwise. `acceleration`: what steer() returns.
     Vec2 seek{}, separation{}, avoidance{}, acceleration{};
+    /// The velocity seek aims for: toward the target at `max_speed`, slowed down inside
+    /// `slow_radius` and zero within `stop_radius`; what the agent wants without obstacles.
+    Vec2 desired{};
+    /// The obstacle whose nearest hit within `lookahead` decides `avoidance`, the first in
+    /// `obstacles` on a tie; empty when no obstacle lies ahead. Its time is the hit time,
+    /// and its positions are the agent's along the velocity steer() looks ahead with and the
+    /// obstacle's along its own velocity, or where it stands when it is fixed, at that time:
+    /// where their expanded bounds first touch.
+    std::optional<Encounter> encounter;
 };
 /// steer() with its parts: `acceleration` equals steer() bit for bit, with the same
 /// exceptions. A caller that draws or inspects the parts calls this instead of steer().
@@ -106,6 +118,15 @@ struct SteeringForces {
     /// `predictive`: average push away from predicted collisions. `seek`: arrival toward the
     /// target. `acceleration`: the final capped and border-constrained result.
     Vec2 border{}, collision{}, predictive{}, seek{}, acceleration{};
+    /// The velocity seek aims for: toward the target at `max_speed`, slowed down inside
+    /// `arrival_radius` with arrival; what the agent wants without neighbors.
+    Vec2 desired{};
+    /// Of the neighbors that `predictive` pushes away from, the one predicted to overlap
+    /// soonest: the smallest agent step `i` of a first overlapping pair of steps `(i, j)`,
+    /// the first in `neighbors` on a tie. Its time is `i × prediction_step`, the agent is at
+    /// its step `i` and the neighbor at its step `j`, which may be another instant: the
+    /// prediction compares the paths, not the same moments. Empty without a prediction.
+    std::optional<Encounter> encounter;
 };
 /// Constrain next-step normal velocity near borders while retaining tangential steering.
 /// Uses caller-selected time units with one integration step per call. Overlaps receive
