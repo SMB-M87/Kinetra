@@ -518,14 +518,17 @@ TEST_CASE("an arrow is as long as its vector, with strokes that are shares of it
     CHECK(kinetra::length(force->shaft_end - (force->tip - direction * (side * std::cos(0.4f)))) < 1e-5f);
     CHECK(kinetra::length(force->left - (force->tip - kinetra::rotated(direction, -0.4f) * side)) < 1e-5f);
     CHECK(kinetra::length(force->right - (force->tip - kinetra::rotated(direction, 0.4f) * side)) < 1e-5f);
-    // A velocity: a thinner shaft that runs through to the tip, and two head lines.
+    // A velocity: a thinner shaft and a shorter filled head, 0.16 of the reference along each
+    // side at 0.4 rad, which the shaft stops at.
     const auto velocity = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::velocity_arrow);
     REQUIRE(velocity);
     CHECK(velocity->tip == Vec2{4, 5});
-    CHECK(velocity->shaft_end == velocity->tip);
-    CHECK_FALSE(velocity->filled_head);
+    CHECK(velocity->filled_head);
+    CHECK(kinetra::length(velocity->shaft_end -
+                          (velocity->tip - direction * (0.16f * reference * std::cos(0.4f)))) < 1e-5f);
     CHECK(velocity->width == doctest::Approx(0.04f * reference));
     CHECK(velocity->width < force->width);
+    CHECK(kinetra::length(velocity->tip - velocity->left) < kinetra::length(force->tip - force->left));
     // The result of the forces is a force that stands out: wider, with a larger head.
     const auto result = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::result_arrow);
     REQUIRE(result);
@@ -590,7 +593,7 @@ TEST_CASE("an arrow shorter than twice its head is the whole arrow scaled down")
     CHECK(half->shaft_end.x == doctest::Approx(full_head / 2));
     CHECK(half->width == doctest::Approx(0.03f * reference));
     CHECK((half->left.y - half->right.y) == doctest::Approx((full->left.y - full->right.y) / 2));
-    // The head lines of a velocity shrink the same way and never start behind the arrow.
+    // The head of a velocity shrinks the same way and never starts behind the arrow.
     const auto slow = kinetra::debug_arrow({}, {0.05f, 0}, reference, ppu, kinetra::velocity_arrow);
     REQUIRE(slow);
     CHECK(slow->right.x == doctest::Approx(0.025f));
