@@ -158,8 +158,10 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
         throw std::invalid_argument("Priority steering requires an axis-aligned box and bounded prediction");
     SteeringForces result;
     int predicted = 0;
-    for (const auto &neighbor : neighbors) {
-        const Body &other = body_of(neighbor);
+    // The smallest first step of the agent at which a neighbor's predicted box overlaps.
+    int soonest = std::numeric_limits<int>::max();
+    for (std::size_t index = 0; index < neighbors.size(); ++index) {
+        const Body &other = body_of(neighbors[index]);
         if constexpr (Validate)
             validate(other);
         check_neighbor(other);
@@ -254,6 +256,12 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
                     result.predictive += normalized(diff);
                     ++predicted;
                     found = true;
+                    if (i < soonest) {
+                        soonest = i;
+                        result.encounter = Encounter{
+                            index, static_cast<float>(i) * s.prediction_step, mover,
+                            other.position + other.velocity * (static_cast<float>(j) * s.prediction_step)};
+                    }
                     break;
                 }
             }
@@ -263,7 +271,8 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
         result.predictive = result.predictive / float(predicted) * s.push_acceleration;
     const Vec2 offset = target - a.position;
     const float speed = s.max_speed * (arrival ? std::min(1.f, length(offset) / s.arrival_radius) : 1.f);
-    result.seek = limited((normalized(offset) * speed - a.velocity) / s.response_time, s.max_acceleration);
+    result.desired = normalized(offset) * speed;
+    result.seek = limited((result.desired - a.velocity) / s.response_time, s.max_acceleration);
     const Vec2 force = length(result.collision) > 0    ? result.collision
                        : length(result.predictive) > 0 ? result.predictive
                                                        : result.seek;

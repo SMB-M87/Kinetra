@@ -49,8 +49,10 @@ const Body &body_of(const ValidBody &body) {
     return body.body();
 }
 
-/// steer_forces() after the agent's validation; validates each obstacle when `Validate`.
-template <bool Validate, class Obstacle>
+/// steer_forces() after the agent's validation; validates each obstacle when `Validate`. With
+/// `Explain` false, as for steer(), which returns the acceleration alone, it leaves `desired`
+/// and `encounter` empty: they would cost every call of a headless run and change nothing.
+template <bool Validate, bool Explain, class Obstacle>
 SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
                             const Steering &s) {
     for (float v : {s.max_speed, s.max_acceleration, s.response_time, s.slow_radius, s.stop_radius,
@@ -65,6 +67,8 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
         s.max_speed * std::clamp((distance - s.stop_radius) / (s.slow_radius - s.stop_radius), 0.f, 1.f);
     const Vec2 desired = normalized(offset) * speed;
     SteerForces forces;
+    if constexpr (Explain)
+        forces.desired = desired;
     forces.seek = limited((desired - a.velocity) / s.response_time, s.max_acceleration);
     Vec2 separation{};
     for (const auto &entry : obstacles) {
@@ -84,9 +88,10 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     const float agent_radius = bounding_radius(a);
     float nearest = std::numeric_limits<float>::max();
     Vec2 avoidance_normal{};
+    std::size_t nearest_index = 0;
     // The separation loop above validated every obstacle, or they were valid already.
-    for (const auto &entry : obstacles) {
-        const Body &obstacle = body_of(entry);
+    for (std::size_t index = 0; index < obstacles.size(); ++index) {
+        const Body &obstacle = body_of(obstacles[index]);
         const float radius = agent_radius + s.clearance;
         Vec2 extent = obstacle.shape == Shape::circle
                           ? Vec2{obstacle.radius + radius, obstacle.radius + radius}
@@ -102,10 +107,20 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
                     rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, hit, normal) &&
             hit < nearest) {
             nearest = hit;
+            if constexpr (Explain)
+                nearest_index = index;
             avoidance_normal = rotated(normal, obstacle.angle);
         }
     }
     if (nearest < std::numeric_limits<float>::max()) {
+        if constexpr (Explain) {
+            // Where the ray met the expanded bounds: the agent along `travel`, the obstacle along
+            // the velocity that the relative velocity took from it.
+            const Body &obstacle = body_of(obstacles[nearest_index]);
+            const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
+            forces.encounter = Encounter{nearest_index, nearest, a.position + travel * nearest,
+                                         obstacle.position + obstacle_velocity * nearest};
+        }
         Vec2 tangent = perpendicular(avoidance_normal);
         // Keep a consistent passing side relative to the goal. Choosing the side
         // closest to the goal flips every time a centered agent crosses its ray.
@@ -122,21 +137,22 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
 } // namespace
 
 Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
-    return steer_forces(a, target, obstacles, s).acceleration;
+    validate(a);
+    return steer_validated<true, false>(a, target, obstacles, s).acceleration;
 }
 
 Vec2 steer(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles, const Steering &s) {
-    return steer_validated<false>(a.body(), target, obstacles, s).acceleration;
+    return steer_validated<false, false>(a.body(), target, obstacles, s).acceleration;
 }
 
 SteerForces steer_forces(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
     validate(a);
-    return steer_validated<true>(a, target, obstacles, s);
+    return steer_validated<true, true>(a, target, obstacles, s);
 }
 
 SteerForces steer_forces(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles,
                          const Steering &s) {
-    return steer_validated<false>(a.body(), target, obstacles, s);
+    return steer_validated<false, true>(a.body(), target, obstacles, s);
 }
 
 } // namespace kinetra

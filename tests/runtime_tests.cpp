@@ -253,14 +253,16 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     for (const float zoom : {5.f, 50.f}) {
         runtime.camera.pixels_per_unit = zoom;
         const float reference = 100 / zoom;
-        // A velocity: a shaft 4 pixels wide and two head lines from the tip at (260, 120).
+        // A velocity: a shaft 4 pixels wide and a filled head about 15 pixels long and 12 wide,
+        // from the tip at (260, 120).
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {reference, 0}, reference, {0, 1, 0}, velocity_arrow);
         runtime.end();
         REQUIRE_MESSAGE(runtime.frame().pixel(210, 119)[1] > 200, "A velocity arrow's shaft is missing");
         REQUIRE_MESSAGE(runtime.frame().pixel(210, 126)[1] < 50, "A velocity arrow's shaft is too wide");
-        REQUIRE_MESSAGE(runtime.frame().pixel(254, 116)[1] > 100, "A velocity arrow has no head line");
-        REQUIRE_MESSAGE(runtime.frame().pixel(240, 114)[1] < 50, "A velocity arrow's head is filled");
+        REQUIRE_MESSAGE(runtime.frame().pixel(250, 116)[1] > 200, "A velocity arrow's head is not filled");
+        REQUIRE_MESSAGE(runtime.frame().pixel(240, 114)[1] < 50,
+                        "A velocity arrow's head is as long as a force's");
         REQUIRE_MESSAGE(runtime.frame().pixel(270, 119)[1] < 50, "A velocity arrow reaches past its tip");
         // A force: a shaft 6 pixels wide and a filled head, 24 pixels long and 20 wide.
         runtime.begin({0, 0, 0, 1});
@@ -762,6 +764,50 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     view.draw(runtime, replacement, area);
     runtime.end();
     CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::bright_color));
+}
+
+TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a click on it") {
+    Runtime runtime("Kinetra inspector lock", 640, 480);
+    runtime.read_back(true);
+    InspectorView view;
+    const Aabb area{{240, 8}, {632, 200}};
+    InspectorSnapshot snapshot{"AGENT 4", {{"STATE", {{"SPEED", "1.5 U/S"}}}}};
+    const auto box = view.bounds(snapshot, area);
+    // The check sits left of the close button: its mark's first column, rows 1 to 5, is lit
+    // in both states. The mark is placed on whole pixels around the title bar's middle.
+    const Vec2 lock{box.max.x - 3 - 18 - 4 - 54, box.min.y + 3};
+    const Vec2 mark = overlay::snapped(lock + Vec2{2, (18 - 7) / 2.f}) + Vec2{0.5f, 3.5f};
+    const auto draw = [&] {
+        runtime.begin({0, 0, 0});
+        view.draw(runtime, snapshot, area);
+        runtime.end();
+    };
+    Input click;
+    click.clicked = true;
+    click.mouse = lock + Vec2{20, 9};
+    // Without a lock: no mark, and a click there is only a click on the title bar.
+    draw();
+    CHECK(presented(runtime, mark, overlay::title_color));
+    auto result = view.update(click, snapshot, area);
+    CHECK(result.captured);
+    CHECK_FALSE(result.toggle_lock);
+    CHECK_FALSE(result.close);
+    // Off, then on: the mark in its color, and a click toggles without closing.
+    snapshot.lock = false;
+    draw();
+    CHECK(presented(runtime, mark, overlay::dim_color));
+    result = view.update(click, snapshot, area);
+    CHECK(result.captured);
+    CHECK(result.toggle_lock);
+    CHECK_FALSE(result.close);
+    snapshot.lock = true;
+    draw();
+    CHECK(presented(runtime, mark, overlay::on_color));
+    // The close button still closes and toggles nothing.
+    click.mouse = {box.max.x - 12, box.min.y + 12};
+    result = view.update(click, snapshot, area);
+    CHECK(result.close);
+    CHECK_FALSE(result.toggle_lock);
 }
 
 TEST_CASE("the debug menu and inspector stay interactive with the graph below the inspector") {

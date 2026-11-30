@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/physics.h>
 #include <limits>
@@ -320,5 +322,77 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
             std::max(result.violation, float(plane.minimum - dot_precise(plane.normal, result.velocity)));
     result.feasible = result.violation <= 0.00001f;
     return result;
+}
+
+namespace {
+/// The first time in [0, horizon] at which `a` and `b`, moving at their velocities, touch
+/// with `clearance` between them, or nothing.
+std::optional<double> contact_time(const AvoidanceAgent &a, const AvoidanceAgent &b, float horizon,
+                                   float clearance) {
+    const Vec2 position = b.position - a.position;
+    const Vec2 velocity = b.velocity - a.velocity;
+    if (a.half_extents.x > 0 && b.half_extents.x > 0) {
+        // Two rectangles: the times at which the center offset lies within the summed half
+        // extents along each axis, intersected.
+        const Vec2 extent = a.half_extents + b.half_extents + Vec2{clearance, clearance};
+        double enter = 0, exit = horizon;
+        for (const auto [offset, rate, half] :
+             {std::array{double(position.x), double(velocity.x), double(extent.x)},
+              std::array{double(position.y), double(velocity.y), double(extent.y)}}) {
+            if (rate == 0) {
+                if (std::abs(offset) > half)
+                    return std::nullopt;
+                continue;
+            }
+            double from = (-half - offset) / rate, to = (half - offset) / rate;
+            if (from > to)
+                std::swap(from, to);
+            enter = std::max(enter, from);
+            exit = std::min(exit, to);
+        }
+        if (enter > exit)
+            return std::nullopt;
+        return enter;
+    }
+    // Circles: the smaller root of |position + velocity t| = radius.
+    const double radius = double(a.radius) + b.radius + clearance;
+    const double c = dot_precise(position, position) - radius * radius;
+    if (c <= 0)
+        return 0.0;
+    const double square = dot_precise(velocity, velocity), half_b = dot_precise(position, velocity);
+    const double discriminant = half_b * half_b - square * c;
+    // Moving apart or alongside, or a closest approach outside the envelope.
+    if (half_b >= 0 || square == 0 || discriminant < 0)
+        return std::nullopt;
+    const double time = (-half_b - std::sqrt(discriminant)) / square;
+    if (time > horizon)
+        return std::nullopt;
+    return time;
+}
+} // namespace
+
+std::optional<Encounter> first_contact(const AvoidanceAgent &agent, std::span<const AvoidanceAgent> neighbors,
+                                       const AvoidanceSettings &settings) {
+    validate_agent(agent);
+    if (!std::isfinite(settings.horizon) || settings.horizon <= 0 || !std::isfinite(settings.clearance) ||
+        settings.clearance < 0)
+        throw std::invalid_argument(
+            "A first contact requires a positive horizon and a nonnegative clearance");
+    for (const auto &neighbor : neighbors) {
+        validate_agent(neighbor);
+        if (neighbor.id == agent.id)
+            throw std::invalid_argument("Avoidance neighbors must exclude the agent");
+    }
+    std::optional<Encounter> first;
+    for (std::size_t index = 0; index < neighbors.size(); ++index) {
+        const auto &neighbor = neighbors[index];
+        const auto time = contact_time(agent, neighbor, settings.horizon, settings.clearance);
+        if (!time || (first && float(*time) >= first->time))
+            continue;
+        const float at = float(*time);
+        first = Encounter{index, at, agent.position + agent.velocity * at,
+                          neighbor.position + neighbor.velocity * at};
+    }
+    return first;
 }
 } // namespace kinetra

@@ -6,8 +6,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -84,10 +86,12 @@ Body cruiser_at(Vec2 position, Vec2 velocity) {
 constexpr Segment wall{{0, -100}, {0, 100}};
 /// priority_steer's predictive term computed as before it searched an interval of steps:
 /// every pair of steps (i, j) in order, the first overlapping one per neighbor.
-Vec2 brute_force_predictive(const Body &a, std::span<const Body> neighbors, const PrioritySteering &s) {
+Vec2 brute_force_predictive(const Body &a, std::span<const Body> neighbors, const PrioritySteering &s,
+                            std::optional<Encounter> *encounter = nullptr) {
     Vec2 sum{};
     int predicted = 0;
-    for (const auto &other : neighbors) {
+    for (std::size_t index = 0; index < neighbors.size(); ++index) {
+        const Body &other = neighbors[index];
         if (length(a.velocity) == 0 ||
             distance(a.position, other.position) >
                 length(a.half_extents) + length(other.half_extents) +
@@ -104,6 +108,12 @@ Vec2 brute_force_predictive(const Body &a, std::span<const Body> neighbors, cons
                     sum += normalized(diff);
                     ++predicted;
                     found = true;
+                    // The soonest step of the agent names the neighbor; the first on a tie.
+                    if (encounter && (!*encounter || float(i) * s.prediction_step < (*encounter)->time))
+                        *encounter = Encounter{
+                            index, float(i) * s.prediction_step,
+                            a.position + a.velocity * (static_cast<float>(i) * s.prediction_step),
+                            other.position + other.velocity * (static_cast<float>(j) * s.prediction_step)};
                     break;
                 }
             }
@@ -736,16 +746,44 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
                     continue;
                 neighbors.push_back(other);
             }
-            const Vec2 expected = brute_force_predictive(mover, neighbors, settings);
-            const Vec2 actual = priority_steer(mover, mover.position, neighbors, {}, settings).predictive;
+            std::optional<Encounter> expected_encounter;
+            const Vec2 expected = brute_force_predictive(mover, neighbors, settings, &expected_encounter);
+            const auto forces = priority_steer(mover, mover.position, neighbors, {}, settings);
+            const Vec2 actual = forces.predictive;
             if (expected != Vec2{})
                 ++overlaps;
             INFO("actual (", actual.x, ", ", actual.y, "), expected (", expected.x, ", ", expected.y, ")");
             CHECK(actual == expected);
+            // The same neighbor named, at the same step, at the same positions.
+            REQUIRE(forces.encounter.has_value() == expected_encounter.has_value());
+            if (expected_encounter) {
+                CHECK(forces.encounter->neighbor == expected_encounter->neighbor);
+                CHECK(forces.encounter->time == expected_encounter->time);
+                CHECK(forces.encounter->agent == expected_encounter->agent);
+                CHECK(forces.encounter->other == expected_encounter->other);
+            }
         }
         // Enough scenes predict an overlap for the comparison to mean something.
         CHECK(overlaps >= 5);
     }
+}
+
+TEST_CASE(
+    "priority steering wants the arrival toward its target and names no encounter without a prediction") {
+    const auto settings = steering_settings(10);
+    const Body mover = cruiser(); // At (20, 20), moving right at 2.
+    // Far from the target: the top speed toward it; seek closes the gap to that velocity.
+    const auto far = priority_steer(mover, {20, 80}, {}, {}, settings);
+    CHECK(far.desired.x == 0);
+    CHECK(far.desired.y == doctest::Approx(settings.max_speed));
+    CHECK(far.seek == limited(far.desired - mover.velocity, settings.max_acceleration));
+    CHECK_FALSE(far.encounter);
+    // Within the arrival radius, in proportion to the distance; without arrival, the top speed.
+    CHECK(priority_steer(mover, {25, 20}, {}, {}, settings).desired.x == doctest::Approx(1));
+    CHECK(priority_steer(mover, {25, 20}, {}, {}, settings, false).desired.x == doctest::Approx(2));
+    // A neighbor that stands far to the side is predicted to meet nothing.
+    const std::array<Body, 1> aside{cruiser_at({20, 60}, {})};
+    CHECK_FALSE(priority_steer(mover, {80, 20}, aside, {}, settings).encounter);
 }
 
 TEST_CASE("priority steering pushes away from the same neighbors as collide() finds penetrating") {

@@ -979,6 +979,76 @@ TEST_CASE("steer_forces names the part of steer() that decides its acceleration"
     CHECK(avoiding.seek.x > 0);
 }
 
+TEST_CASE("steer_forces names the obstacle of its nearest hit and where both meet it") {
+    // A fixed box straight ahead, a moving circle ahead that comes toward the agent, and a
+    // circle beside the path. The circle's hit is nearer: with the relative velocity of 4
+    // units per second its expanded bounds (0.3 + 0.2 + 0.3 clearance) meet the agent at
+    // (3 - 0.8) / 4 = 0.55 s, the box's (0.4 + 0.5) at (3 - 0.9) / 3 = 0.7 s. The same scene
+    // shifted far from the origin and at ten times the world units names the same obstacle,
+    // at the same time, at positions that shift and scale with it.
+    for (const auto &[shift, scale] : {std::pair{Vec2{}, 1.f}, std::pair{Vec2{1000, -500}, 10.f}}) {
+        CAPTURE(scale);
+        const auto at = [&](Vec2 p) { return p * scale + shift; };
+        Body agent = circle(at({0, 0}), 0.2f * scale);
+        agent.velocity = Vec2{3, 0} * scale;
+        Body fixed = box(at({3, 0}), Vec2{0.4f, 1} * scale);
+        fixed.motion = Motion::fixed;
+        fixed.velocity = Vec2{-50, 0} * scale; // Ignored: a fixed body does not move.
+        Body oncoming = circle(at({3, 0.1f}), 0.3f * scale);
+        oncoming.velocity = Vec2{-1, 0} * scale;
+        const Body beside = circle(at({0, 3}), 0.3f * scale);
+        Steering settings;
+        settings.max_speed *= scale;
+        settings.max_acceleration *= scale;
+        settings.slow_radius *= scale;
+        settings.stop_radius *= scale;
+        settings.clearance *= scale;
+        settings.travel_speed *= scale;
+        const std::array<Body, 3> obstacles{beside, fixed, oncoming};
+        const auto forces = steer_forces(agent, at({20, 0}), obstacles, settings);
+        REQUIRE(forces.encounter);
+        CHECK(forces.encounter->neighbor == 2);
+        CHECK(forces.encounter->time == doctest::Approx(0.55f).epsilon(1e-4));
+        const Vec2 agent_then = at({3 * 0.55f, 0}), oncoming_then = at({3 - 0.55f, 0.1f});
+        CHECK(forces.encounter->agent.x == doctest::Approx(agent_then.x).epsilon(1e-5));
+        CHECK(forces.encounter->agent.y == doctest::Approx(agent_then.y).epsilon(1e-5));
+        CHECK(forces.encounter->other.x == doctest::Approx(oncoming_then.x).epsilon(1e-5));
+        CHECK(forces.encounter->other.y == doctest::Approx(oncoming_then.y).epsilon(1e-5));
+        // Without the oncoming circle, the fixed box: it stands where it is.
+        const std::array<Body, 2> standing{beside, fixed};
+        const auto box_hit = steer_forces(agent, at({20, 0}), standing, settings);
+        REQUIRE(box_hit.encounter);
+        CHECK(box_hit.encounter->neighbor == 1);
+        CHECK(box_hit.encounter->time == doctest::Approx(0.7f).epsilon(1e-4));
+        CHECK(box_hit.encounter->other == fixed.position);
+        // Far from the target the agent wants its top speed toward it.
+        CHECK(forces.desired.x == doctest::Approx(settings.max_speed));
+        CHECK(forces.desired.y == 0);
+    }
+}
+
+TEST_CASE("steer_forces names no encounter without a hit, the first on a tie, and wants less on arrival") {
+    Body agent = circle({0, 0}, 0.2f);
+    agent.velocity = {3, 0};
+    const Steering settings;
+    // Nothing ahead: no encounter, and the acceleration is still steer()'s.
+    const std::array<Body, 1> behind{circle({-3, 0}, 0.3f)};
+    const auto clear = steer_forces(agent, {20, 0}, behind, settings);
+    CHECK_FALSE(clear.encounter);
+    CHECK(clear.acceleration == steer(agent, {20, 0}, behind, settings));
+    // Two obstacles at the same place: the first in the span.
+    const std::array<Body, 2> twins{circle({2, 0}, 0.3f), circle({2, 0}, 0.3f)};
+    const auto tie = steer_forces(agent, {20, 0}, twins, settings);
+    REQUIRE(tie.encounter);
+    CHECK(tie.encounter->neighbor == 0);
+    // Halfway through the slowing radius the wanted speed is half of the top speed, and
+    // within the stop radius it is zero.
+    const auto slowing = steer_forces(
+        agent, {settings.stop_radius + (settings.slow_radius - settings.stop_radius) / 2, 0}, {}, settings);
+    CHECK(slowing.desired.x == doctest::Approx(settings.max_speed / 2));
+    CHECK(steer_forces(agent, {0.1f, 0}, {}, settings).desired == Vec2{});
+}
+
 TEST_CASE("steer_forces rejects what steer rejects") {
     const Body agent = circle({0, 0}, 0.2f);
     Steering settings;

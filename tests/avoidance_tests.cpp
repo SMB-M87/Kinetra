@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -432,4 +433,83 @@ TEST_CASE("eight circular agents cross a ring without overlap and stop at their 
 
 TEST_CASE("sixteen circular agents cross a ring without overlap and stop at their goals") {
     check_crowd(ring(16, Footprint::circle));
+}
+
+TEST_CASE("first_contact names the neighbor that touches first at the current velocities") {
+    // The agent moves right at 2 units/s. A circle ahead that comes toward it meets its
+    // envelope (0.4 + 0.3 + 0.1 clearance) at (3 - 0.8) / 3 s; a farther one later; a circle
+    // beside the path never; a rectangle pair meets as rectangles. The same scene shifted far
+    // from the origin and at ten times the world units gives the same times.
+    for (const auto &[shift, scale] : {std::pair{Vec2{}, 1.f}, std::pair{Vec2{-700, 1200}, 10.f}}) {
+        CAPTURE(scale);
+        const auto at = [&](Vec2 p) { return p * scale + shift; };
+        AvoidanceSettings settings;
+        settings.horizon = 2;
+        settings.clearance = 0.1f * scale;
+        const AvoidanceAgent agent{0, at({0, 0}), Vec2{2, 0} * scale, 0.4f * scale};
+        const std::vector<AvoidanceAgent> neighbors{{1, at({6, 0}), Vec2{-1, 0} * scale, 0.3f * scale},
+                                                    {2, at({0, 3}), {}, 0.3f * scale},
+                                                    {3, at({3, 0}), Vec2{-1, 0} * scale, 0.3f * scale}};
+        const auto first = first_contact(agent, neighbors, settings);
+        REQUIRE(first);
+        CHECK(first->neighbor == 2);
+        const float time = 2.2f / 3;
+        CHECK(first->time == doctest::Approx(time).epsilon(1e-5));
+        CHECK(first->agent.x == doctest::Approx(at({2 * time, 0}).x).epsilon(1e-5));
+        CHECK(first->other.x == doctest::Approx(at({3 - time, 0}).x).epsilon(1e-5));
+        CHECK(distance(first->agent, first->other) == doctest::Approx(0.8f * scale).epsilon(1e-4));
+
+        // Rectangles: half extents 0.3 and 0.2 along x, 0.1 clearance, 2.4 apart at 2 units/s.
+        const AvoidanceAgent boxed{
+            0, at({0, 0}), Vec2{2, 0} * scale, 0.5f * scale, true, Vec2{0.3f, 0.3f} * scale};
+        const std::vector<AvoidanceAgent> crate{
+            {7, at({3, 0.4f}), {}, 0.3f * scale, true, Vec2{0.2f, 0.2f} * scale}};
+        const auto rectangles = first_contact(boxed, crate, settings);
+        REQUIRE(rectangles);
+        CHECK(rectangles->time == doctest::Approx(2.4f / 2).epsilon(1e-5));
+        // The same pair as circles would meet sooner: 0.5 + 0.3 + 0.1 around the offset.
+        AvoidanceAgent round = boxed;
+        round.half_extents = {};
+        const auto circles = first_contact(round, crate, settings);
+        REQUIRE(circles);
+        CHECK(circles->time < rectangles->time);
+    }
+}
+
+TEST_CASE(
+    "first_contact meets an overlapping pair at once and ignores what does not meet within the horizon") {
+    AvoidanceSettings settings;
+    settings.horizon = 1;
+    const AvoidanceAgent agent{0, {}, {2, 0}, 0.4f};
+    // Overlapping now: zero, at the current positions, even though it moves away.
+    const std::vector<AvoidanceAgent> touching{{1, {0.5f, 0}, {5, 0}, 0.3f}};
+    const auto now = first_contact(agent, touching, settings);
+    REQUIRE(now);
+    CHECK(now->time == 0);
+    CHECK(now->agent == agent.position);
+    CHECK(now->other == touching[0].position);
+    // Ahead but beyond the horizon, moving away, or alongside at the same velocity: none.
+    const std::vector<AvoidanceAgent> apart{
+        {1, {10, 0}, {}, 0.3f}, {2, {-3, 0}, {-1, 0}, 0.3f}, {3, {0, 1}, {2, 0}, 0.3f}};
+    CHECK_FALSE(first_contact(agent, apart, settings));
+    // Neighbors at the same distance: the first in the span.
+    const std::vector<AvoidanceAgent> twins{{5, {2, 0.1f}, {}, 0.3f}, {4, {2, -0.1f}, {}, 0.3f}};
+    const auto tie = first_contact(agent, twins, settings);
+    REQUIRE(tie);
+    CHECK(tie->neighbor == 0);
+    CHECK_FALSE(first_contact(agent, {}, settings));
+}
+
+TEST_CASE("first_contact rejects what avoidance rejects") {
+    const AvoidanceAgent agent{0, {}, {2, 0}, 0.4f};
+    AvoidanceSettings settings;
+    const std::vector<AvoidanceAgent> itself{{0, {2, 0}, {}, 0.3f}};
+    CHECK_THROWS_AS(first_contact(agent, itself, settings), std::invalid_argument);
+    const std::vector<AvoidanceAgent> broken{{1, {2, 0}, {}, -1}};
+    CHECK_THROWS_AS(first_contact(agent, broken, settings), std::invalid_argument);
+    settings.horizon = 0;
+    CHECK_THROWS_AS(first_contact(agent, {}, settings), std::invalid_argument);
+    settings.horizon = 1;
+    settings.clearance = -0.1f;
+    CHECK_THROWS_AS(first_contact(agent, {}, settings), std::invalid_argument);
 }

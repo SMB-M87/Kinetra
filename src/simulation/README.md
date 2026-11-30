@@ -81,8 +81,8 @@ flowchart TD
 | [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | [collision_grid.cpp](collision_grid.cpp) | Bodies against an occupancy grid; first blocked fraction of a segment | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [navigation.h](../../include/kinetra/simulation/navigation.h) | [navigation.cpp](navigation.cpp) | A* over swept circular clearance, string pulling and route following | [Navigation](../../docs/engine/navigation.md#planning-and-following) |
 | [weighted_grid.h](../../include/kinetra/simulation/weighted_grid.h) | [weighted_grid.cpp](weighted_grid.cpp) | Congestion-weighted A* with a rectangular footprint; merged free-space borders | [Navigation](../../docs/engine/navigation.md#weighted-grids-and-priority-steering) |
-| [steering.h](../../include/kinetra/simulation/steering.h) | [steering.cpp](steering.cpp), [priority_steering.cpp](priority_steering.cpp) | `steer` (arrival and predictive avoidance) and `steer_forces` (its parts), `priority_steer`, `overlap_recovery` and `constrain_borders` (axis-aligned boxes and walls), `tangent_steer` (experimental); every one but `tangent_steer` also takes `ValidBody` | [Navigation](../../docs/engine/navigation.md#contracts) |
-| [avoidance.h](../../include/kinetra/simulation/avoidance.h) | [avoidance.cpp](avoidance.cpp) | ORCA-style velocity selection under speed and acceleration limits | [Navigation](../../docs/engine/navigation.md#reciprocal-local-avoidance) |
+| [steering.h](../../include/kinetra/simulation/steering.h) | [steering.cpp](steering.cpp), [priority_steering.cpp](priority_steering.cpp) | `steer` (arrival and predictive avoidance) and `steer_forces` (its parts, the wanted velocity and the encounter), `priority_steer`, `overlap_recovery` and `constrain_borders` (axis-aligned boxes and walls), `tangent_steer` (experimental); every one but `tangent_steer` also takes `ValidBody` | [Navigation](../../docs/engine/navigation.md#contracts) |
+| [avoidance.h](../../include/kinetra/simulation/avoidance.h) | [avoidance.cpp](avoidance.cpp) | ORCA-style velocity selection under speed and acceleration limits; `first_contact`, the neighbor that touches first | [Navigation](../../docs/engine/navigation.md#reciprocal-local-avoidance) |
 | [passing.h](../../include/kinetra/simulation/passing.h) | [passing.cpp](passing.cpp) | Head-on conflict timing, lane candidates and obstruction checks | [Navigation](../../docs/engine/navigation.md#predictive-passing) |
 | [passing_coordinator.h](../../include/kinetra/simulation/passing_coordinator.h) | [passing_coordinator.cpp](passing_coordinator.cpp) | Plan lifecycle of head-on passing: formation, waits, outcomes | [Navigation](../../docs/engine/navigation.md#predictive-passing) |
 | [stall_detector.h](../../include/kinetra/simulation/stall_detector.h) | [stall_detector.cpp](stall_detector.cpp) | Episodes of sustained lack of progress and the evidence at their onset; the push and head-on tests, the input check the right of way shares, and the direction in which a head-on holder's neighbor clears its leg | [Navigation](../../docs/engine/navigation.md#stall-detection) |
@@ -146,10 +146,12 @@ Each model can show a view what decided its acceleration, which Lab draws as for
 
 | Mechanism | Diagnostics |
 | --- | --- |
-| `steer` | `steer_forces` returns `SteerForces`: `seek`, `separation`, `avoidance` (zero unless an obstacle lies ahead, which it then replaces the others with) and the `acceleration` that `steer` returns, bit for bit |
-| `priority_steer` | `SteeringForces`: `border`, `collision`, `predictive`, `seek` and the `acceleration` |
-| `avoid_collisions` | The bounded `acceleration` of the chosen velocity and `feasible`; the caller, which chose the preferred velocity, compares the acceleration toward it with the result |
+| `steer` | `steer_forces` returns `SteerForces`: `seek`, `separation`, `avoidance` (zero unless an obstacle lies ahead, which it then replaces the others with) and the `acceleration` that `steer` returns, bit for bit; `desired`, the velocity seek aims for; and `encounter`, the obstacle of the nearest hit with the time and both positions where the expanded bounds meet |
+| `priority_steer` | `SteeringForces`: `border`, `collision`, `predictive`, `seek` and the `acceleration`; `desired`; and `encounter`, the neighbor of the soonest first overlapping pair of steps, with the agent at its step and the neighbor at its own |
+| `avoid_collisions` | The bounded `acceleration` of the chosen velocity and `feasible`; the caller, which chose the preferred velocity, compares the acceleration toward it with the result. ORCA picks no neighbor, so `first_contact` names the one that touches first at the current velocities within the horizon, for the bodies a view draws |
 | `tangent_steer` | The acceleration alone |
+
+An encounter (`encounter.h`) names its neighbor by its index in the span the caller passed, so the caller maps it to its own bodies. `desired` and `encounter` are values the solvers' loops compute already: neither changes an acceleration.
 
 A caller that does not draw them calls `steer`, or `overlap_recovery` for i4sim's case, and pays for nothing more.
 

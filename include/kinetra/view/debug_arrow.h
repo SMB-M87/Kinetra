@@ -29,11 +29,11 @@ struct ArrowStyle {
     bool filled_head{};
 };
 
-/// A velocity: a thin shaft and two head lines.
+/// A velocity: a thin shaft and a small filled head.
 inline constexpr ArrowStyle velocity_arrow{
-    .width = 0.04f, .head = 0.14f, .head_angle = 0.6f, .filled_head = false};
-/// A force, one part of what changes a velocity: a wider shaft and a filled head, so it
-/// never looks like a velocity.
+    .width = 0.04f, .head = 0.16f, .head_angle = 0.4f, .filled_head = true};
+/// A force, one part of what changes a velocity: a wider shaft and a longer filled head, so
+/// it never looks like a velocity.
 inline constexpr ArrowStyle force_arrow{
     .width = 0.06f, .head = 0.26f, .head_angle = 0.4f, .filled_head = true};
 /// The result of the forces, the change that is applied: the force style, wider, so it

@@ -14,6 +14,7 @@
 #include <kinetra/view/inspector.h>
 #include <kinetra/view/modal_pause.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/trail.h>
 #include <kinetra/view/zoom_control.h>
 
 #include <doctest/doctest.h>
@@ -518,14 +519,17 @@ TEST_CASE("an arrow is as long as its vector, with strokes that are shares of it
     CHECK(kinetra::length(force->shaft_end - (force->tip - direction * (side * std::cos(0.4f)))) < 1e-5f);
     CHECK(kinetra::length(force->left - (force->tip - kinetra::rotated(direction, -0.4f) * side)) < 1e-5f);
     CHECK(kinetra::length(force->right - (force->tip - kinetra::rotated(direction, 0.4f) * side)) < 1e-5f);
-    // A velocity: a thinner shaft that runs through to the tip, and two head lines.
+    // A velocity: a thinner shaft and a shorter filled head, 0.16 of the reference along each
+    // side at 0.4 rad, which the shaft stops at.
     const auto velocity = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::velocity_arrow);
     REQUIRE(velocity);
     CHECK(velocity->tip == Vec2{4, 5});
-    CHECK(velocity->shaft_end == velocity->tip);
-    CHECK_FALSE(velocity->filled_head);
+    CHECK(velocity->filled_head);
+    CHECK(kinetra::length(velocity->shaft_end -
+                          (velocity->tip - direction * (0.16f * reference * std::cos(0.4f)))) < 1e-5f);
     CHECK(velocity->width == doctest::Approx(0.04f * reference));
     CHECK(velocity->width < force->width);
+    CHECK(kinetra::length(velocity->tip - velocity->left) < kinetra::length(force->tip - force->left));
     // The result of the forces is a force that stands out: wider, with a larger head.
     const auto result = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::result_arrow);
     REQUIRE(result);
@@ -590,7 +594,7 @@ TEST_CASE("an arrow shorter than twice its head is the whole arrow scaled down")
     CHECK(half->shaft_end.x == doctest::Approx(full_head / 2));
     CHECK(half->width == doctest::Approx(0.03f * reference));
     CHECK((half->left.y - half->right.y) == doctest::Approx((full->left.y - full->right.y) / 2));
-    // The head lines of a velocity shrink the same way and never start behind the arrow.
+    // The head of a velocity shrinks the same way and never starts behind the arrow.
     const auto slow = kinetra::debug_arrow({}, {0.05f, 0}, reference, ppu, kinetra::velocity_arrow);
     REQUIRE(slow);
     CHECK(slow->right.x == doctest::Approx(0.025f));
@@ -904,4 +908,34 @@ TEST_CASE("a pan step covers the same pixels at every zoom and caps a long frame
                   "a frame after a hitch pans no further than a tenth of a second");
     CHECK(kinetra::pan_step(camera, 3, 400, 0.5) == 0.5f * 400 / 40);
     CHECK(kinetra::pan_step(camera, 0, 400) == 0);
+}
+
+TEST_CASE("a trail keeps the points of its last seconds and starts again when time goes back") {
+    kinetra::Trail trail(1);
+    CHECK(trail.seconds() == 1);
+    // Eight points a second, at times that are exact in binary.
+    for (int step = 0; step <= 24; ++step)
+        trail.add(step * 0.125, {float(step), 0});
+    // At 3 s the points from 2 s on remain: nine of them, oldest first.
+    REQUIRE(trail.points().size() == 9);
+    CHECK(trail.points().front() == kinetra::Vec2{16, 0});
+    CHECK(trail.points().back() == kinetra::Vec2{24, 0});
+    CHECK(trail.times().front() == 2.0);
+    // The same time again replaces the newest point: a paused clock keeps one point.
+    trail.add(3.0, {31, 1});
+    CHECK(trail.points().size() == 9);
+    CHECK(trail.points().back() == kinetra::Vec2{31, 1});
+    // A time before the newest, as after a restart, starts a new trail.
+    trail.add(0.5, {-1, -1});
+    REQUIRE(trail.points().size() == 1);
+    CHECK(trail.points().front() == kinetra::Vec2{-1, -1});
+    // Invalid input changes nothing.
+    CHECK_THROWS_AS(trail.add(std::numeric_limits<double>::infinity(), {}), std::invalid_argument);
+    CHECK_THROWS_AS(trail.add(1, {std::numeric_limits<float>::quiet_NaN(), 0}), std::invalid_argument);
+    CHECK(trail.points().size() == 1);
+    trail.clear();
+    CHECK(trail.points().empty());
+    CHECK(trail.times().empty());
+    CHECK_THROWS_AS(kinetra::Trail(0), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::Trail(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
 }

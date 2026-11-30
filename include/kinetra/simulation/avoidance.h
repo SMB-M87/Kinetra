@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <kinetra/simulation/encounter.h>
 #include <kinetra/simulation/math.h>
+#include <optional>
 #include <span>
 
 namespace kinetra {
@@ -63,5 +65,18 @@ struct AvoidanceResult {
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
+
+/// The neighbor that touches `agent` first when both keep their current velocities: the
+/// earliest time in [0, `settings.horizon`] at which their envelopes, as avoid_collisions()
+/// builds them with `settings.clearance`, meet. Two rectangles meet as rectangles, every
+/// other pair as circles. A pair that overlaps already meets at zero; on a tie the first in
+/// `neighbors` is named. The encounter's positions are both centers at that time. Empty when
+/// no neighbor touches within the horizon. avoid_collisions() picks no neighbor of its own:
+/// this names the one a caller draws as the reason for its avoidance, for diagnostics only.
+///
+/// Throws std::invalid_argument for an agent or neighbor that avoid_collisions() rejects, a
+/// neighbor with the agent's id, or a horizon or clearance outside AvoidanceSettings' ranges.
+std::optional<Encounter> first_contact(const AvoidanceAgent &agent, std::span<const AvoidanceAgent> neighbors,
+                                       const AvoidanceSettings &settings = {});
 
 } // namespace kinetra
