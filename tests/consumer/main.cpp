@@ -11,13 +11,16 @@
 #include <kinetra/simulation/traffic.h>
 #include <kinetra/simulation/weighted_grid.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/modal_pause.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/zoom_control.h>
 
 #include <random>
 #include <span>
 #include <vector>
 
 #ifdef CONSUMER_GRAPHICS
+#include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/session.h>
@@ -50,6 +53,11 @@ int main() {
     std::mt19937 random(7);
     if (kinetra::uniform_index(random, 3) > 2 || kinetra::ticks_in(0.5, 60) != 30)
         return 26;
+    // The view helpers of a session's frame are header-only and need no window.
+    kinetra::ZoomControl zoom;
+    kinetra::ModalPause pause;
+    if (zoom.entry("ZOOM").label != "ZOOM" || !pause.update(true, false))
+        return 27;
     auto polygon = kinetra::regular_polygon(5, 1);
     if (kinetra::bounding_radius(polygon) < 0.99f)
         return 10;

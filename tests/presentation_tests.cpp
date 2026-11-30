@@ -3,21 +3,30 @@
 // counter, frame times and frame limiter (timing.h), angle interpolation (math.h), debug-menu rows
 // (debug_menu.h) and debug arrows (debug_arrow.h).
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/debug_view.h>
 #include <kinetra/runtime/hud_text.h>
+#include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/camera.h>
 #include <kinetra/view/debug_arrow.h>
 #include <kinetra/view/debug_menu.h>
+#include <kinetra/view/input.h>
 #include <kinetra/view/inspector.h>
+#include <kinetra/view/modal_pause.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/zoom_control.h>
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using kinetra::Glyph;
@@ -523,4 +532,270 @@ TEST_CASE("a force arrow is thicker, at least 40 pixels long and ends in a fille
     CHECK(arrow->left.x == doctest::Approx(arrow->shaft_end.x));
     // A long force keeps its length: no world-unit minimum stretches a force.
     CHECK(kinetra::debug_arrow({}, {0, 3}, ppu, kinetra::force_arrow)->length() == doctest::Approx(3.f));
+}
+
+TEST_CASE("a scoped camera shift moves the camera and puts it back, also after a throw") {
+    kinetra::Camera2D camera;
+    camera.position = {3, -2};
+    {
+        const kinetra::ScopedCameraShift shift(camera, {0.5f, 1});
+        CHECK(camera.position == kinetra::Vec2{3.5f, -1});
+    }
+    CHECK(camera.position == kinetra::Vec2{3, -2});
+    try {
+        const kinetra::ScopedCameraShift shift(camera, {10, 10});
+        throw std::runtime_error("drawing failed");
+    } catch (const std::runtime_error &) {
+    }
+    CHECK_MESSAGE((camera.position == kinetra::Vec2{3, -2}), "a throw between still restores the camera");
+}
+
+TEST_CASE("an input without keys keeps the pointer and drops keys and text") {
+    kinetra::Input input;
+    input.held[std::size_t(kinetra::Key::w)] = input.pressed[std::size_t(kinetra::Key::one)] = true;
+    input.text = "1";
+    input.mouse = {3, 4};
+    input.clicked = true;
+    input.wheel = 1;
+    const auto stripped = kinetra::without_keys(input);
+    CHECK_FALSE(stripped.down(kinetra::Key::w));
+    CHECK_FALSE(stripped.hit(kinetra::Key::one));
+    CHECK(stripped.text.empty());
+    CHECK(stripped.mouse == kinetra::Vec2{3, 4});
+    CHECK(stripped.clicked);
+    CHECK(stripped.wheel == 1);
+}
+
+TEST_CASE("a modal panel pauses and then restores a running application") {
+    kinetra::ModalPause pause;
+    CHECK_FALSE(pause.update(false, false));
+    CHECK(pause.update(true, false));
+    CHECK_MESSAGE(pause.update(true, true), "the application stays paused while the panel is open");
+    CHECK_FALSE(pause.update(false, true));
+}
+
+TEST_CASE("a modal panel keeps an application paused that was paused before") {
+    kinetra::ModalPause pause;
+    CHECK(pause.update(true, true));
+    CHECK(pause.update(false, true));
+}
+
+TEST_CASE("without a panel the pause state passes through") {
+    kinetra::ModalPause pause;
+    CHECK(pause.update(false, true));
+    CHECK_FALSE(pause.update(false, false));
+}
+
+TEST_CASE("the zoom row collects the steps of its buttons and shows the observed zoom") {
+    kinetra::ZoomControl zoom;
+    auto row = zoom.entry("ZOOM");
+    CHECK(row.label == "ZOOM");
+    CHECK(row.depth == 0);
+    CHECK_FALSE(row.rule_above);
+    CHECK_MESSAGE(!row.action, "the row itself is not a command");
+    CHECK(zoom.entry("SCALE", 2).depth == 2);
+    CHECK(zoom.take_steps() == 0);
+    row.increase();
+    row.increase();
+    row.decrease();
+    CHECK(zoom.take_steps() == 1);
+    CHECK_MESSAGE(zoom.take_steps() == 0, "steps are handed out once");
+    kinetra::Camera2D camera;
+    camera.pixels_per_unit = 17;
+    zoom.observe(camera);
+    CHECK(row.value() == "17");
+    camera.pixels_per_unit = 0.25f;
+    zoom.observe(camera);
+    CHECK(row.value() == "0.25");
+}
+
+TEST_CASE("a layer row flips its borrowed flag and shows the layer's color") {
+    bool shown = false;
+    const kinetra::Color color{0.25f, 0.5f, 0.75f, 1};
+    auto row = kinetra::debug_layer("PATHS", shown, color);
+    CHECK(row.label == "PATHS");
+    CHECK(row.kind == kinetra::DebugEntryKind::check);
+    CHECK(row.depth == 1);
+    REQUIRE(row.swatch);
+    CHECK((row.swatch->r == color.r && row.swatch->g == color.g && row.swatch->b == color.b));
+    CHECK_FALSE(row.active());
+    row.action();
+    CHECK(shown);
+    CHECK(row.active());
+    CHECK_MESSAGE(kinetra::debug_layer("SEEK", shown, color, 2).depth == 2, "a part sits one level deeper");
+}
+
+TEST_CASE("sections list every heading in order and the rows of the open one below it") {
+    kinetra::DebugFolds folds("LAYERS");
+    const auto labels = [&] {
+        std::vector<kinetra::DebugEntry> entries;
+        folds.sections(entries,
+                       {{"SIMULATION", [](auto &rows) { rows.push_back({.label = "RUNNING", .depth = 1}); }},
+                        {"LAYERS",
+                         [](auto &rows) {
+                             rows.push_back({.label = "PATHS", .depth = 1});
+                             rows.push_back({.label = "VECTORS", .depth = 1});
+                         }},
+                        {"MOTION", [](auto &rows) { rows.push_back({.label = "SPEED", .depth = 1}); }}});
+        std::vector<std::string> result;
+        for (const auto &entry : entries)
+            result.push_back(entry.label);
+        return std::pair{result, std::move(entries)};
+    };
+    auto [open_layers, entries] = labels();
+    CHECK(open_layers == std::vector<std::string>{"SIMULATION", "LAYERS", "PATHS", "VECTORS", "MOTION"});
+    CHECK(entries[0].kind == kinetra::DebugEntryKind::group);
+    CHECK(entries[0].depth == 0);
+    CHECK_MESSAGE((entries[1].active() && !entries[0].active()), "only the open section is marked");
+
+    entries[4].action();
+    CHECK(labels().first == std::vector<std::string>{"SIMULATION", "LAYERS", "MOTION", "SPEED"});
+    folds.section("MOTION").action();
+    CHECK_MESSAGE((labels().first == std::vector<std::string>{"SIMULATION", "LAYERS", "MOTION"}),
+                  "with every section closed only the headings remain");
+
+    std::vector<kinetra::DebugEntry> untouched;
+    CHECK_THROWS_AS(folds.sections(untouched, {{"SIMULATION", [](auto &) {}}, {"BROKEN", {}}}),
+                    std::invalid_argument);
+    CHECK_MESSAGE(untouched.empty(), "a section without a function is refused before any heading");
+}
+
+TEST_CASE("the labels of a menu's rows are its entries' texts and depths in order") {
+    const std::vector<kinetra::DebugEntry> entries{
+        {.label = "SIMULATION"}, {.label = "RUNNING", .depth = 1}, {.label = "SEEK", .depth = 2}};
+    const auto rows = kinetra::debug_row_labels(entries);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].label == "SIMULATION");
+    CHECK(rows[0].depth == 0);
+    CHECK(rows[2].label == "SEEK");
+    CHECK(rows[2].depth == 2);
+    CHECK(kinetra::debug_row_labels({}).empty());
+}
+
+TEST_CASE("a hidden debug menu gets no entries, and builds none") {
+    kinetra::DebugMenu menu;
+    int built = 0;
+    const auto build = [&] {
+        ++built;
+        return std::vector<kinetra::DebugEntry>{{.label = "RUNNING"}, {.label = "ZOOM"}};
+    };
+    menu.visible = false;
+    CHECK(kinetra::entries_while_visible(menu, build).empty());
+    CHECK_MESSAGE(built == 0, "a hidden menu takes no click, so its entries are not even built");
+    menu.visible = true;
+    const auto shown = kinetra::entries_while_visible(menu, build);
+    REQUIRE(shown.size() == 2);
+    CHECK(shown[1].label == "ZOOM");
+    CHECK(built == 1);
+}
+
+TEST_CASE("timed ticks run a frame's ticks once and tell the budget what they cost") {
+    kinetra::TickBudget budget(8);
+    int runs = 0;
+    CHECK(budget.ticks(1) == 8);
+    const auto ran = kinetra::timed_ticks(budget, [&] {
+        ++runs;
+        // Long enough for any clock to see, so the recorded cost is not zero.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+        while (std::chrono::steady_clock::now() < until) {
+        }
+        return std::uint64_t{4};
+    });
+    CHECK(ran == 4);
+    CHECK(runs == 1);
+    // Four ticks took at least two milliseconds: at least half a millisecond each.
+    CHECK(budget.cost() >= 0.0005);
+    CHECK_MESSAGE(budget.ticks(0.01) <= 20, "the next frame's ticks follow the measured cost");
+
+    kinetra::TickBudget idle(8);
+    CHECK(kinetra::timed_ticks(idle, [] { return std::uint64_t{0}; }) == 0);
+    CHECK_MESSAGE(idle.ticks(1) == 8, "a frame without ticks measures nothing");
+}
+
+TEST_CASE("a polyline within a circle ends where it first leaves the circle") {
+    using kinetra::Vec2;
+    const std::vector<Vec2> route{{0.25f, 0}, {0.25f, 3}, {5, 3}};
+    const auto points = kinetra::polyline_within({0, 0}, route, 1);
+    REQUIRE(points.size() == 3);
+    CHECK(points[0] == Vec2{0, 0});
+    CHECK(points[1] == Vec2{0.25f, 0});
+    // On the circle of radius 1: x stays 0.25, y = sqrt(1 - 0.25^2).
+    CHECK(points[2].x == doctest::Approx(0.25f));
+    CHECK(points[2].y == doctest::Approx(std::sqrt(1 - 0.0625f)));
+}
+
+TEST_CASE("a polyline within a circle is the same away from the origin and at another scale") {
+    using kinetra::Vec2;
+    // The case above, moved by (4000, -2500) and scaled by 1000: a floor in millimeters.
+    const Vec2 start{4000, -2500};
+    const std::vector<Vec2> route{start + Vec2{250, 0}, start + Vec2{250, 3000}, start + Vec2{5000, 3000}};
+    const auto points = kinetra::polyline_within(start, route, 1000);
+    REQUIRE(points.size() == 3);
+    CHECK(points[1] == start + Vec2{250, 0});
+    CHECK(points[2].x == doctest::Approx(start.x + 250));
+    CHECK(points[2].y == doctest::Approx(start.y + 1000 * std::sqrt(1 - 0.0625f)));
+}
+
+TEST_CASE("a polyline within a circle keeps points that stay inside") {
+    using kinetra::Vec2;
+    const std::vector<Vec2> inside{{2.5f, 2}, {2, 2.5f}};
+    const auto points = kinetra::polyline_within({2, 2}, inside, 1);
+    REQUIRE(points.size() == 3);
+    CHECK(points.back() == Vec2{2, 2.5f});
+}
+
+TEST_CASE("a polyline within a circle stops at the first exit of a polyline that comes back") {
+    using kinetra::Vec2;
+    const std::vector<Vec2> out_and_back{{3, 0}, {0, 0.2f}};
+    const auto points = kinetra::polyline_within({0, 0}, out_and_back, 1);
+    REQUIRE(points.size() == 2);
+    CHECK(points[1].x == doctest::Approx(1));
+    CHECK(points[1].y == doctest::Approx(0));
+}
+
+TEST_CASE("a polyline within a circle ends at a point on the circle without repeating it") {
+    using kinetra::Vec2;
+    const std::vector<Vec2> route{{0, -1}, {0, -4}};
+    const auto points = kinetra::polyline_within({0, 0}, route, 1);
+    REQUIRE(points.size() == 2);
+    CHECK(points[1] == Vec2{0, -1});
+}
+
+TEST_CASE("a polyline within a circle is only its start without points or a radius") {
+    using kinetra::Vec2;
+    CHECK(kinetra::polyline_within({1, 1}, {}, 1).size() == 1);
+    CHECK(kinetra::polyline_within({1, 1}, std::vector<Vec2>{{1.1f, 1}}, 0).size() == 1);
+    CHECK(kinetra::polyline_within({1, 1}, std::vector<Vec2>{{1.1f, 1}}, -2).size() == 1);
+}
+
+TEST_CASE("the inspector takes the space beside the debug menu and above the application's strip") {
+    using kinetra::Vec2;
+    const Vec2 viewport{1280, 800};
+    kinetra::DebugMenu menu;
+    menu.visible = false;
+    const auto alone = kinetra::inspector_area(menu, viewport, false, 70);
+    CHECK(alone.min == Vec2{kinetra::inspector_margin, kinetra::inspector_margin});
+    CHECK(alone.max.x == viewport.x - kinetra::inspector_margin);
+    CHECK_MESSAGE(alone.max.y == viewport.y / 2 - kinetra::inspector_margin,
+                  "the inspector never reaches below the middle of the window");
+
+    menu.visible = true;
+    const auto beside = kinetra::inspector_area(menu, viewport, false, 70);
+    CHECK_MESSAGE(beside.min.x >= menu.origin(viewport).x +
+                                      kinetra::DebugMenu::panel_width * kinetra::DebugMenu::scale(viewport),
+                  "the inspector starts right of the menu");
+    CHECK(beside.min.x == kinetra::inspector_left(menu, viewport));
+
+    // A low window: the application's strip and the graph decide the bottom, not the middle.
+    const Vec2 low{1280, 300};
+    menu.visible = false;
+    const auto strip = kinetra::inspector_area(menu, low, false, 200);
+    CHECK(strip.max.y == 100);
+    const auto with_graph = kinetra::inspector_area(menu, low, true, 200);
+    CHECK_MESSAGE(with_graph.max.y < strip.max.y, "the graph below the panel takes its height off");
+    CHECK(with_graph.max.y ==
+          doctest::Approx(100 -
+                          kinetra::FrameTimeGraph::total_height * kinetra::inspector_graph_scale(menu, low) -
+                          kinetra::inspector_margin));
+    CHECK(kinetra::inspector_graph_scale(menu, low) <= 1);
 }

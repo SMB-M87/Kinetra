@@ -62,4 +62,24 @@ inline void zoom(Camera2D &camera, float steps, ZoomLimits limits) {
         std::clamp(camera.pixels_per_unit * std::pow(zoom_factor, steps), limits.minimum, limits.maximum);
 }
 
+/// Moves a camera by `offset` world units and puts it back when destroyed, also when the
+/// code in between throws.
+///
+/// For one frame's drawing around a point other than the camera's own, such as the drawn
+/// pose of a body that the camera follows, while the session keeps the camera of the
+/// simulated one. `camera` is borrowed and must outlive the shift.
+class ScopedCameraShift {
+  public:
+    ScopedCameraShift(Camera2D &camera, Vec2 offset) : camera_(camera), saved_(camera.position) {
+        camera_.position += offset;
+    }
+    ~ScopedCameraShift() { camera_.position = saved_; }
+    ScopedCameraShift(const ScopedCameraShift &) = delete;
+    ScopedCameraShift &operator=(const ScopedCameraShift &) = delete;
+
+  private:
+    Camera2D &camera_;
+    Vec2 saved_;
+};
+
 } // namespace kinetra

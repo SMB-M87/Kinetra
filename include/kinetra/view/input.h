@@ -77,6 +77,17 @@ struct Input {
     /// Whether `key` went down this frame. Throws std::out_of_range for Key::count.
     bool hit(Key key) const { return pressed.at(static_cast<std::size_t>(key)); }
 };
+/// `input` without its keys and typed text, the pointer kept: what an application gets on a
+/// frame whose keys an overlay took, such as a debug menu taking a typed number
+/// (DebugMenu::keys_captured), so a digit, Enter or Escape typed there does not also act in
+/// the application. Held keys count as released for that frame.
+inline Input without_keys(Input input) {
+    input.held.fill(false);
+    input.pressed.fill(false);
+    input.text.clear();
+    return input;
+}
+
 /// RGBA color, each channel in [0, 1]; alpha 1 is opaque.
 struct Color {
     float r{}, g{}, b{}, a{1};

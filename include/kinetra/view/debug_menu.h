@@ -9,7 +9,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <initializer_list>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -83,6 +85,13 @@ template <typename Value> struct DebugChoices {
     int depth{1};
 };
 
+/// One section of a debug menu: the label of its heading, and what appends its rows.
+struct DebugSection {
+    std::string label{};
+    /// Appends the section's rows; called only while the section is open.
+    std::function<void(std::vector<DebugEntry> &)> add{};
+};
+
 /// Remembers which section and which list of a debug menu are open, and makes their heading
 /// rows.
 ///
@@ -147,6 +156,19 @@ class DebugFolds {
                                .active = [current = setting.current, value] { return current() == value; },
                                .depth = setting.depth + 1});
     }
+    /// Appends to `entries` the heading of every section of `sections`, in order, and below
+    /// the heading of the one that is open its rows. Throws std::invalid_argument for a
+    /// section without a function, before it appends anything.
+    void sections(std::vector<DebugEntry> &entries, std::initializer_list<DebugSection> sections) {
+        for (const auto &each : sections)
+            if (!each.add)
+                throw std::invalid_argument("Invalid debug section");
+        for (const auto &each : sections) {
+            entries.push_back(section(each.label));
+            if (section_open(each.label))
+                each.add(entries);
+        }
+    }
 
   private:
     std::string section_, list_;
@@ -170,6 +192,14 @@ inline DebugEntry debug_check(std::string label, bool &flag, int depth = 1) {
             .kind = DebugEntryKind::check,
             .active = [&flag] { return flag; },
             .depth = depth};
+}
+
+/// A check row for a debug layer over `flag`, which the row borrows, with a swatch of
+/// `color`, the color the layer is drawn in.
+inline DebugEntry debug_layer(std::string label, bool &flag, Color color, int depth = 1) {
+    auto row = debug_check(std::move(label), flag, depth);
+    row.swatch = color;
+    return row;
 }
 
 /// How the buttons of a number row change its value.
@@ -236,5 +266,21 @@ inline DebugEntry debug_rate(std::string label, std::function<std::uint64_t()> g
             .increase = [get, apply, maximum] { apply(get() > maximum / 2 ? maximum : get() * 2); },
             .set = apply,
             .depth = depth};
+}
+
+/// A row of a debug menu as a tool sees it: its text and its nesting level.
+struct DebugRowLabel {
+    std::string label;
+    int depth{};
+};
+
+/// The label and depth of every entry of `entries`, in order, for a tool or a test that
+/// finds a row by its label instead of its number.
+inline std::vector<DebugRowLabel> debug_row_labels(std::span<const DebugEntry> entries) {
+    std::vector<DebugRowLabel> rows;
+    rows.reserve(entries.size());
+    for (const auto &entry : entries)
+        rows.push_back({entry.label, entry.depth});
+    return rows;
 }
 } // namespace kinetra
