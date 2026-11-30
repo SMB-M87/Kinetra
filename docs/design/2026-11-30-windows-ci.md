@@ -63,6 +63,7 @@ Settled with the user on 2026-11-30 in two rounds of forms, and a third when the
 | Clang in Kinetra-Lab too | Yes, the same matrix | Lab's code would otherwise never be built with Clang |
 | Faults found by the new entries | Fixed in these pull requests, each in its own fix commit | The required jobs must be green at the merge |
 | Sign conversions that Clang's `-Wconversion` reports and GCC's does not (79 lines in the engine, 69 in Lab, measured with Clang 18 locally) | `-Wsign-conversion` joins the shared warning set for both compilers, and every site gets an explicit conversion | Linux and local GCC builds then report what the Clang entry fails on; rejected: fixing them without the GCC flag (Clang-only surprises after a push) and `-Wno-sign-conversion` for Clang (index conversions stay unchecked). Recorded as [ADR 0020](../decisions/0020-windows-supported-with-gcc-and-clang.md) |
+| Dotio's maze, shuffled with `std::shuffle`, differs with libc++ (fingerprint and two behavior cases failed in CLANG64) | `shuffle_four()` writes out libstdc++'s order for four values with `std::mt19937`, so every library carves the same districts and no recorded value changes | A shuffle from `kinetra::uniform_index` would be simpler but changes Dotio's terrain once, which Lab's roadmap item *Replace Lab mechanisms by the engine's, with new recordings* leaves to the user's approval of a new recording; the replica keeps today's worlds and leaves that choice open. The author's choice under the user's "fix in this change" decision |
 | A pushed `SDL_TEXTINPUT` that crashes inside SDL3 through sdl2-compat on Windows | The input case skips its typed-text check where SDL reports sdl2-compat (patch 50 or later) on Windows, and says so in a `MESSAGE`; Linux's SDL2 keeps the check | Kinetra's text handling is still proven on Linux; the crash is inside SDL3 (backtrace in *Verification*), not in Kinetra, and text typed on Windows arrives as SDL3's own events, which this push does not exercise. The author's choice under the user's "fix in this change" decision |
 
 ## Design
@@ -155,6 +156,7 @@ What CI found, each fixed in its own commit:
 | 79 engine and 69 Lab sign conversions that Clang reports and GCC did not | CLANG64 | `24f42eb`, `b8fc70a`; Lab `ffab4d7` |
 | A pushed `SDL_TEXTINPUT` crashes inside SDL3 through sdl2-compat | UCRT64 and CLANG64, gdb backtrace in run 46478670933 | Guard in `004ec1b` |
 | The runtime crashed, instead of throwing, on a context older than OpenGL 3.3 | The no-Mesa control, run 46482915133 | `2a66990` |
+| Dotio's maze differed with libc++: `std::shuffle`'s use of the generator is the library's | CLANG64 in Lab, run 46483931975 (fingerprint `0x6042ae60cf160291` against the recorded `0x9d126f5dc5068339`) | Lab `d788bb6`, checked against `std::shuffle` on libstdc++ in 1,000,000 shuffles over 20,000 seeds |
 
 ## Pull request
 
@@ -172,7 +174,7 @@ Follow-up: the open points below.
 
 **Kinetra-Lab** · title: `ci(windows): require Windows builds with GCC and Clang`
 
-Summary: `checks` requires the `windows` job, now a matrix of UCRT64 (GCC) and CLANG64 (Clang); the graphics suites and the smoke runs of every executable run on Windows with Mesa's software OpenGL. Lab's sign conversions are explicit, and the pointer follows Kinetra's branch.
+Summary: `checks` requires the `windows` job, now a matrix of UCRT64 (GCC) and CLANG64 (Clang); the graphics suites and the smoke runs of every executable run on Windows with Mesa's software OpenGL. Lab's sign conversions are explicit, Dotio's maze shuffles the same with libc++ as with libstdc++, and the pointer follows Kinetra's branch.
 
 Design: Kinetra's design document. Merge order: after the Kinetra pull request.
 
