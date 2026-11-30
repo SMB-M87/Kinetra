@@ -26,7 +26,7 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 | Term | Meaning |
 | --- | --- |
 | World units | The length unit of positions and sizes. The engine never fixes it; i4sim, for example, works in millimeters |
-| Seconds, or caller time units | Physics uses seconds. `avoid_collisions`, `PrioritySteering` and `tangent_steer` take any time unit the caller uses consistently, such as simulation ticks |
+| Seconds, or caller time units | Physics uses seconds. `avoid_collisions`, `PrioritySteering` and `tangent_steer` take any time unit the caller uses consistently, such as simulation ticks. Every value with a time in it is a setting, so a caller whose tick can change length converts them all: among them `Steering::travel_speed`, `PrioritySteering::response_time` and `push_acceleration`, and `AvoidanceSettings::overlap_horizon` |
 | World space | Y points up; positive angles rotate counterclockwise, in radians |
 | Body | A rigid shape (`circle`, `box` or convex `polygon`) with a motion mode (`fixed`, `controlled`, `dynamic`); a value type |
 | Contact | Normal (from the first body toward the second), point and penetration of two touching bodies |

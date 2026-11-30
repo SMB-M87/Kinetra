@@ -73,6 +73,11 @@ struct PassingCoordination {
     std::uint64_t timeout_steps;
     /// Steps after a plan that did not complete before its participants may join another.
     std::uint64_t retry_steps;
+    /// How far, in world units, the summed distance of a plan's participants to their targets
+    /// must fall below its best value so far to count as progress; less does not reset the
+    /// progress timeout. Positive. A distance and not a share of the speed per step, so that
+    /// a caller with a finer step keeps the same threshold.
+    float progress_distance;
 };
 
 /// Why a plan ended.
@@ -84,7 +89,8 @@ enum class PassingOutcome {
     /// A stationary mover stands on a remaining leg, an oncoming one drives into the lane,
     /// or a wait lasted `timeout_steps`.
     obstructed,
-    /// The summed distance to the targets did not shrink for `timeout_steps`.
+    /// The summed distance to the targets did not shrink by `progress_distance` for
+    /// `timeout_steps`.
     no_progress,
     /// The caller ended it with cancel() or clear().
     cancelled,

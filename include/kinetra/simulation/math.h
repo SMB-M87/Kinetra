@@ -101,6 +101,21 @@ inline float asin(float x) {
     return static_cast<float>(std::asin(static_cast<double>(x)));
 }
 
+/// Moves `position` by `move` without losing what the sum's rounding drops: the dropped part
+/// stays in `carry` and joins the next move (compensated summation). A float position holds
+/// steps of about its magnitude times 6e-8 only, so a smaller move added on its own changes
+/// nothing, however often it repeats; with the carry, the moves add up to within one such
+/// step of their exact sum, whatever their size. Start `carry` at zero, keep one per
+/// position, and clear it when the position is set by other means. With fast-math or
+/// `-fassociative-math` a compiler removes the carry; the function is inline, so the flags are
+/// the caller's. Nonfinite input gives a nonfinite position and carry.
+inline void advance(Vec2 &position, Vec2 move, Vec2 &carry) {
+    const Vec2 wanted = move + carry;
+    const Vec2 next = position + wanted;
+    carry = wanted - (next - position);
+    position = next;
+}
+
 /// Euclidean distance between two points.
 inline float distance(Vec2 a, Vec2 b) {
     return length(a - b);

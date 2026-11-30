@@ -532,6 +532,89 @@ TEST_CASE("tangent steering stays finite and within its acceleration limit") {
                   "Tangent arrival acceleration exceeded limit");
 }
 
+// The acceleration limit of 10 lies above every gap here, so the cap does not hide the division.
+TEST_CASE("tangent steering closes the gap to its wanted velocity within the response time") {
+    const Body agent = cruiser_at({20, 20}, {});
+    const Vec2 whole = tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false);
+    CHECK(whole == Vec2{2, 0});
+    CHECK(tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false, 1) == whole);
+    CHECK(tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false, 4) == Vec2{0.5f, 0});
+    CHECK_THROWS_AS(tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false, 0), std::invalid_argument);
+    CHECK_THROWS_AS(tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false, std::nanf("")),
+                    std::invalid_argument);
+}
+
+TEST_CASE("priority steering closes the gap to its wanted velocity within the response time") {
+    auto settings = steering_settings();
+    settings.max_acceleration = 10;
+    const Body agent = cruiser_at({20, 20}, {});
+    CHECK(priority_steer(agent, {100, 20}, {}, {}, settings).seek == Vec2{2, 0});
+    settings.response_time = 4;
+    CHECK(priority_steer(agent, {100, 20}, {}, {}, settings).seek == Vec2{0.5f, 0});
+    settings.response_time = 0;
+    CHECK_THROWS_AS(priority_steer(agent, {100, 20}, {}, {}, settings), std::invalid_argument);
+}
+
+// One agent at a step and at an eighth of it: speeds an eighth, accelerations a sixty-fourth
+// and the response time eight steps. Seek, the predictive force and the collision force are
+// then the same accelerations, a sixty-fourth in the finer step's units.
+TEST_CASE("priority steering at a finer step gives the same forces in that step's units") {
+    const Body ahead[]{cruiser_at({14, 0}, {-1, 0})}, over[]{cruiser_at({4, 3}, {})};
+    for (const Vec2 velocity : {Vec2{1, 0}, Vec2{1.8f, 0.1f}}) {
+        CAPTURE(velocity.x);
+        auto coarse = steering_settings();
+        const Body mover = cruiser_at({0, 0}, velocity);
+        auto fine = coarse;
+        fine.max_speed = coarse.max_speed / 8;
+        fine.max_acceleration = coarse.max_acceleration / 64;
+        fine.border_strength = coarse.border_strength / 8;
+        fine.border_lookahead = coarse.border_lookahead * 8;
+        fine.prediction_steps = coarse.prediction_steps * 8;
+        fine.response_time = 8;
+        fine.push_acceleration = 1.f / 64;
+        auto slowed = [](std::span<const Body> bodies) {
+            std::vector<Body> result(bodies.begin(), bodies.end());
+            for (auto &body : result)
+                body.velocity = body.velocity / 8;
+            return result;
+        };
+        const Body fine_mover = slowed(std::span(&mover, 1)).front();
+        for (const auto &neighbors :
+             {std::span<const Body>{}, std::span<const Body>(ahead), std::span<const Body>(over)}) {
+            const auto fine_neighbors = slowed(neighbors);
+            const auto a = priority_steer(mover, {100, 0}, neighbors, {}, coarse);
+            const auto b = priority_steer(fine_mover, {100, 0}, fine_neighbors, {}, fine);
+            // Each scene has the force it is here for; the overlapping neighbor is predicted too.
+            CHECK((length(a.predictive) > 0) == !neighbors.empty());
+            CHECK((length(a.collision) > 0) == (neighbors.data() == over));
+            CHECK(length(a.seek - b.seek * 64) < 1e-4f);
+            CHECK(length(a.predictive - b.predictive * 64) < 1e-4f);
+            CHECK(length(a.collision - b.collision * 64) < 1e-4f);
+            CHECK(length(a.acceleration - b.acceleration * 64) < 1e-4f);
+        }
+    }
+}
+
+TEST_CASE("priority steering scales its pushes by the push acceleration") {
+    auto settings = steering_settings();
+    const Body mover = cruiser_at({0, 0}, {1, 0});
+    // One neighbor on a collision course, and one that overlaps with its center 5 units off.
+    const Body ahead[]{cruiser_at({14, 0}, {-1, 0})}, over[]{cruiser_at({4, 3}, {})};
+    const Vec2 predictive = priority_steer(mover, {100, 0}, ahead, {}, settings).predictive;
+    const Vec2 collision = priority_steer(mover, {100, 0}, over, {}, settings).collision;
+    CHECK(length(predictive) == doctest::Approx(1));
+    CHECK(length(collision) == doctest::Approx(2));
+    settings.push_acceleration = 0.25f;
+    CHECK(priority_steer(mover, {100, 0}, ahead, {}, settings).predictive == predictive * 0.25f);
+    CHECK(priority_steer(mover, {100, 0}, over, {}, settings).collision == collision * 0.25f);
+    const ValidBody valid_over[]{ValidBody{over[0]}};
+    CHECK(overlap_recovery(ValidBody{mover}, valid_over, 0.25f) == collision * 0.25f);
+    CHECK(overlap_recovery(ValidBody{mover}, valid_over) == collision);
+    CHECK_THROWS_AS(overlap_recovery(ValidBody{mover}, valid_over, 0), std::invalid_argument);
+    settings.push_acceleration = 0;
+    CHECK_THROWS_AS(priority_steer(mover, {100, 0}, over, {}, settings), std::invalid_argument);
+}
+
 TEST_CASE("tangent steering accepts the longest prediction and rejects a longer one") {
     const float longest = float(longest_prediction_steps);
     CHECK(finite(tangent_steer(cruiser(), {100, 20}, {}, 2, .6f, longest)));

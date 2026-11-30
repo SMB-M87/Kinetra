@@ -9,9 +9,6 @@
 
 namespace kinetra {
 namespace {
-/// Share of the speed limit by which the summed distance to the targets must fall below its
-/// best value so far to count as progress; less does not reset the progress timeout.
-constexpr float progress_speed_fraction = 0.05f;
 /// Cells of the spatial grid across the formation range around a mover: few enough that a
 /// formation query visits a bounded number of cells, many enough that it does not return
 /// every mover of a dense crowd.
@@ -40,9 +37,11 @@ void validate(const PassingCoordination &settings) {
         !nonnegative(margins.formation_room) || !positive(prediction.speed) ||
         !positive(prediction.acceleration) || prediction.horizon < 0 || prediction.sample_interval <= 0 ||
         !nonnegative(settings.clearance.x) || !nonnegative(settings.clearance.y) ||
-        !positive(settings.arrival_distance) || !positive(settings.stop_speed) || settings.timeout_steps == 0)
+        !positive(settings.arrival_distance) || !positive(settings.stop_speed) ||
+        settings.timeout_steps == 0 || !positive(settings.progress_distance))
         throw std::invalid_argument("Passing coordination requires finite margins and clearance, positive "
-                                    "limits, arrival values and timeout, and a valid prediction interval");
+                                    "limits, arrival values, timeout and progress distance, and a valid "
+                                    "prediction interval");
 }
 
 /// How far ahead plans are formed: the horizon in steps, at least long enough for two lane
@@ -249,7 +248,7 @@ bool PassingCoordinator::stalled(Plan &plan, std::span<const Body> footprints,
     for (std::size_t side = 0; side < 2; ++side)
         remaining +=
             distance(footprints[plan.movers[side]].position, lane_target(plan.lanes[side], plan.crossing));
-    if (remaining + settings.prediction.speed * progress_speed_fraction < plan.best_remaining) {
+    if (remaining + settings.progress_distance < plan.best_remaining) {
         plan.best_remaining = remaining;
         plan.progress_at = step_;
     }

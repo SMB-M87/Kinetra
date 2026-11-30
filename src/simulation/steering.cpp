@@ -54,7 +54,7 @@ template <bool Validate, class Obstacle>
 SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
                             const Steering &s) {
     for (float v : {s.max_speed, s.max_acceleration, s.response_time, s.slow_radius, s.stop_radius,
-                    s.lookahead, s.clearance, s.separation_radius, s.separation_weight})
+                    s.lookahead, s.clearance, s.separation_radius, s.separation_weight, s.travel_speed})
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("Steering settings must be finite and nonnegative");
     if (!finite(target) || s.response_time == 0 || s.slow_radius <= s.stop_radius)
@@ -78,7 +78,7 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     }
     forces.separation = separation * (s.max_acceleration * s.separation_weight);
     forces.acceleration = limited(forces.seek + forces.separation, s.max_acceleration);
-    const Vec2 travel = length(a.velocity) > 0.2f ? a.velocity : desired;
+    const Vec2 travel = length(a.velocity) > s.travel_speed ? a.velocity : desired;
     if (length(travel) < 0.00001f)
         return forces;
     const float agent_radius = bounding_radius(a);

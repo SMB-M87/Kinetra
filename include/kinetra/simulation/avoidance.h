@@ -37,6 +37,11 @@ struct AvoidanceSettings {
     /// Fraction of preferred speed (capped at max_speed) added to the right-hand
     /// passing direction near forward neighbors. Zero disables this preference.
     float passing_bias{0.05f};
+    /// Time units within which a pair that already overlaps is to come apart: the escape
+    /// velocity asked of it is the overlap over this time. Zero, the default, takes one
+    /// update, `dt`; a caller whose update is a step of adjustable length sets it, so that a
+    /// finer step does not ask for a faster escape. Finite and nonnegative.
+    float overlap_horizon{};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {

@@ -30,7 +30,8 @@ PassingCoordination settings(const Frame &frame) {
             .stop_speed = 0.02f * s,
             .resume_steps = 10,
             .timeout_steps = 200,
-            .retry_steps = 30};
+            .retry_steps = 30,
+            .progress_distance = 0.1f * s * 0.05f};
 }
 
 Body box(Vec2 position, Vec2 half_extents) {
@@ -259,6 +260,36 @@ TEST_CASE("a plan whose participants make no headway ends after the timeout") {
             host.events.insert(host.events.end(), events.begin(), events.end());
         }
         CHECK(host.ended(PassingOutcome::no_progress) == 1);
+    }
+}
+
+// Both participants creep toward their targets: together a fifth of the progress distance per
+// hundred steps, so the timeout of 200 steps passes without progress. Against a progress
+// distance a thousandth as large, the same creep is progress in every step.
+TEST_CASE("only an approach of more than the progress distance resets the progress timeout") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        for (const bool counted : {false, true}) {
+            CAPTURE(counted);
+            Host host(frame);
+            host.add({0, 0}, {30, 0});
+            host.add({30, 0}, {0, 0});
+            host.form();
+            const float creep = host.tuning.progress_distance / 1000;
+            if (counted)
+                host.tuning.progress_distance = creep;
+            auto movers = host.movers;
+            for (std::uint64_t i = 0; i <= host.tuning.timeout_steps && host.coordinator.size() == 1; ++i) {
+                for (std::size_t id = 0; id < movers.size(); ++id)
+                    if (const auto target = host.coordinator.target(id))
+                        movers[id].body.position +=
+                            normalized(target->point - movers[id].body.position) * creep;
+                const auto events = host.coordinator.step(movers, host.tuning, {});
+                host.events.insert(host.events.end(), events.begin(), events.end());
+            }
+            CHECK(host.ended(PassingOutcome::no_progress) == (counted ? 0 : 1));
+            CHECK(host.coordinator.size() == (counted ? 1u : 0u));
+        }
     }
 }
 
@@ -496,6 +527,9 @@ TEST_CASE("invalid settings and movers throw before any plan changes") {
     host.form();
     auto bad = host.tuning;
     bad.timeout_steps = 0;
+    CHECK_THROWS_AS(host.coordinator.step(host.movers, bad, {}), std::invalid_argument);
+    bad = host.tuning;
+    bad.progress_distance = 0;
     CHECK_THROWS_AS(host.coordinator.step(host.movers, bad, {}), std::invalid_argument);
     bad = host.tuning;
     bad.prediction.speed = 0;
