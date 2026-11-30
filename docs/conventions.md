@@ -22,7 +22,7 @@ How code in Kinetra and Kinetra-Lab is written and structured. The rules apply t
 ## Files and formatting
 
 - C++20, with headers in `.h` and implementations in `.cpp`. Generated and third-party sources stay untouched.
-- Code compiles without warnings under `KINETRA_WARNINGS` (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion`). CI enforces this for Kinetra with `-Werror`. Make conversions explicit (`static_cast<float>(count)`) instead of silencing the warning.
+- Code compiles without warnings under `KINETRA_WARNINGS` (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion`, the same set for GCC and Clang). CI enforces this for Kinetra with `-Werror`. Make conversions explicit (`static_cast<float>(count)`) instead of silencing the warning.
 - `.clang-format` in the repository root is authoritative: LLVM-based, 4-space indent, 110 columns. Format the files you change (`clang-format -i <files>`). A repository-wide reformat is a separate `chore` commit.
 - One main type or cohesive group of functions per header and `.cpp` pair; file names are `snake_case`.
 

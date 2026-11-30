@@ -1,7 +1,9 @@
 # Compiler warning policy shared by Kinetra and Kinetra-Lab.
 #
 # The warning set matches docs/conventions.md: -Wall -Wextra -Wpedantic -Wshadow
-# -Wconversion, applied to C++ sources only (generated C such as GLAD is exempt).
+# -Wconversion -Wsign-conversion, applied to C++ sources only (generated C such as GLAD is
+# exempt). -Wsign-conversion is named because Clang's -Wconversion includes it and GCC's
+# does not for C++: with it, both compilers report the same conversions.
 # Kinetra applies it to its own targets; Lab applies it to its application
 # directories with its own options, so each repository decides when warnings
 # become errors.
@@ -14,7 +16,7 @@ function(kinetra_target_warnings target)
     cmake_parse_arguments(arg "AS_ERRORS" "" "" ${ARGN})
     # Defined here, not as a variable: functions are global, but variables set in
     # Kinetra's directory scope are invisible to an embedding project such as Lab.
-    set(flags -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+    set(flags -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion)
     if(arg_AS_ERRORS)
         list(APPEND flags -Werror)
     endif()

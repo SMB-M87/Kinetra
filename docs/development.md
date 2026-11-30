@@ -39,7 +39,7 @@ CI installs clang-format 23.1.5 from PyPI in a Python virtual environment. Insta
 | `KINETRA_BUILD_RUNTIME` | OFF | Build the optional SDL2/OpenGL `Kinetra::Runtime` and `Kinetra::Launcher` |
 | `BUILD_TESTING` | ON | Build core tests |
 | `KINETRA_TEST_GRAPHICS` | OFF | Add runtime tests that need an OpenGL context (CTest label `graphics`) |
-| `KINETRA_WARNINGS` | OFF | Compile Kinetra targets with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` |
+| `KINETRA_WARNINGS` | OFF | Compile Kinetra targets with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion` |
 | `KINETRA_WARNINGS_AS_ERRORS` | OFF | Add `-Werror` to that warning set. CI enables it: Kinetra must stay warning-free |
 
 The warning set and test registration live in [cmake/](../cmake/). Kinetra-Lab uses the same helpers (`kinetra_directory_warnings`, `kinetra_add_doctest`) with its own options. Use fresh build directories after changing options to avoid stale binaries.
