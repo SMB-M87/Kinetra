@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -33,6 +34,8 @@
 using namespace kinetra;
 namespace {
 void send(SDL_Event event) {
+    std::fprintf(stderr, "DIAG push type 0x%x\n", static_cast<unsigned>(event.type)); // temporary
+    std::fflush(stderr);
     if (SDL_PushEvent(&event) < 0)
         throw std::runtime_error(SDL_GetError());
 }

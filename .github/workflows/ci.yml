@@ -256,7 +256,7 @@ jobs:
       - name: Backtrace of the crashed case (temporary)
         if: failure()
         run: |
-          gdb -batch -ex run -ex bt --args build-windows-native/kinetra_engine_runtime_tests.exe -tc="input drawing and resizing reach SDL and OpenGL" -s 2>&1 | tail -80
+          gdb -batch -ex run -ex bt --args build-windows-native/kinetra_engine_runtime_tests.exe -tc="input drawing and resizing reach SDL and OpenGL" 2>&1 | tail -40
 
       - name: External consumer
         run: |
