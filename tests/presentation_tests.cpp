@@ -799,3 +799,27 @@ TEST_CASE("the inspector takes the space beside the debug menu and above the app
                           kinetra::inspector_margin));
     CHECK(kinetra::inspector_graph_scale(menu, low) <= 1);
 }
+
+TEST_CASE("a length in pixels becomes a world length at the camera's zoom") {
+    kinetra::Camera2D camera;
+    camera.pixels_per_unit = 20;
+    CHECK(camera.world_length(2.5f) == 2.5f / 20);
+    CHECK(camera.world_length(0) == 0);
+    camera.pixels_per_unit = 0.25f;
+    CHECK_MESSAGE(camera.world_length(2) == 8, "zoomed out, the same pixels cover more of the world");
+}
+
+TEST_CASE("a pan step covers the same pixels at every zoom and caps a long frame") {
+    kinetra::Camera2D camera;
+    camera.pixels_per_unit = 20;
+    // 400 pixels per second for a 60th of a second, in world units at 20 pixels per unit.
+    CHECK(kinetra::pan_step(camera, 1.0 / 60, 400) == static_cast<float>(1.0 / 60) * 400 / 20);
+    const float near = kinetra::pan_step(camera, 0.05, 400);
+    camera.pixels_per_unit = 40;
+    CHECK_MESSAGE(kinetra::pan_step(camera, 0.05, 400) == near / 2,
+                  "twice the zoom, half the world distance");
+    CHECK_MESSAGE(kinetra::pan_step(camera, 3, 400) == kinetra::pan_step(camera, 0.1, 400),
+                  "a frame after a hitch pans no further than a tenth of a second");
+    CHECK(kinetra::pan_step(camera, 3, 400, 0.5) == 0.5f * 400 / 40);
+    CHECK(kinetra::pan_step(camera, 0, 400) == 0);
+}
