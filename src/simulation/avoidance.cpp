@@ -306,7 +306,10 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
     AvoidanceResult result;
     const double ax = (double(solution->x) - agent.velocity.x) / dt;
     const double ay = (double(solution->y) - agent.velocity.y) / dt;
-    const double magnitude = std::hypot(ax, ay);
+    // Not std::hypot, whose last bit differs between C libraries, since this length is compared
+    // against a limit. Each part is a difference of floats over a float, so its square neither
+    // overflows nor underflows.
+    const double magnitude = std::sqrt(ax * ax + ay * ay);
     const double scale = magnitude > settings.max_acceleration ? settings.max_acceleration / magnitude : 1;
     result.acceleration = {float(ax * scale), float(ay * scale)};
     result.velocity = agent.velocity + result.acceleration * dt;
