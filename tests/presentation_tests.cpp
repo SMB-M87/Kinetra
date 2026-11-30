@@ -499,39 +499,120 @@ TEST_CASE("invalid debug number steps are rejected") {
     CHECK_THROWS_AS(kinetra::debug_count("X", count, 3, 1), std::invalid_argument);
 }
 
-TEST_CASE("a vector arrow keeps the shape draw_debug_vector always drew") {
-    // At 20 pixels per unit: |vector| long when longer than 1.5 units and 24 pixels, two
-    // 5-pixel head lines at 0.6 rad from the tip, and a 2-pixel shaft up to the tip.
-    const float ppu = 20;
-    const auto arrow = kinetra::debug_arrow({1, 1}, {3, 4}, ppu, kinetra::vector_arrow);
-    REQUIRE(arrow);
-    const kinetra::Vec2 direction{0.6f, 0.8f};
-    CHECK(arrow->tip == kinetra::Vec2{1, 1} + direction * 5.f);
-    CHECK(arrow->shaft_end == arrow->tip);
-    CHECK(arrow->right == arrow->tip - kinetra::rotated(direction, 0.6f) * (5.f / ppu));
-    CHECK(arrow->left == arrow->tip - kinetra::rotated(direction, -0.6f) * (5.f / ppu));
-    CHECK(arrow->width == 2.f / ppu);
-    CHECK_FALSE(arrow->filled_head);
-    // A short vector grows to 1.5 units at this zoom, and to 24 pixels when zoomed out.
-    CHECK(kinetra::debug_arrow({}, {0.1f, 0}, ppu, kinetra::vector_arrow)->length() == doctest::Approx(1.5f));
-    CHECK(kinetra::debug_arrow({}, {0.1f, 0}, 4, kinetra::vector_arrow)->length() == doctest::Approx(6.f));
-    CHECK_FALSE(kinetra::debug_arrow({}, {}, ppu, kinetra::vector_arrow));
+TEST_CASE("an arrow is as long as its vector, with strokes that are shares of its reference") {
+    using kinetra::Vec2;
+    // A force of 5 units for a reference of 2: longer than twice its head, so at full size.
+    const float reference = 2, ppu = 20;
+    const Vec2 direction{0.6f, 0.8f};
+    const auto force = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::force_arrow);
+    REQUIRE(force);
+    CHECK(force->start == Vec2{1, 1});
+    CHECK(force->tip == Vec2{4, 5});
+    CHECK(force->length() == doctest::Approx(5.f));
+    CHECK(force->width == doctest::Approx(0.06f * reference));
+    CHECK(force->filled_head);
+    // The filled head: 0.26 of the reference along each side at 0.4 rad, and the shaft stops
+    // at its base, so the shaft's end never pokes out of the tip.
+    const float side = 0.26f * reference;
+    CHECK(kinetra::length(force->shaft_end - (force->tip - direction * (side * std::cos(0.4f)))) < 1e-5f);
+    CHECK(kinetra::length(force->left - (force->tip - kinetra::rotated(direction, -0.4f) * side)) < 1e-5f);
+    CHECK(kinetra::length(force->right - (force->tip - kinetra::rotated(direction, 0.4f) * side)) < 1e-5f);
+    // A velocity: a thinner shaft that runs through to the tip, and two head lines.
+    const auto velocity = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::velocity_arrow);
+    REQUIRE(velocity);
+    CHECK(velocity->tip == Vec2{4, 5});
+    CHECK(velocity->shaft_end == velocity->tip);
+    CHECK_FALSE(velocity->filled_head);
+    CHECK(velocity->width == doctest::Approx(0.04f * reference));
+    CHECK(velocity->width < force->width);
+    // The result of the forces is a force that stands out: wider, with a larger head.
+    const auto result = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::result_arrow);
+    REQUIRE(result);
+    CHECK(result->filled_head);
+    CHECK(result->width > force->width);
+    CHECK(kinetra::length(result->tip - result->left) > kinetra::length(force->tip - force->left));
+    // No shortest length: a small value is a small arrow, and none is no arrow.
+    for (const auto &style : {kinetra::velocity_arrow, kinetra::force_arrow, kinetra::result_arrow}) {
+        CHECK(kinetra::debug_arrow({}, {0.01f, 0}, reference, ppu, style)->length() ==
+              doctest::Approx(0.01f));
+        CHECK(kinetra::debug_arrow({}, {0, -7}, reference, ppu, style)->length() == doctest::Approx(7.f));
+        CHECK_FALSE(kinetra::debug_arrow({}, {}, reference, ppu, style));
+    }
 }
 
-TEST_CASE("a force arrow is thicker, at least 40 pixels long and ends in a filled head") {
-    const float ppu = 50;
-    const auto arrow = kinetra::debug_arrow({}, {0.01f, 0}, ppu, kinetra::force_arrow);
-    REQUIRE(arrow);
-    CHECK(arrow->filled_head);
-    CHECK(arrow->length() * ppu == doctest::Approx(40.f));
-    CHECK(arrow->width * ppu == doctest::Approx(3.f));
-    // The head is about 12 pixels long and 10 wide; the shaft stops at its base, so the
-    // shaft's end never pokes out of the tip.
-    CHECK((arrow->tip.x - arrow->shaft_end.x) * ppu == doctest::Approx(12.f).epsilon(0.01));
-    CHECK((arrow->left.y - arrow->right.y) * ppu == doctest::Approx(10.f).epsilon(0.03));
-    CHECK(arrow->left.x == doctest::Approx(arrow->shaft_end.x));
-    // A long force keeps its length: no world-unit minimum stretches a force.
-    CHECK(kinetra::debug_arrow({}, {0, 3}, ppu, kinetra::force_arrow)->length() == doctest::Approx(3.f));
+TEST_CASE("an arrow scales with the world, so it is the same at every zoom") {
+    using kinetra::Vec2;
+    // A reference of 10 units keeps every shaft wider than a pixel from 5 pixels per unit on.
+    for (const auto &style : {kinetra::velocity_arrow, kinetra::force_arrow, kinetra::result_arrow}) {
+        const auto far = kinetra::debug_arrow({-3, 2}, {6, 8}, 10, 5, style);
+        const auto near = kinetra::debug_arrow({-3, 2}, {6, 8}, 10, 500, style);
+        REQUIRE((far && near));
+        CHECK(far->tip == near->tip);
+        CHECK(far->shaft_end == near->shaft_end);
+        CHECK(far->left == near->left);
+        CHECK(far->right == near->right);
+        CHECK(far->width == near->width);
+        // Zoomed out until the shaft would be thinner than a pixel, it is one pixel wide,
+        // which a renderer still draws; the arrow's length and head stay as they are.
+        const auto distant = kinetra::debug_arrow({-3, 2}, {6, 8}, 10, 0.5f, style);
+        REQUIRE(distant);
+        CHECK(distant->width == doctest::Approx(2.f));
+        CHECK(distant->tip == near->tip);
+        CHECK(distant->left == near->left);
+        CHECK(distant->right == near->right);
+    }
+    // The same arrow in other units and at another place: ten times the vector and the
+    // reference is ten times the arrow.
+    const auto small = kinetra::debug_arrow({}, {0.3f, 0.4f}, 1.5f, 400, kinetra::force_arrow);
+    const auto large = kinetra::debug_arrow({1000, -2000}, {3, 4}, 15, 40, kinetra::force_arrow);
+    REQUIRE((small && large));
+    const Vec2 moved{1000, -2000};
+    CHECK(kinetra::length(large->tip - moved - small->tip * 10.f) < 1e-3f);
+    CHECK(kinetra::length(large->shaft_end - moved - small->shaft_end * 10.f) < 1e-3f);
+    CHECK(kinetra::length(large->left - moved - small->left * 10.f) < 1e-3f);
+    CHECK(kinetra::length(large->right - moved - small->right * 10.f) < 1e-3f);
+    CHECK(large->width == doctest::Approx(small->width * 10));
+}
+
+TEST_CASE("an arrow shorter than twice its head is the whole arrow scaled down") {
+    const float reference = 2, ppu = 2000;
+    // The force head is 0.26 * 2 * cos(0.4) = 0.479 long, so an arrow under 0.958 shrinks.
+    const float full_head = 0.26f * reference * std::cos(0.4f);
+    const auto full = kinetra::debug_arrow({}, {2 * full_head, 0}, reference, ppu, kinetra::force_arrow);
+    const auto half = kinetra::debug_arrow({}, {full_head, 0}, reference, ppu, kinetra::force_arrow);
+    REQUIRE((full && half));
+    // At exactly twice the head it is still at full size.
+    CHECK(full->width == doctest::Approx(0.06f * reference));
+    CHECK(full->shaft_end.x == doctest::Approx(full_head));
+    // Half as long: half the head, half the width, and the head still takes half the arrow.
+    CHECK(half->tip.x == doctest::Approx(full_head));
+    CHECK(half->shaft_end.x == doctest::Approx(full_head / 2));
+    CHECK(half->width == doctest::Approx(0.03f * reference));
+    CHECK((half->left.y - half->right.y) == doctest::Approx((full->left.y - full->right.y) / 2));
+    // The head lines of a velocity shrink the same way and never start behind the arrow.
+    const auto slow = kinetra::debug_arrow({}, {0.05f, 0}, reference, ppu, kinetra::velocity_arrow);
+    REQUIRE(slow);
+    CHECK(slow->right.x == doctest::Approx(0.025f));
+    CHECK(slow->left.x == doctest::Approx(0.025f));
+    CHECK(slow->left.y > 0);
+    CHECK(slow->right.y < 0);
+}
+
+TEST_CASE("arrow_vector draws a value as its share of the limit") {
+    using kinetra::Vec2;
+    const float reference = 1.5f;
+    // At the limit one reference long, at half of it half as long, along the value.
+    CHECK(kinetra::length(kinetra::arrow_vector({0, 4}, 4, reference)) == doctest::Approx(reference));
+    CHECK(kinetra::length(kinetra::arrow_vector({1.2f, -1.6f}, 4, reference)) ==
+          doctest::Approx(reference / 2));
+    CHECK(kinetra::arrow_vector({-2, 0}, 4, reference).x == doctest::Approx(-0.75f));
+    // A value above the limit is not clipped: the excess shows.
+    CHECK(kinetra::length(kinetra::arrow_vector({6, 0}, 4, reference)) == doctest::Approx(1.5f * reference));
+    // Without a positive limit there is no share, and nothing to draw.
+    CHECK(kinetra::arrow_vector({6, 0}, 0, reference) == Vec2{});
+    CHECK(kinetra::arrow_vector({6, 0}, -1, reference) == Vec2{});
+    CHECK_FALSE(kinetra::debug_arrow({}, kinetra::arrow_vector({6, 0}, 0, reference), reference, 20,
+                                     kinetra::velocity_arrow));
 }
 
 TEST_CASE("a scoped camera shift moves the camera and puts it back, also after a throw") {
