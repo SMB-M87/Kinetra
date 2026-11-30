@@ -101,7 +101,7 @@ Contributors follow the [development workflow](docs/workflow.md): the implementi
 
 ## Platform support
 
-Kinetra is built from source on Linux. Ubuntu 24.04 LTS is the Linux reference for CI. See the [dependencies per distribution](docs/development.md#dependencies-and-options).
+Kinetra is built from source on Linux and on Windows in MSYS2. CI builds and tests it on Ubuntu 24.04 LTS, the Linux reference, and on Windows with GCC (UCRT64) and Clang (CLANG64). See the [dependencies per distribution](docs/development.md#dependencies-and-options) and [building on Windows](docs/development.md#windows).
 Continuous collision detection covers circles and nonrotating boxes and polygons; rotating boxes and polygons are checked discretely and can tunnel. Navigation does not guarantee arrival in moving crowds.
 Rendering supports standalone RGBA images supplied by the caller. Applications own pose interpolation. Cross-machine bitwise determinism is not promised.
 

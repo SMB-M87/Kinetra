@@ -13,7 +13,7 @@ ADRs preserve the context and trade-offs behind Kinetra's boundaries: what was d
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-independent-2d-foundation.md) | Independent 2D engine and simulation modules | Historical; the repository boundary is now [0009](0009-core-and-lab.md) |
+| [0001](0001-independent-2d-foundation.md) | Independent 2D engine and simulation modules | Historical; the repository boundary is now [0009](0009-core-and-lab.md); the platform line amended by [0020](0020-windows-supported-with-gcc-and-clang.md) |
 | [0002](0002-camera-driven-terrain.md) | Seeded procedural terrain residency | Historical; the terrain is application code in Kinetra-Lab ([0009](0009-core-and-lab.md)) |
 | [0003](0003-sandbox-navigation-and-population.md) | Sandbox routes and player-active procedural agents | Historical; planner ownership superseded by [0008](0008-public-engine-and-consumers.md) |
 | [0004](0004-sandbox-application-boundaries.md) | Separate sandbox session policy from input and rendering | Historical; the sandbox lives in Kinetra-Lab ([0009](0009-core-and-lab.md)) |
@@ -32,6 +32,7 @@ ADRs preserve the context and trade-offs behind Kinetra's boundaries: what was d
 | [0017](0017-passing-coordinator.md) | A passing coordinator for applications without factory rules | Accepted; amended by [0018](0018-stall-remedies-in-the-engine.md) |
 | [0018](0018-stall-remedies-in-the-engine.md) | Stall detection and remedies in the engine, and i4sim on the passing coordinator | Accepted; amends [0017](0017-passing-coordinator.md) |
 | [0019](0019-mechanisms-without-game-rules.md) | A mechanism without game rules lives in the engine, also with one consumer | Accepted; amends [0009](0009-core-and-lab.md) |
+| [0020](0020-windows-supported-with-gcc-and-clang.md) | Windows is supported, and required CI builds it with GCC and Clang | Accepted; amends the platform line of [0001](0001-independent-2d-foundation.md) |
 
 *Reading the table:* 0001 to 0007 were written while the applications lived in this repository; their application rules now belong to Kinetra-Lab. [0009](0009-core-and-lab.md) defines the current boundary between Kinetra and Lab, and [0019](0019-mechanisms-without-game-rules.md) says which Lab code belongs on Kinetra's side of it.
 

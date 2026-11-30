@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <kinetra/simulation/collision_grid.h>
 #include <limits>
 #include <stdexcept>
@@ -25,7 +26,7 @@ void collide_grid(Body &body, const CollisionGrid &grid) {
             std::min(grid.columns - 1, int(std::floor((area.max.x - grid.origin.x) / grid.cell_size)));
         for (int row = first_row; row <= last_row; ++row)
             for (int col = first_col; col <= last_col; ++col) {
-                if (!grid.cells[row * grid.columns + col])
+                if (!grid.cells[static_cast<std::size_t>(row * grid.columns + col)])
                     continue;
                 Body wall;
                 wall.shape = Shape::box;
@@ -48,7 +49,8 @@ std::optional<float> segment_grid(Vec2 start, Vec2 end, const CollisionGrid &gri
     int column = int(std::floor((start.x - grid.origin.x) / grid.cell_size));
     int row = int(std::floor((start.y - grid.origin.y) / grid.cell_size));
     const auto blocked = [&](int y, int x) {
-        return x < 0 || y < 0 || x >= grid.columns || y >= grid.rows || grid.cells[y * grid.columns + x] != 0;
+        return x < 0 || y < 0 || x >= grid.columns || y >= grid.rows ||
+               grid.cells[static_cast<std::size_t>(y * grid.columns + x)] != 0;
     };
     if (blocked(row, column)) {
         return 0;

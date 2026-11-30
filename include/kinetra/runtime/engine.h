@@ -73,7 +73,8 @@ class Runtime {
     /// The icon is not shown where the platform ignores window icons: native Wayland, and
     /// the title bar that WSLg draws (its taskbar entry does show it). Throws
     /// std::invalid_argument for nonpositive dimensions and std::runtime_error when another
-    /// Runtime is active or SDL, the OpenGL 3.3 context or the shaders fail.
+    /// Runtime is active or SDL, the OpenGL 3.3 context or the shaders fail; a context older
+    /// than 3.3 throws with the version the driver reports.
     explicit Runtime(const std::string &title = "Kinetra", int width = 1280, int height = 800);
     /// Destroys the window and the OpenGL context, and allows a new Runtime.
     ~Runtime();

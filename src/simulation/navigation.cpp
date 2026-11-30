@@ -10,6 +10,13 @@
 #include <utility>
 
 namespace kinetra {
+namespace {
+/// The vector index of a node id. Ids are `int` in the navigation grid and are nonnegative
+/// wherever they index its caches.
+std::size_t slot(int id) {
+    return static_cast<std::size_t>(id);
+}
+} // namespace
 
 Navigation::Navigation(float resolution, float radius) : spacing(resolution), clearance(radius) {
     if (!std::isfinite(resolution) || resolution <= 0 || !std::isfinite(radius) || radius <= 0)
@@ -39,15 +46,15 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
     height = new_height;
     geometry = obstacles;
     index.rebuild(boxes);
-    blocked.assign(width * height, false);
+    blocked.assign(slot(width * height), false);
     for (int id = 0; id < int(blocked.size()); ++id)
-        blocked[id] = !clear(point(id), point(id));
+        blocked[slot(id)] = !clear(point(id), point(id));
     // Cache swept neighbor links and connected regions once per terrain change.
     // Occupied clicks can then choose the nearest reachable node without a
     // full Dijkstra traversal for every member of a commanded crowd.
     links.assign(blocked.size(), 0);
     for (int id = 0; id < int(blocked.size()); ++id) {
-        if (blocked[id])
+        if (blocked[slot(id)])
             continue;
         for (int direction = 0; direction < 8; ++direction) {
             const int x = id % width + offsets[direction].first;
@@ -55,28 +62,28 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
             if (x < 0 || y < 0 || x >= width || y >= height)
                 continue;
             const int next = y * width + x;
-            if (next > id && !blocked[next] && clear(point(id), point(next))) {
-                links[id] |= 1 << direction;
-                links[next] |= 1 << (7 - direction);
+            if (next > id && !blocked[slot(next)] && clear(point(id), point(next))) {
+                links[slot(id)] |= 1 << direction;
+                links[slot(next)] |= 1 << (7 - direction);
             }
         }
     }
     region.assign(blocked.size(), -1);
     std::vector<int> pending;
     for (int id = 0; id < int(blocked.size()); ++id) {
-        if (blocked[id] || region[id] >= 0)
+        if (blocked[slot(id)] || region[slot(id)] >= 0)
             continue;
-        region[id] = id;
+        region[slot(id)] = id;
         pending.push_back(id);
         while (!pending.empty()) {
             const int current = pending.back();
             pending.pop_back();
             for (int direction = 0; direction < 8; ++direction) {
-                if (!(links[current] & (1 << direction)))
+                if (!(links[slot(current)] & (1 << direction)))
                     continue;
                 const int next = neighbor(current, direction);
-                if (region[next] < 0) {
-                    region[next] = id;
+                if (region[slot(next)] < 0) {
+                    region[slot(next)] = id;
                     pending.push_back(next);
                 }
             }
@@ -117,7 +124,7 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
         for (int x = std::max(0, cx - 2); x <= std::min(width - 1, cx + 2); ++x) {
             const int id = y * width + x;
             const float distance = kinetra::length(point(id) - start);
-            if (!blocked[id] && distance < nearest && clear(start, point(id))) {
+            if (!blocked[slot(id)] && distance < nearest && clear(start, point(id))) {
                 source = id;
                 nearest = distance;
             }
@@ -128,7 +135,7 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
         float closest = std::numeric_limits<float>::max();
         int destination = -1;
         for (int id = 0; id < int(blocked.size()); ++id) {
-            if (region[id] != region[source])
+            if (region[slot(id)] != region[slot(source)])
                 continue;
             const float distance = kinetra::length(point(id) - goal);
             if (distance < closest) {
@@ -145,13 +152,13 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
     std::vector<float> cost(blocked.size(), std::numeric_limits<float>::max());
     std::vector<int> parent(blocked.size(), -1);
     const auto heuristic = [&](int id) { return kinetra::length(point(id) - goal); };
-    cost[source] = 0;
+    cost[slot(source)] = 0;
     open.push({heuristic(source), source});
     int destination = -1;
     while (!open.empty()) {
         const auto [score, current] = open.top();
         open.pop();
-        if (score > cost[current] + heuristic(current) + 0.0001f)
+        if (score > cost[slot(current)] + heuristic(current) + 0.0001f)
             continue;
         const float distance = kinetra::length(point(current) - goal);
         if (distance <= spacing * 2 && clear(point(current), goal)) {
@@ -159,22 +166,22 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
             break;
         }
         for (int direction = 0; direction < 8; ++direction) {
-            if (!(links[current] & (1 << direction)))
+            if (!(links[slot(current)] & (1 << direction)))
                 continue;
             const int next = neighbor(current, direction);
             const auto [dx, dy] = offsets[direction];
-            const float next_cost = cost[current] + (dx && dy ? 1.41421356f : 1.f) * spacing;
-            if (next_cost >= cost[next])
+            const float next_cost = cost[slot(current)] + (dx && dy ? 1.41421356f : 1.f) * spacing;
+            if (next_cost >= cost[slot(next)])
                 continue;
-            cost[next] = next_cost;
-            parent[next] = current;
+            cost[slot(next)] = next_cost;
+            parent[slot(next)] = current;
             open.push({next_cost + heuristic(next), next});
         }
     }
     if (destination < 0)
         return {};
     std::vector<kinetra::Vec2> raw{goal};
-    for (int id = destination; id >= 0; id = parent[id])
+    for (int id = destination; id >= 0; id = parent[slot(id)])
         raw.push_back(point(id));
     raw.push_back(start);
     std::reverse(raw.begin(), raw.end());

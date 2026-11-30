@@ -795,7 +795,7 @@ struct PacingRuntime {
     bool limited{true};
     FramePacing pacing() const { return current; }
     double frame_interval() const {
-        return current == FramePacing::vsync ? refresh : limit ? 1 / limit : refresh;
+        return current == FramePacing::vsync ? refresh : limit != 0 ? 1 / limit : refresh;
     }
     void frame_limit(double frames_per_second) { limit = frames_per_second; }
     void limit_frames(bool on) {

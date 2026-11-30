@@ -316,6 +316,14 @@ Runtime::Runtime(const std::string &text, int width, int height) : impl_(std::ma
         throw std::runtime_error(SDL_GetError());
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)))
         throw std::runtime_error("OpenGL 3.3 functions could not be loaded");
+    // A context can be older than the one asked for: without a driver, Windows' own
+    // opengl32.dll gives OpenGL 1.1, and the 3.3 functions stay null, so the first shader
+    // call would crash. Report the version instead.
+    if (!GLAD_GL_VERSION_3_3) {
+        const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        throw std::runtime_error(std::string("OpenGL 3.3 is not available; the driver offers ") +
+                                 (version ? version : "no version"));
+    }
     impl_->gl_ready = true;
     // Adaptive synchronization avoids halving the presentation rate on a missed refresh.
     impl_->vsync = SDL_GL_SetSwapInterval(-1) == 0 || SDL_GL_SetSwapInterval(1) == 0;
