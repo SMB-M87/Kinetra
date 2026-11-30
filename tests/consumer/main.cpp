@@ -125,7 +125,7 @@ int main() {
     movers[1].heading = {-1, 0};
     movers[0].destination = {30, 0};
     movers[1].destination = {-18, 0};
-    const kinetra::PassingCoordination coordination{{1, 1, 1}, {1, 1, 5, 1}, {}, 1, 1, 5, 50, 5};
+    const kinetra::PassingCoordination coordination{{1, 1, 1}, {1, 1, 5, 1}, {}, 1, 1, 5, 50, 5, 0.05f};
     const auto events = coordinator.step(movers, coordination, {});
     if (events.size() != 1 || !coordinator.target(0))
         return 22;
