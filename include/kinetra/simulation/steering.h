@@ -18,14 +18,14 @@ struct Steering {
     float lookahead{1}, clearance{0.3f};
     /// Optional personal space; zero keeps separation disabled.
     float separation_radius{}, separation_weight{1};
+    /// Use the exact Minkowski box for pairs of axis-aligned boxes.
+    bool rectangular_clearance{};
     /// Speed, in the units of `max_speed`, above which avoidance looks ahead along the agent's
     /// velocity; at or below it, along the velocity the agent wants, so an agent that stands
     /// or creeps still sees what lies between it and its target. A speed and not a share of
     /// `max_speed`: a caller whose time unit is a step converts it with its other speeds, or a
     /// finer step would move it up the speed range.
     float travel_speed{0.2f};
-    /// Use the exact Minkowski box for pairs of axis-aligned boxes.
-    bool rectangular_clearance{};
 };
 
 /// Returns bounded acceleration, not a position change. Arrival reduces desired speed
