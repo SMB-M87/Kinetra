@@ -14,6 +14,7 @@
 #include <kinetra/view/inspector.h>
 #include <kinetra/view/modal_pause.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/trail.h>
 #include <kinetra/view/zoom_control.h>
 
 #include <doctest/doctest.h>
@@ -903,4 +904,34 @@ TEST_CASE("a pan step covers the same pixels at every zoom and caps a long frame
                   "a frame after a hitch pans no further than a tenth of a second");
     CHECK(kinetra::pan_step(camera, 3, 400, 0.5) == 0.5f * 400 / 40);
     CHECK(kinetra::pan_step(camera, 0, 400) == 0);
+}
+
+TEST_CASE("a trail keeps the points of its last seconds and starts again when time goes back") {
+    kinetra::Trail trail(1);
+    CHECK(trail.seconds() == 1);
+    // Eight points a second, at times that are exact in binary.
+    for (int step = 0; step <= 24; ++step)
+        trail.add(step * 0.125, {float(step), 0});
+    // At 3 s the points from 2 s on remain: nine of them, oldest first.
+    REQUIRE(trail.points().size() == 9);
+    CHECK(trail.points().front() == kinetra::Vec2{16, 0});
+    CHECK(trail.points().back() == kinetra::Vec2{24, 0});
+    CHECK(trail.times().front() == 2.0);
+    // The same time again replaces the newest point: a paused clock keeps one point.
+    trail.add(3.0, {31, 1});
+    CHECK(trail.points().size() == 9);
+    CHECK(trail.points().back() == kinetra::Vec2{31, 1});
+    // A time before the newest, as after a restart, starts a new trail.
+    trail.add(0.5, {-1, -1});
+    REQUIRE(trail.points().size() == 1);
+    CHECK(trail.points().front() == kinetra::Vec2{-1, -1});
+    // Invalid input changes nothing.
+    CHECK_THROWS_AS(trail.add(std::numeric_limits<double>::infinity(), {}), std::invalid_argument);
+    CHECK_THROWS_AS(trail.add(1, {std::numeric_limits<float>::quiet_NaN(), 0}), std::invalid_argument);
+    CHECK(trail.points().size() == 1);
+    trail.clear();
+    CHECK(trail.points().empty());
+    CHECK(trail.times().empty());
+    CHECK_THROWS_AS(kinetra::Trail(0), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::Trail(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
 }
