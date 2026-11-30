@@ -229,26 +229,47 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     runtime.end();
     pixels = runtime.frame().pixel(160, 119);
     REQUIRE_MESSAGE((pixels[1] > 200 && pixels[0] < 20), "Filled polygon missing from rendered batch");
-    for (const float zoom : {2.5f, 50.f}) {
+    // An arrow scales with the world: at 5 and at 50 pixels per unit the same arrow, 20 and 2
+    // units long for a reference as long, lies on the same 100 pixels from the window's
+    // center (160, 120), so the same pixels show it.
+    for (const float zoom : {5.f, 50.f}) {
         runtime.camera.pixels_per_unit = zoom;
+        const float reference = 100 / zoom;
+        // A velocity: a shaft 4 pixels wide and two head lines from the tip at (260, 120).
         runtime.begin({0, 0, 0, 1});
-        draw_debug_vector(runtime, {}, {0.0001f, 0}, {0, 1, 0});
+        draw_debug_arrow(runtime, {}, {reference, 0}, reference, {0, 1, 0}, velocity_arrow);
         runtime.end();
-        pixels = runtime.frame().pixel(168, 119);
-        REQUIRE_MESSAGE(pixels[1] > 200, "Small debug vector vanished at camera zoom");
-        // A force: 40 pixels long, its filled head 10 pixels wide, so a pixel 4 above the
-        // shaft near the head is lit, where a vector draws nothing.
+        REQUIRE_MESSAGE(runtime.frame().pixel(210, 119)[1] > 200, "A velocity arrow's shaft is missing");
+        REQUIRE_MESSAGE(runtime.frame().pixel(210, 126)[1] < 50, "A velocity arrow's shaft is too wide");
+        REQUIRE_MESSAGE(runtime.frame().pixel(254, 116)[1] > 100, "A velocity arrow has no head line");
+        REQUIRE_MESSAGE(runtime.frame().pixel(240, 114)[1] < 50, "A velocity arrow's head is filled");
+        REQUIRE_MESSAGE(runtime.frame().pixel(270, 119)[1] < 50, "A velocity arrow reaches past its tip");
+        // A force: a shaft 6 pixels wide and a filled head, 24 pixels long and 20 wide.
         runtime.begin({0, 0, 0, 1});
-        draw_debug_force(runtime, {}, {0.0001f, 0}, {0, 1, 0});
+        draw_debug_arrow(runtime, {}, {reference, 0}, reference, {0, 1, 0}, force_arrow);
         runtime.end();
-        REQUIRE_MESSAGE(runtime.frame().pixel(195, 119)[1] > 200,
-                        "Small debug force vanished at camera zoom");
-        REQUIRE_MESSAGE(runtime.frame().pixel(189, 116)[1] > 100, "Debug force head is not filled");
+        REQUIRE_MESSAGE(runtime.frame().pixel(210, 119)[1] > 200, "A force arrow's shaft is missing");
+        REQUIRE_MESSAGE(runtime.frame().pixel(240, 114)[1] > 200, "A force arrow's head is not filled");
+        REQUIRE_MESSAGE(runtime.frame().pixel(270, 119)[1] < 50, "A force arrow reaches past its tip");
+        // A tenth of the value is a tenth of the arrow: nothing is stretched to a shortest length.
         runtime.begin({0, 0, 0, 1});
-        draw_debug_vector(runtime, {}, {0.0001f, 0}, {0, 1, 0});
+        draw_debug_arrow(runtime, {}, {reference / 10, 0}, reference, {0, 1, 0}, force_arrow);
         runtime.end();
-        REQUIRE_MESSAGE(runtime.frame().pixel(189, 116)[1] < 50, "A debug vector reached the force's head");
+        REQUIRE_MESSAGE(runtime.frame().pixel(164, 119)[1] > 100, "A short force arrow vanished");
+        REQUIRE_MESSAGE(runtime.frame().pixel(175, 119)[1] < 50, "A short force arrow was stretched");
+        // No value, no arrow.
+        runtime.begin({0, 0, 0, 1});
+        draw_debug_arrow(runtime, {}, {}, reference, {0, 1, 0}, result_arrow);
+        runtime.end();
+        REQUIRE_MESSAGE(runtime.frame().pixel(160, 119)[1] < 50, "A zero vector drew an arrow");
     }
+    // Far zoomed out a shaft would be a fifth of a pixel wide: it is drawn one pixel wide.
+    runtime.camera.pixels_per_unit = 1;
+    runtime.begin({0, 0, 0, 1});
+    draw_debug_arrow(runtime, {}, {100, 0}, 5, {0, 1, 0}, velocity_arrow);
+    runtime.end();
+    REQUIRE_MESSAGE(runtime.frame().pixel(210, 119)[1] + runtime.frame().pixel(210, 120)[1] > 200,
+                    "A shaft thinner than a pixel vanished");
     // Read a full circle back to verify both coverage and a fractional-alpha edge.
     runtime.camera.pixels_per_unit = 50;
     runtime.begin({0, 0, 0, 1});

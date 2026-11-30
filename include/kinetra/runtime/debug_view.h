@@ -334,20 +334,13 @@ inline void draw_debug_arrow(Runtime &runtime, const DebugArrow &arrow, Color co
     runtime.line(arrow.tip, arrow.left, arrow.width, color);
 }
 
-/// Debug widths and nonzero vectors remain legible across camera zoom levels.
-///
-/// Draws `vector` as an arrow from `position` in the vector style (vector_arrow), at least 1.5
-/// world units and 24 screen pixels long; a zero vector draws nothing.
-inline void draw_debug_vector(Runtime &runtime, Vec2 position, Vec2 vector, Color color) {
-    if (const auto arrow = debug_arrow(position, vector, runtime.camera.pixels_per_unit, vector_arrow))
-        draw_debug_arrow(runtime, *arrow, color);
-}
-
-/// Draws the force `vector` as an arrow from `position` in the force style (force_arrow): a
-/// thicker shaft and a filled head, at least 40 screen pixels long, so a force never looks
-/// like a velocity; a zero vector draws nothing.
-inline void draw_debug_force(Runtime &runtime, Vec2 position, Vec2 vector, Color color) {
-    if (const auto arrow = debug_arrow(position, vector, runtime.camera.pixels_per_unit, force_arrow))
+/// Draws `vector` as an arrow from `position` to `position + vector` in `style`, with strokes
+/// for a `reference` length (debug_arrow.h): the arrow scales with the world, so it looks the
+/// same at every zoom, and a zero vector draws nothing. Pass arrow_vector(value, limit,
+/// reference) to draw a value as its share of a limit.
+inline void draw_debug_arrow(Runtime &runtime, Vec2 position, Vec2 vector, float reference, Color color,
+                             const ArrowStyle &style) {
+    if (const auto arrow = debug_arrow(position, vector, reference, runtime.camera.pixels_per_unit, style))
         draw_debug_arrow(runtime, *arrow, color);
 }
 
@@ -376,13 +369,12 @@ inline void draw_debug_line_within(Runtime &runtime, std::array<Vec2, 2> line, f
         runtime.line(points[i - 1], points[i], width, color);
 }
 
-/// Draws the part of the arrow in `style` for `position` and `vector` that lies within
-/// `radius` of `position`: the whole arrow when it ends inside, otherwise its shaft up to the
-/// edge. With vector_arrow it is the start of what draw_debug_vector() draws, with
-/// force_arrow of what draw_debug_force() draws.
-inline void draw_debug_arrow_within(Runtime &runtime, Vec2 position, Vec2 vector, float radius, Color color,
-                                    const ArrowStyle &style = vector_arrow) {
-    const auto arrow = debug_arrow(position, vector, runtime.camera.pixels_per_unit, style);
+/// Draws the part of the arrow that draw_debug_arrow() draws for the same `position`, `vector`,
+/// `reference` and `style` that lies within `radius` of `position`: the whole arrow when it
+/// ends inside, otherwise its shaft up to the edge.
+inline void draw_debug_arrow_within(Runtime &runtime, Vec2 position, Vec2 vector, float reference,
+                                    float radius, Color color, const ArrowStyle &style) {
+    const auto arrow = debug_arrow(position, vector, reference, runtime.camera.pixels_per_unit, style);
     if (!arrow)
         return;
     if (arrow->length() <= radius - arrow->width / 2) {
