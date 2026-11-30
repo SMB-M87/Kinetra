@@ -4,6 +4,7 @@
 
 #include <charconv>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +30,10 @@ struct InspectorSnapshot {
     std::string title;
     /// Groups in reading order.
     std::vector<InspectorGroup> groups;
+    /// Whether the title bar offers a check LOCKED, and whether it is on: empty shows none.
+    /// The application keeps the state and changes it on InspectorInput::toggle_lock; what
+    /// locking does, such as keeping the camera on the selected object, is its own.
+    std::optional<bool> lock{};
 };
 
 /// Format a number as locale-independent inspector text. Precision is clamped to the

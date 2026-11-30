@@ -10,6 +10,7 @@
 #include <kinetra/runtime/overlay_style.h>
 #include <kinetra/view/debug_arrow.h>
 #include <kinetra/view/debug_menu.h>
+#include <kinetra/view/trail.h>
 #include <optional>
 #include <span>
 #include <string>
@@ -356,6 +357,36 @@ void draw_debug_route(Runtime &runtime, Vec2 start, std::span<const Vec2> route,
         runtime.line(to_world(start), to_world(waypoint), width, color);
         start = waypoint;
     }
+}
+
+/// Draws `trail` as a polyline `width_pixels` wide on screen at every zoom, in `color` at its
+/// newest point and fading to transparent at its oldest, so the direction of travel reads
+/// without arrows. `to_world` maps the trail's points to the runtime's world, as in
+/// draw_debug_route(). A trail of fewer than two points draws nothing.
+template <typename ToWorld>
+void draw_debug_trail(Runtime &runtime, const Trail &trail, Color color, float width_pixels,
+                      ToWorld to_world) {
+    const auto points = trail.points();
+    const auto times = trail.times();
+    if (points.size() < 2)
+        return;
+    const float width = runtime.camera.world_length(width_pixels);
+    const double newest = times.back();
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        const double age = newest - times[i];
+        Color faded = color;
+        faded.a = color.a * static_cast<float>(std::clamp(1 - age / trail.seconds(), 0.0, 1.0));
+        runtime.line(to_world(points[i - 1]), to_world(points[i]), width, faded);
+    }
+}
+
+/// Draws `text` in the bitmap font beside the world point `at`: its top-left corner lies
+/// `offset` logical screen pixels from that point's place on screen, on whole pixels, so the
+/// label keeps its size at every zoom. For a short value next to what it describes, such
+/// as the time until a predicted contact.
+inline void draw_debug_label(Runtime &runtime, Vec2 at, std::string_view text, Color color,
+                             Vec2 offset = {6, -10}) {
+    draw_text(runtime, text, overlay::snapped(runtime.camera.world_to_screen(at) + offset), 1, color);
 }
 
 /// Draws the part of `line`, a line `width` world units wide from `line[0]` to `line[1]`,

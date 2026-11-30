@@ -12,10 +12,14 @@ struct InspectorInput {
     bool captured{};
     /// The close button was clicked. The caller clears the selection.
     bool close{};
+    /// The check LOCKED was clicked, which shows only for a snapshot with a lock. The caller
+    /// turns its lock over.
+    bool toggle_lock{};
 };
 
-/// Scrollable inspector anchored at the top right of a caller-provided area. All geometry
-/// uses logical window pixels. The application owns the selection and the snapshot.
+/// Scrollable inspector anchored at the top right of a caller-provided area, with a close button
+/// and, for a snapshot with a lock, a check LOCKED in its title bar. All geometry uses logical
+/// window pixels. The application owns the selection and the snapshot.
 class InspectorView {
   public:
     /// The rectangle used for drawing and pointer capture, or a zero-sized box if the
