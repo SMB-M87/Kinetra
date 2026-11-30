@@ -54,7 +54,7 @@ flowchart TD
     Stall["stall_detector.h<br/>StallDetector"]
     Right["right_of_way.h<br/>RightOfWay"]
     MakeWay["make_way.h<br/>MakeWay"]
-    Clock["clock.h<br/>FixedClock, TickClock, TickBudget (header-only)"]
+    Clock["clock.h<br/>FixedClock, TickClock, RunClock, TickBudget (header-only)"]
     Random["random.h<br/>uniform values from a seeded generator (header-only)"]
     Grid --> Math
     Physics --> Grid
@@ -89,7 +89,7 @@ flowchart TD
 | [right_of_way.h](../../include/kinetra/simulation/right_of_way.h) | [right_of_way.cpp](right_of_way.cpp) | A temporary right of way for a stalled mover that a neighbor pushes back or opposes head-on | [Navigation](../../docs/engine/navigation.md#right-of-way) |
 | [make_way.h](../../include/kinetra/simulation/make_way.h) | [make_way.cpp](make_way.cpp) | Temporary yielding trips, checked refuges and return | [Navigation](../../docs/engine/navigation.md#making-way) |
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | [traffic.cpp](traffic.cpp) | Occupancy-aware FIFO admission to one conflict zone | [Navigation](../../docs/engine/navigation.md#traffic-admission) |
-| [clock.h](../../include/kinetra/simulation/clock.h) | header-only | `FixedClock`: elapsed seconds to whole simulation ticks, with a bounded backlog; `TickClock`: a rate in ticks per second to the ticks due, at most a limit; `TickBudget`: the ticks that fit in a share of a frame, from their measured cost; `ticks_in`: the whole ticks a duration in seconds lasts at a rate, at least one | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
+| [clock.h](../../include/kinetra/simulation/clock.h) | header-only | `FixedClock`: elapsed seconds to whole simulation ticks, with a bounded backlog; `TickClock`: a rate in ticks per second to the ticks due, at most a limit; `RunClock`: a `TickClock` the user can pause and step by one tick, which also says when a run resumed and how far drawing may blend toward the next tick; `TickBudget`: the ticks that fit in a share of a frame, from their measured cost; `ticks_in`: the whole ticks a duration in seconds lasts at a rate, at least one | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
 | [random.h](../../include/kinetra/simulation/random.h) | header-only | Uniform values from the raw bits of a seeded `std::mt19937` that the caller owns: a value in [0, 1), in [-1, 1) or between two bounds, and an index; one draw each, the same on every standard library | The header's `///` summaries |
 
 The header summaries (`///`) state each function's units, preconditions and errors; the contract pages explain the behavior in depth.

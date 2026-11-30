@@ -869,6 +869,96 @@ TEST_CASE("the fixed clock bounds its catch-up backlog") {
     CHECK(clock.interpolation() < 1);
 }
 
+TEST_CASE("a running run clock counts the ticks its tick clock would") {
+    RunClock run(120);
+    TickClock clock(120);
+    for (const double elapsed : {1.0 / 60, 0.004, 0.0, 0.1, 1.0 / 144, 2.5}) {
+        const auto ticks = run.advance(elapsed, 16, RunMode::running);
+        CHECK(ticks == clock.advance(elapsed, 16));
+        CHECK(run.ticks() == ticks);
+        CHECK(run.interpolation() == clock.interpolation());
+    }
+    CHECK(run.rate() == 120);
+}
+
+TEST_CASE("a paused run clock runs no tick and lets no time pass") {
+    RunClock run(100);
+    // 0.016 s at 100 ticks per second: one tick, and 0.6 of the next.
+    CHECK(run.advance(0.016, 16, RunMode::running) == 1);
+    CHECK(run.interpolation() == doctest::Approx(0.6));
+    // A long pause in frames of any length runs nothing.
+    for (const double elapsed : {0.5, 0.007, 3.0})
+        CHECK(run.advance(elapsed, 16, RunMode::paused) == 0);
+    CHECK_MESSAGE(run.interpolation() == 1, "a paused frame shows the exact state");
+    // The run continues where it stopped: 0.6 of a tick is owed, and 0.003 s more is not
+    // enough for the next one, which a clock that ran through the pause could not say.
+    CHECK_MESSAGE(run.advance(0.003, 16, RunMode::running) == 0, "the pause was not replayed");
+    CHECK(run.interpolation() == doctest::Approx(0.9));
+    CHECK(run.advance(0.002, 16, RunMode::running) == 1);
+}
+
+TEST_CASE("a single tick runs exactly one tick and leaves the run paused") {
+    RunClock run(60);
+    CHECK(run.advance(1.0 / 60, 8, RunMode::running) == 1);
+    CHECK_MESSAGE(run.advance(10, 8, RunMode::single_tick) == 1, "ten seconds are still one tick");
+    CHECK_MESSAGE(run.advance(0, 0, RunMode::single_tick) == 1, "no time and no limit are still one tick");
+    CHECK(run.ticks() == 1);
+    CHECK_MESSAGE(run.interpolation() == 1, "a single-stepped frame shows the exact state");
+    CHECK_FALSE(run.resumed());
+    CHECK(run.advance(1.0 / 60, 8, RunMode::running) == 1);
+    CHECK_MESSAGE(run.resumed(), "a run after a single tick is a resume");
+}
+
+TEST_CASE("a run clock tells the first running frame after a pause, and the first of all") {
+    RunClock run(60);
+    CHECK_FALSE(run.resumed());
+    CHECK(run.ticks() == 0);
+    CHECK_MESSAGE(run.interpolation() == 1, "nothing ran yet");
+    run.advance(1.0 / 60, 8, RunMode::running);
+    CHECK_MESSAGE(run.resumed(), "the first frame of all starts from the current state");
+    run.advance(1.0 / 60, 8, RunMode::running);
+    CHECK_FALSE(run.resumed());
+    run.advance(1.0 / 60, 8, RunMode::paused);
+    CHECK_FALSE(run.resumed());
+    run.advance(1.0 / 60, 8, RunMode::paused);
+    run.advance(0, 8, RunMode::running);
+    CHECK_MESSAGE(run.resumed(), "a frame that runs no tick still resumes");
+    run.advance(1.0 / 60, 8, RunMode::running);
+    CHECK_FALSE(run.resumed());
+}
+
+TEST_CASE("following a rate keeps the accumulated time, and setting one starts from the last tick") {
+    RunClock run(100);
+    run.advance(0.016, 16, RunMode::running);
+    run.follow_rate(100);
+    CHECK_MESSAGE(run.interpolation() == doctest::Approx(0.6), "the same rate changes nothing");
+    run.follow_rate(200);
+    CHECK(run.rate() == 200);
+    CHECK_MESSAGE(run.interpolation() == 0, "a new rate starts from the last tick");
+    run.advance(0.004, 16, RunMode::running);
+    CHECK(run.interpolation() == doctest::Approx(0.8));
+    run.rate(200);
+    CHECK_MESSAGE(run.interpolation() == 0, "setting the rate in effect also starts from the last tick");
+    CHECK_THROWS_AS(run.follow_rate(0), std::invalid_argument);
+    CHECK_THROWS_AS(run.rate(-1), std::invalid_argument);
+    CHECK_THROWS_AS(RunClock(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    CHECK(run.rate() == 200);
+}
+
+TEST_CASE("a run clock refuses invalid time in every mode before anything changes") {
+    RunClock run(100);
+    run.advance(0.016, 16, RunMode::running);
+    for (const RunMode mode : {RunMode::running, RunMode::paused, RunMode::single_tick}) {
+        CHECK_THROWS_AS(run.advance(-1, 16, mode), std::invalid_argument);
+        CHECK_THROWS_AS(run.advance(std::numeric_limits<double>::infinity(), 16, mode),
+                        std::invalid_argument);
+    }
+    CHECK(run.ticks() == 1);
+    CHECK(run.interpolation() == doctest::Approx(0.6));
+    run.advance(0, 16, RunMode::running);
+    CHECK_MESSAGE(!run.resumed(), "a refused frame did not count as a pause");
+}
+
 TEST_CASE("a duration in seconds lasts its nearest whole number of ticks, at least one") {
     CHECK(ticks_in(2, 200) == 400);
     CHECK_MESSAGE(ticks_in(0.33, 120) == 40, "39.6 ticks round up");

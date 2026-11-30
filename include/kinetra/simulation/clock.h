@@ -84,6 +84,68 @@ class TickClock {
     double rate_{}, owed_{};
 };
 
+/// What one frame does with a run that the user can pause.
+enum class RunMode {
+    running,     ///< The ticks now due at the rate run.
+    paused,      ///< No tick runs and no time passes, so a resume does not replay the pause.
+    single_tick, ///< Exactly one tick runs, whatever time passed; the run counts as paused.
+};
+
+/// A TickClock for a run that the user can pause, step by one tick and set to a rate: how
+/// many ticks a frame runs, whether drawing may blend toward the next tick, and when the
+/// poses that drawing remembers are from before a pause.
+///
+/// advance() takes what the frame does as a RunMode, so the caller keeps its own pause state,
+/// be it a flag or a run state with more values. While the run does not run, no time passes:
+/// the fraction of the next tick stays as the last running frame left it. Headless and
+/// deterministic: it reads no clock of its own.
+class RunClock {
+  public:
+    /// `rate`: ticks per second. Throws std::invalid_argument unless it is finite and
+    /// positive.
+    explicit RunClock(double rate) : clock_(rate) {}
+    /// Ticks per second.
+    double rate() const { return clock_.rate(); }
+    /// Sets the ticks per second and starts from the last tick, also when `rate` is the rate
+    /// in effect (TickClock::rate). Throws std::invalid_argument unless `rate` is finite and
+    /// positive.
+    void rate(double rate) { clock_.rate(rate); }
+    /// Sets the ticks per second when `rate` differs from the rate in effect and changes
+    /// nothing otherwise, for a caller that passes its setting in every frame. Throws as
+    /// rate() does.
+    void follow_rate(double rate) {
+        if (clock_.rate() != rate)
+            clock_.rate(rate);
+    }
+    /// The ticks to run in this frame. `running`: the ticks now due after `elapsed` more
+    /// seconds, at most `limit`, as TickClock::advance() counts them. `paused`: none.
+    /// `single_tick`: one, whatever `elapsed` and `limit` are. Throws std::invalid_argument
+    /// for negative or non-finite time, in every mode and before anything changes.
+    std::uint64_t advance(double elapsed, std::uint64_t limit, RunMode mode) {
+        if (!std::isfinite(elapsed) || elapsed < 0)
+            throw std::invalid_argument("Elapsed time must be finite and nonnegative");
+        resumed_ = mode == RunMode::running && !ran_;
+        ran_ = mode == RunMode::running;
+        ticks_ = ran_ ? clock_.advance(elapsed, limit) : mode == RunMode::single_tick ? 1 : 0;
+        return ticks_;
+    }
+    /// The ticks the last advance() returned; zero before the first.
+    std::uint64_t ticks() const { return ticks_; }
+    /// Whether the last advance() was the first that ran after one that did not, or the
+    /// first of all. Poses remembered from before it belong to another moment: a caller that
+    /// blends between two ticks starts again from the current state.
+    bool resumed() const { return resumed_; }
+    /// How far drawing blends from the state before the last tick to the state after it:
+    /// the fraction of the next tick already accumulated, in [0, 1), when the last advance()
+    /// ran, and one otherwise, so a paused or single-stepped frame shows the exact state.
+    double interpolation() const { return ran_ ? clock_.interpolation() : 1.0; }
+
+  private:
+    TickClock clock_;
+    std::uint64_t ticks_{};
+    bool ran_{}, resumed_{};
+};
+
 /// The whole ticks that `seconds` last at `ticks_per_second`: `round(seconds *
 /// ticks_per_second)`, and at least one, so a rule given in seconds never shrinks to no
 /// ticks at a low rate. A count too large for 64 bits, or not a number, gives the largest
