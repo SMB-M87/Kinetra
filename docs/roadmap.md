@@ -20,10 +20,6 @@ Within each section the first item comes first. The order was proposed on 2026-1
 
 ## Now
 
-- **Show the neighbor behind a predicted encounter** · simulation, view, runtime, with Lab · added 2026-11-28
-  `steer_forces` and `priority_steer` name the neighbor of their nearest predicted contact and the velocity they aim for, `first_contact()` gives the same for reciprocal avoidance, a `Trail` keeps a body's last seconds, and the inspector gets a check LOCKED, for the motion aids of Kinetra-Lab's [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-debug-arrows-and-motion-aids.md#steps), step 2.
-  Where: branch `ccr-e840a28e-m0nysd`, Kinetra-Lab `ccr-e840a28e-m0nysd`.
-
 ## Next
 
 ## Later
