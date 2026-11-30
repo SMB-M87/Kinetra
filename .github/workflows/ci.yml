@@ -1,4 +1,5 @@
-# Checks pull requests on Ubuntu 24.04 LTS using the distribution's GCC, CMake and SDL2.
+# Checks pull requests on Ubuntu 24.04 LTS using the distribution's GCC, CMake and SDL2,
+# and on Windows with MSYS2, once with GCC (UCRT64) and once with Clang (CLANG64).
 # Formatting uses a pinned clang-format from PyPI. Update CLANG_FORMAT_VERSION in both
 # CI workflows and clang_format_version in Kinetra's tools/cloud_setup.sh together.
 # Package installation uses the Azure mirror with a bounded fallback to the image's sources.
@@ -21,9 +22,9 @@ env:
 
 jobs:
   # Decides whether a pull request can change the build or the tests: not when it changes
-  # only Markdown, docs/ or .agents/. Then "linux" is skipped, only the docs check runs
-  # here, and "checks" follows its result. A missing merge base or failed decision sends
-  # the pull request through "linux", including its documentation check.
+  # only Markdown, docs/ or .agents/. Then "linux" and "windows" are skipped, only the docs
+  # check runs here, and "checks" follows its result. A missing merge base or failed decision
+  # sends the pull request through "linux" and "windows", including the documentation check.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -175,25 +176,108 @@ jobs:
           cmake --build build-consumer
           ./build-consumer/consumer
 
-  # The required status. It passes when "linux" passed, or when
+  # Builds and tests what can differ on Windows, once per MSYS2 toolchain: UCRT64 (GCC,
+  # libstdc++) and CLANG64 (Clang, libc++). The ci settings (warnings as errors, every suite,
+  # the graphics cases on Mesa's software OpenGL), the headless build and the external
+  # consumer. Format, links and the icon do not depend on the platform and run in "linux".
+  windows:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    name: windows (${{ matrix.msystem }})
+    runs-on: windows-latest
+    # A run takes about five minutes.
+    timeout-minutes: 45
+    strategy:
+      # One toolchain's failure must not cancel the other's run, which may show another fault.
+      fail-fast: false
+      matrix:
+        include:
+          - msystem: UCRT64
+            prefix: mingw-w64-ucrt-x86_64
+            compiler: gcc
+            cc: gcc
+            cxx: g++
+          - msystem: CLANG64
+            prefix: mingw-w64-clang-x86_64
+            compiler: clang
+            cc: clang
+            cxx: clang++
+    env:
+      # CMake takes the compilers from CC and CXX on the first configure of a build directory.
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep line endings as committed
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      # About a minute. It updates MSYS2 and installs from MSYS2's mirrors, which can stall
+      # like any download. Package names carry the environment's prefix, so each entry
+      # installs its own toolchain's builds; Mesa supplies the software OpenGL.
+      - uses: msys2/setup-msys2@v2
+        timeout-minutes: 15
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: >-
+            ${{ matrix.prefix }}-${{ matrix.compiler }}
+            ${{ matrix.prefix }}-cmake
+            ${{ matrix.prefix }}-ninja
+            ${{ matrix.prefix }}-SDL2
+            ${{ matrix.prefix }}-mesa
+
+      - name: Tool versions and Mesa's OpenGL files
+        run: |
+          command -v "$CC" "$CXX" cmake ctest ninja
+          "$CXX" --version | sed -n 1p; cmake --version | sed -n 1p; ninja --version
+          pacman -Q ${{ matrix.prefix }}-SDL2 ${{ matrix.prefix }}-mesa
+          pacman -Ql ${{ matrix.prefix }}-mesa | grep -i -E '\.dll$'
+
+      # Windows loads opengl32.dll from the executable's directory before System32, whose
+      # own has no OpenGL 3.3. Every test executable is written to the build directory.
+      - name: Mesa's software OpenGL beside the test executables
+        run: |
+          mkdir -p build-windows-native
+          cp "$MINGW_PREFIX/bin/opengl32.dll" build-windows-native/
+
+      - name: Headless build and test (no SDL2/OpenGL, warnings as errors)
+        run: cmake --workflow --preset windows-headless
+
+      - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
+        run: cmake --workflow --preset windows-native
+
+      - name: External consumer
+        run: |
+          cmake -S tests/consumer -B build-consumer -G Ninja -DKINETRA_SOURCE="$PWD" -DCONSUMER_GRAPHICS=ON
+          cmake --build build-consumer
+          ./build-consumer/consumer
+
+  # The required status. It passes when "linux" and every "windows" entry passed, or when
   # "changes" decided that a docs-only pull request needs no build and ran the docs check
-  # itself. Any other outcome, a failed or cancelled "linux" run included, fails it.
+  # itself. Any other outcome, a failed or cancelled "linux" or "windows" run included,
+  # fails it. GitHub reports a matrix job as failed when any of its entries failed.
   checks:
-    needs: [changes, linux]
+    needs: [changes, linux, windows]
     # always(), not !cancelled(): a skipped required job counts as passed, so on a
     # cancelled run this job must still run and fail.
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Linux passed or the documentation check passed
+      - name: Linux and Windows passed or the documentation check passed
         env:
           CHANGES: ${{ needs.changes.result }}
           SKIP: ${{ needs.changes.outputs.skip_build }}
           LINUX: ${{ needs.linux.result }}
+          WINDOWS: ${{ needs.windows.result }}
         run: |
-          echo "changes: $CHANGES, skip_build: $SKIP, linux: $LINUX"
-          if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ]; then
+          echo "changes: $CHANGES, skip_build: $SKIP, linux: $LINUX, windows: $WINDOWS"
+          if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ]; then
             exit 0
           fi
-          test "$LINUX" = success
+          test "$LINUX" = success && test "$WINDOWS" = success

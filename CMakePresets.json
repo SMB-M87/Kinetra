@@ -79,6 +79,20 @@
         "KINETRA_WARNINGS": "ON",
         "KINETRA_WARNINGS_AS_ERRORS": "ON"
       }
+    },
+    {
+      "name": "windows-native",
+      "displayName": "Windows, native MSYS2 (UCRT64 or CLANG64): the ci preset's settings",
+      "inherits": "ci"
+    },
+    {
+      "name": "windows-headless",
+      "displayName": "Windows, native MSYS2: simulation only (no SDL2/OpenGL), warnings as errors",
+      "inherits": "ci",
+      "cacheVariables": {
+        "KINETRA_BUILD_RUNTIME": "OFF",
+        "KINETRA_TEST_GRAPHICS": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -87,7 +101,9 @@
     { "name": "headless", "configurePreset": "headless" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "graphics", "configurePreset": "graphics" },
-    { "name": "ci", "configurePreset": "ci" }
+    { "name": "ci", "configurePreset": "ci" },
+    { "name": "windows-native", "configurePreset": "windows-native" },
+    { "name": "windows-headless", "configurePreset": "windows-headless" }
   ],
   "testPresets": [
     {
@@ -113,7 +129,14 @@
       "environment": { "SDL_VIDEODRIVER": "offscreen", "LIBGL_ALWAYS_SOFTWARE": "1" }
     },
     { "name": "graphics", "configurePreset": "graphics", "inherits": "software-gl" },
-    { "name": "ci", "configurePreset": "ci", "inherits": "software-gl" }
+    { "name": "ci", "configurePreset": "ci", "inherits": "software-gl" },
+    {
+      "name": "windows-native",
+      "configurePreset": "windows-native",
+      "inherits": "base",
+      "environment": { "GALLIUM_DRIVER": "llvmpipe" }
+    },
+    { "name": "windows-headless", "configurePreset": "windows-headless", "inherits": "base" }
   ],
   "workflowPresets": [
     {
@@ -154,6 +177,22 @@
         { "type": "configure", "name": "ci" },
         { "type": "build", "name": "ci" },
         { "type": "test", "name": "ci" }
+      ]
+    },
+    {
+      "name": "windows-native",
+      "steps": [
+        { "type": "configure", "name": "windows-native" },
+        { "type": "build", "name": "windows-native" },
+        { "type": "test", "name": "windows-native" }
+      ]
+    },
+    {
+      "name": "windows-headless",
+      "steps": [
+        { "type": "configure", "name": "windows-headless" },
+        { "type": "build", "name": "windows-headless" },
+        { "type": "test", "name": "windows-headless" }
       ]
     }
   ]
