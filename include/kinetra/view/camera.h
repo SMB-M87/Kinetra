@@ -35,6 +35,10 @@ struct Camera2D {
         validate();
         return position + Vec2{point.x - viewport.x / 2, viewport.y / 2 - point.y} / pixels_per_unit;
     }
+    /// The length in world units that covers `pixels` on screen at this zoom: the width of
+    /// a line that stays `pixels` wide at every zoom. Does not validate; the zoom must be
+    /// positive.
+    float world_length(float pixels) const { return pixels / pixels_per_unit; }
 };
 
 /// Inclusive camera zoom range in pixels per world unit; minimum <= maximum.
@@ -60,6 +64,15 @@ inline void zoom(Camera2D &camera, float steps, ZoomLimits limits) {
     validate(limits);
     camera.pixels_per_unit =
         std::clamp(camera.pixels_per_unit * std::pow(zoom_factor, steps), limits.minimum, limits.maximum);
+}
+
+/// How far a camera pans in one frame, in world units, at `pixels_per_second` on screen, so
+/// panning feels the same at every zoom. A frame longer than `longest_frame` seconds counts
+/// as that long, so the view does not jump after a hitch. Multiply a direction by it. Does
+/// not validate; the camera's zoom must be positive.
+inline float pan_step(const Camera2D &camera, double elapsed, float pixels_per_second,
+                      double longest_frame = 0.1) {
+    return static_cast<float>(std::min(elapsed, longest_frame)) * pixels_per_second / camera.pixels_per_unit;
 }
 
 /// Moves a camera by `offset` world units and puts it back when destroyed, also when the

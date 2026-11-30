@@ -358,7 +358,7 @@ inline void draw_debug_force(Runtime &runtime, Vec2 position, Vec2 vector, Color
 template <typename ToWorld>
 void draw_debug_route(Runtime &runtime, Vec2 start, std::span<const Vec2> route, float width_pixels,
                       Color color, ToWorld to_world) {
-    const float width = width_pixels / runtime.camera.pixels_per_unit;
+    const float width = runtime.camera.world_length(width_pixels);
     for (const auto waypoint : route) {
         runtime.line(to_world(start), to_world(waypoint), width, color);
         start = waypoint;
