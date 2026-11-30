@@ -20,6 +20,10 @@ Within each section the first item comes first. The order was proposed on 2026-1
 
 ## Now
 
+- **Windows in the required CI, with GCC and Clang** · build, with Lab · added 2026-11-30
+  Kinetra and Kinetra-Lab require a Windows matrix (UCRT64 GCC, CLANG64 Clang) in `checks`; Kinetra's suites, headless build and consumer run on Windows, graphics cases on Mesa's software OpenGL.
+  Where: [design](design/2026-11-30-windows-ci.md), branch `ccr-e4bba5fe-5cvlfa` in both repositories.
+
 ## Next
 
 ## Later
