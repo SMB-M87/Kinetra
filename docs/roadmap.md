@@ -20,6 +20,10 @@ Within each section the first item comes first. The order was proposed on 2026-1
 
 ## Now
 
+- **Show the neighbor behind a predicted encounter** · simulation, view, runtime, with Lab · added 2026-11-28
+  `steer_forces` and `priority_steer` name the neighbor of their nearest predicted contact and the velocity they aim for, `first_contact()` gives the same for reciprocal avoidance, a `Trail` keeps a body's last seconds, and the inspector gets a check LOCKED, for the motion aids of Kinetra-Lab's [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-debug-arrows-and-motion-aids.md#steps), step 2.
+  Where: branch `ccr-e840a28e-m0nysd`, Kinetra-Lab `ccr-e840a28e-m0nysd`.
+
 ## Next
 
 ## Later
@@ -33,9 +37,6 @@ Within each section the first item comes first. The order was proposed on 2026-1
 - **Measure and improve weighted route search** · navigation, with Lab · added 2026-11-27
   Separate route-search cost from the Lab's occupancy weights and local clearance policy. Compare expanded nodes, execution time and route availability on identical weighted and unweighted inputs. Consider a work budget if the measurements show it helps. Measure the effect on route validity and on contacts and blockages in Lab runs.
   Next step: profile i4sim's current route search on a long run and turn a representative costly search into a headless engine fixture. See [weighted grid API](../include/kinetra/simulation/weighted_grid.h) and [Lab's routing comparison](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#later).
-- **Show the neighbor behind a predicted encounter** · simulation, with Lab · added 2026-11-28
-  Steering's forces now reach every lab as arrows (`steer_forces`, `SteeringForces`, the force arrows of `debug_arrow.h`; [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-28-steering-force-arrows.md)), but a predictive or avoidance force does not say which neighbor caused it. Evaluate whether `steer_forces`, `priority_steer` and `avoid_collisions` can name that neighbor cheaply, for a line from the agent to it. `tangent_steer`, which no lab calls, still returns only its acceleration.
-  Next step: find where each solver picks its nearest encounter (`steer`'s nearest hit, `priority_steer`'s prediction loop) and what a returned index would cost a headless run.
 - **Engine additions that Lab's class splits need** · simulation, with Lab · added 2026-11-29
   Gaps that an application fills by hand, from the survey of 2026-11-29 ([design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-29-code-structure.md#problem)); each is closed in a pull request of its own, with its own design, in the phase of the application that needs it ([ADR 0019](decisions/0019-mechanisms-without-game-rules.md)). Removing a body from `World`, or handles that stay valid: Demo's `Scene` keeps movers first and rebuilds the world on every terrain change. Sleeping bodies: Demo makes a dormant agent a fixed obstacle for one step, and Dotio freezes enemies in its own physics. A route follower that keeps its route, its replan timer and its arrival: Demo holds two, Dotio and i4sim one each. Contact events from `World`: i4sim counts the start of a contact itself. Rotated obstacles in reciprocal avoidance: Demo covers a rotated box with circles. `steer` combined with `avoid_collisions`: Demo and i4sim each join them. `Navigation`'s index cell derived from its resolution: i4sim scales its coordinates by hand because the cell is fixed at 4.
   Next step: body removal, before Demo's `Scene` is split. Depends on: Lab's phases.
