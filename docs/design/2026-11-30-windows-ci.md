@@ -1,6 +1,6 @@
 # Windows in the required CI, with GCC and Clang
 
-Status: accepted · Branch: `ccr-e4bba5fe-5cvlfa`, and in Kinetra-Lab `ccr-e4bba5fe-5cvlfa` · Related: [testing, continuous integration](../testing.md#continuous-integration), [Kinetra-Lab's Windows page](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/windows.md#continuous-integration)
+Status: implemented · Branch: `ccr-e4bba5fe-5cvlfa`, and in Kinetra-Lab `ccr-e4bba5fe-5cvlfa` · Related: [testing, continuous integration](../testing.md#continuous-integration), [Kinetra-Lab's Windows page](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/windows.md#continuous-integration)
 
 Kinetra-Lab's `windows` job has found faults that Linux did not, but its result does not count: the required status `checks` waits only for `changes` and `linux`. Kinetra's own suites never run on Windows at all. This change makes Windows a required platform in both repositories, builds it with GCC and with Clang, and runs the graphics cases there too, on software OpenGL.
 
@@ -134,18 +134,18 @@ Runs of the pull requests' CI (GitHub run ids, all on 2026-11-30):
 
 | Check | Result |
 | --- | --- |
-| Final Kinetra run 46484067315 (`111712a`) | `linux`, `windows (UCRT64)`, `windows (CLANG64)` and `checks` passed; Windows jobs 2:05 (UCRT64) and 2:54 (CLANG64) in parallel with `linux` 1:40 |
+| Kinetra run 46486553549 (`141c3d6`, the last code commit, with `main` merged) | `linux`, `windows (UCRT64)`, `windows (CLANG64)` and `checks` passed. Run 46484067315 (`111712a`) took 2:05 (UCRT64) and 2:54 (CLANG64) in parallel with `linux` 1:40 |
 | Compilers and libraries | UCRT64: GCC 16.2.0 (MSYS2 Rev7); CLANG64: Clang 23.1.6 with libc++; both sdl2-compat 2.32.74 and Mesa 26.3.1 (`opengl32.dll`, `libgallium_wgl.dll` and others, from `pacman -Ql`) |
-| Kinetra's suites on Windows | `windows-headless` 393 of 393 and `windows-native` 479 of 479 in both entries, the same 479 as Linux's `ci`, 26 of them `graphics`; no compiler warning in either build log |
+| Kinetra's suites on Windows | `windows-headless` 393 of 393 and `windows-native` 479 of 479 in both entries (run 46484067315), the same 479 as Linux's `ci`, 26 of them `graphics`; no compiler warning in either build log. After the merge of `main`: 487 locally with GCC and Clang |
 | Graphics really use Mesa | Without Mesa's DLL the same case failed: first with a segmentation fault (run 46482915133, the temporary control), then, after the runtime fix, with "OpenGL 3.3 is not available; the driver offers 1.1.0" in both entries (run 46484067315) |
 | External consumer on Windows | Built and exited with 0 in both entries |
-| Kinetra-Lab run LAB_RUN | LAB_RESULT |
-| Lab's tests on Windows | 539 of 539 in UCRT64 (run 46477960107), 55 of them `graphics`, every `kinetra_smoke:*` run included; Linux runs 541: `kinetra_verify_impact` and `kinetra_i4sim_benchmark_unicode_log_names` are Linux-only by design (`tools/verify/CMakeLists.txt`, `UNIX` in `labs/i4sim/CMakeLists.txt`) |
+| Kinetra-Lab run 46487092921 (`fac87e1`, `main` merged, pointer `141c3d6`) | `linux`, `windows (UCRT64)`, `windows (CLANG64)` and `checks` passed; UCRT64 6:11, CLANG64 8:35, in parallel with `linux` |
+| Lab's tests on Windows | 554 of 554 in each entry (run 46487092921), 58 of them `graphics`, every `kinetra_smoke:*` run included, Dotio's fingerprint with Clang and libc++ included; no compiler warning in either log. Linux runs 556: `kinetra_verify_impact` and `kinetra_i4sim_benchmark_unicode_log_names` are Linux-only by design (`tools/verify/CMakeLists.txt`, `UNIX` in `labs/i4sim/CMakeLists.txt`) |
 | A Windows failure fails `checks` | Kinetra runs 46477798610 and 46478670933 and Lab run 46477960107: a Windows entry failed, `linux` passed, `checks` failed. Before the change: Lab run 46188633210, `windows=failure` and `checks=success` |
 | A cancelled run fails `checks` | Kinetra run 46483760774: jobs cancelled by a newer push, `checks` failed |
 | Docs-only skip | Not run: no docs-only pull request was opened. Checked by reading the expression, which requires both `linux` and `windows` to be `skipped` |
 | `main` merged during the work | Kinetra #106 and Kinetra-Lab #213 merged while these pull requests ran; both branches merged their `main` (`e2a1d5c`, Lab `fac87e1`), the Lab pointer moved to `141c3d6`, which holds the Kinetra commit Lab `main` recorded, and the merged code built warning-free with GCC and Clang |
-| Sign conversions, locally | Kinetra and Lab built with GCC 13.3 and Clang 18 (`KINETRA_WARNINGS`, `KINETRA_LAB_WARNINGS`): no warning. Kinetra 479 of 479 with both; Lab 541 of 541 with both, once the submodule was initialized for `kinetra_capture`'s media case |
+| Sign conversions, locally | Kinetra and Lab built with GCC 13.3 and Clang 18 (`KINETRA_WARNINGS`, `KINETRA_LAB_WARNINGS`): no warning. Before the merge of `main`, Kinetra 479 of 479 and Lab 541 of 541 with both; after it, Kinetra 487 and Lab 556 with both |
 | Changed tests, locally | `ctest --preset ci -R 'input drawing and resizing|invalid tick rates|frame limiter rejects|following a rate keeps'`: 4 of 4 |
 | Docs | `python3 tools/check_docs.py` in both repositories; `check_copies.py` with the old wordings of the platform line, the CI sentence and the warning set, every hit read |
 
