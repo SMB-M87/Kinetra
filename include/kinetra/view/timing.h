@@ -1,10 +1,16 @@
 #pragma once
 
+#include <kinetra/simulation/clock.h>
+
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <utility>
 
 namespace kinetra {
 
@@ -129,5 +135,16 @@ class FrameLimiter {
     double interval_, previous_{};
     bool started_{};
 };
+
+/// Runs `advance`, the ticks of one frame, and records in `budget` the ticks it returns and
+/// the wall-clock time it took, which decides how many ticks the next frame may run
+/// (TickBudget::ticks). Returns the ticks. The clock it reads is the session's: no simulation
+/// decision depends on it.
+template <std::invocable Advance> std::uint64_t timed_ticks(TickBudget &budget, Advance &&advance) {
+    const auto started = std::chrono::steady_clock::now();
+    const std::uint64_t ran = std::forward<Advance>(advance)();
+    budget.record(ran, std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
+    return ran;
+}
 
 } // namespace kinetra

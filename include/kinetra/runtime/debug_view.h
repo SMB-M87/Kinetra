@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
+#include <cstddef>
 #include <cstdio>
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/overlay_style.h>
@@ -12,6 +14,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace kinetra {
 /// Whether this frame's input is the debug shortcut, Shift+Ctrl: true on the frame the
@@ -287,6 +291,14 @@ struct DebugMenu {
     }
 };
 
+/// The entries of a debug menu for one frame's update: `build()` while `menu` shows, and
+/// none while it is hidden, when it takes no click and draws nothing. The entries are built
+/// again on the frame after the shortcut shows the menu.
+template <std::invocable Build>
+std::vector<DebugEntry> entries_while_visible(const DebugMenu &menu, Build &&build) {
+    return menu.visible ? std::forward<Build>(build)() : std::vector<DebugEntry>{};
+}
+
 /// Draw collision outlines at a stable two-pixel width without covering the body.
 ///
 /// Circle outline in world coordinates, as 32 line segments.
@@ -337,6 +349,47 @@ inline void draw_debug_vector(Runtime &runtime, Vec2 position, Vec2 vector, Colo
 inline void draw_debug_force(Runtime &runtime, Vec2 position, Vec2 vector, Color color) {
     if (const auto arrow = debug_arrow(position, vector, runtime.camera.pixels_per_unit, force_arrow))
         draw_debug_arrow(runtime, *arrow, color);
+}
+
+/// Draws the polyline from `start` through `route` in `color`, `width_pixels` wide on screen
+/// at every zoom: a route of a debug layer. `to_world` maps a point of the caller's own
+/// space (legacy pixels, a factory floor with y down) to the runtime's world; pass
+/// std::identity when they are the same.
+template <typename ToWorld>
+void draw_debug_route(Runtime &runtime, Vec2 start, std::span<const Vec2> route, float width_pixels,
+                      Color color, ToWorld to_world) {
+    const float width = width_pixels / runtime.camera.pixels_per_unit;
+    for (const auto waypoint : route) {
+        runtime.line(to_world(start), to_world(waypoint), width, color);
+        start = waypoint;
+    }
+}
+
+/// Draws the part of `line`, a line `width` world units wide from `line[0]` to `line[1]`,
+/// that lies within `radius` of its start, edges included: a body's own line drawn over
+/// that body up to its edge (polyline_within).
+inline void draw_debug_line_within(Runtime &runtime, std::array<Vec2, 2> line, float width, float radius,
+                                   Color color) {
+    const std::array<Vec2, 1> end{line[1]};
+    const auto points = polyline_within(line[0], end, radius - width / 2);
+    for (std::size_t i = 1; i < points.size(); ++i)
+        runtime.line(points[i - 1], points[i], width, color);
+}
+
+/// Draws the part of the arrow in `style` for `position` and `vector` that lies within
+/// `radius` of `position`: the whole arrow when it ends inside, otherwise its shaft up to the
+/// edge. With vector_arrow it is the start of what draw_debug_vector() draws, with
+/// force_arrow of what draw_debug_force() draws.
+inline void draw_debug_arrow_within(Runtime &runtime, Vec2 position, Vec2 vector, float radius, Color color,
+                                    const ArrowStyle &style = vector_arrow) {
+    const auto arrow = debug_arrow(position, vector, runtime.camera.pixels_per_unit, style);
+    if (!arrow)
+        return;
+    if (arrow->length() <= radius - arrow->width / 2) {
+        draw_debug_arrow(runtime, *arrow, color);
+        return;
+    }
+    draw_debug_line_within(runtime, {arrow->start, arrow->tip}, arrow->width, radius, color);
 }
 
 /// Layout of the frame-time graph in logical screen pixels.

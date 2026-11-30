@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
+#include <vector>
 
 namespace kinetra {
 
@@ -143,4 +145,39 @@ struct Aabb {
     }
 };
 
+/// The part of the polyline from `start` through `points` that stays within `radius` of
+/// `start`: `start`, then every point while the polyline is still inside, then the place
+/// where it first leaves the circle. A polyline that comes back into the circle later is
+/// not followed further.
+///
+/// One point when `points` is empty or `radius` is not positive. To draw a body's own
+/// route over that body up to its edge, pass the body's radius less half the line's width,
+/// since the result is a center line.
+inline std::vector<Vec2> polyline_within(Vec2 start, std::span<const Vec2> points, float radius) {
+    std::vector<Vec2> result{start};
+    if (!(radius > 0))
+        return result;
+    Vec2 from = start;
+    for (const auto point : points) {
+        const auto offset = point - start;
+        if (dot(offset, offset) <= radius * radius) {
+            result.push_back(point);
+            from = point;
+            continue;
+        }
+        // `from` lies inside the circle and `point` outside, so the segment crosses it once,
+        // at the larger root of |from + t * step - start| = radius, with t in (0, 1].
+        const auto step = point - from;
+        const auto inside = from - start;
+        const float a = dot(step, step);
+        const float b = dot(inside, step);
+        const float c = dot(inside, inside) - radius * radius;
+        const float t = (-b + std::sqrt(std::max(0.f, b * b - a * c))) / a;
+        // `from` on the circle itself leaves at once: no second point there.
+        if (t > 0)
+            result.push_back(from + step * std::min(t, 1.f));
+        break;
+    }
+    return result;
+}
 } // namespace kinetra
