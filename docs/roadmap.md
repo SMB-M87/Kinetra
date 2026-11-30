@@ -20,11 +20,12 @@ Within each section the first item comes first. The order was proposed on 2026-1
 
 ## Now
 
+- **Lean process and documentation reset** · docs, agents, CI, with Lab · added 2026-11-30
+  Kinetra's part of Lab's [item](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#now): `AGENTS.md` with current rules only (about 1,500 words, without the history of each rule), the review lessons as a checklist in the review skill, finished design documents to the GitHub wiki by a workflow after each merge, one roadmap in Lab with engine items marked, so this page goes, a design template of problem, decisions and test plan, and ccache kept between CI runs.
+  In review on branch `ccr-b135d2aa-thqle5`: ccache cached between CI runs (Lab's [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-tour-tests-and-ccache.md)). Next step: the agent pages, as Lab's item lists.
+
 ## Next
 
-- **Lean process and documentation reset** · docs, agents, CI, with Lab · added 2026-11-30
-  Kinetra's part of Lab's [item](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#next): `AGENTS.md` with current rules only (about 1,500 words, without the history of each rule), the review lessons as a checklist in the review skill, finished design documents to the GitHub wiki by a workflow after each merge, one roadmap in Lab with engine items marked, so this page goes, a design template of problem, decisions and test plan, and ccache kept between CI runs.
-  Next step: the user creates the wiki's first page in GitHub's web interface; the steps follow Lab's item.
 - **Refactor program: the base step** · simulation, view, with Lab · added 2026-11-30
   The engine part of Lab's base step, before the lab lanes use it, after the [math sweep](design/2026-11-30-math-sweep.md): `Pipeline<Systems...>` for the order of a tick, with a concept for a system, a time per system through a hook, a switch per system and `Every<N, System>` for a system that runs every N-th tick, `StateMachine<States...>` over a `std::variant` of state types with enter and exit hooks and a `Memory` per state that outlives a visit ([follow-up round](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-refactor-program.md#follow-up-round-after-dotios-split-merged)), `EventLog<Event>` and `ContactTracker`, and `LayerSet` over an application's enum with parents and parts.
   Next step: `Pipeline` with its timing hook, its switches and `Every<N, System>`. Where: [design, lanes](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-refactor-program.md#lanes), [the pipeline](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-refactor-program.md#the-pipeline).
