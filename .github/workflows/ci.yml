@@ -252,9 +252,9 @@ jobs:
       - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
         run: cmake --workflow --preset windows-native
 
-      # Temporary diagnosis: a backtrace of the graphics case that crashed.
-      - name: Backtrace of the crashed case (temporary)
-        if: failure()
+      # Temporary diagnosis: the input case's messages, and a backtrace if it crashes.
+      - name: Input case under gdb (temporary)
+        if: ${{ !cancelled() }}
         run: |
           gdb -batch -ex run -ex bt --args build-windows-native/kinetra_engine_runtime_tests.exe -tc="input drawing and resizing reach SDL and OpenGL" 2>&1 | tail -40
 
