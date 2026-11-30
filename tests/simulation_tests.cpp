@@ -282,6 +282,43 @@ TEST_CASE("atan2 and asin keep the standard quadrants and special values") {
     CHECK(std::isnan(run_asin(1.5f)));
 }
 
+// The moves are those of an approach that slows near its goal: under half the spacing of a
+// float at the position, so each one alone rounds away. They pass through at_run_time() so
+// that the compiler cannot add them up beforehand. The second scale moves every value to
+// another range of floats.
+TEST_CASE("advance adds up moves that are each too small to change the position") {
+    for (const float scale : {1.f, 1024.f}) {
+        CAPTURE(scale);
+        const Vec2 start{4320 * scale, -4320 * scale};
+        const Vec2 move{at_run_time(0.00023f * scale), at_run_time(-0.00011f * scale)};
+        const float spacing = std::nextafter(start.x, 2 * start.x) - start.x;
+        REQUIRE(std::abs(move.x) < spacing / 2);
+        Vec2 plain = start, position = start, carry{};
+        const int moves = 4000;
+        for (int i = 0; i < moves; ++i) {
+            plain += move;
+            advance(position, move, carry);
+            REQUIRE(std::abs(carry.x) <= spacing / 2);
+            REQUIRE(std::abs(carry.y) <= spacing / 2);
+        }
+        CHECK(plain == start);
+        const double exact_x = double(start.x) + moves * double(move.x);
+        const double exact_y = double(start.y) + moves * double(move.y);
+        CHECK(std::abs(double(position.x) - exact_x) <= double(spacing));
+        CHECK(std::abs(double(position.y) - exact_y) <= double(spacing));
+        // Position and carry together hold the sum far more finely than the position alone.
+        CHECK(std::abs(double(position.x) + double(carry.x) - exact_x) <= double(spacing) / 1000);
+        CHECK(std::abs(double(position.y) + double(carry.y) - exact_y) <= double(spacing) / 1000);
+    }
+}
+
+TEST_CASE("advance leaves no carry for a move the position holds exactly") {
+    Vec2 position{at_run_time(1024.f), at_run_time(-2048.f)}, carry{};
+    advance(position, {at_run_time(0.5f), at_run_time(-0.25f)}, carry);
+    CHECK(position == Vec2{1024.5f, -2048.25f});
+    CHECK(carry == Vec2{});
+}
+
 TEST_CASE("vectors are equal exactly when both components compare equal") {
     static_assert(Vec2{1, 2} == Vec2{1, 2} && Vec2{1, 2} != Vec2{2, 1});
     const Vec2 a{at_run_time(1.5f), at_run_time(-2)};
@@ -723,6 +760,39 @@ TEST_CASE("an obstacle ahead changes the steering direction") {
     const Vec2 avoided = steer(agent, {10, 0}, obstacles, Steering{});
     CHECK(std::abs(avoided.y) > 0.1f);
     CHECK(avoided.x < 0);
+}
+
+// The agent drifts up while its target lies to the right, behind an obstacle: along its
+// velocity nothing lies ahead, along the velocity it wants the obstacle does. `step` is the
+// caller's time unit in seconds, so the second pass is the same scene at a step of an eighth.
+TEST_CASE("steering looks ahead along its velocity only above the travel speed") {
+    const std::array<Body, 1> obstacles{box({3, 0}, {0.5f, 0.5f})};
+    for (const float step : {1.f, 0.125f}) {
+        CAPTURE(step);
+        Body agent = circle({0, 0});
+        agent.velocity = Vec2{0, 0.5f} * step;
+        Steering settings;
+        settings.max_speed = 5 * step;
+        settings.max_acceleration = 12 * step * step;
+        settings.response_time = 0.25f / step;
+        settings.lookahead = 1 / step;
+        settings.travel_speed = 1 * step;
+        CHECK(length(steer_forces(agent, {10, 0}, obstacles, settings).avoidance) > 0);
+        settings.travel_speed = 0.25f * step;
+        CHECK(steer_forces(agent, {10, 0}, obstacles, settings).avoidance == Vec2{});
+    }
+}
+
+TEST_CASE("the default travel speed of steering is 0.2 units per time unit") {
+    const std::array<Body, 1> obstacles{box({3, 0}, {0.5f, 0.5f})};
+    Body agent = circle({0, 0});
+    agent.velocity = {0, 0.19f};
+    CHECK(length(steer_forces(agent, {10, 0}, obstacles, Steering{}).avoidance) > 0);
+    agent.velocity = {0, 0.21f};
+    CHECK(steer_forces(agent, {10, 0}, obstacles, Steering{}).avoidance == Vec2{});
+    Steering negative;
+    negative.travel_speed = -0.1f;
+    CHECK_THROWS_AS(steer(agent, {10, 0}, obstacles, negative), std::invalid_argument);
 }
 
 TEST_CASE("integrated steering passes a single obstacle without colliding") {

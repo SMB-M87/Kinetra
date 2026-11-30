@@ -4,8 +4,9 @@
 
 namespace kinetra {
 
-/// Tuning of steer(), in world units and seconds. Every value must be finite and
-/// nonnegative, `response_time` positive and `slow_radius` larger than `stop_radius`.
+/// Tuning of steer(), in world units and seconds, or in another time unit when every value
+/// with a time in it uses that one. Every value must be finite and nonnegative,
+/// `response_time` positive and `slow_radius` larger than `stop_radius`.
 struct Steering {
     /// Top speed (units per second) and acceleration cap (units per second squared).
     float max_speed{5}, max_acceleration{12};
@@ -17,6 +18,12 @@ struct Steering {
     float lookahead{1}, clearance{0.3f};
     /// Optional personal space; zero keeps separation disabled.
     float separation_radius{}, separation_weight{1};
+    /// Speed, in the units of `max_speed`, above which avoidance looks ahead along the agent's
+    /// velocity; at or below it, along the velocity the agent wants, so an agent that stands
+    /// or creeps still sees what lies between it and its target. A speed and not a share of
+    /// `max_speed`: a caller whose time unit is a step converts it with its other speeds, or a
+    /// finer step would move it up the speed range.
+    float travel_speed{0.2f};
     /// Use the exact Minkowski box for pairs of axis-aligned boxes.
     bool rectangular_clearance{};
 };
@@ -68,7 +75,10 @@ inline constexpr int longest_prediction_steps = 1024;
 ///
 /// Every float must be finite and positive, and `prediction_steps` lie in
 /// [0, `longest_prediction_steps`].
-/// Supply tuning for the caller's distance and time scales.
+/// Supply tuning for the caller's distance and time scales. A caller that changes its time
+/// unit, as one whose unit is a step of adjustable length, converts every value with a time
+/// in it, `response_time` and `push_acceleration` included; their defaults of 1 are the
+/// values of a caller whose step never changes.
 struct PrioritySteering {
     /// Speed per time unit and acceleration per squared time unit. Seek slows down
     /// inside `arrival_radius` when arrival is enabled.
@@ -81,6 +91,14 @@ struct PrioritySteering {
     /// `prediction_step`: time units per predicted step. `safety_multiplier`: scale on the
     /// summed half extents that counts as a predicted collision.
     float prediction_step{}, safety_multiplier{};
+    /// Time units in which seek closes the gap between the agent's velocity and the one it
+    /// wants: seek is that gap divided by this, capped at `max_acceleration`. 1, the default,
+    /// closes it within one integration step.
+    float response_time{1};
+    /// Acceleration of one full push, per squared time unit: the predictive force is this
+    /// times the mean direction away from the predicted collisions, and the collision force
+    /// out of a neighbor at least this, growing as the centers come within 10 world units.
+    float push_acceleration{1};
 };
 /// The forces priority_steer() considered, for diagnostics and debug drawing.
 struct SteeringForces {
@@ -124,11 +142,14 @@ SteeringForces priority_steer(const ValidBody &agent, Vec2 target, std::span<con
                               std::span<const Segment> borders, const PrioritySteering &settings,
                               bool arrival = true);
 /// The `collision` force of priority_steer() alone, bit for bit: the push out of every
-/// neighbor that `agent` penetrates, summed in the order of `neighbors`. A caller that uses
+/// neighbor that `agent` penetrates, summed in the order of `neighbors`, for
+/// `PrioritySteering::push_acceleration` equal to `push_acceleration`. A caller that uses
 /// no other force of priority_steer(), as one that steers with steer() and only recovers
 /// overlaps this way, skips the prediction, seek and border work. Throws
-/// std::invalid_argument when `agent` or a neighbor is not an unrotated box.
-Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors);
+/// std::invalid_argument when `agent` or a neighbor is not an unrotated box, or
+/// `push_acceleration` is not finite and positive.
+Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors,
+                      float push_acceleration = 1);
 } // namespace kinetra
 
 namespace kinetra {
@@ -137,8 +158,11 @@ namespace kinetra {
 ///
 /// Neighbors within `horizon` steps of travel push the agent along the tangent of their
 /// enclosing circle. `max_speed` and `max_force` are per caller time unit; with `arrival`
-/// the agent slows down near the target. Throws std::invalid_argument for a nonfinite
-/// target, nonpositive limits or a horizon above `longest_prediction_steps`.
+/// the agent slows down near the target. The result is the gap between the agent's velocity
+/// and the one it wants, divided by `response_time` time units and capped at `max_force`: 1,
+/// the default, closes it within one integration step. Throws std::invalid_argument for a
+/// nonfinite target, nonpositive limits or response time, or a horizon above
+/// `longest_prediction_steps`.
 Vec2 tangent_steer(const Body &agent, Vec2 target, std::span<const Body> neighbors, float max_speed,
-                   float max_force, float horizon, bool arrival = true);
+                   float max_force, float horizon, bool arrival = true, float response_time = 1);
 } // namespace kinetra

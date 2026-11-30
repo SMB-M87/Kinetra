@@ -122,7 +122,7 @@ const Body &body_of(const ValidBody &body) {
 /// overlap as below and find no contact, or one without penetration, unless both are
 /// positive. The same expressions skip it, with its validation of both bodies and its
 /// rotation of their axes, for the many neighbors that do not touch.
-std::optional<Vec2> overlap_push(const Body &a, const Body &other) {
+std::optional<Vec2> overlap_push(const Body &a, const Body &other, float push_acceleration) {
     const float overlap_x =
         a.half_extents.x + other.half_extents.x - std::abs(other.position.x - a.position.x);
     const float overlap_y =
@@ -131,7 +131,10 @@ std::optional<Vec2> overlap_push(const Body &a, const Body &other) {
         return std::nullopt;
     if (auto contact = collide(a, other); contact && contact->penetration > 0) {
         const Vec2 diff = a.position - other.position;
-        return length(diff) > 0.01f ? normalized(diff) * std::max(1.f, 10 / length(diff)) : -contact->normal;
+        // Times 1, the default, changes no bit of either push.
+        return (length(diff) > 0.01f ? normalized(diff) * std::max(1.f, 10 / length(diff))
+                                     : -contact->normal) *
+               push_acceleration;
     }
     return std::nullopt;
 }
@@ -145,8 +148,9 @@ void check_neighbor(const Body &other) {
 template <bool Validate, class Neighbor>
 SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Neighbor> neighbors,
                                  std::span<const Segment> borders, const PrioritySteering &s, bool arrival) {
-    for (float v : {s.max_speed, s.max_acceleration, s.arrival_radius, s.border_distance, s.border_strength,
-                    s.border_lookahead, s.prediction_step, s.safety_multiplier})
+    for (float v :
+         {s.max_speed, s.max_acceleration, s.arrival_radius, s.border_distance, s.border_strength,
+          s.border_lookahead, s.prediction_step, s.safety_multiplier, s.response_time, s.push_acceleration})
         if (!std::isfinite(v) || v <= 0)
             throw std::invalid_argument("Priority steering settings must be finite and positive");
     if (a.shape != Shape::box || a.angle != 0 || !finite(target) || s.prediction_steps < 0 ||
@@ -159,7 +163,7 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
         if constexpr (Validate)
             validate(other);
         check_neighbor(other);
-        if (const auto push = overlap_push(a, other))
+        if (const auto push = overlap_push(a, other, s.push_acceleration))
             result.collision += *push;
         if (length(a.velocity) == 0 ||
             distance(a.position, other.position) >
@@ -256,10 +260,10 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
         }
     }
     if (predicted)
-        result.predictive = result.predictive / float(predicted);
+        result.predictive = result.predictive / float(predicted) * s.push_acceleration;
     const Vec2 offset = target - a.position;
     const float speed = s.max_speed * (arrival ? std::min(1.f, length(offset) / s.arrival_radius) : 1.f);
-    result.seek = limited(normalized(offset) * speed - a.velocity, s.max_acceleration);
+    result.seek = limited((normalized(offset) * speed - a.velocity) / s.response_time, s.max_acceleration);
     const Vec2 force = length(result.collision) > 0    ? result.collision
                        : length(result.predictive) > 0 ? result.predictive
                                                        : result.seek;
@@ -294,15 +298,17 @@ SteeringForces priority_steer(const ValidBody &a, Vec2 target, std::span<const V
     return steer_by_priority<false>(a.body(), target, neighbors, borders, s, arrival);
 }
 
-Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors) {
+Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors, float push_acceleration) {
     const Body &a = agent.body();
     if (a.shape != Shape::box || a.angle != 0)
         throw std::invalid_argument("Priority steering requires an axis-aligned box and bounded prediction");
+    if (!std::isfinite(push_acceleration) || push_acceleration <= 0)
+        throw std::invalid_argument("Priority steering settings must be finite and positive");
     Vec2 collision{};
     for (const auto &neighbor : neighbors) {
         const Body &other = neighbor.body();
         check_neighbor(other);
-        if (const auto push = overlap_push(a, other))
+        if (const auto push = overlap_push(a, other, push_acceleration))
             collision += *push;
     }
     return collision;
@@ -311,10 +317,11 @@ Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbo
 
 namespace kinetra {
 Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, float speed, float force,
-                   float horizon, bool arrival) {
+                   float horizon, bool arrival, float response_time) {
     validate(a);
     if (!finite(target) || !std::isfinite(speed) || speed <= 0 || !std::isfinite(force) || force <= 0 ||
-        !std::isfinite(horizon) || horizon <= 0 || horizon > float(longest_prediction_steps))
+        !std::isfinite(horizon) || horizon <= 0 || horizon > float(longest_prediction_steps) ||
+        !std::isfinite(response_time) || response_time <= 0)
         throw std::invalid_argument("Invalid tangent steering settings");
     const Vec2 desired = normalized(target - a.position);
     Vec2 repulsion{};
@@ -339,6 +346,6 @@ Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, 
     }
     const float slow = std::max(.01f, radius * 2 * .45f);
     const float desired_speed = speed * (arrival ? std::min(1.f, distance(a.position, target) / slow) : 1.f);
-    return limited(normalized(desired + repulsion) * desired_speed - a.velocity, force);
+    return limited((normalized(desired + repulsion) * desired_speed - a.velocity) / response_time, force);
 }
 } // namespace kinetra
