@@ -174,7 +174,7 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     SDL_version linked{};
     SDL_GetVersion(&linked);
     if (pushed_text_crashes()) {
-        MESSAGE("SDL " << int(linked.major) << '.' << int(linked.minor) << '.' << int(linked.patch)
+        MESSAGE("SDL " << int(linked.major) << "." << int(linked.minor) << "." << int(linked.patch)
                        << " (sdl2-compat on Windows): pushed text events skipped");
     } else {
         for (const char *typed : {"7", "50"}) {
