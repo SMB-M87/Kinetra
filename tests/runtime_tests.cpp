@@ -746,6 +746,50 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::bright_color));
 }
 
+TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a click on it") {
+    Runtime runtime("Kinetra inspector lock", 640, 480);
+    runtime.read_back(true);
+    InspectorView view;
+    const Aabb area{{240, 8}, {632, 200}};
+    InspectorSnapshot snapshot{"AGENT 4", {{"STATE", {{"SPEED", "1.5 U/S"}}}}};
+    const auto box = view.bounds(snapshot, area);
+    // The check sits left of the close button: its mark's first column, rows 1 to 5, is lit
+    // in both states. The mark is placed on whole pixels around the title bar's middle.
+    const Vec2 lock{box.max.x - 3 - 18 - 4 - 54, box.min.y + 3};
+    const Vec2 mark = overlay::snapped(lock + Vec2{2, (18 - 7) / 2.f}) + Vec2{0.5f, 3.5f};
+    const auto draw = [&] {
+        runtime.begin({0, 0, 0});
+        view.draw(runtime, snapshot, area);
+        runtime.end();
+    };
+    Input click;
+    click.clicked = true;
+    click.mouse = lock + Vec2{20, 9};
+    // Without a lock: no mark, and a click there is only a click on the title bar.
+    draw();
+    CHECK(presented(runtime, mark, overlay::title_color));
+    auto result = view.update(click, snapshot, area);
+    CHECK(result.captured);
+    CHECK_FALSE(result.toggle_lock);
+    CHECK_FALSE(result.close);
+    // Off, then on: the mark in its color, and a click toggles without closing.
+    snapshot.lock = false;
+    draw();
+    CHECK(presented(runtime, mark, overlay::dim_color));
+    result = view.update(click, snapshot, area);
+    CHECK(result.captured);
+    CHECK(result.toggle_lock);
+    CHECK_FALSE(result.close);
+    snapshot.lock = true;
+    draw();
+    CHECK(presented(runtime, mark, overlay::on_color));
+    // The close button still closes and toggles nothing.
+    click.mouse = {box.max.x - 12, box.min.y + 12};
+    result = view.update(click, snapshot, area);
+    CHECK(result.close);
+    CHECK_FALSE(result.toggle_lock);
+}
+
 TEST_CASE("the debug menu and inspector stay interactive with the graph below the inspector") {
     Runtime runtime("Kinetra inspector and frame times", 640, 480);
     runtime.read_back(true);

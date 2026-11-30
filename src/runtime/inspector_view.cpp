@@ -17,6 +17,10 @@ constexpr float padding = 8;
 // The bitmap font advances six pixels per character at scale 1.
 constexpr float character_width = 6;
 constexpr float close_size = 18;
+// The check LOCKED: its mark and label, left of the close button.
+constexpr float lock_width = 54;
+constexpr float lock_gap = 4;
+constexpr std::string_view lock_label = "LOCKED";
 constexpr float scroll_lines_per_notch = 3;
 
 struct Layout {
@@ -26,6 +30,7 @@ struct Layout {
     bool fits() const { return columns > 0; }
     double last_scroll() const { return static_cast<double>(lines - visible_lines); }
     Vec2 close_origin() const { return {bounds.max.x - close_size - 3, bounds.min.y + 3}; }
+    Vec2 lock_origin() const { return close_origin() - Vec2{lock_width + lock_gap, 0}; }
 };
 
 std::size_t wrapped_lines(std::size_t characters, std::size_t columns) {
@@ -68,6 +73,11 @@ Aabb close_bounds(const Layout &panel) {
     return {origin, origin + Vec2{close_size, close_size}};
 }
 
+Aabb lock_bounds(const Layout &panel) {
+    const Vec2 origin = panel.lock_origin();
+    return {origin, origin + Vec2{lock_width, close_size}};
+}
+
 std::string_view line_text(std::string_view text, std::size_t line, std::size_t columns) {
     const std::size_t start = line * columns;
     return start < text.size() ? text.substr(start, columns) : std::string_view{};
@@ -84,7 +94,9 @@ InspectorInput InspectorView::update(const Input &input, const InspectorSnapshot
     const bool captured = contains(panel.bounds, pointer_);
     const double wheel = captured && std::isfinite(input.wheel) ? input.wheel : 0;
     first_line_ = std::clamp(first_line_ - wheel * scroll_lines_per_notch, 0.0, panel.last_scroll());
-    return {captured, captured && input.clicked && contains(close_bounds(panel), pointer_)};
+    const bool clicked = captured && input.clicked;
+    return {captured, clicked && contains(close_bounds(panel), pointer_),
+            clicked && snapshot.lock.has_value() && contains(lock_bounds(panel), pointer_)};
 }
 
 void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area) const {
@@ -93,12 +105,22 @@ void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aa
         return;
     const Vec2 corner = panel.bounds.min;
     const Vec2 size = panel.bounds.max - corner;
+    const float buttons = close_size + (snapshot.lock ? lock_width + lock_gap : 0);
     const auto title_columns =
-        static_cast<std::size_t>((size.x - close_size - 2 * padding) / character_width);
+        static_cast<std::size_t>(std::max(0.f, size.x - buttons - 2 * padding) / character_width);
     overlay::draw_panel(runtime, corner, size, title_height,
                         std::string_view(snapshot.title).substr(0, title_columns), {}, 1);
     overlay::draw_sign_button(runtime, panel.close_origin(), {close_size, close_size}, 'X', 1,
                               contains(close_bounds(panel), pointer_));
+    if (snapshot.lock) {
+        // The mark and label sit on the font's 7-pixel cell, centered in the button's height.
+        const Vec2 origin = overlay::snapped(panel.lock_origin() + Vec2{2, (close_size - 7) / 2});
+        const bool lit = contains(lock_bounds(panel), pointer_);
+        draw_glyph(runtime, *snapshot.lock ? overlay::check_on : overlay::check_off, origin, 1,
+                   *snapshot.lock ? overlay::on_color : overlay::dim_color);
+        draw_text(runtime, lock_label, origin + Vec2{2 * character_width, 0}, 1,
+                  lit ? overlay::bright_color : overlay::text_color);
+    }
 
     const auto first = static_cast<std::size_t>(std::min(first_line_, panel.last_scroll()));
     const auto end = first + panel.visible_lines;
