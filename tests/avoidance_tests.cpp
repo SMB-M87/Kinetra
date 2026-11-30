@@ -363,6 +363,29 @@ TEST_CASE("symmetric overlapping rectangles recover in opposite directions") {
     }
 }
 
+// The limits lie far above the escape velocity, so they do not hide how it follows the horizon.
+TEST_CASE("an overlapping pair comes apart over the overlap horizon, or over one update without one") {
+    for (const bool rectangles : {true, false}) {
+        CAPTURE(rectangles);
+        auto pair = overlapping_rectangles();
+        if (!rectangles)
+            pair.a.half_extents = pair.b.half_extents = {};
+        pair.settings.max_speed = pair.settings.max_acceleration = 1000;
+        pair.b.position = {0.1f, 0};
+        const auto one_update = avoid_collisions(pair.a, {}, {&pair.b, 1}, 0.5f, pair.settings);
+        REQUIRE(length(one_update.velocity) > 0);
+        pair.settings.overlap_horizon = 0.5f;
+        CHECK(avoid_collisions(pair.a, {}, {&pair.b, 1}, 0.5f, pair.settings).velocity ==
+              one_update.velocity);
+        pair.settings.overlap_horizon = 1;
+        const auto slower = avoid_collisions(pair.a, {}, {&pair.b, 1}, 0.5f, pair.settings);
+        CHECK(length(slower.velocity) == doctest::Approx(length(one_update.velocity) / 2));
+        pair.settings.overlap_horizon = -1;
+        CHECK_THROWS_AS(avoid_collisions(pair.a, {}, {&pair.b, 1}, 0.5f, pair.settings),
+                        std::invalid_argument);
+    }
+}
+
 TEST_CASE("partial rectangle extents are rejected") {
     auto pair = overlapping_rectangles();
     pair.b.cooperative = true;

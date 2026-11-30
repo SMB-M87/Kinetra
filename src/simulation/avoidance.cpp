@@ -118,6 +118,11 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
     return result;
 }
 
+/// The time within which an overlapping pair is to come apart: the caller's, or one update.
+float overlap_horizon(float dt, const AvoidanceSettings &settings) {
+    return settings.overlap_horizon > 0 ? settings.overlap_horizon : dt;
+}
+
 // For fixed axis-aligned rectangles the Minkowski obstacle is another rectangle.
 // Its finite-horizon velocity obstacle consists of origin-facing cutoff edges
 // and the two tangent rays. Project onto that boundary, never onto internal rays.
@@ -127,7 +132,7 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
     const Vec2 relative = a.velocity - b.velocity;
     const Vec2 extent = a.half_extents + b.half_extents + Vec2{settings.clearance, settings.clearance};
     const bool overlapping = std::abs(position.x) <= extent.x && std::abs(position.y) <= extent.y;
-    const float horizon = overlapping ? dt : settings.horizon;
+    const float horizon = overlapping ? overlap_horizon(dt, settings) : settings.horizon;
     const Vec2 low = (position - extent) / horizon, high = (position + extent) / horizon;
     if (!finite(low) || !finite(high))
         throw std::invalid_argument("Avoidance rectangle exceeds numerical range");
@@ -206,7 +211,7 @@ Plane constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
     const float radius = a.radius + b.radius + settings.clearance;
     const double distance_squared = dot_precise(position, position);
     const bool overlapping = distance_squared <= double(radius) * radius;
-    const float horizon = overlapping ? dt : settings.horizon;
+    const float horizon = overlapping ? overlap_horizon(dt, settings) : settings.horizon;
     const Vec2 offset = relative - position / horizon;
     const double projection = dot_precise(offset, position);
     Vec2 normal, correction;
@@ -237,8 +242,8 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
     if (!finite(preferred) || !std::isfinite(length(preferred)) || !std::isfinite(dt) || dt <= 0 ||
         !std::isfinite(settings.horizon) || settings.horizon <= 0)
         throw std::invalid_argument("Avoidance requires finite preferred velocity and positive dt/horizon");
-    for (float value :
-         {settings.max_speed, settings.max_acceleration, settings.clearance, settings.passing_bias})
+    for (float value : {settings.max_speed, settings.max_acceleration, settings.clearance,
+                        settings.passing_bias, settings.overlap_horizon})
         if (!std::isfinite(value) || value < 0)
             throw std::invalid_argument("Avoidance limits must be finite and nonnegative");
     if (!std::isfinite(settings.max_speed * settings.max_speed) ||
