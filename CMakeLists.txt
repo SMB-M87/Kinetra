@@ -23,6 +23,7 @@ add_library(kinetra_simulation
     src/simulation/traffic.cpp
     src/simulation/avoidance.cpp
     src/simulation/collision_grid.cpp
+    src/simulation/occupancy_raster.cpp
     src/simulation/make_way.cpp
     src/simulation/navigation.cpp
     src/simulation/passing.cpp

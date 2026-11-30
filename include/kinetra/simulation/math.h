@@ -95,12 +95,30 @@ inline float atan2(float y, float x) {
 inline float asin(float x) {
     return static_cast<float>(std::asin(static_cast<double>(x)));
 }
+/// The angle in radians by which a shooter leads a target that moves at `target_speed`, so
+/// that a projectile of `projectile_speed` meets it: `asin(sin(angle) * target_speed /
+/// projectile_speed)`, with the sine clamped to [-1, 1] when the projectile is too slow to
+/// meet it, which leads by a quarter turn. `angle` is the signed angle from the target's
+/// velocity to the line from the target to the shooter. Speeds in any one unit. Takes this
+/// header's sin() and asin(), so it rounds the same on every C library; nonfinite input or a
+/// zero projectile speed propagates as IEEE arithmetic does.
+inline float lead_angle(float target_speed, float projectile_speed, float angle);
+
 /// Sine of `x` radians. Correctly rounded on every C library, in the same way and with the
 /// same exception and precondition as atan2(): `sinf` differs in the last bit between glibc
 /// and Windows' C runtime.
 inline float sin(float x) {
     return static_cast<float>(std::sin(static_cast<double>(x)));
 }
+inline float lead_angle(float target_speed, float projectile_speed, float angle) {
+    float sine = sin(angle) * target_speed / projectile_speed;
+    if (sine > 1)
+        sine = 1;
+    else if (sine < -1)
+        sine = -1;
+    return asin(sine);
+}
+
 /// Cosine of `x` radians, with the rounding, exception and precondition of sin().
 inline float cos(float x) {
     return static_cast<float>(std::cos(static_cast<double>(x)));

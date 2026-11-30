@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -325,6 +326,60 @@ TEST_CASE("rotated turns a vector with the correctly rounded sine and cosine") {
     const Vec2 quarter = rotated({2, 0}, at_run_time(1.57079632679f));
     CHECK(quarter.x == -0x1.777a5cp-24f);
     CHECK(quarter.y == 2.f);
+}
+
+// Kinetra-Lab's Dotio aims its arrows with this angle; the recorded game pins its bits there.
+TEST_CASE(
+    "the lead angle meets a moving target and leads by a quarter turn when the projectile is too slow") {
+    // A target crossing the line of fire at right angles at half the projectile's speed: the
+    // projectile meets it at 30 degrees off that line.
+    CHECK(lead_angle(5, 10, std::numbers::pi_v<float> / 2) ==
+          doctest::Approx(std::numbers::pi / 6).epsilon(1e-6));
+    CHECK(lead_angle(5, 10, -std::numbers::pi_v<float> / 2) ==
+          doctest::Approx(-std::numbers::pi / 6).epsilon(1e-6));
+    // Moving along the line, or standing still, needs no lead.
+    CHECK(lead_angle(5, 10, 0) == 0);
+    CHECK(lead_angle(0, 10, 1) == 0);
+    // Too slow to meet it: the sine is clamped, a quarter turn either way.
+    CHECK(lead_angle(20, 10, std::numbers::pi_v<float> / 2) == kinetra::asin(1));
+    CHECK(lead_angle(20, 10, -std::numbers::pi_v<float> / 2) == kinetra::asin(-1));
+    // The formula as written, bit for bit: Kinetra's sin and asin, the product before the division.
+    const float angle = at_run_time(0.7f), target = at_run_time(3.3f), projectile = at_run_time(9.1f);
+    CHECK(lead_angle(target, projectile, angle) == kinetra::asin(kinetra::sin(angle) * target / projectile));
+}
+
+// Kinetra-Lab's Dotio finds a raster cell this way; its recorded game pins the arithmetic.
+TEST_CASE(
+    "a position maps to the cell that contains it, edges to the cell after them, and back to its center") {
+    CHECK(grid_cell({250, 120}, 100) == GridCell{1, 2});
+    CHECK(grid_cell({200, 100}, 100) == GridCell{1, 2});
+    CHECK(grid_cell({199.99f, 99.99f}, 100) == GridCell{0, 1});
+    // Outside any grid, below the origin, floor and not truncation.
+    CHECK(grid_cell({-0.5f, -150}, 100) == GridCell{-2, -1});
+    CHECK(grid_cell({15, 25}, 10, {10, 20}) == GridCell{0, 0});
+    CHECK(grid_cell({5, 25}, 10, {10, 20}) == GridCell{0, -1});
+    CHECK(grid_cell_center({1, 2}, 100) == Vec2{250, 150});
+    CHECK(grid_cell_center({-1, 0}, 10, {10, 20}) == Vec2{15, 15});
+    for (const GridCell cell : {GridCell{0, 0}, GridCell{7, 3}, GridCell{-4, 12}})
+        CHECK(grid_cell(grid_cell_center(cell, 100, {-30, 40}), 100, {-30, 40}) == cell);
+    // The arithmetic written out: (position - origin) / cell_size, floored in float.
+    const Vec2 position{at_run_time(1234.567f), at_run_time(89.01f)};
+    CHECK(grid_cell(position, 100) ==
+          GridCell{int(std::floor(position.y / 100.f)), int(std::floor(position.x / 100.f))});
+
+    const std::vector<int> cells(6);
+    const CollisionGrid grid{cells, 2, 3, 100, {}};
+    CHECK(contains(grid, {1, 2}));
+    CHECK_FALSE(contains(grid, {2, 0}));
+    CHECK_FALSE(contains(grid, {0, 3}));
+    CHECK_FALSE(contains(grid, {-1, 0}));
+
+    const float infinity = std::numeric_limits<float>::infinity();
+    CHECK_THROWS_AS(grid_cell({infinity, 0}, 100), std::invalid_argument);
+    CHECK_THROWS_AS(grid_cell({0, 0}, 0), std::invalid_argument);
+    CHECK_THROWS_AS(grid_cell({0, 0}, 1, {std::nanf(""), 0}), std::invalid_argument);
+    CHECK_THROWS_AS(grid_cell({3e9f, 0}, 1), std::invalid_argument);
+    CHECK_THROWS_AS(grid_cell_center({0, 0}, -1), std::invalid_argument);
 }
 
 // A zero angle takes no call in Rotation; the C library's cosine and sine of it, taken here at
