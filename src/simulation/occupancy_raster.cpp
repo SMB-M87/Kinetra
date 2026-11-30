@@ -24,12 +24,6 @@ OccupancyRaster::OccupancyRaster(int rows, int columns, float cell_size)
     cells_.assign(std::size_t(rows) * std::size_t(columns), 0);
 }
 
-std::size_t OccupancyRaster::index(int row, int column) const {
-    if (row < 0 || column < 0 || row >= rows_ || column >= columns_)
-        throw std::out_of_range("Occupancy raster cell outside the raster");
-    return std::size_t(row) * std::size_t(columns_) + std::size_t(column);
-}
-
 void OccupancyRaster::set_cell(int row, int column, int value) {
     const auto at = index(row, column);
     cells_[at] = value;

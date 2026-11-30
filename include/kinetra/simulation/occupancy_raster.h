@@ -3,7 +3,9 @@
 #include <kinetra/simulation/collision_grid.h>
 #include <kinetra/simulation/weighted_grid.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 namespace kinetra {
@@ -47,7 +49,12 @@ class OccupancyRaster {
 
   private:
     /// The position of (row, column) in cells_; throws std::out_of_range outside the raster.
-    std::size_t index(int row, int column) const;
+    /// Inline, since a caller reads cells in its hottest loops.
+    std::size_t index(int row, int column) const {
+        if (row < 0 || column < 0 || row >= rows_ || column >= columns_)
+            throw std::out_of_range("Occupancy raster cell outside the raster");
+        return std::size_t(row) * std::size_t(columns_) + std::size_t(column);
+    }
 
     int rows_, columns_;
     float cell_size_;
