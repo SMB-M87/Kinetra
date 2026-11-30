@@ -1,14 +1,21 @@
-# Checks pull requests on Ubuntu 24.04 LTS using the distribution's GCC, CMake and SDL2,
-# and on Windows with MSYS2, once with GCC (UCRT64) and once with Clang (CLANG64).
+# Checks pull requests, and main after each merge, on Ubuntu 24.04 LTS using the
+# distribution's GCC, CMake and SDL2, and on Windows with MSYS2, once with GCC (UCRT64) and
+# once with Clang (CLANG64).
 # Formatting uses a pinned clang-format from PyPI. Update CLANG_FORMAT_VERSION in both
 # CI workflows and clang_format_version in Kinetra's tools/cloud_setup.sh together.
 # Package installation uses the Azure mirror with a bounded fallback to the image's sources.
 # Keep the workflow name "CI" and required status job "checks" stable.
 # The separate Lab pointer workflow follows main after a merge.
+# ccache keeps compiled objects between runs. Every run restores the newest cache of main, and
+# only a run on main saves one: GitHub shows a pull request's cache to that pull request only,
+# and caches of pull requests would push main's out of the repository's 10 GB.
 name: CI
 
 on:
   pull_request:
+  # Fills the compiler cache that pull requests read, and checks the merge commit.
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -40,8 +47,9 @@ jobs:
       - name: Decide whether build and tests are needed
         id: decide
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          # On a push to main: the commit before the push and the pushed one.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           # An early exit leaves skip_build empty, which the jobs below read as a full run.
           git cat-file -e "$HEAD" 2>/dev/null || git fetch -q origin "$HEAD" || true
@@ -88,6 +96,14 @@ jobs:
     # out its 15 minutes and for a slow runner.
     timeout-minutes: 45
     container: ubuntu:24.04
+    env:
+      # CMake takes the launcher from these on the first configure of each build directory, so
+      # every preset compiles through ccache. A compiler is recognized by its content, since a
+      # fresh install can give it another time stamp.
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 100M
     defaults:
       run:
         shell: bash
@@ -145,6 +161,19 @@ jobs:
       - name: Trust the workspace in the container
         run: git config --global --add safe.directory '*'
 
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-
+
+      # The container's path of the workspace, which the github.workspace context does not give.
+      - name: Point ccache at the cache
+        run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.cache/ccache" >> "$GITHUB_ENV"
+          CCACHE_DIR="$GITHUB_WORKSPACE/.cache/ccache" ccache --zero-stats
+
       - name: Install pinned clang-format
         timeout-minutes: 5
         run: |
@@ -176,6 +205,17 @@ jobs:
           cmake --build build-consumer
           ./build-consumer/consumer
 
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: ccache --show-stats
+
+      - name: Save the compiler cache (main only)
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+
   # Builds and tests what can differ on Windows, once per MSYS2 toolchain: UCRT64 (GCC,
   # libstdc++) and CLANG64 (Clang, libc++). The ci settings (warnings as errors, every suite,
   # the graphics cases on Mesa's software OpenGL), the headless build and the external
@@ -206,6 +246,11 @@ jobs:
       # CMake takes the compilers from CC and CXX on the first configure of a build directory.
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
+      # Every preset compiles through ccache, as in "linux".
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 100M
     defaults:
       run:
         shell: msys2 {0}
@@ -228,8 +273,23 @@ jobs:
             ${{ matrix.prefix }}-${{ matrix.compiler }}
             ${{ matrix.prefix }}-cmake
             ${{ matrix.prefix }}-ninja
+            ${{ matrix.prefix }}-ccache
             ${{ matrix.prefix }}-SDL2
             ${{ matrix.prefix }}-mesa
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ccache
+          key: ccache-windows-${{ matrix.msystem }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-windows-${{ matrix.msystem }}-
+
+      # ccache is a native Windows program here: it takes a Windows path, written with slashes.
+      - name: Point ccache at the cache
+        run: |
+          dir="$(cygpath -m "$GITHUB_WORKSPACE")/.cache/ccache"
+          echo "CCACHE_DIR=$dir" >> "$GITHUB_ENV"
+          CCACHE_DIR="$dir" ccache --zero-stats
 
       - name: Tool versions and Mesa's OpenGL files
         run: |
@@ -270,6 +330,17 @@ jobs:
           cmake -S tests/consumer -B build-consumer -G Ninja -DKINETRA_SOURCE="$PWD" -DCONSUMER_GRAPHICS=ON
           cmake --build build-consumer
           ./build-consumer/consumer
+
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: ccache --show-stats
+
+      - name: Save the compiler cache (main only)
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ccache
+          key: ccache-windows-${{ matrix.msystem }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The required status. It passes when "linux" and every "windows" entry passed, or when
   # "changes" decided that a docs-only pull request needs no build and ran the docs check
