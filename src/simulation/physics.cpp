@@ -178,8 +178,10 @@ std::vector<Vec2> hull(const Body &body) {
         const auto e = body.half_extents;
         points = {{-e.x, -e.y}, {e.x, -e.y}, {e.x, e.y}, {-e.x, e.y}};
     }
+    // Every point turns by the same angle: one sine and cosine for all of them.
+    const Rotation turn{body.angle};
     for (auto &p : points)
-        p = body.position + rotated(p, body.angle);
+        p = body.position + rotated(p, turn);
     return points;
 }
 

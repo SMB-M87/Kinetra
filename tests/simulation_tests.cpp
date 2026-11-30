@@ -282,6 +282,75 @@ TEST_CASE("atan2 and asin keep the standard quadrants and special values") {
     CHECK(std::isnan(run_asin(1.5f)));
 }
 
+// For each function, the first input is one where glibc 2.39 rounds the float function to the
+// wrong neighbor of the exact result, and the second one where Windows' C runtime does (found
+// in the Windows job of Kinetra-Lab's CI on 2026-11-30). The expected values are the correctly
+// rounded floats.
+TEST_CASE("sin, cos and exp return the correctly rounded float on every C library") {
+    CHECK(kinetra::sin(at_run_time(0x1.00d5b8p-1f)) == 0x1.ec657ap-2f);
+    CHECK(kinetra::sin(at_run_time(0x1.0a403p-10f)) == 0x1.0a402ep-10f);
+    CHECK(kinetra::cos(at_run_time(0x1.922faep-1f)) == 0x1.69fe9cp-1f);
+    CHECK(kinetra::cos(at_run_time(0x1.a8872ap-11f)) == 0x1.fffff6p-1f);
+    CHECK(kinetra::exp(at_run_time(-0x1.eb63b6p-1f)) == 0x1.882ea8p-2f);
+    CHECK(kinetra::exp(at_run_time(0x1.8d7cb6p-12f)) == 0x1.0018dap+0f);
+}
+
+TEST_CASE("sin, cos and exp keep the standard special values") {
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    const auto run_sin = [](float x) { return kinetra::sin(at_run_time(x)); };
+    const auto run_cos = [](float x) { return kinetra::cos(at_run_time(x)); };
+    const auto run_exp = [](float x) { return kinetra::exp(at_run_time(x)); };
+    CHECK(run_sin(0.f) == 0.f);
+    CHECK(std::signbit(run_sin(-0.f)));
+    CHECK(run_cos(0.f) == 1.f);
+    CHECK(run_exp(0.f) == 1.f);
+    CHECK(std::isnan(run_sin(infinity)));
+    CHECK(std::isnan(run_cos(-infinity)));
+    CHECK(std::isnan(run_exp(std::nanf(""))));
+    CHECK(run_exp(-infinity) == 0.f);
+    // Past the largest float the result is infinite, as with expf.
+    CHECK(run_exp(88.f) == 0x1.f1056ep+126f);
+    CHECK(run_exp(89.f) == infinity);
+    // An angle of many turns keeps the float's own precision.
+    CHECK(run_sin(0x1.921fb6p+20f) == 0x1.7758b6p-5f);
+    CHECK(run_cos(0x1.921fb6p+20f) == 0x1.ff7658p-1f);
+}
+
+// A quarter turn would be exact only with an exact pi/2; the float nearest to it leaves a
+// cosine of -4.37e-8, and the same on every C library.
+TEST_CASE("rotated turns a vector with the correctly rounded sine and cosine") {
+    const Vec2 turned = rotated({1, 0}, at_run_time(0x1.00d5b8p-1f));
+    CHECK(turned.x == 0x1.c0ebe2p-1f);
+    CHECK(turned.y == 0x1.ec657ap-2f);
+    const Vec2 quarter = rotated({2, 0}, at_run_time(1.57079632679f));
+    CHECK(quarter.x == -0x1.777a5cp-24f);
+    CHECK(quarter.y == 2.f);
+}
+
+// A zero angle takes no call in Rotation; the C library's cosine and sine of it, taken here at
+// run time, must give the same bits, the sign of a zero included.
+TEST_CASE("a kept rotation turns vectors as the sine and cosine of its angle do, bit for bit") {
+    for (const float angle : {0.f, -0.f, 0x1.00d5b8p-1f, -2.5f, 7.f}) {
+        CAPTURE(angle);
+        const float c = kinetra::cos(at_run_time(angle)), s = kinetra::sin(at_run_time(angle));
+        const Rotation turn{angle};
+        CHECK(turn.cosine == c);
+        CHECK(turn.sine == s);
+        CHECK(std::signbit(turn.sine) == std::signbit(s));
+        for (const Vec2 v : {Vec2{1, 0}, Vec2{-0.f, 3}, Vec2{0.25f, -7.5f}}) {
+            CAPTURE(v.x);
+            CAPTURE(v.y);
+            const Vec2 expected{c * v.x - s * v.y, s * v.x + c * v.y};
+            for (const Vec2 turned : {rotated(v, turn), rotated(v, angle)}) {
+                CHECK(turned.x == expected.x);
+                CHECK(turned.y == expected.y);
+                CHECK(std::signbit(turned.x) == std::signbit(expected.x));
+                CHECK(std::signbit(turned.y) == std::signbit(expected.y));
+            }
+        }
+    }
+}
+
 // The moves are those of an approach that slows near its goal: under half the spacing of a
 // float at the position, so each one alone rounds away. They pass through at_run_time() so
 // that the compiler cannot add them up beforehand. The second scale moves every value to
