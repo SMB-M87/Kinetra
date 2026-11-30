@@ -46,6 +46,7 @@ flowchart TD
     CGrid["collision_grid.h<br/>CollisionGrid"]
     Nav["navigation.h<br/>Navigation, route_target"]
     WGrid["weighted_grid.h<br/>WeightedGrid, route_target"]
+    Raster["occupancy_raster.h<br/>OccupancyRaster"]
     Steer["steering.h<br/>steer, priority_steer, tangent_steer"]
     Avoid["avoidance.h<br/>avoid_collisions"]
     Traffic["traffic.h<br/>TrafficGate"]
@@ -62,6 +63,8 @@ flowchart TD
     Nav --> Physics
     Steer --> Physics
     WGrid --> Math
+    Raster --> CGrid
+    Raster --> WGrid
     Avoid --> Math
     Passing --> Physics
     Coordinator --> Passing
@@ -78,9 +81,10 @@ flowchart TD
 | [math.h](../../include/kinetra/simulation/math.h) | header-only | Vectors, segments, circles and bounding boxes | [Math and physics](../../docs/engine/math-physics.md) |
 | [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | [spatial_grid.cpp](spatial_grid.cpp) | Rebuildable AABB index with sorted, unique query results | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [physics.h](../../include/kinetra/simulation/physics.h) | [physics.cpp](physics.cpp) | Body validation and `ValidBody`, contacts, impulses, integration, sweeps and `World` stepping | [Math and physics](../../docs/engine/math-physics.md) |
-| [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | [collision_grid.cpp](collision_grid.cpp) | Bodies against an occupancy grid; first blocked fraction of a segment | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
+| [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | [collision_grid.cpp](collision_grid.cpp) | Bodies against an occupancy grid; first blocked fraction of a segment; the cell of a position and the center of a cell | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [navigation.h](../../include/kinetra/simulation/navigation.h) | [navigation.cpp](navigation.cpp) | A* over swept circular clearance, string pulling and route following | [Navigation](../../docs/engine/navigation.md#planning-and-following) |
 | [weighted_grid.h](../../include/kinetra/simulation/weighted_grid.h) | [weighted_grid.cpp](weighted_grid.cpp) | Congestion-weighted A* with a rectangular footprint; merged free-space borders | [Navigation](../../docs/engine/navigation.md#weighted-grids-and-priority-steering) |
+| [occupancy_raster.h](../../include/kinetra/simulation/occupancy_raster.h) | [occupancy_raster.cpp](occupancy_raster.cpp) | A raster of walls whose `WeightedGrid` and `CollisionGrid` view follow every write | [Navigation](../../docs/engine/navigation.md#occupancy-raster) |
 | [steering.h](../../include/kinetra/simulation/steering.h) | [steering.cpp](steering.cpp), [priority_steering.cpp](priority_steering.cpp) | `steer` (arrival and predictive avoidance) and `steer_forces` (its parts, the wanted velocity and the encounter), `priority_steer`, `overlap_recovery` and `constrain_borders` (axis-aligned boxes and walls), `tangent_steer` (experimental); every one but `tangent_steer` also takes `ValidBody` | [Navigation](../../docs/engine/navigation.md#contracts) |
 | [avoidance.h](../../include/kinetra/simulation/avoidance.h) | [avoidance.cpp](avoidance.cpp) | ORCA-style velocity selection under speed and acceleration limits; `first_contact`, the neighbor that touches first | [Navigation](../../docs/engine/navigation.md#reciprocal-local-avoidance) |
 | [passing.h](../../include/kinetra/simulation/passing.h) | [passing.cpp](passing.cpp) | Head-on conflict timing, lane candidates and obstruction checks | [Navigation](../../docs/engine/navigation.md#predictive-passing) |

@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstddef>
 #include <kinetra/simulation/collision_grid.h>
 #include <limits>
@@ -11,7 +12,9 @@ void validate_grid(const CollisionGrid &grid) {
         !std::isfinite(grid.cell_size) || grid.cell_size <= 0 || !finite(grid.origin))
         throw std::invalid_argument("Collision grid requires positive dimensions and matching occupancy");
 }
+
 } // namespace
+
 void collide_grid(Body &body, const CollisionGrid &grid) {
     validate_grid(grid);
     validate(body);

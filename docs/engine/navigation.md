@@ -13,6 +13,7 @@
 - [Making way](#making-way)
 - [Traffic admission](#traffic-admission)
 - [Weighted grids and priority steering](#weighted-grids-and-priority-steering)
+- [Occupancy raster](#occupancy-raster)
 - [Application policies](#application-policies)
 - [Verification](#verification)
 
@@ -310,6 +311,10 @@ not an unbounded inverse-square diagnostic force. Arrival can be disabled at int
 `tangent_steer` is experimental tangent/spring local steering translated from i4sim. It returns bounded acceleration with explicit speed, force and horizon, and a response time that defaults to one step, as `PrioritySteering::response_time` does; callers keep integration and boundary/contact handling. It is not a collision-free velocity solver.
 
 A passing target can feed any solver through a caller adapter. The solvers keep their own footprint models and diagnostics, so an application can combine overlap correction or border constraints with another controller. See [ADR 0011](../decisions/0011-weighted-navigation-and-priority-steering.md) and [weighted navigation tests](../../tests/weighted_navigation_tests.cpp).
+
+## Occupancy raster
+
+[`OccupancyRaster`](../../include/kinetra/simulation/occupancy_raster.h) owns a raster of walls and a `WeightedGrid` with one planning cell per raster cell, and keeps them in step: `set_cell(row, column, value)` writes the cell and blocks its planning cell when the value is nonzero, frees it otherwise, and `fill` writes every cell so. Routes therefore see the walls that `collide_grid` and `segment_grid` see through `view()`, a borrowed `CollisionGrid` whose origin is (0, 0), as the planner's is. `revision()` counts the writes, so a caller can keep a result computed from the walls, such as a failed search, until it changes. The constructor rejects dimensions that are not positive, a cell size that is not finite and positive, and a size whose extent the planner would cover with fewer whole cells (15 cells of 0.3 cover 4.5, which is 14.99 cells in float); `cell` and `set_cell` throw `std::out_of_range` outside the raster, before anything changes. Kinetra-Lab's Dotio keeps its maze in one.
 
 ## Application policies
 
