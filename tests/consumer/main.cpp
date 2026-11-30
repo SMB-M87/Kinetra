@@ -2,6 +2,7 @@
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/make_way.h>
 #include <kinetra/simulation/navigation.h>
+#include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/passing_coordinator.h>
 #include <kinetra/simulation/random.h>
@@ -92,6 +93,10 @@ int main() {
         return 4;
     if (grid.path({5, 5}, {25, 25}, {1, 1}).empty() || !grid.clear({5, 5}, {25, 25}, {1, 1}))
         return 6;
+    kinetra::OccupancyRaster raster(3, 3, 10);
+    raster.set_cell(1, 1, 1);
+    if (!raster.navigation().blocked(4) || kinetra::grid_cell({25, 15}, 10) != kinetra::GridCell{1, 2})
+        return 28;
     kinetra::Body rectangle;
     rectangle.shape = kinetra::Shape::box;
     const kinetra::PrioritySteering steering{.max_speed = 1,

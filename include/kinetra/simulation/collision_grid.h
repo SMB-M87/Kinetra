@@ -20,6 +20,30 @@ struct CollisionGrid {
     /// World position of the corner of cell (0, 0).
     Vec2 origin{};
 };
+/// A cell of a raster, by row and column from the cell at the raster's origin. Rows count
+/// along +Y from `origin.y`, columns along +X; a cell outside any grid has a negative or too
+/// large row or column.
+struct GridCell {
+    int row{};
+    int column{};
+    bool operator==(const GridCell &) const = default;
+};
+/// The cell of a raster of square cells of `cell_size`, with the corner of cell (0, 0) at
+/// `origin`, that contains `position`: `floor((position - origin) / cell_size)` per axis,
+/// in float, also for a position outside any grid. A position on an edge belongs to the cell
+/// after it. Throws std::invalid_argument for a nonfinite position or origin, a cell size that
+/// is not finite and positive, or a cell beyond the range of int.
+GridCell grid_cell(Vec2 position, float cell_size, Vec2 origin = {});
+/// The center of `cell` in a raster of square cells of `cell_size` with the corner of cell
+/// (0, 0) at `origin`: `origin + (index + 0.5) * cell_size` per axis, in float; the inverse of
+/// grid_cell() for the cell's interior. Throws std::invalid_argument for a nonfinite origin or
+/// a cell size that is not finite and positive.
+Vec2 grid_cell_center(GridCell cell, float cell_size, Vec2 origin = {});
+/// Whether `cell` is one of the `grid.rows` by `grid.columns` cells of `grid`. Reads only the
+/// dimensions.
+constexpr bool contains(const CollisionGrid &grid, GridCell cell) {
+    return cell.row >= 0 && cell.column >= 0 && cell.row < grid.rows && cell.column < grid.columns;
+}
 /// Pushes `body` out of every overlapping solid cell, using engine circle/box contact
 /// response against frictionless fixed boxes, in eight passes. Cells outside the grid
 /// are not solid here. Throws std::invalid_argument for an invalid body or grid.

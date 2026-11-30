@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstddef>
 #include <kinetra/simulation/collision_grid.h>
 #include <limits>
@@ -11,7 +12,35 @@ void validate_grid(const CollisionGrid &grid) {
         !std::isfinite(grid.cell_size) || grid.cell_size <= 0 || !finite(grid.origin))
         throw std::invalid_argument("Collision grid requires positive dimensions and matching occupancy");
 }
+
+/// `value / cell_size` rounded down, as an int; throws past the range of int.
+int floor_index(float value, float cell_size) {
+    const float index = std::floor(value / cell_size);
+    // Both bounds are powers of two, so the float comparison is exact.
+    if (!(index >= -2147483648.0f && index < 2147483648.0f))
+        throw std::invalid_argument("Grid cell lies beyond the range of int");
+    return int(index);
+}
+
+void validate_raster(float cell_size, Vec2 origin) {
+    if (!std::isfinite(cell_size) || cell_size <= 0 || !finite(origin))
+        throw std::invalid_argument("A raster requires a finite origin and a finite positive cell size");
+}
 } // namespace
+
+GridCell grid_cell(Vec2 position, float cell_size, Vec2 origin) {
+    validate_raster(cell_size, origin);
+    if (!finite(position))
+        throw std::invalid_argument("Grid cell of a nonfinite position");
+    return {floor_index(position.y - origin.y, cell_size), floor_index(position.x - origin.x, cell_size)};
+}
+
+Vec2 grid_cell_center(GridCell cell, float cell_size, Vec2 origin) {
+    validate_raster(cell_size, origin);
+    return {origin.x + (float(cell.column) + 0.5f) * cell_size,
+            origin.y + (float(cell.row) + 0.5f) * cell_size};
+}
+
 void collide_grid(Body &body, const CollisionGrid &grid) {
     validate_grid(grid);
     validate(body);

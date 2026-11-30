@@ -1,4 +1,5 @@
-// Contract tests for rectangular navigation, priority steering and predictive passing.
+// Contract tests for rectangular navigation, the occupancy raster, priority steering and predictive passing.
+#include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/steering.h>
 #include <kinetra/simulation/weighted_grid.h>
@@ -1100,4 +1101,61 @@ TEST_CASE("passing guard reaches moving traffic along a short lane") {
         neighbor.velocity = {0, 0.000001f * scale};
         CHECK(guard.inspect(neighbor, false) == PassingObstruction::crossing);
     }
+}
+
+TEST_CASE("an occupancy raster's planner and collision view follow every write") {
+    OccupancyRaster raster(3, 5, 10);
+    CHECK(raster.rows() == 3);
+    CHECK(raster.columns() == 5);
+    CHECK(raster.navigation().width() == 5);
+    CHECK(raster.navigation().height() == 3);
+    CHECK(raster.revision() == 0);
+    CHECK_FALSE(raster.navigation().path({5, 15}, {45, 15}).empty());
+
+    // A wall across the middle column: the planner blocks it, the view reports it solid and
+    // a segment across it stops at its edge.
+    for (int row = 0; row < 3; ++row)
+        raster.set_cell(row, 2, 1);
+    CHECK(raster.revision() == 3);
+    CHECK(raster.cell(1, 2) == 1);
+    CHECK(raster.navigation().blocked(1 * 5 + 2));
+    CHECK(raster.navigation().path({5, 15}, {45, 15}).empty());
+    const auto view = raster.view();
+    CHECK(view.rows == 3);
+    CHECK(view.columns == 5);
+    CHECK(view.cell_size == 10);
+    CHECK(view.origin == Vec2{});
+    CHECK(view.cells[1 * 5 + 2] == 1);
+    const auto hit = segment_grid({5, 15}, {45, 15}, view);
+    REQUIRE(hit);
+    CHECK(*hit == doctest::Approx(15.0 / 40.0));
+
+    // Freeing one cell opens a route through it; any nonzero value is a wall.
+    raster.set_cell(0, 2, 0);
+    CHECK_FALSE(raster.navigation().blocked(2));
+    CHECK_FALSE(raster.navigation().path({5, 15}, {45, 15}).empty());
+    raster.set_cell(0, 2, -7);
+    CHECK(raster.navigation().blocked(2));
+
+    raster.fill(0);
+    CHECK(raster.revision() == 3 + 2 + 15);
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 5; ++column)
+            CHECK_FALSE(raster.navigation().blocked(row * 5 + column));
+}
+
+TEST_CASE("an occupancy raster rejects cells outside it and sizes it cannot plan over") {
+    OccupancyRaster raster(2, 2, 1);
+    CHECK_THROWS_AS(raster.set_cell(2, 0, 1), std::out_of_range);
+    CHECK_THROWS_AS(raster.set_cell(0, -1, 1), std::out_of_range);
+    CHECK_THROWS_AS((void)raster.cell(0, 2), std::out_of_range);
+    // A rejected write changes nothing.
+    CHECK(raster.revision() == 0);
+    CHECK_THROWS_AS(OccupancyRaster(0, 3, 1), std::invalid_argument);
+    CHECK_THROWS_AS(OccupancyRaster(3, 3, 0), std::invalid_argument);
+    CHECK_THROWS_AS(OccupancyRaster(3, 3, std::numeric_limits<float>::infinity()), std::invalid_argument);
+    // 15 cells of 0.3 cover 4.5, and 4.5 / 0.3 is 14.99... in float: a planner over that
+    // extent would drop a column.
+    CHECK_THROWS_AS(OccupancyRaster(1, 15, 0.3f), std::invalid_argument);
+    CHECK_NOTHROW(OccupancyRaster(1, 14, 0.3f));
 }
