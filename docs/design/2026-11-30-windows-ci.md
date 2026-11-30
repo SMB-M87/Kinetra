@@ -51,7 +51,7 @@ Non-goals:
 
 ## Decisions
 
-Settled with the user on 2026-11-30 in two rounds of forms.
+Settled with the user on 2026-11-30 in two rounds of forms, and a third when the first Clang run reported sign conversions.
 
 | Decision | Choice | Why |
 | --- | --- | --- |
@@ -62,6 +62,8 @@ Settled with the user on 2026-11-30 in two rounds of forms.
 | Second toolchain | CLANG64 (Clang, libc++), required, as a second matrix entry (the user chose this over a roadmap item) | Clang is promised but never built; libc++ is a second standard library |
 | Clang in Kinetra-Lab too | Yes, the same matrix | Lab's code would otherwise never be built with Clang |
 | Faults found by the new entries | Fixed in these pull requests, each in its own fix commit | The required jobs must be green at the merge |
+| Sign conversions that Clang's `-Wconversion` reports and GCC's does not (79 lines in the engine, 69 in Lab, measured with Clang 18 locally) | `-Wsign-conversion` joins the shared warning set for both compilers, and every site gets an explicit conversion | Linux and local GCC builds then report what the Clang entry fails on; rejected: fixing them without the GCC flag (Clang-only surprises after a push) and `-Wno-sign-conversion` for Clang (index conversions stay unchecked). Recorded as [ADR 0020](../decisions/0020-windows-supported-with-gcc-and-clang.md) |
+| A pushed `SDL_TEXTINPUT` that crashes inside SDL3 through sdl2-compat on Windows | The input case skips its typed-text check where SDL reports sdl2-compat (patch 50 or later) on Windows, and says so in a `MESSAGE`; Linux's SDL2 keeps the check | Kinetra's text handling is still proven on Linux; the crash is inside SDL3 (backtrace in *Verification*), not in Kinetra, and text typed on Windows arrives as SDL3's own events, which this push does not exercise. The author's choice under the user's "fix in this change" decision |
 
 ## Design
 
@@ -82,18 +84,20 @@ flowchart LR
 
 **Gate.** `checks` adds `windows` to `needs` and requires `needs.windows.result == success` next to `linux`. GitHub reports a matrix job's result as `failure` when any entry failed, and `cancelled` or `skipped` otherwise, so the existing rule, which passes on the docs-only skip only when every build job is `skipped`, carries over.
 
-**Software OpenGL.** MSYS2's Mesa package for each environment is expected to provide an `opengl32.dll` with the Gallium drivers. Windows loads `opengl32.dll` from the executable's directory before `System32`, so the job copies Mesa's into the build directory before the build, where every test executable and Lab application is written (`CMAKE_RUNTIME_OUTPUT_DIRECTORY`), and into the consumer's build directory. The Windows test presets set `GALLIUM_DRIVER=llvmpipe`, so the renderer is the same software rasterizer as on Linux and not Mesa's D3D12 path. SDL uses its Windows video driver; its offscreen driver needs EGL, which Mesa does not provide on Windows. The exact file names in the package are read from the run (`pacman -Ql`), not written from memory ([lesson](../review-lessons.md#ci-and-tooling)).
+**Software OpenGL.** MSYS2's Mesa package for each environment is expected to provide an `opengl32.dll` with the Gallium drivers. Windows loads `opengl32.dll` from the executable's directory before `System32`, so the job copies Mesa's into the build directory before the build, where every test executable and Lab application is written (`CMAKE_RUNTIME_OUTPUT_DIRECTORY`), The consumer opens no window and needs no copy. The `windows-native` test preset sets `GALLIUM_DRIVER=llvmpipe`, so the renderer is the same software rasterizer as on Linux and not Mesa's D3D12 path. SDL uses its Windows video driver; its offscreen driver needs EGL, which Mesa does not provide on Windows. The exact file names in the package are read from the run (`pacman -Ql`), not written from memory ([lesson](../review-lessons.md#ci-and-tooling)).
 
-**Presets.** Kinetra gets `windows-native` (inherits `ci`, binary directory `build-windows-native`) and `windows-headless` (inherits `headless`), each with a workflow; Kinetra-Lab's `windows-native` test preset stops excluding `graphics`. A developer on a Windows desktop runs the same presets against the GPU's driver, because the copy of Mesa's DLL is a CI step.
+**Presets.** Kinetra gets `windows-native` (inherits `ci`, binary directory `build-windows-native`) and `windows-headless` (inherits `ci` with the runtime and graphics tests off, so the headless build also has warnings as errors), each with a workflow; Kinetra-Lab's `windows-native` test preset stops excluding `graphics`. A developer on a Windows desktop runs the same presets against the GPU's driver, because the copy of Mesa's DLL is a CI step.
 
-*Guesses, to be confirmed by the first run:* that the Windows runner gives a window an OpenGL context through Mesa's `opengl32.dll`; that Clang with libc++ builds the engine and Lab without new warnings under `-Werror`.
+*Guesses, checked by the first runs:* that the Windows runner gives a window an OpenGL context through Mesa's `opengl32.dll` (it does: every graphics case passed in the first UCRT64 run, but one that crashed in SDL3); that Clang with libc++ builds the engine and Lab without new warnings under `-Werror` (it did not: see the sign-conversion decision).
+
+**Warning set.** `kinetra_target_warnings()` adds `-Wsign-conversion` for both compilers. Signed-to-unsigned index conversions become explicit: loop counters over fixed arrays become `std::size_t`; files that index vectors by `int` ids throughout (`weighted_grid.cpp`, `navigation.cpp`, Dotio's `grid.cpp`) get a local `slot()` helper, and Demo's maze one accessor. No type of the public API changes.
 
 ## Affected areas
 
 | Repository | Files |
 | --- | --- |
-| Kinetra | `.github/workflows/ci.yml`, `CMakePresets.json`, `AGENTS.md` (*Identity and scope*, *Verification by impact*), `docs/testing.md` (*Full*, *Continuous integration*), `docs/development.md` (requirements and a Windows build section), `docs/roadmap.md`, this document, and fix commits wherever Clang or Windows finds a fault |
-| Kinetra-Lab | `.github/workflows/ci.yml`, `CMakePresets.json` (`windows-native` test preset), `AGENTS.md` (*Verification in Lab*), `docs/windows.md`, `docs/roadmap.md`, the `external/Kinetra` pointer if Kinetra gets fix commits, and fix commits |
+| Kinetra | `.github/workflows/ci.yml`, `CMakePresets.json`, `cmake/KinetraWarnings.cmake`; `src/simulation/` `avoidance.cpp`, `collision_grid.cpp`, `navigation.cpp`, `physics.cpp`, `weighted_grid.cpp`; `tests/` `launcher_tests.cpp`, `presentation_tests.cpp`, `runtime_tests.cpp`, `simulation_tests.cpp`; `AGENTS.md` (*Identity and scope*, *Verification by impact*), `README.md`, `docs/testing.md`, `docs/development.md` (requirements, presets, a Windows section), `docs/conventions.md`, `docs/decisions/` (0020, 0001's status, the index), `src/runtime/README.md` (open point), the `verify` skill, `docs/roadmap.md`, this document |
+| Kinetra-Lab | `.github/workflows/ci.yml`, `CMakePresets.json` (`windows-native`), the `external/Kinetra` pointer; Demo's `scene.cpp`, `scenarios.cpp`, `terrain_tests.cpp`; Dotio's `grid.cpp`, `behavior_benchmark.cpp`, `dotio_tests.cpp`, `presentation_tests.cpp`; i4sim's `simulation_core.cpp`, `simulation_tests.cpp`; `tools/capture/tests/capture_tests.cpp`; `AGENTS.md`, `README.md`, `docs/windows.md`, `tools/verify/impact.md`, `docs/roadmap.md` |
 
 ## Test plan
 
@@ -101,7 +105,7 @@ Verification level: Full in both repositories (CI and CMake change). The pull re
 
 | Goal | Scenario | Check |
 | --- | --- | --- |
-| Windows blocks a merge | A Windows build or test fails | A temporary commit that makes one case fail only on Windows (`#ifdef _WIN32`), pushed and reverted in each repository: the run shows the entries failing and `checks` failing. Before the change, run 46188633210 shows `checks=success` with `windows=failure` |
+| Windows blocks a merge | A Windows build or test fails | A run of each pull request in which a Windows entry fails and `linux` passes shows `checks` failing (the first runs did, with real faults, so no planted failure is needed). Before the change, run 46188633210 shows `checks=success` with `windows=failure` |
 | Windows blocks a merge | Every job passes | The final run: `linux`, both `windows` entries and `checks` green |
 | Docs-only skip still works | A pull request that changes only Markdown | `checks` passes with `linux` and `windows` skipped: the rule reads all build jobs; checked by reading the expression, and by the decision's self-check, which is unchanged |
 | GCC and Clang | Both entries build with warnings as errors | The two entries' build logs: compiler path and version printed, no warning |
@@ -109,7 +113,8 @@ Verification level: Full in both repositories (CI and CMake change). The pull re
 | Headless on Windows | Simulation library without SDL2/OpenGL | `windows-headless` workflow passes in both entries |
 | External consumer on Windows | Public headers and targets in an outside project, with graphics | The consumer builds and its executable exits with 0, in both entries |
 | Graphics with software OpenGL | The graphics suites and Lab's smoke runs | The test step lists the `graphics` cases as passed; the Mesa files named by `pacman -Ql` are in the log |
-| Graphics really use Mesa | A run without the copied DLL | A temporary run without the copy: the graphics cases fail (Windows' own `opengl32.dll` has no 3.3 context), which shows the passing run used Mesa |
+| Graphics really use Mesa | The same graphics executable without the copied DLL | A temporary step runs a graphics case from a directory without Mesa's `opengl32.dll` and expects it to fail (Windows' own has no 3.3 context), which shows the passing run used Mesa |
+| Sign conversions | Both compilers, the whole engine and Lab | Local GCC 13 and Clang 18 builds of Kinetra and Lab with the ci options report no warning; every suite passes in both (Kinetra 479, Lab 541) |
 | Existing Linux behaviour | `linux` jobs unchanged | `linux` green in both repositories with the same steps |
 
 ## Review
