@@ -230,6 +230,7 @@ jobs:
             ${{ matrix.prefix }}-ninja
             ${{ matrix.prefix }}-SDL2
             ${{ matrix.prefix }}-mesa
+            ${{ matrix.prefix }}-gdb
 
       - name: Tool versions and Mesa's OpenGL files
         run: |
@@ -250,6 +251,12 @@ jobs:
 
       - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
         run: cmake --workflow --preset windows-native
+
+      # Temporary diagnosis: a backtrace of the graphics case that crashed.
+      - name: Backtrace of the crashed case (temporary)
+        if: failure()
+        run: |
+          gdb -batch -ex run -ex bt --args build-windows-native/kinetra_engine_runtime_tests.exe -tc="input drawing and resizing reach SDL and OpenGL" -s 2>&1 | tail -80
 
       - name: External consumer
         run: |
