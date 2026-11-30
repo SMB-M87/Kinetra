@@ -40,10 +40,8 @@ void send(SDL_Event event) {
 /// which runs SDL2 programs on SDL3, crashed inside SDL3's SDL_PushEvent on one (CI's Windows
 /// job, 2026-11-30). sdl2-compat reports patch 50 or later; SDL2's own releases end at 2.32.10.
 /// Text typed there arrives as SDL3's own events, which a test cannot push this way.
-bool pushed_text_crashes() {
+bool pushed_text_crashes([[maybe_unused]] const SDL_version &linked) {
 #ifdef _WIN32
-    SDL_version linked{};
-    SDL_GetVersion(&linked);
     return linked.major == 2 && linked.patch >= 50;
 #else
     return false;
@@ -173,7 +171,7 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     // Text events add up within a frame, and the next poll starts empty.
     SDL_version linked{};
     SDL_GetVersion(&linked);
-    if (pushed_text_crashes()) {
+    if (pushed_text_crashes(linked)) {
         MESSAGE("SDL " << int(linked.major) << "." << int(linked.minor) << "." << int(linked.patch)
                        << " (sdl2-compat on Windows): pushed text events skipped");
     } else {
