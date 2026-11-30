@@ -51,7 +51,7 @@ Pick targets and tests for the affected scenarios, including any whose relevant 
 **Full.**
 
 - Locally, the Targeted checks of every changed area, so the push compiles and its tests pass. For runtime, launcher or presentation changes, the graphics cases of that area are optional quick feedback: `ctest --preset graphics -L graphics -R '<regex>'` after building its targets in the `graphics` preset (offscreen SDL, software Mesa).
-- Use pull request CI for the full presets. Ubuntu 24.04 LTS runs format, docs, `headless` and `ci`, including the graphics tests. Kinetra also runs the external consumer check. Lab runs application smoke tests and a native Windows job. Run a full preset locally to reproduce a CI failure.
+- Use pull request CI for the full presets. Ubuntu 24.04 LTS runs format, docs, `headless` and `ci`, including the graphics tests, and Windows runs the builds and tests once with GCC and once with Clang, graphics included. Kinetra also runs the external consumer check on both. Lab runs application smoke tests on both. Run a full preset locally to reproduce a CI failure.
 - After pushing, read the pull request's checks (`gh pr checks <number>`). The change is verified when the checks are green; until then report "pushed, CI pending".
 - When the change alters what a scene shows, take a screenshot with Lab’s capture tool, inspect it and add it to the pull request. Refresh and inspect the captures the media guides name for the change ([media rule](../../../AGENTS.md#repository-documentation)).
 - A change that depends on desktop feel, a real GPU driver or performance also needs the user's playtest, which software rendering cannot replace. Report it as open for the user, who plays it after the merge.

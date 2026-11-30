@@ -9,6 +9,7 @@ How to build Kinetra, which options and presets exist, and how to set up the too
 - [Checks](#checks)
 - [Graphics execution](#graphics-execution)
 - [External consumers](#external-consumers)
+- [Windows](#windows)
 - [Editor and tools](#editor-and-tools)
 - [Open points](#open-points)
 
@@ -18,7 +19,7 @@ How to build Kinetra, which options and presets exist, and how to set up the too
 
 Requirements:
 
-- **Always:** C++20 (GCC or Clang), CMake 3.16 or newer, and a build tool.
+- **Always:** C++20 (GCC or Clang), CMake 3.16 or newer, and a build tool. CI builds with GCC on Linux and with GCC and Clang on Windows ([Windows](#windows)).
 - **Presets:** CMake 3.25 or newer and Ninja; ccache speeds up rebuilds.
 - **Runtime:** SDL2 2.0.18 or newer (on Arch: `sdl2-compat`) and OpenGL development files, plus an OpenGL 3.3 context.
 
@@ -46,7 +47,7 @@ The warning set and test registration live in [cmake/](../cmake/). Kinetra-Lab u
 
 ## Presets
 
-[CMakePresets.json](../CMakePresets.json) bundles the option combinations. Every preset builds in `build-<preset>/`, which is ignored by Git, and exports `compile_commands.json` there for clangd. Every preset except `ci` uses ccache. A workflow preset configures, builds and tests in one command:
+[CMakePresets.json](../CMakePresets.json) bundles the option combinations. Every preset builds in `build-<preset>/`, which is ignored by Git, and exports `compile_commands.json` there for clangd. Every preset except `ci` and the Windows presets, which inherit it, uses ccache. A workflow preset configures, builds and tests in one command:
 
 ```sh
 cmake --workflow --preset dev
@@ -60,6 +61,8 @@ cmake --workflow --preset dev
 | `asan` | Debug | off | AddressSanitizer + UndefinedBehaviorSanitizer | all |
 | `graphics` | Release | on | graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
 | `ci` | Release | on | warnings as errors, graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
+| `windows-native` | Release | on | the `ci` settings in MSYS2; `GALLIUM_DRIVER=llvmpipe` for the tests | all, including `graphics` |
+| `windows-headless` | Release | off | warnings as errors, in MSYS2 | all |
 
 `release` has configure, build and test presets but no workflow preset. Run its steps separately: `cmake --preset release && cmake --build --preset release && ctest --preset release`. For iterative work, rebuild one target with `cmake --build --preset dev --target <target>`.
 
@@ -100,6 +103,25 @@ cmake --build build-consumer
 ```
 
 Kinetra is integrated from source with `add_subdirectory`; no installed CMake package is provided.
+
+## Windows
+
+Kinetra builds natively on Windows in [MSYS2](https://www.msys2.org), in either of two environments; CI runs both ([continuous integration](testing.md#continuous-integration)):
+
+| Shell | Compiler and standard library | Package prefix |
+| --- | --- | --- |
+| MSYS2 UCRT64 | GCC, libstdc++ | `mingw-w64-ucrt-x86_64-` |
+| MSYS2 CLANG64 | Clang, libc++ | `mingw-w64-clang-x86_64-` |
+
+In the chosen shell, install the compiler (`gcc` or `clang`), `cmake`, `ninja` and `SDL2` with that prefix, for example in UCRT64:
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL2
+cmake --workflow --preset windows-headless
+cmake --workflow --preset windows-native
+```
+
+In CLANG64, set `CC=clang CXX=clang++` before the first configure. MSYS2's `SDL2` is `sdl2-compat`, which runs SDL2 programs on SDL3. `windows-native` runs the graphics cases against the desktop's OpenGL driver; on a machine without OpenGL 3.3, copy `opengl32.dll` from the environment's `mesa` package into `build-windows-native/` first, as CI does. Kinetra-Lab's [Windows page](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/windows.md) covers its executables and the cross build from WSL.
 
 ## Editor and tools
 

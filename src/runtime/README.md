@@ -162,5 +162,6 @@ The [external consumer](../../tests/README.md#external-consumer) links the publi
 
 ## Open points
 
+- On Windows, MSYS2's sdl2-compat 2.32.74 crashes inside SDL3 when a test pushes an `SDL_TEXTINPUT` event, so `kinetra_engine_graphics`'s input case skips its typed-text check there and prints the SDL version; Linux CI, on SDL2 itself, runs it. The cause inside sdl2-compat or SDL3 is not known ([design](../../docs/design/2026-11-30-windows-ci.md#open-points)).
 - `kinetra_engine_graphics` under WSL2 needs one run after the wheel fix, to confirm that its old mouse-input failure had the same cause as in CI ([testing, open points](../../docs/testing.md#open-points)).
 - The settings panel's leave button (LAUNCHER, or an application's `configurations` button) stays visible when an application runs without a launcher, where it ends the program, unless the session serves the request itself.
