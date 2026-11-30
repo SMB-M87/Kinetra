@@ -295,7 +295,8 @@ TEST_CASE("a reset frame limiter starts over") {
 TEST_CASE("the frame limiter rejects invalid intervals and times") {
     CHECK_THROWS_AS(kinetra::FrameLimiter(0), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::FrameLimiter(-1), std::invalid_argument);
-    CHECK_THROWS_AS(kinetra::FrameLimiter(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(kinetra::FrameLimiter(std::numeric_limits<double>::infinity())),
+                    std::invalid_argument);
     kinetra::FrameLimiter limiter(0.010);
     CHECK_THROWS_AS(limiter.next(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
 }

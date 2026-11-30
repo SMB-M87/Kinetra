@@ -1080,7 +1080,8 @@ TEST_CASE("following a rate keeps the accumulated time, and setting one starts f
     CHECK_MESSAGE(run.interpolation() == 0, "setting the rate in effect also starts from the last tick");
     CHECK_THROWS_AS(run.follow_rate(0), std::invalid_argument);
     CHECK_THROWS_AS(run.rate(-1), std::invalid_argument);
-    CHECK_THROWS_AS(RunClock(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(RunClock(std::numeric_limits<double>::quiet_NaN())),
+                    std::invalid_argument);
     CHECK(run.rate() == 200);
 }
 
@@ -1219,7 +1220,8 @@ TEST_CASE("a new tick rate starts from the last tick") {
 
 TEST_CASE("invalid tick rates and times are rejected") {
     CHECK_THROWS_AS(TickClock(0), std::invalid_argument);
-    CHECK_THROWS_AS(TickClock(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(TickClock(std::numeric_limits<double>::infinity())),
+                    std::invalid_argument);
     TickClock clock(60);
     CHECK_THROWS_AS(clock.rate(-1), std::invalid_argument);
     CHECK(clock.rate() == 60);
