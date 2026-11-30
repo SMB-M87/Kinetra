@@ -111,10 +111,24 @@ inline float exp(float x) {
     return static_cast<float>(std::exp(static_cast<double>(x)));
 }
 
+/// A rotation by one angle, kept as its cosine and sine, so that several vectors turn by
+/// that angle with one pair of calls: `rotated(v, Rotation{angle})` is `rotated(v, angle)`,
+/// bit for bit. Positive angles rotate counterclockwise.
+struct Rotation {
+    /// Cosine and sine of the angle, from kinetra::cos() and kinetra::sin().
+    float cosine, sine;
+    /// The rotation by `angle` radians. A zero angle is its own sine and has cosine one, so
+    /// a body that is not turned costs no call, and rotated() gives the same bits as with one.
+    explicit Rotation(float angle)
+        : cosine(angle != 0 ? kinetra::cos(angle) : 1), sine(angle != 0 ? kinetra::sin(angle) : angle) {}
+};
+/// `v` turned by `rotation`.
+inline Vec2 rotated(Vec2 v, Rotation rotation) {
+    return {rotation.cosine * v.x - rotation.sine * v.y, rotation.sine * v.x + rotation.cosine * v.y};
+}
 /// `v` rotated by `angle` radians; positive angles rotate counterclockwise.
 inline Vec2 rotated(Vec2 v, float angle) {
-    const float c = kinetra::cos(angle), s = kinetra::sin(angle);
-    return {c * v.x - s * v.y, s * v.x + c * v.y};
+    return rotated(v, Rotation{angle});
 }
 
 /// Moves `position` by `move` without losing what the sum's rounding drops: the dropped part

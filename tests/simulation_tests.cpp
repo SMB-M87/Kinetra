@@ -327,6 +327,30 @@ TEST_CASE("rotated turns a vector with the correctly rounded sine and cosine") {
     CHECK(quarter.y == 2.f);
 }
 
+// A zero angle takes no call in Rotation; the C library's cosine and sine of it, taken here at
+// run time, must give the same bits, the sign of a zero included.
+TEST_CASE("a kept rotation turns vectors as the sine and cosine of its angle do, bit for bit") {
+    for (const float angle : {0.f, -0.f, 0x1.00d5b8p-1f, -2.5f, 7.f}) {
+        CAPTURE(angle);
+        const float c = kinetra::cos(at_run_time(angle)), s = kinetra::sin(at_run_time(angle));
+        const Rotation turn{angle};
+        CHECK(turn.cosine == c);
+        CHECK(turn.sine == s);
+        CHECK(std::signbit(turn.sine) == std::signbit(s));
+        for (const Vec2 v : {Vec2{1, 0}, Vec2{-0.f, 3}, Vec2{0.25f, -7.5f}}) {
+            CAPTURE(v.x);
+            CAPTURE(v.y);
+            const Vec2 expected{c * v.x - s * v.y, s * v.x + c * v.y};
+            for (const Vec2 turned : {rotated(v, turn), rotated(v, angle)}) {
+                CHECK(turned.x == expected.x);
+                CHECK(turned.y == expected.y);
+                CHECK(std::signbit(turned.x) == std::signbit(expected.x));
+                CHECK(std::signbit(turned.y) == std::signbit(expected.y));
+            }
+        }
+    }
+}
+
 // The moves are those of an approach that slows near its goal: under half the spacing of a
 // float at the position, so each one alone rounds away. They pass through at_run_time() so
 // that the compiler cannot add them up beforehand. The second scale moves every value to
