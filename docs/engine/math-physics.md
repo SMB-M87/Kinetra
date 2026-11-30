@@ -15,8 +15,8 @@ Headless mechanisms use world units, seconds and radians. Positive rotation is c
 
 | API | Contract |
 | --- | --- |
-| [math.h](../../include/kinetra/simulation/math.h) | Vec2 arithmetic and exact equality, dot/cross, normalization, rotation by an angle or by a kept `Rotation` (one sine and cosine for several vectors), signed angle, `sin`, `cos`, `exp`, `atan2` and `asin` that round the same on every C library, the lead angle with which a projectile meets a moving target (`lead_angle`), `advance`, which moves a position and keeps what the float sum drops for the next move, interpolation, distances, bounds and shape values |
-| [physics.h](../../include/kinetra/simulation/physics.h) | Body state, contacts, integration, impulses and World |
+| [math.h](../../include/kinetra/simulation/math.h) | Vec2 arithmetic and exact equality, dot/cross, normalization, rotation by an angle or by a kept `Rotation` (one sine and cosine for several vectors), signed angle, `sin`, `cos`, `exp`, `atan2` and `asin` that round the same on every C library, the lead angle with which a projectile meets a moving target (`lead_angle`), `advance`, which moves a position and keeps what the float sum drops for the next move, an angle wrapped to [-pi, pi] by whole turns (`wrapped_angle`), the unit vector of an angle (`unit_vector`), the Y mirror between a Y-down space and the world (`flip_y`), interpolation, distances, the length of a polyline or a closed loop (`polyline_length`, `loop_length`), bounds with their center, half extents and a margin (`Aabb::center`, `half_extents`, `expanded`) and shape values |
+| [physics.h](../../include/kinetra/simulation/physics.h) | Body state, contacts, integration, impulses and World; a shape's envelope (`local_extents`, `bounding_radius`) and its largest centered inner circle (`inner_radius`) |
 | [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | Rebuildable AABB index; sorted unique overlapping input indices |
 | [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | Row-major occupancy collision and first blocked segment fraction; `grid_cell`, `grid_cell_center` and `contains` for the cell of a position and back |
 | [camera.h](../../include/kinetra/view/camera.h) | Logical screen pixels Y-down ↔ world Y-up; validates finite positive viewport/zoom |
@@ -29,7 +29,7 @@ Headless mechanisms use world units, seconds and radians. Positive rotation is c
 | controlled | Yes | Yes | No |
 | dynamic | Yes | Yes | Yes |
 
-Body dimensions and mass must be finite and positive. `Shape::polygon` uses 3–32 strictly convex counterclockwise `Body::vertices` in local coordinates, centered at the area centroid. Edges shorter than 0.0001 world units, collinear vertices and concave/self-intersecting outlines are rejected. `radius` applies to circles and `half_extents` to boxes. `regular_polygon(sides, radius)` creates centered geometry. `local_extents` and `bounding_radius` provide conservative envelopes for all shapes. Polygon inertia integrates the uniform-density area about the local origin; contacts use SAT and a clipped representative point. Concave/compound bodies are not implemented. Acceleration persists until the caller changes it. `World::add` returns an index stable until `clear`; the engine has no body-removal API.
+Body dimensions and mass must be finite and positive. `Shape::polygon` uses 3–32 strictly convex counterclockwise `Body::vertices` in local coordinates, centered at the area centroid. Edges shorter than 0.0001 world units, collinear vertices and concave/self-intersecting outlines are rejected. `radius` applies to circles and `half_extents` to boxes. `regular_polygon(sides, radius)` creates centered geometry. `local_extents` and `bounding_radius` provide conservative envelopes for all shapes; `inner_radius` is the radius of the largest circle around the center inside the shape, which bounds the resting tolerance of `World::step`. Polygon inertia integrates the uniform-density area about the local origin; contacts use SAT and a clipped representative point. Concave/compound bodies are not implemented. Acceleration persists until the caller changes it. `World::add` returns an index stable until `clear`; the engine has no body-removal API.
 
 ## Physics update flow
 
@@ -68,7 +68,7 @@ flowchart TD
 - Navigation sweeps a circular envelope against circles and oriented boxes; polygon obstacles use conservative oriented local bounding boxes. Steering uses conservative expanded bounds for local prediction.
 - Callers select which bodies enter their queries; no general collision-layer/mask API is implemented.
 
-Application-specific math adapters and pixel/world coordinate conversions remain consumer-owned.
+Application-specific math adapters and the scale between an application's pixels or millimeters and world units remain consumer-owned; the mirror between a Y-down space and the world is `flip_y`. A function the applications would otherwise each write, such as a wrapped angle, a polyline's length or a box's center, lives here, and an application calls it with the same bits it computed by hand ([design](../design/2026-11-30-math-sweep.md)).
 
 ## Limits and verification
 

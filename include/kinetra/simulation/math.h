@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -178,6 +180,26 @@ inline float distance_to_segment(Vec2 p, Vec2 a, Vec2 b) {
 inline float signed_angle(Vec2 a, Vec2 b) {
     return kinetra::atan2(cross(a, b), dot(a, b));
 }
+/// `point` mirrored in the X axis: Y negated, X unchanged. Converts between a space with Y
+/// down, such as a blueprint's or a screen's, and the world's Y up, in either direction, since
+/// the mirror is its own inverse. Scaling between the two spaces stays the caller's.
+constexpr Vec2 flip_y(Vec2 point) {
+    return {point.x, -point.y};
+}
+/// `angle` in radians brought into [-pi, pi] by whole turns, as `std::remainder(angle, 2 *
+/// pi)` with pi as a float: exact, with no rounding of its own, so an angle that keeps turning
+/// stays as precise as a fresh one. An odd multiple of pi may come out as either end of the
+/// range. Nonfinite input gives NaN.
+inline float wrapped_angle(float angle) {
+    return std::remainder(angle, 2 * std::numbers::pi_v<float>);
+}
+/// The unit vector at `angle` radians counterclockwise from +X: {cos(angle), sin(angle)}, from
+/// this header's cos() and sin(), so it rounds the same on every C library. Nonfinite input
+/// gives NaN components.
+inline Vec2 unit_vector(float angle) {
+    return {kinetra::cos(angle), kinetra::sin(angle)};
+}
+
 /// Linear interpolation: `a` at `t` = 0, `b` at `t` = 1. `t` is not clamped.
 inline Vec2 lerp(Vec2 a, Vec2 b, float t) {
     return a + (b - a) * t;
@@ -185,9 +207,7 @@ inline Vec2 lerp(Vec2 a, Vec2 b, float t) {
 /// Angle in radians between `a` (`t` = 0) and `b` (`t` = 1) along the shorter way around,
 /// so 3.1 to -3.1 passes through pi rather than zero. The result is not wrapped to [-pi, pi].
 inline float lerp_angle(float a, float b, float t) {
-    constexpr float pi = 3.14159265358979f;
-    const float difference = std::remainder(b - a, 2 * pi);
-    return a + difference * t;
+    return a + wrapped_angle(b - a) * t;
 }
 /// Line segment from `start` to `end`.
 struct Segment {
@@ -206,7 +226,40 @@ struct Aabb {
     bool overlaps(Aabb b) const {
         return min.x <= b.max.x && max.x >= b.min.x && min.y <= b.max.y && max.y >= b.min.y;
     }
+    /// Midpoint of the box, `(min + max) / 2`.
+    constexpr Vec2 center() const { return (min + max) / 2; }
+    /// Half the box's width and height, `(max - min) / 2`: a box Body over this box has these
+    /// `half_extents` at center().
+    constexpr Vec2 half_extents() const { return (max - min) / 2; }
+    /// The box moved out by `margin` on each side: `{min - margin, max + margin}`. A negative
+    /// component shrinks the box on that axis, with the same bits as adding its magnitude to
+    /// `min` and subtracting it from `max`; shrinking past the center leaves an invalid box.
+    constexpr Aabb expanded(Vec2 margin) const { return {min - margin, max + margin}; }
 };
+
+/// Length of the polyline through `points`: the sum of the distances between neighbors, in
+/// order. Zero for fewer than two points.
+inline float polyline_length(std::span<const Vec2> points) {
+    float length = 0;
+    for (std::size_t i = 1; i < points.size(); ++i)
+        length += distance(points[i - 1], points[i]);
+    return length;
+}
+/// Length of the polyline from `start` through `points`, as polyline_within() reads a route:
+/// the distance from `start` to the first point, then between neighbors. Zero for no points.
+inline float polyline_length(Vec2 start, std::span<const Vec2> points) {
+    float length = 0;
+    for (const auto point : points) {
+        length += distance(start, point);
+        start = point;
+    }
+    return length;
+}
+/// Length of the closed polyline through `points`: polyline_length() plus the leg from the
+/// last point back to the first, added last. Zero for fewer than two points.
+inline float loop_length(std::span<const Vec2> points) {
+    return points.size() < 2 ? 0.f : polyline_length(points) + distance(points.back(), points.front());
+}
 
 /// The part of the polyline from `start` through `points` that stays within `radius` of
 /// `start`: `start`, then every point while the polyline is still inside, then the place

@@ -62,6 +62,13 @@ Vec2 local_extents(const Body &body);
 /// Radius of a circle around the center that encloses the whole shape.
 /// Does not validate the body.
 float bounding_radius(const Body &body);
+/// Radius of the largest circle around the center that stays inside the shape: the radius of
+/// a circle, the smaller half extent of a box, and for a polygon its least distance from the
+/// local origin to an edge's line, `cross(a, b) / length(b - a)` over each edge from `a` to
+/// `b`, which for the convex counterclockwise outline that validate() accepts is the distance
+/// to the nearest edge. World::step bounds its resting tolerance with it. Does not validate the
+/// body; a polygon without vertices gives the largest float.
+float inner_radius(const Body &body);
 /// Regular centered convex polygon with 3..32 vertices on a circle of `radius` world units.
 /// Throws std::invalid_argument for other side counts, a radius below 0.0001 or degenerate
 /// geometry. The other Body fields keep their defaults.

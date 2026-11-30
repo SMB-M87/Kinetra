@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -17,6 +18,7 @@
 #include <limits>
 #include <numbers>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -454,6 +456,154 @@ TEST_CASE("vectors are equal exactly when both components compare equal") {
     const Vec2 not_a_number{std::nanf(""), 0};
     CHECK(not_a_number != not_a_number);
     CHECK_FALSE(not_a_number == not_a_number);
+}
+
+// The applications wrapped angles with std::remainder and the literals 6.283185307f and
+// 6.28318530718f before wrapped_angle() existed; both are the float of 2 pi, so their recorded
+// runs keep their bits.
+TEST_CASE("a wrapped angle lies in [-pi, pi] and differs from the angle by whole turns exactly") {
+    constexpr float pi = std::numbers::pi_v<float>;
+    static_assert(2 * pi == 6.283185307f && 2 * pi == 6.28318530718f);
+    CHECK(wrapped_angle(at_run_time(0.5f)) == 0.5f);
+    CHECK(wrapped_angle(at_run_time(-3)) == -3.f);
+    // Past pi an angle comes back from the other end, which a plain fmod would not do.
+    CHECK(wrapped_angle(at_run_time(4)) == doctest::Approx(4 - 2 * pi));
+    CHECK(wrapped_angle(at_run_time(-4)) == doctest::Approx(2 * pi - 4));
+    for (const float angle : {1000.f, -1000.f, 12.5f, -0.001f, 6.3f, 123456.7f}) {
+        CAPTURE(angle);
+        const float wrapped = wrapped_angle(at_run_time(angle));
+        CHECK(std::abs(wrapped) <= pi);
+        // Exact: the angle less a whole number of float turns, with no rounding of its own.
+        const double turns = std::round((double(angle) - double(wrapped)) / double(2 * pi));
+        CHECK(double(wrapped) == double(angle) - turns * double(2 * pi));
+        CHECK(wrapped == std::remainder(angle, 6.283185307f));
+    }
+    CHECK(std::isnan(wrapped_angle(at_run_time(std::numeric_limits<float>::infinity()))));
+}
+
+TEST_CASE("the unit vector of an angle is its cosine and sine, bit for bit") {
+    constexpr float pi = std::numbers::pi_v<float>;
+    for (const float angle : {0.f, 0.3f, pi / 2, -2.5f, 100.f}) {
+        CAPTURE(angle);
+        const Vec2 unit = unit_vector(at_run_time(angle));
+        CHECK(unit == Vec2{kinetra::cos(angle), kinetra::sin(angle)});
+        CHECK(length(unit) == doctest::Approx(1.f));
+    }
+    // A quarter turn counterclockwise from +X points up.
+    CHECK(unit_vector(at_run_time(pi / 2)).y == 1.f);
+    CHECK(std::abs(unit_vector(at_run_time(pi / 2)).x) < 1e-6f);
+}
+
+TEST_CASE("flip_y mirrors a point in the X axis and undoes itself") {
+    static_assert(flip_y({3, -4}) == Vec2{3, 4});
+    const Vec2 point{at_run_time(1250.5f), at_run_time(-0.25f)};
+    CHECK(flip_y(point) == Vec2{1250.5f, 0.25f});
+    CHECK(flip_y(flip_y(point)) == point);
+}
+
+// Under translation and at another scale of world units: the helpers are exact halvings,
+// sums and differences, so the expected values hold exactly for powers of two.
+TEST_CASE("a box gives its center, half extents and a box moved out or in by a margin") {
+    static_assert(Aabb{{-2, 1}, {4, 5}}.center() == Vec2{1, 3});
+    for (const float scale : {1.f, 1024.f})
+        for (const Vec2 offset : {Vec2{}, Vec2{-4096, 8192}}) {
+            CAPTURE(scale);
+            CAPTURE(offset.x);
+            const Aabb box{Vec2{-2, 1} * scale + offset, Vec2{4, 5} * scale + offset};
+            CHECK(box.center() == Vec2{1, 3} * scale + offset);
+            CHECK(box.half_extents() == Vec2{3, 2} * scale);
+            const Vec2 margin{1 * scale, 0.5f * scale};
+            const Aabb grown = box.expanded(margin);
+            CHECK(grown.min == box.min - margin);
+            CHECK(grown.max == box.max + margin);
+            CHECK(grown.half_extents() == box.half_extents() + margin);
+            CHECK(grown.center() == box.center());
+            const Aabb shrunk = box.expanded(-margin);
+            CHECK(shrunk.half_extents() == box.half_extents() - margin);
+            CHECK(shrunk.center() == box.center());
+        }
+    // A negative margin gives the bits of adding its magnitude to `min` and taking it from
+    // `max`, as i4sim's exit pockets did, also where the sum rounds.
+    const Vec2 depth{at_run_time(0.01f), at_run_time(0.01f)};
+    const Aabb pocket{{at_run_time(4321.7f), at_run_time(-17.3f)}, {at_run_time(4400.1f), at_run_time(9.9f)}};
+    const Aabb inner = pocket.expanded(-depth);
+    CHECK(inner.min == pocket.min + depth);
+    CHECK(inner.max == pocket.max - depth);
+    // A box Body over the box covers exactly that box.
+    Body body;
+    body.shape = Shape::box;
+    body.position = pocket.center();
+    body.half_extents = pocket.half_extents();
+    CHECK(bounds(body).min.x == doctest::Approx(pocket.min.x));
+    CHECK(bounds(body).max.y == doctest::Approx(pocket.max.y));
+}
+
+TEST_CASE("a polyline's or a loop's length adds the distances between neighbors in order") {
+    for (const float scale : {1.f, 1024.f})
+        for (const Vec2 offset : {Vec2{}, Vec2{-4096, 8192}}) {
+            CAPTURE(scale);
+            CAPTURE(offset.x);
+            const std::vector<Vec2> points{Vec2{0, 0} * scale + offset, Vec2{3, 4} * scale + offset,
+                                           Vec2{3, 10} * scale + offset, Vec2{0, 6} * scale + offset};
+            CHECK(polyline_length(points) == 16 * scale);
+            // From a start: the leg to the first point counts as well.
+            CHECK(polyline_length(points[0], std::span{points}.subspan(1)) == 16 * scale);
+            CHECK(polyline_length(Vec2{-3, -4} * scale + offset, points) == 21 * scale);
+        }
+    CHECK(loop_length(std::vector<Vec2>{{0, 0}, {3, 4}, {3, 10}, {0, 6}}) == 22);
+    CHECK(polyline_length(std::vector<Vec2>{}) == 0);
+    CHECK(loop_length(std::vector<Vec2>{}) == 0);
+    CHECK(loop_length(std::vector<Vec2>{{5, 5}}) == 0);
+    CHECK(polyline_length(std::vector<Vec2>{{5, 5}}) == 0);
+    CHECK(polyline_length({5, 5}, {}) == 0);
+    // Where the sum rounds, it keeps the order of the legs: the same bits as the loops of the
+    // applications that it replaces.
+    const std::vector<Vec2> route{
+        {at_run_time(0.1f), 0.7f}, {1.3f, at_run_time(-2.9f)}, {7.7f, 3.3f}, {0.2f, 0.1f}};
+    float by_hand = 0;
+    Vec2 from{at_run_time(-0.3f), 0.4f};
+    const Vec2 start = from;
+    for (const auto point : route) {
+        by_hand += length(from - point);
+        from = point;
+    }
+    CHECK(polyline_length(start, route) == by_hand);
+    // A loop on which the closing leg added first gives another float than added last.
+    const std::vector<Vec2> loop{
+        {at_run_time(-5.1f), -1.4f}, {-8.5f, at_run_time(-5)}, {-1.1f, -0.1f}, {-4.8f, -4.8f}};
+    float loop_by_hand = 0;
+    for (std::size_t i = 0; i < loop.size(); ++i)
+        loop_by_hand += length(loop[(i + 1) % loop.size()] - loop[i]);
+    CHECK(loop_length(loop) == loop_by_hand);
+}
+
+TEST_CASE("the inner radius of a body is the largest centered circle inside its shape") {
+    Body circle;
+    circle.radius = 0.75f;
+    CHECK(inner_radius(circle) == 0.75f);
+    Body box;
+    box.shape = Shape::box;
+    box.half_extents = {2, 0.5f};
+    CHECK(inner_radius(box) == 0.5f);
+    box.half_extents = {0.25f, 3};
+    CHECK(inner_radius(box) == 0.25f);
+    // The nearest edge decides, not the first or the last.
+    for (const float scale : {1.f, 1024.f}) {
+        CAPTURE(scale);
+        Body polygon;
+        polygon.shape = Shape::polygon;
+        polygon.vertices = {Vec2{-3, -1} * scale, Vec2{3, -1} * scale, Vec2{3, 2} * scale,
+                            Vec2{-3, 2} * scale};
+        CHECK(inner_radius(polygon) == doctest::Approx(1 * scale));
+        std::rotate(polygon.vertices.begin(), polygon.vertices.begin() + 1, polygon.vertices.end());
+        CHECK(inner_radius(polygon) == doctest::Approx(1 * scale));
+        // The body's place in the world does not move its local shape.
+        polygon.position = Vec2{-4096, 8192};
+        polygon.angle = 1;
+        CHECK(inner_radius(polygon) == doctest::Approx(1 * scale));
+    }
+    const Body hexagon = regular_polygon(6, 2);
+    CHECK(inner_radius(hexagon) == doctest::Approx(2 * std::cos(std::numbers::pi_v<float> / 6)));
 }
 
 TEST_CASE("touching circles collide with zero penetration along the center line") {
