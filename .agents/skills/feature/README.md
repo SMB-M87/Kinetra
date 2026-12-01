@@ -32,4 +32,4 @@ Use `roadmap` to save an idea for later. For an existing branch that only needs 
 
 ## Related skills
 
-[Roadmap](../roadmap/README.md) keeps the issues that supply agreed work. [Grilling](../grilling/README.md) settles open choices and [adr](../adr/README.md) records lasting decisions. [Verify](../verify/README.md) checks the diff. [pr-review](../pr-review/README.md) provides an independent review on request, and [pr-feedback](../pr-feedback/README.md) handles feedback already posted on GitHub.
+[Roadmap](../roadmap/README.md) keeps the issues that supply agreed work. [Grilling](../grilling/README.md) settles open choices; the plan in the pull request records them. [Verify](../verify/README.md) checks the diff. [pr-review](../pr-review/README.md) provides an independent review on request, and [pr-feedback](../pr-feedback/README.md) handles feedback already posted on GitHub.

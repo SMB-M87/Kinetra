@@ -26,7 +26,7 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 | Why is this line or algorithm written this way? | *Why*-comment in the `.cpp` |
 | How do modules depend on each other; who owns what? | `docs/architecture.md` |
 | What is the contract of an engine subsystem? | `docs/engine/*.md` |
-| Why was a boundary chosen? | ADR in `docs/decisions/` |
+| Why was a boundary chosen? | The *Decisions* of the pull request that chose it, a design document in the wiki after the merge; the ADRs written until 2026-12 are design documents there too ([index](wiki/2026-12-01-decision-index.md)). A rule that keeps holding is also written into the architecture, the conventions or a contract page |
 | What changed in a pull request, and why? | Its description, with a plan for a design choice ([template](workflow.md#the-pull-request-description)); after the merge, its page under *Design documents* in the wiki |
 | What still has to be done, and which ideas are waiting? | The repository's GitHub issues, by label `now`, `next`, `later` or `idea` (`roadmap` skill) |
 | Which skill fits my situation, and what will it do? | The skill's `README.md` ([template](#skill-readme-template)); all skills in the [skills overview](../.agents/skills/README.md) |
@@ -57,11 +57,11 @@ flowchart LR
 
 | Kind of page | In the repository | In the wiki |
 | --- | --- | --- |
-| Current: guides, module READMEs, decisions, skills, agent guide | Where the table above puts it | A copy, rewritten after every merge to `main` ([publisher](../tools/README.md#wiki_publishpy)) |
-| Design documents: the description of each merged pull request, and the design documents written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](../tools/README.md#wiki_designpy)) |
+| Current: guides, module READMEs, skills, agent guide | Where the table above puts it | A copy, rewritten after every merge to `main` ([publisher](../tools/README.md#wiki_publishpy)) |
+| Design documents: the description of each merged pull request, and the design documents and ADRs written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](../tools/README.md#wiki_designpy)) |
 | Other history, such as review lessons and measurement logs | `docs/wiki/<Page>.md` until the merge | The only copy, in `history/` ([mover](../tools/README.md#wiki_historypy)) |
 
-- **Sidebar.** Sections *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Decisions*, *Design documents* and *History* are folded. GitHub's own *Pages* list cannot be hidden; use the sidebar.
+- **Sidebar.** Sections *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Design documents* and *History* are folded. GitHub's own *Pages* list cannot be hidden; use the sidebar.
 - **Page names** come from the path ([rule](../tools/README.md#wiki_publishpy)). A new page needs a `# ` title, and its path must give a free name; `check_docs.py` fails otherwise.
 - **Links.** Write relative links between files as always: the publisher turns them into links between pages, also into the other repository's wiki. Links to code and images point at `main` on GitHub.
 

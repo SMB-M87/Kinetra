@@ -46,7 +46,7 @@ Refactoring without tests is guessing. Per area:
 
 Check before renaming or moving anything:
 
-- Public `include/kinetra/` headers and `Kinetra::` targets: Lab and the external consumer depend on them. A change there is not a pure refactor; it needs a design decision and possibly an ADR.
+- Public `include/kinetra/` headers and `Kinetra::` targets: Lab and the external consumer depend on them. A change there is not a pure refactor; it needs a design decision in the pull request's plan.
 - File formats: i4sim JSON blueprints and their fields.
 - Units, timing (fixed ticks) and seeded determinism.
 - CLI arguments and launcher behavior documented in READMEs.
