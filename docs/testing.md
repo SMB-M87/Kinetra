@@ -159,6 +159,7 @@ Lab keeps its own mapping in its [AGENTS.md](https://github.com/SMB-M87/Kinetra-
 | `clang-format --dry-run --Werror` on first-party sources | `linux` | A file is not formatted |
 | `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken |
 | `python3 tools/make_icon.py --check` | `linux` | An icon file does not match its generator |
+| `python3 -B -m unittest discover -s tools/tests` | `linux` | A test of the Python tools fails, such as [wiki_history.py](../tools/README.md#wiki_historypy)'s |
 | `cmake --workflow --preset headless` | `linux` | The simulation library or its tests need SDL2/OpenGL, or a headless test fails |
 | `cmake --workflow --preset ci` | `linux` | A compiler warning, build failure or test failure, including the offscreen graphics cases |
 | External consumer with `CONSUMER_GRAPHICS=ON` | `linux`, `windows` | The public headers or targets no longer work for an outside project |
@@ -174,6 +175,8 @@ The required status `CI / checks` passes after the Linux job and both Windows en
 Every job of `ci.yml` has a time limit (`timeout-minutes`), and so does each install step: 15 minutes for the apt install and for MSYS2's install, 5 for the formatter install, 45 for a `linux` run and for each `windows` entry, 10 for `changes` and `checks`, well above their usual duration; the Ubuntu step's 15 minutes also hold the mirror's 90 seconds and the fallback's install. A stalled download or a hung test then fails the run within minutes instead of after GitHub's default of six hours; re-run the job once the cause has passed. Inside the Ubuntu install step, the mirror's index update and package downloads (`apt-get install --download-only`, which runs no dpkg) have 90 seconds of the 15 minutes (`timeout`), where they took about ten seconds in the runs [measured](design/2026-11-26-ci-image-measurement.md#problem) on 2026-11-26, so a mirror that does not answer, or stalls a download, leaves the fallback time to install; the install from the downloaded packages gets no `timeout`, because a killed `apt-get install` can leave dpkg half-configured. Kinetra-Lab's [ci.yml](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.github/workflows/ci.yml) and [release.yml](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.github/workflows/release.yml) set limits for their own jobs and install steps.
 
 The [Lab pointer workflow](../.github/workflows/lab-pointer.yml) synchronizes Kinetra-Lab after each merge to `main`, with an hourly catch-up. It opens a pointer-only Lab pull request and turns on auto-merge. Pull requests that change the workflow run a dry run. [Pointer tool](../tools/README.md#lab_pointersh)
+
+The [wiki-history workflow](../.github/workflows/wiki-history.yml) moves finished design documents and the `docs/wiki/` outbox to the repository's wiki after each merge to `main`, also hourly, and opens a pull request with auto-merge that removes them and relinks. Pull requests that change it run a dry run. [Wiki tool](../tools/README.md#wiki_historypy)
 
 ## Reporting
 
