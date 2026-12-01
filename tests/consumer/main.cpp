@@ -1,5 +1,7 @@
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/clock.h>
+#include <kinetra/simulation/contacts.h>
+#include <kinetra/simulation/events.h>
 #include <kinetra/simulation/make_way.h>
 #include <kinetra/simulation/navigation.h>
 #include <kinetra/simulation/occupancy_raster.h>
@@ -9,6 +11,7 @@
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/stall_detector.h>
+#include <kinetra/simulation/state_machine.h>
 #include <kinetra/simulation/steering.h>
 #include <kinetra/simulation/traffic.h>
 #include <kinetra/simulation/weighted_grid.h>
@@ -36,6 +39,16 @@ namespace {
 /// A system of the pipeline check: counts the ticks it runs in.
 struct CountTick {
     void run(int &ticks) { ++ticks; }
+};
+
+/// States of the state machine check: Searching keeps the searches it made beyond a visit.
+struct Resting {};
+struct Searching {
+    struct Memory {
+        int searches{};
+    };
+    Memory memory;
+    void on_enter(int &entries) { ++entries; }
 };
 } // namespace
 
@@ -69,6 +82,24 @@ int main() {
         pipeline.run(ticks);
     if (ticks != 2)
         return 29;
+    // The state machine is header-only; a state's memory outlives its visit.
+    kinetra::StateMachine<Resting, Searching> machine;
+    int entries = 0;
+    machine.change<Searching>(entries).memory.searches = 3;
+    machine.change<Resting>(entries);
+    if (machine.change<Searching>(entries).memory.searches != 3 || entries != 2)
+        return 30;
+    // Events and contacts: a contact starts once and its start is logged.
+    kinetra::ContactTracker contacts;
+    kinetra::EventLog<kinetra::ContactPair> started;
+    const kinetra::ContactPair touching{1, 0};
+    for (int tick = 0; tick < 2; ++tick) {
+        contacts.update({&touching, 1});
+        for (const auto &pair : contacts.started())
+            started.add(pair);
+    }
+    if (started.size() != 1 || started.events()[0] != kinetra::ContactPair{0, 1})
+        return 31;
     // The view helpers of a session's frame are header-only and need no window.
     kinetra::ZoomControl zoom;
     kinetra::ModalPause pause;
