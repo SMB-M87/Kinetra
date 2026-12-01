@@ -117,6 +117,7 @@ git clone -q --depth 1 "$server/$kinetra_repo.wiki.git" "$work/wiki"
 git clone -q --depth 1 "$server/$lab_repo.wiki.git" "$work/lab-wiki"
 python3 "$(dirname "$0")/wiki_history.py" relink --root "$work/lab" --repo "$lab_repo" \
     --wiki "$kinetra_repo=$work/wiki" --wiki "$lab_repo=$work/lab-wiki" > /dev/null
+bash "$(dirname "$0")/format_changes.sh" "$work/lab"
 relinked=$(git -C "$work/lab" diff --name-only)
 if [[ -n $relinked ]]; then
     plan="$plan, with links to the wikis in $(wc -l <<< "$relinked") files"
