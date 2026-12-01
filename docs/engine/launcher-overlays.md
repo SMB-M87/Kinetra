@@ -17,7 +17,7 @@ Contracts of the optional application shell: sessions and their requests, the la
 
 ## Sessions and requests
 
-A [Session](../../include/kinetra/runtime/session.h) is the application behind a window: `advance`, `render` and `title`. After every advance the host reads `request()` ([ADR 0014](../wiki/2026-11-18-decision-0014-session-navigation-requests.md)):
+A [Session](../../include/kinetra/runtime/session.h) is the application behind a window: `advance`, `render` and `title`. After every advance the host reads `request()` ([ADR 0014](https://github.com/SMB-M87/Kinetra/wiki/2026-11-18-decision-0014-session-navigation-requests)):
 
 | `SessionRequest` | `run_session` (direct launch) | `run_launcher` |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ The window title names what is on screen, nothing more: `launcher_window_title` 
 
 ## Settings overlay
 
-[`SettingsOverlay`](../../include/kinetra/runtime/settings_view.h) is a modal settings panel ([ADR 0013](../wiki/2026-11-18-decision-0013-settings-overlay-in-kinetra.md)). Applications supply rows in display order:
+[`SettingsOverlay`](../../include/kinetra/runtime/settings_view.h) is a modal settings panel ([ADR 0013](https://github.com/SMB-M87/Kinetra/wiki/2026-11-18-decision-0013-settings-overlay-in-kinetra)). Applications supply rows in display order:
 
 | Row | Shows | On click |
 | --- | --- | --- |

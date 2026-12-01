@@ -26,7 +26,7 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 | Why is this line or algorithm written this way? | *Why*-comment in the `.cpp` |
 | How do modules depend on each other; who owns what? | `docs/architecture.md` |
 | What is the contract of an engine subsystem? | `docs/engine/*.md` |
-| Why was a boundary chosen? | The *Decisions* of the pull request that chose it, a design document in the wiki after the merge; the ADRs written until 2026-12 are design documents there too ([index](wiki/2026-12-01-decision-index.md)). A rule that keeps holding is also written into the architecture, the conventions or a contract page |
+| Why was a boundary chosen? | The *Decisions* of the pull request that chose it, a design document in the wiki after the merge; the ADRs written until 2026-12 are design documents there too ([index](https://github.com/SMB-M87/Kinetra/wiki/2026-12-01-decision-index)). A rule that keeps holding is also written into the architecture, the conventions or a contract page |
 | What changed in a pull request, and why? | Its description, with a plan for a design choice ([template](workflow.md#the-pull-request-description)); after the merge, its page under *Design documents* in the wiki |
 | What still has to be done, and which ideas are waiting? | The repository's GitHub issues, by label `now`, `next`, `later` or `idea` (`roadmap` skill) |
 | Which skill fits my situation, and what will it do? | The skill's `README.md` ([template](#skill-readme-template)); all skills in the [skills overview](../.agents/skills/README.md) |
