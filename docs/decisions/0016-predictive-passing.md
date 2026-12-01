@@ -22,4 +22,4 @@ The four steering solvers keep their public interfaces. Passing provides a targe
 
 ## Consequences
 
-A new consumer can reuse the geometry with its own clock and scale. Each application must integrate maneuver targets and determine which traffic yields. The factory pressure and golden tests exercise the shared geometry through the real integration. [Navigation contract](../engine/navigation.md#predictive-passing) · [Design](../design/2026-11-26-shared-passing.md)
+A new consumer can reuse the geometry with its own clock and scale. Each application must integrate maneuver targets and determine which traffic yields. The factory pressure and golden tests exercise the shared geometry through the real integration. [Navigation contract](../engine/navigation.md#predictive-passing) · [Design](https://github.com/SMB-M87/Kinetra/wiki/2026-11-26-shared-passing)

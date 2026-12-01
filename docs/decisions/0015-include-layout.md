@@ -12,7 +12,7 @@ Status: accepted. Public headers live in `include/kinetra/simulation/`, `include
 
 ## Context
 
-All 21 public headers sat in `include/kinetra/`. The layer rule (logic depends on `Kinetra::Simulation`, presentation on `Kinetra::Runtime`) could not be read from an include line. Lab's headless logic included `debug_menu.h`, which included `engine.h` and with it the `Runtime` declaration, only for the plain `Key`, `Input` and `Color` types. Kinetra-Lab had no directory rule either: headers in `src/` and `tests/`, one-file `include`/`src` pairs, and `../../` includes between modules. Evidence and the full design: [include layout](../design/2026-11-20-include-layout.md).
+All 21 public headers sat in `include/kinetra/`. The layer rule (logic depends on `Kinetra::Simulation`, presentation on `Kinetra::Runtime`) could not be read from an include line. Lab's headless logic included `debug_menu.h`, which included `engine.h` and with it the `Runtime` declaration, only for the plain `Key`, `Input` and `Color` types. Kinetra-Lab had no directory rule either: headers in `src/` and `tests/`, one-file `include`/`src` pairs, and `../../` includes between modules. Evidence and the full design: [include layout](https://github.com/SMB-M87/Kinetra/wiki/2026-11-20-include-layout).
 
 ## Decision
 
