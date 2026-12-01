@@ -48,6 +48,7 @@ if(KINETRA_BUILD_RUNTIME)
     find_package(SDL2 2.0.18 REQUIRED)
     find_package(OpenGL REQUIRED)
     add_library(kinetra_runtime
+        src/runtime/batch_renderer.cpp
         src/runtime/error_view.cpp
         src/runtime/frame_pacer.cpp
         src/runtime/frame_reader.cpp

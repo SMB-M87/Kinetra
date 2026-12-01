@@ -1,16 +1,22 @@
-#include <SDL2/SDL.h>
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <cmath>
-#include <glad/glad.h>
+#include <kinetra/runtime/engine.h>
+
+#include <kinetra/runtime/detail/batch_renderer.h>
 #include <kinetra/runtime/detail/frame_pacer.h>
 #include <kinetra/runtime/detail/frame_reader.h>
 #include <kinetra/runtime/detail/window.h>
-#include <kinetra/runtime/engine.h>
+
+#include <SDL2/SDL.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
-#include <vector>
+#include <string>
 
 namespace kinetra {
 namespace {
@@ -23,47 +29,6 @@ detail::FramePacer opening_pacer(detail::Window &window) {
     if (!waits)
         SDL_Log("VSync unavailable (%s); pacing frames at %.0f per second", SDL_GetError(), 1 / refresh);
     return {waits, refresh};
-}
-
-GLuint shader(GLenum type, const char *source) {
-    const GLuint id = glCreateShader(type);
-    glShaderSource(id, 1, &source, nullptr);
-    glCompileShader(id);
-    GLint success;
-    glGetShaderiv(id, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        char message[2048]{};
-        glGetShaderInfoLog(id, sizeof(message), nullptr, message);
-        glDeleteShader(id);
-        throw std::runtime_error(std::string("Shader compilation failed: ") + message);
-    }
-    return id;
-}
-
-GLuint shader_program(const char *vertex, const char *fragment) {
-    const GLuint vs = shader(GL_VERTEX_SHADER, vertex);
-    GLuint fs;
-    try {
-        fs = shader(GL_FRAGMENT_SHADER, fragment);
-    } catch (...) {
-        glDeleteShader(vs);
-        throw;
-    }
-    const GLuint program = glCreateProgram();
-    glAttachShader(program, vs);
-    glAttachShader(program, fs);
-    glLinkProgram(program);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint linked;
-    glGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        char message[2048]{};
-        glGetProgramInfoLog(program, sizeof(message), nullptr, message);
-        glDeleteProgram(program);
-        throw std::runtime_error(std::string("Shader link failed: ") + message);
-    }
-    return program;
 }
 
 } // namespace
@@ -91,94 +56,22 @@ RgbaImage::RgbaImage(int width, int height, std::span<const std::uint8_t> pixels
 }
 
 struct Runtime::Impl {
-    /// First, so the context outlives the OpenGL objects below.
+    /// First, so its OpenGL context outlives the renderer's objects.
     detail::Window window;
     detail::FramePacer pacer;
-    GLuint program{}, vao{}, vbo{};
-    GLuint image_program{}, texture{};
-    GLint image_bounds{};
-    std::weak_ptr<const RgbaImage> uploaded_image;
+    detail::BatchRenderer renderer;
+    detail::FrameReader reader;
+    /// Drawable pixels per logical pixel in the frame that begin() started.
     float drawable_scale{1};
     /// The viewport size that begin() set, in drawable pixels: what end() reads back.
     int frame_width{}, frame_height{};
-    detail::FrameReader reader;
-    struct Vertex {
-        float x, y, r, g, b, a;
-    };
-    std::vector<Vertex> vertices;
 
     Impl(const std::string &title, int width, int height)
         : window(title, width, height), pacer(opening_pacer(window)) {}
-
-    void flush_shapes();
-    void bind_image_texture(const std::shared_ptr<const RgbaImage> &image,
-                            std::span<const std::uint8_t> pixels);
-
-    ~Impl() {
-        glDeleteTextures(1, &texture);
-        glDeleteProgram(image_program);
-        glDeleteBuffers(1, &vbo);
-        glDeleteVertexArrays(1, &vao);
-        glDeleteProgram(program);
-    }
 };
-
-void Runtime::Impl::bind_image_texture(const std::shared_ptr<const RgbaImage> &image,
-                                       std::span<const std::uint8_t> pixels) {
-    glActiveTexture(GL_TEXTURE0); // The shader's sampler uses the default unit, zero.
-    if (uploaded_image.lock() == image) {
-        glBindTexture(GL_TEXTURE_2D, texture);
-        return;
-    }
-    // Report a pending error before mutating the texture so it cannot be mistaken for
-    // an upload failure after the cached pixels have already changed.
-    if (const auto error = glGetError(); error != GL_NO_ERROR)
-        throw std::runtime_error("OpenGL error before RGBA image upload (" + std::to_string(error) + ")");
-    GLint max_size;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
-    if (image->width() > max_size || image->height() > max_size)
-        throw std::invalid_argument("Image exceeds the OpenGL texture size limit");
-    uploaded_image.reset();
-    if (!texture) {
-        glGenTextures(1, &texture);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    } else
-        glBindTexture(GL_TEXTURE_2D, texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image->width(), image->height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                 pixels.data());
-    if (const auto error = glGetError(); error != GL_NO_ERROR)
-        throw std::runtime_error("OpenGL could not upload the RGBA image (" + std::to_string(error) + ")");
-    uploaded_image = image;
-}
 
 Runtime::Runtime(const std::string &text, int width, int height)
     : impl_(std::make_unique<Impl>(text, width, height)) {
-    impl_->program = shader_program(R"(#version 330 core
-layout(location=0) in vec2 point;
-layout(location=1) in vec4 tint;
-out vec4 color;
-void main() { gl_Position=vec4(point,0,1); color=tint; }
-)",
-                                    R"(#version 330 core
-in vec4 color;
-out vec4 pixel;
-void main() { pixel=color; }
-)");
-    glGenVertexArrays(1, &impl_->vao);
-    glGenBuffers(1, &impl_->vbo);
-    glBindVertexArray(impl_->vao);
-    glBindBuffer(GL_ARRAY_BUFFER, impl_->vbo);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Impl::Vertex), nullptr);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(Impl::Vertex),
-                          reinterpret_cast<void *>(2 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     camera.viewport = {float(width), float(height)};
 }
 
@@ -202,12 +95,9 @@ void Runtime::begin(Color background) {
     const auto [w, h] = impl_->window.drawable_size();
     impl_->drawable_scale =
         std::min(float(std::max(w, 1)) / camera.viewport.x, float(std::max(h, 1)) / camera.viewport.y);
-    glViewport(0, 0, w, h);
     impl_->frame_width = w;
     impl_->frame_height = h;
-    glClearColor(background.r, background.g, background.b, background.a);
-    glClear(GL_COLOR_BUFFER_BIT);
-    impl_->vertices.clear();
+    impl_->renderer.begin(w, h, background);
 }
 
 void Runtime::triangle(Vec2 a, Vec2 b, Vec2 c, Color color) {
@@ -217,11 +107,8 @@ void Runtime::triangle(Vec2 a, Vec2 b, Vec2 c, Color color) {
 void Runtime::triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) {
     const Vec2 points[]{a, b, c};
     const Color colors[]{ca, cb, cc};
-    for (int i = 0; i < 3; ++i) {
-        const Vec2 point = clip_point(points[i]);
-        const auto color = colors[i];
-        impl_->vertices.push_back({point.x, point.y, color.r, color.g, color.b, color.a});
-    }
+    for (int i = 0; i < 3; ++i)
+        impl_->renderer.vertex(clip_point(points[i]), colors[i]);
 }
 
 Vec2 Runtime::clip_point(Vec2 world) const {
@@ -279,52 +166,15 @@ void Runtime::line(Vec2 from, Vec2 to, float width, Color color) {
     triangle(from - side, to + side, from + side, color);
 }
 
-void Runtime::Impl::flush_shapes() {
-    if (vertices.empty())
-        return;
-    glUseProgram(program);
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(vertices.size() * sizeof(Vertex)), vertices.data(),
-                 GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, GLsizei(vertices.size()));
-    vertices.clear();
-}
-
 void Runtime::image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_left, Vec2 size) {
     const Vec2 first = clip_point(top_left), last = clip_point(top_left + Vec2{size.x, -size.y});
     if (!image || !finite(first) || !finite(last) || size.x <= 0 || size.y <= 0)
         throw std::invalid_argument("Image drawing requires an image and valid bounds");
-    if (!impl_->image_program) {
-        // A quad from the vertex ID keeps texture coordinates out of the shape batch.
-        impl_->image_program = shader_program(R"(#version 330 core
-uniform vec4 bounds;
-out vec2 uv;
-void main() {
-    uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-    gl_Position = vec4(mix(bounds.xy, bounds.zw, uv), 0, 1);
-}
-)",
-                                              R"(#version 330 core
-uniform sampler2D picture;
-in vec2 uv;
-out vec4 pixel;
-void main() { pixel = texture(picture, uv); }
-)");
-        impl_->image_bounds = glGetUniformLocation(impl_->image_program, "bounds");
-    }
-    impl_->bind_image_texture(image, image->pixels_);
-    impl_->flush_shapes();
-    glUseProgram(impl_->image_program);
-    glBindVertexArray(impl_->vao);
-    glUniform4f(impl_->image_bounds, first.x, first.y, last.x, last.y);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    impl_->renderer.image(image, image->pixels_, first, last);
 }
 
 void Runtime::end() {
-    impl_->flush_shapes();
+    impl_->renderer.flush();
     if (impl_->reader.enabled())
         impl_->reader.read(impl_->frame_width, impl_->frame_height);
     impl_->window.present();
