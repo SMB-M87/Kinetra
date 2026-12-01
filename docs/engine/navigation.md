@@ -204,10 +204,10 @@ back along the leg as much, until it no longer blocks the leg within reach. On t
 it steps to its right as it faces the holder, the side on which `avoid_collisions()` passes.
 i4sim steers the neighbor at a point ahead in that direction while the right of way lasts and
 the neighbor blocks the leg, then lets it go on along its route
-([design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-29-i4sim-head-on-standstills.md)).
+([design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-29-i4sim-head-on-standstills)).
 The window is the caller's tuning; i4sim's 480 ticks were measured against shorter windows and
 against a return as soon as progress resumes, which did worse than no fallback
-([design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-27-stall-remedies-in-the-engine.md)).
+([design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-27-stall-remedies-in-the-engine)).
 
 ## Making way
 

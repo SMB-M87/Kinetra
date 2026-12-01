@@ -17,7 +17,7 @@ Status: accepted. Amends [0017](0017-passing-coordinator.md): i4sim runs its pas
 - whether i4sim, with its own factory coordinator, moves onto it;
 - whether making way and a temporary motion fallback belong in it.
 
-Kinetra-Lab answered the second with measurements in i4sim ([design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-27-stall-remedies-in-the-engine.md)). Of the long stalls left once MAKE WAY is on, most under Reciprocal are a mover near its goal pushed back by a neighbor driving through its spot. A right-of-way window of 480 ticks for that mover cuts waiting by 27% without a contact. i4sim's coordinator is the lifecycle 0017 extracted. Its remaining differences change no plan outcome in i4sim's pressure scenarios, only a few positions: the retry delay after a goal change, the guard query margin, and the heading a mover forms its next plan from.
+Kinetra-Lab answered the second with measurements in i4sim ([design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-27-stall-remedies-in-the-engine)). Of the long stalls left once MAKE WAY is on, most under Reciprocal are a mover near its goal pushed back by a neighbor driving through its spot. A right-of-way window of 480 ticks for that mover cuts waiting by 27% without a contact. i4sim's coordinator is the lifecycle 0017 extracted. Its remaining differences change no plan outcome in i4sim's pressure scenarios, only a few positions: the retry delay after a goal change, the guard query margin, and the heading a mover forms its next plan from.
 
 On 2026-11-27 the user chose four things:
 

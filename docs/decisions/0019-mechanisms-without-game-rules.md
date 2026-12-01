@@ -14,7 +14,7 @@ Status: accepted. Sharpens the boundary of [0009](0009-core-and-lab.md): which c
 
 [ADR 0009](0009-core-and-lab.md) put the reusable core in Kinetra and the applications in Kinetra-Lab. The rules that followed said that reusable mechanisms belong in Kinetra, and Lab's rule called a mechanism a *candidate* for the engine when two applications need it or it holds no game rules. In practice a mechanism stayed in the application that wrote it until a second application wrote it again.
 
-A survey of Kinetra-Lab on 2026-11-29 ([design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-29-code-structure.md#problem)) found what that practice left behind:
+A survey of Kinetra-Lab on 2026-11-29 ([design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-29-code-structure#problem)) found what that practice left behind:
 
 - Demo, Dotio and i4sim each hold their own run control around `TickClock` (pause, single tick, rate, tick cap) and their own blend of the poses before and after a tick.
 - A uniform value from a seeded engine is written once in Dotio, five times in Demo and twice in the capture tool.
