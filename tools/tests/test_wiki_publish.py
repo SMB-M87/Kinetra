@@ -1,6 +1,8 @@
 """Tests of tools/wiki_publish.py on temporary repositories and wiki clones; no network.
 
 Run: python3 -m unittest discover -s tools/tests
+As in test_wiki_history.py, fixture designs are dated 2000 and outbox pages start with
+Fixture-, so a relink of this repository never matches them.
 """
 
 from __future__ import annotations
@@ -103,7 +105,7 @@ class PageNameTest(unittest.TestCase):
             self.assertEqual(wiki_publish.page_name(path), name, path)
 
     def test_unpublished_files(self) -> None:
-        for path in ("AGENTS.md", "docs/wiki/Review-lessons.md", "include/glad/README.md", "src/a.cpp", ".github/x.md"):
+        for path in ("AGENTS.md", "docs/wiki/Fixture-out.md", "include/glad/README.md", "src/a.cpp", ".github/x.md"):
             self.assertIsNone(wiki_publish.page_name(path), path)
 
 
