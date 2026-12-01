@@ -49,15 +49,20 @@ Arrows denote consumption; the header-only UI calls Runtime drawing methods rath
 classDiagram
     Runtime "1" *-- "1" Impl : unique_ptr
     Runtime "1" *-- "1" Camera2D : value
-    Impl "1" *-- "1" SDL_Window : destroy on cleanup
-    Impl : owns SDL_GLContext
+    Impl "1" *-- "1" Window : value, first member
+    Impl "1" *-- "1" BatchRenderer : value
+    Impl "1" *-- "1" FrameReader : value
+    Impl "1" *-- "1" FramePacer : value
+    Window "1" *-- "1" SDL_Window : destroy on cleanup
+    Window : owns SDL_GLContext
+    BatchRenderer : owns shaders, vertex buffer, texture
     Session <|-- ApplicationSession
     World "1" *-- "0..*" Body : values
     Navigation "1" *-- "0..*" Body : obstacle snapshot
     DebugOption ..> ApplicationState : borrowed pointer / callback
 ```
 
-`Impl` is the private `Runtime::Impl`, which keeps SDL and OpenGL types out of the public header. The caller owns Runtime and the concrete Session and keeps both alive throughout `run_session`. World owns body values; Navigation copies obstacle geometry. Overlay callbacks and pointers borrow application state. Only Session uses inheritance here; body shape and motion are enums.
+`Impl` is the private `Runtime::Impl`, which keeps SDL and OpenGL types out of the public header; it holds the runtime's four internal parts (`kinetra::detail`, [module guide](../src/runtime/README.md#how-it-works)), the window first, so the OpenGL context outlives the renderer's objects. The caller owns Runtime and the concrete Session and keeps both alive throughout `run_session`. World owns body values; Navigation copies obstacle geometry. Overlay callbacks and pointers borrow application state. Only Session uses inheritance here; body shape and motion are enums.
 
 ## Frame interaction
 
