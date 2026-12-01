@@ -103,7 +103,7 @@ The whole diff of both branches was read as a reviewer would.
 | Nit: README's Runtime row left out `inspector_view.h` | Added | this commit |
 | Nit: the simulation README's purpose and the architecture page's `Headless` node named neither the fixed clock nor passing | Both named | this commit |
 | Nit: Demo's `main.cpp` and `application_tests.cpp` reached `FixedClock` through `application.h` | They include `clock.h` | Kinetra-Lab e903c3c |
-| Lesson: prove a goal with a check as wide as its wording | Added to [review lessons](../review-lessons.md#code) | 7c8e94b |
+| Lesson: prove a goal with a check as wide as its wording | Added to [review lessons](../wiki/Review-lessons.md#code) | 7c8e94b |
 
 ## Verification
 

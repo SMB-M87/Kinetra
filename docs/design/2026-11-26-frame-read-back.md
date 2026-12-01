@@ -157,7 +157,7 @@ While moving the resize case, the read-back showed that its old center pixel lay
 | Nit: nothing tested `read_back(true)` while on | Fixed in 5520f38: the contract case switches it on again and reads the same frame |
 | Nit: the open point named only Lab's tests, and *Follow-up* said none while open points remain | Open points name Kinetra's cases too and say why they need no roadmap item |
 | Nit: the *Pull request* section had another Lab title and lacked the live descriptions' notes | The section now holds the live descriptions |
-| Lessons proposed | Both added to [review lessons](../review-lessons.md) |
+| Lessons proposed | Both added to [review lessons](../wiki/Review-lessons.md) |
 | Kinetra-Lab#134, blocking: the capture README's "in the same way offscreen and in a window" had no run behind it | Settled with the Kinetra thread: the README now says where it was checked (offscreen and an X11 window) and that a composited desktop and Windows are not yet, in Kinetra-Lab e158a21 |
 | Kinetra-Lab#134, nit: the README did not say that the tour needs a drawable of its canvas size | Added in the same commit |
 
@@ -169,7 +169,7 @@ While moving the resize case, the read-back showed that its old center pixel lay
 | --- | --- |
 | Should fix: `DefaultReadState` saved the read buffer before unbinding a caller's read framebuffer, so it restored an object's read buffer onto the window's framebuffer, leaving `GL_INVALID_OPERATION` pending | Fixed in c51aff4: it saves the window's read buffer after the unbind; the class comment says the read assumes the window is the draw framebuffer. The read-state case binds a framebuffer object and checks the binding, both read buffers and `glGetError()`, and failed on those two before the fix |
 | Nit: the new lesson on recorded runs and #66's lesson on goal checks describe one pattern | Merged into one lesson with #66, Kinetra-Lab#133 and #67 as sources |
-| Lesson proposed: save and restore OpenGL state with the object it belongs to bound | Added to [review lessons](../review-lessons.md) |
+| Lesson proposed: save and restore OpenGL state with the object it belongs to bound | Added to [review lessons](../wiki/Review-lessons.md) |
 | For the user: the composited desktop and Windows check; whether the goal-proof lesson becomes a rule | The check is left to the user after the merge. The user made the lesson a rule on 2026-11-27 (*Decisions*): it moved from the review lessons into the agent rules |
 
 ## Verification

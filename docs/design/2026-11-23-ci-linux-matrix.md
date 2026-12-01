@@ -60,7 +60,7 @@ Non-goals: a Fedora entry (its package names are still unchecked); changing what
 
 ## Review
 
-- The first CI run failed both entries with exit code 141 on the *Tool versions* step: the explicit `shell: bash` adds `-o pipefail`, and `ldd --version | head -1` died of SIGPIPE when `head` closed the pipe. Every `head -1` became `sed -n 1p` (`f0dd744`), with a [review lesson](../review-lessons.md#ci-and-tooling); Kinetra-Lab#78 got the same fix.
+- The first CI run failed both entries with exit code 141 on the *Tool versions* step: the explicit `shell: bash` adds `-o pipefail`, and `ldd --version | head -1` died of SIGPIPE when `head` closed the pipe. Every `head -1` became `sed -n 1p` (`f0dd744`), with a [review lesson](../wiki/Review-lessons.md#ci-and-tooling); Kinetra-Lab#78 got the same fix.
 
 Agent review of `87d7afb` (Fix first), round 1:
 
@@ -70,7 +70,7 @@ Agent review of `87d7afb` (Fix first), round 1:
 | Should fix: testing's *Full* paragraph still named "job `ubuntu`" | Names the `linux (ubuntu)` run |
 | Nit: no step-table row for the icon check | Added |
 | Nit: `set -o pipefail` was redundant under the job's `bash` default | Removed |
-| Lesson proposed | Added to the [review lessons](../review-lessons.md#ci-and-tooling) |
+| Lesson proposed | Added to the [review lessons](../wiki/Review-lessons.md#ci-and-tooling) |
 
 ## Verification
 

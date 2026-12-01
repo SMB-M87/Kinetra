@@ -16,8 +16,8 @@ and collects the names the change removes from a file:
 It then searches every tracked or untracked-but-not-ignored ``*.md``, ``*.yml`` and
 ``*.yaml`` file, submodules included, for places that still name them, and prints one
 ``path:line: text`` per hit. ``--term`` adds old wordings to search for, case-insensitively.
-Dated design documents (``docs/design/20*``) and review lessons are records of their time
-and are skipped unless ``--all`` is given.
+Dated design documents (``docs/design/20*``) and pages in the wiki outbox (``docs/wiki/``)
+are records of their time and are skipped unless ``--all`` is given.
 
 A hit is a candidate, not an error: a name can still be right where it is. Look at each one.
 Exit status: 0, or 1 with ``--strict`` when there is a hit (2 on a usage or Git error).
@@ -175,7 +175,7 @@ def searched_files(root: Path, everything: bool) -> list[str]:
     files = sorted({path for path in tracked + untracked if (root / path).is_file()})
     if everything:
         return files
-    return [path for path in files if not re.search(r"(^|/)docs/design/20|(^|/)review-lessons\.md$", path)]
+    return [path for path in files if not re.search(r"(^|/)docs/design/20|(^|/)docs/wiki/", path)]
 
 
 def search(root: Path, files: list[str], patterns: list[re.Pattern[str]]) -> list[str]:
@@ -191,7 +191,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--base", help="ref whose merge base with HEAD is compared (default: origin/main, else main)")
     parser.add_argument("--term", action="append", default=[], help="an old wording to search for, case-insensitively")
-    parser.add_argument("--all", action="store_true", help="also search dated design documents and review lessons")
+    parser.add_argument("--all", action="store_true", help="also search dated design documents and the wiki outbox")
     parser.add_argument("--strict", action="store_true", help="exit with 1 when there is a hit")
     args = parser.parse_args()
 
@@ -219,7 +219,7 @@ def main() -> int:
         if len(hits) > SHOWN:
             print(f"  ... and {len(hits) - SHOWN} more")
     print(f"{found} place(s) still name {len(removed)} removed name(s), compared with {base[:12]}"
-          + ("" if args.all else "; dated design documents and review lessons skipped"))
+          + ("" if args.all else "; dated design documents and the wiki outbox skipped"))
     return 1 if args.strict and found else 0
 
 

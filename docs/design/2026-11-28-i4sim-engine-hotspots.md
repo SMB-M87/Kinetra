@@ -70,7 +70,7 @@ Lab: `labs/i4sim/src/simulation/motion_step.cpp`, the `external/Kinetra` pointer
 | Queries over boxes and points on the cell edges of cell sizes with an inexact reciprocal match an exhaustive search | New: *a spatial grid finds boxes that touch on a cell edge* | Targeted |
 | The same areas are rejected at the limits: 100,000 cells accepted, 100,001 rejected, a cell coordinate of 10^9 accepted and the next float beyond it rejected on either side | New: *a spatial query is checked against its limits on whole cells* | Targeted |
 | Both ways of a query, and the switch between no cells, dense and hashed cells on one grid, give the indices of an exhaustive search | New: *a spatial grid gives the same indices over few boxes and over many*, over 3, 32, 33 and 400 boxes and back | Targeted |
-| The cell path keeps its tests ([lesson of #50](../review-lessons.md)) | The existing grid tests: their areas are the boxes, so with 400 boxes they still visit cells, dense and hashed, with moving boxes | Targeted |
+| The cell path keeps its tests ([lesson of #50](../wiki/Review-lessons.md)) | The existing grid tests: their areas are the boxes, so with 400 boxes they still visit cells, dense and hashed, with moving boxes | Targeted |
 | Stall episodes and their evidence unchanged | `kinetra_stall_detector_tests`, Lab's i4sim tests | Targeted |
 | Steering and its invalid input unchanged | `kinetra_tests`, `kinetra_navigation_tests` | Targeted |
 | Whole runs unchanged | `kinetra_i4sim --output` on `test-environment`, `1680x960+`, `3840x2400`, `4320x2400` (200,000 ticks) and `8640x4800` (30,000 ticks), seeds 42 and 7, against `main` after every step: `summary.json` byte-identical | Targeted |

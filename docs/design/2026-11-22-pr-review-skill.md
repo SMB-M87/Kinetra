@@ -1,6 +1,6 @@
 # Pull request review skill and review lessons
 
-Status: implemented · Branch: `feat/pr-review-skill` (stacked on `docs/roadmap-decisions`) · Related: [roadmap decisions](2026-11-22-roadmap-decisions.md), [workflow, review](../workflow.md#6-review), [review lessons](../review-lessons.md), [skill](../../.agents/skills/pr-review/README.md)
+Status: implemented · Branch: `feat/pr-review-skill` (stacked on `docs/roadmap-decisions`) · Related: [roadmap decisions](2026-11-22-roadmap-decisions.md), [workflow, review](../workflow.md#6-review), [review lessons](../wiki/Review-lessons.md), [skill](../../.agents/skills/pr-review/README.md)
 
 The user asked for an agent that reviews pull requests: comments that the agent which opened the pull request picks up, a summary with a conclusion and points of attention for the user, never a merge, and lessons that other agents learn from. The design was settled with the user on 2026-11-22. This change adds the `pr-review` skill, a review lessons page, and the steps in `feature`, `pr-feedback`, the workflow and the agent rules that connect them.
 
@@ -66,7 +66,7 @@ sequenceDiagram
 *Takeaway:* the reviewer only comments; the author changes code and lessons; the user merges.
 
 - [pr-review](../../.agents/skills/pr-review/SKILL.md): find the pull requests (a stack bottom-up), read, correctness pass, checklist, classify, post, propose lessons, hand over.
-- [Review lessons](../review-lessons.md): format, topics, the rule that a recurring lesson is proposed as a rule.
+- [Review lessons](../wiki/Review-lessons.md): format, topics, the rule that a recurring lesson is proposed as a rule.
 - `pr-feedback`: recognizes agent reviews, answers a finding shown wrong with evidence, adds proposed lessons.
 - `feature`: reads the lessons page in step 1, follows its pull requests after opening them, mentions `/pr-review` in the hand-over.
 - [Workflow](../workflow.md) and [AGENTS.md](../../AGENTS.md): the agent review in step 6 and the review feedback steps, the outward rule, the routing row and the skills row.

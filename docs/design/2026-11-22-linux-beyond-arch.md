@@ -117,13 +117,13 @@ Agent review of `0417ea2` (Fix first), round 1:
 | The *Names* decision misstated when an unqualified call is ambiguous | Replaced with the behavior the reviewer checked |
 | The test plan named the wrong case for special values | Names the case |
 | The description named step 2 only by its branch | Links #33 and Kinetra-Lab #78 |
-| Two lessons proposed | Added to the [review lessons](../review-lessons.md#code) |
+| Two lessons proposed | Added to the [review lessons](../wiki/Review-lessons.md#code) |
 
 ### Step 2
 
 Self-review of `git diff fix/portable-atan2-asin...build/linux-beyond-arch`:
 
-- Package names: every Debian and Ubuntu package was checked with `apt-cache policy` on Ubuntu 24.04 before it went into the job and the docs, following the [review lesson](../review-lessons.md#ci-and-tooling) on names from memory. The Fedora names could not be checked: every Fedora host was refused by this session's network, and no container runtime was available. The command is marked as not checked on the page itself, and the pull request asks the user to check it.
+- Package names: every Debian and Ubuntu package was checked with `apt-cache policy` on Ubuntu 24.04 before it went into the job and the docs, following the [review lesson](../wiki/Review-lessons.md#ci-and-tooling) on names from memory. The Fedora names could not be checked: every Fedora host was refused by this session's network, and no container runtime was available. The command is marked as not checked on the page itself, and the pull request asks the user to check it.
 - The job installs `cmake` from Ubuntu, but the runner image also has a newer CMake in `/usr/local/bin`, which comes first on the path; the job prints the version it uses. Both meet the presets' 3.25.
 - Copies of "Linux is supported; Artix/Linux is the desktop target": the README and AGENTS.md changed together; the Full level's list of CI checks changed in AGENTS.md and the `verify` skill, and its third copy, under *In CI* in [testing](../testing.md#full), was found in Kinetra-Lab's review and fixed in a later commit; `grep -rni "artix\|pacman\|desktop target"` finds no other statement of what is tested. The skill's README names no CI check, so it needs no change.
 - The job is not a required status: `CI / checks` stays the one required check, and making `CI / ubuntu` required is the user's choice.
@@ -139,7 +139,7 @@ Agent review of `bcf0b77` (Fix first), round 1:
 | Nit: `sudo` and `apt update` in the table; "the first two" implied Debian | `sudo` in every row, `apt update` before `apt install`, "CI tests Arch and Ubuntu 24.04" |
 | Nit: *Changes* omitted the Full level's list in testing | Added here and in the description |
 | Question: `mesa-dri-drivers` and `SDL2-devel` on Fedora | `mesa-dri-drivers` added, as the Debian row names its Mesa drivers; both remain unchecked and are part of *Linux support follow-ups* |
-| Lesson proposed | Added to the [review lessons](../review-lessons.md#ci-and-tooling) |
+| Lesson proposed | Added to the [review lessons](../wiki/Review-lessons.md#ci-and-tooling) |
 
 ## Verification
 

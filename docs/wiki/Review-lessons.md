@@ -1,6 +1,6 @@
 # Review lessons
 
-The history of the [review checklist](../.agents/skills/pr-review/checklist.md): each lesson with the date and the pull request that found it, as of 2026-12-01. Agents read the checklist, not this page; this page moves to the repository's wiki and gets no new lessons.
+The history of the [review checklist](../../.agents/skills/pr-review/checklist.md): each lesson with the date and the pull request that found it, as of 2026-12-01. Agents read the checklist, not this page, which gets no new lessons.
 
 ## Table of contents
 
@@ -9,7 +9,7 @@ The history of the [review checklist](../.agents/skills/pr-review/checklist.md):
 - [Git and stacks](#git-and-stacks)
 - [Code](#code)
 
-[Documentation index](README.md) · [Agent rules](../AGENTS.md) · [Workflow](workflow.md)
+[Documentation index](../README.md) · [Agent rules](../../AGENTS.md) · [Workflow](../workflow.md)
 
 ## Docs and links
 
