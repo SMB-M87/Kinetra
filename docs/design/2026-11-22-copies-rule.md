@@ -1,6 +1,6 @@
 # Every copy of a changed rule
 
-Status: implemented · Branch: `docs/copies-rule` (stacked on `docs/pointer-only-prs`) · Related: [review lessons](../review-lessons.md), [agent rules, repository documentation](../../AGENTS.md#repository-documentation)
+Status: implemented · Branch: `docs/copies-rule` (stacked on `docs/pointer-only-prs`) · Related: [review lessons](../wiki/Review-lessons.md), [agent rules, repository documentation](../../AGENTS.md#repository-documentation)
 
 The review lesson "when a change alters a procedure that more than one page states, find every copy and change them in the same commit" (from #26) came back in #27, where two copies were missed. The lessons page says a lesson that keeps coming back is proposed to the user as a rule. The user agreed on 2026-11-22. This change turns the lesson into a rule and makes the search a step of the author's own review and of the agent review.
 

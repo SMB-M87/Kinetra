@@ -78,7 +78,7 @@ The install after `--download-only` takes the packages from apt's cache and down
 
 ## Affected areas
 
-- Kinetra: `.github/workflows/ci.yml` (the Ubuntu install step, its comment, the header, the `linux` job's comment), [testing](../testing.md#continuous-integration) (the fallback and the time limits), [review lessons](../review-lessons.md#docs-and-links), this document, the [design index](README.md), and a pointer from the two reversed non-goals of [CI fails fast on a stalled install](2026-11-23-ci-stalled-install.md#goals-and-non-goals).
+- Kinetra: `.github/workflows/ci.yml` (the Ubuntu install step, its comment, the header, the `linux` job's comment), [testing](../testing.md#continuous-integration) (the fallback and the time limits), [review lessons](../wiki/Review-lessons.md#docs-and-links), this document, the [design index](README.md), and a pointer from the two reversed non-goals of [CI fails fast on a stalled install](2026-11-23-ci-stalled-install.md#goals-and-non-goals).
 - Kinetra-Lab, on #98's branch: `.github/workflows/ci.yml` (the same step, the `setup-msys2` limit, the header and comments), `.github/workflows/release.yml` (time limits and its header), the [release tool's README](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/release/README.md) (the limits) and its review lessons.
 - No build, test or source file changes.
 

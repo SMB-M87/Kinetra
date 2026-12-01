@@ -97,7 +97,7 @@ A workflow has no test suite; its checks are local runs of the step and the pull
   | Nit: "now waits out" read as current behavior | "waited out" |
   | Nit: the workflow comment had no unit and a dangling short line, in both repositories | "about ten seconds in the runs measured on 2026-11-26", paragraph rewrapped |
   | Nit: *Pull request* held only a title and a summary | All seven parts of the description, below |
-  | Lesson proposed: record a CI outcome that a green check does not show | Added to [review lessons](../review-lessons.md#ci-and-tooling) |
+  | Lesson proposed: record a CI outcome that a green check does not show | Added to [review lessons](../wiki/Review-lessons.md#ci-and-tooling) |
 
 ## Verification
 

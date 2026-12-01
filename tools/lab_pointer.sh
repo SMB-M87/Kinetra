@@ -11,12 +11,18 @@
 #                  workflow passes the LAB_POINTER_TOKEN secret); without it, gh's own login.
 #   KINETRA_TOKEN  a token that reads Kinetra (the workflow's own); without it, gh's own login.
 #   KINETRA_REPO, LAB_REPO  default SMB-M87/Kinetra and SMB-M87/Kinetra-Lab.
-# Needs bash, gh and jq.
+# Needs bash, git, gh, jq and Python 3.
 #
 # It writes nothing when Lab main already records Kinetra main, and nothing while another open
 # Lab pull request changes external/Kinetra: that pull request records the Kinetra commit it was
 # verified with and merges first, and a later run catches up. Every API failure stops it with a
 # non-zero status, so a failed run shows in Kinetra's Actions instead of passing as "nothing to do".
+#
+# Kinetra's wiki-history workflow removes finished design documents that Lab may still link
+# to through external/Kinetra. The pointer commit therefore also carries Lab's files with those
+# links pointing at the wikis (tools/wiki_history.py relink, as Lab's own wiki-history run would
+# rewrite them), so Lab's docs check passes. It waits while Lab's wiki-history pull request
+# (chore/wiki-history) is open, which changes the same files.
 set -euo pipefail
 
 kinetra_repo=${KINETRA_REPO:-SMB-M87/Kinetra}
@@ -60,6 +66,11 @@ own=$(as_lab gh api "repos/$lab_repo/pulls?state=open&head=${lab_repo%%/*}:$bran
 # Wait while another pull request moves the pointer. The file list is read into a variable
 # first: grep -q in a pipe could end gh early, and under pipefail that would read as "no".
 numbers=$(as_lab gh api --paginate "repos/$lab_repo/pulls?state=open&per_page=100" --jq '.[].number')
+wiki_pr=$(as_lab gh api "repos/$lab_repo/pulls?state=open&head=${lab_repo%%/*}:chore/wiki-history" --jq '.[0].number // empty')
+if [[ -n $wiki_pr ]]; then
+    note "Waiting: $lab_repo#$wiki_pr moves pages to Lab's wiki and relinks the same files; a later run moves the pointer to ${target:0:7}."
+    exit 0
+fi
 for number in $numbers; do
     [[ $number == "$own" ]] && continue
     files=$(as_lab gh api --paginate "repos/$lab_repo/pulls/$number/files?per_page=100" --jq '.[].filename')
@@ -94,17 +105,46 @@ else
     plan="open a pull request from $branch"
 fi
 
+# Lab at the commit the pointer commit builds on, with its links to designs in Kinetra's wiki
+# rewritten. Both repositories are public, so this reads without a token.
+server=${GITHUB_SERVER_URL:-https://github.com}
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+git init -q "$work/lab"
+git -C "$work/lab" fetch -q --depth 1 "$server/$lab_repo.git" "$base"
+git -C "$work/lab" -c advice.detachedHead=false checkout -q FETCH_HEAD
+git clone -q --depth 1 "$server/$kinetra_repo.wiki.git" "$work/wiki"
+git clone -q --depth 1 "$server/$lab_repo.wiki.git" "$work/lab-wiki"
+python3 "$(dirname "$0")/wiki_history.py" relink --root "$work/lab" --repo "$lab_repo" \
+    --wiki "$kinetra_repo=$work/wiki" --wiki "$lab_repo=$work/lab-wiki" > /dev/null
+relinked=$(git -C "$work/lab" diff --name-only)
+if [[ -n $relinked ]]; then
+    plan="$plan, with links to the wikis in $(wc -l <<< "$relinked") files"
+    # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+    body="$body
+
+Links to pages that moved to [Kinetra's wiki](https://github.com/$kinetra_repo/wiki/Design-documents) or Lab's now point there, in:
+$(sed 's/^/- `/; s/$/`/' <<< "$relinked")"
+fi
+
 if [[ $dry_run == true ]]; then
     note "Dry run: would $plan, moving the pointer from ${current:0:7} to Kinetra main ${target:0:7}, and turn on auto-merge."
     note "$merged"
     exit 0
 fi
 
-if [[ $have != "$target" ]]; then
-    # One commit that changes only the gitlink, made through the API, so no clone is needed.
+if [[ $have != "$target" || -n $relinked ]]; then
+    # One commit with the gitlink and the relinked files, made through the API.
+    entries=$(jq -n --arg sha "$target" '[{path: "external/Kinetra", mode: "160000", type: "commit", sha: $sha}]')
+    while IFS= read -r path; do
+        [[ -n $path ]] || continue
+        mode=$(git -C "$work/lab" ls-files -s -- "$path" | cut -d' ' -f1)
+        entries=$(jq --arg path "$path" --arg mode "$mode" --rawfile content "$work/lab/$path" \
+            '. + [{path: $path, mode: $mode, type: "blob", content: $content}]' <<< "$entries")
+    done <<< "$relinked"
     tree=$(as_lab gh api "repos/$lab_repo/git/commits/$base" --jq .tree.sha)
-    new_tree=$(jq -n --arg base "$tree" --arg sha "$target" \
-        '{base_tree: $base, tree: [{path: "external/Kinetra", mode: "160000", type: "commit", sha: $sha}]}' |
+    # Through standard input: one argument may hold at most 128 KiB, and a page can be larger.
+    new_tree=$(jq --arg base "$tree" '{base_tree: $base, tree: .}' <<< "$entries" |
         as_lab gh api "repos/$lab_repo/git/trees" --input - --jq .sha)
     commit=$(jq -n --arg message "$title" --arg tree "$new_tree" --arg parent "$base" \
         '{message: $message, tree: $tree, parents: [$parent]}' |

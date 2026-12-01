@@ -1,6 +1,6 @@
 # Tools
 
-Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh` runs in CI and talks to GitHub. `cloud_setup.sh` runs at the start of a cloud agent session and installs the toolchain.
+Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh` and `wiki_history.sh` run in CI and talk to GitHub. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs. `cloud_setup.sh` runs at the start of a cloud agent session and installs the toolchain.
 
 ## Table of contents
 
@@ -8,6 +8,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [check_copies.py](#check_copiespy)
 - [make_icon.py](#make_iconpy)
 - [lab_pointer.sh](#lab_pointersh)
+- [wiki_history.py](#wiki_historypy)
 - [cloud_setup.sh](#cloud_setupsh)
 - [Open points](#open-points)
 
@@ -41,7 +42,7 @@ The mechanical part of the rule that every copy of a changed rule, procedure or 
 | Flag | `-DNAME` leaves a changed file |
 | Markdown name | An inline code span leaves a changed `*.md` file; a plain lowercase word such as `main` is skipped |
 
-It then lists every place in a tracked or untracked-but-not-ignored `*.md`, `*.yml` or `*.yaml` file, submodules included, that still names one of them: a job as "`x` job", "job `x`", "CI / x" or in `needs:`, a preset as `--preset x` or "`x` preset", the others by name. Each `--term` adds an old wording, searched case-insensitively. Dated design documents (`docs/design/20*`) and review lessons record their time and are skipped unless `--all` is given.
+It then lists every place in a tracked or untracked-but-not-ignored `*.md`, `*.yml` or `*.yaml` file, submodules included, that still names one of them: a job as "`x` job", "job `x`", "CI / x" or in `needs:`, a preset as `--preset x` or "`x` preset", the others by name. Each `--term` adds an old wording, searched case-insensitively. Dated design documents (`docs/design/20*`) and pages in the wiki outbox (`docs/wiki/`) record their time and are skipped unless `--all` is given.
 
 ```sh
 python3 tools/check_copies.py --term 'warnings reported'          # in Kinetra
@@ -75,7 +76,7 @@ Moves Kinetra-Lab's `external/Kinetra` pointer to Kinetra `main`, so no agent se
 flowchart TD
     S[Kinetra main and Lab's pointer] -->|equal| Done[Nothing to do]
     S -->|main not ahead of the pointer| Err[Error: move it by hand]
-    S -->|main ahead| O{Another open Lab pull request changes external/Kinetra?}
+    S -->|main ahead| O{Another open Lab pull request changes external/Kinetra, or Lab's wiki-history one is open?}
     O -->|yes| Wait[Wait: that one merges first; a later run catches up]
     O -->|no| P[Commit the new pointer on chore/kinetra-pointer, open or update its pull request]
     P --> A[Auto-merge: GitHub merges once Lab's CI passes]
@@ -83,13 +84,53 @@ flowchart TD
 
 *Takeaway:* it moves the pointer only forward, and never past a Lab pull request that records its own Kinetra commit.
 
-- It makes the commit through GitHub's API (a tree with the new gitlink), so it needs no clone. An open pull request of its own gets one more commit, a fast-forward; a branch left by a closed one starts again from `main`.
-- It needs `gh` and `jq`, and two tokens: the repository secret `LAB_POINTER_TOKEN`, a fine-grained token for Kinetra-Lab only with *Contents* and *Pull requests* read and write, and the workflow's own token for reading Kinetra. The workflow's own token cannot write to Lab, and a pull request opened with it would not start Lab's CI.
+- It makes the commit through GitHub's API (a tree with the new gitlink), so it pushes nothing. An open pull request of its own gets one more commit, a fast-forward; a branch left by a closed one starts again from `main`.
+- The commit also carries Lab's files whose links to Kinetra's design documents now point at Kinetra's wiki. It fetches Lab at the commit it builds on and both wikis, all public, and runs [`wiki_history.py relink`](#wiki_historypy) there, as Lab's own run would. Kinetra's wiki-history workflow removes finished designs that Lab links through `external/Kinetra`; without this step, the pointer move would break Lab's docs check.
+- It needs `git`, `gh`, `jq` and Python 3, and two tokens: the repository secret `LAB_POINTER_TOKEN`, a fine-grained token for Kinetra-Lab only with *Contents* and *Pull requests* read and write, and the workflow's own token for reading Kinetra. The workflow's own token cannot write to Lab, and a pull request opened with it would not start Lab's CI.
 - Every API failure stops it with a non-zero status, so a failed run shows as a red run in Kinetra's Actions, not as "nothing to do". A pointer pull request whose CI fails stays open; it is fixed like any pointer move.
 
 ```sh
 bash tools/lab_pointer.sh --dry-run   # with gh's own login: says what it would do, writes nothing
 ```
+
+## wiki_history.py
+
+Moves finished history out of the repository into its GitHub wiki, so a search of `docs/` finds only current text ([decisions](https://github.com/SMB-M87/Kinetra-Lab/pull/227)). [wiki-history.yml](../.github/workflows/wiki-history.yml), in Kinetra and in Kinetra-Lab, runs [`wiki_history.sh`](wiki_history.sh) after each push to `main`, every hour and by hand; a pull request that changes the workflow or the scripts runs it with `--dry-run`.
+
+```mermaid
+flowchart TD
+    M[push to main, hourly, by hand] --> O{its own or Lab's pointer pull request open?}
+    O -->|yes| W[wait: that one merges first]
+    O -->|no| S[wiki_history.py move]
+    S --> C[write the pages into the wiki clone]
+    S --> R[remove them and their index rows, relink the repository]
+    C --> P[push the wiki]
+    P --> PR[commit on chore/wiki-history, open the pull request, auto-merge]
+    R --> PR
+```
+
+*Takeaway:* the wiki is pushed before the pull request opens, so no link in the repository points at a page that does not exist. Its pull request and Lab's pointer pull request rewrite the same links, so neither opens while the other is open, and they never conflict.
+
+What moves:
+
+| From | To | When |
+| --- | --- | --- |
+| `docs/design/<date>-<topic>.md` with status implemented or abandoned | The wiki page `<date>-<topic>`, and its index row into *Design documents* | After the merge that sets the status |
+| `docs/wiki/<Page>.md`, the outbox | The wiki page `<Page>`, which it replaces | After the merge that adds it |
+
+How links change:
+
+- A moved page names its old path and commit in its first line. Its links to other moved pages become wiki URLs; its other relative links become `github.com` URLs at the commit it was moved from, or at the Kinetra commit Lab's pointer records, so they keep working when files move later.
+- In the repository, every link to a page that is now in either wiki becomes its wiki URL: a relative Markdown link, also one through `external/Kinetra`; a `github.com/<repo>/blob/<ref>/` URL; and a path such as `docs/design/<name>.md` in a code comment or another text file. Markdown code spans and fenced blocks stay as written.
+- Each run clones the other repository's wiki too, so Kinetra's URLs to Lab's designs follow within the hour. Lab's relative links into Kinetra's designs are rewritten by [lab_pointer.sh](#lab_pointersh) in the pointer move that would break them.
+
+```sh
+python3 tools/wiki_history.py move --repo SMB-M87/Kinetra --sha "$(git rev-parse HEAD)" \
+    --wiki SMB-M87/Kinetra=../Kinetra.wiki --wiki SMB-M87/Kinetra-Lab=../Kinetra-Lab.wiki --dry-run
+REPO=SMB-M87/Kinetra OTHER_REPO=SMB-M87/Kinetra-Lab bash tools/wiki_history.sh --dry-run  # clones both wikis
+```
+
+`relink` takes the same arguments without `--sha` and only rewrites links. The workflow needs the repository secret `WIKI_TOKEN`: a fine-grained token for that repository only, with *Contents* and *Pull requests* read and write, which pushes `chore/wiki-history` and opens the pull request. A pull request opened with the workflow's own token would not start CI, and the required check would hold it forever. The wiki itself is pushed with the workflow's own token (`contents: write`), which GitHub lets write a repository's wiki. The wiki has no pull requests or CI: a wrong page is fixed by a push to the wiki.
 
 ## cloud_setup.sh
 
@@ -126,6 +167,8 @@ Claude sessions with several repositories and the threads of a project use the e
 Run `bash tools/tests/check_cloud_setup.sh` to check the entry points and failure status with stubbed package-manager commands.
 
 ## Open points
+
+- Without the secret `WIKI_TOKEN`, a run of `wiki-history` fails with a message that names it; only the repository owner can add it.
 
 - `check_copies.py` finds names and given wordings in Markdown and YAML, not a rule restated in other words, nor a name in a code comment; `git grep --recurse-submodules -n -i` on each stale key word ([rule](../AGENTS.md#repository-documentation)) covers the second, and the review still reads for the first.
 - A check that every module directory has a README with content would enforce the [documentation rule](../docs/documentation.md#what-goes-where); it is not automated yet.

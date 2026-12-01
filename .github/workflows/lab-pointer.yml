@@ -22,6 +22,7 @@ on:
     paths:
       - .github/workflows/lab-pointer.yml
       - tools/lab_pointer.sh
+      - tools/wiki_history.py
 
 permissions:
   contents: read

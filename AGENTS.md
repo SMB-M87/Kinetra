@@ -44,7 +44,7 @@ Every change follows the [workflow](docs/workflow.md); the `feature` skill walks
 
 - A change that touches code gets a design document in `docs/design/` ([template](docs/design/README.md#template)): problem, decisions and test plan, written before the code. A change across Kinetra and Lab gets one, in the repository with most of the change.
 - A **docs-only** change touches only Markdown, `docs/` or `.agents/`. It needs no design document; its pull request description carries the problem and the decisions. Every pull request description carries the verification and the review notes.
-- Read your branch's design document. Read an older one only when a roadmap item, a README, an open point or the user links it: finished designs are history.
+- Read your branch's design document. Read an older one only when a roadmap item, a README, an open point or the user links it: finished designs are history, which the `wiki-history` workflow moves to the repository's wiki after their merge ([tool](tools/README.md#wiki_historypy)).
 - Settle open, load-bearing decisions with the user before implementing (`grilling` skill when there are several). Record a hard-to-reverse, surprising trade-off as an ADR (`adr` skill).
 - Keep refactoring and behavior changes in separate commits.
 - Keep the [roadmap](docs/roadmap.md) current (`roadmap` skill): an item moves to *Now* when its branch starts and leaves when it merges; follow-ups and the user's ideas become items.

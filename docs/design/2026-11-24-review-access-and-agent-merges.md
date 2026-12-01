@@ -112,7 +112,7 @@ sequenceDiagram
 | Nit: which repository's settings file applies | Workflow: a session that starts with one repository reads that repository's file; the two files are identical |
 | Nit: the cross-repository diagram let the Lab branch merge | `A as Author` participant |
 
-Lessons added to the [review lessons](../review-lessons.md): *When a change removes a gate, check every exemption that the gate made safe*; *When a permission list is meant to unblock a procedure, list every tool call of that procedure, in each session that runs it*.
+Lessons added to the [review lessons](../wiki/Review-lessons.md): *When a change removes a gate, check every exemption that the gate made safe*; *When a permission list is meant to unblock a procedure, list every tool call of that procedure, in each session that runs it*.
 
 **Agent review, round 2** (Kinetra#57 at ddf4496, the commits since round 1): *Fix first*. The allow list, the design document and the nits of round 1 settled; the rule change missed two copies.
 

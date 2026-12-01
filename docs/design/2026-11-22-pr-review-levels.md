@@ -58,7 +58,7 @@ Documentation and skills only: the Docs level (`python3 tools/check_docs.py`). I
 ## Review
 
 - Self-review: the author read the branch diff against the user's two requests (levels, agent-neutral wording) and ran the docs check, but did not run a code review on it and did not search for other copies of the changed procedure; that is why the workflow paragraph kept the old way to start the review.
-- First agent review (on 22c8e52, *Fix first*): workflow and `feature` disagreed, the reviewer could not raise its own effort, no depth for several modules or runtime behavior, a question on depths above `high`, and nits on this document, `pr-feedback` wording and the footer. All addressed in the next commit; lesson added to [review lessons](../review-lessons.md#docs-and-links).
+- First agent review (on 22c8e52, *Fix first*): workflow and `feature` disagreed, the reviewer could not raise its own effort, no depth for several modules or runtime behavior, a question on depths above `high`, and nits on this document, `pr-feedback` wording and the footer. All addressed in the next commit; lesson added to [review lessons](../wiki/Review-lessons.md#docs-and-links).
 - The thresholds are the agent's proposal; the user can adjust them on this pull request.
 
 ## Verification
