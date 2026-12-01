@@ -19,12 +19,14 @@ stateDiagram-v2
     accepted --> implemented: verified, reviewed, documented
     draft --> abandoned: not pursued (reason recorded)
     accepted --> abandoned
-    implemented --> [*]
+    implemented --> wiki: merged
+    abandoned --> wiki: merged
+    wiki --> [*]
 ```
 
 - File name: `YYYY-MM-DD-<topic>.md`, with the date the branch starts.
 - A design document describes one change. Durable decisions also become an ADR in [decisions](../decisions/README.md), and the design document links to it.
-- Once implemented, a design document is history. Current behavior is described by READMEs, contracts and `///` comments, not by old design documents.
+- Once implemented or abandoned, a design document is history. After the merge that sets that status, the `wiki-history` workflow moves it with its index row to the repository's wiki, *Design documents* ([Kinetra's](https://github.com/SMB-M87/Kinetra/wiki/Design-documents)), and points every link at it there ([tool](../../tools/README.md#wiki_historypy)). Current behavior is described by READMEs, contracts and `///` comments, not by old design documents.
 
 ## Template
 
@@ -58,6 +60,7 @@ Gaps and follow-ups the change leaves; unrelated bugs found on the way.
 
 | Date | Document | Status |
 | --- | --- | --- |
+| 2026-12-01 | [Finished history to the wiki](2026-12-01-wiki-history.md): after each merge, the `wiki-history` workflow moves implemented and abandoned design documents and the `docs/wiki/` outbox to the repository's wiki and opens an auto-merge pull request that removes them and points every link at the wiki; `lab_pointer.sh` relinks Lab in the pointer move | accepted |
 | 2026-11-30 | [Refactor program, base step 1: the math sweep](2026-11-30-math-sweep.md): the wrapped angle, a heading's unit vector, polyline and loop length, a box's center, half extents and margin, the Y mirror and `inner_radius` in Kinetra's public API, every lab and Kinetra itself on them with the same bits | implemented |
 | 2026-11-30 | [Windows in the required CI](2026-11-30-windows-ci.md): Kinetra and Kinetra-Lab require Windows with GCC (UCRT64) and Clang (CLANG64), Kinetra's own suites run there, and graphics cases run on Mesa's software OpenGL | implemented |
 | 2026-11-29 | [i4sim hotspot 18: stall progress, and the movers only at an onset](2026-11-29-stall-progress.md): `StallDetector::observe()` takes a `StallProgress` per mover and asks for the movers in full only in a step in which an episode starts; 4.4–5.0% fewer i4sim instructions, every result unchanged | implemented |
