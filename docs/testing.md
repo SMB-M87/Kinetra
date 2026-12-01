@@ -41,7 +41,7 @@ The bottom of the pyramid runs on every build and catches most regressions. Each
 - Cover every affected scenario described in the [test plan](workflow.md#the-cycle). Reuse existing tests that assert the relevant outcome and add focused cases for new behavior and for existing behavior at risk. Exercise the normal entry point where a new interaction could be wired incorrectly. A bug fix starts with a failing test that reproduces it.
 - Show that the new critical cases detect a failure. Run them on the old behavior when possible, or temporarily remove or reverse the relevant condition and verify that each case fails on its intended assertion. Restore the intended implementation and rerun the affected tests. Record the case, the failure and the passing result in **Verification**.
 - Every branch a contract names, such as a priority, an order, a restart condition or a rounding margin, gets a constructed case that fails when that branch alone is flipped or removed. Build the case so that no other branch or rule gives the same answer, and check it by mutation: change the branch, see the case fail, restore it. A random scene rarely reaches the branch.
-  *Why:* #51's steering slack decided only within the float error of an extent, which random scenes never reach, and #68's priority case passed with the comparison flipped. The same gap came back in Kinetra-Lab#149 (the order of the end reasons, the retry wait after a new goal) and in #72, whose restart case passed with the goal rule removed because another rule ended the episode too. It was a review lesson from #51 and #68; the user made it a rule on 2026-11-27.
+  *Why:* random scenes never reached such branches in #51, #68, #72 and Kinetra-Lab#149, so their cases passed with the rule flipped or removed.
 - Test observable behavior and contracts, not internal counters. A test asserting `replan == 80` breaks on harmless refactors.
 - Tests are deterministic: fixed seeds, fixed time steps, no wall-clock, no sleeps.
 - One behavior per test case, named after the expected outcome. A failure must point to the broken behavior without a debugger.
@@ -89,11 +89,7 @@ ctest --preset dev -R 'kinetra_traffic:clear'   # or:
 
 Choose the lowest level that covers every file in the diff against the actual pull request base (`git diff --name-only <base>...HEAD` plus uncommitted files). For a stacked step, include scenarios affected by changes in its relevant dependencies. One file at a higher level lifts the whole change.
 
-| Level | Trigger |
-| --- | --- |
-| **Docs** | Only Markdown, comments, skills, agent rules or tool documentation changed |
-| **Targeted** | Source in one module changed; no public `include/kinetra/` header, no CMake, no new dependency |
-| **Full** | Public header, CMake, dependency, more than one module, runtime/launcher behavior, or the final commit of a branch with code changes |
+The levels and when each applies are in the agent guide's [table](../.agents/README.md#verification-by-impact); the commands follow.
 
 ### Docs
 
