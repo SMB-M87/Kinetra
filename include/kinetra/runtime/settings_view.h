@@ -55,7 +55,7 @@ struct LeaveAction {
 /// is in logical panel pixels and is shared by picking and drawing, so what is drawn is
 /// what is clicked. While open, the panel captures all input, including the click that
 /// closes it. Why Kinetra owns the panel:
-/// docs/wiki/2026-11-18-decision-0013-settings-overlay-in-kinetra.md.
+/// https://github.com/SMB-M87/Kinetra/wiki/2026-11-18-decision-0013-settings-overlay-in-kinetra.
 class SettingsOverlay {
   public:
     /// Width of the panel in logical panel pixels.

@@ -98,4 +98,4 @@ sequenceDiagram
 | Direct sessions, generic launcher and shared overlay layout | Lab application registration, factories, difficulty and debug values |
 | Primitive drawing and bitmap text | Terrain appearance, health bars and AI visualizations |
 
-[Decision 0008](wiki/2026-11-15-decision-0008-public-engine-and-consumers.md) records the public-boundary migration and compatibility costs.
+[Decision 0008](https://github.com/SMB-M87/Kinetra/wiki/2026-11-15-decision-0008-public-engine-and-consumers) records the public-boundary migration and compatibility costs.

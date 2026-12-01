@@ -59,4 +59,4 @@ Application behavior, concrete launcher registration and application tests are d
 
 ## Decisions
 
-A rule that holds is in the current documentation: the [architecture](architecture.md), the [conventions](conventions.md) and the engine contracts. Why it was chosen is in the *Decisions* of the pull request that chose it, which becomes a design document in the [wiki](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) after the merge. The architecture decision records (ADRs) written until 2026-12 are design documents there too ([index](wiki/2026-12-01-decision-index.md)).
+A rule that holds is in the current documentation: the [architecture](architecture.md), the [conventions](conventions.md) and the engine contracts. Why it was chosen is in the *Decisions* of the pull request that chose it, which becomes a design document in the [wiki](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) after the merge. The architecture decision records (ADRs) written until 2026-12 are design documents there too ([index](https://github.com/SMB-M87/Kinetra/wiki/2026-12-01-decision-index)).
