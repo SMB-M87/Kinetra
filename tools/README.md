@@ -148,13 +148,12 @@ Publishes every maintained Markdown file as a wiki page; an edit made in the wik
 | `docs/architecture.md`, `docs/engine/navigation.md`, `docs/media/README.md` | `Architecture`, `Engine-navigation`, `Media` | `guides/`: *Architecture and guides* |
 | `.agents/README.md`; `docs/workflow.md`, `testing.md`, `conventions.md`, `development.md`, `documentation.md` | `Agent-guide`; `Workflow`, … | `working/`: *Way of working* |
 | `.agents/skills/README.md`, `.agents/skills/<skill>/README.md`, `SKILL.md` | `Skills`, `Skill-<skill>`, `Skill-<skill>-steps` | `skills/`: *Skills*, folded |
-| `docs/decisions/README.md`, `docs/decisions/<number>-<topic>.md` | `Decisions`, `Decisions-<number>-<topic>` | `decisions/`: *Decisions*, folded |
 
 *Rule:* a page's name comes from its path, so another repository can link it without reading it: `docs/` and the directories `src/` and `labs/` are left out, a README takes its directory's name, and the first letter is a capital. Not published: the root `AGENTS.md`, which only points at `.agents/README.md`, the outbox `docs/wiki/`, `.github/`, and third-party directories.
 
 - **Links.** A link to a published file becomes a link to its page, also into the other repository's wiki. A link to code or a directory becomes a `github.com` URL on `main`, an image a `github.com/<repo>/raw/main/` URL.
 - **Pages.** Each page starts with a hidden mark, `<!-- wiki_publish: <path> -->`, and a line that names its source. A marked page whose source is gone is removed; unmarked pages are history and stay. A page changes only when its source or a page name it links changes.
-- **Sidebar.** *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Decisions*, *Design documents* (the indexes of [wiki_design.py](#wiki_designpy)) and *History* are folded. The header links the repository and its issues. GitHub's own *Pages* list cannot be hidden.
+- **Sidebar.** *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Design documents* (the indexes of [wiki_design.py](#wiki_designpy)) and *History* are folded. The header links the repository and its issues. GitHub's own *Pages* list cannot be hidden.
 - **Check.** `check` fails when two files would get the same page name, a name is reserved (`Design-…`, `_…`), or a published file has no `# ` title; [`check_docs.py`](#check_docspy) runs it.
 
 ```sh
