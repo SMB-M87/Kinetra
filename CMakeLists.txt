@@ -23,6 +23,7 @@ add_library(kinetra_simulation
     src/simulation/traffic.cpp
     src/simulation/avoidance.cpp
     src/simulation/collision_grid.cpp
+    src/simulation/contacts.cpp
     src/simulation/occupancy_raster.cpp
     src/simulation/make_way.cpp
     src/simulation/navigation.cpp
@@ -78,6 +79,8 @@ if(BUILD_TESTING)
         SOURCES tests/pipeline_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_state_machine_tests PREFIX kinetra_state_machine
         SOURCES tests/state_machine_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_events_tests PREFIX kinetra_events
+        SOURCES tests/events_tests.cpp LIBRARIES Kinetra::Simulation)
     # The glyph table and the camera and timing helpers are header-only and need no
     # runtime; the Simulation target only supplies the include directory here.
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
