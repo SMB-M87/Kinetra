@@ -23,7 +23,7 @@ Choose a skill below to see example requests and expected results. Each guide li
 | [refactor](refactor/README.md) | Behavior-preserving restructuring in tested steps | On request, or scheduled by a design document |
 | [adr](adr/README.md) | Record an architecture decision | When a decision qualifies |
 | [pr-feedback](pr-feedback/README.md) | Process feedback already posted on GitHub | In the author’s session once there is feedback to handle |
-| [pr-review](pr-review/README.md) | Check an open pull request or stack independently | On the user’s request |
+| [pr-review](pr-review/README.md) | Check an open pull request or stack independently; holds the [review checklist](pr-review/checklist.md) that `feature` reads too | On the user’s request |
 | [roadmap](roadmap/README.md) | Keep the backlog in `docs/roadmap.md`: ideas from a brainstorm, items to pick up, items closed on merge | On request (`/roadmap`, a brainstorm), or from `feature` and `grilling` |
 
 The user's global skill set (book references such as refactoring, clean architecture and a philosophy of software design, plus `teach`, `grill-me` and `code-review`) is installed per machine and is not copied here.

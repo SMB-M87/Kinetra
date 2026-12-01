@@ -40,19 +40,19 @@ flowchart LR
     CI -->|green and merge conditions met| M[Author merges]
 ```
 
-Work starts from an item in the [roadmap](roadmap.md) or a request from the user, and ends by updating that roadmap. The design document records decisions, the test plan and review evidence and holds the pull request description. A docs-only change records that information directly in the description. The `feature` skill runs the whole loop.
+Work starts from an item in the [roadmap](roadmap.md) or a request from the user, and ends by updating that roadmap. The design document records the problem, the decisions and the test plan; the pull request description records the verification and the review. A docs-only change has no design document and puts its problem and decisions in the description too. The `feature` skill runs the whole loop.
 
 ## 1. Understand
 
 - Read [AGENTS.md](../AGENTS.md) and only the sections its routing table names for this task.
 - Run `git status` in every repository you will touch, and note unrelated work so it stays untouched.
 - Search the [roadmap](roadmap.md) for the topic, on its key words, and read the items the search finds; they hold the agreed scope and open questions. Read the whole roadmap only to choose or order items.
-- Read the [review lessons](review-lessons.md) (in Kinetra-Lab also Lab's): mistakes that reviews found before and that this change should not repeat.
+- Read the [review checklist](../.agents/skills/pr-review/checklist.md): mistakes that reviews found before and that this change should not repeat.
 - Read the code, tests and docs around the change before proposing anything. Facts you can look up are your job; decisions are the user's.
 
 ## 2. Design
 
-Create `docs/design/YYYY-MM-DD-<topic>.md` from the [template](design/README.md#template) on a new branch. Fill in the problem, goals, non-goals, design, affected areas and risks. A docs-only change (only Markdown, `docs/` or `.agents/`) needs no design document: its pull request description says what and why, and takes whatever steps 3 to 7 write into the design document. A change across Kinetra and Lab has one, in the repository with most of the change ([below](#changes-across-kinetra-and-lab)).
+Create `docs/design/YYYY-MM-DD-<topic>.md` from the [template](design/README.md#template) on a new branch. Fill in the problem with its goals and non-goals, and the decisions with the design. A docs-only change (only Markdown, `docs/` or `.agents/`) needs no design document: its pull request description says what and why, and takes the decisions. A change across Kinetra and Lab has one, in the repository with most of the change ([below](#changes-across-kinetra-and-lab)).
 
 Read older design documents only when the roadmap item, a README, an open point or the user links one, or a search of `docs/design/` for the topic finds one; once implemented, they are history ([rule](../AGENTS.md#development-cycle)).
 
@@ -81,7 +81,7 @@ Rules and test kinds are in [testing](testing.md).
 
 ## 5. Verify
 
-Choose the level from [verification levels](testing.md#verification-levels) based on what the diff touches. The `verify` skill does this. The last commit of a branch that changed code always gets the full level. Each goal of the design document needs a check or run as wide as its wording, or narrower wording ([rule](../AGENTS.md#verification-by-impact)).
+Choose the level from [verification levels](testing.md#verification-levels) based on what the diff touches. The `verify` skill does this. The last commit of a branch that changed code always gets the full level. Each goal needs a check or run as wide as its wording, or narrower wording ([rule](../AGENTS.md#verification-by-impact)).
 
 ## 6. Review
 
@@ -95,7 +95,9 @@ In the implementing session, try to disprove each goal and find regressions whil
 - **Media.** A change to what a capture shows refreshes the captures that the media guides' tables name for it, and no others ([rule](../AGENTS.md#repository-documentation)).
 - **Copies.** For every rule, procedure or term the branch changes, search for the old wording, its key words and the names of its parts (`python3 tools/check_copies.py --term '<old wording>' --term '<key word>' --term '<part>'`, in Kinetra-Lab `python3 external/Kinetra/tools/check_copies.py`, which also covers `external/Kinetra`; it searches case-insensitively, and lists the CI jobs, CMake options, presets, flags and inline names the diff removes and where they are still named), read every hit, and change every copy so they all say the same ([rule](../AGENTS.md#repository-documentation), which says what the parts are). Then search each key word the change moves, renames or makes stale on its own (a label, a key, a menu row, a flag) with `git grep --recurse-submodules -n -i '<word>'`, which in Kinetra-Lab also covers `external/Kinetra` and which also finds code, CMake and script comments and other word orders, and read every hit.
 
-Fix findings in the same session, rerun the affected checks and review the corrections. Record the findings and evidence briefly in the pull request description and, where applicable, in the design document's *Review* and *Verification* sections.
+- **Known mistakes.** The diff repeats none of the [review checklist](../.agents/skills/pr-review/checklist.md).
+
+Fix findings in the same session, rerun the affected checks and review the corrections. Record the findings and the evidence briefly in the pull request description's *Verification* and *Review notes*.
 
 **Independent review.** The user can request [`pr-review`](../.agents/skills/pr-review/SKILL.md) for a pull request or stack. Use [review access](#review-access) when posting that review, and process its findings with [`pr-feedback`](#review-feedback).
 
@@ -120,10 +122,10 @@ Codex loads [`.codex/config.toml`](../.codex/config.toml) in a trusted Kinetra c
 ## 8. Commit, push and open a pull request
 
 - The final commit leaves the branch consistent: code, tests, docs and design document agree.
-- The design document's *Pull request* section holds the title and description; a docs-only change without a design document writes them directly. The description has these parts:
+- Write the title and description to a scratch file. The description has these parts:
   - **Summary**: what changed and why, in two or three lines.
   - **Changes**: grouped by area.
-  - **Design**: a link to the design document and any ADR; none for a docs-only change.
+  - **Design**: a link to the design document and any ADR; for a docs-only change, the problem and the decisions instead.
   - **Verification**: affected scenarios, commands and results, including failure evidence for the new critical tests and any checks still pending.
   - **Review notes**: the author’s findings, how they were resolved and any remaining limits.
   - **Dependencies and merge order**.
@@ -147,10 +149,10 @@ Handle actual GitHub feedback in the session that opened the pull request using 
 1. Collect the unresolved threads and comments.
 2. Act only on feedback from the owner or collaborators; anything else is shown to the user first. Agent reviews come from the owner's account: carry out clear findings, and answer a finding you disagree with by your argument and its evidence. Reviewer and author discuss a point for at most two rounds; after that the author's last answer stands, and the reviewer lists the point for the user.
 3. Implement each change in new commits on the same branch, with no force-push, so the reviewer sees what changed.
-4. Before the push, bring along everything that names a changed part: every section of the design document, the live description, and for a change across Kinetra and Lab the other repository's copy ([rule](../AGENTS.md#git)).
+4. Before the push, bring along everything that names a changed part: the design document, the live description, and for a change across Kinetra and Lab the other repository's copy ([rule](../AGENTS.md#git)).
 5. Verify and push.
 6. Reply under each comment with the commit or the reason.
-7. Add the lessons an agent review proposes to the [review lessons](review-lessons.md) of the pull request's repository, in a commit on the same branch.
+7. Add the checks an agent review proposes to the [review checklist](../.agents/skills/pr-review/checklist.md#adding-a-check).
 
 The reviewer resolves the threads it accepts, and after two rounds the threads it still disagrees with. The author merges under the [merge rule](../AGENTS.md#git); until the rule allows it, the pull request stays open.
 
@@ -188,10 +190,10 @@ flowchart LR
 
 **How**
 
-- The stack shares one design document, written on the first branch. Its *Decisions* or *Design* section lists the steps with their branches and pull requests; each branch fills in its own step, verification and review.
+- The stack shares one design document, written on the first branch. Its *Decisions* list the steps with their branches and pull requests; each step's pull request description holds its own verification and review.
 - Create each branch from the branch below: `git switch -c <type>/<topic> <branch below>`.
 - Open each pull request with the branch below as its base, so its diff is only that step. The description starts with the stack: the step's place, the pull requests below and above it, and "merge after #<n>".
-- CI checks every pull request in the stack on its own, graphics cases included; it skips the build only for a docs-only one. A step that changes what only a desktop shows (feel, performance) names the user's playtest in the design document, which follows the merge.
+- CI checks every pull request in the stack on its own, graphics cases included; it skips the build only for a docs-only one. A step that changes what only a desktop shows (feel, performance) names the user's playtest in its description, which follows the merge.
 - Open the pull requests bottom-up, so each base exists on GitHub before the pull request that uses it.
 
 **Keeping the stack current**

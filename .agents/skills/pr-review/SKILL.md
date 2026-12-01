@@ -51,13 +51,13 @@ The names below describe depth, not a product: map them onto whatever the agent 
 ## 2. Read before judging
 
 1. `AGENTS.md` (in Kinetra-Lab also Kinetra's) and the sections its routing table names for the changed areas.
-2. The review lessons: `docs/review-lessons.md` of each repository involved (in Kinetra-Lab: Lab's and `external/Kinetra/docs/review-lessons.md`).
+2. The [review checklist](checklist.md): mistakes reviews found before, in both repositories.
 3. The pull request description, the design document it links, and its roadmap item.
 4. The diff against the base (`git diff <base>...<head>`) and the CI result on the head.
 
 ## 3. Goals
 
-List every goal of the roadmap item and of the design document's *Goals* (for a docs-only pull request, of its description). For each, find where the diff meets it and what proves it: a test, or a recorded run in *Verification*, as wide as the goal's wording ([rule](../../../AGENTS.md#verification-by-impact)): a goal that names every header, every platform or a window needs a check over all of them. Check that the non-goals were left alone.
+List every goal of the roadmap item and of the design document's *Problem* (for a docs-only pull request, of its description). For each, find where the diff meets it and what proves it: a test, or a recorded run in *Verification*, as wide as the goal's wording ([rule](../../../AGENTS.md#verification-by-impact)): a goal that names every header, every platform or a window needs a check over all of them. Check that the non-goals were left alone.
 
 - A goal that is not met, or met without proof, is a **blocking** finding.
 - A goal that is vague or contradicts another is a **question**: the author settles it in the design document, and the summary lists it under *For the user*, so the user can check the choice after the merge.
@@ -70,8 +70,8 @@ Run the agent's code review on the pull request (for example Claude Code's `/cod
 
 | Check | Where to look |
 | --- | --- |
-| A design document exists (one per stack is enough, and one per change across Kinetra and Lab, which may live in the other repository; none for a docs-only pull request), its status is `implemented`, and Decisions, Test plan and Verification match the diff | `docs/design/`, the description's *Design* |
-| Every affected scenario has credible coverage, the new critical cases have recorded failure and passing results, and existing tests still protect their contracts | The test diff, *Test plan* and *Verification*, including any contract-branch mutation results |
+| A design document exists (one per stack is enough, and one per change across Kinetra and Lab, which may live in the other repository; none for a docs-only pull request), its status is `implemented`, and its Decisions and Test plan match the diff | `docs/design/`, the description's *Design* |
+| Every affected scenario has credible coverage, the new critical cases have recorded failure and passing results, and existing tests still protect their contracts | The test diff, the *Test plan*, and the description's *Verification*, including any contract-branch mutation results |
 | The verification level fits the diff by the table in AGENTS.md, and the description reports the commands; CI is green on the head | AGENTS.md *Verification*, the check runs |
 | A change to what a scene shows comes with the author's screenshot and refreshes the captures that the media guides' tables name for it, and no others ([rule](../../../AGENTS.md#repository-documentation)); a change that depends on desktop feel or performance names the user's playtest | The description, the design document, the diff of `docs/media/` |
 | Docs follow the code: module README, contract pages, `///` summaries, diagrams; links resolve | The diff; CI's *Documentation links* step |
@@ -79,7 +79,7 @@ Run the agent's code review on the pull request (for example Claude Code's `/cod
 | Boundaries and conventions: layers, include layout, `.h`/`.cpp`, naming, no new warnings, refactoring and behavior in separate commits, commit format | AGENTS.md, conventions |
 | The description has its parts; a stacked step states its place and merge order; a Lab pointer change links the Kinetra pull request and records a commit on a Kinetra branch | The description, `external/Kinetra` |
 | Every copy of a changed rule, procedure or term was changed, and all copies say the same | On the pull request's head, `python3 tools/check_copies.py --base <base branch> --term '<old wording>' --term '<key word>' --term '<part>'` (in Kinetra-Lab `external/Kinetra/tools/check_copies.py`, which also covers the submodule), a script that only reads, with the old wording, the key words and the names of the parts ([rule](../../../AGENTS.md#repository-documentation)); its hits are candidates to judge, and a case-insensitive `git grep --recurse-submodules -n -i` on further key words (in Kinetra-Lab it also covers `external/Kinetra`) covers what it does not |
-| The diff repeats no known lesson | The review lessons |
+| The diff repeats no known mistake | The [review checklist](checklist.md) |
 
 ## 6. Classify
 
@@ -107,8 +107,8 @@ Give each kept finding one severity: **blocking** (a bug, a missed goal, a broke
    For the user, after the merge:
    - <from round 3 on, a should-fix point or question that starts no new round; a point where the author's answer stood after two rounds; a goal question the author settled> (or: leave this part out)
 
-   Lessons proposed:
-   - <lesson>: <why>. (or: none)
+   Checks proposed:
+   - <check>: <why>. (or: none)
 
    ---
    _Generated by <the agent>_
@@ -125,18 +125,18 @@ Give each kept finding one severity: **blocking** (a bug, a missed goal, a broke
 
 Follow the pull request until it merges or every point is settled: subscribe to its activity where the agent can; otherwise check it again when asked.
 
-- When the author answers a finding with a fix: check the fix, and that it reached every section of the design document, the description and the other repository's copy that name the changed part ([rule](../../../AGENTS.md#git)). If it holds, reply that you accept it and resolve the thread.
+- When the author answers a finding with a fix: check the fix, and that it reached the design document, the description and the other repository's copy wherever they name the changed part ([rule](../../../AGENTS.md#git)). If it holds, reply that you accept it and resolve the thread.
 - When the author answers with an argument: if it convinces you, say so and resolve the thread. If not, reply once with your counter-argument and evidence.
 - Two rounds per point at most: finding and answer, then one reply from you and one from the author. If you still disagree, reply that the author's answer stands, resolve the thread, and post an updated summary that lists the point under *For the user*.
 - When the author pushes new commits, wait until CI is green on the new head, then review only the commits since your last conclusion (`git diff <last reviewed sha>..<head>`): steps 3 to 6 for those commits, with the code review at the depth those commits need, the copies check on what they change, and whether each fix reached every place that names it. Do not run a new code review of the whole diff: what an earlier round passed stays passed unless a new commit changes it. Post an updated summary on the new head.
 - After a *Ready to merge*, commits that change only Markdown, `docs/` or `.agents/` and none of the agent rules need no new round; the conclusion still holds for them. A commit to the agent rules gets a round of its own.
 
-## 9. Lessons
+## 9. Checks
 
-- Propose a lesson only for a finding that shows a kind of mistake that can recur (a pattern), not a one-off typo. Write it in the [format](../../../docs/review-lessons.md#format) of the lessons page, for the repository the pull request belongs to.
-- Check the page first. If the diff repeats an existing lesson, say so in the summary; a lesson that keeps coming back is a candidate rule: propose it to the user, who decides.
-- Do not edit the page yourself: the author adds the lesson in a commit on the reviewed pull request (`pr-feedback`).
+- Propose a check only for a finding that shows a kind of mistake that can recur (a pattern), not a one-off typo, as one line in the [checklist's form](checklist.md#adding-a-check).
+- Look in the checklist first. If the diff repeats a check, say so in the summary; a check that keeps coming back is a candidate rule: propose it to the user, who decides.
+- Do not edit the checklist yourself: the author adds the check (`pr-feedback`).
 
 ## 10. Hand over in the chat (in Dutch)
 
-This is the only part in Dutch; GitHub already has the English summary. Per pull request: the conclusion, the number of findings by severity, the goals met, the head sha whose green CI you reviewed, the link to the review, the lessons proposed, any rule candidates, and the points listed for the user.
+This is the only part in Dutch; GitHub already has the English summary. Per pull request: the conclusion, the number of findings by severity, the goals met, the head sha whose green CI you reviewed, the link to the review, the checks proposed, any rule candidates, and the points listed for the user.
