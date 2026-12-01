@@ -130,7 +130,7 @@ python3 tools/wiki_history.py move --repo SMB-M87/Kinetra --sha "$(git rev-parse
 REPO=SMB-M87/Kinetra OTHER_REPO=SMB-M87/Kinetra-Lab bash tools/wiki_history.sh --dry-run  # clones both wikis
 ```
 
-`relink` takes the same arguments without `--sha` and only rewrites links. The workflow needs the repository secret `WIKI_TOKEN`: a fine-grained token for that repository only, with *Contents*, which includes the wiki, and *Pull requests* read and write. A pull request opened with the workflow's own token would not start CI, and the required check would hold it forever. The wiki has no pull requests or CI: a wrong page is fixed by a push to the wiki.
+`relink` takes the same arguments without `--sha` and only rewrites links. The workflow needs the repository secret `WIKI_TOKEN`: a fine-grained token for that repository only, with *Contents* and *Pull requests* read and write, which pushes `chore/wiki-history` and opens the pull request. A pull request opened with the workflow's own token would not start CI, and the required check would hold it forever. The wiki itself is pushed with the workflow's own token (`contents: write`), which GitHub lets write a repository's wiki. The wiki has no pull requests or CI: a wrong page is fixed by a push to the wiki.
 
 ## cloud_setup.sh
 

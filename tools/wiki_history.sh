@@ -11,6 +11,8 @@
 #   REPO        OWNER/NAME of this repository (the workflow's github.repository).
 #   OTHER_REPO  OWNER/NAME of the other repository, whose wiki is read for its links.
 #   WIKI_TOKEN  a token that may write contents and pull requests in REPO; not read in a dry run.
+#   WIKI_PUSH_TOKEN  pushes the wiki; default WIKI_TOKEN. The workflow passes its own token
+#               with contents: write, which GitHub lets push to the repository's wiki.
 #   GH_TOKEN    a token that reads REPO's pull requests (the workflow's own).
 #   GITHUB_SERVER_URL  default https://github.com; Actions sets it.
 # Needs bash, git, gh, jq and Python 3.
@@ -76,12 +78,14 @@ fi
 
 count=$(grep -c '^move ' "$work/moved" || true)
 author=(-c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com')
-auth=(-c "http.$server/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$WIKI_TOKEN" | base64 -w0)")
+header() { printf 'http.%s/.extraheader=AUTHORIZATION: basic %s' "$server" "$(printf 'x-access-token:%s' "$1" | base64 -w0)"; }
+auth=(-c "$(header "$WIKI_TOKEN")")
+wiki_auth=(-c "$(header "${WIKI_PUSH_TOKEN:-$WIKI_TOKEN}")")
 
 git -C "$work/wiki" add -A
 if ! git -C "$work/wiki" diff --cached --quiet; then
     git -C "$work/wiki" "${author[@]}" commit -q -m "Move $count pages from $repo at ${sha:0:7}"
-    git -C "$work/wiki" "${auth[@]}" push -q origin HEAD
+    git -C "$work/wiki" "${wiki_auth[@]}" push -q origin HEAD
 fi
 
 title="docs: move $count finished pages to the wiki"
