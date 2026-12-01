@@ -1,6 +1,6 @@
 # 0018: Stall detection and remedies in the engine, and i4sim on the passing coordinator
 
-Status: accepted. Amends [0017](0017-passing-coordinator.md): i4sim runs its passing on `PassingCoordinator`, and stall detection, a right-of-way fallback and making way become engine mechanisms beside it.
+Status: accepted. Amends [0017](2026-11-27-decision-0017-passing-coordinator.md): i4sim runs its passing on `PassingCoordinator`, and stall detection, a right-of-way fallback and making way become engine mechanisms beside it.
 
 ## Table of contents
 
@@ -8,11 +8,11 @@ Status: accepted. Amends [0017](0017-passing-coordinator.md): i4sim runs its pas
 - [Decision](#decision)
 - [Consequences](#consequences)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context
 
-[ADR 0017](0017-passing-coordinator.md) moved the passing lifecycle into the engine for Demo and Dotio, and left two questions open:
+[ADR 0017](2026-11-27-decision-0017-passing-coordinator.md) moved the passing lifecycle into the engine for Demo and Dotio, and left two questions open:
 
 - whether i4sim, with its own factory coordinator, moves onto it;
 - whether making way and a temporary motion fallback belong in it.

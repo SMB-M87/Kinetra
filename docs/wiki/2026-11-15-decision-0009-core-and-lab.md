@@ -1,6 +1,6 @@
 # 0009: Separate core library from Lab consumers
 
-Status: accepted; generic launcher ownership superseded by [0010](0010-generic-launcher-in-core.md); what belongs in the core amended by [0019](0019-mechanisms-without-game-rules.md). Kinetra holds the reusable core; applications live in Kinetra-Lab.
+Status: accepted; generic launcher ownership superseded by [0010](2026-11-15-decision-0010-generic-launcher-in-core.md); what belongs in the core amended by [0019](2026-11-29-decision-0019-mechanisms-without-game-rules.md). Kinetra holds the reusable core; applications live in Kinetra-Lab.
 
 ## Table of contents
 
@@ -8,13 +8,13 @@ Status: accepted; generic launcher ownership superseded by [0010](0010-generic-l
 - [Consequences](#consequences)
 - [Verification](#verification)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Decision
 
-The generic launcher ownership below is superseded by [0010](0010-generic-launcher-in-core.md).
+The generic launcher ownership below is superseded by [0010](2026-11-15-decision-0010-generic-launcher-in-core.md).
 
-Accepted; revised to remove package installation and repository scripts. Supersedes the repository placement and deferred installed-package support in [0008](0008-public-engine-and-consumers.md).
+Accepted; revised to remove package installation and repository scripts. Supersedes the repository placement and deferred installed-package support in [0008](2026-11-15-decision-0008-public-engine-and-consumers.md).
 
 Kinetra owns Simulation, Runtime, public core headers, core tests and development tools.
 Kinetra-Lab owns Launcher (including its generic host/menu implementation), Demo, Dotio, application tests and behavior guides. Shared debug/help overlays and the direct Session runner remain reusable core features.

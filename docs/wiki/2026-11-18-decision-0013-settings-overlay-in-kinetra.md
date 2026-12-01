@@ -8,7 +8,7 @@ Status: accepted. Kinetra owns the modal settings panel; applications supply its
 - [Decision](#decision)
 - [Consequences](#consequences)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context
 
@@ -25,7 +25,7 @@ The panel lives in Lab twice: `lab::Settings` and a near-identical `i4sim::Facto
 Kinetra gains `SettingsOverlay` in `Kinetra::Runtime`, built from application-supplied rows: a zoom pair with limits read at click time, toggles over borrowed flags, and help sections with their own lines. Kinetra owns:
 - the title, the toolbar, the action row and the hint;
 - a layout derived from the rows, which reproduces today's panel for Lab's rows;
-- reporting the actions as a [`SessionRequest`](0014-session-navigation-requests.md).
+- reporting the actions as a [`SessionRequest`](2026-11-18-decision-0014-session-navigation-requests.md).
 
 Rejected alternatives:
 - **A fixed layout with only application help text.** It removes the copy, but no other consumer could add a row.

@@ -1,6 +1,6 @@
 # Architecture
 
-The public API is under `include/kinetra/`, in one folder per layer: `simulation/` for `Kinetra::Simulation`, `view/` for the header-only camera, input, debug-menu and frame-timing types that headless logic may use, and `runtime/` for `Kinetra::Runtime` and `Kinetra::Launcher` ([ADR 0015](decisions/0015-include-layout.md)). Three core CMake targets express linking boundaries; directories are not separate libraries.
+The public API is under `include/kinetra/`, in one folder per layer: `simulation/` for `Kinetra::Simulation`, `view/` for the header-only camera, input, debug-menu and frame-timing types that headless logic may use, and `runtime/` for `Kinetra::Runtime` and `Kinetra::Launcher` ([directory layout](conventions.md#directory-layout)). Three core CMake targets express linking boundaries; directories are not separate libraries.
 
 ## Table of contents
 
@@ -24,7 +24,7 @@ flowchart LR
     Runtime --> Backend[SDL2 / OpenGL 3.3 / GLAD]
 ```
 
-Applications and the bundled launcher executable live in Kinetra-Lab. Kinetra owns the generic `Kinetra::Launcher` menu, host and event loop. Core builds and tests need no sibling repository. Lab consumes the public source targets through `add_subdirectory`.
+Kinetra owns Simulation, Runtime and the generic `Kinetra::Launcher` menu, host and event loop, with the public headers, the core tests and the development tools; core builds and tests need no sibling repository. Kinetra-Lab owns the applications, the bundled launcher executable with its application registration and command line, the application tests and the behavior guides. Lab consumes the public source targets through `add_subdirectory`, from its `external/Kinetra` submodule, which records the engine revision, or from the checkout that `KINETRA_SOURCE_DIR` names; there is no installed package and no automatic download. Which code belongs on which side: [engine or application](conventions.md#engine-or-application).
 
 ## Components and build dependencies
 
@@ -98,4 +98,4 @@ sequenceDiagram
 | Direct sessions, generic launcher and shared overlay layout | Lab application registration, factories, difficulty and debug values |
 | Primitive drawing and bitmap text | Terrain appearance, health bars and AI visualizations |
 
-[Decision 0008](decisions/0008-public-engine-and-consumers.md) records the public-boundary migration and compatibility costs.
+[Decision 0008](wiki/2026-11-15-decision-0008-public-engine-and-consumers.md) records the public-boundary migration and compatibility costs.

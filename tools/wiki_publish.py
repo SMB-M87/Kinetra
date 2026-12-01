@@ -73,7 +73,6 @@ SECTIONS = [
     Section("Architecture and guides", "guides", False),
     Section("Way of working", "working", False),
     Section("Skills", "skills", True),
-    Section("Decisions", "decisions", True),
     Section("Design documents", history.DESIGN_FOLDER, True),
     Section("History", history.HISTORY_FOLDER, True),
 ]
@@ -118,8 +117,6 @@ def section_of(path: str) -> Section:
         return SECTION["Skills"]
     if path == ".agents/README.md" or path in WORKFLOW_PAGES:
         return SECTION["Way of working"]
-    if path.startswith("docs/decisions/"):
-        return SECTION["Decisions"]
     if path.startswith("docs/"):
         return SECTION["Architecture and guides"]
     return SECTION["Modules and tools"]
@@ -128,14 +125,6 @@ def section_of(path: str) -> Section:
 def title_of(text: str, fallback: str) -> str:
     match = TITLE.search(FRONT_MATTER.sub("", text, count=1))
     return match.group(1) if match else fallback
-
-
-def label(page: Page) -> str:
-    """A page's sidebar label: its title, with the number of a decision in front."""
-    number = re.match(r"Decisions-(\d{4})-", page.name)
-    if number and not page.title.startswith(number.group(1)):
-        return f"{number.group(1)}: {page.title}"
-    return page.title
 
 
 def markdown_files(root: Path) -> list[str]:
@@ -342,7 +331,7 @@ class Publisher:
         for page in sorted(self.pages, key=lambda p: (posixpath.dirname(p.source), not p.source.endswith("README.md"), p.source)):
             if page.name != "Home":
                 by_section.setdefault(page.section.title, []).append(page)
-        entries = {title: [f"- [{label(page)}]({page.name})" for page in pages] for title, pages in by_section.items()}
+        entries = {title: [f"- [{page.title}]({page.name})" for page in pages] for title, pages in by_section.items()}
 
         # One line per skill: its README, then its steps and other files.
         skills: dict[str, list[Page]] = {}

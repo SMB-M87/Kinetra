@@ -31,4 +31,4 @@ Use a repository lookup for a factual question such as which target owns the lau
 
 ## Related skills
 
-[Feature](../feature/README.md) uses this skill during design. [Roadmap](../roadmap/README.md) can call it to shape an idea and can hold deferred work as issues. A lasting architectural trade-off can lead to an [ADR](../adr/README.md).
+[Feature](../feature/README.md) uses this skill during design. [Roadmap](../roadmap/README.md) can call it to shape an idea and can hold deferred work as issues. A decision that sets a lasting rule also goes into the architecture, the conventions or a contract page.

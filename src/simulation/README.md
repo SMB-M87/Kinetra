@@ -197,7 +197,7 @@ flowchart LR
 
 ## Changing this module
 
-- **A new shape pair or shape.** Add it to `collide` and the sweep functions in `physics.cpp`, to `validate`, `bounds`, `local_extents`, `bounding_radius` and `inner_radius`, and to `Navigation::clear_body`. Add cases to `polygon_tests.cpp` and `translation_sweep_tests.cpp`. A new `Shape` value breaks every consumer's switch; record it in an ADR.
+- **A new shape pair or shape.** Add it to `collide` and the sweep functions in `physics.cpp`, to `validate`, `bounds`, `local_extents`, `bounding_radius` and `inner_radius`, and to `Navigation::clear_body`. Add cases to `polygon_tests.cpp` and `translation_sweep_tests.cpp`. A new `Shape` value breaks every consumer's switch; record it in the pull request's *Decisions*.
 - **A tuning constant in the solver** (passes, substeps, slop, budget). Change it in `physics.cpp` with a *why*-comment, update the numbers in the [physics contract](../../docs/engine/math-physics.md), and run `kinetra_moving_contacts`, `kinetra_sweeps` and the 400-body case in `kinetra_behavior`. Lab's Demo tests step a `World`; run Lab's Full level too.
 - **A new steering or avoidance option.** Add the field with a default that keeps today's behavior, document its unit on the field, and test both the default and the new value. Changing an existing default changes every consumer that relies on it.
 - **Pitfall:** the planners disagree on touching. `Navigation` treats touching the envelope as blocked; `WeightedGrid` allows it. Do not unify them without checking every consumer.

@@ -18,7 +18,7 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 
 1. Branch from up-to-date `main` (`git switch -c <type>/<topic>`), or from the branch below in a [stack](../../../docs/workflow.md#stacked-pull-requests) when the goal splits into steps that can each be reviewed.
 2. **Design choice?** A new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Then write *Problem*, *Decisions* and *Test plan* ([template](../../../docs/workflow.md#the-pull-request-description)) in the session scratchpad, push the branch with its first commit and open a **draft** pull request with that plan, so it can be read before the code. Otherwise keep a short test plan in the scratchpad.
-3. List the open decisions. One load-bearing decision: ask it in a form; several: the `grilling` skill. Record the outcomes in the plan's *Decisions*. A decision that is hard to reverse, surprising and a real trade-off gets an ADR (`adr` skill).
+3. List the open decisions. One load-bearing decision: ask it in a form; several: the `grilling` skill. Record the outcomes in the plan's *Decisions*. A decision that sets a rule for later changes also goes into the architecture, the conventions or a contract page.
 4. Label the issue `now` (`gh api -X POST repos/<owner>/<repo>/issues/<n>/labels -f 'labels[]=now'`, and remove `next` or `later`).
 
 ## 3. Implement and verify
@@ -31,7 +31,7 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 ## 4. Review and document
 
 - Review your own final diff against the pull request base by the [workflow's review](../../../docs/workflow.md#review) and the review checklist. Fix findings and rerun the affected checks.
-- Update the module README, contract pages and diagrams (`doc-module` if a README is thin), and an ADR's row in the decision index.
+- Update the module README, contract pages and diagrams (`doc-module` if a README is thin), and the rule a decision set.
 - Complete the description: *What and why* with `Closes #<n>`, *Verification*, *Review notes*. Follow-ups someone intends to act on become issues.
 - Run the docs check.
 

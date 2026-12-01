@@ -10,7 +10,7 @@ Produces documentation that gives insight, following the [documentation guide](.
 
 ## 1. Read before writing
 
-1. Read the existing module README and its sub-READMEs, the architecture and contract pages that mention the module, and its ADRs; older design pages in the wiki only when one is linked.
+1. Read the existing module README and its sub-READMEs, the architecture and contract pages that mention the module; design pages in the wiki only when one is linked.
 2. Read **all** headers of the module and the main `.cpp` files. For a large file (over ~500 lines), read it in sections. Build a list of public types and functions and what they do.
 3. Read the tests: they show the intended behavior and which edge cases matter.
 4. Write down questions you cannot answer from the code, such as *why* a constant has its value. Ask the user in one form at the end of step 1, or record them as open points; never invent a reason.

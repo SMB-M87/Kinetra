@@ -1,6 +1,6 @@
 # 0017: A passing coordinator for applications without factory rules
 
-Status: accepted; amended by [0018](0018-stall-remedies-in-the-engine.md), which moves i4sim onto this coordinator and puts stall detection and remedies beside it. Amends [0016](0016-predictive-passing.md): the engine also offers a stateful plan lifecycle on top of the shared geometry. i4sim keeps its own coordinator.
+Status: accepted; amended by [0018](2026-11-27-decision-0018-stall-remedies-in-the-engine.md), which moves i4sim onto this coordinator and puts stall detection and remedies beside it. Amends [0016](2026-11-26-decision-0016-predictive-passing.md): the engine also offers a stateful plan lifecycle on top of the shared geometry. i4sim keeps its own coordinator.
 
 ## Table of contents
 
@@ -8,11 +8,11 @@ Status: accepted; amended by [0018](0018-stall-remedies-in-the-engine.md), which
 - [Decision](#decision)
 - [Consequences](#consequences)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context
 
-[ADR 0016](0016-predictive-passing.md) put conflict timing, lane candidates and the lane guard in the engine and left plan state to applications, because a shared stateful controller would have made factory wait and recovery rules part of the engine contract before another application had used them. Kinetra-Lab then gave Demo's crowds and Dotio's enemies head-on passing. Both need the same lifecycle that i4sim runs: form a plan, drive to the entries, cross, wait for traffic with priority, give up after a timeout, retry later. Written twice in Lab, it would be a third and fourth copy of the same mechanism, with no game rules in it. On 2026-11-27 the user chose to put it in the engine.
+[ADR 0016](2026-11-26-decision-0016-predictive-passing.md) put conflict timing, lane candidates and the lane guard in the engine and left plan state to applications, because a shared stateful controller would have made factory wait and recovery rules part of the engine contract before another application had used them. Kinetra-Lab then gave Demo's crowds and Dotio's enemies head-on passing. Both need the same lifecycle that i4sim runs: form a plan, drive to the entries, cross, wait for traffic with priority, give up after a timeout, retry later. Written twice in Lab, it would be a third and fourth copy of the same mechanism, with no game rules in it. On 2026-11-27 the user chose to put it in the engine.
 
 ## Decision
 

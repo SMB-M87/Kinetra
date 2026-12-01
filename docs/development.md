@@ -19,7 +19,7 @@ How to build Kinetra, which options and presets exist, and how to set up the too
 
 Requirements:
 
-- **Always:** C++20 (GCC or Clang), CMake 3.16 or newer, and a build tool. CI builds with GCC on Linux and with GCC and Clang on Windows ([Windows](#windows)).
+- **Always:** C++20 (GCC or Clang), CMake 3.16 or newer, and a build tool. CI builds with GCC on Linux and with GCC and Clang on Windows ([Windows](#windows)); a pull request merges only when all three pass. Linux and Windows are the supported platforms; MSVC, macOS and Clang on Linux are not supported.
 - **Presets:** CMake 3.25 or newer and Ninja; ccache speeds up rebuilds.
 - **Runtime:** SDL2 2.0.18 or newer (on Arch: `sdl2-compat`) and OpenGL development files, plus an OpenGL 3.3 context.
 

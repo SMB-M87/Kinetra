@@ -33,7 +33,7 @@ DOCS_INDEX = """# Documentation
 
 Where to read what.
 
-[Architecture](architecture.md#layers) · [Navigation](engine/navigation.md) · [ADR](decisions/0001-first.md)
+[Architecture](architecture.md#layers) · [Navigation](engine/navigation.md)
 [Code](../src/sim/a.cpp#L3) · [Headers](../include/) · [Module](../src/sim/)
 [Finished](design/2000-01-01-first.md#why) · [Lab](https://github.com/acme/Lab/blob/main/labs/demo/README.md#run)
 [Rules](../AGENTS.md) · [Skill](../.agents/skills/x/SKILL.md) · [Top](#documentation) · [Web](https://example.com/a.md)
@@ -64,8 +64,6 @@ def engine_files() -> dict[str, str]:
         "docs/architecture.md": "# Architecture\n\n## Layers\n",
         "docs/engine/navigation.md": "# Navigation and steering\n",
         "docs/workflow.md": "# Workflow\n\n## Start\n",
-        "docs/decisions/README.md": "# Decisions\n\n[First](0001-first.md)\n",
-        "docs/decisions/0001-first.md": "# The first decision\n",
         "docs/media/README.md": "# Media\n",
         "docs/wiki/Fixture-out.md": "# Outbox\n",
         "src/sim/README.md": "# Simulation\n\n[Back](../../docs/README.md)\n",
@@ -86,7 +84,6 @@ class PageNameTest(unittest.TestCase):
             "docs/README.md": "Home",
             "docs/architecture.md": "Architecture",
             "docs/engine/navigation.md": "Engine-navigation",
-            "docs/decisions/0011-weighted.md": "Decisions-0011-weighted",
             "docs/wiki/x.md": None,
             "src/runtime/README.md": "Runtime",
             "labs/README.md": "Labs",
@@ -145,8 +142,6 @@ class PublishTest(unittest.TestCase):
             [
                 "Home.md",
                 "_Sidebar.md",
-                "decisions/Decisions-0001-first.md",
-                "decisions/Decisions.md",
                 "design/2000-01/2000-01-01/2000-01-01-first.md",
                 "design/2000-01/2000-01-01/Design-2000-01-01.md",
                 "design/2000-01/2000-01-03/2000-01-03-acme-7-a-change.md",
@@ -187,7 +182,7 @@ class PublishTest(unittest.TestCase):
             [
                 "Where to read what.",
                 "",
-                "[Architecture](Architecture#layers) · [Navigation](Engine-navigation) · [ADR](Decisions-0001-first)",
+                "[Architecture](Architecture#layers) · [Navigation](Engine-navigation)",
                 f"[Code]({BLOB}/src/sim/a.cpp#L3) · [Headers](https://github.com/{ENGINE}/tree/main/include) · "
                 "[Module](Sim)",
                 f"[Finished](2000-01-01-first#why) · [Lab](https://github.com/{LAB}/wiki/Demo#run)",
@@ -216,7 +211,7 @@ class PublishTest(unittest.TestCase):
         sidebar = (self.wiki / "_Sidebar.md").read_text()
         self.assertIn(f"[Issues](https://github.com/{ENGINE}/issues)", sidebar.splitlines()[1])
         self.assertIn("<details open>\n<summary><b>Overview</b> (1)</summary>\n\n- [Engine](Project-overview)\n", sidebar)
-        self.assertIn("<details>\n<summary><b>Decisions</b> (2)</summary>\n\n- [Decisions](Decisions)\n- [0001: The first decision](Decisions-0001-first)\n", sidebar)
+        self.assertNotIn("<b>Decisions</b>", sidebar)
         self.assertIn("- [x](Skill-x) · [steps](Skill-x-steps) · [checklist](Skill-x-checklist)\n", sidebar)
         self.assertIn(
             "<summary><b>Design documents</b> (2)</summary>\n\n- [All design documents](Design-documents)\n"

@@ -28,7 +28,7 @@ How code in Kinetra and Kinetra-Lab is written and structured. The rules apply t
 
 ## Directory layout
 
-The same rule holds in Kinetra and in every Kinetra-Lab module ([ADR 0015](decisions/0015-include-layout.md)).
+The same rule holds in Kinetra and in every Kinetra-Lab module.
 
 ```text
 <module>/
@@ -97,7 +97,7 @@ Names say what something means in the domain, not how it is stored: `remaining_t
 - Replace `bool` parameters with an `enum class` or separate functions; beyond four parameters, introduce a parameter struct.
 - Use a plain aggregate (`struct` with public members) only for data without invariants. As soon as members must stay consistent, make the data private and expose operations.
 - A class that changes for several unrelated reasons (divergent change) is split by reason, for example route planning versus traffic coordination.
-- A mechanism without game rules that is an engine topic lives in Kinetra, also when one application uses it; it does not wait for a second copy ([ADR 0019](decisions/0019-mechanisms-without-game-rules.md)). Duplicate application policy moves to a shared Lab helper.
+- A mechanism without game rules that is an engine topic lives in Kinetra, also when one application uses it ([engine or application](#engine-or-application)). Duplicate application policy moves to a shared Lab helper.
 
 ## Errors
 
@@ -124,6 +124,18 @@ flowchart BT
 - Application logic is headless and testable without a window. Presentation translates input into commands and draws state; it contains no game rules.
 - Composition roots wire things together and contain no logic worth testing.
 - A violation (logic including a presentation header, a launcher depending on one application's enums) is a design problem. Fix the dependency direction; do not add a workaround include.
+
+### Engine or application
+
+Which code belongs in Kinetra and which in Kinetra-Lab:
+
+- **A mechanism that holds no game rule and is an engine topic lives in Kinetra, also when one application uses it.** The engine topics are Kinetra's layers: simulation, view, runtime and launcher. Such a mechanism does not wait for a second copy.
+- **A game rule is application policy:** world generation, AI decisions, combat, difficulty, spawning, key bindings, label text, fixed rates and the tuning values of one application. A mechanism that holds such a value takes it as a parameter, and the application passes its own. Whether something is a game rule is decided per case, in the pull request that moves it.
+- **What is no engine topic stays in Kinetra-Lab's shared code:** numbers from the command line, the path of the program, JSON readers, image file writers and test helpers. Kinetra takes no new dependency for a move.
+- **A mechanism shaped by its one application is made general before it moves.** Its tolerances that depend on the application's unit become arguments, and its engine tests run under translation and at another scale of world units.
+- **The public API may change.** Kinetra is at version 0.1.0 and promises no stable API. A name or header may be renamed, split or removed once, without a forwarding header or a deprecated old form; Kinetra-Lab and the external-consumer test follow in the same stack of pull requests. A header that changes layer changes its path.
+- **A gap in the engine that an application fills by hand is closed in the engine,** in a pull request of its own.
+- **Replacing an application's own mechanism by the engine's is a separate pull request when it alters a recorded result,** with the results before and after compared; the user approves the new recording.
 
 ## Design patterns
 

@@ -31,7 +31,7 @@ Read only what the task needs, and only the sections a row names.
 | Pick a verification level | [Verification levels](../docs/testing.md#verification-levels) (`verify` skill) |
 | Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
 | Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
-| Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [decisions](../docs/decisions/README.md) |
+| Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [conventions](../docs/conventions.md#engine-or-application); the why in the pull request's design document in the wiki |
 | Planned work, or record an idea | The issues of both repositories, searched on key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab <words>'`); the `roadmap` skill |
 | Why an earlier change was made | Its pull request, or its page under *Design documents* in the wiki, when a link, an issue or the user points at it |
 
@@ -47,7 +47,7 @@ Every change follows the [workflow](../docs/workflow.md); the `feature` skill wa
 
 - **The pull request is the record.** Its description ([template](../docs/workflow.md#the-pull-request-description)) holds what and why, the verification and the review notes. After the merge, the `wiki-history` workflow copies it to the wiki as the change's design page; there are no design files in the repository.
 - **A plan only for a design choice**: a new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Its problem, decisions and test plan go at the top of the description before the code, in a draft pull request; a change across Kinetra and Lab has one plan, in the pull request with most of the change. A bug fix, a small refactor or a tuning change needs none.
-- Settle open, load-bearing decisions with the user before implementing (`grilling` skill when there are several). Record a hard-to-reverse, surprising trade-off as an ADR (`adr` skill).
+- Settle open, load-bearing decisions with the user before implementing (`grilling` skill when there are several). Record them in the *Decisions* of the pull request's plan; a decision that sets a rule for later changes also goes into the architecture, the conventions or a contract page.
 - Keep refactoring and behavior changes in separate commits.
 - **Issues are the backlog** (`roadmap` skill): labels `now`, `next`, `later` and `idea`, an area label and `with-kinetra` or `with-lab` for work in both. Work across both repositories has one issue, where most of it is. A pull request closes its issue; follow-ups and the user's ideas become issues, never files.
 
@@ -94,12 +94,12 @@ Details and examples are in the [conventions](../docs/conventions.md).
 
 ## Architecture boundaries
 
-- Mechanisms belong in Kinetra, game rules in applications. A mechanism without a game rule that is an engine topic (simulation, view, runtime, launcher) lives in Kinetra even with one user; its tuning values and labels become parameters ([ADR 0019](../docs/decisions/0019-mechanisms-without-game-rules.md)). Command-line numbers, program paths, JSON readers, image writers and test helpers stay in Lab.
+- Mechanisms belong in Kinetra, game rules in applications. A mechanism without a game rule that is an engine topic (simulation, view, runtime, launcher) lives in Kinetra even with one user; its tuning values and labels become parameters ([engine or application](../docs/conventions.md#engine-or-application)). Command-line numbers, program paths, JSON readers, image writers and test helpers stay in Lab.
 - A mechanism moved in from one application is made general first: unit-bound tolerances become arguments, and its tests run under translation and at another scale. The move may rename or split public API, with Lab and the consumer test following in the same stack.
 - Math, physics, collision, spatial queries, navigation and steering stay headless: no SDL or OpenGL.
 - Engine modules never depend on Lab. External consumers use `include/kinetra/` and the `Kinetra::` targets; no GLAD, OpenGL or SDL types in public interfaces.
 - World generation, AI decisions, combat, difficulty, spawning, bindings and fixed rates are application policy. The launcher menu, session hosting and overlays belong to `Kinetra::Launcher` and the runtime; applications supply content and actions.
-- A target is a useful linking boundary, not one per directory. Record a boundary change in an ADR and update the consumer test.
+- A target is a useful linking boundary, not one per directory. A boundary change is recorded in the pull request's *Decisions* and in the [architecture](../docs/architecture.md), and updates the consumer test.
 
 ## Repository documentation
 
