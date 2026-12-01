@@ -4,10 +4,10 @@
 #include <chrono>
 #include <cmath>
 #include <glad/glad.h>
+#include <kinetra/runtime/detail/frame_pacer.h>
 #include <kinetra/runtime/engine.h>
 #include <optional>
 #include <stdexcept>
-#include <thread>
 #include <vector>
 
 namespace kinetra {
@@ -34,11 +34,6 @@ void set_window_icon(SDL_Window *window) {
 
 /// Refresh rate assumed when SDL does not know the display's, in frames per second.
 constexpr int fallback_refresh_rate = 60;
-/// How long before a frame deadline the limiter stops sleeping and polls the clock instead.
-/// A sleep ends up to a scheduler tick late; the last stretch is waited out with yields,
-/// which costs far less than busy-waiting the whole interval.
-constexpr auto limiter_poll_margin = std::chrono::microseconds(1500);
-
 /// Seconds between refreshes of the display that shows `window`.
 double display_interval(SDL_Window *window) {
     SDL_DisplayMode mode{};
@@ -46,14 +41,6 @@ double display_interval(SDL_Window *window) {
     const bool known =
         display >= 0 && SDL_GetCurrentDisplayMode(display, &mode) == 0 && mode.refresh_rate > 0;
     return 1.0 / (known ? mode.refresh_rate : fallback_refresh_rate);
-}
-
-/// Blocks until `deadline` on the steady clock.
-void wait_until(std::chrono::steady_clock::time_point deadline) {
-    if (deadline - std::chrono::steady_clock::now() > limiter_poll_margin)
-        std::this_thread::sleep_until(deadline - limiter_poll_margin);
-    while (std::chrono::steady_clock::now() < deadline)
-        std::this_thread::yield();
 }
 
 std::optional<Key> key(SDL_Keycode code) {
@@ -218,19 +205,8 @@ struct Runtime::Impl {
         float x, y, r, g, b, a;
     };
     std::vector<Vertex> vertices;
-    FrameTimes frame_times;
-    /// What end() records for a frame instead of the measured time; empty to measure.
-    std::optional<double> fixed_frame_time;
-    /// When the previous frame was presented; empty before the first one.
-    std::optional<std::chrono::steady_clock::time_point> presented;
-    /// Whether the platform accepted a swap interval, and whether the limiter replaces it
-    /// when it did not.
-    bool vsync{}, limit_frames{true};
-    /// Paces frames at the display's refresh rate; times are seconds since `epoch`.
-    FrameLimiter limiter{1.0 / fallback_refresh_rate};
-    /// The display's refresh interval when the window was opened.
-    double refresh{1.0 / fallback_refresh_rate};
-    std::chrono::steady_clock::time_point epoch{std::chrono::steady_clock::now()};
+    /// Replaced once the window is open and the platform's answer about VSync is known.
+    detail::FramePacer pacer{false, 1.0 / fallback_refresh_rate};
 
     void flush_shapes();
     void read_frame();
@@ -326,12 +302,11 @@ Runtime::Runtime(const std::string &text, int width, int height) : impl_(std::ma
     }
     impl_->gl_ready = true;
     // Adaptive synchronization avoids halving the presentation rate on a missed refresh.
-    impl_->vsync = SDL_GL_SetSwapInterval(-1) == 0 || SDL_GL_SetSwapInterval(1) == 0;
-    impl_->refresh = display_interval(impl_->window);
-    impl_->limiter = FrameLimiter(impl_->refresh);
-    if (!impl_->vsync)
+    const bool vsync = SDL_GL_SetSwapInterval(-1) == 0 || SDL_GL_SetSwapInterval(1) == 0;
+    impl_->pacer = detail::FramePacer(vsync, display_interval(impl_->window));
+    if (!vsync)
         SDL_Log("VSync unavailable (%s); pacing frames at %.0f per second", SDL_GetError(),
-                1 / impl_->limiter.interval());
+                1 / impl_->pacer.frame_interval());
     impl_->program = shader_program(R"(#version 330 core
 layout(location=0) in vec2 point;
 layout(location=1) in vec4 tint;
@@ -627,21 +602,7 @@ void Runtime::end() {
     if (impl_->read_back)
         impl_->read_frame();
     SDL_GL_SwapWindow(impl_->window);
-    if (pacing() == FramePacing::limited) {
-        const auto seconds = [&](std::chrono::steady_clock::time_point time) {
-            return std::chrono::duration<double>(time - impl_->epoch).count();
-        };
-        const double until = impl_->limiter.next(seconds(std::chrono::steady_clock::now()));
-        wait_until(impl_->epoch + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                      std::chrono::duration<double>(until)));
-    }
-    // Measured after the swap and the limiter return, so a blocking VSync, a stalled
-    // compositor and the limiter's wait all count.
-    const auto now = std::chrono::steady_clock::now();
-    if (impl_->presented)
-        impl_->frame_times.record(
-            impl_->fixed_frame_time.value_or(std::chrono::duration<double>(now - *impl_->presented).count()));
-    impl_->presented = now;
+    impl_->pacer.presented();
 }
 
 void Runtime::read_back(bool enabled) {
@@ -671,53 +632,40 @@ std::array<std::uint8_t, 4> FramePixels::pixel(int x, int y) const {
 }
 
 const FrameTimes &Runtime::frame_times() const {
-    return impl_->frame_times;
+    return impl_->pacer.frame_times();
 }
 
 void Runtime::fix_frame_times(std::optional<double> seconds) {
-    if (seconds && (!std::isfinite(*seconds) || *seconds < 0))
-        throw std::invalid_argument("A fixed frame time must be finite and nonnegative");
-    impl_->fixed_frame_time = seconds;
+    impl_->pacer.fix_frame_times(seconds);
 }
 
 FramePacing Runtime::pacing() const {
-    if (impl_->vsync)
-        return FramePacing::vsync;
-    return impl_->limit_frames ? FramePacing::limited : FramePacing::uncapped;
+    return impl_->pacer.pacing();
 }
 
 void Runtime::limit_frames(bool limited) {
-    // A series that was interrupted must not judge the first frame after it as late.
-    if (limited && !impl_->limit_frames)
-        impl_->limiter.reset();
-    impl_->limit_frames = limited;
+    impl_->pacer.limit_frames(limited);
 }
 
 double Runtime::frame_interval() const {
-    return impl_->vsync ? impl_->refresh : impl_->limiter.interval();
+    return impl_->pacer.frame_interval();
 }
 
 bool Runtime::vsync(bool on) {
-    if (on == impl_->vsync)
-        return impl_->vsync;
-    if (on)
-        impl_->vsync = SDL_GL_SetSwapInterval(-1) == 0 || SDL_GL_SetSwapInterval(1) == 0;
-    else
-        // A platform that refuses to stop waiting keeps VSync: the limiter would add a wait.
-        impl_->vsync = SDL_GL_SetSwapInterval(0) != 0;
-    // The limiter's series was paused while VSync spaced the frames.
-    impl_->limiter.reset();
-    return impl_->vsync;
+    if (on == impl_->pacer.waits_for_display())
+        return on;
+    // A platform that refuses to stop waiting keeps VSync: the limiter would add a wait.
+    impl_->pacer.display_answered(on ? SDL_GL_SetSwapInterval(-1) == 0 || SDL_GL_SetSwapInterval(1) == 0
+                                     : SDL_GL_SetSwapInterval(0) != 0);
+    return impl_->pacer.waits_for_display();
 }
 
 void Runtime::frame_limit(double frames_per_second) {
-    if (!std::isfinite(frames_per_second) || frames_per_second < 1 || frames_per_second > 1000)
-        throw std::invalid_argument("A frame limit must be 1 to 1000 frames per second");
-    impl_->limiter = FrameLimiter(1 / frames_per_second);
+    impl_->pacer.frame_limit(frames_per_second);
 }
 
 double Runtime::refresh_interval() const {
-    return impl_->refresh;
+    return impl_->pacer.refresh_interval();
 }
 
 } // namespace kinetra
