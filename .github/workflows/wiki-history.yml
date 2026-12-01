@@ -27,6 +27,7 @@ on:
       - tools/wiki_history.py
       - tools/wiki_history.sh
       - tools/wiki_publish.py
+      - tools/wiki_design.py
       - tools/format_changes.sh
 
 # contents: write lets the workflow's own token push the wiki; WIKI_TOKEN opens the pull request.

@@ -13,8 +13,10 @@ section, with the long sections folded. Links between published files become lin
 between pages, also into the wiki of a submodule or of an ``--other`` repository; links
 to code and images point at the file on ``main`` on GitHub. A page changes only when its
 source, or a page name it links, changes; a page this tool wrote before whose source is
-gone is removed. History pages that ``wiki_history.py`` moved to the wiki
-(finished design documents, review lessons) are not touched; the sidebar lists them too.
+gone is removed. History pages are not touched: the design documents (from
+``wiki_design.py`` and from before 2026-12) and the pages ``wiki_history.py`` moved, such as
+the review lessons. For the design documents it writes an index of all of them and one per
+month, ISO week and day; the sidebar lists the history pages and the design indexes.
 
 ``check`` fails when two files would get the same page name or a published file has no
 ``# `` title; ``check_docs.py`` runs it. Needs Python 3 and Git; no network. Exit status:
@@ -33,7 +35,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # no __pycache__ in the checkout
-import wiki_history as history  # noqa: E402  (a sibling script, not a package)
+import wiki_design as design  # noqa: E402
+import wiki_history as history  # noqa: E402  (sibling scripts, not a package)
 
 # Never published: the agents' entry stub, third-party provenance and the wiki outbox.
 EXCLUDED_FILES = {"AGENTS.md", "CLAUDE.md"}
@@ -44,7 +47,6 @@ SPECIAL_NAMES = {
     "README.md": "Project-overview",
     ".agents/README.md": "Agent-guide",
     ".agents/skills/README.md": "Skills",
-    "docs/design/README.md": "Design-guide",
 }
 # Directories a module path starts with that would only repeat itself in every name.
 CONTAINERS = ("docs", "src", "labs")
@@ -63,7 +65,8 @@ class Section:
     folded: bool
 
 
-# In sidebar order. Design documents and history hold the pages of wiki_history.py too.
+# In sidebar order. Design documents and History hold pages that are not published from the
+# repository: those of wiki_design.py and wiki_history.py, and the generated design indexes.
 SECTIONS = [
     Section("Overview", "overview", False),
     Section("Modules and tools", "modules", False),
@@ -109,7 +112,7 @@ def page_name(path: str) -> str | None:
 
 
 def section_of(path: str) -> Section:
-    if path in ("README.md", "docs/README.md", "docs/roadmap.md"):
+    if path in ("README.md", "docs/README.md"):
         return SECTION["Overview"]
     if path.startswith(".agents/skills/"):
         return SECTION["Skills"]
@@ -117,8 +120,6 @@ def section_of(path: str) -> Section:
         return SECTION["Way of working"]
     if path.startswith("docs/decisions/"):
         return SECTION["Decisions"]
-    if path.startswith("docs/design/"):
-        return SECTION["Design documents"]
     if path.startswith("docs/"):
         return SECTION["Architecture and guides"]
     return SECTION["Modules and tools"]
@@ -168,7 +169,7 @@ def problems(root: Path) -> list[str]:
         if page.name in seen:
             found.append(f"{page.source}: wiki page {page.name} is also {seen[page.name]}; rename one")
         seen[page.name] = page.source
-        if page.name in (history.INDEX_PAGE, "_Sidebar", "_Footer") or page.name.startswith("_"):
+        if page.name == history.INDEX_PAGE or page.name.startswith(("_", "Design-")):
             found.append(f"{page.source}: wiki page {page.name} is reserved")
         text = (root / page.source).read_text(encoding="utf-8")
         if not TITLE.search(FRONT_MATTER.sub("", text, count=1)):
@@ -305,31 +306,32 @@ class Publisher:
                 lines.pop(0)
         return f"{history.PUBLISHED_MARK} {page.source} -->\n{head}{note}{intro}{''.join(lines)}"
 
-    def history_pages(self, published: set[str]) -> dict[str, list[tuple[str, str]]]:
-        """(page, title) of the pages wiki_history.py moved, by section title."""
-        found: dict[str, list[tuple[str, str]]] = {"Design documents": [], "History": []}
+    def history_pages(self) -> list[tuple[str, str]]:
+        """(page, title) of the history pages that are no design document, such as review lessons."""
+        found = []
         for path in history.wiki_pages(self.wiki):
-            if path.stem in history.TOP_PAGES or path.stem in published or history.is_published(path):
+            if path.stem in history.TOP_PAGES or history.is_published(path) or re.fullmatch(history.NAME, path.stem):
                 continue
-            text = path.read_text(encoding="utf-8")
-            folder = history.history_folder(path.stem)
-            key = "Design documents" if folder == history.DESIGN_FOLDER else "History"
-            found[key].append((path.stem, title_of(text, path.stem.replace("-", " "))))
+            if path.stem == history.INDEX_PAGE:  # the hand-kept index that arrange() removes
+                continue
+            found.append((path.stem, title_of(path.read_text(encoding="utf-8"), path.stem.replace("-", " "))))
         return found
 
     def sidebar(self, entries: dict[str, list[str]]) -> str:
         repo = self.context.own.name
         out = [
             f"{history.PUBLISHED_MARK} sidebar -->",
-            f"**[Home](Home)** · [Repository](https://github.com/{repo})",
+            f"**[Home](Home)** · [Repository](https://github.com/{repo}) · [Issues](https://github.com/{repo}/issues)",
             "",
         ]
+        counts = {"Design documents": len(design.designs(self.wiki))}
         for section in SECTIONS:
             items = entries.get(section.title, [])
             if not items:
                 continue
             opened = "" if section.folded else " open"
-            out += [f"<details{opened}>", f"<summary><b>{section.title}</b> ({len(items)})</summary>", ""]
+            count = counts.get(section.title, len(items))
+            out += [f"<details{opened}>", f"<summary><b>{section.title}</b> ({count})</summary>", ""]
             out += items
             out += ["", "</details>", ""]
         return "\n".join(out)
@@ -352,23 +354,14 @@ class Publisher:
             for pages in skills.values()
         ]
 
-        moved = self.history_pages({page.name for page in self.pages})
-        current = [p for p in by_section.get("Design documents", []) if re.fullmatch(history.NAME, p.name)]
-        dated = [(p.name, p.title, "current") for p in current]
-        dated += [(name, title, "") for name, title in moved["Design documents"] if name != history.INDEX_PAGE]
-        lines = [f"- [Lifecycle and template]({p.name})" for p in by_section.get("Design documents", []) if p not in current]
-        if any(name == history.INDEX_PAGE for name, _ in moved["Design documents"]):
-            lines.append(f"- [Index of finished documents]({history.INDEX_PAGE})")
-        # Newest first, the current ones before the finished ones of the same day.
-        for name, title, state in sorted(dated, key=lambda e: (e[0][:10], e[2]), reverse=True):
-            lines.append(f"- {name[:10]} [{title}]({name})" + (f" *({state})*" if state else ""))
-        entries["Design documents"] = lines
-        entries["History"] = [f"- [{title}]({name})" for name, title in moved["History"]]
+        entries["Design documents"] = design.sidebar_lines(self.wiki)
+        entries["History"] = [f"- [{title}]({name})" for name, title in self.history_pages()]
         return entries
 
     def publish(self, dry_run: bool) -> int:
         for page in history.arrange(self.wiki, dry_run):
-            print(f"arrange wiki page {page} -> {history.history_folder(page)}/")
+            where = "removed" if page == history.INDEX_PAGE else f"-> {history.history_folder(page)}/"
+            print(f"arrange wiki page {page} {where}")
         # A current design whose page is history already (moved, its removal not merged yet).
         moved = {path.stem for path in history.wiki_pages(self.wiki) if not history.is_published(path)}
         self.pages = [page for page in self.pages if page.name == "Home" or page.name not in moved]
@@ -378,6 +371,8 @@ class Publisher:
         for page in self.pages:
             folder = "" if page.name == "Home" else page.section.folder + "/"
             files[self.wiki / f"{folder}{page.name}.md"] = self.render(page)
+        for path, text in design.index_pages(self.wiki, f"{history.PUBLISHED_MARK} design index -->").items():
+            files[self.wiki / path] = text
         files[self.wiki / "_Sidebar.md"] = self.sidebar(self.entries())
 
         stale = [path for path in history.wiki_pages(self.wiki) if history.is_published(path) and path not in files]

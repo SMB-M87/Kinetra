@@ -34,7 +34,7 @@ DOCS_INDEX = """# Documentation
 Where to read what.
 
 [Architecture](architecture.md#layers) · [Navigation](engine/navigation.md) · [ADR](decisions/0001-first.md)
-[Code](../src/sim/a.cpp#L3) · [Headers](../include/) · [Module](../src/sim/) · [Draft](design/2000-01-03-draft.md)
+[Code](../src/sim/a.cpp#L3) · [Headers](../include/) · [Module](../src/sim/)
 [Finished](design/2000-01-01-first.md#why) · [Lab](https://github.com/acme/Lab/blob/main/labs/demo/README.md#run)
 [Rules](../AGENTS.md) · [Skill](../.agents/skills/x/SKILL.md) · [Top](#documentation) · [Web](https://example.com/a.md)
 
@@ -64,12 +64,8 @@ def engine_files() -> dict[str, str]:
         "docs/architecture.md": "# Architecture\n\n## Layers\n",
         "docs/engine/navigation.md": "# Navigation and steering\n",
         "docs/workflow.md": "# Workflow\n\n## Start\n",
-        "docs/roadmap.md": "# Roadmap\n",
         "docs/decisions/README.md": "# Decisions\n\n[First](0001-first.md)\n",
         "docs/decisions/0001-first.md": "# The first decision\n",
-        "docs/design/README.md": "# Design documents\n",
-        "docs/design/2000-01-03-draft.md": "# Draft\n\nStatus: draft\n",
-        "docs/design/2000-01-01-first.md": "# First\n\nStatus: implemented\n",
         "docs/media/README.md": "# Media\n",
         "docs/wiki/Fixture-out.md": "# Outbox\n",
         "src/sim/README.md": "# Simulation\n\n[Back](../../docs/README.md)\n",
@@ -91,8 +87,7 @@ class PageNameTest(unittest.TestCase):
             "docs/architecture.md": "Architecture",
             "docs/engine/navigation.md": "Engine-navigation",
             "docs/decisions/0011-weighted.md": "Decisions-0011-weighted",
-            "docs/design/README.md": "Design-guide",
-            "docs/design/2026-11-30-refactor-program.md": "2026-11-30-refactor-program",
+            "docs/wiki/x.md": None,
             "src/runtime/README.md": "Runtime",
             "labs/README.md": "Labs",
             "labs/i4sim/tests/README.md": "I4sim-tests",
@@ -117,7 +112,11 @@ class PublishTest(unittest.TestCase):
         self.wiki.mkdir()
         # The wiki before its first publication: history next to Home, and an old page.
         (self.wiki / "Home.md").write_text("Welcome\n")
-        (self.wiki / "2000-01-01-first.md").write_text("# First\n\nMoved.\n")
+        (self.wiki / "2000-01-01-first.md").write_text("# First\n\nStatus: implemented\n")
+        (self.wiki / "design").mkdir()
+        (self.wiki / "design/2000-01-03-acme-7-a-change.md").write_text(
+            f"# A change\n\n*Pull request [{ENGINE}#7](https://github.com/{ENGINE}/pull/7), merged 2000-01-03 from `x`.*\n"
+        )
         (self.wiki / "Design-documents.md").write_text("# Design documents\n")
         (self.wiki / "Review-lessons.md").write_text("# Review lessons\n")
         (self.wiki / "guides").mkdir()
@@ -148,17 +147,20 @@ class PublishTest(unittest.TestCase):
                 "_Sidebar.md",
                 "decisions/Decisions-0001-first.md",
                 "decisions/Decisions.md",
-                "design/2000-01-01-first.md",
-                "design/2000-01-03-draft.md",
+                "design/2000-01/2000-01-01/2000-01-01-first.md",
+                "design/2000-01/2000-01-01/Design-2000-01-01.md",
+                "design/2000-01/2000-01-03/2000-01-03-acme-7-a-change.md",
+                "design/2000-01/2000-01-03/Design-2000-01-03.md",
+                "design/2000-01/Design-2000-01.md",
                 "design/Design-documents.md",
-                "design/Design-guide.md",
+                "design/weeks/Design-1999-W52.md",
+                "design/weeks/Design-2000-W01.md",
                 "guides/Architecture.md",
                 "guides/Engine-navigation.md",
                 "guides/Media.md",
                 "history/Review-lessons.md",
                 "modules/Sim.md",
                 "overview/Project-overview.md",
-                "overview/Roadmap.md",
                 "skills/Skill-x-checklist.md",
                 "skills/Skill-x-steps.md",
                 "skills/Skill-x.md",
@@ -167,8 +169,8 @@ class PublishTest(unittest.TestCase):
                 "working/Workflow.md",
             ],
         )
-        # The moved design stays the history page; the repository's copy is not published.
-        self.assertEqual((self.wiki / "design/2000-01-01-first.md").read_text(), "# First\n\nMoved.\n")
+        # History pages move into their day folder unchanged; the hand-kept index is replaced.
+        self.assertEqual((self.wiki / "design/2000-01/2000-01-01/2000-01-01-first.md").read_text(), "# First\n\nStatus: implemented\n")
 
     def test_home_links(self) -> None:
         self.engine()
@@ -187,7 +189,7 @@ class PublishTest(unittest.TestCase):
                 "",
                 "[Architecture](Architecture#layers) · [Navigation](Engine-navigation) · [ADR](Decisions-0001-first)",
                 f"[Code]({BLOB}/src/sim/a.cpp#L3) · [Headers](https://github.com/{ENGINE}/tree/main/include) · "
-                "[Module](Sim) · [Draft](2000-01-03-draft)",
+                "[Module](Sim)",
                 f"[Finished](2000-01-01-first#why) · [Lab](https://github.com/{LAB}/wiki/Demo#run)",
                 f"[Rules]({BLOB}/AGENTS.md) · [Skill](Skill-x-steps) · [Top](#documentation) · [Web](https://example.com/a.md)",
                 "",
@@ -212,16 +214,35 @@ class PublishTest(unittest.TestCase):
     def test_sidebar(self) -> None:
         self.engine()
         sidebar = (self.wiki / "_Sidebar.md").read_text()
-        self.assertIn("<details open>\n<summary><b>Overview</b> (2)</summary>\n\n- [Engine](Project-overview)\n- [Roadmap](Roadmap)\n", sidebar)
+        self.assertIn(f"[Issues](https://github.com/{ENGINE}/issues)", sidebar.splitlines()[1])
+        self.assertIn("<details open>\n<summary><b>Overview</b> (1)</summary>\n\n- [Engine](Project-overview)\n", sidebar)
         self.assertIn("<details>\n<summary><b>Decisions</b> (2)</summary>\n\n- [Decisions](Decisions)\n- [0001: The first decision](Decisions-0001-first)\n", sidebar)
         self.assertIn("- [x](Skill-x) · [steps](Skill-x-steps) · [checklist](Skill-x-checklist)\n", sidebar)
         self.assertIn(
-            "- [Lifecycle and template](Design-guide)\n- [Index of finished documents](Design-documents)\n"
-            "- 2000-01-03 [Draft](2000-01-03-draft) *(current)*\n- 2000-01-01 [First](2000-01-01-first)\n",
+            "<summary><b>Design documents</b> (2)</summary>\n\n- [All design documents](Design-documents)\n"
+            "- [January 2000](Design-2000-01) (2)\n",
             sidebar,
         )
         self.assertIn("<summary><b>History</b> (1)</summary>\n\n- [Review lessons](Review-lessons)\n", sidebar)
         self.assertNotIn("Home)\n-", sidebar)
+
+    def test_design_indexes(self) -> None:
+        self.engine()
+        design = self.wiki / "design"
+        index = (design / "Design-documents.md").read_text()
+        self.assertIn("## [January 2000](Design-2000-01) · 2 documents\n\nWeeks: [W01](Design-2000-W01) (1) · [W52](Design-1999-W52) (1)\n", index)
+        month = (design / "2000-01/Design-2000-01.md").read_text()
+        self.assertIn(
+            "## [Week 1 of 2000 (2000-01-03 to 2000-01-09)](Design-2000-W01)\n\n"
+            f"- [2000-01-03](Design-2000-01-03) · 1 document\n  - [A change](2000-01-03-acme-7-a-change) · [#7](https://github.com/{ENGINE}/pull/7)\n\n"
+            "## [Week 52 of 1999 (1999-12-27 to 2000-01-02)](Design-1999-W52)\n\n"
+            "- [2000-01-01](Design-2000-01-01) · 1 document\n  - [First](2000-01-01-first) · implemented\n",
+            month,
+        )
+        day = (design / "2000-01/2000-01-01/Design-2000-01-01.md").read_text().splitlines()
+        self.assertEqual(day[0], f"{MARK} design index -->")
+        self.assertEqual(day[1], "# Design documents of Saturday 2000-01-01")
+        self.assertEqual(day[-1], "- [First](2000-01-01-first) · implemented")
 
     def test_second_run_changes_nothing(self) -> None:
         root = self.engine()

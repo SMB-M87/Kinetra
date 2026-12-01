@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Keeps this repository's GitHub wiki current. It moves the finished design documents and
-# the pages in the docs/wiki/ outbox to the wiki (tools/wiki_history.py move), publishes
-# the rest of the documentation there (tools/wiki_publish.py publish) and pushes the wiki.
-# Then it opens a pull request from chore/wiki-history that removes the moved files and
-# relinks, and turns on auto-merge, so GitHub merges it once CI passes.
+# Keeps this repository's GitHub wiki current. It moves the pages in the docs/wiki/ outbox
+# to the wiki (tools/wiki_history.py move), writes a page for every merged pull request
+# (tools/wiki_design.py record), publishes the documentation and the design indexes
+# (tools/wiki_publish.py publish) and pushes the wiki. Then it opens a pull request from
+# chore/wiki-history that removes the moved files and relinks, and turns on auto-merge, so
+# GitHub merges it once CI passes.
 # .github/workflows/wiki-history.yml runs it in Kinetra and in Kinetra-Lab after each push
 # to main, hourly and by hand.
 #
 # Usage: wiki_history.sh [--dry-run]   (from the repository root, at the commit to publish)
-#   --dry-run  clone both wikis, say what would move and be published, write and push nothing.
+#   --dry-run  clone both wikis, say what would move, be recorded and be published, write and
+#              push nothing.
 # Environment:
 #   REPO        OWNER/NAME of this repository (the workflow's github.repository).
 #   OTHER_REPO  OWNER/NAME of the other repository, whose wiki is read for its links.
@@ -67,12 +69,22 @@ sha=$(git rev-parse HEAD)
 flags=()
 [[ $dry_run == true ]] && flags=(--dry-run)
 : > "$work/moved"
+: > "$work/recorded"
 if [[ $move == true ]]; then
     python3 "$tool" move --repo "$repo" --sha "$sha" \
         --wiki "$repo=$work/wiki" --wiki "$other=$work/other-wiki" "${flags[@]}" | tee "$work/moved"
 fi
+# The pull requests of the last updates; an hourly run never misses a hundred merges.
+if gh api "repos/$repo/pulls?state=closed&sort=updated&direction=desc&per_page=100" > "$work/pulls.json"; then
+    python3 "$(dirname "$tool")/wiki_design.py" record --repo "$repo" --wiki "$work/wiki" \
+        --pulls "$work/pulls.json" "${flags[@]}" | tee "$work/recorded"
+elif [[ $dry_run == true ]]; then
+    echo "Could not read the pull requests; the dry run records none."
+else
+    exit 1
+fi
 # Publishes from this commit, which still holds the files just moved: the publisher skips
-# a design whose page is history already.
+# a page that is history already.
 python3 "$(dirname "$tool")/wiki_publish.py" publish --repo "$repo" --wiki "$work/wiki" \
     --other "$other" "${flags[@]}" | tee "$work/published"
 
@@ -80,12 +92,14 @@ if [[ $dry_run == true ]]; then
     # The lines are on the log already; the run's summary gets them too.
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
         tail -n 1 "$work/moved" >> "$GITHUB_STEP_SUMMARY"
+        tail -n 1 "$work/recorded" >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
         tail -n 1 "$work/published" >> "$GITHUB_STEP_SUMMARY"
     fi
     exit 0
 fi
 
 count=$(grep -c '^move ' "$work/moved" || true)
+recorded=$(grep -c '^record ' "$work/recorded" || true)
 author=(-c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com')
 header() { printf 'http.%s/.extraheader=AUTHORIZATION: basic %s' "$server" "$(printf 'x-access-token:%s' "$1" | base64 -w0)"; }
 auth=(-c "$(header "$WIKI_TOKEN")")
@@ -93,7 +107,7 @@ wiki_auth=(-c "$(header "${WIKI_PUSH_TOKEN:-$WIKI_TOKEN}")")
 
 git -C "$work/wiki" add -A
 if ! git -C "$work/wiki" diff --cached --quiet; then
-    git -C "$work/wiki" "${author[@]}" commit -q -m "Publish $repo at ${sha:0:7}; move $count pages"
+    git -C "$work/wiki" "${author[@]}" commit -q -m "Publish $repo at ${sha:0:7}; move $count pages, record $recorded pull requests"
     git -C "$work/wiki" "${wiki_auth[@]}" push -q origin HEAD
     note "Published $repo at ${sha:0:7} to its wiki: $(tail -n 1 "$work/published")"
 fi
@@ -113,7 +127,7 @@ if [[ -n ${GITHUB_RUN_ID:-} ]]; then
     run=" ([run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}))"
 fi
 # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-body="Removes the design documents with status implemented or abandoned and the pages of \`docs/wiki/\`, which are now pages of the [wiki](https://github.com/$repo/wiki) (designs under [Design documents](https://github.com/$repo/wiki/Design-documents)), with their index rows, and points every link to them at the wiki. Moved from ${sha:0:7}:
+body="Removes the pages of \`docs/wiki/\`, which are now pages of the [wiki](https://github.com/$repo/wiki) (a dated one under [Design documents](https://github.com/$repo/wiki/Design-documents)), and points every link to them at the wiki. Moved from ${sha:0:7}:
 
 $(sed -n 's/^move \(.*\) -> wiki page .*/- `\1`/p' "$work/moved")
 

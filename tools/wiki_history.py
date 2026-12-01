@@ -5,19 +5,22 @@ Usage:
   wiki_history.py move   --repo OWNER/NAME --sha COMMIT --wiki OWNER/NAME=DIR... [--root DIR] [--dry-run]
   wiki_history.py relink --repo OWNER/NAME --wiki OWNER/NAME=DIR... [--root DIR] [--dry-run]
 
-``move`` writes every design document in ``docs/design/`` with status implemented or
-abandoned as a page in the folder ``design/`` of the repository's wiki clone, adds its
-index row to the wiki's *Design documents* page, removes the file and its row, and then
-relinks. It also moves every ``docs/wiki/<Page>.md``, the outbox for other finished
-history, to the wiki page ``<Page>`` in the folder ``history/``, replacing a page of that
-name. Before it writes, it moves history pages that still sit at the top of the wiki into
-those folders. GitHub serves a wiki page by its file name in any folder, so links to a
-page never change when it moves. ``wiki_publish.py`` publishes the rest of the
-documentation next to these pages. ``relink`` only rewrites links: every link to
-``docs/design/<name>.md`` or ``docs/wiki/<Page>.md`` of a repository whose wiki clone has
-that page becomes a link to it, relative (also through a submodule) or as a
-``github.com/<repo>/blob/<ref>/`` URL. A moved page's other relative links point at the file on GitHub at COMMIT, so they keep working
-when the repository changes.
+``move`` writes every ``docs/wiki/<Page>.md``, the outbox for finished history, as the
+wiki page ``<Page>``, replacing a page of that name, removes the file and then relinks. A
+page named ``YYYY-MM-DD-<topic>`` is a design document and lands in the wiki folder
+``design/YYYY-MM/YYYY-MM-DD/``; any other page in ``history/``. Before it writes, it moves
+history pages that are not in their folder there, so the dated pages that once sat at the
+top of the wiki or in ``design/`` follow. GitHub serves a wiki page by its file name in
+any folder, so a link to a page never changes when it moves. ``wiki_publish.py``
+publishes the rest of the documentation and the design indexes next to these pages, and
+``wiki_design.py`` adds a page for every merged pull request.
+
+``relink`` only rewrites links: every link to ``docs/wiki/<Page>.md``, or to a
+``docs/design/<name>.md`` from the time design documents lived in the repository, of a
+repository whose wiki clone has that page becomes a link to it, relative (also through a
+submodule) or as a ``github.com/<repo>/blob/<ref>/`` URL. A moved page's other relative
+links point at the file on GitHub at COMMIT, so they keep working when the repository
+changes.
 
 Each ``--wiki`` names a repository and a local clone of its wiki; ``move`` writes to the
 one of ``--repo``. Needs Python 3 and Git; no network. The workflow
@@ -35,9 +38,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Where design documents lived until 2026-12; links to them are still relinked.
 DESIGN_DIR = "docs/design"
 OUTBOX_DIR = "docs/wiki"
-INDEX_FILE = f"{DESIGN_DIR}/README.md"
+# The design index that tools/wiki_publish.py generates; an older hand-kept copy is dropped.
 INDEX_PAGE = "Design-documents"
 # Wiki folders of the history pages; tools/wiki_publish.py lists them in the sidebar.
 DESIGN_FOLDER = "design"
@@ -46,7 +50,6 @@ HISTORY_FOLDER = "history"
 TOP_PAGES = {"Home", "_Sidebar", "_Footer"}
 # The first line of a page that tools/wiki_publish.py wrote; arrange() leaves those alone.
 PUBLISHED_MARK = "<!-- wiki_publish:"
-FINISHED = {"implemented", "abandoned"}
 NAME = r"\d{4}-\d{2}-\d{2}-[A-Za-z0-9_.-]+?"
 PAGE = r"[A-Za-z0-9][A-Za-z0-9_-]*"
 # A path in a repository that becomes a wiki page; group 1 or 2 is the page name.
@@ -66,7 +69,6 @@ BLOB_URL = re.compile(
 BARE_PATH = re.compile(rf"(?<![\w/.:-])((?:[\w.-]+/)*{MOVABLE})(#[\w.-]*)?")
 # Cheap test for a file that can hold such a link, also a sibling design's relative one.
 MAYBE_LINK = re.compile(rb"\d{4}-\d{2}-\d{2}-[\w.-]+\.md|wiki/[\w-]+\.md")
-INDEX_ROW = re.compile(r"^\| (\d{4}-\d{2}-\d{2}) \|")
 SCHEMES = ("http://", "https://", "mailto:", "ftp://", "#")
 
 
@@ -143,7 +145,10 @@ def is_published(path: Path) -> bool:
 
 
 def history_folder(page: str) -> str:
-    return DESIGN_FOLDER if page == INDEX_PAGE or re.fullmatch(NAME, page) else HISTORY_FOLDER
+    """The wiki folder of a history page: a design document's day folder, or history/."""
+    if re.fullmatch(NAME, page):
+        return f"{DESIGN_FOLDER}/{page[:7]}/{page[:10]}"
+    return HISTORY_FOLDER
 
 
 def place(wiki: Path, page: str) -> Path:
@@ -157,14 +162,24 @@ def place(wiki: Path, page: str) -> Path:
 
 
 def arrange(wiki: Path, dry_run: bool = False) -> list[str]:
-    """Moves history pages from the top of the wiki into their folders; returns their names."""
+    """Moves history pages that are not in their folder there; returns their names.
+
+    The hand-kept design index of before 2026-12 is removed: the publisher generates it.
+    """
     moved = []
-    for path in sorted(wiki.glob("*.md")):
-        if path.stem in TOP_PAGES or is_published(path):
+    for path in wiki_pages(wiki):
+        if path.parent == wiki and path.stem in TOP_PAGES or is_published(path):
+            continue
+        if path.stem == INDEX_PAGE:
+            moved.append(path.stem)
+            if not dry_run:
+                path.unlink()
+            continue
+        target = wiki / history_folder(path.stem) / path.name
+        if path == target:
             continue
         moved.append(path.stem)
         if not dry_run:
-            target = wiki / history_folder(path.stem) / path.name
             target.parent.mkdir(parents=True, exist_ok=True)
             path.rename(target)
     return moved
@@ -334,92 +349,24 @@ def as_page(context: Context, source: str, text: str) -> str:
     return note + "\n" + body
 
 
-def finished_designs(root: Path) -> list[str]:
-    names = []
-    for path in sorted((root / DESIGN_DIR).glob("*.md")):
-        if path.name == "README.md" or not re.fullmatch(NAME, path.stem):
-            continue
-        head = "\n".join(path.read_text(encoding="utf-8").splitlines()[:12])
-        status = STATUS.search(head)
-        if status and status.group(1).lower() in FINISHED:
-            names.append(path.stem)
-    return names
-
-
 def outbox_pages(root: Path) -> list[str]:
     return sorted(
         path.stem for path in (root / OUTBOX_DIR).glob("*.md") if path.name != "README.md" and re.fullmatch(PAGE, path.stem)
     )
 
 
-def row_name(row: str) -> str | None:
-    match = re.search(rf"\]\((?:[^)\s]*/)?({NAME})(?:\.md)?(?:#[^)]*)?\)", row)
-    return match.group(1) if match else None
-
-
-def index_page(repo: str, rows: list[str]) -> str:
-    return (
-        "# Design documents\n\n"
-        f"The finished design documents of {repo}, newest first, moved here from `docs/design/` "
-        "by the `wiki-history` workflow once their status was implemented or abandoned. The current ones, "
-        "the lifecycle and the template are in the [design guide](Design-guide).\n\n"
-        "| Date | Document | Status |\n| --- | --- | --- |\n" + "".join(rows)
-    )
-
-
-def merge_index(context: Context, moved: list[str], dry_run: bool) -> None:
-    """Moves the index rows of the moved designs from the repository to the wiki."""
-    index = context.root / INDEX_FILE
-    lines = index.read_text(encoding="utf-8").splitlines(keepends=True) if index.is_file() else []
-    keep, taken = [], {}
-    for line in lines:
-        name = row_name(line) if INDEX_ROW.match(line) else None
-        if name in moved:
-            taken[name] = rewrite_markdown(context, INDEX_FILE, line, pin=True)
-        else:
-            keep.append(line)
-    # In the order of the repository's index, then the designs it had no row for.
-    new_rows = list(taken.values())
-    for name in moved:
-        if name in taken:
-            continue
-        text = (context.root / DESIGN_DIR / f"{name}.md").read_text(encoding="utf-8")
-        title = re.search(r"^# (.+)$", text, re.MULTILINE)
-        status = STATUS.search(text)
-        new_rows.append(
-            f"| {name[:10]} | [{title.group(1) if title else name}]({context.own.wiki_url(name)}) "
-            f"| {status.group(1).lower() if status else 'implemented'} |\n"
-        )
-
-    page = page_file(context.own.wiki, INDEX_PAGE) or context.own.wiki / DESIGN_FOLDER / f"{INDEX_PAGE}.md"
-    old_rows = []
-    if page.is_file():
-        old_rows = [l if l.endswith("\n") else l + "\n" for l in page.read_text(encoding="utf-8").splitlines() if INDEX_ROW.match(l)]
-    replaced = set(moved)
-    rows = new_rows + [row for row in old_rows if row_name(row) not in replaced]
-    # Newest first; rows of one date keep their order, the newly moved ones first.
-    rows.sort(key=lambda row: INDEX_ROW.match(row).group(1), reverse=True)
-    if dry_run:
-        return
-    place(context.own.wiki, INDEX_PAGE).write_text(index_page(context.own.name, rows), encoding="utf-8")
-    if keep != lines:
-        index.write_text("".join(keep), encoding="utf-8")
-
-
 def move(context: Context, dry_run: bool) -> int:
     for page in arrange(context.own.wiki, dry_run):
-        print(f"arrange wiki page {page} -> {history_folder(page)}/")
-    moved = finished_designs(context.root)
+        where = "removed" if page == INDEX_PAGE else f"-> {history_folder(page)}/"
+        print(f"arrange wiki page {page} {where}")
     pages = outbox_pages(context.root)
-    sources = {name: f"{DESIGN_DIR}/{name}.md" for name in moved} | {page: f"{OUTBOX_DIR}/{page}.md" for page in pages}
+    sources = {page: f"{OUTBOX_DIR}/{page}.md" for page in pages}
     context.own.moving.update(sources)
     for name, source in sources.items():
         print(f"move {source} -> wiki page {name}")
         if not dry_run:
             text = (context.root / source).read_text(encoding="utf-8")
             place(context.own.wiki, name).write_text(as_page(context, source, text), encoding="utf-8")
-    if moved:
-        merge_index(context, moved, dry_run)
     if not dry_run:
         for source in sources.values():
             (context.root / source).unlink()
@@ -428,7 +375,7 @@ def move(context: Context, dry_run: bool) -> int:
             outbox.rmdir()
     for path in relink(context, dry_run, frozenset(sources.values())):
         print(f"relink {path}")
-    count = f"{len(moved)} design documents and {len(pages)} other pages"
+    count = f"{len(pages)} pages"
     print(f"Dry run: {count} would move; nothing written." if dry_run else f"{count} moved.")
     return 0
 

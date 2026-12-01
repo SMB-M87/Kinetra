@@ -1,6 +1,6 @@
 # Tools
 
-Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh` and `wiki_history.sh` run in CI and talk to GitHub; `wiki_history.sh` also runs `wiki_publish.py`. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs. `cloud_setup.sh` runs at the start of a cloud agent session and installs the toolchain.
+Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh` and `wiki_history.sh` run in CI and talk to GitHub; `wiki_history.sh` also runs `wiki_design.py` and `wiki_publish.py`. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs. `cloud_setup.sh` runs at the start of a cloud agent session and installs the toolchain.
 
 ## Table of contents
 
@@ -9,6 +9,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [make_icon.py](#make_iconpy)
 - [lab_pointer.sh](#lab_pointersh)
 - [wiki_history.py](#wiki_historypy)
+- [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
 - [cloud_setup.sh](#cloud_setupsh)
 - [Open points](#open-points)
@@ -97,71 +98,66 @@ bash tools/lab_pointer.sh --dry-run   # with gh's own login: says what it would 
 
 ## wiki_history.py
 
-Moves finished history out of the repository into its GitHub wiki, so a search of `docs/` finds only current text ([decisions](https://github.com/SMB-M87/Kinetra-Lab/pull/227)). [wiki-history.yml](../.github/workflows/wiki-history.yml), in Kinetra and in Kinetra-Lab, runs [`wiki_history.sh`](wiki_history.sh) after each push to `main`, every hour and by hand; a pull request that changes the workflow or the scripts runs it with `--dry-run`. The same run then publishes the current documentation with [`wiki_publish.py`](#wiki_publishpy), so one push brings the wiki up to date.
+The wiki is where all documentation is read; the repository stays its source. [wiki-history.yml](../.github/workflows/wiki-history.yml), in Kinetra and in Kinetra-Lab, runs [`wiki_history.sh`](wiki_history.sh) after each push to `main`, every hour and by hand; a pull request that changes the workflow or its scripts runs it with `--dry-run`. One run does four things in one clone of the wiki, then pushes it:
 
 ```mermaid
 flowchart TD
     M[push to main, hourly, by hand] --> O{its own or Lab's pointer pull request open?}
-    O -->|yes| Pub
-    O -->|no| S[wiki_history.py move]
-    S --> C[write the pages into the wiki clone]
-    S --> R[remove them and their index rows, relink the repository]
-    C --> Pub[wiki_publish.py publish into the same clone]
+    O -->|no| Move[wiki_history.py move: docs/wiki/ pages]
+    O -->|yes| Rec
+    Move --> Rec[wiki_design.py record: a page per merged pull request]
+    Rec --> Pub[wiki_publish.py publish: current pages, design indexes, sidebar]
     Pub --> P[push the wiki]
-    P --> PR[commit on chore/wiki-history, open the pull request, auto-merge]
-    R --> PR
+    P --> PR[pull request on chore/wiki-history that removes the moved files and relinks, auto-merge]
 ```
 
-*Takeaway:* the wiki is pushed before the pull request opens, so no link in the repository points at a page that does not exist. Its pull request and Lab's pointer pull request rewrite the same links, so no move happens while the other is open, and they never conflict; publishing goes on meanwhile.
+*Takeaway:* the wiki is pushed before the pull request opens, so no link in the repository points at a page that does not exist. Its pull request and Lab's pointer pull request rewrite the same links, so no move happens while the other is open; recording and publishing go on meanwhile.
 
-What moves:
+`move` takes each page of the outbox `docs/wiki/<Page>.md` out of the repository into the wiki: a dated `YYYY-MM-DD-<topic>` page into `design/YYYY-MM/YYYY-MM-DD/`, any other (review lessons, measurement logs) into `history/`. It first moves history pages that are not in their folder there. GitHub serves a page by its file name from any folder, so its URL stays `wiki/<Page>`.
 
-| From | To | When |
-| --- | --- | --- |
-| `docs/design/<date>-<topic>.md` with status implemented or abandoned | The wiki page `<date>-<topic>` in the wiki folder `design/`, and its index row into *Design documents* | After the merge that sets the status |
-| `docs/wiki/<Page>.md`, the outbox | The wiki page `<Page>` in the wiki folder `history/`, which it replaces | After the merge that adds it |
-
-A history page still at the top of the wiki, from before the folders, moves into its folder on the next run. GitHub serves a page by its file name from any folder, so its URL stays `wiki/<Page>`.
-
-How links change:
-
-- A moved page names its old path and commit in its first line. Its links to other moved pages become wiki URLs; its other relative links become `github.com` URLs at the commit it was moved from, or at the Kinetra commit Lab's pointer records, so they keep working when files move later.
-- In the repository, every link to a page that is now in either wiki becomes its wiki URL: a relative Markdown link, also one through `external/Kinetra`; a `github.com/<repo>/blob/<ref>/` URL; and a path such as `docs/design/<name>.md` in a code comment or another text file. Markdown code spans and fenced blocks stay as written.
-- A wiki URL is longer than the path it replaces, so a comment line can overflow: after a relink, [`format_changes.sh`](format_changes.sh) formats the changed C and C++ files with the clang-format version CI checks with (`clang_format_version` in `cloud_setup.sh`), installed from PyPI when missing. `lab_pointer.sh` runs it too.
-- Each run clones the other repository's wiki too, so Kinetra's URLs to Lab's designs follow within the hour. Lab's relative links into Kinetra's designs are rewritten by [lab_pointer.sh](#lab_pointersh) in the pointer move that would break them.
+- A moved page names its old path and commit in its first line; its other relative links become `github.com` URLs at that commit, or at the Kinetra commit Lab's pointer records.
+- In the repository, every link to a page now in either wiki becomes its wiki URL: a relative Markdown link, also through `external/Kinetra`; a `github.com/<repo>/blob/<ref>/` URL; and a path in a code comment or other text file. This also covers links to `docs/design/<name>.md`, where design documents lived until 2026-12. Code spans and fenced blocks stay as written.
+- A wiki URL can overflow a comment line, so [`format_changes.sh`](format_changes.sh) then formats the changed C and C++ files with the clang-format version CI uses. `lab_pointer.sh` runs `relink` too.
 
 ```sh
-python3 tools/wiki_history.py move --repo SMB-M87/Kinetra --sha "$(git rev-parse HEAD)" \
-    --wiki SMB-M87/Kinetra=../Kinetra.wiki --wiki SMB-M87/Kinetra-Lab=../Kinetra-Lab.wiki --dry-run
 REPO=SMB-M87/Kinetra OTHER_REPO=SMB-M87/Kinetra-Lab bash tools/wiki_history.sh --dry-run  # clones both wikis
 ```
 
-`relink` takes the same arguments without `--sha` and only rewrites links. The workflow needs the repository secret `WIKI_TOKEN`: a fine-grained token for that repository only, with *Contents* and *Pull requests* read and write, which pushes `chore/wiki-history` and opens the pull request. A pull request opened with the workflow's own token would not start CI, and the required check would hold it forever. The wiki itself is pushed with the workflow's own token (`contents: write`), which GitHub lets write a repository's wiki. The wiki has no pull requests or CI: a wrong history page is fixed by a push to the wiki.
+The workflow needs the repository secret `WIKI_TOKEN`: a fine-grained token for that repository only, with *Contents* and *Pull requests* read and write, which pushes `chore/wiki-history` and opens the pull request; one opened with the workflow's own token would not start CI. The wiki itself is pushed with the workflow's own token (`contents: write`).
+
+## wiki_design.py
+
+The design history in the wiki. A change's plan is written in its pull request description ([workflow](../docs/workflow.md)), and `record` turns every merged pull request into a wiki page, except those of the `wiki-history` and `lab-pointer` workflows: its title, a line with its number, merge date and branch, and its description. The page is named `YYYY-MM-DD-<repo>-<number>-<title>` after the merge date and lands in the day folder, next to the design documents written before 2026-12. It records pull requests merged since `SINCE`, the moment the plan moved into the pull request, and skips one that has a page.
+
+For the publisher it builds the indexes, newest first: `Design-documents` (every month with its weeks), `Design-YYYY-MM` (the month by week and day, with titles), `Design-YYYY-Www` (an ISO week by day) and `Design-YYYY-MM-DD` (a day). The sidebar lists the index and the months.
+
+```sh
+gh api "repos/SMB-M87/Kinetra/pulls?state=closed&sort=updated&direction=desc&per_page=100" > pulls.json
+python3 tools/wiki_design.py record --repo SMB-M87/Kinetra --wiki ../Kinetra.wiki --pulls pulls.json --dry-run
+```
 
 ## wiki_publish.py
 
-Publishes the current documentation to the repository's GitHub wiki, so all of it can be read and browsed there, while the repository stays the source: a change to a guide is reviewed in its pull request, checked by CI and committed with the code it describes. [`wiki_history.sh`](#wiki_historypy) runs it after each push to `main`; every page is rewritten from the repository, so an edit made in the wiki is lost at the next run.
+Publishes every maintained Markdown file as a wiki page; an edit made in the wiki is lost at the next run.
 
 | Repository | Wiki page | Wiki folder and sidebar section |
 | --- | --- | --- |
 | `docs/README.md` | `Home` | Top of the wiki |
-| `README.md`, `docs/roadmap.md` | `Project-overview`, `Roadmap` | `overview/`: *Overview* |
+| `README.md` | `Project-overview` | `overview/`: *Overview* |
 | A module README such as `src/runtime/README.md`, `labs/i4sim/tests/README.md`, `tools/verify/impact.md` | `Runtime`, `I4sim-tests`, `Tools-verify-impact` | `modules/`: *Modules and tools* |
 | `docs/architecture.md`, `docs/engine/navigation.md`, `docs/media/README.md` | `Architecture`, `Engine-navigation`, `Media` | `guides/`: *Architecture and guides* |
-| `.agents/README.md`; `docs/workflow.md`, `conventions.md`, `testing.md`, `development.md`, `documentation.md` | `Agent-guide`; `Workflow`, … | `working/`: *Way of working* |
+| `.agents/README.md`; `docs/workflow.md`, `testing.md`, `conventions.md`, `development.md`, `documentation.md` | `Agent-guide`; `Workflow`, … | `working/`: *Way of working* |
 | `.agents/skills/README.md`, `.agents/skills/<skill>/README.md`, `SKILL.md` | `Skills`, `Skill-<skill>`, `Skill-<skill>-steps` | `skills/`: *Skills*, folded |
 | `docs/decisions/README.md`, `docs/decisions/<number>-<topic>.md` | `Decisions`, `Decisions-<number>-<topic>` | `decisions/`: *Decisions*, folded |
-| `docs/design/README.md`, a current `docs/design/<date>-<topic>.md` | `Design-guide`, `<date>-<topic>` | `design/`: *Design documents*, folded, with the finished ones |
 
 *Rule:* a page's name comes from its path, so another repository can link it without reading it: `docs/` and the directories `src/` and `labs/` are left out, a README takes its directory's name, and the first letter is a capital. Not published: the root `AGENTS.md`, which only points at `.agents/README.md`, the outbox `docs/wiki/`, `.github/`, and third-party directories.
 
-- **Links.** A link to a published file becomes a link to its page, also into the other repository's wiki through `external/Kinetra` or a `github.com/<repo>/blob/` URL. A link to code or a directory becomes a `github.com` URL on `main`, an image a `github.com/<repo>/raw/main/` URL. Code spans and fenced blocks stay as written.
-- **Pages.** Each page starts with a hidden mark, `<!-- wiki_publish: <path> -->`, and a line that names its source. A marked page whose source is gone is removed; unmarked pages are history and stay. A page changes only when its source or a page name it links changes, so the wiki's history shows real changes.
-- **Sidebar.** `_Sidebar.md` lists every page by section: the first four open, *Skills*, *Decisions*, *Design documents* and *History* folded, design documents newest first with the current ones marked. GitHub's own *Pages* list beside it cannot be hidden or grouped; the sidebar is the overview.
-- **Check.** `check` fails when two files would get the same page name, a name is reserved, or a published file has no `# ` title; [`check_docs.py`](#check_docspy) runs it, so the Docs level of verification catches it.
+- **Links.** A link to a published file becomes a link to its page, also into the other repository's wiki. A link to code or a directory becomes a `github.com` URL on `main`, an image a `github.com/<repo>/raw/main/` URL.
+- **Pages.** Each page starts with a hidden mark, `<!-- wiki_publish: <path> -->`, and a line that names its source. A marked page whose source is gone is removed; unmarked pages are history and stay. A page changes only when its source or a page name it links changes.
+- **Sidebar.** *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Decisions*, *Design documents* (the indexes of [wiki_design.py](#wiki_designpy)) and *History* are folded. The header links the repository and its issues. GitHub's own *Pages* list cannot be hidden.
+- **Check.** `check` fails when two files would get the same page name, a name is reserved (`Design-…`, `_…`), or a published file has no `# ` title; [`check_docs.py`](#check_docspy) runs it.
 
 ```sh
-python3 tools/wiki_publish.py check
 python3 tools/wiki_publish.py publish --repo SMB-M87/Kinetra --wiki ../Kinetra.wiki --other SMB-M87/Kinetra-Lab --dry-run
 ```
 
