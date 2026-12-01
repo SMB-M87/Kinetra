@@ -94,7 +94,7 @@ Details and examples are in the [conventions](../docs/conventions.md).
 
 ## Architecture boundaries
 
-- Mechanisms belong in Kinetra, game rules in applications. A mechanism without a game rule that is an engine topic (simulation, view, runtime, launcher) lives in Kinetra even with one user; its tuning values and labels become parameters ([ADR 0019](../docs/decisions/0019-mechanisms-without-game-rules.md)). Command-line numbers, program paths, JSON readers, image writers and test helpers stay in Lab.
+- Mechanisms belong in Kinetra, game rules in applications. A mechanism without a game rule that is an engine topic (simulation, view, runtime, launcher) lives in Kinetra even with one user; its tuning values and labels become parameters ([engine or application](../docs/conventions.md#engine-or-application)). Command-line numbers, program paths, JSON readers, image writers and test helpers stay in Lab.
 - A mechanism moved in from one application is made general first: unit-bound tolerances become arguments, and its tests run under translation and at another scale. The move may rename or split public API, with Lab and the consumer test following in the same stack.
 - Math, physics, collision, spatial queries, navigation and steering stay headless: no SDL or OpenGL.
 - Engine modules never depend on Lab. External consumers use `include/kinetra/` and the `Kinetra::` targets; no GLAD, OpenGL or SDL types in public interfaces.
