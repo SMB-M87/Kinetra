@@ -8,7 +8,7 @@ Status: accepted. Public headers live in `include/kinetra/simulation/`, `include
 - [Decision](#decision)
 - [Consequences](#consequences)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context
 

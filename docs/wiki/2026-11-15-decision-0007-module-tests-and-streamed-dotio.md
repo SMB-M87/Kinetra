@@ -1,6 +1,6 @@
 # Module tests and streamed Dotio world
 
-Historical decision. The current repository boundary is defined by [0009](0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab.
+Historical decision. The current repository boundary is defined by [0009](2026-11-15-decision-0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab.
 
 
 ## Table of contents
@@ -9,7 +9,7 @@ Historical decision. The current repository boundary is defined by [0009](0009-c
 - [Decision](#decision)
 - [Consequences](#consequences)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context
 

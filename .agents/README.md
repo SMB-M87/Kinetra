@@ -31,7 +31,7 @@ Read only what the task needs, and only the sections a row names.
 | Pick a verification level | [Verification levels](../docs/testing.md#verification-levels) (`verify` skill) |
 | Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
 | Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
-| Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [decisions](../docs/decisions/README.md) |
+| Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [decisions](../docs/wiki/2026-12-01-decision-index.md) |
 | Planned work, or record an idea | The issues of both repositories, searched on key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab <words>'`); the `roadmap` skill |
 | Why an earlier change was made | Its pull request, or its page under *Design documents* in the wiki, when a link, an issue or the user points at it |
 

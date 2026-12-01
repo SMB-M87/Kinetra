@@ -1,6 +1,6 @@
 # Independent 2D engine and simulation modules
 
-Historical decision. The current repository boundary is defined by [0009](0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab. The platform line is amended by [0020](0020-windows-supported-with-gcc-and-clang.md): Windows is supported.
+Historical decision. The current repository boundary is defined by [0009](2026-11-15-decision-0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab. The platform line is amended by [0020](2026-11-30-decision-0020-windows-supported-with-gcc-and-clang.md): Windows is supported.
 
 
 ## Table of contents
@@ -9,7 +9,7 @@ Historical decision. The current repository boundary is defined by [0009](0009-c
 - [Decision](#decision)
 - [Consequences](#consequences)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0008: Public engine mechanisms and independent consumers
 
-Historical decision. The current repository boundary is defined by [0009](0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab.
+Historical decision. The current repository boundary is defined by [0009](2026-11-15-decision-0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab.
 
 
 ## Table of contents
@@ -10,13 +10,13 @@ Historical decision. The current repository boundary is defined by [0009](0009-c
 - [Alternatives and consequences](#alternatives-and-consequences)
 - [Verification](#verification)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Status and context
 
-Repository placement and package support superseded by [0009](0009-core-and-lab.md). Historical decision follows.
+Repository placement and package support superseded by [0009](2026-11-15-decision-0009-core-and-lab.md). Historical decision follows.
 
-Accepted. Supersedes the application ownership of generic navigation in [0003](0003-sandbox-navigation-and-population.md) and amends session ownership in [0006](0006-variants-and-dotio-port.md). Gameplay policies in those decisions remain application-owned.
+Accepted. Supersedes the application ownership of generic navigation in [0003](2026-11-15-decision-0003-sandbox-navigation-and-population.md) and amends session ownership in [0006](2026-11-15-decision-0006-variants-and-dotio-port.md). Gameplay policies in those decisions remain application-owned.
 
 The checkout already had independent Simulation and Runtime targets. Demo still owned reusable geometric A*/route following; the launcher hardcoded application sessions and menu behavior. Runtime could only be enabled together with bundled applications. Documentation repeated build, controls and architecture across several entry points.
 

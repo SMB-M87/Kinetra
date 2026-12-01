@@ -1,6 +1,6 @@
 # 0014: Session navigation requests
 
-Status: accepted. Amends [0010](0010-generic-launcher-in-core.md): the standard launcher loop honors session requests and configurable bindings.
+Status: accepted. Amends [0010](2026-11-15-decision-0010-generic-launcher-in-core.md): the standard launcher loop honors session requests and configurable bindings.
 
 ## Table of contents
 
@@ -8,7 +8,7 @@ Status: accepted. Amends [0010](0010-generic-launcher-in-core.md): the standard 
 - [Decision](#decision)
 - [Consequences](#consequences)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context
 

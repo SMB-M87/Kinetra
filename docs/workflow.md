@@ -43,7 +43,7 @@ flowchart LR
 4. **Implement** in small steps that compile and keep the tests passing. Refactoring and behavior change go in separate commits. Write `///` summaries and *why*-comments while the reasoning is fresh ([guide](documentation.md#code-comments)). An unrelated bug becomes an issue, not part of this change.
 5. **Verify** at the [level](testing.md#verification-levels) the diff needs (`verify` skill). Each goal needs a check as wide as its wording.
 6. **Review** your own final diff ([below](#review)) and fix what you find.
-7. **Document.** Update the module README, contract pages and diagrams the change affects; an ADR also gets its row in the [decision index](decisions/README.md). Close or update the issue: the pull request says `Closes #<n>`, and follow-ups someone intends to act on become issues.
+7. **Document.** Update the module README, contract pages and diagrams the change affects; an ADR also gets its row in the [decision index](wiki/2026-12-01-decision-index.md). Close or update the issue: the pull request says `Closes #<n>`, and follow-ups someone intends to act on become issues.
 8. **Push and merge.** Push the branch (`git push -u origin <branch>`), complete the description, and open the pull request against `main` or the branch below it in a stack. Fix failing checks on the branch. The author merges under the [merge rule](../.agents/README.md#git) and reports to the user in Dutch: what changed, the links, the verification, remaining risks and the merge state.
 
 ## The pull request description

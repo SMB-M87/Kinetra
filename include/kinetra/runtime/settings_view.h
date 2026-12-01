@@ -54,7 +54,8 @@ struct LeaveAction {
 /// Ctrl for this panel and Shift+Ctrl for the debug menu. Applications own the rows. Layout
 /// is in logical panel pixels and is shared by picking and drawing, so what is drawn is
 /// what is clicked. While open, the panel captures all input, including the click that
-/// closes it. See ADR 0013.
+/// closes it. Why Kinetra owns the panel:
+/// docs/wiki/2026-11-18-decision-0013-settings-overlay-in-kinetra.md.
 class SettingsOverlay {
   public:
     /// Width of the panel in logical panel pixels.

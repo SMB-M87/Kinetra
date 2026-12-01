@@ -12,7 +12,7 @@ Where each question about Kinetra is answered. Module guides explain the code th
 
 [Project overview](../README.md)
 
-Directory guides: [decisions](decisions/README.md), [media](media/README.md).
+Directory guides: [decisions](wiki/2026-12-01-decision-index.md), [media](media/README.md).
 
 ## Modules
 
@@ -59,4 +59,4 @@ Application behavior, concrete launcher registration and application tests are d
 
 ## Decisions
 
-Why a boundary exists is recorded in an ADR. The [decision index](decisions/README.md#decision-index) lists every ADR with its status and the decisions that superseded or amended it.
+Why a boundary exists is recorded in an ADR. The [decision index](wiki/2026-12-01-decision-index.md#decision-index) lists every ADR with its status and the decisions that superseded or amended it.

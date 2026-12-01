@@ -1,6 +1,6 @@
 # 0005: Keep sandbox agent lifecycle state together
 
-Historical decision. The current repository boundary is defined by [0009](0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab.
+Historical decision. The current repository boundary is defined by [0009](2026-11-15-decision-0009-core-and-lab.md); application sources, tests and behavior guides now belong to Kinetra-Lab.
 
 
 ## Table of contents
@@ -10,15 +10,15 @@ Historical decision. The current repository boundary is defined by [0009](0009-c
 - [Alternatives and limits](#alternatives-and-limits)
 - [Verification](#verification)
 
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](2026-12-01-decision-index.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
 
 ## Context and preservation contract
 
-The earlier [application-boundary refactor](0004-sandbox-application-boundaries.md) deliberately retained scene storage. Agent body IDs, homes, goals, routes, visibility and replan timers were stored in six parallel vectors. Spawning had to append to all six, while streaming, update code, rendering and tests shared their index convention. This distributed one lifecycle invariant across callers.
+The earlier [application-boundary refactor](2026-11-15-decision-0004-sandbox-application-boundaries.md) deliberately retained scene storage. Agent body IDs, homes, goals, routes, visibility and replan timers were stored in six parallel vectors. Spawning had to append to all six, while streaming, update code, rendering and tests shared their index convention. This distributed one lifecycle invariant across callers.
 
 Keep observable behavior: identical seeded spawns and physics body IDs, persistent exploration population, the 1,200-agent cap, camera-based sleeping, two-second replanning, patrol transitions, route display, command results and existing input bindings. No simulation algorithm or public engine API changes are part of this refactor.
 
-The patrol behavior below records the original preservation contract. Free wandering and post-command transitions now follow [decision 0006](0006-variants-and-dotio-port.md); entity ownership remains unchanged.
+The patrol behavior below records the original preservation contract. Free wandering and post-command transitions now follow [decision 0006](2026-11-15-decision-0006-variants-and-dotio-port.md); entity ownership remains unchanged.
 
 ## Decision
 
