@@ -74,6 +74,8 @@ endif()
 if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_traffic_tests PREFIX kinetra_traffic
         SOURCES tests/traffic_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_pipeline_tests PREFIX kinetra_pipeline
+        SOURCES tests/pipeline_tests.cpp LIBRARIES Kinetra::Simulation)
     # The glyph table and the camera and timing helpers are header-only and need no
     # runtime; the Simulation target only supplies the include directory here.
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
