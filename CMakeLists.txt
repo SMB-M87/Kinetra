@@ -85,6 +85,8 @@ if(BUILD_TESTING)
     # runtime; the Simulation target only supplies the include directory here.
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
         SOURCES tests/presentation_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_layer_set_tests PREFIX kinetra_layer_set
+        SOURCES tests/layer_set_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_avoidance_tests PREFIX kinetra_avoidance
         SOURCES tests/avoidance_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_moving_contact_tests PREFIX kinetra_moving_contacts
