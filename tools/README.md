@@ -6,6 +6,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 
 - [check_docs.py](#check_docspy)
 - [check_copies.py](#check_copiespy)
+- [check_test_input.py](#check_test_inputpy)
 - [make_icon.py](#make_iconpy)
 - [lab_pointer.sh](#lab_pointersh)
 - [wiki_history.py](#wiki_historypy)
@@ -53,6 +54,24 @@ python3 external/Kinetra/tools/check_copies.py --base origin/main  # in Kinetra-
 ```
 
 A hit is a candidate: the name may still be right there, so look at each one. The exit status is 0, or 1 with `--strict` when anything was found, and 2 on a Git or usage error. On the history it was written for, it finds the copy that #35's review found (testing still named "job `ubuntu`" after the job became a matrix run) and, with `--term 'skipped on Windows'`, the one Kinetra-Lab#78's first review found.
+
+## check_test_input.py
+
+The mechanical part of the rule that no test makes or fills a `kinetra::Input` itself ([rules for tests](../docs/testing.md#rules-for-tests)): every frame's `Input` comes from a [`SyntheticInput`](../docs/engine/runtime.md#scripted-input). It reads every `*.cpp` and `*.h` file under the given paths, by default the `tests/` directory of the repository the script is in, and reports per line:
+
+| Finding | Examples |
+| --- | --- |
+| A field of an `Input` assigned through an object | `input.pressed[...] = true`, `click.clicked = true`, `wheel.wheel = -1`, `resting.mouse.x += 1`, `held.pressed.fill(false)` |
+| An `Input` a test constructs | `Input click;`, `kinetra::Input input{};`, `Input{}` as an argument |
+
+An `Input` initialized from a call (`Input frame = device.next_frame();`), a parameter and a comparison are fine, and comments are not searched.
+
+```sh
+python3 tools/check_test_input.py              # Kinetra's tests/
+python3 tools/check_test_input.py <path> ...   # other directories or files
+```
+
+The exit status is 0 without findings, 1 with findings and 2 for a path that does not exist. CI runs it in the `linux` job; its own tests are in [tests/test_check_test_input.py](tests/test_check_test_input.py).
 
 ## make_icon.py
 
@@ -199,4 +218,5 @@ Run `bash tools/tests/check_cloud_setup.sh` to check the entry points and failur
 - Without the secret `WIKI_TOKEN`, a run of `wiki-history` fails with a message that names it; only the repository owner can add it.
 
 - `check_copies.py` finds names and given wordings in Markdown and YAML, not a rule restated in other words, nor a name in a code comment; `git grep --recurse-submodules -n -i` on each stale key word ([rule](../.agents/README.md#repository-documentation)) covers the second, and the review still reads for the first.
+- `check_test_input.py` reads lines, not types: it does not see an empty `{}` passed where a function takes an `Input`, and it reports a field of another type that has one of `Input`'s names. Lab's tests are not checked until they have moved to `SyntheticInput` (Kinetra-Lab#240).
 - A check that every module directory has a README with content would enforce the [documentation rule](../docs/documentation.md#what-goes-where); it is not automated yet.
