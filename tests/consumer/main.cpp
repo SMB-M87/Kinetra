@@ -18,6 +18,7 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/layer_set.h>
 #include <kinetra/view/modal_pause.h>
+#include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
 #include <kinetra/view/zoom_control.h>
 
@@ -143,10 +144,12 @@ int main() {
         return 8;
     kinetra::InspectorView inspector;
     const kinetra::InspectorSnapshot snapshot{"Test agent", {{"Motion", {{"Speed", "0 MM/TICK"}}}}};
-    input.mouse = {630, 16};
-    input.clicked = true;
-    if (!inspector.update(input, snapshot, {{8, 8}, {640, 480}}).close)
+    // A scripted device gives the click of one frame, without a window.
+    kinetra::SyntheticInput device;
+    if (!inspector.update(device.move_to({630, 16}).click().frame(), snapshot, {{8, 8}, {640, 480}}).close)
         return 19;
+    if (device.frame().clicked)
+        return 32;
     const kinetra::LauncherBindings bindings{std::nullopt, false};
     if (bindings.menu_key)
         return 9;

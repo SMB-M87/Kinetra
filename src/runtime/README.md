@@ -83,6 +83,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | [engine.h](../../include/kinetra/runtime/engine.h) | `Runtime`, `RgbaImage`, `FramePixels`, `FramePacing` | `Kinetra::Runtime` | [Runtime](../../docs/engine/runtime.md) |
 | [input.h](../../include/kinetra/view/input.h) | `Input`, `Key`, `Color`; `without_keys`, a frame's input without the keys an overlay took | Header-only; usable headless | [Runtime](../../docs/engine/runtime.md) |
+| [synthetic_input.h](../../include/kinetra/view/synthetic_input.h) | `SyntheticInput`: a scripted keyboard, mouse and wheel that gives the `Input` of each frame with every edge once, for tests and capture tools; `MouseButton` | Header-only; usable headless | [Scripted input](../../docs/engine/runtime.md#scripted-input) |
 | [session.h](../../include/kinetra/runtime/session.h) | `Session`, `SessionRequest`, `run_session` | `Kinetra::Runtime` | [Sessions and requests](../../docs/engine/launcher-overlays.md#sessions-and-requests) |
 | [settings_view.h](../../include/kinetra/runtime/settings_view.h) | `SettingsOverlay` and its rows | `Kinetra::Runtime` | [Settings overlay](../../docs/engine/launcher-overlays.md#settings-overlay) |
 | [frame_rate.h](../../include/kinetra/view/frame_rate.h) | `FrameRateSetting`: the FPS row of a debug menu and the pacing it applies | Header-only; usable headless, `apply()` takes the Runtime | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
@@ -172,6 +173,7 @@ sequenceDiagram
 - **The HUD or error style:** change the constants in `hud_text.h`, which every application and the error panel read; wrapping and line cases are in `presentation_tests.cpp`, the panel's layout and capture in `launcher_tests.cpp`. A new scale or line height moves Lab's statistics, so its captures are rendered again.
 - **A new host rule** (for example another request): change both `run_session` and `run_launcher`, the table in the [launcher contract](../../docs/engine/launcher-overlays.md#sessions-and-requests), and add graphics cases to `runtime_tests.cpp`. A change to `Session` breaks every application; record it in the pull request's *Decisions*.
 - **A new key:** add it to `Key` in `view/input.h` and to the SDL mapping in `window.cpp`, and to the key loop in `runtime_tests.cpp`.
+- **A new field of `Input`:** fill it in `Window::poll()` and give `SyntheticInput` the call that sets it, with the same rule for which frame reports it; a test then gets it from the device and not by assigning the field.
 - **Something inside `Runtime`:** change the part that owns it (window, renderer, reader or pacer) and keep the parts apart: what one needs from another passes through `Runtime` as an argument. A new part is a class under `include/kinetra/runtime/detail/` with its `.cpp` here. The graphics cases in `runtime_tests.cpp` are the safety net; they go through the public `Runtime` only.
 
 ## Tests
@@ -182,6 +184,7 @@ sequenceDiagram
 | `kinetra_settings_view` | Overlay layout, rows, capture and actions, Ctrl and Shift+Ctrl, the debug menu's visibility | No |
 | `kinetra_presentation` | Glyph table, zoom stepping, rate counter, frame limiter, debug folds and rows | No |
 | `kinetra_layer_set` | `LayerSet`: selection, parts and their parents, values outside the enum; the menu rows `add_layer_rows` derives | No |
+| `kinetra_synthetic_input` | `SyntheticInput`: which frame reports each key, button, wheel, text and focus event, and what stays between frames | No |
 | `kinetra_engine_graphics` | Input, rendering, resize, frame read-back, the drawn panels, frame pacing, `run_session` and `run_launcher` requests and bindings | Yes (`KINETRA_TEST_GRAPHICS`) |
 
 ```sh
