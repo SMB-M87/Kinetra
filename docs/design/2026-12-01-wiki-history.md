@@ -1,6 +1,6 @@
 # Finished history to the wiki
 
-Status: accepted · Branch: `ccr-b073bd11-llfvei` in Kinetra and Kinetra-Lab · Related: [roadmap item](../roadmap.md#now), Lab's item *Lean process and documentation reset*, [decisions of 2026-11-30](https://github.com/SMB-M87/Kinetra-Lab/pull/227)
+Status: implemented · Branch: `ccr-b073bd11-llfvei` in Kinetra and Kinetra-Lab · Related: [roadmap item](../roadmap.md#now), Lab's item *Lean process and documentation reset*, [decisions of 2026-11-30](https://github.com/SMB-M87/Kinetra-Lab/pull/227)
 
 The third step of the *Lean process and documentation reset*. After every merge, a workflow in each repository copies the finished design documents to that repository's GitHub wiki and opens a pull request that removes them, with every link to them pointing at the wiki. GitHub merges that pull request once CI passes. The review lessons' history and Lab's measurement log go the same way, through an outbox, `docs/wiki/`, that the workflow empties into the wiki.
 
