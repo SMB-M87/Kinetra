@@ -48,11 +48,15 @@ if(KINETRA_BUILD_RUNTIME)
     find_package(SDL2 2.0.18 REQUIRED)
     find_package(OpenGL REQUIRED)
     add_library(kinetra_runtime
+        src/runtime/batch_renderer.cpp
         src/runtime/error_view.cpp
+        src/runtime/frame_pacer.cpp
+        src/runtime/frame_reader.cpp
         src/runtime/inspector_view.cpp
         src/runtime/runtime.cpp
         src/runtime/session.cpp
         src/runtime/settings_view.cpp
+        src/runtime/window.cpp
         src/glad.c)
     add_library(Kinetra::Runtime ALIAS kinetra_runtime)
     target_compile_features(kinetra_runtime PUBLIC cxx_std_20)

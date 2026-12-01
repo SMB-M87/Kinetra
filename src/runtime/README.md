@@ -67,7 +67,11 @@ flowchart LR
 
 | File | Responsibility | Target |
 | --- | --- | --- |
-| [runtime.cpp](runtime.cpp) | Window and context lifecycle, input, primitive batching and presentation (`Runtime::Impl`) | `Kinetra::Runtime` |
+| [runtime.cpp](runtime.cpp) | `Runtime`: the order of a frame over its four parts, the mapping from world to clip coordinates and the triangles of each shape; `RgbaImage` and `FramePixels` | `Kinetra::Runtime` |
+| [window.cpp](window.cpp) | `detail::Window`: SDL's lifetime, the window with its icon and title, the OpenGL 3.3 context, the events as `Input` with the key mapping, the buffer swap and the swap interval | `Kinetra::Runtime` |
+| [batch_renderer.cpp](batch_renderer.cpp) | `detail::BatchRenderer`: the shaders, the vertex batch of the shapes, and the texture upload and drawing of images | `Kinetra::Runtime` |
+| [frame_reader.cpp](frame_reader.cpp) | `detail::FrameReader`: the read-back switch and the frame it keeps, read with OpenGL's default read state and the caller's state restored | `Kinetra::Runtime` |
+| [frame_pacer.cpp](frame_pacer.cpp) | `detail::FramePacer`: whether the display, the frame limiter or nothing spaces the frames, the limiter's wait, and the frame times | `Kinetra::Runtime` |
 | [session.cpp](session.cpp) | `run_session`: the loop for one directly launched session | `Kinetra::Runtime` |
 | [settings_view.cpp](settings_view.cpp) | `SettingsOverlay`: rows, layout, picking and drawing | `Kinetra::Runtime` |
 | [inspector_view.cpp](inspector_view.cpp) | `InspectorView`: wrapped rows, scrolling, capture, close and the check LOCKED | `Kinetra::Runtime` |
@@ -122,12 +126,37 @@ After a transition the clock restarts, so building a world does not count as sim
 
 **Settings overlay.** `layout()` computes every row's position from the rows and their expanded state. `update()` takes that layout *before* applying the click, so the click hits what was drawn in the previous frame. `draw()` uses the same layout and the same click bands for its highlights. That shared layout is what keeps drawing and picking in step.
 
-**Rendering.** `runtime.cpp` triangulates circles, boxes, polygons and lines into a dynamic vertex batch. It flushes the batch before each textured image and in `end()` to keep draw order. Circles adapt their segment count to their size on screen and fade over a one-pixel edge for antialiasing. With `read_back(true)`, `end()` copies the drawn buffer into `frame()` before the swap, top-down and opaque, so tests and capture tools read pixels without OpenGL. The [runtime contract](../../docs/engine/runtime.md) lists the limits.
+**Inside `Runtime`.** The public class keeps SDL and OpenGL out of its header behind `Runtime::Impl`, which only holds four parts and the size of the frame that `begin()` started. Each part is a class in [include/kinetra/runtime/detail/](../../include/kinetra/runtime/detail/) with one responsibility; none of them knows another, and `Runtime` orders them:
+
+```mermaid
+sequenceDiagram
+    participant R as Runtime
+    participant W as detail::Window
+    participant B as detail::BatchRenderer
+    participant F as detail::FrameReader
+    participant P as detail::FramePacer
+    R->>W: poll(): events into Input, window size
+    R->>W: begin(): drawable_size()
+    R->>B: begin(width, height, background)
+    R->>B: circle, box, polygon, line: vertex() per corner, in clip coordinates
+    R->>B: image(): bind texture, flush, draw
+    R->>B: end(): flush()
+    R->>F: read(width, height), while read-back is on
+    R->>W: present()
+    R->>P: presented(): limiter's wait, frame time
+```
+
+*Takeaway:* a frame goes through the parts in one fixed order, and only `Runtime` passes anything between them: the drawable size from the window to the renderer and the reader, and the platform's answer about VSync from the window to the pacer.
+
+`Window` is the first member of `Impl`, so its OpenGL context is current before the renderer makes its objects and still exists when it deletes them. The detail headers name no SDL or OpenGL type (the window is an opaque pointer, OpenGL names are plain integers), so they compile without those libraries, like every header under `include/kinetra/`.
+
+**Rendering.** `runtime.cpp` triangulates circles, boxes, polygons and lines into the renderer's dynamic vertex batch. The renderer flushes the batch before each textured image and in `end()` to keep draw order. Circles adapt their segment count to their size on screen and fade over a one-pixel edge for antialiasing. With `read_back(true)`, `end()` copies the drawn buffer into `frame()` before the swap, top-down and opaque, so tests and capture tools read pixels without OpenGL. The [runtime contract](../../docs/engine/runtime.md) lists the limits.
 
 ## Invariants and contracts
 
 - One `Runtime` at a time, created, used and destroyed on the main thread. Sessions are destroyed before the Runtime.
-- Public headers expose no SDL, GLAD or OpenGL types; Runtime does not link Simulation.
+- Public headers expose no SDL, GLAD or OpenGL types, and neither do the internal headers under `runtime/detail/`; Runtime does not link Simulation.
+- The window's OpenGL context is current for the whole lifetime of the renderer and the reader: `Runtime::Impl` holds the window first.
 - A host reads `request()` after every advance and before render; a session never sees a frame after its `menu`, `configurations` or `exit` request.
 - `run_launcher` starts a session only from the menu, after the previous one was destroyed, so two sessions never exist at once (Dotio's world is a singleton). `SessionHost::start` itself keeps the old session until the factory succeeds, so a throwing factory leaves the old session and camera untouched.
 - Overlay positions are in logical panel pixels, scaled by a factor that depends only on the viewport.
@@ -142,7 +171,8 @@ After a transition the clock restarts, so building a world does not count as sim
 - **A new glyph:** add it to `glyph()` in `bitmap_text.h` and a case to `presentation_tests.cpp`.
 - **The HUD or error style:** change the constants in `hud_text.h`, which every application and the error panel read; wrapping and line cases are in `presentation_tests.cpp`, the panel's layout and capture in `launcher_tests.cpp`. A new scale or line height moves Lab's statistics, so its captures are rendered again.
 - **A new host rule** (for example another request): change both `run_session` and `run_launcher`, the table in the [launcher contract](../../docs/engine/launcher-overlays.md#sessions-and-requests), and add graphics cases to `runtime_tests.cpp`. A change to `Session` breaks every application; record it in the pull request's *Decisions*.
-- **A new key:** add it to `Key` in `view/input.h` and to the SDL mapping in `runtime.cpp`, and to the key loop in `runtime_tests.cpp`.
+- **A new key:** add it to `Key` in `view/input.h` and to the SDL mapping in `window.cpp`, and to the key loop in `runtime_tests.cpp`.
+- **Something inside `Runtime`:** change the part that owns it (window, renderer, reader or pacer) and keep the parts apart: what one needs from another passes through `Runtime` as an argument. A new part is a class under `include/kinetra/runtime/detail/` with its `.cpp` here. The graphics cases in `runtime_tests.cpp` are the safety net; they go through the public `Runtime` only.
 
 ## Tests
 
