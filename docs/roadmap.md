@@ -21,8 +21,8 @@ Within each section the first item comes first. The order was proposed on 2026-1
 ## Now
 
 - **Lean process and documentation reset** · docs, agents, CI, with Lab · added 2026-11-30
-  Kinetra's part of Lab's [item](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#now): `AGENTS.md` with current rules only (about 1,500 words, without the history of each rule), the review lessons as a checklist in the review skill, finished design documents to the GitHub wiki by a workflow after each merge, one roadmap in Lab with engine items marked, so this page goes, a design template of problem, decisions and test plan, and ccache kept between CI runs.
-  In review on branch `ccr-b135d2aa-thqle5`: ccache cached between CI runs (Lab's [design](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/design/2026-11-30-tour-tests-and-ccache.md)). Next step: the agent pages, as Lab's item lists.
+  Kinetra's part of Lab's [item](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/roadmap.md#now): lean agent pages, a review checklist, a short design template, finished history to the wiki, one roadmap in Lab. ccache is done.
+  In review on branch `ccr-4a9fcc8a-d6j50w`: the agent pages and the templates. Next step: the wiki workflow with the one-time move.
 
 ## Next
 
