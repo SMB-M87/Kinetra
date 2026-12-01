@@ -17,7 +17,7 @@ A `Session` can only say `exit_requested()`. Kinetra-Lab's sessions also need to
 - it returns to the menu on a hard-coded M;
 - it closes on Escape regardless of `Session::close_on_escape()`.
 
-Directly launched sessions have a further problem. `run_session` ignores a return request, so the LAUNCHER button of standalone Demo and Dotio does nothing. Evidence and the full design: [settings overlay, glyphs and session navigation](../design/2026-11-18-overlay-glyphs-navigation.md).
+Directly launched sessions have a further problem. `run_session` ignores a return request, so the LAUNCHER button of standalone Demo and Dotio does nothing. Evidence and the full design: [settings overlay, glyphs and session navigation](https://github.com/SMB-M87/Kinetra/wiki/2026-11-18-overlay-glyphs-navigation).
 
 ## Decision
 
