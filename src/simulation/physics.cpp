@@ -737,6 +737,174 @@ std::size_t World::add(Body b) {
     return bodies_.size() - 1;
 }
 
+namespace {
+
+// World::step splits its step in this many substeps, each with its own force integration,
+// swept event loop and correction passes.
+constexpr int step_substeps = 2;
+// Discrete correction passes per substep: a correction can create a new contact, which only
+// a later pass finds.
+constexpr int correction_passes = 6;
+// Swept events per substep for each moving body (at least one body counts); the bound that
+// keeps a jammed scene from holding up the step.
+constexpr std::size_t events_per_moving_body = 8;
+
+// The passes of World::step. They are free functions over the bodies and their boxes, so
+// that World's header declares none of them; the broad phase stays with World and reaches a
+// pass as two callables:
+//   index(box_of)                    indexes every body by box_of(body) and writes `boxes`,
+//   candidates(area, with_fixed, out) lists the bodies whose box overlaps `area`, in body
+//                                    index order, which breaks ties between equal events.
+
+// A fixed body never moves, whatever velocity the caller left in it.
+Vec2 linear_velocity(const Body &b) {
+    return b.motion == Motion::fixed ? Vec2{} : b.velocity;
+}
+
+// Whether the swept event loop covers the body: translation sweeps assume a constant
+// orientation, which holds for a circle and for anything that does not turn.
+bool sweep_supported(const Body &b) {
+    return b.motion == Motion::fixed || b.shape == Shape::circle || b.angular_velocity == 0;
+}
+
+// The box that holds the body along its travel over `seconds`.
+Aabb swept_bounds(const Body &b, float seconds) {
+    auto box = bounds(b);
+    const Vec2 travel = b.velocity * seconds;
+    box.min += Vec2{std::min(0.f, travel.x), std::min(0.f, travel.y)};
+    box.max += Vec2{std::max(0.f, travel.x), std::max(0.f, travel.y)};
+    return box;
+}
+
+// Force integration: gravity and each body's acceleration act on the velocity for `seconds`.
+void integrate_forces(std::span<Body> bodies, Vec2 gravity, float seconds) {
+    for (auto &b : bodies) {
+        if (b.motion == Motion::fixed)
+            continue;
+        b.velocity += gravity * seconds;
+        b.velocity += b.acceleration * seconds;
+    }
+}
+
+// Moves every body along its velocity for `seconds`, without looking at contacts.
+void advance(std::span<Body> bodies, float seconds) {
+    for (auto &b : bodies) {
+        if (b.motion == Motion::fixed)
+            continue;
+        b.position += b.velocity * seconds;
+        b.angle = wrapped_angle(b.angle + b.angular_velocity * seconds);
+    }
+}
+
+// A swept contact between bodies `first` < `second`, as a fraction of the remaining travel.
+struct SweptEvent {
+    SweepContact hit;
+    std::size_t first, second;
+};
+
+// The earliest contact that two approaching bodies reach within `remaining` seconds, among
+// the pairs whose swept boxes in `boxes` overlap; none when every body can travel freely.
+// Adds the pairs it tested to `candidate_pairs`; `found` is scratch storage.
+template <typename Candidates>
+std::optional<SweptEvent>
+earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes, float remaining,
+                     Candidates &candidates, std::vector<std::size_t> &found, std::size_t &candidate_pairs) {
+    std::optional<SweptEvent> earliest;
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        const auto &a = bodies[i];
+        if (!sweep_supported(a))
+            continue;
+        // A fixed body skips the fixed candidates below, so it needs none.
+        candidates(boxes[i], a.motion != Motion::fixed, found);
+        for (auto j : found) {
+            const auto &b = bodies[j];
+            if (j <= i || !sweep_supported(b) || (a.motion == Motion::fixed && b.motion == Motion::fixed))
+                continue;
+            ++candidate_pairs;
+            const auto hit = sweep_translation(a, a.position + linear_velocity(a) * remaining, b,
+                                               b.position + linear_velocity(b) * remaining);
+            if (!hit)
+                continue;
+            // Match resolve(): a spinning circle can have a tiny apparent
+            // linear approach while the actual contact point is separating.
+            // Testing a different velocity here can repeat a zero-time event
+            // that resolve() correctly leaves unchanged, starving the frame.
+            const float elapsed = remaining * hit->fraction;
+            const Vec2 position_a = a.position + linear_velocity(a) * elapsed;
+            const Vec2 position_b = b.position + linear_velocity(b) * elapsed;
+            const Vec2 va = point_velocity(a, hit->contact.point - position_a);
+            const Vec2 vb = point_velocity(b, hit->contact.point - position_b);
+            const float tolerance =
+                8 * std::numeric_limits<float>::epsilon() * std::max({1.f, length(va), length(vb)});
+            const float closing = dot(va - vb, hit->contact.normal);
+            // Persistent corner contacts can alternately reintroduce tiny
+            // approach velocities. Let the bounded discrete passes handle
+            // motion within positional slop instead of chasing convergence
+            // through thousands of zero-time CCD events. Scale down for tiny
+            // shapes so the tolerance cannot swallow their full thickness.
+            const float resting_slop =
+                std::min(contact_slop, 0.01f * std::min(inner_radius(a), inner_radius(b)));
+            if (hit->fraction == 0 && closing * remaining <= resting_slop)
+                continue;
+            // Stable pair order breaks ties.
+            if (closing > tolerance && (!earliest || hit->fraction < earliest->hit.fraction))
+                earliest = SweptEvent{*hit, i, j};
+        }
+    }
+    return earliest;
+}
+
+// The swept event loop: moves all bodies along one shared timeline of `seconds`. Each event
+// indexes the swept boxes, advances everyone to the earliest contact and resolves that
+// pair's velocities, until the time is used up or `event_budget` events have run. Returns
+// the time left when the budget ran out, and 0 otherwise.
+template <typename Index, typename Candidates>
+float run_swept_events(std::span<Body> bodies, std::span<const Aabb> boxes, float seconds,
+                       std::size_t event_budget, Index &index, Candidates &candidates,
+                       std::vector<std::size_t> &found, std::size_t &candidate_pairs) {
+    float remaining = seconds;
+    for (std::size_t event = 0; event < event_budget && remaining > 0; ++event) {
+        // A fixed body's swept box is its plain box: it has no velocity.
+        index([&](const Body &b) { return swept_bounds(b, remaining); });
+        const auto earliest =
+            earliest_swept_event(bodies, boxes, remaining, candidates, found, candidate_pairs);
+        if (!earliest) {
+            advance(bodies, remaining);
+            return 0;
+        }
+        const float elapsed = remaining * earliest->hit.fraction;
+        advance(bodies, elapsed);
+        remaining -= elapsed;
+        resolve(bodies[earliest->first], bodies[earliest->second], earliest->hit.contact);
+    }
+    return remaining;
+}
+
+// One discrete correction pass: resolves every overlap among the pairs whose boxes in
+// `boxes` overlap, in body order, each pair seeing the corrections before it (Gauss-Seidel).
+template <typename Candidates>
+void correct_overlaps(std::span<Body> bodies, std::span<const Aabb> boxes, Candidates &candidates,
+                      std::vector<std::size_t> &found, std::size_t &candidate_pairs) {
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        // Only movers initiate queries. Fixed bodies remain indexed, including
+        // those inserted before a mover; moving pairs are still visited once.
+        // Boxes stay those of the pass's start, as one rebuild per pass gave.
+        if (bodies[i].motion == Motion::fixed)
+            continue;
+        candidates(boxes[i], true, found);
+        for (auto j : found) {
+            if (j == i || (j < i && bodies[j].motion != Motion::fixed))
+                continue;
+            ++candidate_pairs;
+            const auto contact = collide(bodies[i], bodies[j]);
+            if (contact)
+                resolve(bodies[i], bodies[j], *contact);
+        }
+    }
+}
+
+} // namespace
+
 void World::step(float dt) {
     if (!std::isfinite(dt) || dt <= 0 || dt > 0.1f || !finite(gravity))
         throw std::invalid_argument("World timestep must be in (0, 0.1] and gravity finite");
@@ -744,9 +912,6 @@ void World::step(float dt) {
         validate(b);
     candidate_pairs_ = 0;
     sweep_budget_exhausted_ = false;
-    const auto moving_count = static_cast<std::size_t>(std::count_if(
-        bodies_.begin(), bodies_.end(), [](const Body &b) { return b.motion != Motion::fixed; }));
-    const std::size_t event_budget = 8 * std::max<std::size_t>(1, moving_count);
     // The caller may have changed a fixed body since the last step. The index itself is
     // rebuilt at the first pass, where a bad box throws as it would from one grid.
     // While the index is valid, boxes_ keeps the fixed boxes it was built from: a pass
@@ -758,8 +923,9 @@ void World::step(float dt) {
     for (std::size_t i = 0; i < bodies_.size(); ++i)
         if (bodies_[i].motion != Motion::fixed)
             moving_ids_.push_back(i);
+    const std::size_t event_budget = events_per_moving_body * std::max<std::size_t>(1, moving_ids_.size());
     // Fixed boxes are the same in every pass; only the moving bodies are indexed again.
-    auto index_pass = [&](auto box_of) {
+    auto index = [this](auto box_of) {
         if (!fixed_index_valid_)
             index_fixed_bodies();
         moving_boxes_.clear();
@@ -769,115 +935,20 @@ void World::step(float dt) {
         }
         grid_.rebuild(moving_boxes_);
     };
+    auto overlapping = [this](Aabb area, bool with_fixed, std::vector<std::size_t> &out) {
+        candidates(area, with_fixed, out);
+    };
     std::vector<std::size_t> found;
-    auto velocity = [](const Body &b) { return b.motion == Motion::fixed ? Vec2{} : b.velocity; };
-    auto sweep_supported = [](const Body &b) {
-        return b.motion == Motion::fixed || b.shape == Shape::circle || b.angular_velocity == 0;
-    };
-    auto advance = [&](float seconds) {
-        for (auto &b : bodies_) {
-            if (b.motion == Motion::fixed)
-                continue;
-            b.position += b.velocity * seconds;
-            b.angle = wrapped_angle(b.angle + b.angular_velocity * seconds);
-        }
-    };
-    // Integrate forces once per substep, then advance all bodies on one event timeline.
-    for (int substep = 0; substep < 2; ++substep) {
-        for (auto &b : bodies_) {
-            if (b.motion == Motion::fixed)
-                continue;
-            b.velocity += gravity * (dt / 2);
-            b.velocity += b.acceleration * (dt / 2);
-        }
-        float remaining = dt / 2;
-        for (std::size_t event = 0; event < event_budget && remaining > 0; ++event) {
-            // A fixed body's swept box is its plain box: it has no velocity.
-            index_pass([&](const Body &b) {
-                auto box = bounds(b);
-                const Vec2 travel = b.velocity * remaining;
-                box.min += Vec2{std::min(0.f, travel.x), std::min(0.f, travel.y)};
-                box.max += Vec2{std::max(0.f, travel.x), std::max(0.f, travel.y)};
-                return box;
-            });
-            std::optional<SweepContact> earliest;
-            std::size_t first = 0, second = 0;
-            for (std::size_t i = 0; i < bodies_.size(); ++i) {
-                const auto &a = bodies_[i];
-                if (!sweep_supported(a))
-                    continue;
-                // A fixed body skips the fixed candidates below, so it needs none.
-                candidates(boxes_[i], a.motion != Motion::fixed, found);
-                for (auto j : found) {
-                    const auto &b = bodies_[j];
-                    if (j <= i || !sweep_supported(b) ||
-                        (a.motion == Motion::fixed && b.motion == Motion::fixed))
-                        continue;
-                    ++candidate_pairs_;
-                    const auto hit = sweep_translation(a, a.position + velocity(a) * remaining, b,
-                                                       b.position + velocity(b) * remaining);
-                    if (!hit)
-                        continue;
-                    // Match resolve(): a spinning circle can have a tiny apparent
-                    // linear approach while the actual contact point is separating.
-                    // Testing a different velocity here can repeat a zero-time event
-                    // that resolve() correctly leaves unchanged, starving the frame.
-                    const float elapsed = remaining * hit->fraction;
-                    const Vec2 position_a = a.position + velocity(a) * elapsed;
-                    const Vec2 position_b = b.position + velocity(b) * elapsed;
-                    const Vec2 va = point_velocity(a, hit->contact.point - position_a);
-                    const Vec2 vb = point_velocity(b, hit->contact.point - position_b);
-                    const float tolerance =
-                        8 * std::numeric_limits<float>::epsilon() * std::max({1.f, length(va), length(vb)});
-                    const float closing = dot(va - vb, hit->contact.normal);
-                    // Persistent corner contacts can alternately reintroduce tiny
-                    // approach velocities. Let the bounded discrete passes handle
-                    // motion within positional slop instead of chasing convergence
-                    // through thousands of zero-time CCD events. Scale down for tiny
-                    // shapes so the tolerance cannot swallow their full thickness.
-                    const float resting_slop =
-                        std::min(contact_slop, 0.01f * std::min(inner_radius(a), inner_radius(b)));
-                    if (hit->fraction == 0 && closing * remaining <= resting_slop)
-                        continue;
-                    // Stable pair order breaks ties.
-                    if (closing > tolerance && (!earliest || hit->fraction < earliest->fraction)) {
-                        earliest = hit;
-                        first = i;
-                        second = j;
-                    }
-                }
-            }
-            if (!earliest) {
-                advance(remaining);
-                remaining = 0;
-                break;
-            }
-            const float elapsed = remaining * earliest->fraction;
-            advance(elapsed);
-            remaining -= elapsed;
-            resolve(bodies_[first], bodies_[second], earliest->contact);
-        }
-        if (remaining > 0)
+    const float substep = dt / step_substeps;
+    for (int i = 0; i < step_substeps; ++i) {
+        integrate_forces(bodies_, gravity, substep);
+        if (run_swept_events(bodies_, boxes_, substep, event_budget, index, overlapping, found,
+                             candidate_pairs_) > 0)
             sweep_budget_exhausted_ = true;
         // Rebuild after correction passes as correction can create new contacts.
-        for (int pass = 0; pass < 6; ++pass) {
-            index_pass([](const Body &b) { return bounds(b); });
-            for (std::size_t i = 0; i < bodies_.size(); ++i) {
-                // Only movers initiate queries. Fixed bodies remain indexed, including
-                // those inserted before a mover; moving pairs are still visited once.
-                // Boxes stay those of the pass's start, as one rebuild per pass gave.
-                if (bodies_[i].motion == Motion::fixed)
-                    continue;
-                candidates(boxes_[i], true, found);
-                for (auto j : found) {
-                    if (j == i || (j < i && bodies_[j].motion != Motion::fixed))
-                        continue;
-                    ++candidate_pairs_;
-                    const auto contact = collide(bodies_[i], bodies_[j]);
-                    if (contact)
-                        resolve(bodies_[i], bodies_[j], *contact);
-                }
-            }
+        for (int pass = 0; pass < correction_passes; ++pass) {
+            index([](const Body &b) { return bounds(b); });
+            correct_overlaps(bodies_, boxes_, overlapping, found, candidate_pairs_);
         }
     }
 }
