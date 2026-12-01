@@ -5,6 +5,7 @@
 #include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/passing_coordinator.h>
+#include <kinetra/simulation/pipeline.h>
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/stall_detector.h>
@@ -31,6 +32,13 @@ auto consumer_run_launcher = &kinetra::run_launcher;
 auto consumer_run_session = &kinetra::run_session;
 #endif
 
+namespace {
+/// A system of the pipeline check: counts the ticks it runs in.
+struct CountTick {
+    void run(int &ticks) { ++ticks; }
+};
+} // namespace
+
 int main() {
     kinetra::MakeWay make_way;
     make_way.clear();
@@ -54,6 +62,13 @@ int main() {
     std::mt19937 random(7);
     if (kinetra::uniform_index(random, 3) > 2 || kinetra::ticks_in(0.5, 60) != 30)
         return 26;
+    // The pipeline is header-only; Every<2> runs its system on every second tick.
+    kinetra::Pipeline<int, kinetra::Every<2, CountTick>> pipeline;
+    int ticks = 0;
+    for (int i = 0; i < 4; ++i)
+        pipeline.run(ticks);
+    if (ticks != 2)
+        return 29;
     // The view helpers of a session's frame are header-only and need no window.
     kinetra::ZoomControl zoom;
     kinetra::ModalPause pause;
