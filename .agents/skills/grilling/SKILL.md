@@ -1,9 +1,9 @@
 ---
 name: grilling
-description: Interview the user in rounds of multiple-choice forms until every load-bearing decision of a plan or design is settled, and record the outcome in the design document, or for a docs-only change in the pull request description. Use when the user asks to grill, challenge or stress-test a plan, or when the feature skill reaches open load-bearing decisions. Not for routine work, lookups or decisions already made in the conversation.
+description: Interview the user in rounds of multiple-choice forms until every load-bearing decision of a plan or design is settled, and record the outcome in the plan of the pull request description. Use when the user asks to grill, challenge or stress-test a plan, or when the feature skill reaches open load-bearing decisions. Not for routine work, lookups or decisions already made in the conversation.
 ---
 
-<!-- Based on mattpocock/skills "grilling" (MIT, (c) 2026 Matt Pocock); assumptions ledger and load-bearing/cosmetic tiers after chaseai-yt "crucible" (MIT). Adapted for Kinetra: forms per round, outcome recorded in docs/design/. -->
+<!-- Based on mattpocock/skills "grilling" (MIT, (c) 2026 Matt Pocock); assumptions ledger and load-bearing/cosmetic tiers after chaseai-yt "crucible" (MIT). Adapted for Kinetra: forms per round, outcome recorded in the pull request. -->
 
 # Grilling
 
@@ -20,7 +20,7 @@ Post **one list** in the chat of everything you resolved yourself, with a source
 1. <assumption> — source: <path:line / command output / doc>
 ```
 
-If the task has a design document, write the draft there now, guesses marked as guesses. Otherwise keep a short plan in the session scratchpad.
+Keep the draft plan in the session scratchpad, or in the draft pull request once it exists, guesses marked as guesses.
 
 ## 1. Split load-bearing from cosmetic
 
@@ -58,8 +58,8 @@ Recompute the frontier and ask the next round. When every answer matched your re
 ## 4. Finish
 
 - Stop when the frontier is empty, or immediately when the user says stop ("stop", "klaar", "doe maar"). Unresolved branches then become stated assumptions.
-- When the scope is too big for one change, propose splitting it into phases and grill only the first phase in detail. The later phases, and branches of the tree the user deferred, become roadmap items (`roadmap` skill), so they are not lost.
-- Record every decision in the design document's **Decisions** table, or for a docs-only change in the pull request description: decision, choice, why. Note which choices differed from the recommendation.
+- When the scope is too big for one change, propose splitting it into phases and grill only the first phase in detail. The later phases, and branches of the tree the user deferred, become issues (`roadmap` skill), so they are not lost.
+- Record every decision in the **Decisions** table of the pull request's plan: decision, choice, why. Note which choices differed from the recommendation.
 - Ask one final form to confirm the shared understanding, then start the work. Irreversible or outward-facing actions keep their own confirmation rules.
 
 ## Do not grill

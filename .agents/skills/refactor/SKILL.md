@@ -53,7 +53,7 @@ Check before renaming or moving anything:
 
 ## 5. Present the plan
 
-Before changing anything, show the smells by priority, the named refactorings in execution order, the safety net, and the contracts affected. Wait for agreement. In the `feature` flow, this plan goes into the design document.
+Before changing anything, show the smells by priority, the named refactorings in execution order, the safety net, and the contracts affected. Wait for agreement. In the `feature` flow, this plan goes into the pull request's plan.
 
 ## 6. Execute in small steps
 

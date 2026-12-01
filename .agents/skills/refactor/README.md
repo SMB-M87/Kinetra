@@ -31,4 +31,4 @@ Use `feature` when changing the public navigation API, an i4sim blueprint format
 
 ## Related skills
 
-[Feature](../feature/README.md) can schedule a refactor in a design document. [Verify](../verify/README.md) checks each step against the existing behavior.
+[Feature](../feature/README.md) can schedule a refactor in a pull request's plan. [Verify](../verify/README.md) checks each step against the existing behavior.

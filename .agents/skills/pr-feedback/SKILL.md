@@ -6,7 +6,7 @@ argument-hint: "[<repo>#<number> | PR URL; empty = PRs of the current branches]"
 
 # Process pull-request feedback
 
-Use this skill for feedback already posted on a pull request. The author’s own review findings are fixed directly in [the development cycle](../../../docs/workflow.md#6-review).
+Use this skill for feedback already posted on a pull request. The author’s own review findings are fixed directly in [the development cycle](../../../docs/workflow.md#review).
 
 ## 1. Find the pull requests
 
@@ -43,7 +43,7 @@ Classify every item:
 | Change request that is clear and in scope | Implement |
 | Question | Answer, with a reference to code or docs; change the docs if the question shows they are unclear |
 | Disagreement or a trade-off | Ask the user first (form), with your recommendation |
-| Out of scope | Propose a follow-up in the design document's *Open points*, or the description's for a docs-only pull request; ask the user |
+| Out of scope | Propose a follow-up issue; ask the user |
 | Agent finding you disagree with | Reply with your argument and its evidence (code, test, rule); no change. After the reviewer's reply, answer once more at most; then your answer stands, and the reviewer lists the point for the user |
 | Nit in an agent review's summary | Carry it out when it is clear: in commits that change only Markdown, `docs/` or `.agents/` and none of the agent rules, a *Ready to merge* still holds for them; a nit on the agent rules needs a new round; a nit on other files goes in with the next round's fixes, or waits for a later change. No reply needed |
 | *For the user* in an agent review's summary | Carry it out when you agree, with a blocking fix or in a later change, or leave it: the user reads it after the merge, and it starts no new round |
@@ -54,8 +54,8 @@ Post the list in Dutch (item, kind, planned action). Wait for the user only when
 
 - Make one commit per item, or per group of closely related items: `type(scope): address review: <what>`. The cycle rules apply: tests first for behavior changes, refactor separate from behavior.
 - No force-push, amend or rebase of pushed commits. The reviewer must be able to see what changed since their review.
-- Add the round to the description's **Review notes** (item → resolution → commit), and adjust the **Decisions**, in the design document or for a docs-only pull request in the description, if a decision changed.
-- Before the push, bring along everything that names a changed part ([rule](../../README.md#git)): search the key words of each changed part in the design document (*Problem*, *Decisions*, *Test plan*), in the live description, and, for a change across Kinetra and Lab, in the other repository's copy of the same job, script, page or claim, in both directions. Change every hit in this push; the description goes with `gh pr edit` in step 5.4.
+- Add the round to the description's **Review notes** (item → resolution → commit), and adjust the plan's **Decisions** if a decision changed.
+- Before the push, bring along everything that names a changed part ([rule](../../README.md#git)): search the key words of each changed part in the live description (with its plan), and, for a change across Kinetra and Lab, in the other repository's pull request and copy of the same job, script, page or claim, in both directions. Change every hit in this push; the description goes with `gh pr edit` in step 5.4.
 - Add each check an agent review proposes to the [review checklist](../pr-review/checklist.md#adding-a-check), in its own commit: `docs(review): <check>`. The checklist lives in Kinetra: for a Lab-only pull request, add it in a docs-only Kinetra pull request of its own. Skip one the checklist already holds.
 - Verify at the level the new commits require (`verify` skill).
 

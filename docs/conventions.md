@@ -149,4 +149,4 @@ Avoid Singleton, global registries and deep inheritance; prefer composition and 
 ## Open points
 
 - **clang-tidy.** Naming and bug-prone checks are configured in [.clang-tidy](../.clang-tidy), but findings are not yet triaged or enforced.
-- Existing code violates several rules above (relative includes, flags, magic numbers, global state in Dotio). The roadmap schedules these per module.
+- Existing code violates several rules above (relative includes, flags, magic numbers, global state in Dotio). Issues schedule these per module.

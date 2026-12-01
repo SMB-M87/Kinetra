@@ -144,7 +144,7 @@ classDiagram
 | `avoid_collisions` | Circles and fixed rectangles, caller time units | A velocity and acceleration within limits, plus feasibility | Crowds that must share avoidance reciprocally |
 | `tangent_steer` | Any bodies, caller time units | Acceleration from tangent springs | Experiments only; no collision-free guarantee |
 
-The four models overlap and take different inputs; the Lab roadmap schedules a decision on one shared agent-motion interface.
+The four models overlap and take different inputs; a decision on one shared agent-motion interface is still open.
 
 Each model can show a view what decided its acceleration, which Lab draws as force arrows:
 
