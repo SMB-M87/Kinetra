@@ -63,7 +63,11 @@ struct Reach {
     Vec2 operator()(Vec2 position, std::vector<Vec2> &route) const {
         Vec2 point = route.front();
         if (distance(point, position) < reach) {
-            route.erase(route.begin());
+            // Not erase(begin()): GCC 13 at -O3 reports its memmove as out of bounds once it
+            // inlines this into a case whose route has a known size.
+            for (std::size_t i = 1; i < route.size(); ++i)
+                route[i - 1] = route[i];
+            route.pop_back();
             if (!route.empty())
                 point = route.front();
         }
