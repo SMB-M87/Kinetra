@@ -19,6 +19,7 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/layer_set.h>
 #include <kinetra/view/modal_pause.h>
+#include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
 #include <kinetra/view/zoom_control.h>
 
@@ -146,22 +147,24 @@ int main() {
                              kinetra::LauncherButton::every_page);
     if (menu.row_count() != 1 || !menu.footer_x(kinetra::FooterButton::launcher))
         return 3;
-    kinetra::Input input;
-    if (input.held[std::size_t(kinetra::Key::enter)])
+    // A scripted device gives the input of each frame, without a window.
+    kinetra::SyntheticInput device;
+    if (device.next_frame().down(kinetra::Key::enter))
         return 2;
     // The settings overlay and session requests link without a window.
     bool statistics = false;
     kinetra::SettingsOverlay overlay({kinetra::ToggleRow{"STATISTICS", &statistics}}, nullptr,
                                      {"VARIANTS", kinetra::SessionRequest::configurations});
     kinetra::Camera2D camera;
-    if (overlay.update(input, camera) || overlay.request() != kinetra::SessionRequest::none)
+    if (overlay.update(device.next_frame(), camera) || overlay.request() != kinetra::SessionRequest::none)
         return 8;
     kinetra::InspectorView inspector;
     const kinetra::InspectorSnapshot snapshot{"Test agent", {{"Motion", {{"Speed", "0 MM/TICK"}}}}};
-    input.mouse = {630, 16};
-    input.clicked = true;
-    if (!inspector.update(input, snapshot, {{8, 8}, {640, 480}}).close)
+    if (!inspector.update(device.move_to({630, 16}).click().next_frame(), snapshot, {{8, 8}, {640, 480}})
+             .close)
         return 19;
+    if (device.next_frame().clicked)
+        return 32;
     const kinetra::LauncherBindings bindings{std::nullopt, false};
     if (bindings.menu_key)
         return 9;

@@ -7,7 +7,8 @@
 #include <string>
 
 // Plain input and color types shared by the runtime and headless application logic. They
-// need no window: a test or a logic layer fills an Input by hand.
+// need no window: Runtime::poll() fills an Input from the window's events, and a test or a
+// capture tool gets one per frame from a SyntheticInput (synthetic_input.h).
 namespace kinetra {
 
 /// Keyboard keys the runtime reports; other keys are ignored. Both Shift and both Ctrl keys

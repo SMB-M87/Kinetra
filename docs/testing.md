@@ -49,6 +49,8 @@ The bottom of the pyramid runs on every build and catches most regressions. Each
 - Never delete or weaken a test to make a change pass. If a test pins behavior that is intentionally changing, update it in the same commit and explain why in the pull request.
 - Characterization first: before refactoring code without tests, pin its current behavior.
 - Test code follows the same conventions and warning rules as production code.
+- No test makes or fills a `kinetra::Input` itself: every frame's `Input`, also one that only places the pointer or holds nothing, comes from a [`SyntheticInput`](engine/runtime.md#scripted-input), and the frames that belong together come from one device. [`check_test_input.py`](../tools/README.md#check_test_inputpy) fails CI on an assigned field or a constructed `Input` under `tests/`.
+  *Why:* an `Input` filled by hand and passed to two frames reports its edge twice, and one with a key held but never pressed is a frame no keyboard sends; Kinetra's tests had both before #124.
 
 ## Writing a doctest suite
 
@@ -141,13 +143,14 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 | Avoidance (`avoidance.cpp`) | `kinetra_avoidance_tests` | `^kinetra_avoidance` |
 | Traffic admission (`traffic.cpp`) | `kinetra_traffic_tests` | `^kinetra_traffic` |
 | Debug layers (`layer_set.h`, header-only) | `kinetra_layer_set_tests` | `^kinetra_layer_set` |
+| Scripted input (`synthetic_input.h`, header-only) | `kinetra_synthetic_input_tests` | `^kinetra_synthetic_input` |
 | Tick pipeline (`pipeline.h`, header-only) | `kinetra_pipeline_tests` | `^kinetra_pipeline` |
 | State machine (`state_machine.h`, header-only) | `kinetra_state_machine_tests` | `^kinetra_state_machine` |
 | Event log and contacts (`events.h`, header-only; `contacts.cpp`) | `kinetra_events_tests` | `^kinetra_events` |
 | Route follower (`route_follower.h`, header-only) | `kinetra_route_follower_tests` | `^kinetra_route_follower` |
 | Runtime and launcher (`src/runtime/`) | Full level; locally, as quick feedback, `kinetra_engine_runtime_tests` in the `graphics` preset | `^kinetra_engine_graphics` (`ctest --preset graphics`) |
 
-Runtime and launcher behavior is always Full level. While iterating on `settings_view.cpp` or `launcher.cpp`, the window-free suites `kinetra_settings_view` and `kinetra_launcher` give quick feedback in the `dev` build. The header-only helpers (`bitmap_text.h`, `hud_text.h`, `camera.h`, `clock.h`, `random.h`, `pipeline.h`, `state_machine.h`, `events.h`, `route_follower.h`, `timing.h`, `zoom_control.h`, `modal_pause.h`, `layer_set.h`, `debug_view.h`, `inspector_layout.h`, `help_view.h`) are public headers, so changing them is Full level; their window-free cases are in `kinetra_presentation`, `kinetra_behavior`, `kinetra_pipeline`, `kinetra_state_machine`, `kinetra_events`, `kinetra_route_follower` and `kinetra_layer_set`. Build target and CTest prefix differ for some suites; the [test map](../tests/README.md#test-map) lists both.
+Runtime and launcher behavior is always Full level. While iterating on `settings_view.cpp` or `launcher.cpp`, the window-free suites `kinetra_settings_view` and `kinetra_launcher` give quick feedback in the `dev` build. The header-only helpers (`bitmap_text.h`, `hud_text.h`, `camera.h`, `clock.h`, `random.h`, `pipeline.h`, `state_machine.h`, `events.h`, `route_follower.h`, `timing.h`, `zoom_control.h`, `modal_pause.h`, `layer_set.h`, `synthetic_input.h`, `debug_view.h`, `inspector_layout.h`, `help_view.h`) are public headers, so changing them is Full level; their window-free cases are in `kinetra_presentation`, `kinetra_behavior`, `kinetra_pipeline`, `kinetra_state_machine`, `kinetra_events`, `kinetra_route_follower`, `kinetra_layer_set` and `kinetra_synthetic_input`. Build target and CTest prefix differ for some suites; the [test map](../tests/README.md#test-map) lists both.
 
 Lab keeps its own mapping in its [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md).
 
@@ -159,6 +162,7 @@ Lab keeps its own mapping in its [agent guide](https://github.com/SMB-M87/Kinetr
 | --- | --- | --- |
 | `clang-format --dry-run --Werror` on first-party sources | `linux` | A file is not formatted |
 | `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken |
+| `python3 tools/check_test_input.py` | `linux` | A test under `tests/` assigns a field of an `Input` or constructs one, instead of taking it from a `SyntheticInput` |
 | `python3 tools/make_icon.py --check` | `linux` | An icon file does not match its generator |
 | `python3 -B -m unittest discover -s tools/tests` | `linux` | A test of the Python tools fails, such as [wiki_history.py](../tools/README.md#wiki_historypy)'s |
 | `cmake --workflow --preset headless` | `linux` | The simulation library or its tests need SDL2/OpenGL, or a headless test fails |
