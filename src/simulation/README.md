@@ -37,6 +37,7 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 | Conflict zone | An application-defined area that one agent at a time may enter; `TrafficGate` decides who |
 | Tick system | One part of an application's tick: a type with `run(Context&)` on the application's own context type. `Pipeline` runs a fixed list of them in order |
 | State, memory | A state is a type of the application that holds the data of one visit; `StateMachine` holds one of a closed set. A state's `Memory` is the part of its data that outlives a visit |
+| Trip, planner, target policy | A trip is one mover's travel to a goal along a route; `RouteFollower` keeps it. The planner (position and goal to waypoints) and the target policy (which waypoints are passed and where to steer) are the caller's, given with each call |
 | Event | A value of the application's own type that says what happened in a tick; `EventLog` keeps them in order and no decision reads them |
 | Contact pair | Two ids of the application that touch in a tick, unordered; `ContactTracker` says which pairs start and end |
 
@@ -65,6 +66,7 @@ flowchart TD
     States["state_machine.h<br/>StateMachine (header-only)"]
     Events["events.h<br/>EventLog (header-only)"]
     Contacts["contacts.h<br/>ContactTracker"]
+    Follower["route_follower.h<br/>RouteFollower (header-only)"]
     Grid --> Math
     Physics --> Grid
     CGrid --> Physics
@@ -80,9 +82,10 @@ flowchart TD
     Stall --> Physics
     Right --> Stall
     MakeWay --> Math
+    Follower --> Math
 ```
 
-*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission, the clocks, the seeded uniform values, the pipeline, the state machine, the event log and the contact tracker stand alone, so a consumer can use one without the others.
+*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission, the clocks, the seeded uniform values, the pipeline, the state machine, the event log, the contact tracker and the route follower stand alone, so a consumer can use one without the others.
 
 | Public header | Source | Responsibility | Contract |
 | --- | --- | --- | --- |
@@ -106,6 +109,7 @@ flowchart TD
 | [state_machine.h](../../include/kinetra/simulation/state_machine.h) | header-only | `StateMachine`: one current state out of a closed set of state types, with enter and exit hooks on a change, a `Memory` per state that outlives a visit, and changes during a visit that keep the visited state alive until it returns | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
 | [events.h](../../include/kinetra/simulation/events.h) | header-only | `EventLog`: the events of the application's own type in the order they were added, with recording that pauses and resumes and events built only while it records | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
 | [contacts.h](../../include/kinetra/simulation/contacts.h) | [contacts.cpp](contacts.cpp) | `ContactTracker`: the pairs that touch, start and end from one tick to the next, ascending | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
+| [route_follower.h](../../include/kinetra/simulation/route_follower.h) | header-only | `RouteFollower`: one mover's trip along a route, with its goal, the waypoints ahead, the time until the next plan and the arrival; the planner and the target policy are parameters | [Route following](../../docs/engine/navigation.md#route-following) and the header's `///` summaries |
 | [random.h](../../include/kinetra/simulation/random.h) | header-only | Uniform values from the raw bits of a seeded `std::mt19937` that the caller owns: a value in [0, 1), in [-1, 1) or between two bounds, and an index; one draw each, the same on every standard library | The header's `///` summaries |
 
 The header summaries (`///`) state each function's units, preconditions and errors; the contract pages explain the behavior in depth.
@@ -227,6 +231,8 @@ sequenceDiagram
 
 **Contact tracker.** `ContactTracker::update(pairs)` takes the pairs that touch in a tick, unordered and in any order, and reports `touching()`, `started()` and `ended()` in ascending order. A caller that finds its pairs in ascending order, as i4sim does, pays no sort. The tracker compares ids as given, so an id must name the same thing in the next tick; `clear()` forgets every contact when ids change meaning.
 
+**Route following.** `RouteFollower` keeps the state every application wrote by hand around `route_target`: the goal, the waypoints ahead, the time until the next plan and the arrival. It calls a planner and a target policy that the caller passes with each call, so it holds no rule and depends only on `math.h`; the [contract and its settings](../../docs/engine/navigation.md#route-following) are with navigation.
+
 **Traffic admission.** `TrafficGate::update` receives complete snapshots of who requests a zone and who physically occupies it. Occupancy beats the queue: an agent inside the zone blocks new admission even after cancelling. A grant is never revoked, because an approaching agent may no longer be able to stop outside. Geometry, braking and deadlocks between zones stay with the application.
 
 ## Invariants and contracts
@@ -264,6 +270,7 @@ sequenceDiagram
 | `kinetra_traffic` | `kinetra_traffic_tests` | FIFO order, eligibility, occupancy and invalid snapshots |
 | `kinetra_pipeline` | `kinetra_pipeline_tests` | The tick pipeline: order, state between ticks, copies, switches and their invalid indices, the hook around each system that runs, a thrown system, `Every` on its N-th calls with its phase kept while switched off, and `SystemTimes` on a clock stepped by hand |
 | `kinetra_state_machine` | `kinetra_state_machine_tests` | The state machine: start state, visits, hooks with and without a context and their order, fresh data per visit, memory kept across visits and set from outside, changes during a visit, a hook that changes the state, states that cannot be built, left or entered, and copies |
+| `kinetra_route_follower` | `kinetra_route_follower_tests` | The route follower at two world scales: the three ways a trip starts, the replan time and the plan at its end, the target policy and an empty route, both goal and both failed-plan policies, plans the caller asks for, arrival, `stop` and `drop_route`, copies, invalid input and a throwing planner that change nothing, and two followers written by hand as Demo writes them, tick for tick on a real `Navigation` |
 | `kinetra_events` | `kinetra_events_tests` | The event log: order, stop and start, events built only while recording, clear and move-only events; the contact tracker: start and end, reversed and repeated pairs, a pair with itself, clear, and a seeded run against i4sim's sorted search |
 
 ```sh

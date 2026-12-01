@@ -85,6 +85,8 @@ if(BUILD_TESTING)
         SOURCES tests/state_machine_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_events_tests PREFIX kinetra_events
         SOURCES tests/events_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_route_follower_tests PREFIX kinetra_route_follower
+        SOURCES tests/route_follower_tests.cpp LIBRARIES Kinetra::Simulation)
     # The glyph table and the camera and timing helpers are header-only and need no
     # runtime; the Simulation target only supplies the include directory here.
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation

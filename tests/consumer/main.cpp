@@ -10,6 +10,7 @@
 #include <kinetra/simulation/pipeline.h>
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
+#include <kinetra/simulation/route_follower.h>
 #include <kinetra/simulation/stall_detector.h>
 #include <kinetra/simulation/state_machine.h>
 #include <kinetra/simulation/steering.h>
@@ -107,6 +108,20 @@ int main() {
     }
     if (started.size() != 1 || started.events()[0] != kinetra::ContactPair{0, 1})
         return 31;
+    // The route follower is header-only; the application supplies the planner and the target
+    // policy. It plans at once, plans again when its replan time has run out, and arrives.
+    int plans = 0;
+    const auto straight = [&](kinetra::Vec2, kinetra::Vec2 goal) {
+        ++plans;
+        return std::vector<kinetra::Vec2>{goal};
+    };
+    const auto next_waypoint = [](kinetra::Vec2, std::vector<kinetra::Vec2> &route) { return route.front(); };
+    kinetra::RouteFollower follower({2, 0.5f, kinetra::ReplanGoal::kept, kinetra::FailedReplan::keeps_route});
+    if (!follower.follow({0, 0}, {4, 0}, straight) ||
+        follower.advance({0, 0}, 2, straight, next_waypoint) != kinetra::Vec2{4, 0} || plans != 2)
+        return 42;
+    if (follower.arrive({3, 0}) || !follower.arrive({3.75f, 0}) || follower.following())
+        return 43;
     // The view helpers of a session's frame are header-only and need no window.
     kinetra::ZoomControl zoom;
     kinetra::ModalPause pause;
