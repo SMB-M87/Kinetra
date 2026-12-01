@@ -55,6 +55,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/runtime.cpp
         src/runtime/session.cpp
         src/runtime/settings_view.cpp
+        src/runtime/window.cpp
         src/glad.c)
     add_library(Kinetra::Runtime ALIAS kinetra_runtime)
     target_compile_features(kinetra_runtime PUBLIC cxx_std_20)
