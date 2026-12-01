@@ -71,6 +71,8 @@ if [[ $dry_run == true ]]; then
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then tail -n 1 "$work/moved" >> "$GITHUB_STEP_SUMMARY"; fi
     exit 0
 fi
+# A wiki URL in place of a path can overflow a comment line; format as CI checks.
+bash "$(dirname "$tool")/format_changes.sh" .
 if git diff --quiet; then
     note "Nothing to move and no links to change."
     exit 0

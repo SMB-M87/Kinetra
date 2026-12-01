@@ -23,6 +23,7 @@ on:
       - .github/workflows/lab-pointer.yml
       - tools/lab_pointer.sh
       - tools/wiki_history.py
+      - tools/format_changes.sh
 
 permissions:
   contents: read

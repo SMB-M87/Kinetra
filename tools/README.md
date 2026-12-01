@@ -122,6 +122,7 @@ How links change:
 
 - A moved page names its old path and commit in its first line. Its links to other moved pages become wiki URLs; its other relative links become `github.com` URLs at the commit it was moved from, or at the Kinetra commit Lab's pointer records, so they keep working when files move later.
 - In the repository, every link to a page that is now in either wiki becomes its wiki URL: a relative Markdown link, also one through `external/Kinetra`; a `github.com/<repo>/blob/<ref>/` URL; and a path such as `docs/design/<name>.md` in a code comment or another text file. Markdown code spans and fenced blocks stay as written.
+- A wiki URL is longer than the path it replaces, so a comment line can overflow: after a relink, [`format_changes.sh`](format_changes.sh) formats the changed C and C++ files with the clang-format version CI checks with (`clang_format_version` in `cloud_setup.sh`), installed from PyPI when missing. `lab_pointer.sh` runs it too.
 - Each run clones the other repository's wiki too, so Kinetra's URLs to Lab's designs follow within the hour. Lab's relative links into Kinetra's designs are rewritten by [lab_pointer.sh](#lab_pointersh) in the pointer move that would break them.
 
 ```sh
