@@ -60,4 +60,3 @@ Gaps and follow-ups the change leaves; unrelated bugs found on the way.
 
 | Date | Document | Status |
 | --- | --- | --- |
-| 2026-12-01 | [Relinked code comments follow the formatter](2026-12-01-wiki-relink-format.md): after a relink, `wiki_history.sh` and `lab_pointer.sh` format the changed C and C++ files with CI's clang-format, so a wiki URL cannot overflow a comment line | implemented |
