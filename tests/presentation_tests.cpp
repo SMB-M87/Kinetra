@@ -640,7 +640,7 @@ TEST_CASE("a scoped camera shift moves the camera and puts it back, also after a
 TEST_CASE("an input without keys keeps the pointer and drops keys and text") {
     kinetra::SyntheticInput device;
     device.press(kinetra::Key::w).tap(kinetra::Key::one).type("1").move_to({3, 4}).click().scroll(1);
-    const auto stripped = kinetra::without_keys(device.frame());
+    const auto stripped = kinetra::without_keys(device.next_frame());
     CHECK_FALSE(stripped.down(kinetra::Key::w));
     CHECK_FALSE(stripped.hit(kinetra::Key::one));
     CHECK(stripped.text.empty());

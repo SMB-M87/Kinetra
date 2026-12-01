@@ -59,23 +59,42 @@ struct Harness {
     Harness(const Harness &) = delete;
     Harness &operator=(const Harness &) = delete;
 
-    bool update(const kinetra::Input &input) { return overlay.update(input, camera); }
+    /// The harness's keyboard and mouse: one device for the whole case, so every frame follows
+    /// from the one before it.
+    SyntheticInput device;
+
+    /// One frame with what the device holds and what happened since the previous frame.
+    bool frame() { return overlay.update(device.next_frame(), camera); }
+
+    /// frame(), written after the changes to the device that lead to it: `changed` is the
+    /// harness's device, as the calls on it return it.
+    bool step(SyntheticInput &changed) {
+        REQUIRE(&changed == &device);
+        return frame();
+    }
 
     /// Clicks at a position in the panel's own layout coordinates (centered modal).
     bool click(float x, float y) {
         const Vec2 point =
             viewport / 2 + (Vec2{x, y} - overlay.half_extent()) * SettingsOverlay::scale(viewport);
-        return update(SyntheticInput{}.move_to(point).click().frame());
+        device.move_to(point).click();
+        return frame();
     }
 
     /// Clicks the label of row `index`.
     bool click_row(std::size_t index) { return click(label_x, overlay.row_y(index) + into_row); }
 
     /// A key that goes down and up within one frame, as scripted input sends it.
-    bool tap(Key key) { return update(SyntheticInput{}.tap(key).frame()); }
+    bool tap(Key key) {
+        device.tap(key);
+        return frame();
+    }
 
     /// Opens the panel through the SETTINGS toolbar button in the top-left corner.
-    bool open_with_button() { return update(SyntheticInput{}.move_to({10, 10}).click().frame()); }
+    bool open_with_button() {
+        device.move_to({10, 10}).click();
+        return frame();
+    }
 };
 
 /// Runs `check` once per layout, with the layout recorded for failure messages.
@@ -105,10 +124,21 @@ struct DebugHarness {
 
     /// One frame as a session runs it: the panel first, then the debug menu. Returns whether
     /// the debug menu or its button captured the pointer.
-    bool frame(const kinetra::Input &input) {
+    bool frame() {
+        const kinetra::Input input = device.next_frame();
         overlay.update(input, camera);
         return overlay.update_debug(input, viewport, menu, entries);
     }
+
+    /// frame(), written after the changes to the device that lead to it: `changed` is the
+    /// harness's device, as the calls on it return it.
+    bool step(SyntheticInput &changed) {
+        REQUIRE(&changed == &device);
+        return frame();
+    }
+
+    /// The harness's keyboard and mouse: one device for the whole case.
+    SyntheticInput device;
 };
 } // namespace
 
@@ -136,12 +166,12 @@ TEST_CASE("the scale depends only on the viewport") {
 
 TEST_CASE("gameplay keys do not open settings") {
     for_each_layout([](Harness &h) {
-        SyntheticInput keys;
-        CHECK_FALSE(h.update(keys.tap(Key::space).tap(Key::m).frame()));
+        SyntheticInput &keys = h.device;
+        CHECK_FALSE(h.step(keys.tap(Key::space).tap(Key::m)));
         CHECK_FALSE(h.overlay.visible());
         CHECK(h.overlay.request() == SessionRequest::none);
 
-        CHECK_FALSE(h.update(keys.tap(Key::h).tap(Key::escape).tap(Key::backquote).frame()));
+        CHECK_FALSE(h.step(keys.tap(Key::h).tap(Key::escape).tap(Key::backquote)));
     });
 }
 
@@ -227,14 +257,14 @@ TEST_CASE("zoom limits are read at click time") {
     camera.pixels_per_unit = 17;
     SettingsOverlay overlay({ZoomRow{[&] { return debug ? ZoomLimits{5, 100} : ZoomLimits{17, 100}; }}});
     SyntheticInput device;
-    REQUIRE(overlay.update(device.tap(Key::control).frame(), camera));
+    REQUIRE(overlay.update(device.tap(Key::control).next_frame(), camera));
     device.move_to(camera.viewport / 2 +
                    (Vec2{SettingsOverlay::zoom_out_x, overlay.row_y(0) + into_row} - overlay.half_extent()) *
                        SettingsOverlay::scale(camera.viewport));
-    overlay.update(device.click().frame(), camera);
+    overlay.update(device.click().next_frame(), camera);
     CHECK(camera.pixels_per_unit == 17);
     debug = true;
-    overlay.update(device.click().frame(), camera);
+    overlay.update(device.click().next_frame(), camera);
     CHECK(camera.pixels_per_unit == doctest::Approx(17 / 1.1f));
 }
 
@@ -300,7 +330,8 @@ TEST_CASE("the settings button does not overlap the debug menu") {
     for_each_layout([](Harness &h) {
         const float debug_scale = DebugMenu::scale(h.viewport);
         const Vec2 beside_menu{h.viewport.x - 180 * debug_scale, 36 * debug_scale};
-        CHECK_FALSE(h.update(SyntheticInput{}.move_to(beside_menu).click().frame()));
+        h.device.move_to(beside_menu).click();
+        CHECK_FALSE(h.frame());
         CHECK_FALSE(h.overlay.visible());
     });
 }
@@ -317,24 +348,24 @@ TEST_CASE("a ctrl tap toggles settings and captures the frames it is open") {
 
 TEST_CASE("a held ctrl opens settings when it is released") {
     for_each_layout([](Harness &h) {
-        SyntheticInput keys;
-        CHECK_FALSE(h.update(keys.press(Key::control).frame()));
-        CHECK_FALSE(h.update(keys.frame()));
+        SyntheticInput &keys = h.device;
+        CHECK_FALSE(h.step(keys.press(Key::control)));
+        CHECK_FALSE(h.step(keys));
         CHECK_FALSE(h.overlay.visible());
-        CHECK(h.update(keys.release(Key::control).frame()));
+        CHECK(h.step(keys.release(Key::control)));
         CHECK(h.overlay.visible());
-        CHECK_MESSAGE(h.update(keys.frame()), "one release toggles once");
+        CHECK_MESSAGE(h.step(keys), "one release toggles once");
         CHECK(h.overlay.visible());
     });
 }
 
 TEST_CASE("ctrl that a focus loss released does not open settings") {
     for_each_layout([](Harness &h) {
-        SyntheticInput keys;
-        h.update(keys.press(Key::control).frame());
+        SyntheticInput &keys = h.device;
+        h.step(keys.press(Key::control));
         // The runtime releases every key when the window loses focus, and so does the device.
-        CHECK_FALSE(h.update(keys.lose_focus().frame()));
-        CHECK_FALSE(h.update(keys.frame()));
+        CHECK_FALSE(h.step(keys.lose_focus()));
+        CHECK_FALSE(h.step(keys));
         CHECK_FALSE(h.overlay.visible());
         INFO("the next tap works again");
         CHECK(h.tap(Key::control));
@@ -343,22 +374,22 @@ TEST_CASE("ctrl that a focus loss released does not open settings") {
 
 TEST_CASE("ctrl with shift never opens settings in either order") {
     for_each_layout([](Harness &h) {
-        SyntheticInput keys;
+        SyntheticInput &keys = h.device;
         // Shift first.
-        h.update(keys.press(Key::shift).frame());
-        h.update(keys.press(Key::control).frame());
-        h.update(keys.release(Key::control).frame());
-        h.update(keys.release(Key::shift).frame());
+        h.step(keys.press(Key::shift));
+        h.step(keys.press(Key::control));
+        h.step(keys.release(Key::control));
+        h.step(keys.release(Key::shift));
         CHECK_FALSE(h.overlay.visible());
         // Ctrl first, then Shift joins while Ctrl is still down.
-        h.update(keys.press(Key::control).frame());
-        h.update(keys.press(Key::shift).frame());
-        h.update(keys.release(Key::control).frame());
-        h.update(keys.release(Key::shift).frame());
+        h.step(keys.press(Key::control));
+        h.step(keys.press(Key::shift));
+        h.step(keys.release(Key::control));
+        h.step(keys.release(Key::shift));
         CHECK_FALSE(h.overlay.visible());
         // Both in one frame.
-        h.update(keys.press(Key::shift).press(Key::control).frame());
-        h.update(keys.release(Key::shift).release(Key::control).frame());
+        h.step(keys.press(Key::shift).press(Key::control));
+        h.step(keys.release(Key::shift).release(Key::control));
         CHECK_FALSE(h.overlay.visible());
         INFO("ctrl alone still works afterwards");
         CHECK(h.tap(Key::control));
@@ -367,33 +398,33 @@ TEST_CASE("ctrl with shift never opens settings in either order") {
 }
 
 TEST_CASE("the debug chord is the frame the second key goes down") {
-    CHECK_FALSE(kinetra::debug_chord({}));
-    SyntheticInput shift_first, control_first, together;
-    CHECK_FALSE(kinetra::debug_chord(shift_first.press(Key::shift).frame()));
-    CHECK(kinetra::debug_chord(shift_first.press(Key::control).frame()));
-    CHECK_FALSE(kinetra::debug_chord(control_first.press(Key::control).frame()));
-    CHECK(kinetra::debug_chord(control_first.press(Key::shift).frame()));
-    CHECK(kinetra::debug_chord(together.press(Key::shift).press(Key::control).frame()));
-    CHECK_MESSAGE(!kinetra::debug_chord(together.frame()), "holding both does not repeat");
-    CHECK_MESSAGE(kinetra::debug_chord(SyntheticInput{}.tap(Key::shift).tap(Key::control).frame()),
+    SyntheticInput shift_first, control_first, together, tapped;
+    CHECK_FALSE(kinetra::debug_chord(tapped.next_frame()));
+    CHECK_FALSE(kinetra::debug_chord(shift_first.press(Key::shift).next_frame()));
+    CHECK(kinetra::debug_chord(shift_first.press(Key::control).next_frame()));
+    CHECK_FALSE(kinetra::debug_chord(control_first.press(Key::control).next_frame()));
+    CHECK(kinetra::debug_chord(control_first.press(Key::shift).next_frame()));
+    CHECK(kinetra::debug_chord(together.press(Key::shift).press(Key::control).next_frame()));
+    CHECK_MESSAGE(!kinetra::debug_chord(together.next_frame()), "holding both does not repeat");
+    CHECK_MESSAGE(kinetra::debug_chord(tapped.tap(Key::shift).tap(Key::control).next_frame()),
                   "keys pressed and released within the frame count");
 }
 
 TEST_CASE("shift ctrl switches the debug mode on and shows the menu then hides it") {
     DebugHarness h;
-    SyntheticInput keys;
-    h.frame(keys.press(Key::shift).frame());
+    SyntheticInput &keys = h.device;
+    h.step(keys.press(Key::shift));
     CHECK_FALSE(h.menu.visible);
-    h.frame(keys.press(Key::control).frame());
+    h.step(keys.press(Key::control));
     CHECK(h.debug);
     CHECK(h.menu.visible);
     CHECK_FALSE(h.overlay.visible());
-    h.frame(keys.frame());
+    h.step(keys);
     CHECK_MESSAGE(h.menu.visible, "holding the keys does not repeat the toggle");
-    h.frame(keys.release(Key::shift).release(Key::control).frame());
-    h.frame(keys.press(Key::control).frame());
+    h.step(keys.release(Key::shift).release(Key::control));
+    h.step(keys.press(Key::control));
     CHECK_MESSAGE(h.menu.visible, "the first key of the chord alone does nothing");
-    h.frame(keys.press(Key::shift).frame());
+    h.step(keys.press(Key::shift));
     CHECK_FALSE(h.menu.visible);
     CHECK_MESSAGE(h.debug, "hiding the menu leaves the debug mode on");
 }
@@ -401,7 +432,8 @@ TEST_CASE("shift ctrl switches the debug mode on and shows the menu then hides i
 TEST_CASE("shift ctrl shows a hidden menu when the debug mode is already on") {
     DebugHarness h;
     h.debug = true;
-    h.frame(SyntheticInput{}.press(Key::shift).press(Key::control).frame());
+    h.device.press(Key::shift).press(Key::control);
+    h.frame();
     CHECK(h.menu.visible);
     CHECK(h.debug);
 }
@@ -410,14 +442,14 @@ TEST_CASE("the debug menu is hidden while the debug mode is off") {
     DebugHarness h;
     h.debug = true;
     h.menu.visible = true;
-    SyntheticInput pointer;
+    SyntheticInput &pointer = h.device;
     pointer.move_to(Vec2{8, 32} + Vec2{20, DebugMenu::row_top(0) + 4} * DebugMenu::scale(h.viewport));
-    CHECK(h.frame(pointer.frame()));
+    CHECK(h.step(pointer));
     h.debug = false;
-    CHECK_FALSE(h.frame(pointer.frame()));
+    CHECK_FALSE(h.step(pointer));
     CHECK_FALSE(h.menu.visible);
     INFO("the DEBUG button is not there either");
-    CHECK_FALSE(h.frame(pointer.move_to({80, 12}).click().frame()));
+    CHECK_FALSE(h.step(pointer.move_to({80, 12}).click()));
     CHECK_FALSE(h.menu.visible);
 }
 
@@ -426,28 +458,28 @@ TEST_CASE("a debug menu that the debug mode hides discards a number being typed"
     h.debug = true;
     h.menu.visible = true;
     h.entries = {{.label = "RATE", .set = [](std::uint64_t) { FAIL("a discarded number was applied"); }}};
-    SyntheticInput device;
+    SyntheticInput &device = h.device;
     device.move_to(Vec2{8, 32} + Vec2{20, DebugMenu::row_top(0) + 4} * DebugMenu::scale(h.viewport));
-    h.frame(device.type("5").frame());
+    h.step(device.type("5"));
     REQUIRE(h.menu.typing());
     h.debug = false;
-    h.frame({});
+    h.frame();
     CHECK_FALSE(h.menu.typing());
     CHECK_FALSE(h.menu.keys_captured());
     h.debug = true;
     h.menu.visible = true;
-    h.frame(device.tap(Key::enter).frame());
+    h.step(device.tap(Key::enter));
 }
 
 TEST_CASE("the settings panel hides the debug menu and takes its shortcut") {
     DebugHarness h;
     h.debug = true;
     h.menu.visible = true;
-    SyntheticInput keys;
-    CHECK_FALSE(h.frame(keys.tap(Key::control).frame()));
+    SyntheticInput &keys = h.device;
+    CHECK_FALSE(h.step(keys.tap(Key::control)));
     CHECK(h.overlay.visible());
     CHECK_FALSE(h.menu.visible);
-    h.frame(keys.press(Key::shift).press(Key::control).frame());
+    h.step(keys.press(Key::shift).press(Key::control));
     CHECK_MESSAGE(!h.menu.visible, "the shortcut does nothing behind the panel");
     CHECK(h.overlay.visible());
 }
@@ -458,7 +490,8 @@ TEST_CASE("an overlay without a debug flag has no debug menu") {
     DebugMenu menu;
     menu.visible = true;
     std::vector<DebugEntry> entries;
-    const auto chord = SyntheticInput{}.press(Key::shift).press(Key::control).frame();
+    SyntheticInput keys;
+    const auto chord = keys.press(Key::shift).press(Key::control).next_frame();
     overlay.update(chord, camera);
     CHECK_FALSE(overlay.update_debug(chord, camera.viewport, menu, entries));
     CHECK_FALSE(menu.visible);
@@ -469,8 +502,8 @@ TEST_CASE("the debug button opens captures and closes the debug menu") {
     h.debug = true;
     h.viewport = {160, 120};
     h.camera.viewport = h.viewport;
-    SyntheticInput pointer;
-    CHECK(h.frame(pointer.move_to({80, 12}).press(kinetra::MouseButton::left).frame()));
+    SyntheticInput &pointer = h.device;
+    CHECK(h.step(pointer.move_to({80, 12}).press_button(kinetra::MouseButton::left)));
     CHECK(h.menu.visible);
     CHECK_FALSE(h.layer);
 
@@ -479,16 +512,16 @@ TEST_CASE("the debug button opens captures and closes the debug menu") {
     INFO("origin (", origin.x, ", ", origin.y, ")");
     CHECK(origin == Vec2{8, 32});
 
-    CHECK(h.frame(pointer.frame()));
+    CHECK(h.step(pointer));
     CHECK_MESSAGE(h.menu.visible, "holding the button must not repeat the toggle");
 
-    pointer.release(kinetra::MouseButton::left);
+    pointer.release_button(kinetra::MouseButton::left);
     pointer.move_to(h.menu.origin(h.viewport) +
                     Vec2{DebugMenu::label_left(0), DebugMenu::row_top(0) + 6} * DebugMenu::scale(h.viewport));
-    CHECK(h.frame(pointer.click().frame()));
+    CHECK(h.step(pointer.click()));
     CHECK_MESSAGE(h.layer, "picking follows the upper-left menu");
 
-    CHECK(h.frame(pointer.move_to({110, 12}).click().frame()));
+    CHECK(h.step(pointer.move_to({110, 12}).click()));
     CHECK_FALSE(h.menu.visible);
 }
 
@@ -529,7 +562,7 @@ TEST_CASE("inspector layout wraps long values and snaps its input bounds inward"
     CHECK(long_box.max.x == 530);
     SyntheticInput pointer;
     pointer.move_to({long_box.min.x - 1, 18});
-    CHECK_FALSE(inspector.update(pointer.click().frame(), snapshot, area).captured);
+    CHECK_FALSE(inspector.update(pointer.click().next_frame(), snapshot, area).captured);
     pointer.move_to({long_box.min.x, 18});
-    CHECK(inspector.update(pointer.click().frame(), snapshot, area).captured);
+    CHECK(inspector.update(pointer.click().next_frame(), snapshot, area).captured);
 }

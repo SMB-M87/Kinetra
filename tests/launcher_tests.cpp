@@ -43,9 +43,9 @@ struct TestSession : Session {
 TEST_CASE("a configurable application asks for its configuration before launching") {
     LaunchMenu menu({{"EXTERNAL", "CUSTOM APP", {"SMALL", "LARGE"}, 1}});
     SyntheticInput keys;
-    CHECK(!menu.update(keys.tap(Key::enter).frame(), {800, 600}));
+    CHECK(!menu.update(keys.tap(Key::enter).next_frame(), {800, 600}));
     CHECK_MESSAGE(menu.configuring(), "configuration skipped");
-    const auto selection = menu.update(keys.tap(Key::enter).frame(), {800, 600});
+    const auto selection = menu.update(keys.tap(Key::enter).next_frame(), {800, 600});
     REQUIRE(selection);
     CHECK_MESSAGE(selection->configuration == 1, "default configuration lost");
 }
@@ -58,18 +58,18 @@ TEST_CASE("show_configurations opens an application's page with its configuratio
     CHECK(menu.description() == "TWO SIZES");
     CHECK(menu.row_name(menu.selected()) == "LARGE");
     SyntheticInput device;
-    const auto again = menu.update(device.tap(Key::enter).frame(), viewport);
+    const auto again = menu.update(device.tap(Key::enter).next_frame(), viewport);
     REQUIRE_MESSAGE(again, "Enter on the page did not start the configuration");
     CHECK((again->application == 1 && again->configuration == 1));
     // A pointer that the session left over another row keeps the selection until it moves.
     menu.show_configurations({1, 1});
     const Vec2 resting = menu.layout(viewport).row_center(0);
-    CHECK_FALSE(menu.update(device.move_to(resting).frame(), viewport));
+    CHECK_FALSE(menu.update(device.move_to(resting).next_frame(), viewport));
     CHECK_MESSAGE(menu.row_name(menu.selected()) == "LARGE", "a resting pointer replaced the selection");
-    menu.update(device.move_to(resting + Vec2{1, 0}).frame(), viewport);
+    menu.update(device.move_to(resting + Vec2{1, 0}).next_frame(), viewport);
     CHECK_MESSAGE(menu.row_name(menu.selected()) == "SMALL", "a moving pointer no longer hovers");
     menu.show_configurations({1, 0});
-    menu.update(SyntheticInput{}.tap(Key::m).frame(), viewport);
+    menu.update(device.tap(Key::m).next_frame(), viewport);
     CHECK_MESSAGE((!menu.configuring() && menu.selected() == 1), "M leaves the page for the list");
     menu.show_configurations({0, 0});
     CHECK_MESSAGE((!menu.configuring() && menu.selected() == 0),
@@ -95,16 +95,16 @@ TEST_CASE("preview layout follows selection and only applies to the application 
     CHECK(portrait.preview_origin->y > portrait.footer_center().y);
     SyntheticInput device;
     device.move_to(landscape.row_center(1));
-    CHECK_FALSE(menu.update(device.frame(), wide));
+    CHECK_FALSE(menu.update(device.next_frame(), wide));
     CHECK(menu.description() == "SECOND");
     CHECK(menu.layout(wide).row_center(1).x == landscape.row_center(1).x);
-    menu.update(device.tap(Key::up).frame(), wide);
+    menu.update(device.tap(Key::up).next_frame(), wide);
     CHECK(menu.description() == "FIRST");
-    CHECK_FALSE(menu.update(device.click().frame(), wide));
+    CHECK_FALSE(menu.update(device.click().next_frame(), wide));
     CHECK(menu.configuring());
     CHECK_FALSE(menu.layout(wide).preview_origin);
     device.move_to(menu.layout(wide).row_center(0));
-    const auto picked = menu.update(device.click().frame(), wide);
+    const auto picked = menu.update(device.click().next_frame(), wide);
     REQUIRE(picked);
     CHECK(picked->application == 1);
     CHECK(menu.layout(wide).preview_origin);
@@ -116,7 +116,7 @@ TEST_CASE("the error panel grows with its message up to the whole window") {
     CHECK(error_panel::lines("", viewport).empty());
     const auto none = error_panel::bounds("", viewport);
     CHECK(none.min.x == none.max.x);
-    CHECK_FALSE(error_panel::update(Input{}, "", viewport).captured);
+    CHECK_FALSE(error_panel::update(SyntheticInput{}.next_frame(), "", viewport).captured);
 
     const auto short_panel = error_panel::bounds("BROKEN.JSON: UNEXPECTED END", viewport);
     CHECK(error_panel::lines("BROKEN.JSON: UNEXPECTED END", viewport).size() == 1);
@@ -164,23 +164,26 @@ TEST_CASE("the wheel scrolls an error longer than a small window to its end") {
     const auto panel = error_panel::bounds(message, viewport);
     SyntheticInput wheel;
     wheel.move_to((panel.min + panel.max) / 2);
-    const auto end = error_panel::update(wheel.scroll(-100).frame(), message, viewport, {}, 0);
+    const auto end = error_panel::update(wheel.scroll(-100).next_frame(), message, viewport, {}, 0);
     CHECK_MESSAGE(end.first_line == static_cast<double>(all.size() - visible),
                   "scrolling stops at the last line");
-    CHECK(error_panel::update(wheel.scroll(1).frame(), message, viewport, {}, end.first_line).first_line ==
-          end.first_line - 1);
-    CHECK_MESSAGE(error_panel::update(wheel.scroll(100).frame(), message, viewport, {}, 3).first_line == 0,
+    CHECK(
+        error_panel::update(wheel.scroll(1).next_frame(), message, viewport, {}, end.first_line).first_line ==
+        end.first_line - 1);
+    CHECK_MESSAGE(error_panel::update(wheel.scroll(100).next_frame(), message, viewport, {}, 3).first_line ==
+                      0,
                   "nor past the first");
     wheel.move_to({-5, -5});
-    CHECK_MESSAGE(error_panel::update(wheel.scroll(-1).frame(), message, viewport, {}, 0).first_line == 0,
+    CHECK_MESSAGE(error_panel::update(wheel.scroll(-1).next_frame(), message, viewport, {}, 0).first_line ==
+                      0,
                   "the wheel off the panel scrolls nothing");
 
     LaunchMenu menu({{"ONE", "", {}, 0}});
     SyntheticInput on_panel;
     on_panel.move_to((panel.min + panel.max) / 2);
-    menu.update(on_panel.scroll(-2).frame(), viewport, message);
+    menu.update(on_panel.scroll(-2).next_frame(), viewport, message);
     CHECK(menu.error_first_line() == 2);
-    menu.update(on_panel.frame(), viewport, "ANOTHER ERROR");
+    menu.update(on_panel.next_frame(), viewport, "ANOTHER ERROR");
     CHECK_MESSAGE(menu.error_first_line() == 0, "a new message starts at its first line");
 
     // A touchpad sends fractions of a notch every frame; they add up to whole lines.
@@ -188,7 +191,8 @@ TEST_CASE("the wheel scrolls an error longer than a small window to its end") {
     SyntheticInput touch;
     touch.move_to((panel.min + panel.max) / 2);
     for (int frame = 0; frame < 4; ++frame)
-        first = error_panel::update(touch.scroll(-0.25f).frame(), message, viewport, {}, first).first_line;
+        first =
+            error_panel::update(touch.scroll(-0.25f).next_frame(), message, viewport, {}, first).first_line;
     CHECK_MESSAGE(first == doctest::Approx(1), "four quarter notches scroll one line");
 }
 
@@ -230,7 +234,7 @@ TEST_CASE("an error panel over the menu takes the pointer and its close button r
     REQUIRE(small_layout.footer_contains(small_exit, *menu.footer_x(FooterButton::exit)));
     REQUIRE(error_panel::bounds(short_error, small).min.y <= small_exit.y);
     SyntheticInput pointer;
-    menu.update(pointer.move_to(small_exit).click().frame(), small, short_error);
+    menu.update(pointer.move_to(small_exit).click().next_frame(), small, short_error);
     CHECK_MESSAGE(menu.exit_requested(), "a short error leaves EXIT free");
 
     LaunchMenu covered({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
@@ -240,21 +244,21 @@ TEST_CASE("an error panel over the menu takes the pointer and its close button r
         error += "BROKEN ";
     const auto panel = error_panel::bounds(error, viewport, layout.footer_bounds());
     REQUIRE(panel.min.y < exit.y);
-    CHECK_FALSE(covered.update(pointer.click().frame(), viewport, error));
+    CHECK_FALSE(covered.update(pointer.click().next_frame(), viewport, error));
     CHECK_MESSAGE(!covered.exit_requested(), "a click on the panel does not reach EXIT below it");
     CHECK_FALSE(covered.error_closed());
 
     const auto close = error_panel::close_bounds(error, viewport, layout.footer_bounds());
     pointer.move_to((close.min + close.max) / 2);
-    CHECK_FALSE(covered.update(pointer.click().frame(), viewport, error));
+    CHECK_FALSE(covered.update(pointer.click().next_frame(), viewport, error));
     CHECK(covered.error_closed());
     CHECK_FALSE(covered.exit_requested());
 
-    covered.update(pointer.tap(Key::down).frame(), viewport, error);
+    covered.update(pointer.tap(Key::down).next_frame(), viewport, error);
     CHECK_MESSAGE(covered.selected() == 1, "keys still reach the menu");
     CHECK_FALSE(covered.error_closed());
 
-    covered.update(pointer.move_to(exit).click().frame(), viewport);
+    covered.update(pointer.move_to(exit).click().next_frame(), viewport);
     CHECK_MESSAGE(covered.exit_requested(), "without an error EXIT takes the click");
 }
 
@@ -271,15 +275,15 @@ TEST_CASE("the error panel coming or going is no pointer move, so keyboard navig
     const auto resting = menu.layout(viewport).row_center(3);
     SyntheticInput device;
     device.move_to(resting);
-    REQUIRE(
-        error_panel::update(device.frame(), error, viewport, menu.layout(viewport).footer_bounds()).captured);
-    menu.update(device.frame(), viewport, error);
+    REQUIRE(error_panel::update(device.next_frame(), error, viewport, menu.layout(viewport).footer_bounds())
+                .captured);
+    menu.update(device.next_frame(), viewport, error);
     CHECK_MESSAGE(menu.selected() == 0, "the row below the panel is not hovered");
-    menu.update(device.tap(Key::down).frame(), viewport, error);
+    menu.update(device.tap(Key::down).next_frame(), viewport, error);
     REQUIRE(menu.selected() == 1);
-    menu.update(device.frame(), viewport);
+    menu.update(device.next_frame(), viewport);
     CHECK_MESSAGE(menu.selected() == 1, "the panel going away leaves the keyboard's row");
-    menu.update(device.move_to(resting + Vec2{0, 1}).frame(), viewport);
+    menu.update(device.move_to(resting + Vec2{0, 1}).next_frame(), viewport);
     CHECK_MESSAGE(menu.selected() == 3, "a real move hovers again");
 }
 
@@ -293,20 +297,20 @@ TEST_CASE("menu pages wrap and stay pickable at every viewport") {
         MenuLayout layout(viewport, entries.size());
         SyntheticInput pointer;
         pointer.move_to(layout.footer_center(250));
-        CHECK_MESSAGE((!pages.update(pointer.click().frame(), viewport) && pages.selected() == 6),
+        CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.selected() == 6),
                       "next page launched an application or lost selection");
-        pages.update(pointer.click().frame(), viewport);
+        pages.update(pointer.click().next_frame(), viewport);
         CHECK_MESSAGE(pages.selected() == 12, "partial last page unreachable");
         pointer.move_to(layout.row_center(1));
-        auto last = pages.update(pointer.click().frame(), viewport);
+        auto last = pages.update(pointer.click().next_frame(), viewport);
         CHECK_MESSAGE((last && last->application == 13), "last page picking failed");
-        pages.update(SyntheticInput{}.tap(Key::down).frame(), viewport);
+        pages.update(pointer.tap(Key::down).next_frame(), viewport);
         CHECK_MESSAGE(pages.selected() == 0, "keyboard wrap failed");
         pointer.move_to(layout.footer_center(50));
-        pages.update(pointer.click().frame(), viewport);
+        pages.update(pointer.click().next_frame(), viewport);
         CHECK_MESSAGE(pages.selected() == 12, "previous page wrap failed");
         pointer.move_to(layout.footer_center());
-        CHECK_MESSAGE((!pages.update(pointer.click().frame(), viewport) && pages.exit_requested()),
+        CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.exit_requested()),
                       "exit button failed");
         CHECK_MESSAGE((layout.origin.x > 0 && layout.origin.y > 0 && layout.footer_center().y < viewport.y),
                       "menu does not fit resized viewport");
@@ -326,15 +330,15 @@ TEST_CASE("the configuration page has a LAUNCHER button that returns to the appl
     SyntheticInput pointer;
     INFO("the old EXIT position between the two buttons is no button");
     pointer.move_to(menu.layout(viewport).footer_center(150));
-    CHECK_FALSE(menu.update(pointer.click().frame(), viewport));
+    CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
     CHECK((menu.configuring() && !menu.exit_requested()));
     pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
-    CHECK_FALSE(menu.update(pointer.click().frame(), viewport));
+    CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
     CHECK_MESSAGE((!menu.configuring() && menu.selected() == 1), "LAUNCHER leaves the page for the list");
     CHECK_FALSE_MESSAGE(menu.launcher_requested(), "the launcher's own menu handles LAUNCHER itself");
     menu.show_configurations({1, 0});
     pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::exit)));
-    CHECK_FALSE(menu.update(pointer.click().frame(), viewport));
+    CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
     CHECK(menu.exit_requested());
 }
 
@@ -360,18 +364,18 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
         }
         SyntheticInput pointer;
         pointer.move_to(layout.footer_center(*menu.footer_x(FooterButton::next)));
-        CHECK_FALSE(menu.update(pointer.click().frame(), viewport));
+        CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         CHECK_MESSAGE(menu.selected() == 6, "NEXT moved to its new place");
         pointer.move_to(layout.footer_center(*menu.footer_x(FooterButton::previous)));
-        CHECK_FALSE(menu.update(pointer.click().frame(), viewport));
+        CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         CHECK(menu.selected() == 0);
         INFO("on the configuration page, without paging, LAUNCHER and EXIT share the footer");
         pointer.move_to(layout.row_center(0));
-        CHECK_FALSE(menu.update(pointer.click().frame(), viewport));
+        CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         REQUIRE(menu.configuring());
         CHECK(menu.footer_x(FooterButton::launcher) == 100);
         pointer.move_to(menu.layout(viewport).footer_center(100));
-        CHECK_FALSE(menu.update(pointer.click().frame(), viewport));
+        CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         CHECK_MESSAGE(menu.launcher_requested(), "a nested menu reports LAUNCHER");
         CHECK_MESSAGE(menu.configuring(), "a nested menu leaves the page to its owner");
         CHECK_FALSE(menu.exit_requested());
@@ -379,7 +383,7 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
     LaunchMenu list({{"ONE", "", {}, 0}}, "CATALOG", LauncherButton::every_page);
     SyntheticInput pointer;
     pointer.move_to(list.layout({800, 600}).footer_center(*list.footer_x(FooterButton::launcher)));
-    CHECK_FALSE(list.update(pointer.click().frame(), {800, 600}));
+    CHECK_FALSE(list.update(pointer.click().next_frame(), {800, 600}));
     CHECK_MESSAGE(list.launcher_requested(), "LAUNCHER on the list of a nested menu");
 }
 
@@ -401,9 +405,9 @@ TEST_CASE("session host isolates transitions and releases sessions") {
     REQUIRE(host.selection());
     CHECK((host.selection()->application == 0 && host.selection()->configuration == 0));
     SyntheticInput pointer;
-    host.advance(5, pointer.click().frame(), camera);
+    host.advance(5, pointer.click().next_frame(), camera);
     CHECK_MESSAGE((session->elapsed == 0 && !session->clicked), "selection input or time leaked");
-    host.advance(0.25, pointer.click().frame(), camera);
+    host.advance(0.25, pointer.click().next_frame(), camera);
     CHECK_MESSAGE((session->elapsed == 0.25 && session->clicked), "normal input suppressed");
     fail = true;
     camera.position.x = 7;
@@ -427,7 +431,7 @@ TEST_CASE("a session host's step advances its session and serves each request") 
     Camera2D camera;
     SyntheticInput pointer;
     // A click in every frame, so each step shows whether the session got the frame's input.
-    const auto click = [&] { return pointer.click().frame(); };
+    const auto click = [&] { return pointer.click().next_frame(); };
     const auto running = [&] { return static_cast<TestSession *>(host.session()); };
 
     CHECK_MESSAGE(host.step(0.25, click(), camera, menu) == SessionStep::menu, "nothing runs in the menu");
@@ -460,15 +464,6 @@ TEST_CASE("a session host's step advances its session and serves each request") 
 namespace {
 const Vec2 menu_viewport{1280, 800};
 
-/// A left click at panel position `point` (panel pixels from the menu's top-left corner)
-/// in a 1280 × 800 viewport.
-Input click_in_debug_menu(const DebugMenu &menu, Vec2 point) {
-    return SyntheticInput{}
-        .move_to(menu.origin(menu_viewport) + point * DebugMenu::scale(menu_viewport))
-        .click()
-        .frame();
-}
-
 /// The vertical middle of row `row`, in panel pixels.
 constexpr float row_middle(std::size_t row) {
     return DebugMenu::heading_height + (static_cast<float>(row) + 0.5f) * DebugMenu::row_height;
@@ -478,11 +473,17 @@ constexpr float row_middle(std::size_t row) {
 struct Menu {
     DebugMenu debug;
     std::vector<DebugEntry> entries;
+    /// The mouse of the case: one device, so each click follows from the frame before it.
+    SyntheticInput device;
     explicit Menu(std::vector<DebugEntry> rows) : entries(std::move(rows)) { debug.visible = true; }
-    /// Clicks panel position {x, middle of `row`}; returns whether the menu captured it.
-    bool click(float x, std::size_t row = 0) {
-        return debug.update(click_in_debug_menu(debug, {x, row_middle(row)}), menu_viewport, entries);
+    /// Clicks panel position `point`, in panel pixels from the menu's top-left corner in a
+    /// 1280 × 800 viewport; returns whether the menu captured it.
+    bool click_at(Vec2 point) {
+        device.move_to(debug.origin(menu_viewport) + point * DebugMenu::scale(menu_viewport)).click();
+        return debug.update(device.next_frame(), menu_viewport, entries);
     }
+    /// Clicks panel position {x, middle of `row`}; returns whether the menu captured it.
+    bool click(float x, std::size_t row = 0) { return click_at({x, row_middle(row)}); }
 };
 } // namespace
 
@@ -509,13 +510,9 @@ TEST_CASE("a click reaches the row it is on") {
 TEST_CASE("the title bar and the space below the last row capture without acting") {
     int actions = 0;
     Menu menu({{.label = "RESET", .action = [&] { ++actions; }}});
-    Input click =
-        click_in_debug_menu(menu.debug, {DebugMenu::panel_width / 2, DebugMenu::heading_height / 2});
-    CHECK(menu.debug.update(click, menu_viewport, menu.entries));
-    click = click_in_debug_menu(menu.debug, {DebugMenu::panel_width / 2, DebugMenu::height(1) - 1});
-    CHECK(menu.debug.update(click, menu_viewport, menu.entries));
-    click = click_in_debug_menu(menu.debug, {DebugMenu::panel_width / 2, DebugMenu::height(1) + 1});
-    CHECK_FALSE(menu.debug.update(click, menu_viewport, menu.entries));
+    CHECK(menu.click_at({DebugMenu::panel_width / 2, DebugMenu::heading_height / 2}));
+    CHECK(menu.click_at({DebugMenu::panel_width / 2, DebugMenu::height(1) - 1}));
+    CHECK_FALSE(menu.click_at({DebugMenu::panel_width / 2, DebugMenu::height(1) + 1}));
     CHECK(actions == 0);
 }
 
@@ -606,12 +603,12 @@ struct TypingMenu {
         device.type(text);
         for (const Key key : keys)
             device.tap(key);
-        debug.update(device.frame(), menu_viewport, entries);
+        debug.update(device.next_frame(), menu_viewport, entries);
         return debug.keys_captured();
     }
     /// One frame with the pointer outside the menu and no keys.
     bool away() {
-        debug.update(device.move_to({1, 1}).frame(), menu_viewport, entries);
+        debug.update(device.move_to({1, 1}).next_frame(), menu_viewport, entries);
         return debug.keys_captured();
     }
 };
