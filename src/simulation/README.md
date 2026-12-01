@@ -1,6 +1,6 @@
 # Simulation
 
-The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physics, spatial queries, path planning, steering, local avoidance and traffic admission. Applications such as those in Kinetra-Lab link it to move bodies and agents without any window, so their rules can be tested in plain unit tests.
+The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physics, spatial queries, path planning, steering, local avoidance, traffic admission and the order of an application's tick. Applications such as those in Kinetra-Lab link it to move bodies and agents without any window, so their rules can be tested in plain unit tests.
 
 ## Table of contents
 
@@ -17,7 +17,7 @@ The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physi
 
 ## Purpose and scope
 
-The module supplies reusable motion mechanisms: what happens when bodies touch, how an agent finds a route around obstacles, how it steers along that route, how two agents pass each other, who may enter a shared zone first, and how elapsed time becomes fixed simulation ticks. It depends only on the C++ standard library.
+The module supplies reusable motion mechanisms: what happens when bodies touch, how an agent finds a route around obstacles, how it steers along that route, how two agents pass each other, who may enter a shared zone first, how elapsed time becomes fixed simulation ticks, and in which order the parts of a tick run. It depends only on the C++ standard library.
 
 Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulation does not link it), and every application policy: world generation, goal selection, retry and replanning schedules, update rates, AI decisions and units conversion. Those belong to the consumer, as the [responsibility map](../../docs/architecture.md#responsibility-map) lists.
 
@@ -35,6 +35,7 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 | Clearance envelope | A circle (`Navigation`) or rectangle (`WeightedGrid`) swept along a path segment; touching a wall is blocked or allowed per planner |
 | Acceleration result | Steering functions return an acceleration; the caller integrates it. None of them moves a body |
 | Conflict zone | An application-defined area that one agent at a time may enter; `TrafficGate` decides who |
+| Tick system | One part of an application's tick: a type with `run(Context&)` on the application's own context type. `Pipeline` runs a fixed list of them in order |
 
 ## Structure
 
@@ -57,6 +58,7 @@ flowchart TD
     MakeWay["make_way.h<br/>MakeWay"]
     Clock["clock.h<br/>FixedClock, TickClock, RunClock, TickBudget (header-only)"]
     Random["random.h<br/>uniform values from a seeded generator (header-only)"]
+    Pipeline["pipeline.h<br/>Pipeline, Every, SystemTimes (header-only)"]
     Grid --> Math
     Physics --> Grid
     CGrid --> Physics
@@ -74,7 +76,7 @@ flowchart TD
     MakeWay --> Math
 ```
 
-*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission, the clocks and the seeded uniform values stand alone, so a consumer can use one without the others.
+*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission, the clocks, the seeded uniform values and the pipeline stand alone, so a consumer can use one without the others.
 
 | Public header | Source | Responsibility | Contract |
 | --- | --- | --- | --- |
@@ -94,6 +96,7 @@ flowchart TD
 | [make_way.h](../../include/kinetra/simulation/make_way.h) | [make_way.cpp](make_way.cpp) | Temporary yielding trips, checked refuges and return | [Navigation](../../docs/engine/navigation.md#making-way) |
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | [traffic.cpp](traffic.cpp) | Occupancy-aware FIFO admission to one conflict zone | [Navigation](../../docs/engine/navigation.md#traffic-admission) |
 | [clock.h](../../include/kinetra/simulation/clock.h) | header-only | `FixedClock`: elapsed seconds to whole simulation ticks, with a bounded backlog; `TickClock`: a rate in ticks per second to the ticks due, at most a limit; `RunClock`: a `TickClock` the user can pause and step by one tick, which also says when a run resumed and how far drawing may blend toward the next tick; `TickBudget`: the ticks that fit in a share of a frame, from their measured cost; `ticks_in`: the whole ticks a duration in seconds lasts at a rate, at least one | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
+| [pipeline.h](../../include/kinetra/simulation/pipeline.h) | header-only | `Pipeline`: the systems of a tick in a fixed order on the application's context, each switchable off at run time, with an optional hook around each system; `Every`: a system that runs another on every N-th tick; `SystemTimes`: the hook that sums the seconds of each system | [Tick pipeline](#tick-pipeline) and the header's `///` summaries |
 | [random.h](../../include/kinetra/simulation/random.h) | header-only | Uniform values from the raw bits of a seeded `std::mt19937` that the caller owns: a value in [0, 1), in [-1, 1) or between two bounds, and an index; one draw each, the same on every standard library | The header's `///` summaries |
 
 The header summaries (`///`) state each function's units, preconditions and errors; the contract pages explain the behavior in depth.
@@ -159,6 +162,28 @@ An encounter (`encounter.h`) names its neighbor by its index in the span the cal
 
 A caller that does not draw them calls `steer`, or `overlap_recovery` for i4sim's case, and pays for nothing more.
 
+### Tick pipeline
+
+An application's tick is a fixed order of parts: move the player, stream the world, decide, move the rest. `Pipeline<Context, Systems...>` holds those parts as systems, by value, and runs them in the order they are listed on one context, a type of the application that carries references to its simulation, the tick's input and what the systems tell each other or the caller. The order is a compile-time list, so a tick reads as one type, and a system is checked against the context by the `TickSystem` concept when the pipeline is named.
+
+```mermaid
+flowchart LR
+    T["tick: pipeline.run(context, hook)"] --> S0["system 0"]
+    S0 --> S1["Every#lt;3, Decide#gt;<br/>Decide on calls 3, 6, …"]
+    S1 --> S2["system 2"]
+    S2 --> D["context: what the tick did"]
+    H["hook: before(i), after(i)<br/>(SystemTimes reads a clock)"] -.-> S0 & S1 & S2
+    X["disable(i): a debug switch"] -.->|skipped, state kept| S2
+```
+
+*Takeaway:* the order is fixed by the type; a switched-off system is not called at all, and the hook only watches.
+
+- **Switches.** Every system starts on; `disable(i)` and `enable(i)` switch one at run time, and `all_enabled()` says whether one is off. A system that is off is not called, so its state, such as an `Every`'s phase, waits where it was. Switching is a debug function: an application offers it in its debug menu only, never in a setting, blueprint, sweep or the command line, and says in its summaries when a run had a system off. Where a setting already switches a behavior, the setting stays its switch.
+- **Every N-th tick.** `Every<N, System>` counts its own calls and runs `System` on the N-th, the 2N-th and so on, as Dotio's enemies decide on every third tick. The wrapped system writes what it did to the context itself; `ran()` also says whether the last call ran it.
+- **Timing.** `run(context, hook)` calls `hook.before(i)` and `hook.after(i)` around each system that runs. `SystemTimes<Count>` reads `std::chrono::steady_clock`, or a clock the caller passes, and sums the seconds per system until `clear()`, for a debug view of where a frame's time goes. A hook writes nothing the simulation reads, and the plain `run(context)` passes an empty hook that the compiler removes.
+
+*Why a template, not a list of calls:* every lab writes its tick this way, so one form makes a tick's order, its debug switches and its timing read the same in each ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#the-pipeline)). The cost is longer compiler messages when a system does not fit its context.
+
 **Traffic admission.** `TrafficGate::update` receives complete snapshots of who requests a zone and who physically occupies it. Occupancy beats the queue: an agent inside the zone blocks new admission even after cancelling. A grant is never revoked, because an approaching agent may no longer be able to stop outside. Geometry, braking and deadlocks between zones stay with the application.
 
 ## Invariants and contracts
@@ -194,6 +219,7 @@ A caller that does not draw them calls `steer`, or `overlap_recovery` for i4sim'
 | `kinetra_stall_detector` | `kinetra_stall_detector_tests` | Stall episodes at two world scales: threshold and end, every reason and its order, restarts, absent movers, invalid input, the movers asked for only at an onset |
 | `kinetra_avoidance` | `kinetra_avoidance_tests` | Limits, infeasibility, rectangles and crowds of 2 to 16 agents |
 | `kinetra_traffic` | `kinetra_traffic_tests` | FIFO order, eligibility, occupancy and invalid snapshots |
+| `kinetra_pipeline` | `kinetra_pipeline_tests` | The tick pipeline: order, state between ticks, copies, switches and their invalid indices, the hook around each system that runs, a thrown system, `Every` on its N-th calls with its phase kept while switched off, and `SystemTimes` on a clock stepped by hand |
 
 ```sh
 cmake --workflow --preset headless                     # build and run every simulation suite
