@@ -95,6 +95,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 ## Applications
 
 - **When one rule applies in several applications, give each application its own test for each goal**: they reach it by different code paths.
+- **A Lab pull request adds no mathematics to `labs/*/src` or `labs/*/include`, and the review judges the reason of each `exception` line in `tools/math_check/allowlist.txt`** ([rule](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#scope)): geometry, interpolation, random draws and raster functions exist once, in Kinetra, and CI's check reads one line at a time.
 - **When a new panel takes the pointer over a screen, list the controls it covers at 1280 × 800 and 1280 × 720 in the decision.**
 - **Recheck how an existing coordinator restores a new temporary route**, including shortcuts and reservations.
 - **Test a temporary departure while its product is still in a producer queue**, including the queue's order.
