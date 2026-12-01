@@ -95,9 +95,9 @@ Kinetra-Lab includes Kinetra as a Git submodule at `external/Kinetra` and record
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md) and the [architecture](docs/architecture.md); each [module guide](#modules) explains its own code.
+Read all of it in the [wiki](https://github.com/SMB-M87/Kinetra/wiki): every guide, module README, decision, skill and the roadmap, by section in its sidebar. The pages are published from this repository after each merge to `main`, so a change to them goes through a pull request here. Start with the [documentation index](docs/README.md) and the [architecture](docs/architecture.md); each [module guide](#modules) explains its own code.
 
-Contributors follow the [development workflow](docs/workflow.md): the implementing session plans the affected scenarios, adds and verifies regression tests, and reviews the final diff. Code changes have a [design document](docs/design/README.md). Each change is verified at the [level its impact requires](docs/testing.md#verification-levels). [AGENTS.md](AGENTS.md) records the rules for agents and developers; [conventions](docs/conventions.md) and the [documentation guide](docs/documentation.md) give the details.
+Contributors follow the [development workflow](docs/workflow.md): the implementing session plans the affected scenarios, adds and verifies regression tests, and reviews the final diff. Code changes have a [design document](docs/design/README.md). Each change is verified at the [level its impact requires](docs/testing.md#verification-levels). The [agent guide](.agents/README.md) records the rules for agents and developers; [conventions](docs/conventions.md) and the [documentation guide](docs/documentation.md) give the details.
 
 ## Platform support
 

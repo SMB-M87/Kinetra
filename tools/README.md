@@ -34,7 +34,7 @@ Output is one `path:line: problem` per broken link, then a summary. The exit sta
 
 ## check_copies.py
 
-The mechanical part of the rule that every copy of a changed rule, procedure or term changes with it ([agent guide](../AGENTS.md#repository-documentation)); the `verify` skill runs it at every level. It compares the working tree with the merge base of `--base` (default `origin/main`, else `main`) and collects what the change removes from a file:
+The mechanical part of the rule that every copy of a changed rule, procedure or term changes with it ([agent guide](../.agents/README.md#repository-documentation)); the `verify` skill runs it at every level. It compares the working tree with the merge base of `--base` (default `origin/main`, else `main`) and collects what the change removes from a file:
 
 | Kind | Removed when |
 | --- | --- |
@@ -72,7 +72,7 @@ The check compares decoded pixels rather than bytes, because another zlib versio
 
 ## lab_pointer.sh
 
-Moves Kinetra-Lab's `external/Kinetra` pointer to Kinetra `main`, so no agent session spends a step on the [pointer-only pull request](../AGENTS.md#git). [lab-pointer.yml](../.github/workflows/lab-pointer.yml) runs it after each push to `main`, every hour, and by hand (*Run workflow* in Actions); a pull request that changes the workflow or the script runs it with `--dry-run`.
+Moves Kinetra-Lab's `external/Kinetra` pointer to Kinetra `main`, so no agent session spends a step on the [pointer-only pull request](../.agents/README.md#git). [lab-pointer.yml](../.github/workflows/lab-pointer.yml) runs it after each push to `main`, every hour, and by hand (*Run workflow* in Actions); a pull request that changes the workflow or the script runs it with `--dry-run`.
 
 ```mermaid
 flowchart TD
@@ -203,5 +203,5 @@ Run `bash tools/tests/check_cloud_setup.sh` to check the entry points and failur
 
 - Without the secret `WIKI_TOKEN`, a run of `wiki-history` fails with a message that names it; only the repository owner can add it.
 
-- `check_copies.py` finds names and given wordings in Markdown and YAML, not a rule restated in other words, nor a name in a code comment; `git grep --recurse-submodules -n -i` on each stale key word ([rule](../AGENTS.md#repository-documentation)) covers the second, and the review still reads for the first.
+- `check_copies.py` finds names and given wordings in Markdown and YAML, not a rule restated in other words, nor a name in a code comment; `git grep --recurse-submodules -n -i` on each stale key word ([rule](../.agents/README.md#repository-documentation)) covers the second, and the review still reads for the first.
 - A check that every module directory has a README with content would enforce the [documentation rule](../docs/documentation.md#what-goes-where); it is not automated yet.

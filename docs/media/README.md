@@ -30,7 +30,7 @@ The GIFs behind the README's [shared UI](../../README.md#shared-ui) section: the
 
 ## Which GIFs a change makes stale
 
-A pull request that changes what a GIF shows refreshes that GIF in the same pull request ([rule](../../AGENTS.md#repository-documentation)). Refresh the GIFs of every row that the change touches; commit no other GIF, because a refresh on another machine changes pixels without a reason.
+A pull request that changes what a GIF shows refreshes that GIF in the same pull request ([rule](../../.agents/README.md#repository-documentation)). Refresh the GIFs of every row that the change touches; commit no other GIF, because a refresh on another machine changes pixels without a reason.
 
 | A change to | Makes stale |
 | --- | --- |

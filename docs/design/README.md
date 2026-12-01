@@ -1,6 +1,6 @@
 # Design documents
 
-Every branch has a design document, written before the code, except a docs-only one; a change across Kinetra and Lab has one, in the repository that holds most of it ([rule](../../AGENTS.md#development-cycle)). It records the problem, the decisions taken with the user and the test plan; the verification, the review and the rest of the pull request's text live in the pull request description. Design documents are the change history *with reasons*. They are looked up, not read at the start of a task: the index below is for a search by topic.
+Every branch has a design document, written before the code, except a docs-only one; a change across Kinetra and Lab has one, in the repository that holds most of it ([rule](../../.agents/README.md#development-cycle)). It records the problem, the decisions taken with the user and the test plan; the verification, the review and the rest of the pull request's text live in the pull request description. Design documents are the change history *with reasons*. They are looked up, not read at the start of a task: the index below is for a search by topic.
 
 ## Table of contents
 
@@ -26,7 +26,8 @@ stateDiagram-v2
 
 - File name: `YYYY-MM-DD-<topic>.md`, with the date the branch starts.
 - A design document describes one change. Durable decisions also become an ADR in [decisions](../decisions/README.md), and the design document links to it.
-- Once implemented or abandoned, a design document is history. After the merge that sets that status, the `wiki-history` workflow moves it with its index row to the repository's wiki, *Design documents* ([Kinetra's](https://github.com/SMB-M87/Kinetra/wiki/Design-documents)), and points every link at it there ([tool](../../tools/README.md#wiki_historypy)). Current behavior is described by READMEs, contracts and `///` comments, not by old design documents.
+- While it is current, a design document is also published to the wiki under its own name, in the sidebar's *Design documents* section ([publisher](../../tools/README.md#wiki_publishpy)).
+- Once implemented or abandoned, a design document is history. After the merge that sets that status, the `wiki-history` workflow moves it with its index row to the repository's wiki, *Design documents* in the wiki folder `design/` ([Kinetra's](https://github.com/SMB-M87/Kinetra/wiki/Design-documents)), and points every link at it there ([tool](../../tools/README.md#wiki_historypy)). Current behavior is described by READMEs, contracts and `///` comments, not by old design documents.
 
 ## Template
 
