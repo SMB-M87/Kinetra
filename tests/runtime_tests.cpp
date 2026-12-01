@@ -14,6 +14,7 @@
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/view/frame_rate.h>
+#include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
 
@@ -604,14 +605,13 @@ TEST_CASE("the drawn preview and its description follow the highlighted applicat
     draw();
     CHECK(presented(runtime, image_center, {1, 0, 0}));
     CHECK(presented(runtime, caption_start, {0.85f, 0.9f, 1})); // First pixel of F.
-    Input input;
-    input.mouse = layout.row_center(1);
-    CHECK_FALSE(menu.update(input, runtime.camera.viewport));
+    SyntheticInput device;
+    device.move_to(layout.row_center(1));
+    CHECK_FALSE(menu.update(device.frame(), runtime.camera.viewport));
     draw();
     CHECK(presented(runtime, image_center, {0, 1, 0}));
     CHECK(presented(runtime, caption_start, {0.06f, 0.1f, 0.16f})); // First pixel of I is blank.
-    input.pressed[std::size_t(Key::up)] = true;
-    CHECK_FALSE(menu.update(input, runtime.camera.viewport));
+    CHECK_FALSE(menu.update(device.tap(Key::up).frame(), runtime.camera.viewport));
     draw();
     CHECK(presented(runtime, image_center, {1, 0, 0}));
     CHECK(presented(runtime, caption_start, {0.85f, 0.9f, 1}));
@@ -717,10 +717,9 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     CHECK(box.max.x == area.max.x);
     CHECK(box.min.y == area.min.y);
     CHECK(box.max.y <= area.max.y);
-    Input outside;
-    outside.mouse = {box.min.x - 1, box.min.y + 10};
-    outside.wheel = -10;
-    CHECK_FALSE(view.update(outside, snapshot, area).captured);
+    SyntheticInput device;
+    device.move_to({box.min.x - 1, box.min.y + 10});
+    CHECK_FALSE(view.update(device.scroll(-10).frame(), snapshot, area).captured);
     const auto draw = [&] {
         runtime.begin({0, 0, 0});
         view.draw(runtime, snapshot, area);
@@ -729,16 +728,13 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     draw();
     CHECK(presented(runtime, {box.max.x - 12, box.min.y + 6}, overlay::button_color));
     CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::bright_color));
-    Input scroll;
-    scroll.mouse = {box.max.x - 10, box.max.y - 1};
-    scroll.wheel = -1;
-    CHECK(view.update(scroll, snapshot, area).captured);
+    device.move_to({box.max.x - 10, box.max.y - 1});
+    CHECK(view.update(device.scroll(-1).frame(), snapshot, area).captured);
     draw();
     // The first visible line here is a continuation of the long value, without its label.
     CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::panel_color));
     CHECK(presented(runtime, {box.min.x + 153, box.min.y + 28}, overlay::value_color));
-    scroll.wheel = -100;
-    CHECK(view.update(scroll, snapshot, area).captured);
+    CHECK(view.update(device.scroll(-100).frame(), snapshot, area).captured);
     draw();
     CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::text_color));
 
@@ -751,10 +747,8 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     CHECK(presented(runtime, {larger.min.x + 8, larger.min.y + 28}, overlay::panel_color));
     CHECK(presented(runtime, {larger.min.x + 153, larger.min.y + 28}, overlay::value_color));
     CHECK(presented(runtime, {larger.min.x + 8, larger.min.y + 67}, overlay::text_color));
-    Input close;
-    close.mouse = {larger.max.x - 12, larger.min.y + 12};
-    close.clicked = true;
-    const auto result = view.update(close, snapshot, resized);
+    device.move_to({larger.max.x - 12, larger.min.y + 12});
+    const auto result = view.update(device.click().frame(), snapshot, resized);
     CHECK(result.captured);
     CHECK(result.close);
 
@@ -782,13 +776,12 @@ TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a cl
         view.draw(runtime, snapshot, area);
         runtime.end();
     };
-    Input click;
-    click.clicked = true;
-    click.mouse = lock + Vec2{20, 9};
+    SyntheticInput pointer;
+    pointer.move_to(lock + Vec2{20, 9});
     // Without a lock: no mark, and a click there is only a click on the title bar.
     draw();
     CHECK(presented(runtime, mark, overlay::title_color));
-    auto result = view.update(click, snapshot, area);
+    auto result = view.update(pointer.click().frame(), snapshot, area);
     CHECK(result.captured);
     CHECK_FALSE(result.toggle_lock);
     CHECK_FALSE(result.close);
@@ -796,7 +789,7 @@ TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a cl
     snapshot.lock = false;
     draw();
     CHECK(presented(runtime, mark, overlay::dim_color));
-    result = view.update(click, snapshot, area);
+    result = view.update(pointer.click().frame(), snapshot, area);
     CHECK(result.captured);
     CHECK(result.toggle_lock);
     CHECK_FALSE(result.close);
@@ -804,8 +797,8 @@ TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a cl
     draw();
     CHECK(presented(runtime, mark, overlay::on_color));
     // The close button still closes and toggles nothing.
-    click.mouse = {box.max.x - 12, box.min.y + 12};
-    result = view.update(click, snapshot, area);
+    pointer.move_to({box.max.x - 12, box.min.y + 12});
+    result = view.update(pointer.click().frame(), snapshot, area);
     CHECK(result.close);
     CHECK_FALSE(result.toggle_lock);
 }
@@ -836,14 +829,15 @@ TEST_CASE("the debug menu and inspector stay interactive with the graph below th
     CHECK(presented(runtime, graph + Vec2{8, FrameTimeGraph::height - 3} * graph_scale, {0.3f, 0.9f, 0.4f}));
     CHECK(presented(runtime, graph + Vec2{0, FrameTimeGraph::height + 4} * graph_scale, {1, 1, 1}));
 
-    Input click;
-    click.clicked = true;
-    click.mouse =
-        menu.screen_origin + Vec2{16, DebugMenu::row_top(0) + 8} * DebugMenu::scale(runtime.camera.viewport);
+    // One frame's input reaches both panels, as in a session.
+    SyntheticInput pointer;
+    pointer.move_to(menu.screen_origin +
+                    Vec2{16, DebugMenu::row_top(0) + 8} * DebugMenu::scale(runtime.camera.viewport));
+    Input click = pointer.click().frame();
     CHECK_FALSE(inspector.update(click, snapshot, area).captured);
     CHECK(menu.update(click, runtime.camera.viewport, entries));
     CHECK_FALSE(running);
-    click.mouse = {box.max.x - 12, box.min.y + 12};
+    click = pointer.move_to({box.max.x - 12, box.min.y + 12}).click().frame();
     CHECK_FALSE(menu.update(click, runtime.camera.viewport, entries));
     CHECK(inspector.update(click, snapshot, area).close);
 }
@@ -908,10 +902,9 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     runtime.end();
     CHECK_MESSAGE(presented(runtime, {6, 6}, overlay::button_color), "SETTINGS toolbar button");
     CHECK_MESSAGE(presented(runtime, {70, 6}, overlay::button_color), "DEBUG toolbar button in debug mode");
-    Input open;
-    open.pressed[std::size_t(Key::control)] = true;
-    open.mouse = {630, 470};
-    REQUIRE(overlay.update(open, runtime.camera));
+    SyntheticInput device;
+    device.move_to({630, 470});
+    REQUIRE(overlay.update(device.tap(Key::control).frame(), runtime.camera));
     runtime.begin({0, 0, 0, 1});
     overlay.draw(runtime);
     runtime.end();
@@ -933,7 +926,7 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     SettingsOverlay difficulty({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
                                 HelpSection{"CONTROLS", {"WASD  MOVE"}}},
                                &debug, {"DIFFICULTY", SessionRequest::configurations});
-    REQUIRE(difficulty.update(open, runtime.camera));
+    REQUIRE(difficulty.update(device.tap(Key::control).frame(), runtime.camera));
     runtime.begin({0, 0, 0, 1});
     difficulty.draw(runtime);
     runtime.end();

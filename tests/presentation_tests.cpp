@@ -13,6 +13,7 @@
 #include <kinetra/view/input.h>
 #include <kinetra/view/inspector.h>
 #include <kinetra/view/modal_pause.h>
+#include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
 #include <kinetra/view/trail.h>
 #include <kinetra/view/zoom_control.h>
@@ -637,13 +638,9 @@ TEST_CASE("a scoped camera shift moves the camera and puts it back, also after a
 }
 
 TEST_CASE("an input without keys keeps the pointer and drops keys and text") {
-    kinetra::Input input;
-    input.held[std::size_t(kinetra::Key::w)] = input.pressed[std::size_t(kinetra::Key::one)] = true;
-    input.text = "1";
-    input.mouse = {3, 4};
-    input.clicked = true;
-    input.wheel = 1;
-    const auto stripped = kinetra::without_keys(input);
+    kinetra::SyntheticInput device;
+    device.press(kinetra::Key::w).tap(kinetra::Key::one).type("1").move_to({3, 4}).click().scroll(1);
+    const auto stripped = kinetra::without_keys(device.frame());
     CHECK_FALSE(stripped.down(kinetra::Key::w));
     CHECK_FALSE(stripped.hit(kinetra::Key::one));
     CHECK(stripped.text.empty());
