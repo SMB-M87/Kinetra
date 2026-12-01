@@ -72,5 +72,3 @@ Wishes of the user, not yet agreed or shaped. Each needs a design session (`gril
 - **3D rendering** · runtime, view, with Lab · added 2026-11-21
   Kinetra is a 2D engine, by its identity in the [agent guide](../.agents/README.md#identity-and-scope) and the history in [ADR 0001](decisions/0001-independent-2d-foundation.md). 3D rendering needs a depth buffer, meshes, a perspective camera and lighting shaders next to the 2D renderer. This changes a boundary, so it needs an ADR.
   Open questions: only 3D rendering of the existing simulation, or 3D math and physics too; a separate module next to 2D or one renderer for both; own math or a library such as glm. Motivated by the Lab idea of a 3D Skatepark lab.
-- **Documentation as a site** · docs, with Lab · added 2026-11-21
-  The user asked whether the docs could move to the GitHub wiki. Pages that change with the code stay in `docs/`; finished history moves to the wiki since 2026-11-30 (*Lean process and documentation reset*). What remains is a browsable read-only copy of the current pages, assessed in Lab's idea of the same name.

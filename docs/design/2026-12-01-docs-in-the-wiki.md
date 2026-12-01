@@ -1,6 +1,6 @@
 # All documentation in the wiki, the repository as its source
 
-Status: accepted · Branch: `ccr-ed2aa283-6blyda` in Kinetra and Kinetra-Lab · Related: [wiki_history.py](../../tools/README.md#wiki_historypy), the Kinetra-Lab pull request of the same branch
+Status: implemented · Branch: `ccr-ed2aa283-6blyda` in Kinetra and Kinetra-Lab · Related: [wiki_history.py](../../tools/README.md#wiki_historypy), the Kinetra-Lab pull request of the same branch
 
 Every guide, module README, decision, skill and the roadmap becomes readable in the GitHub wiki of its repository, ordered in a sidebar with folded sections, while the repository stays the one place where documentation is written and reviewed. The agents' rules move from the root `AGENTS.md` into `.agents/`, and Lab's `build.sh` and its scattered media get one place each.
 

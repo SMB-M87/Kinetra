@@ -16,6 +16,8 @@ The rules for agents and developers in Kinetra and Kinetra-Lab. This directory h
 
 [Project overview](../README.md) · [Documentation index](../docs/README.md)
 
+Directory guides: [skills](skills/README.md).
+
 ## Where to read what
 
 Read only what the task needs, and only the sections a row names. Search the roadmap and `docs/design/` for the topic instead of reading them through.
