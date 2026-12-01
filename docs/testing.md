@@ -38,15 +38,15 @@ The bottom of the pyramid runs on every build and catches most regressions. Each
 
 ## Rules for tests
 
-- Cover every affected scenario described in the [test plan](workflow.md#3-test-plan). Reuse existing tests that assert the relevant outcome and add focused cases for new behavior and for existing behavior at risk. Exercise the normal entry point where a new interaction could be wired incorrectly. A bug fix starts with a failing test that reproduces it.
+- Cover every affected scenario described in the [test plan](workflow.md#the-cycle). Reuse existing tests that assert the relevant outcome and add focused cases for new behavior and for existing behavior at risk. Exercise the normal entry point where a new interaction could be wired incorrectly. A bug fix starts with a failing test that reproduces it.
 - Show that the new critical cases detect a failure. Run them on the old behavior when possible, or temporarily remove or reverse the relevant condition and verify that each case fails on its intended assertion. Restore the intended implementation and rerun the affected tests. Record the case, the failure and the passing result in **Verification**.
 - Every branch a contract names, such as a priority, an order, a restart condition or a rounding margin, gets a constructed case that fails when that branch alone is flipped or removed. Build the case so that no other branch or rule gives the same answer, and check it by mutation: change the branch, see the case fail, restore it. A random scene rarely reaches the branch.
-  *Why:* #51's steering slack decided only within the float error of an extent, which random scenes never reach, and #68's priority case passed with the comparison flipped. The same gap came back in Kinetra-Lab#149 (the order of the end reasons, the retry wait after a new goal) and in #72, whose restart case passed with the goal rule removed because another rule ended the episode too. It was a review lesson from #51 and #68; the user made it a rule on 2026-11-27.
+  *Why:* random scenes never reached such branches in #51, #68, #72 and Kinetra-Lab#149, so their cases passed with the rule flipped or removed.
 - Test observable behavior and contracts, not internal counters. A test asserting `replan == 80` breaks on harmless refactors.
 - Tests are deterministic: fixed seeds, fixed time steps, no wall-clock, no sleeps.
 - One behavior per test case, named after the expected outcome. A failure must point to the broken behavior without a debugger.
 - Keep default tests fast (seconds). Soak tests and benchmarks are registered separately or labelled, so they can be excluded.
-- Never delete or weaken a test to make a change pass. If a test pins behavior that is intentionally changing, update it in the same commit and explain why in the design document.
+- Never delete or weaken a test to make a change pass. If a test pins behavior that is intentionally changing, update it in the same commit and explain why in the pull request.
 - Characterization first: before refactoring code without tests, pin its current behavior.
 - Test code follows the same conventions and warning rules as production code.
 
@@ -89,11 +89,7 @@ ctest --preset dev -R 'kinetra_traffic:clear'   # or:
 
 Choose the lowest level that covers every file in the diff against the actual pull request base (`git diff --name-only <base>...HEAD` plus uncommitted files). For a stacked step, include scenarios affected by changes in its relevant dependencies. One file at a higher level lifts the whole change.
 
-| Level | Trigger |
-| --- | --- |
-| **Docs** | Only Markdown, comments, skills, agent rules or tool documentation changed |
-| **Targeted** | Source in one module changed; no public `include/kinetra/` header, no CMake, no new dependency |
-| **Full** | Public header, CMake, dependency, more than one module, runtime/launcher behavior, or the final commit of a branch with code changes |
+The levels and when each applies are in the agent guide's [table](../.agents/README.md#verification-by-impact); the commands follow.
 
 ### Docs
 
@@ -128,9 +124,9 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 
 **In CI**, on each pull request update, Ubuntu 24.04 LTS runs formatting, documentation links, the icon check, `headless` (builds without SDL2 and OpenGL), `ci` (warnings as errors, then every test, the graphics cases included, with SDL's offscreen driver and software Mesa), the [external consumer](development.md#external-consumers) and, in Lab, the smoke runs of every executable (`kinetra_smoke:*`, label `graphics`). Windows runs the same builds and tests in MSYS2, once with GCC and once with Clang, the graphics cases and Lab's smoke runs on Mesa's software OpenGL ([continuous integration](#continuous-integration)). A change is verified when the pull request's checks are green; until then, report it as pushed, not verified.
 
-**Neither** proves desktop feel, a real GPU driver or performance: software rendering cannot. When a change depends on them, its design document names a playtest by the user as a check, which follows the merge.
+**Neither** proves desktop feel, a real GPU driver or performance: software rendering cannot. When a change depends on them, its pull request names a playtest by the user as a check, which follows the merge.
 
-*Why:* running `ci` and `headless` locally repeated exactly what the pipeline runs on every pull request update. The graphics run was the last check only a local machine did; since 2026-11-22 CI runs it on the same backend that local runs and cloud sessions use, so a local run only repeats it. Run `ci`, `headless`, `graphics` or a Windows preset locally only to reproduce a CI failure.
+*Why:* CI runs `ci`, `headless`, `graphics` and the Windows presets on every update with the same backend as a local run, so run them locally only to reproduce a CI failure.
 
 ## Choosing targeted tests
 
@@ -168,15 +164,15 @@ Lab keeps its own mapping in its [agent guide](https://github.com/SMB-M87/Kinetr
 
 The `windows` job runs on GitHub's Windows runner in MSYS2, as a matrix of two entries: UCRT64 (GCC, libstdc++, Windows' Universal C Runtime) and CLANG64 (Clang, libc++). Each installs its environment's CMake, Ninja, ccache, SDL2 (`sdl2-compat` over SDL3) and Mesa, and prints the compiler, the SDL and Mesa versions and Mesa's DLLs. The runner has no OpenGL 3.3 driver, so the job copies Mesa's `opengl32.dll` into the build directory, where Windows loads it before its own, and the `windows-native` test preset selects `GALLIUM_DRIVER=llvmpipe`, the software rasterizer of the Linux run; SDL draws in real windows on the runner's desktop. A Windows developer runs the same presets against the GPU's driver.
 
-Every job compiles through ccache: the jobs set `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER`, so the `ci` and `windows-native` presets stay usable without ccache, and restore `.cache/ccache` from the newest cache of `main` with `actions/cache`. Only the run on `main` after a merge saves one, per job (`ccache-linux-`, `ccache-windows-UCRT64-`, `ccache-windows-CLANG64-`), because GitHub shows a pull request's cache to that pull request only. A step after the builds prints ccache's statistics. Kinetra-Lab's `ci.yml` does the same ([design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-tour-tests-and-ccache)).
+Every job compiles through ccache and restores `.cache/ccache` from the newest cache of `main`; only the run on `main` after a merge saves one, because GitHub shows a pull request's cache to that pull request only.
 
 The required status `CI / checks` passes after the Linux job and both Windows entries succeed. For a pull request that changes only Markdown, `docs/` or `.agents/`, the `changes` job skips the Linux and Windows builds, runs the docs check and supplies the result. Other changes and uncertain comparisons run the full build. The `ci` test preset sets `SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE=1`. Mesa's llvmpipe runs the graphics cases on the runner's CPU. Use a desktop playtest to evaluate interaction and performance.
 
-Every job of `ci.yml` has a time limit (`timeout-minutes`), and so does each install step: 15 minutes for the apt install and for MSYS2's install, 5 for the formatter install, 45 for a `linux` run and for each `windows` entry, 10 for `changes` and `checks`, well above their usual duration; the Ubuntu step's 15 minutes also hold the mirror's 90 seconds and the fallback's install. A stalled download or a hung test then fails the run within minutes instead of after GitHub's default of six hours; re-run the job once the cause has passed. Inside the Ubuntu install step, the mirror's index update and package downloads (`apt-get install --download-only`, which runs no dpkg) have 90 seconds of the 15 minutes (`timeout`), where they took about ten seconds in the runs [measured](https://github.com/SMB-M87/Kinetra/wiki/2026-11-26-ci-image-measurement#problem) on 2026-11-26, so a mirror that does not answer, or stalls a download, leaves the fallback time to install; the install from the downloaded packages gets no `timeout`, because a killed `apt-get install` can leave dpkg half-configured. Kinetra-Lab's [ci.yml](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.github/workflows/ci.yml) and [release.yml](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.github/workflows/release.yml) set limits for their own jobs and install steps.
+Every job and install step has a time limit (`timeout-minutes`) well above its usual duration, so a stalled download or a hung test fails within minutes; re-run the job once the cause has passed. The Ubuntu step gives the mirror 90 seconds before its fallback, but never times out the install itself, which could leave dpkg half-configured.
 
 The [Lab pointer workflow](../.github/workflows/lab-pointer.yml) synchronizes Kinetra-Lab after each merge to `main`, with an hourly catch-up. It opens a pointer-only Lab pull request and turns on auto-merge. Pull requests that change the workflow run a dry run. [Pointer tool](../tools/README.md#lab_pointersh)
 
-The [wiki-history workflow](../.github/workflows/wiki-history.yml) moves finished design documents and the `docs/wiki/` outbox to the repository's wiki after each merge to `main`, also hourly, and opens a pull request with auto-merge that removes them and relinks. Pull requests that change it run a dry run. [Wiki tool](../tools/README.md#wiki_historypy)
+The [wiki-history workflow](../.github/workflows/wiki-history.yml) keeps the wiki current after each merge to `main`, also hourly: it publishes the documentation, records each merged pull request as a design page and moves the `docs/wiki/` outbox, with a pull request with auto-merge that removes the moved files. Pull requests that change it run a dry run. [Wiki tools](../tools/README.md#wiki_historypy)
 
 ## Reporting
 

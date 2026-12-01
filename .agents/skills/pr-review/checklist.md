@@ -30,14 +30,14 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Scope a new ban to the case it targets, and check it against every procedure that still performs that action.**
 - **Put an exemption in every skill a calling skill hands work to**, not only in the caller.
 - **State another repository's procedure by linking to it**, not by restating its conditions, which drift.
-- **Before citing an older design document's decision, check that the code still follows it**: designs are history.
+- **Before citing an older pull request's or design document's decision, check that the code still follows it**: designs are history.
 - **On a stacked branch, link only to files that exist on that branch**: each step runs the docs check on its own tree.
 - **After editing a pull request description, check its links on the rendered page** (`body_html`), not in the text you sent.
 - **When code moves to another file, move its suites to that file's row** in *Choosing targeted tests* and Lab's impact table.
 - **When a measurement changes, search for its old figures as terms** (`0.64 s`, `64%`), not only for the words around them.
 - **When a commit adds or removes test cases, update the case count and description in the module README's test table.**
-- **When a decision session closes a roadmap item, carry every question it listed into a decision or a remaining item.**
-- **Take an item out of *Now* when its branch merges**, also when the branch was one step of a larger goal: give the rest its own item.
+- **When a decision session closes an issue, carry every question it listed into a decision or a remaining issue.**
+- **Close an issue when its branch merges**, also when the branch was one step of a larger goal: give the rest its own issue.
 
 ## Verification and plans
 

@@ -20,7 +20,7 @@ Directory guides: [skills](skills/README.md).
 
 ## Where to read what
 
-Read only what the task needs, and only the sections a row names. Search the roadmap and `docs/design/` for the topic instead of reading them through.
+Read only what the task needs, and only the sections a row names.
 
 | Task | Read |
 | --- | --- |
@@ -32,7 +32,8 @@ Read only what the task needs, and only the sections a row names. Search the roa
 | Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
 | Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
 | Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [decisions](../docs/decisions/README.md) |
-| Planned work, or record an idea | `grep -n -i '<key word>' docs/roadmap.md`; the whole [roadmap](../docs/roadmap.md) only to choose or order items (`roadmap` skill) |
+| Planned work, or record an idea | The issues of both repositories, searched on key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab <words>'`); the `roadmap` skill |
+| Why an earlier change was made | Its pull request, or its page under *Design documents* in the wiki, when a link, an issue or the user points at it |
 
 ## Identity and scope
 
@@ -44,12 +45,11 @@ Read only what the task needs, and only the sections a row names. Search the roa
 
 Every change follows the [workflow](../docs/workflow.md); the `feature` skill walks through it. The implementing session plans the tests, implements, verifies, reviews its own final diff and fixes what it finds before pushing.
 
-- A change that touches code gets a design document in `docs/design/` ([template](../docs/design/README.md#template)): problem, decisions and test plan, written before the code. A change across Kinetra and Lab gets one, in the repository with most of the change.
-- A **docs-only** change touches only Markdown, `docs/` or `.agents/`. It needs no design document; its pull request description carries the problem and the decisions. Every pull request description carries the verification and the review notes.
-- Read your branch's design document. Read an older one only when a roadmap item, a README, an open point or the user links it: finished designs are history, which the `wiki-history` workflow moves to the repository's wiki after their merge ([tool](../tools/README.md#wiki_historypy)).
+- **The pull request is the record.** Its description ([template](../docs/workflow.md#the-pull-request-description)) holds what and why, the verification and the review notes. After the merge, the `wiki-history` workflow copies it to the wiki as the change's design page; there are no design files in the repository.
+- **A plan only for a design choice**: a new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Its problem, decisions and test plan go at the top of the description before the code, in a draft pull request; a change across Kinetra and Lab has one plan, in the pull request with most of the change. A bug fix, a small refactor or a tuning change needs none.
 - Settle open, load-bearing decisions with the user before implementing (`grilling` skill when there are several). Record a hard-to-reverse, surprising trade-off as an ADR (`adr` skill).
 - Keep refactoring and behavior changes in separate commits.
-- Keep the [roadmap](../docs/roadmap.md) current (`roadmap` skill): an item moves to *Now* when its branch starts and leaves when it merges; follow-ups and the user's ideas become items.
+- **Issues are the backlog** (`roadmap` skill): labels `now`, `next`, `later` and `idea`, an area label and `with-kinetra` or `with-lab` for work in both. Work across both repositories has one issue, where most of it is. A pull request closes its issue; follow-ups and the user's ideas become issues, never files.
 
 ## Verification by impact
 
@@ -70,8 +70,8 @@ Choose the lowest level that covers the change; commands are in [testing](../doc
 - Commit in small logical steps: `type(scope): imperative summary` in English, with an optional body on why. Stage explicit paths, never `git add -A`, and leave unrelated work alone.
 - Push the branch when it is complete and open a pull request against `main`, or against the branch below it in a [stack](../docs/workflow.md#stacked-pull-requests). Prefer stacks: a goal that splits into steps that can each be reviewed gets one pull request per step, merged bottom-up.
 - Never force-push, rebase published history, tag or change remotes. If SSH is unavailable, push once over HTTPS with the GitHub CLI's credentials: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/<owner>/<repo>.git <branch>`.
-- The author reviews its own change ([workflow](../docs/workflow.md#6-review)) and handles review feedback with `pr-feedback`; an independent `pr-review` runs on the user's request.
-- A review fix carries everything that names what it changes: the design document, the live pull request description and, for a change across both repositories, the other repository's copy.
+- The author reviews its own change ([workflow](../docs/workflow.md#review)) and handles review feedback with `pr-feedback`; an independent `pr-review` runs on the user's request.
+- A review fix carries everything that names what it changes: the live pull request description and, for a change across both repositories, the other repository's pull request.
 - **Merge rule.** The author merges once its final review is done, the required checks are green on the current head, GitHub reports no conflict, every review thread is resolved and every prerequisite pull request has merged, plus a review the user asked for. Merge with a merge commit, never a squash: bottom-up for stacks, Kinetra before Lab. The user checks merged work afterwards.
 - **Across Kinetra and Lab.** An engine change used by Lab is committed and pushed in Kinetra first, then the pointer is committed in Lab (`git add external/Kinetra`) at a commit on a pushed Kinetra branch. The Lab pull request links the Kinetra one, which merges first; while that branch moves in review, Lab follows it with pointer commits ([workflow](../docs/workflow.md#changes-across-kinetra-and-lab)).
 - **Pointer-only pull requests.** After the Kinetra merge, a separate Lab pull request moves the pointer to the merge commit on Kinetra `main`: Kinetra's `lab-pointer` workflow opens it and turns on auto-merge ([tool](../tools/README.md#lab_pointersh)). Open one by hand only when the workflow failed, and never push that move onto an open Lab pull request.
@@ -90,7 +90,7 @@ Details and examples are in the [conventions](../docs/conventions.md).
 - Name units and tuning constants (`constexpr`). More than two related boolean flags become an `enum class` state.
 - Keep functions focused: commented sections, more than about 60 lines or boolean flag parameters call for extraction. Add patterns and abstraction only where they remove real duplication or complexity.
 - Validate untrusted input at boundaries with actionable errors; never swallow exceptions.
-- Preserve public contracts, units, timing and application behavior unless the design document changes them. Add a dependency or backend only for a need the design document records.
+- Preserve public contracts, units, timing and application behavior unless the pull request's plan changes them. Add a dependency or backend only for a need the plan records.
 
 ## Architecture boundaries
 

@@ -8,7 +8,6 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 - [The wiki](#the-wiki)
 - [Module README template](#module-readme-template)
 - [Skill README template](#skill-readme-template)
-- [Roadmap](#roadmap)
 - [Code comments](#code-comments)
 - [Diagrams](#diagrams)
 - [Page layout](#page-layout)
@@ -28,14 +27,14 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 | How do modules depend on each other; who owns what? | `docs/architecture.md` |
 | What is the contract of an engine subsystem? | `docs/engine/*.md` |
 | Why was a boundary chosen? | ADR in `docs/decisions/` |
-| What was changed in a branch, and why? | Design document in `docs/design/`; for a docs-only change, its pull request |
-| What still has to be done, and which ideas are waiting? | `docs/roadmap.md` ([format](#roadmap)) |
+| What changed in a pull request, and why? | Its description, with a plan for a design choice ([template](workflow.md#the-pull-request-description)); after the merge, its page under *Design documents* in the wiki |
+| What still has to be done, and which ideas are waiting? | The repository's GitHub issues, by label `now`, `next`, `later` or `idea` (`roadmap` skill) |
 | Which skill fits my situation, and what will it do? | The skill's `README.md` ([template](#skill-readme-template)); all skills in the [skills overview](../.agents/skills/README.md) |
 | How do we work? | The [agent guide](../.agents/README.md), [workflow](workflow.md), [conventions](conventions.md), [testing](testing.md) and this page |
 | What must an agent read, and which rules hold? | `.agents/`: the [agent guide](../.agents/README.md) and the skills. The root `AGENTS.md` only points there |
 | Where do I read all of this? | The repository's [wiki](#the-wiki), published from these files |
 
-Every row is a file in the repository, also when people read it in the wiki. The root holds only the project `README.md`, the `AGENTS.md` pointer and the files whose tools look for them there (CMake, clang-format, clang-tidy, clangd, the licence, Git and agent settings).
+Every row but the last two is a file in the repository, also when people read it in the wiki. The root holds only the project `README.md`, the `AGENTS.md` pointer and the files whose tools look for them there (CMake, clang-format, clang-tidy, clangd, the licence, Git and agent settings).
 
 Modules are engine subsystems (simulation, runtime, launcher), Lab applications (Demo, Dotio, i4sim), the bundled launcher and test suites. A subdirectory such as `include/`, `src/` or `tests/` gets its own README only when it has something to say beyond its parent, for example a non-obvious file layout or a contract of its own. Third-party directories keep a short provenance README.
 
@@ -46,9 +45,11 @@ Each repository's GitHub wiki shows all of its documentation: [Kinetra's](https:
 ```mermaid
 flowchart LR
     Files["Markdown in the repository"] -->|pull request, check_docs.py| Main["main"]
-    Main -->|wiki-history workflow| Pub["wiki_publish.py: current pages"]
-    Main -->|wiki-history workflow| Hist["wiki_history.py: finished designs, outbox"]
+    Main -->|wiki-history workflow| Pub["wiki_publish.py: current pages, design indexes"]
+    Main -->|wiki-history workflow| Rec["wiki_design.py: a page per merged pull request"]
+    Main -->|wiki-history workflow| Hist["wiki_history.py: the docs/wiki outbox"]
     Pub --> Wiki["wiki: Home, sidebar, a folder per section"]
+    Rec --> Wiki
     Hist --> Wiki
 ```
 
@@ -56,8 +57,9 @@ flowchart LR
 
 | Kind of page | In the repository | In the wiki |
 | --- | --- | --- |
-| Current: guides, module READMEs, decisions, skills, agent guide, roadmap | Where the table above puts it | A copy, rewritten after every merge to `main` ([publisher](../tools/README.md#wiki_publishpy)) |
-| Finished design documents, and `docs/wiki/` pages such as review lessons | Removed after the merge that finishes them | The only copy, in the folders `design/` and `history/` ([mover](../tools/README.md#wiki_historypy)) |
+| Current: guides, module READMEs, decisions, skills, agent guide | Where the table above puts it | A copy, rewritten after every merge to `main` ([publisher](../tools/README.md#wiki_publishpy)) |
+| Design documents: the description of each merged pull request, and the design documents written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](../tools/README.md#wiki_designpy)) |
+| Other history, such as review lessons and measurement logs | `docs/wiki/<Page>.md` until the merge | The only copy, in `history/` ([mover](../tools/README.md#wiki_historypy)) |
 
 - **Sidebar.** Sections *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Decisions*, *Design documents* and *History* are folded. GitHub's own *Pages* list cannot be hidden; use the sidebar.
 - **Page names** come from the path ([rule](../tools/README.md#wiki_publishpy)). A new page needs a `# ` title, and its path must give a free name; `check_docs.py` fails otherwise.
@@ -141,37 +143,6 @@ changes, what it asks the user, and what it never does (merge, push to main).
 ## Related skills
 Which skills it calls, and which skills call it.
 ```
-
-## Roadmap
-
-Each repository keeps one backlog in `docs/roadmap.md`: work that is wanted but not finished, from agreed follow-ups to loose ideas. Kinetra's roadmap holds engine work; Kinetra-Lab's holds applications, tools and the build. Work that needs both gets an item in each, linked to the other. The `roadmap` skill adds, shapes and closes items.
-
-A roadmap and a design document divide the work by time. The roadmap holds what has not started or is waiting; once a branch starts, its design document holds the scope, decisions and history, and the roadmap item only links to it; a docs-only change has no design document, and its pull request takes that part. A merged item is removed: its design document, in the wiki once the `wiki-history` workflow moved it, or for a docs-only change its pull request, is the record.
-
-### Sections
-
-| Section | Holds | An item moves on when |
-| --- | --- | --- |
-| **Now** | Items with a branch or an open pull request | Its pull request merges: the item is removed |
-| **Next** | Agreed and shaped: the goal and a first step are clear, nothing blocks it | Someone starts it: it moves to Now with its branch and its design document, if it has one |
-| **Later** | Wanted, but large, blocked or not yet shaped | It is shaped and unblocked: it moves to Next |
-| **Ideas** | Brainstorm and wishes, not agreed. Raw notes and questions are fine | The user agrees to pursue it: it moves to Later or Next |
-
-### Item format
-
-One list item of at most three lines per piece of work, so the page stays easy to scan and reorder:
-
-```markdown
-- **<Short title>** · <area> · added YYYY-MM-DD
-  <What and why, in one or two sentences.>
-  Next step: <the first concrete action>. Depends on: <items or nothing>. Where: <link>.
-```
-
-- *Area* names the module or theme (`i4sim`, `runtime`, `build`, `docs`, `3D`, …); for cross-repository work, also the other repository.
-- *Where* links the design document, branch, pull request or source of the idea. Detail (findings, measurements, lists of parts) lives there, not in the item.
-- Leave out what has nothing to say. An idea may be only a title and a sentence.
-- Within a section, order by priority: the first item is picked up first.
-- Open points of a page stay on that page. They become roadmap items only when someone intends to act on them; the item then links the open point.
 
 ## Code comments
 

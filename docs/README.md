@@ -1,6 +1,6 @@
 # Documentation
 
-Where each question about Kinetra is answered. Module guides explain the code they sit next to; the pages in this directory cover what spans modules: architecture, engine contracts, decisions, design documents and the way of working. All of them, with the finished design documents, can be read in the [wiki](https://github.com/SMB-M87/Kinetra/wiki), where this page is the home page; they are written here ([how](documentation.md#the-wiki)).
+Where each question about Kinetra is answered. Module guides explain the code they sit next to; the pages in this directory cover what spans modules: architecture, engine contracts, decisions and the way of working. All of them, with the design pages of merged pull requests, can be read in the [wiki](https://github.com/SMB-M87/Kinetra/wiki), where this page is the home page; they are written here ([how](documentation.md#the-wiki)).
 
 ## Table of contents
 
@@ -12,7 +12,7 @@ Where each question about Kinetra is answered. Module guides explain the code th
 
 [Project overview](../README.md)
 
-Directory guides: [decisions](decisions/README.md), [design](design/README.md), [media](media/README.md).
+Directory guides: [decisions](decisions/README.md), [media](media/README.md).
 
 ## Modules
 
@@ -46,8 +46,8 @@ The detailed behavior of each subsystem: units, limits, edge cases and the reaso
 | How do I build with presets, set up clangd/clang-tidy, or run graphics or consumer checks? | [Development](development.md) |
 | What does CI check on a pull request? | [Testing: continuous integration](testing.md#continuous-integration) |
 | How are READMEs, diagrams and `///` comments written? | [Documentation guide](documentation.md) |
-| What is being changed now, and why? | The *Now* section of the [roadmap](roadmap.md), and the design document its item links; the [design index](design/README.md) is for a search by topic |
-| What is planned next, and which ideas are waiting? | [Roadmap](roadmap.md) |
+| What is being changed now, and why? | The open pull requests, and issues labelled `now`; earlier changes under [Design documents](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) in the wiki |
+| What is planned next, and which ideas are waiting? | The [issues](https://github.com/SMB-M87/Kinetra/issues), by label `next`, `later` and `idea` |
 | What rules must agents follow? | [Agent guide](../.agents/README.md) and [agent skills](../.agents/skills/README.md) |
 | Which mistakes did reviews find before? | The [review checklist](../.agents/skills/pr-review/checklist.md); its history in the [review lessons](https://github.com/SMB-M87/Kinetra/wiki/Review-lessons) |
 | Which skill fits my situation, and what will it do? | [Skills overview](../.agents/skills/README.md) and each skill's README ([template](documentation.md#skill-readme-template)) |
