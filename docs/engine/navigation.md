@@ -5,6 +5,7 @@
 ## Table of contents
 
 - [Planning and following](#planning-and-following)
+- [Route following](#route-following)
 - [Contracts](#contracts)
 - [Reciprocal local avoidance](#reciprocal-local-avoidance)
 - [Predictive passing](#predictive-passing)
@@ -45,7 +46,38 @@ flowchart TD
     Status -->|continue| Follow
 ```
 
-A direct clear segment bypasses A*. Route calculation and following share the same swept-clearance predicate. Replanning and arrival decisions stay in the application.
+A direct clear segment bypasses A*. Route calculation and following share the same swept-clearance predicate. When to replan and what counts as arrival stay decisions of the application; [`RouteFollower`](#route-following) keeps the state of both.
+
+## Route following
+
+[`RouteFollower`](../../include/kinetra/simulation/route_follower.h) keeps one mover's trip: its goal, the waypoints still ahead, the time until the route is planned again, and the arrival. It holds no rule. The planner and the target policy are callables the caller passes with each call, so the same follower runs on `Navigation::path` with `route_target`, on a `WeightedGrid`, or on an application's own search and waypoint rule. It is header-only and needs only `math.h`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Following: follow(position, destination, planner) finds a route
+    Idle --> Following: follow(route) / head_for(goal)
+    Following --> Following: advance() counts the replan time down, plans at zero, returns the target
+    Following --> Following: replan() / invalidate() / drop_route()
+    Following --> Idle: arrive(position) within the arrival distance
+    Following --> Idle: stop() / follow() without a route
+```
+
+*Takeaway:* a follower has a goal exactly while it follows; its route may be empty then (not planned yet, a failed plan, every waypoint passed), and `advance()` then returns the mover's own position.
+
+| Call | What it does |
+| --- | --- |
+| `follow(position, destination, planner)` | Plans now. With a route the goal is its last waypoint and the result is true; without one the follower follows nothing |
+| `follow(route)` | Takes a route the caller planned; its last waypoint is the goal |
+| `head_for(goal)` | Sets the goal and leaves the plan to the next `advance()`; an earlier route stays until then |
+| `advance(position, dt, planner, target)` | Subtracts `dt` from the replan time, plans from `position` when it is zero or less, and returns `target(position, route)`, which erases the waypoints passed |
+| `advance(position, dt, target)` | The same without planning: the caller calls `replan(position, planner)` when `replan_due()` and its own condition hold |
+| `arrive(position)` | Ends the trip when `position` is closer to the goal than `arrival_distance`. Called before `advance()`, an arriving mover plans and steers no more in that tick; called after it, the mover still steers by the route in the tick it arrives |
+| `invalidate()`, `drop_route()`, `stop()` | Plan at the next `advance()`; forget the waypoints but keep the goal; end the trip |
+
+[`RouteFollowerSettings`](../../include/kinetra/simulation/route_follower.h) has no defaults: `replan_interval` in the unit of `dt` (seconds or ticks; infinity for a follower that plans only when asked), `arrival_distance` in world units (zero when the caller decides arrival itself), `replan_goal` (a successful replan keeps the goal, or moves it to the route's end, where a planner that replaces an occupied goal says the trip ends) and `failed_replan` (a replan without a route drops the waypoints or keeps them). Every plan restarts the replan time. Invalid settings, a nonfinite position, goal or waypoint and a negative or nonfinite `dt` throw `std::invalid_argument` before anything changes; an exception from the planner passes through, also before anything changes.
+
+*Why the planner, the policy and the order of arrival are the caller's:* the applications differ in exactly these. Demo skips waypoints in sight and plans on a `Navigation`; Dotio passes a waypoint within a reach on its own grid; i4sim plans again only once a mover is blocked. A follower that fixed one of them would be one application's rule ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#decisions)).
 
 ## Contracts
 
@@ -318,11 +350,11 @@ A passing target can feed any solver through a caller adapter. The solvers keep 
 
 ## Application policies
 
-Applications own goal selection, replanning schedules, streamed obstacle residency and game-specific AI. Coordinate adapters and legacy graph representations belong to consumers rather than the engine.
+Applications own goal selection, the replanning schedule and arrival distance they give a `RouteFollower`, streamed obstacle residency and game-specific AI. Coordinate adapters and legacy graph representations belong to consumers rather than the engine.
 
 ## Verification
 
-[Engine navigation tests](../../tests/navigation_tests.cpp) exercise configurable geometry, exact endpoints, projection, invalid settings and NaN goals. Implementation: [navigation.cpp](../../src/simulation/navigation.cpp), [steering.cpp](../../src/simulation/steering.cpp).
+[Engine navigation tests](../../tests/navigation_tests.cpp) exercise configurable geometry, exact endpoints, projection, invalid settings and NaN goals. The [route follower tests](../../tests/route_follower_tests.cpp) run at two world scales: every way a trip starts and ends, the replan time, both goal and both failed-plan policies, invalid input that changes nothing, and two followers written by hand, tick for tick on a real `Navigation` with `route_target`. Implementation: [navigation.cpp](../../src/simulation/navigation.cpp), [steering.cpp](../../src/simulation/steering.cpp).
 
 The [weighted navigation tests](../../tests/weighted_navigation_tests.cpp) also check passing candidate order and guard classification. The [passing coordinator tests](../../tests/passing_coordinator_tests.cpp) run plans through a minimal host at two world scales: completion without contact, the world check between sides, obstruction and the retry delay, waits for crossing traffic and a wait that outlasts the timeout, the priority between plans, participants that turn busy or standing, absent movers, the progress timeout, parallel plans, cancellation and the retry delays it drops, circle, polygon and rotated-box footprints, tuning whose slow braking widens the formation range, and queries far beyond the grid. The [stall detector tests](../../tests/stall_detector_tests.cpp) run at two world scales: the threshold and the end on progress, each reason and its order (a standing blocker before a push), what is no blocker or no push, a round blocker, oscillation, the restarts of an observation, absent movers, invalid input that changes nothing, progress that asks for the movers only in the steps the full movers start an episode in, and progress or movers that do not match it, which change nothing. The [right-of-way tests](../../tests/right_of_way_tests.cpp) run at two world scales: the grant at the threshold and the window, a new window at once for a mover still pushed, no grant below the threshold, without a push or for a mover not observed, the early end, the end on a new goal, no right of way for a holder's pusher or for a mover whose pusher holds one, a shorter span with its ends in mover order, the push test against the detector's reason and for every mover at once, and, at one scale, a window past the clock's end and invalid input that changes nothing.
 
