@@ -18,7 +18,7 @@ How a change moves from idea to merge in Kinetra and Kinetra-Lab. The implementi
 - [Changes across Kinetra and Lab](#changes-across-kinetra-and-lab)
 - [Open points](#open-points)
 
-[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../AGENTS.md)
+[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../.agents/README.md)
 
 ## The cycle
 
@@ -44,7 +44,7 @@ Work starts from an item in the [roadmap](roadmap.md) or a request from the user
 
 ## 1. Understand
 
-- Read [AGENTS.md](../AGENTS.md) and only the sections its routing table names for this task.
+- Read the [agent guide](../.agents/README.md) and only the sections its routing table names for this task.
 - Run `git status` in every repository you will touch, and note unrelated work so it stays untouched.
 - Search the [roadmap](roadmap.md) for the topic, on its key words, and read the items the search finds; they hold the agreed scope and open questions. Read the whole roadmap only to choose or order items.
 - Read the [review checklist](../.agents/skills/pr-review/checklist.md): mistakes that reviews found before and that this change should not repeat.
@@ -54,7 +54,7 @@ Work starts from an item in the [roadmap](roadmap.md) or a request from the user
 
 Create `docs/design/YYYY-MM-DD-<topic>.md` from the [template](design/README.md#template) on a new branch. Fill in the problem with its goals and non-goals, and the decisions with the design. A docs-only change (only Markdown, `docs/` or `.agents/`) needs no design document: its pull request description says what and why, and takes the decisions. A change across Kinetra and Lab has one, in the repository with most of the change ([below](#changes-across-kinetra-and-lab)).
 
-Read older design documents only when the roadmap item, a README, an open point or the user links one, or a search of `docs/design/` for the topic finds one; once implemented, they are history, which moves to the repository's wiki after the merge ([rule](../AGENTS.md#development-cycle)).
+Read older design documents only when the roadmap item, a README, an open point or the user links one, or a search of `docs/design/` for the topic finds one; once implemented, they are history, which moves to the repository's wiki after the merge ([rule](../.agents/README.md#development-cycle)).
 
 - **Open decisions.** List them. If any decision is load-bearing (a wrong guess costs a rewrite, a migration or the user's trust), settle it with the user first. Use the `grilling` skill when there are several.
 - **Diagram.** Include one when structure or interaction changes; the [documentation guide](documentation.md#diagrams) says which kind.
@@ -81,7 +81,7 @@ Rules and test kinds are in [testing](testing.md).
 
 ## 5. Verify
 
-Choose the level from [verification levels](testing.md#verification-levels) based on what the diff touches. The `verify` skill does this. The last commit of a branch that changed code always gets the full level. Each goal needs a check or run as wide as its wording, or narrower wording ([rule](../AGENTS.md#verification-by-impact)).
+Choose the level from [verification levels](testing.md#verification-levels) based on what the diff touches. The `verify` skill does this. The last commit of a branch that changed code always gets the full level. Each goal needs a check or run as wide as its wording, or narrower wording ([rule](../.agents/README.md#verification-by-impact)).
 
 ## 6. Review
 
@@ -92,8 +92,8 @@ In the implementing session, try to disprove each goal and find regressions whil
 - **Tests.** Trace each affected scenario to a check. Challenge the assertions: would the test fail if the implementation dropped the rule, took the wrong path or regressed existing behavior? Fix gaps and misleading checks.
 - **Readability.** Names, function size, flag arguments, magic numbers, duplication.
 - **Documentation.** `///` contracts, module README, diagrams and links still match the code.
-- **Media.** A change to what a capture shows refreshes the captures that the media guides' tables name for it, and no others ([rule](../AGENTS.md#repository-documentation)).
-- **Copies.** For every rule, procedure or term the branch changes, search for the old wording, its key words and the names of its parts (`python3 tools/check_copies.py --term '<old wording>' --term '<key word>' --term '<part>'`, in Kinetra-Lab `python3 external/Kinetra/tools/check_copies.py`, which also covers `external/Kinetra`; it searches case-insensitively, and lists the CI jobs, CMake options, presets, flags and inline names the diff removes and where they are still named), read every hit, and change every copy so they all say the same ([rule](../AGENTS.md#repository-documentation), which says what the parts are). Then search each key word the change moves, renames or makes stale on its own (a label, a key, a menu row, a flag) with `git grep --recurse-submodules -n -i '<word>'`, which in Kinetra-Lab also covers `external/Kinetra` and which also finds code, CMake and script comments and other word orders, and read every hit.
+- **Media.** A change to what a capture shows refreshes the captures that the media guides' tables name for it, and no others ([rule](../.agents/README.md#repository-documentation)).
+- **Copies.** For every rule, procedure or term the branch changes, search for the old wording, its key words and the names of its parts (`python3 tools/check_copies.py --term '<old wording>' --term '<key word>' --term '<part>'`, in Kinetra-Lab `python3 external/Kinetra/tools/check_copies.py`, which also covers `external/Kinetra`; it searches case-insensitively, and lists the CI jobs, CMake options, presets, flags and inline names the diff removes and where they are still named), read every hit, and change every copy so they all say the same ([rule](../.agents/README.md#repository-documentation), which says what the parts are). Then search each key word the change moves, renames or makes stale on its own (a label, a key, a menu row, a flag) with `git grep --recurse-submodules -n -i '<word>'`, which in Kinetra-Lab also covers `external/Kinetra` and which also finds code, CMake and script comments and other word orders, and read every hit.
 
 - **Known mistakes.** The diff repeats none of the [review checklist](../.agents/skills/pr-review/checklist.md).
 
@@ -130,7 +130,7 @@ Codex loads [`.codex/config.toml`](../.codex/config.toml) in a trusted Kinetra c
   - **Review notes**: the author’s findings, how they were resolved and any remaining limits.
   - **Dependencies and merge order**.
   - **Follow-up**.
-- Push the branch (`git push -u origin <branch>`). If SSH is unavailable, use the HTTPS fallback in [AGENTS.md](../AGENTS.md#git).
+- Push the branch (`git push -u origin <branch>`). If SSH is unavailable, use the HTTPS fallback in the [agent guide](../.agents/README.md#git).
 - Open the pull request against `main`, or, for a step of a [stack](#stacked-pull-requests), against the branch of the step below:
 
   ```sh
@@ -139,8 +139,8 @@ Codex loads [`.codex/config.toml`](../.codex/config.toml) in a trusted Kinetra c
 
   Write the body to a scratch file, never into the repository.
 - Check the result with `gh pr view <number> --json mergeable,url`, and report a conflict instead of resolving it on `main`.
-- Group related fixes and push after the final review and local checks. GitHub starts the configured CI automatically. Check the required result for the current head and fix failures in the same session. Rerun a check only when investigating a failure or when the previous run was interrupted. Merge under the [merge rule](../AGENTS.md#git).
-- Report to the user in Dutch: what changed, the commits and pull-request links, the verification commands and results, remaining risks, the merge order, and whether the pull request merged under the [merge rule](../AGENTS.md#git) or what still keeps it open.
+- Group related fixes and push after the final review and local checks. GitHub starts the configured CI automatically. Check the required result for the current head and fix failures in the same session. Rerun a check only when investigating a failure or when the previous run was interrupted. Merge under the [merge rule](../.agents/README.md#git).
+- Report to the user in Dutch: what changed, the commits and pull-request links, the verification commands and results, remaining risks, the merge order, and whether the pull request merged under the [merge rule](../.agents/README.md#git) or what still keeps it open.
 
 ### Review feedback
 
@@ -149,12 +149,12 @@ Handle actual GitHub feedback in the session that opened the pull request using 
 1. Collect the unresolved threads and comments.
 2. Act only on feedback from the owner or collaborators; anything else is shown to the user first. Agent reviews come from the owner's account: carry out clear findings, and answer a finding you disagree with by your argument and its evidence. Reviewer and author discuss a point for at most two rounds; after that the author's last answer stands, and the reviewer lists the point for the user.
 3. Implement each change in new commits on the same branch, with no force-push, so the reviewer sees what changed.
-4. Before the push, bring along everything that names a changed part: the design document, the live description, and for a change across Kinetra and Lab the other repository's copy ([rule](../AGENTS.md#git)).
+4. Before the push, bring along everything that names a changed part: the design document, the live description, and for a change across Kinetra and Lab the other repository's copy ([rule](../.agents/README.md#git)).
 5. Verify and push.
 6. Reply under each comment with the commit or the reason.
 7. Add the checks an agent review proposes to the [review checklist](../.agents/skills/pr-review/checklist.md#adding-a-check).
 
-The reviewer resolves the threads it accepts, and after two rounds the threads it still disagrees with. The author merges under the [merge rule](../AGENTS.md#git); until the rule allows it, the pull request stays open.
+The reviewer resolves the threads it accepts, and after two rounds the threads it still disagrees with. The author merges under the [merge rule](../.agents/README.md#git); until the rule allows it, the pull request stays open.
 
 ## Branches and commits
 
@@ -165,7 +165,7 @@ The reviewer resolves the threads it accepts, and after two rounds the threads i
 | Commit body | Optional: why, and the observable effect; no file lists | |
 | Types | `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `chore`, `perf` | |
 
-Agents commit only on the feature branch. They push that branch and open a pull request, never push to `main`, and merge only under the merge rule in [AGENTS.md](../AGENTS.md#git).
+Agents commit only on the feature branch. They push that branch and open a pull request, never push to `main`, and merge only under the merge rule in the [agent guide](../.agents/README.md#git).
 
 ## Stacked pull requests
 
@@ -201,7 +201,7 @@ flowchart LR
 - Review feedback on a step is committed on that step's branch (`pr-feedback` skill). Then merge that branch into each branch above it, bottom-up (`git switch <above> && git merge --no-edit <below>`), resolve conflicts there, verify at the level the merge needs and push each branch. Never rebase or force-push a pushed step: review comments stay attached to their commits.
 - After a base update, check the step’s own diff and the dependencies it exercises. Carry forward self-review evidence for behavior whose diff and relevant inputs are equivalent. Review and verify what changed, and use CI for the current head.
 - Before new work on a stacked branch, pull it and the branches below it, and merge up whatever moved (`git log --oneline <above>..<below>` shows what is missing).
-- The stack merges bottom-up, with merge commits, by the author under the [merge rule](../AGENTS.md#git). When a merged step's branch is deleted, GitHub moves the next pull request's base to `main`; while the branch still exists, change the base yourself (`gh pr edit <n> --base main`). Then merge `main` into the next branch when GitHub reports a conflict, and push it.
+- The stack merges bottom-up, with merge commits, by the author under the [merge rule](../.agents/README.md#git). When a merged step's branch is deleted, GitHub moves the next pull request's base to `main`; while the branch still exists, change the base yourself (`gh pr edit <n> --base main`). Then merge `main` into the next branch when GitHub reports a conflict, and push it.
 - Across repositories, each repository has its own stack. A Lab branch records the Kinetra commit of the Kinetra step it needs; when that Kinetra branch moves, update the pointer on the Lab branch and merge it up the Lab stack.
 
 ## Changes across Kinetra and Lab
@@ -226,7 +226,7 @@ sequenceDiagram
 - Reusable mechanisms change in Kinetra; application policy changes in Lab. When both change, each repository gets its own branch and pull request, and one design document serves both: it lives in the repository that holds most of the change, and the other pull request links it.
 - Push the Kinetra branch before the Lab branch, so the pointer is fetchable for anyone who checks out the Lab pull request.
 - Merge the Kinetra pull request with a merge commit, not a squash, so Lab's pointer stays reachable after the branch is deleted. If a Kinetra pull request was squashed anyway, its branch commit can become unreachable, so the Lab pull request cannot merge with it: that is the one case where the Lab pull request's own pointer moves to the squashed commit before it merges, and its CI runs again.
-- The Lab pull request merges with its pointer at the Kinetra branch commit it was verified with. Right after, a separate pointer-only pull request moves the pointer to the Kinetra merge commit on `main`: Kinetra's `lab-pointer` workflow opens it once no Lab pull request changes the pointer any more, within the hour, and GitHub merges it when its CI passes ([tool](../tools/README.md#lab_pointersh)). An agent opens and merges one by hand only when the workflow failed. Lab's CI skips the build and tests of such a pull request when Kinetra changed only Markdown, `docs/`, `.agents/`, `.claude/`, `.codex/config.toml`, `.github/` or `tools/` between the two pointers (an identical tree included), which Lab's build does not read, apart from the `README.md` and `docs/media/` that a Lab test reads, and runs only the docs check then; it does the same for most Lab pull requests with only documentation ([Lab's rule](https://github.com/SMB-M87/Kinetra-Lab/blob/main/AGENTS.md#verification-in-lab) names the paths that always build). Never push that move to the merge commit onto the Lab pull request that is open or reviewed: its CI would run again for one line. While the Kinetra pull request is still in review and its branch moves, the Lab branch follows it with a pointer commit, as the stack rules above say.
+- The Lab pull request merges with its pointer at the Kinetra branch commit it was verified with. Right after, a separate pointer-only pull request moves the pointer to the Kinetra merge commit on `main`: Kinetra's `lab-pointer` workflow opens it once no Lab pull request changes the pointer any more, within the hour, and GitHub merges it when its CI passes ([tool](../tools/README.md#lab_pointersh)). An agent opens and merges one by hand only when the workflow failed. Lab's CI skips the build and tests of such a pull request when Kinetra changed only Markdown, `docs/`, `.agents/`, `.claude/`, `.codex/config.toml`, `.github/` or `tools/` between the two pointers (an identical tree included), which Lab's build does not read, apart from the `README.md` and `docs/media/` that a Lab test reads, and runs only the docs check then; it does the same for most Lab pull requests with only documentation ([Lab's rule](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab) names the paths that always build). Never push that move to the merge commit onto the Lab pull request that is open or reviewed: its CI would run again for one line. While the Kinetra pull request is still in review and its branch moves, the Lab branch follows it with a pointer commit, as the stack rules above say.
 
 ## Open points
 

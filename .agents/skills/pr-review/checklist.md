@@ -13,12 +13,12 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - [Applications](#applications)
 - [Media and captures](#media-and-captures)
 
-[Skill](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md) · [Agent rules](../../../AGENTS.md)
+[Skill](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md) · [Agent rules](../../README.md)
 
 ## Adding a check
 
 - A check is a pattern, a kind of mistake that can recur; a one-off slip is none. The reviewer proposes it, the author adds it (`pr-feedback`): one line, under its topic, in a commit `docs(review): <check>` in the Kinetra pull request of the change, or for a Lab-only change in a docs-only Kinetra pull request of its own.
-- A check that keeps coming back is proposed to the user as a rule; once agreed, it moves to `AGENTS.md` or the page it belongs to and leaves this list.
+- A check that keeps coming back is proposed to the user as a rule; once agreed, it moves to the agent guide (`.agents/README.md`) or the page it belongs to and leaves this list.
 - Replace a check that turns out wrong; do not add a correction below it.
 
 ## Rules, docs and links

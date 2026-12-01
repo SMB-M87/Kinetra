@@ -13,7 +13,7 @@ What to test, how to write tests, and which checks a change needs, locally and i
 - [Reporting](#reporting)
 - [Open points](#open-points)
 
-[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../AGENTS.md)
+[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../.agents/README.md)
 
 ## Test kinds
 
@@ -124,7 +124,7 @@ cmake --preset graphics && cmake --build --preset graphics --target <targets>
 ctest --preset graphics -L graphics -R '<regex>'
 ```
 
-When a change alters what a scene shows, the author also takes a screenshot of it with Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/capture/README.md), inspects the result and adds it to the pull request. The captures it makes stale are refreshed in the same pull request ([rule](../AGENTS.md#repository-documentation)).
+When a change alters what a scene shows, the author also takes a screenshot of it with Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/capture/README.md), inspects the result and adds it to the pull request. The captures it makes stale are refreshed in the same pull request ([rule](../.agents/README.md#repository-documentation)).
 
 **In CI**, on each pull request update, Ubuntu 24.04 LTS runs formatting, documentation links, the icon check, `headless` (builds without SDL2 and OpenGL), `ci` (warnings as errors, then every test, the graphics cases included, with SDL's offscreen driver and software Mesa), the [external consumer](development.md#external-consumers) and, in Lab, the smoke runs of every executable (`kinetra_smoke:*`, label `graphics`). Windows runs the same builds and tests in MSYS2, once with GCC and once with Clang, the graphics cases and Lab's smoke runs on Mesa's software OpenGL ([continuous integration](#continuous-integration)). A change is verified when the pull request's checks are green; until then, report it as pushed, not verified.
 
@@ -148,7 +148,7 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 
 Runtime and launcher behavior is always Full level. While iterating on `settings_view.cpp` or `launcher.cpp`, the window-free suites `kinetra_settings_view` and `kinetra_launcher` give quick feedback in the `dev` build. The header-only helpers (`bitmap_text.h`, `hud_text.h`, `camera.h`, `clock.h`, `random.h`, `timing.h`, `zoom_control.h`, `modal_pause.h`, `debug_view.h`, `inspector_layout.h`, `help_view.h`) are public headers, so changing them is Full level; their window-free cases are in `kinetra_presentation` and `kinetra_behavior`. Build target and CTest prefix differ for some suites; the [test map](../tests/README.md#test-map) lists both.
 
-Lab keeps its own mapping in its [AGENTS.md](https://github.com/SMB-M87/Kinetra-Lab/blob/main/AGENTS.md).
+Lab keeps its own mapping in its [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md).
 
 ## Continuous integration
 

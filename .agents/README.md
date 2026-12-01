@@ -1,0 +1,116 @@
+# Agent guide
+
+The rules for agents and developers in Kinetra and Kinetra-Lab. This directory holds everything that is for agents: these rules and the [skills](skills/README.md); the root `AGENTS.md` only points here, because agents look for it there. Kinetra-Lab's [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md) adds only what differs there. Explicit user instructions take precedence over both. Each rule holds its reason where the reason is not obvious; use it to decide edge cases.
+
+## Table of contents
+
+- [Where to read what](#where-to-read-what)
+- [Identity and scope](#identity-and-scope)
+- [Development cycle](#development-cycle)
+- [Verification by impact](#verification-by-impact)
+- [Git](#git)
+- [Engineering rules](#engineering-rules)
+- [Architecture boundaries](#architecture-boundaries)
+- [Repository documentation](#repository-documentation)
+- [Skills](#skills)
+
+[Project overview](../README.md) · [Documentation index](../docs/README.md)
+
+Directory guides: [skills](skills/README.md).
+
+## Where to read what
+
+Read only what the task needs, and only the sections a row names. Search the roadmap and `docs/design/` for the topic instead of reading them through.
+
+| Task | Read |
+| --- | --- |
+| Start, plan or hand over a change | The `feature` skill, and the [workflow](../docs/workflow.md) section of the step you are at |
+| Build or review a change | The [review checklist](skills/pr-review/checklist.md): mistakes reviews found before |
+| Write C++ or CMake | [Conventions](../docs/conventions.md) |
+| Add tests | [Test kinds](../docs/testing.md#test-kinds) and [rules for tests](../docs/testing.md#rules-for-tests) |
+| Pick a verification level | [Verification levels](../docs/testing.md#verification-levels) (`verify` skill) |
+| Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
+| Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
+| Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [decisions](../docs/decisions/README.md) |
+| Planned work, or record an idea | `grep -n -i '<key word>' docs/roadmap.md`; the whole [roadmap](../docs/roadmap.md) only to choose or order items (`roadmap` skill) |
+
+## Identity and scope
+
+- Kinetra is a C++20 2D engine: a headless simulation library plus an optional SDL2/OpenGL 3.3 runtime and launcher.
+- Kinetra holds reusable core, its tests and development infrastructure. Demo, Dotio, i4sim, the bundled launcher executable and application tests live in Kinetra-Lab, which tracks Kinetra as the submodule `external/Kinetra`.
+- Both build from source on Linux and Windows. CI's reference is Ubuntu 24.04 LTS, plus MSYS2 on Windows with GCC (UCRT64) and Clang (CLANG64).
+
+## Development cycle
+
+Every change follows the [workflow](../docs/workflow.md); the `feature` skill walks through it. The implementing session plans the tests, implements, verifies, reviews its own final diff and fixes what it finds before pushing.
+
+- A change that touches code gets a design document in `docs/design/` ([template](../docs/design/README.md#template)): problem, decisions and test plan, written before the code. A change across Kinetra and Lab gets one, in the repository with most of the change.
+- A **docs-only** change touches only Markdown, `docs/` or `.agents/`. It needs no design document; its pull request description carries the problem and the decisions. Every pull request description carries the verification and the review notes.
+- Read your branch's design document. Read an older one only when a roadmap item, a README, an open point or the user links it: finished designs are history, which the `wiki-history` workflow moves to the repository's wiki after their merge ([tool](../tools/README.md#wiki_historypy)).
+- Settle open, load-bearing decisions with the user before implementing (`grilling` skill when there are several). Record a hard-to-reverse, surprising trade-off as an ADR (`adr` skill).
+- Keep refactoring and behavior changes in separate commits.
+- Keep the [roadmap](../docs/roadmap.md) current (`roadmap` skill): an item moves to *Now* when its branch starts and leaves when it merges; follow-ups and the user's ideas become items.
+
+## Verification by impact
+
+Choose the lowest level that covers the change; commands are in [testing](../docs/testing.md#verification-levels), Lab's table in [Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab).
+
+| Level | When | What to run |
+| --- | --- | --- |
+| Docs | Only Markdown, comments, skills or agent rules | `python3 tools/check_docs.py`; no build |
+| Targeted | Code inside one module; no public header, CMake or dependency change | Incremental build of the affected targets and their CTest entries |
+| Full | A public `include/kinetra/` header, CMake, a dependency, several modules, runtime or launcher behavior, or the last commit of a branch with code | The targeted builds and tests of every changed area, then the pull request's CI on Ubuntu and Windows. Verified only when CI passes |
+
+- Report the exact commands, results and blockers. Never call a check passed that did not run; a failed configure or build means verification is incomplete.
+- Prove each goal with a check as wide as its wording, or narrow the wording. A goal that names a set (every header, every platform, in a window) needs a check over the whole set.
+
+## Git
+
+- A branch is named `<type>/<topic>` with the conventional-commit types (`feat`, `fix`, `refactor`, `test`, `docs`, `build`, `chore`, `perf`), unless the session names one. Never commit or push to `main`.
+- Commit in small logical steps: `type(scope): imperative summary` in English, with an optional body on why. Stage explicit paths, never `git add -A`, and leave unrelated work alone.
+- Push the branch when it is complete and open a pull request against `main`, or against the branch below it in a [stack](../docs/workflow.md#stacked-pull-requests). Prefer stacks: a goal that splits into steps that can each be reviewed gets one pull request per step, merged bottom-up.
+- Never force-push, rebase published history, tag or change remotes. If SSH is unavailable, push once over HTTPS with the GitHub CLI's credentials: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/<owner>/<repo>.git <branch>`.
+- The author reviews its own change ([workflow](../docs/workflow.md#6-review)) and handles review feedback with `pr-feedback`; an independent `pr-review` runs on the user's request.
+- A review fix carries everything that names what it changes: the design document, the live pull request description and, for a change across both repositories, the other repository's copy.
+- **Merge rule.** The author merges once its final review is done, the required checks are green on the current head, GitHub reports no conflict, every review thread is resolved and every prerequisite pull request has merged, plus a review the user asked for. Merge with a merge commit, never a squash: bottom-up for stacks, Kinetra before Lab. The user checks merged work afterwards.
+- **Across Kinetra and Lab.** An engine change used by Lab is committed and pushed in Kinetra first, then the pointer is committed in Lab (`git add external/Kinetra`) at a commit on a pushed Kinetra branch. The Lab pull request links the Kinetra one, which merges first; while that branch moves in review, Lab follows it with pointer commits ([workflow](../docs/workflow.md#changes-across-kinetra-and-lab)).
+- **Pointer-only pull requests.** After the Kinetra merge, a separate Lab pull request moves the pointer to the merge commit on Kinetra `main`: Kinetra's `lab-pointer` workflow opens it and turns on auto-merge ([tool](../tools/README.md#lab_pointersh)). Open one by hand only when the workflow failed, and never push that move onto an open Lab pull request.
+
+*Why:* the author still has the context to fix and test findings; CI checks the complete pushed change; merge commits keep Lab's pointer reachable.
+
+## Engineering rules
+
+Details and examples are in the [conventions](../docs/conventions.md).
+
+- Headers are `.h`, implementations `.cpp`, under the [directory layout](../docs/conventions.md#directory-layout). Leave third-party and generated files unchanged (`src/glad.c`, `include/glad/`, `include/KHR/`).
+- Follow `.clang-format` on the files you change; a repository-wide reformat is its own commit, listed in `.git-blame-ignore-revs`.
+- Code compiles warning-free under `KINETRA_WARNINGS`: fix the cause, do not suppress it.
+- Prefer RAII, const-correctness, explicit ownership, value types and standard C++20; no global mutable state.
+- Simulation results are deterministic for a given seed: inject seeded generators, never `std::rand` or `std::random_device`.
+- Name units and tuning constants (`constexpr`). More than two related boolean flags become an `enum class` state.
+- Keep functions focused: commented sections, more than about 60 lines or boolean flag parameters call for extraction. Add patterns and abstraction only where they remove real duplication or complexity.
+- Validate untrusted input at boundaries with actionable errors; never swallow exceptions.
+- Preserve public contracts, units, timing and application behavior unless the design document changes them. Add a dependency or backend only for a need the design document records.
+
+## Architecture boundaries
+
+- Mechanisms belong in Kinetra, game rules in applications. A mechanism without a game rule that is an engine topic (simulation, view, runtime, launcher) lives in Kinetra even with one user; its tuning values and labels become parameters ([ADR 0019](../docs/decisions/0019-mechanisms-without-game-rules.md)). Command-line numbers, program paths, JSON readers, image writers and test helpers stay in Lab.
+- A mechanism moved in from one application is made general first: unit-bound tolerances become arguments, and its tests run under translation and at another scale. The move may rename or split public API, with Lab and the consumer test following in the same stack.
+- Math, physics, collision, spatial queries, navigation and steering stay headless: no SDL or OpenGL.
+- Engine modules never depend on Lab. External consumers use `include/kinetra/` and the `Kinetra::` targets; no GLAD, OpenGL or SDL types in public interfaces.
+- World generation, AI decisions, combat, difficulty, spawning, bindings and fixed rates are application policy. The launcher menu, session hosting and overlays belong to `Kinetra::Launcher` and the runtime; applications supply content and actions.
+- A target is a useful linking boundary, not one per directory. Record a boundary change in an ADR and update the consumer test.
+
+## Repository documentation
+
+- **Code.** Every public type, function and non-trivial member in a header gets a `///` summary of its contract: purpose, units and coordinate space, ownership and lifetime, preconditions, invariants, invalid input and, where relevant, thread-safety. In `.cpp` files, explain *why* at each algorithm, invariant, workaround and tuning constant. Update comments in the commit that changes the behavior ([guide](../docs/documentation.md#code-comments)).
+- **Modules.** Each module (engine subsystem, application, launcher, test suite) has one README with real content, after the [module template](../docs/documentation.md#module-readme-template), describing the current state. A subdirectory gets a README only when it has something of its own to say.
+- **One place per concept.** Explain it there and link to it. When a change alters a rule, procedure, term or name, find and change every copy in the same commit: `python3 tools/check_copies.py --term '<old wording>' --term '<key word>'` (in Lab `external/Kinetra/tools/check_copies.py`) for Markdown and YAML, then `git grep --recurse-submodules -n -i '<word>'` for each label, key, flag or name that moves, which also finds code and comments. Read every hit.
+- **Media.** A change to what a capture shows refreshes, in the same pull request, the captures that a media guide names for it, and no others: [Kinetra's GIFs](../docs/media/README.md#which-gifs-a-change-makes-stale) and [Lab's captures](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/media/README.md#which-captures-a-change-makes-stale), rendered in Lab.
+- **Wiki.** The repository is the source of all documentation; after each merge to `main` the `wiki-history` workflow publishes every maintained page to the repository's wiki, which is where people read it ([tool](../tools/README.md#wiki_publishpy)). Never edit a published page in the wiki: the next run overwrites it. A new page needs a `# ` title and a path whose page name is free; `check_docs.py` checks both.
+- Diagrams show implemented code and state their takeaway. Pages follow the [page layout](../docs/documentation.md#page-layout), end with **Open points** when gaps exist, and replace outdated text instead of appending to it.
+- Documentation and comments are in English; talk to the user in Dutch.
+
+## Skills
+
+Repository skills live in [.agents/skills/](skills/README.md), next to this guide (`.claude/skills` links there), shared by both repositories; the overview says when to use each. They stay agent-neutral: no model names, and an agent's command only as an example next to the action. A change to a skill updates its `README.md` and the overview in the same commit.

@@ -5,6 +5,7 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 ## Table of contents
 
 - [What goes where](#what-goes-where)
+- [The wiki](#the-wiki)
 - [Module README template](#module-readme-template)
 - [Skill README template](#skill-readme-template)
 - [Roadmap](#roadmap)
@@ -14,7 +15,7 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 - [Style and maintenance](#style-and-maintenance)
 - [Open points](#open-points)
 
-[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../AGENTS.md)
+[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../.agents/README.md)
 
 ## What goes where
 
@@ -30,9 +31,37 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 | What was changed in a branch, and why? | Design document in `docs/design/`; for a docs-only change, its pull request |
 | What still has to be done, and which ideas are waiting? | `docs/roadmap.md` ([format](#roadmap)) |
 | Which skill fits my situation, and what will it do? | The skill's `README.md` ([template](#skill-readme-template)); all skills in the [skills overview](../.agents/skills/README.md) |
-| How do we work? | `AGENTS.md`, [workflow](workflow.md), [conventions](conventions.md), [testing](testing.md) and this page |
+| How do we work? | The [agent guide](../.agents/README.md), [workflow](workflow.md), [conventions](conventions.md), [testing](testing.md) and this page |
+| What must an agent read, and which rules hold? | `.agents/`: the [agent guide](../.agents/README.md) and the skills. The root `AGENTS.md` only points there |
+| Where do I read all of this? | The repository's [wiki](#the-wiki), published from these files |
+
+Every row is a file in the repository, also when people read it in the wiki. The root holds only the project `README.md`, the `AGENTS.md` pointer and the files whose tools look for them there (CMake, clang-format, clang-tidy, clangd, the licence, Git and agent settings).
 
 Modules are engine subsystems (simulation, runtime, launcher), Lab applications (Demo, Dotio, i4sim), the bundled launcher and test suites. A subdirectory such as `include/`, `src/` or `tests/` gets its own README only when it has something to say beyond its parent, for example a non-obvious file layout or a contract of its own. Third-party directories keep a short provenance README.
+
+## The wiki
+
+Each repository's GitHub wiki shows all of its documentation: [Kinetra's](https://github.com/SMB-M87/Kinetra/wiki) and [Kinetra-Lab's](https://github.com/SMB-M87/Kinetra-Lab/wiki). The repository stays the source, so a documentation change is reviewed in a pull request, checked by CI and committed with the code it describes; a wiki is a separate Git repository without either.
+
+```mermaid
+flowchart LR
+    Files["Markdown in the repository"] -->|pull request, check_docs.py| Main["main"]
+    Main -->|wiki-history workflow| Pub["wiki_publish.py: current pages"]
+    Main -->|wiki-history workflow| Hist["wiki_history.py: finished designs, outbox"]
+    Pub --> Wiki["wiki: Home, sidebar, a folder per section"]
+    Hist --> Wiki
+```
+
+*Takeaway:* nothing is written in the wiki by hand; everything there comes from `main`.
+
+| Kind of page | In the repository | In the wiki |
+| --- | --- | --- |
+| Current: guides, module READMEs, decisions, skills, agent guide, roadmap | Where the table above puts it | A copy, rewritten after every merge to `main` ([publisher](../tools/README.md#wiki_publishpy)) |
+| Finished design documents, and `docs/wiki/` pages such as review lessons | Removed after the merge that finishes them | The only copy, in the folders `design/` and `history/` ([mover](../tools/README.md#wiki_historypy)) |
+
+- **Sidebar.** Sections *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Decisions*, *Design documents* and *History* are folded. GitHub's own *Pages* list cannot be hidden; use the sidebar.
+- **Page names** come from the path ([rule](../tools/README.md#wiki_publishpy)). A new page needs a `# ` title, and its path must give a free name; `check_docs.py` fails otherwise.
+- **Links.** Write relative links between files as always: the publisher turns them into links between pages, also into the other repository's wiki. Links to code and images point at `main` on GitHub.
 
 ## Module README template
 

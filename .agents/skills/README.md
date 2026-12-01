@@ -10,7 +10,7 @@ Choose a skill below to see example requests and expected results. Each guide li
 - [How they fit the cycle](#how-they-fit-the-cycle)
 - [Maintenance](#maintenance)
 
-[Agent rules](../../AGENTS.md) · [Project overview](../../README.md) · [Documentation index](../../docs/README.md)
+[Agent rules](../README.md) · [Project overview](../../README.md) · [Documentation index](../../docs/README.md)
 
 ## Skills
 
@@ -53,8 +53,8 @@ flowchart LR
 
 ## Maintenance
 
-- Skills follow the rules in [AGENTS.md](../../AGENTS.md) and link to the docs pages instead of copying them, so a rule changes in one place.
+- Skills follow the rules in the [agent guide](../README.md) and link to the docs pages instead of copying them, so a rule changes in one place.
 - Skill names must not collide with the global skills or with Claude Code built-ins (`code-review`, `simplify`, `init`, …).
 - Skills stay agent-neutral, so Claude Code, Codex and other agents can follow them: they name no model, and a step that uses one agent's command or tool names it as an example next to a description of the action, or gives the equivalent for the others.
-- A skill that reaches outside the repository (push, PR, network) needs an explicit rule in AGENTS.md first.
+- A skill that reaches outside the repository (push, PR, network) needs an explicit rule in the agent guide first.
 - A change that adds or changes a skill updates its `README.md` and the table on this page in the same commit.

@@ -6,8 +6,10 @@ Usage: python3 tools/check_docs.py [repository-root]
 Scans tracked and untracked-but-not-ignored ``*.md`` files (submodule contents are
 not scanned, but links into a checked-out submodule are resolved). Reports links
 whose target file is missing and ``#anchor`` fragments that match no heading,
-using GitHub's heading slug rules. External URLs are not fetched.
-Exit status: 0 when every link resolves, 1 otherwise.
+using GitHub's heading slug rules. External URLs are not fetched. Then runs the check of
+``wiki_publish.py``: no two files may get the same wiki page, and every published file
+needs a ``# `` title.
+Exit status: 0 when every link resolves and the wiki check passes, 1 otherwise.
 """
 
 from __future__ import annotations
@@ -111,11 +113,16 @@ def main(argv: list[str]) -> int:
     ).stdout.strip()
     root = Path(top)
     problems = check(root)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.dont_write_bytecode = True  # no __pycache__ in the checkout
+    import wiki_publish  # a sibling script; imported here so the link check needs no Git history
+
+    problems += wiki_publish.problems(root)
     for problem in problems:
         print(problem)
     count = len(markdown_files(root))
     if problems:
-        print(f"{len(problems)} broken link(s) in {count} Markdown files under {root}")
+        print(f"{len(problems)} problem(s) in {count} Markdown files under {root}")
         return 1
     print(f"All links resolve in {count} Markdown files under {root}")
     return 0

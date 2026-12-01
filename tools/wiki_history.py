@@ -6,10 +6,14 @@ Usage:
   wiki_history.py relink --repo OWNER/NAME --wiki OWNER/NAME=DIR... [--root DIR] [--dry-run]
 
 ``move`` writes every design document in ``docs/design/`` with status implemented or
-abandoned as a page of the repository's wiki clone, adds its index row to the wiki's
-*Design documents* page, removes the file and its row, and then relinks. It also moves
-every ``docs/wiki/<Page>.md``, the outbox for other finished history, to the wiki page
-``<Page>``, replacing a page of that name. ``relink`` only rewrites links: every link to
+abandoned as a page in the folder ``design/`` of the repository's wiki clone, adds its
+index row to the wiki's *Design documents* page, removes the file and its row, and then
+relinks. It also moves every ``docs/wiki/<Page>.md``, the outbox for other finished
+history, to the wiki page ``<Page>`` in the folder ``history/``, replacing a page of that
+name. Before it writes, it moves history pages that still sit at the top of the wiki into
+those folders. GitHub serves a wiki page by its file name in any folder, so links to a
+page never change when it moves. ``wiki_publish.py`` publishes the rest of the
+documentation next to these pages. ``relink`` only rewrites links: every link to
 ``docs/design/<name>.md`` or ``docs/wiki/<Page>.md`` of a repository whose wiki clone has
 that page becomes a link to it, relative (also through a submodule) or as a
 ``github.com/<repo>/blob/<ref>/`` URL. A moved page's other relative links point at the file on GitHub at COMMIT, so they keep working
@@ -35,7 +39,13 @@ DESIGN_DIR = "docs/design"
 OUTBOX_DIR = "docs/wiki"
 INDEX_FILE = f"{DESIGN_DIR}/README.md"
 INDEX_PAGE = "Design-documents"
-HOME_PAGE = "Home"
+# Wiki folders of the history pages; tools/wiki_publish.py lists them in the sidebar.
+DESIGN_FOLDER = "design"
+HISTORY_FOLDER = "history"
+# Wiki pages that GitHub or tools/wiki_publish.py keep at the top of the wiki.
+TOP_PAGES = {"Home", "_Sidebar", "_Footer"}
+# The first line of a page that tools/wiki_publish.py wrote; arrange() leaves those alone.
+PUBLISHED_MARK = "<!-- wiki_publish:"
 FINISHED = {"implemented", "abandoned"}
 NAME = r"\d{4}-\d{2}-\d{2}-[A-Za-z0-9_.-]+?"
 PAGE = r"[A-Za-z0-9][A-Za-z0-9_-]*"
@@ -70,7 +80,7 @@ class Repository:
     moving: set[str] = field(default_factory=set)
 
     def has_page(self, page: str) -> bool:
-        return page in self.moving or (self.wiki is not None and (self.wiki / f"{page}.md").is_file())
+        return page in self.moving or (self.wiki is not None and page_file(self.wiki, page) is not None)
 
     def wiki_url(self, page: str, anchor: str = "") -> str:
         return f"https://github.com/{self.name}/wiki/{page}{anchor}"
@@ -115,6 +125,49 @@ class Context:
         if page and repo.has_page(page):
             return repo.wiki_url(page, anchor)
         return None
+
+
+def wiki_pages(wiki: Path) -> list[Path]:
+    """Every page file of a wiki clone, in any folder."""
+    return sorted(p for p in wiki.rglob("*.md") if ".git" not in p.relative_to(wiki).parts)
+
+
+def page_file(wiki: Path, page: str) -> Path | None:
+    """The file of a wiki page, in whichever folder it is, or None."""
+    return next((p for p in wiki_pages(wiki) if p.stem == page), None)
+
+
+def is_published(path: Path) -> bool:
+    with path.open(encoding="utf-8") as file:
+        return file.readline().startswith(PUBLISHED_MARK)
+
+
+def history_folder(page: str) -> str:
+    return DESIGN_FOLDER if page == INDEX_PAGE or re.fullmatch(NAME, page) else HISTORY_FOLDER
+
+
+def place(wiki: Path, page: str) -> Path:
+    """The file to write a history page to; removes a copy of it in another folder."""
+    target = wiki / history_folder(page) / f"{page}.md"
+    for other in wiki_pages(wiki):
+        if other.stem == page and other != target:
+            other.unlink()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def arrange(wiki: Path, dry_run: bool = False) -> list[str]:
+    """Moves history pages from the top of the wiki into their folders; returns their names."""
+    moved = []
+    for path in sorted(wiki.glob("*.md")):
+        if path.stem in TOP_PAGES or is_published(path):
+            continue
+        moved.append(path.stem)
+        if not dry_run:
+            target = wiki / history_folder(path.stem) / path.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            path.rename(target)
+    return moved
 
 
 def git(root: Path, *args: str) -> str:
@@ -308,8 +361,8 @@ def index_page(repo: str, rows: list[str]) -> str:
     return (
         "# Design documents\n\n"
         f"The finished design documents of {repo}, newest first, moved here from `docs/design/` "
-        "by the `wiki-history` workflow once their status was implemented or abandoned. The current ones "
-        f"are in the repository's [design index](https://github.com/{repo}/blob/main/docs/design/README.md#index).\n\n"
+        "by the `wiki-history` workflow once their status was implemented or abandoned. The current ones, "
+        "the lifecycle and the template are in the [design guide](Design-guide).\n\n"
         "| Date | Document | Status |\n| --- | --- | --- |\n" + "".join(rows)
     )
 
@@ -338,7 +391,7 @@ def merge_index(context: Context, moved: list[str], dry_run: bool) -> None:
             f"| {status.group(1).lower() if status else 'implemented'} |\n"
         )
 
-    page = context.own.wiki / f"{INDEX_PAGE}.md"
+    page = page_file(context.own.wiki, INDEX_PAGE) or context.own.wiki / DESIGN_FOLDER / f"{INDEX_PAGE}.md"
     old_rows = []
     if page.is_file():
         old_rows = [l if l.endswith("\n") else l + "\n" for l in page.read_text(encoding="utf-8").splitlines() if INDEX_ROW.match(l)]
@@ -348,19 +401,14 @@ def merge_index(context: Context, moved: list[str], dry_run: bool) -> None:
     rows.sort(key=lambda row: INDEX_ROW.match(row).group(1), reverse=True)
     if dry_run:
         return
-    page.write_text(index_page(context.own.name, rows), encoding="utf-8")
+    place(context.own.wiki, INDEX_PAGE).write_text(index_page(context.own.name, rows), encoding="utf-8")
     if keep != lines:
         index.write_text("".join(keep), encoding="utf-8")
-    home = context.own.wiki / f"{HOME_PAGE}.md"
-    home_text = home.read_text(encoding="utf-8") if home.is_file() else f"# {context.own.name.split('/')[1]} wiki\n"
-    if f"]({INDEX_PAGE})" not in home_text:
-        home.write_text(
-            home_text.rstrip("\n") + f"\n\n- [Design documents]({INDEX_PAGE}): the finished design documents, newest first.\n",
-            encoding="utf-8",
-        )
 
 
 def move(context: Context, dry_run: bool) -> int:
+    for page in arrange(context.own.wiki, dry_run):
+        print(f"arrange wiki page {page} -> {history_folder(page)}/")
     moved = finished_designs(context.root)
     pages = outbox_pages(context.root)
     sources = {name: f"{DESIGN_DIR}/{name}.md" for name in moved} | {page: f"{OUTBOX_DIR}/{page}.md" for page in pages}
@@ -369,7 +417,7 @@ def move(context: Context, dry_run: bool) -> int:
         print(f"move {source} -> wiki page {name}")
         if not dry_run:
             text = (context.root / source).read_text(encoding="utf-8")
-            (context.own.wiki / f"{name}.md").write_text(as_page(context, source, text), encoding="utf-8")
+            place(context.own.wiki, name).write_text(as_page(context, source, text), encoding="utf-8")
     if moved:
         merge_index(context, moved, dry_run)
     if not dry_run:

@@ -55,13 +55,13 @@ Post the list in Dutch (item, kind, planned action). Wait for the user only when
 - Make one commit per item, or per group of closely related items: `type(scope): address review: <what>`. The cycle rules apply: tests first for behavior changes, refactor separate from behavior.
 - No force-push, amend or rebase of pushed commits. The reviewer must be able to see what changed since their review.
 - Add the round to the description's **Review notes** (item → resolution → commit), and adjust the **Decisions**, in the design document or for a docs-only pull request in the description, if a decision changed.
-- Before the push, bring along everything that names a changed part ([rule](../../../AGENTS.md#git)): search the key words of each changed part in the design document (*Problem*, *Decisions*, *Test plan*), in the live description, and, for a change across Kinetra and Lab, in the other repository's copy of the same job, script, page or claim, in both directions. Change every hit in this push; the description goes with `gh pr edit` in step 5.4.
+- Before the push, bring along everything that names a changed part ([rule](../../README.md#git)): search the key words of each changed part in the design document (*Problem*, *Decisions*, *Test plan*), in the live description, and, for a change across Kinetra and Lab, in the other repository's copy of the same job, script, page or claim, in both directions. Change every hit in this push; the description goes with `gh pr edit` in step 5.4.
 - Add each check an agent review proposes to the [review checklist](../pr-review/checklist.md#adding-a-check), in its own commit: `docs(review): <check>`. The checklist lives in Kinetra: for a Lab-only pull request, add it in a docs-only Kinetra pull request of its own. Skip one the checklist already holds.
 - Verify at the level the new commits require (`verify` skill).
 
 ## 5. Push and reply
 
-1. Push the branch (with the HTTPS fallback from `AGENTS.md` if SSH is unavailable). In a stack, then merge it into each branch above it, bottom-up (`git switch <above> && git merge --no-edit <below>`), resolve conflicts, verify at the level the merge needs, and push each branch. No rebase or force-push.
+1. Push the branch (with the HTTPS fallback from the agent guide's [Git rules](../../README.md#git) if SSH is unavailable). In a stack, then merge it into each branch above it, bottom-up (`git switch <above> && git merge --no-edit <below>`), resolve conflicts, verify at the level the merge needs, and push each branch. No rebase or force-push.
 2. Reply in the thread under each inline comment:
 
    ```sh
@@ -74,7 +74,7 @@ Post the list in Dutch (item, kind, planned action). Wait for the user only when
    - **Answered:** the answer, with a link or reference
    - **Not changed:** the reason, as agreed with the user
 4. Update the pull request description with `gh pr edit` when the summary, verification or merge order changed.
-5. The reviewer resolves its threads. Follow the [merge rule](../../../AGENTS.md#git) and [stack workflow](../../../docs/workflow.md#stacked-pull-requests) for merging and updating dependent branches.
+5. The reviewer resolves its threads. Follow the [merge rule](../../README.md#git) and [stack workflow](../../../docs/workflow.md#stacked-pull-requests) for merging and updating dependent branches.
 
 ## 6. Hand over (in Dutch)
 

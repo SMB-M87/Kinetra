@@ -17,7 +17,7 @@ How code in Kinetra and Kinetra-Lab is written and structured. The rules apply t
 - [CMake](#cmake)
 - [Open points](#open-points)
 
-[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../AGENTS.md)
+[Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../.agents/README.md)
 
 ## Files and formatting
 

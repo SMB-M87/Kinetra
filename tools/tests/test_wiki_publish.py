@@ -1,0 +1,286 @@
+"""Tests of tools/wiki_publish.py on temporary repositories and wiki clones; no network.
+
+Run: python3 -m unittest discover -s tools/tests
+As in test_wiki_history.py, fixture designs are dated 2000 and outbox pages start with
+Fixture-, so a relink of this repository never matches them.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_wiki_history import repository, tree  # noqa: E402  (shared fixtures)
+
+TOOL = Path(__file__).resolve().parents[1] / "wiki_publish.py"
+spec = importlib.util.spec_from_file_location("wiki_publish", TOOL)
+wiki_publish = importlib.util.module_from_spec(spec)
+sys.modules["wiki_publish"] = wiki_publish
+spec.loader.exec_module(wiki_publish)
+MARK = wiki_publish.history.PUBLISHED_MARK
+
+ENGINE = "acme/Engine"
+LAB = "acme/Lab"
+BLOB = f"https://github.com/{ENGINE}/blob/main"
+
+DOCS_INDEX = """# Documentation
+
+Where to read what.
+
+[Architecture](architecture.md#layers) · [Navigation](engine/navigation.md) · [ADR](decisions/0001-first.md)
+[Code](../src/sim/a.cpp#L3) · [Headers](../include/) · [Module](../src/sim/) · [Draft](design/2000-01-03-draft.md)
+[Finished](design/2000-01-01-first.md#why) · [Lab](https://github.com/acme/Lab/blob/main/labs/demo/README.md#run)
+[Rules](../AGENTS.md) · [Skill](../.agents/skills/x/SKILL.md) · [Top](#documentation) · [Web](https://example.com/a.md)
+
+`[span](architecture.md)` stays.
+
+```markdown
+[fenced](architecture.md)
+```
+"""
+
+SKILL = """---
+name: x
+description: "Does x, and nothing else."
+---
+
+# X steps
+
+1. Read [the guide](../../../docs/workflow.md#start).
+"""
+
+
+def engine_files() -> dict[str, str]:
+    return {
+        "README.md": "# Engine\n\n![Shot](docs/media/a.png)\n<img src=\"docs/media/b.gif\" alt=\"b\">\n[Docs](docs/README.md)\n",
+        "AGENTS.md": "# Agents\n\nRead [.agents/README.md](.agents/README.md).\n",
+        "docs/README.md": DOCS_INDEX,
+        "docs/architecture.md": "# Architecture\n\n## Layers\n",
+        "docs/engine/navigation.md": "# Navigation and steering\n",
+        "docs/workflow.md": "# Workflow\n\n## Start\n",
+        "docs/roadmap.md": "# Roadmap\n",
+        "docs/decisions/README.md": "# Decisions\n\n[First](0001-first.md)\n",
+        "docs/decisions/0001-first.md": "# The first decision\n",
+        "docs/design/README.md": "# Design documents\n",
+        "docs/design/2000-01-03-draft.md": "# Draft\n\nStatus: draft\n",
+        "docs/design/2000-01-01-first.md": "# First\n\nStatus: implemented\n",
+        "docs/media/README.md": "# Media\n",
+        "docs/wiki/Fixture-out.md": "# Outbox\n",
+        "src/sim/README.md": "# Simulation\n\n[Back](../../docs/README.md)\n",
+        "src/sim/a.cpp": "int a;\n",
+        "include/glad/README.md": "# glad\n",
+        ".agents/README.md": "# Agent guide\n",
+        ".agents/skills/README.md": "# Skills\n",
+        ".agents/skills/x/README.md": "# x\n",
+        ".agents/skills/x/SKILL.md": SKILL,
+        ".agents/skills/x/checklist.md": "# Checklist\n",
+    }
+
+
+class PageNameTest(unittest.TestCase):
+    def test_names_come_from_the_path(self) -> None:
+        cases = {
+            "README.md": "Project-overview",
+            "docs/README.md": "Home",
+            "docs/architecture.md": "Architecture",
+            "docs/engine/navigation.md": "Engine-navigation",
+            "docs/decisions/0011-weighted.md": "Decisions-0011-weighted",
+            "docs/design/README.md": "Design-guide",
+            "docs/design/2026-11-30-refactor-program.md": "2026-11-30-refactor-program",
+            "src/runtime/README.md": "Runtime",
+            "labs/README.md": "Labs",
+            "labs/i4sim/tests/README.md": "I4sim-tests",
+            "tools/verify/impact.md": "Tools-verify-impact",
+            ".agents/README.md": "Agent-guide",
+            ".agents/skills/feature/README.md": "Skill-feature",
+            ".agents/skills/feature/SKILL.md": "Skill-feature-steps",
+        }
+        for path, name in cases.items():
+            self.assertEqual(wiki_publish.page_name(path), name, path)
+
+    def test_unpublished_files(self) -> None:
+        for path in ("AGENTS.md", "docs/wiki/Fixture-out.md", "include/glad/README.md", "src/a.cpp", ".github/x.md"):
+            self.assertIsNone(wiki_publish.page_name(path), path)
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.scratch = tempfile.TemporaryDirectory()
+        self.base = Path(self.scratch.name)
+        self.wiki = self.base / "engine.wiki"
+        self.wiki.mkdir()
+        # The wiki before its first publication: history next to Home, and an old page.
+        (self.wiki / "Home.md").write_text("Welcome\n")
+        (self.wiki / "2000-01-01-first.md").write_text("# First\n\nMoved.\n")
+        (self.wiki / "Design-documents.md").write_text("# Design documents\n")
+        (self.wiki / "Review-lessons.md").write_text("# Review lessons\n")
+        (self.wiki / "guides").mkdir()
+        (self.wiki / "guides/Old.md").write_text(f"{MARK} docs/old.md -->\n# Old\n")
+
+    def tearDown(self) -> None:
+        self.scratch.cleanup()
+
+    def publish(self, root: Path, repo: str = ENGINE, *extra: str) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = wiki_publish.main(["publish", "--root", str(root), "--repo", repo, "--wiki", str(self.wiki), *extra])
+        self.assertEqual(code, 0)
+        return out.getvalue()
+
+    def engine(self) -> Path:
+        root = repository(self.base / "engine", engine_files())
+        self.publish(root, ENGINE, "--other", LAB)
+        return root
+
+    def test_layout(self) -> None:
+        self.engine()
+        files = sorted(str(p.relative_to(self.wiki)) for p in self.wiki.rglob("*.md") if ".git" not in p.parts)
+        self.assertEqual(
+            files,
+            [
+                "Home.md",
+                "_Sidebar.md",
+                "decisions/Decisions-0001-first.md",
+                "decisions/Decisions.md",
+                "design/2000-01-01-first.md",
+                "design/2000-01-03-draft.md",
+                "design/Design-documents.md",
+                "design/Design-guide.md",
+                "guides/Architecture.md",
+                "guides/Engine-navigation.md",
+                "guides/Media.md",
+                "history/Review-lessons.md",
+                "modules/Sim.md",
+                "overview/Project-overview.md",
+                "overview/Roadmap.md",
+                "skills/Skill-x-checklist.md",
+                "skills/Skill-x-steps.md",
+                "skills/Skill-x.md",
+                "skills/Skills.md",
+                "working/Agent-guide.md",
+                "working/Workflow.md",
+            ],
+        )
+        # The moved design stays the history page; the repository's copy is not published.
+        self.assertEqual((self.wiki / "design/2000-01-01-first.md").read_text(), "# First\n\nMoved.\n")
+
+    def test_home_links(self) -> None:
+        self.engine()
+        lines = (self.wiki / "Home.md").read_text().splitlines()
+        self.assertEqual(lines[0], f"{MARK} docs/README.md -->")
+        self.assertEqual(lines[1], "# Documentation")
+        self.assertEqual(
+            lines[3],
+            f"*Published from [`docs/README.md`]({BLOB}/docs/README.md). "
+            "Edit it there: this page is rewritten after every merge to `main`.*",
+        )
+        self.assertEqual(
+            lines[5:],
+            [
+                "Where to read what.",
+                "",
+                "[Architecture](Architecture#layers) · [Navigation](Engine-navigation) · [ADR](Decisions-0001-first)",
+                f"[Code]({BLOB}/src/sim/a.cpp#L3) · [Headers](https://github.com/{ENGINE}/tree/main/include) · "
+                "[Module](Sim) · [Draft](2000-01-03-draft)",
+                f"[Finished](2000-01-01-first#why) · [Lab](https://github.com/{LAB}/wiki/Demo#run)",
+                f"[Rules]({BLOB}/AGENTS.md) · [Skill](Skill-x-steps) · [Top](#documentation) · [Web](https://example.com/a.md)",
+                "",
+                "`[span](architecture.md)` stays.",
+                "",
+                "```markdown",
+                "[fenced](architecture.md)",
+                "```",
+            ],
+        )
+
+    def test_images_and_front_matter(self) -> None:
+        self.engine()
+        overview = (self.wiki / "overview/Project-overview.md").read_text()
+        raw = f"https://github.com/{ENGINE}/raw/main/docs/media"
+        self.assertIn(f"![Shot]({raw}/a.png)\n<img src=\"{raw}/b.gif\" alt=\"b\">\n[Docs](Home)\n", overview)
+        steps = (self.wiki / "skills/Skill-x-steps.md").read_text().splitlines()
+        self.assertEqual(steps[1], "# X steps")
+        self.assertEqual(steps[5], "> Does x, and nothing else.")
+        self.assertEqual(steps[-1], "1. Read [the guide](Workflow#start).")
+
+    def test_sidebar(self) -> None:
+        self.engine()
+        sidebar = (self.wiki / "_Sidebar.md").read_text()
+        self.assertIn("<details open>\n<summary><b>Overview</b> (2)</summary>\n\n- [Engine](Project-overview)\n- [Roadmap](Roadmap)\n", sidebar)
+        self.assertIn("<details>\n<summary><b>Decisions</b> (2)</summary>\n\n- [Decisions](Decisions)\n- [0001: The first decision](Decisions-0001-first)\n", sidebar)
+        self.assertIn("- [x](Skill-x) · [steps](Skill-x-steps) · [checklist](Skill-x-checklist)\n", sidebar)
+        self.assertIn(
+            "- [Lifecycle and template](Design-guide)\n- [Index of finished documents](Design-documents)\n"
+            "- 2000-01-03 [Draft](2000-01-03-draft) *(current)*\n- 2000-01-01 [First](2000-01-01-first)\n",
+            sidebar,
+        )
+        self.assertIn("<summary><b>History</b> (1)</summary>\n\n- [Review lessons](Review-lessons)\n", sidebar)
+        self.assertNotIn("Home)\n-", sidebar)
+
+    def test_second_run_changes_nothing(self) -> None:
+        root = self.engine()
+        before = tree(self.wiki)
+        self.assertIn("0 pages written and 0 removed", self.publish(root, ENGINE, "--other", LAB))
+        self.assertEqual(tree(self.wiki), before)
+
+    def test_removed_source_removes_its_page(self) -> None:
+        root = self.engine()
+        (root / "docs/architecture.md").unlink()
+        (root / "docs/README.md").write_text("# Documentation\n")
+        wiki_publish.history.git(root, "add", "-A")
+        self.publish(root)
+        self.assertFalse((self.wiki / "guides/Architecture.md").exists())
+        self.assertTrue((self.wiki / "history/Review-lessons.md").exists())
+
+    def test_dry_run_writes_nothing(self) -> None:
+        root = repository(self.base / "engine", engine_files())
+        before = tree(self.wiki)
+        self.publish(root, ENGINE, "--dry-run")
+        self.assertEqual(tree(self.wiki), before)
+
+    def test_links_through_a_submodule(self) -> None:
+        root = repository(
+            self.base / "lab",
+            {
+                "docs/README.md": "# Lab docs\n\n[Nav](../external/Engine/docs/engine/navigation.md#x) · "
+                "[Code](../external/Engine/src/sim/a.cpp) · [Sim](../external/Engine/src/sim/) · "
+                "[Rules](https://github.com/acme/Engine/blob/main/.agents/README.md#git)\n",
+            },
+            submodule=("external/Engine", "https://github.com/acme/Engine.git", "c" * 40),
+        )
+        self.publish(root, LAB)
+        wiki = f"https://github.com/{ENGINE}/wiki"
+        self.assertEqual(
+            (self.wiki / "Home.md").read_text().splitlines()[-1],
+            f"[Nav]({wiki}/Engine-navigation#x) · [Code]({BLOB}/src/sim/a.cpp) · [Sim]({wiki}/Sim) · "
+            f"[Rules]({wiki}/Agent-guide#git)",
+        )
+
+
+class CheckTest(unittest.TestCase):
+    def test_clashing_names_and_missing_titles(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = repository(
+                Path(scratch) / "repo",
+                {"docs/sim.md": "# Sim\n", "src/sim/README.md": "No title.\n", "docs/_x.md": "# X\n"},
+            )
+            self.assertEqual(
+                wiki_publish.problems(root),
+                [
+                    "docs/_x.md: wiki page _x is reserved",
+                    "src/sim/README.md: wiki page Sim is also docs/sim.md; rename one",
+                    "src/sim/README.md: no '# ' title for its wiki page",
+                ],
+            )
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(wiki_publish.main(["check", "--root", str(root)]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
