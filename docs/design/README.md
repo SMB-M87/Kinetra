@@ -60,3 +60,4 @@ Gaps and follow-ups the change leaves; unrelated bugs found on the way.
 
 | Date | Document | Status |
 | --- | --- | --- |
+| 2026-12-01 | [All documentation in the wiki, the repository as its source](2026-12-01-docs-in-the-wiki.md): every guide, module README, ADR, skill and the roadmap published to the wiki with a folded sidebar; agent rules into `.agents/`; Lab's `build.sh` and media tidied | accepted |
