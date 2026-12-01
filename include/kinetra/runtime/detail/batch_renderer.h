@@ -41,8 +41,9 @@ class BatchRenderer {
     /// `pixels` are the image's premultiplied bytes, uploaded only when `image` is not the
     /// image of the last upload, which is not kept alive. The image shader is compiled on
     /// the first call. Throws std::invalid_argument for dimensions above the context's
-    /// texture limit and std::runtime_error when the shader or the upload fails or an OpenGL
-    /// error was pending; the texture of the last upload stays usable then.
+    /// texture limit, and std::runtime_error when the shader or the upload fails or an OpenGL
+    /// error was pending before the upload; that pending error and the size limit leave the
+    /// last upload usable.
     void image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
                Vec2 first, Vec2 last);
 
