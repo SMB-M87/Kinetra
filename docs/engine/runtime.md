@@ -56,27 +56,30 @@ Application renderers cull scene content before submitting primitives. `polygon`
 
 ## Scripted input
 
-[`kinetra/view/synthetic_input.h`](../../include/kinetra/view/synthetic_input.h) is an input device without a window, for a test or a capture tool that drives a menu, an overlay or a session. `SyntheticInput` keeps which keys and buttons are down and where the pointer is. Between two frames the caller changes that, and `frame()` returns the frame's `Input` as `poll()` fills it for the same events:
+[`kinetra/view/synthetic_input.h`](../../include/kinetra/view/synthetic_input.h) is an input device without a window, for a test or a capture tool that drives a menu, an overlay or a session. `SyntheticInput` keeps which keys and buttons are down and where the pointer is. Between two frames the caller changes that, and `next_frame()` returns the frame's `Input` as `poll()` fills it for the same events:
 
-| Call | The next `frame()` | Later frames |
+| Call | The next `next_frame()` | Later frames |
 | --- | --- | --- |
-| `press(key)`, `press(MouseButton)` | Pressed or clicked, and held | Held, until `release`; no edge again |
-| `tap(key)`, `click(button = left)` | Pressed or clicked, not held: down and up within the frame | Nothing |
+| `press(key)`, `press_button(button)` | Pressed or clicked, and held | Held, until `release(key)` or `release_button(button)` |
+| `tap(key)`, `click(button = MouseButton::left)` | Pressed or clicked, not held: down and up within the frame | Nothing |
 | `move_to(position)` | The pointer there, in logical window pixels | The pointer stays |
 | `scroll(notches)` | The sum of the calls since the previous frame | Zero |
 | `type(text)` | The text since the previous frame, in order; it sets no key | Empty |
 | `lose_focus()` | `focus_lost`, with every key and button released | Not set; nothing held |
 
-An event is in exactly one frame and a state stays until it is changed, so one device used for a whole test cannot report an edge twice or keep a key held that was never pressed. A key or button that is already down gives no new edge, as key repeat gives none in `poll()`. The calls chain, and a temporary device gives a single frame: `SyntheticInput{}.move_to(point).click().frame()`.
+- **Events and state.** An event is in exactly one frame and a state stays until it is changed, so one device used for a whole test cannot report an edge twice or keep a key held that was never pressed.
+- **Only what a keyboard and a mouse can do.** A key or button that is down cannot go down again, and one that is up cannot go up: `press`, `tap`, `press_button` and `click` on something that is down, and `release` and `release_button` on something that is up, throw `std::logic_error` and change nothing. `lose_focus()` releases everything, so a release after it throws too. A forgotten release, or a release of the wrong key, fails where it is written.
+- **One device per sequence.** A new device knows nothing of the frame before it, so a test or a tool keeps one device for the frames that belong together; a test harness holds it as a member.
+- **The same as the window.** `kinetra_engine_graphics` sends one script of keys, both buttons, the wheel, text and a lost focus to the window as SDL events and to a device as calls, and compares the two `Input`s of every frame. The pointer position is outside that comparison: the window reads it from the mouse, which an event cannot place.
 
 ```cpp
 kinetra::SyntheticInput keys;
-overlay.update(keys.press(Key::control).frame(), camera);   // pressed and held
-overlay.update(keys.frame(), camera);                       // held, no edge
-overlay.update(keys.release(Key::control).frame(), camera); // released: the panel opens
+overlay.update(keys.press(Key::control).next_frame(), camera);   // pressed and held
+overlay.update(keys.next_frame(), camera);                       // held, no edge
+overlay.update(keys.release(Key::control).next_frame(), camera); // released: the panel opens
 ```
 
-Kinetra's own tests take every key, click, wheel step and typed text from the device ([rules for tests](../testing.md#rules-for-tests)); `kinetra_synthetic_input` ([synthetic_input_tests.cpp](../../tests/synthetic_input_tests.cpp)) covers the device itself. What the runtime turns SDL's events into stays covered by the runtime tests.
+No test in Kinetra makes or fills an `Input` itself ([rules for tests](../testing.md#rules-for-tests)); [`check_test_input.py`](../../tools/README.md#check_test_inputpy) checks that in CI. `kinetra_synthetic_input` ([synthetic_input_tests.cpp](../../tests/synthetic_input_tests.cpp)) covers the device itself.
 
 ## Sessions and timing
 
@@ -119,7 +122,7 @@ Applications and the bundled launcher executable are built in [Kinetra-Lab](http
 
 ## Verification and limits
 
-[Runtime tests](../../tests/runtime_tests.cpp) cover window lifecycle, partial cleanup, resize, pixel output and frame read-back, camera transforms, focus, held/pressed input and quit. [External consumer fixture](../../tests/consumer/CMakeLists.txt) compile public simulation/runtime interfaces without any Lab source.
+[Runtime tests](../../tests/runtime_tests.cpp) cover window lifecycle, partial cleanup, resize, pixel output and frame read-back, camera transforms, focus, held/pressed input, the [scripted device](#scripted-input) against the window, and quit. [External consumer fixture](../../tests/consumer/CMakeLists.txt) compile public simulation/runtime interfaces without any Lab source.
 
 Runtime uses one context and renders on the main thread. Its textured drawing takes caller-supplied RGBA images, and applications own the poses they interpolate. See [development](../development.md) for the software Mesa checks and desktop commands.
 

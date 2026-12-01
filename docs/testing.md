@@ -49,8 +49,8 @@ The bottom of the pyramid runs on every build and catches most regressions. Each
 - Never delete or weaken a test to make a change pass. If a test pins behavior that is intentionally changing, update it in the same commit and explain why in the pull request.
 - Characterization first: before refactoring code without tests, pin its current behavior.
 - Test code follows the same conventions and warning rules as production code.
-- A test that sends keys, clicks, the wheel or typed text gets each frame's `Input` from a [`SyntheticInput`](engine/runtime.md#scripted-input), and does not assign `pressed`, `clicked`, `wheel` or `text` itself.
-  *Why:* an `Input` filled by hand and passed to two frames reports its edge twice, and one with a key held but never pressed is a frame no keyboard sends; 53 such edges stood in Kinetra's tests before #124.
+- No test makes or fills a `kinetra::Input` itself: every frame's `Input`, also one that only places the pointer or holds nothing, comes from a [`SyntheticInput`](engine/runtime.md#scripted-input), and the frames that belong together come from one device. [`check_test_input.py`](../tools/README.md#check_test_inputpy) fails CI on an assigned field or a constructed `Input` under `tests/`.
+  *Why:* an `Input` filled by hand and passed to two frames reports its edge twice, and one with a key held but never pressed is a frame no keyboard sends; Kinetra's tests had both before #124.
 
 ## Writing a doctest suite
 
@@ -161,6 +161,7 @@ Lab keeps its own mapping in its [agent guide](https://github.com/SMB-M87/Kinetr
 | --- | --- | --- |
 | `clang-format --dry-run --Werror` on first-party sources | `linux` | A file is not formatted |
 | `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken |
+| `python3 tools/check_test_input.py` | `linux` | A test under `tests/` assigns a field of an `Input` or constructs one, instead of taking it from a `SyntheticInput` |
 | `python3 tools/make_icon.py --check` | `linux` | An icon file does not match its generator |
 | `python3 -B -m unittest discover -s tools/tests` | `linux` | A test of the Python tools fails, such as [wiki_history.py](../tools/README.md#wiki_historypy)'s |
 | `cmake --workflow --preset headless` | `linux` | The simulation library or its tests need SDL2/OpenGL, or a headless test fails |
