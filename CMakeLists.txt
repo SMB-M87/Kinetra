@@ -50,6 +50,7 @@ if(KINETRA_BUILD_RUNTIME)
     add_library(kinetra_runtime
         src/runtime/error_view.cpp
         src/runtime/frame_pacer.cpp
+        src/runtime/frame_reader.cpp
         src/runtime/inspector_view.cpp
         src/runtime/runtime.cpp
         src/runtime/session.cpp
