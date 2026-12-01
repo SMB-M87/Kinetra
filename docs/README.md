@@ -49,7 +49,7 @@ The detailed behavior of each subsystem: units, limits, edge cases and the reaso
 | What is being changed now, and why? | The *Now* section of the [roadmap](roadmap.md), and the design document its item links; the [design index](design/README.md) is for a search by topic |
 | What is planned next, and which ideas are waiting? | [Roadmap](roadmap.md) |
 | What rules must agents follow? | [AGENTS](../AGENTS.md) and [agent skills](../.agents/skills/README.md) |
-| Which mistakes did reviews find before? | [Review lessons](review-lessons.md) |
+| Which mistakes did reviews find before? | The [review checklist](../.agents/skills/pr-review/checklist.md); its history in the [review lessons](review-lessons.md) |
 | Which skill fits my situation, and what will it do? | [Skills overview](../.agents/skills/README.md) and each skill's README ([template](documentation.md#skill-readme-template)) |
 | Which development scripts exist? | [Tools](../tools/README.md) |
 

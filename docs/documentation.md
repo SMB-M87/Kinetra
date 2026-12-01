@@ -130,17 +130,17 @@ A roadmap and a design document divide the work by time. The roadmap holds what 
 
 ### Item format
 
-One list item per piece of work, so the page stays easy to scan and reorder:
+One list item of at most three lines per piece of work, so the page stays easy to scan and reorder:
 
 ```markdown
 - **<Short title>** · <area> · added YYYY-MM-DD
-  <What and why, in one to three sentences.>
-  Next step: <the first concrete action>. Depends on: <items or nothing>.
-  Where: <design document, branch, pull request or source of the idea>.
+  <What and why, in one or two sentences.>
+  Next step: <the first concrete action>. Depends on: <items or nothing>. Where: <link>.
 ```
 
 - *Area* names the module or theme (`i4sim`, `runtime`, `build`, `docs`, `3D`, …); for cross-repository work, also the other repository.
-- Leave out lines that have nothing to say. An idea may be only a title and a sentence.
+- *Where* links the design document, branch, pull request or source of the idea. Detail (findings, measurements, lists of parts) lives there, not in the item.
+- Leave out what has nothing to say. An idea may be only a title and a sentence.
 - Within a section, order by priority: the first item is picked up first.
 - Open points of a page stay on that page. They become roadmap items only when someone intends to act on them; the item then links the open point.
 

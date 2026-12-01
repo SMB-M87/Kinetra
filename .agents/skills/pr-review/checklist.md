@@ -1,0 +1,109 @@
+# Review checklist
+
+Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happen again, as checks. The author runs through them before pushing (`feature` skill) and the reviewer before concluding (`pr-review`, step 5). One line per check: what to do, then the mistake it prevents. The history of each check, with dates and pull requests, is in the review lessons of each repository (`docs/review-lessons.md`), which move to its wiki.
+
+## Table of contents
+
+- [Adding a check](#adding-a-check)
+- [Rules, docs and links](#rules-docs-and-links)
+- [Verification and plans](#verification-and-plans)
+- [CI and scripts](#ci-and-scripts)
+- [Kinetra and Lab](#kinetra-and-lab)
+- [Code and tests](#code-and-tests)
+- [Applications](#applications)
+- [Media and captures](#media-and-captures)
+
+[Skill](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md) · [Agent rules](../../../AGENTS.md)
+
+## Adding a check
+
+- A check is a pattern, a kind of mistake that can recur; a one-off slip is none. The reviewer proposes it, the author adds it (`pr-feedback`): one line, under its topic, in a commit `docs(review): <check>` in the Kinetra pull request of the change, or for a Lab-only change in a docs-only Kinetra pull request of its own.
+- A check that keeps coming back is proposed to the user as a rule; once agreed, it moves to `AGENTS.md` or the page it belongs to and leaves this list.
+- Replace a check that turns out wrong; do not add a correction below it.
+
+## Rules, docs and links
+
+- **Add an exception to a defined term the same way on every page**: a narrower definition on some pages gives two answers.
+- **When a change removes a gate, recheck every exemption the gate made safe.**
+- **When a set gains a member (an enum value, a request, a menu row), search for each existing member as a term**, not only for the old list: pages name members one at a time.
+- **When a rule changes which files a pull request carries, recheck every procedure and CI decision that sorts pull requests by their files.**
+- **Scope a new ban to the case it targets, and check it against every procedure that still performs that action.**
+- **Put an exemption in every skill a calling skill hands work to**, not only in the caller.
+- **State another repository's procedure by linking to it**, not by restating its conditions, which drift.
+- **Before citing an older design document's decision, check that the code still follows it**: designs are history.
+- **On a stacked branch, link only to files that exist on that branch**: each step runs the docs check on its own tree.
+- **After editing a pull request description, check its links on the rendered page** (`body_html`), not in the text you sent.
+- **When code moves to another file, move its suites to that file's row** in *Choosing targeted tests* and Lab's impact table.
+- **When a measurement changes, search for its old figures as terms** (`0.64 s`, `64%`), not only for the words around them.
+- **When a commit adds or removes test cases, update the case count and description in the module README's test table.**
+- **When a decision session closes a roadmap item, carry every question it listed into a decision or a remaining item.**
+- **Take an item out of *Now* when its branch merges**, also when the branch was one step of a larger goal: give the rest its own item.
+
+## Verification and plans
+
+- **Record every result that verification promises for later before the review starts**, or list it under *Open points*.
+- **When a test plan row checks a CI outcome that a green check does not show, record the run and what its log showed.**
+- **Measure Git history from GitHub or a full clone**, never from a cloud session's shallow checkout.
+- **When a permission list is meant to unblock a procedure, list every tool call of that procedure, in each session that runs it.**
+
+## CI and scripts
+
+- **Never write a host name, URL or version into configuration from memory**: check it with a request first, or prefer a source that names no host.
+- **Make a job that claims to test a distribution's packages use them**: runner images put newer tools first on the path; print each tool's path and version.
+- **Gate an aggregating required job with `always()` and test the result of every job it needs**: a skipped required job counts as passed.
+- **Under `shell: bash`, never pipe into `head`**: `pipefail` turns the writer's SIGPIPE into a random failure; use `sed -n 1p`.
+- **Make a CI skip decision fail closed**: skip only on an explicit "nothing left" (`grep` status 1), never on any non-zero status.
+- **Do not let a pull request's own copy of a skip filter decide its own CI**: take the trusted copy from the base branch's tip, not the merge base.
+- **A path filter that lets CI skip work lists both sides of a rename** (`git diff --no-renames`), with a rename case in its tests.
+- **A check that runs only on a skip path still fails a required status.**
+- **Make a smoke run fail when the program falls back** instead of doing what its arguments ask; check the outcome it is named for.
+- **When a script reuses an option from CI, check that CI's conditions also hold where the script runs.**
+- **When a CI comment is copied between the repositories, check what it claims against the other repository's jobs.**
+- **When a change says where a CI step runs, search for the step's command and name**, not only the words pages use for it.
+
+## Kinetra and Lab
+
+- **When Lab `main` moves the pointer while a Lab pull request records its own, merge Kinetra `main` into the Kinetra branch, follow it, and merge Lab `main` before review.**
+- **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again what CI does not run.**
+- **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
+
+## Code and tests
+
+- **Run every check that can throw before the first change of a function that promises to throw before changing anything.**
+- **Derive a remedy from the detector's output**, or carry every condition that ends that output into the remedy's contract.
+- **When a fix resets one piece of state a call depends on, reset its whole group** (all pack parameters, not one).
+- **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
+- **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**
+- **Count the total cells visited when a query repeats along a route**: a sweep per waypoint can turn cubic.
+- **When a change adds a second path (a storage, a fast path), check which path each existing test now takes, and keep a test on the old one.**
+- **When a policy gates a transition, gate every code path that performs it**: search every caller that sets the goal.
+- **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
+- **When a pool reuses slots, end the slot's coordination state on refill, keyed by the occupant's generation.**
+- **In seeded logic, draw only through Kinetra's `random.h` or raw generator bits**, never `std::shuffle`, `std::sample` or a standard distribution: they differ between standard libraries.
+- **Record a characterization constant only from results that round alike on every toolchain** (no C library `sinf`, `cosf`, `expf`), or name the toolchains it holds on.
+- **State the floating-point flags a determinism helper needs, and check the generated code under them.**
+- **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
+- **Test extracted geometry under translation and another scale of world units.**
+- **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
+- **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
+- **After a layout change, assert the content whose position must change**, not a control that responds anyway.
+- **Sample the transition between opaque and transparent texels when testing filtered images.**
+- **When a drawing case checks that a color is absent at a point, first require that point in view and clear of every overlay.**
+- **Change the direction of a repeated-motion fixture before it settles into its pattern.**
+- **When an overlay takes the pointer from a widget below, hide it only from that widget's hit tests and highlights**, and keep movement and hover on the real pointer.
+
+## Applications
+
+- **When one rule applies in several applications, give each application its own test for each goal**: they reach it by different code paths.
+- **When a new panel takes the pointer over a screen, list the controls it covers at 1280 × 800 and 1280 × 720 in the decision.**
+- **Recheck how an existing coordinator restores a new temporary route**, including shortcuts and reservations.
+- **Test a temporary departure while its product is still in a producer queue**, including the queue's order.
+- **Turn a test scene that shows a new i4sim policy at work into a showcase scene in the same pull request.**
+- **Test a UI identifier by passing it as command-line input** to the real executable.
+- **Check seeded per-tick diagnostics across frame batching**, and document whether they compare across it.
+
+## Media and captures
+
+- **After merging `main` into a pull request that commits captures, render them again when the merge moved the pointer past engine or runtime sources.**
+- **When a change moves an action out of a menu, or flips a default a script toggles, run every clip and screenshot script that clicks it to its end.**
+- **Rebuild after changing an embedded image before capturing scenes that show it.**

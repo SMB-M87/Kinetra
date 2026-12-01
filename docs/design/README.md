@@ -1,6 +1,6 @@
 # Design documents
 
-Every branch has a design document, written before the code, except a docs-only one; a change across Kinetra and Lab has one, in the repository that holds most of it ([rule](../../AGENTS.md#development-cycle)). It records the problem, the decisions taken with the user, the test plan, the review outcome and the text for the pull request. Design documents are kept after merging: together they are the change history *with reasons*. They are looked up, not read at the start of a task: the index below is for a search by topic.
+Every branch has a design document, written before the code, except a docs-only one; a change across Kinetra and Lab has one, in the repository that holds most of it ([rule](../../AGENTS.md#development-cycle)). It records the problem, the decisions taken with the user and the test plan; the verification, the review and the rest of the pull request's text live in the pull request description. Design documents are the change history *with reasons*. They are looked up, not read at the start of a task: the index below is for a search by topic.
 
 ## Table of contents
 
@@ -28,48 +28,30 @@ stateDiagram-v2
 
 ## Template
 
+Three sections and the open points; a typo fix needs a few lines, a subsystem change a page. A design document has no table of contents: its sections are the outline.
+
 ```markdown
 # <Title>
 
-Status: draft | accepted | implemented | abandoned · Branch: `<type>/<topic>` · Related: <links>
+Status: draft | accepted | implemented | abandoned · Branch: `<branch>` · Related: <roadmap item, ADR, the other repository's pull request>
 
 <One paragraph: what changes and why now.>
 
-## Table of contents
-<local heading links>
-
-[Directory guide](README.md) · [Project overview](../../README.md) · [Documentation index](../README.md)
+[Directory guide](README.md) · [Documentation index](../README.md)
 
 ## Problem
-What is wrong or missing, with evidence (paths, measurements).
-
-## Goals and non-goals
-What this change achieves; what it deliberately leaves alone.
+What is wrong or missing, with evidence (`path:line`, measurements). Then the goals, which the test plan proves, and the non-goals.
 
 ## Decisions
 | Decision | Choice | Why |
-Including the decisions settled with the user.
-
-## Design
-How it will work. A diagram if structure or interaction changes.
-
-## Affected areas
-Files, targets, public API, docs.
+The decisions settled with the user, then the design: how it works, with a diagram when structure or interaction changes. For a stack, the steps with their branches.
 
 ## Test plan
-Which behavior is proven by which test; the verification level.
-
-## Review
-Findings and how they were resolved.
-
-## Verification
-Commands and results by affected scenario, including the failure and passing result for new critical cases and any contract-branch mutations.
-
-## Pull request
-Title and description used for `gh pr create`: Summary, Changes, Design,
-Verification, Review notes, Dependencies and merge order, Follow-up.
+| Goal or scenario | Check | Level |
+Each goal and affected scenario, and the existing or new check that proves it. Mark the new critical cases; their failing and passing results go in the pull request's *Verification*.
 
 ## Open points
+Gaps and follow-ups the change leaves; unrelated bugs found on the way.
 ```
 
 ## Index

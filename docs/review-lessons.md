@@ -1,30 +1,15 @@
 # Review lessons
 
-Mistakes that reviews and CI found in Kinetra work and that can happen again, each with the reason and what to do instead. Agents read this page before they build a change (`feature` skill) and before they review one (`pr-review` skill), so they do not repeat each other's mistakes. Kinetra-Lab keeps its own page for Lab-specific lessons and reads this one too.
+The history of the [review checklist](../.agents/skills/pr-review/checklist.md): each lesson with the date and the pull request that found it, as of 2026-12-01. Agents read the checklist, not this page; this page moves to the repository's wiki and gets no new lessons.
 
 ## Table of contents
 
-- [Format](#format)
 - [Docs and links](#docs-and-links)
 - [CI and tooling](#ci-and-tooling)
 - [Git and stacks](#git-and-stacks)
 - [Code](#code)
 
 [Documentation index](README.md) · [Agent rules](../AGENTS.md) · [Workflow](workflow.md)
-
-## Format
-
-One list item per lesson, under the topic it belongs to:
-
-```markdown
-- **<What to do, as an imperative>** · added YYYY-MM-DD · source: <pull request>
-  <Why: the mistake it prevents, in one or two sentences.>
-```
-
-- A lesson is a pattern: a kind of mistake that can recur. A one-off slip is not a lesson.
-- The author adds it in a commit on the pull request where it was found (`docs(lessons): <lesson>`), so the lesson merges with the fix.
-- A lesson that keeps coming back is proposed to the user as a rule. Once the user agrees, it moves to [AGENTS.md](../AGENTS.md) or to the rule page it belongs to, such as the [conventions](conventions.md) or the [rules for tests](testing.md#rules-for-tests), and leaves this page.
-- Replace a lesson that turns out wrong instead of adding a correction below it.
 
 ## Docs and links
 

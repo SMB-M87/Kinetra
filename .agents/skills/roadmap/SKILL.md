@@ -46,6 +46,7 @@ On the branch that finishes an item, in the same commit as the design document's
 ## Rules
 
 - Never delete an idea of the user without asking; move it to **Later** or ask whether it is dropped.
+- An item has at most three lines ([format](../../../docs/documentation.md#item-format)); findings, measurements and lists of parts go in the design document or source it links.
 - Replace outdated item text; do not append "update:" lines.
 - Edit the roadmap on a branch, like every other file, and run the docs check after editing.
 - Within each section the order is the priority. Reorder only on the user's word, or note your proposal in the hand-over.
