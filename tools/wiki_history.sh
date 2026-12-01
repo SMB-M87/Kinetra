@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Moves this repository's finished design documents, and the pages in its docs/wiki/
-# outbox, to its GitHub wiki: runs tools/wiki_history.py move, pushes the wiki, then opens a
-# pull request from chore/wiki-history that removes them and relinks, and turns on auto-merge, so GitHub
-# merges it once CI passes. .github/workflows/wiki-history.yml runs it in Kinetra and in
-# Kinetra-Lab after each push to main, hourly and by hand.
+# Keeps this repository's GitHub wiki current. It moves the finished design documents and
+# the pages in the docs/wiki/ outbox to the wiki (tools/wiki_history.py move), publishes
+# the rest of the documentation there (tools/wiki_publish.py publish) and pushes the wiki.
+# Then it opens a pull request from chore/wiki-history that removes the moved files and
+# relinks, and turns on auto-merge, so GitHub merges it once CI passes.
+# .github/workflows/wiki-history.yml runs it in Kinetra and in Kinetra-Lab after each push
+# to main, hourly and by hand.
 #
-# Usage: wiki_history.sh [--dry-run]   (from the repository root, at the commit to move from)
-#   --dry-run  clone both wikis, say what would move, write and push nothing.
+# Usage: wiki_history.sh [--dry-run]   (from the repository root, at the commit to publish)
+#   --dry-run  clone both wikis, say what would move and be published, write and push nothing.
 # Environment:
 #   REPO        OWNER/NAME of this repository (the workflow's github.repository).
 #   OTHER_REPO  OWNER/NAME of the other repository, whose wiki is read for its links.
@@ -19,9 +21,9 @@
 #
 # The wiki is pushed before the pull request opens, so a link it adds always has its page.
 # While its own pull request or Lab's pointer pull request (chore/kinetra-pointer, opened by
-# tools/lab_pointer.sh, which relinks the same files) is open, it writes nothing: that one
-# merges first, and a later run moves what was finished since. Every failure stops it with a
-# non-zero status.
+# tools/lab_pointer.sh, which relinks the same files) is open, it moves nothing: that one
+# merges first, and a later run moves what was finished since. It still publishes. Every
+# failure stops it with a non-zero status.
 set -euo pipefail
 
 repo=${REPO:?REPO is OWNER/NAME of this repository}
@@ -42,13 +44,14 @@ note() {
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then echo "$*" >> "$GITHUB_STEP_SUMMARY"; fi
 }
 
+move=true
 if [[ $dry_run != true ]]; then
     : "${WIKI_TOKEN:?WIKI_TOKEN is needed to push the wiki and open the pull request}"
     for head in "$branch" chore/kinetra-pointer; do
         open=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$head" --jq '.[0].number // empty')
-        if [[ -n $open ]]; then
+        if [[ -n $open && $move == true ]]; then
             note "Waiting: $repo#$open ($head) merges first; a later run moves what was finished since."
-            exit 0
+            move=false
         fi
     done
 fi
@@ -63,18 +66,22 @@ git clone -q "$server/$other.wiki.git" "$work/other-wiki"
 sha=$(git rev-parse HEAD)
 flags=()
 [[ $dry_run == true ]] && flags=(--dry-run)
-python3 "$tool" move --repo "$repo" --sha "$sha" \
-    --wiki "$repo=$work/wiki" --wiki "$other=$work/other-wiki" "${flags[@]}" | tee "$work/moved"
+: > "$work/moved"
+if [[ $move == true ]]; then
+    python3 "$tool" move --repo "$repo" --sha "$sha" \
+        --wiki "$repo=$work/wiki" --wiki "$other=$work/other-wiki" "${flags[@]}" | tee "$work/moved"
+fi
+# Publishes from this commit, which still holds the files just moved: the publisher skips
+# a design whose page is history already.
+python3 "$(dirname "$tool")/wiki_publish.py" publish --repo "$repo" --wiki "$work/wiki" \
+    --other "$other" "${flags[@]}" | tee "$work/published"
 
 if [[ $dry_run == true ]]; then
-    # The line is on the log already; the run's summary gets it too.
-    if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then tail -n 1 "$work/moved" >> "$GITHUB_STEP_SUMMARY"; fi
-    exit 0
-fi
-# A wiki URL in place of a path can overflow a comment line; format as CI checks.
-bash "$(dirname "$tool")/format_changes.sh" .
-if git diff --quiet; then
-    note "Nothing to move and no links to change."
+    # The lines are on the log already; the run's summary gets them too.
+    if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+        tail -n 1 "$work/moved" >> "$GITHUB_STEP_SUMMARY"
+        tail -n 1 "$work/published" >> "$GITHUB_STEP_SUMMARY"
+    fi
     exit 0
 fi
 
@@ -86,8 +93,17 @@ wiki_auth=(-c "$(header "${WIKI_PUSH_TOKEN:-$WIKI_TOKEN}")")
 
 git -C "$work/wiki" add -A
 if ! git -C "$work/wiki" diff --cached --quiet; then
-    git -C "$work/wiki" "${author[@]}" commit -q -m "Move $count pages from $repo at ${sha:0:7}"
+    git -C "$work/wiki" "${author[@]}" commit -q -m "Publish $repo at ${sha:0:7}; move $count pages"
     git -C "$work/wiki" "${wiki_auth[@]}" push -q origin HEAD
+    note "Published $repo at ${sha:0:7} to its wiki: $(tail -n 1 "$work/published")"
+fi
+
+[[ $move == true ]] || exit 0
+# A wiki URL in place of a path can overflow a comment line; format as CI checks.
+bash "$(dirname "$tool")/format_changes.sh" .
+if git diff --quiet; then
+    note "Nothing to move and no links to change."
+    exit 0
 fi
 
 title="docs: move $count finished pages to the wiki"

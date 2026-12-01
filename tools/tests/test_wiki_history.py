@@ -139,11 +139,11 @@ class WikiHistoryTest(unittest.TestCase):
         designs = sorted(p.name for p in (root / "docs/design").iterdir())
         self.assertEqual(designs, ["2000-01-03-draft.md", "README.md"])
         for page in ("2000-01-01-first", "2000-01-01-zeta", "2000-01-02-second", "2000-01-04-gone"):
-            self.assertTrue((self.engine_wiki / f"{page}.md").is_file(), page)
+            self.assertTrue((self.engine_wiki / "design" / f"{page}.md").is_file(), page)
 
     def test_moved_page_links(self) -> None:
         self.move_engine()
-        page = (self.engine_wiki / "2000-01-01-first.md").read_text()
+        page = (self.engine_wiki / "design/2000-01-01-first.md").read_text()
         blob = f"https://github.com/{ENGINE}/blob/{SHA}"
         expected = [
             "# First",
@@ -192,7 +192,7 @@ class WikiHistoryTest(unittest.TestCase):
         self.assertNotIn("2000-01-01-first", index)
         self.assertNotIn("2000-01-02-second", index)
         wiki = f"https://github.com/{ENGINE}/wiki"
-        rows = [line for line in (self.engine_wiki / "Design-documents.md").read_text().splitlines() if line.startswith("| 2000")]
+        rows = [line for line in (self.engine_wiki / "design/Design-documents.md").read_text().splitlines() if line.startswith("| 2000")]
         self.assertEqual(
             rows,
             [
@@ -202,7 +202,7 @@ class WikiHistoryTest(unittest.TestCase):
                 f"| 2000-01-01 | [First]({wiki}/2000-01-01-first): the start | implemented |",
             ],
         )
-        self.assertIn("](Design-documents)", (self.engine_wiki / "Home.md").read_text())
+        self.assertEqual((self.engine_wiki / "Home.md").read_text(), "Welcome\n")
 
     def test_second_run_changes_nothing(self) -> None:
         root = self.move_engine()
@@ -215,7 +215,7 @@ class WikiHistoryTest(unittest.TestCase):
         draft = root / "docs/design/2000-01-03-draft.md"
         draft.write_text(draft.read_text().replace("Status: draft", "Status: implemented"))
         self.run_tool(root, "move", "--repo", ENGINE, "--sha", SHA)
-        rows = [line[:12] for line in (self.engine_wiki / "Design-documents.md").read_text().splitlines() if line.startswith("| 2000")]
+        rows = [line[:12] for line in (self.engine_wiki / "design/Design-documents.md").read_text().splitlines() if line.startswith("| 2000")]
         self.assertEqual(rows, ["| 2000-01-04", "| 2000-01-03", "| 2000-01-02", "| 2000-01-01", "| 2000-01-01"])
         self.assertEqual(sorted(p.name for p in (root / "docs/design").iterdir()), ["README.md"])
 
@@ -244,7 +244,7 @@ class WikiHistoryTest(unittest.TestCase):
         )
         self.lab_wiki.joinpath("2000-01-05-lab.md").unlink()
         self.run_tool(root, "move", "--repo", LAB, "--sha", SHA)
-        page = (self.lab_wiki / "2000-01-05-lab.md").read_text()
+        page = (self.lab_wiki / "design/2000-01-05-lab.md").read_text()
         self.assertIn(f"[Engine](https://github.com/{ENGINE}/wiki/2000-01-01-first#why)", page)
         self.assertIn(f"[its draft](https://github.com/{ENGINE}/blob/{sub_sha}/docs/design/2000-01-03-draft.md)", page)
         self.assertIn(f"[code](https://github.com/{ENGINE}/blob/{sub_sha}/src/engine.cpp)", page)
@@ -277,12 +277,28 @@ class WikiHistoryTest(unittest.TestCase):
         wiki = f"https://github.com/{ENGINE}/wiki"
         self.assertFalse((root / "docs/wiki").exists())
         self.assertEqual(
-            (self.engine_wiki / "Fixture-lessons.md").read_text().splitlines()[-1],
+            (self.engine_wiki / "history/Fixture-lessons.md").read_text().splitlines()[-1],
             f"[Rules](https://github.com/{ENGINE}/blob/{SHA}/AGENTS.md#git) and [log]({wiki}/Fixture-log#x).",
         )
         self.assertEqual((root / "docs/README.md").read_text(), f"[Lessons]({wiki}/Fixture-lessons#ci)\n")
         self.assertEqual((root / "tools/check.py").read_text(), f"# {wiki}/Fixture-lessons#ci\n")
-        self.assertFalse((self.engine_wiki / "Design-documents.md").exists())
+        self.assertFalse((self.engine_wiki / "design/Design-documents.md").exists())
+
+    def test_history_at_the_top_of_the_wiki_moves_into_folders(self) -> None:
+        # The layout before the folders: pages next to Home; a published page stays.
+        (self.engine_wiki / "2000-01-01-old.md").write_text("# Old\n")
+        (self.engine_wiki / "Design-documents.md").write_text(wiki_history.index_page(ENGINE, ["| 2000-01-01 | [Old](x) | implemented |\n"]))
+        (self.engine_wiki / "Fixture-log.md").write_text("# Log\n")
+        (self.engine_wiki / "Published.md").write_text(f"{wiki_history.PUBLISHED_MARK} docs/x.md -->\n# X\n")
+        root = repository(self.base / "engine", {"docs/design/2000-01-02-new.md": "# New\n\nStatus: implemented\n"})
+        self.run_tool(root, "move", "--repo", ENGINE, "--sha", SHA)
+        top = sorted(p.name for p in self.engine_wiki.iterdir() if p.is_file())
+        self.assertEqual(top, ["Home.md", "Published.md"])
+        self.assertEqual(sorted(p.name for p in (self.engine_wiki / "history").iterdir()), ["Fixture-log.md"])
+        designs = sorted(p.name for p in (self.engine_wiki / "design").iterdir())
+        self.assertEqual(designs, ["2000-01-01-old.md", "2000-01-02-new.md", "Design-documents.md"])
+        rows = [line[:12] for line in (self.engine_wiki / "design/Design-documents.md").read_text().splitlines() if line.startswith("| 2000")]
+        self.assertEqual(rows, ["| 2000-01-02", "| 2000-01-01"])
 
 
 if __name__ == "__main__":
