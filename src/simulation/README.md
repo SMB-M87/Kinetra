@@ -1,6 +1,6 @@
 # Simulation
 
-The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physics, spatial queries, path planning, steering, local avoidance, traffic admission and the order of an application's tick. Applications such as those in Kinetra-Lab link it to move bodies and agents without any window, so their rules can be tested in plain unit tests.
+The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physics, spatial queries, path planning, steering, local avoidance, traffic admission, the order of an application's tick, its states, its events and which of its contacts are new. Applications such as those in Kinetra-Lab link it to move bodies and agents without any window, so their rules can be tested in plain unit tests.
 
 ## Table of contents
 
@@ -17,7 +17,7 @@ The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physi
 
 ## Purpose and scope
 
-The module supplies reusable motion mechanisms: what happens when bodies touch, how an agent finds a route around obstacles, how it steers along that route, how two agents pass each other, who may enter a shared zone first, how elapsed time becomes fixed simulation ticks, and in which order the parts of a tick run. It depends only on the C++ standard library.
+The module supplies reusable motion mechanisms: what happens when bodies touch, how an agent finds a route around obstacles, how it steers along that route, how two agents pass each other, who may enter a shared zone first, how elapsed time becomes fixed simulation ticks, in which order the parts of a tick run, which state an agent is in, what happened in a tick and which contacts started or ended. It depends only on the C++ standard library.
 
 Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulation does not link it), and every application policy: world generation, goal selection, retry and replanning schedules, update rates, AI decisions and units conversion. Those belong to the consumer, as the [responsibility map](../../docs/architecture.md#responsibility-map) lists.
 
@@ -36,6 +36,9 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 | Acceleration result | Steering functions return an acceleration; the caller integrates it. None of them moves a body |
 | Conflict zone | An application-defined area that one agent at a time may enter; `TrafficGate` decides who |
 | Tick system | One part of an application's tick: a type with `run(Context&)` on the application's own context type. `Pipeline` runs a fixed list of them in order |
+| State, memory | A state is a type of the application that holds the data of one visit; `StateMachine` holds one of a closed set. A state's `Memory` is the part of its data that outlives a visit |
+| Event | A value of the application's own type that says what happened in a tick; `EventLog` keeps them in order and no decision reads them |
+| Contact pair | Two ids of the application that touch in a tick, unordered; `ContactTracker` says which pairs start and end |
 
 ## Structure
 
@@ -59,6 +62,9 @@ flowchart TD
     Clock["clock.h<br/>FixedClock, TickClock, RunClock, TickBudget (header-only)"]
     Random["random.h<br/>uniform values from a seeded generator (header-only)"]
     Pipeline["pipeline.h<br/>Pipeline, Every, SystemTimes (header-only)"]
+    States["state_machine.h<br/>StateMachine (header-only)"]
+    Events["events.h<br/>EventLog (header-only)"]
+    Contacts["contacts.h<br/>ContactTracker"]
     Grid --> Math
     Physics --> Grid
     CGrid --> Physics
@@ -76,7 +82,7 @@ flowchart TD
     MakeWay --> Math
 ```
 
-*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission, the clocks, the seeded uniform values and the pipeline stand alone, so a consumer can use one without the others.
+*Takeaway:* physics, planning and steering build on one geometry header; the weighted grid, avoidance, traffic admission, the clocks, the seeded uniform values, the pipeline, the state machine, the event log and the contact tracker stand alone, so a consumer can use one without the others.
 
 | Public header | Source | Responsibility | Contract |
 | --- | --- | --- | --- |
@@ -97,6 +103,9 @@ flowchart TD
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | [traffic.cpp](traffic.cpp) | Occupancy-aware FIFO admission to one conflict zone | [Navigation](../../docs/engine/navigation.md#traffic-admission) |
 | [clock.h](../../include/kinetra/simulation/clock.h) | header-only | `FixedClock`: elapsed seconds to whole simulation ticks, with a bounded backlog; `TickClock`: a rate in ticks per second to the ticks due, at most a limit; `RunClock`: a `TickClock` the user can pause and step by one tick, which also says when a run resumed and how far drawing may blend toward the next tick; `TickBudget`: the ticks that fit in a share of a frame, from their measured cost; `ticks_in`: the whole ticks a duration in seconds lasts at a rate, at least one | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
 | [pipeline.h](../../include/kinetra/simulation/pipeline.h) | header-only | `Pipeline`: the systems of a tick in a fixed order on the application's context, each switchable off at run time, with an optional hook around each system; `Every`: a system that runs another on every N-th tick; `SystemTimes`: the hook that sums the seconds of each system | [Tick pipeline](#tick-pipeline) and the header's `///` summaries |
+| [state_machine.h](../../include/kinetra/simulation/state_machine.h) | header-only | `StateMachine`: one current state out of a closed set of state types, with enter and exit hooks on a change, a `Memory` per state that outlives a visit, and changes during a visit that keep the visited state alive until it returns | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
+| [events.h](../../include/kinetra/simulation/events.h) | header-only | `EventLog`: the events of the application's own type in the order they were added, with recording that pauses and resumes and events built only while it records | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
+| [contacts.h](../../include/kinetra/simulation/contacts.h) | [contacts.cpp](contacts.cpp) | `ContactTracker`: the pairs that touch, start and end from one tick to the next, ascending | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
 | [random.h](../../include/kinetra/simulation/random.h) | header-only | Uniform values from the raw bits of a seeded `std::mt19937` that the caller owns: a value in [0, 1), in [-1, 1) or between two bounds, and an index; one draw each, the same on every standard library | The header's `///` summaries |
 
 The header summaries (`///`) state each function's units, preconditions and errors; the contract pages explain the behavior in depth.
@@ -184,6 +193,40 @@ flowchart LR
 
 *Why a template, not a list of calls:* every lab writes its tick this way, so one form makes a tick's order, its debug switches and its timing read the same in each ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#the-pipeline)). The cost is longer compiler messages when a system does not fit its context.
 
+### State machines, events and contacts
+
+Three mechanisms that every lab wrote by hand: an enemy's or an agent's closed set of states, a log of what happened, and which contacts are new ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#decisions)). None holds a game rule: which states exist, what an event says and what touching means stay with the application.
+
+**State machine.** `StateMachine<States...>` holds one value of a `std::variant` of the application's state types, the first one at the start. Each state type holds the data of one visit, so `change<Next>(context, args...)` starts that data afresh: it builds `Next`, calls `on_exit` on the state it leaves and `on_enter` on `Next`, each with the context when the hook takes one. The current state is read through `visit`, `is` and `get_if`.
+
+```mermaid
+sequenceDiagram
+    participant O as owner (context)
+    participant M as StateMachine
+    participant R as Recover (current)
+    participant P as Pursue (next)
+    O->>M: visit(decide)
+    M->>R: decide(...)
+    R->>M: change#lt;Pursue#gt;(owner)
+    M->>R: on_exit(owner), memory back to the machine
+    M->>P: memory of Pursue in, on_enter(owner)
+    Note over M: is#lt;Pursue#gt;() from here on
+    R-->>M: decide returns
+    M->>M: Recover destroyed, Pursue stored
+```
+
+*Takeaway:* a state can change the state from its own code; the change holds at once, and the state that made it lives until its visit returns.
+
+- **Memory.** A state type may declare a nested `Memory` and a member `memory` of it (`StateWithMemory`): data that outlives a visit, as Dotio's recovering enemy keeps the shelter search that failed. The machine keeps one per state type, moves it into the state on entry and back on exit; `memory<State>()` reads or sets it while the state is not current, as on a respawn.
+- **A change during a visit.** A decision changes the state from inside `visit` and returns. Kinetra keeps the visited state object alive, in a `std::list` that never moves it, until the outermost visit returns; only then is it destroyed. A hook that changes the state throws `std::logic_error`.
+- **Exceptions.** When building the next state or its exit hook throws, nothing changed; when its enter hook throws, the machine is in the new state. States must move without throwing, since the machine moves them after a visit.
+
+*Why a variant, not an enum with a table:* the data of one visit belongs to its state and starts afresh with it, which an enum leaves to the owner to reset by hand; Lab chose the variant for every closed set of states.
+
+**Event log.** `EventLog<Event>` appends the application's events in order and hands them out as a span. It only observes: no decision reads it, so recording can be stopped and started without changing a run, and `add_from(make)` builds an event only while it records, for events that cost something to build.
+
+**Contact tracker.** `ContactTracker::update(pairs)` takes the pairs that touch in a tick, unordered and in any order, and reports `touching()`, `started()` and `ended()` in ascending order. A caller that finds its pairs in ascending order, as i4sim does, pays no sort. The tracker compares ids as given, so an id must name the same thing in the next tick; `clear()` forgets every contact when ids change meaning.
+
 **Traffic admission.** `TrafficGate::update` receives complete snapshots of who requests a zone and who physically occupies it. Occupancy beats the queue: an agent inside the zone blocks new admission even after cancelling. A grant is never revoked, because an approaching agent may no longer be able to stop outside. Geometry, braking and deadlocks between zones stay with the application.
 
 ## Invariants and contracts
@@ -220,6 +263,8 @@ flowchart LR
 | `kinetra_avoidance` | `kinetra_avoidance_tests` | Limits, infeasibility, rectangles and crowds of 2 to 16 agents |
 | `kinetra_traffic` | `kinetra_traffic_tests` | FIFO order, eligibility, occupancy and invalid snapshots |
 | `kinetra_pipeline` | `kinetra_pipeline_tests` | The tick pipeline: order, state between ticks, copies, switches and their invalid indices, the hook around each system that runs, a thrown system, `Every` on its N-th calls with its phase kept while switched off, and `SystemTimes` on a clock stepped by hand |
+| `kinetra_state_machine` | `kinetra_state_machine_tests` | The state machine: start state, visits, hooks with and without a context and their order, fresh data per visit, memory kept across visits and set from outside, changes during a visit, a hook that changes the state, states that cannot be built, left or entered, and copies |
+| `kinetra_events` | `kinetra_events_tests` | The event log: order, stop and start, events built only while recording, clear and move-only events; the contact tracker: start and end, reversed and repeated pairs, a pair with itself, clear, and a seeded run against i4sim's sorted search |
 
 ```sh
 cmake --workflow --preset headless                     # build and run every simulation suite
