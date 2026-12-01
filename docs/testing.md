@@ -140,12 +140,13 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 | Right of way (`right_of_way.cpp`) | `kinetra_right_of_way_tests` | `^kinetra_right_of_way` |
 | Avoidance (`avoidance.cpp`) | `kinetra_avoidance_tests` | `^kinetra_avoidance` |
 | Traffic admission (`traffic.cpp`) | `kinetra_traffic_tests` | `^kinetra_traffic` |
+| Debug layers (`layer_set.h`, header-only) | `kinetra_layer_set_tests` | `^kinetra_layer_set` |
 | Tick pipeline (`pipeline.h`, header-only) | `kinetra_pipeline_tests` | `^kinetra_pipeline` |
 | State machine (`state_machine.h`, header-only) | `kinetra_state_machine_tests` | `^kinetra_state_machine` |
 | Event log and contacts (`events.h`, header-only; `contacts.cpp`) | `kinetra_events_tests` | `^kinetra_events` |
 | Runtime and launcher (`src/runtime/`) | Full level; locally, as quick feedback, `kinetra_engine_runtime_tests` in the `graphics` preset | `^kinetra_engine_graphics` (`ctest --preset graphics`) |
 
-Runtime and launcher behavior is always Full level. While iterating on `settings_view.cpp` or `launcher.cpp`, the window-free suites `kinetra_settings_view` and `kinetra_launcher` give quick feedback in the `dev` build. The header-only helpers (`bitmap_text.h`, `hud_text.h`, `camera.h`, `clock.h`, `random.h`, `pipeline.h`, `state_machine.h`, `events.h`, `timing.h`, `zoom_control.h`, `modal_pause.h`, `debug_view.h`, `inspector_layout.h`, `help_view.h`) are public headers, so changing them is Full level; their window-free cases are in `kinetra_presentation`, `kinetra_behavior`, `kinetra_pipeline`, `kinetra_state_machine` and `kinetra_events`. Build target and CTest prefix differ for some suites; the [test map](../tests/README.md#test-map) lists both.
+Runtime and launcher behavior is always Full level. While iterating on `settings_view.cpp` or `launcher.cpp`, the window-free suites `kinetra_settings_view` and `kinetra_launcher` give quick feedback in the `dev` build. The header-only helpers (`bitmap_text.h`, `hud_text.h`, `camera.h`, `clock.h`, `random.h`, `pipeline.h`, `state_machine.h`, `events.h`, `timing.h`, `zoom_control.h`, `modal_pause.h`, `layer_set.h`, `debug_view.h`, `inspector_layout.h`, `help_view.h`) are public headers, so changing them is Full level; their window-free cases are in `kinetra_presentation`, `kinetra_behavior`, `kinetra_pipeline`, `kinetra_state_machine`, `kinetra_events` and `kinetra_layer_set`. Build target and CTest prefix differ for some suites; the [test map](../tests/README.md#test-map) lists both.
 
 Lab keeps its own mapping in its [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md).
 
