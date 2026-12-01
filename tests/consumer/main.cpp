@@ -16,6 +16,7 @@
 #include <kinetra/simulation/traffic.h>
 #include <kinetra/simulation/weighted_grid.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/layer_set.h>
 #include <kinetra/view/modal_pause.h>
 #include <kinetra/view/timing.h>
 #include <kinetra/view/zoom_control.h>
@@ -50,6 +51,12 @@ struct Searching {
     Memory memory;
     void on_enter(int &entries) { ++entries; }
 };
+
+/// The layers of the layer set check: PATHS with its part ROUTES.
+enum class Layer { paths, routes };
+constexpr Layer parent_layer(Layer layer) {
+    return layer == Layer::routes ? Layer::paths : layer;
+}
 } // namespace
 
 int main() {
@@ -105,6 +112,16 @@ int main() {
     kinetra::ModalPause pause;
     if (zoom.entry("ZOOM").label != "ZOOM" || !pause.update(true, false))
         return 27;
+    // The layer set is header-only; a layer lists its part in the menu while it is selected.
+    kinetra::LayerSet<Layer, 2, parent_layer> layers{Layer::routes};
+    const kinetra::LayerRow<Layer> layer_rows[]{{"PATHS", Layer::paths}, {"ROUTES", Layer::routes}};
+    std::vector<kinetra::DebugEntry> layer_entries;
+    kinetra::add_layer_rows(layer_entries, layers, layer_rows);
+    if (layer_entries.size() != 1 || layers.shows(Layer::routes))
+        return 40;
+    layer_entries.front().action();
+    if (!layers.shows(Layer::routes))
+        return 41;
     auto polygon = kinetra::regular_polygon(5, 1);
     if (kinetra::bounding_radius(polygon) < 0.99f)
         return 10;
