@@ -32,7 +32,7 @@ bool nothing_down(const Input &input) {
 
 TEST_CASE("a new device reports nothing") {
     SyntheticInput device;
-    const Input frame = device.frame();
+    const Input frame = device.next_frame();
     CHECK(no_events(frame));
     CHECK(nothing_down(frame));
     CHECK(frame.mouse == Vec2{});
@@ -40,58 +40,77 @@ TEST_CASE("a new device reports nothing") {
 
 TEST_CASE("a pressed key is pressed in one frame and held until it is released") {
     SyntheticInput device;
-    const Input first = device.press(Key::w).frame();
+    const Input first = device.press(Key::w).next_frame();
     CHECK(first.hit(Key::w));
     CHECK(first.down(Key::w));
     for (int frame = 0; frame < 3; ++frame) {
-        const Input later = device.frame();
+        const Input later = device.next_frame();
         CHECK_MESSAGE(!later.hit(Key::w), "the edge is reported once");
         CHECK(later.down(Key::w));
     }
-    const Input released = device.release(Key::w).frame();
+    const Input released = device.release(Key::w).next_frame();
     CHECK_FALSE(released.hit(Key::w));
     CHECK_FALSE(released.down(Key::w));
     INFO("the next press is a new edge");
-    CHECK(device.press(Key::w).frame().hit(Key::w));
+    CHECK(device.press(Key::w).next_frame().hit(Key::w));
 }
 
-TEST_CASE("pressing a key that is down gives no second edge") {
+TEST_CASE("a key that is down cannot go down again, and the device is unchanged") {
     SyntheticInput device;
-    device.press(Key::space).frame();
-    const Input again = device.press(Key::space).frame();
-    CHECK_FALSE(again.hit(Key::space));
-    CHECK(again.down(Key::space));
-    INFO("nor does pressing twice before one frame change anything");
-    const Input twice = SyntheticInput{}.press(Key::space).press(Key::space).frame();
-    CHECK(twice.hit(Key::space));
-    CHECK(twice.down(Key::space));
+    device.press(Key::space).next_frame();
+    CHECK_THROWS_AS(device.press(Key::space), std::logic_error);
+    CHECK_THROWS_AS(device.tap(Key::space), std::logic_error);
+    const Input after = device.next_frame();
+    CHECK_MESSAGE(!after.hit(Key::space), "the refused press left no edge");
+    CHECK_MESSAGE(after.down(Key::space), "the refused tap did not release the key");
+    INFO("nor twice before one frame: the first press stands");
+    SyntheticInput twice;
+    CHECK_THROWS_AS(twice.press(Key::w).press(Key::w), std::logic_error);
+    const Input once = twice.next_frame();
+    CHECK((once.hit(Key::w) && once.down(Key::w)));
+}
+
+TEST_CASE("a key that is up cannot go up, and the device is unchanged") {
+    SyntheticInput device;
+    CHECK_THROWS_AS(device.release(Key::space), std::logic_error);
+    device.press(Key::w).press(Key::space).release(Key::space);
+    CHECK_THROWS_AS(device.release(Key::space), std::logic_error);
+    const Input frame = device.next_frame();
+    CHECK_MESSAGE((frame.hit(Key::space) && !frame.down(Key::space)),
+                  "the tap before the refused release stands");
+    CHECK_MESSAGE(frame.down(Key::w), "another key stays down");
+    INFO("a lost focus released everything, so a release after it is refused too");
+    device.lose_focus();
+    CHECK_THROWS_AS(device.release(Key::w), std::logic_error);
+    CHECK_THROWS_AS(device.release_button(MouseButton::left), std::logic_error);
+    CHECK_NOTHROW(device.press(Key::w));
 }
 
 TEST_CASE("a tapped key is pressed and not held") {
     SyntheticInput device;
-    const Input tapped = device.tap(Key::enter).frame();
+    const Input tapped = device.tap(Key::enter).next_frame();
     CHECK(tapped.hit(Key::enter));
     CHECK_FALSE(tapped.down(Key::enter));
-    CHECK(no_events(device.frame()));
+    CHECK(no_events(device.next_frame()));
     INFO("a press and a release before one frame are a tap");
-    const Input quick = device.press(Key::m).release(Key::m).frame();
+    const Input quick = device.press(Key::m).release(Key::m).next_frame();
     CHECK(quick.hit(Key::m));
     CHECK_FALSE(quick.down(Key::m));
-    INFO("tapping a key that is down only lets it go");
-    device.press(Key::a).frame();
-    const Input let_go = device.tap(Key::a).frame();
-    CHECK_FALSE(let_go.hit(Key::a));
-    CHECK_FALSE(let_go.down(Key::a));
+    INFO("a key that was released can be tapped in the same frame");
+    device.press(Key::a).next_frame();
+    const Input again = device.release(Key::a).tap(Key::a).next_frame();
+    CHECK(again.hit(Key::a));
+    CHECK_FALSE(again.down(Key::a));
 }
 
 TEST_CASE("keys are independent of each other") {
     SyntheticInput device;
-    device.press(Key::shift).frame();
-    const Input chord = device.press(Key::control).frame();
+    device.press(Key::shift).next_frame();
+    const Input chord = device.press(Key::control).next_frame();
     CHECK(chord.down(Key::shift));
     CHECK_FALSE(chord.hit(Key::shift));
     CHECK(chord.hit(Key::control));
-    const Input one_left = device.release(Key::shift).frame();
+    const Input one_left = device.release(Key::shift).next_frame();
     CHECK_FALSE(one_left.down(Key::shift));
     CHECK(one_left.down(Key::control));
     for (std::size_t index = 0; index < one_left.held.size(); ++index)
@@ -100,72 +119,90 @@ TEST_CASE("keys are independent of each other") {
 
 TEST_CASE("each mouse button clicks in one frame and stays down until it is released") {
     SyntheticInput device;
-    const Input left = device.press(MouseButton::left).frame();
+    const Input left = device.press_button(MouseButton::left).next_frame();
     CHECK((left.clicked && left.mouse_down));
     CHECK_FALSE((left.right_clicked || left.right_mouse_down));
-    const Input both = device.press(MouseButton::right).frame();
+    const Input both = device.press_button(MouseButton::right).next_frame();
     CHECK_MESSAGE((!both.clicked && both.mouse_down), "the left click is reported once");
     CHECK((both.right_clicked && both.right_mouse_down));
-    const Input pressed_again = device.press(MouseButton::left).frame();
-    CHECK_MESSAGE(!pressed_again.clicked, "a button that is down does not click again");
-    const Input right_only = device.release(MouseButton::left).frame();
+    const Input right_only = device.release_button(MouseButton::left).next_frame();
     CHECK_FALSE(right_only.mouse_down);
     CHECK((right_only.right_mouse_down && !right_only.right_clicked));
-    CHECK(nothing_down(device.release(MouseButton::right).frame()));
+    CHECK(nothing_down(device.release_button(MouseButton::right).next_frame()));
 }
 
 TEST_CASE("a click is clicked and not down, and the left button is the default") {
     SyntheticInput device;
-    const Input left = device.click().frame();
+    const Input left = device.click().next_frame();
     CHECK((left.clicked && !left.mouse_down));
     CHECK_FALSE(left.right_clicked);
-    const Input right = device.click(MouseButton::right).frame();
+    const Input right = device.click(MouseButton::right).next_frame();
     CHECK((right.right_clicked && !right.right_mouse_down));
     CHECK_FALSE(right.clicked);
-    CHECK(no_events(device.frame()));
+    CHECK(no_events(device.next_frame()));
     INFO("a click in every frame is an edge in every frame");
     for (int frame = 0; frame < 3; ++frame)
-        CHECK(device.click().frame().clicked);
+        CHECK(device.click().next_frame().clicked);
+}
+
+TEST_CASE("a button that is down cannot go down again and one that is up cannot go up") {
+    SyntheticInput device;
+    CHECK_THROWS_AS(device.release_button(MouseButton::left), std::logic_error);
+    CHECK_THROWS_AS(device.release_button(MouseButton::right), std::logic_error);
+    device.press_button(MouseButton::left).next_frame();
+    CHECK_THROWS_AS(device.press_button(MouseButton::left), std::logic_error);
+    CHECK_THROWS_AS(device.click(), std::logic_error);
+    INFO("the other button is not involved");
+    CHECK_NOTHROW(device.click(MouseButton::right));
+    const Input after = device.next_frame();
+    CHECK_MESSAGE((!after.clicked && after.mouse_down), "the refused calls changed nothing");
+    CHECK((after.right_clicked && !after.right_mouse_down));
+    device.press_button(MouseButton::right).next_frame();
+    CHECK_THROWS_AS(device.press_button(MouseButton::right), std::logic_error);
+    CHECK_THROWS_AS(device.click(MouseButton::right), std::logic_error);
+    const Input both = device.next_frame();
+    CHECK((both.mouse_down && both.right_mouse_down && !both.clicked && !both.right_clicked));
 }
 
 TEST_CASE("the pointer stays where it was moved") {
     SyntheticInput device;
-    CHECK(device.move_to({12.5f, -3}).frame().mouse == Vec2{12.5f, -3});
-    CHECK(device.frame().mouse == Vec2{12.5f, -3});
-    CHECK(device.click().frame().mouse == Vec2{12.5f, -3});
-    CHECK(device.move_to({1, 2}).move_to({640, 480}).frame().mouse == Vec2{640, 480});
+    CHECK(device.move_to({12.5f, -3}).next_frame().mouse == Vec2{12.5f, -3});
+    CHECK(device.next_frame().mouse == Vec2{12.5f, -3});
+    CHECK(device.click().next_frame().mouse == Vec2{12.5f, -3});
+    CHECK(device.move_to({1, 2}).move_to({640, 480}).next_frame().mouse == Vec2{640, 480});
 }
 
 TEST_CASE("the wheel adds up within a frame and is reported once") {
     SyntheticInput device;
-    CHECK(device.scroll(1).scroll(-0.25f).frame().wheel == 0.75f);
-    CHECK(device.frame().wheel == 0);
-    CHECK(device.scroll(-2).frame().wheel == -2);
+    CHECK(device.scroll(1).scroll(-0.25f).next_frame().wheel == 0.75f);
+    CHECK(device.next_frame().wheel == 0);
+    CHECK(device.scroll(-2).next_frame().wheel == -2);
 }
 
 TEST_CASE("typed text is appended in order, reported once and sets no key") {
     SyntheticInput device;
-    const Input typed = device.type("75").type("0").frame();
+    const Input typed = device.type("75").type("0").next_frame();
     CHECK(typed.text == "750");
     CHECK(std::none_of(typed.pressed.begin(), typed.pressed.end(), [](bool pressed) { return pressed; }));
     CHECK(nothing_down(typed));
-    CHECK(device.frame().text.empty());
+    CHECK(device.next_frame().text.empty());
 }
 
 TEST_CASE("losing focus releases everything, is reported once and keeps the frame's edges") {
     SyntheticInput device;
-    device.press(Key::control).press(MouseButton::left).press(MouseButton::right).move_to({5, 6}).frame();
-    const Input unfocused = device.lose_focus().frame();
+    device.press(Key::control).press_button(MouseButton::left).press_button(MouseButton::right);
+    device.move_to({5, 6}).next_frame();
+    const Input unfocused = device.lose_focus().next_frame();
     CHECK(unfocused.focus_lost);
     CHECK(nothing_down(unfocused));
     CHECK(unfocused.mouse == Vec2{5, 6});
-    CHECK(no_events(device.frame()));
+    CHECK(no_events(device.next_frame()));
     INFO("a key pressed before the focus went is still pressed in that frame, as in the runtime");
-    const Input pressed_then_lost = device.press(Key::w).lose_focus().frame();
+    const Input pressed_then_lost = device.press(Key::w).lose_focus().next_frame();
     CHECK(pressed_then_lost.hit(Key::w));
     CHECK_FALSE(pressed_then_lost.down(Key::w));
-    INFO("a key pressed after it is down again");
-    const Input lost_then_pressed = device.lose_focus().press(Key::w).frame();
+    INFO("losing focus with nothing down is allowed, and a key pressed after it is down");
+    const Input lost_then_pressed = device.lose_focus().press(Key::w).next_frame();
     CHECK(lost_then_pressed.focus_lost);
     CHECK(lost_then_pressed.down(Key::w));
 }
@@ -173,14 +210,14 @@ TEST_CASE("losing focus releases everything, is reported once and keeps the fram
 TEST_CASE("every kind of event of one frame is in the same Input") {
     SyntheticInput device;
     const Input frame =
-        device.press(Key::shift).tap(Key::one).type("!").move_to({3, 4}).click().scroll(1).frame();
+        device.press(Key::shift).tap(Key::one).type("!").move_to({3, 4}).click().scroll(1).next_frame();
     CHECK((frame.down(Key::shift) && frame.hit(Key::shift)));
     CHECK((frame.hit(Key::one) && !frame.down(Key::one)));
     CHECK(frame.text == "!");
     CHECK(frame.mouse == Vec2{3, 4});
     CHECK(frame.clicked);
     CHECK(frame.wheel == 1);
-    const Input next = device.frame();
+    const Input next = device.next_frame();
     CHECK(no_events(next));
     CHECK_MESSAGE((next.down(Key::shift) && next.mouse == Vec2{3, 4}), "the state stays");
 }
@@ -189,8 +226,8 @@ TEST_CASE("a copy of a device carries the state and the pending events") {
     SyntheticInput device;
     device.press(Key::q).click();
     SyntheticInput copy = device;
-    CHECK(device.frame().hit(Key::q));
-    const Input from_copy = copy.frame();
+    CHECK(device.next_frame().hit(Key::q));
+    const Input from_copy = copy.next_frame();
     CHECK_MESSAGE((from_copy.hit(Key::q) && from_copy.clicked), "the copy hands out its own events");
     CHECK(from_copy.down(Key::q));
 }
@@ -199,9 +236,10 @@ TEST_CASE("Key::count is no key and changes nothing") {
     SyntheticInput device;
     device.press(Key::w);
     CHECK_THROWS_AS(device.press(Key::count), std::out_of_range);
+    INFO("out_of_range, not logic_error: Key::count is neither up nor down");
     CHECK_THROWS_AS(device.release(Key::count), std::out_of_range);
     CHECK_THROWS_AS(device.tap(Key::count), std::out_of_range);
-    const Input frame = device.frame();
+    const Input frame = device.next_frame();
     for (std::size_t index = 0; index < frame.held.size(); ++index) {
         CHECK(frame.held[index] == (index == static_cast<std::size_t>(Key::w)));
         CHECK(frame.pressed[index] == (index == static_cast<std::size_t>(Key::w)));

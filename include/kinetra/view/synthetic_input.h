@@ -6,6 +6,7 @@
 #include <kinetra/view/input.h>
 
 #include <cstddef>
+#include <stdexcept>
 #include <string_view>
 
 namespace kinetra {
@@ -16,58 +17,76 @@ enum class MouseButton { left, right };
 /// A scripted keyboard, mouse and wheel that produces one Input per frame.
 ///
 /// The device keeps what is down. Between two frames the caller changes it (press, release,
-/// tap, click, move_to, scroll, type, lose_focus); frame() then returns that frame's Input.
-/// What describes an event, a key or button going down, the wheel, typed text and a lost
-/// focus, is in exactly one frame's Input: the first frame() after it. What describes a
-/// state, the held keys and buttons and the pointer position, stays until the caller
-/// changes it. So an edge is never reported twice and never forgotten on a later frame, the
-/// two mistakes of an Input filled by hand and reused.
+/// tap, press_button, release_button, click, move_to, scroll, type, lose_focus);
+/// next_frame() then returns that frame's Input. What describes an event, a key or button
+/// going down, the wheel, typed text and a lost focus, is in exactly one frame's Input: the
+/// first next_frame() after it. What describes a state, the held keys and buttons and the
+/// pointer position, stays until the caller changes it. So an edge is never reported twice
+/// and never forgotten on a later frame, the two mistakes of an Input filled by hand and
+/// reused.
 ///
-/// A key or button that goes down while it is already down gives no new edge, as key repeat
-/// gives none in the runtime. A new device has nothing down, the pointer at the origin and
-/// no pending events. A plain value: copying it copies the state and the pending events.
-/// Every function that takes a key throws std::out_of_range for Key::count and changes
-/// nothing then.
+/// A script says only what a keyboard and a mouse can do: a key or button that is down
+/// cannot go down again, and one that is up cannot go up. Such a call throws
+/// std::logic_error and changes nothing, so a forgotten release or a release of the wrong
+/// key shows where it is written. lose_focus() releases everything, so a release after it
+/// throws too. Every function that takes a key throws std::out_of_range for Key::count and
+/// changes nothing then.
+///
+/// A new device has nothing down, the pointer at the origin and no pending events. A plain
+/// value: copying it copies the state and the pending events. A sequence of frames uses one
+/// device; a new device for every frame knows nothing of the frame before it.
 class SyntheticInput {
   public:
-    /// `key` goes down and stays down: pressed in the next frame, held from then on.
+    /// `key` goes down and stays down: pressed in the next frame, held from then on. Throws
+    /// std::logic_error if it is down.
     SyntheticInput &press(Key key) {
         bool &held = input_.held.at(index(key));
-        if (!held)
-            input_.pressed[index(key)] = true;
-        held = true;
+        if (held)
+            throw std::logic_error("SyntheticInput::press: the key is already down; release it first");
+        held = input_.pressed[index(key)] = true;
         return *this;
     }
 
     /// `key` goes up. An edge of a press since the previous frame stays in the next frame.
+    /// Throws std::logic_error if it is up.
     SyntheticInput &release(Key key) {
-        input_.held.at(index(key)) = false;
+        bool &held = input_.held.at(index(key));
+        if (!held)
+            throw std::logic_error("SyntheticInput::release: the key is not down");
+        held = false;
         return *this;
     }
 
     /// `key` goes down and up within one frame: pressed in the next frame and not held, what
-    /// a quick tap or a scripted key gives. A key that was already down only goes up.
+    /// a quick tap or a scripted key gives. Throws std::logic_error if it is down.
     SyntheticInput &tap(Key key) { return press(key).release(key); }
 
     /// `button` goes down and stays down: clicked in the next frame, down from then on.
-    SyntheticInput &press(MouseButton button) {
-        bool &down = button == MouseButton::left ? input_.mouse_down : input_.right_mouse_down;
-        bool &clicked = button == MouseButton::left ? input_.clicked : input_.right_clicked;
+    /// Throws std::logic_error if it is down.
+    SyntheticInput &press_button(MouseButton button) {
+        bool &down = this->down(button);
+        if (down)
+            throw std::logic_error(
+                "SyntheticInput::press_button: the button is already down; release it first");
+        down = clicked(button) = true;
+        return *this;
+    }
+
+    /// `button` goes up. A click since the previous frame stays in the next frame. Throws
+    /// std::logic_error if it is up.
+    SyntheticInput &release_button(MouseButton button) {
+        bool &down = this->down(button);
         if (!down)
-            clicked = true;
-        down = true;
+            throw std::logic_error("SyntheticInput::release_button: the button is not down");
+        down = false;
         return *this;
     }
 
-    /// `button` goes up. A click since the previous frame stays in the next frame.
-    SyntheticInput &release(MouseButton button) {
-        (button == MouseButton::left ? input_.mouse_down : input_.right_mouse_down) = false;
-        return *this;
+    /// `button` goes down and up within one frame: clicked in the next frame and not down.
+    /// Throws std::logic_error if it is down.
+    SyntheticInput &click(MouseButton button = MouseButton::left) {
+        return press_button(button).release_button(button);
     }
-
-    /// `button` goes down and up within one frame: clicked in the next frame and not down. A
-    /// button that was already down only goes up.
-    SyntheticInput &click(MouseButton button = MouseButton::left) { return press(button).release(button); }
 
     /// Moves the pointer to `position`, in logical window pixels with Y down. It stays there.
     SyntheticInput &move_to(Vec2 position) {
@@ -91,6 +110,7 @@ class SyntheticInput {
 
     /// The window loses focus: every key and button goes up and the next frame reports
     /// Input::focus_lost. Edges of presses since the previous frame stay, as in the runtime.
+    /// Never throws: nothing needs to be down.
     SyntheticInput &lose_focus() {
         input_.held.fill(false);
         input_.mouse_down = input_.right_mouse_down = false;
@@ -99,9 +119,9 @@ class SyntheticInput {
     }
 
     /// The Input of the next frame: the current state with the events since the previous
-    /// frame(). The events are consumed, so a second call without changes in between returns
-    /// the same state with no edge, no wheel, no text and no lost focus.
-    Input frame() {
+    /// next_frame(). The events are consumed, so a second call without changes in between
+    /// returns the same state with no edge, no wheel, no text and no lost focus.
+    Input next_frame() {
         Input frame = input_;
         input_.pressed.fill(false);
         input_.clicked = input_.right_clicked = false;
@@ -113,8 +133,14 @@ class SyntheticInput {
 
   private:
     static std::size_t index(Key key) { return static_cast<std::size_t>(key); }
+    bool &down(MouseButton button) {
+        return button == MouseButton::left ? input_.mouse_down : input_.right_mouse_down;
+    }
+    bool &clicked(MouseButton button) {
+        return button == MouseButton::left ? input_.clicked : input_.right_clicked;
+    }
 
-    /// The state, plus the events not yet handed out by frame().
+    /// The state, plus the events not yet handed out by next_frame().
     Input input_;
 };
 
