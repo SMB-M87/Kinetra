@@ -815,6 +815,54 @@ TEST_CASE("a HUD error puts its first line on the higher HUD line") {
     CHECK_MESSAGE(!presented(runtime, start(5), hud::error_color), "nothing above the message");
 }
 
+TEST_CASE("debug labels stack above their points, each over a box with a leader under it") {
+    Runtime runtime("Debug labels", 320, 240);
+    runtime.read_back(true);
+    runtime.camera.position = {0, 0};
+    runtime.camera.pixels_per_unit = 2;
+    // The point maps to the whole screen pixel (180, 140); a leader two pixels wide covers the
+    // pixels on both sides of x = 180.
+    const Vec2 at{10, -10};
+    const DebugLabelStyle style{.leader_width = 2};
+    for (int frame = 0; frame < 2; ++frame) {
+        runtime.begin({0, 0, 0, 1});
+        DebugLabels labels(runtime, style);
+        labels.add("EE", at);
+        labels.add("EE", at);
+        runtime.end();
+        REQUIRE(labels.stack().placed().size() == 2);
+    }
+    // Two characters are 12 pixels wide: the first label's text starts at (174, 124), the
+    // second one step of 14 higher. E lights its top-left font pixel and not (1, 1).
+    const Vec2 first{174, 124}, second{174, 110}, pixel{0.5f, 0.5f};
+    CHECK_MESSAGE(presented(runtime, first + pixel, style.text), "the first label's text");
+    CHECK_MESSAGE(presented(runtime, second + pixel, style.text), "the second label, one step up");
+    CHECK_MESSAGE(presented(runtime, first + Vec2{1, 1} + pixel, style.background),
+                  "the box behind the text");
+    CHECK_MESSAGE(presented(runtime, first + Vec2{-3, -3} + pixel, style.background),
+                  "padded above and left");
+    CHECK_MESSAGE(presented(runtime, first + Vec2{14, 10} + pixel, style.background),
+                  "padded right and below");
+    CHECK_MESSAGE(presented(runtime, first + Vec2{-4, 5} + pixel, Color{0, 0, 0}),
+                  "no box beyond the padding");
+    CHECK_MESSAGE(presented(runtime, first + Vec2{1, 11} + pixel, Color{0, 0, 0}),
+                  "no box below the padding");
+    CHECK_MESSAGE(presented(runtime, {180.5f, 137.5f}, style.leader),
+                  "the leader from the point up to the box");
+    CHECK_MESSAGE(presented(runtime, {179.5f, 136.5f}, style.leader), "two pixels wide");
+    CHECK_MESSAGE(presented(runtime, {180.5f, 119.5f}, style.background), "and under its own label's box");
+    CHECK_MESSAGE(presented(runtime, {180.5f, 133.5f}, style.leader), "and over the earlier label");
+    CHECK_MESSAGE(presented(runtime, {180.5f, 141.5f}, Color{0, 0, 0}), "and not past the point");
+    CHECK_THROWS_AS(DebugLabels(runtime, {.scale = 0}), std::invalid_argument);
+    CHECK_THROWS_AS(DebugLabels(runtime, {.leader_width = -1}), std::invalid_argument);
+    CHECK_THROWS_AS(DebugLabels(runtime, {.pad_below = std::numeric_limits<float>::quiet_NaN()}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(DebugLabels(runtime, {.stack = {.step = 0}}), std::invalid_argument);
+    DebugLabels labels(runtime, style);
+    CHECK_THROWS_AS(labels.add("EE", {std::numeric_limits<float>::infinity(), 0}), std::invalid_argument);
+    CHECK(labels.stack().placed().empty());
+}
+
 TEST_CASE("the inspector scrolls wrapped values while its close button stays in place") {
     Runtime runtime("Kinetra inspector", 640, 480);
     runtime.read_back(true);

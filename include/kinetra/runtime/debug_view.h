@@ -10,9 +10,11 @@
 #include <kinetra/runtime/overlay_style.h>
 #include <kinetra/view/debug_arrow.h>
 #include <kinetra/view/debug_menu.h>
+#include <kinetra/view/label_stack.h>
 #include <kinetra/view/trail.h>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -405,6 +407,74 @@ inline void draw_debug_label(Runtime &runtime, Vec2 at, std::string_view text, C
                              Vec2 offset = {6, -10}) {
     draw_text(runtime, text, overlay::snapped(runtime.camera.world_to_screen(at) + offset), 1, color);
 }
+
+/// How DebugLabels draws its labels. Sizes are logical screen pixels at every zoom; the
+/// defaults are the look of Kinetra-Lab's i4sim name labels.
+struct DebugLabelStyle {
+    /// Where the labels go (label_stack.h).
+    LabelStackStyle stack{};
+    /// Size of a font pixel in screen pixels (draw_text); above 0.
+    float scale = 1;
+    /// Colors of the text, of the box behind it and of the leader line to the anchor.
+    Color text{1, 1, 1}, background{0.025f, 0.035f, 0.06f}, leader{0.7f, 0.7f, 0.7f};
+    /// Width of the leader line; not negative.
+    float leader_width = 1;
+    /// How far the box behind the text reaches beyond it: left and right, above, and below.
+    /// Not negative.
+    float pad_side = 3, pad_above = 3, pad_below = 4;
+};
+
+/// Draws text labels above world points for one frame, stacked by a LabelStack so that no
+/// label covers an earlier one: each label is a box behind its text and a leader line from
+/// the point to the middle of the text's bottom edge, under its own box. Labels are drawn in
+/// the order added, so the leader of a label that moved up crosses the labels below it. A
+/// label is as wide as its characters' cells, six font pixels each, and seven font pixels
+/// high (bitmap_text.h).
+///
+/// Borrows `runtime`, whose camera it reads on every add(); make one per frame, after the
+/// camera is set. Not thread-safe.
+class DebugLabels {
+  public:
+    /// Throws std::invalid_argument for an invalid stack style (LabelStack), a scale that is
+    /// not finite and above zero, or a leader width or padding that is not finite and at
+    /// least zero.
+    explicit DebugLabels(Runtime &runtime, DebugLabelStyle style = {})
+        : runtime_(runtime), style_(style), stack_(style.stack) {
+        const auto size = [](float value) { return std::isfinite(value) && value >= 0; };
+        if (!std::isfinite(style.scale) || style.scale <= 0 || !size(style.leader_width) ||
+            !size(style.pad_side) || !size(style.pad_above) || !size(style.pad_below))
+            throw std::invalid_argument("Invalid debug label style");
+    }
+
+    /// Draws `text` above the world point `at`, moved up until it is clear of the labels this
+    /// object drew before. Throws std::invalid_argument for a point that the camera maps to
+    /// no finite screen point, drawing nothing.
+    void add(std::string_view text, Vec2 at) {
+        const auto &camera = runtime_.camera;
+        const Vec2 anchor = camera.world_to_screen(at);
+        const float width = static_cast<float>(text.size()) * 6 * style_.scale;
+        const float height = 7 * style_.scale;
+        const Vec2 label = stack_.place(anchor, {width, height});
+        // The leader goes first, so the box hides the part of it that runs under the text.
+        runtime_.line(camera.screen_to_world(anchor), camera.screen_to_world(label + Vec2{width / 2, height}),
+                      camera.world_length(style_.leader_width), style_.leader);
+        // Center and half height of the padded box; whole numbers with the defaults, so the
+        // sums keep the bits of the constants i4sim wrote by hand.
+        const float middle = (height + style_.pad_below - style_.pad_above) / 2;
+        const float half = (height + style_.pad_above + style_.pad_below) / 2;
+        runtime_.box(camera.screen_to_world(label + Vec2{width / 2, middle}),
+                     Vec2{width / 2 + style_.pad_side, half} / camera.pixels_per_unit, 0, style_.background);
+        draw_text(runtime_, text, label, style_.scale, style_.text);
+    }
+
+    /// Where the labels drawn so far are (LabelStack::placed).
+    const LabelStack &stack() const { return stack_; }
+
+  private:
+    Runtime &runtime_;
+    DebugLabelStyle style_;
+    LabelStack stack_;
+};
 
 /// Draws the part of `line`, a line `width` world units wide from `line[0]` to `line[1]`,
 /// that lies within `radius` of its start, edges included: a body's own line drawn over

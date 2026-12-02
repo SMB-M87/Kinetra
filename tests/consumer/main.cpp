@@ -19,6 +19,7 @@
 #include <kinetra/simulation/traffic.h>
 #include <kinetra/simulation/weighted_grid.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/label_stack.h>
 #include <kinetra/view/layer_set.h>
 #include <kinetra/view/modal_pause.h>
 #include <kinetra/view/synthetic_input.h>
@@ -30,6 +31,7 @@
 #include <vector>
 
 #ifdef CONSUMER_GRAPHICS
+#include <kinetra/runtime/debug_view.h>
 #include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
@@ -181,6 +183,20 @@ int main() {
     layer_entries.front().action();
     if (!layers.shows(Layer::routes))
         return 41;
+    // Rows over settings that are read as a copy and written whole, through a setter.
+    struct Settings {
+        bool safety{};
+    } settings;
+    const kinetra::DebugSetter<Settings> setter{.get = [&] { return settings; },
+                                                .set = [&](Settings next) { settings = next; }};
+    setter.check("SAFETY", &Settings::safety).action();
+    if (!settings.safety)
+        return 50;
+    // A second label at the same anchor moves up, clear of the first.
+    kinetra::LabelStack labels;
+    const kinetra::Vec2 first = labels.place({100, 100}, {12, 7});
+    if (labels.place({100, 100}, {12, 7}).y >= first.y)
+        return 51;
     auto polygon = kinetra::regular_polygon(5, 1);
     if (kinetra::bounding_radius(polygon) < 0.99f)
         return 10;
@@ -211,6 +227,9 @@ int main() {
     const kinetra::LauncherBindings bindings{std::nullopt, false};
     if (bindings.menu_key)
         return 9;
+    // Debug labels need a window to draw; their style is a plain value.
+    if (kinetra::DebugLabelStyle{}.stack.step <= 0)
+        return 52;
 #endif
     kinetra::WeightedGrid grid({30, 30}, {10, 10});
     if (grid.path({5, 5}, {25, 25}).empty())
