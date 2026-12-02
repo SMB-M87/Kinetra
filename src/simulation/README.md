@@ -1,6 +1,6 @@
 # Simulation
 
-The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physics, spatial queries, path planning, steering, local avoidance, traffic admission, the order of an application's tick, its states, its events and which of its contacts are new. Applications such as those in Kinetra-Lab link it to move bodies and agents without any window, so their rules can be tested in plain unit tests.
+The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physics, spatial queries, path planning, steering, local avoidance, traffic admission, the order of an application's tick, its states, its events, which of its contacts are new and what its debug views read of each body. Applications such as those in Kinetra-Lab link it to move bodies and agents without any window, so their rules can be tested in plain unit tests.
 
 ## Table of contents
 
@@ -17,7 +17,7 @@ The headless half of Kinetra (`Kinetra::Simulation`): geometry, rigid-body physi
 
 ## Purpose and scope
 
-The module supplies reusable motion mechanisms: what happens when bodies touch, how an agent finds a route around obstacles, how it steers along that route, how two agents pass each other, who may enter a shared zone first, how elapsed time becomes fixed simulation ticks, in which order the parts of a tick run, which state an agent is in, what happened in a tick and which contacts started or ended. It depends only on the C++ standard library.
+The module supplies reusable motion mechanisms: what happens when bodies touch, how an agent finds a route around obstacles, how it steers along that route, how two agents pass each other, who may enter a shared zone first, how elapsed time becomes fixed simulation ticks, in which order the parts of a tick run, what a tick diagnosed per body for a debug view and how that follows a choice made while paused, which state an agent is in, what happened in a tick and which contacts started or ended. It depends only on the C++ standard library.
 
 Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulation does not link it), and every application policy: world generation, goal selection, retry and replanning schedules, update rates, AI decisions and units conversion. Those belong to the consumer, as the [responsibility map](../../docs/architecture.md#responsibility-map) lists.
 
@@ -38,6 +38,7 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 | Acceleration result | Steering functions return an acceleration; the caller integrates it. None of them moves a body |
 | Conflict zone | An application-defined area that one agent at a time may enter; `TrafficGate` decides who |
 | Tick system | One part of an application's tick: a type with `run(Context&)` on the application's own context type. `Pipeline` runs a fixed list of them in order |
+| Diagnostic record, choice, refill | What a tick diagnosed per body for the debug views (forces, aids); the choice says what it records (forces on or off; aids of no body, the selected one or every body). `DiagnosticRecord` knows the choice it was filled for, and `RefillDiagnostics` fills it again from the tick's kept inputs when the choice changes while no tick runs |
 | State, memory | A state is a type of the application that holds the data of one visit; `StateMachine` holds one of a closed set. A state's `Memory` is the part of its data that outlives a visit |
 | Trip, planner, target policy | A trip is one mover's travel to a goal along a route; `RouteFollower` keeps it. The planner (position and goal to waypoints) and the target policy (which waypoints are passed and where to steer) are the caller's, given with each call |
 | Event | A value of the application's own type that says what happened in a tick; `EventLog` keeps them in order and no decision reads them |
@@ -65,6 +66,7 @@ flowchart TD
     Clock["clock.h<br/>FixedClock, TickClock, RunClock, TickBudget (header-only)"]
     Random["random.h<br/>uniform values from a seeded generator (header-only)"]
     Pipeline["pipeline.h<br/>Pipeline, Every, SystemTimes (header-only)"]
+    Diagnostics["diagnostic_record.h<br/>DiagnosticRecord, RefillDiagnostics (header-only)"]
     States["state_machine.h<br/>StateMachine (header-only)"]
     Events["events.h<br/>EventLog (header-only)"]
     Contacts["contacts.h<br/>ContactTracker"]
@@ -91,9 +93,11 @@ flowchart TD
     Right --> Stall
     MakeWay --> Math
     Follower --> Math
+    Diagnostics --> Pipeline
+    Diagnostics --> Physics
 ```
 
-*Takeaway:* physics, planning and steering build on one geometry header, and steering on avoidance for `reciprocal_steer`; the weighted grid, avoidance, traffic admission, the clocks, the seeded uniform values, the pipeline, the state machine, the event log, the contact tracker and the route follower stand alone, so a consumer can use one without the others.
+*Takeaway:* physics, planning and steering build on one geometry header, and steering on avoidance for `reciprocal_steer`; the diagnostic record takes the tick system from the pipeline and the body handle from physics; the weighted grid, avoidance, traffic admission, the clocks, the seeded uniform values, the pipeline, the state machine, the event log, the contact tracker and the route follower stand alone, so a consumer can use one without the others.
 
 | Public header | Source | Responsibility | Contract |
 | --- | --- | --- | --- |
@@ -116,6 +120,7 @@ flowchart TD
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | [traffic.cpp](traffic.cpp) | Occupancy-aware FIFO admission to one conflict zone | [Navigation](../../docs/engine/navigation.md#traffic-admission) |
 | [clock.h](../../include/kinetra/simulation/clock.h) | header-only | `FixedClock`: elapsed seconds to whole simulation ticks, with a bounded backlog; `TickClock`: a rate in ticks per second to the ticks due, at most a limit; `RunClock`: a `TickClock` the user can pause and step by one tick, which also says when a run resumed and how far drawing may blend toward the next tick; `TickBudget`: the ticks that fit in a share of a frame, from their measured cost; `ticks_in`: the whole ticks a duration in seconds lasts at a rate, at least one | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
 | [pipeline.h](../../include/kinetra/simulation/pipeline.h) | header-only | `Pipeline`: the systems of a tick in a fixed order on the application's context, each switchable off at run time, with an optional hook around each system; `Every`: a system that runs another on every N-th tick; `SystemTimes`: the hook that sums the seconds of each system | [Tick pipeline](#tick-pipeline) and the header's `///` summaries |
+| [diagnostic_record.h](../../include/kinetra/simulation/diagnostic_record.h) | header-only | `DiagnosticRecord`: per body the application's forces and aids of a fill, the choice it records and the choice it was filled for, whether it is current and whether it can be filled again; `DiagnosticChoice`, `AidedBodies`; `RefillDiagnostics`: the step that fills it again from the kept inputs | [Diagnostics of a paused simulation](#diagnostics-of-a-paused-simulation) and the header's `///` summaries |
 | [state_machine.h](../../include/kinetra/simulation/state_machine.h) | header-only | `StateMachine`: one current state out of a closed set of state types, with enter and exit hooks on a change, a `Memory` per state that outlives a visit, and changes during a visit that keep the visited state alive until it returns | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
 | [events.h](../../include/kinetra/simulation/events.h) | header-only | `EventLog`: the events of the application's own type in the order they were added, with recording that pauses and resumes and events built only while it records | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
 | [contacts.h](../../include/kinetra/simulation/contacts.h) | [contacts.cpp](contacts.cpp) | `ContactTracker`: the pairs that touch, start and end from one tick to the next, ascending | [State machines, events and contacts](#state-machines-events-and-contacts) and the header's `///` summaries |
@@ -288,6 +293,45 @@ flowchart LR
 
 *Why a template, not a list of calls:* every lab writes its tick this way, so one form makes a tick's order, its debug switches and its timing read the same in each ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#the-pipeline)). The cost is longer compiler messages when a system does not fit its context.
 
+### Diagnostics of a paused simulation
+
+The debug views of a lab draw what its steering took into account per body (the aids: where it looked, what it wanted, which neighbor it answers) and the parts of its result (the forces). A tick records them only for the bodies the view chooses, because computing them for every body costs a headless run time for nothing. A paused simulation runs no tick, so a body selected, or a layer turned on, while paused would show nothing, or the old body's aids, until the world runs again. `DiagnosticRecord<Aids, Forces, Key>` holds the record and the bookkeeping that makes the choice show at once; the replay of a tick's steering reads the lab's own inputs and stays in the lab.
+
+```mermaid
+sequenceDiagram
+    participant V as debug view
+    participant R as DiagnosticRecord
+    participant T as tick (Pipeline)
+    participant F as RefillDiagnostics (each frame)
+    V->>R: choose(forces, aided, selected)
+    T->>R: begin(bodies, kept)
+    T->>R: start_aids / set_forces for aided() bodies
+    Note over V,F: paused: no tick runs
+    V->>R: select(other body)
+    F->>R: needs_refill()? yes: restart()
+    F->>F: Replay::run: steer again from the kept inputs, move nothing
+    F->>R: start_aids / set_forces
+    R-->>V: aids(body), forces(body)
+```
+
+*Takeaway:* the record knows what it was filled for, so a frame's refill step costs one comparison until the choice changes, and then gives bit for bit what the last tick would have recorded under the new choice.
+
+- **The choice.** `DiagnosticChoice` holds whether forces are recorded, for which bodies aids are (`AidedBodies::none`, `selected` or `all`) and the selected body; the selection counts only under `selected`. The views set it through `record_forces()`, `record_aids()`, `select()` or `choose()`, and a fill records exactly `records_forces()` and `aided(body)`.
+- **Current.** `begin(bodies, inputs)` drops every entry and fills for the choice of that moment; `filled()` keeps that choice and `current()` compares the two. Switching forces or aids off drops them and is current at once; switching on, or another selection under `selected`, waits for a fill.
+- **Kept inputs and refill.** Under `DiagnosticInputs::kept` the record keeps the fill's keys, and `needs_refill()` is true when the choice differs from the fill. `RefillDiagnostics<Replay>` is the named step: a tick system whose `run(context)` then calls `restart()` and the lab's replay, which steers the same bodies again from the inputs the tick kept, records and moves nothing. It runs once per frame after the frame's ticks, also in a frame without one, so it is not a system of the tick's pipeline, which a paused frame does not run; a lab calls it directly or puts it in a `Pipeline` of its frame's steps. `forget()` ends the refills when the bodies change, as streaming does; a replay that throws forgets too, so a view never shows half a choice.
+- **Keys.** An entry is stored per slot (`DiagnosticSlot`) with its key: a `BodyHandle` by default, where a stale handle in a reused slot finds nothing, or an index (`std::size_t`). `NoForces` is the forces type of a lab that writes its forces into its own bodies, which the motion reads; the record then holds only the aids and the choice of forces.
+
+**When a lab keeps its inputs, and when it records always.** One rule for every lab:
+
+1. **Replay by default.** A lab whose debug views read diagnostics per body records them for the choice, keeps what the fill read, and refills through `DiagnosticRecord` and `RefillDiagnostics`.
+2. **Keep always** when keeping costs less than 1 % of the ticks per second of the lab's largest headless benchmark, as when the tick builds the inputs anyway and the lab moves them instead of copying them (Demo keeps its tick snapshot).
+3. **Keep opt-in** when keeping costs 1 % or more (i4sim copies each steered mover's bodies and target: 4 % in its large factory benchmark). Keeping is then off by default, so headless runs, sweeps and recordings copy nothing, and the interactive view turns it on before its first tick.
+4. **Record always**, with no record choice and no replay, only when a fill cannot be replayed without moving the world, because the step that diagnoses also moves the body and its neighbors, and recording every body costs next to nothing; the choice then only says what the view draws (Dotio's enemies record their wanted velocity, contacts and searched bounds every update).
+
+Recording, keeping and refilling only observe: a run is the same tick for tick under every choice, which each lab pins with a run that records everything against one that records nothing.
+
+*Why in Kinetra:* Demo and i4sim wrote this bookkeeping twice, and it holds no game rule ([ADR 0019](https://github.com/SMB-M87/Kinetra/wiki/2026-11-29-decision-0019-mechanisms-without-game-rules)); which bodies a lab steers, what its aids hold and how it replays stay in the lab.
+
 ### State machines, events and contacts
 
 Three mechanisms that every lab wrote by hand: an enemy's or an agent's closed set of states, a log of what happened, and which contacts are new ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#decisions)). None holds a game rule: which states exist, what an event says and what touching means stay with the application.
@@ -368,6 +412,7 @@ sequenceDiagram
 | `kinetra_reciprocal_steering` | `kinetra_reciprocal_steering_tests` | `reciprocal_steer` and its parts against `steer` and `avoid_collisions` called in turn, both preferred velocities, `Steering`'s own avoidance ignored, two agents past a turned wall and a ring of eight, invalid input; moved, turned and at other scales |
 | `kinetra_traffic` | `kinetra_traffic_tests` | FIFO order, eligibility, occupancy and invalid snapshots |
 | `kinetra_pipeline` | `kinetra_pipeline_tests` | The tick pipeline: order, state between ticks, copies, switches and their invalid indices, the hook around each system that runs, a thrown system, `Every` on its N-th calls with its phase kept while switched off, and `SystemTimes` on a clock stepped by hand |
+| `kinetra_diagnostic_record` | `kinetra_diagnostic_record_tests` | The diagnostic record: the choice and its equality, a fill over several bodies, current after each switch, refills only from kept inputs, handles after a removal and a reused slot, index keys without forces, invalid input, and `RefillDiagnostics` through nine choices while paused, bit for bit against a tick that recorded everything, with a throwing replay and in a `Pipeline` |
 | `kinetra_state_machine` | `kinetra_state_machine_tests` | The state machine: start state, visits, hooks with and without a context and their order, fresh data per visit, memory kept across visits and set from outside, changes during a visit, a hook that changes the state, states that cannot be built, left or entered, and copies |
 | `kinetra_route_follower` | `kinetra_route_follower_tests` | The route follower at two world scales: the three ways a trip starts, the replan time and the plan at its end, the target policy and an empty route, both goal and both failed-plan policies, plans the caller asks for, arrival, `stop` and `drop_route`, copies, invalid input and a throwing planner that change nothing, and two followers written by hand as Demo writes them, tick for tick on a real `Navigation` |
 | `kinetra_events` | `kinetra_events_tests` | The event log: order, stop and start, events built only while recording, clear and move-only events; the contact tracker: start and end, reversed and repeated pairs, a pair with itself, clear, and a seeded run against i4sim's sorted search |

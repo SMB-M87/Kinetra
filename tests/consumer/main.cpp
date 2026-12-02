@@ -3,6 +3,7 @@
 #include <kinetra/simulation/broad_phase.h>
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
+#include <kinetra/simulation/diagnostic_record.h>
 #include <kinetra/simulation/events.h>
 #include <kinetra/simulation/make_way.h>
 #include <kinetra/simulation/navigation.h>
@@ -46,6 +47,24 @@ namespace {
 /// A system of the pipeline check: counts the ticks it runs in.
 struct CountTick {
     void run(int &ticks) { ++ticks; }
+};
+
+/// The diagnostic record of the refill check: the aids of one body are the number of the
+/// tick's bodies it saw.
+using SeenRecord = kinetra::DiagnosticRecord<int, kinetra::NoForces, std::size_t>;
+
+/// The refill of the diagnostic check: records for each aided body of the last fill how many
+/// bodies it saw, from the kept count.
+struct ReplaySeen {
+    SeenRecord *seen{};
+    std::size_t kept{};
+    SeenRecord &record(int &) { return *seen; }
+    void run(int &refills) {
+        ++refills;
+        for (std::size_t body = 0; body < kept; ++body)
+            if (seen->aided(body))
+                seen->start_aids(body) = int(kept);
+    }
 };
 
 /// States of the state machine check: Searching keeps the searches it made beyond a visit.
@@ -115,6 +134,18 @@ int main() {
         pipeline.run(ticks);
     if (ticks != 2)
         return 29;
+    // The diagnostic record is header-only: a choice made after the fill is filled again
+    // from the kept inputs by its refill step.
+    SeenRecord seen;
+    seen.choose({false, kinetra::AidedBodies::selected, std::size_t{0}});
+    seen.begin(std::vector<std::size_t>{0, 1, 2}, kinetra::DiagnosticInputs::kept);
+    seen.start_aids(0) = 3;
+    seen.select(std::size_t{2});
+    kinetra::RefillDiagnostics<ReplaySeen> refill(ReplaySeen{&seen, 3});
+    int refills = 0;
+    refill.run(refills);
+    if (refills != 1 || !seen.current() || seen.aids(0) || !seen.aids(2) || *seen.aids(2) != 3)
+        return 55;
     // The state machine is header-only; a state's memory outlives its visit.
     kinetra::StateMachine<Resting, Searching> machine;
     int entries = 0;

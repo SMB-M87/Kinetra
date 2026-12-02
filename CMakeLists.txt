@@ -83,6 +83,8 @@ if(BUILD_TESTING)
         SOURCES tests/traffic_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_pipeline_tests PREFIX kinetra_pipeline
         SOURCES tests/pipeline_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_diagnostic_record_tests PREFIX kinetra_diagnostic_record
+        SOURCES tests/diagnostic_record_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_state_machine_tests PREFIX kinetra_state_machine
         SOURCES tests/state_machine_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_events_tests PREFIX kinetra_events
