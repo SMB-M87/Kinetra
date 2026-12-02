@@ -266,10 +266,10 @@ struct BodyHandle {
 ///
 /// **Sleeping bodies.** sleep() freezes a body and wake() lets it go on; whether a body
 /// sleeps is the caller's decision, and the world never puts a body to sleep or wakes it on
-/// its own. During step() a sleeping body takes part as a fixed body with zero velocity and
-/// zero angular velocity: it is not integrated, gravity and its acceleration do not act on it,
-/// contacts do not move or turn it, and other bodies collide with it as with any fixed body,
-/// in its index's place in the order. After step() every field of a sleeping body is exactly as
+/// its own. During step() a sleeping body takes part as a fixed body, whose velocity and
+/// angular velocity step() does not read: it is not integrated, gravity and its acceleration do
+/// not act on it, contacts do not move or turn it, and other bodies collide with it as with any
+/// fixed body, in its index's place in the order. After step() every field of a sleeping body is exactly as
 /// before it, its motion, velocity, acceleration and angular velocity included, so a woken body
 /// goes on from the state it fell asleep with, plus whatever the caller changed in between. A
 /// caller may change a sleeping body through body(); the next step() takes it as a fixed body
