@@ -143,6 +143,14 @@ int main() {
     near.query(fixed_boxes, boxes[0].expanded({1, 1}), 0.5f, found);
     if (found != std::vector<std::size_t>{0} || !near.covers(boxes[0]))
         return 45;
+    // Box moves: a head-on move stops at the gap, and a box swept along a path around a fixed
+    // box misses it.
+    const kinetra::Vec2 stopped = kinetra::clear_box_move({-5, 0}, {4, 0}, {2, 1}, 0.125f, 0.015625f);
+    const auto fixed_box = kinetra::box_body({{-1, -1}, {1, 1}});
+    const std::vector<kinetra::Vec2> around{{4, 3}, {4, -3}};
+    if (stopped != kinetra::Vec2{2.875f, 0} ||
+        kinetra::swept_path_overlaps({-4, 3}, around, {0.5f, 0.5f}, fixed_box))
+        return 47;
     // The view helpers of a session's frame are header-only and need no window.
     kinetra::ZoomControl zoom;
     kinetra::ModalPause pause;
