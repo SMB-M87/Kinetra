@@ -1,4 +1,5 @@
 #include <kinetra/simulation/avoidance.h>
+#include <kinetra/simulation/box_route.h>
 #include <kinetra/simulation/broad_phase.h>
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
@@ -151,6 +152,20 @@ int main() {
     if (stopped != kinetra::Vec2{2.875f, 0} ||
         kinetra::swept_path_overlaps({-4, 3}, around, {0.5f, 0.5f}, fixed_box))
         return 47;
+    // Routes of a box on a weighted grid: a straight route through a standing box goes around
+    // it through its corners, and a target where the box does not fit moves into its cell.
+    const kinetra::WeightedGrid aisle_grid({20, 10}, {1, 1});
+    kinetra::Body standing;
+    standing.shape = kinetra::Shape::box;
+    standing.position = {10, 5};
+    standing.half_extents = {1, 1};
+    const kinetra::Body *const standing_boxes[]{&standing};
+    const std::vector<kinetra::Vec2> straight_on{{18, 4.5f}};
+    const auto detour = kinetra::route_around_boxes(aisle_grid, {2, 4.5f}, straight_on, standing_boxes,
+                                                    {{0.5f, 0.5f}, {0.25f, 0.25f}, {0.5f, 0.5f}, 256});
+    if (detour != std::vector<kinetra::Vec2>{{8, 3}, {12, 3}, {18, 4.5f}} ||
+        kinetra::fitting_point(aisle_grid, {0.125f, 0.5f}, {0.25f, 0.25f}) != kinetra::Vec2{0.25f, 0.5f})
+        return 48;
     // The view helpers of a session's frame are header-only and need no window.
     kinetra::ZoomControl zoom;
     kinetra::ModalPause pause;
