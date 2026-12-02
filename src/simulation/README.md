@@ -177,7 +177,7 @@ classDiagram
 | --- | --- | --- | --- |
 | `steer` | Any bodies, seconds | Acceleration with arrival and predictive avoidance | General agents following `route_target` |
 | `priority_steer` | Axis-aligned boxes and walls, caller time units | Overlap, prediction and seek forces, wall-constrained; `overlap_recovery` gives the overlap force alone | Rectangular movers on a grid (i4sim) |
-| `avoid_collisions` | Circles and fixed rectangles, caller time units | A velocity and acceleration within limits, plus feasibility | Crowds that must share avoidance reciprocally |
+| `avoid_collisions` | Circles and rectangles of fixed orientation, axis-aligned or turned, caller time units | A velocity and acceleration within limits, plus feasibility | Crowds that must share avoidance reciprocally |
 | `tangent_steer` | Any bodies, caller time units | Acceleration from tangent springs | Experiments only; no collision-free guarantee |
 
 The four models overlap and take different inputs; a decision on one shared agent-motion interface is still open.
@@ -361,6 +361,7 @@ sequenceDiagram
 | `kinetra_right_of_way` | `kinetra_right_of_way_tests` | The right of way at two world scales: grant and window, a new window at once, no grant, early end, the end on a new goal, none for a holder's pusher or for a mover whose pusher holds one, a shorter span in mover order, the shared push test for one mover and every mover, the head-on grant, its turns and the shared head-on test, the push before a head-on neighbor, and the clearing direction; at one scale a window past the clock's end and invalid input |
 | `kinetra_stall_detector` | `kinetra_stall_detector_tests` | Stall episodes at two world scales: threshold and end, every reason and its order, restarts, absent movers, invalid input, the movers asked for only at an onset |
 | `kinetra_avoidance` | `kinetra_avoidance_tests` | Limits, infeasibility, rectangles and crowds of 2 to 16 agents |
+| `kinetra_avoidance_shapes` | `kinetra_avoidance_shape_tests` | Turned rectangles and shaped mixed pairs: the axis-aligned results turned with the scene, a rounded corner left and passed along its diagonal, velocities that stay out of the swept envelope, a circle through a corridor of turned walls, rings of rectangles turned alike and apart, `first_contact`, reciprocal ties and invalid input; moved, turned and at other scales |
 | `kinetra_traffic` | `kinetra_traffic_tests` | FIFO order, eligibility, occupancy and invalid snapshots |
 | `kinetra_pipeline` | `kinetra_pipeline_tests` | The tick pipeline: order, state between ticks, copies, switches and their invalid indices, the hook around each system that runs, a thrown system, `Every` on its N-th calls with its phase kept while switched off, and `SystemTimes` on a clock stepped by hand |
 | `kinetra_state_machine` | `kinetra_state_machine_tests` | The state machine: start state, visits, hooks with and without a context and their order, fresh data per visit, memory kept across visits and set from outside, changes during a visit, a hook that changes the state, states that cannot be built, left or entered, and copies |
