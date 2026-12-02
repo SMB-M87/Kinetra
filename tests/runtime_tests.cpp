@@ -917,7 +917,7 @@ TEST_CASE("the debug menu and inspector stay interactive with the graph below th
     runtime.read_back(true);
     DebugMenu menu;
     menu.visible = true;
-    menu.screen_origin = {8, 32};
+    menu.screen_origin = SettingsOverlay::debug_menu_origin;
     bool running = true;
     const auto entries = std::array{debug_check("RUNNING", running)};
     InspectorView inspector;
@@ -940,8 +940,7 @@ TEST_CASE("the debug menu and inspector stay interactive with the graph below th
 
     // One frame's input reaches both panels, as in a session.
     SyntheticInput pointer;
-    pointer.move_to(menu.screen_origin +
-                    Vec2{16, DebugMenu::row_top(0) + 8} * DebugMenu::scale(runtime.camera.viewport));
+    pointer.move_to(menu.row_point(runtime.camera.viewport, 0));
     Input click = pointer.click().next_frame();
     CHECK_FALSE(inspector.update(click, snapshot, area).captured);
     CHECK(menu.update(click, runtime.camera.viewport, entries));
@@ -963,17 +962,17 @@ TEST_CASE("the debug menu draws its panel, section band, marks and swatch") {
         DebugEntry{.label = "RESET", .action = [] {}, .swatch = Color{1, 0, 0}, .rule_above = true}};
     DebugMenu menu;
     menu.visible = true;
-    menu.screen_origin = {8, 32};
+    menu.screen_origin = SettingsOverlay::debug_menu_origin;
     runtime.begin({0, 0, 0, 1});
     menu.draw(runtime, entries);
     runtime.end();
-    const float scale = DebugMenu::scale(runtime.camera.viewport);
     // A point of the panel, given in panel pixels.
-    const auto at = [&](float x, float y) { return menu.screen_origin + Vec2{x, y} * scale; };
+    const auto at = [&](float x, float y) { return menu.screen_point(runtime.camera.viewport, {x, y}); };
     CHECK_MESSAGE(presented(runtime, at(100, 3), overlay::title_color), "title bar");
-    CHECK_MESSAGE(presented(runtime, at(120, DebugMenu::row_top(0) + 8), overlay::section_color),
+    CHECK_MESSAGE(presented(runtime, menu.row_point(runtime.camera.viewport, 0, 120), overlay::section_color),
                   "band of the section heading");
-    CHECK_MESSAGE(presented(runtime, at(120, DebugMenu::row_top(1) + 8), overlay::panel_color), "panel body");
+    CHECK_MESSAGE(presented(runtime, menu.row_point(runtime.camera.viewport, 1, 120), overlay::panel_color),
+                  "panel body");
     CHECK_MESSAGE(presented(runtime,
                             at(DebugMenu::label_left(1) - DebugMenu::mark_width + 2.5f,
                                DebugMenu::row_top(1) + DebugMenu::text_top + 3.5f),
@@ -990,11 +989,11 @@ TEST_CASE("the debug menu draws its panel, section band, marks and swatch") {
     CHECK_MESSAGE(presented(runtime, at(DebugMenu::panel_width + 6, 40), {0, 0, 0}),
                   "nothing beside the panel");
     // The row under the pointer lights up when a click would do something.
-    menu.pointer = at(120, DebugMenu::row_top(3) + 8);
+    menu.pointer = menu.row_point(runtime.camera.viewport, 3, 120);
     runtime.begin({0, 0, 0, 1});
     menu.draw(runtime, entries);
     runtime.end();
-    CHECK_MESSAGE(presented(runtime, at(120, DebugMenu::row_top(3) + 8), overlay::band_color), "hovered row");
+    CHECK_MESSAGE(presented(runtime, menu.pointer, overlay::band_color), "hovered row");
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
@@ -1017,11 +1016,11 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     runtime.begin({0, 0, 0, 1});
     overlay.draw(runtime);
     runtime.end();
-    const float scale = SettingsOverlay::scale(runtime.camera.viewport);
-    const Vec2 origin = runtime.camera.viewport / 2 - overlay.half_extent() * scale;
-    const auto at = [&](float x, float y) { return origin + Vec2{x, y} * scale; };
+    const auto at = [&](float x, float y) { return overlay.screen_point(runtime.camera.viewport, {x, y}); };
     CHECK_MESSAGE(presented(runtime, at(100, 3), overlay::title_color), "title bar");
-    CHECK_MESSAGE(presented(runtime, at(150, overlay.row_y(0) + 3), overlay::panel_color), "panel body");
+    CHECK_MESSAGE(
+        presented(runtime, overlay.row_point(runtime.camera.viewport, 0, 150), overlay::panel_color),
+        "panel body");
     CHECK_MESSAGE(presented(runtime, at(14.5f, overlay.row_y(0) + 3.5f), overlay::on_color),
                   "a toggle that is on is a filled box");
     CHECK_MESSAGE(presented(runtime, at(SettingsOverlay::resume_x - 26, overlay.actions_y() + 3),

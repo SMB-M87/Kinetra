@@ -864,8 +864,7 @@ TEST_CASE("the inspector takes the space beside the debug menu and above the app
 
     menu.visible = true;
     const auto beside = kinetra::inspector_area(menu, viewport, false, 70);
-    CHECK_MESSAGE(beside.min.x >= menu.origin(viewport).x +
-                                      kinetra::DebugMenu::panel_width * kinetra::DebugMenu::scale(viewport),
+    CHECK_MESSAGE(beside.min.x >= menu.screen_point(viewport, {kinetra::DebugMenu::panel_width, 0}).x,
                   "the inspector starts right of the menu");
     CHECK(beside.min.x == kinetra::inspector_left(menu, viewport));
 
