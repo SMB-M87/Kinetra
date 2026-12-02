@@ -263,6 +263,19 @@ struct BodyHandle {
 /// The slot table never shrinks: it holds as many slots as the world ever held bodies at
 /// once, eight bytes each. A slot whose generation reaches the largest std::uint32_t is
 /// retired when its body is removed, so that no handle ever names two bodies.
+///
+/// **Sleeping bodies.** sleep() freezes a body and wake() lets it go on; whether a body
+/// sleeps is the caller's decision, and the world never puts a body to sleep or wakes it on
+/// its own. During step() a sleeping body takes part as a fixed body with zero velocity and
+/// zero angular velocity: it is not integrated, gravity and its acceleration do not act on it,
+/// contacts do not move or turn it, and other bodies collide with it as with any fixed body,
+/// in its index's place in the order. After step() every field of a sleeping body is exactly as
+/// before it, its motion, velocity, acceleration and angular velocity included, so a woken body
+/// goes on from the state it fell asleep with, plus whatever the caller changed in between. A
+/// caller may change a sleeping body through body(); the next step() takes it as a fixed body
+/// at its new pose. Sleep belongs to the body: remove() and swap-remove carry it with the body,
+/// insert() and add() give an awake body, clear() forgets it, and a copy copies it. A world
+/// whose bodies all stay awake steps exactly as before sleep existed.
 class World {
   public:
     /// `cell_size` is the broad-phase grid cell in world units; it must be finite and
@@ -294,6 +307,16 @@ class World {
         const std::uint32_t at = slots_[handle.slot].index;
         return at < handles_.size() && handles_[at] == handle;
     }
+    /// Puts the body `handle` names to sleep (see the class summary); a sleeping body stays
+    /// asleep. Changes no field of the body. Throws std::out_of_range, leaving the world
+    /// unchanged, when `handle` names no body.
+    void sleep(BodyHandle handle) { asleep_[index(handle)] = true; }
+    /// Wakes the body `handle` names, which the next step() integrates and moves again from its
+    /// stored state; an awake body stays awake. Changes no field of the body. Throws
+    /// std::out_of_range, leaving the world unchanged, when `handle` names no body.
+    void wake(BodyHandle handle) { asleep_[index(handle)] = false; }
+    /// Whether the body `handle` names sleeps; std::out_of_range when it names none.
+    bool asleep(BodyHandle handle) const { return asleep_[index(handle)]; }
     /// Index in bodies() of the body `handle` names; std::out_of_range when it names none. Valid
     /// until the next remove() or clear().
     std::size_t index(BodyHandle handle) const;
@@ -317,8 +340,10 @@ class World {
     /// clear().
     std::span<const Body> bodies() const { return bodies_; }
     /// Advances all bodies by `seconds` in two substeps: forces, swept contacts on a shared
-    /// timeline, then six discrete correction passes. Throws std::invalid_argument for a
-    /// step outside (0, 0.1], nonfinite gravity or an invalid stored body.
+    /// timeline, then six discrete correction passes; a sleeping body takes part as a fixed
+    /// one and keeps its state (see the class summary). Throws std::invalid_argument, before any
+    /// change, for a step outside (0, 0.1], nonfinite gravity or an invalid stored body, sleeping
+    /// or awake. Whatever it throws, every sleeping body keeps its state.
     void step(float seconds);
     /// Gravity in world units per second squared, applied to every nonfixed body.
     Vec2 gravity{};
@@ -345,6 +370,8 @@ class World {
     void candidates(Aabb area, bool with_fixed, std::vector<std::size_t> &out);
     bool reusable(std::uint32_t slot) const;
     void release(std::uint32_t slot) noexcept;
+    void freeze_sleepers();
+    void thaw_sleepers() noexcept;
 
     std::vector<Body> bodies_;
     // The handles: `handles_[i]` names `bodies_[i]`, and `slots_[handle.slot].index` is the
@@ -353,6 +380,18 @@ class World {
     std::vector<BodyHandle> handles_;
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> free_slots_;
+    // `asleep_[i]` is whether `bodies_[i]` sleeps; it moves with the body as `handles_` does.
+    std::vector<bool> asleep_;
+    // What step() may change in a sleeping body, which it takes as a fixed one: its motion and
+    // the fields step() writes in a fixed body, saved at its start and put back at its end.
+    // Kept between steps to reuse the storage.
+    struct Frozen {
+        std::size_t index;
+        Motion motion;
+        Vec2 position, velocity;
+        float angular_velocity;
+    };
+    std::vector<Frozen> frozen_;
     // Broad phase of step(). Fixed bodies never move during a step, so they have their own
     // index, rebuilt only when one of them differs from `fixed_bodies_`, the copies it was
     // built from; `grid_` indexes the moving bodies again for every pass, from
