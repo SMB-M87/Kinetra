@@ -18,14 +18,17 @@ class Navigation {
     /// envelope in world units. Throws std::invalid_argument unless both are finite and
     /// positive. A new instance has an empty area, so path() fails until rebuild().
     ///
-    /// Every length of the planner follows the resolution: the obstacle index has a cell of
-    /// four grid steps, and a start inside the envelope departs two grid steps. A scene in
+    /// Every length inside the planner follows the resolution: the obstacle index has a cell
+    /// of four grid steps, or more where a sweep across the rebuilt area would otherwise span
+    /// too many cells, and a start inside the envelope departs two grid steps. A scene in
     /// other units, with the resolution and radius scaled alike, therefore plans the same
     /// route in those units, in millimeters as in meters.
     explicit Navigation(float resolution = 1, float radius = 0.85f);
     /// Copies `obstacles`, then caches grid occupancy, swept neighbor links and connected
     /// regions for the area `bounds`. Throws std::invalid_argument for invalid bounds, more
-    /// than 262,144 grid points, or an invalid body; it validates all of them before
+    /// than 262,144 grid points, an invalid body, or a body that spans more than 100,000
+    /// cells of the obstacle index, whose cell is at least four grid steps and at least a
+    /// 300th of the area's larger side plus twice the radius. It checks all of them before
     /// changing anything, so after such a throw path() and clear() still answer from the
     /// previous snapshot.
     void rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> &obstacles);
@@ -40,7 +43,9 @@ class Navigation {
     std::vector<kinetra::Vec2> path(kinetra::Vec2 start, kinetra::Vec2 goal) const;
 
     /// Continuous swept-circle clearance, shared by planning and route following.
-    /// Touching the envelope counts as blocked; the rebuilt area is not enforced.
+    /// Touching the envelope counts as blocked; the rebuilt area is not enforced. Every sweep
+    /// between points of the rebuilt area fits the obstacle index; one far beyond it can span
+    /// more cells than the index accepts and throws std::invalid_argument.
     bool clear(kinetra::Vec2 a, kinetra::Vec2 b) const;
 
   private:
@@ -56,7 +61,7 @@ class Navigation {
     std::vector<std::uint8_t> links;
     std::vector<int> region;
     std::vector<kinetra::Body> geometry;
-    // Obstacle index, one cell per four grid steps (navigation.cpp).
+    // Obstacle index, with a cell of four grid steps or more (navigation.cpp).
     kinetra::SpatialGrid index;
 
     /// Permit only outward departure from an inflated surface, never a shortcut

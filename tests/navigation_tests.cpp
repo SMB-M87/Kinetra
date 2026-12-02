@@ -176,6 +176,71 @@ TEST_CASE("a route through a gap in a wall of many posts is the same at every sc
     }
 }
 
+// The widest query of path() is a sweep across the area grown by the clearance; with an index
+// cell of four grid steps each of these spans more than the index's 100,000 cells.
+TEST_CASE("a sweep along a long, narrow area fits the obstacle index") {
+    for (const Frame &frame : frames) {
+        CAPTURE(frame.scale);
+        // One row of 262,143 grid points, the most along an axis.
+        Navigation navigation(frame.scale, 0.25f * frame.scale);
+        const auto start = frame.at({0, 0}), goal = frame.at({262142, 0});
+        Body post;
+        post.radius = 0.25f * frame.scale;
+        // Beside the row: the route is the direct sweep.
+        post.position = frame.at({131072, 2});
+        navigation.rebuild({start, goal}, {post});
+        CHECK(navigation.clear(start, goal));
+        const auto route = navigation.path(start, goal);
+        REQUIRE(route.size() == 1);
+        CHECK(route.front() == goal);
+        // On the row: no route.
+        post.position = frame.at({131072, 0});
+        navigation.rebuild({start, goal}, {post});
+        CHECK_FALSE(navigation.clear(start, goal));
+        CHECK(navigation.path(start, goal).empty());
+    }
+}
+
+TEST_CASE("a sweep with a clearance of many grid steps fits the obstacle index") {
+    for (const Frame &frame : frames) {
+        CAPTURE(frame.scale);
+        // A radius of 700 grid steps over an area of 40 by 40.
+        Navigation navigation(frame.scale, 700 * frame.scale);
+        const auto start = frame.at({0, 0}), goal = frame.at({40, 40});
+        Body post;
+        post.radius = frame.scale;
+        // Beyond reach of the area: the route is the direct sweep.
+        post.position = frame.at({1000, 20});
+        navigation.rebuild({frame.at({0, 0}), frame.at({40, 40})}, {post});
+        CHECK(navigation.clear(start, goal));
+        const auto route = navigation.path(start, goal);
+        REQUIRE(route.size() == 1);
+        CHECK(route.front() == goal);
+        // Within reach of every point of the area: no route.
+        post.position = frame.at({100, 20});
+        navigation.rebuild({frame.at({0, 0}), frame.at({40, 40})}, {post});
+        CHECK_FALSE(navigation.clear(start, goal));
+        CHECK(navigation.path(start, goal).empty());
+    }
+}
+
+TEST_CASE("a rebuild with a body the obstacle index rejects throws and keeps the previous snapshot") {
+    auto navigation = around_box();
+    const Vec2 start{-2, 0}, goal{2.125f, 0.125f};
+    const auto before = navigation.path(start, goal);
+    REQUIRE_FALSE(before.empty());
+    Body huge;
+    huge.shape = Shape::box;
+    huge.position = {100, 100};
+    huge.half_extents = {1000000, 1000000};
+    CHECK_THROWS_AS(navigation.rebuild({{-1, -1}, {1, 1}}, {huge}), std::invalid_argument);
+    const auto after = navigation.path(start, goal);
+    REQUIRE(after.size() == before.size());
+    for (std::size_t i = 0; i < after.size(); ++i)
+        CHECK(distance(after[i], before[i]) == 0);
+    CHECK_FALSE(navigation.clear({-2, 0}, {2, 0}));
+}
+
 TEST_CASE("a NaN goal yields no path") {
     CHECK(around_box().path({-2, 0}, {std::numeric_limits<float>::quiet_NaN(), 0}).empty());
 }

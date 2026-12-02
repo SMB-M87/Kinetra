@@ -21,9 +21,9 @@ std::size_t slot(int id) {
 // with the resolution and radius scaled alike, gets the same route in those units. At the
 // default resolution of one world unit each is the world-unit value it always was.
 //
-// The obstacle index has one cell per `index_steps` grid steps. A query then spans as many
-// cells in a scene of millimeters as in one of meters; a cell fixed in world units would, in
-// millimeters, give a sweep across a modest floor more cells than SpatialGrid accepts.
+// The obstacle index has a cell of at least `index_steps` grid steps. A query then spans as
+// many cells in a scene of millimeters as in one of meters; a cell fixed in world units would,
+// in millimeters, give a sweep across a modest floor more cells than SpatialGrid accepts.
 constexpr float index_steps = 4;
 // A start inside the clearance envelope departs this far before planning.
 constexpr float departure_steps = 2;
@@ -31,18 +31,24 @@ constexpr float departure_steps = 2;
 constexpr float stale_score_steps = 0.0001f;
 // Below this cross product, in squared grid steps, a sweep and a box edge count as parallel.
 constexpr float parallel_cross_steps = 0.000001f;
+// The most index cells the widest query of path() spans along an axis. SpatialGrid rejects a
+// query of more than 100,000 cells and counts up to four more per axis than the area covers:
+// (300 + 4)^2 = 92,416.
+constexpr double widest_query_cells = 300;
 
-/// The cell size of the obstacle index for `resolution`, after checking the settings with the
-/// constructor's message; the index is built before the constructor's body runs.
-float index_cell(float resolution, float radius) {
-    if (!std::isfinite(resolution) || resolution <= 0 || !std::isfinite(radius) || radius <= 0)
-        throw std::invalid_argument("Navigation resolution and radius must be finite and positive");
-    return std::min(index_steps * resolution, std::numeric_limits<float>::max());
+/// The cell size of the obstacle index: `index_steps` grid steps, or larger when a sweep across
+/// the whole area, grown by the clearance on both sides (`widest`, in world units), would span
+/// more than `widest_query_cells` cells along an axis. A long, narrow area or a clearance of
+/// many grid steps widens that sweep most.
+float index_cell(float resolution, double widest) {
+    const double cell = std::max(double(index_steps) * resolution, widest / widest_query_cells);
+    return float(std::min(cell, double(std::numeric_limits<float>::max())));
 }
 } // namespace
 
-Navigation::Navigation(float resolution, float radius)
-    : spacing(resolution), clearance(radius), index(index_cell(resolution, radius)) {
+Navigation::Navigation(float resolution, float radius) : spacing(resolution), clearance(radius) {
+    if (!std::isfinite(resolution) || resolution <= 0 || !std::isfinite(radius) || radius <= 0)
+        throw std::invalid_argument("Navigation resolution and radius must be finite and positive");
 }
 
 void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> &obstacles) {
@@ -63,11 +69,17 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
         kinetra::validate(body);
         boxes.push_back(kinetra::bounds(body));
     }
+    // The index too, which rejects a body that spans too many of its cells. Its cell changes
+    // only how fast a query runs: a query returns exactly the boxes that overlap its area.
+    const double widest = std::max(double(bounds.max.x) - bounds.min.x, double(bounds.max.y) - bounds.min.y) +
+                          2 * double(clearance);
+    kinetra::SpatialGrid next_index(index_cell(spacing, widest));
+    next_index.rebuild(boxes);
     area = bounds;
     width = new_width;
     height = new_height;
     geometry = obstacles;
-    index.rebuild(boxes);
+    index = std::move(next_index);
     blocked.assign(slot(width * height), false);
     for (int id = 0; id < int(blocked.size()); ++id)
         blocked[slot(id)] = !clear(point(id), point(id));
