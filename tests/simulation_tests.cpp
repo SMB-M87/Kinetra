@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -348,6 +349,127 @@ TEST_CASE(
     // The formula as written, bit for bit: Kinetra's sin and asin, the product before the division.
     const float angle = at_run_time(0.7f), target = at_run_time(3.3f), projectile = at_run_time(9.1f);
     CHECK(lead_angle(target, projectile, angle) == kinetra::asin(kinetra::sin(angle) * target / projectile));
+}
+
+namespace {
+/// Kinetra-Lab's capture tool solved the intercept time with this copy (`lead_offset` in
+/// `tools/capture/src/dotio_player.cpp`, tolerance 1e-4) before intercept_time() replaced
+/// it; the test below pins the engine to its bits.
+float lab_intercept_time(Vec2 offset, Vec2 velocity, float bolt_speed) {
+    const float a = velocity.x * velocity.x + velocity.y * velocity.y - bolt_speed * bolt_speed;
+    const float b = 2 * (offset.x * velocity.x + offset.y * velocity.y);
+    const float c = offset.x * offset.x + offset.y * offset.y;
+    float time = -1;
+    if (std::abs(a) < 1e-4f) {
+        if (b < 0)
+            time = -c / b;
+    } else if (const float discriminant = b * b - 4 * a * c; discriminant >= 0) {
+        const float root = std::sqrt(discriminant);
+        const float first = (-b - root) / (2 * a), second = (-b + root) / (2 * a);
+        time = std::min(first, second) > 0 ? std::min(first, second) : std::max(first, second);
+    }
+    return time;
+}
+} // namespace
+
+// Kinetra-Lab's capture tool leads Dotio's enemies with this time; its captures pin the bits.
+TEST_CASE("the intercept time is when a projectile meets a moving target, and empty when it cannot") {
+    constexpr float projectile = 6, tolerance = 1e-4f;
+    // Where both are at that time: the projectile's distance equals the target's.
+    auto meets = [&](Vec2 offset, Vec2 velocity, float time) {
+        return length(offset + velocity * time) == doctest::Approx(projectile * time).epsilon(1e-5);
+    };
+    SUBCASE("a resting target is met after its distance over the projectile's speed") {
+        const auto time = intercept_time({300, -40}, {}, projectile, tolerance);
+        REQUIRE(time.has_value());
+        CHECK(*time == doctest::Approx(length({300, -40}) / projectile));
+    }
+    SUBCASE("a crossing target is met where both arrive at once") {
+        const auto time = intercept_time({300, 0}, {0, 2}, projectile, tolerance);
+        REQUIRE(time.has_value());
+        CHECK(meets({300, 0}, {0, 2}, *time));
+        // Later than at rest: the target moves away from the line of fire.
+        CHECK(*time > 300 / projectile);
+    }
+    SUBCASE("a faster target that comes closer is met at the earlier of two times") {
+        // Approaching at 8 against a projectile of 6: both roots lie ahead, 300/14 and 300/2.
+        const auto time = intercept_time({300, 0}, {-8, 0}, projectile, tolerance);
+        REQUIRE(time.has_value());
+        CHECK(*time == doctest::Approx(300.0 / 14));
+    }
+    SUBCASE("a faster target that moves away, and one that passes by too far, are never met") {
+        CHECK_FALSE(intercept_time({300, 0}, {7, 0}, projectile, tolerance).has_value());
+        CHECK_FALSE(intercept_time({300, 0}, {0, 7}, projectile, tolerance).has_value());
+    }
+    SUBCASE("a target as fast as the projectile is met only when it comes closer") {
+        const auto approaching = intercept_time({300, 0}, {-projectile, 0}, projectile, tolerance);
+        REQUIRE(approaching.has_value());
+        CHECK(*approaching == doctest::Approx(25));
+        CHECK_FALSE(intercept_time({300, 0}, {projectile, 0}, projectile, tolerance).has_value());
+        CHECK_FALSE(intercept_time({300, 0}, {0, projectile}, projectile, tolerance).has_value());
+    }
+    SUBCASE("within the tolerance the speeds count as equal; a negative tolerance never does") {
+        // |v|² − s² is 0.01 here: inside a tolerance of 0.1 the equation is solved as linear,
+        // outside it by the quadratic formula; both meet the target, at slightly other times.
+        const float speed = std::sqrt(projectile * projectile + 0.01f);
+        const auto linear = intercept_time({300, 0}, {-speed, 0}, projectile, 0.1f);
+        const auto quadratic = intercept_time({300, 0}, {-speed, 0}, projectile, -1);
+        REQUIRE(linear.has_value());
+        REQUIRE(quadratic.has_value());
+        CHECK(*linear == -300.f * 300.f / (2 * (300.f * -speed)));
+        // The quadratic formula loses digits to cancellation this close to equal speeds,
+        // which is why the linear path exists; it still lands near the same time.
+        CHECK(*linear != *quadratic);
+        CHECK(*quadratic == doctest::Approx(*linear).epsilon(1e-2));
+    }
+    SUBCASE("a target at the shooter has no time ahead") {
+        CHECK_FALSE(intercept_time({}, {1, 2}, projectile, tolerance).has_value());
+        CHECK_FALSE(intercept_time({}, {}, projectile, tolerance).has_value());
+    }
+    SUBCASE("NaN gives no time") {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        CHECK_FALSE(intercept_time({nan, 0}, {}, projectile, tolerance).has_value());
+        CHECK_FALSE(intercept_time({300, 0}, {nan, 0}, projectile, tolerance).has_value());
+        CHECK_FALSE(intercept_time({300, 0}, {}, nan, tolerance).has_value());
+    }
+    SUBCASE("shooter and target moved together, or every unit scaled, keep the time") {
+        // The offset of two translated positions is the same offset where the translation
+        // is exact; a power of two scales every product exactly, the tolerance with its square.
+        const Vec2 shooter{12.5f, -3.25f}, target{312.5f, 36.75f}, velocity{-1.5f, 2.25f};
+        const auto time = intercept_time(target - shooter, velocity, projectile, tolerance);
+        REQUIRE(time.has_value());
+        const Vec2 shift{1024, -2048};
+        CHECK(intercept_time((target + shift) - (shooter + shift), velocity, projectile, tolerance) == time);
+        for (const float scale : {0.25f, 8.f, 1024.f}) {
+            const auto scaled = intercept_time((target - shooter) * scale, velocity * scale,
+                                               projectile * scale, tolerance * scale * scale);
+            CHECK(scaled == time);
+        }
+    }
+    SUBCASE("bit for bit the copy it replaced, on the capture tool's inputs") {
+        // Dotio's view in legacy pixels, enemies up to 8 px per tick, bolts of 6 to 14.
+        std::mt19937 random{2026};
+        int met = 0;
+        for (int i = 0; i < 20000; ++i) {
+            const Vec2 offset{uniform_between(random, -640, 640), uniform_between(random, -640, 640)};
+            const Vec2 velocity{uniform_between(random, -8, 8), uniform_between(random, -8, 8)};
+            const float bolt_speed = uniform_between(random, 6, 14);
+            const float expected = lab_intercept_time(offset, velocity, bolt_speed);
+            const auto time = intercept_time(offset, velocity, bolt_speed, tolerance);
+            if (expected > 0) {
+                ++met;
+                REQUIRE(time.has_value());
+                CHECK(std::bit_cast<std::uint32_t>(*time) == std::bit_cast<std::uint32_t>(expected));
+            } else {
+                CHECK_FALSE(time.has_value());
+            }
+        }
+        // Both outcomes occur, so the comparison covers both.
+        CHECK(met > 1000);
+        CHECK(met < 20000);
+        // And the equal-speed path, which random speeds almost never take.
+        CHECK(intercept_time({300, 40}, {-6, 0}, 6, tolerance) == lab_intercept_time({300, 40}, {-6, 0}, 6));
+    }
 }
 
 // Kinetra-Lab's Dotio finds a raster cell this way; its recorded game pins the arithmetic.

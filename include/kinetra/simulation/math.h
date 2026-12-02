@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -106,6 +107,24 @@ inline float asin(float x) {
 /// zero projectile speed propagates as IEEE arithmetic does.
 inline float lead_angle(float target_speed, float projectile_speed, float angle);
 
+/// The earliest time at which a projectile fired now at `projectile_speed` meets a target that
+/// is at `offset` from the shooter and keeps `target_velocity`: the smallest t > 0 with
+/// |`offset` + `target_velocity` t| = `projectile_speed` t. The target is then at `offset` +
+/// `target_velocity` t, which is where the shooter aims. Empty when no such t exists: the
+/// target outruns the projectile, is as fast and does not come closer, or is at the shooter.
+/// Positions, velocities and the time in any one set of units (pixels and ticks, meters and
+/// seconds); the result is in the time unit of the speeds.
+///
+/// The squared equation's quadratic term is |`target_velocity`|² − `projectile_speed`²;
+/// within `equal_speed_tolerance` of zero (in squared speed units, so it scales with the
+/// square of a change of units) the speeds count as equal and the equation is solved as
+/// linear, which a quadratic formula would divide by almost nothing. A negative or NaN
+/// tolerance never takes that path. A NaN in the offset, the velocity or the speed gives an
+/// empty result. Float arithmetic as written, with std::sqrt, which IEEE rounds the same on
+/// every C library. See lead_angle() for an aim by angle that always gives an answer.
+inline std::optional<float> intercept_time(Vec2 offset, Vec2 target_velocity, float projectile_speed,
+                                           float equal_speed_tolerance);
+
 /// Sine of `x` radians. Correctly rounded on every C library, in the same way and with the
 /// same exception and precondition as atan2(): `sinf` differs in the last bit between glibc
 /// and Windows' C runtime.
@@ -119,6 +138,27 @@ inline float lead_angle(float target_speed, float projectile_speed, float angle)
     else if (sine < -1)
         sine = -1;
     return asin(sine);
+}
+inline std::optional<float> intercept_time(Vec2 offset, Vec2 target_velocity, float projectile_speed,
+                                           float equal_speed_tolerance) {
+    // |offset + v t|² = (s t)², as a t² + b t + c = 0.
+    const float a = dot(target_velocity, target_velocity) - projectile_speed * projectile_speed;
+    const float b = 2 * dot(offset, target_velocity);
+    const float c = dot(offset, offset);
+    float time = -1;
+    if (std::abs(a) < equal_speed_tolerance) {
+        // Equal speeds: b t + c = 0, with a positive root only when the target comes closer.
+        if (b < 0)
+            time = -c / b;
+    } else if (const float discriminant = b * b - 4 * a * c; discriminant >= 0) {
+        const float root = std::sqrt(discriminant);
+        const float first = (-b - root) / (2 * a), second = (-b + root) / (2 * a);
+        // The earlier root when both lie ahead, else the later one, which may lie ahead alone.
+        time = std::min(first, second) > 0 ? std::min(first, second) : std::max(first, second);
+    }
+    if (!(time > 0))
+        return std::nullopt;
+    return time;
 }
 
 /// Cosine of `x` radians, with the rounding, exception and precondition of sin().
