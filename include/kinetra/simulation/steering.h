@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/encounter.h>
 #include <kinetra/simulation/physics.h>
 
@@ -71,6 +72,61 @@ SteerForces steer_forces(const Body &agent, Vec2 target, std::span<const Body> o
 /// steer_forces() for bodies validated already, without validating them again.
 SteerForces steer_forces(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obstacles,
                          const Steering &settings = {});
+
+/// Which velocity reciprocal_steer() asks avoid_collisions() to keep closest to: the agent's
+/// velocity plus steer()'s seek acceleration over a time this names.
+enum class PreferredVelocity {
+    /// Over `Steering::response_time`: the velocity seek reaches in one response time, which
+    /// is seek's desired velocity unless `max_acceleration` holds it back. The default.
+    response_time,
+    /// Over one update, `dt`: the velocity after the next update of seek alone.
+    update,
+};
+
+/// steer()'s arrival as the preferred velocity of avoid_collisions(): the agent seeks
+/// `target` as steer() does without obstacles, and reciprocal avoidance keeps the velocity
+/// that seek prefers (`preferred`) clear of `neighbors`. Returns avoid_collisions()' result,
+/// bit for bit what calling steer() with no obstacles and then avoid_collisions() with
+/// `agent.velocity + seek × time` gives, where `time` is the one `preferred` names.
+///
+/// `agent` is the agent's envelope as avoid_collisions() takes it; seek reads only its
+/// position and velocity. `steering` sets seek: `max_speed`, `max_acceleration`,
+/// `response_time`, `slow_radius` and `stop_radius`. Its avoidance (`lookahead`,
+/// `clearance`, separation, `rectangular_clearance` and `travel_speed`) takes no part, as
+/// avoid_collisions() replaces it, but is validated as steer() validates it. `avoidance` sets
+/// the limits, horizon, clearance and passing preference of the avoidance; the two settings
+/// are separate, and a caller that wants one speed and acceleration limit gives both the
+/// same values. `dt`, every time in both settings and every velocity use one time unit.
+/// The neighbor to draw as the reason for the avoidance is first_contact()'s.
+///
+/// Throws std::invalid_argument for a target or `steering` that steer() rejects, for what
+/// avoid_collisions() rejects, and for an unknown PreferredVelocity value.
+AvoidanceResult reciprocal_steer(const AvoidanceAgent &agent, Vec2 target,
+                                 std::span<const AvoidanceAgent> neighbors, float dt,
+                                 const Steering &steering, const AvoidanceSettings &avoidance,
+                                 PreferredVelocity preferred = PreferredVelocity::response_time);
+
+/// The parts of reciprocal_steer(), for diagnostics and debug drawing.
+struct ReciprocalSteerForces {
+    /// `desired`: the velocity seek aims for, as SteerForces::desired. `seek`: steer()'s
+    /// acceleration toward it, capped at `max_acceleration`. `preferred`: the velocity
+    /// avoid_collisions() keeps closest to, the agent's velocity plus `seek` over the time
+    /// that PreferredVelocity names.
+    Vec2 desired{}, seek{}, preferred{};
+    /// The acceleration avoid_collisions() chooses toward `preferred` with no neighbor: what
+    /// the agent does alone within the avoidance's limits. `result.acceleration - alone` is
+    /// what the neighbors changed.
+    Vec2 alone{};
+    /// What reciprocal_steer() returns, bit for bit.
+    AvoidanceResult result;
+};
+/// reciprocal_steer() with its parts: `result` equals reciprocal_steer() bit for bit, with
+/// the same exceptions. A caller that draws or records the parts calls this instead; it
+/// costs a second avoid_collisions() without neighbors, for `alone`.
+ReciprocalSteerForces reciprocal_steer_forces(const AvoidanceAgent &agent, Vec2 target,
+                                              std::span<const AvoidanceAgent> neighbors, float dt,
+                                              const Steering &steering, const AvoidanceSettings &avoidance,
+                                              PreferredVelocity preferred = PreferredVelocity::response_time);
 
 } // namespace kinetra
 

@@ -96,6 +96,14 @@ int main() {
     if (as_circle.velocity == walker.velocity || as_shape.velocity != walker.velocity ||
         !kinetra::first_contact(walker, {&wall, 1}) || kinetra::first_contact(walker, {&wall, 1}, shaped))
         return 53;
+    // steer()'s arrival as the preferred velocity of avoidance: a resting circle seeks a target
+    // past the wall, and the parts name the same result.
+    const kinetra::AvoidanceAgent seeker{0, {}, {}, 0.3f};
+    const auto seeking = kinetra::reciprocal_steer(seeker, {8, 0}, {&wall, 1}, 0.1f, {}, shaped);
+    const auto seeking_parts = kinetra::reciprocal_steer_forces(seeker, {8, 0}, {&wall, 1}, 0.1f, {}, shaped);
+    if (!kinetra::finite(seeking.velocity) || seeking.velocity.x <= 0 ||
+        seeking_parts.result.velocity != seeking.velocity || seeking_parts.preferred.x <= 0)
+        return 54;
     // Seeded values and durations in ticks are header-only and need no other header.
     std::mt19937 random(7);
     if (kinetra::uniform_index(random, 3) > 2 || kinetra::ticks_in(0.5, 60) != 30)
