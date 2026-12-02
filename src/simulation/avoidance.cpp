@@ -28,6 +28,8 @@ void validate_agent(const AvoidanceAgent &agent) {
         !std::isfinite(agent.radius) || agent.radius <= 0)
         throw std::invalid_argument("Avoidance agents require finite state and a positive radius");
     const auto half = agent.half_extents;
+    if (!std::isfinite(agent.angle))
+        throw std::invalid_argument("Avoidance agents require a finite angle");
     if (!finite(half) || !(half == Vec2{} || (half.x > 0 && half.y > 0 && std::isfinite(length(half)) &&
                                               agent.radius >= length(half))))
         throw std::invalid_argument("Avoidance rectangles require positive extents and an enclosing radius");
@@ -201,13 +203,340 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
     return {normal, dot_precise(normal, shared)};
 }
 
+/// A point or direction in double precision, for the shape geometry below, which subtracts
+/// and squares values that would lose their low bits in float.
+struct Point {
+    double x{}, y{};
+};
+Point operator+(Point a, Point b) {
+    return {a.x + b.x, a.y + b.y};
+}
+Point operator-(Point a, Point b) {
+    return {a.x - b.x, a.y - b.y};
+}
+Point operator*(Point a, double scale) {
+    return {a.x * scale, a.y * scale};
+}
+double dot(Point a, Point b) {
+    return a.x * b.x + a.y * b.y;
+}
+double cross(Point a, Point b) {
+    return a.x * b.y - a.y * b.x;
+}
+/// `a` turned a quarter counterclockwise, as kinetra::perpendicular().
+Point perpendicular(Point a) {
+    return {-a.y, a.x};
+}
+double length(Point a) {
+    return std::sqrt(dot(a, a));
+}
+Point point(Vec2 v) {
+    return {v.x, v.y};
+}
+Vec2 vec(Point p) {
+    return {float(p.x), float(p.y)};
+}
+
+/// A convex polygon with its corners rounded by `radius`: the set of points within `radius` of
+/// the polygon. The envelope of a pair as seen from its first agent, centered on the origin and
+/// symmetric about it. At most eight corners: the Minkowski sum of two rectangles.
+struct RoundedPolygon {
+    /// Distinct corners of a convex polygon in counterclockwise order; `count` of them.
+    std::array<Point, 8> corners{};
+    /// The outward unit normal of each edge, from its corner to the next.
+    std::array<Point, 8> normals{};
+    std::size_t count{};
+    /// Nonnegative rounding radius.
+    double radius{};
+};
+
+/// The corners of the rectangle `half` grown by `grow` on every side and turned by `angle`,
+/// counterclockwise, around the origin.
+std::array<Point, 4> rectangle_corners(Vec2 half, float angle, double grow) {
+    // Rotation's cosine and sine round alike on every C library, as std::cos would not.
+    const Rotation turn{angle};
+    const Point along{turn.cosine, turn.sine}, across = perpendicular(along);
+    const double x = half.x + grow, y = half.y + grow;
+    return {
+        {along * x - across * y, along * x + across * y, along * -x + across * y, along * -x - across * y}};
+}
+
+/// Fills in the edge normals of `shape` from its corners.
+RoundedPolygon with_normals(RoundedPolygon shape) {
+    for (std::size_t i = 0; i < shape.count; ++i) {
+        const Point edge = shape.corners[(i + 1) % shape.count] - shape.corners[i];
+        // Counterclockwise corners keep the inside on the left; the right is outward.
+        shape.normals[i] = Point{edge.y, -edge.x} * (1 / length(edge));
+    }
+    return shape;
+}
+
+/// The index of the lowest corner of `corners`, the leftmost of two.
+std::size_t lowest(const std::array<Point, 4> &corners) {
+    std::size_t index = 0;
+    for (std::size_t i = 1; i < corners.size(); ++i)
+        if (corners[i].y < corners[index].y ||
+            (corners[i].y == corners[index].y && corners[i].x < corners[index].x))
+            index = i;
+    return index;
+}
+
+/// The Minkowski sum of two counterclockwise rectangles: their edges merged in the order of
+/// their directions, from the sum of both lowest corners; a pair of parallel edges is taken at
+/// once. An octagon for rectangles turned apart, a rectangle for two turned alike, where a
+/// rounding can leave a corner on the line of its neighbors: harmless below, since every edge
+/// keeps a length and a direction.
+RoundedPolygon minkowski_sum(const std::array<Point, 4> &first, const std::array<Point, 4> &second) {
+    RoundedPolygon shape;
+    std::size_t i = lowest(first), j = lowest(second), taken_first = 0, taken_second = 0;
+    while (taken_first < first.size() || taken_second < second.size()) {
+        shape.corners[shape.count++] = first[i] + second[j];
+        const Point along_first = first[(i + 1) % 4] - first[i],
+                    along_second = second[(j + 1) % 4] - second[j];
+        // Positive: the second edge turns counterclockwise from the first, which comes first.
+        const double turn = cross(along_first, along_second);
+        const bool take_first = taken_second == second.size() || (taken_first < first.size() && turn >= 0);
+        const bool take_second = taken_first == first.size() || (taken_second < second.size() && turn <= 0);
+        if (take_first) {
+            i = (i + 1) % 4;
+            ++taken_first;
+        }
+        if (take_second) {
+            j = (j + 1) % 4;
+            ++taken_second;
+        }
+    }
+    return with_normals(shape);
+}
+
+/// The envelope that `b` is to `a` when one of them is a turned rectangle, or a circle and a
+/// rectangle meet as shapes: the Minkowski sum of both shapes, each grown by half the clearance
+/// for two rectangles (as the axis-aligned path does), or the rectangle rounded by the circle's
+/// radius and the clearance.
+RoundedPolygon pair_shape(const AvoidanceAgent &a, const AvoidanceAgent &b, float clearance) {
+    const bool a_rectangle = a.half_extents.x > 0, b_rectangle = b.half_extents.x > 0;
+    if (a_rectangle && b_rectangle)
+        return minkowski_sum(rectangle_corners(a.half_extents, a.angle, clearance / 2.0),
+                             rectangle_corners(b.half_extents, b.angle, clearance / 2.0));
+    const auto &rectangle = a_rectangle ? a : b;
+    const auto &circle = a_rectangle ? b : a;
+    const auto corners = rectangle_corners(rectangle.half_extents, rectangle.angle, 0);
+    RoundedPolygon shape;
+    std::copy(corners.begin(), corners.end(), shape.corners.begin());
+    shape.count = corners.size();
+    shape.radius = double(circle.radius) + clearance;
+    return with_normals(shape);
+}
+
+/// The distance from `p` to the polygon of `shape` translated by `center`, without its rounding:
+/// zero inside.
+double polygon_distance(Point p, const RoundedPolygon &shape, Point center) {
+    bool outside = false;
+    double nearest = std::numeric_limits<double>::max();
+    for (std::size_t i = 0; i < shape.count; ++i) {
+        const Point from = center + shape.corners[i], to = center + shape.corners[(i + 1) % shape.count];
+        const Point edge = to - from, offset = p - from;
+        outside = outside || cross(edge, offset) < 0;
+        const double along = std::clamp(dot(offset, edge) / dot(edge, edge), 0.0, 1.0);
+        nearest = std::min(nearest, length(offset - edge * along));
+    }
+    return outside ? nearest : 0;
+}
+
+/// The first time in [0, `limit`] at which `from` + `velocity` t lies in `shape` translated by
+/// `center`, or nothing. A start inside meets at zero.
+std::optional<double> first_hit(Point from, Point velocity, const RoundedPolygon &shape, Point center,
+                                double limit) {
+    if (polygon_distance(from, shape, center) <= shape.radius)
+        return 0.0;
+    // Starting outside, the path first meets the boundary, which lies on the edges moved out by
+    // the radius and the circles around the corners; both lie inside the shape, so the earliest
+    // meeting with any of them is the first.
+    double first = std::numeric_limits<double>::max();
+    for (std::size_t i = 0; i < shape.count; ++i) {
+        const Point corner = center + shape.corners[i];
+        const Point normal = shape.normals[i];
+        const Point start = corner + normal * shape.radius;
+        const Point edge = shape.corners[(i + 1) % shape.count] - shape.corners[i];
+        const double approach = dot(velocity, normal);
+        if (approach < 0) {
+            const double time = dot(start - from, normal) / approach;
+            const double along = dot(from + velocity * time - start, edge) / dot(edge, edge);
+            // A path through a corner of an unrounded polygon meets both edges at their ends.
+            if (time >= 0 && along >= -epsilon && along <= 1 + epsilon)
+                first = std::min(first, time);
+        }
+        if (shape.radius > 0) {
+            // The smaller root of |from - corner + velocity t| = radius.
+            const Point offset = from - corner;
+            const double square = dot(velocity, velocity), half_b = dot(offset, velocity);
+            const double c = dot(offset, offset) - shape.radius * shape.radius;
+            const double discriminant = half_b * half_b - square * c;
+            if (square > 0 && half_b < 0 && discriminant >= 0)
+                first = std::min(first, std::max(0.0, (-half_b - std::sqrt(discriminant)) / square));
+        }
+    }
+    if (first > limit)
+        return std::nullopt;
+    return first;
+}
+
+/// The boundary point of a velocity obstacle nearest to a relative velocity among the candidates
+/// offered, with the outward normal of the ORCA plane there, as rectangle_constraint() chooses
+/// them.
+class NearestBoundary {
+  public:
+    /// `velocity` is the relative velocity, `inside` whether it lies in the obstacle, and
+    /// `tie_direction` breaks equal distances.
+    NearestBoundary(Point velocity, bool inside, Point tie_direction)
+        : velocity_(velocity), inside_(inside), tie_direction_(tie_direction) {}
+
+    /// Offers `candidate` on the boundary, where the boundary's outward normal is `outward`.
+    void consider(Point candidate, Point outward) {
+        const Point delta = candidate - velocity_;
+        const double cost = dot(delta, delta);
+        // Away from the velocity, or toward it from inside; the boundary's own normal when the
+        // velocity lies on it.
+        const Point normal =
+            cost > epsilon * epsilon ? delta * ((inside_ ? 1 : -1) / std::sqrt(cost)) : outward;
+        if (cost < cost_ - epsilon * epsilon ||
+            (std::abs(cost - cost_) <= epsilon * epsilon &&
+             dot(normal, tie_direction_) > dot(normal_, tie_direction_))) {
+            cost_ = cost;
+            point_ = candidate;
+            normal_ = normal;
+        }
+    }
+    Point point() const { return point_; }
+    Point normal() const { return normal_; }
+
+  private:
+    Point velocity_;
+    bool inside_;
+    Point tie_direction_;
+    Point point_{}, normal_{};
+    double cost_{std::numeric_limits<double>::max()};
+};
+
+/// The points where the two rays from the origin that touch `shape`, with its corners at
+/// `corners` and its rounding `radius`, meet it, counterclockwise first: the outermost tangent
+/// points of the circles around the corners (the corners themselves without rounding). The
+/// origin lies outside the shape, so the shape lies on one side of a line through it and a cross
+/// product orders the directions.
+std::array<Point, 2> touching_points(const std::array<Point, 8> &corners, std::size_t count, double radius) {
+    std::array<Point, 2> touching{};
+    for (std::size_t i = 0; i < count; ++i) {
+        const double distance = length(corners[i]);
+        const double leg = std::sqrt(std::max(0.0, distance * distance - radius * radius));
+        const Point forward = corners[i] * (1 / distance), side = perpendicular(forward);
+        const double cosine = leg / distance, sine = radius / distance;
+        const Point left = (forward * cosine + side * sine) * leg,
+                    right = (forward * cosine - side * sine) * leg;
+        if (i == 0 || cross(touching[0], left) > 0)
+            touching[0] = left;
+        if (i == 0 || cross(touching[1], right) < 0)
+            touching[1] = right;
+    }
+    return touching;
+}
+
+/// The ORCA plane of `a` against `b` when they meet as `shape`, a rounded convex polygon: the
+/// nearest boundary of the truncated velocity obstacle, as rectangle_constraint() finds it for
+/// an axis-aligned box. The obstacle is the shape at the relative position scaled by one over
+/// the horizon, joined by the two rays from the origin that touch it. The near side of the
+/// scaled shape (its edges and rounded corners that face the origin) and those rays are the
+/// boundary; an overlapping pair escapes through any side of the shape scaled by the overlap
+/// horizon, as the other paths do.
+Plane shape_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, const RoundedPolygon &shape,
+                       float dt, const AvoidanceSettings &settings) {
+    const Vec2 position = b.position - a.position;
+    const Vec2 relative = a.velocity - b.velocity;
+    const Point center = point(position), velocity = point(relative);
+    const bool overlapping = polygon_distance({}, shape, center) <= shape.radius;
+    const double horizon = overlapping ? overlap_horizon(dt, settings) : settings.horizon;
+    const double scale = 1 / horizon, radius = shape.radius * scale;
+    std::array<Point, 8> corners{};
+    for (std::size_t i = 0; i < shape.count; ++i)
+        corners[i] = (center + shape.corners[i]) * scale;
+    // Inside: some time within the horizon at which the relative velocity reaches the shape.
+    // An overlapping pair asks for the time of the overlap horizon itself.
+    const bool inside = overlapping ? polygon_distance(velocity * horizon, shape, center) <= shape.radius
+                                    : first_hit({}, velocity, shape, center, horizon).has_value();
+    // Equal-distance escapes must choose opposite sides for reciprocal calls, as in
+    // rectangle_constraint(); the shape is symmetric, so the other agent sees every candidate
+    // negated.
+    const Point tie_direction = (length(center) > 0 ? center * (-1 / length(center)) : Point{}) +
+                                (a.id < b.id ? Point{-1, -0.5} : Point{1, 0.5}) * 0.0001;
+    NearestBoundary nearest(velocity, inside, tie_direction);
+    for (std::size_t i = 0; i < shape.count; ++i) {
+        const Point normal_before = shape.normals[(i + shape.count - 1) % shape.count];
+        const Point edge_out = shape.normals[i];
+        // Edge i moved out by the radius; it faces the origin as a whole or not at all.
+        const Point from = corners[i] + edge_out * radius,
+                    to = corners[(i + 1) % shape.count] + edge_out * radius;
+        if (overlapping || dot(edge_out, from) < 0) {
+            const Point edge = to - from;
+            const double along = std::clamp(dot(velocity - from, edge) / dot(edge, edge), 0.0, 1.0);
+            nearest.consider(from + edge * along, edge_out);
+        }
+        // The rounded corner i spans the normals from the edge before to the edge after. Its
+        // point nearest the velocity is the one in the velocity's direction; where that lies
+        // outside the corner or on its far side, the nearest point is an end, which an edge or
+        // a ray already offers.
+        const Point offset = velocity - corners[i];
+        const double distance = length(offset);
+        if (radius > 0 && distance > 0) {
+            const Point direction = offset * (1 / distance);
+            if (cross(normal_before, direction) >= 0 && cross(direction, edge_out) >= 0 &&
+                (overlapping || dot(direction, corners[i]) + radius < 0))
+                nearest.consider(corners[i] + direction * radius, direction);
+        }
+    }
+    if (!overlapping)
+        for (const Point touch : touching_points(corners, shape.count, radius)) {
+            const Point ray = touch * (1 / length(touch));
+            Point ray_normal = perpendicular(ray);
+            if (dot(ray_normal, center) > 0)
+                ray_normal = ray_normal * -1;
+            nearest.consider(touch + ray * std::max(0.0, dot(velocity - touch, ray)), ray_normal);
+        }
+    const Vec2 unit = vec(nearest.normal());
+    const Vec2 shared = a.velocity + vec(nearest.point() - velocity) * (b.cooperative ? 0.5f : 1.f);
+    if (!finite(unit) || length(unit) < 0.9f || !finite(shared))
+        throw std::invalid_argument("Avoidance shape constraint exceeds numerical range");
+    return {unit, dot_precise(unit, shared)};
+}
+
+/// How a pair meets: as circles, as axis-aligned rectangles (the path from before rectangles
+/// could turn, kept bit for bit), or as a rounded polygon.
+enum class Envelope { circles, axis_rectangles, shape };
+Envelope envelope(const AvoidanceAgent &a, const AvoidanceAgent &b, MixedPairs mixed_pairs) {
+    const bool a_rectangle = a.half_extents.x > 0, b_rectangle = b.half_extents.x > 0;
+    if (a_rectangle && b_rectangle)
+        return a.angle == 0 && b.angle == 0 ? Envelope::axis_rectangles : Envelope::shape;
+    if ((a_rectangle || b_rectangle) && mixed_pairs == MixedPairs::shapes)
+        return Envelope::shape;
+    return Envelope::circles;
+}
+
+void validate_mixed_pairs(MixedPairs mixed_pairs) {
+    if (mixed_pairs != MixedPairs::circles && mixed_pairs != MixedPairs::shapes)
+        throw std::invalid_argument("Avoidance requires a known MixedPairs value");
+}
+
 // Construct the nearest boundary of the truncated relative-velocity obstacle:
 // its cutoff circle or one of the two tangent rays. The separating plane shares
 // the required correction between cooperating agents (Van den Berg et al., ORCA).
 Plane constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
                  const AvoidanceSettings &settings) {
-    if (a.half_extents.x > 0 && b.half_extents.x > 0)
+    switch (envelope(a, b, settings.mixed_pairs)) {
+    case Envelope::axis_rectangles:
         return rectangle_constraint(a, b, dt, settings);
+    case Envelope::shape:
+        return shape_constraint(a, b, pair_shape(a, b, settings.clearance), dt, settings);
+    case Envelope::circles:
+        break;
+    }
     const Vec2 position = b.position - a.position;
     const Vec2 relative = a.velocity - b.velocity;
     const float radius = a.radius + b.radius + settings.clearance;
@@ -248,6 +577,7 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
                         settings.passing_bias, settings.overlap_horizon})
         if (!std::isfinite(value) || value < 0)
             throw std::invalid_argument("Avoidance limits must be finite and nonnegative");
+    validate_mixed_pairs(settings.mixed_pairs);
     if (!std::isfinite(settings.max_speed * settings.max_speed) ||
         !std::isfinite(settings.max_acceleration * settings.max_acceleration))
         throw std::invalid_argument("Avoidance motion limits exceed numerical range");
@@ -328,10 +658,14 @@ namespace {
 /// The first time in [0, horizon] at which `a` and `b`, moving at their velocities, touch
 /// with `clearance` between them, or nothing.
 std::optional<double> contact_time(const AvoidanceAgent &a, const AvoidanceAgent &b, float horizon,
-                                   float clearance) {
+                                   float clearance, MixedPairs mixed_pairs) {
     const Vec2 position = b.position - a.position;
     const Vec2 velocity = b.velocity - a.velocity;
-    if (a.half_extents.x > 0 && b.half_extents.x > 0) {
+    const auto kind = envelope(a, b, mixed_pairs);
+    if (kind == Envelope::shape)
+        // The shape is symmetric, so `b` meets it around `a` when `a` meets it around `b`.
+        return first_hit(point(position), point(velocity), pair_shape(a, b, clearance), {}, horizon);
+    if (kind == Envelope::axis_rectangles) {
         // Two rectangles: the times at which the center offset lies within the summed half
         // extents along each axis, intersected.
         const Vec2 extent = a.half_extents + b.half_extents + Vec2{clearance, clearance};
@@ -378,6 +712,7 @@ std::optional<Encounter> first_contact(const AvoidanceAgent &agent, std::span<co
         settings.clearance < 0)
         throw std::invalid_argument(
             "A first contact requires a positive horizon and a nonnegative clearance");
+    validate_mixed_pairs(settings.mixed_pairs);
     for (const auto &neighbor : neighbors) {
         validate_agent(neighbor);
         if (neighbor.id == agent.id)
@@ -386,7 +721,8 @@ std::optional<Encounter> first_contact(const AvoidanceAgent &agent, std::span<co
     std::optional<Encounter> first;
     for (std::size_t index = 0; index < neighbors.size(); ++index) {
         const auto &neighbor = neighbors[index];
-        const auto time = contact_time(agent, neighbor, settings.horizon, settings.clearance);
+        const auto time =
+            contact_time(agent, neighbor, settings.horizon, settings.clearance, settings.mixed_pairs);
         if (!time || (first && float(*time) >= first->time))
             continue;
         const float at = float(*time);

@@ -8,9 +8,11 @@
 
 namespace kinetra {
 
-/// Immutable avoidance envelope; use bounding_radius(Body) for convex bodies.
-/// IDs must be unique within a query. Noncooperative neighbors keep their velocity;
-/// reciprocal neighbors are assumed to run the same avoidance model concurrently.
+/// Immutable avoidance envelope: a circle, or a rectangle, axis-aligned or turned, inside an
+/// enclosing circle; use bounding_radius(Body) for convex bodies. IDs must be unique within a
+/// query. Noncooperative neighbors keep their velocity; reciprocal neighbors are assumed to run
+/// the same avoidance model concurrently. A fixed obstacle, such as a wall, is a
+/// noncooperative agent at rest.
 ///
 /// Positions in world units; velocities in units per caller time unit (the same unit as
 /// `dt` in avoid_collisions()).
@@ -24,9 +26,23 @@ struct AvoidanceAgent {
     /// Whether this agent shares avoidance with the caller. False assigns the full
     /// avoidance responsibility to the caller.
     bool cooperative{true};
-    /// Optional fixed axis-aligned rectangle. Both components must be positive,
-    /// or both zero for a circle. Radius must enclose the rectangle for mixed pairs.
+    /// Optional rectangle of fixed orientation. Both components must be positive, or both
+    /// zero for a circle. Radius must enclose the rectangle: a circle and a rectangle meet as
+    /// circles unless AvoidanceSettings::mixed_pairs says otherwise.
     Vec2 half_extents{};
+    /// Turn of the rectangle in radians, counterclockwise from the world axes, as in Body:
+    /// `half_extents.x` lies along (cos angle, sin angle). Zero, the default, is an
+    /// axis-aligned rectangle. Finite; ignored for a circle.
+    float angle{};
+};
+/// How avoid_collisions() and first_contact() shape a pair of a circle and a rectangle.
+enum class MixedPairs {
+    /// As two circles: the rectangle as the circle of its radius, which encloses it. The
+    /// default, and the behavior from before rectangles could turn.
+    circles,
+    /// As their shapes: the rectangle, turned by its angle, with its corners rounded by the
+    /// circle's radius plus the clearance. Keeps the free space beside a long wall free.
+    shapes,
 };
 /// Limits and tuning of avoid_collisions(); all values finite and nonnegative, `horizon`
 /// positive.
@@ -44,6 +60,9 @@ struct AvoidanceSettings {
     /// update, `dt`; a caller whose update is a step of adjustable length sets it, so that a
     /// finer step does not ask for a faster escape. Finite and nonnegative.
     float overlap_horizon{};
+    /// The envelope of a pair of a circle and a rectangle. Two circles always meet as circles
+    /// and two rectangles as rectangles.
+    MixedPairs mixed_pairs{MixedPairs::circles};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {
@@ -55,27 +74,38 @@ struct AvoidanceResult {
     float violation{};
 };
 
-/// ORCA-style circle/fixed-axis rectangle local avoidance with explicit speed/acceleration constraints.
+/// ORCA-style local avoidance of circles and rectangles with explicit speed/acceleration
+/// constraints. Each pair meets as an envelope: two circles as one circle of their summed radii
+/// plus `clearance`; two rectangles as their Minkowski sum, each grown by half the `clearance`
+/// on every side (a rectangle when both are axis-aligned or turned alike, an octagon when they
+/// turn apart); a circle and a rectangle as circles, or with MixedPairs::shapes as the
+/// rectangle rounded by the circle's radius plus `clearance`.
 /// Use one immutable neighbor snapshot per update; neighbors exclude the agent.
 /// dt and horizon use the same caller-selected time units as velocities/acceleration.
 /// Infeasible constraints use bounded minimax relaxation and report feasible=false;
 /// acceleration remains bounded. Existing overspeed may persist but cannot increase.
-/// This is not path planning, rotational clearance or a general collision-free guarantee.
-/// Throws invalid_argument for invalid parameters, duplicate IDs or nonfinite state.
+/// Rectangles keep their angle: this is not path planning, clearance for turning bodies or a
+/// general collision-free guarantee. The passing preference (`passing_bias`) looks at the
+/// circles of every pair. Inputs without a turned rectangle and with MixedPairs::circles give
+/// the results of the axis-aligned version bit for bit.
+/// Throws invalid_argument for invalid parameters, an unknown MixedPairs value, duplicate IDs
+/// or nonfinite state.
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
 
 /// The neighbor that touches `agent` first when both keep their current velocities: the
 /// earliest time in [0, `settings.horizon`] at which their envelopes, as avoid_collisions()
-/// builds them with `settings.clearance`, meet. Two rectangles meet as rectangles, every
-/// other pair as circles. A pair that overlaps already meets at zero; on a tie the first in
+/// builds them with `settings.clearance` and `settings.mixed_pairs`, meet: two rectangles as
+/// their turned rectangles, a circle and a rectangle as circles or as shapes, two circles as
+/// circles. A pair that overlaps already meets at zero; on a tie the first in
 /// `neighbors` is named. The encounter's positions are both centers at that time. Empty when
 /// no neighbor touches within the horizon. avoid_collisions() picks no neighbor of its own:
 /// this names the one a caller draws as the reason for its avoidance, for diagnostics only.
 ///
 /// Throws std::invalid_argument for an agent or neighbor that avoid_collisions() rejects, a
-/// neighbor with the agent's id, or a horizon or clearance outside AvoidanceSettings' ranges.
+/// neighbor with the agent's id, a horizon or clearance outside AvoidanceSettings' ranges, or
+/// an unknown MixedPairs value.
 std::optional<Encounter> first_contact(const AvoidanceAgent &agent, std::span<const AvoidanceAgent> neighbors,
                                        const AvoidanceSettings &settings = {});
 

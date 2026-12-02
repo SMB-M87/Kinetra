@@ -107,6 +107,8 @@ if(BUILD_TESTING)
         SOURCES tests/synthetic_input_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_avoidance_tests PREFIX kinetra_avoidance
         SOURCES tests/avoidance_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_avoidance_shape_tests PREFIX kinetra_avoidance_shapes
+        SOURCES tests/avoidance_shape_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_moving_contact_tests PREFIX kinetra_moving_contacts
         SOURCES tests/moving_contact_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_contact_response_tests PREFIX kinetra_contact_response
