@@ -119,6 +119,49 @@ Aabb swept_box_bounds(Vec2 from, Vec2 to, Vec2 extent);
 /// validate its inputs. Touching is clear. Equal endpoints test static overlap.
 bool swept_box_overlaps(Vec2 from, Vec2 to, Vec2 extent, const Body &other);
 
+/// Whether an axis-aligned box with half extents `extent`, swept from `from` through each point
+/// of `path` in turn, overlaps the interior of another axis-aligned box: swept_box_overlaps()
+/// over each leg, the first from `from` to `path[0]`, true at the first leg that overlaps. False
+/// for an empty path. Each leg is tested on its own, so the bounds of the whole path may cover
+/// the other box while no leg does. Like swept_box_overlaps(), it reads only the other's
+/// position and half extents, counts touching as clear and does not validate its inputs.
+bool swept_path_overlaps(Vec2 from, std::span<const Vec2> path, Vec2 extent, const Body &other);
+
+/// A box Body covering `area`: Shape::box at `area.center()` with `area.half_extents()`, which
+/// swept_box_overlaps() and the other functions that read a box take as that area. The other
+/// fields keep their defaults, so it is a dynamic, unrotated, motionless box. Does not
+/// validate: an area narrower or lower than 0.0002 world units, twice the least half extent
+/// that validate() accepts, gives a body validate() rejects, and an inverted area gives
+/// negative half extents.
+Body box_body(Aabb area);
+
+/// The part of `move` that an axis-aligned box can travel without coming closer than `gap` to
+/// an axis-aligned obstacle, sliding along the obstacle where it would.
+///
+/// `offset` is the box's center minus the obstacle's and `extent` the sum of both half
+/// extents, in world units, so the boxes touch where `|offset.x| = extent.x` with
+/// `|offset.y| <= extent.y`, or with the axes swapped; the result is therefore the same
+/// wherever the pair stands. On each axis the box may come no closer than `extent + gap`, or,
+/// where it already is closer than that but no deeper than `flush` inside touching, no closer
+/// than it is: rounding that left a box flush against the obstacle, or a hair inside, does not
+/// stop it sliding along. `flush` is a tolerance for that rounding, near the rounding of a
+/// position in the caller's world; `gap` is zero or more.
+///
+/// - A move that never enters that region, touching its edge at most, or that only leaves it,
+///   is returned unchanged.
+/// - A move that enters the region keeps the component of the axis on which it enters first,
+///   and the component of the axis on which it enters last is cut to the point of entry: the
+///   box stops at the gap on that axis and slides along the other. On a tie, as at a corner
+///   met exactly, the y component is cut.
+/// - A box already inside the region on both axes, more than `flush` deep on each, as after a
+///   contact, keeps its move but for the component that approaches the obstacle on the axis
+///   it overlaps least, which becomes zero; on a tie that axis is x.
+///
+/// Each component of the result is the move's own or a share of it in [0, 1], so the result
+/// never turns the box. Throws std::invalid_argument for a nonfinite argument and for a
+/// negative component of `extent`, `gap` or `flush`.
+Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush);
+
 /// Sweeps any supported convex body to `end`, holding both orientations fixed.
 /// Obstacle motion and both angular velocities are ignored; initial contact is included.
 /// Polygon contact reconstruction uses a scale-dependent floating-point tolerance;

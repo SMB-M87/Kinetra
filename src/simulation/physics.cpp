@@ -579,6 +579,78 @@ bool swept_box_overlaps(Vec2 start, Vec2 end, Vec2 extent, const Body &other) {
     return projection < reach;
 }
 
+bool swept_path_overlaps(Vec2 from, std::span<const Vec2> path, Vec2 extent, const Body &other) {
+    for (const auto to : path) {
+        if (swept_box_overlaps(from, to, extent, other))
+            return true;
+        from = to;
+    }
+    return false;
+}
+
+Body box_body(Aabb area) {
+    Body box;
+    box.shape = Shape::box;
+    box.position = area.center();
+    box.half_extents = area.half_extents();
+    return box;
+}
+
+Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush) {
+    if (!all_finite(std::array{offset.x, offset.y, move.x, move.y, extent.x, extent.y, gap, flush}) ||
+        extent.x < 0 || extent.y < 0 || gap < 0 || flush < 0)
+        throw std::invalid_argument(
+            "A clear box move needs finite input and a nonnegative extent, gap and flush");
+    // The region the box's center may not enter, per axis: the gap counts, unless the box is
+    // already closer on that axis, flush or nearly so, when it may only come no closer. A box
+    // that overlaps on one axis, as one beside the obstacle does, keeps the gap on that axis.
+    Vec2 limit;
+    for (int axis = 0; axis < 2; ++axis) {
+        const float distance = std::abs(axis == 0 ? offset.x : offset.y);
+        const float touch = axis == 0 ? extent.x : extent.y;
+        float bound = touch + gap;
+        if (distance < bound && distance >= touch - flush)
+            bound = distance;
+        (axis == 0 ? limit.x : limit.y) = bound;
+    }
+    // Inside on both axes, as after a contact: no entry point exists, so the box only stops
+    // approaching on the axis it overlaps least, the one it can leave soonest.
+    const bool inside_x = std::abs(offset.x) < limit.x, inside_y = std::abs(offset.y) < limit.y;
+    if (inside_x && inside_y) {
+        const bool x_axis = std::abs(offset.x) - extent.x >= std::abs(offset.y) - extent.y;
+        float &along = x_axis ? move.x : move.y;
+        if ((x_axis ? offset.x : offset.y) * along < 0)
+            along = 0;
+        return move;
+    }
+    // Slab test of the move against the region: the share of the move before it enters, and
+    // the axis on which it enters last. Cutting only that axis lets the box slide along the
+    // other, which a cut of the whole move would stop.
+    float enter = 0, leave = 1;
+    int entering = -1;
+    for (int axis = 0; axis < 2; ++axis) {
+        const float start = axis == 0 ? offset.x : offset.y, step = axis == 0 ? move.x : move.y;
+        const float half = axis == 0 ? limit.x : limit.y;
+        if (step == 0) {
+            if (std::abs(start) >= half)
+                return move;
+            continue;
+        }
+        float first = (-half - start) / step, last = (half - start) / step;
+        if (first > last)
+            std::swap(first, last);
+        if (first >= enter) {
+            enter = first;
+            entering = axis;
+        }
+        leave = std::min(leave, last);
+    }
+    if (enter >= leave || entering < 0)
+        return move;
+    (entering == 0 ? move.x : move.y) *= enter;
+    return move;
+}
+
 std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle) {
     validate(body);
     validate(obstacle);
