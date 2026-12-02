@@ -33,6 +33,7 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 | Sweep | The earliest fraction of a straight movement at which two shapes touch, used to stop fast bodies tunnelling |
 | Broad phase | Cheap bounding-box overlap that limits which pairs get an exact contact test: `SpatialGrid` inside `World`, and `BoundsCache`, `OverlapSweep` and `WideQuery` for an application that moves its bodies itself |
 | Clearance envelope | A circle (`Navigation`) or rectangle (`WeightedGrid`) swept along a path segment; touching a wall is blocked or allowed per planner |
+| Box move | The move of an axis-aligned box in one tick, outside `World`: the part of it that keeps a gap to an obstacle (`clear_box_move`), and a box swept along a polyline (`swept_path_overlaps`) |
 | Acceleration result | Steering functions return an acceleration; the caller integrates it. None of them moves a body |
 | Conflict zone | An application-defined area that one agent at a time may enter; `TrafficGate` decides who |
 | Tick system | One part of an application's tick: a type with `run(Context&)` on the application's own context type. `Pipeline` runs a fixed list of them in order |
@@ -47,7 +48,7 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 flowchart TD
     Math["math.h<br/>Vec2, Segment, Aabb (header-only)"]
     Grid["spatial_grid.h<br/>SpatialGrid"]
-    Physics["physics.h<br/>Body, Contact, World, sweeps"]
+    Physics["physics.h<br/>Body, Contact, World, sweeps, box moves"]
     CGrid["collision_grid.h<br/>CollisionGrid"]
     Nav["navigation.h<br/>Navigation, route_target"]
     WGrid["weighted_grid.h<br/>WeightedGrid, route_target"]
@@ -93,7 +94,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | [math.h](../../include/kinetra/simulation/math.h) | header-only | Vectors, segments, circles and bounding boxes; angles, polylines and the Y mirror | [Math and physics](../../docs/engine/math-physics.md) |
 | [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | [spatial_grid.cpp](spatial_grid.cpp) | Rebuildable AABB index with sorted, unique query results; the boxes it holds, by index | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
-| [physics.h](../../include/kinetra/simulation/physics.h) | [physics.cpp](physics.cpp) | Body validation and `ValidBody`, contacts, impulses, integration, sweeps and `World` stepping | [Math and physics](../../docs/engine/math-physics.md) |
+| [physics.h](../../include/kinetra/simulation/physics.h) | [physics.cpp](physics.cpp) | Body validation and `ValidBody`, contacts, impulses, integration, sweeps and `World` stepping; the moves of axis-aligned boxes outside `World` | [Math and physics](../../docs/engine/math-physics.md), [Box moves](#box-moves) |
 | [broad_phase.h](../../include/kinetra/simulation/broad_phase.h) | [broad_phase.cpp](broad_phase.cpp) | The broad phase of an application that moves its bodies itself: `BoundsCache` (bounds per body, remembered for rotated boxes that did not move), `OverlapSweep` (the pairs of a list of boxes that overlap) and `WideQuery` (a `SpatialGrid` query over a wider area, kept for the areas inside it) | [Broad phase outside World](#broad-phase-outside-world) and [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | [collision_grid.cpp](collision_grid.cpp) | Bodies against an occupancy grid; first blocked fraction of a segment; the cell of a position and the center of a cell | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [navigation.h](../../include/kinetra/simulation/navigation.h) | [navigation.cpp](navigation.cpp) | A* over swept circular clearance, string pulling and route following | [Navigation](../../docs/engine/navigation.md#planning-and-following) |
@@ -208,6 +209,28 @@ flowchart LR
 
 *Why they return the plain result exactly:* a broad phase that is only faster can replace the plain computation anywhere without a second look at the results. The three come from i4sim's motion tick, whose recorded runs pin every bit of a result ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#i4sim)).
 
+### Box moves
+
+An application that moves axis-aligned boxes itself, as i4sim moves its movers, asks two things of a move before it makes it: how much of it keeps clear of what stands near, and whether a box would cross an area along a whole route. [physics.h](../../include/kinetra/simulation/physics.h) answers both for one obstacle at a time; which obstacles to ask about, and what to do with the answer, stay with the caller.
+
+```mermaid
+flowchart TD
+    A["clear_box_move(offset, move, extent, gap, flush)"] --> L["per axis, the region the center may not enter:<br/>extent + gap, or as close as the box is<br/>when it is closer but no deeper than flush"]
+    L --> I{"inside it on both axes?"}
+    I -- "yes, as after a contact" --> O["cut the approaching component<br/>on the axis it overlaps least"]
+    I -- no --> S{"does the move enter it?"}
+    S -- "no, or only touches its edge" --> K["the move unchanged"]
+    S -- yes --> C["cut the component of the axis it enters last<br/>at the point of entry; keep the other"]
+```
+
+*Takeaway:* a cut never turns the box: each component is the move's own or a share of it, so a box that meets an obstacle slides along it instead of stopping.
+
+- **Keeping a gap.** `clear_box_move(offset, move, extent, gap, flush)` takes the pair as an offset between centers and the sum of both half extents, so it is the same wherever the pair stands. The box may come no closer than `extent + gap` on an axis. A box closer than that already, a box flush against the obstacle, or one that rounding left a hair inside, may come no closer than it is, which lets it slide along or leave; `flush` is how deep a hair may be, near the rounding of a position in the caller's world. Several obstacles take a loop of the caller's: a cut can turn the move toward an obstacle tested before, so i4sim repeats its tests until nothing changes.
+- **A box along a route.** `swept_path_overlaps(from, path, extent, other)` sweeps the box from `from` through each point of `path` and asks `swept_box_overlaps` per leg, so a route that bends around a box does not hit it although its bounds cover it. Touching is clear and an empty path crosses nothing. A caller that has many obstacles asks a `SpatialGrid` for those near each leg with `swept_box_bounds(from, to, extent)` and tests each.
+- **An area as a box.** `box_body(area)` is the box `Body` over an `Aabb`, for the functions that take a box as a `Body`.
+
+*Why gap and flush are arguments:* both depend on the caller's unit. i4sim keeps 0.05 mm to a neighbor and 0.001 mm to a wall, each more than the rounding of a position on its largest floor, and counts 0.001 mm inside as flush ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#i4sim)).
+
 ### Tick pipeline
 
 An application's tick is a fixed order of parts: move the player, stream the world, decide, move the rest. `Pipeline<Context, Systems...>` holds those parts as systems, by value, and runs them in the order they are listed on one context, a type of the application that carries references to its simulation, the tick's input and what the systems tell each other or the caller. The order is a compile-time list, so a tick reads as one type, and a system is checked against the context by the `TickSystem` concept when the pipeline is named.
@@ -272,7 +295,7 @@ sequenceDiagram
 
 - **Headless.** No source here includes SDL, OpenGL or a Lab header; the external consumer builds this target without the runtime.
 - **Determinism.** No function keeps a random generator or global mutable state, so equal inputs give equal outputs on one machine. The uniform values of `random.h` come from a generator the caller seeds and passes in, and from its raw bits, which the C++ standard fixes, never from a standard distribution, which differs between standard libraries. Cross-machine bitwise equality is not promised, but angles, rotations and exponentials do not depend on the C library, except in rare double-rounding cases and under `-ffast-math`: simulation code calls `kinetra::sin`, `kinetra::cos`, `kinetra::exp`, `kinetra::atan2` and `kinetra::asin` from `math.h`, never the `std::` functions on floats, and takes a length from `std::sqrt`, never from `std::hypot` ([limits](../../docs/engine/math-physics.md#limits-and-verification)).
-- **Validation at the boundary.** Public entry points validate their input and throw `std::invalid_argument` (or `std::out_of_range` for indices), before changing state. `Navigation::rebuild`, for example, checks the area and every obstacle before it replaces its snapshot, so a rejected rebuild leaves the previous one in use. `local_extents`, `bounding_radius` and `bounds` do not validate, nor do `BoundsCache::of`, which returns what `bounds` returns, and `OverlapSweep::pairs`, which takes any boxes as a test of every pair does. The header summaries say which functions throw what.
+- **Validation at the boundary.** Public entry points validate their input and throw `std::invalid_argument` (or `std::out_of_range` for indices), before changing state. `Navigation::rebuild`, for example, checks the area and every obstacle before it replaces its snapshot, so a rejected rebuild leaves the previous one in use. `local_extents`, `bounding_radius` and `bounds` do not validate, nor do `swept_box_overlaps`, `swept_path_overlaps` and `box_body`, `BoundsCache::of`, which returns what `bounds` returns, and `OverlapSweep::pairs`, which takes any boxes as a test of every pair does. The header summaries say which functions throw what.
 - **Values, not references.** `World` and `Navigation` copy the bodies they are given. `CollisionGrid` is the one borrowed view: its cell span must outlive the query.
 - **Stable handles, movable indices.** A `World` body keeps its `BodyHandle` until it is removed or the world cleared. `remove` swap-removes: the last body takes the removed body's index, which changes the order `step` visits and so later results; every other index stays. Without removal an index stays until `clear()`. The order, the handles and the results follow only from the bodies and the order of the calls ([contract](../../docs/engine/math-physics.md#bodies-in-a-world-indices-and-handles)).
 - **Steering never integrates.** Every steering and avoidance function returns an acceleration (and `avoid_collisions` also a velocity); the caller owns the clock and the integration step.
@@ -294,6 +317,7 @@ sequenceDiagram
 | `kinetra_translation_sweeps` | `kinetra_translation_sweep_tests` | Every convex translation pair |
 | `kinetra_moving_contacts` | `kinetra_moving_contact_tests` | Moving/moving contacts, chains, resting gaps, the event-budget fallback |
 | `kinetra_broad_phase` | `kinetra_broad_phase_tests` | The broad phase outside `World` at two world scales, each against the plain computation: cached bounds with the bits of `bounds()` for every shape, for boxes that move, grow, turn or stand still; the overlapping pairs of boxes that drift, are rearranged or hold a NaN, an infinite edge or an inverted box; a wide query along a walk, inside and outside its wider area, without slack, with a wider area the index rejects, with invalid input and after `clear()` |
+| `kinetra_box_moves` | `kinetra_box_move_tests` | Box moves at two world scales: a move kept short of the gap, past a corner or to its edge; a head-on move stopped at the gap; the axis entered last cut and the other kept, `y` on a tie; the gap kept beside the obstacle, a box inside the gap or up to `flush` inside touching that comes no closer but leaves, a box inside on both axes; a seeded run that keeps a box out of the region it started outside of; invalid input. `box_body` over an area; a box swept along a path that hits on one leg, bends around a box, touches its edge or is empty |
 | `kinetra_world_handles` | `kinetra_world_handles_tests` | `World`'s handles: swap-remove that moves only the last body, stale handles after removal, slot reuse and `clear()`, forged handles, copies, the broad phase after removals, a world after removals against one built in its order, and the same calls giving the same steps |
 | `kinetra_navigation` | `kinetra_navigation_tests` | Settings validation, swept clearance, exact and projected goals, corner lookahead |
 | `kinetra_weighted_navigation` | `kinetra_weighted_navigation_tests` | Weighted grid planning, raster route targets, footprints, borders and priority steering |
