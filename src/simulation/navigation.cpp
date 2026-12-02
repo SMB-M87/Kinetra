@@ -16,11 +16,33 @@ namespace {
 std::size_t slot(int id) {
     return static_cast<std::size_t>(id);
 }
-} // namespace
 
-Navigation::Navigation(float resolution, float radius) : spacing(resolution), clearance(radius) {
+// Lengths and tolerances of the planner in grid steps, so that a scene planned in other units,
+// with the resolution and radius scaled alike, gets the same route in those units. At the
+// default resolution of one world unit each is the world-unit value it always was.
+//
+// The obstacle index has one cell per `index_steps` grid steps. A query then spans as many
+// cells in a scene of millimeters as in one of meters; a cell fixed in world units would, in
+// millimeters, give a sweep across a modest floor more cells than SpatialGrid accepts.
+constexpr float index_steps = 4;
+// A start inside the clearance envelope departs this far before planning.
+constexpr float departure_steps = 2;
+// A stale A* entry is skipped when its score exceeds the best known one by more than this.
+constexpr float stale_score_steps = 0.0001f;
+// Below this cross product, in squared grid steps, a sweep and a box edge count as parallel.
+constexpr float parallel_cross_steps = 0.000001f;
+
+/// The cell size of the obstacle index for `resolution`, after checking the settings with the
+/// constructor's message; the index is built before the constructor's body runs.
+float index_cell(float resolution, float radius) {
     if (!std::isfinite(resolution) || resolution <= 0 || !std::isfinite(radius) || radius <= 0)
         throw std::invalid_argument("Navigation resolution and radius must be finite and positive");
+    return std::min(index_steps * resolution, std::numeric_limits<float>::max());
+}
+} // namespace
+
+Navigation::Navigation(float resolution, float radius)
+    : spacing(resolution), clearance(radius), index(index_cell(resolution, radius)) {
 }
 
 void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> &obstacles) {
@@ -99,8 +121,8 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
         // envelope. Depart monotonically from each nearby surface before A*.
         std::vector<std::pair<float, kinetra::Vec2>> candidates;
         for (int direction = 0; direction < 16; ++direction) {
-            const auto escape =
-                start + kinetra::rotated({2, 0}, static_cast<float>(direction) * 0.392699082f);
+            const auto escape = start + kinetra::rotated({departure_steps * spacing, 0},
+                                                         static_cast<float>(direction) * 0.392699082f);
             if (inside(escape) && clear(escape, escape) && can_depart(start, escape))
                 candidates.emplace_back(kinetra::length(escape - goal), escape);
         }
@@ -158,7 +180,7 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
     while (!open.empty()) {
         const auto [score, current] = open.top();
         open.pop();
-        if (score > cost[slot(current)] + heuristic(current) + 0.0001f)
+        if (score > cost[slot(current)] + heuristic(current) + stale_score_steps * spacing)
             continue;
         const float distance = kinetra::length(point(current) - goal);
         if (distance <= spacing * 2 && clear(point(current), goal)) {
@@ -220,7 +242,7 @@ bool Navigation::clear_body(const kinetra::Body &body, kinetra::Vec2 a, kinetra:
         const auto u = corners[i], v = corners[(i + 1) % 4];
         const auto d = q - p, edge = v - u;
         const float denominator = kinetra::cross(d, edge);
-        if (std::abs(denominator) > 0.000001f) {
+        if (std::abs(denominator) > parallel_cross_steps * spacing * spacing) {
             const float t = kinetra::cross(u - p, edge) / denominator;
             const float s = kinetra::cross(u - p, d) / denominator;
             if (t >= 0 && t <= 1 && s >= 0 && s <= 1)

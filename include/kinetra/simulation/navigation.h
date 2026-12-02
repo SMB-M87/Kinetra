@@ -17,6 +17,11 @@ class Navigation {
     /// `resolution`: grid spacing in world units. `radius`: clearance radius of the agent
     /// envelope in world units. Throws std::invalid_argument unless both are finite and
     /// positive. A new instance has an empty area, so path() fails until rebuild().
+    ///
+    /// Every length of the planner follows the resolution: the obstacle index has a cell of
+    /// four grid steps, and a start inside the envelope departs two grid steps. A scene in
+    /// other units, with the resolution and radius scaled alike, therefore plans the same
+    /// route in those units, in millimeters as in meters.
     explicit Navigation(float resolution = 1, float radius = 0.85f);
     /// Copies `obstacles`, then caches grid occupancy, swept neighbor links and connected
     /// regions for the area `bounds`. Throws std::invalid_argument for invalid bounds, more
@@ -30,7 +35,8 @@ class Navigation {
     ///
     /// Returns waypoints after `start`, ending at the goal or its replacement; empty when
     /// `start` or `goal` lies outside the rebuilt area or no route exists. A start inside the
-    /// clearance envelope first departs outward, never through a surface.
+    /// clearance envelope first departs outward, two grid steps and never through a surface;
+    /// that departure point is the first waypoint.
     std::vector<kinetra::Vec2> path(kinetra::Vec2 start, kinetra::Vec2 goal) const;
 
     /// Continuous swept-circle clearance, shared by planning and route following.
@@ -50,7 +56,8 @@ class Navigation {
     std::vector<std::uint8_t> links;
     std::vector<int> region;
     std::vector<kinetra::Body> geometry;
-    kinetra::SpatialGrid index{4};
+    // Obstacle index, one cell per four grid steps (navigation.cpp).
+    kinetra::SpatialGrid index;
 
     /// Permit only outward departure from an inflated surface, never a shortcut
     /// through it. Convex distance cannot decrease along an outward segment.

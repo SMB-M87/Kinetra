@@ -1,24 +1,69 @@
 // Contract tests for kinetra::Navigation (include/kinetra/simulation/navigation.h) and the public math
-// boundaries it relies on: invalid settings, swept clearance, exact and projected goals.
+// boundaries it relies on: invalid settings, swept clearance, exact and projected goals, and the
+// same routes at three world scales, two of them away from the origin.
 #include <kinetra/simulation/navigation.h>
 
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 using namespace kinetra;
 
 namespace {
-/// Navigation with resolution 0.5 and radius 0.2 over [-5, 5]^2, around a 1 by 4 box at the origin.
-Navigation around_box() {
-    Navigation navigation(0.5f, 0.2f);
+/// A world frame: `origin` is where the scene's (0, 0) lies, `scale` world units per scene unit.
+struct Frame {
+    Vec2 origin;
+    float scale;
+    Vec2 at(Vec2 point) const { return origin + point * scale; }
+};
+// Powers of two, so a scene coordinate maps to a frame coordinate without rounding: the scene
+// itself, one in millimeter-like units away from the origin, and a small one.
+const Frame frames[]{{{0, 0}, 1}, {{-8192, 4096}, 1024}, {{3, -2}, 1.f / 64}};
+
+/// Navigation with resolution 0.5 and radius 0.2 over the scene's [-5, 5]^2, around a 1 by 4
+/// box at the scene's origin, in `frame`.
+Navigation around_box(const Frame &frame = frames[0]) {
+    Navigation navigation(0.5f * frame.scale, 0.2f * frame.scale);
     Body obstacle;
     obstacle.shape = Shape::box;
-    obstacle.position = {0, 0};
-    obstacle.half_extents = {0.5f, 2};
-    navigation.rebuild({{-5, -5}, {5, 5}}, {obstacle});
+    obstacle.position = frame.at({0, 0});
+    obstacle.half_extents = Vec2{0.5f, 2} * frame.scale;
+    navigation.rebuild({frame.at({-5, -5}), frame.at({5, 5})}, {obstacle});
     return navigation;
+}
+
+/// Navigation like around_box(), around a wall of 40 posts of radius 0.25 along the scene's
+/// y = 0 from x = -10 to x = 9.5, with a gap at x = 0, over the scene's [-12, 12]^2. More than
+/// 32 obstacles, so the obstacle index keeps cells.
+Navigation around_posts(const Frame &frame) {
+    Navigation navigation(0.5f * frame.scale, 0.2f * frame.scale);
+    std::vector<Body> posts;
+    for (int i = -20; i < 20; ++i) {
+        if (i == 0)
+            continue;
+        Body post;
+        post.position = frame.at({0.5f * float(i), 0});
+        post.radius = 0.25f * frame.scale;
+        posts.push_back(post);
+    }
+    posts.push_back(posts.back());
+    posts.back().position = frame.at({-10.5f, 0});
+    navigation.rebuild({frame.at({-12, -12}), frame.at({12, 12})}, posts);
+    return navigation;
+}
+
+/// Checks that `route`, planned in `frame`, is `expected`, planned in the scene, mapped into
+/// `frame`: within a thousandth of a scene unit, the rounding of a translated coordinate.
+void check_route(const Frame &frame, const std::vector<Vec2> &route, const std::vector<Vec2> &expected) {
+    REQUIRE(route.size() == expected.size());
+    for (std::size_t i = 0; i < route.size(); ++i) {
+        CAPTURE(i);
+        CHECK(distance(route[i], frame.at(expected[i])) <= 0.001f * frame.scale);
+    }
 }
 } // namespace
 
@@ -84,6 +129,51 @@ TEST_CASE("a rebuild with an invalid body throws and keeps the previous snapshot
     for (std::size_t i = 0; i < after.size(); ++i)
         CHECK(distance(after[i], before[i]) == 0);
     CHECK_FALSE(navigation.clear({-2, 0}, {2, 0}));
+}
+
+TEST_CASE("a route around a box is the same at every scale and away from the origin") {
+    const auto scene = around_box();
+    // Around the box by A*, to an occupied goal beyond it, and from a start inside the envelope.
+    const std::pair<Vec2, Vec2> trips[]{
+        {{-2, 0}, {2.125f, 0.125f}}, {{-2, 0}, {0.25f, 0.5f}}, {{-0.625f, 0.5f}, {2, 3}}};
+    for (const auto &[start, goal] : trips) {
+        CAPTURE(start);
+        const auto expected = scene.path(start, goal);
+        REQUIRE(expected.size() >= 2);
+        for (const Frame &frame : frames) {
+            CAPTURE(frame.scale);
+            const auto navigation = around_box(frame);
+            check_route(frame, navigation.path(frame.at(start), frame.at(goal)), expected);
+        }
+    }
+}
+
+TEST_CASE("a start inside the envelope departs two grid steps at every scale") {
+    for (const Frame &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto navigation = around_box(frame);
+        const auto start = frame.at({-0.625f, 0.5f});
+        REQUIRE_FALSE(navigation.clear(start, start));
+        const auto route = navigation.path(start, frame.at({-2, 0}));
+        REQUIRE_FALSE(route.empty());
+        // Two grid steps of 0.5 scene units.
+        CHECK(distance(route.front(), start) == doctest::Approx(frame.scale).epsilon(0.0001));
+        CHECK(navigation.clear(route.front(), route.front()));
+    }
+}
+
+TEST_CASE("a route through a gap in a wall of many posts is the same at every scale") {
+    const auto scene = around_posts(frames[0]);
+    const Vec2 start{-8, -6}, goal{7.5f, 8};
+    const auto expected = scene.path(start, goal);
+    REQUIRE(expected.size() >= 2);
+    for (const Frame &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto navigation = around_posts(frame);
+        CHECK_FALSE(navigation.clear(frame.at({-8, -1}), frame.at({-8, 1})));
+        CHECK(navigation.clear(frame.at({0, -1}), frame.at({0, 1})));
+        check_route(frame, navigation.path(frame.at(start), frame.at(goal)), expected);
+    }
 }
 
 TEST_CASE("a NaN goal yields no path") {
