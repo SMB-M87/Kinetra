@@ -134,6 +134,14 @@ bool swept_path_overlaps(Vec2 from, std::span<const Vec2> path, Vec2 extent, con
 /// that validate() accepts, gives a body validate() rejects, and an inverted area gives
 /// negative half extents.
 Body box_body(Aabb area);
+/// A box Body at `position` with `half_extents` and `motion`: Shape::box, unrotated, the other
+/// fields at their defaults. A wall is `box_body(position, half_extents, Motion::fixed)`. Throws
+/// what validate() throws, so half extents below 0.0001 world units or a nonfinite value throw.
+Body box_body(Vec2 position, Vec2 half_extents, Motion motion);
+/// A circle Body at `position` with `radius` and `motion`: Shape::circle, the other fields at
+/// their defaults. A pillar is `circle_body(position, radius, Motion::fixed)`. Throws what
+/// validate() throws, so a radius below 0.0001 world units or a nonfinite value throws.
+Body circle_body(Vec2 position, float radius, Motion motion);
 
 /// The part of `move` that an axis-aligned box can travel without coming closer than `gap` to
 /// an axis-aligned obstacle, sliding along the obstacle where it would.

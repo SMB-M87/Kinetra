@@ -1,8 +1,8 @@
 // Contract tests for the moves of axis-aligned boxes in include/kinetra/simulation/physics.h:
 // clear_box_move(), the part of a move that keeps a gap to an obstacle; box_body(), a box Body
-// over an Aabb; and swept_path_overlaps(), a box swept along a polyline. Every case runs at two
-// world scales, the second away from the origin. The constructed scenes use dyadic values, which
-// both frames hold exactly, so a tie or an edge stays one in the second frame.
+// over an Aabb or at a position, and circle_body(); and swept_path_overlaps(), a box swept along
+// a polyline. Every case runs at two world scales, the second away from the origin. The constructed scenes
+// use dyadic values, which both frames hold exactly, so a tie or an edge stays one in the second frame.
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/random.h>
 
@@ -264,6 +264,83 @@ TEST_CASE("a box body covers its area") {
         CHECK_FALSE(swept_box_overlaps(frame.at({2.75f, 2.5f}), frame.at({2.75f, 2.5f}), small, box));
         CHECK(swept_box_overlaps(frame.at({2.75f, 2.5f}), frame.at({2.5f, 2.5f}), small, box));
     }
+}
+
+TEST_CASE("a box body at a position has that position, those half extents and that motion") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const Vec2 position = frame.at({-1.5f, 2.25f}), half = Vec2{0.75f, 3} * frame.scale;
+        for (const auto motion : {Motion::fixed, Motion::controlled, Motion::dynamic}) {
+            const auto box = box_body(position, half, motion);
+            CHECK(box.shape == Shape::box);
+            CHECK(box.motion == motion);
+            CHECK(bits(box.position.x) == bits(position.x));
+            CHECK(bits(box.position.y) == bits(position.y));
+            CHECK(bits(box.half_extents.x) == bits(half.x));
+            CHECK(bits(box.half_extents.y) == bits(half.y));
+            // Every other field keeps the default of a Body.
+            const Body defaults;
+            CHECK(box.angle == 0);
+            CHECK(box.radius == defaults.radius);
+            CHECK(box.velocity == Vec2{});
+            CHECK(box.mass == defaults.mass);
+            CHECK(box.friction == defaults.friction);
+            CHECK(box.restitution == defaults.restitution);
+            CHECK(box.vertices.empty());
+        }
+        // The box over the same area, as box_body(area) makes it.
+        const auto wall = box_body(position, half, Motion::fixed);
+        const auto over = box_body(Aabb{position - half, position + half});
+        CHECK(std::abs(over.position.x - wall.position.x) <= 0.00001f * frame.scale);
+        CHECK(std::abs(over.half_extents.y - wall.half_extents.y) <= 0.00001f * frame.scale);
+    }
+}
+
+TEST_CASE("a circle body at a position has that position, that radius and that motion") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const Vec2 position = frame.at({3.5f, -0.75f});
+        const float radius = 1.25f * frame.scale;
+        for (const auto motion : {Motion::fixed, Motion::controlled, Motion::dynamic}) {
+            const auto circle = circle_body(position, radius, motion);
+            CHECK(circle.shape == Shape::circle);
+            CHECK(circle.motion == motion);
+            CHECK(bits(circle.position.x) == bits(position.x));
+            CHECK(bits(circle.position.y) == bits(position.y));
+            CHECK(bits(circle.radius) == bits(radius));
+            const Body defaults;
+            CHECK(circle.half_extents == defaults.half_extents);
+            CHECK(circle.angle == 0);
+            CHECK(circle.mass == defaults.mass);
+            CHECK(circle.friction == defaults.friction);
+            CHECK(circle.restitution == defaults.restitution);
+        }
+        // A fixed circle stops a dynamic one that runs into it, as a pillar does.
+        const auto pillar = circle_body(position, radius, Motion::fixed);
+        auto ball = circle_body(position + Vec2{3 * radius, 0}, radius, Motion::dynamic);
+        CHECK_FALSE(collide(pillar, ball));
+        ball.position = position + Vec2{1.5f * radius, 0};
+        CHECK(collide(pillar, ball));
+    }
+}
+
+TEST_CASE("a box or circle body rejects what validate rejects") {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    CHECK_THROWS_AS(box_body({nan, 0}, {1, 1}, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(box_body({0, infinity}, {1, 1}, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(box_body({0, 0}, {0, 1}, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(box_body({0, 0}, {1, -1}, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(box_body({0, 0}, {1, nan}, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(box_body({0, 0}, {1, 1}, Motion(7)), std::invalid_argument);
+    CHECK_THROWS_AS(circle_body({nan, 0}, 1, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(circle_body({0, 0}, 0, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(circle_body({0, 0}, -1, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(circle_body({0, 0}, infinity, Motion::fixed), std::invalid_argument);
+    CHECK_THROWS_AS(circle_body({0, 0}, 1, Motion(7)), std::invalid_argument);
+    // The least dimension validate() accepts.
+    CHECK_NOTHROW(box_body({0, 0}, {0.0001f, 0.0001f}, Motion::fixed));
+    CHECK_NOTHROW(circle_body({0, 0}, 0.0001f, Motion::fixed));
 }
 
 TEST_CASE("a swept path overlaps a box exactly when one of its legs does") {
