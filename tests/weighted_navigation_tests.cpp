@@ -127,6 +127,12 @@ void check_passing_point(Vec2 actual, Vec2 expected) {
 }
 } // namespace
 
+TEST_CASE("a weighted grid keeps the cell size it was built with") {
+    const WeightedGrid grid({50, 31}, {10, 0.1f});
+    CHECK(grid.cell_size() == Vec2{10, 0.1f});
+    CHECK(grid.width() == 5);
+}
+
 TEST_CASE("a free weighted path ends exactly at the goal") {
     const auto route = corridor_grid().path({5, 15}, {45, 15});
     REQUIRE(route.size() == 4u);
