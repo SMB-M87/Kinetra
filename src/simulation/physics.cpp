@@ -731,10 +731,92 @@ void World::candidates(Aabb area, bool with_fixed, std::vector<std::size_t> &out
     }
 }
 
-std::size_t World::add(Body b) {
-    validate(b);
-    bodies_.push_back(b);
+std::size_t World::add(Body body) {
+    insert(std::move(body));
     return bodies_.size() - 1;
+}
+
+BodyHandle World::insert(Body body) {
+    validate(body);
+    // Slots are numbered below `vacant`, which also bounds the number of bodies, so a body's
+    // index fits Slot::index and never equals `vacant`.
+    const bool reuse = !free_slots_.empty();
+    if (!reuse && slots_.size() >= vacant)
+        throw std::length_error("World holds as many body slots as a handle can name");
+    const auto slot = reuse ? free_slots_.back() : static_cast<std::uint32_t>(slots_.size());
+    const BodyHandle handle{slot, reuse ? slots_[slot].generation : 1u};
+    const auto appended = static_cast<std::uint32_t>(bodies_.size());
+    bodies_.push_back(std::move(body));
+    try {
+        handles_.push_back(handle);
+        if (!reuse)
+            slots_.push_back({appended, handle.generation});
+    } catch (...) {
+        // An allocation failed: undo the appends, so the world is as it was.
+        handles_.resize(appended);
+        bodies_.pop_back();
+        throw;
+    }
+    if (reuse) {
+        free_slots_.pop_back();
+        slots_[slot].index = appended;
+    }
+    return handle;
+}
+
+void World::remove(BodyHandle handle) {
+    const std::size_t removed = index(handle);
+    // The only step that can fail, an allocation, comes first, so a failure changes nothing.
+    if (reusable(handle.slot))
+        free_slots_.push_back(handle.slot);
+    const std::size_t last = bodies_.size() - 1;
+    // Swap-remove: the last body takes the removed body's index, so no other body moves and
+    // removal costs the same at every index. Its handle follows it.
+    if (removed != last) {
+        bodies_[removed] = std::move(bodies_[last]);
+        handles_[removed] = handles_[last];
+        slots_[handles_[removed].slot].index = static_cast<std::uint32_t>(removed);
+    }
+    bodies_.pop_back();
+    handles_.pop_back();
+    release(handle.slot);
+}
+
+void World::clear() {
+    free_slots_.reserve(free_slots_.size() + handles_.size()); // Before any change.
+    // Descending, so that the stack hands out the slot of index 0 first.
+    for (std::size_t i = handles_.size(); i-- > 0;) {
+        const auto slot = handles_[i].slot;
+        if (reusable(slot))
+            free_slots_.push_back(slot);
+        release(slot);
+    }
+    bodies_.clear();
+    handles_.clear();
+    fixed_bodies_.clear();
+    fixed_ids_.clear();
+    fixed_index_valid_ = false;
+    candidate_pairs_ = 0;
+    sweep_budget_exhausted_ = false;
+}
+
+std::size_t World::index(BodyHandle handle) const {
+    if (!contains(handle))
+        throw std::out_of_range("World body handle names no body");
+    return slots_[handle.slot].index;
+}
+
+bool World::reusable(std::uint32_t slot) const {
+    // A slot at the last generation is retired rather than reused: its next generation would
+    // wrap to one that an old handle may still hold.
+    return slots_[slot].generation != std::numeric_limits<std::uint32_t>::max();
+}
+
+void World::release(std::uint32_t slot) noexcept {
+    auto &entry = slots_[slot];
+    entry.index = vacant;
+    if (entry.generation != std::numeric_limits<std::uint32_t>::max())
+        ++entry.generation;
 }
 
 namespace {
