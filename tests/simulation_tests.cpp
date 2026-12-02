@@ -900,6 +900,29 @@ TEST_CASE("a rejected spatial query leaves the caller's buffer unchanged") {
     CHECK(buffer == std::vector<std::size_t>{1, 2, 3});
 }
 
+TEST_CASE("a spatial grid hands out the boxes of its last rebuild, by index") {
+    SpatialGrid grid(3);
+    CHECK(grid.bounds().empty());
+    const auto same = [](std::span<const Aabb> held, const std::vector<Aabb> &given) {
+        return std::equal(held.begin(), held.end(), given.begin(), given.end(),
+                          [](Aabb a, Aabb b) { return a.min == b.min && a.max == b.max; });
+    };
+    // Over many boxes, which the grid keeps in cells, and over few, which it does not.
+    const auto many = random_boxes();
+    grid.rebuild(many);
+    CHECK(same(grid.bounds(), many));
+    const std::vector<Aabb> few(many.begin() + 4, many.begin() + 7);
+    grid.rebuild(few);
+    CHECK(same(grid.bounds(), few));
+    // A rejected rebuild leaves the index, and so its boxes, as they were.
+    auto inverted = few;
+    inverted.push_back({{1, 0}, {0, 1}});
+    CHECK_THROWS_AS(grid.rebuild(inverted), std::invalid_argument);
+    CHECK(same(grid.bounds(), few));
+    grid.rebuild({});
+    CHECK(grid.bounds().empty());
+}
+
 TEST_CASE("an elastic circle collision conserves momentum and energy") {
     World world;
     Body a = circle({-0.48f, 0}), b = circle({0.48f, 0});
