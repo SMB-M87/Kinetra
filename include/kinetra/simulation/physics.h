@@ -151,7 +151,7 @@ Body box_body(Aabb area);
 ///   is returned unchanged.
 /// - A move that enters the region keeps the component of the axis on which it enters first,
 ///   and the component of the axis on which it enters last is cut to the point of entry: the
-///   box stops at the gap on that axis and slides along the other. On a tie, as at a corner
+///   box stops at the region's edge on that axis and slides along the other. On a tie, as at a corner
 ///   met exactly, the y component is cut.
 /// - A box already inside the region on both axes, more than `flush` deep on each, as after a
 ///   contact, keeps its move but for the component that approaches the obstacle on the axis
