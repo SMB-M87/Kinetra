@@ -101,6 +101,22 @@ struct DebugMenu {
     static constexpr float label_left(int depth) {
         return text_margin + static_cast<float>(std::max(depth, 0)) * indent + mark_width;
     }
+    /// Screen position, in logical window pixels, of `point`, given in panel pixels from the
+    /// panel's top-left corner, for `viewport`. Drawing and picking map through it, so a test or
+    /// a tool that clicks or reads the screen at a point it gives hits what the panel draws there.
+    Vec2 screen_point(Vec2 viewport, Vec2 point) const { return origin(viewport) + point * scale(viewport); }
+    /// Where a click runs row `row`'s action, in logical window pixels: half way down the row, at
+    /// the left edge of a section heading's label (`label_left(0)`). That is on the label part of
+    /// every row, whatever its depth, left of its buttons; the pointer there also takes digits
+    /// typed for a row with `set`. A row past the last one gives a point below the panel, where a
+    /// click is not the menu's. A tool or a test finds a row by it instead of copying the layout.
+    Vec2 row_point(Vec2 viewport, std::size_t row) const { return row_point(viewport, row, label_left(0)); }
+    /// The point half way down row `row` at panel x coordinate `x`, in logical window pixels: for
+    /// a click on a part of the row, such as the middle of its `[+]` button
+    /// (`increase_left + stepper_width / 2`).
+    Vec2 row_point(Vec2 viewport, std::size_t row, float x) const {
+        return screen_point(viewport, {x, row_top(row) + row_height / 2});
+    }
 
     /// Applies one frame of input: typing over a row with a `set` function, and a click on a
     /// row, which runs its `[-]` or `[+]` function or its action. Returns true when the
@@ -151,10 +167,11 @@ struct DebugMenu {
     void draw(Runtime &runtime, std::span<const DebugEntry> entries) const {
         if (!visible)
             return;
-        const float size = scale(runtime.camera.viewport);
-        const Vec2 origin = this->origin(runtime.camera.viewport);
+        const Vec2 viewport = runtime.camera.viewport;
+        const float size = scale(viewport);
+        const Vec2 origin = this->origin(viewport);
         // Screen position of a point given in panel pixels, on a whole pixel.
-        const auto at = [&](float x, float y) { return overlay::snapped(origin + Vec2{x, y} * size); };
+        const auto at = [&](float x, float y) { return overlay::snapped(screen_point(viewport, {x, y})); };
         overlay::draw_panel(runtime, origin, Vec2{panel_width, height(entries.size())} * size,
                             heading_height * size, "DEBUG", "SHIFT+CTRL", size);
         const Vec2 point = (pointer - origin) / size;

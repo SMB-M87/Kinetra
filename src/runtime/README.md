@@ -167,7 +167,7 @@ sequenceDiagram
 
 ## Changing this module
 
-- **A new overlay row kind:** add an alternative to `SettingsRow`, give it a height in `SettingsOverlay::layout()` and a click and draw branch, then add a layout case to `settings_view_tests.cpp`. Lab finds rows through `row_y()` and the public button centers, so a changed layout only needs its captures rendered again.
+- **A new overlay row kind:** add an alternative to `SettingsRow`, give it a height in `SettingsOverlay::layout()` and a click and draw branch, then add a layout case to `settings_view_tests.cpp`. Kinetra's tests find rows through `row_point()` and `screen_point()`, and Lab's follow with Kinetra-Lab#240, so a changed layout only needs its captures rendered again.
 - **A new kind of debug row:** add a `DebugEntryKind`, its mark in `overlay_style.h` and its branch in `DebugMenu::draw_mark`; add a click case to `launcher_tests.cpp` and a pixel to the draw case in `runtime_tests.cpp`.
 - **A new glyph:** add it to `glyph()` in `bitmap_text.h` and a case to `presentation_tests.cpp`.
 - **The HUD or error style:** change the constants in `hud_text.h`, which every application and the error panel read; wrapping and line cases are in `presentation_tests.cpp`, the panel's layout and capture in `launcher_tests.cpp`. A new scale or line height moves Lab's statistics, so its captures are rendered again.
@@ -180,8 +180,8 @@ sequenceDiagram
 
 | Suite | Covers | Needs a window |
 | --- | --- | --- |
-| `kinetra_launcher` | Menu paging and configuration, `SessionHost` transitions and the requests its `step()` serves, debug-menu clicks and buttons | No |
-| `kinetra_settings_view` | Overlay layout, rows, capture and actions, Ctrl and Shift+Ctrl, the debug menu's visibility | No |
+| `kinetra_launcher` | Menu paging and configuration, `SessionHost` transitions and the requests its `step()` serves, debug-menu clicks, row points and buttons | No |
+| `kinetra_settings_view` | Overlay layout, rows, row points, capture and actions, Ctrl and Shift+Ctrl, the debug menu's visibility | No |
 | `kinetra_presentation` | Glyph table, zoom stepping, rate counter, frame limiter, debug folds and rows | No |
 | `kinetra_layer_set` | `LayerSet`: selection, parts and their parents, values outside the enum; the menu rows `add_layer_rows` derives | No |
 | `kinetra_synthetic_input` | `SyntheticInput`: which frame reports each key, button, wheel, text and focus event, what stays between frames, and the calls it refuses | No |

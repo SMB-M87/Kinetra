@@ -464,11 +464,6 @@ TEST_CASE("a session host's step advances its session and serves each request") 
 namespace {
 const Vec2 menu_viewport{1280, 800};
 
-/// The vertical middle of row `row`, in panel pixels.
-constexpr float row_middle(std::size_t row) {
-    return DebugMenu::heading_height + (static_cast<float>(row) + 0.5f) * DebugMenu::row_height;
-}
-
 /// A menu that shows, with the entries it is tested with.
 struct Menu {
     DebugMenu debug;
@@ -478,12 +473,14 @@ struct Menu {
     explicit Menu(std::vector<DebugEntry> rows) : entries(std::move(rows)) { debug.visible = true; }
     /// Clicks panel position `point`, in panel pixels from the menu's top-left corner in a
     /// 1280 × 800 viewport; returns whether the menu captured it.
-    bool click_at(Vec2 point) {
-        device.move_to(debug.origin(menu_viewport) + point * DebugMenu::scale(menu_viewport)).click();
+    bool click_at(Vec2 point) { return click_screen(debug.screen_point(menu_viewport, point)); }
+    /// Clicks row `row` at panel x coordinate `x`; returns whether the menu captured it.
+    bool click(float x, std::size_t row = 0) { return click_screen(debug.row_point(menu_viewport, row, x)); }
+    /// Clicks screen position `point`; returns whether the menu captured it.
+    bool click_screen(Vec2 point) {
+        device.move_to(point).click();
         return debug.update(device.next_frame(), menu_viewport, entries);
     }
-    /// Clicks panel position {x, middle of `row`}; returns whether the menu captured it.
-    bool click(float x, std::size_t row = 0) { return click_at({x, row_middle(row)}); }
 };
 } // namespace
 
@@ -505,6 +502,65 @@ TEST_CASE("a click reaches the row it is on") {
     CHECK(first == 0);
     CHECK(second == 1);
     CHECK(third == 2);
+}
+
+TEST_CASE("a row point is half way down the row at the left edge of a heading's label") {
+    DebugMenu menu;
+    INFO("by default the panel sits 8 panel pixels from the top-right corner, at a scale of 1.5");
+    CHECK(menu.screen_point({1280, 800}, {0, 0}) == Vec2{944, 12});
+    CHECK(menu.row_point({1280, 800}, 1) == Vec2{944 + 16 * 1.5f, 12 + (20 + 16 + 8) * 1.5f});
+    menu.screen_origin = {8, 32};
+    CHECK(menu.row_point({1280, 800}, 0, DebugMenu::increase_left) ==
+          Vec2{8 + DebugMenu::increase_left * 1.5f, 32 + (20 + 8) * 1.5f});
+}
+
+TEST_CASE("a row point clicks its row at every depth, wherever the menu is and at every size") {
+    for (const Vec2 viewport : {Vec2{1280, 800}, Vec2{960, 540}, Vec2{240, 800}})
+        for (const Vec2 screen_origin : {Vec2{-1, -1}, Vec2{8, 32}, Vec2{301.5f, 77.25f}}) {
+            CAPTURE(viewport.x);
+            CAPTURE(screen_origin.x);
+            std::vector<int> clicks(4);
+            int steps = 0;
+            bool flag = false;
+            std::vector<DebugEntry> entries{
+                {.label = "SECTION", .action = [&] { ++clicks[0]; }, .kind = DebugEntryKind::group},
+                {.label = "CHECK", .action = [&] { ++clicks[1]; }, .kind = DebugEntryKind::check, .depth = 1},
+                {.label = "CHOICE",
+                 .action = [&] { ++clicks[2]; },
+                 .kind = DebugEntryKind::choice,
+                 .decrease = [&] { ++steps; },
+                 .increase = [&] { ++steps; },
+                 .depth = 2},
+                {.label = "TYPED",
+                 .action = [&] { ++clicks[3]; },
+                 .set = [&](std::uint64_t) { flag = true; }}};
+            DebugMenu menu;
+            menu.visible = true;
+            menu.screen_origin = screen_origin;
+            SyntheticInput device;
+            for (std::size_t row = 0; row < entries.size(); ++row) {
+                CAPTURE(row);
+                CHECK(menu.update(device.move_to(menu.row_point(viewport, row)).click().next_frame(),
+                                  viewport, entries));
+                CHECK(clicks[row] == 1);
+            }
+            CHECK(clicks == std::vector<int>(4, 1));
+            CHECK_MESSAGE(steps == 0, "the point is beside the buttons");
+            INFO("the pointer on a row's point takes the digits typed for it");
+            menu.update(device.move_to(menu.row_point(viewport, 3)).type("7").tap(Key::enter).next_frame(),
+                        viewport, entries);
+            CHECK(flag);
+            INFO("the overload reaches a button of the row");
+            const float increase_middle = DebugMenu::increase_left + DebugMenu::stepper_width / 2;
+            menu.update(device.move_to(menu.row_point(viewport, 2, increase_middle)).click().next_frame(),
+                        viewport, entries);
+            CHECK(steps == 1);
+            CHECK(clicks[2] == 1);
+            INFO("the row after the last is below the panel");
+            CHECK_FALSE(
+                menu.update(device.move_to(menu.row_point(viewport, entries.size())).click().next_frame(),
+                            viewport, entries));
+        }
 }
 
 TEST_CASE("the title bar and the space below the last row capture without acting") {
@@ -598,8 +654,7 @@ struct TypingMenu {
     /// One frame with the pointer on `row`, typing `text` and pressing `keys`; returns
     /// whether the menu took the keyboard.
     bool frame(std::size_t row, std::string_view text, std::initializer_list<Key> keys = {}) {
-        device.move_to(debug.origin(menu_viewport) +
-                       Vec2{DebugMenu::panel_width / 2, row_middle(row)} * DebugMenu::scale(menu_viewport));
+        device.move_to(debug.row_point(menu_viewport, row));
         device.type(text);
         for (const Key key : keys)
             device.tap(key);

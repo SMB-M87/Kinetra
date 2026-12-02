@@ -74,15 +74,19 @@ struct Harness {
     }
 
     /// Clicks at a position in the panel's own layout coordinates (centered modal).
-    bool click(float x, float y) {
-        const Vec2 point =
-            viewport / 2 + (Vec2{x, y} - overlay.half_extent()) * SettingsOverlay::scale(viewport);
+    bool click(float x, float y) { return click_screen(overlay.screen_point(viewport, {x, y})); }
+
+    /// Clicks row `index` where its row point is: on its label.
+    bool click_row(std::size_t index) { return click_screen(overlay.row_point(viewport, index)); }
+
+    /// Clicks row `index` at panel x coordinate `x`.
+    bool click_row(std::size_t index, float x) { return click_screen(overlay.row_point(viewport, index, x)); }
+
+    /// Clicks screen position `point`.
+    bool click_screen(Vec2 point) {
         device.move_to(point).click();
         return frame();
     }
-
-    /// Clicks the label of row `index`.
-    bool click_row(std::size_t index) { return click(label_x, overlay.row_y(index) + into_row); }
 
     /// A key that goes down and up within one frame, as scripted input sends it.
     bool tap(Key key) {
@@ -139,6 +143,14 @@ struct DebugHarness {
 
     /// The harness's keyboard and mouse: one device for the whole case.
     SyntheticInput device;
+
+    /// The point of debug menu row `row` where update_debug() puts the menu, also before the
+    /// first frame placed it.
+    Vec2 menu_row(std::size_t row) const {
+        DebugMenu placed;
+        placed.screen_origin = SettingsOverlay::debug_menu_origin;
+        return placed.row_point(viewport, row);
+    }
 };
 } // namespace
 
@@ -236,17 +248,17 @@ TEST_CASE("a row is clickable across the panel within its band") {
 TEST_CASE("zoom buttons stay within the limits") {
     for_each_layout([](Harness &h) {
         REQUIRE(h.open_with_button());
-        const float y = h.overlay.row_y(zoom_row) + into_row;
-        CHECK(h.click(SettingsOverlay::zoom_in_x, y));
+        CHECK(h.click_row(zoom_row, SettingsOverlay::zoom_in_x));
         CHECK(h.camera.pixels_per_unit > 25);
         for (int i = 0; i < 30; ++i)
-            h.click(SettingsOverlay::zoom_in_x, y);
+            h.click_row(zoom_row, SettingsOverlay::zoom_in_x);
         CHECK(h.camera.pixels_per_unit == 50);
         INFO("the label is not a button");
-        h.click(label_x, y);
+        h.click_row(zoom_row);
+        h.click_row(zoom_row, label_x);
         CHECK(h.camera.pixels_per_unit == 50);
         for (int i = 0; i < 30; ++i)
-            h.click(SettingsOverlay::zoom_out_x, y);
+            h.click_row(zoom_row, SettingsOverlay::zoom_out_x);
         CHECK(h.camera.pixels_per_unit == 25);
     });
 }
@@ -258,9 +270,7 @@ TEST_CASE("zoom limits are read at click time") {
     SettingsOverlay overlay({ZoomRow{[&] { return debug ? ZoomLimits{5, 100} : ZoomLimits{17, 100}; }}});
     SyntheticInput device;
     REQUIRE(overlay.update(device.tap(Key::control).next_frame(), camera));
-    device.move_to(camera.viewport / 2 +
-                   (Vec2{SettingsOverlay::zoom_out_x, overlay.row_y(0) + into_row} - overlay.half_extent()) *
-                       SettingsOverlay::scale(camera.viewport));
+    device.move_to(overlay.row_point(camera.viewport, 0, SettingsOverlay::zoom_out_x));
     overlay.update(device.click().next_frame(), camera);
     CHECK(camera.pixels_per_unit == 17);
     debug = true;
@@ -277,6 +287,43 @@ TEST_CASE("toggle rows flip their borrowed flags") {
         CHECK(h.debug);
         h.click_row(statistics_row);
         CHECK_FALSE(h.statistics);
+    });
+}
+
+TEST_CASE("a row point is on the row's label in the middle of its band") {
+    Harness h(4, {1280, 800});
+    INFO("the panel is 208 by 161 at a scale of 2, centered");
+    CHECK(h.overlay.screen_point(h.viewport, {0, 0}) == Vec2{432, 239});
+    CHECK(h.overlay.screen_point(h.viewport, {208, 161}) == Vec2{848, 561});
+    INFO("the label starts 24 in, and the band runs from 5 above the row's y to 13 below");
+    CHECK(h.overlay.row_point(h.viewport, statistics_row) == Vec2{432 + 24 * 2, 239 + (51 + 4) * 2});
+    CHECK(h.overlay.row_point(h.viewport, zoom_row, SettingsOverlay::zoom_in_x) ==
+          Vec2{432 + SettingsOverlay::zoom_in_x * 2, 239 + (33 + 4) * 2});
+}
+
+TEST_CASE("a row point follows its row when a help section opens or closes") {
+    for_each_layout([](Harness &h) {
+        REQUIRE(h.open_with_button());
+        const Vec2 statistics = h.overlay.row_point(h.viewport, statistics_row);
+        const Vec2 debug_controls = h.overlay.row_point(h.viewport, debug_controls_row);
+        h.click_row(sim_row);
+        REQUIRE(h.overlay.expanded(sim_row));
+        // The panel grows by the lines at its top and its bottom, so a row above the lines rises
+        // by half of them and a row below sinks by half.
+        const float moved =
+            (12.f * static_cast<float>(h.sim_lines) + 4) / 2 * SettingsOverlay::scale(h.viewport);
+        CHECK(h.overlay.row_point(h.viewport, statistics_row).y == doctest::Approx(statistics.y - moved));
+        CHECK(h.overlay.row_point(h.viewport, debug_controls_row).y ==
+              doctest::Approx(debug_controls.y + moved));
+        h.click_row(statistics_row);
+        CHECK(h.statistics);
+        h.click_row(debug_controls_row);
+        CHECK(h.overlay.expanded(debug_controls_row));
+        h.click_row(sim_row);
+        CHECK_FALSE(h.overlay.expanded(sim_row));
+        h.click_row(debug_row);
+        CHECK(h.debug);
+        CHECK_MESSAGE(h.overlay.visible(), "every click landed on a row");
     });
 }
 
@@ -443,7 +490,7 @@ TEST_CASE("the debug menu is hidden while the debug mode is off") {
     h.debug = true;
     h.menu.visible = true;
     SyntheticInput &pointer = h.device;
-    pointer.move_to(Vec2{8, 32} + Vec2{20, DebugMenu::row_top(0) + 4} * DebugMenu::scale(h.viewport));
+    pointer.move_to(h.menu_row(0));
     CHECK(h.step(pointer));
     h.debug = false;
     CHECK_FALSE(h.step(pointer));
@@ -459,7 +506,7 @@ TEST_CASE("a debug menu that the debug mode hides discards a number being typed"
     h.menu.visible = true;
     h.entries = {{.label = "RATE", .set = [](std::uint64_t) { FAIL("a discarded number was applied"); }}};
     SyntheticInput &device = h.device;
-    device.move_to(Vec2{8, 32} + Vec2{20, DebugMenu::row_top(0) + 4} * DebugMenu::scale(h.viewport));
+    device.move_to(h.menu_row(0));
     h.step(device.type("5"));
     REQUIRE(h.menu.typing());
     h.debug = false;
@@ -511,13 +558,13 @@ TEST_CASE("the debug button opens captures and closes the debug menu") {
     const auto origin = h.menu.origin(h.viewport);
     INFO("origin (", origin.x, ", ", origin.y, ")");
     CHECK(origin == Vec2{8, 32});
+    CHECK(origin == SettingsOverlay::debug_menu_origin);
 
     CHECK(h.step(pointer));
     CHECK_MESSAGE(h.menu.visible, "holding the button must not repeat the toggle");
 
     pointer.release_button(kinetra::MouseButton::left);
-    pointer.move_to(h.menu.origin(h.viewport) +
-                    Vec2{DebugMenu::label_left(0), DebugMenu::row_top(0) + 6} * DebugMenu::scale(h.viewport));
+    pointer.move_to(h.menu.row_point(h.viewport, 0));
     CHECK(h.step(pointer.click()));
     CHECK_MESSAGE(h.layer, "picking follows the upper-left menu");
 
@@ -547,6 +594,9 @@ TEST_CASE("invalid rows are rejected") {
     CHECK_NOTHROW(SettingsOverlay({}, nullptr, {"ELEVEN CHAR", SessionRequest::configurations}));
     SettingsOverlay overlay({ToggleRow{"FLAG", &flag}});
     CHECK_THROWS_AS(static_cast<void>(overlay.row_y(1)), std::out_of_range);
+    CHECK_THROWS_AS(static_cast<void>(overlay.row_point({1280, 800}, 1)), std::out_of_range);
+    CHECK_THROWS_AS(static_cast<void>(overlay.row_point({1280, 800}, 1, SettingsOverlay::zoom_in_x)),
+                    std::out_of_range);
 }
 
 TEST_CASE("inspector layout wraps long values and snaps its input bounds inward") {
