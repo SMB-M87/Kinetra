@@ -27,7 +27,7 @@ enum class Motion { fixed, controlled, dynamic };
 /// A value type: World stores copies, and the free functions below take bodies by reference
 /// without keeping them. validate() states the accepted ranges; the functions below validate
 /// their bodies and throw std::invalid_argument, except local_extents(), bounding_radius(),
-/// bounds() and swept_box_overlaps().
+/// bounds(), swept_box_overlaps() and swept_path_overlaps().
 struct Body {
     /// Which geometry field applies.
     Shape shape{Shape::circle};
