@@ -1,4 +1,5 @@
 #include <kinetra/simulation/avoidance.h>
+#include <kinetra/simulation/broad_phase.h>
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/events.h>
@@ -123,6 +124,25 @@ int main() {
         return 42;
     if (follower.arrive({3, 0}) || !follower.arrive({3.75f, 0}) || follower.following())
         return 43;
+    // The broad phase of an application that moves its bodies itself: the bounds of two
+    // bodies, the pair they form, and the fixed box near the first, kept for the next area.
+    kinetra::Body left, right;
+    left.shape = right.shape = kinetra::Shape::box;
+    right.position = {0.75f, 0};
+    right.angle = 0.5f;
+    kinetra::BoundsCache bounds_of;
+    const std::vector<kinetra::Aabb> boxes{bounds_of.of(0, left), bounds_of.of(1, right)};
+    kinetra::OverlapSweep sweep;
+    const auto overlapping = sweep.pairs(boxes);
+    if (overlapping.size() != 1 || overlapping[0] != kinetra::OverlapPair{0, 1})
+        return 44;
+    kinetra::SpatialGrid fixed_boxes(2);
+    fixed_boxes.rebuild(std::vector<kinetra::Aabb>{{{-3, -1}, {-1, 1}}, {{8, 8}, {9, 9}}});
+    kinetra::WideQuery near;
+    std::vector<std::size_t> found;
+    near.query(fixed_boxes, boxes[0].expanded({1, 1}), 0.5f, found);
+    if (found != std::vector<std::size_t>{0} || !near.covers(boxes[0]))
+        return 45;
     // The view helpers of a session's frame are header-only and need no window.
     kinetra::ZoomControl zoom;
     kinetra::ModalPause pause;

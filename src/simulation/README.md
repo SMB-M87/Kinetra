@@ -31,7 +31,7 @@ Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulatio
 | Body | A rigid shape (`circle`, `box` or convex `polygon`) with a motion mode (`fixed`, `controlled`, `dynamic`); a value type |
 | Contact | Normal (from the first body toward the second), point and penetration of two touching bodies |
 | Sweep | The earliest fraction of a straight movement at which two shapes touch, used to stop fast bodies tunnelling |
-| Broad phase | `SpatialGrid`: cheap bounding-box overlap that limits which pairs get an exact contact test |
+| Broad phase | Cheap bounding-box overlap that limits which pairs get an exact contact test: `SpatialGrid` inside `World`, and `BoundsCache`, `OverlapSweep` and `WideQuery` for an application that moves its bodies itself |
 | Clearance envelope | A circle (`Navigation`) or rectangle (`WeightedGrid`) swept along a path segment; touching a wall is blocked or allowed per planner |
 | Acceleration result | Steering functions return an acceleration; the caller integrates it. None of them moves a body |
 | Conflict zone | An application-defined area that one agent at a time may enter; `TrafficGate` decides who |
@@ -67,8 +67,10 @@ flowchart TD
     Events["events.h<br/>EventLog (header-only)"]
     Contacts["contacts.h<br/>ContactTracker"]
     Follower["route_follower.h<br/>RouteFollower (header-only)"]
+    Broad["broad_phase.h<br/>BoundsCache, OverlapSweep, WideQuery"]
     Grid --> Math
     Physics --> Grid
+    Broad --> Physics
     CGrid --> Physics
     Nav --> Physics
     Steer --> Physics
@@ -90,8 +92,9 @@ flowchart TD
 | Public header | Source | Responsibility | Contract |
 | --- | --- | --- | --- |
 | [math.h](../../include/kinetra/simulation/math.h) | header-only | Vectors, segments, circles and bounding boxes; angles, polylines and the Y mirror | [Math and physics](../../docs/engine/math-physics.md) |
-| [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | [spatial_grid.cpp](spatial_grid.cpp) | Rebuildable AABB index with sorted, unique query results | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
+| [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | [spatial_grid.cpp](spatial_grid.cpp) | Rebuildable AABB index with sorted, unique query results; the boxes it holds, by index | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [physics.h](../../include/kinetra/simulation/physics.h) | [physics.cpp](physics.cpp) | Body validation and `ValidBody`, contacts, impulses, integration, sweeps and `World` stepping | [Math and physics](../../docs/engine/math-physics.md) |
+| [broad_phase.h](../../include/kinetra/simulation/broad_phase.h) | [broad_phase.cpp](broad_phase.cpp) | The broad phase of an application that moves its bodies itself: `BoundsCache` (bounds per body, remembered for rotated boxes that did not move), `OverlapSweep` (the pairs of a list of boxes that overlap) and `WideQuery` (a `SpatialGrid` query over a wider area, kept for the areas inside it) | [Broad phase outside World](#broad-phase-outside-world) and [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | [collision_grid.cpp](collision_grid.cpp) | Bodies against an occupancy grid; first blocked fraction of a segment; the cell of a position and the center of a cell | [Math and physics](../../docs/engine/math-physics.md#collision-and-queries) |
 | [navigation.h](../../include/kinetra/simulation/navigation.h) | [navigation.cpp](navigation.cpp) | A* over swept circular clearance, string pulling and route following | [Navigation](../../docs/engine/navigation.md#planning-and-following) |
 | [weighted_grid.h](../../include/kinetra/simulation/weighted_grid.h) | [weighted_grid.cpp](weighted_grid.cpp) | Congestion-weighted A* with a rectangular footprint; merged free-space borders | [Navigation](../../docs/engine/navigation.md#weighted-grids-and-priority-steering) |
@@ -175,6 +178,28 @@ An encounter (`encounter.h`) names its neighbor by its index in the span the cal
 
 A caller that does not draw them calls `steer`, or `overlap_recovery` for i4sim's case, and pays for nothing more.
 
+### Broad phase outside World
+
+`World::step` has its own broad phase. An application that moves its bodies itself, with `collide` and `resolve_contact` or a test of its own, writes the three steps before that narrow phase by hand: the bounds of every body, the pairs of bodies whose bounds overlap, and for each body the fixed boxes near it. [broad_phase.h](../../include/kinetra/simulation/broad_phase.h) holds them, each made for bodies that move little from one tick to the next.
+
+```mermaid
+flowchart LR
+    B["bodies of a tick"] --> C["BoundsCache::of(id, body)<br/>= bounds(body)"]
+    C --> S["OverlapSweep::pairs(boxes)<br/>= every overlapping pair, ascending"]
+    C --> W["WideQuery::query(index, area, slack)<br/>= index.query(area)"]
+    I["SpatialGrid of fixed boxes"] --> W
+    S --> N["the caller's narrow phase"]
+    W --> N
+```
+
+*Takeaway:* each step returns exactly what the plain computation returns and only saves its cost; what touching means stays with the caller.
+
+- **Bounds.** `BoundsCache::of(id, body)` is `bounds(body)`. An unrotated box is its position plus and minus its half extents, with the same bits; a rotated box costs a sine and a cosine, so its bounds are remembered under the caller's `id` until its position, half extents or angle change. Other shapes are computed every time.
+- **Pairs.** `OverlapSweep::pairs(boxes)` returns every pair of indices whose boxes overlap, touching included, ascending. It sorts the boxes by their left edge and tests each box against the later ones that start no later than its right edge. The order is kept from call to call: when the boxes moved little, an insertion sort puts it right in about one comparison per box; when they were rearranged, a full sort takes over after eight moves per box. The pairs are sorted at the end, so the kept order never shows in a result. A NaN left edge has no place in the order, and every pair is tested then.
+- **Fixed boxes near a body.** `WideQuery` asks a `SpatialGrid` about the area grown by a slack on every side and keeps the ids. While the areas that follow lie inside that wider area, `candidates()` returns the kept ids, a superset for a caller that tests each candidate itself, and `query()` picks from them the ids whose boxes overlap the area, which are the ids the index would write. The slack is the caller's, in world units: near the distance a body covers in the ticks one answer should last, since a larger slack asks the index less often and returns more candidates each time. A wider area that the index rejects for its size falls back to the exact query. The query holds ids, not the index, so the caller calls `clear()` after a rebuild.
+
+*Why they return the plain result exactly:* a broad phase that is only faster can replace the plain computation anywhere without a second look at the results. The three come from i4sim's motion tick, whose recorded runs pin every bit of a result ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#i4sim)).
+
 ### Tick pipeline
 
 An application's tick is a fixed order of parts: move the player, stream the world, decide, move the rest. `Pipeline<Context, Systems...>` holds those parts as systems, by value, and runs them in the order they are listed on one context, a type of the application that carries references to its simulation, the tick's input and what the systems tell each other or the caller. The order is a compile-time list, so a tick reads as one type, and a system is checked against the context by the `TickSystem` concept when the pipeline is named.
@@ -239,7 +264,7 @@ sequenceDiagram
 
 - **Headless.** No source here includes SDL, OpenGL or a Lab header; the external consumer builds this target without the runtime.
 - **Determinism.** No function keeps a random generator or global mutable state, so equal inputs give equal outputs on one machine. The uniform values of `random.h` come from a generator the caller seeds and passes in, and from its raw bits, which the C++ standard fixes, never from a standard distribution, which differs between standard libraries. Cross-machine bitwise equality is not promised, but angles, rotations and exponentials do not depend on the C library, except in rare double-rounding cases and under `-ffast-math`: simulation code calls `kinetra::sin`, `kinetra::cos`, `kinetra::exp`, `kinetra::atan2` and `kinetra::asin` from `math.h`, never the `std::` functions on floats, and takes a length from `std::sqrt`, never from `std::hypot` ([limits](../../docs/engine/math-physics.md#limits-and-verification)).
-- **Validation at the boundary.** Public entry points validate their input and throw `std::invalid_argument` (or `std::out_of_range` for indices), before changing state. `Navigation::rebuild`, for example, checks the area and every obstacle before it replaces its snapshot, so a rejected rebuild leaves the previous one in use. `local_extents`, `bounding_radius` and `bounds` do not validate. The header summaries say which functions throw what.
+- **Validation at the boundary.** Public entry points validate their input and throw `std::invalid_argument` (or `std::out_of_range` for indices), before changing state. `Navigation::rebuild`, for example, checks the area and every obstacle before it replaces its snapshot, so a rejected rebuild leaves the previous one in use. `local_extents`, `bounding_radius` and `bounds` do not validate, nor do `BoundsCache::of`, which returns what `bounds` returns, and `OverlapSweep::pairs`, which takes any boxes as a test of every pair does. The header summaries say which functions throw what.
 - **Values, not references.** `World` and `Navigation` copy the bodies they are given. `CollisionGrid` is the one borrowed view: its cell span must outlive the query.
 - **Stable indices.** A `World` body keeps its index until `clear()`; there is no removal.
 - **Steering never integrates.** Every steering and avoidance function returns an acceleration (and `avoid_collisions` also a velocity); the caller owns the clock and the integration step.
@@ -260,6 +285,7 @@ sequenceDiagram
 | `kinetra_sweeps` | `kinetra_sweep_tests` | Circle sweeps: timing, corners, containment, thin walls |
 | `kinetra_translation_sweeps` | `kinetra_translation_sweep_tests` | Every convex translation pair |
 | `kinetra_moving_contacts` | `kinetra_moving_contact_tests` | Moving/moving contacts, chains, resting gaps, the event-budget fallback |
+| `kinetra_broad_phase` | `kinetra_broad_phase_tests` | The broad phase outside `World` at two world scales, each against the plain computation: cached bounds with the bits of `bounds()` for every shape, for boxes that move, grow, turn or stand still; the overlapping pairs of boxes that drift, are rearranged or hold a NaN, an infinite edge or an inverted box; a wide query along a walk, inside and outside its wider area, without slack, with a wider area the index rejects, with invalid input and after `clear()` |
 | `kinetra_navigation` | `kinetra_navigation_tests` | Settings validation, swept clearance, exact and projected goals, corner lookahead |
 | `kinetra_weighted_navigation` | `kinetra_weighted_navigation_tests` | Weighted grid planning, raster route targets, footprints, borders and priority steering |
 | `kinetra_passing_coordinator` | `kinetra_passing_coordinator_tests` | Passing plans at two world scales: completion, side choice, obstruction, waits, priority between plans, mover states, both timeouts, cancellation and retry delays, footprints of every shape, slow braking, queries beyond the grid |

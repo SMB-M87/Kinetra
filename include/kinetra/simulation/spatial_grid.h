@@ -31,6 +31,9 @@ class SpatialGrid {
     /// across queries saves an allocation per query. When it throws for an invalid area,
     /// `result` is unchanged.
     void query(Aabb area, std::vector<std::size_t> &result) const;
+    /// The boxes of the last successful rebuild(), by their index in query results; empty
+    /// before the first. The view is valid until the next rebuild().
+    std::span<const Aabb> bounds() const { return bounds_; }
 
   private:
     struct CellRange {
