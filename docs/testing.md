@@ -51,6 +51,8 @@ The bottom of the pyramid runs on every build and catches most regressions. Each
 - Test code follows the same conventions and warning rules as production code.
 - No test makes or fills a `kinetra::Input` itself: every frame's `Input`, also one that only places the pointer or holds nothing, comes from a [`SyntheticInput`](engine/runtime.md#scripted-input), and the frames that belong together come from one device. [`check_test_input.py`](../tools/README.md#check_test_inputpy) fails CI on an assigned field or a constructed `Input` under `tests/`.
   *Why:* an `Input` filled by hand and passed to two frames reports its edge twice, and one with a key held but never pressed is a frame no keyboard sends; Kinetra's tests had both before #124.
+- A test that clicks or probes the debug menu or the settings panel takes the screen point from the panel: `row_point(viewport, row)` for a row, `row_point(viewport, row, x)` for a part of it, `screen_point(viewport, point)` for any other panel point ([launcher and overlays](engine/launcher-overlays.md#settings-overlay)). It never works the point out from the panel's origin, scale and row geometry itself.
+  *Why:* such a copy of the layout clicks the wrong row, or none, when the layout changes, and drawing and picking no longer prove the same point; Kinetra's tests and Lab's capture tool held several before #124.
 
 ## Writing a doctest suite
 
