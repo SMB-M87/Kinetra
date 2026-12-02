@@ -129,6 +129,8 @@ if(BUILD_TESTING)
         SOURCES tests/navigation_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_world_handles_tests PREFIX kinetra_world_handles
         SOURCES tests/world_handles_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_world_sleep_tests PREFIX kinetra_world_sleep
+        SOURCES tests/world_sleep_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()
