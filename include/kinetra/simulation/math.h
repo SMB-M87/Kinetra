@@ -118,9 +118,9 @@ inline float lead_angle(float target_speed, float projectile_speed, float angle)
 /// The squared equation's quadratic term is |`target_velocity`|² − `projectile_speed`²;
 /// within `equal_speed_tolerance` of zero (in squared speed units, so it scales with the
 /// square of a change of units) the speeds count as equal and the equation is solved as
-/// linear, which a quadratic formula would divide by almost nothing. A negative tolerance
-/// never takes that path. A NaN input gives an empty result; an infinite one an empty or
-/// infinite time. Float arithmetic as written, with std::sqrt, which IEEE rounds the same on
+/// linear, which a quadratic formula would divide by almost nothing. A negative or NaN
+/// tolerance never takes that path. A NaN in the offset, the velocity or the speed gives an
+/// empty result. Float arithmetic as written, with std::sqrt, which IEEE rounds the same on
 /// every C library. See lead_angle() for an aim by angle that always gives an answer.
 inline std::optional<float> intercept_time(Vec2 offset, Vec2 target_velocity, float projectile_speed,
                                            float equal_speed_tolerance);
