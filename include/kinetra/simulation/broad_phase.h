@@ -40,9 +40,9 @@ class BoundsCache {
     /// that bounds(body) returns, with the same bits for a body that validate() accepts. Like
     /// bounds(), it does not validate the body. An unrotated box and a shape that is no box
     /// are computed anew in every call, which costs no more than looking them up; a rotated
-    /// box is computed when its position, half extents or angle differ from the last call for
-    /// `id`. Storage grows to the largest `id` asked for with a rotated box, so number the
-    /// bodies from zero without gaps.
+    /// box is computed when its position, half extents or angle differ from the rotated box
+    /// last asked for under `id`. Storage grows to the largest `id` asked for with a rotated
+    /// box, so number the bodies from zero without gaps.
     Aabb of(std::size_t id, const Body &body);
     /// Forgets every remembered box, keeping the storage. Results never need it, since a box
     /// that changed is computed anew; it only drops what a smaller set no longer uses.
@@ -117,10 +117,10 @@ class WideQuery {
     ///
     /// Throws std::invalid_argument, keeping what it held, for a `slack` that is negative or
     /// not finite and for an `area` that SpatialGrid::query() rejects: nonfinite, inverted
-    /// or oversized. If an allocation fails, nothing is kept. A larger slack asks the index
-    /// less often and returns more candidates each time; choose it near the distance a body
-    /// covers in the ticks one answer should last. The index is asked about the wider area,
-    /// so its cell size should suit an area of that size.
+    /// or oversized. If an allocation fails while `index` refills ids(), nothing is kept. A
+    /// larger slack asks the index less often and returns more candidates each time; choose
+    /// it near the distance a body covers in the ticks one answer should last. The index is
+    /// asked about the wider area, so its cell size should suit an area of that size.
     const std::vector<std::size_t> &candidates(const SpatialGrid &index, Aabb area, float slack,
                                                std::vector<std::size_t> &exact);
     /// Writes into `result` exactly what `index.query(area, result)` writes: the ids of the
