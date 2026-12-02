@@ -84,6 +84,18 @@ int main() {
     const auto rectangle_avoidance = kinetra::avoid_collisions(agent, {1, 0}, {&parked, 1}, 1.f / 60);
     if (!rectangle_avoidance.feasible)
         return 16;
+    // A circle passes a fixed wall turned by 0.4 rad beside its path: as the wall's enclosing
+    // circle it turns away, as the wall's shape it keeps its velocity.
+    const kinetra::AvoidanceAgent walker{0, {}, {2, 0}, 0.3f};
+    const kinetra::AvoidanceAgent wall{1, {4, 2}, {}, 3.01f, false, {3, 0.2f}, 0.4f};
+    kinetra::AvoidanceSettings shaped;
+    shaped.passing_bias = 0;
+    const auto as_circle = kinetra::avoid_collisions(walker, {2, 0}, {&wall, 1}, 0.1f, shaped);
+    shaped.mixed_pairs = kinetra::MixedPairs::shapes;
+    const auto as_shape = kinetra::avoid_collisions(walker, {2, 0}, {&wall, 1}, 0.1f, shaped);
+    if (as_circle.velocity == walker.velocity || as_shape.velocity != walker.velocity ||
+        !kinetra::first_contact(walker, {&wall, 1}) || kinetra::first_contact(walker, {&wall, 1}, shaped))
+        return 53;
     // Seeded values and durations in ticks are header-only and need no other header.
     std::mt19937 random(7);
     if (kinetra::uniform_index(random, 3) > 2 || kinetra::ticks_in(0.5, 60) != 30)
