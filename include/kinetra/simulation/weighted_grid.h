@@ -23,6 +23,8 @@ class WeightedGrid {
     int width() const { return width_; }
     /// Number of rows.
     int height() const { return height_; }
+    /// Size of one cell in world units, with the bits passed to the constructor.
+    Vec2 cell_size() const { return cell_size_; }
     /// Id of the cell containing `position`, or -1 when it is outside the grid or nonfinite.
     int cell(Vec2 position) const;
     /// Center of cell `cell`; throws std::out_of_range for an invalid id.

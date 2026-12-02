@@ -299,7 +299,10 @@ point planning. `clear(start, goal, half_extents)` exposes the same predicate.
 Touching a surface is permitted; penetrating blocked cells or extending outside
 the world fails. Exact endpoints are used when checking the first and last link.
 `borders()` merges contiguous collinear edges of the free-cell union, removing
-raster seams from steering and contact geometry.
+raster seams from steering and contact geometry. `cell_size()` returns the cell size
+the grid was built with, with its bits.
+
+[box_route.h](../../include/kinetra/simulation/box_route.h) takes a box's grid route around other axis-aligned boxes that stand on the grid, which the grid does not know ([how it works](../../src/simulation/README.md#routes-of-a-box-among-boxes)). `route_around_boxes(grid, start, route, obstacles, options)` returns `route` with its bits when each leg from `start` is clear: `grid.clear()` for `BoxRouteOptions::half_extents`, and no obstacle overlapped by the box swept along it grown by `clearance` (`swept_box_overlaps`). Otherwise it returns the shortest clear path from `start` to the last waypoint through the waypoints and the clear corners of the obstacles near the route, `corner_margin` beyond touching each, or an empty route when there is none or the corners bring the nodes above `max_nodes`. `shortest_clear_path(nodes, clear)` is that search for any edge test: Dijkstra over the dense graph from `nodes[0]` to `nodes[1]`, asking `clear` only about edges that would improve. `fitting_point(grid, target, half_extents)` returns the point of the target's cell nearest to it where the box stands clear, moving each coordinate at most into the cell, or none. The three throw `std::invalid_argument` for nonfinite points or nodes and for nonfinite or negative sizes; the obstacles are not validated, and only their position and half extents are read.
 
 [`route_target(position, route, grid, options)`](../../include/kinetra/simulation/weighted_grid.h)
 skips a prefix of raster waypoints as the next point becomes visible. It keeps
