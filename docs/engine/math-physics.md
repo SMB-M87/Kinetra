@@ -16,7 +16,7 @@ Headless mechanisms use world units, seconds and radians. Positive rotation is c
 | API | Contract |
 | --- | --- |
 | [math.h](../../include/kinetra/simulation/math.h) | Vec2 arithmetic and exact equality, dot/cross, normalization, rotation by an angle or by a kept `Rotation` (one sine and cosine for several vectors), signed angle, `sin`, `cos`, `exp`, `atan2` and `asin` that round the same on every C library, the lead angle with which a projectile meets a moving target (`lead_angle`), `advance`, which moves a position and keeps what the float sum drops for the next move, an angle wrapped to [-pi, pi] by whole turns (`wrapped_angle`), the unit vector of an angle (`unit_vector`), the Y mirror between a Y-down space and the world (`flip_y`), interpolation, distances, the length of a polyline or a closed loop (`polyline_length`, `loop_length`), bounds with their center, half extents and a margin (`Aabb::center`, `half_extents`, `expanded`) and shape values |
-| [physics.h](../../include/kinetra/simulation/physics.h) | Body state, contacts, integration, impulses and World; a shape's envelope (`local_extents`, `bounding_radius`) and its largest centered inner circle (`inner_radius`) |
+| [physics.h](../../include/kinetra/simulation/physics.h) | Body state, contacts, integration, impulses and World with its stable `BodyHandle`s and swap-remove ([indices and handles](#bodies-in-a-world-indices-and-handles)); a shape's envelope (`local_extents`, `bounding_radius`) and its largest centered inner circle (`inner_radius`) |
 | [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | Rebuildable AABB index; sorted unique overlapping input indices; `bounds()`, the boxes of the last rebuild by index |
 | [broad_phase.h](../../include/kinetra/simulation/broad_phase.h) | The broad phase of a caller that moves its bodies itself: `BoundsCache`, `OverlapSweep` and `WideQuery`, each equal to the plain computation it stands in for |
 | [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | Row-major occupancy collision and first blocked segment fraction; `grid_cell`, `grid_cell_center` and `contains` for the cell of a position and back |
@@ -30,7 +30,22 @@ Headless mechanisms use world units, seconds and radians. Positive rotation is c
 | controlled | Yes | Yes | No |
 | dynamic | Yes | Yes | Yes |
 
-Body dimensions and mass must be finite and positive. `Shape::polygon` uses 3–32 strictly convex counterclockwise `Body::vertices` in local coordinates, centered at the area centroid. Edges shorter than 0.0001 world units, collinear vertices and concave/self-intersecting outlines are rejected. `radius` applies to circles and `half_extents` to boxes. `regular_polygon(sides, radius)` creates centered geometry. `local_extents` and `bounding_radius` provide conservative envelopes for all shapes; `inner_radius` is the radius of the largest circle around the center inside the shape, which bounds the resting tolerance of `World::step`. Polygon inertia integrates the uniform-density area about the local origin; contacts use SAT and a clipped representative point. Concave/compound bodies are not implemented. Acceleration persists until the caller changes it. `World::add` returns an index stable until `clear`; the engine has no body-removal API.
+Body dimensions and mass must be finite and positive. `Shape::polygon` uses 3–32 strictly convex counterclockwise `Body::vertices` in local coordinates, centered at the area centroid. Edges shorter than 0.0001 world units, collinear vertices and concave/self-intersecting outlines are rejected. `radius` applies to circles and `half_extents` to boxes. `regular_polygon(sides, radius)` creates centered geometry. `local_extents` and `bounding_radius` provide conservative envelopes for all shapes; `inner_radius` is the radius of the largest circle around the center inside the shape, which bounds the resting tolerance of `World::step`. Polygon inertia integrates the uniform-density area about the local origin; contacts use SAT and a clipped representative point. Concave/compound bodies are not implemented. Acceleration persists until the caller changes it.
+
+### Bodies in a World: indices and handles
+
+A `World` keeps its bodies in one sequence, `bodies()`, which `step` visits in order: equal-time contacts and the correction passes follow it. A body has two names. Its **index** is its position in that sequence. Its **handle**, a `BodyHandle` of a slot and a generation, names it until it is removed or the world cleared.
+
+| Call | Sequence | Handles |
+| --- | --- | --- |
+| `add(body)`, `insert(body)` | Appends at the end; `add` returns the index, `insert` the handle | The body gets a free slot, the most recently freed first, with that slot's next generation; or a new slot, generation 1 |
+| `remove(handle)` | Swap-remove: the last body moves into the removed body's index; every other body keeps its index | The removed body's handles name no body from then on, also once its slot holds a new body |
+| `clear()` | Empties it | Every handle names no body; the slots are freed from the last index to the first, so the next body gets the slot of the first |
+| `index(handle)`, `handle(index)`, `handles()`, `body(handle)`, `contains(handle)` | Unchanged | Look a body up either way; an unknown handle or index throws `std::out_of_range`, and `contains` asks first |
+
+*Why swap-remove:* removal costs the same wherever the body sits, and no index but the last body's changes, so a caller that holds indices of the other bodies keeps them. The price is the order: the moved body now comes where the removed one did, which changes the results of later steps as adding the bodies in that order would. A world after removals steps bit for bit as a new world that adds the same bodies in its `bodies()` order. Without removal an index stays valid until `clear`, as before handles existed.
+
+*Determinism:* the sequence, the handles and so every step follow only from the bodies and the order of the calls; free slots are reused last-freed-first, and a copy of a world copies its slots, so a handle names the same body in both. The slot table never shrinks (eight bytes per slot, as many slots as the world ever held bodies at once), and a slot whose generation reaches the largest `std::uint32_t` is retired instead of reused, so no handle ever names two bodies. A removed fixed body leaves the broad phase at the next step: the fixed bodies' index is rebuilt whenever a fixed body changed its index.
 
 ## Physics update flow
 
@@ -50,7 +65,7 @@ flowchart TD
     Pass --> Continue[Next substep, then return updated bodies]
 ```
 
-[World::step](../../src/simulation/physics.cpp) accepts finite `0 < dt <= 0.1`. It does not accumulate forces or clear acceleration for the caller. Rebuilding after each correction pass discovers contacts introduced by corrections. Fixed bodies never move during a step, so they have a grid of their own, rebuilt only when the caller has changed one of them since the last step; queries merge both grids in body-index order.
+[World::step](../../src/simulation/physics.cpp) accepts finite `0 < dt <= 0.1`. It does not accumulate forces or clear acceleration for the caller. Rebuilding after each correction pass discovers contacts introduced by corrections. Fixed bodies never move during a step, so they have a grid of their own, rebuilt only when the caller has changed, added or removed one of them since the last step or a removal moved one to another index; queries merge both grids in body-index order.
 
 ## Collision and queries
 
