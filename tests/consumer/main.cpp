@@ -271,6 +271,10 @@ int main() {
     world.step(1.f / 120);
     if (world.sweep_budget_exhausted())
         return 14;
+    const kinetra::BodyHandle handle = world.insert({});
+    world.remove(world.handle(0));
+    if (!world.contains(handle) || world.index(handle) != 0 || world.contains(kinetra::BodyHandle{}))
+        return 46;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;

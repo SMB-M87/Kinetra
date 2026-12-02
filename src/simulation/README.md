@@ -123,7 +123,10 @@ The `World` owns its bodies by value and indexes them with its own grid:
 classDiagram
     class World {
         +add(Body) size_t
+        +insert(Body) BodyHandle
+        +remove(BodyHandle)
         +body(size_t) Body
+        +body(BodyHandle) Body
         +step(float)
         +gravity Vec2
     }
@@ -139,16 +142,21 @@ classDiagram
         +Vec2 point
         +float penetration
     }
+    class BodyHandle {
+        +uint32 slot
+        +uint32 generation
+    }
     World "1" *-- "0..*" Body : stores by value
+    World ..> BodyHandle : names a body across removals
     World "1" *-- "2" SpatialGrid : broad phase
     World ..> Contact : resolves detected contacts
 ```
 
-*Takeaway:* there is no shape hierarchy; `Shape` and `Motion` are enums on one value type, and contacts are results, not objects with identity.
+*Takeaway:* there is no shape hierarchy; `Shape` and `Motion` are enums on one value type, and contacts are results, not objects with identity. A body's identity is its `BodyHandle`, which survives the removal of other bodies; its index is only its place in the order `step` visits.
 
 ## How it works
 
-**Physics step.** `World::step` splits the step in two substeps. Each substep applies gravity and acceleration, then moves all bodies along one shared timeline: it finds the earliest approaching contact among swept pairs, advances everyone to that moment, resolves the pair's velocities, and repeats until the substep is used up or its event budget runs out. Six discrete correction passes then push apart remaining overlaps, rebuilding the broad phase after each pass because a correction can create a new contact. In `physics.cpp` each of these is a named pass that `World::step` calls in order: `integrate_forces`, `run_swept_events` (which picks each event with `earliest_swept_event`) and `correct_overlaps`; the broad phase stays in `World` and reaches a pass as two callables. The broad phase keeps the fixed bodies in an index of their own, rebuilt only when the caller has changed one of them since the last step, and indexes the moving bodies again for every event and pass; a query merges both indexes, so the pairs still come in body-index order, which breaks ties between equal-time events. The [physics update flow](../../docs/engine/math-physics.md#physics-update-flow) draws this, and its *Collision and queries* section explains the tolerances.
+**Physics step.** `World::step` splits the step in two substeps. Each substep applies gravity and acceleration, then moves all bodies along one shared timeline: it finds the earliest approaching contact among swept pairs, advances everyone to that moment, resolves the pair's velocities, and repeats until the substep is used up or its event budget runs out. Six discrete correction passes then push apart remaining overlaps, rebuilding the broad phase after each pass because a correction can create a new contact. In `physics.cpp` each of these is a named pass that `World::step` calls in order: `integrate_forces`, `run_swept_events` (which picks each event with `earliest_swept_event`) and `correct_overlaps`; the broad phase stays in `World` and reaches a pass as two callables. The broad phase keeps the fixed bodies in an index of their own, rebuilt only when the caller has changed, added or removed one of them since the last step or a removal moved one to another index, and indexes the moving bodies again for every event and pass; a query merges both indexes, so the pairs still come in body-index order, which breaks ties between equal-time events. The [physics update flow](../../docs/engine/math-physics.md#physics-update-flow) draws this, and its *Collision and queries* section explains the tolerances.
 
 *Why a shared timeline:* resolving pairs one by one at their own impact times lets a third body pass through a pair that has not been resolved yet. Advancing everything to the earliest event keeps chains of contacts in order. The cost is the event budget: when bodies bounce more than `8 * moving bodies` times in a substep, the rest of the travel is dropped (`sweep_budget_exhausted()`), which favors containment over exact distance.
 
@@ -266,7 +274,7 @@ sequenceDiagram
 - **Determinism.** No function keeps a random generator or global mutable state, so equal inputs give equal outputs on one machine. The uniform values of `random.h` come from a generator the caller seeds and passes in, and from its raw bits, which the C++ standard fixes, never from a standard distribution, which differs between standard libraries. Cross-machine bitwise equality is not promised, but angles, rotations and exponentials do not depend on the C library, except in rare double-rounding cases and under `-ffast-math`: simulation code calls `kinetra::sin`, `kinetra::cos`, `kinetra::exp`, `kinetra::atan2` and `kinetra::asin` from `math.h`, never the `std::` functions on floats, and takes a length from `std::sqrt`, never from `std::hypot` ([limits](../../docs/engine/math-physics.md#limits-and-verification)).
 - **Validation at the boundary.** Public entry points validate their input and throw `std::invalid_argument` (or `std::out_of_range` for indices), before changing state. `Navigation::rebuild`, for example, checks the area and every obstacle before it replaces its snapshot, so a rejected rebuild leaves the previous one in use. `local_extents`, `bounding_radius` and `bounds` do not validate, nor do `BoundsCache::of`, which returns what `bounds` returns, and `OverlapSweep::pairs`, which takes any boxes as a test of every pair does. The header summaries say which functions throw what.
 - **Values, not references.** `World` and `Navigation` copy the bodies they are given. `CollisionGrid` is the one borrowed view: its cell span must outlive the query.
-- **Stable indices.** A `World` body keeps its index until `clear()`; there is no removal.
+- **Stable handles, movable indices.** A `World` body keeps its `BodyHandle` until it is removed or the world cleared. `remove` swap-removes: the last body takes the removed body's index, which changes the order `step` visits and so later results; every other index stays. Without removal an index stays until `clear()`. The order, the handles and the results follow only from the bodies and the order of the calls ([contract](../../docs/engine/math-physics.md#bodies-in-a-world-indices-and-handles)).
 - **Steering never integrates.** Every steering and avoidance function returns an acceleration (and `avoid_collisions` also a velocity); the caller owns the clock and the integration step.
 
 ## Changing this module
@@ -286,6 +294,7 @@ sequenceDiagram
 | `kinetra_translation_sweeps` | `kinetra_translation_sweep_tests` | Every convex translation pair |
 | `kinetra_moving_contacts` | `kinetra_moving_contact_tests` | Moving/moving contacts, chains, resting gaps, the event-budget fallback |
 | `kinetra_broad_phase` | `kinetra_broad_phase_tests` | The broad phase outside `World` at two world scales, each against the plain computation: cached bounds with the bits of `bounds()` for every shape, for boxes that move, grow, turn or stand still; the overlapping pairs of boxes that drift, are rearranged or hold a NaN, an infinite edge or an inverted box; a wide query along a walk, inside and outside its wider area, without slack, with a wider area the index rejects, with invalid input and after `clear()` |
+| `kinetra_world_handles` | `kinetra_world_handles_tests` | `World`'s handles: swap-remove that moves only the last body, stale handles after removal, slot reuse and `clear()`, forged handles, copies, the broad phase after removals, a world after removals against one built in its order, and the same calls giving the same steps |
 | `kinetra_navigation` | `kinetra_navigation_tests` | Settings validation, swept clearance, exact and projected goals, corner lookahead |
 | `kinetra_weighted_navigation` | `kinetra_weighted_navigation_tests` | Weighted grid planning, raster route targets, footprints, borders and priority steering |
 | `kinetra_passing_coordinator` | `kinetra_passing_coordinator_tests` | Passing plans at two world scales: completion, side choice, obstruction, waits, priority between plans, mover states, both timeouts, cancellation and retry delays, footprints of every shape, slow braking, queries beyond the grid |

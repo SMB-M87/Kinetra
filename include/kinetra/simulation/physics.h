@@ -1,11 +1,14 @@
 #pragma once
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <kinetra/simulation/spatial_grid.h>
 #include <optional>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace kinetra {
 
@@ -174,37 +177,101 @@ class ValidBody {
     Body body_;
 };
 
-/// Impulse simulation with a spatial broad phase. Body indices remain stable
-/// until clear(); no removal API. Acceleration persists until changed by the caller.
-/// step() accepts (0, 0.1] seconds; use a fixed timestep. Continuous sweeps cover
+/// Stable name of a body in a World, from World::insert() or World::handle().
+///
+/// A body's index, its position in World::bodies(), changes when World::remove() moves
+/// another body into its place; its handle does not. A handle names its body until that body
+/// is removed or the world cleared, and from then on names no body (World::contains() is
+/// false), also once its slot holds a new body: the slot's next body gets the next
+/// generation. A value type, equal when both fields are equal. The default handle, generation
+/// 0, names no body in any world. A handle belongs to the World that gave it and to copies of
+/// that world; another world reads its fields as its own and may hold a body under them.
+struct BodyHandle {
+    /// The entry of the world's slot table that names the body.
+    std::uint32_t slot{};
+    /// Which body of the slot this is: its first body has generation 1, each later one the
+    /// next number.
+    std::uint32_t generation{};
+    friend bool operator==(BodyHandle, BodyHandle) = default;
+};
+
+/// Impulse simulation with a spatial broad phase. Acceleration persists until changed by the
+/// caller. step() accepts (0, 0.1] seconds; use a fixed timestep. Continuous sweeps cover
 /// circles and nonrotating convex pairs, including moving/moving contacts.
 /// Pairs containing rotating boxes/polygons remain discrete. Each substep has
 /// 8 * max(1, moving body count) swept event iterations; exhausting the budget
 /// discards remaining travel for all bodies, retaining velocities. Inspect
 /// sweep_budget_exhausted() to detect this conservative fallback.
+///
+/// **Indices, handles and order.** The world keeps its bodies in one sequence, bodies(),
+/// which step() visits in order: ties between equal-time contacts and the order of the
+/// correction passes follow it. A body has an index, its position in that sequence, and a
+/// BodyHandle. add() and insert() append a body at the end. remove() takes a body out by
+/// swap-remove: the last body moves into the removed body's index, keeping its handle, and
+/// the sequence shortens by one; every other body keeps its index. So a removal changes the
+/// order of the bodies that remain, and with it the results of later steps, as adding them
+/// in that order would. clear() removes every body. Without remove() an index is stable until
+/// clear(), as handles are; with it, hold a handle and look the index up when needed.
+///
+/// **Determinism.** The sequence, the handles and so the results of step() follow only from
+/// the bodies passed and the order of the calls of add(), insert(), remove() and clear(): a
+/// freed slot goes to the next added body, the most recently freed first, with its next
+/// generation. A copy of a world copies its slots, so a handle names the same body in both.
+/// The slot table never shrinks: it holds as many slots as the world ever held bodies at
+/// once, eight bytes each. A slot whose generation reaches the largest std::uint32_t is
+/// retired when its body is removed, so that no handle ever names two bodies.
 class World {
   public:
     /// `cell_size` is the broad-phase grid cell in world units; it must be finite and
     /// positive (std::invalid_argument otherwise).
     explicit World(float cell_size = 4) : grid_(cell_size), fixed_grid_(cell_size) {}
-    /// Validates and stores a copy of `body`; returns its index. Throws
-    /// std::invalid_argument for an invalid body.
+    /// Validates and appends a copy of `body` at the end of bodies(); returns its index. Its
+    /// handle is handle(index). Throws as insert() does, leaving the world unchanged.
     std::size_t add(Body body);
-    /// Removes all bodies and resets the step statistics. Previous indices become invalid.
-    void clear() {
-        bodies_.clear();
-        fixed_bodies_.clear();
-        fixed_ids_.clear();
-        fixed_index_valid_ = false;
-        candidate_pairs_ = 0;
-        sweep_budget_exhausted_ = false;
+    /// Validates and appends a copy of `body` at the end of bodies(), as add() does; returns
+    /// its handle. Throws std::invalid_argument for an invalid body and std::length_error when
+    /// every one of the 2^32 - 1 slots a handle can name is in use or retired, in both cases
+    /// leaving the world unchanged.
+    BodyHandle insert(Body body);
+    /// Removes the body `handle` names by swap-remove (see the class summary): the last body
+    /// takes its index. Every handle of the removed body names no body from then on, and its
+    /// slot is free for the next add() or insert(). Throws std::out_of_range, leaving the world
+    /// unchanged, when `handle` names no body.
+    void remove(BodyHandle handle);
+    /// Removes all bodies and resets the step statistics. Previous indices become invalid and
+    /// every handle names no body; the slots are freed in descending index order, so the next
+    /// body added gets the slot of the first body that was cleared.
+    void clear();
+    /// Whether `handle` names a body of this world.
+    bool contains(BodyHandle handle) const noexcept {
+        // Comparing the whole handle with the one stored at the index rejects an old
+        // generation and a free slot alike.
+        if (handle.slot >= slots_.size())
+            return false;
+        const std::uint32_t at = slots_[handle.slot].index;
+        return at < handles_.size() && handles_[at] == handle;
     }
+    /// Index in bodies() of the body `handle` names; std::out_of_range when it names none. Valid
+    /// until the next remove() or clear().
+    std::size_t index(BodyHandle handle) const;
+    /// Handle of the body at `index`; std::out_of_range for an index at or past the end.
+    BodyHandle handle(std::size_t index) const { return handles_.at(index); }
+    /// The handle of every body, in index order: handles()[i] names bodies()[i]. Valid until the
+    /// next add(), insert(), remove() or clear().
+    std::span<const BodyHandle> handles() const { return handles_; }
     /// Stored body by index; throws std::out_of_range for an unknown index. The reference
-    /// stays valid until the next add() or clear(). Changes take effect on the next step().
+    /// stays valid until the next add(), insert(), remove() or clear(). Changes take effect on
+    /// the next step().
     Body &body(std::size_t id) { return bodies_.at(id); }
     /// Read-only stored body by index; throws std::out_of_range for an unknown index.
     const Body &body(std::size_t id) const { return bodies_.at(id); }
-    /// All stored bodies in index order; valid until the next add() or clear().
+    /// Stored body by handle; throws std::out_of_range when `handle` names no body. The
+    /// reference stays valid as body(std::size_t)'s does.
+    Body &body(BodyHandle handle) { return bodies_[index(handle)]; }
+    /// Read-only stored body by handle; throws std::out_of_range when `handle` names no body.
+    const Body &body(BodyHandle handle) const { return bodies_[index(handle)]; }
+    /// All stored bodies in index order; valid until the next add(), insert(), remove() or
+    /// clear().
     std::span<const Body> bodies() const { return bodies_; }
     /// Advances all bodies by `seconds` in two substeps: forces, swept contacts on a shared
     /// timeline, then six discrete correction passes. Throws std::invalid_argument for a
@@ -219,11 +286,30 @@ class World {
     bool sweep_budget_exhausted() const { return sweep_budget_exhausted_; }
 
   private:
+    /// An entry of the slot table. While the slot holds a body, `index` is that body's index
+    /// and `generation` the generation of its handle; while it is free or retired, `index` is
+    /// `vacant` and `generation` the one its next body gets (free) or its last (retired).
+    struct Slot {
+        std::uint32_t index;
+        std::uint32_t generation;
+    };
+    /// Slot::index of a free or retired slot, and the number of slots a handle can name: slots
+    /// are numbered below it, and there are never more bodies than slots.
+    static constexpr std::uint32_t vacant = 0xffffffffu;
+
     bool fixed_index_current() const;
     void index_fixed_bodies();
     void candidates(Aabb area, bool with_fixed, std::vector<std::size_t> &out);
+    bool reusable(std::uint32_t slot) const;
+    void release(std::uint32_t slot) noexcept;
 
     std::vector<Body> bodies_;
+    // The handles: `handles_[i]` names `bodies_[i]`, and `slots_[handle.slot].index` is the
+    // index of its body. `free_slots_` is a stack of the free slots, the next to reuse last.
+    // All are vectors, so that a moved-from world is an empty one, as with `bodies_` alone.
+    std::vector<BodyHandle> handles_;
+    std::vector<Slot> slots_;
+    std::vector<std::uint32_t> free_slots_;
     // Broad phase of step(). Fixed bodies never move during a step, so they have their own
     // index, rebuilt only when one of them differs from `fixed_bodies_`, the copies it was
     // built from; `grid_` indexes the moving bodies again for every pass, from

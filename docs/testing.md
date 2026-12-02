@@ -134,7 +134,7 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 
 | Changed area in Kinetra | Build targets | CTest regex |
 | --- | --- | --- |
-| Math, shapes, collision, physics (`physics.cpp`, `spatial_grid.cpp`, `collision_grid.cpp`) | `kinetra_tests kinetra_polygon_tests kinetra_sweep_tests kinetra_translation_sweep_tests kinetra_moving_contact_tests kinetra_contact_response_tests kinetra_broad_phase_tests` | `^kinetra_(behavior\|polygons\|sweeps\|translation_sweeps\|moving_contacts\|contact_response\|broad_phase)` |
+| Math, shapes, collision, physics (`physics.cpp`, `spatial_grid.cpp`, `collision_grid.cpp`) | `kinetra_tests kinetra_polygon_tests kinetra_sweep_tests kinetra_translation_sweep_tests kinetra_moving_contact_tests kinetra_contact_response_tests kinetra_broad_phase_tests kinetra_world_handles_tests` | `^kinetra_(behavior\|polygons\|sweeps\|translation_sweeps\|moving_contacts\|contact_response\|broad_phase\|world_handles)` |
 | Broad phase outside `World` (`broad_phase.cpp`; it reads `bounds()` and `SpatialGrid`, so the row above runs it too) | `kinetra_broad_phase_tests` | `^kinetra_broad_phase` |
 | Navigation, weighted grids and the occupancy raster (`navigation.cpp`, `weighted_grid.cpp`, `occupancy_raster.cpp`) | `kinetra_navigation_tests kinetra_weighted_navigation_tests` | `^kinetra_(navigation\|weighted_navigation)` |
 | Steering (`steering.cpp`, `priority_steering.cpp`) | `kinetra_tests kinetra_weighted_navigation_tests` | `^kinetra_(behavior\|weighted_navigation)` |
