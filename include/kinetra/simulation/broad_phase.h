@@ -117,9 +117,10 @@ class WideQuery {
     ///
     /// Throws std::invalid_argument, keeping what it held, for a `slack` that is negative or
     /// not finite and for an `area` that SpatialGrid::query() rejects: nonfinite, inverted
-    /// or oversized. A larger slack asks the index less often and returns more candidates
-    /// each time; choose it near the distance a body covers in the ticks one answer should
-    /// last.
+    /// or oversized. If an allocation fails, nothing is kept. A larger slack asks the index
+    /// less often and returns more candidates each time; choose it near the distance a body
+    /// covers in the ticks one answer should last. The index is asked about the wider area,
+    /// so its cell size should suit an area of that size.
     const std::vector<std::size_t> &candidates(const SpatialGrid &index, Aabb area, float slack,
                                                std::vector<std::size_t> &exact);
     /// Writes into `result` exactly what `index.query(area, result)` writes: the ids of the

@@ -115,6 +115,10 @@ const std::vector<std::size_t> &WideQuery::candidates(const SpatialGrid &index, 
         index.query(area, exact);
         valid_ = false;
         return exact;
+    } catch (...) {
+        // A failed allocation may have left part of another area's ids behind.
+        valid_ = false;
+        throw;
     }
     valid_ = true;
     wide_ = wide;

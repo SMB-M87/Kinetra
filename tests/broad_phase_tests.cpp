@@ -16,9 +16,30 @@
 #include <random>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using namespace kinetra;
+
+// Lists as doctest prints them when a comparison fails: the first entries and the count.
+namespace doctest {
+template <> struct StringMaker<std::vector<OverlapPair>> {
+    static String convert(const std::vector<OverlapPair> &pairs) {
+        std::string text = std::to_string(pairs.size()) + " pairs:";
+        for (std::size_t i = 0; i < pairs.size() && i < 24; ++i)
+            text += " (" + std::to_string(pairs[i].first) + ", " + std::to_string(pairs[i].second) + ")";
+        return text.c_str();
+    }
+};
+template <> struct StringMaker<std::vector<std::size_t>> {
+    static String convert(const std::vector<std::size_t> &ids) {
+        std::string text = std::to_string(ids.size()) + " ids:";
+        for (std::size_t i = 0; i < ids.size() && i < 24; ++i)
+            text += " " + std::to_string(ids[i]);
+        return text.c_str();
+    }
+};
+} // namespace doctest
 
 namespace {
 /// A world frame: `origin` is where the scene's (0, 0) lies, `scale` world units per scene unit.
