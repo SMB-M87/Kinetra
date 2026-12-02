@@ -233,6 +233,19 @@ TEST_CASE("a shortest clear path takes the shortest way along accepted edges") {
     }
 }
 
+TEST_CASE("a shortest clear path keeps the path found first of two of equal length") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        // Around a square whose diagonal is closed: both ways are 4 long, with exact sums. The
+        // way through the node listed first is settled first and kept.
+        const auto no_diagonal = [](Vec2 from, Vec2 to) { return from.x == to.x || from.y == to.y; };
+        CHECK(same_points(shortest_clear_path(frame.at({{0, 0}, {2, 2}, {0, 2}, {2, 0}}), no_diagonal),
+                          frame.at({{0, 2}, {2, 2}})));
+        CHECK(same_points(shortest_clear_path(frame.at({{0, 0}, {2, 2}, {2, 0}, {0, 2}}), no_diagonal),
+                          frame.at({{2, 0}, {2, 2}})));
+    }
+}
+
 TEST_CASE("a shortest clear path has no path for fewer than two nodes and rejects nonfinite nodes") {
     int calls = 0;
     const auto counted = [&](Vec2, Vec2) {
