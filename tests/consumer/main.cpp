@@ -298,6 +298,18 @@ int main() {
     world.remove(world.handle(0));
     if (!world.contains(handle) || world.index(handle) != 0 || world.contains(kinetra::BodyHandle{}))
         return 46;
+    // A sleeping body stays put under gravity and keeps its velocity; woken, it falls.
+    world.gravity = {0, -10};
+    world.body(handle).velocity = {1, 0};
+    world.sleep(handle);
+    world.step(1.f / 120);
+    if (!world.asleep(handle) || world.body(handle).position != kinetra::Vec2{} ||
+        world.body(handle).velocity != kinetra::Vec2{1, 0})
+        return 49;
+    world.wake(handle);
+    world.step(1.f / 120);
+    if (world.body(handle).position.y >= 0)
+        return 49;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;

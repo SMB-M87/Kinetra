@@ -821,10 +821,12 @@ BodyHandle World::insert(Body body) {
     bodies_.push_back(std::move(body));
     try {
         handles_.push_back(handle);
+        asleep_.push_back(false);
         if (!reuse)
             slots_.push_back({appended, handle.generation});
     } catch (...) {
         // An allocation failed: undo the appends, so the world is as it was.
+        asleep_.resize(appended);
         handles_.resize(appended);
         bodies_.pop_back();
         throw;
@@ -847,10 +849,12 @@ void World::remove(BodyHandle handle) {
     if (removed != last) {
         bodies_[removed] = std::move(bodies_[last]);
         handles_[removed] = handles_[last];
+        asleep_[removed] = asleep_[last];
         slots_[handles_[removed].slot].index = static_cast<std::uint32_t>(removed);
     }
     bodies_.pop_back();
     handles_.pop_back();
+    asleep_.pop_back();
     release(handle.slot);
 }
 
@@ -865,6 +869,7 @@ void World::clear() {
     }
     bodies_.clear();
     handles_.clear();
+    asleep_.clear();
     fixed_bodies_.clear();
     fixed_ids_.clear();
     fixed_index_valid_ = false;
@@ -889,6 +894,35 @@ void World::release(std::uint32_t slot) noexcept {
     entry.index = vacant;
     if (entry.generation != std::numeric_limits<std::uint32_t>::max())
         ++entry.generation;
+}
+
+void World::freeze_sleepers() {
+    frozen_.clear();
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        if (!asleep_[i])
+            continue;
+        auto &b = bodies_[i];
+        // Saved before the body changes, so that thaw_sleepers() after a failed push_back puts
+        // back exactly the bodies that changed.
+        frozen_.push_back({i, b.motion, b.position, b.velocity, b.angular_velocity});
+        // As a fixed body, step() neither integrates nor moves it, reads no velocity of it and
+        // gives the others a wall to meet.
+        b.motion = Motion::fixed;
+    }
+}
+
+void World::thaw_sleepers() noexcept {
+    // step() writes a fixed body's position, velocity and angular velocity, if only by adding
+    // zero times its inverse mass in a contact, which can turn a component of -0 into +0; the
+    // contract is every bit as before, so those are put back with its motion.
+    for (const auto &f : frozen_) {
+        auto &b = bodies_[f.index];
+        b.motion = f.motion;
+        b.position = f.position;
+        b.velocity = f.velocity;
+        b.angular_velocity = f.angular_velocity;
+    }
+    frozen_.clear();
 }
 
 namespace {
@@ -1064,6 +1098,16 @@ void World::step(float dt) {
         throw std::invalid_argument("World timestep must be in (0, 0.1] and gravity finite");
     for (const auto &b : bodies_)
         validate(b);
+    // Sleeping bodies are fixed for the step and get their state back however it ends. Before
+    // the fixed index is checked, so that the same sleepers keep the index from step to step.
+    struct Thaw {
+        World &world;
+        explicit Thaw(World &w) : world(w) {}
+        Thaw(const Thaw &) = delete;
+        Thaw &operator=(const Thaw &) = delete;
+        ~Thaw() { world.thaw_sleepers(); }
+    } thaw{*this};
+    freeze_sleepers();
     candidate_pairs_ = 0;
     sweep_budget_exhausted_ = false;
     // The caller may have changed a fixed body since the last step. The index itself is
