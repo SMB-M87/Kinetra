@@ -53,7 +53,12 @@ constexpr float toolbar_height = 24;
 constexpr float settings_button_right = 64;
 constexpr float debug_button_right = 112;
 constexpr float toolbar_inset = 3;
-constexpr Vec2 debug_menu_origin{8, 32};
+
+/// Screen position of `point`, in panel pixels, on a panel of half size `half` centered in
+/// `viewport`: the one mapping that drawing, picking and SettingsOverlay::screen_point() share.
+Vec2 panel_to_screen(Vec2 viewport, Vec2 half, Vec2 point) {
+    return viewport / 2 + (point - half) * SettingsOverlay::scale(viewport);
+}
 
 /// The leave button for a label; the label is borrowed for the button's use.
 Button leave_button_for(std::string_view label) {
@@ -142,6 +147,19 @@ float SettingsOverlay::row_y(std::size_t index) const {
     return layout()[index];
 }
 
+Vec2 SettingsOverlay::screen_point(Vec2 viewport, Vec2 point) const {
+    return panel_to_screen(viewport, half_extent(), point);
+}
+
+Vec2 SettingsOverlay::row_point(Vec2 viewport, std::size_t index) const {
+    return row_point(viewport, index, label_x);
+}
+
+Vec2 SettingsOverlay::row_point(Vec2 viewport, std::size_t index, float x) const {
+    // The middle of the band, so the point stays on the row whichever way its edges round.
+    return screen_point(viewport, {x, row_y(index) + (band_below - band_above) / 2});
+}
+
 bool SettingsOverlay::expanded(std::size_t index) const {
     return expanded_.at(index);
 }
@@ -173,6 +191,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
+    // The inverse of panel_to_screen().
     const Vec2 point = (input.mouse - camera.viewport / 2) / scale(camera.viewport) + half;
     if (point.x < 0 || point.x > panel_width)
         return true;
@@ -252,9 +271,11 @@ void SettingsOverlay::draw(Runtime &runtime) const {
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
     const float size = scale(camera.viewport);
-    const Vec2 origin = camera.viewport / 2 - half * size;
+    const Vec2 origin = panel_to_screen(camera.viewport, half, {0, 0});
     // Screen position of a point given in panel pixels, on a whole pixel.
-    const auto at = [&](float x, float y) { return overlay::snapped(origin + Vec2{x, y} * size); };
+    const auto at = [&](float x, float y) {
+        return overlay::snapped(panel_to_screen(camera.viewport, half, {x, y}));
+    };
     overlay::draw_panel(runtime, origin, half * (2 * size), title_height * size, "SETTINGS", "CTRL", size);
     const Vec2 point = (pointer_ - origin) / size;
     const bool inside = point.x >= 0 && point.x <= panel_width;

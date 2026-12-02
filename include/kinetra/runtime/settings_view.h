@@ -65,6 +65,9 @@ class SettingsOverlay {
     static constexpr float leave_x = 48, resume_x = 120, exit_x = 176;
     /// Centers of the `[-]` and `[+]` buttons of a zoom row, in panel pixels.
     static constexpr float zoom_out_x = 171, zoom_in_x = 187;
+    /// Where update_debug() places the debug menu: its top-left corner in logical window
+    /// pixels, below the toolbar (DebugMenu::screen_origin).
+    static constexpr Vec2 debug_menu_origin{8, 32};
 
     /// Takes the rows in display order. `debug_mode`, if given, is borrowed and must outlive
     /// the overlay: the DEBUG toolbar button shows while it is true, and update_debug() sets
@@ -121,6 +124,23 @@ class SettingsOverlay {
     /// Vertical position of the action row (leave, RESUME, EXIT) in panel pixels: the top edge
     /// of the button texts.
     float actions_y() const;
+    /// Screen position, in logical window pixels, of `point`, given in panel pixels from the
+    /// open panel's top-left corner, for `viewport` and the panel as it is laid out now: an
+    /// expanded help section makes the panel taller and moves its top. update() and draw() map
+    /// through it, so a test or a tool that clicks or reads the screen at a point it gives hits
+    /// what the panel draws there, such as a button of the action row at
+    /// `{resume_x, actions_y() + 3}`.
+    Vec2 screen_point(Vec2 viewport, Vec2 point) const;
+    /// Where a click acts on row `index`, in logical window pixels: on its label, in the middle
+    /// of its click band. A click there flips a toggle row and expands or collapses a help
+    /// section; on a zoom row it does nothing, because only the row's buttons zoom (see the
+    /// overload with `x`). A tool or a test finds a row by it instead of copying the layout.
+    /// Throws std::out_of_range for an invalid index.
+    Vec2 row_point(Vec2 viewport, std::size_t index) const;
+    /// The point in the middle of row `index`'s click band at panel x coordinate `x`, in
+    /// logical window pixels: for a click on a part of the row, such as a zoom button at
+    /// `zoom_in_x`. Throws std::out_of_range for an invalid index.
+    Vec2 row_point(Vec2 viewport, std::size_t index, float x) const;
     /// Whether the help section at row `index` is expanded; false for other rows.
     /// Throws std::out_of_range for an invalid index.
     bool expanded(std::size_t index) const;
