@@ -16,7 +16,7 @@ Headless mechanisms use world units, seconds and radians. Positive rotation is c
 | API | Contract |
 | --- | --- |
 | [math.h](../../include/kinetra/simulation/math.h) | Vec2 arithmetic and exact equality, dot/cross, normalization, rotation by an angle or by a kept `Rotation` (one sine and cosine for several vectors), signed angle, `sin`, `cos`, `exp`, `atan2` and `asin` that round the same on every C library, the lead angle with which a projectile meets a moving target (`lead_angle`), `advance`, which moves a position and keeps what the float sum drops for the next move, an angle wrapped to [-pi, pi] by whole turns (`wrapped_angle`), the unit vector of an angle (`unit_vector`), the Y mirror between a Y-down space and the world (`flip_y`), interpolation, distances, the length of a polyline or a closed loop (`polyline_length`, `loop_length`), bounds with their center, half extents and a margin (`Aabb::center`, `half_extents`, `expanded`) and shape values |
-| [physics.h](../../include/kinetra/simulation/physics.h) | Body state, contacts, integration, impulses and World with its stable `BodyHandle`s and swap-remove ([indices and handles](#bodies-in-a-world-indices-and-handles)); a shape's envelope (`local_extents`, `bounding_radius`) and its largest centered inner circle (`inner_radius`); the moves of axis-aligned boxes outside `World` (`clear_box_move`, `swept_path_overlaps`, `box_body`) |
+| [physics.h](../../include/kinetra/simulation/physics.h) | Body state, contacts, integration, impulses and World with its stable `BodyHandle`s and swap-remove ([indices and handles](#bodies-in-a-world-indices-and-handles)) and its sleeping bodies ([sleep](#sleeping-bodies)); a shape's envelope (`local_extents`, `bounding_radius`) and its largest centered inner circle (`inner_radius`); the moves of axis-aligned boxes outside `World` (`clear_box_move`, `swept_path_overlaps`, `box_body`) |
 | [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | Rebuildable AABB index; sorted unique overlapping input indices; `bounds()`, the boxes of the last rebuild by index |
 | [broad_phase.h](../../include/kinetra/simulation/broad_phase.h) | The broad phase of a caller that moves its bodies itself: `BoundsCache`, `OverlapSweep` and `WideQuery`, each equal to the plain computation it stands in for |
 | [collision_grid.h](../../include/kinetra/simulation/collision_grid.h) | Row-major occupancy collision and first blocked segment fraction; `grid_cell`, `grid_cell_center` and `contains` for the cell of a position and back |
@@ -47,6 +47,19 @@ A `World` keeps its bodies in one sequence, `bodies()`, which `step` visits in o
 
 *Determinism:* the sequence, the handles and so every step follow only from the bodies and the order of the calls; free slots are reused last-freed-first, and a copy of a world copies its slots, so a handle names the same body in both. The slot table never shrinks (eight bytes per slot, as many slots as the world ever held bodies at once), and a slot whose generation reaches the largest `std::uint32_t` is retired instead of reused, so no handle ever names two bodies. A removed fixed body leaves the broad phase at the next step: the fixed bodies' index is rebuilt whenever a fixed body changed its index.
 
+### Sleeping bodies
+
+`World::sleep(handle)` freezes a body and `wake(handle)` lets it go on; `asleep(handle)` tells which, and a handle that names no body throws `std::out_of_range` from all three. Whether a body sleeps is the caller's rule: the world never puts a body to sleep and never wakes one, not even on contact. An application keeps the bodies outside its active area asleep, for example.
+
+| During `step`, a sleeping body | After `step` |
+| --- | --- |
+| Takes part as a `Motion::fixed` body: no integration, no gravity or acceleration, no impulse or correction moves or turns it, and its velocity is not read | Every field is as before, bit for bit: motion, position, velocity, acceleration, angle and angular velocity |
+| Is met by the other bodies as a wall, in its index's place in the order; it is in the fixed bodies' grid and does not count toward the swept-event budget | A woken body goes on from that state, plus what the caller changed in between |
+
+Sleep belongs to the body: swap-remove carries it along, `add` and `insert` give an awake body, `clear` forgets it and a copy keeps it. A caller may change a sleeping body through `body()`; the next step meets it at its new pose. The fixed grid keeps the sleepers as long as the same bodies sleep and none of them moves, so a steady set of sleepers is rebuilt into it once. A world in which nothing sleeps steps exactly as before sleep existed.
+
+*Why a flag in the world, not a `Motion` value or a `Body` field:* the free functions on a `Body` (`collide`, `resolve_contact`, `integrate`) have no use for sleep, and a flag outside the body is not lost when the caller assigns the whole body anew. *Why the state is put back, not just left alone:* a contact adds zero times a fixed body's inverse mass to its position, velocity and angular velocity, which can turn a `-0` into `+0`. Putting the saved fields back keeps the contract to the bit, so a sleeping body steps exactly as an application's own fix and restore did.
+
 ## Physics update flow
 
 ```mermaid
@@ -65,7 +78,7 @@ flowchart TD
     Pass --> Continue[Next substep, then return updated bodies]
 ```
 
-[World::step](../../src/simulation/physics.cpp) accepts finite `0 < dt <= 0.1`. It does not accumulate forces or clear acceleration for the caller. Rebuilding after each correction pass discovers contacts introduced by corrections. Fixed bodies never move during a step, so they have a grid of their own, rebuilt only when the caller has changed, added or removed one of them since the last step or a removal moved one to another index; queries merge both grids in body-index order.
+[World::step](../../src/simulation/physics.cpp) accepts finite `0 < dt <= 0.1`. It does not accumulate forces or clear acceleration for the caller. Rebuilding after each correction pass discovers contacts introduced by corrections. Sleeping bodies take part as fixed ones ([sleep](#sleeping-bodies)). Fixed bodies never move during a step, so they have a grid of their own, rebuilt only when the caller has changed, added or removed one of them since the last step or a removal moved one to another index; queries merge both grids in body-index order.
 
 ## Collision and queries
 
