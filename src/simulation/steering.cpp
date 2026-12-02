@@ -134,6 +134,43 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     return forces;
 }
 
+/// The body that seek reads for `agent`: its position and velocity. steer_validated() without
+/// obstacles reads nothing else but the bounding radius, which this keeps.
+Body seeking_body(const AvoidanceAgent &agent) {
+    Body body;
+    body.position = agent.position;
+    body.velocity = agent.velocity;
+    body.radius = agent.radius;
+    return body;
+}
+
+/// reciprocal_steer_forces(); with `Explain` false, as for reciprocal_steer(), it leaves
+/// `desired` and `alone` empty, which would cost every call of a headless run.
+template <bool Explain>
+ReciprocalSteerForces reciprocal_validated(const AvoidanceAgent &agent, Vec2 target,
+                                           std::span<const AvoidanceAgent> neighbors, float dt,
+                                           const Steering &steering, const AvoidanceSettings &avoidance,
+                                           PreferredVelocity preferred) {
+    if (preferred != PreferredVelocity::response_time && preferred != PreferredVelocity::update)
+        throw std::invalid_argument("Unknown PreferredVelocity value");
+    // No obstacles: avoid_collisions() replaces steer()'s avoidance, so only seek remains, and
+    // the agent's own fields are validated by avoid_collisions() below.
+    const SteerForces seek =
+        steer_validated<false, Explain, Body>(seeking_body(agent), target, std::span<const Body>{}, steering);
+    ReciprocalSteerForces forces;
+    forces.seek = seek.acceleration;
+    if constexpr (Explain)
+        forces.desired = seek.desired;
+    // The same expression, in the same order, as a caller that adds seek to the velocity
+    // itself, so that adopting this changes no bit of its result.
+    const float time = preferred == PreferredVelocity::response_time ? steering.response_time : dt;
+    forces.preferred = agent.velocity + seek.acceleration * time;
+    forces.result = avoid_collisions(agent, forces.preferred, neighbors, dt, avoidance);
+    if constexpr (Explain)
+        forces.alone = avoid_collisions(agent, forces.preferred, {}, dt, avoidance).acceleration;
+    return forces;
+}
+
 } // namespace
 
 Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
@@ -153,6 +190,20 @@ SteerForces steer_forces(const Body &a, Vec2 target, std::span<const Body> obsta
 SteerForces steer_forces(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles,
                          const Steering &s) {
     return steer_validated<false, true>(a.body(), target, obstacles, s);
+}
+
+AvoidanceResult reciprocal_steer(const AvoidanceAgent &agent, Vec2 target,
+                                 std::span<const AvoidanceAgent> neighbors, float dt,
+                                 const Steering &steering, const AvoidanceSettings &avoidance,
+                                 PreferredVelocity preferred) {
+    return reciprocal_validated<false>(agent, target, neighbors, dt, steering, avoidance, preferred).result;
+}
+
+ReciprocalSteerForces reciprocal_steer_forces(const AvoidanceAgent &agent, Vec2 target,
+                                              std::span<const AvoidanceAgent> neighbors, float dt,
+                                              const Steering &steering, const AvoidanceSettings &avoidance,
+                                              PreferredVelocity preferred) {
+    return reciprocal_validated<true>(agent, target, neighbors, dt, steering, avoidance, preferred);
 }
 
 } // namespace kinetra
