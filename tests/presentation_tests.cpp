@@ -1,7 +1,7 @@
 // Window-free tests for the header-only presentation helpers: the bitmap glyph table
 // (bitmap_text.h), the HUD lines and error wrapping (hud_text.h), camera zoom stepping (camera.h), the rate
 // counter, frame times and frame limiter (timing.h), angle interpolation (math.h), debug-menu rows
-// (debug_menu.h) and debug arrows (debug_arrow.h).
+// (debug_menu.h), rows that write through a setter (DebugSetter) and debug arrows (debug_arrow.h).
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/debug_view.h>
 #include <kinetra/runtime/hud_text.h>
@@ -20,6 +20,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -480,6 +481,147 @@ TEST_CASE("a debug count row steps by one within its limits") {
     for (int i = 0; i < 5; ++i)
         row.decrease();
     CHECK(hits == 1);
+}
+
+namespace {
+/// Settings that an owner hands out as a copy and validates before it applies them, as a
+/// simulation's motion settings: a speed above zero, and a horizon in whole steps.
+struct Motion {
+    bool recovery{true};
+    bool safety_stop{};
+    double speed{2};
+    int horizon_steps{4};
+};
+/// The owner of a Motion: it counts what it was given and rejects a speed that is not above
+/// zero, keeping the old value and a message, as an application shows one.
+struct MotionOwner {
+    Motion motion;
+    int applied{};
+    std::string message;
+    kinetra::DebugSetter<Motion> setter() {
+        return {.get = [this] { return motion; },
+                .set =
+                    [this](Motion next) {
+                        ++applied;
+                        if (next.speed <= 0) {
+                            message = "SPEED MUST BE ABOVE ZERO";
+                            return;
+                        }
+                        motion = next;
+                        message.clear();
+                    }};
+    }
+};
+} // namespace
+
+TEST_CASE("a setter's check row reads its member through get and writes the whole value through set") {
+    MotionOwner owner;
+    std::vector<kinetra::DebugEntry> rows;
+    {
+        // The rows outlive the setter they were made from.
+        const auto setter = owner.setter();
+        rows.push_back(setter.check("RECOVERY", &Motion::recovery));
+        rows.push_back(setter.check("SAFETY STOP", &Motion::safety_stop, 2));
+    }
+    CHECK(rows[0].kind == kinetra::DebugEntryKind::check);
+    CHECK(rows[0].depth == 1);
+    CHECK(rows[1].depth == 2);
+    CHECK(rows[0].active());
+    CHECK_FALSE(rows[1].active());
+    owner.motion.speed = 3;
+    rows[1].action();
+    CHECK(owner.applied == 1);
+    CHECK(owner.motion.safety_stop);
+    CHECK(rows[1].active());
+    CHECK_MESSAGE(owner.motion.recovery, "the other members keep their values");
+    CHECK_MESSAGE(owner.motion.speed == 3, "the row read the value in effect, not one from when it was made");
+    rows[0].action();
+    CHECK_FALSE(owner.motion.recovery);
+    CHECK_FALSE(rows[0].active());
+    CHECK_FALSE(rows[0].value);
+    CHECK_FALSE(rows[0].decrease);
+}
+
+TEST_CASE("a setter's number row shows its text and applies its own edits through set") {
+    MotionOwner owner;
+    const auto setter = owner.setter();
+    auto speed = setter.number(
+        "SPEED", [](const Motion &m) { return std::to_string(m.speed); }, [](Motion &m) { m.speed -= 2; },
+        [](Motion &m) { m.speed *= 1.25; }, 2);
+    // An edit with a rule of its own: whole steps, at least one.
+    auto horizon = setter.number(
+        "HORIZON", [](const Motion &m) { return std::to_string(m.horizon_steps); },
+        [](Motion &m) { m.horizon_steps = std::max(1, m.horizon_steps - 1); },
+        [](Motion &m) { ++m.horizon_steps; });
+    CHECK(speed.depth == 2);
+    CHECK(horizon.depth == 1);
+    CHECK_FALSE(speed.action);
+    CHECK(speed.kind == kinetra::DebugEntryKind::button);
+    CHECK(speed.value() == "2.000000");
+    speed.increase();
+    CHECK(owner.motion.speed == 2.5);
+    CHECK(speed.value() == "2.500000");
+    speed.decrease();
+    CHECK(owner.motion.speed == 0.5);
+    speed.decrease();
+    CHECK_MESSAGE(owner.motion.speed == 0.5, "the owner rejected a speed below zero and kept its value");
+    CHECK(owner.message == "SPEED MUST BE ABOVE ZERO");
+    CHECK(owner.applied == 3);
+    for (int i = 0; i < 6; ++i)
+        horizon.decrease();
+    CHECK(owner.motion.horizon_steps == 1);
+    horizon.increase();
+    CHECK(horizon.value() == "2");
+    CHECK(owner.message.empty());
+}
+
+TEST_CASE("a setter's change applies an edit to a copy and passes it to set once") {
+    Motion motion;
+    std::vector<Motion> given;
+    const kinetra::DebugSetter<Motion> setter{.get = [&] { return motion; },
+                                              .set = [&](Motion next) { given.push_back(next); }};
+    setter.change([](Motion &m) {
+        m.speed = 7;
+        m.safety_stop = true;
+    });
+    REQUIRE(given.size() == 1);
+    CHECK(given[0].speed == 7);
+    CHECK(given[0].safety_stop);
+    CHECK_MESSAGE(motion.speed == 2, "the edit changed a copy; only set decides what holds");
+}
+
+TEST_CASE("an exception from a setter reaches the row's caller") {
+    Motion motion;
+    const kinetra::DebugSetter<Motion> setter{
+        .get = [&] { return motion; }, .set = [](const Motion &) { throw std::runtime_error("rejected"); }};
+    auto row = setter.check("RECOVERY", &Motion::recovery);
+    CHECK_THROWS_AS(row.action(), std::runtime_error);
+    CHECK_THROWS_AS(setter.change([](Motion &) {}), std::runtime_error);
+    CHECK(motion.recovery);
+}
+
+TEST_CASE("a setter without both functions, a member or its edits makes no row") {
+    Motion motion;
+    int calls = 0;
+    const auto get = [&] {
+        ++calls;
+        return motion;
+    };
+    const auto set = [&](const Motion &) { ++calls; };
+    const auto text = [](const Motion &) { return std::string(); };
+    const auto edit = [](Motion &) {};
+    const kinetra::DebugSetter<Motion> no_get{.set = set}, no_set{.get = get}, both{.get = get, .set = set};
+    for (const auto *setter : {&no_get, &no_set}) {
+        CHECK_THROWS_AS(setter->check("RECOVERY", &Motion::recovery), std::invalid_argument);
+        CHECK_THROWS_AS(setter->number("SPEED", text, edit, edit), std::invalid_argument);
+        CHECK_THROWS_AS(setter->change(edit), std::invalid_argument);
+    }
+    CHECK_THROWS_AS(both.check("RECOVERY", nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(both.number("SPEED", {}, edit, edit), std::invalid_argument);
+    CHECK_THROWS_AS(both.number("SPEED", text, {}, edit), std::invalid_argument);
+    CHECK_THROWS_AS(both.number("SPEED", text, edit, {}), std::invalid_argument);
+    CHECK_THROWS_AS(both.change({}), std::invalid_argument);
+    CHECK_MESSAGE(calls == 0, "nothing was read or written");
 }
 
 TEST_CASE("debug number text keeps three significant digits") {

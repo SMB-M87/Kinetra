@@ -268,6 +268,76 @@ inline DebugEntry debug_rate(std::string label, std::function<std::uint64_t()> g
             .depth = depth};
 }
 
+/// Rows of a debug menu over a settings value that its owner hands out as a copy through
+/// `get` and takes back whole through `set`, such as settings a simulation validates before
+/// it applies them, where debug_check() and debug_number() would need a reference into it.
+/// A row reads the value through `get` whenever it is drawn or asked, and a click reads it,
+/// changes the copy and passes the copy to `set`, which may reject it: what `set` does with a
+/// value it rejects, such as keeping the old one and showing a message, is the owner's, and an
+/// exception from `set` reaches the caller of the row's function.
+///
+/// The rows hold copies of `get` and `set`, not this object, so a setter made for one menu
+/// build may go out of scope before its rows; whatever `get` and `set` refer to is borrowed
+/// like a DebugEntry's functions.
+template <typename Settings> struct DebugSetter {
+    /// The value in effect, as a copy.
+    std::function<Settings()> get{};
+    /// Applies a whole new value.
+    std::function<void(Settings)> set{};
+
+    /// Reads the value, applies `edit` to the copy and passes the copy to `set`. Throws
+    /// std::invalid_argument for a missing function, before it reads or writes.
+    void change(const std::function<void(Settings &)> &edit) const {
+        if (!edit)
+            throw std::invalid_argument("A debug setting change requires an edit");
+        apply(require(get, set), edit);
+    }
+    /// A check row over the member `flag` of the value: it is active while `flag` is set, and
+    /// a click passes the value with `flag` flipped to `set`. Throws std::invalid_argument for
+    /// a missing function or a null member.
+    DebugEntry check(std::string label, bool Settings::*flag, int depth = 1) const {
+        if (!flag)
+            throw std::invalid_argument("A debug setting check requires a member");
+        const auto functions = require(get, set);
+        return {
+            .label = std::move(label),
+            .action = [functions, flag] { apply(functions, [flag](Settings &s) { s.*flag = !(s.*flag); }); },
+            .kind = DebugEntryKind::check,
+            .active = [read = functions.first, flag] { return read().*flag; },
+            .depth = depth};
+    }
+    /// A number row: it shows `text` of the value, and its `[-]` and `[+]` buttons pass the
+    /// value changed by `decrease` or `increase` to `set`. The edits keep their own limits
+    /// and steps, so a setting with a rule of its own, such as one that moves in whole steps
+    /// of another, keeps it. Throws std::invalid_argument for a missing function.
+    DebugEntry number(std::string label, std::function<std::string(const Settings &)> text,
+                      std::function<void(Settings &)> decrease, std::function<void(Settings &)> increase,
+                      int depth = 1) const {
+        if (!text || !decrease || !increase)
+            throw std::invalid_argument("A debug setting number requires a text and both edits");
+        const auto functions = require(get, set);
+        return {.label = std::move(label),
+                .value = [read = functions.first, text = std::move(text)] { return text(read()); },
+                .decrease = [functions, decrease = std::move(decrease)] { apply(functions, decrease); },
+                .increase = [functions, increase = std::move(increase)] { apply(functions, increase); },
+                .depth = depth};
+    }
+
+  private:
+    using Functions = std::pair<std::function<Settings()>, std::function<void(Settings)>>;
+    static Functions require(const std::function<Settings()> &read,
+                             const std::function<void(Settings)> &write) {
+        if (!read || !write)
+            throw std::invalid_argument("A debug setter requires both get and set");
+        return {read, write};
+    }
+    static void apply(const Functions &functions, const std::function<void(Settings &)> &edit) {
+        Settings value = functions.first();
+        edit(value);
+        functions.second(std::move(value));
+    }
+};
+
 /// A row of a debug menu as a tool sees it: its text and its nesting level.
 struct DebugRowLabel {
     std::string label;
