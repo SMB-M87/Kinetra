@@ -134,9 +134,10 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 
 | Changed area in Kinetra | Build targets | CTest regex |
 | --- | --- | --- |
-| Math, shapes, collision, physics (`physics.cpp`, `spatial_grid.cpp`, `collision_grid.cpp`) | `kinetra_tests kinetra_polygon_tests kinetra_sweep_tests kinetra_translation_sweep_tests kinetra_moving_contact_tests kinetra_contact_response_tests kinetra_broad_phase_tests kinetra_box_move_tests kinetra_world_handles_tests` | `^kinetra_(behavior\|polygons\|sweeps\|translation_sweeps\|moving_contacts\|contact_response\|broad_phase\|box_moves\|world_handles)` |
+| Math, shapes, collision, physics (`physics.cpp`, `spatial_grid.cpp`, `collision_grid.cpp`) | `kinetra_tests kinetra_polygon_tests kinetra_sweep_tests kinetra_translation_sweep_tests kinetra_moving_contact_tests kinetra_contact_response_tests kinetra_broad_phase_tests kinetra_box_move_tests kinetra_world_handles_tests kinetra_box_route_tests` | `^kinetra_(behavior\|polygons\|sweeps\|translation_sweeps\|moving_contacts\|contact_response\|broad_phase\|box_moves\|world_handles\|box_route)` |
 | Broad phase outside `World` (`broad_phase.cpp`; it reads `bounds()` and `SpatialGrid`, so the row above runs it too) | `kinetra_broad_phase_tests` | `^kinetra_broad_phase` |
-| Navigation, weighted grids and the occupancy raster (`navigation.cpp`, `weighted_grid.cpp`, `occupancy_raster.cpp`) | `kinetra_navigation_tests kinetra_weighted_navigation_tests` | `^kinetra_(navigation\|weighted_navigation)` |
+| Navigation, weighted grids and the occupancy raster (`navigation.cpp`, `weighted_grid.cpp`, `occupancy_raster.cpp`) | `kinetra_navigation_tests kinetra_weighted_navigation_tests kinetra_box_route_tests` | `^kinetra_(navigation\|weighted_navigation\|box_route)` |
+| Routes of a box among boxes (`box_route.cpp`; it reads `WeightedGrid` and `swept_box_overlaps()`, so the rows of physics and of weighted grids run it too) | `kinetra_box_route_tests` | `^kinetra_box_route` |
 | Steering (`steering.cpp`, `priority_steering.cpp`) | `kinetra_tests kinetra_weighted_navigation_tests` | `^kinetra_(behavior\|weighted_navigation)` |
 | Passing (`passing.cpp`, `passing_coordinator.cpp`) | `kinetra_weighted_navigation_tests kinetra_passing_coordinator_tests` | `^kinetra_(weighted_navigation\|passing_coordinator)` |
 | Stall detection (`stall_detector.cpp`, with the push and head-on tests and the clearing direction the right of way uses) | `kinetra_stall_detector_tests kinetra_right_of_way_tests` | `^kinetra_(stall_detector\|right_of_way)` |
