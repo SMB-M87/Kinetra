@@ -97,22 +97,32 @@ struct ContactSettings {
     float bounce_speed{0.5f};
     /// Distance in world units at or below which two centers count as coincident: collide()
     /// between two circles, or a circle and a box, then takes a fixed normal instead of the
-    /// direction between them.
+    /// direction between them. A rounding guard: with ToleranceMode::relative it is 8 float
+    /// epsilons times the largest coordinate of both centers and bounding_radius() of the pair.
     float coincident_distance{0.000001f};
     /// Depth in world units within which a clipped point of a box or polygon contact counts as
     /// touching: collide() and sweep_translation() average those points into the contact point.
+    /// A rounding guard: with ToleranceMode::relative it is 64 float epsilons times the
+    /// magnitude that `coincident_distance` takes.
     float clip_depth{0.00001f};
     /// Length in world units below which sweep_translation()'s tolerance for rebuilding a convex
     /// contact does not shrink: it is 32 float epsilons times the largest of this, both bodies'
-    /// bounding_radius() and the coordinates of both positions at impact.
+    /// bounding_radius() and the coordinates of both positions at impact. With
+    /// ToleranceMode::relative the floor is zero.
     float sweep_length_floor{1};
     /// Speed in world units per second below which World::step()'s closing tolerance does not
     /// shrink: a swept event counts only where the pair closes faster than 8 float epsilons
-    /// times the largest of this and both contact-point speeds.
+    /// times the largest of this and both contact-point speeds. With ToleranceMode::relative the
+    /// floor is zero.
     float closing_speed_floor{1};
+    /// How the four rounding guards above are sized: from their fields, the default, or
+    /// relative to the pair's magnitudes, which ignores the fields. `penetration_slop` and
+    /// `bounce_speed` are model thresholds and count in both modes.
+    ToleranceMode tolerances{ToleranceMode::absolute};
 };
 
-/// Throws std::invalid_argument unless every field of `settings` is finite and nonnegative.
+/// Throws std::invalid_argument unless every length and speed of `settings` is finite and
+/// nonnegative and its ToleranceMode a known value.
 void validate(const ContactSettings &settings);
 
 /// Detects circle, oriented box and convex polygon contact, including touching shapes, with the
@@ -207,6 +217,13 @@ Body circle_body(Vec2 position, float radius, Motion motion);
 /// never turns the box. Throws std::invalid_argument for a nonfinite argument and for a
 /// negative component of `extent`, `gap` or `flush`.
 Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush);
+/// clear_box_move() for a box centered on `center` and an obstacle centered on `obstacle`, with
+/// `flush` a rounding guard derived from them (ToleranceMode::relative): 2 float epsilons times
+/// the largest coordinate of both centers and component of `extent`, the rounding of the offset
+/// between two positions that large. The same as the other with `offset = center - obstacle`
+/// and that `flush`, so it scales with a scene by a power of two bit for bit without a caller's
+/// tolerance. Throws what the other throws.
+Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap);
 
 /// Sweeps any supported convex body to `end`, holding both orientations fixed.
 /// Obstacle motion and both angular velocities are ignored; initial contact is included.

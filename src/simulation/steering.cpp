@@ -5,18 +5,24 @@
 namespace kinetra {
 namespace {
 
+/// Float epsilons of Steering's rounding guards in ToleranceMode::relative, times the speeds
+/// they compare: each the largest power of two whose guard at the default `max_speed` of 5
+/// stays within the absolute default (16.8 and 1.7 epsilons there), so a scene of about a unit
+/// decides as before.
+constexpr float standing_epsilons = 16, parallel_epsilons = 1;
+
 /// Ray versus expanded box. Return first entry time and outward normal; slab
 /// intersection also handles parallel rays, those with a velocity component below
-/// `parallel_speed`, and starts inside an obstacle.
-bool ray_box(Vec2 origin, Vec2 velocity, Vec2 extent, float horizon, float parallel_speed, float &hit,
-             Vec2 &normal) {
+/// `parallel_speed` (or at it, when `inclusive`), and starts inside an obstacle.
+bool ray_box(Vec2 origin, Vec2 velocity, Vec2 extent, float horizon, float parallel_speed, bool inclusive,
+             float &hit, Vec2 &normal) {
     float enter = 0, exit = horizon;
     Vec2 entry_normal{};
     for (int axis = 0; axis < 2; ++axis) {
         const float p = axis == 0 ? origin.x : origin.y;
         const float v = axis == 0 ? velocity.x : velocity.y;
         const float e = axis == 0 ? extent.x : extent.y;
-        if (std::abs(v) < parallel_speed) {
+        if (std::abs(v) < parallel_speed || (inclusive && std::abs(v) == parallel_speed)) {
             if (std::abs(p) > e)
                 return false;
             continue;
@@ -62,6 +68,8 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
                     s.min_avoidance_speed, s.parallel_speed})
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("Steering settings must be finite and nonnegative");
+    if (s.tolerances != ToleranceMode::absolute && s.tolerances != ToleranceMode::relative)
+        throw std::invalid_argument("Steering requires a known ToleranceMode");
     if (!finite(target) || s.response_time == 0 || s.slow_radius <= s.stop_radius)
         throw std::invalid_argument("Invalid steering target, response time or arrival radii");
     const Vec2 offset = target - a.position;
@@ -86,7 +94,10 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     forces.separation = separation * (s.max_acceleration * s.separation_weight);
     forces.acceleration = limited(forces.seek + forces.separation, s.max_acceleration);
     const Vec2 travel = length(a.velocity) > s.travel_speed ? a.velocity : desired;
-    if (length(travel) < s.min_avoidance_speed)
+    const bool relative = s.tolerances == ToleranceMode::relative;
+    if (relative
+            ? length(travel) <= rounding_guard(standing_epsilons, std::max(s.max_speed, length(a.velocity)))
+            : length(travel) < s.min_avoidance_speed)
         return forces;
     const float agent_radius = bounding_radius(a);
     float nearest = std::numeric_limits<float>::max();
@@ -104,10 +115,13 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
             extent = a.half_extents + obstacle.half_extents + Vec2{s.clearance, s.clearance};
         float hit;
         Vec2 normal;
-        const Vec2 relative_velocity =
-            travel - (obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity);
+        const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
+        const Vec2 relative_velocity = travel - obstacle_velocity;
+        const float parallel =
+            relative ? rounding_guard(parallel_epsilons, std::max(length(travel), length(obstacle_velocity)))
+                     : s.parallel_speed;
         if (ray_box(rotated(a.position - obstacle.position, -obstacle.angle),
-                    rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, s.parallel_speed, hit,
+                    rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, parallel, relative, hit,
                     normal) &&
             hit < nearest) {
             nearest = hit;

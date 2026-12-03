@@ -559,6 +559,9 @@ TEST_CASE("tangent steering closes the gap to its wanted velocity within the res
     CHECK_THROWS_AS(tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false, 0), std::invalid_argument);
     CHECK_THROWS_AS(tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false, std::nanf("")),
                     std::invalid_argument);
+    CHECK_THROWS_AS(tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false, 1,
+                                  {.tolerances = static_cast<ToleranceMode>(2)}),
+                    std::invalid_argument);
 }
 
 TEST_CASE("priority steering closes the gap to its wanted velocity within the response time") {

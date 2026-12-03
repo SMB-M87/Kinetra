@@ -218,6 +218,29 @@ TEST_CASE("a clear box move keeps a box out of the region it started outside of"
     }
 }
 
+// The overload on both centers derives its flush from them: 2 float epsilons of the largest
+// coordinate, here of 131072 millimetres, 1/32. A box a rounding or two inside touching there
+// slides along as flush; four roundings inside, the gap counts, as with no flush at all.
+TEST_CASE("a clear box move between two centers takes the rounding of their coordinates as flush") {
+    const Vec2 far_obstacle{131072, 0}, far_extent{512, 256}, move{-32, -256};
+    constexpr float far_gap = 32, rounding = 1.f / 64;
+    for (const float depth : {rounding, 2 * rounding}) {
+        CAPTURE(depth);
+        const Vec2 center = far_obstacle + Vec2{-(far_extent.x - depth), 384};
+        CHECK(clear_box_move(center, far_obstacle, move, far_extent, far_gap) == move);
+        CHECK(clear_box_move(center, far_obstacle, move, far_extent, far_gap) ==
+              clear_box_move(center - far_obstacle, move, far_extent, far_gap, 2 * rounding));
+        CHECK(clear_box_move(center - far_obstacle, move, far_extent, far_gap, 0) == Vec2{-32, -96});
+    }
+    const Vec2 deeper = far_obstacle + Vec2{-(far_extent.x - 4 * rounding), 384};
+    CHECK(clear_box_move(deeper, far_obstacle, move, far_extent, far_gap) == Vec2{-32, -96});
+    // At the origin the same pair has a flush of about a ten-thousandth and the gap counts.
+    CHECK(clear_box_move(Vec2{-(far_extent.x - rounding), 384}, {}, move, far_extent, far_gap) ==
+          Vec2{-32, -96});
+    CHECK_THROWS_AS(clear_box_move(Vec2{std::nanf(""), 0}, far_obstacle, move, far_extent, far_gap),
+                    std::invalid_argument);
+}
+
 TEST_CASE("a clear box move rejects nonfinite input and a negative extent, gap or flush") {
     constexpr float nan = std::numeric_limits<float>::quiet_NaN();
     constexpr float infinity = std::numeric_limits<float>::infinity();

@@ -21,6 +21,32 @@ template <std::size_t N> bool all_finite(const std::array<float, N> &values) {
     return (below_infinity & top) != 0;
 }
 
+/// Float epsilons of ContactSettings' rounding guards in ToleranceMode::relative, times the
+/// pair's magnitude (contact_magnitude()): each the largest power of two whose guard for a pair
+/// of about a unit stays within the absolute default (8.4 and 84 epsilons there), so such a
+/// pair decides as before.
+constexpr float coincident_epsilons = 8, clip_epsilons = 64;
+
+/// The magnitude a contact's rounding guards are relative to: the largest coordinate of both
+/// centers and the larger bounding_radius() of the pair. Its rounding of positions and extents
+/// is a few epsilons of this.
+float contact_magnitude(const Body &a, const Body &b) {
+    return std::max({std::abs(a.position.x), std::abs(a.position.y), std::abs(b.position.x),
+                     std::abs(b.position.y), bounding_radius(a), bounding_radius(b)});
+}
+
+/// The coincident distance and clip depth of `settings` for the pair `a`, `b`.
+float coincident_distance(const Body &a, const Body &b, const ContactSettings &settings) {
+    return settings.tolerances == ToleranceMode::relative
+               ? rounding_guard(coincident_epsilons, contact_magnitude(a, b))
+               : settings.coincident_distance;
+}
+float clip_depth(const Body &a, const Body &b, const ContactSettings &settings) {
+    return settings.tolerances == ToleranceMode::relative
+               ? rounding_guard(clip_epsilons, contact_magnitude(a, b))
+               : settings.clip_depth;
+}
+
 float inverse_mass(const Body &b) {
     return b.motion == Motion::fixed ? 0 : 1 / b.mass;
 }
@@ -60,7 +86,7 @@ std::optional<Contact> circles(const Body &a, const Body &b, const ContactSettin
     const float distance = length(delta), sum = a.radius + b.radius;
     if (distance > sum)
         return {};
-    const Vec2 normal = distance > settings.coincident_distance ? delta / distance : Vec2{1, 0};
+    const Vec2 normal = distance > coincident_distance(a, b, settings) ? delta / distance : Vec2{1, 0};
     return Contact{normal, a.position + normal * (a.radius - (sum - distance) / 2), sum - distance};
 }
 
@@ -75,7 +101,7 @@ std::optional<Contact> circle_box(const Body &circle, const Body &box, const Con
     Vec2 normal;
     Vec2 point = closest;
     float penetration;
-    if (distance > settings.coincident_distance) {
+    if (distance > coincident_distance(circle, box, settings)) {
         normal = delta / distance;
         penetration = circle.radius - distance;
     } else {
@@ -147,9 +173,10 @@ std::optional<Contact> boxes(const Body &a, const Body &b, const ContactSettings
     }
     Vec2 sum{};
     int count = 0;
+    const float touching = clip_depth(a, b, settings);
     for (Vec2 point : {p, q}) {
         const float depth = dot(point - face_center, ref_normal);
-        if (depth <= settings.clip_depth) {
+        if (depth <= touching) {
             sum += point - ref_normal * (depth / 2);
             ++count;
         }
@@ -262,9 +289,10 @@ std::optional<Contact> polygon_contact(const Body &a, const Body &b, const Conta
     }
     Vec2 sum{};
     int count = 0;
+    const float touching = std::max(tolerance, clip_depth(a, b, settings));
     for (auto point : {p, q}) {
         const float depth = dot(point - start, normal);
-        if (depth <= std::max(tolerance, settings.clip_depth)) {
+        if (depth <= touching) {
             sum += point - normal * (depth / 2);
             ++count;
         }
@@ -463,6 +491,8 @@ void validate(const ContactSettings &settings) {
                             settings.sweep_length_floor,  settings.closing_speed_floor};
     if (!all_finite(values) || std::ranges::any_of(values, [](float value) { return value < 0; }))
         throw std::invalid_argument("Contact settings must be finite and nonnegative");
+    if (settings.tolerances != ToleranceMode::absolute && settings.tolerances != ToleranceMode::relative)
+        throw std::invalid_argument("Contact settings require a known ToleranceMode");
 }
 
 void resolve_contact(Body &a, Body &b, const Contact &contact, const ContactSettings &settings) {
@@ -682,6 +712,16 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
     return move;
 }
 
+Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap) {
+    // The offset between two rounded positions is off by at most an epsilon of the larger, and
+    // the summed extent by half an epsilon of itself: 2 epsilons of the largest covers both, as
+    // i4sim's flush of twice the rounding of a position on its largest floor did.
+    constexpr float flush_epsilons = 2;
+    const float magnitude = std::max({std::abs(center.x), std::abs(center.y), std::abs(obstacle.x),
+                                      std::abs(obstacle.y), std::abs(extent.x), std::abs(extent.y)});
+    return clear_box_move(center - obstacle, move, extent, gap, rounding_guard(flush_epsilons, magnitude));
+}
+
 std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle) {
     return detail::sweep_translation_with(body, end, obstacle, {});
 }
@@ -740,10 +780,10 @@ std::optional<SweepContact> detail::sweep_translation_with(const Body &body, Vec
     Body at_impact = body;
     const float fraction = float(entry);
     at_impact.position += travel * fraction;
-    const float scale =
-        std::max({settings.sweep_length_floor, bounding_radius(body), bounding_radius(obstacle),
-                  std::abs(at_impact.position.x), std::abs(at_impact.position.y),
-                  std::abs(obstacle.position.x), std::abs(obstacle.position.y)});
+    const float floor = settings.tolerances == ToleranceMode::relative ? 0.f : settings.sweep_length_floor;
+    const float scale = std::max({floor, bounding_radius(body), bounding_radius(obstacle),
+                                  std::abs(at_impact.position.x), std::abs(at_impact.position.y),
+                                  std::abs(obstacle.position.x), std::abs(obstacle.position.y)});
     const auto contact =
         polygon_contact(at_impact, obstacle, settings, 32 * std::numeric_limits<float>::epsilon() * scale);
     if (!contact)
@@ -1061,8 +1101,10 @@ std::optional<SweptEvent> earliest_swept_event(std::span<const Body> bodies, std
             const Vec2 position_b = b.position + linear_velocity(b) * elapsed;
             const Vec2 va = point_velocity(a, hit->contact.point - position_a);
             const Vec2 vb = point_velocity(b, hit->contact.point - position_b);
-            const float tolerance = 8 * std::numeric_limits<float>::epsilon() *
-                                    std::max({settings.closing_speed_floor, length(va), length(vb)});
+            const float floor =
+                settings.tolerances == ToleranceMode::relative ? 0.f : settings.closing_speed_floor;
+            const float tolerance =
+                8 * std::numeric_limits<float>::epsilon() * std::max({floor, length(va), length(vb)});
             const float closing = dot(va - vb, hit->contact.normal);
             // Persistent corner contacts can alternately reintroduce tiny
             // approach velocities. Let the bounded discrete passes handle

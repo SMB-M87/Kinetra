@@ -64,8 +64,11 @@ Steering steering(float f) {
     s.clearance = 0.25f * f;
     s.separation_radius = 1.5f * f;
     s.travel_speed = 0.2f * f;
-    s.min_avoidance_speed *= f;
-    s.parallel_speed *= f;
+    s.tolerances = guards;
+    if (guards == ToleranceMode::absolute) {
+        s.min_avoidance_speed *= f;
+        s.parallel_speed *= f;
+    }
     return s;
 }
 
@@ -101,16 +104,19 @@ PrioritySteering priority(float f) {
     return s;
 }
 
-/// Avoidance limits, clearance and tolerances times `f`.
-AvoidanceSettings avoidance(float f, MixedPairs mixed) {
+/// Avoidance limits, clearance and, in ToleranceMode::absolute, tolerances times `f`.
+AvoidanceSettings avoidance(float f, MixedPairs mixed, ToleranceMode tolerances = guards) {
     AvoidanceSettings s;
     s.max_speed = 2 * f;
     s.max_acceleration = 6 * f;
     s.clearance = 0.125f * f;
     s.mixed_pairs = mixed;
-    s.velocity_tolerance *= f;
-    s.disc_line_tolerance *= double(f) * f;
-    s.feasibility_tolerance *= f;
+    s.tolerances = tolerances;
+    if (tolerances == ToleranceMode::absolute) {
+        s.velocity_tolerance *= f;
+        s.disc_line_tolerance *= double(f) * f;
+        s.feasibility_tolerance *= f;
+    }
     return s;
 }
 
@@ -584,6 +590,65 @@ TEST_CASE("a reciprocal crowd scales with its velocity tolerance bit for bit") {
     }
 }
 
+// In ToleranceMode::relative the rounding guards of avoidance follow the solver's speed, so a
+// reciprocal crowd decides the same candidates at every scale and step with them left alone: at
+// millimetre speeds (times 1024, over two thousand units per second) as at a unit, at 200 and at
+// 1600 steps per second. The absolute guards, left alone at those speeds, decide on rounding
+// instead and part the runs.
+TEST_CASE("relative rounding guards decide a reciprocal crowd alike at every scale and step") {
+    const auto run = [](float f, float dt, ToleranceMode tolerances) {
+        AvoidanceSettings settings = avoidance(1, MixedPairs::circles, tolerances);
+        settings.max_speed *= f;
+        settings.max_acceleration *= f;
+        settings.clearance *= f;
+        auto agents = crowd(f, MixedPairs::circles);
+        std::vector<Vec2> goals;
+        for (const auto &agent : agents)
+            goals.push_back(Vec2{12, 12} * f - agent.position);
+        const int steps = int(2 / dt);
+        for (int step = 0; step < steps; ++step) {
+            std::vector<AvoidanceResult> results;
+            for (std::size_t i = 0; i < agents.size(); ++i) {
+                std::vector<AvoidanceAgent> neighbors;
+                for (std::size_t j = 0; j < agents.size(); ++j)
+                    if (j != i)
+                        neighbors.push_back(agents[j]);
+                results.push_back(
+                    reciprocal_steer(agents[i], goals[i], neighbors, dt, steering(f), settings));
+            }
+            for (std::size_t i = 0; i < agents.size(); ++i) {
+                agents[i].velocity = results[i].velocity;
+                agents[i].position += agents[i].velocity * dt;
+            }
+        }
+        return agents;
+    };
+    const auto same = [](const std::vector<AvoidanceAgent> &agents, const std::vector<AvoidanceAgent> &base,
+                         float f) {
+        for (std::size_t i = 0; i < base.size(); ++i)
+            if (!same_bits(agents[i].position.x, base[i].position.x * f) ||
+                !same_bits(agents[i].position.y, base[i].position.y * f))
+                return false;
+        return true;
+    };
+    for (const float dt : {1.f / 200, 1.f / 1600}) {
+        CAPTURE(dt);
+        const auto base = run(opaque(1), dt, ToleranceMode::relative);
+        for (const float f : factors()) {
+            CAPTURE(f);
+            const auto agents = run(f, dt, ToleranceMode::relative);
+            for (std::size_t i = 0; i < base.size(); ++i) {
+                CAPTURE(i);
+                check_scaled(agents[i].position, base[i].position, f);
+                check_scaled(agents[i].velocity, base[i].velocity, f);
+            }
+        }
+        const float millimetres = factors()[2];
+        CHECK_FALSE(same(run(millimetres, dt, ToleranceMode::absolute),
+                         run(opaque(1), dt, ToleranceMode::absolute), millimetres));
+    }
+}
+
 // Four neighbors closing in from every side leave no velocity that satisfies every half-plane.
 // The solver then bisects the least violation from a bound widened by the velocity tolerance
 // and tests each relaxed problem with the same tolerance, at several places.
@@ -632,8 +697,10 @@ TEST_CASE("steering skips avoidance below its minimum avoidance speed, scaled, b
         scaled_settings.clearance *= f;
         scaled_settings.separation_radius *= f;
         scaled_settings.travel_speed *= f;
-        scaled_settings.min_avoidance_speed *= f;
-        scaled_settings.parallel_speed *= f;
+        if (guards == ToleranceMode::absolute) {
+            scaled_settings.min_avoidance_speed *= f;
+            scaled_settings.parallel_speed *= f;
+        }
         check_scaled(steer(scaled(agent, f), Vec2{8, 1} * f, scaled(wall, f), scaled_settings), base, f);
     }
 }
@@ -675,12 +742,15 @@ TEST_CASE("tangent steering scales with its push gain and lengths bit for bit") 
          {std::pair{circle({1, 1}, 0.5f, Motion::dynamic, {0.25f, 0}), Vec2{9, 1}},
           std::pair{circle({1, 1}, 0.00390625f, Motion::dynamic), Vec2{1.0078125f, 1}}}) {
         CAPTURE(agent.radius);
-        const auto base = tangent_steer(agent, target, neighbor, 0.5f, 0.125f, 8);
+        const TangentSteering base_settings{.tolerances = guards};
+        const auto base = tangent_steer(agent, target, neighbor, 0.5f, 0.125f, 8, true, 1, base_settings);
         for (const float f : factors()) {
             CAPTURE(f);
             const TangentSteering settings{.push_gain = TangentSteering{}.push_gain / f,
-                                           .degenerate_distance = TangentSteering{}.degenerate_distance * f,
-                                           .min_slow_radius = TangentSteering{}.min_slow_radius * f};
+                                           .degenerate_distance = TangentSteering{}.degenerate_distance *
+                                                                  (guards == ToleranceMode::absolute ? f : 1),
+                                           .min_slow_radius = TangentSteering{}.min_slow_radius * f,
+                                           .tolerances = guards};
             check_scaled(tangent_steer(scaled(agent, f), target * f, scaled(neighbor, f), 0.5f * f,
                                        0.125f * f, 8, true, 1, settings),
                          base, f);

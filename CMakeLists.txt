@@ -163,6 +163,13 @@ if(BUILD_TESTING)
         SOURCES tests/scaling_bodies_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_scaling_motion_tests PREFIX kinetra_scaling_motion
         SOURCES tests/scaling_motion_tests.cpp LIBRARIES Kinetra::Simulation)
+    # The same suites with the rounding guards in ToleranceMode::relative, left unscaled.
+    kinetra_add_doctest(kinetra_scaling_bodies_relative_tests PREFIX kinetra_scaling_bodies_relative
+        SOURCES tests/scaling_bodies_tests.cpp LIBRARIES Kinetra::Simulation)
+    target_compile_definitions(kinetra_scaling_bodies_relative_tests PRIVATE KINETRA_SCALING_RELATIVE_GUARDS)
+    kinetra_add_doctest(kinetra_scaling_motion_relative_tests PREFIX kinetra_scaling_motion_relative
+        SOURCES tests/scaling_motion_tests.cpp LIBRARIES Kinetra::Simulation)
+    target_compile_definitions(kinetra_scaling_motion_relative_tests PRIVATE KINETRA_SCALING_RELATIVE_GUARDS)
     kinetra_add_doctest(kinetra_runner_tests PREFIX kinetra_runner
         SOURCES tests/runner_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_statistics_tests PREFIX kinetra_statistics

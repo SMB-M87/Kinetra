@@ -570,24 +570,51 @@ Plane constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
 }
 } // namespace
 
+namespace {
+/// Float epsilons of AvoidanceSettings' rounding guards in ToleranceMode::relative, times the
+/// solver's speed (or its square for the disc line): each the largest power of two whose guard
+/// at the default `max_speed` of 4 stays within the absolute default (2.1, 0.52 and 21
+/// epsilons there), so a scene of about a unit decides as before. The contract cases need at
+/// least half an epsilon for the velocity and feasibility tolerances and none for the disc line.
+constexpr float velocity_epsilons = 2, disc_line_epsilons = 0.5f, feasibility_epsilons = 16;
+
+/// `settings` with its rounding guards sized for this call: unchanged in
+/// ToleranceMode::absolute, relative to the solver's speed in ToleranceMode::relative.
+AvoidanceSettings resolved(const AvoidanceSettings &settings, const AvoidanceAgent &agent, Vec2 preferred,
+                           float dt) {
+    if (settings.tolerances == ToleranceMode::absolute)
+        return settings;
+    const float speed = std::max(
+        {settings.max_speed, settings.max_acceleration * dt, length(preferred), length(agent.velocity)});
+    AvoidanceSettings result = settings;
+    result.velocity_tolerance = rounding_guard(velocity_epsilons, speed);
+    result.disc_line_tolerance = double(rounding_guard(disc_line_epsilons, speed)) * speed;
+    result.feasibility_tolerance = rounding_guard(feasibility_epsilons, speed);
+    return result;
+}
+} // namespace
+
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
-                                 const AvoidanceSettings &settings) {
+                                 const AvoidanceSettings &given) {
     validate_agent(agent);
     if (!finite(preferred) || !std::isfinite(length(preferred)) || !std::isfinite(dt) || dt <= 0 ||
-        !std::isfinite(settings.horizon) || settings.horizon <= 0)
+        !std::isfinite(given.horizon) || given.horizon <= 0)
         throw std::invalid_argument("Avoidance requires finite preferred velocity and positive dt/horizon");
-    for (float value : {settings.max_speed, settings.max_acceleration, settings.clearance,
-                        settings.passing_bias, settings.overlap_horizon, settings.feasibility_tolerance})
+    for (float value : {given.max_speed, given.max_acceleration, given.clearance, given.passing_bias,
+                        given.overlap_horizon, given.feasibility_tolerance})
         if (!std::isfinite(value) || value < 0)
             throw std::invalid_argument("Avoidance limits must be finite and nonnegative");
-    for (double value : {settings.velocity_tolerance, settings.disc_line_tolerance})
+    for (double value : {given.velocity_tolerance, given.disc_line_tolerance})
         if (!std::isfinite(value) || value < 0)
             throw std::invalid_argument("Avoidance tolerances must be finite and nonnegative");
-    validate_mixed_pairs(settings.mixed_pairs);
-    if (!std::isfinite(settings.max_speed * settings.max_speed) ||
-        !std::isfinite(settings.max_acceleration * settings.max_acceleration))
+    validate_mixed_pairs(given.mixed_pairs);
+    if (given.tolerances != ToleranceMode::absolute && given.tolerances != ToleranceMode::relative)
+        throw std::invalid_argument("Avoidance requires a known ToleranceMode");
+    if (!std::isfinite(given.max_speed * given.max_speed) ||
+        !std::isfinite(given.max_acceleration * given.max_acceleration))
         throw std::invalid_argument("Avoidance motion limits exceed numerical range");
+    const AvoidanceSettings settings = resolved(given, agent, preferred, dt);
     std::vector<const AvoidanceAgent *> ordered;
     ordered.reserve(neighbors.size());
     bool conflict = false;

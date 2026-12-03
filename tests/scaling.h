@@ -1,5 +1,9 @@
 // Helpers of the power-of-two scaling tests (scaling_bodies_tests.cpp, scaling_motion_tests.cpp):
 // the factors, a body scaled by one, and checks that a value is another times a factor bit for bit.
+// Both suites build twice: as kinetra_scaling_bodies and kinetra_scaling_motion with the rounding
+// guards in ToleranceMode::absolute, scaled with the scene, and as kinetra_scaling_bodies_relative
+// and kinetra_scaling_motion_relative (KINETRA_SCALING_RELATIVE_GUARDS) in ToleranceMode::relative,
+// left as they are: the relation then holds without anyone scaling a guard.
 #pragma once
 
 #include <kinetra/simulation/physics.h>
@@ -15,6 +19,20 @@
 #include <vector>
 
 namespace kinetra::scaling {
+
+/// The ToleranceMode of every settings struct with rounding guards in this build of the suites.
+#ifdef KINETRA_SCALING_RELATIVE_GUARDS
+inline constexpr ToleranceMode guards = ToleranceMode::relative;
+#else
+inline constexpr ToleranceMode guards = ToleranceMode::absolute;
+#endif
+
+/// Contact settings at their defaults, in this build's ToleranceMode.
+inline ContactSettings contact_settings() {
+    ContactSettings settings;
+    settings.tolerances = guards;
+    return settings;
+}
 
 /// `value`, read back through a volatile, so that the compiler cannot compute at compile time
 /// what depends on it. A base run from literals could be folded into a constant, and Clang folds
@@ -97,14 +115,17 @@ inline std::vector<Body> scaled(std::span<const Body> bodies, float factor) {
     return result;
 }
 
-/// `settings` with every length and speed times `factor`.
+/// `settings` with every length and speed times `factor`: the model thresholds always, the
+/// rounding guards only in ToleranceMode::absolute, as relative guards scale by themselves.
 inline ContactSettings scaled(ContactSettings settings, float factor) {
     settings.penetration_slop *= factor;
     settings.bounce_speed *= factor;
-    settings.coincident_distance *= factor;
-    settings.clip_depth *= factor;
-    settings.sweep_length_floor *= factor;
-    settings.closing_speed_floor *= factor;
+    if (settings.tolerances == ToleranceMode::absolute) {
+        settings.coincident_distance *= factor;
+        settings.clip_depth *= factor;
+        settings.sweep_length_floor *= factor;
+        settings.closing_speed_floor *= factor;
+    }
     return settings;
 }
 
