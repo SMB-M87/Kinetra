@@ -47,6 +47,7 @@ Two habits run through the suites, so a row does not repeat them. A mechanism mo
 | [make_way_tests.cpp](make_way_tests.cpp) | `kinetra_make_way` | The beneficiary's route first, the nearest checked refuge and return, search limits, timeouts, cancellation, obstruction |
 | [traffic_tests.cpp](traffic_tests.cpp) | `kinetra_traffic` | FIFO order, eligibility, grants never revoked, occupied zones, invalid snapshots |
 | **Experiments** | | |
+| [runner_tests.cpp](runner_tests.cpp) | `kinetra_runner` | The runs of an experiment in matrix order and its filters, results independent of 1 to 200 threads, every run once, a throwing run reported after every thread stopped and the first in order |
 | [statistics_tests.cpp](statistics_tests.cpp) | `kinetra_statistics` | Descriptions, paired summaries, `d_z`, the rule of three, the stratified bootstrap and its interval and p-value against [statistics_reference.py](statistics_reference.py), the same interval per seed, zero spread, one pair, too few pairs, empty input, equivalence, Holm |
 | **Tick parts** | | |
 | [pipeline_tests.cpp](pipeline_tests.cpp) | `kinetra_pipeline` | Order, state between ticks, switches, the hook, a throwing system, `Every` and its phase, `SystemTimes` on a hand-stepped clock |
