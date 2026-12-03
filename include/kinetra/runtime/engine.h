@@ -23,10 +23,6 @@ namespace kinetra {
 /// A frame is poll(), then begin(), any number of drawing calls on renderer(), and end().
 /// Drawing calls take world coordinates and go through `camera`. Shapes fill a batch, which a
 /// textured draw or end() flushes in call order.
-///
-/// The drawing, pacing and read-back functions on Runtime itself (circle() to frame()) do
-/// exactly what the same function of its part does. They stay until Kinetra-Lab calls the
-/// parts (SMB-M87/Kinetra#121); new code calls the parts.
 class Runtime {
   public:
     /// Opens a resizable window of `width` x `height` logical pixels with the Kinetra icon.
@@ -69,37 +65,6 @@ class Runtime {
     FrameReader &reader() { return reader_; }
     /// The read-back of the frames that end() draws.
     const FrameReader &reader() const { return reader_; }
-
-    /// renderer().circle().
-    void circle(Vec2 center, float radius, Color color);
-    /// renderer().box().
-    void box(Vec2 center, Vec2 half_extents, float angle, Color color);
-    /// renderer().polygon().
-    void polygon(std::span<const Vec2> vertices, Color color);
-    /// renderer().line().
-    void line(Vec2 from, Vec2 to, float width, Color color);
-    /// renderer().image().
-    void image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_left, Vec2 size);
-    /// pacer().pacing().
-    FramePacing pacing() const;
-    /// pacer().vsync().
-    bool vsync(bool on);
-    /// pacer().limit_frames().
-    void limit_frames(bool limited);
-    /// pacer().frame_interval().
-    double frame_interval() const;
-    /// pacer().frame_limit().
-    void frame_limit(double frames_per_second);
-    /// pacer().refresh_interval().
-    double refresh_interval() const;
-    /// pacer().frame_times().
-    const FrameTimes &frame_times() const;
-    /// pacer().fix_frame_times().
-    void fix_frame_times(std::optional<double> seconds);
-    /// reader().read_back().
-    void read_back(bool enabled);
-    /// reader().frame().
-    const FramePixels &frame() const;
 
     /// The view used by all drawing calls. poll() sets its viewport; the application owns
     /// position and zoom.

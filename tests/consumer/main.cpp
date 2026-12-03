@@ -36,7 +36,6 @@
 #include <kinetra/runtime/body_view.h>
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/debug_shapes.h>
-#include <kinetra/runtime/debug_view.h>
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/frame_time_graph.h>
