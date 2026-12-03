@@ -55,16 +55,16 @@ float projected_radius(const Body &b, Vec2 axis) {
            std::abs(dot(axis, basis[1])) * b.half_extents.y;
 }
 
-std::optional<Contact> circles(const Body &a, const Body &b) {
+std::optional<Contact> circles(const Body &a, const Body &b, const ContactSettings &settings) {
     const Vec2 delta = b.position - a.position;
     const float distance = length(delta), sum = a.radius + b.radius;
     if (distance > sum)
         return {};
-    const Vec2 normal = distance > 0.000001f ? delta / distance : Vec2{1, 0};
+    const Vec2 normal = distance > settings.coincident_distance ? delta / distance : Vec2{1, 0};
     return Contact{normal, a.position + normal * (a.radius - (sum - distance) / 2), sum - distance};
 }
 
-std::optional<Contact> circle_box(const Body &circle, const Body &box) {
+std::optional<Contact> circle_box(const Body &circle, const Body &box, const ContactSettings &settings) {
     const Vec2 local = rotated(circle.position - box.position, -box.angle);
     const Vec2 closest{std::clamp(local.x, -box.half_extents.x, box.half_extents.x),
                        std::clamp(local.y, -box.half_extents.y, box.half_extents.y)};
@@ -75,7 +75,7 @@ std::optional<Contact> circle_box(const Body &circle, const Body &box) {
     Vec2 normal;
     Vec2 point = closest;
     float penetration;
-    if (distance > 0.000001f) {
+    if (distance > settings.coincident_distance) {
         normal = delta / distance;
         penetration = circle.radius - distance;
     } else {
@@ -93,7 +93,7 @@ std::optional<Contact> circle_box(const Body &circle, const Body &box) {
 
 /// SAT gives the minimum translation axis. Clipping the incident face against the
 /// reference face yields a representative contact without arbitrary corner torque.
-std::optional<Contact> boxes(const Body &a, const Body &b) {
+std::optional<Contact> boxes(const Body &a, const Body &b, const ContactSettings &settings) {
     const auto aa = axes(a), ba = axes(b);
     const std::array<Vec2, 4> candidates{aa[0], aa[1], ba[0], ba[1]};
     float penetration = std::numeric_limits<float>::max();
@@ -149,7 +149,7 @@ std::optional<Contact> boxes(const Body &a, const Body &b) {
     int count = 0;
     for (Vec2 point : {p, q}) {
         const float depth = dot(point - face_center, ref_normal);
-        if (depth <= 0.00001f) {
+        if (depth <= settings.clip_depth) {
             sum += point - ref_normal * (depth / 2);
             ++count;
         }
@@ -201,7 +201,8 @@ std::optional<Contact> circle_polygon(const Body &circle, const Body &polygon) {
 
 // SAT selects a reference edge; clip the incident edge to its side planes.
 // Keep the existing representative-point contact contract (no stacking manifold).
-std::optional<Contact> polygon_contact(const Body &a, const Body &b, float tolerance = 0) {
+std::optional<Contact> polygon_contact(const Body &a, const Body &b, const ContactSettings &settings,
+                                       float tolerance = 0) {
     const auto ap = hull(a), bp = hull(b);
     float gap = -std::numeric_limits<float>::max();
     std::size_t reference = 0;
@@ -263,7 +264,7 @@ std::optional<Contact> polygon_contact(const Body &a, const Body &b, float toler
     int count = 0;
     for (auto point : {p, q}) {
         const float depth = dot(point - start, normal);
-        if (depth <= std::max(tolerance, 0.00001f)) {
+        if (depth <= std::max(tolerance, settings.clip_depth)) {
             sum += point - normal * (depth / 2);
             ++count;
         }
@@ -429,9 +430,10 @@ Aabb bounds(const Body &b) {
     return {b.position - extent, b.position + extent};
 }
 
-std::optional<Contact> collide(const Body &a, const Body &b) {
+std::optional<Contact> collide(const Body &a, const Body &b, const ContactSettings &settings) {
     validate(a);
     validate(b);
+    validate(settings);
     if (a.shape == Shape::polygon || b.shape == Shape::polygon) {
         if (a.shape == Shape::circle)
             return circle_polygon(a, b);
@@ -441,23 +443,25 @@ std::optional<Contact> collide(const Body &a, const Body &b) {
                 contact->normal = -contact->normal;
             return contact;
         }
-        return polygon_contact(a, b);
+        return polygon_contact(a, b, settings);
     }
     if (a.shape == Shape::circle && b.shape == Shape::circle)
-        return circles(a, b);
+        return circles(a, b, settings);
     if (a.shape == Shape::box && b.shape == Shape::box)
-        return boxes(a, b);
+        return boxes(a, b, settings);
     if (a.shape == Shape::circle)
-        return circle_box(a, b);
-    auto c = circle_box(b, a);
+        return circle_box(a, b, settings);
+    auto c = circle_box(b, a, settings);
     if (c)
         c->normal = -c->normal;
     return c;
 }
 
 void validate(const ContactSettings &settings) {
-    if (!all_finite(std::array{settings.penetration_slop, settings.bounce_speed}) ||
-        settings.penetration_slop < 0 || settings.bounce_speed < 0)
+    const std::array values{settings.penetration_slop,    settings.bounce_speed,
+                            settings.coincident_distance, settings.clip_depth,
+                            settings.sweep_length_floor,  settings.closing_speed_floor};
+    if (!all_finite(values) || std::ranges::any_of(values, [](float value) { return value < 0; }))
         throw std::invalid_argument("Contact settings must be finite and nonnegative");
 }
 
@@ -508,12 +512,13 @@ std::optional<float> segment_circle(Vec2 start, Vec2 end, Vec2 center, float rad
     return fraction >= 0 && fraction <= 1 ? std::optional<float>{float(fraction)} : std::nullopt;
 }
 
-std::optional<SweepContact> sweep_circle(const Body &circle, Vec2 end, const Body &obstacle) {
+std::optional<SweepContact> sweep_circle(const Body &circle, Vec2 end, const Body &obstacle,
+                                         const ContactSettings &settings) {
     validate(circle);
     validate(obstacle);
     if (circle.shape != Shape::circle || !finite(end))
         throw std::invalid_argument("Circle sweep requires a circle and a finite endpoint");
-    if (auto contact = collide(circle, obstacle))
+    if (auto contact = collide(circle, obstacle, settings))
         return SweepContact{0, *contact};
     if (obstacle.shape == Shape::circle) {
         const auto fraction =
@@ -677,19 +682,20 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
     return move;
 }
 
-std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle) {
+std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle,
+                                              const ContactSettings &settings) {
     validate(body);
     validate(obstacle);
     if (!finite(end))
         throw std::invalid_argument("Translation sweep requires a finite endpoint");
     if (body.shape == Shape::circle)
-        return sweep_circle(body, end, obstacle);
-    if (auto contact = collide(body, obstacle))
+        return sweep_circle(body, end, obstacle, settings);
+    if (auto contact = collide(body, obstacle, settings))
         return SweepContact{0, *contact};
     const Vec2 travel = end - body.position;
     if (obstacle.shape == Shape::circle) {
         // Hold the convex mover still and sweep the circle in relative coordinates.
-        auto hit = sweep_circle(obstacle, obstacle.position - travel, body);
+        auto hit = sweep_circle(obstacle, obstacle.position - travel, body, settings);
         if (hit) {
             hit->contact.normal = -hit->contact.normal;
             hit->contact.point += travel * hit->fraction;
@@ -730,11 +736,12 @@ std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const 
     Body at_impact = body;
     const float fraction = float(entry);
     at_impact.position += travel * fraction;
-    const float scale = std::max({1.f, bounding_radius(body), bounding_radius(obstacle),
-                                  std::abs(at_impact.position.x), std::abs(at_impact.position.y),
-                                  std::abs(obstacle.position.x), std::abs(obstacle.position.y)});
+    const float scale =
+        std::max({settings.sweep_length_floor, bounding_radius(body), bounding_radius(obstacle),
+                  std::abs(at_impact.position.x), std::abs(at_impact.position.y),
+                  std::abs(obstacle.position.x), std::abs(obstacle.position.y)});
     const auto contact =
-        polygon_contact(at_impact, obstacle, 32 * std::numeric_limits<float>::epsilon() * scale);
+        polygon_contact(at_impact, obstacle, settings, 32 * std::numeric_limits<float>::epsilon() * scale);
     if (!contact)
         throw std::runtime_error(
             "Unable to reconstruct translation sweep contact at floating-point precision");
@@ -743,11 +750,12 @@ std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const 
     return SweepContact{fraction, impact_contact};
 }
 
-std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const Body &b, Vec2 end_b) {
+std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const Body &b, Vec2 end_b,
+                                              const ContactSettings &settings) {
     if (!finite(end_a) || !finite(end_b))
         throw std::invalid_argument("Pair sweep requires finite endpoints");
     const Vec2 travel_b = end_b - b.position;
-    auto hit = sweep_translation(a, end_a - travel_b, b);
+    auto hit = sweep_translation(a, end_a - travel_b, b, settings);
     if (hit)
         hit->contact.point += travel_b * hit->fraction;
     return hit;
@@ -1037,7 +1045,7 @@ std::optional<SweptEvent> earliest_swept_event(std::span<const Body> bodies, std
                 continue;
             ++candidate_pairs;
             const auto hit = sweep_translation(a, a.position + linear_velocity(a) * remaining, b,
-                                               b.position + linear_velocity(b) * remaining);
+                                               b.position + linear_velocity(b) * remaining, settings);
             if (!hit)
                 continue;
             // Match resolve(): a spinning circle can have a tiny apparent
@@ -1049,8 +1057,8 @@ std::optional<SweptEvent> earliest_swept_event(std::span<const Body> bodies, std
             const Vec2 position_b = b.position + linear_velocity(b) * elapsed;
             const Vec2 va = point_velocity(a, hit->contact.point - position_a);
             const Vec2 vb = point_velocity(b, hit->contact.point - position_b);
-            const float tolerance =
-                8 * std::numeric_limits<float>::epsilon() * std::max({1.f, length(va), length(vb)});
+            const float tolerance = 8 * std::numeric_limits<float>::epsilon() *
+                                    std::max({settings.closing_speed_floor, length(va), length(vb)});
             const float closing = dot(va - vb, hit->contact.normal);
             // Persistent corner contacts can alternately reintroduce tiny
             // approach velocities. Let the bounded discrete passes handle
@@ -1112,7 +1120,7 @@ void correct_overlaps(std::span<Body> bodies, std::span<const Aabb> boxes, const
             if (j == i || (j < i && bodies[j].motion != Motion::fixed))
                 continue;
             ++candidate_pairs;
-            const auto contact = collide(bodies[i], bodies[j]);
+            const auto contact = collide(bodies[i], bodies[j], settings);
             if (contact)
                 resolve(bodies[i], bodies[j], *contact, settings);
         }

@@ -198,9 +198,12 @@ TEST_CASE("contact settings set the penetration slop and the bounce speed, and i
     const int solid[] = {1};
     for (const ContactSettings invalid :
          {ContactSettings{.penetration_slop = -0.001f}, ContactSettings{.bounce_speed = std::nanf("")},
+          ContactSettings{.closing_speed_floor = -1},
           ContactSettings{.bounce_speed = std::numeric_limits<float>::infinity()}}) {
         auto a_copy = first, b_copy = second;
         CHECK_THROWS_AS(resolve_contact(a_copy, b_copy, contact, invalid), std::invalid_argument);
+        CHECK_THROWS_AS(collide(first, second, invalid), std::invalid_argument);
+        CHECK_THROWS_AS(sweep_translation(first, Vec2{1, 0}, second, invalid), std::invalid_argument);
         CHECK_THROWS_AS(collide_grid(a_copy, CollisionGrid{solid, 1, 1, 1, {}}, invalid),
                         std::invalid_argument);
         World world;

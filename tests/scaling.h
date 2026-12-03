@@ -101,6 +101,10 @@ inline std::vector<Body> scaled(std::span<const Body> bodies, float factor) {
 inline ContactSettings scaled(ContactSettings settings, float factor) {
     settings.penetration_slop *= factor;
     settings.bounce_speed *= factor;
+    settings.coincident_distance *= factor;
+    settings.clip_depth *= factor;
+    settings.sweep_length_floor *= factor;
+    settings.closing_speed_floor *= factor;
     return settings;
 }
 

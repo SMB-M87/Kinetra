@@ -39,7 +39,7 @@ void collide_grid(Body &body, const CollisionGrid &grid, const ContactSettings &
                                                    (static_cast<float>(row) + 0.5f) * grid.cell_size};
                 wall.half_extents = {grid.cell_size / 2, grid.cell_size / 2};
                 wall.friction = 0;
-                if (const auto contact = collide(body, wall))
+                if (const auto contact = collide(body, wall, settings))
                     resolve_contact(body, wall, *contact, settings);
             }
     }

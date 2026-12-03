@@ -106,7 +106,7 @@ TEST_CASE("contacts of every shape pair scale bit for bit") {
         REQUIRE(base);
         for (const float f : factors()) {
             CAPTURE(f);
-            check_scaled(collide(scaled(first, f), scaled(second, f)), base, f);
+            check_scaled(collide(scaled(first, f), scaled(second, f), scaled(ContactSettings{}, f)), base, f);
             check_scaled(bounds(scaled(first, f)).min, bounds(first).min, f);
             check_scaled(bounds(scaled(first, f)).max, bounds(first).max, f);
             check_scaled(bounding_radius(scaled(second, f)), bounding_radius(second), f);
@@ -115,9 +115,6 @@ TEST_CASE("contacts of every shape pair scale bit for bit") {
     }
 }
 
-// sweep_translation() rebuilds a convex contact with a tolerance of 32 float epsilons times the
-// largest of 1 and the scene's radii and coordinates: positions of at least 1 at every factor
-// keep the 1 out of play.
 TEST_CASE("translation sweeps of every mover scale bit for bit") {
     const std::vector<Body> movers{circle({-3, 1.5f}, 0.5f), box({-3, 1.25f}, {0.5f, 0.25f}, 0.3f),
                                    polygon({-3, 2}, 5, 0.6f, 0.2f)};
@@ -132,13 +129,33 @@ TEST_CASE("translation sweeps of every mover scale bit for bit") {
             REQUIRE(base);
             for (const float f : factors()) {
                 CAPTURE(f);
-                const auto hit = sweep_translation(scaled(mover, f), end * f, scaled(obstacle, f));
+                const auto hit = sweep_translation(scaled(mover, f), end * f, scaled(obstacle, f),
+                                                   scaled(ContactSettings{}, f));
                 REQUIRE(hit);
                 check_scaled(hit->fraction, base->fraction, 1);
                 check_scaled(hit->contact.normal, base->contact.normal, 1);
                 check_scaled(hit->contact.point, base->contact.point, f);
             }
         }
+}
+
+// The tolerances of collide() where they decide: circles whose centers lie within the
+// coincident distance, and a box resting on another with a slight tilt, so that one corner of
+// the incident face lies within the clip depth above the reference face.
+TEST_CASE("contacts scale with their coincident distance and clip depth bit for bit") {
+    const std::vector<std::pair<Body, Body>> pairs{
+        {circle({1, 1}, 0.5f), circle({1.0000005f, 1.0000005f}, 0.25f)},
+        {box({0, 0}, {4, 1}), box({0, 1.9995023f}, {1, 1}, 0.0005025f)}};
+    for (const auto &[first, second] : pairs) {
+        CAPTURE(int(first.shape));
+        const auto base = collide(first, second);
+        REQUIRE(base);
+        for (const float f : factors()) {
+            CAPTURE(f);
+            const auto settings = scaled(ContactSettings{}, f);
+            check_scaled(collide(scaled(first, f), scaled(second, f), settings), base, f);
+        }
+    }
 }
 
 // resolve_contact() takes its penetration slop and bounce speed scaled with the scene.
@@ -189,10 +206,7 @@ std::vector<Body> world_scene() {
     return bodies;
 }
 
-// World::step() takes its contact settings scaled with the scene. Its translation sweeps rebuild a
-// convex contact with a tolerance of 32 float epsilons times the largest of 1 and the scene's coordinates,
-// and count clipped points within 0.00001 units: coordinates of 4 or more at every factor keep the 1 and the
-// 0.00001 out of play. Its broad phase's cell, 4 units by default, is a length too: the world takes it
+// World::step() takes its contact settings scaled with the scene. Its broad phase's cell, 4 units by default, is a length too: the world takes it
 // scaled, or a body spanning more than 100,000 cells would throw.
 TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
     World base;
