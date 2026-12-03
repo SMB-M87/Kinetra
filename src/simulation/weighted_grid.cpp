@@ -38,10 +38,10 @@ Vec2 WeightedGrid::center(int id) const {
             (static_cast<float>(id / width_) + 0.5f) * cell_size_.y};
 }
 bool WeightedGrid::blocked(int id) const {
-    return id < 0 || id >= int(blocked_.size()) || blocked_[slot(id)];
+    return id < 0 || id >= int(blocked_.size()) || blocked_[slot(id)] != 0;
 }
 void WeightedGrid::block(int id, bool value) {
-    blocked_.at(slot(id)) = value;
+    blocked_.at(slot(id)) = value ? 1 : 0;
 }
 float WeightedGrid::weight(int id) const {
     return weights_.at(slot(id));
@@ -63,11 +63,15 @@ bool WeightedGrid::clear(Vec2 start, Vec2 goal, Vec2 extent) const {
         high.y > static_cast<float>(height_) * cell_size_.y || blocked(cell(start)) || blocked(cell(goal)))
         return false;
     const Vec2 travel = goal - start;
-    for (int y = std::max(0, int(low.y / cell_size_.y));
-         y <= std::min(height_ - 1, int(high.y / cell_size_.y)); ++y)
-        for (int x = std::max(0, int(low.x / cell_size_.x));
-             x <= std::min(width_ - 1, int(high.x / cell_size_.x)); ++x) {
-            if (!blocked(y * width_ + x))
+    // The cells the box covers. All lie within the grid, so each is read without the range
+    // check of blocked().
+    const int first_x = std::max(0, int(low.x / cell_size_.x));
+    const int last_x = std::min(width_ - 1, int(high.x / cell_size_.x));
+    const int first_y = std::max(0, int(low.y / cell_size_.y));
+    const int last_y = std::min(height_ - 1, int(high.y / cell_size_.y));
+    for (int y = first_y; y <= last_y; ++y)
+        for (int x = first_x; x <= last_x; ++x) {
+            if (!blocked_[slot(y * width_ + x)])
                 continue;
             const Vec2 minimum =
                 Vec2{static_cast<float>(x) * cell_size_.x, static_cast<float>(y) * cell_size_.y} - extent;
@@ -127,6 +131,8 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
         }
         closed[slot(current)] = true;
         const int x = current % width_, y = current / width_;
+        // Each point once per cell: point() of a cell divides by the width.
+        const Vec2 from = point(current);
         for (int dy = -1; dy <= 1; ++dy)
             for (int dx = -1; dx <= 1; ++dx) {
                 if ((!dx && !dy) || x + dx < 0 || x + dx >= width_ || y + dy < 0 || y + dy >= height_)
@@ -135,9 +141,10 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                 if (blocked(next) ||
                     (dx && dy && (blocked(current + dx) || blocked(current + dy * width_))) || !enter(next))
                     continue;
-                if (!clear(point(current), point(next), extent))
+                const Vec2 to = point(next);
+                if (!clear(from, to, extent))
                     continue;
-                const double step = distance(point(current), point(next));
+                const double step = distance(from, to);
                 const double candidate = cost[slot(current)] + step * (1.0 + weights_[slot(next)]);
                 if (candidate < cost[slot(next)]) {
                     cost[slot(next)] = candidate;
