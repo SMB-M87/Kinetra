@@ -682,8 +682,12 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
     return move;
 }
 
-std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle,
-                                              const ContactSettings &settings) {
+std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle) {
+    return detail::sweep_translation_with(body, end, obstacle, {});
+}
+
+std::optional<SweepContact> detail::sweep_translation_with(const Body &body, Vec2 end, const Body &obstacle,
+                                                           const ContactSettings &settings) {
     validate(body);
     validate(obstacle);
     if (!finite(end))

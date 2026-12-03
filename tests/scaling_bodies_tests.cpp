@@ -206,8 +206,8 @@ std::vector<Body> world_scene() {
     return bodies;
 }
 
-// World::step() takes its contact settings scaled with the scene. Its broad phase's cell, 4 units by default, is a length too: the world takes it
-// scaled, or a body spanning more than 100,000 cells would throw.
+// World::step() takes its contact settings scaled with the scene. Its broad phase's cell, 4 units by default,
+// is a length too: the world takes it scaled, or a body spanning more than 100,000 cells would throw.
 TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
     World base;
     base.gravity = {0, -2};
