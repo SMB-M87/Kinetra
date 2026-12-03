@@ -21,7 +21,9 @@ struct Disc {
 double dot_precise(Vec2 a, Vec2 b) {
     return double(a.x) * b.x + double(a.y) * b.y;
 }
-constexpr double epsilon = 0.000001;
+// A share along an edge within which first_hit() still counts a path through the edge's end:
+// unitless, so it is not one of AvoidanceSettings' tolerances in velocity units.
+constexpr double edge_share_tolerance = 0.000001;
 
 void validate_agent(const AvoidanceAgent &agent) {
     if (!finite(agent.position) || !finite(agent.velocity) || !std::isfinite(length(agent.velocity)) ||
@@ -35,21 +37,21 @@ void validate_agent(const AvoidanceAgent &agent) {
         throw std::invalid_argument("Avoidance rectangles require positive extents and an enclosing radius");
 }
 
-bool inside(Vec2 point, const Disc &disc) {
+bool inside(Vec2 point, const Disc &disc, double tolerance) {
     const auto offset = point - disc.center;
     if (disc.radius == 0)
         return offset == Vec2{};
-    const double radius = disc.radius + epsilon;
+    const double radius = disc.radius + tolerance;
     return dot_precise(offset, offset) <= radius * radius;
 }
 
 // The nearest point in a two-disc intersection is either a valid radial projection
 // or a circle-circle intersection. This also handles zero acceleration and overspeed.
-Vec2 nearest_in_discs(Vec2 preferred, const Disc &speed, const Disc &reachable) {
+Vec2 nearest_in_discs(Vec2 preferred, const Disc &speed, const Disc &reachable, double tolerance) {
     std::optional<Vec2> best;
     double cost = std::numeric_limits<double>::max();
     auto consider = [&](Vec2 point) {
-        if (!inside(point, speed) || !inside(point, reachable))
+        if (!inside(point, speed, tolerance) || !inside(point, reachable, tolerance))
             return;
         const auto delta = point - preferred;
         const double distance = dot_precise(delta, delta);
@@ -63,8 +65,8 @@ Vec2 nearest_in_discs(Vec2 preferred, const Disc &speed, const Disc &reachable) 
     consider(reachable.center + limited(preferred - reachable.center, float(reachable.radius)));
     const Vec2 offset = reachable.center - speed.center;
     const double distance = length(offset);
-    if (distance > 0 && distance <= speed.radius + reachable.radius + epsilon &&
-        distance + std::min(speed.radius, reachable.radius) + epsilon >=
+    if (distance > 0 && distance <= speed.radius + reachable.radius + tolerance &&
+        distance + std::min(speed.radius, reachable.radius) + tolerance >=
             std::max(speed.radius, reachable.radius)) {
         const double along =
             (speed.radius * speed.radius - reachable.radius * reachable.radius + distance * distance) /
@@ -81,12 +83,12 @@ Vec2 nearest_in_discs(Vec2 preferred, const Disc &speed, const Disc &reachable) 
 }
 
 std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const Disc &speed,
-                          const Disc &reachable, double relaxation) {
-    Vec2 result = nearest_in_discs(preferred, speed, reachable);
+                          const Disc &reachable, double relaxation, double tolerance, double line_tolerance) {
+    Vec2 result = nearest_in_discs(preferred, speed, reachable, tolerance);
     for (std::size_t i = 0; i < planes.size(); ++i) {
         const auto &plane = planes[i];
         const double boundary = plane.minimum - relaxation;
-        if (dot_precise(plane.normal, result) >= boundary - epsilon)
+        if (dot_precise(plane.normal, result) >= boundary - tolerance)
             continue;
         const Vec2 origin = plane.normal * float(boundary);
         const Vec2 tangent = perpendicular(plane.normal);
@@ -95,7 +97,7 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
             const Vec2 delta = origin - disc.center;
             const double perpendicular_distance = dot_precise(delta, plane.normal);
             const double square = disc.radius * disc.radius - perpendicular_distance * perpendicular_distance;
-            if (square < -epsilon)
+            if (square < -line_tolerance)
                 return {};
             const double middle = -dot_precise(delta, tangent);
             const double half = std::sqrt(std::max(0.0, square));
@@ -106,7 +108,7 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
             const double rate = dot_precise(planes[j].normal, tangent);
             const double required = planes[j].minimum - relaxation - dot_precise(planes[j].normal, origin);
             if (std::abs(rate) < 0.00000001) {
-                if (required > epsilon)
+                if (required > tolerance)
                     return {};
             } else if (rate > 0) {
                 lower = std::max(lower, required / rate);
@@ -114,7 +116,7 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
                 upper = std::min(upper, required / rate);
             }
         }
-        if (lower > upper + epsilon)
+        if (lower > upper + tolerance)
             return {};
         const double t = std::clamp(dot_precise(preferred - origin, tangent), lower, std::max(lower, upper));
         result = origin + tangent * float(t);
@@ -163,6 +165,8 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
                                     : enter <= leave;
     Vec2 boundary{}, normal{};
     double best = std::numeric_limits<double>::max();
+    // Squared distances within the square of the velocity tolerance are equal.
+    const double tie_cost = settings.velocity_tolerance * settings.velocity_tolerance;
     // Equal-distance escape faces must choose opposite sides for reciprocal
     // calls, including coincident centers and thin boxes overlapping sideways.
     const Vec2 tie_direction = (length(position) > 0 ? -normalized(position) : Vec2{}) +
@@ -170,10 +174,9 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
     auto consider = [&](Vec2 point, Vec2 outward_normal) {
         const Vec2 delta = point - relative;
         const double cost = dot_precise(delta, delta);
-        const Vec2 candidate =
-            cost > epsilon * epsilon ? normalized(delta) * (inside ? 1.f : -1.f) : outward_normal;
-        if (cost < best - epsilon * epsilon || (std::abs(cost - best) <= epsilon * epsilon &&
-                                                dot(candidate, tie_direction) > dot(normal, tie_direction))) {
+        const Vec2 candidate = cost > tie_cost ? normalized(delta) * (inside ? 1.f : -1.f) : outward_normal;
+        if (cost < best - tie_cost || (std::abs(cost - best) <= tie_cost &&
+                                       dot(candidate, tie_direction) > dot(normal, tie_direction))) {
             best = cost;
             boundary = point;
             normal = candidate;
@@ -363,7 +366,7 @@ std::optional<double> first_hit(Point from, Point velocity, const RoundedPolygon
             const double time = dot(start - from, normal) / approach;
             const double along = dot(from + velocity * time - start, edge) / dot(edge, edge);
             // A path through a corner of an unrounded polygon meets both edges at their ends.
-            if (time >= 0 && along >= -epsilon && along <= 1 + epsilon)
+            if (time >= 0 && along >= -edge_share_tolerance && along <= 1 + edge_share_tolerance)
                 first = std::min(first, time);
         }
         if (shape.radius > 0) {
@@ -387,9 +390,10 @@ std::optional<double> first_hit(Point from, Point velocity, const RoundedPolygon
 class NearestBoundary {
   public:
     /// `velocity` is the relative velocity, `inside` whether it lies in the obstacle, and
-    /// `tie_direction` breaks equal distances.
-    NearestBoundary(Point velocity, bool inside, Point tie_direction)
-        : velocity_(velocity), inside_(inside), tie_direction_(tie_direction) {}
+    /// `tie_direction` breaks equal distances, and squared distances within `tie_cost`, the
+    /// square of the velocity tolerance, are equal.
+    NearestBoundary(Point velocity, bool inside, Point tie_direction, double tie_cost)
+        : velocity_(velocity), inside_(inside), tie_direction_(tie_direction), tie_cost_(tie_cost) {}
 
     /// Offers `candidate` on the boundary, where the boundary's outward normal is `outward`.
     void consider(Point candidate, Point outward) {
@@ -397,11 +401,9 @@ class NearestBoundary {
         const double cost = dot(delta, delta);
         // Away from the velocity, or toward it from inside; the boundary's own normal when the
         // velocity lies on it.
-        const Point normal =
-            cost > epsilon * epsilon ? delta * ((inside_ ? 1 : -1) / std::sqrt(cost)) : outward;
-        if (cost < cost_ - epsilon * epsilon ||
-            (std::abs(cost - cost_) <= epsilon * epsilon &&
-             dot(normal, tie_direction_) > dot(normal_, tie_direction_))) {
+        const Point normal = cost > tie_cost_ ? delta * ((inside_ ? 1 : -1) / std::sqrt(cost)) : outward;
+        if (cost < cost_ - tie_cost_ || (std::abs(cost - cost_) <= tie_cost_ &&
+                                         dot(normal, tie_direction_) > dot(normal_, tie_direction_))) {
             cost_ = cost;
             point_ = candidate;
             normal_ = normal;
@@ -414,6 +416,7 @@ class NearestBoundary {
     Point velocity_;
     bool inside_;
     Point tie_direction_;
+    double tie_cost_;
     Point point_{}, normal_{};
     double cost_{std::numeric_limits<double>::max()};
 };
@@ -467,7 +470,8 @@ Plane shape_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, const R
     // negated.
     const Point tie_direction = (length(center) > 0 ? center * (-1 / length(center)) : Point{}) +
                                 (a.id < b.id ? Point{-1, -0.5} : Point{1, 0.5}) * 0.0001;
-    NearestBoundary nearest(velocity, inside, tie_direction);
+    NearestBoundary nearest(velocity, inside, tie_direction,
+                            settings.velocity_tolerance * settings.velocity_tolerance);
     for (std::size_t i = 0; i < shape.count; ++i) {
         const Point normal_before = shape.normals[(i + shape.count - 1) % shape.count];
         const Point edge_out = shape.normals[i];
@@ -574,9 +578,12 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
         !std::isfinite(settings.horizon) || settings.horizon <= 0)
         throw std::invalid_argument("Avoidance requires finite preferred velocity and positive dt/horizon");
     for (float value : {settings.max_speed, settings.max_acceleration, settings.clearance,
-                        settings.passing_bias, settings.overlap_horizon})
+                        settings.passing_bias, settings.overlap_horizon, settings.feasibility_tolerance})
         if (!std::isfinite(value) || value < 0)
             throw std::invalid_argument("Avoidance limits must be finite and nonnegative");
+    for (double value : {settings.velocity_tolerance, settings.disc_line_tolerance})
+        if (!std::isfinite(value) || value < 0)
+            throw std::invalid_argument("Avoidance tolerances must be finite and nonnegative");
     validate_mixed_pairs(settings.mixed_pairs);
     if (!std::isfinite(settings.max_speed * settings.max_speed) ||
         !std::isfinite(settings.max_acceleration * settings.max_acceleration))
@@ -617,17 +624,20 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
         throw std::invalid_argument("Avoidance preference exceeds numerical range");
     const Disc speed{{}, std::max(settings.max_speed, length(agent.velocity))};
     const Disc reachable{agent.velocity, double(settings.max_acceleration) * dt};
-    auto solution = solve(planes, preferred, speed, reachable, 0);
+    const double tolerance = settings.velocity_tolerance;
+    const double line_tolerance = settings.disc_line_tolerance;
+    auto solution = solve(planes, preferred, speed, reachable, 0, tolerance, line_tolerance);
     if (!solution) {
         // Minimize the largest half-plane violation without relaxing physical limits.
         double lower = 0, upper = 0;
         for (const auto &plane : planes)
             upper = std::max(upper, plane.minimum - dot_precise(plane.normal, agent.velocity));
-        upper += epsilon;
+        upper += tolerance;
         solution = agent.velocity;
         for (int iteration = 0; iteration < 20; ++iteration) {
             const double middle = (lower + upper) / 2;
-            if (auto candidate = solve(planes, preferred, speed, reachable, middle)) {
+            if (auto candidate =
+                    solve(planes, preferred, speed, reachable, middle, tolerance, line_tolerance)) {
                 upper = middle;
                 solution = candidate;
             } else {
@@ -650,7 +660,7 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
     for (const auto &plane : planes)
         result.violation =
             std::max(result.violation, float(plane.minimum - dot_precise(plane.normal, result.velocity)));
-    result.feasible = result.violation <= 0.00001f;
+    result.feasible = result.violation <= settings.feasibility_tolerance;
     return result;
 }
 

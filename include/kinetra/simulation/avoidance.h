@@ -63,12 +63,31 @@ struct AvoidanceSettings {
     /// The envelope of a pair of a circle and a rectangle. Two circles always meet as circles
     /// and two rectangles as rectangles.
     MixedPairs mixed_pairs{MixedPairs::circles};
+    /// Tolerance of the velocity solver, in world units per caller time unit, and its square
+    /// in squared velocity units: a candidate within it of the speed or acceleration disc is
+    /// accepted, and the discs' intersection points are tried while the discs lie apart or one
+    /// inside the other by no more than it; boundary points whose squared distances lie within
+    /// its square are a tie; a projection onto a half-plane that misses an earlier half-plane or
+    /// the discs by more than it makes the problem infeasible; and the bisection of an
+    /// infeasible problem starts it above the largest violation. A `double`, as the solver
+    /// computes in doubles. Finite and nonnegative.
+    double velocity_tolerance{0.000001};
+    /// Tolerance in squared velocity units by which the speed or acceleration disc may miss the
+    /// boundary line of a half-plane the solver projects onto, as the square of the disc's
+    /// radius less the square of its distance to the line, and still meet it; beyond it the
+    /// problem is infeasible. A `double`, as the solver computes in doubles. Finite and
+    /// nonnegative.
+    double disc_line_tolerance{0.000001};
+    /// Largest half-plane violation, in velocity units, that AvoidanceResult::feasible still
+    /// counts as feasible. Finite and nonnegative.
+    float feasibility_tolerance{0.00001f};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {
     /// New velocity after one step of `acceleration`, and the bounded acceleration itself.
     Vec2 velocity{}, acceleration{};
-    /// False when no velocity satisfies every constraint within the limits.
+    /// False when no velocity satisfies every constraint within the limits: when `violation`
+    /// exceeds AvoidanceSettings::feasibility_tolerance.
     bool feasible{true};
     /// Largest residual half-plane violation in velocity units; zero when satisfied.
     float violation{};
