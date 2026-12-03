@@ -47,35 +47,48 @@ if [[ ${#missing[@]} -eq 0 ]]; then
     report+=("packages present")
 else
     # dpkg left halfway, by the hook's limit or a VM reclaimed during an install, would make
-    # every later install fail until it is configured.
+    # every later install fail until it is configured. When configuring fails too, apt cannot
+    # install either, so the line names dpkg rather than apt.
+    configured=true
     if [[ -n "$(dpkg --audit 2> /dev/null)" ]]; then
-        "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive dpkg --configure -a >> "$log" 2>&1
+        "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive dpkg --configure -a >> "$log" 2>&1 ||
+            configured=false
     fi
-    # apt-get update exits 0 when an index does not download, and that is wanted here: the
-    # cloud image also lists sources outside Ubuntu's archive (download.docker.com), while
-    # every package this script installs is in the archive. A failed fetch goes into the line.
-    # CI's Ubuntu step can fail on it instead (APT::Update::Error-Mode=any), because its
-    # container lists only Ubuntu's sources and falls back to the image's.
-    update_output="$(timeout -k 10 120 "${as_root[@]}" apt-get update -q 2>&1)"
-    update_status=$?
-    printf '%s\n' "$update_output" >> "$log"
-    index_note=""
-    if grep -q -E '^[WE]: (Failed to fetch|Some index files failed to download)' <<< "$update_output"; then
-        index_note="an apt index did not download"
-    fi
-    # Only the downloads get a time limit: a stalled mirror would otherwise hold the session's
-    # start until the hook's own limit, while stopping dpkg halfway would break the next run.
-    if [[ $update_status -eq 0 ]] &&
-        timeout -k 10 300 "${as_root[@]}" apt-get install -y -q --no-install-recommends \
-            --download-only "${missing[@]}" >> "$log" 2>&1 &&
-        "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
-            --no-install-recommends "${missing[@]}" >> "$log" 2>&1; then
-        report+=("installed ${missing[*]}")
-        [[ -z "$index_note" ]] || report+=("$index_note")
+    if [[ "$configured" != "true" ]]; then
+        failures+=("dpkg --configure -a failed, so apt-get did not install ${missing[*]}")
+        advice+=("dpkg --configure -a && apt-get update && apt-get install --no-install-recommends ${missing[*]}")
     else
-        failures+=("apt-get did not install ${missing[*]}")
-        [[ -z "$index_note" ]] || failures+=("$index_note")
-        advice+=("apt-get update && apt-get install --no-install-recommends ${missing[*]}")
+        # A failed index update stops nothing, and that is wanted here: the cloud image also
+        # lists sources outside Ubuntu's archive (download.docker.com), while every package
+        # this script installs is in the archive. apt-get update exits 0 when an index does
+        # not download, and 100 when a source is refused (an expired or missing key); either
+        # way the other indexes are current, so the install still runs and decides, and the
+        # update's failure goes into the line. CI's Ubuntu step can fail on it instead
+        # (APT::Update::Error-Mode=any), because its container lists only Ubuntu's sources and
+        # falls back to the image's.
+        update_output="$(timeout -k 10 120 "${as_root[@]}" apt-get update -q 2>&1)"
+        update_status=$?
+        printf '%s\n' "$update_output" >> "$log"
+        index_note=""
+        if [[ $update_status -ne 0 ]]; then
+            index_note="apt-get update exited $update_status"
+        elif grep -q -E '^[WE]: (Failed to fetch|Some index files failed to download)' <<< "$update_output"; then
+            index_note="an apt index did not download"
+        fi
+        # Only the downloads get a time limit: a stalled mirror would otherwise hold the
+        # session's start until the hook's own limit, while stopping dpkg halfway would break
+        # the next run.
+        if timeout -k 10 300 "${as_root[@]}" apt-get install -y -q --no-install-recommends \
+            --download-only "${missing[@]}" >> "$log" 2>&1 &&
+            "${as_root[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+                --no-install-recommends "${missing[@]}" >> "$log" 2>&1; then
+            report+=("installed ${missing[*]}")
+            [[ -z "$index_note" ]] || report+=("$index_note")
+        else
+            failures+=("apt-get did not install ${missing[*]}")
+            [[ -z "$index_note" ]] || failures+=("$index_note")
+            advice+=("apt-get update && apt-get install --no-install-recommends ${missing[*]}")
+        fi
     fi
 fi
 
