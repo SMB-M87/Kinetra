@@ -149,6 +149,7 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 | Debug layers (`layer_set.h`, header-only) | `kinetra_layer_set_tests` | `^kinetra_layer_set` |
 | Label placement (`label_stack.h`, header-only; `DebugLabels` in `debug_shapes.h` draws it, so the runtime row runs it too) | `kinetra_label_stack_tests` | `^kinetra_label_stack` |
 | Scripted input (`synthetic_input.h`, header-only) | `kinetra_synthetic_input_tests` | `^kinetra_synthetic_input` |
+| Experiment statistics (`src/experiment/statistics.cpp`) | `kinetra_statistics_tests` | `^kinetra_statistics` |
 | Tick pipeline (`pipeline.h`, header-only) | `kinetra_pipeline_tests` | `^kinetra_pipeline` |
 | Diagnostic record (`diagnostic_record.h`, header-only) | `kinetra_diagnostic_record_tests` | `^kinetra_diagnostic_record` |
 | State machine (`state_machine.h`, header-only) | `kinetra_state_machine_tests` | `^kinetra_state_machine` |
