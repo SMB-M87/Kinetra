@@ -1,9 +1,8 @@
 // Power-of-two scaling of geometry and bodies (Kinetra-Lab #243, design decision D13): a scene
 // with every length and speed times 2^k, time unchanged, must give the result times 2^k bit
 // for bit, since floating point multiplies, adds, divides and takes square roots exactly under
-// such a factor. Each case runs at every factor of scaling.h. Where a mechanism holds an
-// absolute constant in world units (src/simulation/README.md, "Power-of-two scaling"), the case keeps that
-// constant out of play and says how.
+// such a factor. Each case runs at every factor of scaling.h, with ContactSettings scaled too
+// (src/simulation/README.md, "Power-of-two scaling").
 #include "scaling.h"
 
 #include <kinetra/simulation/broad_phase.h>

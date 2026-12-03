@@ -243,6 +243,21 @@ Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbo
 } // namespace kinetra
 
 namespace kinetra {
+/// The tuning of tangent_steer() in world units. A caller that scales a scene by a power of
+/// two scales `push_gain` by its inverse and the lengths with it.
+struct TangentSteering {
+    /// Push per world unit of the gap by which the agent lies inside a neighbor's tangent
+    /// circle: the push, added to the unit direction toward the target, is this times that
+    /// gap, weighted by the agent's heading.
+    float push_gain{0.1f};
+    /// Distance in world units below which a neighbor's center, or the tangent point, counts
+    /// as coincident with the agent's center, and the neighbor is skipped.
+    float degenerate_distance{0.00001f};
+    /// Least radius in world units within which the agent slows down with `arrival`; the radius
+    /// is otherwise 0.9 times its bounding radius.
+    float min_slow_radius{0.01f};
+};
+
 /// Experimental tangent/spring avoidance translated from i4sim RVODeadlock.
 /// Returns acceleration only; this is not a collision-free velocity solver.
 ///
@@ -250,9 +265,11 @@ namespace kinetra {
 /// enclosing circle. `max_speed` and `max_force` are per caller time unit; with `arrival`
 /// the agent slows down near the target. The result is the gap between the agent's velocity
 /// and the one it wants, divided by `response_time` time units and capped at `max_force`: 1,
-/// the default, closes it within one integration step. Throws std::invalid_argument for a
-/// nonfinite target, nonpositive limits or response time, or a horizon above
-/// `longest_prediction_steps`.
+/// the default, closes it within one integration step; `settings` holds the tuning in world
+/// units. Throws std::invalid_argument for a nonfinite target, nonpositive limits or response
+/// time, a horizon above `longest_prediction_steps`, or a nonfinite or negative field of
+/// `settings`.
 Vec2 tangent_steer(const Body &agent, Vec2 target, std::span<const Body> neighbors, float max_speed,
-                   float max_force, float horizon, bool arrival = true, float response_time = 1);
+                   float max_force, float horizon, bool arrival = true, float response_time = 1,
+                   const TangentSteering &settings = {});
 } // namespace kinetra
