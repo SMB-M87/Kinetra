@@ -76,7 +76,9 @@ class WeightedGrid {
 
     int width_, height_;
     Vec2 cell_size_;
-    std::vector<bool> blocked_;
+    // One byte per cell, nonzero when blocked: clear() tests every cell its box covers, and a
+    // byte is read without the shift and mask of a packed bit.
+    std::vector<unsigned char> blocked_;
     std::vector<float> weights_;
 };
 
