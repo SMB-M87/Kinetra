@@ -9,8 +9,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <optional>
-#include <span>
 #include <string>
 
 namespace kinetra {
@@ -78,69 +76,6 @@ void Runtime::end() {
         impl_->reader.read(impl_->frame_width, impl_->frame_height);
     impl_->window.present();
     impl_->pacer.presented();
-}
-
-// The drawing, pacing and read-back functions of the Runtime itself: each passes the call to
-// its part, until Kinetra-Lab calls the parts (SMB-M87/Kinetra#121).
-
-void Runtime::circle(Vec2 center, float radius, Color color) {
-    renderer_.circle(center, radius, color);
-}
-
-void Runtime::box(Vec2 center, Vec2 half_extents, float angle, Color color) {
-    renderer_.box(center, half_extents, angle, color);
-}
-
-void Runtime::polygon(std::span<const Vec2> vertices, Color color) {
-    renderer_.polygon(vertices, color);
-}
-
-void Runtime::line(Vec2 from, Vec2 to, float width, Color color) {
-    renderer_.line(from, to, width, color);
-}
-
-void Runtime::image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_left, Vec2 size) {
-    renderer_.image(image, top_left, size);
-}
-
-FramePacing Runtime::pacing() const {
-    return pacer_.pacing();
-}
-
-bool Runtime::vsync(bool on) {
-    return pacer_.vsync(on);
-}
-
-void Runtime::limit_frames(bool limited) {
-    pacer_.limit_frames(limited);
-}
-
-double Runtime::frame_interval() const {
-    return pacer_.frame_interval();
-}
-
-void Runtime::frame_limit(double frames_per_second) {
-    pacer_.frame_limit(frames_per_second);
-}
-
-double Runtime::refresh_interval() const {
-    return pacer_.refresh_interval();
-}
-
-const FrameTimes &Runtime::frame_times() const {
-    return pacer_.frame_times();
-}
-
-void Runtime::fix_frame_times(std::optional<double> seconds) {
-    pacer_.fix_frame_times(seconds);
-}
-
-void Runtime::read_back(bool enabled) {
-    reader_.read_back(enabled);
-}
-
-const FramePixels &Runtime::frame() const {
-    return reader_.frame();
 }
 
 } // namespace kinetra

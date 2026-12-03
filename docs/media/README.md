@@ -25,7 +25,7 @@ The GIFs behind the README's [shared UI](../../README.md#shared-ui) section: the
 
 - **Rendering.** Lab's `kinetra_capture` drives the real launcher and Demo session with a scripted user, as Lab's tour video does, and draws the pointer, click rings and keycaps on each frame after it was read back. The applications draw nothing of this.
 - **Size and rate.** 960 × 540, the size of Lab's clips, so the bitmap font stays sharp and the overlays are large; 15 frames per second, every fourth frame of a 60 Hz run. Each GIF is about 1 MB or less.
-- **Frame times.** The capture calls `Runtime::fix_frame_times(1.0 / 60)`, so every frame counts as one 60 Hz refresh and the graph reads 16.7 ms in every capture; the offscreen driver reports VSync, so it names VSYNC as the pacing ([runtime](../engine/runtime.md#sessions-and-timing)). A real run shows its own frame times.
+- **Frame times.** The capture calls `runtime.pacer().fix_frame_times(1.0 / 60)`, so every frame counts as one 60 Hz refresh and the graph reads 16.7 ms in every capture; the offscreen driver reports VSync, so it names VSYNC as the pacing ([runtime](../engine/runtime.md#sessions-and-timing)). A real run shows its own frame times.
 - **Reproducibility.** Seed 42, fixed steps and software rendering: two refreshes on the same machine give the same frames. Another machine can differ in a few pixels, through another Mesa or ffmpeg, so only GIFs that a change makes stale are refreshed (below).
 
 ## Which GIFs a change makes stale

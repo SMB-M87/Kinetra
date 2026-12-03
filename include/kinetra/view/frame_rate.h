@@ -80,8 +80,7 @@ class FrameRateSetting {
     /// The first call reads the pacer's pacing; later calls pass a changed mode or limit on.
     /// Where the platform refuses VSync, or refuses to stop it, the setting follows what the
     /// pacer does. A template only so that this header needs no window: `Pacer` is
-    /// kinetra::FramePacer, or a stand-in with its calls in a test. The Runtime itself still
-    /// has the same calls, until Kinetra-Lab passes the pacer (SMB-M87/Kinetra#121).
+    /// kinetra::FramePacer, or a stand-in with its calls in a test.
     template <class Pacer> void apply(Pacer &pacer) {
         using Pacing = decltype(pacer.pacing());
         if (!synchronized_) {
