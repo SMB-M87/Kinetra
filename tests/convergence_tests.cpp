@@ -1,0 +1,440 @@
+// Convergence of Kinetra's integration scheme (include/kinetra/simulation/physics.h,
+// steering.h, avoidance.h): semi-implicit Euler, integrate_velocity() then advance(), and the
+// exact relaxation of a time constant over a step (Relaxation, relaxation_time()). The
+// contracts of the two halves and of relaxation_time(); an exact relaxation that follows the
+// continuous model at every step; and, per mechanism, a smooth scenario integrated at a step
+// and at a half, a quarter and an eighth of it, whose differences between successive halvings
+// shrink by about half each time (an observed order of about 1), with its error at a step as
+// long as the time constant within a stated bound.
+#include <kinetra/simulation/avoidance.h>
+#include <kinetra/simulation/physics.h>
+#include <kinetra/simulation/steering.h>
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <bit>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace kinetra;
+
+namespace {
+
+/// Whether two floats are the same bits.
+bool same(float a, float b) {
+    return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
+}
+bool same(Vec2 a, Vec2 b) {
+    return same(a.x, b.x) && same(a.y, b.y);
+}
+
+/// One run of a scenario: the positions it ends at after its time, integrated at `dt`.
+using Run = std::function<std::vector<Vec2>(float dt)>;
+
+/// The largest distance between the positions of two runs of one scenario.
+double difference(const std::vector<Vec2> &a, const std::vector<Vec2> &b) {
+    REQUIRE(a.size() == b.size());
+    double largest = 0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        largest = std::max(largest, double(distance(a[i], b[i])));
+    return largest;
+}
+
+/// The observed order of convergence of `run` from `dt` on: with `x_k` the run at `dt / 2^k`,
+/// the two orders `log2(|x0 - x1| / |x1 - x2|)` and `log2(|x1 - x2| / |x2 - x3|)`. A first-order
+/// scheme gives about 1 for both once the step resolves the scenario.
+std::array<double, 2> observed_orders(const Run &run, float dt) {
+    std::array<std::vector<Vec2>, 4> x;
+    for (std::size_t k = 0; k < x.size(); ++k)
+        x[k] = run(dt / float(1u << k));
+    const double d0 = difference(x[0], x[1]), d1 = difference(x[1], x[2]), d2 = difference(x[2], x[3]);
+    REQUIRE(d2 > 0);
+    return {std::log2(d0 / d1), std::log2(d1 / d2)};
+}
+
+/// Checks both orders of `run` from `dt` against the test plan's band, 0.8 to 1.2.
+void check_first_order(const Run &run, float dt) {
+    const auto orders = observed_orders(run, dt);
+    INFO("observed orders " << orders[0] << ", " << orders[1]);
+    CHECK(orders[0] >= 0.8);
+    CHECK(orders[0] <= 1.2);
+    CHECK(orders[1] >= 0.8);
+    CHECK(orders[1] <= 1.2);
+}
+
+/// The steps of a scenario that lasts `seconds` at `dt`; every `dt` here divides it.
+int steps_of(float seconds, float dt) {
+    return int(std::lround(seconds / dt));
+}
+
+/// Steering of the seek scenarios: a top speed of 5 units per second reached with the time
+/// constant `tau`, arrival slowing down from 20 units, so the desired velocity depends on the
+/// position and the motion couples both, and an acceleration cap no step reaches.
+Steering seek_steering(float tau, Relaxation relaxation, float dt) {
+    Steering s;
+    s.max_speed = 5;
+    s.max_acceleration = 1e6f;
+    s.response_time = tau;
+    s.slow_radius = 20;
+    s.stop_radius = 0.01f;
+    s.relaxation = relaxation;
+    s.step = dt;
+    return s;
+}
+
+/// Time constant of the scenarios, and how long each lasts: four time constants.
+constexpr float tau = 0.1f, duration = 4 * tau;
+/// The coarsest step of an order measurement: a sixteenth of the time constant, from which the
+/// scenarios are in the asymptotic range of the scheme. At coarser steps the error is still
+/// first order but not yet proportional to the step: the escape of avoid_collisions() errs at
+/// τ, τ/2, τ/4 and τ/8 by 0.24, 0.14, 0.085 and 0.048 in the turning press below, ratios of
+/// 1.65 to 1.8 where the asymptote is 2. The error at a step as long as the time constant is
+/// bounded by its own case.
+constexpr float resolved_step = tau / 16;
+
+/// steer() alone: an agent at rest seeks a target 12 units off along a diagonal.
+Run seek_run(Relaxation relaxation) {
+    return [relaxation](float dt) {
+        const Steering settings = seek_steering(tau, relaxation, dt);
+        Body agent;
+        agent.motion = Motion::controlled;
+        Vec2 carry{};
+        const Vec2 target{9.6f, 7.2f};
+        for (int i = 0, n = steps_of(duration, dt); i < n; ++i) {
+            const Vec2 a = steer(agent, target, {}, settings);
+            agent.velocity = integrate_velocity(agent.velocity, a, dt, settings.max_speed);
+            advance(agent.position, agent.velocity * dt, carry);
+        }
+        return std::vector<Vec2>{agent.position};
+    };
+}
+
+/// Avoidance limits that no scenario reaches, so the motion stays smooth: only the constraints
+/// between the agents act.
+AvoidanceSettings open_avoidance(Relaxation relaxation) {
+    AvoidanceSettings s;
+    s.max_speed = 50;
+    s.max_acceleration = 1e6f;
+    s.horizon = 1;
+    s.clearance = 0;
+    s.passing_bias = 0;
+    s.overlap_horizon = tau;
+    s.relaxation = relaxation;
+    return s;
+}
+
+/// Two reciprocal circles of radius 1 on a diagonal that overlap by 0.5.
+std::array<AvoidanceAgent, 2> overlapping_pair() {
+    return {AvoidanceAgent{0, {0, 0}, {}, 1, true}, AvoidanceAgent{1, {0.9f, 1.2f}, {}, 1, true}};
+}
+
+/// Two agents integrated from one snapshot per step: `accelerate(k, snapshot, dt)` gives agent
+/// `k`'s acceleration from the snapshot, then every agent takes its velocity, then every agent
+/// moves. Returns where they end after the scenario's time.
+template <class Accelerate>
+std::vector<Vec2> run_pair(std::array<AvoidanceAgent, 2> agents, float dt, Accelerate accelerate) {
+    std::array<Vec2, 2> carry{};
+    for (int i = 0, n = steps_of(duration, dt); i < n; ++i) {
+        const auto snapshot = agents;
+        for (std::size_t k = 0; k < 2; ++k)
+            agents[k].velocity = integrate_velocity(snapshot[k].velocity, accelerate(k, snapshot, dt), dt);
+        for (std::size_t k = 0; k < 2; ++k)
+            advance(agents[k].position, agents[k].velocity * dt, carry[k]);
+    }
+    return {agents[0].position, agents[1].position};
+}
+
+/// avoid_collisions() alone: the overlapping pair wants to stand still and comes apart, each
+/// agent taking half of the escape. The escape is the only motion, a relaxation of the overlap.
+Run escape_run(Relaxation relaxation) {
+    return [relaxation](float dt) {
+        const AvoidanceSettings settings = open_avoidance(relaxation);
+        return run_pair(overlapping_pair(), dt, [&](std::size_t k, const auto &snapshot, float step) {
+            const AvoidanceAgent other = snapshot[1 - k];
+            return avoid_collisions(snapshot[k], {}, std::span{&other, 1}, step, settings).acceleration;
+        });
+    };
+}
+
+/// avoid_collisions() against a push: the overlapping pair wants to move into each other and
+/// past each other, so the escape holds them apart while they turn about each other, and the
+/// normal between them turns with them.
+Run press_run(Relaxation relaxation) {
+    return [relaxation](float dt) {
+        const AvoidanceSettings settings = open_avoidance(relaxation);
+        const Vec2 line{0.6f, 0.8f};
+        const Vec2 push = line * 2.f + perpendicular(line) * 1.5f;
+        return run_pair(overlapping_pair(), dt, [&](std::size_t k, const auto &snapshot, float step) {
+            const AvoidanceAgent other = snapshot[1 - k];
+            const Vec2 preferred = k == 0 ? push : -push;
+            return avoid_collisions(snapshot[k], preferred, std::span{&other, 1}, step, settings)
+                .acceleration;
+        });
+    };
+}
+
+/// reciprocal_steer(): the overlapping pair each seeks a target beyond and beside the other, so
+/// seek presses them together and past each other and the escape keeps them apart, both
+/// relaxing with the time constant, while they turn about each other and seek slows down by
+/// arrival.
+Run pressing_run(Relaxation relaxation) {
+    return [relaxation](float dt) {
+        const Steering steering = seek_steering(tau, relaxation, dt);
+        const AvoidanceSettings avoidance = open_avoidance(relaxation);
+        const std::array<Vec2, 2> targets{Vec2{10, 5}, Vec2{-9.1f, -3.8f}};
+        return run_pair(overlapping_pair(), dt, [&](std::size_t k, const auto &snapshot, float step) {
+            const AvoidanceAgent other = snapshot[1 - k];
+            return reciprocal_steer(snapshot[k], targets[k], std::span{&other, 1}, step, steering, avoidance,
+                                    PreferredVelocity::update)
+                .acceleration;
+        });
+    };
+}
+
+/// priority_steer() alone, as a caller whose time unit is its step uses it: every value with a
+/// time in it converted to steps of `dt`. An unrotated box at rest seeks a target 12 units off
+/// with the time constant, arrival slowing down from 20 units. It has no Relaxation: linear.
+Run priority_run() {
+    return [](float dt) {
+        PrioritySteering s;
+        s.max_speed = 5 * dt;
+        s.max_acceleration = 1e6f * dt * dt;
+        s.arrival_radius = 20;
+        s.border_distance = 1;
+        s.border_strength = 1;
+        s.border_lookahead = 1;
+        s.prediction_steps = 0;
+        s.prediction_step = 1;
+        s.safety_multiplier = 1;
+        s.response_time = tau / dt;
+        Body agent;
+        agent.shape = Shape::box;
+        agent.motion = Motion::controlled;
+        Vec2 carry{};
+        const Vec2 target{9.6f, 7.2f};
+        for (int i = 0, n = steps_of(duration, dt); i < n; ++i) {
+            const Vec2 a = priority_steer(agent, target, {}, {}, s).acceleration;
+            agent.velocity = integrate_velocity(agent.velocity, a, 1, s.max_speed);
+            advance(agent.position, agent.velocity, carry);
+        }
+        return std::vector<Vec2>{agent.position};
+    };
+}
+
+/// World::step(): a ball thrown under gravity, without contacts; World::step() integrates by
+/// semi-implicit Euler in its substeps.
+Run thrown_run() {
+    return [](float dt) {
+        World world;
+        world.gravity = {0, -10};
+        Body ball;
+        ball.velocity = {3, 4};
+        const auto handle = world.insert(ball);
+        for (int i = 0, n = steps_of(duration, dt); i < n; ++i)
+            world.step(dt);
+        return std::vector<Vec2>{world.body(handle).position};
+    };
+}
+
+/// relaxation_time() with its inputs taken through a volatile, so that the C library computes
+/// it when the test runs, not the compiler when it folds constant arguments.
+float relaxation_at_run_time(float time_constant, float step, Relaxation relaxation) {
+    volatile float t = time_constant, s = step;
+    return relaxation_time(t, s, relaxation);
+}
+
+/// The error of `run` at `dt` against the same scenario at a step 64 times finer, which stands
+/// for the continuous solution.
+double error_at(const Run &run, float dt) {
+    return difference(run(dt), run(dt / 64));
+}
+
+} // namespace
+
+TEST_CASE("integrate_velocity is the velocity half of semi-implicit Euler, bit for bit") {
+    const Vec2 v{1.25f, -3.5f}, a{0.3f, 0.7f};
+    // A caller whose time unit is its update: limited(v + a, limit), as i4sim computed it.
+    CHECK(same(integrate_velocity(v, a, 1, 2.5f), limited(v + a, 2.5f)));
+    CHECK(same(integrate_velocity(v, a, 1), v + a));
+    CHECK(same(integrate_velocity(v, a, 0.125f), v + a * 0.125f));
+    // The default limit caps nothing, and a velocity at the limit stays.
+    CHECK(same(integrate_velocity({3e30f, 0}, {}, 1), Vec2{3e30f, 0}));
+    CHECK(same(integrate_velocity({0, 2}, {}, 1, 2), Vec2{0, 2}));
+    CHECK(length(integrate_velocity({4, 0}, {0, 3}, 1, 2)) == doctest::Approx(2));
+    // integrate() takes its velocity from it: the same bits as the two halves by hand.
+    Body body;
+    body.velocity = v;
+    body.acceleration = a;
+    body.position = {7, 8};
+    integrate(body, 0.25f);
+    const Vec2 velocity = integrate_velocity(v, a, 0.25f);
+    CHECK(same(body.velocity, velocity));
+    CHECK(same(body.position, Vec2{7, 8} + velocity * 0.25f));
+    for (float dt : {-1.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+        CHECK_THROWS_AS(integrate_velocity(v, a, dt), std::invalid_argument);
+    for (float limit : {-1.f, std::numeric_limits<float>::quiet_NaN()})
+        CHECK_THROWS_AS(integrate_velocity(v, a, 1, limit), std::invalid_argument);
+}
+
+TEST_CASE("relaxation_time keeps the time constant when linear and integrates it exactly otherwise") {
+    // Linear: the time constant itself, bit for bit, whatever the step.
+    for (float time_constant : {0.005f, 0.25f, 1.f, 30.f})
+        for (float step : {0.f, 1.f, -1.f, std::numeric_limits<float>::quiet_NaN()})
+            CHECK(same(relaxation_time(time_constant, step, Relaxation::linear), time_constant));
+    // Exact: step / (1 - e^(-step / tau)), between tau and tau + step.
+    CHECK(relaxation_at_run_time(1, 1, Relaxation::exact) ==
+          doctest::Approx(1 / (1 - std::exp(-1.0))).epsilon(1e-7));
+    for (float time_constant : {0.001f, 0.125f, 1.f, 8.f, 1000.f})
+        for (float step : {0.001f, 0.125f, 1.f}) {
+            const float t = relaxation_at_run_time(time_constant, step, Relaxation::exact);
+            CHECK(t >= time_constant);
+            CHECK(t <= time_constant + step);
+        }
+    // A step far shorter than the time constant keeps its precision: tau + step / 2 to first order.
+    CHECK(relaxation_at_run_time(1, 1e-6f, Relaxation::exact) == doctest::Approx(1 + 0.5e-6).epsilon(1e-7));
+    // A time constant far shorter than the step closes the gap in one step.
+    CHECK(same(relaxation_at_run_time(1e-30f, 1, Relaxation::exact), 1.f));
+    CHECK_THROWS_AS(relaxation_time(1, 1, Relaxation(7)), std::invalid_argument);
+    for (float bad :
+         {0.f, -1.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+        CHECK_THROWS_AS(relaxation_time(bad, 1, Relaxation::linear), std::invalid_argument);
+        CHECK_THROWS_AS(relaxation_time(bad, 1, Relaxation::exact), std::invalid_argument);
+        CHECK_THROWS_AS(relaxation_time(1, bad, Relaxation::exact), std::invalid_argument);
+    }
+}
+
+TEST_CASE("the settings validate the relaxation, and linear is the default") {
+    CHECK(Steering{}.relaxation == Relaxation::linear);
+    CHECK(AvoidanceSettings{}.relaxation == Relaxation::linear);
+    Body agent;
+    Steering exact;
+    exact.relaxation = Relaxation::exact;
+    // Exact needs the step it integrates over; linear never reads it.
+    CHECK_THROWS_AS(steer(agent, {5, 0}, {}, exact), std::invalid_argument);
+    exact.step = -1;
+    CHECK_THROWS_AS(steer(agent, {5, 0}, {}, exact), std::invalid_argument);
+    exact.step = 0.25f;
+    CHECK_NOTHROW(steer(agent, {5, 0}, {}, exact));
+    Steering unknown;
+    unknown.relaxation = Relaxation(7);
+    CHECK_THROWS_AS(steer(agent, {5, 0}, {}, unknown), std::invalid_argument);
+    AvoidanceSettings avoidance;
+    avoidance.relaxation = Relaxation(7);
+    CHECK_THROWS_AS(avoid_collisions(AvoidanceAgent{0, {}, {}, 1, true}, {}, {}, 1, avoidance),
+                    std::invalid_argument);
+    // reciprocal_steer() relaxes seek over its dt, without Steering::step.
+    exact.step = 0;
+    CHECK_NOTHROW(reciprocal_steer(AvoidanceAgent{0, {}, {}, 1, true}, {5, 0}, {}, 0.25f, exact, {}));
+}
+
+TEST_CASE("an exact relaxation follows the continuous model at every step") {
+    // Seek alone toward a target far beyond the slow radius, so the desired velocity stays the
+    // top speed along one line: the velocity after time T is desired + (v0 - desired) e^(-T/tau)
+    // at every step, unclamped, where linear at dt = tau reaches the desired velocity at once.
+    const Vec2 direction{0.6f, 0.8f}, target = direction * 1e4f;
+    const Vec2 v0 = direction * -2.f, desired = direction * 5.f;
+    for (float ratio : {1.f, 2.f, 8.f}) {
+        const float dt = 0.01f, time_constant = ratio * dt;
+        for (int steps : {1, 4, 64}) {
+            Steering settings = seek_steering(time_constant, Relaxation::exact, dt);
+            settings.slow_radius = 20;
+            Body agent;
+            agent.motion = Motion::controlled;
+            agent.velocity = v0;
+            for (int i = 0; i < steps; ++i)
+                agent.velocity = integrate_velocity(agent.velocity, steer(agent, target, {}, settings), dt);
+            const double t = double(steps) * dt;
+            const Vec2 expected = desired + (v0 - desired) * float(std::exp(-t / time_constant));
+            INFO("tau " << time_constant << ", " << steps << " steps");
+            // A few float epsilons of the speeds per step.
+            CHECK(distance(agent.velocity, expected) <= rounding_guard(4, 7) * float(steps));
+        }
+    }
+    Body agent;
+    agent.velocity = v0;
+    const Vec2 linear = integrate_velocity(
+        v0, steer(agent, target, {}, seek_steering(0.01f, Relaxation::linear, 0.01f)), 0.01f);
+    CHECK(distance(linear, desired) <= rounding_guard(4, 7));
+}
+
+TEST_CASE("each mechanism converges at first order with the exact relaxation") {
+    SUBCASE("steer") {
+        check_first_order(seek_run(Relaxation::exact), resolved_step);
+    }
+    SUBCASE("avoid_collisions") {
+        check_first_order(press_run(Relaxation::exact), resolved_step);
+    }
+    SUBCASE("reciprocal_steer") {
+        check_first_order(pressing_run(Relaxation::exact), resolved_step);
+    }
+}
+
+TEST_CASE("priority_steer and World::step converge at first order") {
+    // priority_steer() relaxes linearly.
+    SUBCASE("priority_steer") {
+        check_first_order(priority_run(), resolved_step);
+    }
+    SUBCASE("World::step") {
+        check_first_order(thrown_run(), resolved_step);
+    }
+}
+
+TEST_CASE("at a step as long as the time constant the exact relaxation errs less than one step's travel") {
+    // Each scenario at dt = tau against a step 64 times finer: the exact relaxation errs by
+    // less than the scenario's speed covers in one step, and by less than the linear one, which
+    // closes the whole gap in that step.
+    struct Case {
+        std::string name;
+        Run exact, linear;
+        float speed;
+    };
+    const Case cases[] = {
+        {"steer", seek_run(Relaxation::exact), seek_run(Relaxation::linear), 5},
+        {"avoid_collisions", press_run(Relaxation::exact), press_run(Relaxation::linear), 2.5f},
+        {"reciprocal_steer", pressing_run(Relaxation::exact), pressing_run(Relaxation::linear), 5},
+    };
+    for (const auto &c : cases) {
+        const double exact_error = error_at(c.exact, tau), linear_error = error_at(c.linear, tau);
+        INFO(c.name << ": exact " << exact_error << ", linear " << linear_error);
+        CHECK(exact_error < c.speed * tau);
+        CHECK(exact_error < linear_error);
+    }
+}
+
+TEST_CASE("an overlap escape alone is exact at every step with the exact relaxation") {
+    // The overlap of a pair that wants to stand still shrinks by e^(-dt/tau) per step, what the
+    // continuous model gives: the end positions agree at every step to rounding, where the
+    // linear relaxation at dt = tau closes the whole overlap in the first step.
+    for (float dt : {tau, tau / 2, tau / 8})
+        CHECK(error_at(escape_run(Relaxation::exact), dt) <= rounding_guard(4, 2));
+    CHECK(error_at(escape_run(Relaxation::linear), tau) > 0.004);
+}
+
+TEST_CASE("the linear default gives every earlier result bit for bit") {
+    // The same calls with the relaxation left out and set to linear with any step: the same bits.
+    Body agent;
+    agent.velocity = {0.5f, -1};
+    Body obstacle;
+    obstacle.position = {3, 0.2f};
+    const std::vector<Body> obstacles{obstacle};
+    Steering plain;
+    plain.response_time = 0.005f;
+    Steering linear = plain;
+    linear.relaxation = Relaxation::linear;
+    linear.step = 0.005f;
+    CHECK(same(steer(agent, {10, 0}, obstacles, plain), steer(agent, {10, 0}, obstacles, linear)));
+    const AvoidanceAgent self{0, {0, 0}, {0.2f, 0}, 1, true}, other{1, {1.5f, 0}, {-0.2f, 0}, 1, true};
+    AvoidanceSettings a;
+    a.overlap_horizon = 0.005f;
+    AvoidanceSettings b = a;
+    b.relaxation = Relaxation::linear;
+    const auto first = avoid_collisions(self, {1, 0}, std::span{&other, 1}, 0.005f, a);
+    const auto second = avoid_collisions(self, {1, 0}, std::span{&other, 1}, 0.005f, b);
+    CHECK(same(first.acceleration, second.acceleration));
+    CHECK(same(first.velocity, second.velocity));
+}
