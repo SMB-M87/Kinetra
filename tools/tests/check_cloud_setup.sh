@@ -17,8 +17,27 @@ cat > "$scratch/clang-format" <<'EOF'
 #!/usr/bin/env bash
 printf 'clang-format version %s\n' "$CLANG_FORMAT_VERSION"
 EOF
-printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/apt-get"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$scratch/dpkg"
+# apt-get logs its subcommand; update prints APT_UPDATE_OUTPUT. Each step exits with its
+# status variable, failing by default.
+export APT_LOG="$scratch/apt" APT_UPDATE_STATUS=1 APT_UPDATE_OUTPUT='' APT_INSTALL_STATUS=1
+cat > "$scratch/apt-get" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$1" >> "$APT_LOG"
+if [[ "$1" == update ]]; then
+    printf '%s\n' "$APT_UPDATE_OUTPUT"
+    exit "$APT_UPDATE_STATUS"
+fi
+exit "$APT_INSTALL_STATUS"
+EOF
+# dpkg --audit prints DPKG_AUDIT, a half-configured package when set; --configure -a exits
+# with DPKG_CONFIGURE_STATUS.
+export DPKG_AUDIT='' DPKG_CONFIGURE_STATUS=0
+cat > "$scratch/dpkg" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == --audit ]] && printf '%s' "$DPKG_AUDIT"
+[[ "$1" == --configure ]] && exit "$DPKG_CONFIGURE_STATUS"
+exit 0
+EOF
 printf '#!/usr/bin/env bash\necho 0\n' > "$scratch/id"
 chmod +x "$scratch/"{apt-get,clang-format,dpkg,dpkg-query,id}
 
@@ -42,3 +61,40 @@ if output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"; then
     exit 1
 fi
 [[ "$output" == 'Cloud setup failed: apt-get did not install '* ]]
+
+# A third-party source that apt-get update refuses (exit 100) does not stop the install,
+# which decides; the line names the update's status (Kinetra-Lab #254).
+export APT_UPDATE_STATUS=100 APT_INSTALL_STATUS=0
+export APT_UPDATE_OUTPUT="E: The repository 'https://download.docker.com/linux/ubuntu noble InRelease' is not signed."
+rm -f "$APT_LOG"
+output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"
+[[ "$output" == 'Cloud setup: installed '*'; apt-get update exited 100; clang-format '* ]]
+[[ "$(grep -c -x install "$APT_LOG")" -eq 2 ]]
+
+export APT_INSTALL_STATUS=1
+if output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"; then
+    echo 'Explicit cloud setup reported success after a failed install.' >&2
+    exit 1
+fi
+[[ "$output" == 'Cloud setup failed: apt-get did not install '*'; apt-get update exited 100. Log: '* ]]
+
+# An index that does not download stops nothing either, with apt-get update's exit 0.
+export APT_UPDATE_STATUS=0 APT_INSTALL_STATUS=0
+export APT_UPDATE_OUTPUT='W: Some index files failed to download. They have been ignored, or old ones used instead.'
+output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"
+[[ "$output" == 'Cloud setup: installed '*'; an apt index did not download; clang-format '* ]]
+
+# A half-configured dpkg is configured first; when that fails, the line names dpkg, not apt,
+# and apt is not run.
+export APT_UPDATE_OUTPUT='' DPKG_AUDIT='The following packages are only half configured'
+output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"
+[[ "$output" == 'Cloud setup: installed '*'; clang-format '* ]]
+
+export DPKG_CONFIGURE_STATUS=1
+rm -f "$APT_LOG"
+if output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"; then
+    echo 'Explicit cloud setup reported success after dpkg --configure -a failed.' >&2
+    exit 1
+fi
+[[ "$output" == 'Cloud setup failed: dpkg --configure -a failed, so apt-get did not install '*'By hand: dpkg --configure -a && '* ]]
+[[ ! -e "$APT_LOG" ]]
