@@ -29,7 +29,7 @@ struct FrameTimeGraph {
 };
 
 /// Draws `times` as a bar graph, newest on the right, with lines at 16.7 and 33.3 ms, and
-/// below it the average and worst frame and how `runtime` paces frames (Runtime::pacing()),
+/// below it the average and worst frame and how `runtime` paces frames (FramePacer::pacing()),
 /// in screen space at `origin` (logical pixels). A positive `scale` sizes the entire graph.
 /// Bars up to one 60 Hz refresh (plus 5 % timer jitter) are green, up to two yellow, longer ones red.
 inline void draw_frame_times(Runtime &runtime, const FrameTimes &times, Vec2 origin, float scale = 1) {
@@ -39,7 +39,8 @@ inline void draw_frame_times(Runtime &runtime, const FrameTimes &times, Vec2 ori
     const auto rectangle = [&](Vec2 corner, Vec2 size, Color color) {
         corner = origin + corner * scale;
         size = size * scale;
-        runtime.box(camera.screen_to_world(corner + size / 2), size / 2 / camera.pixels_per_unit, 0, color);
+        runtime.renderer().box(camera.screen_to_world(corner + size / 2), size / 2 / camera.pixels_per_unit,
+                               0, color);
     };
     rectangle({-4, -4}, {FrameTimeGraph::width + 8, FrameTimeGraph::total_height}, {0, 0, 0, 0.55f});
     const float bottom = FrameTimeGraph::height;
@@ -60,8 +61,8 @@ inline void draw_frame_times(Runtime &runtime, const FrameTimes &times, Vec2 ori
     draw_text(runtime, text, origin + Vec2{0, bottom + 4} * scale, scale, {1, 1, 1});
     // What spaces the frames decides how to read the bars: VSync gives even ones, a limiter
     // nearly even ones, and uncapped frames are as short as drawing allows.
-    const int rate = static_cast<int>(std::lround(1 / runtime.frame_interval()));
-    switch (runtime.pacing()) {
+    const int rate = static_cast<int>(std::lround(1 / runtime.pacer().frame_interval()));
+    switch (runtime.pacer().pacing()) {
     case FramePacing::vsync:
         std::snprintf(text, sizeof text, "PACING VSYNC");
         break;

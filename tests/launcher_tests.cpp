@@ -810,8 +810,9 @@ TEST_CASE("the FPS row cycles its modes and sets the limit from a button or a ty
 }
 
 namespace {
-/// The pacing calls of a Runtime, recorded, for FrameRateSetting::apply without a window.
-struct PacingRuntime {
+/// The calls of a Runtime's FramePacer, recorded, for FrameRateSetting::apply without a
+/// window.
+struct RecordedPacer {
     FramePacing current{FramePacing::vsync};
     bool vsync_available{true};
     double limit{0}, refresh{1.0 / 144};
@@ -836,27 +837,27 @@ struct PacingRuntime {
 } // namespace
 
 TEST_CASE("the FPS setting adopts the runtime's pacing, then passes each change on once") {
-    PacingRuntime runtime;
+    RecordedPacer pacer;
     FrameRateSetting setting;
-    setting.apply(runtime);
+    setting.apply(pacer);
     CHECK(setting.mode() == FrameRateMode::vsync);
     CHECK(setting.limit() == 144);
     CHECK(setting.interval() == doctest::Approx(1.0 / 144));
     setting.entry().set(30);
-    setting.apply(runtime);
-    CHECK(runtime.pacing() == FramePacing::limited);
-    CHECK(runtime.limit == 30);
+    setting.apply(pacer);
+    CHECK(pacer.pacing() == FramePacing::limited);
+    CHECK(pacer.limit == 30);
     CHECK(setting.interval() == doctest::Approx(1.0 / 30));
     setting.entry().action();
-    setting.apply(runtime);
-    CHECK(runtime.pacing() == FramePacing::uncapped);
+    setting.apply(pacer);
+    CHECK(pacer.pacing() == FramePacing::uncapped);
     CHECK(setting.interval() == doctest::Approx(1 / FrameRateSetting::uncapped_rate));
-    runtime.vsync_available = false;
+    pacer.vsync_available = false;
     setting.entry().action();
-    setting.apply(runtime);
+    setting.apply(pacer);
     CHECK_MESSAGE(setting.mode() == FrameRateMode::limit, "without VSync the row shows the limiter");
 
-    PacingRuntime capture;
+    RecordedPacer capture;
     capture.current = FramePacing::uncapped;
     FrameRateSetting adopted;
     adopted.apply(capture);

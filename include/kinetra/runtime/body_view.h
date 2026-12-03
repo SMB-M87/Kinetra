@@ -13,19 +13,19 @@ namespace kinetra {
 ///
 /// Header-only, and it reads only the body's fields, so it needs Kinetra::Runtime alone. It does
 /// not validate the body: a circle or a box with nonfinite or negative dimensions draws what the
-/// runtime makes of them, and Runtime::polygon() throws std::invalid_argument for a polygon of
+/// runtime makes of them, and Renderer::polygon() throws std::invalid_argument for a polygon of
 /// fewer than three vertices or a nonfinite one.
 inline void draw_body(Runtime &runtime, const Body &body, Color color) {
     if (body.shape == Shape::circle)
-        runtime.circle(body.position, body.radius, color);
+        runtime.renderer().circle(body.position, body.radius, color);
     else if (body.shape == Shape::polygon) {
         std::vector<Vec2> vertices;
         vertices.reserve(body.vertices.size());
         for (const auto vertex : body.vertices)
             vertices.push_back(body.position + rotated(vertex, body.angle));
-        runtime.polygon(vertices, color);
+        runtime.renderer().polygon(vertices, color);
     } else
-        runtime.box(body.position, body.half_extents, body.angle, color);
+        runtime.renderer().box(body.position, body.half_extents, body.angle, color);
 }
 
 /// Draws the heading of `body`: a line `width` world units wide in `color` from its center
@@ -36,8 +36,8 @@ inline void draw_body(Runtime &runtime, const Body &body, Color color) {
 /// Header-only; local_extents() is defined in Kinetra::Simulation, which a caller links too.
 /// Does not validate the body or the width.
 inline void draw_heading(Runtime &runtime, const Body &body, float width, Color color) {
-    runtime.line(body.position, body.position + rotated({local_extents(body).x, 0}, body.angle), width,
-                 color);
+    runtime.renderer().line(body.position, body.position + rotated({local_extents(body).x, 0}, body.angle),
+                            width, color);
 }
 
 } // namespace kinetra

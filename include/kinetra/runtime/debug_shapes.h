@@ -25,9 +25,9 @@ inline void draw_debug_circle(Runtime &runtime, Vec2 center, float radius, Color
     for (int i = 0; i < segments; ++i) {
         const float a = static_cast<float>(i) * 6.283185307f / static_cast<float>(segments),
                     b = static_cast<float>(i + 1) * 6.283185307f / static_cast<float>(segments);
-        runtime.line(center + Vec2{std::cos(a), std::sin(a)} * radius,
-                     center + Vec2{std::cos(b), std::sin(b)} * radius, 2.f / runtime.camera.pixels_per_unit,
-                     color);
+        runtime.renderer().line(center + Vec2{std::cos(a), std::sin(a)} * radius,
+                                center + Vec2{std::cos(b), std::sin(b)} * radius,
+                                2.f / runtime.camera.pixels_per_unit, color);
     }
 }
 /// Outline of a box with half extents `half`, rotated by `angle` radians, at a two-pixel
@@ -36,20 +36,21 @@ inline void draw_debug_box(Runtime &runtime, Vec2 center, Vec2 half, float angle
     const std::array<Vec2, 4> corners{
         {{-half.x, -half.y}, {half.x, -half.y}, {half.x, half.y}, {-half.x, half.y}}};
     for (std::size_t i = 0; i < corners.size(); ++i)
-        runtime.line(center + rotated(corners[i], angle), center + rotated(corners[(i + 1) % 4], angle),
-                     2.f / runtime.camera.pixels_per_unit, color);
+        runtime.renderer().line(center + rotated(corners[i], angle),
+                                center + rotated(corners[(i + 1) % 4], angle),
+                                2.f / runtime.camera.pixels_per_unit, color);
 }
 
 /// Draws `arrow` (debug_arrow.h): its shaft, then its head as two lines or a filled triangle.
 inline void draw_debug_arrow(Runtime &runtime, const DebugArrow &arrow, Color color) {
-    runtime.line(arrow.start, arrow.shaft_end, arrow.width, color);
+    runtime.renderer().line(arrow.start, arrow.shaft_end, arrow.width, color);
     if (arrow.filled_head) {
         const Vec2 head[]{arrow.tip, arrow.left, arrow.right};
-        runtime.polygon(head, color);
+        runtime.renderer().polygon(head, color);
         return;
     }
-    runtime.line(arrow.tip, arrow.right, arrow.width, color);
-    runtime.line(arrow.tip, arrow.left, arrow.width, color);
+    runtime.renderer().line(arrow.tip, arrow.right, arrow.width, color);
+    runtime.renderer().line(arrow.tip, arrow.left, arrow.width, color);
 }
 
 /// Draws `vector` as an arrow from `position` to `position + vector` in `style`, with strokes
@@ -71,7 +72,7 @@ void draw_debug_route(Runtime &runtime, Vec2 start, std::span<const Vec2> route,
                       Color color, ToWorld to_world) {
     const float width = runtime.camera.world_length(width_pixels);
     for (const auto waypoint : route) {
-        runtime.line(to_world(start), to_world(waypoint), width, color);
+        runtime.renderer().line(to_world(start), to_world(waypoint), width, color);
         start = waypoint;
     }
 }
@@ -93,7 +94,7 @@ void draw_debug_trail(Runtime &runtime, const Trail &trail, Color color, float w
         const double age = newest - times[i];
         Color faded = color;
         faded.a = color.a * static_cast<float>(std::clamp(1 - age / trail.seconds(), 0.0, 1.0));
-        runtime.line(to_world(points[i - 1]), to_world(points[i]), width, faded);
+        runtime.renderer().line(to_world(points[i - 1]), to_world(points[i]), width, faded);
     }
 }
 
@@ -154,14 +155,16 @@ class DebugLabels {
         const float height = 7 * style_.scale;
         const Vec2 label = stack_.place(anchor, {width, height});
         // The leader goes first, so the box hides the part of it that runs under the text.
-        runtime_.line(camera.screen_to_world(anchor), camera.screen_to_world(label + Vec2{width / 2, height}),
-                      camera.world_length(style_.leader_width), style_.leader);
+        runtime_.renderer().line(camera.screen_to_world(anchor),
+                                 camera.screen_to_world(label + Vec2{width / 2, height}),
+                                 camera.world_length(style_.leader_width), style_.leader);
         // Center and half height of the padded box; whole numbers with the defaults, so the
         // sums keep the bits of the constants i4sim wrote by hand.
         const float middle = (height + style_.pad_below - style_.pad_above) / 2;
         const float half = (height + style_.pad_above + style_.pad_below) / 2;
-        runtime_.box(camera.screen_to_world(label + Vec2{width / 2, middle}),
-                     Vec2{width / 2 + style_.pad_side, half} / camera.pixels_per_unit, 0, style_.background);
+        runtime_.renderer().box(camera.screen_to_world(label + Vec2{width / 2, middle}),
+                                Vec2{width / 2 + style_.pad_side, half} / camera.pixels_per_unit, 0,
+                                style_.background);
         draw_text(runtime_, text, label, style_.scale, style_.text);
     }
 
@@ -182,7 +185,7 @@ inline void draw_debug_line_within(Runtime &runtime, std::array<Vec2, 2> line, f
     const std::array<Vec2, 1> end{line[1]};
     const auto points = polyline_within(line[0], end, radius - width / 2);
     for (std::size_t i = 1; i < points.size(); ++i)
-        runtime.line(points[i - 1], points[i], width, color);
+        runtime.renderer().line(points[i - 1], points[i], width, color);
 }
 
 /// Draws the part of the arrow that draw_debug_arrow() draws for the same `position`, `vector`,

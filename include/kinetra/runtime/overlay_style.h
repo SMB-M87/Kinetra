@@ -44,8 +44,8 @@ inline void draw_rectangle(Runtime &runtime, Vec2 corner, Vec2 size, Color color
     const Vec2 high{std::round(corner.x + size.x), std::round(corner.y + size.y)};
     if (high.x <= low.x || high.y <= low.y)
         return;
-    runtime.box(runtime.camera.screen_to_world((low + high) / 2),
-                (high - low) / 2 / runtime.camera.pixels_per_unit, 0, color);
+    runtime.renderer().box(runtime.camera.screen_to_world((low + high) / 2),
+                           (high - low) / 2 / runtime.camera.pixels_per_unit, 0, color);
 }
 
 /// Outline of a rectangle, drawn inside it, `thickness` screen pixels wide and at least one.

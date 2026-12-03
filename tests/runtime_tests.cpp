@@ -236,7 +236,7 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
 
 TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     Runtime runtime("Kinetra graphics test", 320, 240);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     runtime.poll();
     SDL_Event event{};
     event.type = SDL_KEYDOWN;
@@ -349,19 +349,19 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     runtime.poll();
     REQUIRE_MESSAGE(!runtime.input().mouse_down, "Mouse release retained shooting");
     runtime.begin({0, 0, 0, 1});
-    runtime.box({0, 0}, {2, 2}, 0.3f, {0, 1, 0, 1});
-    runtime.circle({4, 0}, 1, {1, 0, 0, 1});
-    runtime.line({-4, -1}, {-4, 1}, 0.1f, {0, 0, 1, 1});
+    runtime.renderer().box({0, 0}, {2, 2}, 0.3f, {0, 1, 0, 1});
+    runtime.renderer().circle({4, 0}, 1, {1, 0, 0, 1});
+    runtime.renderer().line({-4, -1}, {-4, 1}, 0.1f, {0, 0, 1, 1});
     runtime.end();
     // The pixel just above the window's center, as OpenGL's bottom-up row 120 was.
-    auto pixels = runtime.frame().pixel(160, 119);
+    auto pixels = runtime.reader().frame().pixel(160, 119);
     REQUIRE_MESSAGE((pixels[1] > 200 && pixels[0] < 20 && pixels[2] < 20), "Rendered center pixel missing");
     REQUIRE_MESSAGE(glGetError() == GL_NO_ERROR, "OpenGL reported an error");
     runtime.begin({0, 0, 0, 1});
     const Vec2 polygon[]{{-2, -2}, {2, -2}, {0, 2}};
-    runtime.polygon(polygon, {0, 1, 0});
+    runtime.renderer().polygon(polygon, {0, 1, 0});
     runtime.end();
-    pixels = runtime.frame().pixel(160, 119);
+    pixels = runtime.reader().frame().pixel(160, 119);
     REQUIRE_MESSAGE((pixels[1] > 200 && pixels[0] < 20), "Filled polygon missing from rendered batch");
     // An arrow scales with the world: at 5 and at 50 pixels per unit the same arrow, 20 and 2
     // units long for a reference as long, lies on the same 100 pixels from the window's
@@ -374,46 +374,55 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {reference, 0}, reference, {0, 1, 0}, velocity_arrow);
         runtime.end();
-        REQUIRE_MESSAGE(runtime.frame().pixel(210, 119)[1] > 200, "A velocity arrow's shaft is missing");
-        REQUIRE_MESSAGE(runtime.frame().pixel(210, 126)[1] < 50, "A velocity arrow's shaft is too wide");
-        REQUIRE_MESSAGE(runtime.frame().pixel(250, 116)[1] > 200, "A velocity arrow's head is not filled");
-        REQUIRE_MESSAGE(runtime.frame().pixel(240, 114)[1] < 50,
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(210, 119)[1] > 200,
+                        "A velocity arrow's shaft is missing");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(210, 126)[1] < 50,
+                        "A velocity arrow's shaft is too wide");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(250, 116)[1] > 200,
+                        "A velocity arrow's head is not filled");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(240, 114)[1] < 50,
                         "A velocity arrow's head is as long as a force's");
-        REQUIRE_MESSAGE(runtime.frame().pixel(270, 119)[1] < 50, "A velocity arrow reaches past its tip");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(270, 119)[1] < 50,
+                        "A velocity arrow reaches past its tip");
         // A force: a shaft 6 pixels wide and a filled head, 24 pixels long and 20 wide.
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {reference, 0}, reference, {0, 1, 0}, force_arrow);
         runtime.end();
-        REQUIRE_MESSAGE(runtime.frame().pixel(210, 119)[1] > 200, "A force arrow's shaft is missing");
-        REQUIRE_MESSAGE(runtime.frame().pixel(240, 114)[1] > 200, "A force arrow's head is not filled");
-        REQUIRE_MESSAGE(runtime.frame().pixel(270, 119)[1] < 50, "A force arrow reaches past its tip");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(210, 119)[1] > 200,
+                        "A force arrow's shaft is missing");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(240, 114)[1] > 200,
+                        "A force arrow's head is not filled");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(270, 119)[1] < 50,
+                        "A force arrow reaches past its tip");
         // A tenth of the value is a tenth of the arrow: nothing is stretched to a shortest length.
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {reference / 10, 0}, reference, {0, 1, 0}, force_arrow);
         runtime.end();
-        REQUIRE_MESSAGE(runtime.frame().pixel(164, 119)[1] > 100, "A short force arrow vanished");
-        REQUIRE_MESSAGE(runtime.frame().pixel(175, 119)[1] < 50, "A short force arrow was stretched");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(164, 119)[1] > 100, "A short force arrow vanished");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(175, 119)[1] < 50,
+                        "A short force arrow was stretched");
         // No value, no arrow.
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {}, reference, {0, 1, 0}, result_arrow);
         runtime.end();
-        REQUIRE_MESSAGE(runtime.frame().pixel(160, 119)[1] < 50, "A zero vector drew an arrow");
+        REQUIRE_MESSAGE(runtime.reader().frame().pixel(160, 119)[1] < 50, "A zero vector drew an arrow");
     }
     // Far zoomed out a shaft would be a fifth of a pixel wide: it is drawn one pixel wide.
     runtime.camera.pixels_per_unit = 1;
     runtime.begin({0, 0, 0, 1});
     draw_debug_arrow(runtime, {}, {100, 0}, 5, {0, 1, 0}, velocity_arrow);
     runtime.end();
-    REQUIRE_MESSAGE(runtime.frame().pixel(210, 119)[1] + runtime.frame().pixel(210, 120)[1] > 200,
-                    "A shaft thinner than a pixel vanished");
+    REQUIRE_MESSAGE(
+        runtime.reader().frame().pixel(210, 119)[1] + runtime.reader().frame().pixel(210, 120)[1] > 200,
+        "A shaft thinner than a pixel vanished");
     // Read a full circle back to verify both coverage and a fractional-alpha edge.
     runtime.camera.pixels_per_unit = 50;
     runtime.begin({0, 0, 0, 1});
-    runtime.circle({}, 1.73f, {0, 1, 0, 1});
+    runtime.renderer().circle({}, 1.73f, {0, 1, 0, 1});
     runtime.end();
     // Rows from the top; the circle is symmetric about the window's center, so the distances
     // below are the same as with OpenGL's bottom-up rows.
-    const auto &image = runtime.frame().rgba;
+    const auto &image = runtime.reader().frame().rgba;
     REQUIRE(image.size() == std::size_t(320 * 240 * 4));
     int softened = 0;
     for (int y = 30; y < 210; ++y)
@@ -443,7 +452,7 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         REQUIRE_MESSAGE((picked == runtime.camera.position + Vec2{1, 1}),
                         "Picking scale changed after resize");
         runtime.begin({0, 0, 0, 1});
-        runtime.box(runtime.camera.position, {2, 2}, 0, {0, 1, 0, 1});
+        runtime.renderer().box(runtime.camera.position, {2, 2}, 0, {0, 1, 0, 1});
         runtime.end();
         int width, height;
         SDL_GL_GetDrawableSize(window, &width, &height);
@@ -451,7 +460,7 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         glGetIntegerv(GL_VIEWPORT, viewport);
         REQUIRE_MESSAGE((viewport[2] == width && viewport[3] == height),
                         "OpenGL viewport did not follow drawable resize");
-        const auto &frame = runtime.frame();
+        const auto &frame = runtime.reader().frame();
         REQUIRE_MESSAGE((frame.width == width && frame.height == height),
                         "Read-back frame did not follow drawable resize");
         // The pixel just above and left of the center. SDL's offscreen driver keeps the
@@ -471,20 +480,21 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
 TEST_CASE("read-back frames hold the drawn pixels from the top left until switched off") {
     Runtime runtime("Kinetra read-back", 320, 240);
     REQUIRE(runtime.poll());
-    CHECK_THROWS_AS(runtime.frame(), std::logic_error);
+    CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error);
     runtime.begin({0, 0, 0, 1});
     runtime.end();
-    CHECK_THROWS_AS(runtime.frame(), std::logic_error); // Frames before read_back(true) are not kept.
-    runtime.read_back(true);
-    CHECK_THROWS_AS(runtime.frame(), std::logic_error); // Switched on, but no end() since.
+    CHECK_THROWS_AS(runtime.reader().frame(),
+                    std::logic_error); // Frames before read_back(true) are not kept.
+    runtime.reader().read_back(true);
+    CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error); // Switched on, but no end() since.
     // A red box in the top-left quarter and a translucent one in the bottom-right, on blue.
     const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(point); };
     const auto units = runtime.camera.pixels_per_unit;
     runtime.begin({0, 0, 1, 1});
-    runtime.box(world({40, 30}), Vec2{20, 20} / units, 0, {1, 0, 0, 1});
-    runtime.box(world({280, 210}), Vec2{20, 20} / units, 0, {0, 1, 0, 0.5f});
+    runtime.renderer().box(world({40, 30}), Vec2{20, 20} / units, 0, {1, 0, 0, 1});
+    runtime.renderer().box(world({280, 210}), Vec2{20, 20} / units, 0, {0, 1, 0, 0.5f});
     runtime.end();
-    const auto &frame = runtime.frame();
+    const auto &frame = runtime.reader().frame();
     int width, height;
     SDL_GL_GetDrawableSize(SDL_GL_GetCurrentWindow(), &width, &height);
     CHECK(frame.width == width);
@@ -509,13 +519,13 @@ TEST_CASE("read-back frames hold the drawn pixels from the top left until switch
     // The next read-back frame replaces the stored one in place.
     runtime.begin({0, 1, 0, 1});
     runtime.end();
-    CHECK(&runtime.frame() == &frame);
+    CHECK(&runtime.reader().frame() == &frame);
     CHECK((at({40, 30}) == Rgba{0, 255, 0, 255}));
-    runtime.read_back(true); // Already on: the frame stays.
-    CHECK_NOTHROW(runtime.frame());
+    runtime.reader().read_back(true); // Already on: the frame stays.
+    CHECK_NOTHROW(runtime.reader().frame());
     CHECK((at({40, 30}) == Rgba{0, 255, 0, 255}));
-    runtime.read_back(false);
-    CHECK_THROWS_AS(runtime.frame(), std::logic_error);
+    runtime.reader().read_back(false);
+    CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error);
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
@@ -586,7 +596,7 @@ TEST_CASE("read-back ignores the caller's read state and restores it") {
     // An odd width: at an alignment of 8, OpenGL would pad each 4 * 161-byte row to 648.
     Runtime runtime("Kinetra read-back pack state", 161, 121);
     REQUIRE(runtime.poll());
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     // State a caller may leave behind. Each piece alone would make glReadPixels overrun its
     // destination, shift the rows, or write into the pack buffer instead of the frame.
     GLuint pack_buffer{};
@@ -614,9 +624,9 @@ TEST_CASE("read-back ignores the caller's read state and restores it") {
     // A red box at the top-left corner, on blue: a shifted read would move it.
     const auto units = runtime.camera.pixels_per_unit;
     runtime.begin({0, 0, 1, 1});
-    runtime.box(runtime.camera.screen_to_world({10, 10}), Vec2{10, 10} / units, 0, {1, 0, 0, 1});
+    runtime.renderer().box(runtime.camera.screen_to_world({10, 10}), Vec2{10, 10} / units, 0, {1, 0, 0, 1});
     runtime.end();
-    const auto &frame = runtime.frame();
+    const auto &frame = runtime.reader().frame();
     REQUIRE(frame.rgba.size() == std::size_t(frame.width) * std::size_t(frame.height) * 4);
     const auto at = [&](Vec2 point) {
         return frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
@@ -655,14 +665,14 @@ TEST_CASE("read-back ignores the caller's read state and restores it") {
 
 TEST_CASE("presented frames are timed and the frame-time graph draws them") {
     Runtime runtime("Kinetra frame times", 320, 200);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     REQUIRE(runtime.poll());
     for (int frame = 0; frame < 3; ++frame) {
         runtime.begin({0, 0, 0, 1});
         runtime.end();
     }
-    REQUIRE_MESSAGE(runtime.frame_times().size() == 2, "The first frame has no predecessor to time");
-    CHECK(runtime.frame_times().worst() >= 0);
+    REQUIRE_MESSAGE(runtime.pacer().frame_times().size() == 2, "The first frame has no predecessor to time");
+    CHECK(runtime.pacer().frame_times().worst() >= 0);
     // A fixed history makes the bars predictable: every frame within one 60 Hz refresh.
     FrameTimes times;
     for (std::size_t i = 0; i < FrameTimes::capacity; ++i)
@@ -675,7 +685,7 @@ TEST_CASE("presented frames are timed and the frame-time graph draws them") {
     const int row = int(std::ceil(origin.y + FrameTimeGraph::height - 2)) - 1;
     int green = 0;
     for (int x = int(origin.x); x < int(origin.x) + 240; ++x) {
-        const auto pixel = runtime.frame().pixel(x, row);
+        const auto pixel = runtime.reader().frame().pixel(x, row);
         if (pixel[0] < 120 && pixel[1] > 180 && pixel[2] < 140)
             ++green;
     }
@@ -686,32 +696,34 @@ TEST_CASE("presented frames are timed and the frame-time graph draws them") {
 TEST_CASE("a fixed frame time replaces the measured one until it is cleared") {
     Runtime runtime("Kinetra fixed frame times", 160, 120);
     REQUIRE(runtime.poll());
-    CHECK_THROWS_AS(runtime.fix_frame_times(-0.001), std::invalid_argument);
-    CHECK_THROWS_AS(runtime.fix_frame_times(std::numeric_limits<double>::infinity()), std::invalid_argument);
-    CHECK_THROWS_AS(runtime.fix_frame_times(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    CHECK_THROWS_AS(runtime.pacer().fix_frame_times(-0.001), std::invalid_argument);
+    CHECK_THROWS_AS(runtime.pacer().fix_frame_times(std::numeric_limits<double>::infinity()),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(runtime.pacer().fix_frame_times(std::numeric_limits<double>::quiet_NaN()),
+                    std::invalid_argument);
     // Longer than any empty frame takes, so a measured frame cannot be mistaken for it.
     constexpr double fixed = 1;
-    runtime.fix_frame_times(fixed);
+    runtime.pacer().fix_frame_times(fixed);
     for (int frame = 0; frame < 4; ++frame) {
         runtime.begin({0, 0, 0, 1});
         runtime.end();
     }
-    REQUIRE_MESSAGE(runtime.frame_times().size() == 3, "The first frame has no predecessor to time");
-    for (std::size_t i = 0; i < runtime.frame_times().size(); ++i)
-        CHECK(runtime.frame_times()[i] == fixed);
-    runtime.fix_frame_times(std::nullopt);
+    REQUIRE_MESSAGE(runtime.pacer().frame_times().size() == 3, "The first frame has no predecessor to time");
+    for (std::size_t i = 0; i < runtime.pacer().frame_times().size(); ++i)
+        CHECK(runtime.pacer().frame_times()[i] == fixed);
+    runtime.pacer().fix_frame_times(std::nullopt);
     runtime.begin({0, 0, 0, 1});
     runtime.end();
-    REQUIRE(runtime.frame_times().size() == 4);
-    CHECK_MESSAGE(runtime.frame_times()[3] < fixed, "Cleared, the frame is measured again");
-    CHECK_MESSAGE(runtime.frame_times()[0] == fixed, "Entries recorded before stay");
+    REQUIRE(runtime.pacer().frame_times().size() == 4);
+    CHECK_MESSAGE(runtime.pacer().frame_times()[3] < fixed, "Cleared, the frame is measured again");
+    CHECK_MESSAGE(runtime.pacer().frame_times()[0] == fixed, "Entries recorded before stay");
 }
 
 namespace {
 /// Whether the frame the last end() read back shows `expected` at logical screen pixel
-/// `point` (Y down), within rounding. The case must have called read_back(true).
+/// `point` (Y down), within rounding. The case must have called reader().read_back(true).
 bool presented(const Runtime &runtime, Vec2 point, Color expected) {
-    const auto &frame = runtime.frame();
+    const auto &frame = runtime.reader().frame();
     const auto pixel = frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
                                    int(point.y * float(frame.height) / runtime.camera.viewport.y));
     const auto near = [](std::uint8_t channel, float value) {
@@ -727,14 +739,14 @@ TEST_CASE("RGBA images keep their row order and blend between ordinary shapes") 
     CHECK_THROWS_AS(RgbaImage(2, 3, pixels), std::invalid_argument);
     const auto image = std::make_shared<const RgbaImage>(2, 2, pixels);
     Runtime runtime("RGBA images", 320, 240);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     runtime.camera.position = {4, -9};
     const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(point); };
     const auto units = runtime.camera.pixels_per_unit;
     runtime.begin();
-    runtime.box(world({160, 120}), Vec2{100, 100} / units, 0, {0, 0, 1});
-    runtime.image(image, world({60, 20}), Vec2{200, 200} / units);
-    runtime.box(world({230, 50}), Vec2{10, 10} / units, 0, {1, 1, 1, 0.5f});
+    runtime.renderer().box(world({160, 120}), Vec2{100, 100} / units, 0, {0, 0, 1});
+    runtime.renderer().image(image, world({60, 20}), Vec2{200, 200} / units);
+    runtime.renderer().box(world({230, 50}), Vec2{10, 10} / units, 0, {1, 1, 1, 0.5f});
     runtime.end();
     CHECK(presented(runtime, {90, 50}, {1, 0, 0}));
     CHECK(presented(runtime, {90, 190}, {0, 1, 0}));
@@ -745,7 +757,7 @@ TEST_CASE("RGBA images keep their row order and blend between ordinary shapes") 
 
 TEST_CASE("a body draws its shape at its pose, and its heading over it") {
     Runtime runtime("Bodies", 320, 240);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     // The scene in world units at four pixels each, then translated and 250 times larger: the
     // same pixels either way.
     struct Frame {
@@ -817,20 +829,20 @@ TEST_CASE("a pending OpenGL error leaves the previous image usable") {
     const auto first = std::make_shared<const RgbaImage>(1, 1, red);
     const auto second = std::make_shared<const RgbaImage>(1, 1, green);
     Runtime runtime("Texture upload recovery", 320, 240);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     const auto corner = runtime.camera.screen_to_world({0, 0});
     const auto size = runtime.camera.viewport / runtime.camera.pixels_per_unit;
     runtime.begin();
-    runtime.image(first, corner, size);
+    runtime.renderer().image(first, corner, size);
     runtime.end();
     runtime.begin();
     glEnable(GL_TEXTURE_2D); // This fixed-function state is invalid in the core profile.
-    CHECK_THROWS_AS(runtime.image(second, corner, size), std::runtime_error);
-    runtime.image(first, corner, size);
+    CHECK_THROWS_AS(runtime.renderer().image(second, corner, size), std::runtime_error);
+    runtime.renderer().image(first, corner, size);
     runtime.end();
     CHECK(presented(runtime, {160, 120}, {1, 0, 0}));
     runtime.begin();
-    runtime.image(second, corner, size);
+    runtime.renderer().image(second, corner, size);
     runtime.end();
     CHECK(presented(runtime, {160, 120}, {0, 1, 0}));
 }
@@ -840,7 +852,7 @@ TEST_CASE("the drawn preview and its description follow the highlighted applicat
     LaunchMenu menu({{"FIRST", "FIRST", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)},
                      {"SECOND", "I AM NEXT", {}, 0, std::make_shared<const RgbaImage>(1, 1, green)}});
     Runtime runtime("Launcher previews", 1280, 800);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     const auto layout = menu.layout(runtime.camera.viewport);
     REQUIRE(layout.preview_origin);
     const auto image_center = *layout.preview_origin + Vec2{135, 80} * layout.scale;
@@ -867,7 +879,7 @@ TEST_CASE("the drawn preview and its description follow the highlighted applicat
 TEST_CASE("the drawn configuration page shows LAUNCHER beside EXIT") {
     LaunchMenu menu({{"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
     Runtime runtime("Launcher footer", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     const auto lit_in_column_zero = [&](std::string_view label, FooterButton button) {
         // The middle of the first column of the label's first letter (L and E fill it), at the
         // drawn position: centered on the button, four pixels above its center.
@@ -890,7 +902,7 @@ TEST_CASE("the drawn configuration page shows LAUNCHER beside EXIT") {
 TEST_CASE("the error panel draws its title bar, red lines in order and a lit close button") {
     LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
     Runtime runtime("Error panel", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
     // Two lines at 640 pixels (67 columns): sixty E, then 1 and nine E. E lights its top-left
     // font pixel and 1 only its third column, so swapped lines would show.
@@ -929,7 +941,7 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
 
 TEST_CASE("a HUD error puts its first line on the higher HUD line") {
     Runtime runtime("HUD error", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
     // Two lines at 640 pixels (68 columns): one starting with E, which lights its top-left font
     // pixel, then one starting with 1, which lights only its third column.
@@ -952,7 +964,7 @@ TEST_CASE("a HUD error puts its first line on the higher HUD line") {
 
 TEST_CASE("debug labels stack above their points, each over a box with a leader under it") {
     Runtime runtime("Debug labels", 320, 240);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     runtime.camera.position = {0, 0};
     runtime.camera.pixels_per_unit = 2;
     // The point maps to the whole screen pixel (180, 140); a leader two pixels wide covers the
@@ -1000,7 +1012,7 @@ TEST_CASE("debug labels stack above their points, each over a box with a leader 
 
 TEST_CASE("the inspector scrolls wrapped values while its close button stays in place") {
     Runtime runtime("Kinetra inspector", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     InspectorView view;
     const Aabb area{{340, 8}, {632, 65}};
     const InspectorSnapshot snapshot{
@@ -1054,7 +1066,7 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
 
 TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a click on it") {
     Runtime runtime("Kinetra inspector lock", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     InspectorView view;
     const Aabb area{{240, 8}, {632, 200}};
     InspectorSnapshot snapshot{"AGENT 4", {{"STATE", {{"SPEED", "1.5 U/S"}}}}};
@@ -1097,7 +1109,7 @@ TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a cl
 
 TEST_CASE("the debug menu and inspector stay interactive with the graph below the inspector") {
     Runtime runtime("Kinetra inspector and frame times", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     DebugMenu menu;
     menu.visible = true;
     menu.screen_origin = SettingsOverlay::debug_menu_origin;
@@ -1135,7 +1147,7 @@ TEST_CASE("the debug menu and inspector stay interactive with the graph below th
 
 TEST_CASE("the debug menu draws its panel, section band, marks and swatch") {
     Runtime runtime("Kinetra debug menu", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     REQUIRE(runtime.poll());
     bool flag = true;
     float speed = 2;
@@ -1182,7 +1194,7 @@ TEST_CASE("the debug menu draws its panel, section band, marks and swatch") {
 
 TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     Runtime runtime("Kinetra settings", 640, 480);
-    runtime.read_back(true);
+    runtime.reader().read_back(true);
     REQUIRE(runtime.poll());
     bool statistics = true, debug = true;
     SettingsOverlay overlay({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
@@ -1228,13 +1240,13 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
 TEST_CASE("without vsync the frame limiter spaces frames by the display's refresh interval") {
     Runtime runtime("Kinetra pacing", 320, 200);
     REQUIRE(runtime.poll());
-    CHECK(runtime.frame_interval() > 0);
-    if (runtime.pacing() == FramePacing::vsync) {
-        runtime.limit_frames(false);
-        CHECK_MESSAGE(runtime.pacing() == FramePacing::vsync, "the limiter has no say under VSync");
+    CHECK(runtime.pacer().frame_interval() > 0);
+    if (runtime.pacer().pacing() == FramePacing::vsync) {
+        runtime.pacer().limit_frames(false);
+        CHECK_MESSAGE(runtime.pacer().pacing() == FramePacing::vsync, "the limiter has no say under VSync");
         return;
     }
-    CHECK_MESSAGE(runtime.pacing() == FramePacing::limited, "the limiter is on by default");
+    CHECK_MESSAGE(runtime.pacer().pacing() == FramePacing::limited, "the limiter is on by default");
     constexpr int frames = 24;
     for (int frame = 0; frame < frames; ++frame) {
         runtime.begin({0, 0, 0, 1});
@@ -1242,14 +1254,14 @@ TEST_CASE("without vsync the frame limiter spaces frames by the display's refres
     }
     // The first timed frame may start the limiter's series; every later one waits for its
     // deadline, so the frames cannot average less than one interval.
-    CHECK(runtime.frame_times().size() == frames - 1);
-    CHECK(runtime.frame_times().average() >= runtime.frame_interval() * 0.9);
-    runtime.limit_frames(false);
-    CHECK(runtime.pacing() == FramePacing::uncapped);
-    runtime.limit_frames(true);
-    CHECK(runtime.pacing() == FramePacing::limited);
+    CHECK(runtime.pacer().frame_times().size() == frames - 1);
+    CHECK(runtime.pacer().frame_times().average() >= runtime.pacer().frame_interval() * 0.9);
+    runtime.pacer().limit_frames(false);
+    CHECK(runtime.pacer().pacing() == FramePacing::uncapped);
+    runtime.pacer().limit_frames(true);
+    CHECK(runtime.pacer().pacing() == FramePacing::limited);
     runtime.begin({0, 0, 0, 1});
-    draw_frame_times(runtime, runtime.frame_times());
+    draw_frame_times(runtime, runtime.pacer().frame_times());
     runtime.end();
     CHECK(glGetError() == GL_NO_ERROR);
 }
@@ -1258,34 +1270,34 @@ TEST_CASE("the FPS setting starts from the runtime's pacing and passes a change 
     Runtime runtime("Kinetra frame rate", 320, 200);
     REQUIRE(runtime.poll());
     FrameRateSetting setting;
-    setting.apply(runtime);
-    const bool had_vsync = runtime.pacing() == FramePacing::vsync;
+    setting.apply(runtime.pacer());
+    const bool had_vsync = runtime.pacer().pacing() == FramePacing::vsync;
     CHECK(setting.mode() == (had_vsync ? FrameRateMode::vsync : FrameRateMode::limit));
-    CHECK(setting.interval() == doctest::Approx(runtime.frame_interval()));
+    CHECK(setting.interval() == doctest::Approx(runtime.pacer().frame_interval()));
     setting.entry().set(250);
-    setting.apply(runtime);
-    if (runtime.pacing() == FramePacing::vsync) {
+    setting.apply(runtime.pacer());
+    if (runtime.pacer().pacing() == FramePacing::vsync) {
         CHECK_MESSAGE(setting.mode() == FrameRateMode::vsync,
                       "a platform that keeps VSync keeps the row on it");
     } else {
-        CHECK(runtime.pacing() == FramePacing::limited);
-        CHECK(runtime.frame_interval() == doctest::Approx(1.0 / 250));
+        CHECK(runtime.pacer().pacing() == FramePacing::limited);
+        CHECK(runtime.pacer().frame_interval() == doctest::Approx(1.0 / 250));
         CHECK(setting.interval() == doctest::Approx(1.0 / 250));
     }
     auto row = setting.entry();
     row.action();
-    setting.apply(runtime);
+    setting.apply(runtime.pacer());
     if (setting.mode() == FrameRateMode::uncapped) {
-        CHECK(runtime.pacing() == FramePacing::uncapped);
+        CHECK(runtime.pacer().pacing() == FramePacing::uncapped);
         CHECK(setting.interval() == doctest::Approx(1 / FrameRateSetting::uncapped_rate));
     }
     row.action();
-    setting.apply(runtime);
-    CHECK_MESSAGE(runtime.pacing() == (had_vsync ? FramePacing::vsync : FramePacing::limited),
+    setting.apply(runtime.pacer());
+    CHECK_MESSAGE(runtime.pacer().pacing() == (had_vsync ? FramePacing::vsync : FramePacing::limited),
                   "VSync comes back where the platform has it, otherwise the limiter");
-    CHECK_THROWS_AS(runtime.frame_limit(0), std::invalid_argument);
-    CHECK_THROWS_AS(runtime.frame_limit(1001), std::invalid_argument);
-    CHECK(runtime.refresh_interval() > 0);
+    CHECK_THROWS_AS(runtime.pacer().frame_limit(0), std::invalid_argument);
+    CHECK_THROWS_AS(runtime.pacer().frame_limit(1001), std::invalid_argument);
+    CHECK(runtime.pacer().refresh_interval() > 0);
 }
 
 TEST_CASE("a runtime reopens after destruction") {
