@@ -1,3 +1,4 @@
+#include <kinetra/experiment/statistics.h>
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/box_route.h>
 #include <kinetra/simulation/broad_phase.h>
@@ -418,6 +419,14 @@ int main() {
     world.step(1.f / 120);
     if (world.body(handle).position.y >= 0)
         return 49;
+    // A candidate ahead of its baseline on every pair gets an interval above zero.
+    const std::vector<double> baseline_runs{10, 12, 11, 13, 9, 10, 12, 11, 14, 10};
+    const std::vector<double> candidate_runs{11, 13, 13, 14, 10, 12, 13, 12, 15, 12};
+    const auto bootstrap =
+        kinetra::stratified_bootstrap(kinetra::differences(baseline_runs, candidate_runs), {});
+    const auto interval = kinetra::percentile_interval(bootstrap);
+    if (!interval || interval->low <= 0 || kinetra::equivalent(*interval, 0.5))
+        return 57;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;

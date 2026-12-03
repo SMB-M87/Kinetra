@@ -46,6 +46,17 @@ target_include_directories(kinetra_simulation PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_target_properties(kinetra_simulation PROPERTIES CXX_EXTENSIONS OFF)
 
+# Headless statistics for experiments over seeded runs; it uses only the header-only
+# random draws of the simulation layer, so it links nothing.
+add_library(kinetra_experiment
+    src/experiment/statistics.cpp
+)
+add_library(Kinetra::Experiment ALIAS kinetra_experiment)
+target_compile_features(kinetra_experiment PUBLIC cxx_std_20)
+target_include_directories(kinetra_experiment PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+set_target_properties(kinetra_experiment PROPERTIES CXX_EXTENSIONS OFF)
+
 if(KINETRA_BUILD_RUNTIME)
     # 2.0.18 added SDL_MouseWheelEvent::preciseY, which Runtime::poll reads.
     find_package(SDL2 2.0.18 REQUIRED)
@@ -145,6 +156,8 @@ if(BUILD_TESTING)
         SOURCES tests/world_handles_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_world_sleep_tests PREFIX kinetra_world_sleep
         SOURCES tests/world_sleep_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_statistics_tests PREFIX kinetra_statistics
+        SOURCES tests/statistics_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()

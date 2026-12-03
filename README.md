@@ -27,7 +27,7 @@ Directory guides: [docs](docs/README.md), [media](docs/media/README.md), [tests]
 
 - Headless geometry, collisions, physics, spatial queries, navigation and steering.
 - Optional window, input, camera, colored primitives, RGBA image drawing, bitmap text and direct sessions.
-- Public C++ headers under `include/kinetra/`, grouped by layer in `simulation/`, `view/` and `runtime/`; CMake targets `Kinetra::Simulation`, optional `Kinetra::Runtime` and `Kinetra::Launcher`.
+- Public C++ headers under `include/kinetra/`, grouped by layer in `simulation/`, `experiment/`, `view/` and `runtime/`; CMake targets `Kinetra::Simulation`, `Kinetra::Experiment`, optional `Kinetra::Runtime` and `Kinetra::Launcher`.
 - Optional reusable launcher menu and session host in `<kinetra/runtime/launcher.h>`; application registration and gameplay remain in Lab.
 
 ## Shared UI
@@ -47,12 +47,13 @@ Every Kinetra-Lab application runs in the same shell: the launcher menu and sess
 | Module | CMake target | Public headers in `include/kinetra/<layer>/` | Guide |
 | --- | --- | --- | --- |
 | Simulation: geometry, physics, spatial queries, navigation, steering, avoidance, passing, stall detection, waiting by displacement, right of way and making way, traffic admission, the fixed clock | `Kinetra::Simulation` | `simulation/`: `math.h`, `physics.h`, `spatial_grid.h`, `collision_grid.h`, `navigation.h`, `weighted_grid.h`, `occupancy_raster.h`, `steering.h`, `avoidance.h`, `passing.h`, `passing_coordinator.h`, `stall_detector.h`, `right_of_way.h`, `traffic.h`, `clock.h` | [Simulation](src/simulation/README.md) |
+| Experiment: paired statistics over seeded runs (bootstrap intervals, effect sizes, equivalence, Holm) | `Kinetra::Experiment` | `experiment/`: `statistics.h` | [Experiment](src/experiment/README.md) |
 | View: camera, input, debug-menu rows and frame statistics, usable headless | header-only, with `Kinetra::Simulation` | `view/`: `camera.h`, `input.h`, `debug_menu.h`, `inspector.h`, `timing.h` | [Runtime and launcher](src/runtime/README.md) |
 | Runtime: window, drawing, sessions, overlays | `Kinetra::Runtime` (optional) | `runtime/`: `engine.h` with `renderer.h`, `frame_pacer.h` and `frame_reader.h`, `session.h`, `settings_view.h`, `inspector_view.h`, `error_view.h`, and header-only `bitmap_text.h`, `hud_text.h`, `overlay_style.h`, `debug_menu.h`, `debug_shapes.h`, `frame_time_graph.h`, `help_view.h` | [Runtime and launcher](src/runtime/README.md) |
 | Launcher: menu, session host and loop | `Kinetra::Launcher` (optional) | `runtime/launcher.h` | [Runtime and launcher](src/runtime/README.md) |
 | Tests and the external consumer | | | [Core tests](tests/README.md) |
 
-Include headers with their layer, as `<kinetra/simulation/physics.h>`; a headless consumer includes `simulation/` and `view/` only. The rule for both repositories is in [conventions](docs/conventions.md#directory-layout). `include/glad/` and `include/KHR/` hold the generated OpenGL loader; they are private to the runtime. The vendored test framework is described in [third_party/doctest](third_party/doctest/README.md).
+Include headers with their layer, as `<kinetra/simulation/physics.h>`; a headless consumer includes `simulation/`, `experiment/` and `view/` only. The rule for both repositories is in [conventions](docs/conventions.md#directory-layout). `include/glad/` and `include/KHR/` hold the generated OpenGL loader; they are private to the runtime. The vendored test framework is described in [third_party/doctest](third_party/doctest/README.md).
 
 ## Quick start
 

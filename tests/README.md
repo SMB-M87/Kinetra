@@ -47,6 +47,8 @@ Two habits run through the suites, so a row does not repeat them. A mechanism mo
 | [right_of_way_tests.cpp](right_of_way_tests.cpp) | `kinetra_right_of_way` | Grant and window, pushers and head-on pairs, early ends, the shared tests with the stall detector, the clearing direction |
 | [make_way_tests.cpp](make_way_tests.cpp) | `kinetra_make_way` | The beneficiary's route first, the nearest checked refuge and return, search limits, timeouts, cancellation, obstruction |
 | [traffic_tests.cpp](traffic_tests.cpp) | `kinetra_traffic` | FIFO order, eligibility, grants never revoked, occupied zones, invalid snapshots |
+| **Experiments** | | |
+| [statistics_tests.cpp](statistics_tests.cpp) | `kinetra_statistics` | Descriptions, paired summaries, `d_z`, the rule of three, the stratified bootstrap and its interval and p-value against [statistics_reference.py](statistics_reference.py), the same interval per seed, zero spread, one pair, too few pairs, empty input, equivalence, Holm |
 | **Tick parts** | | |
 | [pipeline_tests.cpp](pipeline_tests.cpp) | `kinetra_pipeline` | Order, state between ticks, switches, the hook, a throwing system, `Every` and its phase, `SystemTimes` on a hand-stepped clock |
 | [diagnostic_record_tests.cpp](diagnostic_record_tests.cpp) | `kinetra_diagnostic_record` | Choices, fills, current state, handles and index keys; `RefillDiagnostics` through nine choices while paused, bit for bit against a tick that recorded everything |
@@ -82,7 +84,7 @@ The root [CMakeLists.txt](../CMakeLists.txt) registers the suites when `BUILD_TE
 
 ## External consumer
 
-[consumer/](consumer/) is a standalone CMake project that adds Kinetra from `KINETRA_SOURCE` with `add_subdirectory`, turns Kinetra's own tests off, and links only the public targets: `Kinetra::Simulation`, and with `CONSUMER_GRAPHICS=ON` also `Kinetra::Runtime` and `Kinetra::Launcher`. It proves that an application outside the repository can build against `include/kinetra/` and the `Kinetra::` targets. [main.cpp](consumer/main.cpp) exercises most public mechanisms, from geometry to a layer set's menu rows; it never opens a window, so it does not replace the graphics suite.
+[consumer/](consumer/) is a standalone CMake project that adds Kinetra from `KINETRA_SOURCE` with `add_subdirectory`, turns Kinetra's own tests off, and links only the public targets: `Kinetra::Simulation` and `Kinetra::Experiment`, and with `CONSUMER_GRAPHICS=ON` also `Kinetra::Runtime` and `Kinetra::Launcher`. It proves that an application outside the repository can build against `include/kinetra/` and the `Kinetra::` targets. [main.cpp](consumer/main.cpp) exercises most public mechanisms, from geometry to a layer set's menu rows; it never opens a window, so it does not replace the graphics suite.
 
 CI runs it on every pull request that changes more than documentation. Run it yourself when you change a public header, a target or a link dependency ([external consumers](../docs/development.md#external-consumers)).
 
