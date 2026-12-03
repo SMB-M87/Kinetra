@@ -628,6 +628,8 @@ TEST_CASE("priority steering scales its pushes by the push acceleration") {
     CHECK(overlap_recovery(ValidBody{mover}, valid_over, 0.25f) == collision * 0.25f);
     CHECK(overlap_recovery(ValidBody{mover}, valid_over) == collision);
     CHECK_THROWS_AS(overlap_recovery(ValidBody{mover}, valid_over, 0), std::invalid_argument);
+    CHECK_THROWS_AS(overlap_recovery(ValidBody{mover}, valid_over, 1, 0), std::invalid_argument);
+    CHECK_THROWS_AS(overlap_recovery(ValidBody{mover}, valid_over, 1, 10, -1), std::invalid_argument);
     settings.push_acceleration = 0;
     CHECK_THROWS_AS(priority_steer(mover, {100, 0}, over, {}, settings), std::invalid_argument);
 }

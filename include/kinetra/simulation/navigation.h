@@ -77,9 +77,11 @@ class Navigation {
 /// are passed without arrival braking; the final endpoint still uses normal arrival.
 ///
 /// Erases leading waypoints of `route` once the next one is visible from `position`, then
-/// returns the point to steer toward: up to two world units past a near corner, or the
-/// last waypoint. Returns `position` for an empty route.
+/// returns the point to steer toward: a visible point up to `lookahead` world units along the
+/// route via a near corner, counted from `position`, or the last waypoint. Returns `position`
+/// for an empty route. The default of 2 world units is the lookahead of the callers before it
+/// was a parameter. Throws std::invalid_argument for a nonfinite or negative lookahead.
 kinetra::Vec2 route_target(kinetra::Vec2 position, std::vector<kinetra::Vec2> &route,
-                           const Navigation &navigation);
+                           const Navigation &navigation, float lookahead = 2);
 
 } // namespace kinetra

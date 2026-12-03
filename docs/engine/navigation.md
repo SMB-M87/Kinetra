@@ -88,7 +88,7 @@ stateDiagram-v2
 | `rebuild(bounds, obstacles)` | Validates the bounds and every body first, then caches grid occupancy, swept neighbor links and connected-region labels; a rejected rebuild keeps the previous snapshot |
 | `path(start, goal)` | Returns waypoints excluding start; empty means failure; free endpoints retain exact coordinates |
 | `clear(a,b)` | Swept-circle clearance against stored geometry; does not enforce navigation bounds |
-| `route_target(position, route, navigation)` | Consumes visible intermediate waypoints and supplies corner lookahead |
+| `route_target(position, route, navigation, lookahead)` | Consumes visible intermediate waypoints and supplies a target up to `lookahead` world units (2 by default) past a near corner |
 | [steer](../../include/kinetra/simulation/steering.h) | Bounded acceleration with arrival, optional separation and predictive local avoidance |
 | [reciprocal_steer](../../include/kinetra/simulation/steering.h) | `steer`'s arrival as the preferred velocity of `avoid_collisions`; the same bits as the two called in turn |
 
