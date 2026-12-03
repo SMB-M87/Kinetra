@@ -596,6 +596,26 @@ Body box_body(Aabb area) {
     return box;
 }
 
+Body box_body(Vec2 position, Vec2 half_extents, Motion motion) {
+    Body box;
+    box.shape = Shape::box;
+    box.motion = motion;
+    box.position = position;
+    box.half_extents = half_extents;
+    validate(box);
+    return box;
+}
+
+Body circle_body(Vec2 position, float radius, Motion motion) {
+    Body circle;
+    circle.shape = Shape::circle;
+    circle.motion = motion;
+    circle.position = position;
+    circle.radius = radius;
+    validate(circle);
+    return circle;
+}
+
 Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush) {
     if (!all_finite(std::array{offset.x, offset.y, move.x, move.y, extent.x, extent.y, gap, flush}) ||
         extent.x < 0 || extent.y < 0 || gap < 0 || flush < 0)
