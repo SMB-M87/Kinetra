@@ -21,13 +21,14 @@ bool known_configuration(const LaunchChoice &choice, std::size_t configuration) 
 void draw_preview(Runtime &runtime, const LaunchChoice &choice, Vec2 origin, float scale) {
     const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(origin + point * scale); };
     const float units = scale / runtime.camera.pixels_per_unit;
-    runtime.box(world(preview_size / 2), preview_size * (units / 2), 0, {0.06f, 0.1f, 0.16f});
+    runtime.renderer().box(world(preview_size / 2), preview_size * (units / 2), 0, {0.06f, 0.1f, 0.16f});
     Vec2 description_origin = preview_inset;
     if (choice.preview) {
         const Vec2 pixels{static_cast<float>(choice.preview->width()),
                           static_cast<float>(choice.preview->height())};
         const Vec2 size = pixels * std::min(image_slot.x / pixels.x, image_slot.y / pixels.y);
-        runtime.image(choice.preview, world(preview_inset + (image_slot - size) / 2), size * units);
+        runtime.renderer().image(choice.preview, world(preview_inset + (image_slot - size) / 2),
+                                 size * units);
         description_origin.y += image_slot.y + preview_inset.y;
     }
     // The bitmap font advances six units per character. Keep the panel size fixed as
@@ -245,9 +246,10 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
                   {0.8f, 0.85f, 1});
     const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
     for (std::size_t i = 0; i < layout.visible_rows && first + i < row_count(); ++i) {
-        runtime.box(runtime.camera.screen_to_world(layout.row_center(i)),
-                    Vec2{140, 16} * (layout.scale / runtime.camera.pixels_per_unit), 0,
-                    first + i == selected() ? Color{0.15f, 0.3f, 0.4f} : Color{0.06f, 0.1f, 0.16f});
+        runtime.renderer().box(runtime.camera.screen_to_world(layout.row_center(i)),
+                               Vec2{140, 16} * (layout.scale / runtime.camera.pixels_per_unit), 0,
+                               first + i == selected() ? Color{0.15f, 0.3f, 0.4f}
+                                                       : Color{0.06f, 0.1f, 0.16f});
         draw_text(runtime, row_name(first + i), layout.row_center(i) - Vec2{130, 4} * layout.scale,
                   layout.scale, {0.95f, 0.95f, 1});
     }

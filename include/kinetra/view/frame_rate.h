@@ -1,7 +1,7 @@
 #pragma once
 // The FPS row of a debug menu and the frame pacing it asks of the Runtime. Headless: an
 // application's logic layer owns the setting and builds its row with the other rows; the
-// presentation hands it the Runtime once per frame.
+// presentation hands it the Runtime's pacer once per frame.
 
 #include <kinetra/view/debug_menu.h>
 
@@ -14,7 +14,7 @@ namespace kinetra {
 
 /// How a FrameRateSetting asks the Runtime to space frames.
 enum class FrameRateMode {
-    /// Presenting waits for the display (Runtime::vsync).
+    /// Presenting waits for the display (FramePacer::vsync).
     vsync,
     /// The frame limiter aims for FrameRateSetting::limit() frames per second.
     limit,
@@ -22,7 +22,8 @@ enum class FrameRateMode {
     uncapped,
 };
 
-/// A session's FPS setting: one debug-menu row, and the Runtime calls that carry it out.
+/// A session's FPS setting: one debug-menu row, and the calls of the Runtime's FramePacer that
+/// carry it out.
 ///
 /// The rows of a debug menu are built and run in a session's advance(), often by headless
 /// logic, where the Runtime is out of reach, so the row only changes this object; apply(),
@@ -32,7 +33,7 @@ enum class FrameRateMode {
 /// copyable, because the row refers to it.
 class FrameRateSetting {
   public:
-    /// Lowest and highest frame limit, as Runtime::frame_limit accepts them.
+    /// Lowest and highest frame limit, as FramePacer::frame_limit accepts them.
     static constexpr std::uint64_t slowest = 1, fastest = 1000;
     /// Frames per second a tick budget assumes when frames are uncapped: a frame that takes
     /// longer than this to simulate would make the window feel slow.
@@ -75,30 +76,31 @@ class FrameRateSetting {
     /// Frames per second of the limit, also while another mode is chosen.
     std::uint64_t limit() const { return limit_; }
 
-    /// Call once per drawn frame with the kinetra::Runtime, before drawing. The first call
-    /// reads the runtime's pacing; later calls pass a changed mode or limit on. Where the
-    /// platform refuses VSync, or refuses to stop it, the setting follows what the runtime
-    /// does. A template only so that this header needs no window: `Runtime` is
-    /// kinetra::Runtime, or a stand-in with its pacing calls in a test.
-    template <class Runtime> void apply(Runtime &runtime) {
-        using Pacing = decltype(runtime.pacing());
+    /// Call once per drawn frame with the Runtime's pacer (Runtime::pacer()), before drawing.
+    /// The first call reads the pacer's pacing; later calls pass a changed mode or limit on.
+    /// Where the platform refuses VSync, or refuses to stop it, the setting follows what the
+    /// pacer does. A template only so that this header needs no window: `Pacer` is
+    /// kinetra::FramePacer, or a stand-in with its calls in a test. The Runtime itself still
+    /// has the same calls, until Kinetra-Lab passes the pacer (SMB-M87/Kinetra#121).
+    template <class Pacer> void apply(Pacer &pacer) {
+        using Pacing = decltype(pacer.pacing());
         if (!synchronized_) {
             synchronized_ = true;
-            const auto pacing = runtime.pacing();
+            const auto pacing = pacer.pacing();
             mode_ = pacing == Pacing::vsync     ? FrameRateMode::vsync
                     : pacing == Pacing::limited ? FrameRateMode::limit
                                                 : FrameRateMode::uncapped;
             limit_ = std::clamp<std::uint64_t>(
-                static_cast<std::uint64_t>(std::lround(1 / runtime.frame_interval())), slowest, fastest);
+                static_cast<std::uint64_t>(std::lround(1 / pacer.frame_interval())), slowest, fastest);
         } else if (mode_ != applied_mode_ || limit_ != applied_limit_) {
-            runtime.frame_limit(static_cast<double>(limit_));
-            runtime.limit_frames(mode_ != FrameRateMode::uncapped);
-            if (runtime.vsync(mode_ == FrameRateMode::vsync) != (mode_ == FrameRateMode::vsync))
-                mode_ = runtime.pacing() == Pacing::vsync ? FrameRateMode::vsync : FrameRateMode::limit;
+            pacer.frame_limit(static_cast<double>(limit_));
+            pacer.limit_frames(mode_ != FrameRateMode::uncapped);
+            if (pacer.vsync(mode_ == FrameRateMode::vsync) != (mode_ == FrameRateMode::vsync))
+                mode_ = pacer.pacing() == Pacing::vsync ? FrameRateMode::vsync : FrameRateMode::limit;
         }
         applied_mode_ = mode_;
         applied_limit_ = limit_;
-        interval_ = mode_ == FrameRateMode::uncapped ? 1 / uncapped_rate : runtime.frame_interval();
+        interval_ = mode_ == FrameRateMode::uncapped ? 1 / uncapped_rate : pacer.frame_interval();
     }
     /// Seconds between frames at the last apply(): the time a frame may spend, and so the
     /// share of it a tick budget can use. 1/uncapped_rate before the first apply() and while

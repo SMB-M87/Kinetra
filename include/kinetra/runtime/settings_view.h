@@ -1,6 +1,6 @@
 #pragma once
 
-#include <kinetra/runtime/debug_view.h>
+#include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/view/camera.h>
 

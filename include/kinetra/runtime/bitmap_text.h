@@ -99,8 +99,8 @@ inline void draw_glyph(Runtime &runtime, const Glyph &rows, Vec2 origin, float s
             if (rows[static_cast<std::size_t>(y)] & (1 << (4 - x))) {
                 const Vec2 center = origin + Vec2{(static_cast<float>(x) + 0.5f) * scale,
                                                   (static_cast<float>(y) + 0.5f) * scale};
-                runtime.box(runtime.camera.screen_to_world(center),
-                            Vec2{scale / 2, scale / 2} / runtime.camera.pixels_per_unit, 0, color);
+                runtime.renderer().box(runtime.camera.screen_to_world(center),
+                                       Vec2{scale / 2, scale / 2} / runtime.camera.pixels_per_unit, 0, color);
             }
 }
 

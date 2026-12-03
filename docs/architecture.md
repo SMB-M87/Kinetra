@@ -41,18 +41,27 @@ flowchart TD
     Parts --> Platform[SDL2 / OpenGL 3.3 / GLAD, private]
 ```
 
-Arrows denote consumption; the header-only UI calls Runtime drawing methods rather than adding a linked module, while `SettingsOverlay` is compiled into Runtime. `FixedClock` (`simulation/clock.h`), `Pipeline` (`simulation/pipeline.h`), `DiagnosticRecord` (`simulation/diagnostic_record.h`), `StateMachine` (`simulation/state_machine.h`), `EventLog` (`simulation/events.h`), `RouteFollower` (`simulation/route_follower.h`), `ChunkCache` (`simulation/chunk_cache.h`) and `Camera2D`, `RateCounter`, `FrameTimes`, `FrameLimiter`, `LayerSet` and `SyntheticInput` (`view/`) are header-only utilities that need no runtime. Runtime does not link Simulation, and engine source never includes application headers: the one runtime header that calls into Simulation, `body_view.h`, is header-only, and a caller of its `draw_heading` links both. [CMake](../CMakeLists.txt) is authoritative for target composition.
+Arrows denote consumption; the header-only UI calls the Runtime's drawing part rather than adding a linked module, while `SettingsOverlay` is compiled into Runtime. `FixedClock` (`simulation/clock.h`), `Pipeline` (`simulation/pipeline.h`), `DiagnosticRecord` (`simulation/diagnostic_record.h`), `StateMachine` (`simulation/state_machine.h`), `EventLog` (`simulation/events.h`), `RouteFollower` (`simulation/route_follower.h`), `ChunkCache` (`simulation/chunk_cache.h`) and `Camera2D`, `RateCounter`, `FrameTimes`, `FrameLimiter`, `LayerSet` and `SyntheticInput` (`view/`) are header-only utilities that need no runtime. Runtime does not link Simulation, and engine source never includes application headers: the one runtime header that calls into Simulation, `body_view.h`, is header-only, and a caller of its `draw_heading` links both. [CMake](../CMakeLists.txt) is authoritative for target composition.
 
 ## Object ownership
 
 ```mermaid
 classDiagram
+    class DetailReader["detail::FrameReader"]
+    class DetailPacer["detail::FramePacer"]
     Runtime "1" *-- "1" Impl : unique_ptr
     Runtime "1" *-- "1" Camera2D : value
+    Runtime "1" *-- "1" Renderer : value, renderer()
+    Runtime "1" *-- "1" FramePacer : value, pacer()
+    Runtime "1" *-- "1" FrameReader : value, reader()
+    Renderer ..> BatchRenderer : reference
+    FramePacer ..> DetailPacer : reference
+    FramePacer ..> Window : reference, VSync
+    FrameReader ..> DetailReader : reference
     Impl "1" *-- "1" Window : value, first member
     Impl "1" *-- "1" BatchRenderer : value
-    Impl "1" *-- "1" FrameReader : value
-    Impl "1" *-- "1" FramePacer : value
+    Impl "1" *-- "1" DetailReader : value
+    Impl "1" *-- "1" DetailPacer : value
     Window "1" *-- "1" SDL_Window : destroy on cleanup
     Window : owns SDL_GLContext
     BatchRenderer : owns shaders, vertex buffer, texture
@@ -62,7 +71,7 @@ classDiagram
     DebugOption ..> ApplicationState : borrowed pointer / callback
 ```
 
-`Impl` is the private `Runtime::Impl`, which keeps SDL and OpenGL types out of the public header; it holds the runtime's four internal parts (`kinetra::detail`, [module guide](../src/runtime/README.md#how-it-works)), the window first, so the OpenGL context outlives the renderer's objects. The caller owns Runtime and the concrete Session and keeps both alive throughout `run_session`. World owns body values; Navigation copies obstacle geometry. Overlay callbacks and pointers borrow application state. Only Session uses inheritance here; body shape and motion are enums.
+`Impl` is the private `Runtime::Impl`, which keeps SDL and OpenGL types out of the public header; it holds the runtime's four internal parts (`kinetra::detail`, [module guide](../src/runtime/README.md#how-it-works)), the window first, so the OpenGL context outlives the renderer's objects. `Renderer`, `FramePacer` and `FrameReader` are the runtime's public parts, which an application reaches through `renderer()`, `pacer()` and `reader()`; they refer to the internal parts and live exactly as long as the Runtime, which can be neither copied nor moved. The caller owns Runtime and the concrete Session and keeps both alive throughout `run_session`. World owns body values; Navigation copies obstacle geometry. Overlay callbacks and pointers borrow application state. Only Session uses inheritance here; body shape and motion are enums.
 
 ## Frame interaction
 

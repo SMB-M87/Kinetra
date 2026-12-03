@@ -1,4 +1,7 @@
 #include <kinetra/runtime/detail/frame_pacer.h>
+#include <kinetra/runtime/frame_pacer.h>
+
+#include <kinetra/runtime/detail/window.h>
 
 #include <cmath>
 #include <stdexcept>
@@ -76,3 +79,43 @@ void FramePacer::fix_frame_times(std::optional<double> seconds) {
     fixed_frame_time_ = seconds;
 }
 } // namespace kinetra::detail
+
+namespace kinetra {
+// The public face of the pacer (Runtime::pacer()): passes each call to the internal pacer,
+// and asks the window for VSync.
+
+FramePacing FramePacer::pacing() const {
+    return pacer_.pacing();
+}
+
+bool FramePacer::vsync(bool on) {
+    if (on == pacer_.waits_for_display())
+        return on;
+    pacer_.display_answered(window_.wait_for_display(on));
+    return pacer_.waits_for_display();
+}
+
+void FramePacer::limit_frames(bool limited) {
+    pacer_.limit_frames(limited);
+}
+
+double FramePacer::frame_interval() const {
+    return pacer_.frame_interval();
+}
+
+void FramePacer::frame_limit(double frames_per_second) {
+    pacer_.frame_limit(frames_per_second);
+}
+
+double FramePacer::refresh_interval() const {
+    return pacer_.refresh_interval();
+}
+
+const FrameTimes &FramePacer::frame_times() const {
+    return pacer_.frame_times();
+}
+
+void FramePacer::fix_frame_times(std::optional<double> seconds) {
+    pacer_.fix_frame_times(seconds);
+}
+} // namespace kinetra

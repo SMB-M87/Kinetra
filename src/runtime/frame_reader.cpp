@@ -1,10 +1,12 @@
 #include <kinetra/runtime/detail/frame_reader.h>
+#include <kinetra/runtime/frame_reader.h>
 
 #include <glad/glad.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 
 namespace kinetra::detail {
@@ -94,3 +96,26 @@ const FramePixels &FrameReader::frame() const {
     return frame_;
 }
 } // namespace kinetra::detail
+
+namespace kinetra {
+std::array<std::uint8_t, 4> FramePixels::pixel(int x, int y) const {
+    if (x < 0 || y < 0 || x >= width || y >= height)
+        throw std::out_of_range("Pixel outside the frame");
+    if (rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
+        throw std::out_of_range("Frame holds fewer bytes than its size needs");
+    const auto *p =
+        rgba.data() +
+        (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4;
+    return {p[0], p[1], p[2], p[3]};
+}
+
+// The public face of the reader (Runtime::reader()): passes each call to the internal reader.
+
+void FrameReader::read_back(bool enabled) {
+    reader_.enable(enabled);
+}
+
+const FramePixels &FrameReader::frame() const {
+    return reader_.frame();
+}
+} // namespace kinetra

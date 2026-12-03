@@ -2,7 +2,7 @@
 // Internal to Kinetra::Runtime: draws a frame's shapes and images with OpenGL. The header
 // names no OpenGL type, so it compiles without OpenGL headers.
 
-#include <kinetra/runtime/engine.h>
+#include <kinetra/runtime/renderer.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/input.h>
 

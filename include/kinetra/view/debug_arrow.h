@@ -9,8 +9,8 @@
 /// The geometry of a debug arrow without a window: where its shaft and head lie in the
 /// world. An arrow is as long as the vector it shows and its strokes are world lengths, so it
 /// scales with the world as the bodies do: the picture is the same at every camera zoom.
-/// The runtime draws it (draw_debug_arrow in debug_view.h), and an application draws the part
-/// of it within a body from the same numbers.
+/// The runtime draws it (draw_debug_arrow in kinetra/runtime/debug_shapes.h), and an
+/// application draws the part of it within a body from the same numbers.
 ///
 /// An application gives an arrow a meaning by its `reference`, the world length it draws
 /// for a value at its limit (arrow_vector): a velocity at top speed and a force at the

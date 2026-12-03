@@ -1,6 +1,7 @@
 #pragma once
 // What a debug menu shows, as plain data. No drawing and no window: an application's logic
-// layer builds these rows and tests them headless; DebugMenu (debug_view.h) draws them.
+// layer builds these rows and tests them headless; DebugMenu (kinetra/runtime/debug_menu.h)
+// draws them.
 
 #include <kinetra/view/input.h>
 
@@ -32,7 +33,8 @@ enum class DebugEntryKind {
     group,
 };
 
-/// One row of a debug menu.
+/// One row of a debug menu, as data: DebugMenu in kinetra/runtime/debug_menu.h draws it and
+/// runs its functions on a click.
 ///
 /// The functions borrow whatever made the entry: call them only while that object is alive.
 /// Build the rows anew after any of them ran, and for every update and every draw, because

@@ -55,6 +55,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/frame_pacer.cpp
         src/runtime/frame_reader.cpp
         src/runtime/inspector_view.cpp
+        src/runtime/renderer.cpp
         src/runtime/runtime.cpp
         src/runtime/session.cpp
         src/runtime/settings_view.cpp

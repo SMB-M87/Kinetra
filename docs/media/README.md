@@ -36,7 +36,7 @@ A pull request that changes what a GIF shows refreshes that GIF in the same pull
 | --- | --- |
 | `LaunchMenu`, `MenuLayout`, `SessionHost` or `run_launcher` ([launcher.h](../../include/kinetra/runtime/launcher.h), `src/runtime/launcher.cpp`), or the session requests ([session.h](../../include/kinetra/runtime/session.h)) | `ui-launcher` |
 | `SettingsOverlay` and the toolbar ([settings_view.h](../../include/kinetra/runtime/settings_view.h), `src/runtime/settings_view.cpp`) | `ui-settings`, `ui-inspector` |
-| `DebugMenu` and its rows ([debug_view.h](../../include/kinetra/runtime/debug_view.h), [debug_menu.h](../../include/kinetra/view/debug_menu.h)) | `ui-debug-menu`, `ui-debug-layers` |
+| `DebugMenu` and its rows ([runtime/debug_menu.h](../../include/kinetra/runtime/debug_menu.h), [view/debug_menu.h](../../include/kinetra/view/debug_menu.h)) | `ui-debug-menu`, `ui-debug-layers` |
 | `InspectorView` ([inspector_view.h](../../include/kinetra/runtime/inspector_view.h), `src/runtime/inspector_view.cpp`) or the frame-time graph (`draw_frame_times`) | `ui-inspector` |
 | Bitmap text, the overlay colors ([bitmap_text.h](../../include/kinetra/runtime/bitmap_text.h), [overlay_style.h](../../include/kinetra/runtime/overlay_style.h)) or the runtime's drawing ([engine.h](../../include/kinetra/runtime/engine.h)) | Every GIF here, and Lab's captures ([Lab's table](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/media/README.md#which-captures-a-change-makes-stale)) |
 
