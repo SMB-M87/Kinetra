@@ -159,6 +159,10 @@ if(BUILD_TESTING)
         SOURCES tests/world_handles_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_world_sleep_tests PREFIX kinetra_world_sleep
         SOURCES tests/world_sleep_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_scaling_bodies_tests PREFIX kinetra_scaling_bodies
+        SOURCES tests/scaling_bodies_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_scaling_motion_tests PREFIX kinetra_scaling_motion
+        SOURCES tests/scaling_motion_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_runner_tests PREFIX kinetra_runner
         SOURCES tests/runner_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_statistics_tests PREFIX kinetra_statistics

@@ -202,6 +202,32 @@ Three mechanisms every lab wrote by hand, none holding a game rule ([refactor pr
 - **Sleep is the caller's.** The world never sleeps or wakes a body itself, and a sleeper is bit for bit unchanged by a step.
 - **Steering never integrates.** The caller owns the clock and the integration step.
 
+### Power-of-two scaling
+
+A scene with every length and speed multiplied by 2^k, time unchanged, gives every position, length and speed multiplied by 2^k and every time, fraction, angle and choice unchanged, **bit for bit**: floating point multiplies, adds, divides and takes square roots exactly under such a factor, barring overflow and subnormals. It is the exact metamorphic relation of the optimization track's test foundation ([D13](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-03-optimization-test-foundation#d13-which-metamorphic-relations-are-exact-gates)). A caller scales with the scene every setting that holds a length or a speed (a clearance, a cell size, a speed limit, an acceleration, gravity, `World`'s cell size) and keeps every time, count, cosine, share and mass. `kinetra_scaling_bodies` and `kinetra_scaling_motion` run each mechanism at 2^-2, 2^3 and 2^10 and compare the bits. Both runs of such a comparison must run at run time: from literals the compiler may compute one beforehand, and Clang then fuses a product and a sum into one rounding that the run at run time takes in two ([`opaque()`](../../tests/scaling.h)).
+
+The relation holds for the vector geometry, contacts of every shape pair, translation sweeps, impulses, integration, `World::step`, the broad phases, raster queries, box moves, `Navigation`, `WeightedGrid` and its routes, `RouteFollower`, `steer`, `priority_steer`, `avoid_collisions` and `first_contact`, the passing functions and `PassingCoordinator`, `StallDetector` and `ProgressWindows`, except where one of these constants in world units decides:
+
+| Constant | Where | Unit | What it decides | Case |
+| --- | --- | --- | --- | --- |
+| Contact slop, 0.001 | `physics.cpp` `contact_slop` | length | Penetration left uncorrected by `resolve_contact`, `collide_grid` and `World::step`'s correction passes, and the resting slop of its swept events | `finding: an overlap correction …` |
+| Bounce threshold, 0.5 | `physics.cpp` `resolve` | speed | Only pairs closing faster bounce | `finding: a bounce …` |
+| Coincident centers, 0.000001 | `physics.cpp` `circles`, `circle_box` | length | Below it a fixed normal replaces the direction between centers | |
+| Clip depth, 0.00001 | `physics.cpp` `boxes`, `polygon_contact` | length | Which clipped points make up a box or polygon contact point | |
+| Sweep rebuild floor, 1 | `physics.cpp` `sweep_translation` | length | The tolerance is 32 float epsilons times the largest of 1 and the scene's radii and coordinates | |
+| Closing floor, 1 | `physics.cpp` `earliest_swept_event` | speed | The tolerance is 8 float epsilons times the largest of 1 and the pair's speeds | |
+| Parallel ray, 0.000001 | `steering.cpp` `ray_box` | speed | A relative velocity component below it counts as parallel | |
+| Travel speed floor, 0.00001 | `steering.cpp` | speed | Below it `steer` skips avoidance | `finding: steering ignores …` |
+| Overlap push, 10 and 0.01 | `priority_steering.cpp` `overlap_push` | length | The push out of a neighbor grows within 10 units of its center; centers within 0.01 push along the contact normal | `finding: the overlap push …` |
+| Tangent steering | `priority_steering.cpp` `tangent_steer` | length | Adds a push in world units to a unit direction; guards of 0.00001 and a slowing radius of at least 0.01 | `finding: tangent steering …` |
+| Avoidance epsilon, 10^-6 | `avoidance.cpp` `epsilon` | speed (its square: squared speed) | Which candidates on the speed and acceleration discs are accepted, ties between boundary points, infeasibility and the start of the bisection; its use as a share along an edge (`first_hit`) is unitless. At speeds of thousands of units per second the rounding of a candidate on a disc exceeds it, so acceptance turns on rounding | `finding: a reciprocal crowd …`, `finding: an infeasible avoidance decision …` |
+| Feasibility, 0.00001 | `avoidance.cpp` `avoid_collisions` | speed | `AvoidanceResult::feasible` | |
+| Route lookahead, 2 | `navigation.cpp` `route_target` on a `Navigation` | length | How far past the visible corner the target lies | `finding: route_target …` |
+
+Each *finding* case states the relation in a scene where that constant alone decides, and is marked `should_fail`: a change that makes the constant a parameter, with today's value as its default, scales it in the case and drops the mark. Parameters whose defaults are in world units scale only when the caller passes them scaled: the cell of `World` and `SpatialGrid` (4 units; a body spanning more than 100,000 cells throws), `Steering`, `AvoidanceSettings` and `AvoidanceAgent::radius`, `Navigation`'s resolution and radius, `Body`'s radius and half extents, `CollisionGrid::cell_size` and `PrioritySteering::push_acceleration`. Validation rejects radii, half extents and polygon edges below 0.0001 and polygon areas below 10^-8, so a scene scaled down far enough is refused rather than run. `MakeWay`, `RightOfWay`, `TrafficGate`, `ChunkCache` and the clocks hold no length but their parameters; they are read, not run, here.
+
+*How the exact cases keep a constant out of play:* bodies that meet once, closing at several units per second, with coordinates of 4 or more; a turning box or polygon is left out of `World`'s scene, since the swept event loop leaves it to the correction passes and so to the slop. Avoidance decisions that are feasible, with the preferred velocity inside both discs. Priority-steered boxes that never overlap.
+
 ## Changing this module
 
 - **A new shape or shape pair.** Add it to `collide` and the sweeps in `physics.cpp`, to `validate`, `bounds`, `local_extents`, `bounding_radius`, `inner_radius` and `Navigation::clear_body`; test in `polygon_tests.cpp` and `translation_sweep_tests.cpp`. A new `Shape` value breaks consumers' switches: record it in the *Decisions*.
@@ -219,6 +245,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
 | Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic` |
+| Power-of-two scaling | `kinetra_scaling_bodies`, `kinetra_scaling_motion` ([relation and constants](#power-of-two-scaling)) |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |
 
 ```sh
@@ -232,5 +259,6 @@ Long runs and real crowds are pinned in Lab (i4sim's golden test, Demo's crowd t
 
 - Rotating boxes and polygons are swept without rotation, so they can still tunnel ([limits](../../docs/engine/math-physics.md#limits-and-verification)).
 - `tangent_steer` is experimental; the caller supplies its tuning for its distance and time scales.
+- The constants in world units of [power-of-two scaling](#power-of-two-scaling) are not yet parameters, so a scene scaled by 2^k is exact only where none of them decides.
 - The four steering models overlap and take different inputs; a shared agent-motion interface is still open.
 - The shared footprint of the passing coordinator and the stall detector (`detail/footprint.h`) takes its half extents from `position - bounds.min`, which rounds with the position: in float32 a 0.3 half extent reads 0.297 at x = 100,000. Taking them from the bounds of the body moved to the origin would avoid that, but it changes every passing and stall result by a rounding, so it waits for a change of its own.
