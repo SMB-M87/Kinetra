@@ -572,11 +572,16 @@ Plane constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
 
 namespace {
 /// Float epsilons of AvoidanceSettings' rounding guards in ToleranceMode::relative, times the
-/// solver's speed (or its square for the disc line): each the largest power of two whose guard
-/// at the default `max_speed` of 4 stays within the absolute default (2.1, 0.52 and 21
-/// epsilons there), so a scene of about a unit decides as before. The contract cases need at
-/// least half an epsilon for the velocity and feasibility tolerances and none for the disc line.
-constexpr float velocity_epsilons = 2, disc_line_epsilons = 0.5f, feasibility_epsilons = 16;
+/// solver's speed (or its square for the disc line). The disc line's and feasibility's are the
+/// largest power of two whose guard at the default `max_speed` of 4 stays within the absolute
+/// default (0.52 and 21 epsilons there), so a scene of about a unit decides as before. The
+/// velocity tolerance's is 4, about the absolute default at i4sim's default step (2 mm per step,
+/// 4.2 epsilons there; 2.1 at `max_speed` 4): it does not only decide ties but widens the
+/// discs, the half-plane test and the start of the infeasible bisection, so the solver's result
+/// depends on its size, and at 2 epsilons i4sim's Reciprocal made 18 % more cuts than with the
+/// absolute default (Kinetra-Lab #394). The contract cases need at least half an epsilon for
+/// the velocity and feasibility tolerances and none for the disc line.
+constexpr float velocity_epsilons = 4, disc_line_epsilons = 0.5f, feasibility_epsilons = 16;
 
 /// `settings` with its rounding guards sized for this call: unchanged in
 /// ToleranceMode::absolute, relative to the solver's speed in ToleranceMode::relative.

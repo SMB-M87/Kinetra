@@ -71,7 +71,7 @@ struct AvoidanceSettings {
     /// the discs by more than it makes the problem infeasible; and the bisection of an
     /// infeasible problem starts it above the largest violation. A `double`, as the solver
     /// computes in doubles. Finite and nonnegative. A rounding guard: with
-    /// ToleranceMode::relative it is 2 float epsilons times the solver's speed, the largest of
+    /// ToleranceMode::relative it is 4 float epsilons times the solver's speed, the largest of
     /// `max_speed`, `max_acceleration` times `dt`, the preferred speed and the agent's speed.
     double velocity_tolerance{0.000001};
     /// Tolerance in squared velocity units by which the speed or acceleration disc may miss the
