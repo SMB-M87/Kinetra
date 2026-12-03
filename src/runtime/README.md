@@ -200,7 +200,7 @@ sequenceDiagram
 | `kinetra_layer_set` | `LayerSet`: selection, parts and their parents, values outside the enum; the menu rows `add_layer_rows` derives | No |
 | `kinetra_label_stack` | `LabelStack`: placement, steps up, margin, the bound on moves and invalid input, on the screen as it is and scaled and moved | No |
 | `kinetra_synthetic_input` | `SyntheticInput`: which frame reports each key, button, wheel, text and focus event, what stays between frames, and the calls it refuses | No |
-| `kinetra_engine_graphics` | Input, rendering, resize, frame read-back, the drawn panels and debug labels, bodies and their headings, frame pacing, `run_session` and `run_launcher` requests and bindings | Yes (`KINETRA_TEST_GRAPHICS`) |
+| `kinetra_engine_graphics` | Input, rendering, resize, frame read-back, the Runtime's own calls doing what its parts do, the drawn panels and debug labels, bodies and their headings, frame pacing, `run_session` and `run_launcher` requests and bindings | Yes (`KINETRA_TEST_GRAPHICS`) |
 
 ```sh
 cmake --workflow --preset dev        # window-free suites
