@@ -1,9 +1,8 @@
 // Power-of-two scaling of planning, steering and coordination (Kinetra-Lab #243, design decision
 // D13): a scene with every length and speed times 2^k, time unchanged, must give the result
 // times 2^k bit for bit. Each case runs a short scene at every factor of scaling.h, scaling
-// every length and speed among the settings too; a time, a count, a cosine or a share stays.
-// Where a mechanism holds an absolute constant in world units (src/simulation/README.md,
-// "Scale"), the case keeps that constant out of play and says how.
+// every length and speed among the settings too, its tolerances included (src/simulation/README.md,
+// "Power-of-two scaling"); a time, a count, a cosine or a share stays.
 #include "scaling.h"
 
 #include <kinetra/simulation/avoidance.h>
@@ -526,10 +525,8 @@ TEST_CASE("stall episodes, their causes and waiting windows are the same at ever
     }
 }
 
-// Findings: the absolute constants of the README's list, each in a constructed scene where it
-// alone decides. Each case states the scaling relation and is marked should_fail, since today
-// the relation breaks; a change that makes the constant a parameter scales it in the case and
-// drops the mark.
+// The thresholds of the README's list, each in a constructed scene where it alone decides, and
+// scaled with the scene.
 
 // The candidates on the boundary of the speed and acceleration discs, radial projections and
 // the discs' intersections, are accepted within the velocity tolerance of the disc. Their
@@ -669,17 +666,25 @@ TEST_CASE("the overlap push of priority steering scales with its range and norma
     }
 }
 
-TEST_CASE("finding: tangent steering does not scale, it adds a push in world units to a unit "
-          "direction" *
-          doctest::should_fail()) {
-    const Body agent = circle({1, 1}, 0.5f, Motion::dynamic, {0.25f, 0});
+// The push is a gap in world units times a gain per world unit, added to a unit direction; the
+// slowing radius has a floor. With the gain scaled by the inverse and the lengths by the factor,
+// it scales, also for an agent within the floor of its slowing radius.
+TEST_CASE("tangent steering scales with its push gain and lengths bit for bit") {
     const std::vector<Body> neighbor{circle({2.25f, 1.25f}, 0.5f, Motion::dynamic)};
-    const auto base = tangent_steer(agent, {9, 1}, neighbor, 0.5f, 0.125f, 8);
-    for (const float f : factors()) {
-        CAPTURE(f);
-        check_scaled(
-            tangent_steer(scaled(agent, f), Vec2{9, 1} * f, scaled(neighbor, f), 0.5f * f, 0.125f * f, 8),
-            base, f);
+    for (const auto &[agent, target] :
+         {std::pair{circle({1, 1}, 0.5f, Motion::dynamic, {0.25f, 0}), Vec2{9, 1}},
+          std::pair{circle({1, 1}, 0.00390625f, Motion::dynamic), Vec2{1.0078125f, 1}}}) {
+        CAPTURE(agent.radius);
+        const auto base = tangent_steer(agent, target, neighbor, 0.5f, 0.125f, 8);
+        for (const float f : factors()) {
+            CAPTURE(f);
+            const TangentSteering settings{.push_gain = TangentSteering{}.push_gain / f,
+                                           .degenerate_distance = TangentSteering{}.degenerate_distance * f,
+                                           .min_slow_radius = TangentSteering{}.min_slow_radius * f};
+            check_scaled(tangent_steer(scaled(agent, f), target * f, scaled(neighbor, f), 0.5f * f,
+                                       0.125f * f, 8, true, 1, settings),
+                         base, f);
+        }
     }
 }
 

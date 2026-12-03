@@ -640,6 +640,14 @@ TEST_CASE("tangent steering accepts the longest prediction and rejects a longer 
     CHECK_THROWS_AS(tangent_steer(cruiser(), {100, 20}, {}, 2, .6f, longest + 1), std::invalid_argument);
 }
 
+TEST_CASE("tangent steering rejects a nonfinite or negative tuning") {
+    for (const TangentSteering invalid :
+         {TangentSteering{.push_gain = -1}, TangentSteering{.degenerate_distance = std::nanf("")},
+          TangentSteering{.min_slow_radius = -0.01f}})
+        CHECK_THROWS_AS(tangent_steer(cruiser(), {100, 20}, {}, 2, .6f, 8, true, 1, invalid),
+                        std::invalid_argument);
+}
+
 TEST_CASE("priority steering accepts the longest prediction and rejects a longer one") {
     auto settings = steering_settings();
     const Body mover = cruiser_at({0, 0}, {1, 0});

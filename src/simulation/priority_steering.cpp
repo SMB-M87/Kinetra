@@ -331,11 +331,14 @@ Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbo
 
 namespace kinetra {
 Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, float speed, float force,
-                   float horizon, bool arrival, float response_time) {
+                   float horizon, bool arrival, float response_time, const TangentSteering &settings) {
     validate(a);
     if (!finite(target) || !std::isfinite(speed) || speed <= 0 || !std::isfinite(force) || force <= 0 ||
         !std::isfinite(horizon) || horizon <= 0 || horizon > float(longest_prediction_steps) ||
-        !std::isfinite(response_time) || response_time <= 0)
+        !std::isfinite(response_time) || response_time <= 0 || !std::isfinite(settings.push_gain) ||
+        settings.push_gain < 0 || !std::isfinite(settings.degenerate_distance) ||
+        settings.degenerate_distance < 0 || !std::isfinite(settings.min_slow_radius) ||
+        settings.min_slow_radius < 0)
         throw std::invalid_argument("Invalid tangent steering settings");
     const Vec2 desired = normalized(target - a.position);
     Vec2 repulsion{};
@@ -346,20 +349,20 @@ Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, 
         const float safety = radius + other_radius;
         const Vec2 offset = a.position - other.position;
         const float d = length(offset);
-        if (d >= safety + speed * horizon || d < 0.00001f)
+        if (d >= safety + speed * horizon || d < settings.degenerate_distance)
             continue;
         const float angle =
             kinetra::atan2(offset.y, offset.x) + kinetra::asin(std::clamp(safety / d, -1.f, 1.f));
         const Vec2 tangent = other.position + unit_vector(angle) * safety;
         const Vec2 away = a.position - tangent;
-        if (length(away) < 0.00001f)
+        if (length(away) < settings.degenerate_distance)
             continue;
         const float alpha = kinetra::atan2(-away.y, -away.x) - kinetra::atan2(desired.y, desired.x);
         const float wrapped = wrapped_angle(alpha);
-        repulsion +=
-            normalized(away) * (kinetra::exp(.1f * wrapped) * .1f * (safety + radius - length(away)));
+        repulsion += normalized(away) *
+                     (kinetra::exp(.1f * wrapped) * settings.push_gain * (safety + radius - length(away)));
     }
-    const float slow = std::max(.01f, radius * 2 * .45f);
+    const float slow = std::max(settings.min_slow_radius, radius * 2 * .45f);
     const float desired_speed = speed * (arrival ? std::min(1.f, distance(a.position, target) / slow) : 1.f);
     return limited((normalized(desired + repulsion) * desired_speed - a.velocity) / response_time, force);
 }
