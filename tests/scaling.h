@@ -97,6 +97,17 @@ inline std::vector<Body> scaled(std::span<const Body> bodies, float factor) {
     return result;
 }
 
+/// `settings` with every length and speed times `factor`.
+inline ContactSettings scaled(ContactSettings settings, float factor) {
+    settings.penetration_slop *= factor;
+    settings.bounce_speed *= factor;
+    settings.coincident_distance *= factor;
+    settings.clip_depth *= factor;
+    settings.sweep_length_floor *= factor;
+    settings.closing_speed_floor *= factor;
+    return settings;
+}
+
 /// Checks a whole body: lengths and speeds scaled, angle and angular velocity unchanged.
 inline void check_scaled(const Body &value, const Body &base, float factor) {
     check_scaled(value.position, base.position, factor);

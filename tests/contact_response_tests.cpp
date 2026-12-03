@@ -1,12 +1,17 @@
 // Contact response of whole bodies in World::step: head-on elastic contacts at two tick
 // rates, contact geometry under a rigid transform, off-center impacts, thin walls and
-// resting contact. Moved from Kinetra-Lab's Demo tests, which exercised only the engine.
+// resting contact, moved from Kinetra-Lab's Demo tests, which exercised only the engine; and
+// the contact settings.
+#include <kinetra/simulation/collision_grid.h>
 #include <kinetra/simulation/physics.h>
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <utility>
 
 namespace {
 using namespace kinetra;
@@ -163,4 +168,48 @@ TEST_CASE("a body resting on a fixed wall settles without penetrating or moving 
     CHECK_MESSAGE(std::abs(world.body(1).position.y) < 0.01f, "Body failed to settle on wall");
     CHECK_MESSAGE(length(world.body(1).velocity) < 0.05f, "Resting contact remains unstable");
     CHECK_MESSAGE(world.body(0).position.y == -1, "Fixed wall moved");
+}
+
+TEST_CASE("contact settings set the penetration slop and the bounce speed, and invalid ones throw") {
+    Body first;
+    first.position = {0, 0};
+    first.velocity = {1, 0};
+    first.restitution = 1;
+    first.friction = 0;
+    Body second = first;
+    second.position = {0.75f, 0};
+    second.velocity = {};
+    const Contact contact{{1, 0}, {0.375f, 0}, 0.25f};
+    const auto resolved = [&](ContactSettings settings) {
+        auto a = first, b = second;
+        resolve_contact(a, b, contact, settings);
+        return std::pair{a, b};
+    };
+    // By default a pair closing at 1 unit per second bounces, and the correction leaves 0.001.
+    const auto [a, b] = resolved({});
+    CHECK(a.velocity.x == doctest::Approx(0));
+    CHECK(b.velocity.x == doctest::Approx(1));
+    CHECK(b.position.x - a.position.x == doctest::Approx(0.75f + (0.25f - 0.001f) * 0.6f));
+    // Below a bounce speed of 2 it only stops closing, and a slop of 0.1 leaves 0.1.
+    const auto [slow_a, slow_b] = resolved({.penetration_slop = 0.1f, .bounce_speed = 2});
+    CHECK(slow_a.velocity.x == doctest::Approx(0.5f));
+    CHECK(slow_b.velocity.x == doctest::Approx(0.5f));
+    CHECK(slow_b.position.x - slow_a.position.x == doctest::Approx(0.75f + (0.25f - 0.1f) * 0.6f));
+    const int solid[] = {1};
+    for (const ContactSettings invalid :
+         {ContactSettings{.penetration_slop = -0.001f}, ContactSettings{.bounce_speed = std::nanf("")},
+          ContactSettings{.closing_speed_floor = -1},
+          ContactSettings{.bounce_speed = std::numeric_limits<float>::infinity()}}) {
+        auto a_copy = first, b_copy = second;
+        CHECK_THROWS_AS(resolve_contact(a_copy, b_copy, contact, invalid), std::invalid_argument);
+        CHECK_THROWS_AS(collide(first, second, invalid), std::invalid_argument);
+        CHECK_THROWS_AS(sweep_translation(first, Vec2{1, 0}, second, invalid), std::invalid_argument);
+        CHECK_THROWS_AS(collide_grid(a_copy, CollisionGrid{solid, 1, 1, 1, {}}, invalid),
+                        std::invalid_argument);
+        World world;
+        world.add(first);
+        world.contact_settings = invalid;
+        CHECK_THROWS_AS(world.step(0.01f), std::invalid_argument);
+        CHECK(world.body(0).position == first.position);
+    }
 }

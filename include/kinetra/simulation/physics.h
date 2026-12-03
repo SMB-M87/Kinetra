@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -79,13 +80,49 @@ Body regular_polygon(int sides, float radius);
 /// World-space axis-aligned bounds of the body at its current position and angle.
 /// Does not validate the body.
 Aabb bounds(const Body &body);
-/// Detects circle, oriented box and convex polygon contact, including touching shapes.
-/// Returns std::nullopt when the shapes are apart. Validates both bodies.
-std::optional<Contact> collide(const Body &a, const Body &b);
-/// Resolves an existing contact using the same impulses and correction as World::step.
-/// Throws std::invalid_argument for invalid bodies, a non-unit normal or a negative or
-/// nonfinite penetration.
-void resolve_contact(Body &a, Body &b, const Contact &contact);
+/// Tolerances and thresholds of contacts in world units, which World::step(), collide(),
+/// resolve_contact(), sweep_circle(), sweep_translation() and collide_grid() take. The defaults
+/// suit bodies of about a unit. A caller that scales a scene by a power of two scales every
+/// field with it, and then gets every result scaled bit for bit (src/simulation/README.md,
+/// "Power-of-two scaling"). validate(const ContactSettings &) states the accepted values.
+struct ContactSettings {
+    /// Penetration in world units that a correction leaves: resolve_contact(), collide_grid()
+    /// and World::step()'s correction passes push a pair apart only by the depth beyond it, and
+    /// World::step()'s swept events leave a pair that touches and closes by at most it over the
+    /// remaining time to the correction passes (by at most a hundredth of the thinner body's
+    /// inner_radius() where that is smaller).
+    float penetration_slop{0.001f};
+    /// Closing speed in world units per second below which a pair does not bounce: only a pair
+    /// closing at this speed or faster takes its restitution.
+    float bounce_speed{0.5f};
+    /// Distance in world units at or below which two centers count as coincident: collide()
+    /// between two circles, or a circle and a box, then takes a fixed normal instead of the
+    /// direction between them.
+    float coincident_distance{0.000001f};
+    /// Depth in world units within which a clipped point of a box or polygon contact counts as
+    /// touching: collide() and sweep_translation() average those points into the contact point.
+    float clip_depth{0.00001f};
+    /// Length in world units below which sweep_translation()'s tolerance for rebuilding a convex
+    /// contact does not shrink: it is 32 float epsilons times the largest of this, both bodies'
+    /// bounding_radius() and the coordinates of both positions at impact.
+    float sweep_length_floor{1};
+    /// Speed in world units per second below which World::step()'s closing tolerance does not
+    /// shrink: a swept event counts only where the pair closes faster than 8 float epsilons
+    /// times the largest of this and both contact-point speeds.
+    float closing_speed_floor{1};
+};
+
+/// Throws std::invalid_argument unless every field of `settings` is finite and nonnegative.
+void validate(const ContactSettings &settings);
+
+/// Detects circle, oriented box and convex polygon contact, including touching shapes, with the
+/// tolerances of `settings`. Returns std::nullopt when the shapes are apart. Validates both
+/// bodies and the settings.
+std::optional<Contact> collide(const Body &a, const Body &b, const ContactSettings &settings = {});
+/// Resolves an existing contact using the same impulses and correction as World::step with the
+/// same `settings`. Throws std::invalid_argument for invalid bodies or settings, a non-unit
+/// normal or a negative or nonfinite penetration.
+void resolve_contact(Body &a, Body &b, const Contact &contact, const ContactSettings &settings = {});
 /// Applies a world-space impulse at a world-space point. Dynamic bodies also gain angular
 /// momentum; fixed bodies do not move. Throws std::invalid_argument for nonfinite input.
 void apply_body_impulse(Body &body, Vec2 impulse, Vec2 point);
@@ -107,9 +144,10 @@ struct SweepContact {
 };
 /// Sweeps a circle from its current position to `end` against an obstacle's current pose.
 /// Includes initial overlap or touch (fraction zero); ignores obstacle velocity and
-/// acceleration. Throws std::invalid_argument for a noncircle mover, invalid bodies or a
-/// nonfinite endpoint.
-std::optional<SweepContact> sweep_circle(const Body &circle, Vec2 end, const Body &obstacle);
+/// acceleration; `settings` are collide()'s at the start. Throws std::invalid_argument for a
+/// noncircle mover, invalid bodies or settings or a nonfinite endpoint.
+std::optional<SweepContact> sweep_circle(const Body &circle, Vec2 end, const Body &obstacle,
+                                         const ContactSettings &settings = {});
 /// Bounds of an axis-aligned box with half extents `extent` swept from `from` to `to`.
 Aabb swept_box_bounds(Vec2 from, Vec2 to, Vec2 extent);
 
@@ -172,13 +210,29 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
 
 /// Sweeps any supported convex body to `end`, holding both orientations fixed.
 /// Obstacle motion and both angular velocities are ignored; initial contact is included.
-/// Polygon contact reconstruction uses a scale-dependent floating-point tolerance;
-/// throws std::runtime_error if a swept contact cannot be reconstructed numerically.
+/// Polygon contact reconstruction uses a scale-dependent floating-point tolerance, bounded
+/// below by ContactSettings::sweep_length_floor; throws std::runtime_error if a swept contact
+/// cannot be reconstructed numerically, and std::invalid_argument for invalid bodies.
 std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle);
+namespace detail {
+/// sweep_translation() of one body with `settings`, which the overload below calls.
+std::optional<SweepContact> sweep_translation_with(const Body &body, Vec2 end, const Body &obstacle,
+                                                   const ContactSettings &settings);
+} // namespace detail
+/// sweep_translation() of one body with the tolerances of `settings`; throws
+/// std::invalid_argument for invalid settings too. A template only so that a braced endpoint of
+/// the pair overload below, as in `sweep_translation(a, {2, 0}, b, {-2, 0})`, does not match it
+/// as well: a braced list deduces no type, so it never becomes `Settings`.
+template <std::same_as<ContactSettings> Settings>
+std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle,
+                                              const Settings &settings) {
+    return detail::sweep_translation_with(body, end, obstacle, settings);
+}
 /// Sweeps two translating bodies to their explicit endpoints with fixed orientations.
 /// The contact point is returned in world coordinates at the shared hit fraction.
 /// Motion modes do not override the endpoints.
-std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const Body &b, Vec2 end_b);
+std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const Body &b, Vec2 end_b,
+                                              const ContactSettings &settings = {});
 /// Throws std::invalid_argument unless the state is finite, mass and dimensions are at
 /// least 0.0001, restitution and friction lie in [0, 1], and a polygon has 3..32 strictly
 /// convex counterclockwise vertices centered on its area centroid.
@@ -350,11 +404,14 @@ class World {
     /// Advances all bodies by `seconds` in two substeps: forces, swept contacts on a shared
     /// timeline, then six discrete correction passes; a sleeping body takes part as a fixed
     /// one and keeps its state (see the class summary). Throws std::invalid_argument, before any
-    /// change, for a step outside (0, 0.1], nonfinite gravity or an invalid stored body, sleeping
-    /// or awake. Whatever it throws, every sleeping body keeps its state.
+    /// change, for a step outside (0, 0.1], nonfinite gravity, invalid `contact_settings` or an
+    /// invalid stored body, sleeping or awake. Whatever it throws, every sleeping body keeps its state.
     void step(float seconds);
     /// Gravity in world units per second squared, applied to every nonfixed body.
     Vec2 gravity{};
+    /// Tolerances and thresholds of contacts in world units; step() throws std::invalid_argument, before
+    /// any change, for settings that validate() rejects.
+    ContactSettings contact_settings{};
     /// Number of narrow-phase pair checks (swept and discrete) during the last step(); a
     /// cost diagnostic, not a count of distinct pairs.
     std::size_t candidate_pairs() const { return candidate_pairs_; }
