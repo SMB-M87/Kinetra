@@ -7,6 +7,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace kinetra {
@@ -360,5 +361,48 @@ enum class ToleranceMode {
 /// of two multiplies the guard by it exactly.
 constexpr float rounding_guard(float epsilons, float magnitude) {
     return epsilons * std::numeric_limits<float>::epsilon() * magnitude;
+}
+
+/// How a mechanism closes a gap with a time constant over one update: the gap between a
+/// velocity and the one it is to reach, or an overlap that is to come apart. The continuous
+/// model closes the share `1 - e^(-t/τ)` of the gap in time `t`; the mechanism asks for a rate,
+/// the gap over relaxation_time(), which the caller then holds for one update `dt` (one step
+/// of semi-implicit Euler, integrate_velocity()). Each settings struct with a time constant of
+/// this kind carries one.
+enum class Relaxation {
+    /// The gap over the time constant τ: explicit Euler of the continuous model, so one update
+    /// closes `dt / τ` of the gap, all of it at `dt = τ`, where the model closes 63 %. Its error
+    /// is of order `dt / τ`: a step as long as the time constant does not resolve it. The
+    /// default, and the behavior from before the mode existed.
+    linear,
+    /// The continuous model integrated exactly over the update: the gap over
+    /// `dt / (1 - e^(-dt/τ))`, so one update closes `1 - e^(-dt/τ)` of it, what the model
+    /// closes in `dt` at every step, 63 % at `dt = τ`. For `dt` much shorter than τ it equals
+    /// linear to first order in `dt / τ`; a limit the caller applies after it (a speed or
+    /// acceleration cap) still cuts the rate, as it does for linear.
+    exact,
+};
+
+/// The time over which a mechanism divides a gap to get the rate that closes it, for a time
+/// constant `time_constant` and an update `step` in one time unit: `time_constant` itself with
+/// Relaxation::linear, bit for bit, whatever `step` is; with Relaxation::exact
+/// `step / (1 - e^(-step / time_constant))`, which lies between `time_constant` and
+/// `time_constant + step` and tends to `step` as the time constant shrinks against the step.
+/// Computed in double with std::expm1, which keeps its precision for a step far shorter than
+/// the time constant, and rounded to float once, as kinetra::exp() rounds, so that it gives
+/// the same bits on every C library.
+///
+/// Throws std::invalid_argument for an unknown Relaxation, a time constant that is not finite
+/// and positive, or, with Relaxation::exact, a step that is not finite and positive.
+inline float relaxation_time(float time_constant, float step, Relaxation relaxation) {
+    if (relaxation != Relaxation::linear && relaxation != Relaxation::exact)
+        throw std::invalid_argument("Unknown Relaxation value");
+    if (!std::isfinite(time_constant) || time_constant <= 0)
+        throw std::invalid_argument("A relaxation needs a finite positive time constant");
+    if (relaxation == Relaxation::linear)
+        return time_constant;
+    if (!std::isfinite(step) || step <= 0)
+        throw std::invalid_argument("An exact relaxation needs a finite positive step");
+    return static_cast<float>(double(step) / -std::expm1(-double(step) / double(time_constant)));
 }
 } // namespace kinetra

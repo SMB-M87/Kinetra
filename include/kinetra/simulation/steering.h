@@ -10,14 +10,26 @@ namespace kinetra {
 
 /// Tuning of steer(), in world units and seconds, or in another time unit when every value
 /// with a time in it uses that one. Every value must be finite and nonnegative,
-/// `response_time` positive, `slow_radius` larger than `stop_radius` and `tolerances` a known
-/// ToleranceMode.
+/// `response_time` positive, `slow_radius` larger than `stop_radius`, `tolerances` a known
+/// ToleranceMode, `relaxation` a known Relaxation and, with Relaxation::exact, `step` positive.
 struct Steering {
     /// Top speed (units per second) and acceleration cap (units per second squared).
     float max_speed{5}, max_acceleration{12};
-    /// `response_time`: seconds to reach the desired velocity. Arrival slows down linearly
-    /// from `slow_radius` and reaches zero speed at `stop_radius` (both in world units).
+    /// `response_time`: seconds to reach the desired velocity, the time constant with which
+    /// seek and avoidance close the gap to the velocity they want (`relaxation`). Arrival slows
+    /// down linearly from `slow_radius` and reaches zero speed at `stop_radius` (both in world
+    /// units).
     float response_time{0.25f}, slow_radius{3}, stop_radius{0.15f};
+    /// How seek and avoidance close the gap to the velocity they want over `response_time`:
+    /// the gap over `response_time`, the default, or integrated exactly over the update
+    /// `step`, the gap over relaxation_time(`response_time`, `step`, Relaxation::exact), before
+    /// `max_acceleration` caps it. Exact keeps a `response_time` as short as the step from
+    /// closing the whole gap in one update, which the continuous model does not do.
+    Relaxation relaxation{Relaxation::linear};
+    /// The update over which the caller applies steer()'s acceleration, in the time unit of
+    /// `response_time` (1 for a caller whose time unit is its update). Read only with
+    /// Relaxation::exact, where it must be positive; reciprocal_steer() takes its `dt` instead.
+    float step{};
     /// `lookahead`: prediction horizon in seconds. `clearance`: extra gap kept from
     /// obstacles, in world units.
     float lookahead{1}, clearance{0.3f};
@@ -102,7 +114,9 @@ enum class PreferredVelocity {
 /// `target` as steer() does without obstacles, and reciprocal avoidance keeps the velocity
 /// that seek prefers (`preferred`) clear of `neighbors`. Returns avoid_collisions()' result,
 /// bit for bit what calling steer() with no obstacles and then avoid_collisions() with
-/// `agent.velocity + seek × time` gives, where `time` is the one `preferred` names.
+/// `agent.velocity + seek × time` gives, where `time` is the one `preferred` names. Seek relaxes
+/// over `dt`: with Relaxation::exact, `steering.step` is not read, and the identity holds for a
+/// steer() whose `step` is `dt`.
 ///
 /// `agent` is the agent's envelope as avoid_collisions() takes it; seek reads only its
 /// position and velocity. `steering` sets seek: `max_speed`, `max_acceleration`,

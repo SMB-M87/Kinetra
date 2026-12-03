@@ -58,8 +58,14 @@ struct AvoidanceSettings {
     /// Time units within which a pair that already overlaps is to come apart: the escape
     /// velocity asked of it is the overlap over this time. Zero, the default, takes one
     /// update, `dt`; a caller whose update is a step of adjustable length sets it, so that a
-    /// finer step does not ask for a faster escape. Finite and nonnegative.
+    /// finer step does not ask for a faster escape. Finite and nonnegative. The time constant
+    /// of the escape (`relaxation`).
     float overlap_horizon{};
+    /// How an overlapping pair closes its overlap over the time constant of `overlap_horizon`:
+    /// the overlap over that time, the default, or integrated exactly over the update `dt`, the
+    /// overlap over relaxation_time(that time, `dt`, Relaxation::exact), so that a time
+    /// constant as short as the update asks for 63 % of the overlap in it, not all of it.
+    Relaxation relaxation{Relaxation::linear};
     /// The envelope of a pair of a circle and a rectangle. Two circles always meet as circles
     /// and two rectangles as rectangles.
     MixedPairs mixed_pairs{MixedPairs::circles};
@@ -115,8 +121,8 @@ struct AvoidanceResult {
 /// general collision-free guarantee. The passing preference (`passing_bias`) looks at the
 /// circles of every pair. Inputs without a turned rectangle and with MixedPairs::circles give
 /// the results of the axis-aligned version bit for bit.
-/// Throws invalid_argument for invalid parameters, an unknown MixedPairs or ToleranceMode value, duplicate
-/// IDs or nonfinite state.
+/// Throws invalid_argument for invalid parameters, an unknown MixedPairs, ToleranceMode or
+/// Relaxation value, duplicate IDs or nonfinite state.
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
