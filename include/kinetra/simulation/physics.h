@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -210,10 +211,23 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
 /// Sweeps any supported convex body to `end`, holding both orientations fixed.
 /// Obstacle motion and both angular velocities are ignored; initial contact is included.
 /// Polygon contact reconstruction uses a scale-dependent floating-point tolerance, bounded
-/// below through `settings`; throws std::runtime_error if a swept contact cannot be
-/// reconstructed numerically, and std::invalid_argument for invalid bodies or settings.
+/// below by ContactSettings::sweep_length_floor; throws std::runtime_error if a swept contact
+/// cannot be reconstructed numerically, and std::invalid_argument for invalid bodies.
+std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle);
+namespace detail {
+/// sweep_translation() of one body with `settings`, which the overload below calls.
+std::optional<SweepContact> sweep_translation_with(const Body &body, Vec2 end, const Body &obstacle,
+                                                   const ContactSettings &settings);
+} // namespace detail
+/// sweep_translation() of one body with the tolerances of `settings`; throws
+/// std::invalid_argument for invalid settings too. A template only so that a braced endpoint of
+/// the pair overload below, as in `sweep_translation(a, {2, 0}, b, {-2, 0})`, does not match it
+/// as well: a braced list deduces no type, so it never becomes `Settings`.
+template <std::same_as<ContactSettings> Settings>
 std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle,
-                                              const ContactSettings &settings = {});
+                                              const Settings &settings) {
+    return detail::sweep_translation_with(body, end, obstacle, settings);
+}
 /// Sweeps two translating bodies to their explicit endpoints with fixed orientations.
 /// The contact point is returned in world coordinates at the shared hit fraction.
 /// Motion modes do not override the endpoints.

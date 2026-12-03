@@ -58,7 +58,7 @@ World exhausted_corridor() {
 } // namespace
 
 TEST_CASE("a head-on pair sweep reports the exact impact time and contact") {
-    const auto hit = sweep_translation(left_circle(), Vec2{2, 0}, right_circle(), Vec2{-2, 0});
+    const auto hit = sweep_translation(left_circle(), {2, 0}, right_circle(), {-2, 0});
     REQUIRE(hit);
     CHECK(std::abs(hit->fraction - 0.45f) < 0.00001f);
     CHECK(length(hit->contact.point) < 0.0001f);
@@ -67,7 +67,7 @@ TEST_CASE("a head-on pair sweep reports the exact impact time and contact") {
 
 TEST_CASE("a pair sweep maps the relative contact into world coordinates") {
     const auto a = left_circle(), b = right_circle();
-    const auto hit = sweep_translation(a, Vec2{2, 0}, b, Vec2{-2, 0});
+    const auto hit = sweep_translation(a, {2, 0}, b, {-2, 0});
     const Vec2 drift{3, -4};
     const auto drifting = sweep_translation(a, Vec2{2, 0} + drift, b, Vec2{-2, 0} + drift);
     REQUIRE(hit);
@@ -78,8 +78,8 @@ TEST_CASE("a pair sweep maps the relative contact into world coordinates") {
 
 TEST_CASE("a pair sweep in reversed argument order only flips the normal") {
     const auto a = left_circle(), b = right_circle();
-    const auto hit = sweep_translation(a, Vec2{2, 0}, b, Vec2{-2, 0});
-    const auto reversed = sweep_translation(b, Vec2{-2, 0}, a, Vec2{2, 0});
+    const auto hit = sweep_translation(a, {2, 0}, b, {-2, 0});
+    const auto reversed = sweep_translation(b, {-2, 0}, a, {2, 0});
     REQUIRE(hit);
     REQUIRE(reversed);
     CHECK(std::abs(reversed->fraction - hit->fraction) < 0.00001f);
