@@ -213,7 +213,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 
 | Area | CTest suites |
 | --- | --- |
-| Geometry and physics | `kinetra_behavior`, `kinetra_polygons`, `kinetra_sweeps`, `kinetra_translation_sweeps`, `kinetra_moving_contacts`, `kinetra_world_handles`, `kinetra_world_sleep` |
+| Geometry and physics | `kinetra_behavior`, `kinetra_polygons`, `kinetra_sweeps`, `kinetra_translation_sweeps`, `kinetra_moving_contacts`, `kinetra_contact_response`, `kinetra_world_handles`, `kinetra_world_sleep` |
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
 | Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic` |
