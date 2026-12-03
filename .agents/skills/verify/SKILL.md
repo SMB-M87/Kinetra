@@ -24,6 +24,7 @@ For a changed `external/Kinetra` pointer, inspect `git -C external/Kinetra diff 
 | Files | Level |
 | --- | --- |
 | `*.md`, `.agents/**`, `docs/**`, `tools/README.md` | Docs |
+| `tools/verify/impact.md`, Kinetra's impact table | Targeted, without a build: `python3 -B -m unittest discover -s tools/tests -p test_impact_table.py`, which CI's Linux job also runs |
 | `.cpp` or private `.h` within one module, or comment-only edits in code | Targeted (comment-only edits: Docs) |
 | `include/kinetra/**`, any `CMakeLists.txt`, `build.sh`, `.clang-format`, `tools/*.py`, dependency files | Full |
 | Files in more than one module, Lab pointer updates rated Full above, runtime/launcher sources (`src/runtime/**`, `launcher/**`, presentation `session.cpp`) | Full |
@@ -46,7 +47,7 @@ cmake --build --preset dev --target <targets>
 ctest --preset dev -R '<regex>'
 ```
 
-Pick targets and tests for the affected scenarios, including any whose relevant dependencies changed. Use the mapping tables: Kinetra in [testing](../../../docs/testing.md#choosing-targeted-tests), Lab in Lab's agent guide (`.agents/README.md`).
+Pick targets and tests for the affected scenarios, including any whose relevant dependencies changed, from the tables: Kinetra's [tools/verify/impact.md](../../../tools/verify/impact.md) (in Lab `external/Kinetra/tools/verify/impact.md`) and Lab's `tools/verify/impact.md`. In Lab, run `python3 tools/verify/verify_impact.py` (`--base <branch below>` on a stack): it classifies the changed paths with Lab's table and, on a moved pointer, Kinetra's, and prints the level and the commands; with `--run` it runs them and prints the report table. In Kinetra, read the rows of the changed paths in its table.
 
 **Full.**
 

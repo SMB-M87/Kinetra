@@ -65,10 +65,17 @@ jobs:
           # self-check below and the decision call the same function, so the self-check also
           # tests the command that decides. Here-strings, so no SIGPIPE can read as "none".
           docs='(\.md$|^docs/|^\.agents/|^$)'
-          needs_build() { grep -q -v -E -e "$docs" <<< "$1"; }
+          # Markdown that a test reads: the impact table, which test_impact_table.py checks.
+          read_anyway='^tools/verify/impact\.md$'
+          needs_build() {
+            local status=0
+            grep -q -v -E -e "$docs" <<< "$1" || status=$?
+            [ "$status" -eq 1 ] || return "$status"
+            grep -q -E -e "$read_anyway" <<< "$1"
+          }
           # This run uses the pull request's own copy of the filter. A broken pattern or
           # decision must not skip builds, so it first has to keep every one of these paths.
-          for path in CMakeLists.txt cmake/x.cmake include/kinetra/x.h src/x.cpp tests/x.cpp .github/workflows/ci.yml tools/x.py; do
+          for path in CMakeLists.txt cmake/x.cmake include/kinetra/x.h src/x.cpp tests/x.cpp .github/workflows/ci.yml tools/x.py tools/verify/impact.md; do
             if ! needs_build "$path"; then
               echo "::warning title=Filter check failed::The docs filter would skip $path; the full CI runs."
               exit 0

@@ -84,7 +84,7 @@ flowchart LR
 
 *Takeaway:* which suites exist depends on the configure options; the consumer is never part of CTest.
 
-The root [CMakeLists.txt](../CMakeLists.txt) registers the suites when `BUILD_TESTING` is on, each with `kinetra_add_doctest` (one CTest entry per case, label `unit` plus any `LABELS`). The graphics suite needs an OpenGL context; the `graphics` preset provides a software one. Commands and presets are in [development](../docs/development.md); which suites a change needs is in [testing](../docs/testing.md#choosing-targeted-tests).
+The root [CMakeLists.txt](../CMakeLists.txt) registers the suites when `BUILD_TESTING` is on, each with `kinetra_add_doctest` (one CTest entry per case, label `unit` plus any `LABELS`). The graphics suite needs an OpenGL context; the `graphics` preset provides a software one. Commands and presets are in [development](../docs/development.md); which suites a change needs is in the [impact table](../tools/verify/impact.md).
 
 ## External consumer
 
@@ -96,4 +96,4 @@ CI runs it on every pull request that changes more than documentation. Run it yo
 
 1. Write the cases in `tests/<topic>_tests.cpp` with doctest; [traffic_tests.cpp](traffic_tests.cpp) is the reference and [writing a doctest suite](../docs/testing.md#writing-a-doctest-suite) explains the rules.
 2. Register it in the root `CMakeLists.txt` with `kinetra_add_doctest(<target> PREFIX <prefix> SOURCES tests/<topic>_tests.cpp LIBRARIES <Kinetra target>)`, inside the block that matches the build it needs.
-3. Add a row to the [test map](#test-map) and, when it covers a new area, to the targeted-tests table in [testing](../docs/testing.md#choosing-targeted-tests).
+3. Add a row to the [test map](#test-map), and the suite to the rows of the [impact table](../tools/verify/impact.md) whose files it exercises; `tools/tests/test_impact_table.py` names them.
