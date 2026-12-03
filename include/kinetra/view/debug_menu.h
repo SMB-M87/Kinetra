@@ -33,7 +33,8 @@ enum class DebugEntryKind {
     group,
 };
 
-/// One row of a debug menu.
+/// One row of a debug menu, as data: DebugMenu in kinetra/runtime/debug_menu.h draws it and
+/// runs its functions on a click.
 ///
 /// The functions borrow whatever made the entry: call them only while that object is alive.
 /// Build the rows anew after any of them ran, and for every update and every draw, because

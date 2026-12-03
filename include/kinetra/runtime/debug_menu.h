@@ -27,8 +27,9 @@ inline bool debug_chord(const Input &input) {
 }
 
 /// Shared screen-space debug controls: a panel that draws DebugEntry rows and maps clicks to
-/// them. Layout is identical for drawing and picking; all pointer input inside the panel is
-/// consumed, including held fire.
+/// them. The rows are data from kinetra/view/debug_menu.h, which needs no window; this header
+/// is the panel that draws them. Layout is identical for drawing and picking; all pointer
+/// input inside the panel is consumed, including held fire.
 ///
 /// A row with a `set` function takes a typed number: digits typed while the pointer is on
 /// the row start it, and the row shows them with a cursor in place of its value. Backspace
