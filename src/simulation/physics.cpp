@@ -513,13 +513,21 @@ void apply_body_impulse(Body &body, Vec2 impulse, Vec2 point) {
     body.angular_velocity += cross(point - body.position, impulse) * inverse_inertia(body);
 }
 
+Vec2 integrate_velocity(Vec2 velocity, Vec2 acceleration, float dt, float speed_limit) {
+    if (!std::isfinite(dt) || dt < 0 || std::isnan(speed_limit) || speed_limit < 0)
+        throw std::invalid_argument("Velocity integration requires a finite nonnegative dt and speed limit");
+    // limited() leaves a velocity under an infinite limit unchanged, so the default caps nothing.
+    return limited(velocity + acceleration * dt, speed_limit);
+}
+
 void integrate(Body &body, float seconds, float damping) {
     validate(body);
     if (!std::isfinite(seconds) || seconds < 0 || !std::isfinite(damping) || damping < 0)
         throw std::invalid_argument("Integration requires finite nonnegative time and damping");
     if (body.motion == Motion::fixed)
         return;
-    body.velocity = (body.velocity + body.acceleration * seconds) * std::max(0.f, 1 - damping * seconds);
+    body.velocity =
+        integrate_velocity(body.velocity, body.acceleration, seconds) * std::max(0.f, 1 - damping * seconds);
     body.position += body.velocity * seconds;
     body.angle = wrapped_angle(body.angle + body.angular_velocity * seconds);
 }
