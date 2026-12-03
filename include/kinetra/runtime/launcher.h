@@ -52,10 +52,10 @@ struct MenuLayout {
     std::size_t visible_rows;
     /// Top-left of the optional preview panel in logical window pixels.
     std::optional<Vec2> preview_origin;
-    /// Center of the footer button at panel x-coordinate `x`, in window pixels. The default
-    /// is EXIT on a page without LAUNCHER; LaunchMenu::footer_x() gives every button's x on
-    /// the current page.
-    Vec2 footer_center(float x = 150) const;
+    /// Center of the footer button at panel x-coordinate `x`, in window pixels. There is no
+    /// default: a button's place depends on the page (EXIT moves when LAUNCHER shows), so
+    /// callers take `x` from LaunchMenu::footer_x() for the current page.
+    Vec2 footer_center(float x) const;
     /// Whether `point` (window pixels) hits the footer button at panel x-coordinate `x`:
     /// within footer_half_width of its center across, 14 panel pixels up or down.
     bool footer_contains(Vec2 point, float x) const;
