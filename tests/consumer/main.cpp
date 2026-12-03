@@ -1,3 +1,4 @@
+#include <kinetra/experiment/runner.h>
 #include <kinetra/experiment/statistics.h>
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/box_route.h>
@@ -411,6 +412,13 @@ int main() {
     world.step(1.f / 120);
     if (world.body(handle).position.y >= 0)
         return 49;
+    // Two variants × one scenario × three seeds, on two threads, in matrix order.
+    const kinetra::Experiment experiment{{"baseline", "candidate"}, {"floor"}, {1, 2, 3}};
+    const auto runs = kinetra::experiment_runs(experiment);
+    const auto seeds =
+        kinetra::run_experiment(runs, 2, [](const kinetra::ExperimentRun &run) { return run.seed; });
+    if (seeds != std::vector<std::uint32_t>{1, 2, 3, 1, 2, 3})
+        return 59;
     // A candidate ahead of its baseline on every pair gets an interval above zero.
     const std::vector<double> baseline_runs{10, 12, 11, 13, 9, 10, 12, 11, 14, 10};
     const std::vector<double> candidate_runs{11, 13, 13, 14, 10, 12, 13, 12, 15, 12};
