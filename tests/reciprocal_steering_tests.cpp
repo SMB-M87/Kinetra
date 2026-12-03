@@ -395,6 +395,12 @@ TEST_CASE("reciprocal_steer rejects what steer and avoid_collisions reject") {
     AvoidanceSettings no_horizon = avoidance;
     no_horizon.horizon = 0;
     rejects(agent, target, neighbors, step, steering, no_horizon, preferred);
+    Steering unknown_steering = steering;
+    unknown_steering.tolerances = static_cast<ToleranceMode>(2);
+    rejects(agent, target, neighbors, step, unknown_steering, avoidance, preferred);
+    AvoidanceSettings unknown_avoidance = avoidance;
+    unknown_avoidance.tolerances = static_cast<ToleranceMode>(2);
+    rejects(agent, target, neighbors, step, steering, unknown_avoidance, preferred);
     const std::vector<AvoidanceAgent> duplicate{{0, {2, 0}, {}, 0.4f}};
     rejects(agent, target, duplicate, step, steering, avoidance, preferred);
     rejects({0, {}, {}, -1}, target, neighbors, step, steering, avoidance, preferred);

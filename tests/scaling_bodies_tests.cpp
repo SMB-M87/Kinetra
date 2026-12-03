@@ -101,11 +101,12 @@ TEST_CASE("contacts of every shape pair scale bit for bit") {
     for (const auto &[first, second] : overlapping_pairs()) {
         CAPTURE(int(first.shape));
         CAPTURE(int(second.shape));
-        const auto base = collide(first, second);
+        const auto base = collide(first, second, contact_settings());
         REQUIRE(base);
         for (const float f : factors()) {
             CAPTURE(f);
-            check_scaled(collide(scaled(first, f), scaled(second, f), scaled(ContactSettings{}, f)), base, f);
+            check_scaled(collide(scaled(first, f), scaled(second, f), scaled(contact_settings(), f)), base,
+                         f);
             check_scaled(bounds(scaled(first, f)).min, bounds(first).min, f);
             check_scaled(bounds(scaled(first, f)).max, bounds(first).max, f);
             check_scaled(bounding_radius(scaled(second, f)), bounding_radius(second), f);
@@ -124,12 +125,12 @@ TEST_CASE("translation sweeps of every mover scale bit for bit") {
         for (const auto &obstacle : obstacles) {
             CAPTURE(int(mover.shape));
             CAPTURE(int(obstacle.shape));
-            const auto base = sweep_translation(mover, end, obstacle);
+            const auto base = sweep_translation(mover, end, obstacle, contact_settings());
             REQUIRE(base);
             for (const float f : factors()) {
                 CAPTURE(f);
                 const auto hit = sweep_translation(scaled(mover, f), end * f, scaled(obstacle, f),
-                                                   scaled(ContactSettings{}, f));
+                                                   scaled(contact_settings(), f));
                 REQUIRE(hit);
                 check_scaled(hit->fraction, base->fraction, 1);
                 check_scaled(hit->contact.normal, base->contact.normal, 1);
@@ -147,11 +148,11 @@ TEST_CASE("contacts scale with their coincident distance and clip depth bit for 
         {box({0, 0}, {4, 1}), box({0, 1.9995023f}, {1, 1}, 0.0005025f)}};
     for (const auto &[first, second] : pairs) {
         CAPTURE(int(first.shape));
-        const auto base = collide(first, second);
+        const auto base = collide(first, second, contact_settings());
         REQUIRE(base);
         for (const float f : factors()) {
             CAPTURE(f);
-            const auto settings = scaled(ContactSettings{}, f);
+            const auto settings = scaled(contact_settings(), f);
             check_scaled(collide(scaled(first, f), scaled(second, f), settings), base, f);
         }
     }
@@ -166,7 +167,8 @@ TEST_CASE("an impulse at a swept contact scales bit for bit") {
     auto ball = circle({3, 0.5f}, 0.5f, {-12, 0});
     ball.motion = Motion::dynamic;
     ball.mass = 0.5f;
-    const auto hit = sweep_translation(spinning, spinning.position + Vec2{3, 0}, ball, ball.position);
+    const auto hit =
+        sweep_translation(spinning, spinning.position + Vec2{3, 0}, ball, ball.position, contact_settings());
     REQUIRE(hit);
     for (const float f : factors()) {
         CAPTURE(f);
@@ -174,8 +176,8 @@ TEST_CASE("an impulse at a swept contact scales bit for bit") {
         auto scaled_a = scaled(spinning, f), scaled_b = scaled(ball, f);
         Contact contact = hit->contact, scaled_contact = hit->contact;
         scaled_contact.point = contact.point * f;
-        resolve_contact(a, b, contact);
-        resolve_contact(scaled_a, scaled_b, scaled_contact, scaled(ContactSettings{}, f));
+        resolve_contact(a, b, contact, contact_settings());
+        resolve_contact(scaled_a, scaled_b, scaled_contact, scaled(contact_settings(), f));
         check_scaled(scaled_a, a, f);
         check_scaled(scaled_b, b, f);
         integrate(a, 0.05f, 0.5f);
@@ -210,6 +212,7 @@ std::vector<Body> world_scene() {
 TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
     World base;
     base.gravity = {0, -2};
+    base.contact_settings = contact_settings();
     for (const auto &body : world_scene())
         base.add(body);
     std::vector<World> worlds;
@@ -298,7 +301,7 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
     // A circle a fifth of a unit into the wall's lowest cells, from below.
     auto pushed = circle({2.375f, 0.3f}, 0.5f, {0.25f, 1});
     auto base_pushed = pushed;
-    collide_grid(base_pushed, base_grid);
+    collide_grid(base_pushed, base_grid, contact_settings());
     for (const float f : factors()) {
         CAPTURE(f);
         const CollisionGrid grid{cells, 5, 6, 1.5f * f, base_grid.origin * f};
@@ -306,15 +309,21 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
         REQUIRE(hit);
         check_scaled(*hit, *base_hit, 1);
         auto scaled_pushed = scaled(pushed, f);
-        collide_grid(scaled_pushed, grid, scaled(ContactSettings{}, f));
+        collide_grid(scaled_pushed, grid, scaled(contact_settings(), f));
         check_scaled(scaled_pushed, base_pushed, f);
         CHECK(grid_cell(Vec2{2.3f, 3.1f} * f, grid.cell_size, grid.origin) ==
               grid_cell({2.3f, 3.1f}, base_grid.cell_size, base_grid.origin));
-        // i4sim's gap and flush are lengths: they scale with the scene.
-        for (const Vec2 offset : {Vec2{-2.5f, 0.25f}, Vec2{1.25f, 1.25f}, Vec2{0.5f, -2}})
+        // i4sim's gap and flush are lengths: they scale with the scene. The overload on both
+        // centers derives its flush from them and scales without one.
+        for (const Vec2 offset : {Vec2{-2.5f, 0.25f}, Vec2{1.25f, 1.25f}, Vec2{0.5f, -2}}) {
             check_scaled(
                 clear_box_move(offset * f, Vec2{3, 0.5f} * f, Vec2{0.75f, 0.5f} * f, 0.05f * f, 0.01f * f),
                 clear_box_move(offset, {3, 0.5f}, {0.75f, 0.5f}, 0.05f, 0.01f), f);
+            const Vec2 center = Vec2{3, 1} + offset;
+            check_scaled(clear_box_move(center * f, Vec2{3, 1} * f, Vec2{3, 0.5f} * f, Vec2{0.75f, 0.5f} * f,
+                                        0.05f * f),
+                         clear_box_move(center, {3, 1}, {3, 0.5f}, {0.75f, 0.5f}, 0.05f), f);
+        }
         std::vector<Vec2> scaled_path;
         for (const auto point : path)
             scaled_path.push_back(point * f);
@@ -329,14 +338,14 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
 TEST_CASE("an overlap correction scales with its penetration slop bit for bit") {
     auto first = circle({1, 1}, 0.5f), second = circle({1.75f, 1}, 0.5f);
     first.motion = second.motion = Motion::dynamic;
-    const auto contact = collide(first, second);
+    const auto contact = collide(first, second, contact_settings());
     REQUIRE(contact);
     auto base_first = first, base_second = second;
-    resolve_contact(base_first, base_second, *contact);
+    resolve_contact(base_first, base_second, *contact, contact_settings());
     for (const float f : factors()) {
         CAPTURE(f);
         auto a = scaled(first, f), b = scaled(second, f);
-        resolve_contact(a, b, *collide(a, b), scaled(ContactSettings{}, f));
+        resolve_contact(a, b, *collide(a, b, scaled(contact_settings(), f)), scaled(contact_settings(), f));
         check_scaled(a, base_first, f);
         check_scaled(b, base_second, f);
     }
@@ -348,11 +357,11 @@ TEST_CASE("a bounce scales with its bounce speed bit for bit") {
     first.restitution = second.restitution = 1;
     const Contact touching{{1, 0}, {1.5f, 1}, 0};
     auto base_first = first, base_second = second;
-    resolve_contact(base_first, base_second, touching);
+    resolve_contact(base_first, base_second, touching, contact_settings());
     for (const float f : factors()) {
         CAPTURE(f);
         auto a = scaled(first, f), b = scaled(second, f);
-        resolve_contact(a, b, {touching.normal, touching.point * f, 0}, scaled(ContactSettings{}, f));
+        resolve_contact(a, b, {touching.normal, touching.point * f, 0}, scaled(contact_settings(), f));
         check_scaled(a, base_first, f);
         check_scaled(b, base_second, f);
     }

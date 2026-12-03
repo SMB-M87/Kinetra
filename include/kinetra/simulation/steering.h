@@ -10,7 +10,8 @@ namespace kinetra {
 
 /// Tuning of steer(), in world units and seconds, or in another time unit when every value
 /// with a time in it uses that one. Every value must be finite and nonnegative,
-/// `response_time` positive and `slow_radius` larger than `stop_radius`.
+/// `response_time` positive, `slow_radius` larger than `stop_radius` and `tolerances` a known
+/// ToleranceMode.
 struct Steering {
     /// Top speed (units per second) and acceleration cap (units per second squared).
     float max_speed{5}, max_acceleration{12};
@@ -32,10 +33,18 @@ struct Steering {
     float travel_speed{0.2f};
     /// Speed, in the units of `max_speed`, below which the velocity avoidance looks ahead along
     /// counts as standing still: steer() then skips avoidance and returns seek and separation.
+    /// A rounding guard: with ToleranceMode::relative it is 16 float epsilons times the larger
+    /// of `max_speed` and the agent's speed, and a speed at or below it stands still.
     float min_avoidance_speed{0.00001f};
     /// Speed, in the units of `max_speed`, below which a component of the velocity relative to
     /// an obstacle, along one of its axes, counts as parallel to that axis in the look ahead.
+    /// A rounding guard: with ToleranceMode::relative it is 1 float epsilon times the larger
+    /// of the two speeds the relative velocity is taken between, and a component at or below
+    /// it counts as parallel.
     float parallel_speed{0.000001f};
+    /// How the two rounding guards above are sized: from their fields, the default, or
+    /// relative to the speeds they compare, which ignores the fields.
+    ToleranceMode tolerances{ToleranceMode::absolute};
 };
 
 /// Returns bounded acceleration, not a position change. Arrival reduces desired speed
@@ -251,11 +260,17 @@ struct TangentSteering {
     /// gap, weighted by the agent's heading.
     float push_gain{0.1f};
     /// Distance in world units below which a neighbor's center, or the tangent point, counts
-    /// as coincident with the agent's center, and the neighbor is skipped.
+    /// as coincident with the agent's center, and the neighbor is skipped. A rounding guard:
+    /// with ToleranceMode::relative it is 64 float epsilons times the largest coordinate of both
+    /// centers and their summed bounding radii, and a distance at or below it is coincident.
     float degenerate_distance{0.00001f};
     /// Least radius in world units within which the agent slows down with `arrival`; the radius
     /// is otherwise 0.9 times its bounding radius.
     float min_slow_radius{0.01f};
+    /// How `degenerate_distance` is sized: from its field, the default, or relative to the
+    /// positions it compares, which ignores the field. `push_gain` and `min_slow_radius` are
+    /// model thresholds and count in both modes.
+    ToleranceMode tolerances{ToleranceMode::absolute};
 };
 
 /// Experimental tangent/spring avoidance translated from i4sim RVODeadlock.
@@ -268,7 +283,7 @@ struct TangentSteering {
 /// the default, closes it within one integration step; `settings` holds the tuning in world
 /// units. Throws std::invalid_argument for a nonfinite target, nonpositive limits or response
 /// time, a horizon above `longest_prediction_steps`, or a nonfinite or negative field of
-/// `settings`.
+/// `settings` or an unknown ToleranceMode.
 Vec2 tangent_steer(const Body &agent, Vec2 target, std::span<const Body> neighbors, float max_speed,
                    float max_force, float horizon, bool arrival = true, float response_time = 1,
                    const TangentSteering &settings = {});

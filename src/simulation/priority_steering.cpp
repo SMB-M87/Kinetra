@@ -338,8 +338,16 @@ Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, 
         !std::isfinite(response_time) || response_time <= 0 || !std::isfinite(settings.push_gain) ||
         settings.push_gain < 0 || !std::isfinite(settings.degenerate_distance) ||
         settings.degenerate_distance < 0 || !std::isfinite(settings.min_slow_radius) ||
-        settings.min_slow_radius < 0)
+        settings.min_slow_radius < 0 ||
+        (settings.tolerances != ToleranceMode::absolute && settings.tolerances != ToleranceMode::relative))
         throw std::invalid_argument("Invalid tangent steering settings");
+    // A neighbor's center, or the tangent point, within a few roundings of the agent's center
+    // gives no direction. In ToleranceMode::relative the guard is relative to the coordinates
+    // and radii the offsets are computed from: 64 epsilons, the largest power of two within the
+    // absolute default (84 epsilons) in a scene of about a unit; a distance at or below it is
+    // coincident.
+    constexpr float degenerate_epsilons = 64;
+    const bool relative = settings.tolerances == ToleranceMode::relative;
     const Vec2 desired = normalized(target - a.position);
     Vec2 repulsion{};
     const float radius = bounding_radius(a);
@@ -349,13 +357,22 @@ Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, 
         const float safety = radius + other_radius;
         const Vec2 offset = a.position - other.position;
         const float d = length(offset);
-        if (d >= safety + speed * horizon || d < settings.degenerate_distance)
+        const float degenerate =
+            relative
+                ? rounding_guard(degenerate_epsilons,
+                                 std::max({std::abs(a.position.x), std::abs(a.position.y),
+                                           std::abs(other.position.x), std::abs(other.position.y), safety}))
+                : settings.degenerate_distance;
+        const auto coincident = [&](float distance) {
+            return distance < degenerate || (relative && distance == degenerate);
+        };
+        if (d >= safety + speed * horizon || coincident(d))
             continue;
         const float angle =
             kinetra::atan2(offset.y, offset.x) + kinetra::asin(std::clamp(safety / d, -1.f, 1.f));
         const Vec2 tangent = other.position + unit_vector(angle) * safety;
         const Vec2 away = a.position - tangent;
-        if (length(away) < settings.degenerate_distance)
+        if (coincident(length(away)))
             continue;
         const float alpha = kinetra::atan2(-away.y, -away.x) - kinetra::atan2(desired.y, desired.x);
         const float wrapped = wrapped_angle(alpha);

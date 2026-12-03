@@ -70,17 +70,25 @@ struct AvoidanceSettings {
     /// its square are a tie; a projection onto a half-plane that misses an earlier half-plane or
     /// the discs by more than it makes the problem infeasible; and the bisection of an
     /// infeasible problem starts it above the largest violation. A `double`, as the solver
-    /// computes in doubles. Finite and nonnegative.
+    /// computes in doubles. Finite and nonnegative. A rounding guard: with
+    /// ToleranceMode::relative it is 2 float epsilons times the solver's speed, the largest of
+    /// `max_speed`, `max_acceleration` times `dt`, the preferred speed and the agent's speed.
     double velocity_tolerance{0.000001};
     /// Tolerance in squared velocity units by which the speed or acceleration disc may miss the
     /// boundary line of a half-plane the solver projects onto, as the square of the disc's
     /// radius less the square of its distance to the line, and still meet it; beyond it the
     /// problem is infeasible. A `double`, as the solver computes in doubles. Finite and
-    /// nonnegative.
+    /// nonnegative. A rounding guard: with ToleranceMode::relative it is half a float epsilon
+    /// times the square of the solver's speed.
     double disc_line_tolerance{0.000001};
     /// Largest half-plane violation, in velocity units, that AvoidanceResult::feasible still
-    /// counts as feasible. Finite and nonnegative.
+    /// counts as feasible. Finite and nonnegative. A rounding guard: with
+    /// ToleranceMode::relative it is 16 float epsilons times the solver's speed.
     float feasibility_tolerance{0.00001f};
+    /// How the three rounding guards above are sized: from their fields, the default, or
+    /// relative to the solver's speed, which ignores the fields and holds at every scale, at
+    /// millimetre speeds as at a unit, without the caller scaling them.
+    ToleranceMode tolerances{ToleranceMode::absolute};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {
@@ -107,8 +115,8 @@ struct AvoidanceResult {
 /// general collision-free guarantee. The passing preference (`passing_bias`) looks at the
 /// circles of every pair. Inputs without a turned rectangle and with MixedPairs::circles give
 /// the results of the axis-aligned version bit for bit.
-/// Throws invalid_argument for invalid parameters, an unknown MixedPairs value, duplicate IDs
-/// or nonfinite state.
+/// Throws invalid_argument for invalid parameters, an unknown MixedPairs or ToleranceMode value, duplicate
+/// IDs or nonfinite state.
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
