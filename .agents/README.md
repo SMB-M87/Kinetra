@@ -53,7 +53,7 @@ Every change follows the [workflow](../docs/workflow.md); the `feature` skill wa
 
 ## Verification by impact
 
-Choose the lowest level that covers the change; commands are in [testing](../docs/testing.md#verification-levels), Lab's table in [Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab).
+Choose the lowest level that covers the change; commands are in [testing](../docs/testing.md#verification-levels), Kinetra's targets in its [impact table](../tools/verify/impact.md), Lab's in [Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab).
 
 | Level | When | What to run |
 | --- | --- | --- |

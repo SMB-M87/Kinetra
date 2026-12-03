@@ -13,6 +13,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
 - [cloud_setup.sh](#cloud_setupsh)
+- [verify/impact.md](#verifyimpactmd)
 - [Open points](#open-points)
 
 [Parent guide](../README.md) · [Documentation index](../docs/README.md)
@@ -139,6 +140,10 @@ It runs only with `--cloud` or when `CLAUDE_CODE_REMOTE` is `true`, installs the
 *Why time limits:* the index update and downloads get two and five minutes, so a stalled mirror cannot hold a session's start; the install itself has none, because stopping dpkg halfway would break the next run. An index that fails to download, or an update that exits 100 because a source outside Ubuntu's archive is refused, stops nothing, since every package is in Ubuntu's archive: the install still runs and decides, and the line names the update's failure. When dpkg was left half-configured, the script runs `dpkg --configure -a` first; if that fails, the line says so and apt is not run, since it could not install either.
 
 Keep the package set in this script, the development guide and CI in sync, and `clang_format_version` with `CLANG_FORMAT_VERSION` in both workflows. Sessions with several repositories, and a project's threads, load no repository hooks and use the environment's setup script. `bash tools/tests/check_cloud_setup.sh` checks the entry points, the failure status, a refused source, a missing index and a failed `dpkg --configure -a` with stubbed package managers; `test_cloud_setup.py` runs it in the tools' tests, so CI does too.
+
+## verify/impact.md
+
+Kinetra's table of targeted tests: for each changed path, its area, level, build targets and CTest regex per preset ([page](verify/impact.md)). The `verify` skill reads it; Kinetra-Lab's [verify_impact.py](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/verify/README.md) reads it on a moved pointer and runs its rows here, so it keeps Lab's format. `tools/tests/test_impact_table.py` checks it against `CMakeLists.txt` and the include graph: every suite and source file has a row, each regex selects exactly its row's suites, and a row names every suite that exercises one of its files.
 
 ## Open points
 

@@ -33,7 +33,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Before citing an older pull request's or design document's decision, check that the code still follows it**: designs are history.
 - **On a stacked branch, link only to files that exist on that branch**: each step runs the docs check on its own tree.
 - **After editing a pull request description, check its links on the rendered page** (`body_html`), not in the text you sent.
-- **When code moves to another file, move its suites to that file's row** in *Choosing targeted tests* and Lab's impact table.
+- **When code moves to another file, move its suites to that file's row** in Kinetra's and Lab's impact tables (`tools/verify/impact.md`); Kinetra's test names the suites a row misses.
 - **When a measurement changes, search for its old figures as terms** (`0.64 s`, `64%`), not only for the words around them.
 - **When a commit adds or removes test cases, update the case count and description in the module README's test table.**
 - **When a decision session closes an issue, carry every question it listed into a decision or a remaining issue.**

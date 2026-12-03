@@ -113,6 +113,8 @@ cmake --build --preset dev --target <test targets>
 ctest --preset dev -R '<module regex>'
 ```
 
+The targets and regex of each changed path are in Kinetra's [table](#choosing-targeted-tests).
+
 ### Full
 
 The pull request's CI is the Full level. Locally, an agent or developer runs only what makes the push worth CI's time.
@@ -134,34 +136,9 @@ When a change alters what a scene shows, the author also takes a screenshot of i
 
 ## Choosing targeted tests
 
-| Changed area in Kinetra | Build targets | CTest regex |
-| --- | --- | --- |
-| Math, shapes, collision, physics (`physics.cpp`, `spatial_grid.cpp`, `collision_grid.cpp`) | `kinetra_tests kinetra_polygon_tests kinetra_sweep_tests kinetra_translation_sweep_tests kinetra_moving_contact_tests kinetra_contact_response_tests kinetra_broad_phase_tests kinetra_box_move_tests kinetra_world_handles_tests kinetra_world_sleep_tests kinetra_box_route_tests` | `^kinetra_(behavior\|polygons\|sweeps\|translation_sweeps\|moving_contacts\|contact_response\|broad_phase\|box_moves\|world_handles\|world_sleep\|box_route)` |
-| Broad phase outside `World` (`broad_phase.cpp`; it reads `bounds()` and `SpatialGrid`, so the row above runs it too) | `kinetra_broad_phase_tests` | `^kinetra_broad_phase` |
-| Navigation, weighted grids and the occupancy raster (`navigation.cpp`, `weighted_grid.cpp`, `occupancy_raster.cpp`) | `kinetra_navigation_tests kinetra_weighted_navigation_tests kinetra_box_route_tests` | `^kinetra_(navigation\|weighted_navigation\|box_route)` |
-| Routes of a box among boxes (`box_route.cpp`; it reads `WeightedGrid` and `swept_box_overlaps()`, so the rows of physics and of weighted grids run it too) | `kinetra_box_route_tests` | `^kinetra_box_route` |
-| Steering (`steering.cpp`, `priority_steering.cpp`) | `kinetra_tests kinetra_weighted_navigation_tests` | `^kinetra_(behavior\|weighted_navigation)` |
-| Passing (`passing.cpp`, `passing_coordinator.cpp`) | `kinetra_weighted_navigation_tests kinetra_passing_coordinator_tests` | `^kinetra_(weighted_navigation\|passing_coordinator)` |
-| Stall detection (`stall_detector.cpp`, with the push and head-on tests and the clearing direction the right of way uses) | `kinetra_stall_detector_tests kinetra_right_of_way_tests` | `^kinetra_(stall_detector\|right_of_way)` |
-| Waiting by displacement (`progress_windows.cpp`) | `kinetra_progress_windows_tests` | `^kinetra_progress_windows` |
-| Right of way (`right_of_way.cpp`) | `kinetra_right_of_way_tests` | `^kinetra_right_of_way` |
-| Avoidance (`avoidance.cpp`) | `kinetra_avoidance_tests` | `^kinetra_avoidance` |
-| Traffic admission (`traffic.cpp`) | `kinetra_traffic_tests` | `^kinetra_traffic` |
-| Debug layers (`layer_set.h`, header-only) | `kinetra_layer_set_tests` | `^kinetra_layer_set` |
-| Label placement (`label_stack.h`, header-only; `DebugLabels` in `debug_shapes.h` draws it, so the runtime row runs it too) | `kinetra_label_stack_tests` | `^kinetra_label_stack` |
-| Scripted input (`synthetic_input.h`, header-only) | `kinetra_synthetic_input_tests` | `^kinetra_synthetic_input` |
-| Experiment runner and statistics (`src/experiment/`) | `kinetra_runner_tests kinetra_statistics_tests` | `^kinetra_(runner\|statistics)` |
-| Tick pipeline (`pipeline.h`, header-only) | `kinetra_pipeline_tests` | `^kinetra_pipeline` |
-| Diagnostic record (`diagnostic_record.h`, header-only) | `kinetra_diagnostic_record_tests` | `^kinetra_diagnostic_record` |
-| State machine (`state_machine.h`, header-only) | `kinetra_state_machine_tests` | `^kinetra_state_machine` |
-| Event log and contacts (`events.h`, header-only; `contacts.cpp`) | `kinetra_events_tests` | `^kinetra_events` |
-| Route follower (`route_follower.h`, header-only) | `kinetra_route_follower_tests` | `^kinetra_route_follower` |
-| Chunk cache (`chunk_cache.h`, header-only) | `kinetra_chunk_cache_tests` | `^kinetra_chunk_cache` |
-| Runtime and launcher (`src/runtime/`) | Full level; locally, as quick feedback, `kinetra_engine_runtime_tests` in the `graphics` preset | `^kinetra_engine_graphics` (`ctest --preset graphics`) |
+Kinetra's table of targeted tests is [tools/verify/impact.md](../tools/verify/impact.md): for each changed path, its area, level, build targets and CTest regex per preset. It is in the format of Kinetra-Lab's [verify_impact.py](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/verify/README.md), which reads it on a moved pointer and runs its rows in the Kinetra checkout. A row names every suite that exercises one of its files by the include graph, and `tools/tests/test_impact_table.py`, which CI runs, keeps it so. Runtime and launcher behavior is always Full level; their window-free suites give quick feedback in the `dev` build. Build target and CTest prefix differ for some suites; the [test map](../tests/README.md#test-map) lists both.
 
-Runtime and launcher behavior is always Full level. While iterating on `settings_view.cpp` or `launcher.cpp`, the window-free suites `kinetra_settings_view` and `kinetra_launcher` give quick feedback in the `dev` build. The header-only helpers (`bitmap_text.h`, `hud_text.h`, `camera.h`, `clock.h`, `random.h`, `pipeline.h`, `diagnostic_record.h`, `state_machine.h`, `events.h`, `route_follower.h`, `chunk_cache.h`, `timing.h`, `zoom_control.h`, `modal_pause.h`, `layer_set.h`, `label_stack.h`, `synthetic_input.h`, `debug_menu.h`, `debug_shapes.h`, `frame_time_graph.h`, `body_view.h`, `inspector_layout.h`, `help_view.h`) are public headers, so changing them is Full level; their window-free cases are in `kinetra_presentation`, `kinetra_behavior`, `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events`, `kinetra_route_follower`, `kinetra_chunk_cache`, `kinetra_layer_set`, `kinetra_label_stack` and `kinetra_synthetic_input`. Build target and CTest prefix differ for some suites; the [test map](../tests/README.md#test-map) lists both.
-
-Lab keeps its own mapping in its [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md).
+Lab keeps its own table, which its [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab) links.
 
 ## Continuous integration
 
@@ -184,7 +161,7 @@ The `windows` job runs on GitHub's Windows runner in MSYS2, as a matrix of two e
 
 Every job compiles through ccache and restores `.cache/ccache` from the newest cache of `main`; only the run on `main` after a merge saves one, because GitHub shows a pull request's cache to that pull request only.
 
-The required status `CI / checks` passes after the Linux job and both Windows entries succeed. For a pull request that changes only Markdown, `docs/` or `.agents/`, the `changes` job skips the Linux and Windows builds, runs the docs check and supplies the result. Other changes and uncertain comparisons run the full build. The `ci` test preset sets `SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE=1`. Mesa's llvmpipe runs the graphics cases on the runner's CPU. Use a desktop playtest to evaluate interaction and performance.
+The required status `CI / checks` passes after the Linux job and both Windows entries succeed. For a pull request that changes only Markdown, `docs/` or `.agents/`, the `changes` job skips the Linux and Windows builds, runs the docs check and supplies the result; the [impact table](../tools/verify/impact.md) is the exception, since a test of the Linux job reads it. Other changes and uncertain comparisons run the full build. The `ci` test preset sets `SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE=1`. Mesa's llvmpipe runs the graphics cases on the runner's CPU. Use a desktop playtest to evaluate interaction and performance.
 
 Every job and install step has a time limit (`timeout-minutes`) well above its usual duration, so a stalled download or a hung test fails within minutes; re-run the job once the cause has passed. The Ubuntu step gives the mirror 90 seconds before its fallback, but never times out the install itself, which could leave dpkg half-configured.
 
