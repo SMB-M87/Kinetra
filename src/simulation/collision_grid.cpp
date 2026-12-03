@@ -15,9 +15,10 @@ void validate_grid(const CollisionGrid &grid) {
 
 } // namespace
 
-void collide_grid(Body &body, const CollisionGrid &grid) {
+void collide_grid(Body &body, const CollisionGrid &grid, const ContactSettings &settings) {
     validate_grid(grid);
     validate(body);
+    validate(settings);
     // Query only overlapping cells, then let the engine calculate contacts and response.
     for (int pass = 0; pass < 8; ++pass) {
         const auto area = bounds(body);
@@ -39,7 +40,7 @@ void collide_grid(Body &body, const CollisionGrid &grid) {
                 wall.half_extents = {grid.cell_size / 2, grid.cell_size / 2};
                 wall.friction = 0;
                 if (const auto contact = collide(body, wall))
-                    resolve_contact(body, wall, *contact);
+                    resolve_contact(body, wall, *contact, settings);
             }
     }
 }

@@ -79,13 +79,33 @@ Body regular_polygon(int sides, float radius);
 /// World-space axis-aligned bounds of the body at its current position and angle.
 /// Does not validate the body.
 Aabb bounds(const Body &body);
+/// Thresholds of contact response in world units, which World::step(), resolve_contact() and
+/// collide_grid() take. The defaults suit bodies of about a unit. A caller that scales a scene
+/// by a power of two scales every field with it, and then gets every result scaled bit for bit
+/// (src/simulation/README.md, "Power-of-two scaling"). validate(const ContactSettings &) states
+/// the accepted values.
+struct ContactSettings {
+    /// Penetration in world units that a correction leaves: resolve_contact(), collide_grid()
+    /// and World::step()'s correction passes push a pair apart only by the depth beyond it, and
+    /// World::step()'s swept events leave a pair that touches and closes by at most it over the
+    /// remaining time to the correction passes (by at most a hundredth of the thinner body's
+    /// inner_radius() where that is smaller).
+    float penetration_slop{0.001f};
+    /// Closing speed in world units per second below which a pair does not bounce: only a pair
+    /// closing at this speed or faster takes its restitution.
+    float bounce_speed{0.5f};
+};
+
+/// Throws std::invalid_argument unless every field of `settings` is finite and nonnegative.
+void validate(const ContactSettings &settings);
+
 /// Detects circle, oriented box and convex polygon contact, including touching shapes.
 /// Returns std::nullopt when the shapes are apart. Validates both bodies.
 std::optional<Contact> collide(const Body &a, const Body &b);
-/// Resolves an existing contact using the same impulses and correction as World::step.
-/// Throws std::invalid_argument for invalid bodies, a non-unit normal or a negative or
-/// nonfinite penetration.
-void resolve_contact(Body &a, Body &b, const Contact &contact);
+/// Resolves an existing contact using the same impulses and correction as World::step with the
+/// same `settings`. Throws std::invalid_argument for invalid bodies or settings, a non-unit
+/// normal or a negative or nonfinite penetration.
+void resolve_contact(Body &a, Body &b, const Contact &contact, const ContactSettings &settings = {});
 /// Applies a world-space impulse at a world-space point. Dynamic bodies also gain angular
 /// momentum; fixed bodies do not move. Throws std::invalid_argument for nonfinite input.
 void apply_body_impulse(Body &body, Vec2 impulse, Vec2 point);
@@ -350,11 +370,14 @@ class World {
     /// Advances all bodies by `seconds` in two substeps: forces, swept contacts on a shared
     /// timeline, then six discrete correction passes; a sleeping body takes part as a fixed
     /// one and keeps its state (see the class summary). Throws std::invalid_argument, before any
-    /// change, for a step outside (0, 0.1], nonfinite gravity or an invalid stored body, sleeping
-    /// or awake. Whatever it throws, every sleeping body keeps its state.
+    /// change, for a step outside (0, 0.1], nonfinite gravity, invalid `contact_settings` or an
+    /// invalid stored body, sleeping or awake. Whatever it throws, every sleeping body keeps its state.
     void step(float seconds);
     /// Gravity in world units per second squared, applied to every nonfixed body.
     Vec2 gravity{};
+    /// Thresholds of contact response in world units; step() throws std::invalid_argument, before
+    /// any change, for settings that validate() rejects.
+    ContactSettings contact_settings{};
     /// Number of narrow-phase pair checks (swept and discrete) during the last step(); a
     /// cost diagnostic, not a count of distinct pairs.
     std::size_t candidate_pairs() const { return candidate_pairs_; }

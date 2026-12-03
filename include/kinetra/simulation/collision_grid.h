@@ -76,9 +76,10 @@ inline Vec2 grid_cell_center(GridCell cell, float cell_size, Vec2 origin) {
             origin.y + (float(cell.row) + 0.5f) * cell_size};
 }
 /// Pushes `body` out of every overlapping solid cell, using engine circle/box contact
-/// response against frictionless fixed boxes, in eight passes. Cells outside the grid
-/// are not solid here. Throws std::invalid_argument for an invalid body or grid.
-void collide_grid(Body &body, const CollisionGrid &grid);
+/// response against frictionless fixed boxes, in eight passes, with resolve_contact() and
+/// `settings`. Cells outside the grid are not solid here. Throws std::invalid_argument for an
+/// invalid body, grid or settings.
+void collide_grid(Body &body, const CollisionGrid &grid, const ContactSettings &settings = {});
 /// Return the first blocked fraction; handles stationary and corner-crossing segments.
 ///
 /// The fraction lies in [0, 1] along the segment from `start` to `end`; zero when `start` is

@@ -141,9 +141,7 @@ TEST_CASE("translation sweeps of every mover scale bit for bit") {
         }
 }
 
-// resolve_contact() corrects penetration beyond a slop of 0.001 world units and lets only
-// pairs closing faster than 0.5 units per second bounce: a swept contact, at zero penetration,
-// closing at 3 units per second or more at every factor, keeps both out of play.
+// resolve_contact() takes its penetration slop and bounce speed scaled with the scene.
 TEST_CASE("an impulse at a swept contact scales bit for bit") {
     auto spinning = box({0, 0}, {0.5f, 0.25f}, 0.2f, {16, 2});
     spinning.motion = Motion::dynamic;
@@ -161,7 +159,7 @@ TEST_CASE("an impulse at a swept contact scales bit for bit") {
         Contact contact = hit->contact, scaled_contact = hit->contact;
         scaled_contact.point = contact.point * f;
         resolve_contact(a, b, contact);
-        resolve_contact(scaled_a, scaled_b, scaled_contact);
+        resolve_contact(scaled_a, scaled_b, scaled_contact, scaled(ContactSettings{}, f));
         check_scaled(scaled_a, a, f);
         check_scaled(scaled_b, b, f);
         integrate(a, 0.05f, 0.5f);
@@ -191,11 +189,7 @@ std::vector<Body> world_scene() {
     return bodies;
 }
 
-// World::step() holds two absolute constants: a contact slop of 0.001 world units and a bounce
-// threshold of 0.5 units per second. Pairs that meet once at several units per second, and
-// whose rounding leaves them less than the slop apart, keep both out of play; a resting
-// contact would not, nor would a box or polygon set turning by an off-center impact, which the
-// swept event loop leaves to the correction passes (see the README's list). Its translation sweeps rebuild a
+// World::step() takes its contact settings scaled with the scene. Its translation sweeps rebuild a
 // convex contact with a tolerance of 32 float epsilons times the largest of 1 and the scene's coordinates,
 // and count clipped points within 0.00001 units: coordinates of 4 or more at every factor keep the 1 and the
 // 0.00001 out of play. Its broad phase's cell, 4 units by default, is a length too: the world takes it
@@ -209,6 +203,7 @@ TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
     for (const float f : factors()) {
         worlds.emplace_back(4 * f);
         worlds.back().gravity = base.gravity * f;
+        worlds.back().contact_settings = scaled(base.contact_settings, f);
         for (const auto &body : world_scene())
             worlds.back().add(scaled(body, f));
     }
@@ -274,9 +269,8 @@ TEST_CASE("broad phases return the same pairs and indices at every scale") {
     }
 }
 
-// collide_grid() resolves each wall contact with resolve_contact(), whose slop of 0.001 world
-// units does not scale; only the raster queries are here.
-TEST_CASE("raster queries, box moves and swept boxes scale bit for bit") {
+// collide_grid() takes its contact settings scaled with the scene, as World::step() does.
+TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for bit") {
     // A 6 by 5 raster with a wall across its middle.
     const std::vector<int> cells{0, 0, 0, 0, 0, 0, //
                                  0, 0, 1, 1, 0, 0, //
@@ -288,12 +282,19 @@ TEST_CASE("raster queries, box moves and swept boxes scale bit for bit") {
     REQUIRE(base_hit);
     const auto obstacle = box({4, 1}, {1, 0.5f});
     const std::vector<Vec2> path{{1, 0}, {3, 2.25f}, {6, 2}};
+    // A circle a fifth of a unit into the wall's lowest cells, from below.
+    auto pushed = circle({2.375f, 0.3f}, 0.5f, {0.25f, 1});
+    auto base_pushed = pushed;
+    collide_grid(base_pushed, base_grid);
     for (const float f : factors()) {
         CAPTURE(f);
         const CollisionGrid grid{cells, 5, 6, 1.5f * f, base_grid.origin * f};
         const auto hit = segment_grid(Vec2{-1.5f, 0.25f} * f, Vec2{6, 4.5f} * f, grid);
         REQUIRE(hit);
         check_scaled(*hit, *base_hit, 1);
+        auto scaled_pushed = scaled(pushed, f);
+        collide_grid(scaled_pushed, grid, scaled(ContactSettings{}, f));
+        check_scaled(scaled_pushed, base_pushed, f);
         CHECK(grid_cell(Vec2{2.3f, 3.1f} * f, grid.cell_size, grid.origin) ==
               grid_cell({2.3f, 3.1f}, base_grid.cell_size, base_grid.origin));
         // i4sim's gap and flush are lengths: they scale with the scene.
@@ -309,13 +310,10 @@ TEST_CASE("raster queries, box moves and swept boxes scale bit for bit") {
     }
 }
 
-// Findings: the absolute constants of the README's list, each in a constructed scene where it
-// alone decides. Each case states the scaling relation and is marked should_fail, since today
-// the relation breaks; a change that makes the constant a parameter scales it in the case and
-// drops the mark.
+// The thresholds of the README's list, each in a constructed scene where it alone decides, and
+// scaled with the scene.
 
-TEST_CASE("finding: an overlap correction does not scale, its slop is 0.001 world units" *
-          doctest::should_fail()) {
+TEST_CASE("an overlap correction scales with its penetration slop bit for bit") {
     auto first = circle({1, 1}, 0.5f), second = circle({1.75f, 1}, 0.5f);
     first.motion = second.motion = Motion::dynamic;
     const auto contact = collide(first, second);
@@ -325,15 +323,13 @@ TEST_CASE("finding: an overlap correction does not scale, its slop is 0.001 worl
     for (const float f : factors()) {
         CAPTURE(f);
         auto a = scaled(first, f), b = scaled(second, f);
-        resolve_contact(a, b, *collide(a, b));
+        resolve_contact(a, b, *collide(a, b), scaled(ContactSettings{}, f));
         check_scaled(a, base_first, f);
         check_scaled(b, base_second, f);
     }
 }
 
-TEST_CASE("finding: a bounce does not scale, only pairs closing faster than 0.5 units per second "
-          "bounce" *
-          doctest::should_fail()) {
+TEST_CASE("a bounce scales with its bounce speed bit for bit") {
     auto first = circle({1, 1}, 0.5f, {1, 0}), second = circle({2, 1}, 0.5f);
     first.motion = second.motion = Motion::dynamic;
     first.restitution = second.restitution = 1;
@@ -343,7 +339,7 @@ TEST_CASE("finding: a bounce does not scale, only pairs closing faster than 0.5 
     for (const float f : factors()) {
         CAPTURE(f);
         auto a = scaled(first, f), b = scaled(second, f);
-        resolve_contact(a, b, {touching.normal, touching.point * f, 0});
+        resolve_contact(a, b, {touching.normal, touching.point * f, 0}, scaled(ContactSettings{}, f));
         check_scaled(a, base_first, f);
         check_scaled(b, base_second, f);
     }
