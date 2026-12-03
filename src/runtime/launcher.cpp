@@ -83,7 +83,7 @@ Vec2 MenuLayout::footer_center(float x) const {
     return origin + Vec2{x, 110.f + static_cast<float>(visible_rows * 40)} * scale;
 }
 Aabb MenuLayout::footer_bounds() const {
-    const float y = footer_center().y;
+    const float y = footer_center(0).y; // every footer button sits at the same height
     return {{origin.x, y - 14 * scale}, {origin.x + 300 * scale, y + 14 * scale}};
 }
 bool MenuLayout::footer_contains(Vec2 point, float x) const {

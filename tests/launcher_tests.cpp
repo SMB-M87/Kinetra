@@ -21,6 +21,13 @@
 
 using namespace kinetra;
 namespace {
+/// Whether `footer_center` can be called without a place, as it could when EXIT was the default.
+template <class Layout>
+concept footer_center_has_default = requires(const Layout &layout) { layout.footer_center(); };
+// A default place missed EXIT without an error on a page that shows LAUNCHER (#126).
+static_assert(!footer_center_has_default<MenuLayout>,
+              "callers take the footer place from LaunchMenu::footer_x");
+
 /// Session that records the input and time of its last advance, and counts destruction.
 struct TestSession : Session {
     int &destroyed;
@@ -92,7 +99,7 @@ TEST_CASE("preview layout follows selection and only applies to the application 
     REQUIRE(landscape.preview_origin);
     REQUIRE(portrait.preview_origin);
     CHECK(landscape.preview_origin->x > landscape.row_center(0).x);
-    CHECK(portrait.preview_origin->y > portrait.footer_center().y);
+    CHECK(portrait.preview_origin->y > portrait.footer_bounds().max.y);
     SyntheticInput device;
     device.move_to(landscape.row_center(1));
     CHECK_FALSE(menu.update(device.next_frame(), wide));
@@ -296,7 +303,7 @@ TEST_CASE("menu pages wrap and stay pickable at every viewport") {
         LaunchMenu pages(entries);
         MenuLayout layout(viewport, entries.size());
         SyntheticInput pointer;
-        pointer.move_to(layout.footer_center(250));
+        pointer.move_to(layout.footer_center(*pages.footer_x(FooterButton::next)));
         CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.selected() == 6),
                       "next page launched an application or lost selection");
         pages.update(pointer.click().next_frame(), viewport);
@@ -306,14 +313,15 @@ TEST_CASE("menu pages wrap and stay pickable at every viewport") {
         CHECK_MESSAGE((last && last->application == 13), "last page picking failed");
         pages.update(pointer.tap(Key::down).next_frame(), viewport);
         CHECK_MESSAGE(pages.selected() == 0, "keyboard wrap failed");
-        pointer.move_to(layout.footer_center(50));
+        pointer.move_to(layout.footer_center(*pages.footer_x(FooterButton::previous)));
         pages.update(pointer.click().next_frame(), viewport);
         CHECK_MESSAGE(pages.selected() == 12, "previous page wrap failed");
-        pointer.move_to(layout.footer_center());
+        pointer.move_to(layout.footer_center(*pages.footer_x(FooterButton::exit)));
         CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.exit_requested()),
                       "exit button failed");
-        CHECK_MESSAGE((layout.origin.x > 0 && layout.origin.y > 0 && layout.footer_center().y < viewport.y),
-                      "menu does not fit resized viewport");
+        CHECK_MESSAGE(
+            (layout.origin.x > 0 && layout.origin.y > 0 && layout.footer_bounds().max.y < viewport.y),
+            "menu does not fit resized viewport");
     }
 }
 
@@ -374,7 +382,7 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
         CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         REQUIRE(menu.configuring());
         CHECK(menu.footer_x(FooterButton::launcher) == 100);
-        pointer.move_to(menu.layout(viewport).footer_center(100));
+        pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
         CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         CHECK_MESSAGE(menu.launcher_requested(), "a nested menu reports LAUNCHER");
         CHECK_MESSAGE(menu.configuring(), "a nested menu leaves the page to its owner");
