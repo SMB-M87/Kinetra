@@ -6,15 +6,17 @@ namespace kinetra {
 namespace {
 
 /// Ray versus expanded box. Return first entry time and outward normal; slab
-/// intersection also handles parallel rays and starts inside an obstacle.
-bool ray_box(Vec2 origin, Vec2 velocity, Vec2 extent, float horizon, float &hit, Vec2 &normal) {
+/// intersection also handles parallel rays, those with a velocity component below
+/// `parallel_speed`, and starts inside an obstacle.
+bool ray_box(Vec2 origin, Vec2 velocity, Vec2 extent, float horizon, float parallel_speed, float &hit,
+             Vec2 &normal) {
     float enter = 0, exit = horizon;
     Vec2 entry_normal{};
     for (int axis = 0; axis < 2; ++axis) {
         const float p = axis == 0 ? origin.x : origin.y;
         const float v = axis == 0 ? velocity.x : velocity.y;
         const float e = axis == 0 ? extent.x : extent.y;
-        if (std::abs(v) < 0.000001f) {
+        if (std::abs(v) < parallel_speed) {
             if (std::abs(p) > e)
                 return false;
             continue;
@@ -56,7 +58,8 @@ template <bool Validate, bool Explain, class Obstacle>
 SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
                             const Steering &s) {
     for (float v : {s.max_speed, s.max_acceleration, s.response_time, s.slow_radius, s.stop_radius,
-                    s.lookahead, s.clearance, s.separation_radius, s.separation_weight, s.travel_speed})
+                    s.lookahead, s.clearance, s.separation_radius, s.separation_weight, s.travel_speed,
+                    s.min_avoidance_speed, s.parallel_speed})
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("Steering settings must be finite and nonnegative");
     if (!finite(target) || s.response_time == 0 || s.slow_radius <= s.stop_radius)
@@ -83,7 +86,7 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     forces.separation = separation * (s.max_acceleration * s.separation_weight);
     forces.acceleration = limited(forces.seek + forces.separation, s.max_acceleration);
     const Vec2 travel = length(a.velocity) > s.travel_speed ? a.velocity : desired;
-    if (length(travel) < 0.00001f)
+    if (length(travel) < s.min_avoidance_speed)
         return forces;
     const float agent_radius = bounding_radius(a);
     float nearest = std::numeric_limits<float>::max();
@@ -104,7 +107,8 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
         const Vec2 relative_velocity =
             travel - (obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity);
         if (ray_box(rotated(a.position - obstacle.position, -obstacle.angle),
-                    rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, hit, normal) &&
+                    rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, s.parallel_speed, hit,
+                    normal) &&
             hit < nearest) {
             nearest = hit;
             if constexpr (Explain)

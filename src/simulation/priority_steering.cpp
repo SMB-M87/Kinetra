@@ -122,7 +122,8 @@ const Body &body_of(const ValidBody &body) {
 /// overlap as below and find no contact, or one without penetration, unless both are
 /// positive. The same expressions skip it, with its validation of both bodies and its
 /// rotation of their axes, for the many neighbors that do not touch.
-std::optional<Vec2> overlap_push(const Body &a, const Body &other, float push_acceleration) {
+std::optional<Vec2> overlap_push(const Body &a, const Body &other, float push_acceleration, float push_range,
+                                 float push_normal_distance) {
     const float overlap_x =
         a.half_extents.x + other.half_extents.x - std::abs(other.position.x - a.position.x);
     const float overlap_y =
@@ -132,8 +133,9 @@ std::optional<Vec2> overlap_push(const Body &a, const Body &other, float push_ac
     if (auto contact = collide(a, other); contact && contact->penetration > 0) {
         const Vec2 diff = a.position - other.position;
         // Times 1, the default, changes no bit of either push.
-        return (length(diff) > 0.01f ? normalized(diff) * std::max(1.f, 10 / length(diff))
-                                     : -contact->normal) *
+        return (length(diff) > push_normal_distance
+                    ? normalized(diff) * std::max(1.f, push_range / length(diff))
+                    : -contact->normal) *
                push_acceleration;
     }
     return std::nullopt;
@@ -148,9 +150,9 @@ void check_neighbor(const Body &other) {
 template <bool Validate, class Neighbor>
 SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Neighbor> neighbors,
                                  std::span<const Segment> borders, const PrioritySteering &s, bool arrival) {
-    for (float v :
-         {s.max_speed, s.max_acceleration, s.arrival_radius, s.border_distance, s.border_strength,
-          s.border_lookahead, s.prediction_step, s.safety_multiplier, s.response_time, s.push_acceleration})
+    for (float v : {s.max_speed, s.max_acceleration, s.arrival_radius, s.border_distance, s.border_strength,
+                    s.border_lookahead, s.prediction_step, s.safety_multiplier, s.response_time,
+                    s.push_acceleration, s.push_range, s.push_normal_distance})
         if (!std::isfinite(v) || v <= 0)
             throw std::invalid_argument("Priority steering settings must be finite and positive");
     if (a.shape != Shape::box || a.angle != 0 || !finite(target) || s.prediction_steps < 0 ||
@@ -165,7 +167,8 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
         if constexpr (Validate)
             validate(other);
         check_neighbor(other);
-        if (const auto push = overlap_push(a, other, s.push_acceleration))
+        if (const auto push =
+                overlap_push(a, other, s.push_acceleration, s.push_range, s.push_normal_distance))
             result.collision += *push;
         if (length(a.velocity) == 0 ||
             distance(a.position, other.position) >
@@ -307,17 +310,19 @@ SteeringForces priority_steer(const ValidBody &a, Vec2 target, std::span<const V
     return steer_by_priority<false>(a.body(), target, neighbors, borders, s, arrival);
 }
 
-Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors, float push_acceleration) {
+Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors, float push_acceleration,
+                      float push_range, float push_normal_distance) {
     const Body &a = agent.body();
     if (a.shape != Shape::box || a.angle != 0)
         throw std::invalid_argument("Priority steering requires an axis-aligned box and bounded prediction");
-    if (!std::isfinite(push_acceleration) || push_acceleration <= 0)
+    if (!std::isfinite(push_acceleration) || push_acceleration <= 0 || !std::isfinite(push_range) ||
+        push_range <= 0 || !std::isfinite(push_normal_distance) || push_normal_distance <= 0)
         throw std::invalid_argument("Priority steering settings must be finite and positive");
     Vec2 collision{};
     for (const auto &neighbor : neighbors) {
         const Body &other = neighbor.body();
         check_neighbor(other);
-        if (const auto push = overlap_push(a, other, push_acceleration))
+        if (const auto push = overlap_push(a, other, push_acceleration, push_range, push_normal_distance))
             collision += *push;
     }
     return collision;

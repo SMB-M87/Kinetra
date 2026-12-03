@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <kinetra/simulation/navigation.h>
@@ -357,9 +358,9 @@ std::pair<Vec2, std::size_t> visible_route_target(Vec2 position, std::span<const
 }
 } // namespace
 
-Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const Navigation &navigation) {
-    // Preserve the body-navigation lookahead in world units used by existing callers.
-    constexpr float lookahead = 2;
+Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const Navigation &navigation, float lookahead) {
+    if (!std::isfinite(lookahead) || lookahead < 0)
+        throw std::invalid_argument("Route target requires a finite, nonnegative lookahead");
     const auto [target, passed] = visible_route_target(
         position, route, lookahead, [&](Vec2 start, Vec2 goal) { return navigation.clear(start, goal); });
     route.erase(route.begin(), route.begin() + static_cast<std::ptrdiff_t>(passed));

@@ -30,6 +30,12 @@ struct Steering {
     /// `max_speed`: a caller whose time unit is a step converts it with its other speeds, or a
     /// finer step would move it up the speed range.
     float travel_speed{0.2f};
+    /// Speed, in the units of `max_speed`, below which the velocity avoidance looks ahead along
+    /// counts as standing still: steer() then skips avoidance and returns seek and separation.
+    float min_avoidance_speed{0.00001f};
+    /// Speed, in the units of `max_speed`, below which a component of the velocity relative to
+    /// an obstacle, along one of its axes, counts as parallel to that axis in the look ahead.
+    float parallel_speed{0.000001f};
 };
 
 /// Returns bounded acceleration, not a position change. Arrival reduces desired speed
@@ -165,8 +171,15 @@ struct PrioritySteering {
     float response_time{1};
     /// Acceleration of one full push, per squared time unit: the predictive force is this
     /// times the mean direction away from the predicted collisions, and the collision force
-    /// out of a neighbor at least this, growing as the centers come within 10 world units.
+    /// out of a neighbor at least this, growing as the centers come within `push_range`.
     float push_acceleration{1};
+    /// Distance between centers, in world units, within which the collision force out of a
+    /// neighbor grows: it is `push_acceleration` times the larger of 1 and this over the
+    /// distance.
+    float push_range{10};
+    /// Distance between centers, in world units, at or below which the collision force pushes
+    /// along the contact normal instead of away from the neighbor's center.
+    float push_normal_distance{0.01f};
 };
 /// The forces priority_steer() considered, for diagnostics and debug drawing.
 struct SteeringForces {
@@ -220,13 +233,13 @@ SteeringForces priority_steer(const ValidBody &agent, Vec2 target, std::span<con
                               bool arrival = true);
 /// The `collision` force of priority_steer() alone, bit for bit: the push out of every
 /// neighbor that `agent` penetrates, summed in the order of `neighbors`, for
-/// `PrioritySteering::push_acceleration` equal to `push_acceleration`. A caller that uses
-/// no other force of priority_steer(), as one that steers with steer() and only recovers
-/// overlaps this way, skips the prediction, seek and border work. Throws
-/// std::invalid_argument when `agent` or a neighbor is not an unrotated box, or
-/// `push_acceleration` is not finite and positive.
+/// `PrioritySteering::push_acceleration`, `push_range` and `push_normal_distance` equal to the
+/// arguments of those names. A caller that uses no other force of priority_steer(), as one
+/// that steers with steer() and only recovers overlaps this way, skips the prediction, seek
+/// and border work. Throws std::invalid_argument when `agent` or a neighbor is not an
+/// unrotated box, or an argument is not finite and positive.
 Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbors,
-                      float push_acceleration = 1);
+                      float push_acceleration = 1, float push_range = 10, float push_normal_distance = 0.01f);
 } // namespace kinetra
 
 namespace kinetra {

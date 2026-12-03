@@ -65,6 +65,8 @@ Steering steering(float f) {
     s.clearance = 0.25f * f;
     s.separation_radius = 1.5f * f;
     s.travel_speed = 0.2f * f;
+    s.min_avoidance_speed *= f;
+    s.parallel_speed *= f;
     return s;
 }
 
@@ -95,6 +97,8 @@ PrioritySteering priority(float f) {
     s.prediction_step = 2;
     s.safety_multiplier = 1.25f;
     s.push_acceleration = 0.01f * f;
+    s.push_range *= f;
+    s.push_normal_distance *= f;
     return s;
 }
 
@@ -140,9 +144,8 @@ StallObservation observation(float f) {
 } // namespace
 
 // Navigation counts its lengths and tolerances in grid steps, so a resolution and clearance
-// scaled with the scene scale its routes. route_target() on a Navigation looks 2 world units
-// ahead, which does not scale (see the README's list): the walk below takes the next waypoint
-// more than half a unit away instead.
+// scaled with the scene scale its routes. The walk takes the next waypoint more than half a unit
+// away; route_target() on a Navigation, with its lookahead scaled, has a case of its own below.
 TEST_CASE("an agent plans, follows and steers along a route bit for bit at every scale") {
     struct Walk {
         Body agent;
@@ -210,9 +213,8 @@ TEST_CASE("steering forces and their encounter scale bit for bit") {
     }
 }
 
-// The overlap push of priority_steer() grows within 10 world units of a neighbor's center and
-// treats centers 0.01 units apart as one point, which does not scale (see the README's list).
-// The boxes here never overlap, so the push takes no part; the prediction, seek and borders do.
+// The boxes here never overlap, so the overlap push takes no part (it has a case of its own
+// below); the prediction, seek and borders do.
 TEST_CASE("boxes on a weighted grid route and steer by priority bit for bit at every scale") {
     struct Run {
         std::vector<Vec2> path, around;
@@ -614,9 +616,7 @@ TEST_CASE("an infeasible avoidance decision scales with its velocity tolerance b
     }
 }
 
-TEST_CASE("finding: steering ignores obstacles below a travel speed of 0.00001 units per second, "
-          "which does not scale" *
-          doctest::should_fail()) {
+TEST_CASE("steering skips avoidance below its minimum avoidance speed, scaled, bit for bit") {
     // Standing still and wanting to stay: steer() looks ahead along the desired velocity, here a
     // creep of 0.00002 units per second toward a wall just ahead.
     Steering s = steering(1);
@@ -635,21 +635,37 @@ TEST_CASE("finding: steering ignores obstacles below a travel speed of 0.00001 u
         scaled_settings.clearance *= f;
         scaled_settings.separation_radius *= f;
         scaled_settings.travel_speed *= f;
+        scaled_settings.min_avoidance_speed *= f;
+        scaled_settings.parallel_speed *= f;
         check_scaled(steer(scaled(agent, f), Vec2{8, 1} * f, scaled(wall, f), scaled_settings), base, f);
     }
 }
 
-TEST_CASE("finding: the overlap push of priority steering does not scale, it grows within 10 world "
-          "units of a neighbor's center" *
-          doctest::should_fail()) {
+// The push grows within its range of a neighbor's center, and pushes along the contact normal
+// for a neighbor whose center lies within its normal distance, as the second does here.
+TEST_CASE("the overlap push of priority steering scales with its range and normal distance bit for bit") {
     const Body agent = box({1, 1}, {1.5f, 1}, Motion::controlled);
-    const std::vector<Body> neighbor{box({3, 1.5f}, {1, 1}, Motion::controlled)};
-    const auto base = priority_steer(agent, {9, 1}, neighbor, {}, priority(1));
-    for (const float f : factors()) {
-        CAPTURE(f);
-        const auto forces =
-            priority_steer(scaled(agent, f), Vec2{9, 1} * f, scaled(neighbor, f), {}, priority(f));
-        check_scaled(forces.collision, base.collision, f);
+    for (const Vec2 center : {Vec2{3, 1.5f}, Vec2{1.0078125f, 1.00390625f}}) {
+        CAPTURE(center.x);
+        const std::vector<Body> neighbor{box(center, {1, 1}, Motion::controlled)};
+        const auto base = priority_steer(agent, {9, 1}, neighbor, {}, priority(1));
+        const std::vector<ValidBody> valid{ValidBody(neighbor[0])};
+        const auto settings = priority(1);
+        const auto base_recovery = overlap_recovery(ValidBody(agent), valid, settings.push_acceleration,
+                                                    settings.push_range, settings.push_normal_distance);
+        check_scaled(base_recovery, base.collision, 1);
+        for (const float f : factors()) {
+            CAPTURE(f);
+            const auto forces =
+                priority_steer(scaled(agent, f), Vec2{9, 1} * f, scaled(neighbor, f), {}, priority(f));
+            check_scaled(forces.collision, base.collision, f);
+            const std::vector<ValidBody> scaled_valid{ValidBody(scaled(neighbor[0], f))};
+            const auto scaled_settings = priority(f);
+            check_scaled(overlap_recovery(ValidBody(scaled(agent, f)), scaled_valid,
+                                          scaled_settings.push_acceleration, scaled_settings.push_range,
+                                          scaled_settings.push_normal_distance),
+                         base.collision, f);
+        }
     }
 }
 
@@ -667,16 +683,14 @@ TEST_CASE("finding: tangent steering does not scale, it adds a push in world uni
     }
 }
 
-TEST_CASE("finding: route_target on a Navigation does not scale, it looks 2 world units past the "
-          "visible corner" *
-          doctest::should_fail()) {
+TEST_CASE("route_target on a Navigation scales with its lookahead bit for bit") {
     const auto target = [](float f) {
         Navigation navigation(0.5f * f, 0.25f * f);
         // A box hides the route's end from the agent, one unit from the route's corner.
         navigation.rebuild({Vec2{0, 0} * f, Vec2{10, 10} * f},
                            {box(Vec2{3, 1.625f} * f, Vec2{0.5f, 0.3125f} * f)});
         std::vector<Vec2> route{Vec2{1, 1} * f, Vec2{5, 1} * f};
-        return route_target(Vec2{1, 2} * f, route, navigation);
+        return route_target(Vec2{1, 2} * f, route, navigation, 2 * f);
     };
     const auto base = target(opaque(1));
     for (const float f : factors()) {
