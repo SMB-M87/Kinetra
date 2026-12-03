@@ -98,13 +98,16 @@ PrioritySteering priority(float f) {
     return s;
 }
 
-/// Avoidance limits and clearance times `f`.
+/// Avoidance limits, clearance and tolerances times `f`.
 AvoidanceSettings avoidance(float f, MixedPairs mixed) {
     AvoidanceSettings s;
     s.max_speed = 2 * f;
     s.max_acceleration = 6 * f;
     s.clearance = 0.125f * f;
     s.mixed_pairs = mixed;
+    s.velocity_tolerance *= f;
+    s.disc_line_tolerance *= double(f) * f;
+    s.feasibility_tolerance *= f;
     return s;
 }
 
@@ -289,11 +292,7 @@ std::vector<AvoidanceAgent> crowd(float f, MixedPairs mixed) {
     return agents;
 }
 
-// avoid_collisions() tests its candidate velocities against the speed and acceleration discs
-// with a tolerance of 10^-6 velocity units, and decides ties and feasibility with the same
-// epsilon, which does not scale (see the README's list). A preferred velocity well inside both
-// discs is the first candidate and wins at no cost, so the discs' tolerance decides nothing; the
-// half-planes of the neighbors then move it, by projections that scale exactly.
+// avoid_collisions() takes its velocity and feasibility tolerances scaled with the scene.
 TEST_CASE("one avoidance decision among circles, rectangles and turned shapes scales bit for bit") {
     // An unturned agent meets the unturned rectangle as a rectangle pair, a turned one as a shape.
     for (const auto &[mixed, angle] :
@@ -531,12 +530,10 @@ TEST_CASE("stall episodes, their causes and waiting windows are the same at ever
 // drops the mark.
 
 // The candidates on the boundary of the speed and acceleration discs, radial projections and
-// the discs' intersections, are accepted within 10^-6 velocity units of the disc. Their
-// rounding grows with the scale and the tolerance does not, so whether one is accepted depends
-// on the scale: in this crowd that alone parts the runs, up and down.
-TEST_CASE("finding: a reciprocal crowd does not scale, its discs accept candidates within 0.000001 "
-          "velocity units" *
-          doctest::should_fail()) {
+// the discs' intersections, are accepted within the velocity tolerance of the disc. Their
+// rounding grows with the scale, so the tolerance must too: unscaled, it alone parts the runs
+// of this crowd, up and down.
+TEST_CASE("a reciprocal crowd scales with its velocity tolerance bit for bit") {
     for (const auto mixed : {MixedPairs::circles, MixedPairs::shapes}) {
         CAPTURE(int(mixed));
         const auto run = [mixed](float f) {
@@ -589,12 +586,9 @@ TEST_CASE("finding: a reciprocal crowd does not scale, its discs accept candidat
 }
 
 // Four neighbors closing in from every side leave no velocity that satisfies every half-plane.
-// The solver then bisects the least violation from a bound widened by the epsilon and tests
-// each relaxed problem with the same epsilon, at several places; zeroed at all of them, this
-// case scales.
-TEST_CASE("finding: an infeasible avoidance decision does not scale, its solver's tolerances are "
-          "0.000001 velocity units" *
-          doctest::should_fail()) {
+// The solver then bisects the least violation from a bound widened by the velocity tolerance
+// and tests each relaxed problem with the same tolerance, at several places.
+TEST_CASE("an infeasible avoidance decision scales with its velocity tolerance bit for bit") {
     const AvoidanceAgent agent{0, {2, 2}, {1, 0.25f}, 0.5f};
     const std::vector<AvoidanceAgent> neighbors{{1, {3, 2}, {-1, 0}, 0.5f},
                                                 {2, {2, 3}, {0, -1}, 0.5f},
@@ -615,6 +609,8 @@ TEST_CASE("finding: an infeasible avoidance decision does not scale, its solver'
         const auto result = avoid_collisions(scaled_agent, Vec2{1, 0} * f, scaled_neighbors, 0.05f,
                                              avoidance(f, MixedPairs::circles));
         check_scaled(result.velocity, base.velocity, f);
+        check_scaled(result.violation, base.violation, f);
+        CHECK(!result.feasible);
     }
 }
 

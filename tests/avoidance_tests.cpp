@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -237,6 +238,27 @@ TEST_CASE("infeasible avoidance stays bounded and reports failure") {
     CHECK(result.violation > 0);
     CHECK(finite(result.velocity));
     CHECK(length(result.acceleration) <= 1.00001f);
+}
+
+TEST_CASE("the feasibility tolerance decides feasibility, and invalid tolerances throw") {
+    const std::vector<AvoidanceAgent> trapped{{1, {-0.1f, 0}, {}, 0.4f, false},
+                                              {2, {0.1f, 0}, {}, 0.4f, false}};
+    auto settings = unit_limits();
+    const auto strict = avoid_collisions(resting_agent(), {2, 0}, trapped, 0.01f, settings);
+    REQUIRE_FALSE(strict.feasible);
+    settings.feasibility_tolerance = strict.violation;
+    const auto lenient = avoid_collisions(resting_agent(), {2, 0}, trapped, 0.01f, settings);
+    CHECK(lenient.feasible);
+    CHECK(lenient.velocity == strict.velocity);
+    for (const auto invalid : {-0.000001, double(std::numeric_limits<float>::infinity())}) {
+        auto velocity = unit_limits(), line = unit_limits(), feasibility = unit_limits();
+        velocity.velocity_tolerance = invalid;
+        line.disc_line_tolerance = invalid;
+        feasibility.feasibility_tolerance = float(invalid);
+        for (const auto &bad : {velocity, line, feasibility})
+            CHECK_THROWS_AS(avoid_collisions(resting_agent(), {2, 0}, trapped, 0.01f, bad),
+                            std::invalid_argument);
+    }
 }
 
 TEST_CASE("coincident agents recover in a stable ID-based direction") {
