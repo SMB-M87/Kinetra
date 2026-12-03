@@ -2,7 +2,7 @@
 // and configuration, the error panel over the menu (error_view.h), SessionHost transitions, and
 // debug-menu actions, stepper buttons and typed numbers. The loops that need a window are
 // covered by runtime_tests.cpp.
-#include <kinetra/runtime/debug_view.h>
+#include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/launcher.h>

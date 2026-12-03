@@ -3,7 +3,8 @@
 // counter, frame times and frame limiter (timing.h), angle interpolation (math.h), debug-menu rows
 // (debug_menu.h), rows that write through a setter (DebugSetter) and debug arrows (debug_arrow.h).
 #include <kinetra/runtime/bitmap_text.h>
-#include <kinetra/runtime/debug_view.h>
+#include <kinetra/runtime/debug_menu.h>
+#include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/simulation/math.h>

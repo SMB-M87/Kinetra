@@ -1,6 +1,6 @@
 #pragma once
 // Where debug labels go on screen so that they do not cover each other, without a window.
-// DebugLabels (debug_view.h) draws them.
+// DebugLabels (kinetra/runtime/debug_shapes.h) draws them.
 
 #include <kinetra/simulation/math.h>
 

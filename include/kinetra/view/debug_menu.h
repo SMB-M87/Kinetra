@@ -1,6 +1,7 @@
 #pragma once
 // What a debug menu shows, as plain data. No drawing and no window: an application's logic
-// layer builds these rows and tests them headless; DebugMenu (debug_view.h) draws them.
+// layer builds these rows and tests them headless; DebugMenu (kinetra/runtime/debug_menu.h)
+// draws them.
 
 #include <kinetra/view/input.h>
 

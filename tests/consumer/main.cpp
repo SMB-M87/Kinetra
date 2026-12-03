@@ -34,7 +34,10 @@
 
 #ifdef CONSUMER_GRAPHICS
 #include <kinetra/runtime/body_view.h>
+#include <kinetra/runtime/debug_menu.h>
+#include <kinetra/runtime/debug_shapes.h>
 #include <kinetra/runtime/debug_view.h>
+#include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
