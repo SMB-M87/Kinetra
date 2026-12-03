@@ -210,6 +210,27 @@ std::vector<std::size_t> SpatialGrid::query(Aabb area) const {
 }
 
 void SpatialGrid::query(Aabb area, std::vector<std::size_t> &result) const {
+    // Testing each box in index order gives the indices ascending, without repeats. The boxes,
+    // their count and the area are read through locals, which the stores of push_back() cannot
+    // alias, so they stay in registers.
+    auto scan = [&] {
+        const Aabb *boxes = bounds_.data();
+        const std::size_t count = bounds_.size();
+        const Aabb a = area;
+        for (std::size_t id = 0; id < count; ++id)
+            if (boxes[id].overlaps(a))
+                result.push_back(id);
+    };
+    // A grid without cells tests each box and needs cells() only to reject the areas it
+    // rejects. An area clearly within the limits passes there, so it skips the four floors,
+    // which cost more than testing a few boxes.
+    if (storage_ == Storage::none) {
+        if (!clearly_within_limits(area))
+            cells(area);
+        result.clear();
+        scan();
+        return;
+    }
     const auto q = cells(area);
     result.clear();
     // Only cells that hold boxes can contribute.
@@ -220,10 +241,8 @@ void SpatialGrid::query(Aabb area, std::vector<std::size_t> &result) const {
     // Over few boxes, testing each in index order is cheaper than visiting the query's
     // cells, finding each box in the first of them and sorting, and gives the same indices.
     const std::int64_t query_cells = (std::int64_t(x1) - x0 + 1) * (std::int64_t(y1) - y0 + 1);
-    if (storage_ == Storage::none || std::int64_t(bounds_.size()) <= scan_boxes_per_cell * query_cells) {
-        for (std::size_t id = 0; id < bounds_.size(); ++id)
-            if (bounds_[id].overlaps(area))
-                result.push_back(id);
+    if (std::int64_t(bounds_.size()) <= scan_boxes_per_cell * query_cells) {
+        scan();
         return;
     }
     // A box that spans several cells of the query is reported only from the first of them,
