@@ -33,6 +33,7 @@
 #include <vector>
 
 #ifdef CONSUMER_GRAPHICS
+#include <kinetra/runtime/body_view.h>
 #include <kinetra/runtime/debug_view.h>
 #include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
@@ -42,6 +43,9 @@
 auto consumer_run_launcher = &kinetra::run_launcher;
 // Retain a relocation to a compiled Runtime entry point without opening a window.
 auto consumer_run_session = &kinetra::run_session;
+// The drawing of a body and its heading compile and link from outside, local_extents() included.
+auto consumer_draw_body = &kinetra::draw_body;
+auto consumer_draw_heading = &kinetra::draw_heading;
 #endif
 
 namespace {

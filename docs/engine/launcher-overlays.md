@@ -169,6 +169,6 @@ Header-only helpers for the glue every interactive session needs:
 | Glyph table, HUD lines and error wrapping, zoom stepping, rate counter, frame limiter, debug folds, choice lists and rows, rows through a setter | `kinetra_presentation` ([presentation_tests.cpp](../../tests/presentation_tests.cpp)) | No |
 | Label placement: offset, steps up, margin, the bound on moves, invalid input, on the screen as it is and scaled and moved | `kinetra_label_stack` ([label_stack_tests.cpp](../../tests/label_stack_tests.cpp)) | No |
 | A layer set's selection, its parts and what it shows, values outside the enum, and the menu rows derived from it | `kinetra_layer_set` ([layer_set_tests.cpp](../../tests/layer_set_tests.cpp)) | No |
-| `run_session` and `run_launcher` requests, menu key and Escape policy; the drawn panels, the error panel and a HUD error among them; debug labels; frame pacing | `kinetra_engine_graphics` ([runtime_tests.cpp](../../tests/runtime_tests.cpp)) | Yes |
+| `run_session` and `run_launcher` requests, menu key and Escape policy; the drawn panels, the error panel and a HUD error among them; debug labels; bodies and their headings; frame pacing | `kinetra_engine_graphics` ([runtime_tests.cpp](../../tests/runtime_tests.cpp)) | Yes |
 
 The external consumer links the public launcher, session and overlay API. Commands are in [testing](../testing.md).

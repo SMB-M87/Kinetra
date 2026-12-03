@@ -4,6 +4,7 @@
 #include <SDL2/SDL.h>
 #include <glad/glad.h>
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/body_view.h>
 #include <kinetra/runtime/debug_view.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/error_view.h>
@@ -675,6 +676,75 @@ TEST_CASE("RGBA images keep their row order and blend between ordinary shapes") 
     CHECK(presented(runtime, {160, 190}, {0, 0.5f, 0.5f})); // Filter the opaque/transparent boundary.
     CHECK(presented(runtime, {230, 190}, {0, 0, 1}));
     CHECK(presented(runtime, {230, 50}, {1, 0.5f, 0.5f}));
+}
+
+TEST_CASE("a body draws its shape at its pose, and its heading over it") {
+    Runtime runtime("Bodies", 320, 240);
+    runtime.read_back(true);
+    // The scene in world units at four pixels each, then translated and 250 times larger: the
+    // same pixels either way.
+    struct Frame {
+        Vec2 origin;
+        float scale;
+    };
+    const Color circle_color{1, 0, 0}, box_color{0, 1, 0}, polygon_color{0, 0, 1}, heading{1, 1, 0},
+        background{0, 0, 0};
+    for (const Frame frame : {Frame{{0, 0}, 1}, Frame{{-4000, 2500}, 250}}) {
+        CAPTURE(frame.scale);
+        runtime.camera.position = frame.origin;
+        runtime.camera.pixels_per_unit = 4 / frame.scale;
+        const auto at = [&](Vec2 point) { return frame.origin + point * frame.scale; };
+        Body circle;
+        circle.position = at({-20, 10});
+        circle.radius = 6 * frame.scale;
+        Body box;
+        box.shape = Shape::box;
+        box.position = at({0, 10});
+        box.half_extents = Vec2{8, 3} * frame.scale;
+        box.angle = 1.5707963f; // Upright: 3 wide and 8 high on each side.
+        Body triangle;
+        triangle.shape = Shape::polygon;
+        triangle.position = at({20, 10});
+        triangle.vertices = {Vec2{6, 0} * frame.scale, Vec2{-3, 5.25f} * frame.scale,
+                             Vec2{-3, -5.25f} * frame.scale};
+        triangle.angle = 3.14159265f; // Its tip points to -X, at x = 14.
+        const auto shown = [&](Vec2 point, Color color) {
+            return presented(runtime, runtime.camera.world_to_screen(at(point)), color);
+        };
+        for (const bool headings : {false, true}) {
+            CAPTURE(headings);
+            runtime.begin(background);
+            draw_body(runtime, circle, circle_color);
+            draw_body(runtime, box, box_color);
+            draw_body(runtime, triangle, polygon_color);
+            if (headings)
+                for (const auto *body : {&circle, &box, &triangle})
+                    draw_heading(runtime, *body, 1 * frame.scale, heading);
+            runtime.end();
+            CHECK_MESSAGE(shown({-24, 10}, circle_color), "the circle behind its center");
+            CHECK_MESSAGE(shown({-20, 15}, circle_color), "and up to its radius");
+            CHECK_MESSAGE(shown({-20, 17}, background), "and not past it");
+            CHECK_MESSAGE(shown({0, 4}, box_color), "the box, turned upright");
+            CHECK_MESSAGE(shown({2, 17}, box_color), "up to its turned half width");
+            CHECK_MESSAGE(shown({5, 10}, background), "and no longer as wide as unturned");
+            CHECK_MESSAGE(shown({16, 11}, polygon_color), "the triangle, turned to its tip");
+            CHECK_MESSAGE(shown({25, 10}, background), "and not where it points unturned");
+            CHECK_MESSAGE(shown({22, 13}, polygon_color), "and up to its base");
+            // The headings run from each center to its extent along the turned X axis.
+            CHECK_MESSAGE(shown({-16, 10}, headings ? heading : circle_color), "the circle's heading");
+            CHECK_MESSAGE(shown({-15, 11}, circle_color), "half a unit wide on each side");
+            CHECK_MESSAGE(shown({-13, 10}, background), "and no longer than the radius");
+            CHECK_MESSAGE(shown({0, 16}, headings ? heading : box_color), "the box's heading, upward");
+            CHECK_MESSAGE(shown({1, 16}, box_color), "beside it the box");
+            CHECK_MESSAGE(shown({17, 10}, headings ? heading : polygon_color), "the triangle's, to -X");
+        }
+    }
+    Body segment;
+    segment.shape = Shape::polygon;
+    segment.vertices = {{0, 0}, {1, 0}};
+    runtime.begin();
+    CHECK_THROWS_AS(draw_body(runtime, segment, {1, 1, 1}), std::invalid_argument);
+    runtime.end();
 }
 
 TEST_CASE("a pending OpenGL error leaves the previous image usable") {

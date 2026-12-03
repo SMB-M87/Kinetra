@@ -41,7 +41,7 @@ flowchart TD
     Parts --> Platform[SDL2 / OpenGL 3.3 / GLAD, private]
 ```
 
-Arrows denote consumption; the header-only UI calls Runtime drawing methods rather than adding a linked module, while `SettingsOverlay` is compiled into Runtime. `FixedClock` (`simulation/clock.h`), `Pipeline` (`simulation/pipeline.h`), `DiagnosticRecord` (`simulation/diagnostic_record.h`), `StateMachine` (`simulation/state_machine.h`), `EventLog` (`simulation/events.h`), `RouteFollower` (`simulation/route_follower.h`), `ChunkCache` (`simulation/chunk_cache.h`) and `Camera2D`, `RateCounter`, `FrameTimes`, `FrameLimiter`, `LayerSet` and `SyntheticInput` (`view/`) are header-only utilities that need no runtime. Runtime does not link Simulation, and engine source never includes application headers. [CMake](../CMakeLists.txt) is authoritative for target composition.
+Arrows denote consumption; the header-only UI calls Runtime drawing methods rather than adding a linked module, while `SettingsOverlay` is compiled into Runtime. `FixedClock` (`simulation/clock.h`), `Pipeline` (`simulation/pipeline.h`), `DiagnosticRecord` (`simulation/diagnostic_record.h`), `StateMachine` (`simulation/state_machine.h`), `EventLog` (`simulation/events.h`), `RouteFollower` (`simulation/route_follower.h`), `ChunkCache` (`simulation/chunk_cache.h`) and `Camera2D`, `RateCounter`, `FrameTimes`, `FrameLimiter`, `LayerSet` and `SyntheticInput` (`view/`) are header-only utilities that need no runtime. Runtime does not link Simulation, and engine source never includes application headers: the one runtime header that calls into Simulation, `body_view.h`, is header-only, and a caller of its `draw_heading` links both. [CMake](../CMakeLists.txt) is authoritative for target composition.
 
 ## Object ownership
 
