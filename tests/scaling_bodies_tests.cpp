@@ -1,0 +1,350 @@
+// Power-of-two scaling of geometry and bodies (Kinetra-Lab #243, design decision D13): a scene
+// with every length and speed times 2^k, time unchanged, must give the result times 2^k bit
+// for bit, since floating point multiplies, adds, divides and takes square roots exactly under
+// such a factor. Each case runs at every factor of scaling.h. Where a mechanism holds an
+// absolute constant in world units (src/simulation/README.md, "Power-of-two scaling"), the case keeps that
+// constant out of play and says how.
+#include "scaling.h"
+
+#include <kinetra/simulation/broad_phase.h>
+#include <kinetra/simulation/collision_grid.h>
+#include <kinetra/simulation/math.h>
+#include <kinetra/simulation/physics.h>
+#include <kinetra/simulation/spatial_grid.h>
+
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <optional>
+#include <vector>
+
+using namespace kinetra;
+using namespace kinetra::scaling;
+
+namespace {
+
+Body circle(Vec2 position, float radius, Vec2 velocity = {}) {
+    Body body;
+    body.shape = Shape::circle;
+    body.position = position;
+    body.radius = radius;
+    body.velocity = velocity;
+    return body;
+}
+
+Body box(Vec2 position, Vec2 half_extents, float angle = 0, Vec2 velocity = {}) {
+    Body body;
+    body.shape = Shape::box;
+    body.position = position;
+    body.half_extents = half_extents;
+    body.angle = angle;
+    body.velocity = velocity;
+    return body;
+}
+
+Body polygon(Vec2 position, int sides, float radius, float angle = 0, Vec2 velocity = {}) {
+    Body body = regular_polygon(sides, radius);
+    body.position = position;
+    body.angle = angle;
+    body.velocity = velocity;
+    return body;
+}
+
+/// Overlapping pairs of every shape combination, rotated, away from the origin.
+std::vector<std::pair<Body, Body>> overlapping_pairs() {
+    return {
+        {circle({1.5f, 2}, 0.75f), circle({2.5f, 2.25f}, 0.5f)},
+        {circle({1.25f, 1}, 0.5f), box({2, 1.5f}, {0.5f, 0.75f}, 0.3f)},
+        {box({3, -1}, {1, 0.5f}, 0.2f), box({4.5f, -0.5f}, {0.75f, 0.5f}, -0.4f)},
+        {polygon({-2, 3}, 5, 1, 0.1f), polygon({-1.125f, 3.25f}, 3, 0.8f, 0.7f)},
+        {circle({-1, -2}, 0.6f), polygon({-0.25f, -1.5f}, 6, 0.5f, 0.25f)},
+        {box({5, 5}, {0.5f, 1}, 0.9f), polygon({5.8f, 5.2f}, 4, 0.7f, 0.1f)},
+    };
+}
+
+} // namespace
+
+TEST_CASE("vector geometry scales by a power of two bit for bit") {
+    const float one = opaque(1);
+    const Vec2 a = Vec2{1.3f, -0.7f} * one, b = Vec2{-2.1f, 3.9f} * one, p = Vec2{0.4f, 2.2f} * one;
+    const std::vector<Vec2> polyline{Vec2{1, 1} * one, Vec2{3.5f, 1.25f} * one, Vec2{4, 6} * one,
+                                     Vec2{-2, 7} * one};
+    for (const float f : factors()) {
+        CAPTURE(f);
+        check_scaled(length(a * f), length(a), f);
+        check_scaled(normalized(b * f), normalized(b), 1);
+        check_scaled(limited(b * f, 2 * f), limited(b, 2), f);
+        check_scaled(distance_to_segment(p * f, a * f, b * f), distance_to_segment(p, a, b), f);
+        check_scaled(signed_angle(a * f, b * f), signed_angle(a, b), 1);
+        check_scaled(rotated(a * f, 0.7f), rotated(a, 0.7f), f);
+        std::vector<Vec2> scaled_polyline;
+        for (const auto point : polyline)
+            scaled_polyline.push_back(point * f);
+        check_scaled(polyline_length(scaled_polyline), polyline_length(polyline), f);
+        check_scaled(polyline_within(p * f, scaled_polyline, 4.5f * f), polyline_within(p, polyline, 4.5f),
+                     f);
+        // A speed tolerance is a squared speed: it scales by the factor squared.
+        const auto time = intercept_time(a * f, b * f, 6 * f, 0.001f * f * f);
+        const auto base_time = intercept_time(a, b, 6, 0.001f);
+        REQUIRE(time.has_value() == base_time.has_value());
+        check_scaled(*time, *base_time, 1);
+        Vec2 position = a * f, carry{}, base_position = a, base_carry{};
+        for (int step = 0; step < 20; ++step) {
+            advance(position, Vec2{0.013f, -0.0071f} * f, carry);
+            advance(base_position, {0.013f, -0.0071f}, base_carry);
+        }
+        check_scaled(position, base_position, f);
+        check_scaled(carry, base_carry, f);
+    }
+}
+
+TEST_CASE("contacts of every shape pair scale bit for bit") {
+    for (const auto &[first, second] : overlapping_pairs()) {
+        CAPTURE(int(first.shape));
+        CAPTURE(int(second.shape));
+        const auto base = collide(first, second);
+        REQUIRE(base);
+        for (const float f : factors()) {
+            CAPTURE(f);
+            check_scaled(collide(scaled(first, f), scaled(second, f)), base, f);
+            check_scaled(bounds(scaled(first, f)).min, bounds(first).min, f);
+            check_scaled(bounds(scaled(first, f)).max, bounds(first).max, f);
+            check_scaled(bounding_radius(scaled(second, f)), bounding_radius(second), f);
+            check_scaled(inner_radius(scaled(second, f)), inner_radius(second), f);
+        }
+    }
+}
+
+// sweep_translation() rebuilds a convex contact with a tolerance of 32 float epsilons times the
+// largest of 1 and the scene's radii and coordinates: positions of at least 1 at every factor
+// keep the 1 out of play.
+TEST_CASE("translation sweeps of every mover scale bit for bit") {
+    const std::vector<Body> movers{circle({-3, 1.5f}, 0.5f), box({-3, 1.25f}, {0.5f, 0.25f}, 0.3f),
+                                   polygon({-3, 2}, 5, 0.6f, 0.2f)};
+    const std::vector<Body> obstacles{circle({2, 1.75f}, 1), box({2, 2}, {0.25f, 2}, 0.1f),
+                                      polygon({2.5f, 1.5f}, 6, 1, 0.4f)};
+    const Vec2 end{4, 2.5f};
+    for (const auto &mover : movers)
+        for (const auto &obstacle : obstacles) {
+            CAPTURE(int(mover.shape));
+            CAPTURE(int(obstacle.shape));
+            const auto base = sweep_translation(mover, end, obstacle);
+            REQUIRE(base);
+            for (const float f : factors()) {
+                CAPTURE(f);
+                const auto hit = sweep_translation(scaled(mover, f), end * f, scaled(obstacle, f));
+                REQUIRE(hit);
+                check_scaled(hit->fraction, base->fraction, 1);
+                check_scaled(hit->contact.normal, base->contact.normal, 1);
+                check_scaled(hit->contact.point, base->contact.point, f);
+            }
+        }
+}
+
+// resolve_contact() corrects penetration beyond a slop of 0.001 world units and lets only
+// pairs closing faster than 0.5 units per second bounce: a swept contact, at zero penetration,
+// closing at 3 units per second or more at every factor, keeps both out of play.
+TEST_CASE("an impulse at a swept contact scales bit for bit") {
+    auto spinning = box({0, 0}, {0.5f, 0.25f}, 0.2f, {16, 2});
+    spinning.motion = Motion::dynamic;
+    spinning.angular_velocity = 0.5f;
+    spinning.restitution = 0.6f;
+    auto ball = circle({3, 0.5f}, 0.5f, {-12, 0});
+    ball.motion = Motion::dynamic;
+    ball.mass = 0.5f;
+    const auto hit = sweep_translation(spinning, spinning.position + Vec2{3, 0}, ball, ball.position);
+    REQUIRE(hit);
+    for (const float f : factors()) {
+        CAPTURE(f);
+        auto a = spinning, b = ball;
+        auto scaled_a = scaled(spinning, f), scaled_b = scaled(ball, f);
+        Contact contact = hit->contact, scaled_contact = hit->contact;
+        scaled_contact.point = contact.point * f;
+        resolve_contact(a, b, contact);
+        resolve_contact(scaled_a, scaled_b, scaled_contact);
+        check_scaled(scaled_a, a, f);
+        check_scaled(scaled_b, b, f);
+        integrate(a, 0.05f, 0.5f);
+        integrate(scaled_a, 0.05f, 0.5f);
+        check_scaled(scaled_a, a, f);
+    }
+}
+
+/// Bodies that meet within the first steps, each pair once, closing at several units per
+/// second, and part again: two circles, a circle and a fixed polygon, a box and a frictionless
+/// fixed wall it meets face on. The scene lies 16 units from the origin; see the case.
+std::vector<Body> world_scene() {
+    std::vector<Body> bodies;
+    auto add = [&](Body body, Motion motion, float friction = 0.2f) {
+        body.position += Vec2{16, 16};
+        body.motion = motion;
+        body.restitution = 0.5f;
+        body.friction = friction;
+        bodies.push_back(body);
+    };
+    add(circle({-4, 1}, 0.5f, {6, 0}), Motion::dynamic);
+    add(circle({4, 1.25f}, 0.75f, {-5, 0.5f}), Motion::dynamic);
+    add(box({-4, -3}, {0.5f, 0.75f}, 0, {7, 0}), Motion::dynamic);
+    add(box({2, -2.5f}, {0.25f, 3}), Motion::fixed, 0);
+    add(circle({-3, 5}, 0.5f, {5, -1}), Motion::dynamic);
+    add(polygon({1, 4.75f}, 5, 0.75f, 0.3f), Motion::fixed);
+    return bodies;
+}
+
+// World::step() holds two absolute constants: a contact slop of 0.001 world units and a bounce
+// threshold of 0.5 units per second. Pairs that meet once at several units per second, and
+// whose rounding leaves them less than the slop apart, keep both out of play; a resting
+// contact would not, nor would a box or polygon set turning by an off-center impact, which the
+// swept event loop leaves to the correction passes (see the README's list). Its translation sweeps rebuild a
+// convex contact with a tolerance of 32 float epsilons times the largest of 1 and the scene's coordinates,
+// and count clipped points within 0.00001 units: coordinates of 4 or more at every factor keep the 1 and the
+// 0.00001 out of play. Its broad phase's cell, 4 units by default, is a length too: the world takes it
+// scaled, or a body spanning more than 100,000 cells would throw.
+TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
+    World base;
+    base.gravity = {0, -2};
+    for (const auto &body : world_scene())
+        base.add(body);
+    std::vector<World> worlds;
+    for (const float f : factors()) {
+        worlds.emplace_back(4 * f);
+        worlds.back().gravity = base.gravity * f;
+        for (const auto &body : world_scene())
+            worlds.back().add(scaled(body, f));
+    }
+    for (int step = 0; step < 60; ++step) {
+        base.step(1.f / 60);
+        for (std::size_t k = 0; k < worlds.size(); ++k) {
+            worlds[k].step(1.f / 60);
+            CAPTURE(step);
+            CAPTURE(factors()[k]);
+            CHECK(worlds[k].candidate_pairs() == base.candidate_pairs());
+            for (std::size_t i = 0; i < base.bodies().size(); ++i) {
+                CAPTURE(i);
+                check_scaled(worlds[k].bodies()[i], base.bodies()[i], factors()[k]);
+            }
+        }
+    }
+}
+
+// A spatial grid returns exactly the boxes that overlap a query, so its cell size changes how
+// fast it answers, not what: scaled with the scene or kept, the indices are the same.
+TEST_CASE("broad phases return the same pairs and indices at every scale") {
+    std::vector<Aabb> boxes;
+    for (int i = 0; i < 60; ++i) {
+        const Vec2 center{float(i % 10) * 1.5f - 6, float(i / 10) * 1.25f - 3};
+        const Vec2 half{0.25f + float(i % 3) * 0.375f, 0.5f + float(i % 4) * 0.25f};
+        boxes.push_back({center - half, center + half});
+    }
+    const Aabb area{{-2.5f, -1}, {3, 2.5f}};
+    SpatialGrid base_grid(2);
+    base_grid.rebuild(boxes);
+    const auto base_found = base_grid.query(area);
+    OverlapSweep base_sweep;
+    const auto base_span = base_sweep.pairs(boxes);
+    const std::vector<OverlapPair> base_pairs(base_span.begin(), base_span.end());
+    WideQuery base_wide;
+    std::vector<std::size_t> base_wide_found;
+    base_wide.query(base_grid, area, 1.5f, base_wide_found);
+    for (const float f : factors()) {
+        CAPTURE(f);
+        std::vector<Aabb> scaled_boxes;
+        for (const auto &b : boxes)
+            scaled_boxes.push_back({b.min * f, b.max * f});
+        const Aabb scaled_area{area.min * f, area.max * f};
+        // A cell kept at 2 units is tried only where the boxes span few enough of its cells.
+        for (const float cell : {2 * f, f <= 8 ? 2.f : 2 * f}) {
+            SpatialGrid grid(cell);
+            grid.rebuild(scaled_boxes);
+            CHECK(grid.query(scaled_area) == base_found);
+        }
+        SpatialGrid grid(2 * f);
+        grid.rebuild(scaled_boxes);
+        OverlapSweep sweep;
+        const auto pairs = sweep.pairs(scaled_boxes);
+        CHECK(std::vector<OverlapPair>(pairs.begin(), pairs.end()) == base_pairs);
+        WideQuery wide;
+        std::vector<std::size_t> wide_found;
+        wide.query(grid, scaled_area, 1.5f * f, wide_found);
+        CHECK(wide_found == base_wide_found);
+        BoundsCache cache, base_cache;
+        const auto turned = box({3, -2}, {1, 0.5f}, 0.6f);
+        check_scaled(cache.of(0, scaled(turned, f)).min, base_cache.of(0, turned).min, f);
+        check_scaled(cache.of(0, scaled(turned, f)).max, base_cache.of(0, turned).max, f);
+    }
+}
+
+// collide_grid() resolves each wall contact with resolve_contact(), whose slop of 0.001 world
+// units does not scale; only the raster queries are here.
+TEST_CASE("raster queries, box moves and swept boxes scale bit for bit") {
+    // A 6 by 5 raster with a wall across its middle.
+    const std::vector<int> cells{0, 0, 0, 0, 0, 0, //
+                                 0, 0, 1, 1, 0, 0, //
+                                 0, 0, 1, 0, 0, 0, //
+                                 0, 0, 0, 0, 1, 0, //
+                                 0, 0, 0, 0, 0, 0};
+    const CollisionGrid base_grid{cells, 5, 6, 1.5f, {-2, -1}};
+    const auto base_hit = segment_grid({-1.5f, 0.25f}, {6, 4.5f}, base_grid);
+    REQUIRE(base_hit);
+    const auto obstacle = box({4, 1}, {1, 0.5f});
+    const std::vector<Vec2> path{{1, 0}, {3, 2.25f}, {6, 2}};
+    for (const float f : factors()) {
+        CAPTURE(f);
+        const CollisionGrid grid{cells, 5, 6, 1.5f * f, base_grid.origin * f};
+        const auto hit = segment_grid(Vec2{-1.5f, 0.25f} * f, Vec2{6, 4.5f} * f, grid);
+        REQUIRE(hit);
+        check_scaled(*hit, *base_hit, 1);
+        CHECK(grid_cell(Vec2{2.3f, 3.1f} * f, grid.cell_size, grid.origin) ==
+              grid_cell({2.3f, 3.1f}, base_grid.cell_size, base_grid.origin));
+        // i4sim's gap and flush are lengths: they scale with the scene.
+        for (const Vec2 offset : {Vec2{-2.5f, 0.25f}, Vec2{1.25f, 1.25f}, Vec2{0.5f, -2}})
+            check_scaled(
+                clear_box_move(offset * f, Vec2{3, 0.5f} * f, Vec2{0.75f, 0.5f} * f, 0.05f * f, 0.01f * f),
+                clear_box_move(offset, {3, 0.5f}, {0.75f, 0.5f}, 0.05f, 0.01f), f);
+        std::vector<Vec2> scaled_path;
+        for (const auto point : path)
+            scaled_path.push_back(point * f);
+        CHECK(swept_path_overlaps(Vec2{-1, 0} * f, scaled_path, Vec2{0.5f, 0.25f} * f, scaled(obstacle, f)) ==
+              swept_path_overlaps({-1, 0}, path, {0.5f, 0.25f}, obstacle));
+    }
+}
+
+// Findings: the absolute constants of the README's list, each in a constructed scene where it
+// alone decides. Each case states the scaling relation and is marked should_fail, since today
+// the relation breaks; a change that makes the constant a parameter scales it in the case and
+// drops the mark.
+
+TEST_CASE("finding: an overlap correction does not scale, its slop is 0.001 world units" *
+          doctest::should_fail()) {
+    auto first = circle({1, 1}, 0.5f), second = circle({1.75f, 1}, 0.5f);
+    first.motion = second.motion = Motion::dynamic;
+    const auto contact = collide(first, second);
+    REQUIRE(contact);
+    auto base_first = first, base_second = second;
+    resolve_contact(base_first, base_second, *contact);
+    for (const float f : factors()) {
+        CAPTURE(f);
+        auto a = scaled(first, f), b = scaled(second, f);
+        resolve_contact(a, b, *collide(a, b));
+        check_scaled(a, base_first, f);
+        check_scaled(b, base_second, f);
+    }
+}
+
+TEST_CASE("finding: a bounce does not scale, only pairs closing faster than 0.5 units per second "
+          "bounce" *
+          doctest::should_fail()) {
+    auto first = circle({1, 1}, 0.5f, {1, 0}), second = circle({2, 1}, 0.5f);
+    first.motion = second.motion = Motion::dynamic;
+    first.restitution = second.restitution = 1;
+    const Contact touching{{1, 0}, {1.5f, 1}, 0};
+    auto base_first = first, base_second = second;
+    resolve_contact(base_first, base_second, touching);
+    for (const float f : factors()) {
+        CAPTURE(f);
+        auto a = scaled(first, f), b = scaled(second, f);
+        resolve_contact(a, b, {touching.normal, touching.point * f, 0});
+        check_scaled(a, base_first, f);
+        check_scaled(b, base_second, f);
+    }
+}
