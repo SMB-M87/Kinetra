@@ -1,6 +1,7 @@
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/box_route.h>
 #include <kinetra/simulation/broad_phase.h>
+#include <kinetra/simulation/chunk_cache.h>
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/diagnostic_record.h>
@@ -205,6 +206,18 @@ int main() {
     if (stopped != kinetra::Vec2{2.875f, 0} ||
         kinetra::swept_path_overlaps({-4, 3}, around, {0.5f, 0.5f}, fixed_box))
         return 47;
+    // A chunk cache makes the two chunks a view touches resident, and a wall and a pillar
+    // placed in a chunk collide where they overlap.
+    kinetra::ChunkCache<std::vector<kinetra::Body>> chunks(32, 1024, 16);
+    const bool loaded = chunks.update({{-1, 1}, {1, 1}}, 0, [](kinetra::ChunkCoordinate chunk) {
+        const kinetra::Vec2 center = kinetra::Vec2{float(chunk.x) + 0.5f, float(chunk.y) + 0.5f} * 32.f;
+        return std::vector{kinetra::box_body(center, {2, 1}, kinetra::Motion::fixed),
+                           kinetra::circle_body(center + kinetra::Vec2{2, 0}, 1, kinetra::Motion::fixed)};
+    });
+    if (!loaded || chunks.chunks().size() != 2 ||
+        chunks.chunks().begin()->first != kinetra::ChunkCoordinate{-1, 0} ||
+        !kinetra::collide(chunks.chunks().begin()->second[0], chunks.chunks().begin()->second[1]))
+        return 56;
     // Routes of a box on a weighted grid: a straight route through a standing box goes around
     // it through its corners, and a target where the box does not fit moves into its cell.
     const kinetra::WeightedGrid aisle_grid({20, 10}, {1, 1});
