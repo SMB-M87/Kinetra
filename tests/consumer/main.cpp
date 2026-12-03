@@ -14,6 +14,7 @@
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/passing_coordinator.h>
 #include <kinetra/simulation/pipeline.h>
+#include <kinetra/simulation/progress_windows.h>
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/route_follower.h>
@@ -114,6 +115,13 @@ int main() {
     crossing.clear();
     if (crossing.update({&requester, 1}, {}, {&requester, 1}).agent)
         return 18;
+    // A body standing still for 0.2 s waits in both of its windows.
+    kinetra::ProgressWindows windows({0.1, 1});
+    const kinetra::ProgressSample still_agent[] = {{{}, {10, 0}, true}};
+    for (int tick = 0; tick <= 20; ++tick)
+        windows.observe(still_agent, tick / 100.0);
+    if (windows.total_waiting_windows() != 2)
+        return 58;
     kinetra::AvoidanceAgent agent;
     const auto avoidance = kinetra::avoid_collisions(agent, {1, 0}, {}, 1.f / 60);
     if (!avoidance.feasible || !kinetra::finite(avoidance.acceleration))

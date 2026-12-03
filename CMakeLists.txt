@@ -32,6 +32,7 @@ add_library(kinetra_simulation
     src/simulation/passing.cpp
     src/simulation/passing_coordinator.cpp
     src/simulation/physics.cpp
+    src/simulation/progress_windows.cpp
     src/simulation/spatial_grid.cpp
     src/simulation/stall_detector.cpp
     src/simulation/priority_steering.cpp
@@ -150,6 +151,8 @@ if(BUILD_TESTING)
         SOURCES tests/right_of_way_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_stall_detector_tests PREFIX kinetra_stall_detector
         SOURCES tests/stall_detector_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_progress_windows_tests PREFIX kinetra_progress_windows
+        SOURCES tests/progress_windows_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_navigation_tests PREFIX kinetra_navigation
         SOURCES tests/navigation_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_world_handles_tests PREFIX kinetra_world_handles
