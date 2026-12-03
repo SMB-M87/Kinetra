@@ -37,10 +37,13 @@
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/debug_shapes.h>
 #include <kinetra/runtime/debug_view.h>
+#include <kinetra/runtime/frame_pacer.h>
+#include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/renderer.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
 auto consumer_run_launcher = &kinetra::run_launcher;
@@ -49,6 +52,14 @@ auto consumer_run_session = &kinetra::run_session;
 // The drawing of a body and its heading compile and link from outside, local_extents() included.
 auto consumer_draw_body = &kinetra::draw_body;
 auto consumer_draw_heading = &kinetra::draw_heading;
+// The parts of a Runtime compile and link from outside: drawing, pacing and read-back.
+auto consumer_renderer = &kinetra::Runtime::renderer;
+auto consumer_draw_circle = &kinetra::Renderer::circle;
+auto consumer_draw_image = &kinetra::Renderer::image;
+auto consumer_vsync = &kinetra::FramePacer::vsync;
+auto consumer_frame_times = &kinetra::FramePacer::frame_times;
+auto consumer_read_back = &kinetra::FrameReader::read_back;
+auto consumer_read_frame = &kinetra::FrameReader::frame;
 #endif
 
 namespace {

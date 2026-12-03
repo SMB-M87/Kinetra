@@ -519,6 +519,69 @@ TEST_CASE("read-back frames hold the drawn pixels from the top left until switch
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("the Runtime's own drawing, pacing and read-back calls reach its parts") {
+    // Kinetra-Lab still calls these on the Runtime (SMB-M87/Kinetra#121): each must do exactly
+    // what the same call of its part does.
+    Runtime runtime("Kinetra parts", 160, 120);
+    const Runtime &parts = runtime;
+    REQUIRE(runtime.poll());
+    runtime.read_back(true);
+    CHECK(&runtime.frame_times() == &parts.pacer().frame_times());
+    const std::array<std::uint8_t, 16> texels{255, 0, 0,   255, 0,   255, 0,   255,
+                                              0,   0, 255, 255, 255, 255, 255, 128};
+    const auto image = std::make_shared<const RgbaImage>(2, 2, texels);
+    const std::array<Vec2, 3> triangle{Vec2{-2, -2}, Vec2{0, -1}, Vec2{-1, 0}};
+    // One scene of every shape and an image, drawn once through each set of calls.
+    const auto draw_old = [&] {
+        runtime.begin({0.1f, 0.2f, 0.3f, 1});
+        runtime.circle({1, 1}, 0.8f, {1, 0.5f, 0, 1});
+        runtime.box({-1, 1}, {0.6f, 0.3f}, 0.4f, {0, 1, 0.5f, 0.7f});
+        runtime.polygon(triangle, {0.5f, 0, 1, 1});
+        runtime.line({-2, 0}, {2, 0.5f}, 0.1f, {1, 1, 1, 1});
+        runtime.image(image, {0.5f, -0.5f}, {1, 1});
+        runtime.end();
+    };
+    const auto draw_parts = [&] {
+        runtime.begin({0.1f, 0.2f, 0.3f, 1});
+        runtime.renderer().circle({1, 1}, 0.8f, {1, 0.5f, 0, 1});
+        runtime.renderer().box({-1, 1}, {0.6f, 0.3f}, 0.4f, {0, 1, 0.5f, 0.7f});
+        runtime.renderer().polygon(triangle, {0.5f, 0, 1, 1});
+        runtime.renderer().line({-2, 0}, {2, 0.5f}, 0.1f, {1, 1, 1, 1});
+        runtime.renderer().image(image, {0.5f, -0.5f}, {1, 1});
+        runtime.end();
+    };
+    draw_old();
+    const auto old_pixels = runtime.frame().rgba;
+    draw_parts();
+    CHECK(&runtime.frame() == &parts.reader().frame());
+    CHECK_MESSAGE(parts.reader().frame().rgba == old_pixels, "both sets of calls draw the same pixels");
+    runtime.reader().read_back(false);
+    CHECK_THROWS_AS(runtime.frame(), std::logic_error);
+    // Pacing: a change through one set of calls shows through the other.
+    CHECK(runtime.pacing() == parts.pacer().pacing());
+    CHECK(runtime.refresh_interval() == parts.pacer().refresh_interval());
+    if (runtime.vsync(false)) {
+        // A platform that refuses to stop waiting for the display keeps VSync.
+        CHECK(parts.pacer().pacing() == FramePacing::vsync);
+    } else {
+        CHECK(parts.pacer().pacing() == FramePacing::limited);
+        runtime.frame_limit(30);
+        CHECK(parts.pacer().frame_interval() == doctest::Approx(1.0 / 30));
+        CHECK(runtime.frame_interval() == parts.pacer().frame_interval());
+        runtime.limit_frames(false);
+        CHECK(parts.pacer().pacing() == FramePacing::uncapped);
+        runtime.pacer().limit_frames(true);
+        CHECK(runtime.pacing() == FramePacing::limited);
+    }
+    runtime.fix_frame_times(0.5);
+    runtime.begin({0, 0, 0, 1});
+    runtime.end();
+    CHECK(parts.pacer().frame_times()[parts.pacer().frame_times().size() - 1] == 0.5);
+    CHECK_THROWS_AS(runtime.pacer().fix_frame_times(-1), std::invalid_argument);
+    CHECK(runtime.vsync(true) == runtime.pacer().vsync(true));
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("read-back ignores the caller's read state and restores it") {
     // An odd width: at an alignment of 8, OpenGL would pad each 4 * 161-byte row to 648.
     Runtime runtime("Kinetra read-back pack state", 161, 121);

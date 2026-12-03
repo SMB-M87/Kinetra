@@ -1,0 +1,110 @@
+#include <kinetra/runtime/renderer.h>
+
+#include <kinetra/runtime/detail/batch_renderer.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <stdexcept>
+
+namespace kinetra {
+
+RgbaImage::RgbaImage(int width, int height, std::span<const std::uint8_t> pixels)
+    : width_(width), height_(height) {
+    // Divide the byte count before comparing dimensions so their product cannot overflow.
+    constexpr std::size_t channels = 4;
+    if (width <= 0 || height <= 0 || pixels.size() % channels != 0)
+        throw std::invalid_argument("Invalid RGBA image dimensions or pixel count");
+    const auto w = static_cast<std::size_t>(width);
+    const auto pixel_count = pixels.size() / channels;
+    if (pixel_count % w != 0 || pixel_count / w != static_cast<std::size_t>(height))
+        throw std::invalid_argument("Invalid RGBA image dimensions or pixel count");
+    pixels_.assign(pixels.begin(), pixels.end());
+    // Filter premultiplied colors so transparent texels contribute no RGB at an edge.
+    constexpr int opaque = 255;
+    for (std::size_t start = 0; start < pixels_.size(); start += channels) {
+        const auto alpha = pixels_[start + channels - 1];
+        for (std::size_t channel = 0; channel < channels - 1; ++channel) {
+            auto &color = pixels_[start + channel];
+            color = static_cast<std::uint8_t>((color * alpha + opaque / 2) / opaque);
+        }
+    }
+}
+
+void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color color) {
+    triangle(a, b, c, color, color, color);
+}
+
+void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) {
+    const Vec2 points[]{a, b, c};
+    const Color colors[]{ca, cb, cc};
+    for (int i = 0; i < 3; ++i)
+        batch_.vertex(clip_point(points[i]), colors[i]);
+}
+
+Vec2 Renderer::clip_point(Vec2 world) const {
+    const auto screen = camera_.world_to_screen(world);
+    return {screen.x * 2 / camera_.viewport.x - 1, 1 - screen.y * 2 / camera_.viewport.y};
+}
+
+void Renderer::circle(Vec2 center, float radius, Color color) {
+    const float scale = camera_.pixels_per_unit * drawable_scale_;
+    const float pixel_radius = radius * scale;
+    // Bound the polygon's radial error to roughly a quarter drawable pixel.
+    const int segments = int(
+        std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)), 24.f, 256.f));
+    const float inner = std::max(0.f, radius - 0.5f / scale);
+    const float outer = radius + 0.5f / scale;
+    Color transparent = color;
+    transparent.a = 0;
+    Vec2 previous{1, 0};
+    for (int i = 1; i <= segments; ++i) {
+        const Vec2 next =
+            i == segments
+                ? Vec2{1, 0}
+                : rotated({1, 0}, static_cast<float>(i) * 6.28318530718f / static_cast<float>(segments));
+        const Vec2 a = center + previous * inner, b = center + next * inner;
+        const Vec2 c = center + previous * outer, d = center + next * outer;
+        triangle(center, a, b, color);
+        triangle(a, c, d, color, transparent, transparent);
+        triangle(a, d, b, color, transparent, color);
+        previous = next;
+    }
+}
+
+void Renderer::polygon(std::span<const Vec2> vertices, Color color) {
+    if (vertices.size() < 3)
+        throw std::invalid_argument("Polygon drawing requires at least three vertices");
+    for (auto vertex : vertices)
+        if (!finite(vertex))
+            throw std::invalid_argument("Polygon drawing requires finite vertices");
+    for (std::size_t i = 1; i + 1 < vertices.size(); ++i)
+        triangle(vertices[0], vertices[i], vertices[i + 1], color);
+}
+
+void Renderer::box(Vec2 center, Vec2 extent, float angle, Color color) {
+    const Vec2 a = center + rotated({-extent.x, -extent.y}, angle);
+    const Vec2 b = center + rotated({extent.x, -extent.y}, angle);
+    const Vec2 c = center + rotated(extent, angle);
+    const Vec2 d = center + rotated({-extent.x, extent.y}, angle);
+    triangle(a, b, c, color);
+    triangle(a, c, d, color);
+}
+
+void Renderer::line(Vec2 from, Vec2 to, float width, Color color) {
+    const Vec2 side = perpendicular(normalized(to - from)) * (width / 2);
+    triangle(from - side, to - side, to + side, color);
+    triangle(from - side, to + side, from + side, color);
+}
+
+void Renderer::image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_left, Vec2 size) {
+    const Vec2 first = clip_point(top_left), last = clip_point(top_left + Vec2{size.x, -size.y});
+    if (!image || !finite(first) || !finite(last) || size.x <= 0 || size.y <= 0)
+        throw std::invalid_argument("Image drawing requires an image and valid bounds");
+    batch_.image(image, image->pixels_, first, last);
+}
+
+} // namespace kinetra

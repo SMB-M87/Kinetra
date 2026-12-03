@@ -67,11 +67,12 @@ flowchart LR
 
 | File | Responsibility | Target |
 | --- | --- | --- |
-| [runtime.cpp](runtime.cpp) | `Runtime`: the order of a frame over its four parts, the mapping from world to clip coordinates and the triangles of each shape; `RgbaImage` and `FramePixels` | `Kinetra::Runtime` |
+| [runtime.cpp](runtime.cpp) | `Runtime`: the order of a frame over its four internal parts, and the wiring of its public parts to them | `Kinetra::Runtime` |
+| [renderer.cpp](renderer.cpp) | `Renderer`, the public drawing part: the mapping from world to clip coordinates and the triangles of each shape; `RgbaImage` | `Kinetra::Runtime` |
 | [window.cpp](window.cpp) | `detail::Window`: SDL's lifetime, the window with its icon and title, the OpenGL 3.3 context, the events as `Input` with the key mapping, the buffer swap and the swap interval | `Kinetra::Runtime` |
 | [batch_renderer.cpp](batch_renderer.cpp) | `detail::BatchRenderer`: the shaders, the vertex batch of the shapes, and the texture upload and drawing of images | `Kinetra::Runtime` |
-| [frame_reader.cpp](frame_reader.cpp) | `detail::FrameReader`: the read-back switch and the frame it keeps, read with OpenGL's default read state and the caller's state restored | `Kinetra::Runtime` |
-| [frame_pacer.cpp](frame_pacer.cpp) | `detail::FramePacer`: whether the display, the frame limiter or nothing spaces the frames, the limiter's wait, and the frame times | `Kinetra::Runtime` |
+| [frame_reader.cpp](frame_reader.cpp) | `detail::FrameReader`: the read-back switch and the frame it keeps, read with OpenGL's default read state and the caller's state restored; the public `FrameReader` over it, and `FramePixels` | `Kinetra::Runtime` |
+| [frame_pacer.cpp](frame_pacer.cpp) | `detail::FramePacer`: whether the display, the frame limiter or nothing spaces the frames, the limiter's wait, and the frame times; the public `FramePacer` over it, which asks the window for VSync | `Kinetra::Runtime` |
 | [session.cpp](session.cpp) | `run_session`: the loop for one directly launched session | `Kinetra::Runtime` |
 | [settings_view.cpp](settings_view.cpp) | `SettingsOverlay`: rows, layout, picking and drawing | `Kinetra::Runtime` |
 | [inspector_view.cpp](inspector_view.cpp) | `InspectorView`: wrapped rows, scrolling, capture, close and the check LOCKED | `Kinetra::Runtime` |
@@ -81,7 +82,10 @@ flowchart LR
 
 | Public header | Responsibility | Linking | Contract |
 | --- | --- | --- | --- |
-| [engine.h](../../include/kinetra/runtime/engine.h) | `Runtime`, `RgbaImage`, `FramePixels`, `FramePacing` | `Kinetra::Runtime` | [Runtime](../../docs/engine/runtime.md) |
+| [engine.h](../../include/kinetra/runtime/engine.h) | `Runtime`: the window, the frame and the camera, with its parts `renderer()`, `pacer()` and `reader()`; includes the three headers below | `Kinetra::Runtime` | [Runtime](../../docs/engine/runtime.md) |
+| [renderer.h](../../include/kinetra/runtime/renderer.h) | `Renderer` (`circle`, `box`, `polygon`, `line`, `image` in world coordinates) and `RgbaImage` | `Kinetra::Runtime` | [Input and drawing](../../docs/engine/runtime.md#input-and-drawing) |
+| [frame_pacer.h](../../include/kinetra/runtime/frame_pacer.h) | `FramePacer` (VSync, the frame limit, the frame times) and `FramePacing` | `Kinetra::Runtime` | [Sessions and timing](../../docs/engine/runtime.md#sessions-and-timing) |
+| [frame_reader.h](../../include/kinetra/runtime/frame_reader.h) | `FrameReader` (`read_back`, `frame`) and `FramePixels` | `Kinetra::Runtime` | [Input and drawing](../../docs/engine/runtime.md#input-and-drawing) |
 | [input.h](../../include/kinetra/view/input.h) | `Input`, `Key`, `Color`; `without_keys`, a frame's input without the keys an overlay took | Header-only; usable headless | [Runtime](../../docs/engine/runtime.md) |
 | [synthetic_input.h](../../include/kinetra/view/synthetic_input.h) | `SyntheticInput`: a scripted keyboard, mouse and wheel that gives the `Input` of each frame with every edge once, for tests and capture tools; it refuses what a keyboard cannot do, such as pressing a key that is down; `MouseButton` | Header-only; usable headless | [Scripted input](../../docs/engine/runtime.md#scripted-input) |
 | [session.h](../../include/kinetra/runtime/session.h) | `Session`, `SessionRequest`, `run_session` | `Kinetra::Runtime` | [Sessions and requests](../../docs/engine/launcher-overlays.md#sessions-and-requests) |
@@ -132,31 +136,36 @@ After a transition the clock restarts, so building a world does not count as sim
 
 **Settings overlay.** `layout()` computes every row's position from the rows and their expanded state. `update()` takes that layout *before* applying the click, so the click hits what was drawn in the previous frame. `draw()` uses the same layout and the same click bands for its highlights. That shared layout is what keeps drawing and picking in step.
 
-**Inside `Runtime`.** The public class keeps SDL and OpenGL out of its header behind `Runtime::Impl`, which only holds four parts and the size of the frame that `begin()` started. Each part is a class in [include/kinetra/runtime/detail/](../../include/kinetra/runtime/detail/) with one responsibility; none of them knows another, and `Runtime` orders them:
+**Inside `Runtime`.** The public class keeps SDL and OpenGL out of its header behind `Runtime::Impl`, which only holds four internal parts and the size of the frame that `begin()` started. Each internal part is a class in [include/kinetra/runtime/detail/](../../include/kinetra/runtime/detail/) with one responsibility; none of them knows another. Over them, `Runtime` holds its three public parts by value: `Renderer`, `FramePacer` and `FrameReader`, which an application reaches through `renderer()`, `pacer()` and `reader()`. Each refers to the internal parts it serves, which `Runtime` hands it at construction, and holds nothing else but the renderer's drawable scale, which `begin()` sets. `Runtime` orders a frame; the public parts pass the application's calls on:
 
 ```mermaid
 sequenceDiagram
     participant R as Runtime
+    participant PR as Renderer
+    participant PP as FramePacer
     participant W as detail::Window
     participant B as detail::BatchRenderer
     participant F as detail::FrameReader
     participant P as detail::FramePacer
     R->>W: poll(): events into Input, window size
     R->>W: begin(): drawable_size()
+    R->>PR: begin(): drawable scale
     R->>B: begin(width, height, background)
-    R->>B: circle, box, polygon, line: vertex() per corner, in clip coordinates
-    R->>B: image(): bind texture, flush, draw
+    PR->>B: circle, box, polygon, line: vertex() per corner, in clip coordinates
+    PR->>B: image(): bind texture, flush, draw
     R->>B: end(): flush()
     R->>F: read(width, height), while read-back is on
     R->>W: present()
     R->>P: presented(): limiter's wait, frame time
+    PP->>W: vsync(on): wait_for_display(on)
+    PP->>P: display_answered(waits)
 ```
 
-*Takeaway:* a frame goes through the parts in one fixed order, and only `Runtime` passes anything between them: the drawable size from the window to the renderer and the reader, and the platform's answer about VSync from the window to the pacer.
+*Takeaway:* a frame goes through the internal parts in one fixed order, and only `Runtime` and its public parts pass anything between them: the drawable size from the window to the renderer and the reader, and the platform's answer about VSync from the window to the pacer. The public `FrameReader` only switches read-back and hands out the frame.
 
-`Window` is the first member of `Impl`, so its OpenGL context is current before the renderer makes its objects and still exists when it deletes them. The detail headers name no SDL or OpenGL type (the window is an opaque pointer, OpenGL names are plain integers), so they compile without those libraries, like every header under `include/kinetra/`.
+`Window` is the first member of `Impl`, so its OpenGL context is current before the renderer makes its objects and still exists when it deletes them. `impl_` comes before the public parts in `Runtime`, so they are made after what they refer to; `Runtime` is neither copyable nor movable, so the references stay valid. The detail headers name no SDL or OpenGL type (the window is an opaque pointer, OpenGL names are plain integers), so they compile without those libraries, like every header under `include/kinetra/`.
 
-**Rendering.** `runtime.cpp` triangulates circles, boxes, polygons and lines into the renderer's dynamic vertex batch. The renderer flushes the batch before each textured image and in `end()` to keep draw order. Circles adapt their segment count to their size on screen and fade over a one-pixel edge for antialiasing. With `read_back(true)`, `end()` copies the drawn buffer into `frame()` before the swap, top-down and opaque, so tests and capture tools read pixels without OpenGL. The [runtime contract](../../docs/engine/runtime.md) lists the limits.
+**Rendering.** `Renderer` ([renderer.cpp](renderer.cpp)) triangulates circles, boxes, polygons and lines into `detail::BatchRenderer`'s dynamic vertex batch; the batch is flushed before each textured image and in `end()` to keep draw order. Circles adapt their segment count to their size on screen and fade over a one-pixel edge for antialiasing. With `reader().read_back(true)`, `end()` copies the drawn buffer into `reader().frame()` before the swap, top-down and opaque, so tests and capture tools read pixels without OpenGL. The [runtime contract](../../docs/engine/runtime.md) lists the limits.
 
 ## Invariants and contracts
 
@@ -179,7 +188,7 @@ sequenceDiagram
 - **A new host rule** (for example another request): change both `run_session` and `run_launcher`, the table in the [launcher contract](../../docs/engine/launcher-overlays.md#sessions-and-requests), and add graphics cases to `runtime_tests.cpp`. A change to `Session` breaks every application; record it in the pull request's *Decisions*.
 - **A new key:** add it to `Key` in `view/input.h` and to the SDL mapping in `window.cpp`, and to the key loop in `runtime_tests.cpp`.
 - **A new field of `Input`:** fill it in `Window::poll()` and give `SyntheticInput` the call that sets it, with the same rule for which frame reports it; add it to the comparison with the window in `runtime_tests.cpp` and to the fields `tools/check_test_input.py` looks for.
-- **Something inside `Runtime`:** change the part that owns it (window, renderer, reader or pacer) and keep the parts apart: what one needs from another passes through `Runtime` as an argument. A new part is a class under `include/kinetra/runtime/detail/` with its `.cpp` here. The graphics cases in `runtime_tests.cpp` are the safety net; they go through the public `Runtime` only.
+- **Something inside `Runtime`:** change the part that owns it (window, renderer, reader or pacer) and keep the internal parts apart: what one needs from another passes through `Runtime` or a public part as an argument. A new internal part is a class under `include/kinetra/runtime/detail/` with its `.cpp` here. A new drawing, pacing or read-back function goes on its public part (`Renderer`, `FramePacer`, `FrameReader`), not on `Runtime`. The graphics cases in `runtime_tests.cpp` are the safety net; they go through the public `Runtime` and its parts only.
 
 ## Tests
 

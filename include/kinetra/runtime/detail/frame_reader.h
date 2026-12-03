@@ -1,15 +1,16 @@
 #pragma once
 // Internal to Kinetra::Runtime: reads a drawn frame back from the window's buffer.
 
-#include <kinetra/runtime/engine.h>
+#include <kinetra/runtime/frame_reader.h>
 
 #include <cstdint>
 #include <vector>
 
 namespace kinetra::detail {
-/// Copies drawn frames of one Runtime out of the window's draw buffer, for Runtime::read_back
-/// and Runtime::frame. read() needs the Runtime's OpenGL context current, with the window as
-/// the draw framebuffer; the other functions make no OpenGL call.
+/// Copies drawn frames of one Runtime out of the window's draw buffer, for
+/// kinetra::FrameReader::read_back and kinetra::FrameReader::frame. read() needs the
+/// Runtime's OpenGL context current, with the window as the draw framebuffer; the other
+/// functions make no OpenGL call.
 class FrameReader {
   public:
     /// Switches reading on or off. Off releases the frame and its memory; on while it is on
