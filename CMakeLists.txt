@@ -146,7 +146,8 @@ if(BUILD_TESTING)
 endif()
 if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
     kinetra_add_doctest(kinetra_engine_runtime_tests PREFIX kinetra_engine_graphics
-        SOURCES tests/runtime_tests.cpp LIBRARIES Kinetra::Launcher SDL2::SDL2 OpenGL::GL
+        SOURCES tests/runtime_tests.cpp LIBRARIES Kinetra::Launcher Kinetra::Simulation SDL2::SDL2
+        OpenGL::GL
         LABELS graphics)
 endif()
 
