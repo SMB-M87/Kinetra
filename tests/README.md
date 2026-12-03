@@ -43,6 +43,7 @@ Two habits run through the suites, so a row does not repeat them. A mechanism mo
 | **Coordination** | | |
 | [passing_coordinator_tests.cpp](passing_coordinator_tests.cpp) | `kinetra_passing_coordinator` | Passing plans through a minimal host: formation, side choice, obstruction, waits, priority, timeouts, cancellation, footprints of every shape |
 | [stall_detector_tests.cpp](stall_detector_tests.cpp) | `kinetra_stall_detector` | Stall episodes: threshold, every reason and its order, restarts, absent movers, the movers asked for only at an onset |
+| [progress_windows_tests.cpp](progress_windows_tests.cpp) | `kinetra_progress_windows` | Waiting by displacement: an oscillation waits and 11 mm/s never does at 200 to 3,200 steps per second, a step that does not divide the window, boundaries on their tick, a goal change, a tick without expected progress, partial windows, agents that leave and return, invalid input |
 | [right_of_way_tests.cpp](right_of_way_tests.cpp) | `kinetra_right_of_way` | Grant and window, pushers and head-on pairs, early ends, the shared tests with the stall detector, the clearing direction |
 | [make_way_tests.cpp](make_way_tests.cpp) | `kinetra_make_way` | The beneficiary's route first, the nearest checked refuge and return, search limits, timeouts, cancellation, obstruction |
 | [traffic_tests.cpp](traffic_tests.cpp) | `kinetra_traffic` | FIFO order, eligibility, grants never revoked, occupied zones, invalid snapshots |

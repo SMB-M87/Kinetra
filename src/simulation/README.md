@@ -66,6 +66,7 @@ flowchart TD
         Contacts["contacts.h"]
         Traffic["traffic.h"]
         Random["random.h"]
+        Progress["progress_windows.h"]
     end
     Diag["diagnostic_record.h"] --> Pipe
     Diag --> Physics
@@ -102,6 +103,7 @@ flowchart TD
 | [avoidance.h](../../include/kinetra/simulation/avoidance.h) | ORCA-style velocity selection under limits; `first_contact` |
 | [passing.h](../../include/kinetra/simulation/passing.h), [passing_coordinator.h](../../include/kinetra/simulation/passing_coordinator.h) | Head-on conflict timing and lanes; the lifecycle of passing plans |
 | [stall_detector.h](../../include/kinetra/simulation/stall_detector.h) | Episodes of sustained lack of progress and their evidence |
+| [progress_windows.h](../../include/kinetra/simulation/progress_windows.h) | Waiting by net displacement over fixed windows of simulated time, the same at every step |
 | [right_of_way.h](../../include/kinetra/simulation/right_of_way.h) | A temporary right of way for a stalled, pushed or opposed mover |
 | [make_way.h](../../include/kinetra/simulation/make_way.h) | Temporary yielding trips, checked refuges and return |
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | Occupancy-aware FIFO admission to one conflict zone |
@@ -216,7 +218,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Geometry and physics | `kinetra_behavior`, `kinetra_polygons`, `kinetra_sweeps`, `kinetra_translation_sweeps`, `kinetra_moving_contacts`, `kinetra_contact_response`, `kinetra_world_handles`, `kinetra_world_sleep` |
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
 | Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
-| Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic` |
+| Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic` |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |
 
 ```sh

@@ -10,6 +10,7 @@
 - [Reciprocal local avoidance](#reciprocal-local-avoidance)
 - [Predictive passing](#predictive-passing)
 - [Stall detection](#stall-detection)
+  - [Waiting by displacement](#waiting-by-displacement)
 - [Right of way](#right-of-way)
 - [Making way](#making-way)
 - [Traffic admission](#traffic-admission)
@@ -207,6 +208,23 @@ motion; the remedies decide what to do with an episode
 `pushing_neighbor()` is the push test on its own (`pushing_neighbors()` for every mover at
 once), `opposing_neighbor()` the head-on test, and `validate()` the input check the detector and
 the right of way share.
+
+### Waiting by displacement
+
+[progress_windows.h](../../include/kinetra/simulation/progress_windows.h) provides
+`ProgressWindows`, beside the stall detector: a measure of waiting that holds at every step.
+After each tick the caller gives each agent's position, its destination and whether it expects
+the agent to progress (i4sim: an active goal, not held, not yet within the arrival distance),
+with the simulated time. Time is cut into windows of a fixed length; a window counts as
+waiting for an agent when the agent expected progress at every tick of it under one
+destination, and its position at the window's end lies within the tuned distance of its
+position at the start. It reads positions at fixed simulated times and never a tick's
+velocity, so a body that oscillates in place waits at 200 and at 3,200 steps per second
+alike, where a measure of one tick's speed sees it move. Windows are aligned to time, not to
+ticks: one stored position per agent, the same windows at every step, and a boundary on the
+first tick at or after it. A wait shorter than a window is not seen. The window and the
+distance are the caller's (i4sim: 0.1 s and 1 mm)
+([design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-03-optimization-test-foundation#the-waiting-measure)).
 
 ## Right of way
 
