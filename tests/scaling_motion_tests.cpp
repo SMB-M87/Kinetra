@@ -105,8 +105,10 @@ PrioritySteering priority(float f) {
 }
 
 /// Avoidance limits, clearance and, in ToleranceMode::absolute, tolerances times `f`.
-AvoidanceSettings avoidance(float f, MixedPairs mixed, ToleranceMode tolerances = guards) {
+AvoidanceSettings avoidance(float f, MixedPairs mixed, ToleranceMode tolerances = guards,
+                            Predicates predicates = Predicates::filtered) {
     AvoidanceSettings s;
+    s.predicates = predicates;
     s.max_speed = 2 * f;
     s.max_acceleration = 6 * f;
     s.clearance = 0.125f * f;
@@ -191,6 +193,22 @@ TEST_CASE("an agent plans, follows and steers along a route bit for bit at every
         check_scaled(scaled_walk.path, base.path, f);
         check_scaled(scaled_walk.agent, base.agent, f);
         check_scaled(scaled_walk.route, base.route, f);
+    }
+}
+
+// Exact segment crossings and convexity are signs of exact arithmetic, which a power of two
+// leaves alone: the planner with Predicates::exact plans the scaled route bit for bit.
+TEST_CASE("a route planned with exact predicates scales bit for bit") {
+    const auto plan = [](float f) {
+        Navigation navigation(0.5f * f, 0.5f * f, Predicates::exact);
+        navigation.rebuild({Vec2{0, 0} * f, Vec2{14, 10} * f}, scaled(room_obstacles(), f));
+        return navigation.path(Vec2{1, 1} * f, Vec2{13, 1} * f);
+    };
+    const auto base = plan(opaque(1));
+    REQUIRE(base.size() > 2);
+    for (const float f : factors()) {
+        CAPTURE(f);
+        check_scaled(plan(f), base, f);
     }
 }
 
@@ -683,57 +701,60 @@ TEST_CASE("stall episodes, their causes and waiting windows are the same at ever
 // The candidates on the boundary of the speed and acceleration discs, radial projections and
 // the discs' intersections, are accepted within the velocity tolerance of the disc. Their
 // rounding grows with the scale, so the tolerance must too: unscaled, it alone parts the runs
-// of this crowd, up and down.
+// of this crowd, up and down. Exact predicates keep the relation: their signs do not change.
 TEST_CASE("a reciprocal crowd scales with its velocity tolerance bit for bit") {
-    for (const auto mixed : {MixedPairs::circles, MixedPairs::shapes}) {
-        CAPTURE(int(mixed));
-        const auto run = [mixed](float f) {
-            auto agents = crowd(f, mixed);
-            std::vector<Vec2> goals;
-            for (const auto &agent : agents)
-                goals.push_back(Vec2{12, 12} * f - agent.position);
-            std::vector<std::optional<Encounter>> contacts;
-            for (int step = 0; step < 120; ++step) {
-                std::vector<AvoidanceResult> results;
-                for (std::size_t i = 0; i < agents.size(); ++i) {
-                    std::vector<AvoidanceAgent> neighbors;
-                    for (std::size_t j = 0; j < agents.size(); ++j)
-                        if (j != i)
-                            neighbors.push_back(agents[j]);
-                    results.push_back(reciprocal_steer(agents[i], goals[i], neighbors, 0.05f, steering(f),
-                                                       avoidance(f, mixed)));
-                    if (step % 20 == 0)
-                        contacts.push_back(first_contact(agents[i], neighbors, avoidance(f, mixed)));
+    for (const auto mixed : {MixedPairs::circles, MixedPairs::shapes})
+        for (const auto predicates : {Predicates::filtered, Predicates::exact}) {
+            CAPTURE(int(mixed));
+            CAPTURE(int(predicates));
+            const auto run = [mixed, predicates](float f) {
+                auto agents = crowd(f, mixed);
+                std::vector<Vec2> goals;
+                for (const auto &agent : agents)
+                    goals.push_back(Vec2{12, 12} * f - agent.position);
+                std::vector<std::optional<Encounter>> contacts;
+                for (int step = 0; step < 120; ++step) {
+                    std::vector<AvoidanceResult> results;
+                    for (std::size_t i = 0; i < agents.size(); ++i) {
+                        std::vector<AvoidanceAgent> neighbors;
+                        for (std::size_t j = 0; j < agents.size(); ++j)
+                            if (j != i)
+                                neighbors.push_back(agents[j]);
+                        results.push_back(reciprocal_steer(agents[i], goals[i], neighbors, 0.05f, steering(f),
+                                                           avoidance(f, mixed, guards, predicates)));
+                        if (step % 20 == 0)
+                            contacts.push_back(
+                                first_contact(agents[i], neighbors, avoidance(f, mixed, guards, predicates)));
+                    }
+                    for (std::size_t i = 0; i < agents.size(); ++i) {
+                        agents[i].velocity = results[i].velocity;
+                        agents[i].position += agents[i].velocity * 0.05f;
+                    }
                 }
-                for (std::size_t i = 0; i < agents.size(); ++i) {
-                    agents[i].velocity = results[i].velocity;
-                    agents[i].position += agents[i].velocity * 0.05f;
+                return std::pair{agents, contacts};
+            };
+            const auto [base, base_contacts] = run(opaque(1));
+            for (const float f : factors()) {
+                CAPTURE(f);
+                const auto [agents, contacts] = run(f);
+                for (std::size_t i = 0; i < base.size(); ++i) {
+                    CAPTURE(i);
+                    check_scaled(agents[i].position, base[i].position, f);
+                    check_scaled(agents[i].velocity, base[i].velocity, f);
                 }
-            }
-            return std::pair{agents, contacts};
-        };
-        const auto [base, base_contacts] = run(opaque(1));
-        for (const float f : factors()) {
-            CAPTURE(f);
-            const auto [agents, contacts] = run(f);
-            for (std::size_t i = 0; i < base.size(); ++i) {
-                CAPTURE(i);
-                check_scaled(agents[i].position, base[i].position, f);
-                check_scaled(agents[i].velocity, base[i].velocity, f);
-            }
-            REQUIRE(contacts.size() == base_contacts.size());
-            for (std::size_t i = 0; i < contacts.size(); ++i) {
-                CAPTURE(i);
-                REQUIRE(contacts[i].has_value() == base_contacts[i].has_value());
-                if (!contacts[i])
-                    continue;
-                CHECK(contacts[i]->neighbor == base_contacts[i]->neighbor);
-                check_scaled(contacts[i]->time, base_contacts[i]->time, 1);
-                check_scaled(contacts[i]->agent, base_contacts[i]->agent, f);
-                check_scaled(contacts[i]->other, base_contacts[i]->other, f);
+                REQUIRE(contacts.size() == base_contacts.size());
+                for (std::size_t i = 0; i < contacts.size(); ++i) {
+                    CAPTURE(i);
+                    REQUIRE(contacts[i].has_value() == base_contacts[i].has_value());
+                    if (!contacts[i])
+                        continue;
+                    CHECK(contacts[i]->neighbor == base_contacts[i]->neighbor);
+                    check_scaled(contacts[i]->time, base_contacts[i]->time, 1);
+                    check_scaled(contacts[i]->agent, base_contacts[i]->agent, f);
+                    check_scaled(contacts[i]->other, base_contacts[i]->other, f);
+                }
             }
         }
-    }
 }
 
 // In ToleranceMode::relative the rounding guards of avoidance follow the solver's speed, so a

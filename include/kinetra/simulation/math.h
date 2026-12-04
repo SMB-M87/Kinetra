@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -404,5 +405,85 @@ inline float relaxation_time(float time_constant, float step, Relaxation relaxat
     if (!std::isfinite(step) || step <= 0)
         throw std::invalid_argument("An exact relaxation needs a finite positive step");
     return static_cast<float>(double(step) / -std::expm1(-double(step) / double(time_constant)));
+}
+/// How a mechanism decides a sign that picks a branch of its geometry: which side of a line a
+/// point lies on, whether a polygon turns the same way at every corner, whether two segments
+/// cross. Each settings struct with such signs carries one, as it carries a ToleranceMode.
+enum class Predicates {
+    /// The sign of the expression as each mechanism evaluates it in float or double, with its
+    /// rounding guards: near zero rounding can flip it. The default, and the behavior from
+    /// before the mode existed, bit for bit.
+    filtered,
+    /// The sign that exact arithmetic gives for the same float inputs, from orient2d() and the
+    /// exact sums behind it: a fast filter with a static error bound, and an exact evaluation
+    /// only where the filter cannot decide. Signs are invariant under scaling by a power of two.
+    exact,
+};
+
+namespace detail {
+/// The sign of the exact sum of `terms`: -1, 0 or 1. Adds each term to a nonoverlapping
+/// expansion with Knuth's two-sum (Shewchuk's Grow-Expansion with zero elimination), so no
+/// bit is lost; the sign of such an expansion is that of its largest component. Exact for
+/// every finite double whose sums do not overflow. Precondition: IEEE double arithmetic with
+/// round to nearest and no extended precision, so not under `-ffast-math` or
+/// `-fassociative-math`, which remove the error terms; the function is inline, so the flags
+/// are the caller's. A nonfinite term gives an unspecified sign.
+template <std::size_t N> constexpr int exact_sum_sign(const std::array<double, N> &terms) {
+    std::array<double, N> expansion{};
+    std::size_t size = 0;
+    for (const double term : terms) {
+        double sum = term;
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < size; ++i) {
+            const double next = sum + expansion[i];
+            const double virtual_b = next - sum, virtual_a = next - virtual_b;
+            const double error = (sum - virtual_a) + (expansion[i] - virtual_b);
+            if (error != 0)
+                expansion[kept++] = error;
+            sum = next;
+        }
+        if (sum != 0)
+            expansion[kept++] = sum;
+        size = kept;
+    }
+    if (size == 0)
+        return 0;
+    return expansion[size - 1] > 0 ? 1 : -1;
+}
+} // namespace detail
+
+/// The exact sign of cross(`b` - `a`, `c` - `a`) for float points: 1 when `c` lies to the left
+/// of the directed line from `a` through `b` (`a`, `b`, `c` counterclockwise), -1 to its right,
+/// 0 when the three are collinear, as real arithmetic on the float values decides it, at every
+/// magnitude: collinear within an ulp, far from the origin and with coordinates far apart in
+/// magnitude. cross(b - a, c - a) in float rounds the differences and the products, and near
+/// zero its sign can be wrong.
+///
+/// Adaptive, after Shewchuk: the determinant is evaluated in double from the float inputs,
+/// where no difference or product of floats can underflow or overflow, and its sign is taken
+/// when it exceeds Shewchuk's static error bound `(3 + 16 eps) eps` times the sum of the
+/// products' magnitudes, eps being 2^-53. Only within that bound, about 2^-52 of the products,
+/// which floats reach only when the points are collinear or nearly so, it falls back to the
+/// exact sum of the six products `a.x b.y`, ..., each exact in double (detail::exact_sum_sign).
+/// Scaling all three points by a power of two, or swapping two of them, leaves the result as
+/// it is or negates it, exactly. Precondition: finite input; a nonfinite coordinate gives an
+/// unspecified sign. IEEE double arithmetic as for detail::exact_sum_sign().
+constexpr int orient2d(Vec2 a, Vec2 b, Vec2 c) {
+    const double left = (double(a.x) - c.x) * (double(b.y) - c.y);
+    const double right = (double(a.y) - c.y) * (double(b.x) - c.x);
+    const double determinant = left - right;
+    // Shewchuk's ccwerrboundA for double: the determinant's rounding error, from the two
+    // differences per product, the products and their difference, is within it times the sum.
+    constexpr double epsilon = std::numeric_limits<double>::epsilon() / 2; // 2^-53
+    constexpr double bound = (3 + 16 * epsilon) * epsilon;
+    const double magnitude = (left < 0 ? -left : left) + (right < 0 ? -right : right);
+    if (magnitude == 0)
+        return 0; // Both products are exactly zero: so is the determinant.
+    if (determinant > bound * magnitude)
+        return 1;
+    if (-determinant > bound * magnitude)
+        return -1;
+    return detail::exact_sum_sign(std::array{double(a.x) * b.y, -double(a.y) * b.x, double(b.x) * c.y,
+                                             -double(b.y) * c.x, double(c.x) * a.y, -double(c.y) * a.x});
 }
 } // namespace kinetra

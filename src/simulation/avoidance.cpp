@@ -82,13 +82,39 @@ Vec2 nearest_in_discs(Vec2 preferred, const Disc &speed, const Disc &reachable, 
     return best.value_or(reachable.center);
 }
 
+// Whether `candidate` lies on the allowed side of `plane` relaxed by `relaxation`, within
+// `tolerance`: n . candidate >= minimum - relaxation - tolerance. With Predicates::filtered as
+// the doubles round it; with Predicates::exact as real arithmetic decides it for those doubles:
+// the rounded comparison where it is farther from zero than its rounding error can reach, else
+// the exact sum of its five terms (each product of floats is exact in double).
+bool allowed(const Plane &plane, Vec2 candidate, double relaxation, double tolerance, Predicates predicates) {
+    const double product = dot_precise(plane.normal, candidate);
+    const double boundary = plane.minimum - relaxation, threshold = boundary - tolerance;
+    if (predicates == Predicates::filtered)
+        return product >= threshold;
+    // Each of the four roundings that give the margin errs by at most half a double epsilon u
+    // of its own result: the sum of the products, the boundary, the threshold and the margin.
+    // The product is at most |threshold| + |margin| and the boundary |threshold| + tolerance,
+    // to first order, so the error stays below u (3 |threshold| + 2 |margin| + tolerance), and a
+    // margin beyond 4 u (|threshold| + tolerance) has the sign of the exact one.
+    const double margin = product - threshold;
+    const double error = 2 * std::numeric_limits<double>::epsilon() * (std::abs(threshold) + tolerance);
+    if (margin > error)
+        return true;
+    if (-margin > error)
+        return false;
+    const double x = double(plane.normal.x) * candidate.x, y = double(plane.normal.y) * candidate.y;
+    return detail::exact_sum_sign(std::array{x, y, -plane.minimum, relaxation, tolerance}) >= 0;
+}
+
 std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const Disc &speed,
-                          const Disc &reachable, double relaxation, double tolerance, double line_tolerance) {
+                          const Disc &reachable, double relaxation, double tolerance, double line_tolerance,
+                          Predicates predicates) {
     Vec2 result = nearest_in_discs(preferred, speed, reachable, tolerance);
     for (std::size_t i = 0; i < planes.size(); ++i) {
         const auto &plane = planes[i];
         const double boundary = plane.minimum - relaxation;
-        if (dot_precise(plane.normal, result) >= boundary - tolerance)
+        if (allowed(plane, result, relaxation, tolerance, predicates))
             continue;
         const Vec2 origin = plane.normal * float(boundary);
         const Vec2 tangent = perpendicular(plane.normal);
@@ -105,6 +131,9 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
             upper = std::min(upper, middle + half);
         }
         for (std::size_t j = 0; j < i; ++j) {
+            // The rate's sign needs no exact predicate: each product of floats is exact in
+            // double, so their sum rounds once and keeps its exact sign, as orient2d() of the
+            // origin and both normals gives it. Its parallel test is a tolerance, not a sign.
             const double rate = dot_precise(planes[j].normal, tangent);
             const double required = planes[j].minimum - relaxation - dot_precise(planes[j].normal, origin);
             if (std::abs(rate) < 0.00000001) {
@@ -560,7 +589,8 @@ Plane constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
         const Vec2 forward = normalized(position);
         const float sine = radius / float(std::sqrt(distance_squared));
         const float cosine = std::sqrt(std::max(0.f, 1 - sine * sine));
-        const bool left = cross(position, relative) > 0;
+        const bool left = settings.predicates == Predicates::exact ? orient2d({}, position, relative) > 0
+                                                                   : cross(position, relative) > 0;
         const Vec2 ray = forward * cosine + perpendicular(forward) * (left ? sine : -sine);
         normal = perpendicular(ray) * (left ? 1.f : -1.f);
         correction = ray * dot(relative, ray) - relative;
@@ -620,6 +650,8 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
         throw std::invalid_argument("Avoidance requires a known ToleranceMode");
     if (given.relaxation != Relaxation::linear && given.relaxation != Relaxation::exact)
         throw std::invalid_argument("Avoidance requires a known Relaxation");
+    if (given.predicates != Predicates::filtered && given.predicates != Predicates::exact)
+        throw std::invalid_argument("Avoidance requires a known Predicates value");
     if (!std::isfinite(given.max_speed * given.max_speed) ||
         !std::isfinite(given.max_acceleration * given.max_acceleration))
         throw std::invalid_argument("Avoidance motion limits exceed numerical range");
@@ -662,7 +694,8 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
     const Disc reachable{agent.velocity, double(settings.max_acceleration) * dt};
     const double tolerance = settings.velocity_tolerance;
     const double line_tolerance = settings.disc_line_tolerance;
-    auto solution = solve(planes, preferred, speed, reachable, 0, tolerance, line_tolerance);
+    auto solution =
+        solve(planes, preferred, speed, reachable, 0, tolerance, line_tolerance, settings.predicates);
     if (!solution) {
         // Minimize the largest half-plane violation without relaxing physical limits.
         double lower = 0, upper = 0;
@@ -672,8 +705,8 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
         solution = agent.velocity;
         for (int iteration = 0; iteration < 20; ++iteration) {
             const double middle = (lower + upper) / 2;
-            if (auto candidate =
-                    solve(planes, preferred, speed, reachable, middle, tolerance, line_tolerance)) {
+            if (auto candidate = solve(planes, preferred, speed, reachable, middle, tolerance, line_tolerance,
+                                       settings.predicates)) {
                 upper = middle;
                 solution = candidate;
             } else {

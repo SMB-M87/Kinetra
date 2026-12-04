@@ -171,3 +171,49 @@ TEST_CASE("a falling polygon settles on a floor") {
     CHECK(bounds(world.body(1)).min.y > -0.52f);
     CHECK(length(world.body(1).velocity) < 0.1f);
 }
+
+// A centrally symmetric hexagon 2^20 units across with one more vertex, and its mirror, put on
+// the line of an edge and moved by up to two floats on each axis: within an ulp of collinear,
+// where the float cross products of validate() can disagree with exact arithmetic. With
+// Predicates::exact the polygon is accepted exactly when orient2d() finds the vertex strictly
+// convex, on every candidate; with the default, rounding decides some of them otherwise.
+TEST_CASE("exact predicates decide the convexity of a vertex within an ulp of an edge's line") {
+    constexpr float size = 0x1p20f;
+    const Vec2 first{1.f * size, 0.1f * size}, second{0.3f * size, 0.9f * size},
+        third{-0.7f * size, 0.6f * size};
+    Body polygon;
+    polygon.shape = Shape::polygon;
+    polygon.vertices = {first, second, third, -first, -second, -third};
+    REQUIRE_NOTHROW(validate(polygon, Predicates::exact));
+    const auto accepts = [](const Body &body, Predicates predicates) {
+        try {
+            validate(body, predicates);
+            return true;
+        } catch (const std::invalid_argument &) {
+            return false;
+        }
+    };
+    int disagreements = 0;
+    for (int share = 1; share < 64; ++share)
+        for (int step = 0; step < 25; ++step) {
+            const Vec2 on_edge = first + (second - first) * (float(share) / 64);
+            Vec2 vertex{on_edge.x, on_edge.y};
+            for (int i = 0; i < step % 5 - 2; ++i)
+                vertex.x = std::nextafter(vertex.x, size);
+            for (int i = 0; i > step % 5 - 2; --i)
+                vertex.x = std::nextafter(vertex.x, -size);
+            for (int i = 0; i < step / 5 - 2; ++i)
+                vertex.y = std::nextafter(vertex.y, size);
+            for (int i = 0; i > step / 5 - 2; --i)
+                vertex.y = std::nextafter(vertex.y, -size);
+            Body body = polygon;
+            body.vertices = {first, vertex, second, third, -first, -vertex, -second, -third};
+            CAPTURE(share);
+            CAPTURE(step);
+            const bool convex = orient2d(first, vertex, second) > 0;
+            REQUIRE(accepts(body, Predicates::exact) == convex);
+            disagreements += accepts(body, Predicates::filtered) != convex;
+        }
+    CHECK(disagreements > 0);
+    CHECK_THROWS_AS(validate(polygon, Predicates(7)), std::invalid_argument);
+}

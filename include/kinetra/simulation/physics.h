@@ -352,6 +352,13 @@ std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const B
 /// least 0.0001, restitution and friction lie in [0, 1], and a polygon has 3..32 strictly
 /// convex counterclockwise vertices centered on its area centroid.
 void validate(const Body &body);
+/// validate() with the convexity of a polygon decided by `predicates`: Predicates::filtered,
+/// as validate(const Body &) decides it, takes the sign of each corner's cross product in
+/// float, which rounding can flip for a vertex within an ulp of an edge's line; with
+/// Predicates::exact orient2d() decides it, so the accepted polygons are those exactly strictly
+/// convex for their float vertices, at every scale. Throws as validate() does, and for an
+/// unknown Predicates value.
+void validate(const Body &body, Predicates predicates);
 
 /// A Body that validate() accepted. The constructors make one; afterwards only an assignment
 /// of another ValidBody and move_to(), which checks what it changes, change it, so a function that takes a

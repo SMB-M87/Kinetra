@@ -88,6 +88,10 @@ struct GridRouteOptions {
     float lookahead{};
     /// Half extents of the swept axis-aligned footprint in grid world units. Zero uses a point.
     Vec2 half_extents{};
+    /// How waypoints are found to lie on the ray from `position` through the first one, which
+    /// lets route_target() skip them together: by the cross product in double, the default, or
+    /// exactly by orient2d().
+    Predicates predicates{Predicates::filtered};
 };
 
 /// Erases leading waypoints whose successor is reachable by a direct swept segment from `position`.
@@ -98,7 +102,8 @@ struct GridRouteOptions {
 /// Use grid coordinates and a valid route whose first waypoint is reachable from `position`.
 /// Clearance follows `grid.clear`; grid weights and search predicates do not affect shortcuts.
 /// The caller owns arrival and replanning after grid changes. Throws std::invalid_argument
-/// for nonfinite `position` or nonfinite or negative option values, before erasing any waypoints.
+/// for nonfinite `position`, nonfinite or negative option values or an unknown Predicates value,
+/// before erasing any waypoints.
 Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const WeightedGrid &grid,
                   GridRouteOptions options);
 } // namespace kinetra

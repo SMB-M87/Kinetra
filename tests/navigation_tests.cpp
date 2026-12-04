@@ -25,9 +25,9 @@ struct Frame {
 const Frame frames[]{{{0, 0}, 1}, {{-8192, 4096}, 1024}, {{3, -2}, 1.f / 64}};
 
 /// Navigation with resolution 0.5 and radius 0.2 over the scene's [-5, 5]^2, around a 1 by 4
-/// box at the scene's origin, in `frame`.
-Navigation around_box(const Frame &frame = frames[0]) {
-    Navigation navigation(0.5f * frame.scale, 0.2f * frame.scale);
+/// box at the scene's origin, in `frame`, deciding its signs by `predicates`.
+Navigation around_box(const Frame &frame = frames[0], Predicates predicates = Predicates::filtered) {
+    Navigation navigation(0.5f * frame.scale, 0.2f * frame.scale, predicates);
     Body obstacle;
     obstacle.shape = Shape::box;
     obstacle.position = frame.at({0, 0});
@@ -68,6 +68,7 @@ void check_route(const Frame &frame, const std::vector<Vec2> &route, const std::
 } // namespace
 
 TEST_CASE("invalid navigation settings are rejected") {
+    CHECK_THROWS_AS(Navigation(1, 1, Predicates(7)), std::invalid_argument);
     CHECK_THROWS_AS(Navigation(0, 1), std::invalid_argument);
     CHECK_THROWS_AS(Navigation(1, -1), std::invalid_argument);
     CHECK_THROWS_AS(Navigation(std::numeric_limits<float>::infinity(), 1), std::invalid_argument);
@@ -267,4 +268,27 @@ TEST_CASE("lerp interpolates halfway between its endpoints") {
 
 TEST_CASE("touching AABBs overlap") {
     CHECK(Aabb{{0, 0}, {1, 1}}.overlaps({{1, 1}, {2, 2}}));
+}
+
+// Exact crossings decide what the float solve decides wherever rounding does not: sweeps on a
+// lattice of eighths around the box, many through its corners, along its edges' lines or
+// touching them, give the same answer, and so do the routes in every frame.
+TEST_CASE("exact segment crossings agree with the float solve on sweeps through corners and along edges") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        const auto rounded = around_box(frame), exact = around_box(frame, Predicates::exact);
+        for (int from = 0; from < 33; ++from)
+            for (int to = 0; to < 33; ++to) {
+                const Vec2 start = frame.at({-4 + 0.25f * float(from), -2.75f + 0.125f * float(from % 5)});
+                const Vec2 end = frame.at({-2 + 0.125f * float(to), 2.75f - 0.25f * float(to % 7)});
+                CAPTURE(from);
+                CAPTURE(to);
+                REQUIRE(exact.clear(start, end) == rounded.clear(start, end));
+            }
+        // Along the line of the long edge, beyond the box: clear by more than the radius.
+        CHECK(exact.clear(frame.at({0.5f, 2.5f}), frame.at({0.5f, 4})));
+        CHECK_FALSE(exact.clear(frame.at({0.5f, 2.1f}), frame.at({0.5f, 4})));
+        const auto path = exact.path(frame.at({-2, 0}), frame.at({2.123f, 0.123f}));
+        CHECK(path == rounded.path(frame.at({-2, 0}), frame.at({2.123f, 0.123f})));
+    }
 }

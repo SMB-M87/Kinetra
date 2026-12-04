@@ -314,9 +314,15 @@ TEST_CASE("a raster route target stops at the first obstruction after a straight
     REQUIRE(grid.clear(position, goal));
     REQUIRE_FALSE(grid.clear(position, after_turn));
 
+    auto exact_route = route;
     CHECK(distance(route_target(position, route, grid, {}), before_turn) == 0);
     REQUIRE(route.size() == 3);
     CHECK(distance(route[1], after_turn) == 0);
+    // The straight run is found by exact orientation as by the double cross product.
+    CHECK(route_target(position, exact_route, grid, {.predicates = Predicates::exact}) == before_turn);
+    CHECK(exact_route == route);
+    CHECK_THROWS_AS(route_target(position, exact_route, grid, {.predicates = Predicates(7)}),
+                    std::invalid_argument);
 }
 
 TEST_CASE("a straight raster shortcut retains the intermediate endpoint check") {

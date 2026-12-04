@@ -45,11 +45,31 @@ float index_cell(float resolution, double widest) {
     const double cell = std::max(double(index_steps) * resolution, widest / widest_query_cells);
     return float(std::min(cell, double(std::numeric_limits<float>::max())));
 }
+
+/// Whether the closed segments from `p` to `q` and from `u` to `v` share a point, decided by
+/// orient2d() alone: each segment's ends lie on both sides of, or on, the other's line, and
+/// segments on one line share a point when their bounds overlap on both axes. With exact signs
+/// there is no parallel case to skip: parallel segments apart have equal nonzero signs.
+bool segments_meet(Vec2 p, Vec2 q, Vec2 u, Vec2 v) {
+    const int pq_u = orient2d(p, q, u), pq_v = orient2d(p, q, v);
+    const int uv_p = orient2d(u, v, p), uv_q = orient2d(u, v, q);
+    if (pq_u * pq_v > 0 || uv_p * uv_q > 0)
+        return false;
+    if (pq_u != 0 || pq_v != 0 || uv_p != 0 || uv_q != 0)
+        return true;
+    return std::max(std::min(p.x, q.x), std::min(u.x, v.x)) <=
+               std::min(std::max(p.x, q.x), std::max(u.x, v.x)) &&
+           std::max(std::min(p.y, q.y), std::min(u.y, v.y)) <=
+               std::min(std::max(p.y, q.y), std::max(u.y, v.y));
+}
 } // namespace
 
-Navigation::Navigation(float resolution, float radius) : spacing(resolution), clearance(radius) {
+Navigation::Navigation(float resolution, float radius, Predicates signs)
+    : spacing(resolution), clearance(radius), predicates(signs) {
     if (!std::isfinite(resolution) || resolution <= 0 || !std::isfinite(radius) || radius <= 0)
         throw std::invalid_argument("Navigation resolution and radius must be finite and positive");
+    if (predicates != Predicates::filtered && predicates != Predicates::exact)
+        throw std::invalid_argument("Navigation requires a known Predicates value");
 }
 
 void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> &obstacles) {
@@ -67,7 +87,7 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
     std::vector<kinetra::Aabb> boxes;
     boxes.reserve(obstacles.size());
     for (const auto &body : obstacles) {
-        kinetra::validate(body);
+        kinetra::validate(body, predicates);
         boxes.push_back(kinetra::bounds(body));
     }
     // The index too, which rejects a body that spans too many of its cells. Its cell changes
@@ -253,13 +273,18 @@ bool Navigation::clear_body(const kinetra::Body &body, kinetra::Vec2 a, kinetra:
     const kinetra::Vec2 corners[]{{-e.x, -e.y}, {e.x, -e.y}, {e.x, e.y}, {-e.x, e.y}};
     for (int i = 0; i < 4; ++i) {
         const auto u = corners[i], v = corners[(i + 1) % 4];
-        const auto d = q - p, edge = v - u;
-        const float denominator = kinetra::cross(d, edge);
-        if (std::abs(denominator) > parallel_cross_steps * spacing * spacing) {
-            const float t = kinetra::cross(u - p, edge) / denominator;
-            const float s = kinetra::cross(u - p, d) / denominator;
-            if (t >= 0 && t <= 1 && s >= 0 && s <= 1)
+        if (predicates == Predicates::exact) {
+            if (segments_meet(p, q, u, v))
                 return false;
+        } else {
+            const auto d = q - p, edge = v - u;
+            const float denominator = kinetra::cross(d, edge);
+            if (std::abs(denominator) > parallel_cross_steps * spacing * spacing) {
+                const float t = kinetra::cross(u - p, edge) / denominator;
+                const float s = kinetra::cross(u - p, d) / denominator;
+                if (t >= 0 && t <= 1 && s >= 0 && s <= 1)
+                    return false;
+            }
         }
         if (std::min({distance_to_segment(p, u, v), distance_to_segment(q, u, v),
                       distance_to_segment(u, p, q), distance_to_segment(v, p, q)}) <= clearance)
@@ -313,7 +338,8 @@ kinetra::Vec2 Navigation::point(int id) const {
 namespace {
 // A clear sweep to the end of a straight run covers the interiors of shorter sweeps on that ray.
 // Intermediate endpoints must also be in free cells, even when a point sweep only touches a corner.
-std::size_t straight_prefix_end(Vec2 position, std::span<const Vec2> route, const WeightedGrid &grid) {
+std::size_t straight_prefix_end(Vec2 position, std::span<const Vec2> route, const WeightedGrid &grid,
+                                Predicates predicates) {
     if (route.size() < 3)
         return 0;
     const double ray_x = double(route.front().x) - position.x;
@@ -325,8 +351,10 @@ std::size_t straight_prefix_end(Vec2 position, std::span<const Vec2> route, cons
         const double y = double(route[end + 1].y) - position.y;
         const double next_projection = ray_x * x + ray_y * y;
         // An angular tolerance could group a waypoint on the other side of an obstacle.
-        if (ray_x * y != ray_y * x || !(next_projection > projection) ||
-            grid.blocked(grid.cell(route[end + 1])))
+        const bool off_ray = predicates == Predicates::exact
+                                 ? orient2d(position, route.front(), route[end + 1]) != 0
+                                 : ray_x * y != ray_y * x;
+        if (off_ray || !(next_projection > projection) || grid.blocked(grid.cell(route[end + 1])))
             break;
         projection = next_projection;
         ++end;
@@ -373,8 +401,10 @@ Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const WeightedGrid &g
         !finite(options.half_extents) || options.half_extents.x < 0 || options.half_extents.y < 0)
         throw std::invalid_argument("Raster route target requires a finite position and finite, "
                                     "nonnegative lookahead and half extents");
+    if (options.predicates != Predicates::filtered && options.predicates != Predicates::exact)
+        throw std::invalid_argument("Raster route target requires a known Predicates value");
     const auto clear = [&](Vec2 start, Vec2 goal) { return grid.clear(start, goal, options.half_extents); };
-    const auto straight_end = straight_prefix_end(position, route, grid);
+    const auto straight_end = straight_prefix_end(position, route, grid, options.predicates);
     const auto visible_end = straight_end > 1 && clear(position, route[straight_end]) ? straight_end : 0;
     const auto [target, passed] = visible_route_target(
         position, std::span<const Vec2>{route}.subspan(visible_end), options.lookahead, clear);

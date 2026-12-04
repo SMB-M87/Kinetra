@@ -95,6 +95,12 @@ struct AvoidanceSettings {
     /// relative to the solver's speed, which ignores the fields and holds at every scale, at
     /// millimetre speeds as at a unit, without the caller scaling them.
     ToleranceMode tolerances{ToleranceMode::absolute};
+    /// How the solver decides which side of a constraint a candidate velocity lies on, and on
+    /// which side of the relative position of a pair of circles the relative velocity passes,
+    /// which picks the tangent of its constraint: as it rounds, the default, or exactly
+    /// (orient2d() and the exact sums behind it), the same with any ToleranceMode, its guards
+    /// included in the exact comparison. Reaches reciprocal_steer() through its settings.
+    Predicates predicates{Predicates::filtered};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {
@@ -121,8 +127,8 @@ struct AvoidanceResult {
 /// general collision-free guarantee. The passing preference (`passing_bias`) looks at the
 /// circles of every pair. Inputs without a turned rectangle and with MixedPairs::circles give
 /// the results of the axis-aligned version bit for bit.
-/// Throws invalid_argument for invalid parameters, an unknown MixedPairs, ToleranceMode or
-/// Relaxation value, duplicate IDs or nonfinite state.
+/// Throws invalid_argument for invalid parameters, an unknown MixedPairs, ToleranceMode,
+/// Relaxation or Predicates value, duplicate IDs or nonfinite state.
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
