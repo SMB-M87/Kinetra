@@ -540,6 +540,34 @@ float bounds_distance(Vec2 origin, Vec2 local, Vec2 extent) {
     return enter < exit && enter >= 0 ? enter : never;
 }
 
+/// Whether one of `walls` closes the unit direction `direction` to `agent` before it moves `reach`
+/// along it: the agent's bounds would meet the wall sooner (wall_distance()).
+bool wall_closes(const Body &agent, Vec2 direction, float reach, std::span<const Segment> walls) {
+    if (walls.empty())
+        return false;
+    const Aabb box = bounds(agent);
+    for (const Segment &wall : walls)
+        if (wall_distance(box.center(), box.half_extents(), direction, wall) < reach)
+            return true;
+    return false;
+}
+
+/// Whether another of `obstacles` than `met` closes the unit direction `direction` to `agent`
+/// before it moves `reach` along it: the agent would enter its widened bounds sooner or, within
+/// them, close in on them (bounds_distance()).
+template <class Obstacle>
+bool neighbor_closes(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+                     const Body &met, Vec2 direction, float reach, const Steering &s) {
+    for (const auto &entry : obstacles) {
+        const Body &obstacle = body_of(entry);
+        if (&obstacle != &met &&
+            bounds_distance(local_origin(agent, obstacle), rotated(direction, -obstacle.angle),
+                            widened_extent(agent, agent_radius, obstacle, s)) < reach)
+            return true;
+    }
+    return false;
+}
+
 /// Whether `side`, a world unit vector along a face of `met`, of widened bounds `extent`, is closed
 /// to `agent` before it moves along it to the end of that face, where it would pass `met`: by one
 /// of `walls`, which its bounds would meet, or by another of `obstacles`, whose widened bounds it
@@ -552,20 +580,8 @@ bool side_closed(const Body &agent, float agent_radius, std::span<const Obstacle
     const float reach = to_face_end(local_origin(agent, met), extent, rotated(side, -met.angle));
     if (!(reach > 0))
         return false;
-    for (const auto &entry : obstacles) {
-        const Body &obstacle = body_of(entry);
-        if (&obstacle != &met &&
-            bounds_distance(local_origin(agent, obstacle), rotated(side, -obstacle.angle),
-                            widened_extent(agent, agent_radius, obstacle, s)) < reach)
-            return true;
-    }
-    if (walls.empty())
-        return false;
-    const Aabb box = bounds(agent);
-    for (const Segment &wall : walls)
-        if (wall_distance(box.center(), box.half_extents(), side, wall) < reach)
-            return true;
-    return false;
+    return neighbor_closes(agent, agent_radius, obstacles, met, side, reach, s) ||
+           wall_closes(agent, side, reach, walls);
 }
 
 /// Whether `agent` gives way to `met`, a neighbor that moves, where every way past it is closed:
@@ -576,6 +592,90 @@ bool gives_way(const Body &agent, const Body &met) {
     const std::array<float, 4> own{agent.position.x, agent.position.y, agent.velocity.x, agent.velocity.y},
         other{met.position.x, met.position.y, met.velocity.x, met.velocity.y};
     return !std::lexicographical_compare(other.begin(), other.end(), own.begin(), own.end());
+}
+
+/// The way a back off from `other`, for SteerAvoidance::bounded_escape, may not take: the unit
+/// direction of `other`'s velocity where it moves faster than `travel_speed`, else zero. steer()
+/// knows no neighbor's goal or desired velocity; its velocity is where it goes.
+Vec2 heading_of(const Body &other, const Steering &s) {
+    const Vec2 velocity = velocity_of(other);
+    return length(velocity) > s.travel_speed ? normalized(velocity) : Vec2{};
+}
+
+/// Whether `direction`, a unit vector or zero, may carry a back off of an agent from a neighbor:
+/// nonzero, not toward the neighbor, against `away`, the outward normal of the face of its widened
+/// bounds the agent backs off from, and, unless `across`, not along `heading`, the neighbor's
+/// heading_of(), where the agent would only stay in its way. `across` marks the direction built
+/// perpendicular to `heading`, whose rounding may leave a trace along it.
+bool may_back_off(Vec2 direction, Vec2 away, Vec2 heading, bool across) {
+    return direction != Vec2{} && dot(direction, away) >= 0 && (across || dot(direction, heading) <= 0);
+}
+
+/// The directions of a back off from a neighbor of heading `heading` (heading_of()), after the
+/// agent's own approach `approach`: `away` less its part along `heading`, out of the neighbor's
+/// way, then against `heading`. Each a unit vector, or zero where it has none.
+std::array<Vec2, 3> back_offs(Vec2 approach, Vec2 away, Vec2 heading) {
+    return {approach, normalized(away - heading * dot(away, heading)), -heading};
+}
+
+/// The outward normal, in world space, of the face of `other`'s widened bounds that `body` backs
+/// off from: their nearest face where it lies within them, else the face it lies in front of.
+/// Both bodies of a pair compute it alike, from the two bodies alone.
+Vec2 away_from(const Body &body, const Body &other, const Steering &s) {
+    const Vec2 extent = widened_extent(body, bounding_radius(body), other, s);
+    const Vec2 origin = local_origin(body, other);
+    return rotated(within(origin, extent) ? nearest_face(origin, extent) : facing_face(origin, extent),
+                   other.angle);
+}
+
+/// Whether `body` can back off from `other` where both are closed in, for gives_way_bounded(): one
+/// of back_offs() after its own approach, against its velocity, is allowed (may_back_off()) and
+/// no wall closes it within twice its bounding radius, the room that lets `other` by. It reads
+/// only the two bodies and `walls`, so each of the pair decides it alike for both.
+bool can_back_off(const Body &body, const Body &other, std::span<const Segment> walls, const Steering &s) {
+    const Vec2 away = away_from(body, other, s), heading = heading_of(other, s);
+    const Vec2 approach = length(body.velocity) > s.travel_speed ? -normalized(body.velocity) : Vec2{};
+    const float reach = 2 * bounding_radius(body);
+    const std::array<Vec2, 3> ways = back_offs(approach, away, heading);
+    for (std::size_t i = 0; i < ways.size(); ++i)
+        if (may_back_off(ways[i], away, heading, i == 1) && !wall_closes(body, ways[i], reach, walls))
+            return true;
+    return false;
+}
+
+/// gives_way() for SteerAvoidance::bounded_escape: where exactly one of the two can back off
+/// (can_back_off()), that one gives way, and the other keeps to its goal; else gives_way(). In a
+/// crossing, the one that came into the mouth of the arm the other heads for could only back off
+/// into that arm, ahead of the other, and end shut in behind it; the other backs off the way it
+/// came instead. Both decide it from the same two bodies and walls, whichever steers first.
+bool gives_way_bounded(const Body &agent, const Body &met, std::span<const Segment> walls,
+                       const Steering &s) {
+    const bool mine = can_back_off(agent, met, walls, s), theirs = can_back_off(met, agent, walls, s);
+    return mine != theirs ? mine : gives_way(agent, met);
+}
+
+/// The unit direction in which `agent` backs off from `met`, past the face of outward normal
+/// `away`, where every side is closed: the way it came, against `desired`, else the first of
+/// back_offs() after the way against its velocity; the first that may_back_off() allows and that
+/// neither a wall nor another of `obstacles` closes within twice its bounding radius
+/// (wall_closes(), neighbor_closes()). `away` itself where all are closed, as before. Straight
+/// away alone can run along the heading of `met`, into the way that one takes, and end with the
+/// agent shut in ahead of it.
+template <class Obstacle>
+Vec2 back_off_direction(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+                        std::span<const Segment> walls, const Body &met, Vec2 away, Vec2 desired,
+                        const Steering &s) {
+    const Vec2 heading = heading_of(met, s);
+    const float reach = 2 * agent_radius;
+    const Vec2 velocity = length(agent.velocity) > s.travel_speed ? -normalized(agent.velocity) : Vec2{};
+    const std::array<Vec2, 3> rest = back_offs(velocity, away, heading);
+    const std::array<Vec2, 4> ways{-normalized(desired), rest[0], rest[1], rest[2]};
+    for (std::size_t i = 0; i < ways.size(); ++i)
+        if (may_back_off(ways[i], away, heading, i == 2) &&
+            !neighbor_closes(agent, agent_radius, obstacles, met, ways[i], reach, s) &&
+            !wall_closes(agent, ways[i], reach, walls))
+            return ways[i];
+    return away;
 }
 
 /// SteerAvoidance::bounded_escape around `met`, of widened bounds `extent`, an obstacle that
@@ -622,14 +722,18 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
     if (inside || around)
         tangent = chosen_side(agent, met, tangent, target, s);
     // A goal within the widened bounds cannot be reached past them: from outside, the escape then
-    // only stops closing in on them, and the agent rests at their edge, where an escape away and
-    // along would slide it along the face, away from the goal, for as long as it is there. From
+    // aims to stand, and the agent rests at their edge, where an escape away and along would slide
+    // it along the face, away from the goal, for as long as it is there. It stands, the velocity
+    // relaxing to zero within the acceleration cap: keeping the velocity less the part that closes
+    // in left an agent drifting at the rest of its speed for as long as it was there, and against a
+    // neighbor that closed in it backed off along that neighbor's heading, into the way that one
+    // took (i4sim's crossing, Kinetra-Lab#244: 11 s of drift, then shut in ahead of it). From
     // inside, the agent still leaves them: in i4sim a mover within the clearance of the neighbor
     // standing on its goal would otherwise stand there, in the way of that neighbor.
     const bool goal_within = !inside && within(rotated(target - met.position, -met.angle), extent);
     const auto aim = [&](Vec2 side) {
         if (goal_within)
-            return agent.velocity - normal * std::min(0.f, dot(agent.velocity - velocity_of(met), normal));
+            return Vec2{};
         return around ? around_velocity(agent, met, extent, normal, side, s)
                       : normalized(normal * 0.8f + side) * s.max_speed;
     };
@@ -660,19 +764,22 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
             return avoidance;
     }
     // Every side is closed: the agent backs off from `met`, where it would otherwise stand in its
-    // way, or against one that moves, where both may be closed in, it gives way by gives_way()
-    // and the other keeps to its goal: it aims for `desired` less the part that would close in on
-    // the one giving way faster than that one moves away, and so follows it out, cut at the edge
-    // as every escape is, against a neighbor that may move by the reciprocal share. The back off
-    // is an escape straight away from the face, whole: cut at the edge, it would only brake the
-    // approach, and two movers head-on would both creep to a stand at the clearance. Only
-    // keep_clear() cuts it, so that it backs into no other obstacle; where neighbors close the way
-    // back too, it stands.
+    // way, or against one that moves, where both may be closed in, it gives way by
+    // gives_way_bounded() and the other keeps to its goal: it aims for `desired` less the part
+    // that would close in on the one giving way faster than that one moves away, and so follows it
+    // out, cut at the edge as every escape is, against a neighbor that may move by the reciprocal
+    // share. The back off is an escape whole, the way it came or out of the way of `met`
+    // (back_off_direction()), else straight away from the face: cut at the edge, it would only
+    // brake the approach, and two movers head-on would both creep to a stand at the clearance.
+    // Only keep_clear() cuts it, so that it backs into no other obstacle; where neighbors close the
+    // way back too, it stands.
     const Vec2 away = inside ? rotated(nearest_face(origin, extent), met.angle) : normal;
-    if (met.motion != Motion::fixed && length(velocity_of(met)) > s.travel_speed && !gives_way(agent, met))
+    if (met.motion != Motion::fixed && length(velocity_of(met)) > s.travel_speed &&
+        !gives_way_bounded(agent, met, walls, s))
         return escape_toward(desired - away * std::min(0.f, dot(desired - velocity_of(met), away)), true);
+    const Vec2 back = back_off_direction(agent, agent_radius, obstacles, walls, met, away, desired, s);
     return keep_clear(agent, agent_radius, obstacles,
-                      limited((away * s.max_speed - agent.velocity) / response, s.max_acceleration), s, step,
+                      limited((back * s.max_speed - agent.velocity) / response, s.max_acceleration), s, step,
                       relative);
 }
 

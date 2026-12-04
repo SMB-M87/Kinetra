@@ -9,8 +9,9 @@
 // between updates at any step, no steering into a corner, out of the clearance between two
 // neighbors instead of standing, no dance of two movers that both steer, seek and no step toward
 // a neighbor that drives away within the clearance, walls that close the sides past a parked
-// neighbor and in a corridor too narrow for two, where one mover gives way, and the same path and
-// the same time to pass at 200 and 1600 steps per second.
+// neighbor and in a corridor too narrow for two, where one mover gives way, a crossing where the
+// one that can back off the way it came gives way, and the same path and the same time to pass at
+// 200 and 1600 steps per second.
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/steering.h>
@@ -25,6 +26,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace kinetra;
@@ -867,8 +869,8 @@ TEST_CASE("i4sim's mover within the clearance of the neighbor on its goal leaves
 // and 8, 1.77 mm apart, each with its goal within the other's clearance, mover 4 under a wall,
 // mover 8 with a third mover in reach; their velocities from the dance, converted to `rate`.
 // Before this their accelerations changed sign 178 to 1,341 times in the next second; now, after
-// the first correction of the velocities the dance left them, never, and they pass each other.
-TEST_CASE("i4sim's two dancing movers stop turning back between updates and pass") {
+// the first correction of the velocities the dance left them, never, and they come to rest.
+TEST_CASE("i4sim's two dancing movers stop turning back between updates and come to rest") {
     for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
         CAPTURE(rate);
         const float per_step = 200 / rate;
@@ -904,8 +906,11 @@ TEST_CASE("i4sim's two dancing movers stop turning back between updates and pass
             CHECK(box_gap(a, b) > 1.7f);
         }
         CHECK(reversals == 0);
-        // Mover 4 started above mover 8 and ends below it.
-        CHECK(a.position.y < b.position.y);
+        // The goal of each lies within the other's clearance: both stand at the edge, their
+        // velocities relaxed to zero. Before the fix of Kinetra-Lab#244's crossing, each kept the
+        // velocity the dance left it, and they drifted past each other, short of both goals.
+        CHECK(length(a.velocity) < 1e-6f);
+        CHECK(length(b.velocity) < 1e-6f);
     }
 }
 
@@ -1206,23 +1211,30 @@ struct Corridor {
     Vec2 a_end, b_end;
 };
 
-/// Cuts the move of `body`, an unturned box, so that it does not cross a wall of the corridor: a box
-/// beside a wall stops at it, a box level with one stops at its end, as i4sim's borders stop moves.
-void stop_at_walls(Body &body) {
-    const Vec2 h = body.half_extents;
-    for (const Segment &wall : corridor) {
-        const float y = wall.start.y, x0 = wall.start.x, x1 = wall.end.x;
+/// Cuts the move of `body`, an unturned box, so that it crosses none of `walls`, each horizontal
+/// or vertical: a box beside a wall stops at it, a box level with one stops at its end, as i4sim's
+/// borders stop moves.
+void stop_at(Body &body, std::span<const Segment> walls) {
+    for (const Segment &wall : walls) {
+        // `u` along the wall, `v` across it: a vertical wall swaps the axes.
+        const bool vertical = wall.start.x == wall.end.x;
+        const auto u = [&](Vec2 p) { return vertical ? p.y : p.x; };
+        const auto v = [&](Vec2 p) { return vertical ? p.x : p.y; };
+        float &move_u = vertical ? body.velocity.y : body.velocity.x;
+        float &move_v = vertical ? body.velocity.x : body.velocity.y;
+        const float hu = u(body.half_extents), hv = v(body.half_extents), line = v(wall.start);
+        const float low = std::min(u(wall.start), u(wall.end)), high = std::max(u(wall.start), u(wall.end));
         const Vec2 to = body.position + body.velocity;
-        if (!(to.x + h.x > x0 && to.x - h.x < x1 && to.y + h.y > y && to.y - h.y < y))
+        if (!(u(to) + hu > low && u(to) - hu < high && v(to) + hv > line && v(to) - hv < line))
             continue;
-        if (body.position.y + h.y <= y)
-            body.velocity.y = y - h.y - body.position.y;
-        else if (body.position.y - h.y >= y)
-            body.velocity.y = y + h.y - body.position.y;
-        else if (body.position.x + h.x <= x0)
-            body.velocity.x = x0 - h.x - body.position.x;
+        if (v(body.position) + hv <= line)
+            move_v = line - hv - v(body.position);
+        else if (v(body.position) - hv >= line)
+            move_v = line + hv - v(body.position);
+        else if (u(body.position) + hu <= low)
+            move_u = low - hu - u(body.position);
         else
-            body.velocity.x = x1 + h.x - body.position.x;
+            move_u = high + hu - u(body.position);
     }
 }
 
@@ -1233,7 +1245,7 @@ Corridor head_on(float rate, bool jacobi, bool a_first, std::span<const Segment>
     const Vec2 a_target{1600, 120}, b_target{-600, 120};
     const auto move = [&](Body &body, Vec2 acceleration) {
         body.velocity = integrate_velocity(body.velocity, acceleration, 1, settings.max_speed);
-        stop_at_walls(body);
+        stop_at(body, corridor);
         body.position += body.velocity;
     };
     const auto steer_one = [&](const Body &body, Vec2 target, const Body &other) {
@@ -1319,4 +1331,201 @@ TEST_CASE("the bounded escape steers a mover flush along a wall as without it") 
                   std::bit_cast<std::array<float, 2>>(blind.end));
             CHECK(distance(seeing.end, {900, y}) < 1);
         }
+}
+
+namespace {
+/// A crossing of i4sim's movers: four arms 200 mm wide around (700, 700), wider than one mover of
+/// 113 mm and too narrow for two side by side; y grows to the south. The south arm is a dead end
+/// at y = 1200. Each wall horizontal or vertical.
+constexpr std::array<Segment, 9> plus_walls{{
+    {{0, 600}, {600, 600}},
+    {{0, 800}, {600, 800}}, // the west arm
+    {{800, 600}, {1400, 600}},
+    {{800, 800}, {1400, 800}}, // the east arm
+    {{600, 0}, {600, 600}},
+    {{800, 0}, {800, 600}}, // the north arm
+    {{600, 800}, {600, 1200}},
+    {{800, 800}, {800, 1200}},
+    {{600, 1200}, {800, 1200}}, // the south arm and its dead end
+}};
+
+/// Two movers of i4sim's size meet in the middle of the crossing, both steering from the same state
+/// with the crossing's walls at `rate` steps per second: A from the west arm to (1100, 700) in the
+/// east arm, B from the north arm to (700, 856.5), where the south arm begins. The walls stop each
+/// move into them, and i4sim's SAFETY STOP each move into the other mover; `a_first` moves A first.
+/// What they did over five seconds.
+struct Crossroads {
+    /// When each first came within 1 mm of its goal, in seconds; negative if it never did.
+    float a_arrived = -1, b_arrived = -1;
+    /// The farthest south A's center reached, in mm, and the smallest gap between them.
+    float a_south = -std::numeric_limits<float>::max(), closest = std::numeric_limits<float>::max();
+    Vec2 a_end, b_end;
+};
+
+Crossroads crossroads(float rate, bool a_first) {
+    const Steering settings = i4sim_steering(rate, length(Vec2{113, 113}) * 0.45f);
+    Body a = i4sim_mover({200, 700}), b = i4sim_mover({700, 200});
+    const Vec2 a_target{1100, 700}, b_target{700, 856.5f};
+    const auto move = [&](Body &body, Vec2 acceleration, const Body &other) {
+        body.velocity = integrate_velocity(body.velocity, acceleration, 1, settings.max_speed);
+        stop_at(body, plus_walls);
+        body.velocity = clear_box_move(body.position - other.position, body.velocity, {113, 113}, 0.05f,
+                                       0.001f, FlushExit::at_touch);
+        body.position += body.velocity;
+    };
+    Crossroads result;
+    for (int i = 0; i < int(5 * rate); ++i) {
+        const Vec2 to_a = steer(a, a_target, std::span{&b, 1}, settings, plus_walls),
+                   to_b = steer(b, b_target, std::span{&a, 1}, settings, plus_walls);
+        if (a_first) {
+            move(a, to_a, b);
+            move(b, to_b, a);
+        } else {
+            move(b, to_b, a);
+            move(a, to_a, b);
+        }
+        result.a_south = std::max(result.a_south, a.position.y);
+        result.closest = std::min(result.closest, box_gap(a, b));
+        const float time = float(i + 1) / rate;
+        if (result.a_arrived < 0 && distance(a.position, a_target) < 1)
+            result.a_arrived = time;
+        if (result.b_arrived < 0 && distance(b.position, b_target) < 1)
+            result.b_arrived = time;
+    }
+    result.a_end = a.position;
+    result.b_end = b.position;
+    return result;
+}
+} // namespace
+
+// i4sim's "a manual goal ends shuttling for that mover only" (Kinetra-Lab#244, step 11): two movers
+// meet in a crossing, and every side is closed to both. The tie-break had A, the smaller position,
+// back off, straight away from B: south, into the arm B heads for, ahead of it. B parked at its
+// goal in the mouth of that arm, and A stood shut in behind it, 160 mm beneath, for good. A can
+// back off nowhere but that arm, while B can back off the way it came: B now gives way, and A
+// never enters the arm, and both reach their goals. Both decide from the same two bodies, so the
+// result does not depend on which one moves first.
+TEST_CASE(
+    "the bounded escape backs off out of a crossing the way it came, not into the arm the other takes") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Crossroads crossing = crossroads(rate, true);
+        CHECK(crossing.b_arrived > 0);
+        CHECK(crossing.a_arrived > 0);
+        CHECK(crossing.a_arrived <= 4);
+        CHECK(distance(crossing.a_end, {1100, 700}) < 1);
+        CHECK(distance(crossing.b_end, {700, 856.5f}) < 1);
+        // A's box never crosses y = 800, the mouth of the south arm, and never closer than the
+        // clearance.
+        CHECK(crossing.a_south <= 800 - 56.5f);
+        CHECK(crossing.closest >= 2 - 0.001f);
+        const Crossroads swapped = crossroads(rate, false);
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.a_end) ==
+              std::bit_cast<std::array<float, 2>>(crossing.a_end));
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.b_end) ==
+              std::bit_cast<std::array<float, 2>>(crossing.b_end));
+        CHECK(swapped.a_arrived == crossing.a_arrived);
+    }
+}
+
+namespace {
+/// steer() as Kinetra-Lab's i4sim calls it at 200 steps per second, in mm and steps: the exact
+/// relaxation over one step, relative rounding guards, a look ahead of 32 steps and, with
+/// `arrival` for a last waypoint, i4sim's slowing radius, else 3 mm.
+Steering lab_steering(bool arrival) {
+    Steering s;
+    s.max_speed = 2;
+    s.max_acceleration = 0.6f;
+    s.response_time = 1;
+    s.relaxation = Relaxation::exact;
+    s.step = 1;
+    s.lookahead = 32;
+    s.clearance = 2;
+    s.rectangular_clearance = true;
+    s.travel_speed = 0.2f;
+    s.slow_radius = arrival ? length(Vec2{113, 113}) * 0.45f : 3;
+    s.stop_radius = 0.01f;
+    s.tolerances = ToleranceMode::relative;
+    s.avoidance = SteerAvoidance::bounded_escape;
+    return s;
+}
+
+/// The walls i4sim gives steer() in its crossing showcase, junction-crossing.json: the edges of
+/// the forbidden corners along the south arm. The cross is plus_walls' with arms out to the floor's
+/// edges at 0 and 1400 mm.
+constexpr std::array<Segment, 4> lab_walls{{{{0, 800}, {600, 800}},
+                                            {{800, 800}, {1400, 800}},
+                                            {{600, 800}, {600, 1400}},
+                                            {{800, 800}, {800, 1400}}}};
+
+/// The edges of the cross that stop moves, and the floor's.
+constexpr std::array<Segment, 12> lab_stops{{{{0, 600}, {600, 600}},
+                                             {{0, 800}, {600, 800}},
+                                             {{800, 600}, {1400, 600}},
+                                             {{800, 800}, {1400, 800}},
+                                             {{600, 0}, {600, 600}},
+                                             {{800, 0}, {800, 600}},
+                                             {{600, 800}, {600, 1400}},
+                                             {{800, 800}, {800, 1400}},
+                                             {{0, 0}, {1400, 0}},
+                                             {{0, 1400}, {1400, 1400}},
+                                             {{0, 0}, {0, 1400}},
+                                             {{1400, 0}, {1400, 1400}}}};
+} // namespace
+
+// i4sim's crossing at tick 2905 (Kinetra-Lab#244, junction-crossing.json, Improved, 200 steps per
+// second): A, 28.6 mm into the south arm, seeks the middle of the cross, its route's next waypoint,
+// which lies within the widened bounds of B; B, in the middle, heads into that arm toward its goal.
+// A's goal within B's bounds made the escape keep A's velocity less the part B closed in by, and
+// so A backed off along B's heading, 0.124 mm/step² into the arm, and ended shut in under B. It
+// now brakes, and from that state, steered as i4sim steers, both reach their goals: A back north
+// through the cross to the east arm, B down the south arm.
+TEST_CASE(
+    "i4sim's mover whose waypoint lies within a neighbor's clearance does not back off along its heading") {
+    Body a = i4sim_mover({668.353149f, 828.639832f}), b = i4sim_mover({700.505859f, 700.617065f});
+    a.velocity = {-0.014529f, 0.043189f};
+    b.velocity = {1.209076f, 0.239274f};
+    const Vec2 front{700, 700}, a_goal{1100, 700}, b_goal{700, 1100};
+    const SteerForces first = steer_forces(a, front, std::span{&b, 1}, lab_steering(false), lab_walls);
+    CHECK(first.acceleration.y <= 0);
+    bool at_front = false;
+    float south = a.position.y;
+    for (int i = 0; i < 4 * 200; ++i) {
+        const Vec2 to_a = steer(a, at_front ? a_goal : front, std::span{&b, 1}, lab_steering(at_front),
+                                lab_walls),
+                   to_b = steer(b, b_goal, std::span{&a, 1}, lab_steering(true), lab_walls);
+        for (const auto &[body, acceleration, other] : {std::tuple{&a, to_a, &b}, std::tuple{&b, to_b, &a}}) {
+            body->velocity = integrate_velocity(body->velocity, acceleration, 1, 2);
+            stop_at(*body, lab_stops);
+            body->velocity = clear_box_move(body->position - other->position, body->velocity, {113, 113},
+                                            0.05f, 0.001f, FlushExit::at_touch);
+            body->position += body->velocity;
+        }
+        // The route's next waypoint, once A reaches the middle of the cross.
+        at_front = at_front || distance(a.position, front) < 5;
+        south = std::max(south, a.position.y);
+    }
+    CHECK(south <= 828.639832f + 0.1f);
+    CHECK(distance(a.position, a_goal) < 1);
+    CHECK(distance(b.position, b_goal) < 1);
+}
+
+// i4sim's A from tick 750 to 2900 of the same run: its waypoint within the widened bounds of B,
+// which drifts north, A drifted along at (-0.0145, -0.0069) mm/step for 11 s, as steer() returned
+// zero, the velocity it had less a part that closed in on B, which was none. An agent that rests
+// at the edge of those bounds now stands: its velocity relaxes to zero, no update beyond the
+// acceleration cap.
+TEST_CASE(
+    "the bounded escape stands at the edge of a neighbor whose clearance holds the goal, without drifting") {
+    const Steering settings = lab_steering(false);
+    Body a = i4sim_mover({670.590576f, 829.645203f}), b = i4sim_mover({700.505859f, 700.617065f});
+    a.velocity = b.velocity = {-0.014529f, -0.006853f};
+    for (int i = 0; i < 100; ++i) {
+        const Vec2 acceleration = steer(a, {700, 700}, std::span{&b, 1}, settings, lab_walls);
+        CHECK(length(acceleration) <= settings.max_acceleration);
+        a.velocity = integrate_velocity(a.velocity, acceleration, 1, settings.max_speed);
+        a.position += a.velocity;
+        b.position += b.velocity;
+    }
+    CHECK(length(a.velocity) < 1e-6f);
 }
