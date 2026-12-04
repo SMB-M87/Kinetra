@@ -4,9 +4,11 @@
 #include <kinetra/simulation/math.h>
 #include <kinetra/simulation/route_follower.h>
 
+#include <cmath>
 #include <concepts>
 #include <functional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -26,6 +28,14 @@ enum class PathSmoothing {
     catmull_rom,
     /// A centripetal Catmull-Rom spline through the taut path's corners, sampled.
     funnel_catmull_rom,
+    /// Chaikin corner cutting at each of the shortcut path's corners, a few rounds
+    /// (`PathSmoothingSettings::chaikin_rounds`); each cut stays inside the triangle of its
+    /// corner and the cut points on its legs.
+    chaikin,
+    /// A circular arc of radius `PathSmoothingSettings::fillet_radius` at each of the shortcut
+    /// path's corners, tangent to both legs and sampled; a corner too tight for the radius
+    /// stays sharp.
+    fillet,
 };
 
 /// A clearance test as smoothing calls it: `clear(a, b)` is true when a mover may travel the
@@ -67,19 +77,39 @@ struct PathSmoothingSettings {
     /// sees; in [0, 0.5). A quarter cell keeps a taut path off the corners where a grid
     /// point next to a blocked one is clear only at the point itself.
     float portal_margin = default_portal_margin;
+    /// Rounds of corner cutting of `chaikin`; read only by it, and still validated. In
+    /// [1, max_chaikin_rounds].
+    int chaikin_rounds = default_chaikin_rounds;
+    /// Radius of the arcs of `fillet`, at least turn_radius() of the mover's top speed and
+    /// lateral acceleration; read only by it. Finite and nonnegative, and positive for
+    /// `fillet`.
+    float fillet_radius = 0;
 
     /// The default portal margin: a quarter cell.
     static constexpr float default_portal_margin = 0.25f;
+    /// The default rounds of Chaikin corner cutting.
+    static constexpr int default_chaikin_rounds = 3;
+    /// The most rounds of Chaikin corner cutting: a corner then has 2^8 + 1 points.
+    static constexpr int max_chaikin_rounds = 8;
 };
 
 /// A smoothed route: the waypoints after the start, the last one the route's own last
 /// waypoint, and how often the obstacle check sent a part of it back to the unsmoothed path.
 struct SmoothedPath {
     std::vector<Vec2> waypoints;
-    /// Spans of a curve whose samples failed the clearance test, plus splits of a taut path
-    /// one of whose segments failed it. Zero for `none` and `shortcut`.
+    /// Spans of a curve and corner cuts whose samples failed the clearance test, plus splits
+    /// of a taut path one of whose segments failed it. Zero for `none` and `shortcut`.
     int fallbacks{};
+    /// Corners of `fillet` whose arc does not fit between the cut points its legs allow, and
+    /// that stay sharp: a mover slows down there to turn. Zero for every other method.
+    int sharp_corners{};
 };
+
+/// The smallest radius a mover turns on at `speed` with at most `lateral_acceleration`
+/// sideways: v² / a_lat, the least `PathSmoothingSettings::fillet_radius` for it. Throws
+/// std::invalid_argument unless `speed` is finite and nonnegative and `lateral_acceleration`
+/// finite and positive.
+float turn_radius(float speed, float lateral_acceleration);
 
 /// Throws std::invalid_argument unless every value of `settings` lies in its documented
 /// range and the method is a PathSmoothing value.
@@ -125,9 +155,20 @@ std::vector<Vec2> funnel(Vec2 start, Vec2 goal, std::span<const Portal> portals)
 /// or one segment of the route. The spline methods run a centripetal Catmull-Rom spline
 /// (α = ½) through the corners, with mirrored end points, sampled every `spacing`; a span
 /// between two corners whose sampled segments `clear` does not all accept falls back to the
-/// straight segment between them. So every segment of the result is one `clear` accepted or
-/// a segment of the route between two of its own waypoints, and a route whose segments are
-/// clear smooths to a clear path.
+/// straight segment between them.
+///
+/// The corner methods cut each interior corner of the shortcut path between a cut point on
+/// either leg: `chaikin` at the middle of a leg between two corners and at the start or goal
+/// of a leg that ends there, after `chaikin_rounds` rounds of cutting at a quarter and three
+/// quarters; `fillet` where an arc of `fillet_radius` is tangent to both legs, sampled every
+/// `spacing`. A fillet whose cut point would lie beyond those of `chaikin` keeps its corner
+/// sharp (SmoothedPath::sharp_corners), as does a U-turn. Each cut is tested with `clear`
+/// from the path's last point, through the straight part of the leg before it, to its last
+/// cut point (and on to the goal for the last corner); a cut that fails keeps its corner,
+/// and so does every cut before it whose straight run to that corner `clear` rejects.
+///
+/// So every segment of the result is one `clear` accepted or a segment of the route between
+/// two of its own waypoints, and a route whose segments are clear smooths to a clear path.
 ///
 /// Lengths scale with the route and every tolerance is relative, so a route, grid and
 /// spacing scaled by a power of two, with a clearance test that scales alike, smooth to the
@@ -135,6 +176,27 @@ std::vector<Vec2> funnel(Vec2 start, Vec2 goal, std::span<const Portal> portals)
 /// settings (validate()), a nonfinite `start` or waypoint, or a corridor_cells() failure.
 SmoothedPath smooth_path(Vec2 start, std::span<const Vec2> route, const ClearTest &clear,
                          const PathSmoothingSettings &settings);
+
+/// The pure-pursuit target policy: erases each leading waypoint, but the last, that lies
+/// within `lookahead` of `position` and that the mover is past along the segment after it
+/// (its offset from the waypoint points along that segment), and returns the
+/// point `lookahead` along the polyline from `position` through the waypoints left, or the
+/// last waypoint when that polyline is shorter. No visibility test: on a smoothed, sampled
+/// route the mover cuts no more than the look-ahead across its curves. Returns `position`
+/// for an empty route. Lengths scale with the route, bit for bit by a power of two. Throws
+/// std::invalid_argument for a nonfinite or nonpositive `lookahead` or a nonfinite
+/// `position`.
+Vec2 pursuit_target(Vec2 position, std::vector<Vec2> &route, float lookahead);
+
+/// pursuit_target() with a fixed `lookahead`, as a RouteTargetPolicy. Throws
+/// std::invalid_argument for a nonfinite or nonpositive `lookahead` here, before any call.
+inline auto pursuit(float lookahead) {
+    if (!std::isfinite(lookahead) || !(lookahead > 0))
+        throw std::invalid_argument("Pure pursuit requires a finite positive look-ahead");
+    return [lookahead](Vec2 position, std::vector<Vec2> &route) {
+        return pursuit_target(position, route, lookahead);
+    };
+}
 
 /// A RoutePlanner that calls `planner` and smooths its route from the position it was
 /// called with by smooth_path(). An empty route stays empty. When `fallbacks` is not null,

@@ -112,7 +112,7 @@ flowchart TD
 | [reservations.h](../../include/kinetra/simulation/reservations.h) | Reservations of trajectories in continuous space and time, their blocked departures, and SIPP on a roadmap |
 | [occupancy_raster.h](../../include/kinetra/simulation/occupancy_raster.h) | A raster of walls whose planner and collision view follow every write |
 | [route_follower.h](../../include/kinetra/simulation/route_follower.h) | One mover's trip along a route; planner and target policy are parameters |
-| [path_smoothing.h](../../include/kinetra/simulation/path_smoothing.h) | Shortcutting, the funnel over a corridor of cells and a centripetal Catmull-Rom spline, checked span by span; `smoothed()` as a planner |
+| [path_smoothing.h](../../include/kinetra/simulation/path_smoothing.h) | Shortcutting, the funnel over a corridor of cells, a centripetal Catmull-Rom spline, Chaikin corner cutting and fillets of a turn radius, checked span by span; `smoothed()` as a planner and the `pursuit` target policy |
 | [steering.h](../../include/kinetra/simulation/steering.h) | `steer`, `priority_steer`, `reciprocal_steer`, `tangent_steer` and their diagnostic variants |
 | [avoidance.h](../../include/kinetra/simulation/avoidance.h) | ORCA-style velocity selection under limits, with hard constraints that keep agents apart by construction (`AvoidanceGuarantee::hard`, `guarantee_bounds`); `first_contact` |
 | [passing.h](../../include/kinetra/simulation/passing.h), [passing_coordinator.h](../../include/kinetra/simulation/passing_coordinator.h) | Head-on conflict timing and lanes; the lifecycle of passing plans |

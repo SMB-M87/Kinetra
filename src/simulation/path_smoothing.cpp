@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
@@ -245,6 +246,166 @@ std::vector<Vec2> distinct_corners(Vec2 start, std::span<const Vec2> rest) {
     return corners;
 }
 
+/// A corner of a corner method: the points of its cut, from the cut point on the leg before
+/// the corner to the cut point on the leg after it, both included; none for a corner that
+/// stays, and whether it stays because the cut does not fit (a sharp corner).
+struct CornerCut {
+    std::vector<Vec2> points;
+    bool sharp = false;
+};
+
+/// Where a corner method may put the cut point of `corner` on the leg to `next`: the leg's
+/// middle between two corners, or the leg's far end when that is the start or the goal.
+/// `whole` is whether the leg ends at the start or goal.
+Vec2 cut_bound(Vec2 corner, Vec2 next, bool whole) {
+    return whole ? next : (corner + next) * 0.5f;
+}
+
+/// Chaikin's corner cutting of the corner `corner` between the cut points `a` and `b`:
+/// `rounds` rounds at a quarter and three quarters of each segment, the ends kept.
+CornerCut chaikin_cut(Vec2 a, Vec2 corner, Vec2 b, int rounds) {
+    std::vector<Vec2> polygon{a, corner, b};
+    std::vector<Vec2> next;
+    for (int round = 0; round < rounds; ++round) {
+        next.clear();
+        next.push_back(polygon.front());
+        const std::size_t segments = polygon.size() - 1;
+        for (std::size_t i = 0; i < segments; ++i) {
+            // The first segment keeps its start and the last its end, so a cut next to either
+            // would be a point on a straight line.
+            if (i > 0)
+                next.push_back(polygon[i] * 0.75f + polygon[i + 1] * 0.25f);
+            if (i + 1 < segments)
+                next.push_back(polygon[i] * 0.25f + polygon[i + 1] * 0.75f);
+        }
+        next.push_back(polygon.back());
+        std::swap(polygon, next);
+    }
+    return {std::move(polygon)};
+}
+
+/// A circular arc of `radius` tangent to the legs from `before` to `corner` and from `corner`
+/// to `after`, sampled at most every `spacing` along it, from tangent point to tangent point;
+/// sharp when its tangent points lie beyond `limit_in` or `limit_out` from the corner or
+/// the corner turns back on itself.
+CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float limit_out, float radius,
+                     float spacing) {
+    const Vec2 in = corner - before;
+    const Vec2 out = after - corner;
+    const Vec2 u = in / length(in);
+    const Vec2 w = out / length(out);
+    const float sine = cross(u, w);
+    const float cosine = dot(u, w);
+    // tan(θ / 2) of the turn θ, from its sine and cosine; a U-turn has none.
+    const float half_turn_tangent = std::abs(sine) / (1 + cosine);
+    const float reach = radius * half_turn_tangent;
+    if (!(1 + cosine > 0) || !std::isfinite(reach) || !(reach <= limit_in) || !(reach <= limit_out))
+        return {{}, true};
+    const Vec2 a = corner - u * reach;
+    const Vec2 b = corner + w * reach;
+    const float turn = std::atan2(std::abs(sine), cosine);
+    const float sign = sine > 0 ? 1.f : -1.f;
+    // Toward the inside of the turn: left of the leg in for a left turn.
+    const Vec2 inside = perpendicular(u) * sign;
+    const Vec2 center = a + inside * radius;
+    const Vec2 arm = a - center;
+    const int count = int(std::clamp(std::ceil(radius * turn / spacing), 1.f, float(max_span_samples)));
+    CornerCut cut;
+    cut.points.push_back(a);
+    for (int i = 1; i < count; ++i) {
+        // Each sample turns the arm from the first tangent point anew, so no error accumulates.
+        const float angle = sign * turn * (float(i) / float(count));
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        cut.points.push_back(center + Vec2{arm.x * c - arm.y * s, arm.x * s + arm.y * c});
+    }
+    cut.points.push_back(b);
+    return cut;
+}
+
+/// Appends the path through `corners` (the first one the start) with each interior corner
+/// cut by `cut_at(k)`, after the start. A cut is tested from the path's last point through
+/// its points (and on to the goal for the last corner); one that fails keeps its corner, as
+/// does a sharp one. Before a kept corner is appended, the segment into it must be a whole
+/// leg between two corners or one `clear` accepts; else the cut before it is undone and its
+/// corner kept, in turn.
+template <class CutAt>
+void append_corner_cuts(std::span<const Vec2> corners, CutAt cut_at, const ClearTest &clear,
+                        std::vector<Vec2> &out, int &fallbacks, int &sharp_corners) {
+    const std::size_t last = corners.size() - 1;
+    struct Piece {
+        std::size_t begin;
+        bool on_corner;
+        std::size_t at_corner;
+    };
+    std::vector<Piece> pieces;
+    // The path ends at corner `at_corner` while `on_corner`, else at the end of the last cut.
+    bool on_corner = true;
+    std::size_t at_corner = 0;
+    const auto end_point = [&] { return out.empty() ? corners.front() : out.back(); };
+    const auto append = [&](Vec2 point) {
+        // An equal point replaces the one before, so a corner keeps its bits.
+        if (!out.empty() && out.back() == point)
+            out.back() = point;
+        else if (!(out.empty() && point == corners.front()))
+            out.push_back(point);
+    };
+    const auto keep = [&](std::size_t corner) {
+        std::vector<std::size_t> pending{corner};
+        while (!pending.empty()) {
+            const std::size_t target = pending.back();
+            if ((on_corner && at_corner + 1 == target) || clear(end_point(), corners[target])) {
+                append(corners[target]);
+                on_corner = true;
+                at_corner = target;
+                pending.pop_back();
+                continue;
+            }
+            // The path ends at the cut of the corner before `target`: undo it and keep that
+            // corner first.
+            const Piece piece = pieces.back();
+            pieces.pop_back();
+            out.resize(piece.begin);
+            on_corner = piece.on_corner;
+            at_corner = piece.at_corner;
+            ++fallbacks;
+            pending.push_back(target - 1);
+        }
+    };
+    std::vector<Vec2> tested;
+    for (std::size_t k = 1; k < last; ++k) {
+        const CornerCut cut = cut_at(k);
+        if (cut.points.empty()) {
+            if (cut.sharp)
+                ++sharp_corners;
+            keep(k);
+            continue;
+        }
+        tested = cut.points;
+        if (k + 1 == last)
+            tested.push_back(corners[last]);
+        Vec2 previous = end_point();
+        bool clear_cut = true;
+        for (const Vec2 point : tested) {
+            if (!clear(previous, point)) {
+                clear_cut = false;
+                break;
+            }
+            previous = point;
+        }
+        if (!clear_cut) {
+            ++fallbacks;
+            keep(k);
+            continue;
+        }
+        pieces.push_back({out.size(), on_corner, at_corner});
+        for (const Vec2 point : cut.points)
+            append(point);
+        on_corner = false;
+    }
+    keep(last);
+}
+
 } // namespace
 
 void validate(const PathSmoothingSettings &settings) {
@@ -254,6 +415,8 @@ void validate(const PathSmoothingSettings &settings) {
     case PathSmoothing::funnel:
     case PathSmoothing::catmull_rom:
     case PathSmoothing::funnel_catmull_rom:
+    case PathSmoothing::chaikin:
+    case PathSmoothing::fillet:
         break;
     default:
         throw std::invalid_argument("Path smoothing requires a known method");
@@ -264,6 +427,47 @@ void validate(const PathSmoothingSettings &settings) {
     if (!std::isfinite(settings.portal_margin) || settings.portal_margin < 0 ||
         !(settings.portal_margin < 0.5f))
         throw std::invalid_argument("Path smoothing requires a portal margin in [0, 0.5)");
+    if (settings.chaikin_rounds < 1 || settings.chaikin_rounds > PathSmoothingSettings::max_chaikin_rounds)
+        throw std::invalid_argument("Path smoothing requires 1 to 8 rounds of Chaikin corner cutting");
+    if (!std::isfinite(settings.fillet_radius) || settings.fillet_radius < 0 ||
+        (settings.method == PathSmoothing::fillet && !(settings.fillet_radius > 0)))
+        throw std::invalid_argument(
+            "Path smoothing requires a finite nonnegative fillet radius, positive for fillets");
+}
+
+float turn_radius(float speed, float lateral_acceleration) {
+    if (!std::isfinite(speed) || speed < 0 || !std::isfinite(lateral_acceleration) ||
+        !(lateral_acceleration > 0))
+        throw std::invalid_argument(
+            "A turn radius requires a finite nonnegative speed and a finite positive lateral acceleration");
+    return speed * speed / lateral_acceleration;
+}
+
+Vec2 pursuit_target(Vec2 position, std::vector<Vec2> &route, float lookahead) {
+    if (!std::isfinite(lookahead) || !(lookahead > 0))
+        throw std::invalid_argument("Pure pursuit requires a finite positive look-ahead");
+    require_finite(position);
+    if (route.empty())
+        return position;
+    std::size_t passed = 0;
+    while (passed + 1 < route.size()) {
+        const Vec2 waypoint = route[passed];
+        if (!(distance(position, waypoint) <= lookahead) ||
+            !(dot(position - waypoint, route[passed + 1] - waypoint) > 0))
+            break;
+        ++passed;
+    }
+    route.erase(route.begin(), route.begin() + std::ptrdiff_t(passed));
+    float remaining = lookahead;
+    Vec2 from = position;
+    for (const Vec2 waypoint : route) {
+        const float leg = distance(from, waypoint);
+        if (leg >= remaining)
+            return from + (waypoint - from) * (remaining / leg);
+        remaining -= leg;
+        from = waypoint;
+    }
+    return route.back();
 }
 
 std::vector<Vec2> shortcut(Vec2 start, std::span<const Vec2> route, const ClearTest &clear) {
@@ -434,6 +638,29 @@ SmoothedPath smooth_path(Vec2 start, std::span<const Vec2> route, const ClearTes
             break;
         }
         append_spline(corners, settings.spacing, clear, result.waypoints, result.fallbacks);
+        break;
+    }
+    case PathSmoothing::chaikin:
+    case PathSmoothing::fillet: {
+        const std::vector<Vec2> corners = distinct_corners(start, shortcut(start, route, clear));
+        if (corners.size() < 2) {
+            result.waypoints.push_back(route.back());
+            break;
+        }
+        const std::size_t last = corners.size() - 1;
+        const auto cut_at = [&](std::size_t k) {
+            const Vec2 before = corners[k - 1], corner = corners[k], after = corners[k + 1];
+            const bool first = k == 1, end_leg = k + 1 == last;
+            if (cross(corner - before, after - corner) == 0 && dot(corner - before, after - corner) > 0)
+                return CornerCut{};
+            if (settings.method == PathSmoothing::chaikin)
+                return chaikin_cut(cut_bound(corner, before, first), corner,
+                                   cut_bound(corner, after, end_leg), settings.chaikin_rounds);
+            const float in = distance(before, corner), out = distance(corner, after);
+            return fillet_cut(before, corner, after, first ? in : in * 0.5f, end_leg ? out : out * 0.5f,
+                              settings.fillet_radius, settings.spacing);
+        };
+        append_corner_cuts(corners, cut_at, clear, result.waypoints, result.fallbacks, result.sharp_corners);
         break;
     }
     }
