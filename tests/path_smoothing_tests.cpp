@@ -1,8 +1,10 @@
 // Contract tests for path smoothing (include/kinetra/simulation/path_smoothing.h): the
 // shortcut's run in sight, the corridor's cells and portals, the funnel against a brute-force
 // shortest path through its portals, every method on random WeightedGrid and Navigation scenes
-// (no blocked segment, the route's last waypoint kept), the spline's fallback span by span,
-// scaling by powers of two bit for bit, and smoothed() as the planner of a RouteFollower.
+// (no blocked segment, the route's last waypoint kept, a fillet's radius), the spline's
+// fallback span by span, Chaikin's cuts inside their corners, fillets that fall back, stay
+// sharp or undo the cut before them, scaling by powers of two bit for bit, smoothed() as the
+// planner of a RouteFollower, and the pure-pursuit target policy.
 #include <kinetra/simulation/navigation.h>
 #include <kinetra/simulation/path_smoothing.h>
 #include <kinetra/simulation/random.h>
@@ -27,11 +29,16 @@ using namespace kinetra;
 
 namespace {
 
-constexpr PathSmoothing methods[]{PathSmoothing::none, PathSmoothing::shortcut, PathSmoothing::funnel,
-                                  PathSmoothing::catmull_rom, PathSmoothing::funnel_catmull_rom};
+constexpr PathSmoothing methods[]{
+    PathSmoothing::none,        PathSmoothing::shortcut,           PathSmoothing::funnel,
+    PathSmoothing::catmull_rom, PathSmoothing::funnel_catmull_rom, PathSmoothing::chaikin,
+    PathSmoothing::fillet};
 
+/// Settings of `method`, the fillet radius twice the spacing, so it scales with it.
 PathSmoothingSettings settings_for(PathSmoothing method, CorridorGrid grid, float spacing) {
-    return {method, spacing, grid};
+    PathSmoothingSettings settings{method, spacing, grid};
+    settings.fillet_radius = 2 * spacing;
+    return settings;
 }
 
 bool same_bits(Vec2 a, Vec2 b) {
@@ -58,6 +65,38 @@ double polyline_length(Vec2 start, const std::vector<Vec2> &path) {
         previous = point;
     }
     return total;
+}
+
+/// The smallest radius of a circle through three consecutive points of `start`, `path`, in
+/// double, over the middle points that are not one of `sharp`; infinite for none.
+double smallest_turn_radius(Vec2 start, const std::vector<Vec2> &path, const std::vector<Vec2> &sharp) {
+    std::vector<Vec2> points{start};
+    points.insert(points.end(), path.begin(), path.end());
+    double smallest = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 1; i + 1 < points.size(); ++i) {
+        if (std::find(sharp.begin(), sharp.end(), points[i]) != sharp.end())
+            continue;
+        const double ax = points[i - 1].x, ay = points[i - 1].y, bx = points[i].x, by = points[i].y;
+        const double cx = points[i + 1].x, cy = points[i + 1].y;
+        const double twice_area = std::abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+        if (twice_area == 0)
+            continue;
+        const double radius = std::hypot(bx - ax, by - ay) * std::hypot(cx - bx, cy - by) *
+                              std::hypot(cx - ax, cy - ay) / (2 * twice_area);
+        smallest = std::min(smallest, radius);
+    }
+    return smallest;
+}
+
+/// Whether the segment from `a` to `b`, sampled 64 times, has a point strictly inside the box
+/// from `low` to `high`.
+bool crosses_box(Vec2 a, Vec2 b, Vec2 low, Vec2 high) {
+    for (int step = 0; step <= 64; ++step) {
+        const Vec2 p = a + (b - a) * (float(step) / 64);
+        if (p.x > low.x && p.x < high.x && p.y > low.y && p.y < high.y)
+            return true;
+    }
+    return false;
 }
 
 /// A random 16 by 12 WeightedGrid of unit cells, about a quarter blocked.
@@ -268,7 +307,7 @@ TEST_CASE("the funnel is the shortest path through its portals on random corrido
 TEST_CASE("every method smooths a clear grid route to a clear path that ends where the route ends") {
     std::mt19937 random(247);
     const CorridorGrid corridor{{0, 0}, {1, 1}};
-    int routes = 0, fallbacks = 0;
+    int routes = 0, fallbacks = 0, sharp_corners = 0;
     double lengths[std::size(methods)]{};
     for (int trial = 0; trial < 300; ++trial) {
         const WeightedGrid grid = random_grid(random);
@@ -302,13 +341,25 @@ TEST_CASE("every method smooths a clear grid route to a clear path that ends whe
                     CHECK(at != path.waypoints.end());
                 }
             }
+            if (method == PathSmoothing::fillet) {
+                // Every turn but at a corner of the shortcut path that stayed is on a circle
+                // of at least the fillet radius.
+                const float radius = settings_for(method, corridor, 0.25f).fillet_radius;
+                CHECK(smallest_turn_radius(start, path.waypoints, shortcut(start, route, clear)) >=
+                      radius * (1 - 1e-3));
+                sharp_corners += path.sharp_corners;
+            } else {
+                CHECK(path.sharp_corners == 0);
+            }
             fallbacks += path.fallbacks;
         }
     }
     CHECK(routes > 100);
-    MESSAGE("routes ", routes, ", fallbacks ", fallbacks, ", length against the route: shortcut ",
-            lengths[1] / lengths[0], ", funnel ", lengths[2] / lengths[0], ", catmull_rom ",
-            lengths[3] / lengths[0], ", funnel_catmull_rom ", lengths[4] / lengths[0]);
+    MESSAGE("routes ", routes, ", fallbacks ", fallbacks, ", sharp fillet corners ", sharp_corners,
+            ", length against the route: shortcut ", lengths[1] / lengths[0], ", funnel ",
+            lengths[2] / lengths[0], ", catmull_rom ", lengths[3] / lengths[0], ", funnel_catmull_rom ",
+            lengths[4] / lengths[0], ", chaikin ", lengths[5] / lengths[0], ", fillet ",
+            lengths[6] / lengths[0]);
 }
 
 TEST_CASE("every method smooths a Navigation route to a clear path, its grid points the cell centers") {
@@ -354,14 +405,6 @@ TEST_CASE("a spline span that fails the clearance test falls back to its straigh
     const std::vector<Vec2> route{{10, 0}, {10, 10}, {20, 10}};
     // Two blocks inside the corners keep the shortcut from dropping any; below y = 0 is
     // blocked only when `floor` holds.
-    const auto crosses_box = [](Vec2 a, Vec2 b, Vec2 low, Vec2 high) {
-        for (int step = 0; step <= 64; ++step) {
-            const Vec2 p = a + (b - a) * (float(step) / 64);
-            if (p.x > low.x && p.x < high.x && p.y > low.y && p.y < high.y)
-                return true;
-        }
-        return false;
-    };
     const auto make_clear = [&](bool floor) -> ClearTest {
         return [=](Vec2 a, Vec2 b) {
             if (crosses_box(a, b, {1, 1}, {9, 9}) || crosses_box(a, b, {11, 1}, {19, 9}))
@@ -458,6 +501,199 @@ TEST_CASE("smoothed() is a planner a RouteFollower follows") {
     CHECK_FALSE(follower.follow(start, goal, planner));
 }
 
+TEST_CASE("Chaikin cuts each corner inside its triangle, from the middle of a leg or its end") {
+    const Vec2 start{0, 0};
+    const std::vector<Vec2> route{{4, 0}, {4, 4}, {8, 4}};
+    // Blocks inside both corners keep every corner of the route.
+    const ClearTest clear = [](Vec2 a, Vec2 b) {
+        return !crosses_box(a, b, {0.5f, 0.5f}, {3.5f, 3.5f}) &&
+               !crosses_box(a, b, {4.5f, 0.5f}, {7.5f, 3.5f});
+    };
+    PathSmoothingSettings settings = settings_for(PathSmoothing::chaikin, {{0, 0}, {1, 1}}, 0.25f);
+    settings.chaikin_rounds = 1;
+    // One round cuts each corner at a quarter and three quarters of its two half legs: the
+    // first corner's legs run from the start and to the middle of the second leg.
+    const SmoothedPath one = smooth_path(start, route, clear, settings);
+    CHECK(one.fallbacks == 0);
+    CHECK(one.waypoints == std::vector<Vec2>{{3, 0}, {4, 0.5f}, {4, 2}, {4, 3.5f}, {5, 4}, {8, 4}});
+
+    settings.chaikin_rounds = 3;
+    const SmoothedPath three = smooth_path(start, route, clear, settings);
+    CHECK(three.fallbacks == 0);
+    // Three rounds turn a corner's three points into 2^3 + 2; the start and the shared middle
+    // are not repeated.
+    CHECK(three.waypoints.size() == 18);
+    CHECK(three.waypoints[8] == Vec2{4, 2});
+    CHECK(three.waypoints.back() == Vec2{8, 4});
+    CHECK(std::find(three.waypoints.begin(), three.waypoints.end(), Vec2{4, 0}) == three.waypoints.end());
+    CHECK(std::find(three.waypoints.begin(), three.waypoints.end(), Vec2{4, 4}) == three.waypoints.end());
+    // The first cut lies in the triangle (0, 0), (4, 0), (4, 2): above the floor, left of
+    // x = 4 and below the line to the middle.
+    for (std::size_t i = 0; i < 9; ++i) {
+        const Vec2 p = three.waypoints[i];
+        CHECK(p.y >= 0);
+        CHECK(p.x <= 4);
+        CHECK(p.y <= p.x * 0.5f + 1e-6f);
+    }
+    CHECK(all_clear(start, three.waypoints, clear));
+}
+
+TEST_CASE(
+    "a fillet turns on its radius, falls back where it is blocked and stays sharp where it does not fit") {
+    const Vec2 start{0, 0};
+    const std::vector<Vec2> route{{10, 0}, {10, 10}, {20, 10}};
+    const ClearTest clear = [](Vec2 a, Vec2 b) {
+        return !crosses_box(a, b, {1, 1}, {9, 9}) && !crosses_box(a, b, {11, 1}, {19, 9});
+    };
+    // At 2 units per second with 4 units per second squared sideways, the radius is 1.
+    const float radius = turn_radius(2, 4);
+    CHECK(radius == 1);
+    PathSmoothingSettings settings = settings_for(PathSmoothing::fillet, {{0, 0}, {1, 1}}, 0.25f);
+    settings.fillet_radius = radius;
+
+    const SmoothedPath round = smooth_path(start, route, clear, settings);
+    CHECK(round.fallbacks == 0);
+    CHECK(round.sharp_corners == 0);
+    CHECK(all_clear(start, round.waypoints, clear));
+    // Tangent points one radius from each corner along its legs, and every turn on the radius.
+    CHECK(round.waypoints.front() == Vec2{9, 0});
+    CHECK(std::find(round.waypoints.begin(), round.waypoints.end(), Vec2{10, 1}) != round.waypoints.end());
+    CHECK(std::find(round.waypoints.begin(), round.waypoints.end(), Vec2{10, 9}) != round.waypoints.end());
+    CHECK(std::find(round.waypoints.begin(), round.waypoints.end(), Vec2{11, 10}) != round.waypoints.end());
+    CHECK(round.waypoints.back() == Vec2{20, 10});
+    const double smallest = smallest_turn_radius(start, round.waypoints, {});
+    CHECK(smallest >= radius * (1 - 1e-4));
+    CHECK(smallest <= radius * (1 + 1e-4));
+    // An arc's chords are at most the spacing; the legs between them are straight.
+    for (std::size_t i = 1; i < round.waypoints.size(); ++i) {
+        const Vec2 chord = round.waypoints[i] - round.waypoints[i - 1];
+        CHECK((chord.x == 0 || chord.y == 0 || length(chord) <= 0.25f + 1e-5f));
+    }
+
+    // A radius of 5 swings both arcs into the blocks: each corner falls back alone.
+    settings.fillet_radius = 5;
+    const SmoothedPath blocked = smooth_path(start, route, clear, settings);
+    CHECK(blocked.fallbacks == 2);
+    CHECK(blocked.sharp_corners == 0);
+    CHECK(blocked.waypoints == route);
+
+    // A radius of 6 needs more than half of the middle leg: both corners stay sharp.
+    settings.fillet_radius = 6;
+    const SmoothedPath sharp = smooth_path(start, route, clear, settings);
+    CHECK(sharp.fallbacks == 0);
+    CHECK(sharp.sharp_corners == 2);
+    CHECK(sharp.waypoints == route);
+}
+
+TEST_CASE("a kept corner whose straight run in is not clear undoes the cut before it") {
+    const Vec2 start{0, 0};
+    const std::vector<Vec2> route{{10, 0}, {10, 10}, {20, 10}};
+    // The blocks of the corners, a zone at the second corner's inside that fails its arc,
+    // and a test that accepts a run into (10, 10) only from the corner before it.
+    const ClearTest clear = [](Vec2 a, Vec2 b) {
+        if (crosses_box(a, b, {1, 1}, {9, 9}) || crosses_box(a, b, {11, 1}, {19, 9}))
+            return false;
+        const auto in_zone = [](Vec2 p) { return p.x > 10 && p.x < 11 && p.y > 9 && p.y < 10; };
+        if (in_zone(a) || in_zone(b))
+            return false;
+        return !(b == Vec2{10, 10}) || a == Vec2{10, 0};
+    };
+    PathSmoothingSettings settings = settings_for(PathSmoothing::fillet, {{0, 0}, {1, 1}}, 0.25f);
+    settings.fillet_radius = 1;
+    const SmoothedPath path = smooth_path(start, route, clear, settings);
+    // The second arc fails; its corner is reached from the first arc's end only through a run
+    // the test rejects, so the first arc is undone too.
+    CHECK(path.fallbacks == 2);
+    CHECK(path.waypoints == route);
+    CHECK(all_clear(start, path.waypoints, clear));
+}
+
+TEST_CASE("pure pursuit steers a look-ahead along the route and passes the waypoints behind it") {
+    std::vector<Vec2> route{{10, 0}};
+    CHECK(pursuit_target({0, 0}, route, 2) == Vec2{2, 0});
+
+    // Around a corner the look-ahead continues along the next leg.
+    route = {{1, 0}, {1, 5}};
+    CHECK(pursuit_target({0, 0}, route, 2) == Vec2{1, 1});
+    CHECK(route.size() == 2);
+    // Past the corner along the next leg and within the look-ahead, the corner is passed.
+    route = {{1, 0}, {1, 5}};
+    const Vec2 target = pursuit_target({0.75f, 0.25f}, route, 2);
+    CHECK(route == std::vector<Vec2>{{1, 5}});
+    CHECK(distance(target, {0.75f, 0.25f}) == doctest::Approx(2));
+    // Past it too, but farther than the look-ahead: it stays.
+    route = {{5, 0}, {5, 5}};
+    CHECK(pursuit_target({0, 1}, route, 2).x > 1.9f);
+    CHECK(route.size() == 2);
+    // A polyline shorter than the look-ahead ends at the last waypoint, which is never
+    // erased, also behind the mover.
+    route = {{1, 0}, {1, 1}};
+    CHECK(pursuit_target({0, 0}, route, 5) == Vec2{1, 1});
+    route = {{1, 0}};
+    CHECK(pursuit_target({2, 0}, route, 5) == Vec2{1, 0});
+    CHECK(route.size() == 1);
+    route.clear();
+    CHECK(pursuit_target({3, 4}, route, 2) == Vec2{3, 4});
+
+    // A scene scaled by a power of two gives the scaled target, bit for bit.
+    std::mt19937 random(5);
+    for (int trial = 0; trial < 50; ++trial) {
+        std::vector<Vec2> path;
+        for (int i = 0; i < 6; ++i)
+            path.push_back({uniform_between(random, -4, 4), uniform_between(random, -4, 4)});
+        const Vec2 position{uniform_between(random, -4, 4), uniform_between(random, -4, 4)};
+        std::vector<Vec2> scaled = path;
+        for (Vec2 &point : scaled)
+            point = point * 32;
+        const Vec2 plain = pursuit_target(position, path, 1.5f);
+        CHECK(same_bits(pursuit_target(position * 32, scaled, 1.5f * 32), plain * 32));
+        CHECK(scaled.size() == path.size());
+    }
+
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_AS(pursuit_target({0, 0}, route, 0), std::invalid_argument);
+    CHECK_THROWS_AS(pursuit_target({0, 0}, route, nan), std::invalid_argument);
+    CHECK_THROWS_AS(pursuit_target({nan, 0}, route, 1), std::invalid_argument);
+    CHECK_THROWS_AS(pursuit(-1), std::invalid_argument);
+    CHECK_THROWS_AS(pursuit(std::numeric_limits<float>::infinity()), std::invalid_argument);
+}
+
+TEST_CASE("a follower with pursuit drives a filleted route around a wall to its goal") {
+    WeightedGrid grid({8, 8}, {1, 1});
+    for (int y = 1; y < 7; ++y)
+        grid.block(y * grid.width() + 4);
+    const auto plan = [&](Vec2 position, Vec2 goal) { return grid.path(position, goal); };
+    const auto clear = [&](Vec2 a, Vec2 b) { return grid.clear(a, b); };
+    PathSmoothingSettings settings = settings_for(PathSmoothing::fillet, {{0, 0}, {1, 1}}, 0.125f);
+    settings.fillet_radius = turn_radius(1, 2);
+    auto planner = smoothed(plan, clear, settings);
+    auto policy = pursuit(0.25f);
+    static_assert(RouteTargetPolicy<decltype(policy)>);
+
+    RouteFollower follower(
+        {std::numeric_limits<float>::infinity(), 0.05f, ReplanGoal::kept, FailedReplan::keeps_route});
+    Vec2 position{1.5f, 4.5f};
+    const Vec2 goal{6.5f, 4.5f};
+    REQUIRE(follower.follow(position, goal, planner));
+    std::vector<Vec2> path{position};
+    path.insert(path.end(), follower.route().begin(), follower.route().end());
+    const float step = 0.02f;
+    int ticks = 0;
+    while (follower.following() && ticks < 2000) {
+        const Vec2 target = follower.advance(position, 1, planner, policy);
+        position = position + limited(target - position, step);
+        // Pure pursuit cuts the curves by less than its look-ahead.
+        float off = std::numeric_limits<float>::infinity();
+        for (std::size_t i = 1; i < path.size(); ++i)
+            off = std::min(off, distance_to_segment(position, path[i - 1], path[i]));
+        CHECK(off < 0.25f);
+        follower.arrive(position);
+        ++ticks;
+    }
+    CHECK_FALSE(follower.following());
+    CHECK(distance(position, goal) <= 0.05f);
+}
+
 TEST_CASE("invalid settings and points throw") {
     const CorridorGrid grid{{0, 0}, {1, 1}};
     const ClearTest clear = [](Vec2, Vec2) { return true; };
@@ -468,7 +704,7 @@ TEST_CASE("invalid settings and points throw") {
     const std::vector<Vec2> route{{2, 2}};
     CHECK_NOTHROW(validate(valid));
 
-    std::vector<PathSmoothingSettings> invalid(8, valid);
+    std::vector<PathSmoothingSettings> invalid(13, valid);
     invalid[0].method = PathSmoothing(99);
     invalid[1].spacing = 0;
     invalid[2].spacing = infinite;
@@ -477,6 +713,12 @@ TEST_CASE("invalid settings and points throw") {
     invalid[5].grid.origin = {infinite, 0};
     invalid[6].portal_margin = 0.5f;
     invalid[7].portal_margin = -0.01f;
+    invalid[8].chaikin_rounds = 0;
+    invalid[9].chaikin_rounds = PathSmoothingSettings::max_chaikin_rounds + 1;
+    invalid[10].fillet_radius = -1;
+    invalid[11].fillet_radius = nan;
+    invalid[12].method = PathSmoothing::fillet;
+    invalid[12].fillet_radius = 0;
     for (const PathSmoothingSettings &settings : invalid) {
         CHECK_THROWS_AS(validate(settings), std::invalid_argument);
         CHECK_THROWS_AS(smooth_path({0, 0}, route, clear, settings), std::invalid_argument);
@@ -490,4 +732,7 @@ TEST_CASE("invalid settings and points throw") {
     const std::vector<Vec2> far{{0, 0}, {4e6f, 0}};
     CHECK_THROWS_AS(corridor_cells(far, grid, clear), std::invalid_argument);
     CHECK(smooth_path({0, 0}, {}, clear, valid).waypoints.empty());
+    CHECK_THROWS_AS(turn_radius(-1, 1), std::invalid_argument);
+    CHECK_THROWS_AS(turn_radius(1, 0), std::invalid_argument);
+    CHECK_THROWS_AS(turn_radius(nan, 1), std::invalid_argument);
 }
