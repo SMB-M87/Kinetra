@@ -2,6 +2,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <kinetra/simulation/geometry.h>
 #include <kinetra/simulation/physics.h>
 #include <limits>
 #include <stdexcept>
@@ -1210,9 +1211,17 @@ bool sweep_supported(const Body &b) {
     return b.motion == Motion::fixed || b.shape == Shape::circle || b.angular_velocity == 0;
 }
 
-// The box that holds the body along its travel over `seconds`.
-Aabb swept_bounds(const Body &b, float seconds) {
-    auto box = bounds(b);
+// Whether the body is a box or polygon that turns: the bodies the translation sweep leaves out.
+bool turning(const Body &b) {
+    return !sweep_supported(b);
+}
+
+// The box that holds the body along its travel over `seconds`. A turning body swept by its time
+// of impact (RotationalSweep::on) may take any angle on the way, so its box is that of the circle
+// of its bounding radius.
+Aabb swept_bounds(const Body &b, float seconds, RotationalSweep sweep) {
+    const float reach = sweep == RotationalSweep::on && turning(b) ? bounding_radius(b) : 0.f;
+    auto box = reach > 0 ? Aabb{b.position - Vec2{reach, reach}, b.position + Vec2{reach, reach}} : bounds(b);
     const Vec2 travel = b.velocity * seconds;
     box.min += Vec2{std::min(0.f, travel.x), std::min(0.f, travel.y)};
     box.max += Vec2{std::max(0.f, travel.x), std::max(0.f, travel.y)};
@@ -1239,6 +1248,35 @@ void advance(std::span<Body> bodies, float seconds) {
     }
 }
 
+// The sweep of a pair with a turning box or polygon over `remaining` seconds, as a fraction of it:
+// time_of_impact() with a quarter of the penetration slop as its touching distance, so a contact
+// it reports is within the slop that the correction passes leave. The contact carries no depth;
+// a pair that overlaps from the start is the correction passes' to push apart.
+//
+// A pair that starts within the touching distance, as after its own event, and does not close
+// at the contact would be passed over for the rest of the step (earliest_swept_event()), while a
+// turning body can still swing another corner into the other. So its sweep starts again from the
+// distance it has, with half of it as the touching distance: the next time it comes that close.
+// The gap that triggers an event halves with each such contact, until the rounding guard of
+// time_of_impact() stops it and the pair is left to the correction passes, as before.
+std::optional<SweepContact> rotational_hit(const Body &a, const Body &b, float remaining,
+                                           const ContactSettings &settings) {
+    GeometrySettings geometry;
+    geometry.touching_distance = std::max(settings.penetration_slop / 4, std::numeric_limits<float>::min());
+    auto impact = time_of_impact(a, b, remaining, geometry);
+    if (impact && impact->time == 0 && impact->distance > 0) {
+        const Vec2 va = point_velocity(a, impact->point - a.position);
+        const Vec2 vb = point_velocity(b, impact->point - b.position);
+        if (dot(va - vb, impact->normal) <= 0) {
+            geometry.touching_distance = impact->distance / 2;
+            impact = time_of_impact(a, b, remaining, geometry);
+        }
+    }
+    if (!impact)
+        return std::nullopt;
+    return SweepContact{std::min(1.f, impact->time / remaining), Contact{impact->normal, impact->point, 0}};
+}
+
 // A swept contact between bodies `first` < `second`, as a fraction of the remaining travel.
 struct SweptEvent {
     SweepContact hit;
@@ -1249,24 +1287,28 @@ struct SweptEvent {
 // the pairs whose swept boxes in `boxes` overlap; none when every body can travel freely.
 // Adds the pairs it tested to `candidate_pairs`; `found` is scratch storage.
 template <typename Candidates>
-std::optional<SweptEvent> earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes,
-                                               float remaining, const ContactSettings &settings,
-                                               Candidates &candidates, std::vector<std::size_t> &found,
-                                               std::size_t &candidate_pairs) {
+std::optional<SweptEvent>
+earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes, float remaining,
+                     const ContactSettings &settings, RotationalSweep sweep, Candidates &candidates,
+                     std::vector<std::size_t> &found, std::size_t &candidate_pairs) {
     std::optional<SweptEvent> earliest;
+    const bool rotational = sweep == RotationalSweep::on;
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const auto &a = bodies[i];
-        if (!sweep_supported(a))
+        if (!rotational && !sweep_supported(a))
             continue;
         // A fixed body skips the fixed candidates below, so it needs none.
         candidates(boxes[i], a.motion != Motion::fixed, found);
         for (auto j : found) {
             const auto &b = bodies[j];
-            if (j <= i || !sweep_supported(b) || (a.motion == Motion::fixed && b.motion == Motion::fixed))
+            if (j <= i || (!rotational && !sweep_supported(b)) ||
+                (a.motion == Motion::fixed && b.motion == Motion::fixed))
                 continue;
             ++candidate_pairs;
-            const auto hit = sweep_translation(a, a.position + linear_velocity(a) * remaining, b,
-                                               b.position + linear_velocity(b) * remaining, settings);
+            const auto hit = rotational && (turning(a) || turning(b))
+                                 ? rotational_hit(a, b, remaining, settings)
+                                 : sweep_translation(a, a.position + linear_velocity(a) * remaining, b,
+                                                     b.position + linear_velocity(b) * remaining, settings);
             if (!hit)
                 continue;
             // Match resolve(): a spinning circle can have a tiny apparent
@@ -1306,15 +1348,15 @@ std::optional<SweptEvent> earliest_swept_event(std::span<const Body> bodies, std
 // the time left when the budget ran out, and 0 otherwise.
 template <typename Index, typename Candidates>
 float run_swept_events(std::span<Body> bodies, std::span<const Aabb> boxes, float seconds,
-                       std::size_t event_budget, const ContactSettings &settings, Index &index,
-                       Candidates &candidates, std::vector<std::size_t> &found,
+                       std::size_t event_budget, const ContactSettings &settings, RotationalSweep sweep,
+                       Index &index, Candidates &candidates, std::vector<std::size_t> &found,
                        std::size_t &candidate_pairs) {
     float remaining = seconds;
     for (std::size_t event = 0; event < event_budget && remaining > 0; ++event) {
         // A fixed body's swept box is its plain box: it has no velocity.
-        index([&](const Body &b) { return swept_bounds(b, remaining); });
-        const auto earliest =
-            earliest_swept_event(bodies, boxes, remaining, settings, candidates, found, candidate_pairs);
+        index([&](const Body &b) { return swept_bounds(b, remaining, sweep); });
+        const auto earliest = earliest_swept_event(bodies, boxes, remaining, settings, sweep, candidates,
+                                                   found, candidate_pairs);
         if (!earliest) {
             advance(bodies, remaining);
             return 0;
@@ -1356,6 +1398,8 @@ void World::step(float dt) {
     if (!std::isfinite(dt) || dt <= 0 || dt > 0.1f || !finite(gravity))
         throw std::invalid_argument("World timestep must be in (0, 0.1] and gravity finite");
     validate(contact_settings);
+    if (rotational_sweep != RotationalSweep::off && rotational_sweep != RotationalSweep::on)
+        throw std::invalid_argument("World requires a known RotationalSweep value");
     for (const auto &b : bodies_)
         validate(b);
     // Sleeping bodies are fixed for the step and get their state back however it ends. Before
@@ -1400,8 +1444,8 @@ void World::step(float dt) {
     const float substep = dt / step_substeps;
     for (int i = 0; i < step_substeps; ++i) {
         integrate_forces(bodies_, gravity, substep);
-        if (run_swept_events(bodies_, boxes_, substep, event_budget, contact_settings, index, overlapping,
-                             found, candidate_pairs_) > 0)
+        if (run_swept_events(bodies_, boxes_, substep, event_budget, contact_settings, rotational_sweep,
+                             index, overlapping, found, candidate_pairs_) > 0)
             sweep_budget_exhausted_ = true;
         // Rebuild after correction passes as correction can create new contacts.
         for (int pass = 0; pass < correction_passes; ++pass) {

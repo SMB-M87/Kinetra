@@ -8,6 +8,7 @@
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/diagnostic_record.h>
 #include <kinetra/simulation/events.h>
+#include <kinetra/simulation/geometry.h>
 #include <kinetra/simulation/make_way.h>
 #include <kinetra/simulation/navigation.h>
 #include <kinetra/simulation/occupancy_raster.h>
@@ -305,6 +306,11 @@ int main() {
     auto polygon = kinetra::regular_polygon(5, 1);
     if (kinetra::bounding_radius(polygon) < 0.99f)
         return 10;
+    // GJK measures the gap between two shapes; EPA finds none to undo.
+    auto apart = polygon;
+    apart.position = {3, 0};
+    if (kinetra::distance(polygon, apart).distance <= 0 || kinetra::penetration(polygon, apart))
+        return 64;
 #ifdef CONSUMER_GRAPHICS
     // Public session and input types remain independent of Lab.
     kinetra::LaunchMenu menu({{"CONSUMER", "External application", {}, 0}}, "CONSUMER",

@@ -7,6 +7,7 @@
 
 #include <kinetra/simulation/broad_phase.h>
 #include <kinetra/simulation/collision_grid.h>
+#include <kinetra/simulation/geometry.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/spatial_grid.h>
@@ -237,6 +238,101 @@ TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
             }
         }
     }
+}
+
+// GJK, EPA and conservative advancement compute in double from the float corners, with relative
+// tolerances, so a scaled pair takes the same branches and gives its lengths scaled, in both
+// Predicates modes (exact signs do not change under a power of two).
+TEST_CASE("distance, penetration and time of impact scale bit for bit") {
+    for (const auto predicates : {Predicates::filtered, Predicates::exact}) {
+        GeometrySettings settings;
+        settings.predicates = predicates;
+        for (const auto &[first, second] : overlapping_pairs()) {
+            CAPTURE(int(first.shape));
+            CAPTURE(int(second.shape));
+            const auto deep = penetration(first, second, settings);
+            REQUIRE(deep);
+            Body apart = second;
+            apart.position += Vec2{2.5f, 1.5f};
+            const auto gap = distance(first, apart, settings);
+            REQUIRE(!gap.overlap);
+            Body mover = first, target = apart;
+            mover.velocity = {3, 2};
+            mover.angular_velocity = 7;
+            target.angular_velocity = -4;
+            const auto impact = time_of_impact(mover, target, 2, settings);
+            REQUIRE(impact);
+            for (const float f : factors()) {
+                CAPTURE(f);
+                GeometrySettings scaled_settings = settings;
+                scaled_settings.touching_distance *= f;
+                const auto scaled_deep = penetration(scaled(first, f), scaled(second, f), scaled_settings);
+                REQUIRE(scaled_deep);
+                check_scaled(scaled_deep->depth, deep->depth, f);
+                check_scaled(scaled_deep->normal, deep->normal, 1);
+                check_scaled(scaled_deep->point_a, deep->point_a, f);
+                check_scaled(scaled_deep->point_b, deep->point_b, f);
+                const auto scaled_gap = distance(scaled(first, f), scaled(apart, f), scaled_settings);
+                check_scaled(scaled_gap.distance, gap.distance, f);
+                check_scaled(scaled_gap.point_a, gap.point_a, f);
+                check_scaled(scaled_gap.point_b, gap.point_b, f);
+                check_scaled(scaled_gap.normal, gap.normal, 1);
+                const auto scaled_impact =
+                    time_of_impact(scaled(mover, f), scaled(target, f), 2, scaled_settings);
+                REQUIRE(scaled_impact);
+                check_scaled(scaled_impact->time, impact->time, 1);
+                check_scaled(scaled_impact->normal, impact->normal, 1);
+                check_scaled(scaled_impact->point, impact->point, f);
+                check_scaled(scaled_impact->distance, impact->distance, f);
+            }
+        }
+    }
+}
+
+// World::step()'s rotational sweep takes its touching distance from the penetration slop, a model
+// threshold scaled with the scene: turning sticks and a polygon against a wall, swept by their
+// times of impact, step bit for bit alike at every scale.
+TEST_CASE("a world with the rotational sweep steps bit for bit at every scale") {
+    std::vector<Body> scene;
+    auto add = [&](Body body, Motion motion, float spin) {
+        body.position += Vec2{16, 16};
+        body.motion = motion;
+        body.angular_velocity = spin;
+        scene.push_back(body);
+    };
+    add(box({0, 0}, {0.02f, 6}), Motion::fixed, 0);
+    add(box({-3, 1}, {1, 0.02f}, 0.3f, {40, 0}), Motion::dynamic, 30);
+    add(box({-3, -2}, {0.8f, 0.05f}, -0.2f, {25, 3}), Motion::controlled, -50);
+    add(polygon({-2.5f, 3.5f}, 5, 0.6f, 0.1f, {20, -1}), Motion::dynamic, 12);
+    add(circle({-4, -4}, 0.5f, {15, 0}), Motion::dynamic, 0);
+    auto make = [&](float f) {
+        World world(4 * f);
+        world.rotational_sweep = RotationalSweep::on;
+        world.contact_settings = scaled(contact_settings(), f);
+        for (const auto &body : scene)
+            world.add(scaled(body, f));
+        return world;
+    };
+    World base = make(1);
+    std::vector<World> worlds;
+    for (const float f : factors())
+        worlds.push_back(make(f));
+    for (int step = 0; step < 40; ++step) {
+        base.step(1.f / 30);
+        for (std::size_t k = 0; k < worlds.size(); ++k) {
+            worlds[k].step(1.f / 30);
+            CAPTURE(step);
+            CAPTURE(factors()[k]);
+            CHECK(worlds[k].candidate_pairs() == base.candidate_pairs());
+            for (std::size_t i = 0; i < base.bodies().size(); ++i) {
+                CAPTURE(i);
+                check_scaled(worlds[k].bodies()[i], base.bodies()[i], factors()[k]);
+            }
+        }
+    }
+    // The sticks stayed on their side of the wall.
+    CHECK(base.body(1).position.x < 16);
+    CHECK(base.body(2).position.x < 16);
 }
 
 // A spatial grid returns exactly the boxes that overlap a query, so its cell size changes how

@@ -422,10 +422,24 @@ struct BodyHandle {
     friend bool operator==(BodyHandle, BodyHandle) = default;
 };
 
+/// Whether World::step() sweeps boxes and polygons that turn.
+enum class RotationalSweep {
+    /// Translation sweeps only: a pair with a turning box or polygon is left to the discrete
+    /// correction passes and can tunnel. The default, and the behavior from before the setting,
+    /// bit for bit.
+    off,
+    /// A pair with a turning box or polygon is swept too, by time_of_impact() (geometry.h):
+    /// conservative advancement over both bodies' linear and angular velocities, which never
+    /// reports a contact late, so a thin box turning fast does not pass through a wall. Pairs
+    /// without a turning box or polygon keep their translation sweep, bit for bit as with `off`.
+    on,
+};
+
 /// Impulse simulation with a spatial broad phase. Acceleration persists until changed by the
 /// caller. step() accepts (0, 0.1] seconds; use a fixed timestep. Continuous sweeps cover
 /// circles and nonrotating convex pairs, including moving/moving contacts.
-/// Pairs containing rotating boxes/polygons remain discrete. Each substep has
+/// Pairs containing rotating boxes/polygons remain discrete unless `rotational_sweep` is
+/// RotationalSweep::on. Each substep has
 /// 8 * max(1, moving body count) swept event iterations; exhausting the budget
 /// discards remaining travel for all bodies, retaining velocities. Inspect
 /// sweep_budget_exhausted() to detect this conservative fallback.
@@ -534,6 +548,12 @@ class World {
     /// Tolerances and thresholds of contacts in world units; step() throws std::invalid_argument, before
     /// any change, for settings that validate() rejects.
     ContactSettings contact_settings{};
+    /// Whether step() sweeps turning boxes and polygons (RotationalSweep); `off` by default. With
+    /// `on`, a pair with a turning box or polygon is swept by time_of_impact() with a touching
+    /// distance of a quarter of `contact_settings.penetration_slop` (at least the rounding of
+    /// the pair's coordinates), and its swept bounds cover the circle of bounding_radius() along
+    /// its travel. step() throws std::invalid_argument, before any change, for an unknown value.
+    RotationalSweep rotational_sweep{RotationalSweep::off};
     /// Number of narrow-phase pair checks (swept and discrete) during the last step(); a
     /// cost diagnostic, not a count of distinct pairs.
     std::size_t candidate_pairs() const { return candidate_pairs_; }
