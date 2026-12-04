@@ -6,8 +6,9 @@
 // and at a half, a quarter and an eighth of it, whose differences between successive halvings
 // shrink by about half each time (an observed order of about 1), with its error at a step as
 // long as the time constant within a stated bound. And steer()'s bounded escape: no turn back
-// between updates at any step, no steering into a corner, and the same path at 200 and 1600
-// steps per second.
+// between updates at any step, no steering into a corner, out of the clearance between two
+// neighbors instead of standing, no dance of two movers that both steer, and the same path and
+// the same time to pass at 200 and 1600 steps per second.
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/steering.h>
@@ -651,6 +652,318 @@ TEST_CASE("the bounded escape does not steer into a corner between two neighbors
                 CHECK(escape.cut > 0);
             }
         }
+}
+
+namespace {
+/// A mover of i4sim's size, 113 by 113 mm, at `position`.
+Body i4sim_mover(Vec2 position, Motion motion = Motion::controlled) {
+    Body body = mover_at(position, motion);
+    body.half_extents = {56.5f, 56.5f};
+    return body;
+}
+
+/// The gap, in mm, between two i4sim movers at `a` and `b`, along the axis on which they are apart.
+float i4sim_gap(Vec2 a, Vec2 b) {
+    return std::max(std::abs(a.x - b.x), std::abs(a.y - b.y)) - 113;
+}
+
+/// i4sim's mover flat against a wall within the clearance of a standing neighbor (Kinetra-Lab#244,
+/// 4320x2400, seed 1, 1600 steps per second, Improved, t = 225.7 s): the mover at (905.450, 56.502)
+/// on a wall along y = 0; a neighbor of a moving kind standing 1.969 mm to its left, its goal
+/// beyond; a parked one 0.05 mm to its right. What the mover did over one second at `rate`.
+struct Clearance {
+    /// When it had first moved 1 mm, in seconds; negative if it never did.
+    float freed = -1;
+    /// The highest it rose, in mm, and where it ended.
+    float highest = 0;
+    Vec2 end;
+    /// The smallest gaps to the standing and the parked neighbor, in mm.
+    float standing = std::numeric_limits<float>::max(), parked = std::numeric_limits<float>::max();
+    /// Updates whose move i4sim's SAFETY STOP cut: clear_box_move() with its gap of 0.05 mm and
+    /// flush of 0.001 mm.
+    int cut = 0;
+};
+
+Clearance leave_clearance(float rate, bool parked_first) {
+    const Steering settings = mover_steering(rate, SteerAvoidance::bounded_escape);
+    Body agent = i4sim_mover({905.450f, 56.502f});
+    const Body standing = i4sim_mover({790.481f, 56.501f}, Motion::dynamic),
+               parked = i4sim_mover({905.450f + 113.05f, 56.5f}, Motion::fixed);
+    const std::array<Body, 2> neighbors =
+        parked_first ? std::array<Body, 2>{parked, standing} : std::array<Body, 2>{standing, parked};
+    // Its desired velocity, (-399.7, 16.2) mm/s.
+    const Vec2 start = agent.position, target = start + Vec2{-399.7f, 16.2f} * 2.5f;
+    Clearance result;
+    for (int i = 0; i < int(rate); ++i) {
+        agent.velocity = integrate_velocity(agent.velocity, steer(agent, target, neighbors, settings), 1,
+                                            settings.max_speed);
+        for (const Body &other : neighbors) {
+            const Vec2 move = clear_box_move(agent.position - other.position, agent.velocity, {113, 113},
+                                             0.05f, 0.001f, FlushExit::at_touch);
+            result.cut += move != agent.velocity;
+            agent.velocity = move;
+        }
+        // The wall, which steer() does not see: i4sim's borders stop the move into it.
+        agent.velocity.y = std::max(agent.velocity.y, 56.5f - agent.position.y);
+        agent.position += agent.velocity;
+        result.standing = std::min(result.standing, i4sim_gap(agent.position, standing.position));
+        result.parked = std::min(result.parked, i4sim_gap(agent.position, parked.position));
+        result.highest = std::max(result.highest, agent.position.y);
+        if (result.freed < 0 && distance(agent.position, start) > 1)
+            result.freed = float(i + 1) / rate;
+    }
+    result.end = agent.position;
+    return result;
+}
+
+/// Two movers of i4sim's size within each other's clearance, both standing and both steering, A
+/// from the origin to `a_target`, B from `b_start` to `b_target`, so that they pass each other.
+struct Crossing {
+    const char *name;
+    Vec2 b_start, a_target, b_target;
+};
+
+/// The crossings: i4sim's movers that stood ~2 mm apart, at t = 139.4 s in the same run, and danced
+/// with period two, and two more ways for two movers to stand.
+constexpr std::array<Crossing, 3> crossings{{
+    {"head-on, 2 mm apart", {115, 20}, {400, 0}, {-285, 20}},
+    {"diagonally, 1 mm apart", {100, 114}, {400, 114}, {-300, 0}},
+    {"side by side, 0.5 mm apart", {113.5f, 60}, {400, 0}, {-300, 60}},
+}};
+
+/// What a crossing did over three seconds at `rate` steps per second.
+struct Crossed {
+    /// Updates in which the acceleration of either mover turned against its one of the update
+    /// before, both beyond a quarter of the cap: the turn back of a dance of period two.
+    int reversals = 0;
+    /// When A first passed B along x, in seconds; negative if it never did.
+    float passed = -1;
+    /// The smallest gap between them, in mm, and whether both ended at their targets.
+    float closest = std::numeric_limits<float>::max();
+    bool arrived = false;
+};
+
+Crossed cross(const Crossing &crossing, float rate, SteerAvoidance avoidance) {
+    const Steering settings = mover_steering(rate, avoidance);
+    Body a = i4sim_mover({0, 0}), b = i4sim_mover(crossing.b_start);
+    const float quarter = settings.max_acceleration / 4;
+    const auto turned = [&](Vec2 now, Vec2 before) {
+        return length(now) > quarter && length(before) > quarter && dot(now, before) < -quarter * quarter;
+    };
+    Crossed result;
+    Vec2 last_a, last_b;
+    for (int i = 0; i < int(3 * rate); ++i) {
+        const Vec2 to_a = steer(a, crossing.a_target, std::span{&b, 1}, settings),
+                   to_b = steer(b, crossing.b_target, std::span{&a, 1}, settings);
+        result.reversals += turned(to_a, last_a) || turned(to_b, last_b);
+        last_a = to_a;
+        last_b = to_b;
+        a.velocity = integrate_velocity(a.velocity, to_a, 1, settings.max_speed);
+        b.velocity = integrate_velocity(b.velocity, to_b, 1, settings.max_speed);
+        a.position += a.velocity;
+        b.position += b.velocity;
+        result.closest = std::min(result.closest, i4sim_gap(a.position, b.position));
+        if (result.passed < 0 && a.position.x > b.position.x)
+            result.passed = float(i + 1) / rate;
+    }
+    result.arrived =
+        distance(a.position, crossing.a_target) < 1 && distance(b.position, crossing.b_target) < 1;
+    return result;
+}
+} // namespace
+
+// The bounded escape cut seek and the escape to the share before the edge of the look ahead, an
+// edge already behind a mover within the clearance: zero, and the mover stood for seconds. It now
+// slides along the faces it is within and passes along the side of its goal, away from the wall
+// that steer() does not see.
+TEST_CASE("the bounded escape leaves the clearance between two neighbors instead of standing") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f})
+        for (const bool parked_first : {false, true}) {
+            CAPTURE(rate);
+            CAPTURE(parked_first);
+            const Clearance clearance = leave_clearance(rate, parked_first);
+            CHECK(clearance.freed > 0);
+            CHECK(clearance.freed <= 0.02f);
+            // Never closer to either neighbor, and no move cut by SAFETY STOP.
+            CHECK(clearance.standing >= 1.969f - 0.001f);
+            CHECK(clearance.parked >= 0.05f - 0.001f);
+            CHECK(clearance.cut == 0);
+            // Up along the standing neighbor, over it and past it toward the goal.
+            CHECK(clearance.highest >= 56.501f + 113 + 2);
+            CHECK(clearance.end.x < 790.481f);
+        }
+}
+
+namespace {
+/// steer() as i4sim's Improved profile calls it at `rate` steps per second (mover_steering.cpp):
+/// mover_steering() with i4sim's slowing radius, 0.45 times a mover's diagonal for its last
+/// waypoint and 3 mm before.
+Steering i4sim_steering(float rate, float slow_radius) {
+    Steering settings = mover_steering(rate, SteerAvoidance::bounded_escape);
+    settings.slow_radius = slow_radius;
+    return settings;
+}
+
+/// The gap, in mm, between two boxes, along the axis on which they are apart.
+float box_gap(const Body &a, const Body &b) {
+    const Vec2 apart = a.position - b.position;
+    return std::max(std::abs(apart.x) - a.half_extents.x - b.half_extents.x,
+                    std::abs(apart.y) - a.half_extents.y - b.half_extents.y);
+}
+} // namespace
+
+// Case 1 as i4sim dumped it (4320x2400, seed 1, Improved, tick 361,120 at 1600 steps per second,
+// mover 2), its velocities converted to `rate`: the mover's goal, its last waypoint, lies where a
+// neighbor of a moving kind stands, 1.969 mm to its left, so a parked one 0.05 mm to its right and
+// the wall below leave it the way up. Before this it stood for 7.6 s, in that neighbor's way. It
+// now leaves the clearance up along the neighbor and waits over it, closer to neither on the way
+// and uncut by SAFETY STOP.
+TEST_CASE("i4sim's mover within the clearance of the neighbor on its goal leaves it") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const float per_step = 1600 / rate;
+        const Steering settings = i4sim_steering(rate, length(Vec2{113, 113}) * 0.45f);
+        Body agent = i4sim_mover({905.450012f, 56.5020065f});
+        agent.velocity = Vec2{0, -0.000133752823f} * per_step;
+        Body on_goal = i4sim_mover({790.480896f, 56.5009995f}, Motion::dynamic);
+        on_goal.velocity = Vec2{1.61060816e-05f, 0} * per_step;
+        const std::array<Body, 3> neighbors{i4sim_mover({664.5f, 61.5f}, Motion::fixed), on_goal,
+                                            i4sim_mover({1018.5f, 61.5f}, Motion::fixed)};
+        const Vec2 start = agent.position;
+        std::array<float, 3> closest;
+        for (std::size_t i = 0; i < 3; ++i)
+            closest[i] = box_gap(agent, neighbors[i]);
+        float freed = -1, highest = 0;
+        int cut = 0;
+        for (int i = 0; i < int(rate / 2); ++i) {
+            agent.velocity = integrate_velocity(
+                agent.velocity, steer(agent, {782.5f, 61.5f}, neighbors, settings), 1, settings.max_speed);
+            for (const Body &other : neighbors) {
+                const Vec2 move = clear_box_move(agent.position - other.position, agent.velocity, {113, 113},
+                                                 0.05f, 0.001f, FlushExit::at_touch);
+                cut += move != agent.velocity;
+                agent.velocity = move;
+            }
+            agent.velocity.y = std::max(agent.velocity.y, 56.5f - agent.position.y);
+            agent.position += agent.velocity;
+            // Never closer to the two within whose clearance it starts.
+            for (std::size_t n = 1; n < 3; ++n)
+                CHECK(box_gap(agent, neighbors[n]) >= closest[n] - 0.001f);
+            highest = std::max(highest, agent.position.y);
+            if (freed < 0 && distance(agent.position, start) > 1)
+                freed = float(i + 1) / rate;
+        }
+        CHECK(freed > 0);
+        CHECK(freed <= 0.02f);
+        CHECK(cut == 0);
+        CHECK(highest >= 56.5f + 113 + 2);
+    }
+}
+
+// Case 2 as i4sim dumped it (seed 1, tick 27,880 at 200 steps per second, t = 139.4 s): movers 4
+// and 8, 1.77 mm apart, each with its goal within the other's clearance, mover 4 under a wall,
+// mover 8 with a third mover in reach; their velocities from the dance, converted to `rate`.
+// Before this their accelerations changed sign 178 to 1,341 times in the next second; now, after
+// the first correction of the velocities the dance left them, never, and they pass each other.
+TEST_CASE("i4sim's two dancing movers stop turning back between updates and pass") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const float per_step = 200 / rate;
+        const Steering settings_a = i4sim_steering(rate, length(Vec2{113, 113}) * 0.45f),
+                       settings_b = i4sim_steering(rate, 3);
+        Body a = i4sim_mover({3128.42603f, 903.376709f}), b = i4sim_mover({3244.19849f, 834.751953f}),
+             c = i4sim_mover({3731.99878f, 1017.84369f});
+        b.half_extents = {57.5f, 77.5f};
+        c.half_extents = {63.5f, 63.5f};
+        a.velocity = Vec2{0.150684685f, -0.0615512952f} * per_step;
+        b.velocity = Vec2{-0.228897095f, 0.286074936f} * per_step;
+        c.velocity = Vec2{-0.37908715f, 1.9637444f} * per_step;
+        const float quarter = settings_a.max_acceleration / 4;
+        const auto turned = [&](Vec2 now, Vec2 before) {
+            return length(now) > quarter && length(before) > quarter && dot(now, before) < -quarter * quarter;
+        };
+        Vec2 last_a, last_b;
+        int reversals = 0;
+        for (int i = 0; i < int(rate); ++i) {
+            const std::array<Body, 2> around_b{a, c};
+            const Vec2 to_a = steer(a, {3200.5f, 879.5f}, std::span{&b, 1}, settings_a),
+                       to_b = steer(b, {3240, 840}, around_b, settings_b);
+            if (i >= int(rate / 50))
+                reversals += turned(to_a, last_a) || turned(to_b, last_b);
+            last_a = to_a;
+            last_b = to_b;
+            a.velocity = integrate_velocity(a.velocity, to_a, 1, settings_a.max_speed);
+            // The wall over mover 4, which steer() does not see.
+            a.velocity.y = std::min(a.velocity.y, 960 - 56.5f - a.position.y);
+            b.velocity = integrate_velocity(b.velocity, to_b, 1, settings_b.max_speed);
+            a.position += a.velocity;
+            b.position += b.velocity;
+            CHECK(box_gap(a, b) > 1.7f);
+        }
+        CHECK(reversals == 0);
+        // Mover 4 started above mover 8 and ends below it.
+        CHECK(a.position.y < b.position.y);
+    }
+}
+
+// Neighbors within the clearance on every side close every way out: the agent stands, as it must,
+// and closes in on none of them.
+TEST_CASE("the bounded escape stands where neighbors within the clearance close every way out") {
+    for (const float rate : {200.f, 1600.f}) {
+        CAPTURE(rate);
+        const Steering settings = mover_steering(rate, SteerAvoidance::bounded_escape);
+        Body agent = i4sim_mover({0, 0});
+        const std::array<Body, 4> neighbors{
+            i4sim_mover({-114.5f, 0}, Motion::fixed), i4sim_mover({113.5f, 0}, Motion::dynamic),
+            i4sim_mover({0, 114}, Motion::fixed), i4sim_mover({0, -113.2f}, Motion::fixed)};
+        for (int i = 0; i < int(rate / 2); ++i) {
+            const Vec2 acceleration = steer(agent, {-500, 30}, neighbors, settings);
+            CHECK(acceleration == Vec2{});
+            agent.velocity = integrate_velocity(agent.velocity, acceleration, 1, settings.max_speed);
+            agent.position += agent.velocity;
+        }
+        CHECK(agent.position == Vec2{});
+    }
+}
+
+// Each of two movers corrected as if the other kept its velocity: both turned away, saw the way
+// clear the next update and turned back, the acceleration changing sign every update at a·dt
+// (i4sim, seed 1, t = 139.4 s, movers 4 and 8). Against a body that may move each now takes half.
+// The bounded escape before this turned back 121 to 1,255 times in these crossings, more the finer
+// the step, and passed in 0.33 to 0.69 s; the escape still turns back.
+TEST_CASE("two movers within each other's clearance pass without turning back between updates") {
+    for (const auto &crossing : crossings)
+        for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+            CAPTURE(crossing.name);
+            CAPTURE(rate);
+            const Crossed bounded = cross(crossing, rate, SteerAvoidance::bounded_escape);
+            CHECK(bounded.reversals == 0);
+            CHECK(bounded.passed > 0);
+            CHECK(bounded.arrived);
+            CHECK(bounded.closest >= i4sim_gap({0, 0}, crossing.b_start) - 0.001f);
+            CHECK(cross(crossing, rate, SteerAvoidance::escape).reversals > 50);
+        }
+}
+
+// In i4sim the bounded escape waited more the finer the step: 303 goal-hours at 1600 steps per
+// second against 5.5 for the escape. The crossings pass, and the mover between two neighbors comes
+// free, in the same time at every step: within two updates at 200 steps per second (measured: 6 ms
+// apart at most to pass, 1.3 ms to come free).
+TEST_CASE("the bounded escape takes no longer to pass or to leave the clearance at a finer step") {
+    for (const auto &crossing : crossings) {
+        CAPTURE(crossing.name);
+        const float at_200 = cross(crossing, 200, SteerAvoidance::bounded_escape).passed;
+        INFO("passed at 200: " << at_200);
+        for (const float rate : {400.f, 800.f, 1600.f}) {
+            CAPTURE(rate);
+            CHECK(std::abs(cross(crossing, rate, SteerAvoidance::bounded_escape).passed - at_200) <= 0.01f);
+        }
+    }
+    const float freed_at_200 = leave_clearance(200, false).freed;
+    for (const float rate : {400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        CHECK(std::abs(leave_clearance(rate, false).freed - freed_at_200) <= 0.005f);
+    }
 }
 
 TEST_CASE("the bounded escape takes the same path at 200 and at 1600 steps per second") {

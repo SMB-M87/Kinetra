@@ -1445,26 +1445,29 @@ TEST_CASE("a bounded escape cuts the escape where the update just clears the loo
     const auto whole = steer_forces(agent, {10, 0}, obstacles, escape);
     const auto cut = steer_forces(agent, {10, 0}, obstacles, bounded);
     REQUIRE(cut.encounter);
-    // A share of the escape, along it.
-    const float share = length(cut.avoidance) / length(whole.avoidance);
+    CHECK(cut.acceleration == cut.avoidance);
+    // The part away from the face the look ahead meets is cut to a share; the part along it,
+    // along the edge of the look ahead there, is kept.
+    const float share = cut.avoidance.x / whole.avoidance.x;
     CHECK(share > 0.05f);
     CHECK(share < 0.95f);
-    CHECK(std::abs(cross(cut.avoidance, whole.avoidance)) <=
-          0.00001f * dot(whole.avoidance, whole.avoidance));
-    CHECK(cut.acceleration == cut.avoidance);
-    // After the update the look ahead misses the box, which it meets a hair short of that.
+    CHECK(cut.avoidance.y == doctest::Approx(whole.avoidance.y));
+    // After the update the look ahead misses the box. The share alone takes the velocity just out
+    // of the look ahead: a hair less of it meets the box.
     Body next = agent;
     next.velocity = after_update(agent, cut.acceleration, bounded);
     CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
-    next.velocity = after_update(agent, cut.acceleration * 0.999f, bounded);
+    next.velocity = after_update(agent, whole.avoidance * share, bounded);
+    CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
+    next.velocity = after_update(agent, whole.avoidance * (share * 0.999f), bounded);
     CHECK(steer_forces(next, {10, 0}, obstacles, escape).encounter);
     // The whole escape carries the velocity past the edge: the look ahead misses by far.
     next.velocity = after_update(agent, whole.acceleration * 0.5f, bounded);
     CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
 }
 
-// The agent moves up past a fixed box to its right and seeks a target beyond it: seek alone would
-// turn its velocity into the box's look ahead in one update.
+// The agent moves up past a fixed box to its right and seeks a target to the lower right that the
+// box does not block: seek alone would turn its velocity into the box's look ahead in one update.
 TEST_CASE("a bounded escape cuts seek where the update would turn into an obstacle's look ahead") {
     Body agent = circle({0, 0});
     agent.velocity = {0, 2};
@@ -1474,21 +1477,75 @@ TEST_CASE("a bounded escape cuts seek where the update would turn into an obstac
     Steering escape, bounded;
     escape.step = bounded.step = 0.25f;
     bounded.avoidance = SteerAvoidance::bounded_escape;
-    const auto whole = steer_forces(agent, {10, 0.5f}, obstacles, escape);
-    const auto cut = steer_forces(agent, {10, 0.5f}, obstacles, bounded);
+    const Vec2 target{10, -6};
+    const auto whole = steer_forces(agent, target, obstacles, escape);
+    const auto cut = steer_forces(agent, target, obstacles, bounded);
     REQUIRE_FALSE(whole.encounter);
     REQUIRE_FALSE(cut.encounter);
     CHECK(whole.acceleration == whole.seek);
-    const float share = length(cut.acceleration) / length(whole.acceleration);
+    // Seek toward the box is cut at the edge of its look ahead; along the edge, down past the
+    // box, it is kept.
+    const float share = cut.acceleration.x / whole.acceleration.x;
     CHECK(share > 0.05f);
     CHECK(share < 0.95f);
+    CHECK(cut.acceleration.y == doctest::Approx(whole.acceleration.y));
     Body next = agent;
     next.velocity = after_update(agent, whole.acceleration, bounded);
-    CHECK(steer_forces(next, {10, 0.5f}, obstacles, escape).encounter);
+    CHECK(steer_forces(next, target, obstacles, escape).encounter);
     next.velocity = after_update(agent, cut.acceleration, bounded);
-    CHECK_FALSE(steer_forces(next, {10, 0.5f}, obstacles, escape).encounter);
+    CHECK_FALSE(steer_forces(next, target, obstacles, escape).encounter);
+    next.velocity = after_update(agent, {cut.acceleration.x * 1.001f, cut.acceleration.y}, bounded);
+    CHECK(steer_forces(next, target, obstacles, escape).encounter);
     // Without an obstacle in reach seek is whole.
-    CHECK(steer(agent, {10, 0.5f}, {}, bounded) == whole.seek);
+    CHECK(steer(agent, target, {}, bounded) == whole.seek);
+}
+
+// The agent moves up past a fixed box to its right whose far side holds the target: its own look
+// ahead is clear, the way to the goal is not.
+TEST_CASE("a bounded escape goes around an obstacle that blocks the goal along the side it moves") {
+    Body agent = circle({0, 0});
+    Body obstacle = box({3, 0.5f}, {0.5f, 0.5f});
+    obstacle.motion = Motion::fixed;
+    const std::array<Body, 1> obstacles{obstacle};
+    Steering bounded;
+    bounded.step = 0.25f;
+    bounded.avoidance = SteerAvoidance::bounded_escape;
+    const Vec2 target{10, 0.5f};
+    // Far from the end of the face it speeds up along it, at the cap, where seek alone would
+    // stop at the edge of the look ahead.
+    agent.velocity = {0, 1};
+    const auto passing = steer_forces(agent, target, obstacles, bounded);
+    REQUIRE(passing.encounter);
+    CHECK(passing.acceleration.x == doctest::Approx(0));
+    CHECK(passing.acceleration.y == doctest::Approx(bounded.max_acceleration));
+    // Within one look ahead of the end of the face it holds its speed along it.
+    agent.velocity = {0, 2};
+    const auto holding = steer_forces(agent, target, obstacles, bounded);
+    REQUIRE(holding.encounter);
+    CHECK(holding.acceleration == Vec2{});
+    // The escape answers the look ahead along the agent's velocity alone.
+    Steering escape = bounded;
+    escape.avoidance = SteerAvoidance::escape;
+    CHECK_FALSE(steer_forces(agent, target, obstacles, escape).encounter);
+}
+
+// The target lies within the widened bounds of a fixed box ahead, which the agent heads into:
+// there is no way around to it.
+TEST_CASE("a bounded escape stops at the edge of an obstacle whose widened bounds hold the goal") {
+    Body agent = circle({0, 0});
+    agent.velocity = {3, 0.25f};
+    Body obstacle = box({4, 0}, {0.5f, 0.5f});
+    obstacle.motion = Motion::fixed;
+    const std::array<Body, 1> obstacles{obstacle};
+    Steering bounded;
+    bounded.step = 0.25f;
+    bounded.avoidance = SteerAvoidance::bounded_escape;
+    const Vec2 target{3.2f, 0.25f};
+    const auto forces = steer_forces(agent, target, obstacles, bounded);
+    REQUIRE(forces.encounter);
+    // It only brakes toward the box: no part across it, which would carry it along the face.
+    CHECK(forces.acceleration.x < 0);
+    CHECK(forces.acceleration.y == doctest::Approx(0));
 }
 
 TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mirrored") {
