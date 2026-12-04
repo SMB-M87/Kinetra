@@ -1712,6 +1712,152 @@ TEST_CASE("the bounded escape goes around a parked neighbor for a waypoint withi
     }
 }
 
+namespace {
+/// What i4sim's mover 8 did over eight seconds at `rate` steps per second, from its stand 32 mm west
+/// of mover 9, parked at (870, 473), with `neighbors` parked around it, all given to steer() in
+/// `order`: as waypoint_within_neighbor() with `final_target` false, it steers for `waypoint` until
+/// it passes within `reach`, then for `goal`. The stop cuts each move against every neighbor in their
+/// own order, whatever order steer() takes, so that only steer() sees the order.
+struct OrderedPass {
+    float passed = -1, arrived = -1;
+    float closest = std::numeric_limits<float>::max();
+    int cut = 0;
+    /// The agent's position after every update.
+    std::vector<Vec2> path;
+};
+
+OrderedPass waypoint_among(float rate, std::span<const Body> neighbors, std::span<const std::size_t> order,
+                           Vec2 waypoint, float reach, Vec2 goal) {
+    Steering on_the_way = lab_steering_at(rate);
+    on_the_way.slow_radius = 3;
+    on_the_way.final_target = false;
+    const Steering at_goal = lab_steering_at(rate);
+    Body agent = mover_at({682.901733f, 398.452271f});
+    agent.half_extents = {77.5f, 77.5f};
+    std::vector<Body> given;
+    for (const std::size_t i : order)
+        given.push_back(neighbors[i]);
+    OrderedPass result;
+    for (int i = 0; i < int(8 * rate); ++i) {
+        const bool passed = result.passed >= 0;
+        const Vec2 acceleration =
+            passed ? steer(agent, goal, given, at_goal) : steer(agent, waypoint, given, on_the_way);
+        agent.velocity = integrate_velocity(agent.velocity, acceleration, 1, on_the_way.max_speed);
+        for (const Body &neighbor : neighbors) {
+            const Vec2 move = clear_box_move(agent.position - neighbor.position, agent.velocity, {155, 155},
+                                             0.05f, 0.001f, FlushExit::at_touch);
+            result.cut += move != agent.velocity;
+            agent.velocity = move;
+        }
+        agent.position += agent.velocity;
+        result.path.push_back(agent.position);
+        for (const Body &neighbor : neighbors)
+            result.closest = std::min(result.closest, box_gap(agent, neighbor));
+        const float time = float(i + 1) / rate;
+        if (!passed && distance(agent.position, waypoint) < reach)
+            result.passed = time;
+        if (result.arrived < 0 && distance(agent.position, goal) < 1)
+            result.arrived = time;
+    }
+    return result;
+}
+
+/// Whether two runs of waypoint_among() took the same path, bit for bit, and passed and arrived at
+/// the same update.
+bool same_pass(const OrderedPass &x, const OrderedPass &y) {
+    return x.passed == y.passed && x.arrived == y.arrived && x.cut == y.cut &&
+           std::equal(x.path.begin(), x.path.end(), y.path.begin(), y.path.end(),
+                      [](Vec2 p, Vec2 q) { return same(p.x, q.x) && same(p.y, q.y); });
+}
+
+/// A mover of i4sim's size, 155 by 155 mm, parked at `position`.
+Body parked_at(Vec2 position) {
+    Body body = mover_at(position, Motion::fixed);
+    body.half_extents = {77.5f, 77.5f};
+    return body;
+}
+
+/// Every order of `count` neighbors: the indices of each permutation.
+std::vector<std::vector<std::size_t>> orders_of(std::size_t count) {
+    std::vector<std::size_t> order(count);
+    for (std::size_t i = 0; i < count; ++i)
+        order[i] = i;
+    std::vector<std::vector<std::size_t>> orders;
+    do
+        orders.push_back(order);
+    while (std::next_permutation(order.begin(), order.end()));
+    return orders;
+}
+} // namespace
+
+// i4sim's metamorphic test "movers in reverse order keep every pressure scenario" (Kinetra-Lab,
+// pressure-lane-intrusion, 200 steps per second) failed once steer() moved a waypoint out of the
+// widened bounds that hold it: as the order of the movers reversed, the same three arrived after
+// 5.800 and 6.890 s, their paths up to 439 mm apart. Mover 8's waypoint within the bounds of 9, as in
+// the scene above, now with two more parked neighbors, one of which holds the waypoint too: whatever
+// order steer() takes them in, the mover takes the same path, bit for bit, at every rate; it passes
+// the waypoint, reaches its goal and never enters the clearance of any of them.
+TEST_CASE("the bounded escape passes a waypoint the same way for every order of the neighbors") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        // The scene above, with a neighbor away from the waypoint, east of the way to the goal.
+        const std::array<Body, 2> beside{parked_at({870, 473}), parked_at({1100, 250})};
+        // Two neighbors whose bounds both hold the waypoint, 127 mm apart, too close for the mover
+        // to pass between: their faces toward it lie within the other's bounds, and the mover heads
+        // past the west face of 9, 127 mm from the waypoint, clear of both.
+        const std::array<Body, 3> holding{parked_at({870, 473}), parked_at({880, 755}),
+                                          parked_at({1100, 250})};
+        const auto check_scene = [&](std::span<const Body> neighbors, float reach, Vec2 goal) {
+            std::vector<OrderedPass> runs;
+            for (const std::vector<std::size_t> &order : orders_of(neighbors.size()))
+                runs.push_back(waypoint_among(rate, neighbors, order, {840, 600}, reach, goal));
+            const OrderedPass &first = runs.front();
+            CHECK(first.passed > 0);
+            CHECK(first.arrived > first.passed);
+            CHECK(first.closest >= 2 - 0.001f);
+            CHECK(first.cut == 0);
+            for (const OrderedPass &run : runs)
+                CHECK(same_pass(run, first));
+        };
+        check_scene(beside, 40, {1250, 700});
+        check_scene(holding, 135, {400, 800});
+    }
+}
+
+// i4sim's pressure-lane-intrusion at 200 steps per second, just before tick 267, where the runs with
+// the movers in either order part (Kinetra c03604d): mover 0 heads east for a passing target that
+// lies within the widened bounds of both movers 1 and 2. Moved out of one after the other, in their
+// order, the target ended past the top face of 2 with neighbors [1, 2], desired (1.95903623,
+// 0.402711987), and past the west face of 1 with [2, 1], desired (1.95868111, 0.404436141); the
+// target, given by i4sim's predictive passing, is rebuilt from those two directions, (1329, 650).
+// Both orders now steer alike, bit for bit, for a waypoint and for the trip's end.
+TEST_CASE("the bounded escape steers i4sim's mover 0 alike for either order of its neighbors") {
+    const auto mover = [](Vec2 position, Vec2 velocity) {
+        Body body = mover_at(position);
+        body.half_extents = {56.5f, 56.5f};
+        body.velocity = velocity;
+        return body;
+    };
+    const Body agent = mover({956.852966f, 645.626648f}, {1.96042573f, 0.39586851f});
+    const Body one = mover({1442.35632f, 764.6073f}, {-2, 0.000260211615f}),
+               two = mover({1323.69727f, 607.117554f}, {0.183466315f, 0.840736568f});
+    const Vec2 target{1329, 650};
+    const std::array<Body, 2> forward{one, two}, reverse{two, one};
+    const std::array<Vec2, 2> forward_goals{Vec2{1500, 700}, Vec2{1330, 636}},
+        reverse_goals{forward_goals[1], forward_goals[0]};
+    for (const bool final_target : {false, true}) {
+        CAPTURE(final_target);
+        Steering settings = lab_steering_at(200);
+        settings.final_target = final_target;
+        const SteerForces x = steer_forces(agent, target, forward, settings, {}, forward_goals);
+        const SteerForces y = steer_forces(agent, target, reverse, settings, {}, reverse_goals);
+        CHECK(same(x.desired.x, y.desired.x));
+        CHECK(same(x.desired.y, y.desired.y));
+        CHECK(same(x.acceleration.x, y.acceleration.x));
+        CHECK(same(x.acceleration.y, y.acceleration.y));
+    }
+}
+
 // Where stepping aside frees no way, the goals change nothing, bit for bit, and the agent waits at
 // the edge as before: an arm that closes both sides, a neighbor whose own goal lies within the
 // agent's widened bounds or short of it, one with no goal of its own, a fixed one, and a wall across

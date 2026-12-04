@@ -133,12 +133,14 @@ struct Steering {
     /// waypoint on the way to it. Read only with SteerAvoidance::bounded_escape. A trip's end
     /// within an obstacle's widened bounds is not passed: the agent stands at their edge or steps
     /// out of a neighbor's way (SteerAvoidance::bounded_escape). A waypoint there is passed by:
-    /// steer() moves it, across the face of those bounds it lies nearest, to just past their edge,
-    /// the nearest point the agent can reach, and steers for that point as for any target, around
-    /// the obstacle where it blocks the way. The caller's route then passes the waypoint from
-    /// there, as a route_target() that sees the next waypoint does, or one that passes a waypoint
-    /// within a reach at least as deep as the waypoint lies within the bounds. Obstacles are taken
-    /// in their order, once each.
+    /// steer() moves it across a face of the bounds that hold it to just past their edge, the
+    /// nearest point the agent can reach, and steers for that point as for any target, around
+    /// the obstacle where it blocks the way. Of the faces of every bounds that hold it, the point
+    /// clear of every obstacle's bounds with the shortest move is taken, on an equal move the
+    /// lexicographically smaller point, x before y; where none is clear, the shortest move. The
+    /// caller's route then passes the waypoint from there, as a route_target() that sees the next
+    /// waypoint does, or one that passes a waypoint within a reach at least as deep as the waypoint
+    /// lies within the bounds.
     bool final_target{true};
 };
 
@@ -153,7 +155,10 @@ struct Steering {
 /// Leave `agent` itself out of `obstacles`: it would be avoided like any other body.
 /// With SteerAvoidance::bounded_escape and Steering::final_target false, `target` is a waypoint on
 /// the way, and one within an obstacle's widened bounds is moved to just past their edge first;
-/// SteerForces::desired then aims for that point.
+/// SteerForces::desired then aims for that point. With SteerAvoidance::bounded_escape, steer()
+/// takes `obstacles`, with their `goals`, in one order fixed by their fields, position first, x
+/// before y, whatever order the caller passes: every order of the same obstacles gives the same
+/// result, bit for bit. SteerAvoidance::escape takes them in the order given.
 /// `walls` are segments of any direction that SteerAvoidance::bounded_escape reads only to tell
 /// which way past an obstacle is closed; SteerAvoidance::escape ignores them, and no wall is ever
 /// avoided, kept clear of or pushed away from. `goals` is empty, where no obstacle's goal is known,
@@ -189,7 +194,9 @@ struct SteerForces {
     /// `slow_radius` and zero within `stop_radius`; what the agent wants without obstacles.
     Vec2 desired{};
     /// The obstacle whose nearest hit within `lookahead` decides `avoidance`, the first in
-    /// `obstacles` on a tie; empty when no obstacle lies ahead. Its time is the hit time,
+    /// `obstacles` on a tie, in the fixed order steer() takes them in under
+    /// SteerAvoidance::bounded_escape; empty when no obstacle lies ahead. `neighbor` is the index in
+    /// `obstacles` as the caller passed them. Its time is the hit time,
     /// and its positions are the agent's along the velocity steer() looks ahead with, under
     /// SteerAvoidance::bounded_escape around an obstacle that blocks the goal the desired one,
     /// and the obstacle's along its own velocity, or where it stands when it is fixed, at that
