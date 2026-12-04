@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
+#include <type_traits>
+#include <vector>
 
 namespace kinetra {
 namespace {
@@ -92,6 +96,9 @@ const Body &body_of(const Body &body) {
 }
 const Body &body_of(const ValidBody &body) {
     return body.body();
+}
+const Body &body_of(const Body *body) {
+    return *body;
 }
 
 /// Halvings of a share in [0, 1] that SteerAvoidance::bounded_escape searches: 24 reach the
@@ -863,6 +870,158 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
                       relative);
 }
 
+/// Float steps by which past_face() moves a waypoint past the edge at most: the rotation into the
+/// obstacle's frame and back, and the sum with its position, can leave the point on the edge or a
+/// step inside, and the bounds count their edge as within.
+constexpr int edge_nudges = 8;
+
+/// Whether `point` lies within the widened bounds `extent` of `obstacle`, on their edge included.
+bool holds(const Body &obstacle, Vec2 extent, Vec2 point) {
+    return within(rotated(point - obstacle.position, -obstacle.angle), extent);
+}
+
+/// `point`, within the widened bounds `extent` of `obstacle`, moved across the face of outward
+/// normal `face`, in the obstacle's frame, to `stop_radius` past it, and then by at most
+/// `edge_nudges` float steps outward until the bounds no longer hold it.
+Vec2 past_face(const Body &obstacle, Vec2 extent, Vec2 point, Vec2 face, float stop_radius) {
+    constexpr float outward = std::numeric_limits<float>::infinity();
+    Vec2 local = rotated(point - obstacle.position, -obstacle.angle);
+    if (face.x != 0)
+        local.x = face.x * (extent.x + stop_radius);
+    else
+        local.y = face.y * (extent.y + stop_radius);
+    const Vec2 out = rotated(face, obstacle.angle);
+    Vec2 moved = obstacle.position + rotated(local, obstacle.angle);
+    for (int i = 0; i < edge_nudges && holds(obstacle, extent, moved); ++i)
+        moved = {out.x == 0 ? moved.x : std::nextafter(moved.x, out.x * outward),
+                 out.y == 0 ? moved.y : std::nextafter(moved.y, out.y * outward)};
+    return moved;
+}
+
+/// SteerAvoidance::bounded_escape for a target that is a waypoint on the way and not where the trip
+/// ends (Steering::final_target false): `target`, where the widened bounds of one or more of
+/// `obstacles` hold it, moved across one face of one of those bounds to `stop_radius` past their
+/// edge (past_face()): the nearest point the agent can reach and stop at, arriving within
+/// `stop_radius`, without entering them. A waypoint within a parked neighbor's bounds left the agent
+/// standing at the edge it met first, as before its goal, until the route was planned again (i4sim,
+/// Kinetra-Lab#244 step 11: mover 8 for 5 s, 34 mm from mover 9, its waypoint (840, 600) within the
+/// bounds of 9); now it goes around to that point, and the caller's route passes the waypoint from
+/// there. Of the four faces of every bounds that hold the target, the point clear of every
+/// obstacle's bounds is taken, the shortest move first, and on an equal move the lexicographically
+/// smaller point, x before y; where none is clear, the shortest move by the same order. It reads
+/// the set of bounds and not their order: moved out of one obstacle after another, in their order,
+/// the point depended on that order where two held it, and i4sim's movers passed a waypoint by
+/// paths up to 439 mm apart as their order reversed.
+template <class Obstacle>
+Vec2 clear_waypoint(const Body &agent, float agent_radius, Vec2 target, std::span<const Obstacle> obstacles,
+                    const Steering &s) {
+    constexpr std::array<Vec2, 4> faces{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+    const auto clear = [&](Vec2 point) {
+        for (const auto &entry : obstacles) {
+            const Body &obstacle = body_of(entry);
+            if (holds(obstacle, widened_extent(agent, agent_radius, obstacle, s), point))
+                return false;
+        }
+        return true;
+    };
+    bool found = false, best_clear = false;
+    float best_move = 0;
+    Vec2 best = target;
+    for (const auto &entry : obstacles) {
+        const Body &obstacle = body_of(entry);
+        const Vec2 extent = widened_extent(agent, agent_radius, obstacle, s);
+        if (!holds(obstacle, extent, target))
+            continue;
+        for (const Vec2 face : faces) {
+            const Vec2 point = past_face(obstacle, extent, target, face, s.stop_radius);
+            const bool free = clear(point);
+            const float move = distance(point, target);
+            const bool better =
+                !found ||
+                (free != best_clear
+                     ? free
+                     : move < best_move || (move == best_move &&
+                                            (point.x < best.x || (point.x == best.x && point.y < best.y))));
+            if (better) {
+                found = true;
+                best_clear = free;
+                best_move = move;
+                best = point;
+            }
+        }
+    }
+    return best;
+}
+
+/// Whether `x` comes before `y` in canonically_before(): by value, and -0 before +0, which compare
+/// equal but can steer apart.
+bool before(float x, float y) {
+    return x < y || (x == y && std::signbit(x) && !std::signbit(y));
+}
+
+/// The order in which steer() takes `obstacles` where their order would otherwise change its result:
+/// whether `x`, of goal `x_goal`, comes before `y`, of goal `y_goal`, by every field steer() reads of
+/// an obstacle, position first, x before y. Two obstacles equal in all of them steer alike in either
+/// order. The goal reads zero where none was given.
+bool canonically_before(const Body &x, Vec2 x_goal, const Body &y, Vec2 y_goal) {
+    const std::array<float, 10> u{x.position.x,     x.position.y,     x.velocity.x, x.velocity.y, x.angle,
+                                  x.half_extents.x, x.half_extents.y, x.radius,     x_goal.x,     x_goal.y},
+        v{y.position.x,     y.position.y,     y.velocity.x, y.velocity.y, y.angle,
+          y.half_extents.x, y.half_extents.y, y.radius,     y_goal.x,     y_goal.y};
+    for (std::size_t i = 0; i < u.size(); ++i)
+        if (before(u[i], v[i]) || before(v[i], u[i]))
+            return before(u[i], v[i]);
+    if (x.shape != y.shape)
+        return x.shape < y.shape;
+    if (x.motion != y.motion)
+        return x.motion < y.motion;
+    return std::lexicographical_compare(
+        x.vertices.begin(), x.vertices.end(), y.vertices.begin(), y.vertices.end(),
+        [](Vec2 p, Vec2 q) { return before(p.x, q.x) || (!before(q.x, p.x) && before(p.y, q.y)); });
+}
+
+template <bool Validate, bool Explain, class Obstacle>
+SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
+                            std::span<const Segment> walls, std::span<const Vec2> goals, const Steering &s,
+                            float step);
+
+/// steer_validated() under SteerAvoidance::bounded_escape, with `obstacles` and their `goals` taken
+/// in canonically_before() order, whatever order the caller passed; validates each obstacle when
+/// `Validate`. The escape and its cuts take obstacles one after another, in their order
+/// (slide_along_faces(), line_cut(), the first of equal look ahead hits), and two orders of the
+/// same scene steered apart, bit by bit and then by whole paths (i4sim, pressure-lane-intrusion,
+/// 200 steps per second: the same three movers arrived 1.1 s apart as their order reversed; a
+/// permutation test of crowded scenes found a quarter of them order-dependent, for the trip's end
+/// as for a waypoint). The encounter still names the caller's index.
+template <bool Validate, bool Explain, class Obstacle>
+SteerForces steer_in_fixed_order(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
+                                 std::span<const Segment> walls, std::span<const Vec2> goals,
+                                 const Steering &s, float step) {
+    if constexpr (Validate)
+        for (const auto &entry : obstacles)
+            validate(body_of(entry));
+    const auto goal_of = [&](std::size_t i) { return goals.empty() ? Vec2{} : goals[i]; };
+    std::vector<std::size_t> order(obstacles.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t i, std::size_t j) {
+        return canonically_before(body_of(obstacles[i]), goal_of(i), body_of(obstacles[j]), goal_of(j));
+    });
+    std::vector<const Body *> sorted;
+    std::vector<Vec2> sorted_goals;
+    sorted.reserve(order.size());
+    for (const std::size_t i : order) {
+        sorted.push_back(&body_of(obstacles[i]));
+        if (!goals.empty())
+            sorted_goals.push_back(goals[i]);
+    }
+    SteerForces forces = steer_validated<false, Explain, const Body *>(
+        a, target, std::span<const Body *const>{sorted}, walls, sorted_goals, s, step);
+    if constexpr (Explain)
+        if (forces.encounter)
+            forces.encounter->neighbor = order[forces.encounter->neighbor];
+    return forces;
+}
+
 /// steer_forces() after the agent's validation; validates each obstacle when `Validate`. With
 /// `Explain` false, as for steer(), which returns the acceleration alone, it leaves `desired`
 /// and `encounter` empty: they would cost every call of a headless run and change nothing.
@@ -895,9 +1054,19 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     for (const Vec2 goal : goals)
         if (!finite(goal))
             throw std::invalid_argument("Steering goals must be finite");
+    const bool waypoint = bounded && !s.final_target;
+    if constexpr (!std::is_pointer_v<Obstacle>)
+        if (bounded && obstacles.size() > 1)
+            return steer_in_fixed_order<Validate, Explain>(a, target, obstacles, walls, goals, s, step);
     // The time seek and avoidance divide their velocity gap by: `response_time` itself when
     // linear, bit for bit, so the default keeps every earlier result.
     const float response = relaxation_time(s.response_time, step, s.relaxation);
+    // A waypoint on the way is not stood before: the agent heads for the nearest point clear of
+    // every obstacle whose widened bounds hold it, and every rule below reads that point. The
+    // default `final_target` skips this, bit for bit.
+    const Vec2 waypoint_given = target;
+    if (waypoint)
+        target = clear_waypoint(a, bounding_radius(a), target, obstacles, s);
     const Vec2 offset = target - a.position;
     const float distance = length(offset);
     const float speed =
@@ -947,7 +1116,15 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
                 continue;
             float hit;
             Vec2 normal;
-            if (looks_into(a, obstacle, along, extent, s, relative, hit, normal) && hit < nearest) {
+            if (!looks_into(a, obstacle, along, extent, s, relative, hit, normal))
+                continue;
+            // An obstacle whose widened bounds hold the waypoint as given lies just behind the point
+            // it was moved to: a look ahead that meets it no sooner than the agent travels to that
+            // point does not block the way, else the agent would go around it, away from the point
+            // it heads for. Exactly the obstacles that hold the waypoint, whatever their order.
+            if (waypoint && hit * length(along) >= distance && holds(obstacle, extent, waypoint_given))
+                continue;
+            if (hit < nearest) {
                 nearest = hit;
                 if (Explain || bounded)
                     nearest_index = index;
