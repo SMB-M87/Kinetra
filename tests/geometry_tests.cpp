@@ -248,6 +248,44 @@ TEST_CASE("with exact predicates GJK decides a point against a polygon as orient
     CHECK(filtered_wrong > 0);
 }
 
+TEST_CASE("time of impact reports a pair that comes within the touching distance only near the end") {
+    // Two circles 1 apart close at 1 unit per second with a touching distance of 0.5: within it
+    // from t = 0.5, but half of it only at t = 0.75, past the end at 0.6.
+    Body a;
+    a.radius = 0.5f;
+    Body b = a;
+    b.position = {2, 0};
+    b.velocity = {-1, 0};
+    GeometrySettings settings;
+    settings.touching_distance = 0.5f;
+    const auto hit = time_of_impact(a, b, 0.6f, settings);
+    REQUIRE(hit.has_value());
+    CHECK(hit->time == doctest::Approx(0.5f));
+    CHECK(hit->distance <= 0.5f);
+    CHECK(!time_of_impact(a, b, 0.49f, settings).has_value()); // never within it before then
+
+    // Two boxes passing at an angle (found by the reservation tests): sampled, they come within
+    // 0.186 of each other, below the touching distance of 0.204, over 8.7 ms.
+    Body first = box_body({-1.66419f, -1.37942f}, {0.161203f, 0.133498f}, Motion::dynamic);
+    first.velocity = Vec2{2.515094f, 2.47874f} / 1.99886f;
+    Body second = box_body({-1.24119f, -0.724805f}, {0.19491f, 0.333431f}, Motion::dynamic);
+    second.velocity = Vec2{0.65821f, -1.760725f} / 1.03387f;
+    const float seconds = 0.0087f;
+    second.position -= second.velocity * seconds; // so that it ends at its position above
+    float least = std::numeric_limits<float>::max();
+    for (int i = 0; i <= 1000; ++i) {
+        const float t = seconds * float(i) / 1000;
+        Body x = first, y = second;
+        x.position += first.velocity * t;
+        y.position += second.velocity * t;
+        least = std::min(least, distance(x, y).distance);
+    }
+    settings.touching_distance = 0.204f;
+    REQUIRE(least < settings.touching_distance);
+    REQUIRE(least > settings.touching_distance / 2);
+    CHECK(time_of_impact(first, second, seconds, settings).has_value());
+}
+
 TEST_CASE("time of impact sweeps a turning box and never reports a contact late") {
     Body stick = box_body({-2, 0}, {1, 0.01f}, Motion::dynamic);
     stick.velocity = {10, 0};
