@@ -2096,3 +2096,91 @@ TEST_CASE("steer ends a velocity that would turn subnormal at zero") {
     body.velocity = {0.5f, 0};
     CHECK(steer(body, body.position, {}, settings).x < 0);
 }
+
+namespace {
+/// i4sim's movers 77 (B) and 5 (A) before tick 189,280 (Kinetra-Lab#244 step 11, 8640x4800, seed
+/// 25, Improved, 1600 steps per second, t = 118.3 s), as i4sim dumped them, with i4sim's settings
+/// for a waypoint (a slowing radius of 3 mm). B seeks its route's next waypoint, 15 mm east, with
+/// mover 11 parked 62 mm beyond it, the border 58 mm south of it and A north-west of it; A waits
+/// for its goal (7200, 480), within B's widened bounds. Movers 13 and 89, far north, keep their
+/// velocity. What they did over `seconds`, both steered from the same state, each given every
+/// neighbor's goal, i4sim's SAFETY STOP cutting each move of one into the other.
+struct BeyondWaypoint {
+    Vec2 first;
+    float b_passed = -1, a_arrived = -1;
+    float closest = std::numeric_limits<float>::max();
+};
+
+BeyondWaypoint parked_beyond_waypoint(float seconds) {
+    Steering s;
+    s.max_speed = 0.25f;
+    s.max_acceleration = 0.009375f;
+    s.response_time = 8;
+    s.relaxation = Relaxation::exact;
+    s.step = 1;
+    s.slow_radius = 3;
+    s.stop_radius = 0.01f;
+    s.lookahead = 256;
+    s.clearance = 2;
+    s.rectangular_clearance = true;
+    s.travel_speed = 0.025f;
+    s.tolerances = ToleranceMode::relative;
+    s.avoidance = SteerAvoidance::bounded_escape;
+    Steering on_the_way = s;
+    on_the_way.final_target = false;
+    Body b = mover_at({7321.73535f, 455.211639f}), a = mover_at({7199.83594f, 592.167664f});
+    Body eleven = mover_at({7520, 480}, Motion::fixed), thirteen = mover_at({6900.13281f, 1102.73035f}),
+         eighty_nine = mover_at({7237.52832f, 1120.27039f});
+    b.half_extents = eighty_nine.half_extents = {77.5f, 77.5f};
+    a.half_extents = eleven.half_extents = thirteen.half_extents = {56.5f, 56.5f};
+    b.velocity = {-0.0423884355f, 0.000123439124f};
+    a.velocity = {-5.60519386e-45f, 5.60519386e-45f};
+    thirteen.velocity = {-0.189753532f, 0.162768543f};
+    eighty_nine.velocity = {0.249999836f, -0.000239240719f};
+    const Vec2 waypoint{7336.83594f, 455.167664f}, a_goal{7200, 480}, thirteen_goal{6880, 1120},
+        eighty_nine_goal{7520, 1120};
+    constexpr std::array<Segment, 1> border{{{{320, 320}, {8320, 320}}}};
+    const Vec2 extent = a.half_extents + b.half_extents;
+    BeyondWaypoint result;
+    for (int i = 0; i < int(seconds * 1600); ++i) {
+        const std::array<Body, 4> around_b{a, eleven, thirteen, eighty_nine},
+            around_a{b, eleven, thirteen, eighty_nine};
+        const std::array<Vec2, 4> b_goals{a_goal, eleven.position, thirteen_goal, eighty_nine_goal},
+            a_goals{waypoint, eleven.position, thirteen_goal, eighty_nine_goal};
+        const Vec2 to_b = steer(b, waypoint, around_b, on_the_way, border, b_goals),
+                   to_a = steer(a, a_goal, around_a, s, border, a_goals);
+        if (i == 0)
+            result.first = to_b;
+        b.velocity = integrate_velocity(b.velocity, to_b, 1, s.max_speed);
+        b.velocity = clear_box_move(b.position, a.position, b.velocity, extent, 0.05f);
+        b.position += b.velocity;
+        a.velocity = integrate_velocity(a.velocity, to_a, 1, s.max_speed);
+        a.velocity = clear_box_move(a.position, b.position, a.velocity, extent, 0.05f);
+        a.position += a.velocity;
+        thirteen.position += thirteen.velocity;
+        eighty_nine.position += eighty_nine.velocity;
+        result.closest = std::min(result.closest, box_gap(a, b));
+        const float time = float(i + 1) / 1600;
+        if (result.b_passed < 0 && distance(b.position, waypoint) < 1)
+            result.b_passed = time;
+        if (result.a_arrived < 0 && distance(a.position, a_goal) < 1)
+            result.a_arrived = time;
+    }
+    return result;
+}
+} // namespace
+
+// i4sim's mover 77 stood for 500 s before its waypoint: the look ahead along its desired velocity met
+// mover 11, parked beyond the waypoint, which closed the way east, the border the south and mover 5
+// the north-west, so it backed off west, toward the goal of 5, which waited for it. A standing
+// obstacle met no sooner than the waypoint blocks no way to it: 77 reaches its waypoint, and 5 its
+// goal after.
+TEST_CASE("the bounded escape does not back off from a parked neighbor beyond the waypoint") {
+    const BeyondWaypoint run = parked_beyond_waypoint(4);
+    CHECK(run.first.x > 0);
+    CHECK(run.b_passed > 0);
+    CHECK(run.b_passed <= 1);
+    CHECK(run.a_arrived > run.b_passed);
+    CHECK(run.a_arrived <= 4);
+    CHECK(run.closest >= 2 - 0.001f);
+}
