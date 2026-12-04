@@ -1,0 +1,650 @@
+// Contract tests for the roadmap, the reservation table and SIPP: the roadmap of a footprint on
+// a grid; an edge's blocked departures against brute force over fine departures by time of
+// impact; prioritized fleets on random roadmaps with no two planned trajectories within the
+// clearance, checked by time of impact and by sampling at a fine step; SIPP's arrival against a
+// space-time search at a fine time step; constructed cases for waiting, a goal that cannot be
+// held, an unsafe start and invalid input.
+#include <kinetra/simulation/random.h>
+#include <kinetra/simulation/reservations.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <optional>
+#include <queue>
+#include <random>
+#include <set>
+#include <stdexcept>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+using namespace kinetra;
+
+namespace {
+constexpr double infinity = std::numeric_limits<double>::infinity();
+
+/// Uniform values in [low, high), the same on every platform (random.h).
+struct Range {
+    float low, high;
+    float operator()(std::mt19937 &random) const { return uniform_between(random, low, high); }
+};
+
+PlanningShape box_shape(Vec2 half, float margin = 0) {
+    const std::array<Vec2, 4> corners{Vec2{-half.x, -half.y}, Vec2{half.x, -half.y}, Vec2{half.x, half.y},
+                                      Vec2{-half.x, half.y}};
+    return {convex_hull(corners), margin};
+}
+
+Body moving_box(Vec2 half, Vec2 position, Vec2 velocity) {
+    Body body;
+    body.shape = Shape::box;
+    body.half_extents = half;
+    body.position = position;
+    body.velocity = velocity;
+    return body;
+}
+
+Vec2 velocity_of(const TrajectorySegment &s) {
+    if (s.from == s.to || !(s.end > s.start))
+        return {};
+    const float span = static_cast<float>(s.end - s.start);
+    return (s.to - s.from) / span;
+}
+
+/// A box that moves along trajectory segments.
+struct Mover {
+    Vec2 half;
+    float margin{};
+    std::vector<TrajectorySegment> segments;
+};
+
+/// A polygon around a box of `half` grown by `radius` at its corners, for time_of_impact(),
+/// which takes no rounded boxes: the box plus a regular 28-gon with edges along the axes whose
+/// corners lie on the circle of `radius` (`outer` false), so that it lies within the grown
+/// box, or whose edges touch that circle (`outer` true), so that it holds the grown box. The two
+/// differ by under 0.7 % of `radius`.
+Body grown_box(Vec2 half, float radius, bool outer, Vec2 position, Vec2 velocity) {
+    constexpr int sides = 28;
+    const double pi = std::acos(-1.0);
+    const double reach = outer ? radius / std::cos(pi / sides) : radius;
+    Body body;
+    body.shape = Shape::polygon;
+    body.position = position;
+    body.velocity = velocity;
+    for (int k = 0; k < sides; ++k) {
+        const double angle = (2 * k + 1) * pi / sides, c = std::cos(angle), s = std::sin(angle);
+        body.vertices.push_back({static_cast<float>(reach * c + (c > 0 ? half.x : -half.x)),
+                                 static_cast<float>(reach * s + (s > 0 ? half.y : -half.y))});
+    }
+    return body;
+}
+
+/// Whether boxes of `ha` on `a` and `hb` on `b` come within `gap` at a time both cover, by
+/// time_of_impact() of the first box grown by `gap` against the second over their common time
+/// (a distance at a single common instant): a check that shares none of the table's swept
+/// shapes. Grown by the inner polygon, a contact is a certain conflict; by the outer one, no
+/// contact is a certain clearance. The touching distance is tiny, so that time_of_impact()'s
+/// guarantee of keeping half of it holds them apart.
+bool within_by_impact(Vec2 ha, const TrajectorySegment &a, Vec2 hb, const TrajectorySegment &b, float gap,
+                      bool outer) {
+    const double low = std::max(a.start, b.start);
+    double high = std::min(a.end, b.end);
+    if (low > high)
+        return false;
+    if (!std::isfinite(high))
+        high = low;
+    const Body first = grown_box(ha, gap, outer, position_at(a, low), velocity_of(a));
+    const Body second = moving_box(hb, position_at(b, low), velocity_of(b));
+    GeometrySettings settings;
+    settings.touching_distance = 1e-6f;
+    if (high - low <= 0)
+        return distance(first, second).overlap;
+    return time_of_impact(first, second, static_cast<float>(high - low), settings).has_value();
+}
+
+/// Whether `segment` of a box `half` with `margin` comes within the clearance plus both margins
+/// of any segment of `movers` by within_by_impact(), with prefilters on time and swept bounds.
+bool blocked_by_impact(const std::vector<Mover> &movers, Vec2 half, float margin,
+                       const TrajectorySegment &segment, float clearance, bool outer) {
+    for (const Mover &mover : movers) {
+        const float gap = clearance + margin + mover.margin;
+        for (const TrajectorySegment &other : mover.segments) {
+            const double low = std::max(segment.start, other.start);
+            const double high = std::min(segment.end, other.end);
+            if (low > high)
+                continue;
+            // The centers' ranges over the common time, apart by more than the boxes and the gap.
+            const double end = std::isfinite(high) ? high : low;
+            const Vec2 a0 = position_at(segment, low), a1 = position_at(segment, end);
+            const Vec2 b0 = position_at(other, low), b1 = position_at(other, end);
+            const float dx = std::max(std::min(b0.x, b1.x) - std::max(a0.x, a1.x),
+                                      std::min(a0.x, a1.x) - std::max(b0.x, b1.x));
+            const float dy = std::max(std::min(b0.y, b1.y) - std::max(a0.y, a1.y),
+                                      std::min(a0.y, a1.y) - std::max(b0.y, b1.y));
+            if (dx > half.x + mover.half.x + gap || dy > half.y + mover.half.y + gap)
+                continue;
+            if (within_by_impact(half, segment, mover.half, other, gap, outer))
+                return true;
+        }
+    }
+    return false;
+}
+
+bool inside(const std::vector<TimeInterval> &open, double time) {
+    return std::any_of(open.begin(), open.end(),
+                       [&](const TimeInterval &i) { return i.begin < time && time < i.end; });
+}
+
+/// A grid of `columns` by `rows` cells of size 1 with roughly `blocked_share` of them blocked.
+WeightedGrid random_grid(std::mt19937 &random, int columns, int rows, float blocked_share) {
+    WeightedGrid grid({float(columns), float(rows)}, {1, 1});
+    for (int cell = 0; cell < columns * rows; ++cell)
+        if (uniform_unit(random) < blocked_share)
+            grid.block(cell);
+    return grid;
+}
+
+ReservationSettings settings_with(float clearance, double tolerance = 0.001) {
+    ReservationSettings settings;
+    settings.clearance = clearance;
+    settings.time_tolerance = tolerance;
+    return settings;
+}
+
+/// Plans `movers` one after another on `roadmap`, highest priority first: every start is
+/// reserved standing from time zero first, each mover releases its own, plans, and reserves its
+/// route and its goal for good. A mover without a route keeps standing at its start. Returns
+/// how many found a route.
+std::size_t plan_fleet(const Roadmap &roadmap, ReservationTable &table, std::vector<Mover> &movers,
+                       const std::vector<std::pair<std::size_t, std::size_t>> &tasks, float speed) {
+    for (std::size_t i = 0; i < movers.size(); ++i) {
+        const Vec2 start = roadmap.position(tasks[i].first);
+        movers[i].segments = {{start, start, 0, infinity}};
+        table.reserve(i, box_shape(movers[i].half, movers[i].margin), movers[i].segments);
+    }
+    std::size_t routed = 0;
+    for (std::size_t i = 0; i < movers.size(); ++i) {
+        const PlanningShape shape = box_shape(movers[i].half, movers[i].margin);
+        table.release(i);
+        RouteRequest request;
+        request.start = tasks[i].first;
+        request.goal = tasks[i].second;
+        request.speed = speed;
+        request.shape = shape;
+        if (auto route = plan_route(roadmap, table, request)) {
+            const Vec2 goal = roadmap.position(request.goal);
+            movers[i].segments = route->segments;
+            movers[i].segments.push_back({goal, goal, route->arrival, infinity});
+            ++routed;
+        }
+        table.reserve(i, shape, movers[i].segments);
+    }
+    return routed;
+}
+
+/// Distinct start and goal nodes for `count` movers, none a cell node next to another's.
+std::vector<std::pair<std::size_t, std::size_t>> random_tasks(std::mt19937 &random, const Roadmap &roadmap,
+                                                              std::size_t count) {
+    std::vector<std::size_t> nodes;
+    for (std::size_t n = 0; n < roadmap.node_count(); ++n)
+        if (!roadmap.neighbors(n).empty())
+            nodes.push_back(n);
+    for (std::size_t i = nodes.size(); i > 1; --i) // Fisher-Yates, the same on every platform
+        std::swap(nodes[i - 1], nodes[std::size_t(uniform_index(random, int(i)))]);
+    std::vector<std::size_t> chosen;
+    for (std::size_t n : nodes) {
+        const bool apart = std::all_of(chosen.begin(), chosen.end(), [&](std::size_t c) {
+            const Vec2 d = roadmap.position(n) - roadmap.position(c);
+            return std::max(std::abs(d.x), std::abs(d.y)) > 1.5f;
+        });
+        if (apart)
+            chosen.push_back(n);
+        if (chosen.size() == 2 * count)
+            break;
+    }
+    std::vector<std::pair<std::size_t, std::size_t>> tasks;
+    for (std::size_t i = 0; i + 1 < chosen.size() && tasks.size() < count; i += 2)
+        tasks.push_back({chosen[i], chosen[i + 1]});
+    return tasks;
+}
+
+/// The earliest arrival at `goal` by a space-time search at a fine time step: the mover leaves
+/// a node at once or waits to the next multiple of `step`, and every wait and move is checked
+/// by time_of_impact() against `movers`, with the outer polygon. The mover must then be able to
+/// stay at the goal.
+std::optional<double> fine_arrival(const Roadmap &roadmap, const std::vector<Mover> &movers, Vec2 half,
+                                   std::size_t start, std::size_t goal, float speed, double step,
+                                   float clearance, double horizon) {
+    const auto stand = [&](std::size_t node, double from, double to) {
+        const Vec2 p = roadmap.position(node);
+        return !blocked_by_impact(movers, half, 0, {p, p, from, to}, clearance, true);
+    };
+    if (!stand(start, 0, 0))
+        return std::nullopt;
+    // A* on time with the straight-line time to the goal, which never overestimates.
+    const auto estimate = [&](double time, std::size_t node) {
+        const Vec2 d = roadmap.position(goal) - roadmap.position(node);
+        return time + std::hypot(double(d.x), double(d.y)) / speed;
+    };
+    using State = std::tuple<double, double, std::size_t>; // estimate, time, node
+    std::priority_queue<State, std::vector<State>, std::greater<>> open;
+    std::set<std::pair<double, std::size_t>> seen;
+    const auto push = [&](double time, std::size_t node) {
+        if (estimate(time, node) <= horizon)
+            open.push({estimate(time, node), time, node});
+    };
+    push(0, start);
+    while (!open.empty()) {
+        const auto [unused, time, node] = open.top();
+        open.pop();
+        if (!seen.insert({time, node}).second)
+            continue;
+        if (node == goal && stand(goal, time, infinity))
+            return time;
+        double next = (std::floor(time / step) + 1) * step;
+        if (next <= time)
+            next += step;
+        if (stand(node, time, next))
+            push(next, node);
+        for (std::size_t other : roadmap.neighbors(node)) {
+            const Vec2 from = roadmap.position(node), to = roadmap.position(other);
+            const Vec2 d = to - from;
+            const double duration = std::hypot(double(d.x), double(d.y)) / speed;
+            if (!blocked_by_impact(movers, half, 0, {from, to, time, time + duration}, clearance, true))
+                push(time + duration, other);
+        }
+    }
+    return std::nullopt;
+}
+} // namespace
+
+TEST_CASE("a roadmap joins each pair once, both ways, and rejects bad nodes") {
+    Roadmap roadmap;
+    const std::size_t a = roadmap.add_node({0, 0}), b = roadmap.add_node({1, 0}),
+                      c = roadmap.add_node({0, 1});
+    roadmap.add_edge(b, a);
+    roadmap.add_edge(a, b);
+    roadmap.add_edge(a, c);
+    CHECK(roadmap.edge_count() == 2u);
+    CHECK(std::vector<std::size_t>(roadmap.neighbors(a).begin(), roadmap.neighbors(a).end()) ==
+          std::vector<std::size_t>{b, c});
+    CHECK(roadmap.neighbors(b).size() == 1u);
+    CHECK_THROWS_AS(roadmap.add_edge(a, a), std::invalid_argument);
+    CHECK_THROWS_AS(roadmap.add_edge(a, 3), std::invalid_argument);
+    CHECK_THROWS_AS(roadmap.add_node({std::nanf(""), 0}), std::invalid_argument);
+    CHECK_THROWS_AS(roadmap.position(3), std::out_of_range);
+    CHECK_THROWS_AS(roadmap.neighbors(3), std::out_of_range);
+}
+
+TEST_CASE("the grid roadmap has a node per clear cell and clear straight moves only") {
+    // 3 by 3 cells of size 1 with the middle cell of the bottom row blocked.
+    WeightedGrid grid({3, 3}, {1, 1});
+    grid.block(1);
+    const std::array<Vec2, 2> places{Vec2{1.5f, 2.7f}, Vec2{1.5f, 0.5f}};
+    const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f}, places);
+    REQUIRE(roadmap.node_count() == 8u + 2u);
+    // Cell nodes row-major without the blocked cell: 0 = cell 0, 1 = cell 2, 2 = cell 3, ...
+    CHECK(roadmap.position(0) == Vec2{0.5f, 0.5f});
+    CHECK(roadmap.position(1) == Vec2{2.5f, 0.5f});
+    const auto has_edge = [&](std::size_t a, std::size_t b) {
+        const auto n = roadmap.neighbors(a);
+        return std::find(n.begin(), n.end(), b) != n.end();
+    };
+    CHECK(has_edge(0, 2)); // cell 0 up to cell 3
+    // The diagonal from cell 0 to cell 4 passes beside the blocked cell 1: no edge.
+    CHECK(!has_edge(0, 3));
+    // The diagonal from cell 3 to cell 7 has both side cells clear.
+    CHECK(has_edge(2, 6));
+    // The place in the top row links to the cells around it whose moves are clear.
+    CHECK(has_edge(8, 6)); // cell 7, its own
+    CHECK(has_edge(8, 4)); // cell 5, diagonally below
+    // The place on the blocked cell is a node without edges.
+    CHECK(roadmap.neighbors(9).empty());
+    CHECK_THROWS_AS(grid_roadmap(grid, {-1, 0}), std::invalid_argument);
+}
+
+TEST_CASE("blocked departures cover every conflicting departure and little more, by time of impact") {
+    std::mt19937 random(11);
+    const Range coordinate{-2, 2}, size{0.1f, 0.4f}, margin{0, 0.1f}, length{0.5f, 3}, time{0, 3};
+    const float clearance = 0.1f;
+    const double tolerance = 0.001, step = 0.004;
+    ReservationTable table(settings_with(clearance, tolerance));
+    std::size_t conflicting_pairs = 0;
+    for (int trial = 0; trial < 60; ++trial) {
+        table.clear();
+        Mover reserved{{size(random), size(random)}, margin(random), {}};
+        const Vec2 q{coordinate(random), coordinate(random)};
+        const double s0 = time(random);
+        TrajectorySegment segment{q, q, s0, s0 + time(random)};
+        if (trial % 3 != 0) // moving; every third stands, every sixth forever
+            segment.to = {coordinate(random), coordinate(random)};
+        else if (trial % 6 == 0)
+            segment.end = infinity;
+        reserved.segments = {segment};
+        table.reserve(0, box_shape(reserved.half, reserved.margin), reserved.segments);
+
+        const Vec2 half{size(random), size(random)};
+        const float own_margin = margin(random);
+        const Vec2 from{coordinate(random), coordinate(random)};
+        Vec2 to{coordinate(random), coordinate(random)};
+        double duration = length(random);
+        if (trial % 4 == 1) { // standing: a node's presence
+            to = from;
+            duration = 0;
+        }
+        const auto blocked = table.blocked_departures(box_shape(half, own_margin), from, to, duration);
+        CHECK(blocked.size() <= 1u);
+        const std::vector<Mover> movers{reserved};
+        const float speed_bound =
+            2 * std::hypot((to - from).x, (to - from).y) / float(std::max(duration, 1e-9)) +
+            std::hypot(velocity_of(segment).x, velocity_of(segment).y);
+        bool any = false;
+        for (double departure = s0 - duration - 0.5; departure < s0 + 4; departure += step) {
+            const TrajectorySegment probe{from, to, departure, departure + duration};
+            const bool conflict = blocked_by_impact(movers, half, own_margin, probe, clearance, false);
+            any = any || conflict;
+            if (conflict)
+                CHECK(inside(blocked, departure));
+            // Well inside a blocked interval, the motion comes within the gap plus the slack the
+            // table allows for its tolerance.
+            if (!blocked.empty() && departure > blocked[0].begin + 2 * tolerance &&
+                departure < blocked[0].end - 2 * tolerance) {
+                const float slack = 0.001f + speed_bound * float(tolerance);
+                CHECK(blocked_by_impact(movers, half, own_margin + slack, probe, clearance, true));
+            }
+        }
+        conflicting_pairs += any ? 1 : 0;
+    }
+    CHECK(conflicting_pairs >= 15u); // the cases reach conflicts, not only free motions
+}
+
+TEST_CASE("a conflict shorter than the time tolerance is still found") {
+    // A fast box passes 0.05 beside a standing one; they are within the clearance of 0.1 for
+    // about 0.12 s around t = 5, far less than the coarse tolerance of 0.5 s, so the search for
+    // the least distance can end beside the conflict and must allow for how fast the distance
+    // changes.
+    ReservationTable table(settings_with(0.1f, 0.5));
+    const PlanningShape shape = box_shape({0.25f, 0.25f});
+    const std::array<TrajectorySegment, 1> passer{TrajectorySegment{{-50, 0.55f}, {50, 0.55f}, 0, 10}};
+    table.reserve(1, shape, passer);
+    const auto blocked = table.blocked_departures(shape, {0, 0}, {0, 0}, 0);
+    REQUIRE(blocked.size() == 1u);
+    CHECK(blocked[0].begin <= 5 - 0.06);
+    CHECK(blocked[0].end >= 5 + 0.06);
+    const auto safe = table.safe_intervals(shape, {0, 0});
+    CHECK(std::none_of(safe.begin(), safe.end(),
+                       [](const TimeInterval &i) { return i.begin <= 5 && 5 <= i.end; }));
+}
+
+TEST_CASE("a reservation blocks its first and its last instant too") {
+    // A box stands on the node only during [2, 3]: standing there at exactly 2 or 3 conflicts,
+    // though at those instants alone the two share any time.
+    ReservationTable table(settings_with(0.1f));
+    const PlanningShape shape = box_shape({0.25f, 0.25f});
+    const std::array<TrajectorySegment, 1> visit{TrajectorySegment{{0, 0}, {0, 0}, 2, 3}};
+    table.reserve(1, shape, visit);
+    const auto safe = table.safe_intervals(shape, {0, 0});
+    REQUIRE(safe.size() == 2u);
+    CHECK(safe[0].begin == -infinity);
+    CHECK(safe[0].end < 2);
+    CHECK(safe[1].begin > 3);
+    CHECK(safe[1].end == infinity);
+}
+
+TEST_CASE("a mover waits for a standing reservation to end, arriving when it keeps the clearance") {
+    // Two nodes 1 apart; a box of half size 0.25 stands on the goal until t = 2. The mover
+    // (same box, speed 1, clearance 0.1) may not come within 0.1 of it before then, so it
+    // arrives at 2 + 2 * 0.25 + 0.1 = 2.6 at the earliest, leaving at 1.6.
+    Roadmap roadmap;
+    roadmap.add_node({0, 0});
+    roadmap.add_node({1, 0});
+    roadmap.add_edge(0, 1);
+    const double tolerance = 0.001;
+    ReservationTable table(settings_with(0.1f, tolerance));
+    const PlanningShape shape = box_shape({0.25f, 0.25f});
+    const std::array<TrajectorySegment, 1> blocker{TrajectorySegment{{1, 0}, {1, 0}, 0, 2}};
+    table.reserve(7, shape, blocker);
+    RouteRequest request;
+    request.start = 0;
+    request.goal = 1;
+    request.shape = shape;
+    const auto route = plan_route(roadmap, table, request);
+    REQUIRE(route);
+    CHECK(route->arrival >= 2.6);
+    CHECK(route->arrival <= 2.6 + 3 * tolerance);
+    REQUIRE(route->segments.size() == 2u);
+    CHECK(route->segments[0].from == route->segments[0].to); // the wait at the start
+    CHECK(route->segments[1].start == route->segments[0].end);
+    CHECK(route->nodes == std::vector<std::size_t>{0, 1});
+    CHECK(!table.conflicts(shape, route->segments[1]));
+}
+
+TEST_CASE("a goal the mover cannot hold is reached only after the last reservation over it") {
+    // A passer crosses the goal from below to above during [4, 6]; the start is far from its
+    // path. Arriving at once (t = 1) would leave the mover on the goal when the passer comes.
+    Roadmap roadmap;
+    roadmap.add_node({-1, 0});
+    roadmap.add_node({0, 0});
+    roadmap.add_edge(0, 1);
+    ReservationTable table(settings_with(0.05f));
+    const PlanningShape shape = box_shape({0.2f, 0.2f});
+    const std::array<TrajectorySegment, 1> passer{TrajectorySegment{{0.3f, -3}, {0.3f, 3}, 4, 6}};
+    table.reserve(1, box_shape({0.3f, 0.3f}), passer);
+    RouteRequest request;
+    request.start = 0;
+    request.goal = 1;
+    request.shape = shape;
+    const auto route = plan_route(roadmap, table, request);
+    REQUIRE(route);
+    CHECK(route->arrival > 5);
+    // Without the passer the mover arrives at once.
+    table.clear();
+    const auto direct = plan_route(roadmap, table, request);
+    REQUIRE(direct);
+    CHECK(direct->arrival == doctest::Approx(1));
+}
+
+TEST_CASE("no route when the start is not safe, the goal is sealed or the expansions run out") {
+    Roadmap roadmap;
+    for (int i = 0; i < 4; ++i)
+        roadmap.add_node({float(i), 0});
+    for (std::size_t i = 0; i + 1 < 4; ++i)
+        roadmap.add_edge(i, i + 1);
+    ReservationTable table(settings_with(0.1f));
+    const PlanningShape shape = box_shape({0.25f, 0.25f});
+    RouteRequest request;
+    request.start = 0;
+    request.goal = 3;
+    request.shape = shape;
+    const std::array<TrajectorySegment, 1> on_goal{TrajectorySegment{{3, 0}, {3, 0}, 0, infinity}};
+    table.reserve(1, shape, on_goal);
+    CHECK(!plan_route(roadmap, table, request)); // the goal is held forever
+    table.clear();
+    const std::array<TrajectorySegment, 1> on_start{TrajectorySegment{{0.2f, 0}, {0.2f, 0}, 0, 1}};
+    table.reserve(2, shape, on_start);
+    CHECK(!plan_route(roadmap, table, request)); // overlapping at the start
+    table.clear();
+    request.max_expansions = 1;
+    CHECK(!plan_route(roadmap, table, request));
+    request.max_expansions = 100;
+    CHECK(plan_route(roadmap, table, request));
+}
+
+TEST_CASE("prioritized fleets keep every pair of planned trajectories apart by the clearance") {
+    std::mt19937 random(3);
+    const Range size{0.15f, 0.3f}, margin{0, 0.05f};
+    const float clearance = 0.08f, speed = 1.5f;
+    std::size_t routed = 0, movers_total = 0;
+    for (int trial = 0; trial < 6; ++trial) {
+        const WeightedGrid grid = random_grid(random, 7, 6, 0.15f);
+        const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f});
+        const auto tasks = random_tasks(random, roadmap, 5);
+        std::vector<Mover> movers(tasks.size());
+        for (Mover &mover : movers)
+            mover = {{size(random), size(random)}, margin(random), {}};
+        ReservationTable table(settings_with(clearance));
+        routed += plan_fleet(roadmap, table, movers, tasks, speed);
+        movers_total += movers.size();
+
+        // The table's own check, the pairs of segments by time of impact, and positions at a
+        // fine step.
+        CHECK(table.conflicts().empty());
+        double end = 0;
+        std::size_t by_impact = 0, by_sampling = 0;
+        for (std::size_t i = 0; i < movers.size(); ++i)
+            for (const TrajectorySegment &s : movers[i].segments) {
+                end = std::max(end, std::isfinite(s.end) ? s.end : s.start);
+                for (std::size_t j = i + 1; j < movers.size(); ++j)
+                    for (const TrajectorySegment &t : movers[j].segments)
+                        by_impact += within_by_impact(movers[i].half, s, movers[j].half, t,
+                                                      clearance + movers[i].margin + movers[j].margin, false);
+            }
+        for (double time = 0; time <= end + 0.5; time += 0.005) {
+            std::vector<Vec2> at;
+            for (const Mover &mover : movers) {
+                const auto s = std::find_if(mover.segments.begin(), mover.segments.end(),
+                                            [&](const TrajectorySegment &x) { return time <= x.end; });
+                at.push_back(position_at(*s, time));
+            }
+            for (std::size_t i = 0; i < movers.size(); ++i)
+                for (std::size_t j = i + 1; j < movers.size(); ++j) {
+                    const float gap =
+                        distance(moving_box(movers[i].half, at[i], {}), moving_box(movers[j].half, at[j], {}))
+                            .distance;
+                    by_sampling += gap < clearance + movers[i].margin + movers[j].margin - 1e-5f;
+                }
+        }
+        CHECK(by_impact == 0u);
+        CHECK(by_sampling == 0u);
+    }
+    CHECK(routed * 10 >= movers_total * 7); // most movers find a route, so the check sees plans
+}
+
+TEST_CASE("SIPP arrives within one fine step of a space-time search at that step") {
+    std::mt19937 random(5);
+    const float clearance = 0.08f, speed = 1;
+    const double step = 0.02, tolerance = 0.001;
+    const Vec2 half{0.22f, 0.22f};
+    int compared = 0, delayed = 0;
+    for (int trial = 0; trial < 12; ++trial) {
+        const WeightedGrid grid = random_grid(random, 7, 6, 0.1f);
+        const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f});
+        const auto tasks = random_tasks(random, roadmap, 4);
+        if (tasks.size() < 4)
+            continue;
+        // Three slow movers planned first; the last is planned by SIPP and by the fine search.
+        std::vector<Mover> movers{
+            {{0.25f, 0.2f}, 0.02f, {}}, {{0.2f, 0.25f}, 0, {}}, {{0.22f, 0.22f}, 0.01f, {}}};
+        ReservationTable table(settings_with(clearance, tolerance));
+        plan_fleet(roadmap, table, movers, {tasks[0], tasks[1], tasks[2]}, 0.5f);
+        RouteRequest request;
+        request.start = tasks[3].first;
+        request.goal = tasks[3].second;
+        request.speed = speed;
+        request.shape = box_shape(half);
+        const auto route = plan_route(roadmap, table, request);
+        const double horizon = route ? route->arrival + 2 * step : 12;
+        const auto fine =
+            fine_arrival(roadmap, movers, half, request.start, request.goal, speed, step, clearance, horizon);
+        CHECK(route.has_value() == fine.has_value());
+        if (route && fine) {
+            CHECK(route->arrival <= *fine + 10 * tolerance);
+            CHECK(*fine <= route->arrival + step + tolerance);
+            ++compared;
+            const auto free = plan_route(roadmap, ReservationTable(table.settings()), request);
+            delayed += route->arrival > free->arrival + step;
+        }
+    }
+    CHECK(compared >= 8);
+    CHECK(delayed >= 3); // the reservations made the mover wait or go around
+}
+
+TEST_CASE("planning is deterministic and invariant under translation and power-of-two scale") {
+    std::mt19937 random(8);
+    const WeightedGrid grid = random_grid(random, 6, 5, 0.15f);
+    const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f});
+    const auto tasks = random_tasks(random, roadmap, 4);
+    const auto run = [&](float scale, Vec2 shift) {
+        Roadmap moved;
+        for (std::size_t n = 0; n < roadmap.node_count(); ++n)
+            moved.add_node(roadmap.position(n) * scale + shift);
+        for (std::size_t n = 0; n < roadmap.node_count(); ++n)
+            for (std::size_t m : roadmap.neighbors(n))
+                moved.add_edge(n, m);
+        ReservationSettings settings = settings_with(0.08f * scale);
+        settings.geometry.touching_distance *= scale;
+        ReservationTable table(settings);
+        std::vector<Mover> movers(tasks.size(), Mover{{0.2f * scale, 0.25f * scale}, 0.03f * scale, {}});
+        plan_fleet(moved, table, movers, tasks, 1.3f * scale);
+        std::vector<double> times;
+        for (const Mover &mover : movers)
+            for (const TrajectorySegment &s : mover.segments)
+                times.push_back(s.start);
+        return times;
+    };
+    const auto base = run(1, {});
+    CHECK(base == run(1, {}));
+    CHECK(base == run(2, {}));
+    const auto shifted = run(1, {64, -32});
+    REQUIRE(shifted.size() == base.size());
+    for (std::size_t i = 0; i < base.size(); ++i)
+        CHECK(shifted[i] == doctest::Approx(base[i]).epsilon(0.01));
+}
+
+TEST_CASE("released owners leave the table and conflicting reservations are reported") {
+    ReservationTable table(settings_with(0.1f));
+    const PlanningShape shape = box_shape({0.25f, 0.25f});
+    const std::array<TrajectorySegment, 1> a{TrajectorySegment{{0, 0}, {2, 0}, 0, 2}};
+    const std::array<TrajectorySegment, 1> b{TrajectorySegment{{2, 0}, {0, 0}, 0, 2}};
+    const std::array<TrajectorySegment, 1> far{TrajectorySegment{{0, 5}, {0, 5}, 0, infinity}};
+    table.reserve(4, shape, a);
+    table.reserve(9, shape, far);
+    table.reserve(6, shape, b);
+    const auto pairs = table.conflicts();
+    REQUIRE(pairs.size() == 1u);
+    CHECK(pairs[0].first == 0u);
+    CHECK(pairs[0].second == 2u);
+    table.release(4);
+    REQUIRE(table.reservations().size() == 2u);
+    CHECK(table.reservations()[0].owner == 9u);
+    CHECK(table.reservations()[1].owner == 6u);
+    CHECK(table.conflicts().empty());
+    // Exactly the clearance apart is no conflict; a little less is.
+    const PlanningShape probe = box_shape({0.25f, 0.25f}, 0.05f);
+    CHECK(!table.conflicts(probe, {{0, 5.65f}, {0, 5.65f}, 0, 1}));
+    CHECK(table.conflicts(probe, {{0, 5.6f}, {0, 5.6f}, 0, 1}));
+}
+
+TEST_CASE("invalid shapes, segments, settings and requests are rejected") {
+    CHECK_THROWS_AS(ReservationTable(settings_with(-1)), std::invalid_argument);
+    CHECK_THROWS_AS(ReservationTable(settings_with(0.1f, 0)), std::invalid_argument);
+    ReservationTable table(settings_with(0.1f));
+    const PlanningShape shape = box_shape({0.25f, 0.25f});
+    const std::array<TrajectorySegment, 1> forever_moving{TrajectorySegment{{0, 0}, {1, 0}, 0, infinity}};
+    CHECK_THROWS_AS(table.reserve(0, shape, forever_moving), std::invalid_argument);
+    const std::array<TrajectorySegment, 1> backwards{TrajectorySegment{{0, 0}, {1, 0}, 2, 1}};
+    CHECK_THROWS_AS(table.reserve(0, shape, backwards), std::invalid_argument);
+    CHECK_THROWS_AS(table.reserve(0, box_shape({0.25f, 0.25f}, -1), {}), std::invalid_argument);
+    CHECK(table.reservations().empty());
+    CHECK_THROWS_AS(table.blocked_departures(shape, {0, 0}, {1, 0}, 0), std::invalid_argument);
+    CHECK_THROWS_AS(table.shape(0), std::out_of_range);
+    Roadmap roadmap;
+    roadmap.add_node({0, 0});
+    RouteRequest request;
+    request.shape = shape;
+    request.goal = 1;
+    CHECK_THROWS_AS(plan_route(roadmap, table, request), std::invalid_argument);
+    request.goal = 0;
+    request.speed = 0;
+    CHECK_THROWS_AS(plan_route(roadmap, table, request), std::invalid_argument);
+    request.speed = 1;
+    const auto here = plan_route(roadmap, table, request);
+    REQUIRE(here);
+    CHECK(here->segments.empty());
+    CHECK(here->arrival == 0);
+}

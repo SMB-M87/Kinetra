@@ -37,6 +37,8 @@ add_library(kinetra_simulation
     src/simulation/passing_coordinator.cpp
     src/simulation/physics.cpp
     src/simulation/progress_windows.cpp
+    src/simulation/reservations.cpp
+    src/simulation/roadmap.cpp
     src/simulation/spatial_grid.cpp
     src/simulation/stall_detector.cpp
     src/simulation/priority_steering.cpp
@@ -157,6 +159,8 @@ if(BUILD_TESTING)
         SOURCES tests/graph_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_assignment_tests PREFIX kinetra_assignment
         SOURCES tests/assignment_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_reservations_tests PREFIX kinetra_reservations
+        SOURCES tests/reservations_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_weighted_navigation_tests PREFIX kinetra_weighted_navigation
         SOURCES tests/weighted_navigation_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_passing_coordinator_tests PREFIX kinetra_passing_coordinator

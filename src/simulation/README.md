@@ -52,6 +52,8 @@ flowchart TD
         WGrid["weighted_grid.h"]
         BoxRoute["box_route.h"]
         Raster["occupancy_raster.h"]
+        Roadmap["roadmap.h"]
+        Reserve["reservations.h<br/>reservations, SIPP"]
     end
     subgraph Motion["Steering and coordination"]
         Steer["steering.h"] --> Avoid["avoidance.h"]
@@ -80,6 +82,8 @@ flowchart TD
     Nav --> Physics
     BoxRoute --> WGrid & Physics
     Raster --> WGrid & CGrid
+    Roadmap --> WGrid
+    Reserve --> Roadmap & Geometry & Broad
     Steer --> Physics
     Passing --> Physics
     Stall --> Physics
@@ -102,6 +106,8 @@ flowchart TD
 | [navigation.h](../../include/kinetra/simulation/navigation.h) | A* over swept circular clearance, string pulling, `route_target` |
 | [weighted_grid.h](../../include/kinetra/simulation/weighted_grid.h) | Congestion-weighted A* with a rectangular footprint; merged free-space borders |
 | [box_route.h](../../include/kinetra/simulation/box_route.h) | A box's grid route around other boxes; where a box fits in a cell |
+| [roadmap.h](../../include/kinetra/simulation/roadmap.h) | A graph of positions and straight moves; the roadmap of a footprint on a `WeightedGrid` |
+| [reservations.h](../../include/kinetra/simulation/reservations.h) | Reservations of trajectories in continuous space and time, their blocked departures, and SIPP on a roadmap |
 | [occupancy_raster.h](../../include/kinetra/simulation/occupancy_raster.h) | A raster of walls whose planner and collision view follow every write |
 | [route_follower.h](../../include/kinetra/simulation/route_follower.h) | One mover's trip along a route; planner and target policy are parameters |
 | [steering.h](../../include/kinetra/simulation/steering.h) | `steer`, `priority_steer`, `reciprocal_steer`, `tangent_steer` and their diagnostic variants |
@@ -181,6 +187,14 @@ Both functions take a `FlushExit`, which says when a box leaves an axis on which
 ### Routes of a box among boxes
 
 `WeightedGrid::path()` knows only blocked cells. `route_around_boxes` returns a clear route with its bits, otherwise Dijkstra (`shortest_clear_path`) over the waypoints and the clear corners of each box near the route. *Why corners:* a box passes tight beside another where a cell center would not fit. Clearance, corner margin and node limit are options: i4sim's tuning (2 mm, 3 mm, 256).
+
+### Planning in space and time
+
+A `Roadmap` holds positions and the straight moves between them; `grid_roadmap` makes one for a footprint on a `WeightedGrid`: a node per clear cell center and per given place (parking places, goals), and an edge wherever the footprint's straight move is clear, so a diagonal past a blocked side cell is none and a place no move reaches is a node without edges.
+
+A `ReservationTable` holds what movers that do not turn have reserved: segments of trajectories, each a reference position moving at constant velocity over an interval, or standing, forever for a parked mover, swept by the mover's convex shape grown by a margin (a braking distance). Two segments conflict when the shapes come closer than the clearance plus both margins at a time both cover: GJK's `distance` between one shape swept along their relative motion and the other, after a broad phase over the swept bounds (a `SpatialGrid` for a query, an `OverlapSweep` for every pair in `conflicts()`). `blocked_departures` gives the departure times at which a move along an edge conflicts. *Why one interval per reservation:* both positions are affine in the departure and the time, so the least distance over their common time is convex in the departure; a golden-section search finds its least value and bisections its crossings of the gap, raised by how fast the distance can change over the time tolerance, so a conflict shorter than the tolerance is not missed and every reported end is a safe departure.
+
+`plan_route` is SIPP (safe-interval path planning): A* over states of a node and one of its safe intervals, with arrival time as the cost and the straight-line time to the goal as the heuristic, taking every edge at the earliest departure its blocked departures and the next node's intervals allow. The goal counts only in an interval without end, where the mover can stay. *Why a planner per mover:* a prioritized planner plans its movers in order, each against the reservations of those before, and reserves the result; the table, the priorities and when to replan are the caller's ([planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-planning-assignment#reservations-in-space-and-time)).
 
 ### Cycles of waits
 
@@ -310,7 +324,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Geometry and physics | `kinetra_behavior`, `kinetra_polygons`, `kinetra_sweeps`, `kinetra_translation_sweeps`, `kinetra_moving_contacts`, `kinetra_contact_response`, `kinetra_world_handles`, `kinetra_world_sleep` |
 | GJK, EPA and time of impact | `kinetra_geometry`: distance against brute force on polygons, EPA against SAT's depth and normal on 10^5 random overlapping pairs, a thin box turning fast against a wall at eight step sizes, no tunnelling with `RotationalSweep::on` (and tunnelling without it), `on` equal to `off` bit for bit without a turning box or polygon, exact signs against `orient2d`; the scaling suites hold all three and a world with the sweep |
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
-| Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
+| Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_reservations`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Guaranteed avoidance | `kinetra_avoidance_guarantee`: braking always admitted, the relaxation never past a hard constraint, a noncooperative body that keeps its velocity, swept bounds and `SweptNeighbors`, a pair that starts too close, the binding neighbor, a column of followers at Demo's slot distance and Demo's follower of tick 202, a hard-only wall, agents moved by `World::step`, power-of-two scaling bit for bit, invalid input. `kinetra_avoidance_guarantee_property` (label `slow`): no pair below the clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons among walls, at four step sizes and four scales, with each `StepDisplacement` |
 | Exact predicates | `kinetra_behavior` (`orient2d` against 128-bit integer arithmetic on near-collinear points, far from the origin and at mixed magnitudes, where float rounding errs), `kinetra_polygons` (convexity within an ulp), `kinetra_avoidance` (the tangent side), `kinetra_navigation`, `kinetra_weighted_navigation`, and the scaling suites with `exact` ([exact predicates](#exact-predicates)) |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic`, `kinetra_graph`, `kinetra_assignment` |
