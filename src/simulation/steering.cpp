@@ -60,18 +60,24 @@ const Body &body_of(const ValidBody &body) {
 /// steer_forces() after the agent's validation; validates each obstacle when `Validate`. With
 /// `Explain` false, as for steer(), which returns the acceleration alone, it leaves `desired`
 /// and `encounter` empty: they would cost every call of a headless run and change nothing.
+///
+/// `step` is the update that an exact relaxation integrates over: `Steering::step` for steer(),
+/// the `dt` of reciprocal_steer().
 template <bool Validate, bool Explain, class Obstacle>
 SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
-                            const Steering &s) {
+                            const Steering &s, float step) {
     for (float v : {s.max_speed, s.max_acceleration, s.response_time, s.slow_radius, s.stop_radius,
                     s.lookahead, s.clearance, s.separation_radius, s.separation_weight, s.travel_speed,
-                    s.min_avoidance_speed, s.parallel_speed})
+                    s.min_avoidance_speed, s.parallel_speed, s.step})
         if (!std::isfinite(v) || v < 0)
             throw std::invalid_argument("Steering settings must be finite and nonnegative");
     if (s.tolerances != ToleranceMode::absolute && s.tolerances != ToleranceMode::relative)
         throw std::invalid_argument("Steering requires a known ToleranceMode");
     if (!finite(target) || s.response_time == 0 || s.slow_radius <= s.stop_radius)
         throw std::invalid_argument("Invalid steering target, response time or arrival radii");
+    // The time seek and avoidance divide their velocity gap by: `response_time` itself when
+    // linear, bit for bit, so the default keeps every earlier result.
+    const float response = relaxation_time(s.response_time, step, s.relaxation);
     const Vec2 offset = target - a.position;
     const float distance = length(offset);
     const float speed =
@@ -80,7 +86,7 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     SteerForces forces;
     if constexpr (Explain)
         forces.desired = desired;
-    forces.seek = limited((desired - a.velocity) / s.response_time, s.max_acceleration);
+    forces.seek = limited((desired - a.velocity) / response, s.max_acceleration);
     Vec2 separation{};
     for (const auto &entry : obstacles) {
         const Body &neighbor = body_of(entry);
@@ -146,7 +152,7 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
             tangent = -tangent;
         // Give avoidance priority over arrival so a direct goal cannot cancel it.
         const Vec2 avoid_velocity = normalized(avoidance_normal * 0.8f + tangent) * s.max_speed;
-        forces.avoidance = limited((avoid_velocity - a.velocity) / s.response_time, s.max_acceleration);
+        forces.avoidance = limited((avoid_velocity - a.velocity) / response, s.max_acceleration);
         forces.acceleration = forces.avoidance;
     }
     return forces;
@@ -173,8 +179,8 @@ ReciprocalSteerForces reciprocal_validated(const AvoidanceAgent &agent, Vec2 tar
         throw std::invalid_argument("Unknown PreferredVelocity value");
     // No obstacles: avoid_collisions() replaces steer()'s avoidance, so only seek remains, and
     // the agent's own fields are validated by avoid_collisions() below.
-    const SteerForces seek =
-        steer_validated<false, Explain, Body>(seeking_body(agent), target, std::span<const Body>{}, steering);
+    const SteerForces seek = steer_validated<false, Explain, Body>(seeking_body(agent), target,
+                                                                   std::span<const Body>{}, steering, dt);
     ReciprocalSteerForces forces;
     forces.seek = seek.acceleration;
     if constexpr (Explain)
@@ -193,21 +199,21 @@ ReciprocalSteerForces reciprocal_validated(const AvoidanceAgent &agent, Vec2 tar
 
 Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
     validate(a);
-    return steer_validated<true, false>(a, target, obstacles, s).acceleration;
+    return steer_validated<true, false>(a, target, obstacles, s, s.step).acceleration;
 }
 
 Vec2 steer(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles, const Steering &s) {
-    return steer_validated<false, false>(a.body(), target, obstacles, s).acceleration;
+    return steer_validated<false, false>(a.body(), target, obstacles, s, s.step).acceleration;
 }
 
 SteerForces steer_forces(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s) {
     validate(a);
-    return steer_validated<true, true>(a, target, obstacles, s);
+    return steer_validated<true, true>(a, target, obstacles, s, s.step);
 }
 
 SteerForces steer_forces(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles,
                          const Steering &s) {
-    return steer_validated<false, true>(a.body(), target, obstacles, s);
+    return steer_validated<false, true>(a.body(), target, obstacles, s, s.step);
 }
 
 AvoidanceResult reciprocal_steer(const AvoidanceAgent &agent, Vec2 target,

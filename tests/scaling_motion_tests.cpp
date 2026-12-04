@@ -218,6 +218,47 @@ TEST_CASE("steering forces and their encounter scale bit for bit") {
     }
 }
 
+// The exact relaxation divides a gap by a time that depends on times alone, so it scales as the
+// linear one does.
+TEST_CASE("steering and an overlap escape with the exact relaxation scale bit for bit") {
+    const Body agent = circle({1, 1}, 0.5f, Motion::dynamic, {2, 0.5f});
+    const std::vector<Body> obstacles{box({4, 1.25f}, {0.5f, 1})};
+    const auto exact = [](Steering s) {
+        s.relaxation = Relaxation::exact;
+        s.step = 0.05f;
+        return s;
+    };
+    const auto base = steer_forces(agent, {8, 1.5f}, obstacles, exact(steering(1)));
+    REQUIRE(base.avoidance != Vec2{});
+    const AvoidanceAgent self{0, {2, 2}, {0.5f, 0}, 0.5f}, other{1, {2.75f, 2.25f}, {-0.5f, 0}, 0.5f};
+    const auto escaping = [](float f) {
+        AvoidanceSettings s = avoidance(f, MixedPairs::circles);
+        s.relaxation = Relaxation::exact;
+        s.overlap_horizon = 0.05f;
+        return s;
+    };
+    const auto escape = avoid_collisions(self, {1, 0}, std::span{&other, 1}, 0.05f, escaping(1));
+    for (const float f : factors()) {
+        CAPTURE(f);
+        const auto forces =
+            steer_forces(scaled(agent, f), Vec2{8, 1.5f} * f, scaled(obstacles, f), exact(steering(f)));
+        check_scaled(forces.seek, base.seek, f);
+        check_scaled(forces.avoidance, base.avoidance, f);
+        check_scaled(forces.acceleration, base.acceleration, f);
+        const auto scale = [f](AvoidanceAgent a) {
+            a.position = a.position * f;
+            a.velocity = a.velocity * f;
+            a.radius *= f;
+            return a;
+        };
+        const AvoidanceAgent scaled_other = scale(other);
+        const auto result =
+            avoid_collisions(scale(self), Vec2{1, 0} * f, std::span{&scaled_other, 1}, 0.05f, escaping(f));
+        check_scaled(result.acceleration, escape.acceleration, f);
+        check_scaled(result.velocity, escape.velocity, f);
+    }
+}
+
 // The boxes here never overlap, so the overlap push takes no part (it has a case of its own
 // below); the prediction, seek and borders do.
 TEST_CASE("boxes on a weighted grid route and steer by priority bit for bit at every scale") {

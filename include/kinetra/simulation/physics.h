@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <kinetra/simulation/spatial_grid.h>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -141,6 +142,21 @@ void apply_body_impulse(Body &body, Vec2 impulse, Vec2 point);
 /// second. Fixed bodies are left unchanged. Throws std::invalid_argument for negative or
 /// nonfinite time or damping.
 void integrate(Body &body, float seconds, float damping = 0);
+/// The velocity half of semi-implicit (symplectic) Euler, Kinetra's one integration scheme:
+/// `velocity + acceleration × dt`, capped at `speed_limit` by limited(). The position half is
+/// advance(position, new velocity × dt, carry), which reads the velocity this returns, so a
+/// caller that integrates by itself runs both halves in that order, as integrate() and
+/// World::step() do. A caller whose time unit is its update passes `dt = 1`, and the result is
+/// then `limited(velocity + acceleration, speed_limit)` bit for bit. The scheme is first order:
+/// a trajectory integrated at `dt`, `dt/2` and `dt/4` differs between successive halvings by
+/// about half as much each time (tests/convergence_tests.cpp).
+///
+/// Units are the caller's: velocity per time unit, acceleration per squared time unit, `dt`
+/// in the time unit. The default `speed_limit` caps nothing. Nonfinite velocity or
+/// acceleration propagates as IEEE arithmetic does. Throws std::invalid_argument for a `dt`
+/// that is negative or not finite, or a `speed_limit` that is negative or NaN.
+Vec2 integrate_velocity(Vec2 velocity, Vec2 acceleration, float dt,
+                        float speed_limit = std::numeric_limits<float>::infinity());
 /// Earliest fraction in [0, 1] at which the segment from `start` to `end` touches the
 /// circle; zero when `start` is inside or on it, std::nullopt on a miss. Throws
 /// std::invalid_argument for nonfinite input or a negative radius.

@@ -124,9 +124,11 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
     return result;
 }
 
-/// The time within which an overlapping pair is to come apart: the caller's, or one update.
+/// The time an overlapping pair divides its overlap by for its escape velocity: the time
+/// constant, the caller's or one update, itself when linear, or its exact relaxation over `dt`.
 float overlap_horizon(float dt, const AvoidanceSettings &settings) {
-    return settings.overlap_horizon > 0 ? settings.overlap_horizon : dt;
+    return relaxation_time(settings.overlap_horizon > 0 ? settings.overlap_horizon : dt, dt,
+                           settings.relaxation);
 }
 
 // For fixed axis-aligned rectangles the Minkowski obstacle is another rectangle.
@@ -616,6 +618,8 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
     validate_mixed_pairs(given.mixed_pairs);
     if (given.tolerances != ToleranceMode::absolute && given.tolerances != ToleranceMode::relative)
         throw std::invalid_argument("Avoidance requires a known ToleranceMode");
+    if (given.relaxation != Relaxation::linear && given.relaxation != Relaxation::exact)
+        throw std::invalid_argument("Avoidance requires a known Relaxation");
     if (!std::isfinite(given.max_speed * given.max_speed) ||
         !std::isfinite(given.max_acceleration * given.max_acceleration))
         throw std::invalid_argument("Avoidance motion limits exceed numerical range");
