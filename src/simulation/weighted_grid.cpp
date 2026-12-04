@@ -1,6 +1,7 @@
 #include <kinetra/simulation/weighted_grid.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <queue>
@@ -13,6 +14,10 @@ namespace {
 std::size_t slot(int id) {
     return static_cast<std::size_t>(id);
 }
+/// A leg in sight is taken over moves that cost as much, within this share of their cost, so
+/// that a straight run of cells leaves no waypoint at each center on the way although rounding
+/// makes the leg and the moves differ in their last bits.
+constexpr double shortcut_tie = 1e-9;
 /// The shortcut of A*: none, so every cell is reached from the cell it neighbors.
 double no_shortcut(int, int) {
     return std::numeric_limits<double>::infinity();
@@ -161,7 +166,7 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                 // Theta*'s second path: straight from the predecessor, past `current`.
                 if (const int ancestor = previous[slot(current)]; ancestor >= 0) {
                     const double straight = cost[slot(ancestor)] + shortcut(ancestor, next);
-                    if (straight < candidate) {
+                    if (straight <= candidate * (1 + shortcut_tie)) {
                         candidate = straight;
                         parent = ancestor;
                     }
@@ -188,6 +193,69 @@ std::vector<Vec2> WeightedGrid::path(Vec2 start, Vec2 goal, Vec2 extent) const {
     return expand(
         first, extent, point, heuristic, [last](int id) { return id == last; }, [](int) { return true; },
         no_shortcut);
+}
+std::vector<Vec2> WeightedGrid::any_angle_path(Vec2 start, Vec2 goal, const AnyAngleOptions &options) const {
+    const Vec2 extent = options.half_extents;
+    if (!finite(extent) || extent.x < 0 || extent.y < 0 || !std::isfinite(options.clearance) ||
+        options.clearance < 0)
+        throw std::invalid_argument("Any-angle routes require nonnegative half extents and clearance");
+    if (!finite(start) || !finite(goal))
+        return {};
+    const int first = cell(start), last = cell(goal);
+    if (!clear(start, start, extent) || !clear(goal, goal, extent))
+        return {};
+    if (first == last)
+        return clear(start, goal, extent) ? std::vector<Vec2>{goal} : std::vector<Vec2>{};
+    const auto point = [&](int id) { return id == first ? start : id == last ? goal : center(id); };
+    const auto heuristic = [&](int id) { return double(distance(point(id), goal)); };
+    const Vec2 grown = extent + Vec2{options.clearance, options.clearance};
+    const bool weighted = std::any_of(weights_.begin(), weights_.end(), [](float w) { return w != 0; });
+    // The weight along a leg: each cell's weight times the share of the line in it. The line is
+    // cut where it crosses a column or row border, and each piece is weighed by the cell that
+    // holds its middle, so a line along a border counts the cell on one side.
+    const auto mean_weight = [&](Vec2 from, Vec2 to) {
+        if (!weighted)
+            return 0.0;
+        std::vector<double> cuts{0.0, 1.0};
+        const double travel[2]{double(to.x) - from.x, double(to.y) - from.y};
+        const double origin[2]{from.x, from.y};
+        const double size[2]{cell_size_.x, cell_size_.y};
+        for (int axis = 0; axis < 2; ++axis) {
+            if (travel[axis] == 0)
+                continue;
+            const double low = std::min(origin[axis], origin[axis] + travel[axis]);
+            const double high = std::max(origin[axis], origin[axis] + travel[axis]);
+            for (double border = (std::floor(low / size[axis]) + 1) * size[axis]; border < high;
+                 border += size[axis])
+                cuts.push_back((border - origin[axis]) / travel[axis]);
+        }
+        std::sort(cuts.begin(), cuts.end());
+        double sum = 0;
+        for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
+            const double middle = (cuts[i] + cuts[i + 1]) / 2;
+            const int id =
+                cell({float(origin[0] + middle * travel[0]), float(origin[1] + middle * travel[1])});
+            if (id >= 0)
+                sum += (cuts[i + 1] - cuts[i]) * weights_[slot(id)];
+        }
+        return sum;
+    };
+    const auto shortcut = [&](int from_cell, int to_cell) {
+        // A leg to a neighboring cell is a move of path(), which the expansion of `from_cell`
+        // has offered already, with path()'s cost and its rule for blocked side cells.
+        if (std::abs(from_cell % width_ - to_cell % width_) <= 1 &&
+            std::abs(from_cell / width_ - to_cell / width_) <= 1)
+            return std::numeric_limits<double>::infinity();
+        const Vec2 from = point(from_cell), to = point(to_cell);
+        if (!clear(from, to, grown) || (options.forbidden && touches(from, to, grown, [&](int id) {
+                                            return options.forbidden(id, from, to);
+                                        })))
+            return std::numeric_limits<double>::infinity();
+        return double(distance(from, to)) * (1.0 + mean_weight(from, to));
+    };
+    return expand(
+        first, extent, point, heuristic, [last](int id) { return id == last; }, [](int) { return true; },
+        shortcut);
 }
 std::vector<Vec2> WeightedGrid::search(Vec2 start, const std::function<bool(int)> &accept,
                                        const std::function<bool(int)> &enter, Vec2 extent) const {
