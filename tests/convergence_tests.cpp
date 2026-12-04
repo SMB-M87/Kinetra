@@ -1859,9 +1859,11 @@ TEST_CASE("the bounded escape steers i4sim's mover 0 alike for either order of i
 }
 
 // Where stepping aside frees no way, the goals change nothing, bit for bit, and the agent waits at
-// the edge as before: an arm that closes both sides, a neighbor whose own goal lies within the
-// agent's widened bounds or short of it, one with no goal of its own, a fixed one, and a wall across
-// the neighbor's way. With an arm open on one side, the agent takes that side, even the farther one.
+// the edge as before: an arm that closes both sides, a neighbor whose own goal lies short of the
+// agent, one with no goal of its own, a fixed one, and a wall across the neighbor's way. With an arm
+// open on one side, the agent takes that side, even the farther one. Where the neighbor's goal lies
+// within the agent's widened bounds while the agent's lies within the neighbor's, the smaller of the
+// two steps aside, on equal sizes the one that gives way by position, and the other waits.
 TEST_CASE("the bounded escape steps aside only where that frees the neighbor's way") {
     const Steering settings = lab_steering_at(200);
     Body a = mover_at({856.02f, 725.46f}), b = mover_at({870.44f, 882.5f});
@@ -1885,9 +1887,19 @@ TEST_CASE("the bounded escape steps aside only where that frees the neighbor's w
     // Only the east open: A takes it.
     constexpr std::array<Segment, 1> west{{{{778, 0}, {778, 1000}}}};
     CHECK(acceleration(b, west, std::span{&north, 1}).x > settings.max_acceleration / 2);
-    // B's goal within A's widened bounds, or short of A: B passes A no way, or needs no way past it.
-    for (const Vec2 goal : {Vec2{870, 700}, Vec2{870, 800}, Vec2{870.44f, 882.5f}})
+    // B's goal short of A: B needs no way past it.
+    for (const Vec2 goal : {Vec2{870, 800}, Vec2{870.44f, 882.5f}})
         CHECK(same(acceleration(b, lane_walls, std::span{&goal, 1}), acceleration(b, lane_walls, {})));
+    // B's goal within A's widened bounds, as A's within B's: A, as large as B and west of it, gives
+    // way by position and steps aside; B, from its own side, waits for A, as does a smaller B.
+    const Vec2 within_a{870, 700};
+    CHECK(acceleration(b, lane_walls, std::span{&within_a, 1}).x < -settings.max_acceleration / 2);
+    CHECK(same(steer(b, within_a, std::span{&a, 1}, settings, lane_walls, std::span{&a_target, 1}),
+               steer(b, within_a, std::span{&a, 1}, settings, lane_walls, {})));
+    Body smaller = b;
+    smaller.half_extents = {77.f, 77.f};
+    CHECK(same(acceleration(smaller, lane_walls, std::span{&within_a, 1}),
+               acceleration(smaller, lane_walls, {})));
     // A wall across B's way north, between B and A.
     constexpr std::array<Segment, 1> across{{{{700, 804}, {1100, 804}}}};
     CHECK(same(acceleration(b, across, std::span{&north, 1}), acceleration(b, across, {})));
@@ -1981,4 +1993,106 @@ TEST_CASE(
         CHECK(seeing.a_arrived <= 6);
         CHECK(seeing.closest >= 2 - 0.001f);
     }
+}
+
+namespace {
+/// What two movers did over six seconds at `rate` steps per second where each one's goal lies within
+/// the other's widened bounds: i4sim's movers 25 and 93 (Kinetra-Lab#244 step 11, 8640x4800, seed
+/// 12, 1600 steps per second, t = 103 s), 2 mm apart on x, as i4sim dumped them, 25 heading east
+/// for (3360, 4320) and 93 west for (3040, 4320). Both steer from the same state; 25 moves first
+/// where `small_first`, else 93, and i4sim's SAFETY STOP cuts each move of one into the other.
+struct Mutual {
+    Waiting waiting;
+    Vec2 velocity_25, velocity_93;
+};
+
+Mutual mutual_goals(float rate, bool goals, bool small_first) {
+    const float per_step = 1600 / rate;
+    const Steering settings = lab_steering_at(rate);
+    Body small = mover_at({3127.45483f, 4186.44531f}), large = mover_at({3270.45728f, 4194.41406f});
+    small.half_extents = {63.5f, 63.5f};
+    large.half_extents = {77.5f, 117.5f};
+    // Both stood, their velocities relaxed to a subnormal rest.
+    small.velocity = large.velocity = Vec2{5.60519386e-45f, 5.60519386e-45f} * per_step;
+    const Vec2 small_goal{3360, 4320}, large_goal{3040, 4320};
+    const Vec2 extent = small.half_extents + large.half_extents;
+    const auto toward = [&](const Body &body, Vec2 goal, const Body &other, Vec2 other_goal) {
+        return steer(body, goal, std::span{&other, 1}, settings, {},
+                     goals ? std::span{&other_goal, 1} : std::span<const Vec2>{});
+    };
+    const auto move = [&](Body &body, Vec2 acceleration, const Body &other) {
+        body.velocity = integrate_velocity(body.velocity, acceleration, 1, settings.max_speed);
+        body.velocity = clear_box_move(body.position, other.position, body.velocity, extent, 0.05f);
+        body.position += body.velocity;
+    };
+    Mutual result;
+    Waiting &w = result.waiting;
+    for (int i = 0; i < int(6 * rate); ++i) {
+        const Vec2 to_small = toward(small, small_goal, large, large_goal),
+                   to_large = toward(large, large_goal, small, small_goal);
+        if (small_first) {
+            move(small, to_small, large);
+            move(large, to_large, small);
+        } else {
+            move(large, to_large, small);
+            move(small, to_small, large);
+        }
+        w.closest = std::min(w.closest, box_gap(small, large));
+        const float time = float(i + 1) / rate;
+        if (w.a_arrived < 0 && distance(small.position, small_goal) < 1)
+            w.a_arrived = time;
+        if (w.b_arrived < 0 && distance(large.position, large_goal) < 1)
+            w.b_arrived = time;
+    }
+    w.a_end = small.position;
+    w.b_end = large.position;
+    result.velocity_25 = small.velocity;
+    result.velocity_93 = large.velocity;
+    return result;
+}
+} // namespace
+
+// i4sim's movers 25 and 93 stood for 500 s, 2 mm apart, each waiting for a goal within the other's
+// widened bounds; a second pair did the same. Given the goals, 25, the smaller, steps out of the
+// lane of 93, 93 reaches its goal, and 25 then reaches its own; whichever of the two is listed and
+// moved first, both end where they did, bit for bit. Without the goals both still stand, their
+// velocities at zero, not at a subnormal rest.
+TEST_CASE("the bounded escape frees two movers whose goals lie within each other") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Mutual blind = mutual_goals(rate, false, true);
+        CHECK(blind.waiting.a_arrived < 0);
+        CHECK(blind.waiting.b_arrived < 0);
+        CHECK(blind.velocity_25 == Vec2{});
+        CHECK(blind.velocity_93 == Vec2{});
+        const Mutual seeing = mutual_goals(rate, true, true);
+        CHECK(seeing.waiting.b_arrived > 0);
+        CHECK(seeing.waiting.a_arrived > seeing.waiting.b_arrived);
+        CHECK(seeing.waiting.a_arrived <= 3);
+        CHECK(seeing.waiting.closest >= 2 - 0.001f);
+        for (const float v :
+             {seeing.velocity_25.x, seeing.velocity_25.y, seeing.velocity_93.x, seeing.velocity_93.y})
+            CHECK(std::fpclassify(v) != FP_SUBNORMAL);
+        const Mutual swapped = mutual_goals(rate, true, false);
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.waiting.a_end) ==
+              std::bit_cast<std::array<float, 2>>(seeing.waiting.a_end));
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.waiting.b_end) ==
+              std::bit_cast<std::array<float, 2>>(seeing.waiting.b_end));
+        CHECK(swapped.waiting.a_arrived == seeing.waiting.a_arrived);
+        CHECK(swapped.waiting.b_arrived == seeing.waiting.b_arrived);
+    }
+}
+
+// A velocity relaxing to zero ends at zero: where the update would leave a component subnormal, the
+// acceleration is minus that velocity, and a normal or zero velocity keeps its acceleration.
+TEST_CASE("steer ends a velocity that would turn subnormal at zero") {
+    const Steering settings = lab_steering_at(1600);
+    Body body = mover_at({0, 0});
+    body.velocity = {5.60519386e-45f, -1e-40f};
+    const Vec2 acceleration = steer(body, body.position, {}, settings);
+    CHECK(integrate_velocity(body.velocity, acceleration, 1, settings.max_speed) == Vec2{});
+    body.velocity = {0, 0};
+    CHECK(steer(body, body.position, {}, settings) == Vec2{});
+    body.velocity = {0.5f, 0};
+    CHECK(steer(body, body.position, {}, settings).x < 0);
 }
