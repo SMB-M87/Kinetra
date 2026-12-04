@@ -596,7 +596,8 @@ bool gives_way(const Body &agent, const Body &met) {
 
 /// The way a back off from `other`, for SteerAvoidance::bounded_escape, may not take: the unit
 /// direction of `other`'s velocity where it moves faster than `travel_speed`, else zero. steer()
-/// knows no neighbor's goal or desired velocity; its velocity is where it goes.
+/// reads no neighbor's goal or desired velocity, which it is not always given; its velocity is where
+/// it goes.
 Vec2 heading_of(const Body &other, const Steering &s) {
     const Vec2 velocity = velocity_of(other);
     return length(velocity) > s.travel_speed ? normalized(velocity) : Vec2{};
@@ -678,6 +679,80 @@ Vec2 back_off_direction(const Body &agent, float agent_radius, std::span<const O
     return away;
 }
 
+/// SteerAvoidance::bounded_escape for `agent`, outside the widened bounds `extent` of `met`, which
+/// hold its goal: the unit direction in which it steps out of the way of `met`, or zero where it
+/// stands. Where the agent waited at their edge, a neighbor whose way to `met_goal`, its own goal,
+/// ran through the agent waited too, for good (i4sim, Kinetra-Lab#244 step 11: mover 8 waiting on
+/// its goal within mover 9, mover 9 heading north through it). The way of `met` is its lane: the
+/// widened bounds swept from `met` toward `met_goal`. The agent steps across it where it lies within
+/// it, ahead of `met` and short of `met_goal`, while `met_goal` lies outside the agent's own widened
+/// bounds seen from `met`, which `met` could otherwise not reach past it either, and no wall ends the
+/// way of `met` before the agent. It steps to the nearer side of the lane, the one it lies on from its
+/// middle, as far as the lane's half width, slow enough to stop there; where that is closed, to the
+/// other; where both are, it leads `met` ahead along the lane first, along one straight line to a
+/// point out of it, the shortest lead first, at most to `met_goal`; on the middle, the side of the
+/// lexicographically smaller direction, x before y, for the agent that gives_way(), else the other, less any
+/// part toward the face of `met` it lies in front of. A side is closed where a wall or another of `obstacles`
+/// ends it before the agent leaves the lane (wall_closes(), neighbor_closes()); then the other side, and
+/// where both are closed it stands. Without a goal of
+/// `met`, a fixed `met` or one whose goal is its position, it stands as before: steer() cannot tell a
+/// neighbor parked on its own goal, where stepping aside only moves the agent away from its goal, from
+/// one held up by the agent. It reads only the two bodies, `met_goal`, `walls` and `obstacles`, so it
+/// is the same whichever steers first.
+/// Leads that step_aside() tries, in equal parts of the way left to the neighbor's goal: eight, a
+/// part of about 30 mm for a neighbor 250 mm short of its goal, finer than a mover's half width.
+constexpr int lead_steps = 8;
+
+template <class Obstacle>
+Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+                std::span<const Segment> walls, const Body &met, Vec2 extent, std::optional<Vec2> met_goal,
+                const Steering &s) {
+    if (!met_goal || met.motion == Motion::fixed || *met_goal == met.position)
+        return {};
+    const Vec2 way = *met_goal - met.position, lane = normalized(way);
+    const Vec2 offset = agent.position - met.position;
+    const float ahead = dot(offset, lane);
+    if (ahead <= 0 || ahead >= length(way) ||
+        within(rotated(*met_goal - agent.position, -agent.angle),
+               widened_extent(met, bounding_radius(met), agent, s)) ||
+        wall_closes(met, lane, ahead, walls))
+        return {};
+    const Vec2 across = perpendicular(lane), local = rotated(across, -met.angle);
+    const float half_width = std::abs(local.x) * extent.x + std::abs(local.y) * extent.y;
+    const float off = dot(offset, across);
+    if (std::abs(off) >= half_width)
+        return {};
+    const bool smaller = across.x < 0 || (across.x == 0 && across.y < 0);
+    const bool positive = off != 0 ? off > 0 : smaller == gives_way(agent, met);
+    const Vec2 near = positive ? across : -across;
+    // Never toward `met`: the lane turns as `met` moves, and across a lane turned toward the agent a
+    // step aside closes in on the face it lies in front of, where it ran within the clearance.
+    const Vec2 face = rotated(facing_face(local_origin(agent, met), extent), met.angle);
+    // Where walls or neighbors close both sides beside the agent, it may lead `met` ahead along the
+    // lane first, to where one opens: i4sim's mover 8 had a wall to its west, which ended 81 mm
+    // ahead, and a parked mover to its east. Each way is one straight line from the agent to a
+    // point out of the lane, at most as far ahead as the goal of `met`, the shortest lead first.
+    const float room = length(way) - ahead;
+    for (int lead = 0; lead <= lead_steps; ++lead) {
+        for (const Vec2 side : {near, -near}) {
+            const Vec2 out = normalized(side - face * std::min(0.f, dot(side, face)));
+            const float speed_out = dot(out, side);
+            if (!(speed_out > 0))
+                continue;
+            const Vec2 path = out * ((half_width - dot(offset, side)) / speed_out) +
+                              lane * (room * float(lead) / float(lead_steps));
+            const Vec2 direction = normalized(path);
+            const float reach = length(path);
+            if (!neighbor_closes(agent, agent_radius, obstacles, met, direction, reach, s) &&
+                !wall_closes(agent, direction, reach, walls))
+                // Slow enough to stop where it leaves the lane, within `max_acceleration`: at
+                // `max_speed` it ran past, met another neighbor there and slid along it, away.
+                return direction * std::min(s.max_speed, std::sqrt(2 * s.max_acceleration * reach));
+        }
+    }
+    return {};
+}
+
 /// SteerAvoidance::bounded_escape around `met`, of widened bounds `extent`, an obstacle that
 /// blocks the way to the goal while the agent's own velocity does not head into it: the velocity
 /// the agent aims for, along `side` at `max_speed`, capped at `max_speed`. Whatever the step, it
@@ -709,11 +784,12 @@ Vec2 around_velocity(const Body &agent, const Body &met, Vec2 extent, Vec2 norma
 /// step. Nor into another obstacle's: the escape answers the obstacle met first alone, and could
 /// otherwise drive the agent into a second one, as into a corner. `desired` is the velocity seek
 /// aims for, which the agent keeps to where every side is closed and it does not give way.
+/// `met_goal` is the goal of `met` where the caller gave one, which step_aside() reads.
 template <class Obstacle>
 Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
                        std::span<const Segment> walls, const Body &met, Vec2 extent, Vec2 normal, Vec2 target,
-                       bool around, Vec2 desired, float response, const Steering &s, float step,
-                       bool relative) {
+                       bool around, Vec2 desired, std::optional<Vec2> met_goal, float response,
+                       const Steering &s, float step, bool relative) {
     const Vec2 origin = local_origin(agent, met);
     const bool inside = within(origin, extent);
     if (around)
@@ -741,8 +817,12 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
         return bounded_escape(agent, agent_radius, obstacles, met, extent, velocity, slide, response, s, step,
                               relative);
     };
-    if (goal_within)
-        return escape_toward(aim(tangent), false);
+    // In the way of a neighbor that heads through the agent, it steps out of that way instead
+    // (step_aside()), at `max_speed`, and stands once out.
+    if (goal_within) {
+        const Vec2 aside = step_aside(agent, agent_radius, obstacles, walls, met, extent, met_goal, s);
+        return aside != Vec2{} ? escape_toward(aside, true) : escape_toward(aim(tangent), false);
+    }
     // A side is closed where a wall ends it before the end of the face (wall_closes()), or where
     // another neighbor closes it: where the escape along it neither speeds the agent up along it
     // nor leaves it moving along it, each by more than the standing guard in the update; a slide
@@ -791,7 +871,8 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
 /// the `dt` of reciprocal_steer().
 template <bool Validate, bool Explain, class Obstacle>
 SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
-                            std::span<const Segment> walls, const Steering &s, float step) {
+                            std::span<const Segment> walls, std::span<const Vec2> goals, const Steering &s,
+                            float step) {
     for (float v : {s.max_speed, s.max_acceleration, s.response_time, s.slow_radius, s.stop_radius,
                     s.lookahead, s.clearance, s.separation_radius, s.separation_weight, s.travel_speed,
                     s.min_avoidance_speed, s.parallel_speed, s.step})
@@ -809,6 +890,11 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     for (const Segment &wall : walls)
         if (!finite(wall.start) || !finite(wall.end))
             throw std::invalid_argument("Steering walls must be finite");
+    if (!goals.empty() && goals.size() != obstacles.size())
+        throw std::invalid_argument("Steering goals must be empty or one per obstacle");
+    for (const Vec2 goal : goals)
+        if (!finite(goal))
+            throw std::invalid_argument("Steering goals must be finite");
     // The time seek and avoidance divide their velocity gap by: `response_time` itself when
     // linear, bit for bit, so the default keeps every earlier result.
     const float response = relaxation_time(s.response_time, step, s.relaxation);
@@ -846,13 +932,18 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     // The separation loop above validated every obstacle, or they were valid already.
     // The widened extent of the nearest hit, which the bounded escape reads.
     Vec2 nearest_extent{};
-    // `beyond`: only obstacles whose widened bounds the target lies outside of, that the agent
-    // could pass to reach it.
-    const auto look_ahead = [&](Vec2 along, bool beyond) {
+    // Which obstacles a look ahead tests: `every` one; `beyond`, only those whose widened bounds
+    // the target lies outside of, that the agent could pass to reach it; `holding`, only those
+    // that may move and whose widened bounds hold the target, which step_aside() answers.
+    enum class Looked { every, beyond, holding };
+    const auto look_ahead = [&](Vec2 along, Looked looked_for) {
         for (std::size_t index = 0; index < obstacles.size(); ++index) {
             const Body &obstacle = body_of(obstacles[index]);
             const Vec2 extent = widened_extent(a, agent_radius, obstacle, s);
-            if (beyond && within(rotated(target - obstacle.position, -obstacle.angle), extent))
+            if (looked_for != Looked::every && within(rotated(target - obstacle.position, -obstacle.angle),
+                                                      extent) == (looked_for == Looked::beyond))
+                continue;
+            if (looked_for == Looked::holding && obstacle.motion == Motion::fixed)
                 continue;
             float hit;
             Vec2 normal;
@@ -866,18 +957,29 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
             }
         }
     };
-    look_ahead(travel, false);
+    // Given the neighbors' goals, the bounded escape answers a neighbor that holds the goal and may
+    // move, which the look ahead along the desired velocity meets, before any other: the agent
+    // steps out of its way or stands at its edge. Its own look ahead meets another neighbor first
+    // as it steps aside along that one's face, faster than `travel_speed`, and the escape from that
+    // one carried it on at `max_speed` past the end of the lane; with the agent's own look ahead
+    // clear, seek would turn it back into the lane.
+    const bool holding = bounded && !goals.empty();
+    if (holding)
+        look_ahead(desired, Looked::holding);
+    const bool held = nearest != std::numeric_limits<float>::max();
+    if (!held)
+        look_ahead(travel, Looked::every);
     // The bounded escape goes around an obstacle that blocks the way to the goal while the
     // agent's own velocity does not head into it: one that the look ahead along the desired
     // velocity meets, the agent's own look ahead being clear of it or, below `travel_speed`,
     // the same look ahead.
-    Vec2 looked = travel;
+    Vec2 looked = held ? desired : travel;
     bool around = false;
     if (bounded) {
         // Below `travel_speed` the look ahead went along the desired velocity already.
-        bool along_desired = length(a.velocity) <= s.travel_speed;
+        bool along_desired = held || length(a.velocity) <= s.travel_speed;
         if (!along_desired && nearest == std::numeric_limits<float>::max()) {
-            look_ahead(desired, true);
+            look_ahead(desired, Looked::beyond);
             looked = desired;
             along_desired = true;
         }
@@ -916,9 +1018,11 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
         forces.avoidance = follow_out(a, agent_radius, obstacles, met, nearest_extent, forces.acceleration, s,
                                       step, relative);
     } else {
-        forces.avoidance = bounded_avoidance(
-            a, agent_radius, obstacles, walls, body_of(obstacles[nearest_index]), nearest_extent,
-            avoidance_normal, target, around, desired, response, s, step, relative);
+        forces.avoidance =
+            bounded_avoidance(a, agent_radius, obstacles, walls, body_of(obstacles[nearest_index]),
+                              nearest_extent, avoidance_normal, target, around, desired,
+                              goals.empty() ? std::nullopt : std::optional<Vec2>{goals[nearest_index]},
+                              response, s, step, relative);
     }
     forces.acceleration = forces.avoidance;
     return forces;
@@ -945,8 +1049,8 @@ ReciprocalSteerForces reciprocal_validated(const AvoidanceAgent &agent, Vec2 tar
         throw std::invalid_argument("Unknown PreferredVelocity value");
     // No obstacles: avoid_collisions() replaces steer()'s avoidance, so only seek remains, and
     // the agent's own fields are validated by avoid_collisions() below.
-    const SteerForces seek = steer_validated<false, Explain, Body>(seeking_body(agent), target,
-                                                                   std::span<const Body>{}, {}, steering, dt);
+    const SteerForces seek = steer_validated<false, Explain, Body>(
+        seeking_body(agent), target, std::span<const Body>{}, {}, {}, steering, dt);
     ReciprocalSteerForces forces;
     forces.seek = seek.acceleration;
     if constexpr (Explain)
@@ -964,25 +1068,25 @@ ReciprocalSteerForces reciprocal_validated(const AvoidanceAgent &agent, Vec2 tar
 } // namespace
 
 Vec2 steer(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s,
-           std::span<const Segment> walls) {
+           std::span<const Segment> walls, std::span<const Vec2> goals) {
     validate(a);
-    return steer_validated<true, false>(a, target, obstacles, walls, s, s.step).acceleration;
+    return steer_validated<true, false>(a, target, obstacles, walls, goals, s, s.step).acceleration;
 }
 
 Vec2 steer(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles, const Steering &s,
-           std::span<const Segment> walls) {
-    return steer_validated<false, false>(a.body(), target, obstacles, walls, s, s.step).acceleration;
+           std::span<const Segment> walls, std::span<const Vec2> goals) {
+    return steer_validated<false, false>(a.body(), target, obstacles, walls, goals, s, s.step).acceleration;
 }
 
 SteerForces steer_forces(const Body &a, Vec2 target, std::span<const Body> obstacles, const Steering &s,
-                         std::span<const Segment> walls) {
+                         std::span<const Segment> walls, std::span<const Vec2> goals) {
     validate(a);
-    return steer_validated<true, true>(a, target, obstacles, walls, s, s.step);
+    return steer_validated<true, true>(a, target, obstacles, walls, goals, s, s.step);
 }
 
 SteerForces steer_forces(const ValidBody &a, Vec2 target, std::span<const ValidBody> obstacles,
-                         const Steering &s, std::span<const Segment> walls) {
-    return steer_validated<false, true>(a.body(), target, obstacles, walls, s, s.step);
+                         const Steering &s, std::span<const Segment> walls, std::span<const Vec2> goals) {
+    return steer_validated<false, true>(a.body(), target, obstacles, walls, goals, s, s.step);
 }
 
 AvoidanceResult reciprocal_steer(const AvoidanceAgent &agent, Vec2 target,
