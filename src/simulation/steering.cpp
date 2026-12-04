@@ -540,6 +540,34 @@ float bounds_distance(Vec2 origin, Vec2 local, Vec2 extent) {
     return enter < exit && enter >= 0 ? enter : never;
 }
 
+/// Whether one of `walls` closes the unit direction `direction` to `agent` before it moves `reach`
+/// along it: the agent's bounds would meet the wall sooner (wall_distance()).
+bool wall_closes(const Body &agent, Vec2 direction, float reach, std::span<const Segment> walls) {
+    if (walls.empty())
+        return false;
+    const Aabb box = bounds(agent);
+    for (const Segment &wall : walls)
+        if (wall_distance(box.center(), box.half_extents(), direction, wall) < reach)
+            return true;
+    return false;
+}
+
+/// Whether another of `obstacles` than `met` closes the unit direction `direction` to `agent`
+/// before it moves `reach` along it: the agent would enter its widened bounds sooner or, within
+/// them, close in on them (bounds_distance()).
+template <class Obstacle>
+bool neighbor_closes(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+                     const Body &met, Vec2 direction, float reach, const Steering &s) {
+    for (const auto &entry : obstacles) {
+        const Body &obstacle = body_of(entry);
+        if (&obstacle != &met &&
+            bounds_distance(local_origin(agent, obstacle), rotated(direction, -obstacle.angle),
+                            widened_extent(agent, agent_radius, obstacle, s)) < reach)
+            return true;
+    }
+    return false;
+}
+
 /// Whether `side`, a world unit vector along a face of `met`, of widened bounds `extent`, is closed
 /// to `agent` before it moves along it to the end of that face, where it would pass `met`: by one
 /// of `walls`, which its bounds would meet, or by another of `obstacles`, whose widened bounds it
@@ -552,20 +580,8 @@ bool side_closed(const Body &agent, float agent_radius, std::span<const Obstacle
     const float reach = to_face_end(local_origin(agent, met), extent, rotated(side, -met.angle));
     if (!(reach > 0))
         return false;
-    for (const auto &entry : obstacles) {
-        const Body &obstacle = body_of(entry);
-        if (&obstacle != &met &&
-            bounds_distance(local_origin(agent, obstacle), rotated(side, -obstacle.angle),
-                            widened_extent(agent, agent_radius, obstacle, s)) < reach)
-            return true;
-    }
-    if (walls.empty())
-        return false;
-    const Aabb box = bounds(agent);
-    for (const Segment &wall : walls)
-        if (wall_distance(box.center(), box.half_extents(), side, wall) < reach)
-            return true;
-    return false;
+    return neighbor_closes(agent, agent_radius, obstacles, met, side, reach, s) ||
+           wall_closes(agent, side, reach, walls);
 }
 
 /// Whether `agent` gives way to `met`, a neighbor that moves, where every way past it is closed:
