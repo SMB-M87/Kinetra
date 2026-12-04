@@ -985,13 +985,14 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
                             std::span<const Segment> walls, std::span<const Vec2> goals, const Steering &s,
                             float step);
 
-/// steer_validated() for a waypoint on the way under SteerAvoidance::bounded_escape, with
-/// `obstacles` and their `goals` taken in canonically_before() order, whatever order the caller
-/// passed; validates each obstacle when `Validate`. The escape and its cuts take obstacles one
-/// after another, in their order (slide_along_faces(), line_cut(), the first of equal look ahead
-/// hits), and two orders of the same scene steered apart, bit by bit and then by whole paths
-/// (i4sim, pressure-lane-intrusion, 200 steps per second: the same three movers arrived 1.1 s apart
-/// as their order reversed). The encounter still names the caller's index.
+/// steer_validated() under SteerAvoidance::bounded_escape, with `obstacles` and their `goals` taken
+/// in canonically_before() order, whatever order the caller passed; validates each obstacle when
+/// `Validate`. The escape and its cuts take obstacles one after another, in their order
+/// (slide_along_faces(), line_cut(), the first of equal look ahead hits), and two orders of the
+/// same scene steered apart, bit by bit and then by whole paths (i4sim, pressure-lane-intrusion,
+/// 200 steps per second: the same three movers arrived 1.1 s apart as their order reversed; a
+/// permutation test of crowded scenes found a quarter of them order-dependent, for the trip's end
+/// as for a waypoint). The encounter still names the caller's index.
 template <bool Validate, bool Explain, class Obstacle>
 SteerForces steer_in_fixed_order(const Body &a, Vec2 target, std::span<const Obstacle> obstacles,
                                  std::span<const Segment> walls, std::span<const Vec2> goals,
@@ -1055,7 +1056,7 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
             throw std::invalid_argument("Steering goals must be finite");
     const bool waypoint = bounded && !s.final_target;
     if constexpr (!std::is_pointer_v<Obstacle>)
-        if (waypoint && obstacles.size() > 1)
+        if (bounded && obstacles.size() > 1)
             return steer_in_fixed_order<Validate, Explain>(a, target, obstacles, walls, goals, s, step);
     // The time seek and avoidance divide their velocity gap by: `response_time` itself when
     // linear, bit for bit, so the default keeps every earlier result.

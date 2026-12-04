@@ -140,8 +140,7 @@ struct Steering {
     /// lexicographically smaller point, x before y; where none is clear, the shortest move. The
     /// caller's route then passes the waypoint from there, as a route_target() that sees the next
     /// waypoint does, or one that passes a waypoint within a reach at least as deep as the waypoint
-    /// lies within the bounds. With a waypoint, the result does not depend on the order of the
-    /// obstacles (steer()).
+    /// lies within the bounds.
     bool final_target{true};
 };
 
@@ -156,10 +155,10 @@ struct Steering {
 /// Leave `agent` itself out of `obstacles`: it would be avoided like any other body.
 /// With SteerAvoidance::bounded_escape and Steering::final_target false, `target` is a waypoint on
 /// the way, and one within an obstacle's widened bounds is moved to just past their edge first;
-/// SteerForces::desired then aims for that point. Then steer() takes `obstacles`, with their
-/// `goals`, in one order fixed by their fields, position first, x before y, whatever order the
-/// caller passes: every order of the same obstacles gives the same result, bit for bit. Otherwise
-/// the bounded escape takes them in the order given, and two orders can steer apart.
+/// SteerForces::desired then aims for that point. With SteerAvoidance::bounded_escape, steer()
+/// takes `obstacles`, with their `goals`, in one order fixed by their fields, position first, x
+/// before y, whatever order the caller passes: every order of the same obstacles gives the same
+/// result, bit for bit. SteerAvoidance::escape takes them in the order given.
 /// `walls` are segments of any direction that SteerAvoidance::bounded_escape reads only to tell
 /// which way past an obstacle is closed; SteerAvoidance::escape ignores them, and no wall is ever
 /// avoided, kept clear of or pushed away from. `goals` is empty, where no obstacle's goal is known,
@@ -195,8 +194,8 @@ struct SteerForces {
     /// `slow_radius` and zero within `stop_radius`; what the agent wants without obstacles.
     Vec2 desired{};
     /// The obstacle whose nearest hit within `lookahead` decides `avoidance`, the first in
-    /// `obstacles` on a tie, in the fixed order steer() takes them in with a waypoint on the way
-    /// (Steering::final_target false); empty when no obstacle lies ahead. `neighbor` is the index in
+    /// `obstacles` on a tie, in the fixed order steer() takes them in under
+    /// SteerAvoidance::bounded_escape; empty when no obstacle lies ahead. `neighbor` is the index in
     /// `obstacles` as the caller passed them. Its time is the hit time,
     /// and its positions are the agent's along the velocity steer() looks ahead with, under
     /// SteerAvoidance::bounded_escape around an obstacle that blocks the goal the desired one,
