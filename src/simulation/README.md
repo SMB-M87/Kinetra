@@ -69,6 +69,7 @@ flowchart TD
         Random["random.h"]
         Progress["progress_windows.h"]
         Graph["graph.h"]
+        Assign["assignment.h"]
     end
     Diag["diagnostic_record.h"] --> Pipe
     Diag --> Physics
@@ -112,6 +113,7 @@ flowchart TD
 | [make_way.h](../../include/kinetra/simulation/make_way.h) | Temporary yielding trips, checked refuges and return |
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | Occupancy-aware FIFO admission to one conflict zone |
 | [graph.h](../../include/kinetra/simulation/graph.h) | Strongly connected components (iterative Tarjan, numbered by the edge set alone) and a `WaitForGraph` whose cycles are deadlocks |
+| [assignment.h](../../include/kinetra/simulation/assignment.h) | Rectangular min-cost assignment (Hungarian method) with excluded pairs and a fixed tie-break |
 | [clock.h](../../include/kinetra/simulation/clock.h) | `FixedClock`, `TickClock`, `RunClock`, `TickBudget`, `ticks_in` |
 | [pipeline.h](../../include/kinetra/simulation/pipeline.h) | `Pipeline`, `Every`, `SystemTimes` |
 | [diagnostic_record.h](../../include/kinetra/simulation/diagnostic_record.h) | `DiagnosticRecord`, `RefillDiagnostics` |
@@ -183,6 +185,10 @@ Both functions take a `FlushExit`, which says when a box leaves an axis on which
 ### Cycles of waits
 
 `strongly_connected_components` finds the groups of a directed graph in which every vertex reaches every other, in one iterative Tarjan pass, linear in vertices and edges. `WaitForGraph` holds who waits for whom; its `cycles()` are those groups of more than one agent, the agents that block each other until one stops waiting: a deadlock, found in the tick it closes. What counts as waiting is the caller's rule. *Why a result by the edge set alone:* the edges are sorted by counting sort before the search, so the numbering does not follow the order in which a caller happened to find its waits, and a run's deadlocks are the same on every platform ([planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-planning-assignment#deadlocks-as-cycles-of-a-wait-for-graph)).
+
+### Assignment
+
+`min_cost_assignment` pairs the rows of a cost matrix with its columns, such as free movers with open tasks, at the least total cost, by the Hungarian method in O(min² · max). Rows and columns may differ in number; a pair of cost `excluded_pair` is never assigned. *Why a cost pair inside:* the method orders costs as (excluded pairs, cost), so it keeps as many pairs as the allowed ones permit before it minimizes their cost, where a large finite stand-in would swallow real costs or be beaten by them. Among tied optima the lowest column wins at each step, so the same matrix gives the same assignment on every platform ([planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-planning-assignment#work-and-parking-as-assignments)).
 
 ### Chunks around a view
 
@@ -307,7 +313,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Guaranteed avoidance | `kinetra_avoidance_guarantee`: braking always admitted, the relaxation never past a hard constraint, a noncooperative body that keeps its velocity, swept bounds and `SweptNeighbors`, a pair that starts too close, the binding neighbor, a column of followers at Demo's slot distance and Demo's follower of tick 202, a hard-only wall, agents moved by `World::step`, power-of-two scaling bit for bit, invalid input. `kinetra_avoidance_guarantee_property` (label `slow`): no pair below the clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons among walls, at four step sizes and four scales, with each `StepDisplacement` |
 | Exact predicates | `kinetra_behavior` (`orient2d` against 128-bit integer arithmetic on near-collinear points, far from the origin and at mixed magnitudes, where float rounding errs), `kinetra_polygons` (convexity within an ulp), `kinetra_avoidance` (the tangent side), `kinetra_navigation`, `kinetra_weighted_navigation`, and the scaling suites with `exact` ([exact predicates](#exact-predicates)) |
-| Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic`, `kinetra_graph` |
+| Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic`, `kinetra_graph`, `kinetra_assignment` |
 | Integration | `kinetra_convergence`: the scheme's two halves, `relaxation_time`, an observed order of about 1 per mechanism, and `steer`'s bounded escape without turning back, out of a corner, out of the clearance between two neighbors, without a dance of two movers, never toward a neighbor that drives away, past a parked neighbor and out of a narrow corridor with walls, out of the way of a neighbor that holds the goal and heads through the agent, and on the same path and in the same time at 200 and 1600 steps per second |
 | Power-of-two scaling | `kinetra_scaling_bodies`, `kinetra_scaling_motion`, and both again with relative rounding guards (`kinetra_scaling_bodies_relative`, `kinetra_scaling_motion_relative`) ([relation and constants](#power-of-two-scaling)) |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |

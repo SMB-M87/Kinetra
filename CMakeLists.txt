@@ -21,6 +21,7 @@ include(cmake/KinetraTesting.cmake)
 
 add_library(kinetra_simulation
     src/simulation/traffic.cpp
+    src/simulation/assignment.cpp
     src/simulation/avoidance.cpp
     src/simulation/avoidance_guarantee.cpp
     src/simulation/box_route.cpp
@@ -154,6 +155,8 @@ if(BUILD_TESTING)
         SOURCES tests/geometry_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_graph_tests PREFIX kinetra_graph
         SOURCES tests/graph_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_assignment_tests PREFIX kinetra_assignment
+        SOURCES tests/assignment_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_weighted_navigation_tests PREFIX kinetra_weighted_navigation
         SOURCES tests/weighted_navigation_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_passing_coordinator_tests PREFIX kinetra_passing_coordinator
