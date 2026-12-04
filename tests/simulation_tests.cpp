@@ -2224,3 +2224,124 @@ TEST_CASE("a fixed body ignores impulses") {
     apply_body_impulse(spinning, {2, 0}, {});
     CHECK(near(spinning.velocity.x, velocity.x));
 }
+
+namespace {
+/// A signed integer of 128 bits, wide enough for the exact orientation below.
+__extension__ typedef __int128 Wide;
+
+/// The sign of cross(`b` - `a`, `c` - `a`) in integer arithmetic: every coordinate times 2^`shift`
+/// must be an integer below 2^60 in magnitude, so differences and products stay exact in 128
+/// bits. The reference orient2d() is checked against, independent of its expansions.
+int integer_orientation(Vec2 a, Vec2 b, Vec2 c, int shift) {
+    const auto whole = [shift](float value) {
+        const double scaled = std::ldexp(double(value), shift);
+        REQUIRE(scaled == std::trunc(scaled));
+        REQUIRE(std::abs(scaled) < 0x1p60);
+        return Wide(std::int64_t(scaled));
+    };
+    const Wide determinant = (whole(b.x) - whole(a.x)) * (whole(c.y) - whole(a.y)) -
+                             (whole(b.y) - whole(a.y)) * (whole(c.x) - whole(a.x));
+    return (determinant > 0) - (determinant < 0);
+}
+
+/// The sign of cross(`b` - `a`, `c` - `a`) as float arithmetic rounds it.
+int float_orientation(Vec2 a, Vec2 b, Vec2 c) {
+    const float value = cross(b - a, c - a);
+    return (value > 0) - (value < 0);
+}
+
+/// `value` moved by `steps` floats, up for a positive count and down for a negative one.
+float ulps(float value, int steps) {
+    for (; steps > 0; --steps)
+        value = std::nextafter(value, std::numeric_limits<float>::infinity());
+    for (; steps < 0; ++steps)
+        value = std::nextafter(value, -std::numeric_limits<float>::infinity());
+    return value;
+}
+} // namespace
+
+// Shewchuk's example: a point near (0.5, 0.5) against a line through (12, 12) and (24, 24), on a
+// grid of float steps. Float arithmetic misjudges part of the grid; orient2d() decides all of it
+// as the integer reference does.
+TEST_CASE("orient2d decides Shewchuk's near-collinear grid as exact arithmetic does") {
+    const Vec2 b{12, 12}, c{24, 24};
+    int float_wrong = 0;
+    for (int i = 0; i < 64; ++i)
+        for (int j = 0; j < 64; ++j) {
+            const Vec2 a{0.5f + float(i) * 0x1p-24f, 0.5f + float(j) * 0x1p-24f};
+            const int exact = integer_orientation(a, b, c, 24);
+            CAPTURE(i);
+            CAPTURE(j);
+            REQUIRE(orient2d(a, b, c) == exact);
+            REQUIRE(orient2d(b, c, a) == exact);
+            REQUIRE(orient2d(b, a, c) == -exact);
+            float_wrong += float_orientation(a, b, c) != exact;
+        }
+    // The cases are adversarial: rounding decides a share of them wrong.
+    CHECK(float_wrong > 0);
+}
+
+// Collinear within an ulp: the third point is rounded onto the line through the first two and
+// then moved by up to two floats on each axis, far from the origin (around 2^20, where a float
+// step is an eighth) and with one point near the origin and two far from it (2^-8 against 2^20).
+// orient2d() agrees with the integer reference on every case, also scaled by powers of two.
+TEST_CASE("orient2d decides points collinear within an ulp as exact arithmetic does, at every magnitude") {
+    std::mt19937 generator(245);
+    struct Range {
+        float near, far;
+        int shift;
+    };
+    for (const auto range : {Range{0x1p20f, 0x1p20f, 4}, Range{0x1p-8f, 0x1p20f, 32}}) {
+        CAPTURE(range.near);
+        int float_wrong = 0;
+        for (int sample = 0; sample < 4000; ++sample) {
+            const Vec2 a{range.near * (1 + uniform_unit(generator)),
+                         range.near * (1 + uniform_unit(generator))};
+            const Vec2 b =
+                Vec2{range.far * (1 + uniform_unit(generator)), range.far * (1 + uniform_unit(generator))};
+            const Vec2 on_line = a + (b - a) * (0.25f + uniform_unit(generator));
+            const Vec2 c{ulps(on_line.x, sample % 5 - 2), ulps(on_line.y, sample / 5 % 5 - 2)};
+            const int exact = integer_orientation(a, b, c, range.shift);
+            CAPTURE(sample);
+            REQUIRE(orient2d(a, b, c) == exact);
+            REQUIRE(orient2d(c, a, b) == exact);
+            REQUIRE(orient2d(a, c, b) == -exact);
+            for (const float factor : {0x1p-20f, 0x1p-3f, 0x1p10f, 0x1p20f})
+                REQUIRE(orient2d(a * factor, b * factor, c * factor) == exact);
+            float_wrong += float_orientation(a, b, c) != exact;
+        }
+        CHECK(float_wrong > 0);
+    }
+    // Exactly collinear far from the origin, where a float step is an eighth.
+    const Vec2 a{1048576.125f, 1048576.5f};
+    CHECK(orient2d(a, a + Vec2{3, 5}, a + Vec2{6, 10}) == 0);
+    CHECK(orient2d(a, a + Vec2{3, 5}, a + Vec2{6, 10.125f}) == 1);
+}
+
+TEST_CASE("orient2d gives the sign of the cross product where rounding cannot decide it") {
+    CHECK(orient2d({0, 0}, {1, 0}, {0, 1}) == 1);
+    CHECK(orient2d({0, 0}, {0, 1}, {1, 0}) == -1);
+    CHECK(orient2d({0, 0}, {1, 1}, {2, 2}) == 0);
+    CHECK(orient2d({1, 1}, {1, 1}, {5, -3}) == 0);
+    CHECK(orient2d({-3, 2}, {-3, 2}, {-3, 2}) == 0);
+    // Products far apart in magnitude: the largest float coordinates against the smallest
+    // subnormal step, which a float product loses.
+    const float big = std::numeric_limits<float>::max(), tiny = std::numeric_limits<float>::denorm_min();
+    CHECK(orient2d({0, 0}, {big, big}, {big, ulps(big, -1)}) == -1);
+    CHECK(orient2d({0, 0}, {tiny, 0}, {0, tiny}) == 1);
+    CHECK(orient2d({0, tiny}, {big, tiny}, {-big, tiny}) == 0);
+    CHECK(orient2d({0, 0}, {big, tiny}, {-big, 0}) == 1);
+    static_assert(orient2d({0, 0}, {1, 0}, {0, 1}) == 1);
+}
+
+// The exact sum behind orient2d() and the exact half-plane test of avoidance: terms that cancel
+// in double arithmetic keep the sign of what rounding drops.
+TEST_CASE("the exact sum of doubles keeps the sign that rounding drops") {
+    CHECK(detail::exact_sum_sign(std::array{0x1p53, 1.0, -0x1p53}) == 1);
+    CHECK(detail::exact_sum_sign(std::array{0x1p53, -1.0, -0x1p53}) == -1);
+    CHECK(detail::exact_sum_sign(std::array{1.0, 0x1p-100, -1.0}) == 1);
+    CHECK(detail::exact_sum_sign(std::array{0.1, 0.2, -0.3}) == 1);
+    CHECK(detail::exact_sum_sign(std::array{0x1p900, -0x1p-900, -0x1p900, 0x1p-900}) == 0);
+    CHECK(detail::exact_sum_sign(std::array{0.0, -0.0}) == 0);
+    CHECK(detail::exact_sum_sign(std::array{-0x1p-1074, 0.0, 0.0}) == -1);
+}
