@@ -131,6 +131,8 @@ Each `.cpp` here implements the header of its name (`priority_steering.cpp` the 
 | `reciprocal_steer` | As `avoid_collisions` | `steer`'s arrival as the preferred velocity of `avoid_collisions` (Demo) |
 | `tangent_steer` | Any, caller units | Experiments only; no collision-free guarantee |
 
+**Integration and time constants.** Every mover integrates by semi-implicit Euler: the velocity from the acceleration (`integrate_velocity`), then the position from the new velocity (`advance`), each agent's acceleration taken from one snapshot. Steering and avoidance close a gap with a time constant, `Steering::response_time` and `AvoidanceSettings::overlap_horizon`, by asking for the gap over `relaxation_time()`: the time constant itself (`Relaxation::linear`) or its exact relaxation over the update (`Relaxation::exact`). *Why exact:* linear closes the whole gap in one update once the step is as long as the time constant, so results at that step depart from what finer steps give; exact closes what the continuous model closes, at every step, so a caller keeps its step and still converges ([scheme](../../docs/engine/math-physics.md#integration-scheme)).
+
 For Lab's force arrows, `steer_forces` and `reciprocal_steer_forces` return the parts beside the same result bit for bit, `priority_steer` returns its parts always (`overlap_recovery` is the overlap force alone), and `first_contact` names the neighbor ORCA answers ([contract](../../docs/engine/navigation.md#weighted-grids-and-priority-steering)). A caller that draws nothing pays nothing more.
 
 ### Broad phase outside World
@@ -200,13 +202,14 @@ Three mechanisms every lab wrote by hand, none holding a game rule ([refactor pr
 - **Values, not references.** `World` and `Navigation` copy the bodies they are given. `CollisionGrid` is the one borrowed view: its cell span must outlive the query.
 - **Stable handles, movable indices.** A `BodyHandle` lasts until its body is removed or the world cleared. `remove` swap-removes, which changes the order `step` visits and so later results ([contract](../../docs/engine/math-physics.md#bodies-in-a-world-indices-and-handles)).
 - **Sleep is the caller's.** The world never sleeps or wakes a body itself, and a sleeper is bit for bit unchanged by a step.
-- **Steering never integrates.** The caller owns the clock and the integration step.
+- **Steering never integrates.** The caller owns the clock and the integration step. Kinetra's one scheme is semi-implicit Euler, `integrate_velocity` then `advance`, which `integrate` and `World::step` run too ([scheme](../../docs/engine/math-physics.md#integration-scheme)).
+- **Defaults keep results.** A time constant's `Relaxation` is `linear` by default, which is the behavior from before the setting, bit for bit; `exact` is opt-in.
 
 ### Power-of-two scaling
 
 A scene with every length and speed multiplied by 2^k, time unchanged, gives every position, length and speed multiplied by 2^k and every time, fraction, angle and choice unchanged, **bit for bit**: floating point multiplies, adds, divides and takes square roots exactly under such a factor, barring overflow and subnormals. It is the exact metamorphic relation of the optimization track's test foundation ([D13](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-03-optimization-test-foundation#d13-which-metamorphic-relations-are-exact-gates)). A caller scales with the scene every setting that holds a length or a speed (a clearance, a cell size, a speed limit, an acceleration, gravity, `World`'s cell size) and keeps every time, count, cosine, share and mass. `kinetra_scaling_bodies` and `kinetra_scaling_motion` run each mechanism at 2^-2, 2^3 and 2^10 and compare the bits. Both runs of such a comparison must run at run time: from literals the compiler may compute one beforehand, and Clang then fuses a product and a sum into one rounding that the run at run time takes in two ([`opaque()`](../../tests/scaling.h)).
 
-The relation holds for the vector geometry, contacts of every shape pair, translation sweeps, impulses, integration, `World::step`, the broad phases, raster queries, box moves, `Navigation`, `WeightedGrid` and its routes, `RouteFollower`, `steer`, `priority_steer`, `avoid_collisions` and `first_contact`, the passing functions and `PassingCoordinator`, `StallDetector`, `ProgressWindows` and `tangent_steer`, with every parameter in world units scaled with the scene. These are the thresholds in world units that were constants before they became parameters; the relation needs them scaled (a gain per unit by the inverse):
+The relation holds for the vector geometry, contacts of every shape pair, translation sweeps, impulses, integration, `World::step`, the broad phases, raster queries, box moves, `Navigation`, `WeightedGrid` and its routes, `RouteFollower`, `steer`, `priority_steer`, `avoid_collisions` and `first_contact` (with either `Relaxation`, since the exact relaxation reads times alone), the passing functions and `PassingCoordinator`, `StallDetector`, `ProgressWindows` and `tangent_steer`, with every parameter in world units scaled with the scene. These are the thresholds in world units that were constants before they became parameters; the relation needs them scaled (a gain per unit by the inverse):
 
 | Threshold | Where | Unit | What it decides | Case |
 | --- | --- | --- | --- | --- |
@@ -237,6 +240,7 @@ Each case of the table states the relation in a scene where that threshold alone
 - **A new shape or shape pair.** Add it to `collide` and the sweeps in `physics.cpp`, to `validate`, `bounds`, `local_extents`, `bounding_radius`, `inner_radius` and `Navigation::clear_body`; test in `polygon_tests.cpp` and `translation_sweep_tests.cpp`. A new `Shape` value breaks consumers' switches: record it in the *Decisions*.
 - **A solver tuning constant** (passes, substeps, slop, budget). Change it with a *why*-comment, update the [physics contract](../../docs/engine/math-physics.md), and run `kinetra_moving_contacts`, `kinetra_sweeps`, `kinetra_behavior` and Lab's Full level (Demo steps a `World`).
 - **A steering or avoidance option.** Add the field with a default that keeps today's behavior, name its unit on the field, and test both values.
+- **A new time constant.** Divide its gap by `relaxation_time()` with the settings' `Relaxation`, so the exact relaxation covers it, and add its convergence case to `convergence_tests.cpp`.
 - **Pitfall:** the planners disagree on touching. `Navigation` treats touching the envelope as blocked, `WeightedGrid` allows it; do not unify them without checking every consumer.
 
 ## Tests
@@ -249,6 +253,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
 | Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic` |
+| Integration | `kinetra_convergence`: the scheme's two halves, `relaxation_time`, and an observed order of about 1 per mechanism |
 | Power-of-two scaling | `kinetra_scaling_bodies`, `kinetra_scaling_motion`, and both again with relative rounding guards (`kinetra_scaling_bodies_relative`, `kinetra_scaling_motion_relative`) ([relation and constants](#power-of-two-scaling)) |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |
 
