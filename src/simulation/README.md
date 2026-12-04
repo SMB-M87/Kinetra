@@ -89,7 +89,9 @@ flowchart TD
     Stall --> Physics
     WGrid --> Math
     Avoid --> Math
-    Others["make_way.h, route_follower.h, chunk_cache.h"] --> Math
+    Others["make_way.h, chunk_cache.h"] --> Math
+    Follower["route_follower.h"] --> Math
+    Smooth["path_smoothing.h"] --> Follower & CGrid
 ```
 
 *Takeaway:* everything rests on one geometry header and physics is the hub; the tick parts stand alone, so a consumer can take one without the rest.
@@ -110,6 +112,7 @@ flowchart TD
 | [reservations.h](../../include/kinetra/simulation/reservations.h) | Reservations of trajectories in continuous space and time, their blocked departures, and SIPP on a roadmap |
 | [occupancy_raster.h](../../include/kinetra/simulation/occupancy_raster.h) | A raster of walls whose planner and collision view follow every write |
 | [route_follower.h](../../include/kinetra/simulation/route_follower.h) | One mover's trip along a route; planner and target policy are parameters |
+| [path_smoothing.h](../../include/kinetra/simulation/path_smoothing.h) | Shortcutting, the funnel over a corridor of cells and a centripetal Catmull-Rom spline, checked span by span; `smoothed()` as a planner |
 | [steering.h](../../include/kinetra/simulation/steering.h) | `steer`, `priority_steer`, `reciprocal_steer`, `tangent_steer` and their diagnostic variants |
 | [avoidance.h](../../include/kinetra/simulation/avoidance.h) | ORCA-style velocity selection under limits, with hard constraints that keep agents apart by construction (`AvoidanceGuarantee::hard`, `guarantee_bounds`); `first_contact` |
 | [passing.h](../../include/kinetra/simulation/passing.h), [passing_coordinator.h](../../include/kinetra/simulation/passing_coordinator.h) | Head-on conflict timing and lanes; the lifecycle of passing plans |
@@ -324,7 +327,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Geometry and physics | `kinetra_behavior`, `kinetra_polygons`, `kinetra_sweeps`, `kinetra_translation_sweeps`, `kinetra_moving_contacts`, `kinetra_contact_response`, `kinetra_world_handles`, `kinetra_world_sleep` |
 | GJK, EPA and time of impact | `kinetra_geometry`: distance against brute force on polygons, EPA against SAT's depth and normal on 10^5 random overlapping pairs, a thin box turning fast against a wall at eight step sizes, no tunnelling with `RotationalSweep::on` (and tunnelling without it), `on` equal to `off` bit for bit without a turning box or polygon, exact signs against `orient2d`; the scaling suites hold all three and a world with the sweep |
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
-| Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_reservations`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
+| Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_reservations`, `kinetra_route_follower`, `kinetra_path_smoothing`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Guaranteed avoidance | `kinetra_avoidance_guarantee`: braking always admitted, the relaxation never past a hard constraint, a noncooperative body that keeps its velocity, swept bounds and `SweptNeighbors`, a pair that starts too close, the binding neighbor, a column of followers at Demo's slot distance and Demo's follower of tick 202, a hard-only wall, agents moved by `World::step`, power-of-two scaling bit for bit, invalid input. `kinetra_avoidance_guarantee_property` (label `slow`): no pair below the clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons among walls, at four step sizes and four scales, with each `StepDisplacement` |
 | Exact predicates | `kinetra_behavior` (`orient2d` against 128-bit integer arithmetic on near-collinear points, far from the origin and at mixed magnitudes, where float rounding errs), `kinetra_polygons` (convexity within an ulp), `kinetra_avoidance` (the tangent side), `kinetra_navigation`, `kinetra_weighted_navigation`, and the scaling suites with `exact` ([exact predicates](#exact-predicates)) |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic`, `kinetra_graph`, `kinetra_assignment` |
