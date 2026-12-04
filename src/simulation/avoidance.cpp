@@ -107,14 +107,18 @@ bool allowed(const Plane &plane, Vec2 candidate, double relaxation, double toler
     return detail::exact_sum_sign(std::array{x, y, -plane.minimum, relaxation, tolerance}) >= 0;
 }
 
+// The velocity nearest `preferred` within both discs and every plane, each plane from index
+// `fixed` on moved back by `relaxation` (the first `fixed` never), or nothing when none lies
+// within them. Projects onto each violated plane in turn, as Van den Berg's incremental program.
 std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const Disc &speed,
                           const Disc &reachable, double relaxation, double tolerance, double line_tolerance,
-                          Predicates predicates) {
+                          Predicates predicates, std::size_t fixed = 0) {
     Vec2 result = nearest_in_discs(preferred, speed, reachable, tolerance);
+    const auto relaxed = [&](std::size_t index) { return index < fixed ? 0.0 : relaxation; };
     for (std::size_t i = 0; i < planes.size(); ++i) {
         const auto &plane = planes[i];
-        const double boundary = plane.minimum - relaxation;
-        if (allowed(plane, result, relaxation, tolerance, predicates))
+        const double boundary = plane.minimum - relaxed(i);
+        if (allowed(plane, result, relaxed(i), tolerance, predicates))
             continue;
         const Vec2 origin = plane.normal * float(boundary);
         const Vec2 tangent = perpendicular(plane.normal);
@@ -135,7 +139,7 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
             // double, so their sum rounds once and keeps its exact sign, as orient2d() of the
             // origin and both normals gives it. Its parallel test is a tolerance, not a sign.
             const double rate = dot_precise(planes[j].normal, tangent);
-            const double required = planes[j].minimum - relaxation - dot_precise(planes[j].normal, origin);
+            const double required = planes[j].minimum - relaxed(j) - dot_precise(planes[j].normal, origin);
             if (std::abs(rate) < 0.00000001) {
                 if (required > tolerance)
                     return {};
@@ -631,9 +635,11 @@ AvoidanceSettings resolved(const AvoidanceSettings &settings, const AvoidanceAge
 }
 } // namespace
 
-AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
-                                 std::span<const AvoidanceAgent> neighbors, float dt,
-                                 const AvoidanceSettings &given) {
+namespace {
+/// Throws std::invalid_argument for what avoid_collisions() rejects in its arguments other than
+/// the neighbors, and returns the settings with their rounding guards resolved.
+AvoidanceSettings checked_settings(const AvoidanceAgent &agent, Vec2 preferred, float dt,
+                                   const AvoidanceSettings &given) {
     validate_agent(agent);
     if (!finite(preferred) || !std::isfinite(length(preferred)) || !std::isfinite(dt) || dt <= 0 ||
         !std::isfinite(given.horizon) || given.horizon <= 0)
@@ -655,7 +661,18 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
     if (!std::isfinite(given.max_speed * given.max_speed) ||
         !std::isfinite(given.max_acceleration * given.max_acceleration))
         throw std::invalid_argument("Avoidance motion limits exceed numerical range");
-    const AvoidanceSettings settings = resolved(given, agent, preferred, dt);
+    return resolved(given, agent, preferred, dt);
+}
+
+/// The ORCA planes of `agent` against `neighbors`, in the order of their ids, and the preferred
+/// velocity turned by the passing preference where a neighbor lies ahead.
+struct SoftConstraints {
+    std::vector<Plane> planes;
+    Vec2 preferred;
+};
+SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
+                                 std::span<const AvoidanceAgent> neighbors, float dt,
+                                 const AvoidanceSettings &settings) {
     std::vector<const AvoidanceAgent *> ordered;
     ordered.reserve(neighbors.size());
     bool conflict = false;
@@ -678,45 +695,29 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
                                    .has_value();
     }
     std::sort(ordered.begin(), ordered.end(), [](auto a, auto b) { return a->id < b->id; });
-    std::vector<Plane> planes;
-    planes.reserve(ordered.size());
+    SoftConstraints result;
+    result.planes.reserve(ordered.size());
     for (std::size_t i = 0; i < ordered.size(); ++i) {
         if (i && ordered[i]->id == ordered[i - 1]->id)
             throw std::invalid_argument("Avoidance neighbor IDs must be unique");
-        planes.push_back(constraint(agent, *ordered[i], dt, settings));
+        result.planes.push_back(constraint(agent, *ordered[i], dt, settings));
     }
     if (conflict)
         preferred -= perpendicular(normalized(preferred)) *
                      (settings.passing_bias * std::min(settings.max_speed, length(preferred)));
     if (!finite(preferred) || !std::isfinite(length(preferred)))
         throw std::invalid_argument("Avoidance preference exceeds numerical range");
-    const Disc speed{{}, std::max(settings.max_speed, length(agent.velocity))};
-    const Disc reachable{agent.velocity, double(settings.max_acceleration) * dt};
-    const double tolerance = settings.velocity_tolerance;
-    const double line_tolerance = settings.disc_line_tolerance;
-    auto solution =
-        solve(planes, preferred, speed, reachable, 0, tolerance, line_tolerance, settings.predicates);
-    if (!solution) {
-        // Minimize the largest half-plane violation without relaxing physical limits.
-        double lower = 0, upper = 0;
-        for (const auto &plane : planes)
-            upper = std::max(upper, plane.minimum - dot_precise(plane.normal, agent.velocity));
-        upper += tolerance;
-        solution = agent.velocity;
-        for (int iteration = 0; iteration < 20; ++iteration) {
-            const double middle = (lower + upper) / 2;
-            if (auto candidate = solve(planes, preferred, speed, reachable, middle, tolerance, line_tolerance,
-                                       settings.predicates)) {
-                upper = middle;
-                solution = candidate;
-            } else {
-                lower = middle;
-            }
-        }
-    }
+    result.preferred = preferred;
+    return result;
+}
+
+/// The result of moving from `agent`'s velocity toward `solution` within the acceleration cap,
+/// with its largest violation of `planes`.
+AvoidanceResult finished(const AvoidanceAgent &agent, Vec2 solution, std::span<const Plane> planes, float dt,
+                         const AvoidanceSettings &settings) {
     AvoidanceResult result;
-    const double ax = (double(solution->x) - agent.velocity.x) / dt;
-    const double ay = (double(solution->y) - agent.velocity.y) / dt;
+    const double ax = (double(solution.x) - agent.velocity.x) / dt;
+    const double ay = (double(solution.y) - agent.velocity.y) / dt;
     // Not std::hypot, whose last bit differs between C libraries, since this length is compared
     // against a limit. Each part is a difference of floats over a float, so its square neither
     // overflows nor underflows.
@@ -731,6 +732,40 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
             std::max(result.violation, float(plane.minimum - dot_precise(plane.normal, result.velocity)));
     result.feasible = result.violation <= settings.feasibility_tolerance;
     return result;
+}
+} // namespace
+
+AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
+                                 std::span<const AvoidanceAgent> neighbors, float dt,
+                                 const AvoidanceSettings &given) {
+    const AvoidanceSettings settings = checked_settings(agent, preferred, dt, given);
+    const auto soft = soft_constraints(agent, preferred, neighbors, dt, settings);
+    const auto &planes = soft.planes;
+    const Disc speed{{}, std::max(settings.max_speed, length(agent.velocity))};
+    const Disc reachable{agent.velocity, double(settings.max_acceleration) * dt};
+    const double tolerance = settings.velocity_tolerance;
+    const double line_tolerance = settings.disc_line_tolerance;
+    auto solution =
+        solve(planes, soft.preferred, speed, reachable, 0, tolerance, line_tolerance, settings.predicates);
+    if (!solution) {
+        // Minimize the largest half-plane violation without relaxing physical limits.
+        double lower = 0, upper = 0;
+        for (const auto &plane : planes)
+            upper = std::max(upper, plane.minimum - dot_precise(plane.normal, agent.velocity));
+        upper += tolerance;
+        solution = agent.velocity;
+        for (int iteration = 0; iteration < 20; ++iteration) {
+            const double middle = (lower + upper) / 2;
+            if (auto candidate = solve(planes, soft.preferred, speed, reachable, middle, tolerance,
+                                       line_tolerance, settings.predicates)) {
+                upper = middle;
+                solution = candidate;
+            } else {
+                lower = middle;
+            }
+        }
+    }
+    return finished(agent, *solution, planes, dt, settings);
 }
 
 namespace {
