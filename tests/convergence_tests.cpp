@@ -593,38 +593,63 @@ TEST_CASE(
         }
 }
 
-// A mover 0.19 mm below a standing neighbor, inside its widened bounds, and corner to corner with
-// a parked one to its lower right, 0.05 mm apart on x and overlapping 0.19 mm on y, seeking to the
-// right: there is no way between them. The escape answers the obstacle its look ahead meets first,
-// whichever is listed first, and turns away from it into the other. The bounded escape lets no
-// update close in on either, and stands.
+// i4sim's corner (8640x4800, seed 32, 200 steps per second, tick 23,531, Improved): a mover whose
+// desired velocity points up and right, at (263, 302) mm/s, stands 0.19 mm below a standing
+// neighbor over its full width and corner to corner with a parked one to its lower right, 0.05 mm
+// apart on x and 0.001 mm inside touching on y. Movers of i4sim's 138.5 mm, half extents summed.
+// The edge avoidance turned toward the parked one at full speed. The escape answers whichever
+// neighbor is listed first and, with the parked one first, turns away from it into the other.
+// The bounded escape closes in on neither, and no move it makes is cut by i4sim's SAFETY STOP:
+// clear_box_move() with its gap of 0.05 mm and flush of 0.001 mm.
 TEST_CASE("the bounded escape does not steer into a corner between two neighbors") {
-    const Body above = mover_at({0, 120.19f}, Motion::dynamic),
-               parked = mover_at({120.05f, -119.81f}, Motion::fixed);
+    const auto i4sim_mover = [](Vec2 position, Motion motion) {
+        Body body = mover_at(position, motion);
+        body.half_extents = {69.25f, 69.25f};
+        return body;
+    };
+    constexpr float touch = 138.5f, safety_gap = 0.05f, safety_flush = 0.001f;
+    const Body above = i4sim_mover({0, touch + 0.19f}, Motion::dynamic),
+               parked = i4sim_mover({138.549805f, -138.499023f}, Motion::fixed);
+    const auto separation = [&](Vec2 position, const Body &other) {
+        const Vec2 apart = position - other.position;
+        return std::max(std::abs(apart.x), std::abs(apart.y)) - touch;
+    };
     for (const float rate : {200.f, 1600.f})
         for (const bool parked_first : {false, true}) {
             CAPTURE(rate);
             CAPTURE(parked_first);
             const std::array<Body, 2> neighbors =
                 parked_first ? std::array<Body, 2>{parked, above} : std::array<Body, 2>{above, parked};
+            struct Closest {
+                float above, parked;
+                int cut;
+            };
             const auto closest = [&](SteerAvoidance avoidance) {
                 const Steering settings = mover_steering(rate, avoidance);
-                Body agent = mover_at({0, 0});
-                float to_above = std::numeric_limits<float>::max(), to_parked = to_above;
-                for (int i = 0; i < int(rate); ++i) {
-                    const Vec2 acceleration = steer(agent, {800, 0}, neighbors, settings);
+                Body agent = i4sim_mover({0, 0}, Motion::controlled);
+                Closest result{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), 0};
+                for (int i = 0; i < int(rate / 5); ++i) {
+                    const Vec2 acceleration = steer(agent, Vec2{263, 302} * 10.f, neighbors, settings);
                     agent.velocity = integrate_velocity(agent.velocity, acceleration, 1, settings.max_speed);
+                    for (const Body &other : neighbors)
+                        if (clear_box_move(agent.position - other.position, agent.velocity, {touch, touch},
+                                           safety_gap, safety_flush, FlushExit::at_touch) != agent.velocity)
+                            ++result.cut;
                     agent.position += agent.velocity;
-                    to_above = std::min(to_above, above.position.y - agent.position.y - 120);
-                    to_parked = std::min(to_parked, parked.position.x - agent.position.x - 120);
+                    result.above = std::min(result.above, separation(agent.position, above));
+                    result.parked = std::min(result.parked, separation(agent.position, parked));
                 }
-                return std::pair{to_above, to_parked};
+                return result;
             };
-            const auto [escape_above, escape_parked] = closest(SteerAvoidance::escape);
-            CHECK((escape_above < 0.19f - 0.001f || escape_parked < 0.05f - 0.001f));
-            const auto [bounded_above, bounded_parked] = closest(SteerAvoidance::bounded_escape);
-            CHECK(bounded_above >= 0.19f - 0.0001f);
-            CHECK(bounded_parked >= 0.05f - 0.0001f);
+            const Closest bounded = closest(SteerAvoidance::bounded_escape);
+            CHECK(bounded.above >= separation({0, 0}, above) - 0.0001f);
+            CHECK(bounded.parked >= separation({0, 0}, parked) - 0.0001f);
+            CHECK(bounded.cut == 0);
+            if (parked_first) {
+                const Closest escape = closest(SteerAvoidance::escape);
+                CHECK(escape.above < 0);
+                CHECK(escape.cut > 0);
+            }
         }
 }
 
