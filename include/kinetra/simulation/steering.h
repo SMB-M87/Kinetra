@@ -35,9 +35,12 @@ enum class SteerAvoidance {
     /// the goal of that obstacle, a neighbor that may move, and the agent lies in its lane: within
     /// the widened bounds swept from it toward its goal, ahead of it and short of that goal, which
     /// lies outside the agent's widened bounds, with no wall across the way to the agent. The agent
-    /// then steps across that lane at `max_speed`, to the nearer side, or the other where a wall or
-    /// another neighbor closes that one, and stands once out of it, also while it moves faster than
-    /// `travel_speed`; where both sides are closed, it stands. On the middle of the lane, the agent
+    /// then steps out of that lane, at most at `max_speed` and slow enough to stop where it leaves it:
+    /// across it to the nearer side, or the other where a wall or another neighbor closes that one,
+    /// else ahead along it first, toward the neighbor's goal, to where a side opens, the shortest
+    /// lead first. Once out it stands, also while it moves faster than `travel_speed`, and that
+    /// neighbor comes before any other the agent's own look ahead meets; where no way out is open,
+    /// it stands. On the middle of the lane, the agent
     /// that gives way by position takes the side of the lexicographically smaller direction. Against
     /// an obstacle that is not Motion::fixed, every test uses the agent's velocity plus twice the
     /// update's change, so that two agents that steer each take half of a correction; within its

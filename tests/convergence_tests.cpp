@@ -1683,3 +1683,84 @@ TEST_CASE("the bounded escape steps aside only where that frees the neighbor's w
     const Vec2 nowhere{std::numeric_limits<float>::infinity(), 0};
     CHECK_THROWS_AS(acceleration(b, lane_walls, std::span{&nowhere, 1}), std::invalid_argument);
 }
+
+namespace {
+/// i4sim's movers 8 (A) and 9 (B) at tick 116,880 (Kinetra-Lab#244 step 11, test-environment, seed
+/// 1, Improved, 200 steps per second, t = 584.4 s), as i4sim dumped them, steered at `rate` steps
+/// per second with the walls i4sim gives each and with the neighbors in its order: mover 4 driving
+/// away, movers 6, 7 and 10 parked. A seeks (802.5, 877.5), within B's widened bounds, flat against
+/// the wall at x = 720 to its west, mover 10 east of it; B, flat against the wall at y = 960, seeks
+/// (870, 473), north through A. The walls stop each move into them and i4sim's SAFETY STOP each move
+/// of one into the other; mover 4 keeps its velocity. What they did over eight seconds.
+Waiting dumped_pair(float rate, bool goals) {
+    const float per_step = 200 / rate;
+    const Steering settings = lab_steering_at(rate);
+    Body a = mover_at({858.273743f, 723.495239f}), b = mover_at({870.44165f, 882.499023f}),
+         four = i4sim_mover({716.405762f, 548.922974f});
+    const Body six = i4sim_mover({1257.5f, 179.5f}, Motion::fixed),
+               seven = i4sim_mover({1375.5f, 179.5f}, Motion::fixed);
+    Body ten = mover_at({1132.5f, 877.5f}, Motion::fixed);
+    a.half_extents = b.half_extents = ten.half_extents = {77.5f, 77.5f};
+    a.velocity = Vec2{-0.0767222717f, 0.0669477358f} * per_step;
+    b.velocity = Vec2{-0.000308708579f, 0} * per_step;
+    four.velocity = Vec2{-1.79291725f, 0.886254966f} * per_step;
+    const Vec2 a_target{802.5f, 877.5f}, b_target{870, 473};
+    constexpr std::array<Segment, 2> a_walls{{{{480, 720}, {720, 720}}, {{720, 720}, {720, 960}}}},
+        b_walls{{{{720, 960}, {1680, 960}}, {{720, 720}, {720, 960}}}};
+    constexpr std::array<Segment, 3> stops{
+        {{{480, 720}, {720, 720}}, {{720, 720}, {720, 960}}, {{720, 960}, {1680, 960}}}};
+    const auto move = [&](Body &body, Vec2 acceleration, const Body &other) {
+        body.velocity = integrate_velocity(body.velocity, acceleration, 1, settings.max_speed);
+        stop_at(body, stops);
+        body.velocity = clear_box_move(body.position - other.position, body.velocity, {155, 155}, 0.05f,
+                                       0.001f, FlushExit::at_touch);
+        body.position += body.velocity;
+    };
+    Waiting result;
+    for (int i = 0; i < int(8 * rate); ++i) {
+        // Mover 4 heads on along its velocity; the parked ones nowhere.
+        const Vec2 ahead = four.position + four.velocity * rate;
+        const std::array<Body, 5> around_a{four, six, seven, b, ten};
+        const std::array<Vec2, 5> a_goals{ahead, six.position, seven.position, b_target, ten.position};
+        const std::array<Body, 3> around_b{four, a, ten};
+        const std::array<Vec2, 3> b_goals{ahead, a_target, ten.position};
+        const Vec2 to_a = steer(a, a_target, around_a, settings, a_walls,
+                                goals ? std::span<const Vec2>{a_goals} : std::span<const Vec2>{}),
+                   to_b = steer(b, b_target, around_b, settings, b_walls,
+                                goals ? std::span<const Vec2>{b_goals} : std::span<const Vec2>{});
+        move(a, to_a, b);
+        move(b, to_b, a);
+        four.position += four.velocity;
+        result.closest = std::min({result.closest, box_gap(a, b), box_gap(a, ten), box_gap(b, ten)});
+        const float time = float(i + 1) / rate;
+        if (result.a_arrived < 0 && distance(a.position, a_target) < 1)
+            result.a_arrived = time;
+        if (result.b_arrived < 0 && distance(b.position, b_target) < 1)
+            result.b_arrived = time;
+    }
+    result.a_end = a.position;
+    result.b_end = b.position;
+    return result;
+}
+} // namespace
+
+// The dumped state itself: A cannot step aside where it stands, the wall at x = 720 closing its
+// west and mover 10 its east, and stood; B, every side and its way back closed, aimed straight away
+// from A, into the wall at y = 960, which stopped it. Given the goals, A steps east out of B's lane
+// toward a point a little ahead along it, past the wall's end and clear of mover 10 and mover 4, B
+// passes north and A then reaches its goal.
+TEST_CASE(
+    "i4sim's mover whose goal lies within a neighbor that heads through it leads it out and steps aside") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Waiting blind = dumped_pair(rate, false);
+        CHECK(blind.a_arrived < 0);
+        CHECK(blind.b_arrived < 0);
+        const Waiting seeing = dumped_pair(rate, true);
+        CHECK(seeing.b_arrived > 0);
+        CHECK(seeing.b_arrived <= 3);
+        CHECK(seeing.a_arrived > seeing.b_arrived);
+        CHECK(seeing.a_arrived <= 6);
+        CHECK(seeing.closest >= 2 - 0.001f);
+    }
+}

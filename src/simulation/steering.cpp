@@ -688,15 +688,21 @@ Vec2 back_off_direction(const Body &agent, float agent_radius, std::span<const O
 /// it, ahead of `met` and short of `met_goal`, while `met_goal` lies outside the agent's own widened
 /// bounds seen from `met`, which `met` could otherwise not reach past it either, and no wall ends the
 /// way of `met` before the agent. It steps to the nearer side of the lane, the one it lies on from its
-/// middle, as far as the lane's half width; on the middle, the side of the lexicographically smaller
-/// direction, x before y, for the agent that gives_way(), else the other, less any part toward the
-/// face of `met` it lies in front of. A side is closed where a wall or another of `obstacles` ends
-/// it before the agent leaves the lane (wall_closes(), neighbor_closes()); then the other side, and
+/// middle, as far as the lane's half width, slow enough to stop there; where that is closed, to the
+/// other; where both are, it leads `met` ahead along the lane first, along one straight line to a
+/// point out of it, the shortest lead first, at most to `met_goal`; on the middle, the side of the
+/// lexicographically smaller direction, x before y, for the agent that gives_way(), else the other, less any
+/// part toward the face of `met` it lies in front of. A side is closed where a wall or another of `obstacles`
+/// ends it before the agent leaves the lane (wall_closes(), neighbor_closes()); then the other side, and
 /// where both are closed it stands. Without a goal of
 /// `met`, a fixed `met` or one whose goal is its position, it stands as before: steer() cannot tell a
 /// neighbor parked on its own goal, where stepping aside only moves the agent away from its goal, from
 /// one held up by the agent. It reads only the two bodies, `met_goal`, `walls` and `obstacles`, so it
 /// is the same whichever steers first.
+/// Leads that step_aside() tries, in equal parts of the way left to the neighbor's goal: eight, a
+/// part of about 30 mm for a neighbor 250 mm short of its goal, finer than a mover's half width.
+constexpr int lead_steps = 8;
+
 template <class Obstacle>
 Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
                 std::span<const Segment> walls, const Body &met, Vec2 extent, std::optional<Vec2> met_goal,
@@ -722,15 +728,27 @@ Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle>
     // Never toward `met`: the lane turns as `met` moves, and across a lane turned toward the agent a
     // step aside closes in on the face it lies in front of, where it ran within the clearance.
     const Vec2 face = rotated(facing_face(local_origin(agent, met), extent), met.angle);
-    for (const Vec2 side : {near, -near}) {
-        const Vec2 direction = normalized(side - face * std::min(0.f, dot(side, face)));
-        const float speed_out = dot(direction, side);
-        if (!(speed_out > 0))
-            continue;
-        const float reach = (half_width - dot(offset, side)) / speed_out;
-        if (!neighbor_closes(agent, agent_radius, obstacles, met, direction, reach, s) &&
-            !wall_closes(agent, direction, reach, walls))
-            return direction;
+    // Where walls or neighbors close both sides beside the agent, it may lead `met` ahead along the
+    // lane first, to where one opens: i4sim's mover 8 had a wall to its west, which ended 81 mm
+    // ahead, and a parked mover to its east. Each way is one straight line from the agent to a
+    // point out of the lane, at most as far ahead as the goal of `met`, the shortest lead first.
+    const float room = length(way) - ahead;
+    for (int lead = 0; lead <= lead_steps; ++lead) {
+        for (const Vec2 side : {near, -near}) {
+            const Vec2 out = normalized(side - face * std::min(0.f, dot(side, face)));
+            const float speed_out = dot(out, side);
+            if (!(speed_out > 0))
+                continue;
+            const Vec2 path = out * ((half_width - dot(offset, side)) / speed_out) +
+                              lane * (room * float(lead) / float(lead_steps));
+            const Vec2 direction = normalized(path);
+            const float reach = length(path);
+            if (!neighbor_closes(agent, agent_radius, obstacles, met, direction, reach, s) &&
+                !wall_closes(agent, direction, reach, walls))
+                // Slow enough to stop where it leaves the lane, within `max_acceleration`: at
+                // `max_speed` it ran past, met another neighbor there and slid along it, away.
+                return direction * std::min(s.max_speed, std::sqrt(2 * s.max_acceleration * reach));
+        }
     }
     return {};
 }
@@ -803,8 +821,7 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
     // (step_aside()), at `max_speed`, and stands once out.
     if (goal_within) {
         const Vec2 aside = step_aside(agent, agent_radius, obstacles, walls, met, extent, met_goal, s);
-        return aside != Vec2{} ? escape_toward(aside * s.max_speed, true)
-                               : escape_toward(aim(tangent), false);
+        return aside != Vec2{} ? escape_toward(aside, true) : escape_toward(aim(tangent), false);
     }
     // A side is closed where a wall ends it before the end of the face (wall_closes()), or where
     // another neighbor closes it: where the escape along it neither speeds the agent up along it
@@ -940,23 +957,29 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
             }
         }
     };
-    look_ahead(travel, Looked::every);
+    // Given the neighbors' goals, the bounded escape answers a neighbor that holds the goal and may
+    // move, which the look ahead along the desired velocity meets, before any other: the agent
+    // steps out of its way or stands at its edge. Its own look ahead meets another neighbor first
+    // as it steps aside along that one's face, faster than `travel_speed`, and the escape from that
+    // one carried it on at `max_speed` past the end of the lane; with the agent's own look ahead
+    // clear, seek would turn it back into the lane.
+    const bool holding = bounded && !goals.empty();
+    if (holding)
+        look_ahead(desired, Looked::holding);
+    const bool held = nearest != std::numeric_limits<float>::max();
+    if (!held)
+        look_ahead(travel, Looked::every);
     // The bounded escape goes around an obstacle that blocks the way to the goal while the
     // agent's own velocity does not head into it: one that the look ahead along the desired
     // velocity meets, the agent's own look ahead being clear of it or, below `travel_speed`,
     // the same look ahead.
-    Vec2 looked = travel;
+    Vec2 looked = held ? desired : travel;
     bool around = false;
     if (bounded) {
         // Below `travel_speed` the look ahead went along the desired velocity already.
-        bool along_desired = length(a.velocity) <= s.travel_speed;
+        bool along_desired = held || length(a.velocity) <= s.travel_speed;
         if (!along_desired && nearest == std::numeric_limits<float>::max()) {
             look_ahead(desired, Looked::beyond);
-            // A neighbor that holds the goal and may move: an agent that steps out of its way
-            // moves along it faster than `travel_speed`, where its own look ahead is clear, and
-            // seek would turn it back into that way; it answers that neighbor until it is out.
-            if (nearest == std::numeric_limits<float>::max() && !goals.empty())
-                look_ahead(desired, Looked::holding);
             looked = desired;
             along_desired = true;
         }
