@@ -1599,6 +1599,140 @@ TEST_CASE("a bounded escape heads past the edge for a waypoint within an obstacl
     CHECK(steer(agent, target, obstacles, escape) == steer(agent, target, obstacles, escape_waypoint));
 }
 
+namespace {
+/// Whether two vectors are the same bits.
+bool same_bits(Vec2 x, Vec2 y) {
+    return std::bit_cast<std::array<float, 2>>(x) == std::bit_cast<std::array<float, 2>>(y);
+}
+
+/// steer_forces() for `agent` with `obstacles`, and their goals where `goals` holds one each, taken
+/// in the order `order`, the indices into both.
+SteerForces forces_in_order(const Body &agent, Vec2 target, const std::vector<Body> &obstacles,
+                            const std::vector<Vec2> &goals, const std::vector<std::size_t> &order,
+                            const Steering &settings) {
+    std::vector<Body> permuted;
+    std::vector<Vec2> permuted_goals;
+    for (const std::size_t i : order) {
+        permuted.push_back(obstacles[i]);
+        if (!goals.empty())
+            permuted_goals.push_back(goals[i]);
+    }
+    SteerForces forces = steer_forces(agent, target, permuted, settings, {}, permuted_goals);
+    // Named by the index in the order given: map it back to the obstacle.
+    if (forces.encounter)
+        forces.encounter->neighbor = order[forces.encounter->neighbor];
+    return forces;
+}
+
+/// Whether two results of forces_in_order() are the same bits, the encounter naming the same
+/// obstacle at the same time and points.
+bool same_forces(const SteerForces &x, const SteerForces &y) {
+    if (x.encounter.has_value() != y.encounter.has_value())
+        return false;
+    if (x.encounter &&
+        (x.encounter->neighbor != y.encounter->neighbor ||
+         std::bit_cast<std::uint32_t>(x.encounter->time) != std::bit_cast<std::uint32_t>(y.encounter->time) ||
+         !same_bits(x.encounter->agent, y.encounter->agent) ||
+         !same_bits(x.encounter->other, y.encounter->other)))
+        return false;
+    return same_bits(x.acceleration, y.acceleration) && same_bits(x.desired, y.desired) &&
+           same_bits(x.seek, y.seek) && same_bits(x.avoidance, y.avoidance);
+}
+} // namespace
+
+// A waypoint within the widened bounds of two boxes, the second north of the first and a little
+// east: past the nearest face of either, the point lies within the other, and moved out of them
+// one after the other, in their order, it ended at another point as the order changed. Of the faces of both,
+// the point clear of both with the shortest move is taken, (2.55, 1), past the west face of the first,
+// whatever their order, bit for bit.
+TEST_CASE("a bounded escape moves a waypoint within two obstacles' bounds alike in either order") {
+    Body agent = circle({0, 0});
+    agent.velocity = {3, 0.25f};
+    Body south = box({4, 0}, {0.5f, 0.5f}), north = box({4.2f, 2.2f}, {0.5f, 0.5f});
+    south.motion = north.motion = Motion::fixed;
+    const std::vector<Body> obstacles{south, north};
+    Steering waypoint;
+    waypoint.step = 0.25f;
+    waypoint.avoidance = SteerAvoidance::bounded_escape;
+    waypoint.final_target = false;
+    const Vec2 target{3.2f, 1};
+    const SteerForces forward = forces_in_order(agent, target, obstacles, {}, {0, 1}, waypoint);
+    const SteerForces reverse = forces_in_order(agent, target, obstacles, {}, {1, 0}, waypoint);
+    CHECK(same_forces(forward, reverse));
+    // Widened by the agent's radius of 0.5 and the clearance of 0.3, the bounds of the south box end
+    // at x = 2.7; those of the north one begin at x = 2.9 and y = 0.9.
+    CHECK(forward.desired.x > 0);
+    CHECK(forward.desired.y / forward.desired.x == doctest::Approx(1 / 2.55f));
+    // Steered there, it comes to rest at that point, clear of both, in either order.
+    waypoint.step = 0.05f;
+    for (const bool reversed : {false, true}) {
+        CAPTURE(reversed);
+        Body mover = circle({0, 0.25f});
+        const std::vector<Body> given = reversed ? std::vector<Body>{north, south} : obstacles;
+        for (int i = 0; i < 200; ++i) {
+            mover.velocity = integrate_velocity(mover.velocity, steer(mover, target, given, waypoint),
+                                                waypoint.step, waypoint.max_speed);
+            mover.position += mover.velocity * waypoint.step;
+        }
+        CHECK(distance(mover.position, {2.55f, 1}) <= 0.15f);
+    }
+}
+
+// Every order of the same obstacles steers the same, bit for bit, under the bounded escape with a
+// waypoint on the way: crowded scenes of three movers of i4sim's size around the agent, fixed or
+// moving, with and without their goals, the waypoint within one of them or anywhere. Moved out of
+// one obstacle after another, the waypoint, the slide along the faces, the cut at the edge of each
+// look ahead and the first of equal hits all followed the order given.
+TEST_CASE("a bounded escape with a waypoint on the way steers alike for every order of the obstacles") {
+    std::mt19937 random{198};
+    std::uniform_real_distribution<float> place(-250, 250), speed(-2, 2), chance(0, 1);
+    Steering settings;
+    settings.max_speed = 2;
+    settings.max_acceleration = 0.6f;
+    settings.response_time = 1;
+    settings.slow_radius = 60;
+    settings.stop_radius = 0.01f;
+    settings.lookahead = 32;
+    settings.clearance = 2;
+    settings.rectangular_clearance = true;
+    settings.travel_speed = 0.2f;
+    settings.relaxation = Relaxation::exact;
+    settings.tolerances = ToleranceMode::relative;
+    settings.avoidance = SteerAvoidance::bounded_escape;
+    settings.step = 1;
+    settings.final_target = false;
+    int encounters = 0;
+    for (int scene = 0; scene < 2000; ++scene) {
+        CAPTURE(scene);
+        Body agent = box({0, 0}, {77.5f, 77.5f});
+        agent.motion = Motion::controlled;
+        agent.velocity = {speed(random), speed(random)};
+        std::vector<Body> obstacles;
+        std::vector<Vec2> goals;
+        for (int k = 0; k < 3; ++k) {
+            Body other = box({place(random), place(random)}, {77.5f, 77.5f});
+            other.motion = chance(random) < 0.3f ? Motion::fixed : Motion::controlled;
+            other.velocity = {speed(random), speed(random)};
+            obstacles.push_back(other);
+            goals.push_back({3 * place(random), 3 * place(random)});
+        }
+        const Vec2 target = chance(random) < 0.5f
+                                ? obstacles[0].position + Vec2{0.3f * place(random), 0.3f * place(random)}
+                                : Vec2{3 * place(random), 3 * place(random)};
+        if (chance(random) < 0.5f)
+            goals.clear();
+        std::vector<std::size_t> order{0, 1, 2};
+        const SteerForces first = forces_in_order(agent, target, obstacles, goals, order, settings);
+        encounters += first.encounter.has_value();
+        while (std::next_permutation(order.begin(), order.end())) {
+            CAPTURE(order);
+            CHECK(same_forces(forces_in_order(agent, target, obstacles, goals, order, settings), first));
+        }
+    }
+    // Most scenes meet an obstacle, which the escape answers.
+    CHECK(encounters > 1000);
+}
+
 TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mirrored") {
     // The scene is a point reflection, so the accelerations are too.
     Body left = circle({-2, 0}), right = circle({2, 0});
