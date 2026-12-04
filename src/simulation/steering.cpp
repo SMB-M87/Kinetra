@@ -596,7 +596,8 @@ bool gives_way(const Body &agent, const Body &met) {
 
 /// The way a back off from `other`, for SteerAvoidance::bounded_escape, may not take: the unit
 /// direction of `other`'s velocity where it moves faster than `travel_speed`, else zero. steer()
-/// knows no neighbor's goal or desired velocity; its velocity is where it goes.
+/// reads no neighbor's goal or desired velocity, which it is not always given; its velocity is where
+/// it goes.
 Vec2 heading_of(const Body &other, const Steering &s) {
     const Vec2 velocity = velocity_of(other);
     return length(velocity) > s.travel_speed ? normalized(velocity) : Vec2{};
