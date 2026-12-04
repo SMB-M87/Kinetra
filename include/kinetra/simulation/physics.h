@@ -142,6 +142,18 @@ void apply_body_impulse(Body &body, Vec2 impulse, Vec2 point);
 /// second. Fixed bodies are left unchanged. Throws std::invalid_argument for negative or
 /// nonfinite time or damping.
 void integrate(Body &body, float seconds, float damping = 0);
+/// The substeps World::step() splits each step into: each integrates the forces over its share
+/// of the step and then moves the bodies along their new velocities (semi-implicit Euler).
+inline constexpr int world_step_substeps = 2;
+/// The position World::step() gives a body over `seconds` while it meets nothing, sleeps not and
+/// keeps its `acceleration` (gravity included), bit for bit: each substep of n =
+/// world_step_substeps adds `acceleration × seconds / n` to the velocity and then the velocity
+/// times `seconds / n` to the position. It moves the body by `velocity × seconds +
+/// acceleration × seconds² × (n + 1) / (2 n)`, ¾ of the velocity change for two, up to rounding.
+/// AvoidanceGuarantee::hard computes with it under StepDisplacement::world_step. Units as
+/// integrate_velocity() takes them; throws std::invalid_argument for a `seconds` that is negative
+/// or not finite.
+Vec2 world_step_position(Vec2 position, Vec2 velocity, Vec2 acceleration, float seconds);
 /// The velocity half of semi-implicit (symplectic) Euler, Kinetra's one integration scheme:
 /// `velocity + acceleration × dt`, capped at `speed_limit` by limited(). The position half is
 /// advance(position, new velocity × dt, carry), which reads the velocity this returns, so a
