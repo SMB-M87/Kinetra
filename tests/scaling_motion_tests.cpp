@@ -219,9 +219,11 @@ TEST_CASE("steering forces and their encounter scale bit for bit") {
 }
 
 // The bounded escape from every side: a fixed box ahead, a turned box, a moving circle, a box
-// whose widened bounds the agent is inside already, and a box beside the way that cuts seek. Its
-// shares come from halving [0, 1] against the look ahead, which no constant in world units
-// decides, so it scales bit for bit.
+// whose widened bounds the agent is inside already, a box beside the way that cuts seek, two boxes
+// within the clearance, a box that blocks the goal and one whose widened bounds hold it. Its
+// shares come from halving [0, 1] against the look ahead, its slides from projections and the
+// reciprocal share from doubling, none of which a constant in world units decides, so it scales
+// bit for bit.
 TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
     const auto bounded = [](float f, float step) {
         Steering s = steering(f);
@@ -259,6 +261,35 @@ TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
                 check_scaled(forces.encounter->time, base.encounter->time, 1);
                 check_scaled(forces.encounter->agent, base.encounter->agent, f);
             }
+        }
+    }
+    // Between two boxes within the clearance of both, around a box that blocks the goal while the
+    // agent's own look ahead is clear of it, and up to a box whose widened bounds hold the goal.
+    struct Scene {
+        Body agent;
+        Vec2 target;
+        std::vector<Body> obstacles;
+    };
+    const std::vector<Scene> more{
+        {circle({1, 1}, 0.5f, Motion::dynamic),
+         {-6, 1.5f},
+         {box({-0.2f, 1}, {0.5f, 0.5f}), box({2.2f, 1}, {0.5f, 0.5f})}},
+        {circle({0, 0}, 0.5f, Motion::dynamic, {0, 1}), {10, 0.5f}, {box({3, 0.5f}, {0.5f, 0.5f})}},
+        {agent, {4, 1.25f}, {box({4, 1.25f}, {0.5f, 1})}}};
+    for (const auto &scene : more) {
+        const auto base = steer_forces(scene.agent, scene.target, scene.obstacles, bounded(1, 0.25f));
+        auto whole = bounded(1, 0.25f);
+        whole.avoidance = SteerAvoidance::escape;
+        REQUIRE(base.encounter);
+        REQUIRE(base.acceleration != steer(scene.agent, scene.target, scene.obstacles, whole));
+        for (const float f : factors()) {
+            CAPTURE(f);
+            const auto forces = steer_forces(scaled(scene.agent, f), scene.target * f,
+                                             scaled(scene.obstacles, f), bounded(f, 0.25f));
+            check_scaled(forces.acceleration, base.acceleration, f);
+            REQUIRE(forces.encounter.has_value());
+            check_scaled(forces.encounter->time, base.encounter->time, 1);
+            check_scaled(forces.encounter->agent, base.encounter->agent, f);
         }
     }
     // Two agents head-on, each the other's moving neighbor, integrated until they have passed.
