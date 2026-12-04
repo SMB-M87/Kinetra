@@ -106,7 +106,7 @@ flowchart TD
 | [navigation.h](../../include/kinetra/simulation/navigation.h) | A* over swept circular clearance, string pulling, `route_target` |
 | [weighted_grid.h](../../include/kinetra/simulation/weighted_grid.h) | Congestion-weighted A* with a rectangular footprint; merged free-space borders |
 | [box_route.h](../../include/kinetra/simulation/box_route.h) | A box's grid route around other boxes; where a box fits in a cell |
-| [roadmap.h](../../include/kinetra/simulation/roadmap.h) | A graph of positions and straight moves; the roadmap of a footprint on a `WeightedGrid` |
+| [roadmap.h](../../include/kinetra/simulation/roadmap.h) | A graph of positions and straight moves; the roadmap of a footprint on a `WeightedGrid`, any-angle within a sight range |
 | [reservations.h](../../include/kinetra/simulation/reservations.h) | Reservations of trajectories in continuous space and time, their blocked departures, and SIPP on a roadmap |
 | [occupancy_raster.h](../../include/kinetra/simulation/occupancy_raster.h) | A raster of walls whose planner and collision view follow every write |
 | [route_follower.h](../../include/kinetra/simulation/route_follower.h) | One mover's trip along a route; planner and target policy are parameters |
@@ -190,7 +190,7 @@ Both functions take a `FlushExit`, which says when a box leaves an axis on which
 
 ### Planning in space and time
 
-A `Roadmap` holds positions and the straight moves between them; `grid_roadmap` makes one for a footprint on a `WeightedGrid`: a node per clear cell center and per given place (parking places, goals), and an edge wherever the footprint's straight move is clear, so a diagonal past a blocked side cell is none and a place no move reaches is a node without edges.
+A `Roadmap` holds positions and the straight moves between them; `grid_roadmap` makes one for a footprint on a `WeightedGrid`: a node per clear cell center and per given place (parking places, goals), and an edge wherever the footprint's straight move is clear, so a diagonal past a blocked side cell is none and a place no move reaches is a node without edges. With a sight range it is any-angle, as Theta* routes are: every two nodes within the range whose straight move is clear are joined too, so SIPP plans the same kind of straight routes across open floor. *Why a range:* it bounds each node's edges, and the work, to the nodes near it; the edges are the same whatever the order they are found in.
 
 A `ReservationTable` holds what movers that do not turn have reserved: segments of trajectories, each a reference position moving at constant velocity over an interval, or standing, forever for a parked mover, swept by the mover's convex shape grown by a margin (a braking distance). Two segments conflict when the shapes come closer than the clearance plus both margins at a time both cover: GJK's `distance` between one shape swept along their relative motion and the other, after a broad phase over the swept bounds (a `SpatialGrid` for a query, an `OverlapSweep` for every pair in `conflicts()`). `blocked_departures` gives the departure times at which a move along an edge conflicts. *Why one interval per reservation:* both positions are affine in the departure and the time, so the least distance over their common time is convex in the departure; a golden-section search finds its least value and bisections its crossings of the gap, raised by how fast the distance can change over the time tolerance, so a conflict shorter than the tolerance is not missed and every reported end is a safe departure.
 

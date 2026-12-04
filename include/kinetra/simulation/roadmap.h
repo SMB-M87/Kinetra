@@ -50,6 +50,14 @@ class Roadmap {
 /// an edge. A place whose footprint is not clear, or that no clear move links, is still a node,
 /// without edges: a caller can find it by its empty neighbors(). Grid weights play no part.
 ///
-/// Throws std::invalid_argument for negative or nonfinite half extents and for a nonfinite place.
-Roadmap grid_roadmap(const WeightedGrid &grid, Vec2 half_extents, std::span<const Vec2> places = {});
+/// With a positive `sight_range` the roadmap is any-angle, as Theta* routes are: it also joins
+/// every two nodes at most `sight_range` world units apart whose straight move is clear, so a
+/// route crosses open floor in one straight edge instead of a chain of cell steps. The range
+/// bounds each node's edges to the nodes within it. A footprint grown by a clearance keeps that
+/// clearance along every edge. Zero, the default, keeps only the neighbor moves above.
+///
+/// Throws std::invalid_argument for negative or nonfinite half extents, a nonfinite place and a
+/// negative or nonfinite sight range.
+Roadmap grid_roadmap(const WeightedGrid &grid, Vec2 half_extents, std::span<const Vec2> places = {},
+                     float sight_range = 0);
 } // namespace kinetra

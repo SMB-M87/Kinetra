@@ -306,6 +306,46 @@ TEST_CASE("the grid roadmap has a node per clear cell and clear straight moves o
     // The place on the blocked cell is a node without edges.
     CHECK(roadmap.neighbors(9).empty());
     CHECK_THROWS_AS(grid_roadmap(grid, {-1, 0}), std::invalid_argument);
+    CHECK_THROWS_AS(grid_roadmap(grid, {0.3f, 0.3f}, {}, -1), std::invalid_argument);
+}
+
+TEST_CASE("an any-angle roadmap joins the nodes in sight within its range") {
+    // 6 by 4 open cells of size 1, the cell at (2, 1) blocked; a place at (5.2, 3.6).
+    WeightedGrid grid({6, 4}, {1, 1});
+    grid.block(1 * 6 + 2);
+    const std::array<Vec2, 1> places{Vec2{5.2f, 3.6f}};
+    const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f}, places, 3);
+    const auto node_at = [&](Vec2 p) {
+        for (std::size_t n = 0; n < roadmap.node_count(); ++n)
+            if (roadmap.position(n) == p)
+                return n;
+        FAIL("no node at the position");
+        return std::size_t{};
+    };
+    const auto has_edge = [&](Vec2 a, Vec2 b) {
+        const auto n = roadmap.neighbors(node_at(a));
+        return std::find(n.begin(), n.end(), node_at(b)) != n.end();
+    };
+    CHECK(has_edge({0.5f, 0.5f}, {2.5f, 0.5f}));  // along the row below the blocked cell
+    CHECK(has_edge({0.5f, 3.5f}, {2.5f, 2.5f}));  // a knight's move in sight
+    CHECK(has_edge({0.5f, 3.5f}, {3.5f, 3.5f}));  // exactly the range
+    CHECK(!has_edge({0.5f, 3.5f}, {3.5f, 2.5f})); // beyond the range
+    CHECK(!has_edge({1.5f, 0.5f}, {3.5f, 2.5f})); // through the blocked cell
+    CHECK(has_edge({5.2f, 3.6f}, {3.5f, 1.5f}));  // a place in sight
+    // Without a range only the neighbor moves.
+    const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);
+    CHECK(plain.edge_count() < roadmap.edge_count());
+
+    // SIPP on it crosses open floor in a straight line.
+    ReservationTable table(settings_with(0.1f));
+    RouteRequest request;
+    request.start = node_at({0.5f, 3.5f});
+    request.goal = node_at({2.5f, 2.5f});
+    request.shape = box_shape({0.3f, 0.3f});
+    const auto route = plan_route(roadmap, table, request);
+    REQUIRE(route);
+    CHECK(route->nodes.size() == 2u);
+    CHECK(route->arrival == doctest::Approx(std::sqrt(5.0)));
 }
 
 TEST_CASE("blocked departures cover every conflicting departure and little more, by time of impact") {
@@ -482,7 +522,8 @@ TEST_CASE("prioritized fleets keep every pair of planned trajectories apart by t
     std::size_t routed = 0, movers_total = 0;
     for (int trial = 0; trial < 6; ++trial) {
         const WeightedGrid grid = random_grid(random, 7, 6, 0.15f);
-        const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f});
+        // Every other roadmap any-angle, with straight edges up to three cells long.
+        const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f}, {}, trial % 2 == 0 ? 0.0f : 3.0f);
         const auto tasks = random_tasks(random, roadmap, 5);
         std::vector<Mover> movers(tasks.size());
         for (Mover &mover : movers)
@@ -533,7 +574,7 @@ TEST_CASE("SIPP arrives within one fine step of a space-time search at that step
     int compared = 0, delayed = 0;
     for (int trial = 0; trial < 12; ++trial) {
         const WeightedGrid grid = random_grid(random, 7, 6, 0.1f);
-        const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f});
+        const Roadmap roadmap = grid_roadmap(grid, {0.3f, 0.3f}, {}, trial % 3 == 2 ? 2.5f : 0.0f);
         const auto tasks = random_tasks(random, roadmap, 4);
         if (tasks.size() < 4)
             continue;
