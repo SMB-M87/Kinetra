@@ -148,8 +148,9 @@ class WideQuery {
 /// wants for its ORCA planes, misses no pair the guarantee needs. More is harmless:
 /// avoid_collisions() skips the hard constraint of a pair whose bounds do not meet. Fixed
 /// obstacles kept in a SpatialGrid instead are found by querying the grid with an area that
-/// holds the agent's guarantee_bounds() grown by the obstacles' half of the clearance and their
-/// rounding guard. Not thread-safe, as OverlapSweep.
+/// holds the agent's guarantee_bounds() grown by the obstacles' half of the clearance (and of
+/// the update's dip with StepDisplacement::world_step) and their rounding guard. Not thread-safe, as
+/// OverlapSweep.
 class SweptNeighbors {
   public:
     /// Every pair `(first, second)` of indices into `agents`, `first < second`, whose

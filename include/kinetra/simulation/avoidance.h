@@ -40,6 +40,13 @@ struct AvoidanceAgent {
     /// its hard constraints; the ORCA planes, first_contact() and the default meet the polygon
     /// as the circle of `radius`. A view: the vertices must outlive the call that reads them.
     std::span<const Vec2> polygon{};
+    /// Whether this agent, as a neighbor, bounds the result only through the hard constraints
+    /// of AvoidanceGuarantee::hard: no ORCA plane and no passing preference. For terrain beside
+    /// a route, which the route already keeps clear of: the guarantee still keeps the agent from
+    /// touching it, while the ORCA planes, whose relaxation would give up a route's progress for
+    /// a wall it passes, leave it out. With AvoidanceGuarantee::off such a neighbor has no effect.
+    /// False, the default, takes part in both.
+    bool hard_only{false};
 };
 /// How avoid_collisions() and first_contact() shape a pair of a circle and a rectangle.
 enum class MixedPairs {
@@ -58,9 +65,21 @@ enum class AvoidanceGuarantee {
     off,
     /// Hard constraints under the ORCA planes, which keep every pair at least `clearance` apart
     /// through the update and leave it able to stop before contact at the braking deceleration,
-    /// so that braking always satisfies them; the minimax relaxation relaxes the ORCA planes only.
+    /// a cooperative pair braking together, so that braking always satisfies them; the minimax
+    /// relaxation relaxes the ORCA planes only.
     /// The guarantee and its preconditions are avoid_collisions()' contract.
     hard,
+};
+/// How a caller moves an agent over one update from its velocity `v` to the result's `v'`: the
+/// displacement AvoidanceGuarantee::hard computes with, for the update and for braking after it.
+enum class StepDisplacement {
+    /// `v' × dt`: the caller sets `position += velocity × dt` after the update. The default, and
+    /// the motion the guarantee assumed before the setting existed.
+    end_velocity,
+    /// World::step()'s for a body whose acceleration is the result's, as
+    /// world_step_position() computes it: `(v + ¾ (v' − v)) × dt` for its two substeps, along a
+    /// path that bends between them.
+    world_step,
 };
 /// Limits and tuning of avoid_collisions(); all values finite and nonnegative, `horizon`
 /// positive.
@@ -130,6 +149,11 @@ struct AvoidanceSettings {
     /// nonnegative and at most `max_acceleration`; with `hard` the deceleration taken must be
     /// positive. A lower value keeps longer gaps. Not read with `off`.
     float braking_deceleration{};
+    /// How the caller moves its agents over the update, which AvoidanceGuarantee::hard computes
+    /// with: the motion of the update itself, the braking after it, and with
+    /// StepDisplacement::world_step a gap that may dip within the update by up to
+    /// `max_acceleration × dt² / 4`, which the split keeps too. Not read with `off`.
+    StepDisplacement displacement{StepDisplacement::end_velocity};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {
@@ -169,37 +193,43 @@ struct AvoidanceResult {
 /// of the axis-aligned version bit for bit.
 ///
 /// With AvoidanceGuarantee::hard, each neighbor whose guarantee_bounds() meet the agent's adds a
-/// hard constraint under the ORCA planes: the pair's braking regions (each envelope, exact for
-/// circles, rectangles and polygons, swept from its center along its stopping displacement at
-/// the braking deceleration) are split by a line along their separating direction (GJK on their
-/// exact Minkowski difference), halfway against a cooperative neighbor, wholly against a
-/// noncooperative one, whose region also holds its own motion over `dt`; the agent's motion over
-/// `dt` and its next braking region stay on its side. Braking at the braking deceleration
-/// satisfies every hard constraint, so they never conflict; the minimax relaxation relaxes the
-/// ORCA planes only, and a result that would violate a hard constraint falls back toward
-/// braking. The guarantee: when every cooperative agent of a snapshot runs this with the same
-/// `dt`, `clearance`, limits and braking deceleration, is given at least every body whose
-/// guarantee_bounds() meet its own (SweptNeighbors), and then moves by exactly
-/// `position + velocity × dt` without turning, and every noncooperative body is fixed or keeps
-/// its velocity over the update, then a pair whose braking regions started at least `clearance`
-/// apart stays at least `clearance` apart through the update and ends so. A pair that starts
-/// closer is counted in AvoidanceResult::unguarded and only kept from closing further along its
-/// separating direction; the ORCA planes then part it as they do with `off`.
+/// hard constraint under the ORCA planes. Braking is the caller's update repeated, each taking
+/// `braking_deceleration × dt` off the speed and moving as `displacement` says; a body's braking
+/// trajectory is where that puts it after each update. Against a cooperative neighbor both brake
+/// together: the hull of where the second stands relative to the first after each update is split
+/// from where their envelopes (exact for circles, rectangles and polygons) meet, along GJK's
+/// direction, and each keeps its lead on its own braking trajectory along it within half the gap
+/// beyond the clearance, at the end of every update from now on. Against a noncooperative one,
+/// which may keep its velocity over the update, the two braking regions (each envelope swept along
+/// its stopping displacement, the neighbor's also along its own motion over `dt`) are split, and
+/// the agent's motion over `dt` and its next braking region stay on its side. Braking satisfies
+/// every hard constraint, so they never conflict; the minimax relaxation relaxes the ORCA planes
+/// only, and a result that would violate a hard constraint, measured with the caller's own float
+/// update, falls back toward braking. The guarantee: when every cooperative agent of a snapshot
+/// runs this with the same `dt`, `clearance`, limits, braking deceleration and `displacement`, is
+/// given at least every body whose guarantee_bounds() meet its own (SweptNeighbors), and then
+/// moves as `displacement` says without turning, and every noncooperative body is fixed or keeps
+/// its velocity over the update, then a pair whose braking trajectories (against a noncooperative
+/// body, braking regions) started at least `clearance` apart, and with
+/// StepDisplacement::world_step the update's dip more, stays at least `clearance` apart through
+/// the update and ends so. A pair that starts closer is counted in AvoidanceResult::unguarded and
+/// only kept from closing further along its separating direction; the ORCA planes then part it as
+/// they do with `off`. A neighbor marked AvoidanceAgent::hard_only adds its hard constraint only.
 /// Throws invalid_argument for invalid parameters, an unknown MixedPairs, ToleranceMode,
 /// Relaxation, Predicates or AvoidanceGuarantee value, with `hard` a braking deceleration that is
-/// not positive and at most `max_acceleration`, duplicate IDs, an invalid polygon or nonfinite
-/// state.
+/// not positive and at most `max_acceleration` or an unknown StepDisplacement, duplicate IDs, an
+/// invalid polygon or nonfinite state.
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
 
 /// The bounds that hold everything one update of avoid_collisions() with
-/// AvoidanceGuarantee::hard can make `agent` occupy, and half the clearance around it, with a
-/// rounding guard. For a cooperative agent, its envelope moved by any velocity reachable within
-/// the speed and acceleration limits over `dt`, followed by its stopping distance at the
-/// braking deceleration; for a noncooperative one, its envelope moved by its own velocity over
-/// `dt`, then by its stopping distance. Two agents whose bounds do not overlap cannot come within
-/// the clearance in this update, nor leave their pair outside the guarantee: they need no hard
+/// AvoidanceGuarantee::hard can make `agent` occupy, and half the clearance around it (with
+/// StepDisplacement::world_step, half the update's dip more), with a rounding guard. For a cooperative agent,
+/// its envelope moved by any velocity reachable within the speed and acceleration limits over `dt`, followed
+/// by its stopping distance at the braking deceleration; for a noncooperative one, its envelope moved by its
+/// own velocity over `dt`, then by its stopping distance. Two agents whose bounds do not overlap cannot come
+/// within the clearance in this update, nor leave their pair outside the guarantee: they need no hard
 /// constraint on each other, and a caller passes avoid_collisions() at least every agent whose
 /// bounds meet the agent's (SweptNeighbors in broad_phase.h finds them). In world units; `dt`
 /// and `settings` as avoid_collisions() takes them, which throws for the same arguments, apart

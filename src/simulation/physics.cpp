@@ -533,6 +533,18 @@ Vec2 integrate_velocity(Vec2 velocity, Vec2 acceleration, float dt, float speed_
     return limited(velocity + acceleration * dt, speed_limit);
 }
 
+Vec2 world_step_position(Vec2 position, Vec2 velocity, Vec2 acceleration, float seconds) {
+    if (!std::isfinite(seconds) || seconds < 0)
+        throw std::invalid_argument("A step position requires a finite nonnegative time");
+    // As World::step() integrates a free body: forces first, then the move, in each substep.
+    const float substep = seconds / world_step_substeps;
+    for (int i = 0; i < world_step_substeps; ++i) {
+        velocity += acceleration * substep;
+        position += velocity * substep;
+    }
+    return position;
+}
+
 void integrate(Body &body, float seconds, float damping) {
     validate(body);
     if (!std::isfinite(seconds) || seconds < 0 || !std::isfinite(damping) || damping < 0)
@@ -1183,9 +1195,6 @@ void World::thaw_sleepers() noexcept {
 
 namespace {
 
-// World::step splits its step in this many substeps, each with its own force integration,
-// swept event loop and correction passes.
-constexpr int step_substeps = 2;
 // Discrete correction passes per substep: a correction can create a new contact, which only
 // a later pass finds.
 constexpr int correction_passes = 6;
@@ -1441,8 +1450,9 @@ void World::step(float dt) {
         candidates(area, with_fixed, out);
     };
     std::vector<std::size_t> found;
-    const float substep = dt / step_substeps;
-    for (int i = 0; i < step_substeps; ++i) {
+    // Each substep has its own force integration, swept event loop and correction passes.
+    const float substep = dt / world_step_substeps;
+    for (int i = 0; i < world_step_substeps; ++i) {
         integrate_forces(bodies_, gravity, substep);
         if (run_swept_events(bodies_, boxes_, substep, event_budget, contact_settings, rotational_sweep,
                              index, overlapping, found, candidate_pairs_) > 0)

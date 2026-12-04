@@ -164,6 +164,13 @@ int main() {
     if (!kinetra::finite(kept.velocity) || kept.velocity.x >= 3 ||
         swept.pairs(closing, 0.1f, guaranteed).size() != 1)
         return 65;
+    // Computed with World::step()'s displacement, the agent moves as World would move it.
+    guaranteed.displacement = kinetra::StepDisplacement::world_step;
+    const auto stepped = kinetra::avoid_collisions(closing[0], {3, 0}, {&closing[1], 1}, 0.1f, guaranteed);
+    const auto moved =
+        kinetra::world_step_position(closing[0].position, closing[0].velocity, stepped.acceleration, 0.1f);
+    if (!kinetra::finite(moved) || moved.x <= 0 || stepped.velocity.x >= 3)
+        return 65;
     // Seeded values and durations in ticks are header-only and need no other header.
     std::mt19937 random(7);
     if (kinetra::uniform_index(random, 3) > 2 || kinetra::ticks_in(0.5, 60) != 30)

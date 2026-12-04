@@ -4,12 +4,16 @@
 // full speed stops short of the clearance; the relaxation gives up ORCA planes, never a hard
 // constraint; a noncooperative body that keeps its velocity is avoided; a pair that only swept
 // bounds bring together is found; a pair that starts too close is reported and closes no further;
-// the neighbor that bounds the result is named; results scale by a power of two bit for bit; and
-// invalid settings and polygons throw. Gaps are measured with guarantee_crowd.h's own geometry.
+// the neighbor that bounds the result is named; a column of followers at Demo's slot distance
+// keeps its speed, and Demo's follower of tick 202 is not held back; a hard-only wall gets no ORCA
+// plane but is still kept clear; agents moved by World::step() stay apart, World's free motion is
+// world_step_position() bit for bit; results scale by a power of two bit for bit; and invalid
+// settings and polygons throw. Gaps are measured with guarantee_crowd.h's own geometry.
 #include "guarantee_crowd.h"
 
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/broad_phase.h>
+#include <kinetra/simulation/physics.h>
 
 #include <doctest/doctest.h>
 
@@ -64,6 +68,46 @@ AvoidanceAgent wall(std::uint64_t id, Vec2 center, Vec2 half, float angle = 0) {
     body.radius = length(half);
     body.cooperative = false;
     return body;
+}
+
+/// Demo's update at 120 ticks per second, its agents' radius and its settings (Kinetra-Lab #442):
+/// the guarantee on, agents moved by World::step().
+constexpr float demo_dt = 0.00833333377f;
+constexpr float demo_radius = 0.449999988f;
+AvoidanceSettings demo_settings() {
+    AvoidanceSettings settings;
+    settings.max_speed = 4;
+    settings.max_acceleration = 12;
+    settings.horizon = 1.5f;
+    settings.clearance = 0.05f;
+    settings.passing_bias = 0.05f;
+    settings.overlap_horizon = demo_dt;
+    settings.mixed_pairs = MixedPairs::shapes;
+    settings.tolerances = ToleranceMode::relative;
+    settings.guarantee = AvoidanceGuarantee::hard;
+    settings.displacement = StepDisplacement::world_step;
+    return settings;
+}
+
+/// One update of Demo's agents, the first `agents` of `bodies`, each with every other body as a
+/// neighbor, moved as World::step() moves them; returns the results.
+std::vector<AvoidanceResult> demo_update(std::vector<AvoidanceAgent> &bodies, std::size_t agents,
+                                         const std::vector<Vec2> &preferred,
+                                         const AvoidanceSettings &settings) {
+    std::vector<AvoidanceResult> results;
+    for (std::size_t i = 0; i < agents; ++i) {
+        std::vector<AvoidanceAgent> neighbors;
+        for (std::size_t j = 0; j < bodies.size(); ++j)
+            if (j != i)
+                neighbors.push_back(bodies[j]);
+        results.push_back(avoid_collisions(bodies[i], preferred[i], neighbors, demo_dt, settings));
+    }
+    for (std::size_t i = 0; i < agents; ++i) {
+        bodies[i].position =
+            world_step_position(bodies[i].position, bodies[i].velocity, results[i].acceleration, demo_dt);
+        bodies[i].velocity = results[i].velocity;
+    }
+    return results;
 }
 
 /// The stopping distance at `speed` braking at `braking`.
@@ -225,6 +269,135 @@ TEST_CASE("The neighbor whose hard constraint holds the result back is named") {
     CHECK_FALSE(away.binding.has_value());
 }
 
+TEST_CASE("A column of followers at Demo's slot distance keeps its speed") {
+    // Six agents in a line at Demo's Swarm slot distance, all at full speed and wanting to stay
+    // so. Braking together, they need about two updates of motion beyond the clearance, not the
+    // stopping distance of 0.67 that disjoint braking regions asked for.
+    const auto settings = demo_settings();
+    constexpr std::size_t count = 6;
+    constexpr float slot = 1.06f;
+    std::vector<AvoidanceAgent> bodies;
+    for (std::size_t i = 0; i < count; ++i)
+        bodies.push_back(circle(i, {-slot * float(i), 0}, {settings.max_speed, 0}, demo_radius));
+    const std::vector<Vec2> preferred(count, {settings.max_speed, 0});
+    float slowest = settings.max_speed, widest = slot;
+    double least = std::numeric_limits<double>::max();
+    for (int step = 0; step < 360; ++step) {
+        for (const auto &result : demo_update(bodies, count, preferred, settings)) {
+            CHECK(result.unguarded == 0);
+            slowest = std::min(slowest, result.velocity.x);
+        }
+        for (std::size_t i = 1; i < count; ++i) {
+            widest = std::max(widest, bodies[i - 1].position.x - bodies[i].position.x);
+            least = std::min(least, gap(envelope_of(bodies[i - 1]), envelope_of(bodies[i])));
+        }
+    }
+    // The passing preference turns the followers a little to the right, at full speed.
+    CHECK(slowest > 0.99f * settings.max_speed);
+    CHECK(widest < 1.1f);
+    CHECK(least >= settings.clearance);
+}
+
+TEST_CASE("Demo's follower of tick 202 is not held back by a faster leader") {
+    // Swarm, seed 22, tick 202: the follower 1.31 behind a leader that moves away from it. Disjoint
+    // braking regions held it back to keep 2r + v²/(2a) + v dt + clearance; braking together, the
+    // leader's lead leaves it free.
+    const auto settings = demo_settings();
+    const auto follower = circle(4, {15.0087233f, -3.33340192f}, {-0.80375421f, -2.68153715f}, demo_radius);
+    const std::vector<AvoidanceAgent> leader{
+        circle(1, {14.2046165f, -4.36950541f}, {-0.827099562f, -2.93921471f}, demo_radius)};
+    auto off = settings;
+    off.guarantee = AvoidanceGuarantee::off;
+    off.predicates = Predicates::exact; // As the guarantee decides its signs.
+    for (const float speed : {length(follower.velocity), 3.f, settings.max_speed}) {
+        CAPTURE(speed);
+        const Vec2 preferred = normalized(follower.velocity) * speed;
+        const auto result = avoid_collisions(follower, preferred, leader, demo_dt, settings);
+        CHECK_FALSE(result.binding.has_value());
+        CHECK(result.unguarded == 0);
+        // The ORCA planes decide alone, as without the guarantee.
+        CHECK(result.velocity == avoid_collisions(follower, preferred, leader, demo_dt, off).velocity);
+    }
+}
+
+TEST_CASE("A hard-only wall gets no ORCA plane, and is still kept clear") {
+    auto settings = guaranteed_settings(1);
+    // Driving along a wall just beyond the clearance: an ORCA plane and the passing preference
+    // would turn the agent; as a hard-only neighbor the wall leaves it its preferred velocity.
+    AvoidanceAgent beside = wall(5, {0, 0.5f + settings.clearance + 0.25f + 0.02f}, {6, 0.25f});
+    const auto agent = circle(0, {-3, 0}, {settings.max_speed, 0});
+    const Vec2 preferred{settings.max_speed, 0};
+    const auto planned = avoid_collisions(agent, preferred, {&beside, 1}, dt, settings);
+    beside.hard_only = true;
+    const auto hard_only = avoid_collisions(agent, preferred, {&beside, 1}, dt, settings);
+    CHECK(planned.velocity != preferred);
+    CHECK(hard_only.velocity == preferred);
+    // With the guarantee off, a hard-only neighbor has no effect.
+    auto off = settings;
+    off.guarantee = AvoidanceGuarantee::off;
+    CHECK(avoid_collisions(agent, preferred, {&beside, 1}, dt, off).velocity ==
+          avoid_collisions(agent, preferred, {}, dt, off).velocity);
+    // Racing into a hard-only wall, the agent still stops short of the clearance.
+    AvoidanceAgent ahead =
+        wall(6, {0.5f + settings.clearance + stopping_distance(settings.max_speed, 6) + 0.21f, 0}, {0.2f, 3});
+    ahead.hard_only = true;
+    std::vector<AvoidanceAgent> bodies{agent, ahead};
+    bodies[0].position = {};
+    double least = gap(envelope_of(bodies[0]), envelope_of(bodies[1]));
+    for (int step = 0; step < 120; ++step) {
+        update(bodies, 1, {preferred}, settings);
+        least = std::min(least, gap(envelope_of(bodies[0]), envelope_of(bodies[1])));
+    }
+    CHECK(least >= settings.clearance);
+}
+
+TEST_CASE("Agents moved by World::step stay apart, and World's free motion is world_step_position") {
+    // A free body in World moves exactly as world_step_position() says.
+    World world;
+    Body body;
+    body.position = {3.25f, -1.5f};
+    body.velocity = {2.3f, -0.7f};
+    body.acceleration = {-9.1f, 4.4f};
+    world.add(body);
+    world.step(demo_dt);
+    CHECK(world.body(std::size_t{0}).position ==
+          world_step_position(body.position, body.velocity, body.acceleration, demo_dt));
+    CHECK(world.body(std::size_t{0}).velocity ==
+          body.velocity + body.acceleration * (demo_dt / 2) + body.acceleration * (demo_dt / 2));
+    // Two agents racing head-on, each just beyond its stopping distance from the middle, moved by
+    // World::step() under the results' accelerations: they stop short of the clearance.
+    auto settings = demo_settings();
+    settings.passing_bias = 0; // Straight at each other.
+    const float speed = settings.max_speed;
+    const float half_gap = settings.clearance / 2 + stopping_distance(speed, 12) + 0.0005f;
+    World pair;
+    for (const float side : {-1.f, 1.f}) {
+        Body agent;
+        agent.position = {side * (demo_radius + half_gap), 0};
+        agent.velocity = {-side * speed, 0};
+        agent.radius = demo_radius;
+        pair.add(agent);
+    }
+    double least = std::numeric_limits<double>::max();
+    for (int step = 0; step < 120; ++step) {
+        std::vector<AvoidanceAgent> agents;
+        for (std::size_t i = 0; i < 2; ++i)
+            agents.push_back(circle(i, pair.body(i).position, pair.body(i).velocity, demo_radius));
+        for (std::size_t i = 0; i < 2; ++i) {
+            const auto result =
+                avoid_collisions(agents[i], agents[i].velocity, {&agents[1 - i], 1}, demo_dt, settings);
+            CHECK(result.unguarded == 0);
+            pair.body(i).acceleration = result.acceleration;
+        }
+        pair.step(demo_dt);
+        least = std::min(
+            least, double(distance(pair.body(std::size_t{0}).position, pair.body(std::size_t{1}).position)) -
+                       2 * demo_radius);
+    }
+    CHECK(least >= settings.clearance);
+    CHECK(least < 2 * settings.clearance); // They braked to the clearance, not long before it.
+}
+
 TEST_CASE("Guaranteed avoidance scales by a power of two bit for bit") {
     const std::vector<Vec2> square{{-0.3f, -0.3f}, {0.3f, -0.3f}, {0.3f, 0.3f}, {-0.3f, 0.3f}};
     std::vector<std::vector<Vec2>> polygons(2);
@@ -264,6 +437,12 @@ TEST_CASE("Invalid guarantee settings and polygons throw") {
         settings.braking_deceleration = braking;
         CHECK_THROWS_AS(avoid_collisions(agent, {}, {}, dt, settings), std::invalid_argument);
     }
+    settings = guaranteed_settings(1);
+    settings.displacement = static_cast<StepDisplacement>(7);
+    CHECK_THROWS_AS(avoid_collisions(agent, {}, {}, dt, settings), std::invalid_argument);
+    CHECK_THROWS_AS(guarantee_bounds(agent, dt, settings), std::invalid_argument);
+    settings.guarantee = AvoidanceGuarantee::off; // Not read with off.
+    CHECK_NOTHROW(avoid_collisions(agent, {}, {}, dt, settings));
     settings = guaranteed_settings(1);
     settings.guarantee = static_cast<AvoidanceGuarantee>(7);
     CHECK_THROWS_AS(avoid_collisions(agent, {}, {}, dt, settings), std::invalid_argument);

@@ -652,7 +652,7 @@ AvoidanceSettings checked_settings(const AvoidanceAgent &agent, Vec2 preferred, 
     if (given.guarantee != AvoidanceGuarantee::off && given.guarantee != AvoidanceGuarantee::hard)
         throw std::invalid_argument("Avoidance requires a known AvoidanceGuarantee value");
     if (given.guarantee == AvoidanceGuarantee::hard)
-        detail::braking_deceleration(given);
+        detail::step_model(given, dt);
     if (!std::isfinite(given.max_speed * given.max_speed) ||
         !std::isfinite(given.max_acceleration * given.max_acceleration))
         throw std::invalid_argument("Avoidance motion limits exceed numerical range");
@@ -676,6 +676,8 @@ SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
         if (neighbor.id == agent.id)
             throw std::invalid_argument("Avoidance neighbors must exclude the agent");
         ordered.push_back(&neighbor);
+        if (neighbor.hard_only)
+            continue;
         // A passing convention must start before a perfectly symmetric crowd
         // reaches a packed standstill, where local velocity planes can lock it.
         const Vec2 offset = neighbor.position - agent.position;
@@ -695,7 +697,8 @@ SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
     for (std::size_t i = 0; i < ordered.size(); ++i) {
         if (i && ordered[i]->id == ordered[i - 1]->id)
             throw std::invalid_argument("Avoidance neighbor IDs must be unique");
-        result.planes.push_back(constraint(agent, *ordered[i], dt, settings));
+        if (!ordered[i]->hard_only)
+            result.planes.push_back(constraint(agent, *ordered[i], dt, settings));
     }
     if (conflict)
         preferred -= perpendicular(normalized(preferred)) *
@@ -774,25 +777,20 @@ Vec2 braking_target(Vec2 velocity, float dt, double braking) {
     return velocity * float((speed - braking * dt) / speed);
 }
 
-/// A plane for the velocity solver that stands in for `hard`: the hard constraint holds the
-/// motion along its normal `u` to `u (dt + |v| / (2 b)) <= margin`, which is no half-plane, as
-/// `|v|` varies. Taking `|v|` as the fastest speed the discs allow makes the plane lie inside the
-/// constraint; it is lowered only as far as keeps `stop`, the braking velocity, on its allowed
-/// side, so the solver always has a velocity that satisfies every such plane. The result is
-/// checked against the constraint itself after.
-Plane hard_plane(const detail::HardConstraint &hard, Vec2 stop, double fastest, float dt, double braking) {
-    const double along_stop = hard.normal_x * stop.x + hard.normal_y * stop.y;
-    double speed = fastest;
-    if (along_stop > 0)
-        speed = std::min(speed, std::max(0.0, 2 * braking * (hard.margin / along_stop - dt)));
-    const double limit = hard.margin / (dt + speed / (2 * braking));
+/// A plane for the velocity solver that stands in for `hard`: detail::hard_plane_bound(), which
+/// is no exact image of the constraint, as the constraint is no half-plane. The result is checked
+/// against the constraint itself after.
+Plane hard_plane(const detail::HardConstraint &hard, Vec2 current, Vec2 stop, double fastest,
+                 const detail::StepModel &model) {
+    const double limit = detail::hard_plane_bound(hard, current, stop, fastest, model);
     return {{float(-hard.normal_x), float(-hard.normal_y)}, -limit};
 }
 
-/// Whether `velocity` satisfies every hard constraint.
-bool within(std::span<const detail::HardConstraint> hard, Vec2 velocity, float dt, double braking) {
+/// Whether `result` satisfies every hard constraint of `agent`.
+bool within(std::span<const detail::HardConstraint> hard, const AvoidanceAgent &agent,
+            const AvoidanceResult &result, const detail::StepModel &model) {
     return std::all_of(hard.begin(), hard.end(), [&](const auto &constraint) {
-        return detail::hard_slack(constraint, velocity, dt, braking) >= 0;
+        return detail::hard_slack(constraint, agent, result.velocity, result.acceleration, model) >= 0;
     });
 }
 
@@ -801,9 +799,9 @@ bool within(std::span<const detail::HardConstraint> hard, Vec2 velocity, float d
 /// farthest point a bisection finds, else the braking result.
 AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 stop,
                             std::span<const detail::HardConstraint> hard, std::span<const Plane> soft,
-                            float dt, const AvoidanceSettings &settings, double braking) {
+                            float dt, const AvoidanceSettings &settings, const detail::StepModel &model) {
     AvoidanceResult result = finished(agent, solution, soft, dt, settings);
-    if (within(hard, result.velocity, dt, braking))
+    if (within(hard, agent, result, model))
         return result;
     // The hard planes stand in for the constraints only near the braking velocity: keep the
     // farthest point toward the solution that satisfies the constraints themselves, as the
@@ -815,7 +813,7 @@ AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 sto
         const double middle = (lower + upper) / 2;
         const AvoidanceResult trial =
             finished(agent, stop + (solution - stop) * float(middle), soft, dt, settings);
-        if (within(hard, trial.velocity, dt, braking)) {
+        if (within(hard, agent, trial, model)) {
             lower = middle;
             result = trial;
         } else {
@@ -833,7 +831,7 @@ AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 sto
 AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
                            std::span<const AvoidanceAgent> neighbors, float dt, AvoidanceSettings settings) {
     settings.predicates = Predicates::exact;
-    const double braking = detail::braking_deceleration(settings);
+    const detail::StepModel model = detail::step_model(settings, dt);
     const auto soft = soft_constraints(agent, preferred, neighbors, dt, settings);
     const auto hard = detail::hard_constraints(agent, neighbors, dt, settings);
     const Problem problem{{{}, std::max(settings.max_speed, length(agent.velocity))},
@@ -842,22 +840,23 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
                           settings.velocity_tolerance,
                           settings.disc_line_tolerance,
                           Predicates::exact};
-    const Vec2 stop = braking_target(agent.velocity, dt, braking);
+    const Vec2 stop = braking_target(agent.velocity, dt, model.braking);
     const double fastest = std::min(problem.speed.radius, length(agent.velocity) + problem.reachable.radius);
     std::vector<Plane> planes;
     planes.reserve(hard.size() + soft.planes.size());
     for (const auto &constraint : hard)
-        planes.push_back(hard_plane(constraint, stop, fastest, dt, braking));
+        planes.push_back(hard_plane(constraint, agent.velocity, stop, fastest, model));
     planes.insert(planes.end(), soft.planes.begin(), soft.planes.end());
     const Vec2 solution = solved(planes, hard.size(), stop, problem);
-    AvoidanceResult result = within_hard(agent, solution, stop, hard, soft.planes, dt, settings, braking);
+    AvoidanceResult result = within_hard(agent, solution, stop, hard, soft.planes, dt, settings, model);
     // The hard constraint that holds the result back: its own slack over `dt`, or its plane's,
     // in velocity units, the least within the velocity tolerance.
     double least = settings.velocity_tolerance;
     for (std::size_t i = 0; i < hard.size(); ++i) {
         result.unguarded += hard[i].guaranteed ? 0u : 1u;
-        const double slack = std::min(detail::hard_slack(hard[i], result.velocity, dt, braking) / dt,
-                                      dot_precise(planes[i].normal, result.velocity) - planes[i].minimum);
+        const double slack =
+            std::min(detail::hard_slack(hard[i], agent, result.velocity, result.acceleration, model) / dt,
+                     dot_precise(planes[i].normal, result.velocity) - planes[i].minimum);
         if (slack <= least) {
             least = slack;
             result.binding = hard[i].id;
