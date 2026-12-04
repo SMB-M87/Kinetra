@@ -863,6 +863,47 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
                       relative);
 }
 
+/// Float steps by which clear_waypoint() moves a waypoint past the edge at most: the rotation into
+/// the obstacle's frame and back, and the sum with its position, can leave the point on the edge or
+/// a step inside, and the bounds count their edge as within.
+constexpr int edge_nudges = 8;
+
+/// SteerAvoidance::bounded_escape for a target that is a waypoint on the way and not where the trip
+/// ends (Steering::final_target false): `target` moved out of the widened bounds of each of
+/// `obstacles` that holds it, in their order, across the face of those bounds it lies nearest, to
+/// `stop_radius` past their edge: the nearest point the agent can reach and stop at, arriving
+/// within `stop_radius`, without entering them. A waypoint within a parked neighbor's bounds left
+/// the agent standing at the edge it met first, as before its goal, until the route was planned
+/// again (i4sim, Kinetra-Lab#244 step 11: mover 8 for 5 s, 34 mm from mover 9, its waypoint
+/// (840, 600) within the bounds of 9); now it goes around to that point, and the caller's route
+/// passes the waypoint from there. One pass: a point moved out of one obstacle into a later one is
+/// moved out of that one, and may lie within an earlier one again, where the agent gets as close as
+/// that edge allows.
+template <class Obstacle>
+Vec2 clear_waypoint(const Body &agent, float agent_radius, Vec2 target, std::span<const Obstacle> obstacles,
+                    const Steering &s) {
+    constexpr float outward = std::numeric_limits<float>::infinity();
+    for (const auto &entry : obstacles) {
+        const Body &obstacle = body_of(entry);
+        const Vec2 extent = widened_extent(agent, agent_radius, obstacle, s);
+        Vec2 local = rotated(target - obstacle.position, -obstacle.angle);
+        if (!within(local, extent))
+            continue;
+        const Vec2 face = nearest_face(local, extent);
+        if (face.x != 0)
+            local.x = face.x * (extent.x + s.stop_radius);
+        else
+            local.y = face.y * (extent.y + s.stop_radius);
+        const Vec2 out = rotated(face, obstacle.angle);
+        target = obstacle.position + rotated(local, obstacle.angle);
+        for (int i = 0;
+             i < edge_nudges && within(rotated(target - obstacle.position, -obstacle.angle), extent); ++i)
+            target = {out.x == 0 ? target.x : std::nextafter(target.x, out.x * outward),
+                      out.y == 0 ? target.y : std::nextafter(target.y, out.y * outward)};
+    }
+    return target;
+}
+
 /// steer_forces() after the agent's validation; validates each obstacle when `Validate`. With
 /// `Explain` false, as for steer(), which returns the acceleration alone, it leaves `desired`
 /// and `encounter` empty: they would cost every call of a headless run and change nothing.
@@ -898,6 +939,12 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     // The time seek and avoidance divide their velocity gap by: `response_time` itself when
     // linear, bit for bit, so the default keeps every earlier result.
     const float response = relaxation_time(s.response_time, step, s.relaxation);
+    // A waypoint on the way is not stood before: the agent heads for the nearest point clear of
+    // every obstacle whose widened bounds hold it, and every rule below reads that point. The
+    // default `final_target` skips this, bit for bit.
+    const bool waypoint = bounded && !s.final_target;
+    if (waypoint)
+        target = clear_waypoint(a, bounding_radius(a), target, obstacles, s);
     const Vec2 offset = target - a.position;
     const float distance = length(offset);
     const float speed =
@@ -947,7 +994,16 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
                 continue;
             float hit;
             Vec2 normal;
-            if (looks_into(a, obstacle, along, extent, s, relative, hit, normal) && hit < nearest) {
+            if (!looks_into(a, obstacle, along, extent, s, relative, hit, normal))
+                continue;
+            // An obstacle that a waypoint was moved out of lies just behind it: a look ahead that
+            // meets it no sooner than the agent travels to the waypoint does not block the way,
+            // else the agent would go around it, away from the point it heads for.
+            if (waypoint && hit * length(along) >= distance &&
+                within(rotated(target - obstacle.position, -obstacle.angle),
+                       extent + Vec2{2 * s.stop_radius, 2 * s.stop_radius}))
+                continue;
+            if (hit < nearest) {
                 nearest = hit;
                 if (Explain || bounded)
                     nearest_index = index;

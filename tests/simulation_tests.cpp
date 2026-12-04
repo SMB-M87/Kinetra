@@ -1550,6 +1550,55 @@ TEST_CASE("a bounded escape stops at the edge of an obstacle whose widened bound
           doctest::Approx(0));
 }
 
+// The same box, the target now a waypoint on the way (Steering::final_target false): the agent
+// heads for the point a stop radius past the edge nearest it, (2.55, 0.25), instead of standing,
+// and comes to rest there, also from beside the box, never within the clearance. The escape does
+// not read the setting.
+TEST_CASE("a bounded escape heads past the edge for a waypoint within an obstacle's widened bounds") {
+    CHECK(Steering{}.final_target);
+    Body agent = circle({0, 0});
+    agent.velocity = {3, 0.25f};
+    Body obstacle = box({4, 0}, {0.5f, 0.5f});
+    obstacle.motion = Motion::fixed;
+    const std::array<Body, 1> obstacles{obstacle};
+    Steering bounded;
+    bounded.step = 0.25f;
+    bounded.avoidance = SteerAvoidance::bounded_escape;
+    Steering waypoint = bounded;
+    waypoint.final_target = false;
+    const Vec2 target{3.2f, 0.25f};
+    const auto forces = steer_forces(agent, target, obstacles, waypoint);
+    // Widened by the agent's radius of 0.5 and the clearance of 0.3, the bounds end at x = 2.7.
+    CHECK(forces.desired.y / forces.desired.x == doctest::Approx(0.25f / 2.55f));
+    CHECK(forces.desired.x > 0);
+    CHECK(forces.acceleration != steer(agent, target, obstacles, bounded));
+    // Standing 0.5 short of the bounds, it sets off for that point where the trip's end there
+    // holds it.
+    Body there = agent;
+    there.position = {2.2f, 0.25f};
+    there.velocity = {};
+    CHECK(steer(there, target, obstacles, waypoint).x > 0);
+    CHECK(steer(there, target, obstacles, bounded) == Vec2{});
+    waypoint.step = 0.05f;
+    for (const Vec2 start : {Vec2{0, 0.25f}, Vec2{0, 3}, Vec2{4, -3}}) {
+        CAPTURE(start);
+        Body mover = circle(start);
+        float closest = std::numeric_limits<float>::max();
+        for (int i = 0; i < 200; ++i) {
+            mover.velocity = integrate_velocity(mover.velocity, steer(mover, target, obstacles, waypoint),
+                                                waypoint.step, waypoint.max_speed);
+            mover.position += mover.velocity * waypoint.step;
+            closest =
+                std::min(closest, std::max(std::abs(mover.position.x - 4), std::abs(mover.position.y)) - 1);
+        }
+        CHECK(distance(mover.position, {2.55f, 0.25f}) <= 0.15f);
+        CHECK(closest >= 0.3f);
+    }
+    Steering escape = bounded, escape_waypoint = waypoint;
+    escape.avoidance = escape_waypoint.avoidance = SteerAvoidance::escape;
+    CHECK(steer(agent, target, obstacles, escape) == steer(agent, target, obstacles, escape_waypoint));
+}
+
 TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mirrored") {
     // The scene is a point reflection, so the accelerations are too.
     Body left = circle({-2, 0}), right = circle({2, 0});
