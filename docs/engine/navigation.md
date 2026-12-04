@@ -16,6 +16,7 @@
 - [Making way](#making-way)
 - [Traffic admission](#traffic-admission)
 - [Weighted grids and priority steering](#weighted-grids-and-priority-steering)
+- [Flow fields and slot tracking](#flow-fields-and-slot-tracking)
 - [Occupancy raster](#occupancy-raster)
 - [Application policies](#application-policies)
 - [Verification](#verification)
@@ -457,6 +458,12 @@ not an unbounded inverse-square diagnostic force. Arrival can be disabled at int
 `tangent_steer` is experimental tangent/spring local steering translated from i4sim. It returns bounded acceleration with explicit speed, force and horizon, a response time that defaults to one step, as `PrioritySteering::response_time` does, and its tuning in world units in `TangentSteering` (push gain 0.1 per unit, degenerate distance 0.00001, least slowing radius 0.01; the degenerate distance a rounding guard that `ToleranceMode::relative` derives from the positions); callers keep integration and boundary/contact handling. It is not a collision-free velocity solver.
 
 A passing target can feed any solver through a caller adapter. The solvers keep their own footprint models and diagnostics, so an application can combine overlap correction or border constraints with another controller. See [ADR 0011](https://github.com/SMB-M87/Kinetra/wiki/2026-11-15-decision-0011-weighted-navigation-and-priority-steering) and [weighted navigation tests](../../tests/weighted_navigation_tests.cpp).
+
+## Flow fields and slot tracking
+
+[`DistanceField`](../../include/kinetra/simulation/distance_field.h) is built from a `WeightedGrid`, a goal and optional half extents, and copies what it needs, so it does not follow later changes of the grid; a caller rebuilds it when the grid changes. A cell is reachable when its center is clear for the footprint and a chain of clear moves between side neighbors joins it to the goal's cell, whose center the footprint reaches straight from the goal; a goal that is nonfinite, outside the grid or not clear reaches nothing. `time(cell)` is the travel time to the goal in length times one plus weight, infinity where unreachable; it is never above the cost of the route of side moves, and equal to `path()`'s cost along a row or column of equal weights from a goal at a cell center. `direction(position)` is a unit vector, zero at the goal and outside the reachable cells; a step along it shorter than a cell never enters a cell the position's cell does not join. Negative or nonfinite half extents throw `std::invalid_argument`. The same grid and goal give the same field bit for bit. Fields per goal, their lifetime and the last metre by route are the caller's.
+
+[`track_slot`](../../include/kinetra/simulation/slot_tracking.h) returns the slot's velocity plus `SlotTracking::gain` times the offset from the agent to the slot, capped at `SlotTracking::max_speed`, and throws `std::invalid_argument` for nonfinite input or a negative gain or top speed. Where the slot moves slower than the cap, the offset decays as exp(−gain t). The slots, their velocities and the assignment of agents to them are the caller's.
 
 ## Occupancy raster
 
