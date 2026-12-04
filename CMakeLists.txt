@@ -35,6 +35,7 @@ add_library(kinetra_simulation
     src/simulation/navigation.cpp
     src/simulation/passing.cpp
     src/simulation/passing_coordinator.cpp
+    src/simulation/path_smoothing.cpp
     src/simulation/physics.cpp
     src/simulation/progress_windows.cpp
     src/simulation/spatial_grid.cpp
@@ -111,6 +112,8 @@ if(BUILD_TESTING)
         SOURCES tests/events_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_route_follower_tests PREFIX kinetra_route_follower
         SOURCES tests/route_follower_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_path_smoothing_tests PREFIX kinetra_path_smoothing
+        SOURCES tests/path_smoothing_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_broad_phase_tests PREFIX kinetra_broad_phase
         SOURCES tests/broad_phase_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_box_move_tests PREFIX kinetra_box_moves
