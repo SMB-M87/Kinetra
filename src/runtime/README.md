@@ -129,7 +129,7 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 - **A new overlay row kind:** an alternative of `SettingsRow` with a height in `SettingsOverlay::layout()` and a click and draw branch; a layout case in `settings_view_tests.cpp`. Tests find rows through `row_point()` and `screen_point()`, so a changed layout only needs its captures rendered again.
 - **A new kind of debug row:** a `DebugEntryKind`, its mark in `overlay_style.h`, its branch in `DebugMenu::draw_mark`; a click case in `launcher_tests.cpp` and a pixel in `runtime_tests.cpp`.
 - **A new glyph:** add it to `glyph()` in `bitmap_text.h` and a case to `presentation_tests.cpp`.
-- **The HUD or error style:** the constants in `hud_text.h`; cases in `presentation_tests.cpp` and `launcher_tests.cpp`. A new scale or line height moves Lab's statistics, so its captures are rendered again.
+- **The HUD or error style:** the constants in `hud_text.h`; cases in `presentation_tests.cpp` and `launcher_tests.cpp`. A new scale or line height moves Lab's statistics, so its captures go stale; they are rendered again when the user asks.
 - **A new host rule** (another request): both `run_session` and `run_launcher`, the [requests table](../../docs/engine/launcher-overlays.md#sessions-and-requests), graphics cases in `runtime_tests.cpp`. A change to `Session` breaks every application: record it in the *Decisions*.
 - **A new key:** `Key` in `view/input.h`, the SDL mapping in `window.cpp`, the key loop in `runtime_tests.cpp`.
 - **A new field of `Input`:** fill it in `Window::poll()`, give `SyntheticInput` the call that sets it with the same frame rule, and add it to the window comparison in `runtime_tests.cpp` and to the fields `tools/check_test_input.py` looks for.

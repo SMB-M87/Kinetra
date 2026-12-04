@@ -117,7 +117,7 @@ The targets and regex of each changed path are in Kinetra's [table](#choosing-ta
 
 ### Full
 
-The pull request's CI is the Full level. Locally, an agent or developer runs only what makes the push worth CI's time.
+The pull request's CI gate is the Full level. Locally, an agent or developer runs only the suites the change touches, so the push is worth CI's time; no full-suite runs or series of experiments per pull request, and a measurement only where a decision needs its answer.
 
 **Locally**, before pushing: the [targeted](#targeted) builds and tests of every changed area, so CI does not become the compile loop. For runtime, launcher or presentation changes, the graphics cases of the changed area are quick feedback and optional, in seconds with the same backend as CI:
 
@@ -126,9 +126,9 @@ cmake --preset graphics && cmake --build --preset graphics --target <targets>
 ctest --preset graphics -L graphics -R '<regex>'
 ```
 
-When a change alters what a scene shows, the author also takes a screenshot of it with Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/capture/README.md), inspects the result and adds it to the pull request. The captures it makes stale are refreshed in the same pull request ([rule](../.agents/README.md#repository-documentation)).
+Screenshots with Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/capture/README.md) and refreshed captures come only when the user asks ([rule](../.agents/README.md#repository-documentation)).
 
-**In CI**, on each pull request update, Ubuntu 24.04 LTS runs formatting, documentation links, the icon check, `headless` (builds without SDL2 and OpenGL), `ci` (warnings as errors, then every test, the graphics cases included, with SDL's offscreen driver and software Mesa), the [external consumer](development.md#external-consumers) and, in Lab, the smoke runs of every executable (`kinetra_smoke:*`, label `graphics`). Windows runs the same builds and tests in MSYS2, once with GCC and once with Clang, the graphics cases and Lab's smoke runs on Mesa's software OpenGL ([continuous integration](#continuous-integration)). A change is verified when the pull request's checks are green; until then, report it as pushed, not verified.
+**In CI**, on each pull request update, Ubuntu 24.04 LTS runs formatting, documentation links, the icon check, `headless` (builds without SDL2 and OpenGL), `ci` (warnings as errors, then every test, the graphics cases included, with SDL's offscreen driver and software Mesa), the [external consumer](development.md#external-consumers) and, in Lab, the smoke runs of every executable (`kinetra_smoke:*`, label `graphics`). Windows runs the same builds and tests in MSYS2, once with GCC and once with Clang, the graphics cases and Lab's smoke runs on Mesa's software OpenGL ([continuous integration](#continuous-integration)). Lab's gate leaves out the tests labelled `soak` or `slow` and adds clang-tidy on the changed files; its sanitizers, coverage, fuzz and slow tests run only on `main` ([Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab)). A change is verified when the gate passes; until then, report it as pushed, not verified.
 
 **Neither** proves desktop feel, a real GPU driver or performance: software rendering cannot. When a change depends on them, its pull request names a playtest by the user as a check, which follows the merge.
 

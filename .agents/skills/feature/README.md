@@ -28,7 +28,7 @@ Use `roadmap` to save an idea for later. For an existing branch that only needs 
 1. The agent reads the issue, the review checklist, affected code and tests. For a design choice it writes the plan in a draft pull request and asks you about choices that affect the design or its contracts.
 2. The author adds tests for uncovered scenarios and shows that the critical cases fail with the wrong behavior. It checks the final diff, including docs and verification claims, fixes findings and pushes once the local checks pass.
 3. GitHub runs the required checks. The author merges under the [merge rule](../../README.md#git). You can request an independent review or check the result after the merge.
-4. In Kinetra-Lab, Kinetra’s `lab-pointer` workflow opens a separate pull request to move the submodule pointer to the Kinetra merge commit, and GitHub merges that update after CI passes.
+4. In Kinetra-Lab, Kinetra’s `lab-pointer` workflow opens a separate pull request to move the submodule pointer to the Kinetra merge commit, and GitHub merges that update once its gate passes.
 
 ## Related skills
 

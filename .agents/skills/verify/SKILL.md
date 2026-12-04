@@ -51,10 +51,12 @@ Pick targets and tests for the affected scenarios, including any whose relevant 
 
 **Full.**
 
-- Locally, the Targeted checks of every changed area, so the push compiles and its tests pass. For runtime, launcher or presentation changes, the graphics cases of that area are optional quick feedback: `ctest --preset graphics -L graphics -R '<regex>'` after building its targets in the `graphics` preset (offscreen SDL, software Mesa).
-- Use pull request CI for the full presets. Ubuntu 24.04 LTS runs format, docs, `headless` and `ci`, including the graphics tests, and Windows runs the builds and tests once with GCC and once with Clang, graphics included. Kinetra also runs the external consumer check on both. Lab runs application smoke tests on both. Run a full preset locally to reproduce a CI failure.
-- After pushing, read the pull request's checks (`gh pr checks <number>`). The change is verified when the checks are green; until then report "pushed, CI pending".
-- When the change alters what a scene shows, take a screenshot with Lab’s capture tool, inspect it and add it to the pull request. Refresh and inspect the captures the media guides name for the change ([media rule](../../README.md#repository-documentation)).
+Full is the affected suites locally plus the pull request's gate; no full-suite runs, no series of experiments.
+
+- Locally, the Targeted checks of every changed area, so the push compiles and its tests pass. For runtime, launcher or presentation changes, the graphics cases of that area are optional quick feedback: `ctest --preset graphics -L graphics -R '<regex>'` after building its targets in the `graphics` preset (offscreen SDL, software Mesa). Run a full preset locally only to reproduce a CI failure.
+- The gate is the pull request's required checks. In Kinetra: format, docs, `headless` and `ci` on Ubuntu 24.04 LTS, the builds and tests on Windows with GCC and with Clang, and the external consumer check. In Lab: the build and the fast tests (`headless` and `ci` without the tests labelled `soak` or `slow`), clang-tidy on the changed C++ files, and the two Windows builds; the sanitizers, coverage, fuzz and the slow tests run only on `main`, and a failure there is fixed in the next pull request.
+- After pushing, read the pull request's checks (`gh pr checks <number>`). The change is verified when the gate passes; until then report "pushed, CI pending".
+- Measure only where a decision needs the answer. Screenshots and captures only when the user asks ([media rule](../../README.md#repository-documentation)).
 - A change that depends on desktop feel, a real GPU driver or performance also needs the user's playtest, which software rendering cannot replace. Report it as open for the user, who plays it after the merge.
 
 ## 4. Report
