@@ -72,8 +72,8 @@ Run the agent's code review on the pull request (for example Claude Code's `/cod
 | --- | --- |
 | A change with a design choice has a plan (problem, decisions, test plan) in the description, on the first step of a stack or in the other repository's pull request for a change across both, and the plan matches the diff | The description |
 | Every affected scenario has credible coverage, the new critical cases have recorded failure and passing results, and existing tests still protect their contracts | The test diff, the *Test plan*, and the description's *Verification*, including any contract-branch mutation results |
-| The verification level fits the diff by the table in the agent guide, and the description reports the commands; CI is green on the head | The agent guide's *Verification by impact*, the check runs |
-| A change to what a scene shows comes with the author's screenshot and refreshes the captures that the media guides' tables name for it, and no others ([rule](../../README.md#repository-documentation)); a change that depends on desktop feel or performance names the user's playtest | The description, the diff of `docs/media/` |
+| The verification level fits the diff by the table in the agent guide, and the description reports the commands; the gate is green on the head | The agent guide's *Verification by impact*, the check runs |
+| Refreshed captures, which only the user asks for, are those the media guides' tables name for the change and no others ([rule](../../README.md#repository-documentation)); a change that depends on desktop feel or performance names the user's playtest | The description, the diff of `docs/media/` |
 | Docs follow the code: module README, contract pages, `///` summaries, diagrams; links resolve | The diff; CI's *Documentation links* step |
 | The description closes its issue, and follow-ups became issues | The description, the issues |
 | Boundaries and conventions: layers, include layout, `.h`/`.cpp`, naming, no new warnings, refactoring and behavior in separate commits, commit format | The agent guide, conventions |

@@ -84,7 +84,7 @@ In the implementing session, try to disprove each goal before pushing. Read the 
 - **Correctness and boundaries.** Edge cases, invalid input, ownership, determinism; engine versus application, headless versus runtime, public versus private headers.
 - **Tests.** Each affected scenario has a check, and each check would fail if the implementation dropped the rule.
 - **Readability.** Names, function size, flag arguments, magic numbers, duplication.
-- **Docs and media.** `///` contracts, module README and diagrams match the code; a change to what a capture shows refreshes the captures its media guide names ([rule](../.agents/README.md#repository-documentation)).
+- **Docs.** `///` contracts, module README and diagrams match the code. Captures are refreshed only when the user asks ([rule](../.agents/README.md#repository-documentation)).
 - **Copies.** For each rule, term or name the branch changes, `python3 tools/check_copies.py --term '<old wording>'` (in Lab `external/Kinetra/tools/check_copies.py`) and `git grep --recurse-submodules -n -i '<word>'`; read every hit and change every copy.
 - **Known mistakes.** None of the [review checklist](../.agents/skills/pr-review/checklist.md).
 

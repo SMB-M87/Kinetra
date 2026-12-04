@@ -64,7 +64,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 ## Kinetra and Lab
 
 - **When Lab `main` moves the pointer while a Lab pull request records its own, merge Kinetra `main` into the Kinetra branch, follow it, and merge Lab `main` before review.**
-- **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again what CI does not run.**
+- **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
 
 ## Code and tests
@@ -106,5 +106,5 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 ## Media and captures
 
 - **After merging `main` into a pull request that commits captures, render them again when the merge moved the pointer past engine or runtime sources.**
-- **When a change moves an action out of a menu, or flips a default a script toggles, run every clip and screenshot script that clicks it to its end.**
+- **When a change moves an action out of a menu, or flips a default a script toggles, search the clip and screenshot scripts that click it and follow the change in them.**
 - **Rebuild after changing an embedded image before capturing scenes that show it.**

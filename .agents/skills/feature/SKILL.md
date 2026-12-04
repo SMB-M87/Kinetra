@@ -26,13 +26,14 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 - Before coding, map each goal to the scenarios it affects and the check that proves each ([rules for tests](../../../docs/testing.md#rules-for-tests)); a bug fix starts with a failing test.
 - Work in small commits: `git add <explicit paths>`, `git commit -m "type(scope): summary"`; refactoring and behavior change separate. Write `///` summaries and *why*-comments as you go.
 - An unrelated bug becomes an issue (`roadmap` skill), not part of this change.
-- Run the `verify` skill on the whole branch diff; a branch with code changes ends at **Full**. Each goal needs a check as wide as its wording.
+- Run the `verify` skill on the whole branch diff; a branch with code changes ends at **Full**: the affected suites locally, then the pull request's gate. Each goal needs a check as wide as its wording, and no more.
+- Measure only where a decision needs the answer, and report it in a line or a short table. GIFs, screenshots and captures only when the user asks.
 
 ## 4. Review and document
 
 - Review your own final diff against the pull request base by the [workflow's review](../../../docs/workflow.md#review) and the review checklist. Fix findings and rerun the affected checks.
 - Update the module README, contract pages and diagrams (`doc-module` if a README is thin), and the rule a decision set.
-- Complete the description: *What and why* with `Closes #<n>`, *Verification*, *Review notes*. Follow-ups someone intends to act on become issues.
+- Complete the description, short: *What and why* with `Closes #<n>`, *Verification*, *Review notes*. Follow-ups someone intends to act on become issues.
 - Run the docs check.
 
 ## 5. Push, pull request, merge
@@ -45,4 +46,4 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 
 ## 6. Hand over (in Dutch)
 
-What changed and why, the pull-request links, the verification and anything not run, remaining risks and the issues added or closed, the merge order and the merge state.
+A few lines: what changed and why, the pull-request links, the verification and anything not run, remaining risks and the issues added or closed, the merge order and the merge state.
