@@ -26,6 +26,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace kinetra;
@@ -868,8 +869,8 @@ TEST_CASE("i4sim's mover within the clearance of the neighbor on its goal leaves
 // and 8, 1.77 mm apart, each with its goal within the other's clearance, mover 4 under a wall,
 // mover 8 with a third mover in reach; their velocities from the dance, converted to `rate`.
 // Before this their accelerations changed sign 178 to 1,341 times in the next second; now, after
-// the first correction of the velocities the dance left them, never, and they pass each other.
-TEST_CASE("i4sim's two dancing movers stop turning back between updates and pass") {
+// the first correction of the velocities the dance left them, never, and they come to rest.
+TEST_CASE("i4sim's two dancing movers stop turning back between updates and come to rest") {
     for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
         CAPTURE(rate);
         const float per_step = 200 / rate;
@@ -905,8 +906,11 @@ TEST_CASE("i4sim's two dancing movers stop turning back between updates and pass
             CHECK(box_gap(a, b) > 1.7f);
         }
         CHECK(reversals == 0);
-        // Mover 4 started above mover 8 and ends below it.
-        CHECK(a.position.y < b.position.y);
+        // The goal of each lies within the other's clearance: both stand at the edge, their
+        // velocities relaxed to zero. Before the fix of Kinetra-Lab#244's crossing, each kept the
+        // velocity the dance left it, and they drifted past each other, short of both goals.
+        CHECK(length(a.velocity) < 1e-6f);
+        CHECK(length(b.velocity) < 1e-6f);
     }
 }
 
@@ -1422,4 +1426,106 @@ TEST_CASE(
               std::bit_cast<std::array<float, 2>>(crossing.b_end));
         CHECK(swapped.a_arrived == crossing.a_arrived);
     }
+}
+
+namespace {
+/// steer() as Kinetra-Lab's i4sim calls it at 200 steps per second, in mm and steps: the exact
+/// relaxation over one step, relative rounding guards, a look ahead of 32 steps and, with
+/// `arrival` for a last waypoint, i4sim's slowing radius, else 3 mm.
+Steering lab_steering(bool arrival) {
+    Steering s;
+    s.max_speed = 2;
+    s.max_acceleration = 0.6f;
+    s.response_time = 1;
+    s.relaxation = Relaxation::exact;
+    s.step = 1;
+    s.lookahead = 32;
+    s.clearance = 2;
+    s.rectangular_clearance = true;
+    s.travel_speed = 0.2f;
+    s.slow_radius = arrival ? length(Vec2{113, 113}) * 0.45f : 3;
+    s.stop_radius = 0.01f;
+    s.tolerances = ToleranceMode::relative;
+    s.avoidance = SteerAvoidance::bounded_escape;
+    return s;
+}
+
+/// The walls i4sim gives steer() in its crossing showcase, junction-crossing.json: the edges of
+/// the forbidden corners along the south arm. The cross is plus_walls' with arms out to the floor's
+/// edges at 0 and 1400 mm.
+constexpr std::array<Segment, 4> lab_walls{{{{0, 800}, {600, 800}},
+                                            {{800, 800}, {1400, 800}},
+                                            {{600, 800}, {600, 1400}},
+                                            {{800, 800}, {800, 1400}}}};
+
+/// The edges of the cross that stop moves, and the floor's.
+constexpr std::array<Segment, 12> lab_stops{{{{0, 600}, {600, 600}},
+                                             {{0, 800}, {600, 800}},
+                                             {{800, 600}, {1400, 600}},
+                                             {{800, 800}, {1400, 800}},
+                                             {{600, 0}, {600, 600}},
+                                             {{800, 0}, {800, 600}},
+                                             {{600, 800}, {600, 1400}},
+                                             {{800, 800}, {800, 1400}},
+                                             {{0, 0}, {1400, 0}},
+                                             {{0, 1400}, {1400, 1400}},
+                                             {{0, 0}, {0, 1400}},
+                                             {{1400, 0}, {1400, 1400}}}};
+} // namespace
+
+// i4sim's crossing at tick 2905 (Kinetra-Lab#244, junction-crossing.json, Improved, 200 steps per
+// second): A, 28.6 mm into the south arm, seeks the middle of the cross, its route's next waypoint,
+// which lies within the widened bounds of B; B, in the middle, heads into that arm toward its goal.
+// A's goal within B's bounds made the escape keep A's velocity less the part B closed in by, and
+// so A backed off along B's heading, 0.124 mm/step² into the arm, and ended shut in under B. It
+// now brakes, and from that state, steered as i4sim steers, both reach their goals: A back north
+// through the cross to the east arm, B down the south arm.
+TEST_CASE(
+    "i4sim's mover whose waypoint lies within a neighbor's clearance does not back off along its heading") {
+    Body a = i4sim_mover({668.353149f, 828.639832f}), b = i4sim_mover({700.505859f, 700.617065f});
+    a.velocity = {-0.014529f, 0.043189f};
+    b.velocity = {1.209076f, 0.239274f};
+    const Vec2 front{700, 700}, a_goal{1100, 700}, b_goal{700, 1100};
+    const SteerForces first = steer_forces(a, front, std::span{&b, 1}, lab_steering(false), lab_walls);
+    CHECK(first.acceleration.y <= 0);
+    bool at_front = false;
+    float south = a.position.y;
+    for (int i = 0; i < 4 * 200; ++i) {
+        const Vec2 to_a = steer(a, at_front ? a_goal : front, std::span{&b, 1}, lab_steering(at_front),
+                                lab_walls),
+                   to_b = steer(b, b_goal, std::span{&a, 1}, lab_steering(true), lab_walls);
+        for (const auto &[body, acceleration, other] : {std::tuple{&a, to_a, &b}, std::tuple{&b, to_b, &a}}) {
+            body->velocity = integrate_velocity(body->velocity, acceleration, 1, 2);
+            stop_at(*body, lab_stops);
+            body->velocity = clear_box_move(body->position - other->position, body->velocity, {113, 113},
+                                            0.05f, 0.001f, FlushExit::at_touch);
+            body->position += body->velocity;
+        }
+        // The route's next waypoint, once A reaches the middle of the cross.
+        at_front = at_front || distance(a.position, front) < 5;
+        south = std::max(south, a.position.y);
+    }
+    CHECK(south <= 828.639832f + 0.1f);
+    CHECK(distance(a.position, a_goal) < 1);
+    CHECK(distance(b.position, b_goal) < 1);
+}
+
+// i4sim's A from tick 750 to 2900 of the same run: its waypoint within the widened bounds of B,
+// which drifts north, A drifted along at (-0.0145, -0.0069) mm/step for 11 s, as steer() returned
+// zero, the velocity it had less a part that closed in on B, which was none. An agent that rests
+// at the edge of those bounds now stands: its velocity relaxes to zero, no update beyond the
+// acceleration cap.
+TEST_CASE(
+    "the bounded escape stands at the edge of a neighbor whose clearance holds the goal, without drifting") {
+    const Steering settings = lab_steering(false);
+    Body a = i4sim_mover({670.590576f, 829.645203f}), b = i4sim_mover({700.505859f, 700.617065f});
+    a.velocity = b.velocity = {-0.014529f, -0.006853f};
+    for (int i = 0; i < 100; ++i) {
+        const Vec2 acceleration = steer(a, {700, 700}, std::span{&b, 1}, settings, lab_walls);
+        CHECK(length(acceleration) <= settings.max_acceleration);
+        a.velocity = integrate_velocity(a.velocity, acceleration, 1, settings.max_speed);
+        a.position += a.velocity;
+        b.position += b.velocity;
+    }
+    CHECK(length(a.velocity) < 1e-6f);
 }

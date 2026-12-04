@@ -722,14 +722,18 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
     if (inside || around)
         tangent = chosen_side(agent, met, tangent, target, s);
     // A goal within the widened bounds cannot be reached past them: from outside, the escape then
-    // only stops closing in on them, and the agent rests at their edge, where an escape away and
-    // along would slide it along the face, away from the goal, for as long as it is there. From
+    // aims to stand, and the agent rests at their edge, where an escape away and along would slide
+    // it along the face, away from the goal, for as long as it is there. It stands, the velocity
+    // relaxing to zero within the acceleration cap: keeping the velocity less the part that closes
+    // in left an agent drifting at the rest of its speed for as long as it was there, and against a
+    // neighbor that closed in it backed off along that neighbor's heading, into the way that one
+    // took (i4sim's crossing, Kinetra-Lab#244: 11 s of drift, then shut in ahead of it). From
     // inside, the agent still leaves them: in i4sim a mover within the clearance of the neighbor
     // standing on its goal would otherwise stand there, in the way of that neighbor.
     const bool goal_within = !inside && within(rotated(target - met.position, -met.angle), extent);
     const auto aim = [&](Vec2 side) {
         if (goal_within)
-            return agent.velocity - normal * std::min(0.f, dot(agent.velocity - velocity_of(met), normal));
+            return Vec2{};
         return around ? around_velocity(agent, met, extent, normal, side, s)
                       : normalized(normal * 0.8f + side) * s.max_speed;
     };
