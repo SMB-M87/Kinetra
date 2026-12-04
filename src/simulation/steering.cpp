@@ -13,6 +13,13 @@ namespace {
 /// decides as before.
 constexpr float standing_epsilons = 16, parallel_epsilons = 1;
 
+/// The outward normal of the face of a box of half extents `extent` that a point at `origin`,
+/// on or inside it, is nearest to: of the axis it overlaps least, y on a tie.
+Vec2 nearest_face(Vec2 origin, Vec2 extent) {
+    const float x = extent.x - std::abs(origin.x), y = extent.y - std::abs(origin.y);
+    return x < y ? Vec2{origin.x >= 0 ? 1.f : -1.f, 0} : Vec2{0, origin.y >= 0 ? 1.f : -1.f};
+}
+
 /// Ray versus expanded box. Return first entry time and outward normal; slab
 /// intersection also handles parallel rays, those with a velocity component below
 /// `parallel_speed` (or at it, when `inclusive`), and starts inside an obstacle.
@@ -43,112 +50,11 @@ bool ray_box(Vec2 origin, Vec2 velocity, Vec2 extent, float horizon, float paral
         if (enter > exit)
             return false;
     }
-    if (length(entry_normal) == 0) {
-        const float x = extent.x - std::abs(origin.x), y = extent.y - std::abs(origin.y);
-        entry_normal = x < y ? Vec2{origin.x >= 0 ? 1.f : -1.f, 0} : Vec2{0, origin.y >= 0 ? 1.f : -1.f};
-    }
+    if (length(entry_normal) == 0)
+        entry_normal = nearest_face(origin, extent);
     hit = enter;
     normal = entry_normal;
     return exit >= 0;
-}
-
-/// The squared distance from `point` to the ray from the origin along `direction`.
-float squared_distance_to_ray(Vec2 point, Vec2 direction) {
-    const float squared = dot(direction, direction);
-    const Vec2 gap = point - direction * (std::max(dot(point, direction), 0.f) / squared);
-    return dot(gap, gap);
-}
-
-/// The outward normal, not of unit length, of the edge of an expanded box's velocity obstacle
-/// that the edge avoidance keeps the agent's relative velocity beyond, in the box's local frame.
-///
-/// The velocity obstacle holds the relative velocities whose ray from `origin`, the agent's
-/// position relative to the box's center, ever meets the box of half extents `extent`. Outside
-/// the box it is a cone from the agent over the box, between two legs along the box's outermost
-/// corners as the agent sees them, and each leg's line bounds a half-plane of velocities that
-/// all miss: the cone lies on the other side. This returns the normal of the leg nearer to
-/// `toward`, the tie to the one whose normal points furthest along `side`. On or inside the
-/// box every velocity meets it at once, and the half-plane is that of the velocities that do
-/// not close in along `normal`, the face that ray_box() names: the limit of a leg's half-plane
-/// as the agent reaches that face. The cone is not cut off at a horizon: its cap holds the
-/// velocities too slow to reach the box within it, and aiming there stops an agent in front of
-/// a fixed obstacle instead of taking it around.
-///
-/// Every operation is a sum, product, quotient, square root or comparison of the inputs, with no
-/// constant in world units, so a scene scaled by a power of two scales the result bit for bit.
-Vec2 velocity_obstacle_edge(Vec2 origin, Vec2 extent, Vec2 toward, Vec2 normal, Vec2 side) {
-    if (std::abs(origin.x) <= extent.x && std::abs(origin.y) <= extent.y)
-        return normal;
-    // The box's corners relative to the agent, counterclockwise, and which faces face it: the
-    // face from corner i to corner i + 1 does when the agent lies beyond it. They are one face
-    // or two neighbors in that cycle, and the legs run along the corner before the first and
-    // the corner after the last.
-    const std::array<Vec2, 4> corner{Vec2{-extent.x, -extent.y} - origin, Vec2{extent.x, -extent.y} - origin,
-                                     Vec2{extent.x, extent.y} - origin, Vec2{-extent.x, extent.y} - origin};
-    const std::array<bool, 4> facing{origin.y<-extent.y, origin.x> extent.x, origin.y > extent.y,
-                                     origin.x < -extent.x};
-    std::size_t first = 0;
-    while (!facing[first] || facing[(first + 3) % 4])
-        ++first;
-    std::size_t last = first;
-    while (facing[(last + 1) % 4])
-        last = (last + 1) % 4;
-    const Vec2 one = corner[first], other = corner[(last + 1) % 4];
-    // Each leg's normal points away from the other leg, out of the cone.
-    const auto outward = [](Vec2 leg, Vec2 opposite) {
-        const Vec2 n = perpendicular(leg);
-        return dot(n, opposite) > 0 ? -n : n;
-    };
-    const Vec2 normal_one = outward(one, other), normal_other = outward(other, one);
-    const float to_one = squared_distance_to_ray(toward, one),
-                to_other = squared_distance_to_ray(toward, other);
-    if (to_one != to_other)
-        return to_one < to_other ? normal_one : normal_other;
-    return dot(normal_one, side) * length(normal_other) >= dot(normal_other, side) * length(normal_one)
-               ? normal_one
-               : normal_other;
-}
-
-/// `velocity` turned onto the edge of the half-plane of the velocities `v` with
-/// `dot(v, normal) >= 0`, or itself when it lies in it: the direction of the nearest velocity
-/// in it, at the speed of `velocity`. Zero when that direction is undefined, for a velocity
-/// straight against `normal`. The nearest velocity itself would slow an agent that slides along
-/// a leg nearly across its desired direction to a crawl, and the moment it rounds the corner at
-/// the leg's end, where the speed returns, would then turn a small lead into a large one.
-Vec2 onto_half_plane(Vec2 velocity, Vec2 normal) {
-    const float along = dot(velocity, normal);
-    if (along >= 0)
-        return velocity;
-    return normalized(velocity - normal * (along / dot(normal, normal))) * length(velocity);
-}
-
-/// The velocity that SteerAvoidance::edge aims for once its look ahead from `agent` met
-/// `obstacle` first, the widened bounds `extent` and, inside them, the face `local_normal`, both
-/// in the obstacle's frame; `side` is the escape's passing side, in world space.
-///
-/// The edge is that of the leg nearer to the relative desired velocity, which depends on the
-/// positions and the obstacle's velocity, not on the agent's own, so the leg changes only where
-/// the scene does. Against a fixed obstacle the desired velocity is turned onto that edge. Against
-/// a moving one, which may steer alike, the agent tests `2 desired - velocity` instead, as a
-/// reciprocal velocity obstacle does, and wants the mean of that turned onto the edge and its own
-/// velocity: at a fixed point its velocity relative to the obstacle lies on the edge whether the
-/// obstacle steers or not, and the half share damps the exchange between two that react to each
-/// other's velocity in the next update, where the full share swings both from one update to the
-/// next. The mean is the full share relaxed over twice `response_time`. At the edge of the ray
-/// test the tested velocity lies on the edge and is its own result, so the velocity aimed for is
-/// the desired one, and the acceleration passes the edge without a jump.
-Vec2 edge_velocity(const Body &agent, const Body &obstacle, Vec2 desired, Vec2 tested, Vec2 extent,
-                   Vec2 local_normal, Vec2 side, float max_speed) {
-    const bool fixed = obstacle.motion == Motion::fixed;
-    const Vec2 obstacle_velocity = fixed ? Vec2{} : obstacle.velocity;
-    const Vec2 edge_normal = velocity_obstacle_edge(
-        rotated(agent.position - obstacle.position, -obstacle.angle), extent,
-        rotated(desired - obstacle_velocity, -obstacle.angle), local_normal, rotated(side, -obstacle.angle));
-    const Vec2 on_edge =
-        rotated(onto_half_plane(rotated(tested - obstacle_velocity, -obstacle.angle), edge_normal),
-                obstacle.angle) +
-        obstacle_velocity;
-    return limited(fixed ? on_edge : (on_edge + agent.velocity) * 0.5f, max_speed);
 }
 
 /// The bounds of `obstacle` widened for `agent` of bounding radius `agent_radius`, half extents
@@ -187,6 +93,88 @@ const Body &body_of(const ValidBody &body) {
     return body.body();
 }
 
+/// Halvings of a share in [0, 1] that SteerAvoidance::bounded_escape searches: 24 reach the
+/// float spacing just below 1, finer than a share can be told apart in a velocity.
+constexpr int share_halvings = 24;
+
+/// The share in [0, 1], by halving, nearest the boundary between the shares where `meets` holds
+/// and where it does not, on the side where it does not; `meets(0)` and `meets(1)` differ. The
+/// shares where it holds form one interval that contains 0 or 1, so halving finds its end.
+template <class Meets> float clear_share(const Meets &meets) {
+    const bool start = meets(0.f);
+    float near = 0, far = 1;
+    for (int i = 0; i < share_halvings; ++i) {
+        const float middle = (near + far) / 2;
+        (meets(middle) == start ? near : far) = middle;
+    }
+    return start ? far : near;
+}
+
+/// The velocity `agent` has after one update of `step` with the share `share` of `acceleration`,
+/// capped at `max_speed` as integrate_velocity() caps it.
+Vec2 velocity_after(const Body &agent, Vec2 acceleration, float share, float step, float max_speed) {
+    return limited(agent.velocity + acceleration * (share * step), max_speed);
+}
+
+/// Whether `velocity`, the agent's after an update, heads into `obstacle` for
+/// SteerAvoidance::bounded_escape: outside the widened bounds `extent`, whether its look ahead
+/// meets them; on or inside them, where every look ahead meets them at once, whether it closes
+/// in on their nearest face. Each holds on a convex set of velocities, so along a line of them
+/// it holds on one interval, whose end clear_share() finds.
+bool heads_into(const Body &agent, const Body &obstacle, Vec2 extent, Vec2 velocity, const Steering &s,
+                bool relative) {
+    const Vec2 origin = rotated(agent.position - obstacle.position, -obstacle.angle);
+    if (std::abs(origin.x) <= extent.x && std::abs(origin.y) <= extent.y) {
+        const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
+        return dot(rotated(velocity - obstacle_velocity, -obstacle.angle), nearest_face(origin, extent)) < 0;
+    }
+    float hit;
+    Vec2 normal;
+    return looks_into(agent, obstacle, velocity, extent, s, relative, hit, normal);
+}
+
+/// SteerAvoidance::bounded_escape: the share of `acceleration`, the escape's or seek's and
+/// separation's, that one update of `step` applies. It starts at `share`. Each obstacle the
+/// agent's velocity does not head into now (heads_into()) cuts it to the largest share at which
+/// the velocity after the update still does not, so that no update carries the velocity across
+/// the edge of an obstacle's look ahead, into the cone of velocities that meet it, or into
+/// closing in on one the agent is inside the widened bounds of. An obstacle whose cone the
+/// update would cross from one side to the other within it is not seen; one update's change is
+/// far smaller than a look ahead.
+template <class Obstacle>
+float keep_clear(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+                 Vec2 acceleration, float share, const Steering &s, float step, bool relative) {
+    for (const auto &entry : obstacles) {
+        const Body &obstacle = body_of(entry);
+        const Vec2 extent = widened_extent(agent, agent_radius, obstacle, s);
+        const auto meets = [&](float part) {
+            return heads_into(agent, obstacle, extent,
+                              velocity_after(agent, acceleration, part * share, step, s.max_speed), s,
+                              relative);
+        };
+        if (!meets(0) && meets(1))
+            share *= clear_share(meets);
+    }
+    return share;
+}
+
+/// SteerAvoidance::bounded_escape once the look ahead met `obstacle` first, of widened bounds
+/// `extent`: the share of `escape`, the escape's acceleration, at which the agent's velocity
+/// after the update just stops heading into it (heads_into()), and so does not overshoot the
+/// edge, which seek would then turn it back across. Whole where the agent's own velocity does
+/// not head into it, as when the look ahead went along the desired one below `travel_speed`,
+/// or where the whole update does not take it out.
+float escape_share(const Body &agent, const Body &obstacle, Vec2 escape, Vec2 extent, const Steering &s,
+                   float step, bool relative) {
+    const auto meets = [&](float share) {
+        return heads_into(agent, obstacle, extent, velocity_after(agent, escape, share, step, s.max_speed), s,
+                          relative);
+    };
+    if (!meets(0) || meets(1))
+        return 1;
+    return clear_share(meets);
+}
+
 /// steer_forces() after the agent's validation; validates each obstacle when `Validate`. With
 /// `Explain` false, as for steer(), which returns the acceleration alone, it leaves `desired`
 /// and `encounter` empty: they would cost every call of a headless run and change nothing.
@@ -203,8 +191,11 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
             throw std::invalid_argument("Steering settings must be finite and nonnegative");
     if (s.tolerances != ToleranceMode::absolute && s.tolerances != ToleranceMode::relative)
         throw std::invalid_argument("Steering requires a known ToleranceMode");
-    if (s.avoidance != SteerAvoidance::escape && s.avoidance != SteerAvoidance::edge)
+    if (s.avoidance != SteerAvoidance::escape && s.avoidance != SteerAvoidance::bounded_escape)
         throw std::invalid_argument("Steering requires a known SteerAvoidance");
+    const bool bounded = s.avoidance == SteerAvoidance::bounded_escape;
+    if (bounded && step == 0)
+        throw std::invalid_argument("A bounded escape needs a positive update step");
     if (!finite(target) || s.response_time == 0 || s.slow_radius <= s.stop_radius)
         throw std::invalid_argument("Invalid steering target, response time or arrival radii");
     // The time seek and avoidance divide their velocity gap by: `response_time` itself when
@@ -231,16 +222,7 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     }
     forces.separation = separation * (s.max_acceleration * s.separation_weight);
     forces.acceleration = limited(forces.seek + forces.separation, s.max_acceleration);
-    // The edge avoidance starts from the desired velocity, not the agent's own: the escape's
-    // look ahead along its own velocity is what an update can carry across the edge.
-    const bool edge = s.avoidance == SteerAvoidance::edge;
-    const Vec2 travel = !edge && length(a.velocity) > s.travel_speed ? a.velocity : desired;
-    // The velocity of the agent that the look ahead tests against `obstacle`: `travel` for the
-    // escape; for the edge avoidance the desired one against a fixed obstacle, and against a
-    // moving one `2 desired - velocity`, the agent's half of a reciprocal share (edge_velocity()).
-    const auto probe = [&](const Body &obstacle) {
-        return !edge || obstacle.motion == Motion::fixed ? travel : desired * 2 - a.velocity;
-    };
+    const Vec2 travel = length(a.velocity) > s.travel_speed ? a.velocity : desired;
     const bool relative = s.tolerances == ToleranceMode::relative;
     if (relative
             ? length(travel) <= rounding_guard(standing_epsilons, std::max(s.max_speed, length(a.velocity)))
@@ -251,53 +233,60 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     Vec2 avoidance_normal{};
     std::size_t nearest_index = 0;
     // The separation loop above validated every obstacle, or they were valid already.
-    // The local normal and expanded extent of the nearest hit, which the edge avoidance reads.
-    Vec2 local_normal{}, nearest_extent{};
+    // The widened extent of the nearest hit, which the bounded escape reads.
+    Vec2 nearest_extent{};
     for (std::size_t index = 0; index < obstacles.size(); ++index) {
         const Body &obstacle = body_of(obstacles[index]);
         const Vec2 extent = widened_extent(a, agent_radius, obstacle, s);
         float hit;
         Vec2 normal;
-        if (looks_into(a, obstacle, probe(obstacle), extent, s, relative, hit, normal) && hit < nearest) {
+        if (looks_into(a, obstacle, travel, extent, s, relative, hit, normal) && hit < nearest) {
             nearest = hit;
-            if (Explain || edge)
+            if (Explain || bounded)
                 nearest_index = index;
             avoidance_normal = rotated(normal, obstacle.angle);
-            if (edge) {
-                local_normal = normal;
+            if (bounded)
                 nearest_extent = extent;
-            }
         }
     }
-    if (nearest < std::numeric_limits<float>::max()) {
-        if constexpr (Explain) {
-            // Where the ray met the expanded bounds: the agent along the velocity it tested, the
-            // obstacle along the velocity that the relative velocity took from it.
-            const Body &obstacle = body_of(obstacles[nearest_index]);
-            const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
-            forces.encounter = Encounter{nearest_index, nearest, a.position + probe(obstacle) * nearest,
-                                         obstacle.position + obstacle_velocity * nearest};
-        }
-        if (edge) {
-            // Seek toward the velocity on the edge in place of the desired one, with separation
-            // added as without a hit: continuous where the hit begins and ends.
-            const Body &obstacle = body_of(obstacles[nearest_index]);
-            const Vec2 wanted = edge_velocity(a, obstacle, desired, probe(obstacle), nearest_extent,
-                                              local_normal, perpendicular(offset), s.max_speed);
-            forces.avoidance = limited((wanted - a.velocity) / response, s.max_acceleration);
-            forces.acceleration = limited(forces.avoidance + forces.separation, s.max_acceleration);
-            return forces;
-        }
-        Vec2 tangent = perpendicular(avoidance_normal);
-        // Keep a consistent passing side relative to the goal. Choosing the side
-        // closest to the goal flips every time a centered agent crosses its ray.
-        if (dot(tangent, perpendicular(offset)) < 0)
-            tangent = -tangent;
-        // Give avoidance priority over arrival so a direct goal cannot cancel it.
-        const Vec2 avoid_velocity = normalized(avoidance_normal * 0.8f + tangent) * s.max_speed;
-        forces.avoidance = limited((avoid_velocity - a.velocity) / response, s.max_acceleration);
-        forces.acceleration = forces.avoidance;
+    if (nearest == std::numeric_limits<float>::max()) {
+        // The bounded escape keeps seek from carrying the velocity into an obstacle's look ahead
+        // in one update, as it keeps the escape from carrying it out past the edge: an update
+        // ends at the edge from either side, which a finer step only resolves more finely. Seek
+        // alone would step a whole capped update into the cone after each escape, and the agent
+        // would run half that step inside the edge, a bias that grows with the step.
+        if (bounded)
+            forces.acceleration = forces.acceleration * keep_clear(a, agent_radius, obstacles,
+                                                                   forces.acceleration, 1, s, step, relative);
+        return forces;
     }
+    if constexpr (Explain) {
+        // Where the ray met the expanded bounds: the agent along the velocity it tested, the
+        // obstacle along the velocity that the relative velocity took from it.
+        const Body &obstacle = body_of(obstacles[nearest_index]);
+        const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
+        forces.encounter = Encounter{nearest_index, nearest, a.position + travel * nearest,
+                                     obstacle.position + obstacle_velocity * nearest};
+    }
+    Vec2 tangent = perpendicular(avoidance_normal);
+    // Keep a consistent passing side relative to the goal. Choosing the side
+    // closest to the goal flips every time a centered agent crosses its ray.
+    if (dot(tangent, perpendicular(offset)) < 0)
+        tangent = -tangent;
+    // Give avoidance priority over arrival so a direct goal cannot cancel it.
+    const Vec2 avoid_velocity = normalized(avoidance_normal * 0.8f + tangent) * s.max_speed;
+    forces.avoidance = limited((avoid_velocity - a.velocity) / response, s.max_acceleration);
+    // At most to the edge: an escape that carries the velocity past the edge of the look
+    // ahead in one update has seek turn it back in the next, the limit cycle of a coarse step.
+    // Nor into another obstacle's: the escape answers the obstacle met first alone, and could
+    // otherwise drive the agent into a second one, as into a corner.
+    if (bounded) {
+        const float share = escape_share(a, body_of(obstacles[nearest_index]), forces.avoidance,
+                                         nearest_extent, s, step, relative);
+        forces.avoidance = forces.avoidance *
+                           keep_clear(a, agent_radius, obstacles, forces.avoidance, share, s, step, relative);
+    }
+    forces.acceleration = forces.avoidance;
     return forces;
 }
 

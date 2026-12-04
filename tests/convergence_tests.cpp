@@ -5,8 +5,9 @@
 // continuous model at every step; and, per mechanism, a smooth scenario integrated at a step
 // and at a half, a quarter and an eighth of it, whose differences between successive halvings
 // shrink by about half each time (an observed order of about 1), with its error at a step as
-// long as the time constant within a stated bound. And steer()'s edge avoidance: one encounter
-// without a limit cycle at every step, and the same path at 200 and 1600 steps per second.
+// long as the time constant within a stated bound. And steer()'s bounded escape: no turn back
+// between updates at any step, no steering into a corner, and the same path at 200 and 1600
+// steps per second.
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/steering.h>
@@ -271,6 +272,7 @@ Steering mover_steering(float rate, SteerAvoidance avoidance) {
     s.rectangular_clearance = true;
     s.travel_speed = 40 / rate;
     s.avoidance = avoidance;
+    s.step = 1;
     return s;
 }
 
@@ -534,55 +536,124 @@ TEST_CASE("the linear default gives every earlier result bit for bit") {
     CHECK(same(first.velocity, second.velocity));
 }
 
-TEST_CASE(
-    "edge avoidance passes each scene in one encounter at the default step, where the escape chatters") {
-    // At 200 steps per second the escape aims at top speed away from the box, more than the
-    // approach needs, overshoots the edge of its ray test, and seek turns it back: an encounter
-    // that starts again every few updates (Kinetra-Lab #411). The edge avoidance meets the
-    // other mover once, keeps the clearance and arrives.
-    for (const auto &scene : passing_scenes) {
-        CAPTURE(scene.name);
-        const Passing edge = pass(scene, 200, SteerAvoidance::edge);
-        CHECK(edge.encounters == 1);
-        CHECK(edge.reversals == 0);
-        CHECK(edge.closest >= 1.9f);
-        CHECK(distance(edge.path.back(), Vec2{800, 0}) < 0.5f);
-        CHECK(pass(scene, 200, SteerAvoidance::escape).encounters > 50);
-    }
-}
+namespace {
+/// i4sim's traced chatter (Kinetra-Lab #411): a mover 11 mm short of its goal, moving toward it
+/// at 54 mm/s, and a fixed neighbor 9 mm ahead whose widened bounds the goal lies in, 3 mm off
+/// its axis. What the mover did over one second at `rate` steps per second.
+struct Approach {
+    /// Updates in which the velocity along x, beyond 5 mm/s, turned against the last one that was.
+    int reversals = 0;
+    /// Where the mover ended.
+    Vec2 end;
+};
 
-TEST_CASE("edge avoidance never turns back to the other side between updates at any step") {
-    // The limit cycle shows as an acceleration across the desired direction that changes side
-    // from one update to the next while the mover meets its neighbor. Without it, the side
-    // only changes once the mover has passed, when the look ahead no longer meets the other.
+Approach approach(float rate, SteerAvoidance avoidance) {
+    const Steering settings = mover_steering(rate, avoidance);
+    Body agent = mover_at({0, 0});
+    agent.velocity = {54 / rate, 0};
+    const Body neighbor = mover_at({129, 3}, Motion::fixed);
+    Approach result;
+    float last = 0;
+    for (int i = 0; i < int(rate); ++i) {
+        const Vec2 acceleration = steer(agent, {11, 0}, std::span{&neighbor, 1}, settings);
+        agent.velocity = integrate_velocity(agent.velocity, acceleration, 1, settings.max_speed);
+        agent.position += agent.velocity;
+        const float along = agent.velocity.x * rate;
+        if (std::abs(along) > 5) {
+            if (along * last < 0)
+                ++result.reversals;
+            last = along;
+        }
+    }
+    result.end = agent.position;
+    return result;
+}
+} // namespace
+
+TEST_CASE(
+    "the bounded escape never turns back between updates beside a fixed neighbor, where the escape does") {
+    // The escape aims at top speed away from the neighbor, an update overshoots the edge of the
+    // look ahead, seek turns the mover back, and its velocity swings forward and back every
+    // update or two. The bounded escape stops each update at the edge and comes to rest at the
+    // clearance in front of the neighbor.
+    CHECK(approach(200, SteerAvoidance::escape).reversals > 50);
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Approach bounded = approach(rate, SteerAvoidance::bounded_escape);
+        CHECK(bounded.reversals == 0);
+        CHECK(129 - 120 - bounded.end.x >= 1.99f);
+    }
+    // In the passing scenes, its acceleration across the desired direction never changes side
+    // from one update to the next while it meets the other mover.
     for (const auto &scene : passing_scenes)
         for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
             CAPTURE(scene.name);
             CAPTURE(rate);
-            const Passing edge = pass(scene, rate, SteerAvoidance::edge);
-            CHECK(edge.reversals == 0);
-            CHECK(edge.encounters == 1);
+            CHECK(pass(scene, rate, SteerAvoidance::bounded_escape).reversals == 0);
         }
 }
 
-TEST_CASE("edge avoidance takes the same path at 200 and at 1600 steps per second") {
-    // Every 1/200 s, the paths at both steps lie within 2.5 mm of each other on a 120 mm mover
-    // (1.1 to 1.8 mm here; the start alone, where the cap first binds, differs by 1 mm), and
-    // against 3200 steps per second the gap about halves with each halving of the step. The
-    // escape's chatter at 200 steps per second puts its paths 4 to 7 mm apart.
+// A mover 0.19 mm below a standing neighbor, inside its widened bounds, and corner to corner with
+// a parked one to its lower right, 0.05 mm apart on x and overlapping 0.19 mm on y, seeking to the
+// right: there is no way between them. The escape answers the obstacle its look ahead meets first,
+// whichever is listed first, and turns away from it into the other. The bounded escape lets no
+// update close in on either, and stands.
+TEST_CASE("the bounded escape does not steer into a corner between two neighbors") {
+    const Body above = mover_at({0, 120.19f}, Motion::dynamic),
+               parked = mover_at({120.05f, -119.81f}, Motion::fixed);
+    for (const float rate : {200.f, 1600.f})
+        for (const bool parked_first : {false, true}) {
+            CAPTURE(rate);
+            CAPTURE(parked_first);
+            const std::array<Body, 2> neighbors =
+                parked_first ? std::array<Body, 2>{parked, above} : std::array<Body, 2>{above, parked};
+            const auto closest = [&](SteerAvoidance avoidance) {
+                const Steering settings = mover_steering(rate, avoidance);
+                Body agent = mover_at({0, 0});
+                float to_above = std::numeric_limits<float>::max(), to_parked = to_above;
+                for (int i = 0; i < int(rate); ++i) {
+                    const Vec2 acceleration = steer(agent, {800, 0}, neighbors, settings);
+                    agent.velocity = integrate_velocity(agent.velocity, acceleration, 1, settings.max_speed);
+                    agent.position += agent.velocity;
+                    to_above = std::min(to_above, above.position.y - agent.position.y - 120);
+                    to_parked = std::min(to_parked, parked.position.x - agent.position.x - 120);
+                }
+                return std::pair{to_above, to_parked};
+            };
+            const auto [escape_above, escape_parked] = closest(SteerAvoidance::escape);
+            CHECK((escape_above < 0.19f - 0.001f || escape_parked < 0.05f - 0.001f));
+            const auto [bounded_above, bounded_parked] = closest(SteerAvoidance::bounded_escape);
+            CHECK(bounded_above >= 0.19f - 0.0001f);
+            CHECK(bounded_parked >= 0.05f - 0.0001f);
+        }
+}
+
+TEST_CASE("the bounded escape takes the same path at 200 and at 1600 steps per second") {
+    // Every 1/200 s, the paths of the passing scenes at both steps lie within 5.5 mm of each
+    // other on a 120 mm mover (3.2 to 5.0 mm here, the escape's 4.0 to 7.2 mm), and they keep
+    // the 2 mm clearance from a box that does not steer. Without the cut of seek at the edge,
+    // seek would step a whole update into the cone after each cut escape, and the paths would
+    // part by 14 to 100 mm.
     for (const auto &scene : passing_scenes) {
         CAPTURE(scene.name);
-        const auto path_gap = [&](SteerAvoidance avoidance) {
-            const Passing coarse = pass(scene, 200, avoidance), fine = pass(scene, 1600, avoidance);
-            REQUIRE(coarse.path.size() == fine.path.size());
-            float largest = 0;
-            for (std::size_t i = 0; i < coarse.path.size(); ++i)
-                largest = std::max(largest, distance(coarse.path[i], fine.path[i]));
-            return largest;
-        };
-        const float edge = path_gap(SteerAvoidance::edge);
-        INFO("edge " << edge);
-        CHECK(edge <= 2.5f);
-        CHECK(path_gap(SteerAvoidance::escape) > 3);
+        const Passing coarse = pass(scene, 200, SteerAvoidance::bounded_escape),
+                      fine = pass(scene, 1600, SteerAvoidance::bounded_escape);
+        REQUIRE(coarse.path.size() == fine.path.size());
+        float largest = 0;
+        for (std::size_t i = 0; i < coarse.path.size(); ++i)
+            largest = std::max(largest, distance(coarse.path[i], fine.path[i]));
+        INFO("bounded " << largest);
+        CHECK(largest <= 5.5f);
+        if (scene.motion != Motion::controlled)
+            CHECK(coarse.closest >= 1.99f);
     }
+    // In front of the fixed neighbor the mover comes to rest in the same place at every step,
+    // where the escape's chatter leaves it centimetres apart.
+    const Vec2 at_200 = approach(200, SteerAvoidance::bounded_escape).end;
+    for (const float rate : {400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        CHECK(distance(approach(rate, SteerAvoidance::bounded_escape).end, at_200) < 0.01f);
+    }
+    CHECK(distance(approach(1600, SteerAvoidance::escape).end, approach(200, SteerAvoidance::escape).end) >
+          5);
 }

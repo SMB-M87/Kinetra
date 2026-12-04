@@ -18,29 +18,25 @@ enum class SteerAvoidance {
     /// widened bounds, the velocity overshoots that edge, seek turns it back, and the agent
     /// chatters at a step that a finer one would resolve into a slide along the edge.
     escape,
-    /// Looks ahead along the velocity seek wants (SteerForces::desired), and on a hit aims for
-    /// a velocity on the edge of the obstacle's velocity obstacle, the cone of relative
-    /// velocities whose ray ever meets its widened bounds: the desired velocity turned onto the
-    /// half-plane of the cone's leg nearer to it, at the desired speed and capped at
-    /// `max_speed`; inside the widened bounds the half-plane of the velocities that do not close
-    /// in on the nearest face. A tie between the legs goes to the escape's passing side. Seek
-    /// and separation then act toward that velocity instead of the desired one. Against a
-    /// moving obstacle, which may steer alike, the agent takes half of the correction, as a
-    /// reciprocal velocity obstacle does: it turns `2 desired - velocity` onto the edge and
-    /// aims for the mean of that and its own velocity, so its velocity relative to the obstacle
-    /// settles on the edge whether the obstacle steers or not. The velocity aimed for equals
-    /// the desired one at the edge of the ray test and is continuous across it, so an update
-    /// cannot overshoot the edge: the agent slides along it at every step. The cone is not cut
-    /// off at `lookahead`, which still decides when avoidance starts. Does not read
-    /// `travel_speed`.
-    edge,
+    /// The escape, with no update carrying the velocity across the edge of the look ahead: on a
+    /// hit the escape's acceleration is cut to the share at which the velocity after the update
+    /// just clears the met obstacle's widened bounds, its ray missing them within `lookahead`;
+    /// on or inside the bounds, where every ray meets them, to the share at which it no longer
+    /// closes in on their nearest face. Without a hit, seek and separation are cut to the share
+    /// at which the velocity after the update still clears every obstacle's widened bounds. The
+    /// look ahead, the obstacle it meets first and the escape velocity are the escape's. The
+    /// velocity then ends an update at the edge from either side and slides along it, as the
+    /// escape does at a fine step, instead of overshooting it and turning back each few updates.
+    /// The velocity after an update is the agent's plus the acceleration over `Steering::step`,
+    /// capped at `max_speed` as integrate_velocity() caps it, so `step` must be positive.
+    bounded_escape,
 };
 
 /// Tuning of steer(), in world units and seconds, or in another time unit when every value
 /// with a time in it uses that one. Every value must be finite and nonnegative,
 /// `response_time` positive, `slow_radius` larger than `stop_radius`, `tolerances` a known
 /// ToleranceMode, `relaxation` a known Relaxation, `avoidance` a known SteerAvoidance and, with
-/// Relaxation::exact, `step` positive.
+/// Relaxation::exact or SteerAvoidance::bounded_escape, `step` positive.
 struct Steering {
     /// Top speed (units per second) and acceleration cap (units per second squared).
     float max_speed{5}, max_acceleration{12};
@@ -57,7 +53,8 @@ struct Steering {
     Relaxation relaxation{Relaxation::linear};
     /// The update over which the caller applies steer()'s acceleration, in the time unit of
     /// `response_time` (1 for a caller whose time unit is its update). Read only with
-    /// Relaxation::exact, where it must be positive; reciprocal_steer() takes its `dt` instead.
+    /// Relaxation::exact and SteerAvoidance::bounded_escape, where it must be positive;
+    /// reciprocal_steer() takes its `dt` instead.
     float step{};
     /// `lookahead`: prediction horizon in seconds. `clearance`: extra gap kept from
     /// obstacles, in world units.
@@ -70,7 +67,7 @@ struct Steering {
     /// velocity; at or below it, along the velocity the agent wants, so an agent that stands
     /// or creeps still sees what lies between it and its target. A speed and not a share of
     /// `max_speed`: a caller whose time unit is a step converts it with its other speeds, or a
-    /// finer step would move it up the speed range. Read only with SteerAvoidance::escape.
+    /// finer step would move it up the speed range.
     float travel_speed{0.2f};
     /// Speed, in the units of `max_speed`, below which the velocity avoidance looks ahead along
     /// counts as standing still: steer() then skips avoidance and returns seek and separation.
@@ -86,8 +83,8 @@ struct Steering {
     /// How the two rounding guards above are sized: from their fields, the default, or
     /// relative to the speeds they compare, which ignores the fields.
     ToleranceMode tolerances{ToleranceMode::absolute};
-    /// What avoidance looks ahead along and aims for: a fixed escape velocity, the default,
-    /// or the edge of the obstacle's velocity obstacle (SteerAvoidance).
+    /// How avoidance reaches its escape velocity: at once, the default, or cut at the edge of
+    /// the look ahead in each update (SteerAvoidance).
     SteerAvoidance avoidance{SteerAvoidance::escape};
 };
 
@@ -112,20 +109,20 @@ Vec2 steer(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obsta
 struct SteerForces {
     /// `seek`: arrival toward the target, capped at `max_acceleration`. `separation`: the push
     /// away from neighbors within `separation_radius`, before the cap; zero without one.
-    /// `avoidance`: when an obstacle lies ahead within `lookahead`, with SteerAvoidance::escape
-    /// the acceleration that replaces seek and separation, and with SteerAvoidance::edge seek
-    /// toward the edge velocity, capped, which replaces seek and to which separation is added;
-    /// zero otherwise. `acceleration`: what steer() returns.
+    /// `avoidance`: when an obstacle lies ahead within `lookahead`, the acceleration toward the
+    /// escape velocity that replaces seek and separation, with SteerAvoidance::bounded_escape
+    /// cut at the edge of the look ahead; zero otherwise. `acceleration`: what steer() returns;
+    /// with SteerAvoidance::bounded_escape and no obstacle ahead, seek and separation cut so
+    /// that the update keeps the velocity clear of every obstacle's look ahead.
     Vec2 seek{}, separation{}, avoidance{}, acceleration{};
     /// The velocity seek aims for: toward the target at `max_speed`, slowed down inside
     /// `slow_radius` and zero within `stop_radius`; what the agent wants without obstacles.
     Vec2 desired{};
     /// The obstacle whose nearest hit within `lookahead` decides `avoidance`, the first in
     /// `obstacles` on a tie; empty when no obstacle lies ahead. Its time is the hit time,
-    /// and its positions are the agent's along the velocity steer() looks ahead with (with
-    /// SteerAvoidance::edge the desired one, or `2 desired - velocity` against a moving
-    /// obstacle) and the obstacle's along its own velocity, or where it stands when it is
-    /// fixed, at that time: where their expanded bounds first touch.
+    /// and its positions are the agent's along the velocity steer() looks ahead with and the
+    /// obstacle's along its own velocity, or where it stands when it is fixed, at that time:
+    /// where their expanded bounds first touch.
     std::optional<Encounter> encounter;
 };
 /// steer() with its parts: `acceleration` equals steer() bit for bit, with the same
