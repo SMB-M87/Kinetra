@@ -7,14 +7,16 @@
 // shrink by about half each time (an observed order of about 1), with its error at a step as
 // long as the time constant within a stated bound. And steer()'s bounded escape: no turn back
 // between updates at any step, no steering into a corner, out of the clearance between two
-// neighbors instead of standing, no dance of two movers that both steer, and the same path and
-// the same time to pass at 200 and 1600 steps per second.
+// neighbors instead of standing, no dance of two movers that both steer, walls that close the
+// sides past a parked neighbor and in a corridor too narrow for two, where one mover gives way,
+// and the same path and the same time to pass at 200 and 1600 steps per second.
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/steering.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -994,4 +996,217 @@ TEST_CASE("the bounded escape takes the same path at 200 and at 1600 steps per s
     }
     CHECK(distance(approach(1600, SteerAvoidance::escape).end, approach(200, SteerAvoidance::escape).end) >
           5);
+}
+
+namespace {
+/// A wall along y = 0 under i4sim's movers, from x = -2000 to 4000 mm.
+constexpr std::array<Segment, 1> floor_wall{{{{-2000, 0}, {4000, 0}}}};
+
+/// What a mover of i4sim's size did that starts flat against the floor wall, 0.001 mm above it, at
+/// `start` and seeks `target` among the fixed `neighbors` for `seconds` at `rate` steps per second,
+/// with the walls `walls` given to steer() or none. The floor stops its move into it, as i4sim's
+/// borders do.
+struct Floor {
+    /// When it had first moved 1 mm, in seconds; negative if it never did.
+    float freed = -1;
+    /// The smallest gap to any neighbor, in mm, and where it ended.
+    float closest = std::numeric_limits<float>::max();
+    Vec2 end;
+    /// The lowest x it reached, in mm.
+    float lowest_x = std::numeric_limits<float>::max();
+};
+
+Floor on_floor(float rate, Vec2 start, Vec2 target, std::span<const Body> neighbors,
+               std::span<const Segment> walls, float seconds) {
+    const Steering settings = i4sim_steering(rate, length(Vec2{113, 113}) * 0.45f);
+    Body agent = i4sim_mover(start);
+    Floor result;
+    for (int i = 0; i < int(seconds * rate); ++i) {
+        agent.velocity = integrate_velocity(agent.velocity, steer(agent, target, neighbors, settings, walls),
+                                            1, settings.max_speed);
+        agent.velocity.y = std::max(agent.velocity.y, 56.5f - agent.position.y);
+        agent.position += agent.velocity;
+        for (const Body &other : neighbors)
+            result.closest = std::min(result.closest, box_gap(agent, other));
+        result.lowest_x = std::min(result.lowest_x, agent.position.x);
+        if (result.freed < 0 && distance(agent.position, start) > 1)
+            result.freed = float(i + 1) / rate;
+    }
+    result.end = agent.position;
+    return result;
+}
+} // namespace
+
+// i4sim's mover flat against a wall at exactly the clearance of a parked neighbor taller than it
+// (Kinetra-Lab#244): the side of its goal from the neighbor's center runs into the wall, which
+// steer() did not see, and the mover stood. With the wall it takes the other side, up over the
+// neighbor and past it to its goal, never closer than the clearance.
+TEST_CASE("the bounded escape takes the side a wall leaves open past a parked neighbor") {
+    Body parked = i4sim_mover({500 + 56.5f + 2 + 80, 80}, Motion::fixed);
+    parked.half_extents = {80, 80};
+    const std::array<Body, 1> neighbors{parked};
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Floor blind = on_floor(rate, {500, 56.501f}, {900, 56.5f}, neighbors, {}, 3);
+        CHECK(blind.end.x < 500);
+        const Floor seeing = on_floor(rate, {500, 56.501f}, {900, 56.5f}, neighbors, floor_wall, 3);
+        CHECK(seeing.freed > 0);
+        CHECK(seeing.freed <= 0.02f);
+        CHECK(seeing.closest >= 2 - 0.001f);
+        CHECK(distance(seeing.end, {900, 56.5f}) < 1);
+    }
+}
+
+// The same mover with a fixed block over it, also at the clearance: both sides along the parked
+// neighbor are closed, by the wall and by the block. It backs off from the neighbor, where it
+// stood before, and closes in on neither.
+TEST_CASE("the bounded escape backs off where a wall and a neighbor close every side") {
+    Body parked = i4sim_mover({500 + 56.5f + 2 + 80, 80}, Motion::fixed);
+    parked.half_extents = {80, 80};
+    const Body above = i4sim_mover({500, 56.501f + 113 + 2}, Motion::fixed);
+    const std::array<Body, 2> neighbors{parked, above};
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Floor blind = on_floor(rate, {500, 56.501f}, {900, 56.5f}, neighbors, {}, 1);
+        CHECK(blind.lowest_x > 500 - 2);
+        const Floor seeing = on_floor(rate, {500, 56.501f}, {900, 56.5f}, neighbors, floor_wall, 1);
+        CHECK(seeing.freed > 0);
+        CHECK(seeing.freed <= 0.02f);
+        CHECK(seeing.lowest_x < 500 - 50);
+        CHECK(seeing.closest >= 2 - 0.001f);
+    }
+}
+
+namespace {
+/// A corridor of i4sim 240 mm wide between walls along y = 0 and y = 240, from x = 0 to 1000 mm.
+constexpr std::array<Segment, 2> corridor{{{{0, 0}, {1000, 0}}, {{0, 240}, {1000, 240}}}};
+
+/// Two movers head-on in the corridor, 155 and 113 mm wide, too wide to pass each other in it:
+/// A from (300, 120) to x = 1600, B from (700, 120) to x = -600, both steering, at `rate` steps
+/// per second. `jacobi` steers both from the same state, in the order `a_first` names; otherwise
+/// the first moves before the second steers. The walls stop the moves into them, as i4sim's
+/// borders do, while a mover lies along the corridor.
+struct Corridor {
+    /// When A first passed B along x, in seconds; negative if it never did.
+    float passed = -1;
+    /// The largest x that A, and the smallest that B, reached before they passed, in mm.
+    float a_farthest = -std::numeric_limits<float>::max(), b_farthest = std::numeric_limits<float>::max();
+    /// The smallest gap between them, in mm, and where both ended.
+    float closest = std::numeric_limits<float>::max();
+    Vec2 a_end, b_end;
+};
+
+/// Cuts the move of `body`, an unturned box, so that it does not cross a wall of the corridor: a box
+/// beside a wall stops at it, a box level with one stops at its end, as i4sim's borders stop moves.
+void stop_at_walls(Body &body) {
+    const Vec2 h = body.half_extents;
+    for (const Segment &wall : corridor) {
+        const float y = wall.start.y, x0 = wall.start.x, x1 = wall.end.x;
+        const Vec2 to = body.position + body.velocity;
+        if (!(to.x + h.x > x0 && to.x - h.x < x1 && to.y + h.y > y && to.y - h.y < y))
+            continue;
+        if (body.position.y + h.y <= y)
+            body.velocity.y = y - h.y - body.position.y;
+        else if (body.position.y - h.y >= y)
+            body.velocity.y = y + h.y - body.position.y;
+        else if (body.position.x + h.x <= x0)
+            body.velocity.x = x0 - h.x - body.position.x;
+        else
+            body.velocity.x = x1 + h.x - body.position.x;
+    }
+}
+
+Corridor head_on(float rate, bool jacobi, bool a_first, std::span<const Segment> walls) {
+    const Steering settings = i4sim_steering(rate, 3);
+    Body a = i4sim_mover({300, 120}), b = i4sim_mover({700, 120});
+    a.half_extents = {77.5f, 77.5f};
+    const Vec2 a_target{1600, 120}, b_target{-600, 120};
+    const auto move = [&](Body &body, Vec2 acceleration) {
+        body.velocity = integrate_velocity(body.velocity, acceleration, 1, settings.max_speed);
+        stop_at_walls(body);
+        body.position += body.velocity;
+    };
+    const auto steer_one = [&](const Body &body, Vec2 target, const Body &other) {
+        return steer(body, target, std::span{&other, 1}, settings, walls);
+    };
+    Corridor result;
+    for (int i = 0; i < int(4 * rate); ++i) {
+        if (jacobi) {
+            const Vec2 to_a = a_first ? steer_one(a, a_target, b) : Vec2{};
+            const Vec2 to_b = steer_one(b, b_target, a);
+            const Vec2 to_a_last = a_first ? to_a : steer_one(a, a_target, b);
+            move(a, to_a_last);
+            move(b, to_b);
+        } else if (a_first) {
+            move(a, steer_one(a, a_target, b));
+            move(b, steer_one(b, b_target, a));
+        } else {
+            move(b, steer_one(b, b_target, a));
+            move(a, steer_one(a, a_target, b));
+        }
+        result.closest = std::min(result.closest, box_gap(a, b));
+        if (result.passed < 0) {
+            result.a_farthest = std::max(result.a_farthest, a.position.x);
+            result.b_farthest = std::min(result.b_farthest, b.position.x);
+            if (a.position.x > b.position.x)
+                result.passed = float(i + 1) / rate;
+        }
+    }
+    result.a_end = a.position;
+    result.b_end = b.position;
+    return result;
+}
+} // namespace
+
+// Two movers of 155 and 113 mm head-on in a corridor of 240 mm (Kinetra-Lab#244): each turned to
+// its side, into its wall, which steer() did not see, and both stood for seconds. With the walls
+// every side is closed to both; A, the lexicographically smaller position, backs off out of the
+// corridor and steps aside, and B keeps to its goal and passes it. Steered from the same state,
+// the result does not depend on which mover steers first, bit for bit; moved one after the other,
+// the same mover gives way in either order.
+TEST_CASE("the bounded escape lets one of two movers head-on in a narrow corridor give way") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Corridor blind = head_on(rate, true, true, {});
+        CHECK(blind.passed < 0);
+        const Corridor seeing = head_on(rate, true, true, corridor);
+        CHECK(seeing.passed > 0);
+        CHECK(seeing.passed <= 3);
+        // Never closer than the clearance, and B at its goal.
+        CHECK(seeing.closest >= 2 - 0.001f);
+        CHECK(distance(seeing.b_end, {-600, 120}) < 1);
+        // A gives way: it stops where they meet and backs out, while B goes on through the corridor.
+        CHECK(seeing.a_farthest < 400);
+        CHECK(seeing.b_farthest < 0);
+        const Corridor swapped = head_on(rate, true, false, corridor);
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.a_end) ==
+              std::bit_cast<std::array<float, 2>>(seeing.a_end));
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.b_end) ==
+              std::bit_cast<std::array<float, 2>>(seeing.b_end));
+        CHECK(swapped.passed == seeing.passed);
+        for (const bool a_first : {true, false}) {
+            CAPTURE(a_first);
+            const Corridor sequential = head_on(rate, false, a_first, corridor);
+            CHECK(sequential.passed > 0);
+            CHECK(sequential.passed <= 3);
+            CHECK(sequential.closest >= 2 - 0.001f);
+            CHECK(sequential.a_farthest < 400);
+            CHECK(sequential.b_farthest < 0);
+        }
+    }
+}
+
+// A mover flush along a wall, 0.001 mm off it or touching it, with no obstacle in reach: the wall
+// changes nothing, bit for bit, and the mover reaches its goal.
+TEST_CASE("the bounded escape steers a mover flush along a wall as without it") {
+    for (const float rate : {200.f, 1600.f})
+        for (const float y : {56.5f, 56.501f}) {
+            CAPTURE(rate);
+            CAPTURE(y);
+            const Floor blind = on_floor(rate, {100, y}, {900, y}, {}, {}, 3);
+            const Floor seeing = on_floor(rate, {100, y}, {900, y}, {}, floor_wall, 3);
+            CHECK(std::bit_cast<std::array<float, 2>>(seeing.end) ==
+                  std::bit_cast<std::array<float, 2>>(blind.end));
+            CHECK(distance(seeing.end, {900, y}) < 1);
+        }
 }
