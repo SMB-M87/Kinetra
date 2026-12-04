@@ -741,9 +741,16 @@ std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float s
         const double closing = dot(relative, core.normal) + spin;
         if (closing <= 0)
             return std::nullopt;
-        t += (gap - touching / 2) / closing;
-        if (t > seconds)
-            return std::nullopt;
+        double step = (gap - touching / 2) / closing;
+        if (t + step > seconds) {
+            // Half the touching distance is out of reach before the end, but the touching
+            // distance itself may not be: advance only as far as the bound keeps the pair beyond
+            // it, and report no contact only when that reaches past the end.
+            step = (gap - touching) / closing;
+            if (t + step > seconds)
+                return std::nullopt;
+        }
+        t += step;
     }
 }
 
