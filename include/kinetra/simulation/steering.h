@@ -39,7 +39,9 @@ enum class SteerAvoidance {
     /// the widened bounds swept from it toward its goal, ahead of it and short of that goal, which
     /// lies outside the agent's widened bounds, with no wall across the way to the agent; where each
     /// one's goal lies within the other's widened bounds, only the smaller by bounding radius, on
-    /// equal radii the one that gives way by position, and the other stands until it can pass. The agent
+    /// equal radii the one that gives way by position, and the other stands until it can pass, unless
+    /// the one that gives way can step aside nowhere as the other sees it, or the other already moves
+    /// out of its way faster than `travel_speed`. The agent
     /// then steps out of that lane, at most at `max_speed` and slow enough to stop where it leaves it:
     /// across it to the nearer side, or the other where a wall or another neighbor closes that one,
     /// else ahead along it first, toward the neighbor's goal, to where a side opens, the shortest

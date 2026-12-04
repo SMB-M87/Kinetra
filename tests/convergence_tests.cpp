@@ -1891,15 +1891,15 @@ TEST_CASE("the bounded escape steps aside only where that frees the neighbor's w
     for (const Vec2 goal : {Vec2{870, 800}, Vec2{870.44f, 882.5f}})
         CHECK(same(acceleration(b, lane_walls, std::span{&goal, 1}), acceleration(b, lane_walls, {})));
     // B's goal within A's widened bounds, as A's within B's: A, as large as B and west of it, gives
-    // way by position and steps aside; B, from its own side, waits for A, as does a smaller B.
+    // way by position and steps aside; B, from its own side, waits for A. A smaller B gives way, but
+    // the arm's walls leave it no way out of A's lane, so A steps aside all the same.
     const Vec2 within_a{870, 700};
     CHECK(acceleration(b, lane_walls, std::span{&within_a, 1}).x < -settings.max_acceleration / 2);
     CHECK(same(steer(b, within_a, std::span{&a, 1}, settings, lane_walls, std::span{&a_target, 1}),
                steer(b, within_a, std::span{&a, 1}, settings, lane_walls, {})));
     Body smaller = b;
     smaller.half_extents = {77.f, 77.f};
-    CHECK(same(acceleration(smaller, lane_walls, std::span{&within_a, 1}),
-               acceleration(smaller, lane_walls, {})));
+    CHECK(acceleration(smaller, lane_walls, std::span{&within_a, 1}).x < -settings.max_acceleration / 2);
     // A wall across B's way north, between B and A.
     constexpr std::array<Segment, 1> across{{{{700, 804}, {1100, 804}}}};
     CHECK(same(acceleration(b, across, std::span{&north, 1}), acceleration(b, across, {})));
@@ -2182,5 +2182,79 @@ TEST_CASE("the bounded escape does not back off from a parked neighbor beyond th
     CHECK(run.b_passed <= 1);
     CHECK(run.a_arrived > run.b_passed);
     CHECK(run.a_arrived <= 4);
+    CHECK(run.closest >= 2 - 0.001f);
+}
+
+namespace {
+/// i4sim's movers 9 (A) and 8 (B) before tick 330,000 (Kinetra-Lab#244 step 11, test-environment,
+/// seed 6, Improved, 1600 steps per second, t = 206.25 s), as i4sim dumped them, each given its
+/// neighbors, their goals and its walls in i4sim's order. A seeks (967.5, 877.5), within B's widened
+/// bounds; B seeks its waypoint (840, 600), within A's, with i4sim's slowing radius of 3 mm, flush in
+/// the corner of the walls at y = 960 and x = 720, and once it passes within `reach` of it, its goal
+/// (870, 473). Mover 10 is parked east of B. The walls stop each move into them and i4sim's SAFETY
+/// STOP each move of one into the other. What they did over `seconds`.
+Waiting cornered_pair(float seconds) {
+    const Steering settings = lab_steering_at(1600);
+    Steering on_the_way = settings;
+    on_the_way.slow_radius = 3;
+    on_the_way.final_target = false;
+    Body a = mover_at({896.858704f, 700.774536f}), b = mover_at({888.497498f, 882.499023f});
+    const Body four = i4sim_mover({562.5f, 625}, Motion::fixed),
+               six = i4sim_mover({1257.5f, 179.5f}, Motion::fixed),
+               seven = i4sim_mover({1375.5f, 179.5f}, Motion::fixed);
+    Body ten = mover_at({1132.5f, 877.5f}, Motion::fixed);
+    a.half_extents = b.half_extents = ten.half_extents = {77.5f, 77.5f};
+    b.velocity = {4.22697485e-06f, 0};
+    const Vec2 a_target{967.5f, 877.5f}, waypoint{840, 600}, b_goal{870, 473};
+    constexpr float reach = 40;
+    constexpr std::array<Segment, 2> a_walls{{{{480, 720}, {720, 720}}, {{720, 720}, {720, 960}}}},
+        b_walls{{{{720, 960}, {1680, 960}}, {{720, 720}, {720, 960}}}};
+    constexpr std::array<Segment, 3> stops{
+        {{{480, 720}, {720, 720}}, {{720, 720}, {720, 960}}, {{720, 960}, {1680, 960}}}};
+    const auto move = [&](Body &body, Vec2 acceleration, const Body &other) {
+        body.velocity = integrate_velocity(body.velocity, acceleration, 1, settings.max_speed);
+        stop_at(body, stops);
+        body.velocity = clear_box_move(body.position, other.position, body.velocity, {155, 155}, 0.05f);
+        body.position += body.velocity;
+    };
+    bool passed = false;
+    Waiting result;
+    for (int i = 0; i < int(seconds * 1600); ++i) {
+        const Vec2 b_target = passed ? b_goal : waypoint;
+        const std::array<Body, 5> around_a{four, six, seven, b, ten};
+        const std::array<Vec2, 5> a_goals{four.position, six.position, seven.position, b_target,
+                                          ten.position};
+        const std::array<Body, 3> around_b{four, a, ten};
+        const std::array<Vec2, 3> b_goals{four.position, a_target, ten.position};
+        const Vec2 to_a = steer(a, a_target, around_a, settings, a_walls, a_goals),
+                   to_b = steer(b, b_target, around_b, passed ? settings : on_the_way, b_walls, b_goals);
+        move(a, to_a, b);
+        move(b, to_b, a);
+        passed = passed || distance(b.position, waypoint) < reach;
+        result.closest = std::min({result.closest, box_gap(a, b), box_gap(a, ten), box_gap(b, ten)});
+        const float time = float(i + 1) / 1600;
+        if (result.a_arrived < 0 && distance(a.position, a_target) < 1)
+            result.a_arrived = time;
+        if (result.b_arrived < 0 && distance(b.position, b_goal) < 1)
+            result.b_arrived = time;
+    }
+    result.a_end = a.position;
+    result.b_end = b.position;
+    return result;
+}
+} // namespace
+
+// i4sim's movers 8 and 9 stood for 400 s, 27 mm apart, each heading for a goal within the other's
+// widened bounds: 8, which gives way by position, flush in a corner of two walls with mover 9 north
+// of it, could step aside nowhere, and 9 waited for it. Where the one that gives way can step aside
+// nowhere, the other steps aside instead and carries the step on until it is out of the lane: 9
+// steps east, 8 passes north to its waypoint and its goal, and 9 then reaches its own, around mover
+// 10 while 8 still closes the way west of it.
+TEST_CASE("the bounded escape steps aside for a cornered neighbor whose goal it holds") {
+    const Waiting run = cornered_pair(8);
+    CHECK(run.b_arrived > 0);
+    CHECK(run.b_arrived <= 3);
+    CHECK(run.a_arrived > run.b_arrived);
+    CHECK(run.a_arrived <= 6);
     CHECK(run.closest >= 2 - 0.001f);
 }
