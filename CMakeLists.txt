@@ -41,6 +41,7 @@ add_library(kinetra_simulation
     src/simulation/progress_windows.cpp
     src/simulation/reservations.cpp
     src/simulation/roadmap.cpp
+    src/simulation/slot_tracking.cpp
     src/simulation/spatial_grid.cpp
     src/simulation/stall_detector.cpp
     src/simulation/priority_steering.cpp
@@ -165,6 +166,8 @@ if(BUILD_TESTING)
         SOURCES tests/assignment_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_distance_field_tests PREFIX kinetra_distance_field
         SOURCES tests/distance_field_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_slot_tracking_tests PREFIX kinetra_slot_tracking
+        SOURCES tests/slot_tracking_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_reservations_tests PREFIX kinetra_reservations
         SOURCES tests/reservations_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_weighted_navigation_tests PREFIX kinetra_weighted_navigation
