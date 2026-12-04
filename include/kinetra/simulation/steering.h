@@ -30,7 +30,9 @@ enum class SteerAvoidance {
     /// closed; the agent stands only where neighbors close every way out. An obstacle that the
     /// look ahead along the desired velocity meets while the agent's own does not blocks the goal:
     /// the agent goes around it along the face it lies in front of, at `max_speed`. An obstacle
-    /// whose widened bounds hold the target is not passed: from outside them the agent stands at
+    /// whose widened bounds hold the target is not passed where the target is where the trip ends
+    /// (Steering::final_target, the default); a waypoint there is moved to just past their edge
+    /// first. Where it is not passed, from outside them the agent stands at
     /// their edge, its velocity relaxing to zero within `max_acceleration`, unless steer() is given
     /// the goal of that obstacle, a neighbor that may move, and the agent lies in its lane: within
     /// the widened bounds swept from it toward its goal, ahead of it and short of that goal, which
@@ -127,6 +129,17 @@ struct Steering {
     /// How avoidance reaches its escape velocity: at once, the default, or cut at the edge of
     /// the look ahead in each update (SteerAvoidance).
     SteerAvoidance avoidance{SteerAvoidance::escape};
+    /// Whether the target given to steer() is where the agent's trip ends, the default, or a
+    /// waypoint on the way to it. Read only with SteerAvoidance::bounded_escape. A trip's end
+    /// within an obstacle's widened bounds is not passed: the agent stands at their edge or steps
+    /// out of a neighbor's way (SteerAvoidance::bounded_escape). A waypoint there is passed by:
+    /// steer() moves it, across the face of those bounds it lies nearest, to just past their edge,
+    /// the nearest point the agent can reach, and steers for that point as for any target, around
+    /// the obstacle where it blocks the way. The caller's route then passes the waypoint from
+    /// there, as a route_target() that sees the next waypoint does, or one that passes a waypoint
+    /// within a reach at least as deep as the waypoint lies within the bounds. Obstacles are taken
+    /// in their order, once each.
+    bool final_target{true};
 };
 
 /// Returns bounded acceleration, not a position change. Arrival reduces desired speed
@@ -138,6 +151,9 @@ struct Steering {
 /// This is local steering, not path planning; concave traps can require waypoints.
 ///
 /// Leave `agent` itself out of `obstacles`: it would be avoided like any other body.
+/// With SteerAvoidance::bounded_escape and Steering::final_target false, `target` is a waypoint on
+/// the way, and one within an obstacle's widened bounds is moved to just past their edge first;
+/// SteerForces::desired then aims for that point.
 /// `walls` are segments of any direction that SteerAvoidance::bounded_escape reads only to tell
 /// which way past an obstacle is closed; SteerAvoidance::escape ignores them, and no wall is ever
 /// avoided, kept clear of or pushed away from. `goals` is empty, where no obstacle's goal is known,

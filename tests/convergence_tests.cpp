@@ -1640,6 +1640,78 @@ TEST_CASE("the bounded escape steps out of the way of a neighbor that holds the 
     }
 }
 
+namespace {
+/// What i4sim's mover 8 did over six seconds at `rate` steps per second with its waypoint (840, 600)
+/// within the widened bounds of mover 9, parked at (870, 473): from its stand 32 mm west of 9 it
+/// steers for the waypoint, given to steer() as `final_target` says, with i4sim's slowing radius of
+/// 3 mm before the last waypoint, and passes it within 40 mm, as deep as the waypoint lies within
+/// those bounds plus 8 mm; then it steers for its goal (1250, 700), past 9. i4sim's SAFETY STOP
+/// (clear_box_move()) cuts each move.
+struct WaypointPass {
+    /// Seconds until it passed the waypoint and reached its goal, or -1 where it did not.
+    float passed = -1, arrived = -1;
+    /// The smallest gap to 9, in mm, and whether the stop cut a move.
+    float closest = std::numeric_limits<float>::max();
+    int cut = 0;
+    Vec2 end;
+};
+
+WaypointPass waypoint_within_neighbor(float rate, bool final_target) {
+    Steering on_the_way = lab_steering_at(rate);
+    on_the_way.slow_radius = 3;
+    on_the_way.final_target = final_target;
+    const Steering at_goal = lab_steering_at(rate);
+    Body agent = mover_at({682.901733f, 398.452271f}), parked = mover_at({870, 473}, Motion::fixed);
+    agent.half_extents = parked.half_extents = {77.5f, 77.5f};
+    const Vec2 waypoint{840, 600}, goal{1250, 700};
+    constexpr float reach = 40;
+    const std::span<const Body> neighbors{&parked, 1};
+    WaypointPass result;
+    for (int i = 0; i < int(6 * rate); ++i) {
+        const bool passed = result.passed >= 0;
+        const Vec2 acceleration =
+            passed ? steer(agent, goal, neighbors, at_goal) : steer(agent, waypoint, neighbors, on_the_way);
+        agent.velocity = integrate_velocity(agent.velocity, acceleration, 1, on_the_way.max_speed);
+        const Vec2 move = clear_box_move(agent.position - parked.position, agent.velocity, {155, 155}, 0.05f,
+                                         0.001f, FlushExit::at_touch);
+        result.cut += move != agent.velocity;
+        agent.velocity = move;
+        agent.position += agent.velocity;
+        result.closest = std::min(result.closest, box_gap(agent, parked));
+        const float time = float(i + 1) / rate;
+        if (!passed && distance(agent.position, waypoint) < reach)
+            result.passed = time;
+        if (result.arrived < 0 && distance(agent.position, goal) < 1)
+            result.arrived = time;
+    }
+    result.end = agent.position;
+    return result;
+}
+} // namespace
+
+// i4sim's mover 8 (Kinetra-Lab#244 step 11, test-environment, seed 1, 200 steps per second,
+// t = 289.3 to 294.4 s): its route's next waypoint, the target steer() took, lay within the widened
+// bounds of mover 9, parked, and the mover stood at their edge, 34 mm from 9, until the route was
+// planned again. Told that the waypoint is not where the trip ends, it goes around 9 to the nearest
+// point it can reach, passes the waypoint and reaches its goal, never within the clearance of 9 and
+// uncut by the stop. As the trip's end, the waypoint still holds it at the edge, as before.
+TEST_CASE("the bounded escape goes around a parked neighbor for a waypoint within its widened bounds") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const WaypointPass waypoint = waypoint_within_neighbor(rate, false);
+        CHECK(waypoint.passed > 0);
+        CHECK(waypoint.passed <= 1.5f);
+        CHECK(waypoint.arrived > waypoint.passed);
+        CHECK(waypoint.arrived <= 3.5f);
+        CHECK(waypoint.closest >= 2 - 0.001f);
+        CHECK(waypoint.cut == 0);
+        const WaypointPass end = waypoint_within_neighbor(rate, true);
+        CHECK(end.passed < 0);
+        CHECK(end.end.x <= 870 - 155 - 2);
+        CHECK(end.closest >= 2 - 0.001f);
+    }
+}
+
 // Where stepping aside frees no way, the goals change nothing, bit for bit, and the agent waits at
 // the edge as before: an arm that closes both sides, a neighbor whose own goal lies within the
 // agent's widened bounds or short of it, one with no goal of its own, a fixed one, and a wall across
