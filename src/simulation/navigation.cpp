@@ -147,6 +147,14 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
 }
 
 std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 goal) const {
+    return plan(start, goal, Search::grid);
+}
+
+std::vector<kinetra::Vec2> Navigation::any_angle_path(kinetra::Vec2 start, kinetra::Vec2 goal) const {
+    return plan(start, goal, Search::any_angle);
+}
+
+std::vector<kinetra::Vec2> Navigation::plan(kinetra::Vec2 start, kinetra::Vec2 goal, Search search) const {
     if (!inside(start) || !inside(goal))
         return {};
     if (!clear(start, start)) {
@@ -162,7 +170,7 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
         std::sort(candidates.begin(), candidates.end(),
                   [](const auto &a, const auto &b) { return a.first < b.first; });
         for (const auto &[distance, escape] : candidates) {
-            auto route = path(escape, goal);
+            auto route = plan(escape, goal, search);
             if (!route.empty()) {
                 route.insert(route.begin(), escape);
                 return route;
@@ -207,8 +215,11 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
     std::vector<float> cost(blocked.size(), std::numeric_limits<float>::max());
     std::vector<int> parent(blocked.size(), -1);
     const auto heuristic = [&](int id) { return kinetra::length(point(id) - goal); };
-    cost[slot(source)] = 0;
-    open.push({heuristic(source), source});
+    // Theta* counts the leg from `start` to the source, so that a leg straight from `start`,
+    // which a grid point with no parent takes, compares with it; A* leaves it out, as it always has.
+    const bool any_angle = search == Search::any_angle;
+    cost[slot(source)] = any_angle ? kinetra::length(point(source) - start) : 0;
+    open.push({cost[slot(source)] + heuristic(source), source});
     int destination = -1;
     while (!open.empty()) {
         const auto [score, current] = open.top();
@@ -225,11 +236,24 @@ std::vector<kinetra::Vec2> Navigation::path(kinetra::Vec2 start, kinetra::Vec2 g
                 continue;
             const int next = neighbor(current, direction);
             const auto [dx, dy] = offsets[direction];
-            const float next_cost = cost[slot(current)] + (dx && dy ? 1.41421356f : 1.f) * spacing;
+            float next_cost = cost[slot(current)] + (dx && dy ? 1.41421356f : 1.f) * spacing;
+            int next_parent = current;
+            if (any_angle) {
+                // Theta*'s second path: straight from the predecessor of `current`, which is
+                // `start` (-1) for the source and for every point reached straight from it.
+                const int ancestor = parent[slot(current)];
+                const kinetra::Vec2 from = ancestor < 0 ? start : point(ancestor);
+                const float straight =
+                    (ancestor < 0 ? 0.f : cost[slot(ancestor)]) + kinetra::length(point(next) - from);
+                if (straight < next_cost && clear(from, point(next))) {
+                    next_cost = straight;
+                    next_parent = ancestor;
+                }
+            }
             if (next_cost >= cost[slot(next)])
                 continue;
             cost[slot(next)] = next_cost;
-            parent[slot(next)] = current;
+            parent[slot(next)] = next_parent;
             open.push({next_cost + heuristic(next), next});
         }
     }

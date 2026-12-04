@@ -6,6 +6,23 @@
 #include <vector>
 
 namespace kinetra {
+/// The sight test of WeightedGrid::any_angle_path(): when a leg may run straight past cells.
+struct AnyAngleOptions {
+    /// Half extents of the footprint in grid world units, as in WeightedGrid::path(). Zero is
+    /// a point.
+    Vec2 half_extents{};
+    /// Added to both half extents for a leg in sight only, in grid world units, so an
+    /// any-angle leg keeps that distance from blocked cells and the grid's edge. A move to a
+    /// neighboring cell that is not in sight is still taken as path() takes it.
+    float clearance{};
+    /// Cells a leg in sight may not overlap, beside the blocked ones: a leg from `from` to `to`
+    /// is in sight only if its footprint, grown by the clearance, overlaps no cell for which
+    /// `forbidden(cell, from, to)` is true. Called for cells near the leg, any number of times;
+    /// it must not change the grid. Empty forbids no cell. A caller's own rule goes here, such
+    /// as a leg that may not pass along a place it does not end at.
+    std::function<bool(int cell, Vec2 from, Vec2 to)> forbidden;
+};
+
 /// Eight-neighbor A* with rectangular cells and nonnegative congestion costs.
 /// Blocked cells and both side cells of a diagonal are excluded. Coordinates outside
 /// the grid are rejected; unreachable endpoints return an empty path.
@@ -49,6 +66,22 @@ class WeightedGrid {
     /// is nonfinite, blocked or outside the grid, or no route exists. Throws
     /// std::invalid_argument for negative half extents.
     std::vector<Vec2> path(Vec2 start, Vec2 goal, Vec2 half_extents = {}) const;
+    /// Any-angle route (Theta*) for a footprint from `start` to `goal`: path()'s search, where
+    /// a cell may instead be reached straight from its predecessor's predecessor, past at
+    /// least one cell, when that leg is in sight, so legs leave the grid's eight directions.
+    /// A leg is in sight when the footprint of `options.half_extents` grown by
+    /// `options.clearance` clears it (`clear(from, to, grown)`, where touching is permitted)
+    /// and overlaps no cell that `options.forbidden` takes.
+    ///
+    /// Endpoints, moves to a neighboring cell and their costs are those of path(); a leg in
+    /// sight costs its length in each cell its line crosses times one plus that cell's weight.
+    /// A leg in sight is taken over moves of the same cost. Returns waypoints after `start`,
+    /// the corners of the route at cell centers, then the exact `goal`. Every leg is clear for
+    /// `options.half_extents`. On a grid without weights the route is never longer than
+    /// path()'s, but for rounding; where no leg is in sight, as when `options.forbidden` takes
+    /// every cell, it is path()'s route. Deterministic. Empty when path() is; throws
+    /// std::invalid_argument for negative or nonfinite half extents or clearance.
+    std::vector<Vec2> any_angle_path(Vec2 start, Vec2 goal, const AnyAngleOptions &options = {}) const;
     /// Cheapest route from `start` to the nearest cell, by route cost, that `accept` takes:
     /// a search for a cell with a property (cover, a free spot, an exit) rather than for a
     /// known goal. Costs and moves are those of path().
@@ -67,12 +100,19 @@ class WeightedGrid {
     std::vector<Segment> borders() const;
 
   private:
-    /// Best-first expansion shared by path() and search(): settles cells from `first` in
-    /// order of cost plus `heuristic`, and returns the route to the first settled cell that
-    /// `accept` takes, ending at `point` of that cell. Defined and used in the .cpp only.
-    template <typename Point, typename Heuristic, typename Accept, typename Enter>
+    /// Best-first expansion shared by path(), search() and any_angle_path(): settles cells
+    /// from `first` in order of cost plus `heuristic`, and returns the route to the first
+    /// settled cell that `accept` takes, ending at `point` of that cell. A cell is reached from
+    /// the cell it neighbors, or, where `shortcut` gives a finite cost for the leg from that
+    /// cell's predecessor, straight from the predecessor when that is cheaper. Defined and
+    /// used in the .cpp only.
+    template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut>
     std::vector<Vec2> expand(int first, Vec2 half_extents, Point point, Heuristic heuristic, Accept accept,
-                             Enter enter) const;
+                             Enter enter, Shortcut shortcut) const;
+    /// Whether a box of `half_extents` swept from `start` to `goal` overlaps, with positive
+    /// area, a cell of the grid that `hit` takes. The sweep must lie within the grid. Defined
+    /// and used in the .cpp only.
+    template <typename Hit> bool touches(Vec2 start, Vec2 goal, Vec2 half_extents, Hit hit) const;
 
     int width_, height_;
     Vec2 cell_size_;
