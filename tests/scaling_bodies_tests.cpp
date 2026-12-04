@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -323,6 +324,23 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
             check_scaled(clear_box_move(center * f, Vec2{3, 1} * f, Vec2{3, 0.5f} * f, Vec2{0.75f, 0.5f} * f,
                                         0.05f * f),
                          clear_box_move(center, {3, 1}, {3, 0.5f}, {0.75f, 0.5f}, 0.05f), f);
+            // The pair's time of impact likewise: head-on, glancing and sliding moves of both.
+            for (const auto &[move_a, move_b] :
+                 {std::pair{Vec2{3, 0.5f}, Vec2{-1, 0}}, std::pair{Vec2{1.5f, 2}, Vec2{-0.5f, -1.25f}},
+                  std::pair{Vec2{0.25f, 2}, Vec2{-0.125f, -1}}}) {
+                const auto base =
+                    box_pair_time_of_impact(offset, move_a, move_b, {0.75f, 0.5f}, 0.05f, 0.01f);
+                const auto found = box_pair_time_of_impact(offset * f, move_a * f, move_b * f,
+                                                           Vec2{0.75f, 0.5f} * f, 0.05f * f, 0.01f * f);
+                check_scaled(found.a, base.a, f);
+                check_scaled(found.b, base.b, f);
+                const auto base_centers =
+                    box_pair_time_of_impact(center, {3, 1}, move_a, move_b, {0.75f, 0.5f}, 0.05f);
+                const auto centers = box_pair_time_of_impact(center * f, Vec2{3, 1} * f, move_a * f,
+                                                             move_b * f, Vec2{0.75f, 0.5f} * f, 0.05f * f);
+                check_scaled(centers.a, base_centers.a, f);
+                check_scaled(centers.b, base_centers.b, f);
+            }
         }
         std::vector<Vec2> scaled_path;
         for (const auto point : path)

@@ -5,6 +5,7 @@
 #include <kinetra/simulation/physics.h>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace kinetra {
 namespace {
@@ -685,13 +686,28 @@ struct BoxEntry {
 float &component(Vec2 &v, int axis) {
     return axis == 0 ? v.x : v.y;
 }
+float component(const Vec2 &v, int axis) {
+    return axis == 0 ? v.x : v.y;
+}
 
 /// Throws as clear_box_move() promises for its arguments.
 template <std::size_t N>
-void check_box_move_input(const std::array<float, N> &values, Vec2 extent, float gap, float flush) {
+void check_box_move_input(const std::array<float, N> &values, Vec2 extent, float gap, float flush,
+                          const char *what) {
     if (!all_finite(values) || extent.x < 0 || extent.y < 0 || gap < 0 || flush < 0)
-        throw std::invalid_argument(
-            "A clear box move needs finite input and a nonnegative extent, gap and flush");
+        throw std::invalid_argument(std::string(what) +
+                                    " needs finite input and a nonnegative extent, gap and flush");
+}
+
+/// The flush of the box moves' overloads on two centers, a rounding guard of their coordinates
+/// and the summed extent. The offset between two rounded positions is off by at most an epsilon
+/// of the larger, and the summed extent by half an epsilon of itself: 2 epsilons of the largest
+/// covers both, as i4sim's flush of twice the rounding of a position on its largest floor did.
+float centers_flush(Vec2 first, Vec2 second, Vec2 extent) {
+    constexpr float flush_epsilons = 2;
+    const float magnitude = std::max({std::abs(first.x), std::abs(first.y), std::abs(second.x),
+                                      std::abs(second.y), std::abs(extent.x), std::abs(extent.y)});
+    return rounding_guard(flush_epsilons, magnitude);
 }
 
 /// The region a box's center may not enter, per axis: the gap counts, unless the box is already
@@ -749,7 +765,7 @@ BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit) {
 
 Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush) {
     check_box_move_input(std::array{offset.x, offset.y, move.x, move.y, extent.x, extent.y, gap, flush},
-                         extent, gap, flush);
+                         extent, gap, flush, "A clear box move");
     const BoxEntry entry = box_entry(offset, move, extent, box_region(offset, extent, gap, flush));
     switch (entry.kind) {
     case BoxEntry::Kind::clear:
@@ -768,13 +784,70 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
 }
 
 Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap) {
-    // The offset between two rounded positions is off by at most an epsilon of the larger, and
-    // the summed extent by half an epsilon of itself: 2 epsilons of the largest covers both, as
-    // i4sim's flush of twice the rounding of a position on its largest floor did.
-    constexpr float flush_epsilons = 2;
-    const float magnitude = std::max({std::abs(center.x), std::abs(center.y), std::abs(obstacle.x),
-                                      std::abs(obstacle.y), std::abs(extent.x), std::abs(extent.y)});
-    return clear_box_move(center - obstacle, move, extent, gap, rounding_guard(flush_epsilons, magnitude));
+    return clear_box_move(center - obstacle, move, extent, gap, centers_flush(center, obstacle, extent));
+}
+
+namespace {
+/// Whether a relative move of `step` on one axis, from `start`, stays out of the slab of half
+/// width `half` over the whole move, as box_entry() decides it for that axis: it never enters, or
+/// enters at a share of 1 or more. Then box_entry() finds the move clear, whatever the other axis.
+bool stays_out(float start, float step, float half) {
+    if (step == 0)
+        return std::abs(start) >= half;
+    return std::min((-half - start) / step, (half - start) / step) >= 1;
+}
+} // namespace
+
+BoxPairMoves box_pair_time_of_impact(Vec2 offset, Vec2 move_a, Vec2 move_b, Vec2 extent, float gap,
+                                     float flush) {
+    check_box_move_input(std::array{offset.x, offset.y, move_a.x, move_a.y, move_b.x, move_b.y, extent.x,
+                                    extent.y, gap, flush},
+                         extent, gap, flush, "A box pair's time of impact");
+    const Vec2 relative = move_a - move_b, limit = box_region(offset, extent, gap, flush);
+    const BoxEntry entry = box_entry(offset, relative, extent, limit);
+    BoxPairMoves result{move_a, move_b};
+    const int axis = entry.axis;
+    switch (entry.kind) {
+    case BoxEntry::Kind::clear:
+        break;
+    case BoxEntry::Kind::inside:
+        // Both stop approaching on the axis they overlap least: the time of impact is now.
+        if (component(offset, axis) * component(relative, axis) < 0)
+            component(result.a, axis) = component(result.b, axis) = 0;
+        break;
+    case BoxEntry::Kind::entering: {
+        // Both boxes travel the same share of their own component on the axis of entry, so the
+        // pair stops at the region's edge there at the time of impact, and each keeps the other
+        // component: a box sliding along the other's face keeps sliding. The difference of the
+        // two rounded products can still enter the slab by a rounding; a lower share makes the
+        // result clear by box_entry()'s own test, so passing it back in returns it unchanged.
+        const float own_a = component(move_a, axis), own_b = component(move_b, axis);
+        const float start = component(offset, axis), half = component(limit, axis);
+        // A share of zero is +0: the slab test can find -0, which would turn the zero
+        // components' signs by the order of the boxes. The share is lowered by a unit in the last
+        // place, then by 2, 4 and so on: where the two components nearly cancel, their rounding
+        // is many units of their difference, and a doubling step reaches a clear share in a few
+        // steps (at most 4 in 1.8 million random cuts) and 0, which is always clear, in about 25.
+        float share = entry.fraction == 0 ? 0.f : entry.fraction;
+        float lower = share - std::nextafter(share, 0.f);
+        while (true) {
+            component(result.a, axis) = own_a * share;
+            component(result.b, axis) = own_b * share;
+            if (share == 0 || stays_out(start, component(result.a, axis) - component(result.b, axis), half))
+                break;
+            share = std::max(share - lower, 0.f);
+            lower *= 2;
+        }
+        break;
+    }
+    }
+    return result;
+}
+
+BoxPairMoves box_pair_time_of_impact(Vec2 center_a, Vec2 center_b, Vec2 move_a, Vec2 move_b, Vec2 extent,
+                                     float gap) {
+    return box_pair_time_of_impact(center_a - center_b, move_a, move_b, extent, gap,
+                                   centers_flush(center_a, center_b, extent));
 }
 
 std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle) {
