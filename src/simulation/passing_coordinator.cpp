@@ -167,6 +167,27 @@ std::vector<PassingEvent> PassingCoordinator::clear() {
     return events;
 }
 
+void PassingCoordinator::translate(Vec2 offset) {
+    if (!finite(offset))
+        throw std::invalid_argument("Passing coordinator requires a finite offset");
+    // An early return, not a sum, so that a zero offset keeps every bit: -0 + 0 is +0.
+    if (offset.x == 0 && offset.y == 0)
+        return;
+    // Every point moves by one addition, so it rounds at most once. Only points move: the
+    // counters, retry delays and ids count steps and name indices, which no origin changes,
+    // and the one distance a plan keeps, best_remaining, is a difference of points.
+    for (auto &plan : plans_) {
+        for (auto &lane : plan.lanes) {
+            lane.entry += offset;
+            lane.exit += offset;
+        }
+        for (auto &area : plan.space)
+            area = {area.min + offset, area.max + offset};
+        for (auto &hold : plan.hold)
+            hold += offset;
+    }
+}
+
 std::optional<PassingTarget> PassingCoordinator::target(std::size_t mover) const {
     for (const auto &plan : plans_)
         for (std::size_t side = 0; side < 2; ++side)
