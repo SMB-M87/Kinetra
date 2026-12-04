@@ -7,9 +7,10 @@
 // shrink by about half each time (an observed order of about 1), with its error at a step as
 // long as the time constant within a stated bound. And steer()'s bounded escape: no turn back
 // between updates at any step, no steering into a corner, out of the clearance between two
-// neighbors instead of standing, no dance of two movers that both steer, walls that close the
-// sides past a parked neighbor and in a corridor too narrow for two, where one mover gives way,
-// and the same path and the same time to pass at 200 and 1600 steps per second.
+// neighbors instead of standing, no dance of two movers that both steer, seek and no step toward
+// a neighbor that drives away within the clearance, walls that close the sides past a parked
+// neighbor and in a corridor too narrow for two, where one mover gives way, and the same path and
+// the same time to pass at 200 and 1600 steps per second.
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/steering.h>
@@ -945,6 +946,115 @@ TEST_CASE("two movers within each other's clearance pass without turning back be
             CHECK(bounded.closest >= i4sim_gap({0, 0}, crossing.b_start) - 0.001f);
             CHECK(cross(crossing, rate, SteerAvoidance::escape).reversals > 50);
         }
+}
+
+namespace {
+/// A mover within the clearance of a neighbor that drives away from it (Kinetra-Lab#244, 4320x2400,
+/// seed 7, 200 steps per second, t = 251.6 s, movers 12 and 16), both steering: the neighbor
+/// 1.3 mm above, driving up at 250 mm/s toward a goal far above; the mover, held back by i4sim's
+/// SAFETY STOP, still moving up at `approach` mm/s, its desired velocity `desired_way` mm/s.
+/// `first`, when given, a neighbor the mover lies within the clearance of too and that its look
+/// ahead lists first. What happened over a quarter second at `rate` steps per second.
+struct DrivenAway {
+    /// Updates, within the neighbor's clearance, whose acceleration of the mover pointed toward
+    /// it, and across the mover's desired direction.
+    int toward = 0, across = 0;
+    /// The most the gap to the neighbor, and to `first`, shrank in one update, in mm.
+    float shrank = 0, shrank_first = 0;
+    /// Updates in which the neighbor's acceleration across its way turned against the one before
+    /// and that one against the one before it, each beyond a quarter of the cap: a dance of
+    /// period two.
+    int period_two = 0;
+    /// Updates whose move i4sim's SAFETY STOP cut.
+    int cut = 0;
+    /// When the mover's velocity first came within 1 mm/s of `desired_way`, in seconds;
+    /// negative if it never did.
+    float desired_at = -1;
+};
+
+DrivenAway drive_away(float rate, Vec2 approach, Vec2 neighbor_at, Vec2 desired_way, const Body *first) {
+    const Steering settings = mover_steering(rate, SteerAvoidance::bounded_escape);
+    Body mover = i4sim_mover({0, 0}), neighbor = i4sim_mover(neighbor_at);
+    mover.velocity = approach / rate;
+    neighbor.velocity = Vec2{0, 250} / rate;
+    const Vec2 target = normalized(desired_way) * 5000, neighbor_target = neighbor_at + Vec2{0, 5000};
+    std::vector<Body> around;
+    if (first)
+        around.push_back(*first);
+    around.push_back(neighbor);
+    const float quarter = settings.max_acceleration / 4;
+    const auto side = [&](float across) { return std::abs(across) > quarter ? (across > 0 ? 1 : -1) : 0; };
+    DrivenAway result;
+    std::array<int, 2> sides{};
+    float gap = i4sim_gap(mover.position, neighbor.position), gap_first = first ? box_gap(mover, *first) : 0;
+    for (int i = 0; i < int(rate / 4); ++i) {
+        around.back() = neighbor;
+        const Vec2 to_mover = steer(mover, target, std::span<const Body>(around), settings),
+                   to_neighbor = steer(neighbor, neighbor_target, std::span{&mover, 1}, settings);
+        if (gap < settings.clearance) {
+            result.toward += to_mover.y > 0;
+            result.across += first == nullptr && to_mover.x != 0;
+        }
+        const int now = side(to_neighbor.x);
+        result.period_two += now != 0 && sides[0] == -now && sides[1] == now;
+        sides = {now, sides[0]};
+        mover.velocity = integrate_velocity(mover.velocity, to_mover, 1, settings.max_speed);
+        neighbor.velocity = integrate_velocity(neighbor.velocity, to_neighbor, 1, settings.max_speed);
+        for (const Body &other : around) {
+            const Vec2 move = clear_box_move(mover.position - other.position, mover.velocity, {113, 113},
+                                             0.05f, 0.001f, FlushExit::at_touch);
+            result.cut += move != mover.velocity;
+            mover.velocity = move;
+        }
+        mover.position += mover.velocity;
+        neighbor.position += neighbor.velocity;
+        const float now_gap = i4sim_gap(mover.position, neighbor.position);
+        result.shrank = std::max(result.shrank, gap - now_gap);
+        gap = now_gap;
+        if (first) {
+            const float now_first = box_gap(mover, *first);
+            result.shrank_first = std::max(result.shrank_first, gap_first - now_first);
+            gap_first = now_first;
+        }
+        if (result.desired_at < 0 && distance(mover.velocity * rate, desired_way) < 1)
+            result.desired_at = float(i + 1) / rate;
+    }
+    return result;
+}
+} // namespace
+
+// i4sim's mover 12 within the clearance of mover 16, which drove away from it (Kinetra-Lab#244,
+// seed 7, t = 251.6 s; 22 of the run's 42 SAFETY STOPs). The escape aimed away and along at top
+// speed and tested against the neighbor's velocity, so the mover went across its own way; with a
+// second neighbor within its clearance listed first, the escape from that one pushed it after the
+// neighbor that drove away. The mover now follows its seek, never toward the neighbor and never
+// closer to it, and against a neighbor that drives away it takes the whole correction itself.
+TEST_CASE("the bounded escape follows seek within the clearance of a neighbor that drives away") {
+    // Before: 1 to 10 updates across the desired direction, more the finer the step.
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const DrivenAway result = drive_away(rate, {0, 200}, {40, 114.3f}, {0, -400}, nullptr);
+        CHECK(result.toward == 0);
+        CHECK(result.across == 0);
+        CHECK(result.shrank <= 0);
+        CHECK(result.period_two == 0);
+        CHECK(result.cut == 0);
+        // From 200 mm/s up to 400 mm/s down at the cap takes 25 ms.
+        CHECK(result.desired_at > 0);
+        CHECK(result.desired_at <= 0.05f);
+    }
+    // A standing neighbor 0.5 mm below, listed first, whose escape points up. Before: 1 or 2
+    // updates toward the neighbor that drives away.
+    const Body below = i4sim_mover({85, -113.5f}, Motion::dynamic);
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const DrivenAway result = drive_away(rate, {60, 0}, {-15, 114.8f}, {100, -4000}, &below);
+        CHECK(result.toward == 0);
+        CHECK(result.shrank <= 0);
+        CHECK(result.shrank_first <= 0);
+        CHECK(result.period_two == 0);
+        CHECK(result.cut == 0);
+    }
 }
 
 // In i4sim the bounded escape waited more the finer the step: 303 goal-hours at 1600 steps per

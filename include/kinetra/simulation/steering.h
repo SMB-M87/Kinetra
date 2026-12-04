@@ -33,7 +33,12 @@ enum class SteerAvoidance {
     /// whose widened bounds hold the target is not passed: from outside them the agent stops at
     /// their edge. Against
     /// an obstacle that is not Motion::fixed, every test uses the agent's velocity plus twice the
-    /// update's change, so that two agents that steer each take half of a correction. The velocity
+    /// update's change, so that two agents that steer each take half of a correction; within its
+    /// widened bounds, only where both close in on each other, and else the agent takes the whole
+    /// correction. Within the widened bounds of a neighbor that drives away from an agent that
+    /// does not move away from it, so that the gap grows, no update accelerates the agent toward
+    /// that neighbor or lets the gap shrink, and where that neighbor is the one met the agent
+    /// follows seek and separation, less what would close the gap, instead of the escape. The velocity
     /// then ends an update at the edge from either side and slides along it, as the escape does at
     /// a fine step, instead of overshooting it and turning back each few updates. The velocity
     /// after an update is the agent's plus the acceleration over `Steering::step`, capped at
