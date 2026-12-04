@@ -1399,6 +1399,82 @@ TEST_CASE("steer_forces names no encounter without a hit, the first on a tie, an
     CHECK(steer_forces(agent, {0.1f, 0}, {}, settings).desired == Vec2{});
 }
 
+TEST_CASE("steering avoids by an escape velocity by default and validates its avoidance") {
+    CHECK(Steering{}.avoidance == SteerAvoidance::escape);
+    Body agent = circle({0, 0});
+    agent.velocity = {2, 0};
+    Body ahead = box({4, 0}, {0.5f, 0.5f});
+    ahead.motion = Motion::fixed;
+    const std::array<Body, 1> obstacles{ahead};
+    Steering escape, edge;
+    edge.avoidance = SteerAvoidance::edge;
+    CHECK(steer(agent, {10, 0}, obstacles, escape) != steer(agent, {10, 0}, obstacles, edge));
+    // Both overloads and steer_forces() agree bit for bit under the edge avoidance too.
+    const std::array<ValidBody, 1> valid{ValidBody(ahead)};
+    const Vec2 edged = steer(agent, {10, 0}, obstacles, edge);
+    CHECK(edged == steer(ValidBody(agent), {10, 0}, valid, edge));
+    CHECK(edged == steer_forces(agent, {10, 0}, obstacles, edge).acceleration);
+    Steering unknown;
+    unknown.avoidance = static_cast<SteerAvoidance>(7);
+    CHECK_THROWS_AS(steer(agent, {10, 0}, obstacles, unknown), std::invalid_argument);
+}
+
+// The agent heads along x toward a fixed box whose widened bounds (half extents 0.5 plus the
+// agent's radius 0.5 and the clearance 0.3) end just below or just above the ray it looks along.
+TEST_CASE("edge avoidance is continuous across the edge of its ray test, where the escape jumps") {
+    Body agent = circle({0, 0});
+    agent.velocity = {5, 0};
+    const auto across = [&](float box_y, const Steering &settings) {
+        Body obstacle = box({4, box_y}, {0.5f, 0.5f});
+        obstacle.motion = Motion::fixed;
+        const std::array<Body, 1> obstacles{obstacle};
+        return steer_forces(agent, {10, 0}, obstacles, settings);
+    };
+    Steering escape, edge;
+    edge.avoidance = SteerAvoidance::edge;
+    const float meets = 1.3f - 0.0001f, misses = 1.3f + 0.0001f;
+    REQUIRE(across(meets, edge).encounter);
+    REQUIRE_FALSE(across(misses, edge).encounter);
+    REQUIRE(across(meets, escape).encounter);
+    REQUIRE_FALSE(across(misses, escape).encounter);
+    CHECK(distance(across(meets, edge).acceleration, across(misses, edge).acceleration) < 0.01f);
+    CHECK(distance(across(meets, escape).acceleration, across(misses, escape).acceleration) > 5);
+}
+
+TEST_CASE("edge avoidance turns toward the nearer leg, and head-on toward the escape's side") {
+    Body agent = circle({0, 0});
+    agent.velocity = {5, 0};
+    Steering escape, edge;
+    edge.avoidance = SteerAvoidance::edge;
+    const auto turn = [&](Vec2 position, const Steering &settings) {
+        Body obstacle = box(position, {0.5f, 0.5f});
+        obstacle.motion = Motion::fixed;
+        const std::array<Body, 1> obstacles{obstacle};
+        const auto forces = steer_forces(agent, {10, 0}, obstacles, settings);
+        REQUIRE(forces.encounter);
+        return forces.acceleration.y;
+    };
+    // Grazing from above or below: away from the box, on the side the ray already nearly clears.
+    CHECK(turn({4, 0.5f}, edge) < 0);
+    CHECK(turn({4, -0.5f}, edge) > 0);
+    // Straight ahead both legs are as near: the tie goes to the escape's passing side.
+    CHECK(turn({4, 0}, edge) * turn({4, 0}, escape) > 0);
+}
+
+TEST_CASE("edge avoidance lets two movers head-on pass on their own sides, mirrored") {
+    // Each reads the other as a moving neighbor and takes half of the correction; the scene is
+    // a point reflection, so the accelerations are too, and each turns to its own left.
+    Body left = circle({-2, 0}), right = circle({2, 0});
+    left.velocity = {3, 0};
+    right.velocity = {-3, 0};
+    Steering settings;
+    settings.avoidance = SteerAvoidance::edge;
+    const Vec2 a = steer(left, {10, 0}, std::array<Body, 1>{right}, settings);
+    const Vec2 b = steer(right, {-10, 0}, std::array<Body, 1>{left}, settings);
+    CHECK(a == -b);
+    CHECK(a.y > 0);
+}
+
 TEST_CASE("steer_forces rejects what steer rejects") {
     const Body agent = circle({0, 0}, 0.2f);
     Steering settings;

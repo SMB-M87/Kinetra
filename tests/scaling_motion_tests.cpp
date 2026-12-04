@@ -218,6 +218,73 @@ TEST_CASE("steering forces and their encounter scale bit for bit") {
     }
 }
 
+// The edge avoidance from every side: legs of a fixed box ahead, a turned box, a moving circle
+// that it shares the correction with, and the half-plane of a box whose widened bounds the
+// agent is inside already. Its legs, half-planes and turns are sums, products and quotients of
+// the scene, with no constant in world units.
+TEST_CASE("edge avoidance scales bit for bit, alone and integrated") {
+    const auto edge = [](float f) {
+        Steering s = steering(f);
+        s.avoidance = SteerAvoidance::edge;
+        return s;
+    };
+    const Body agent = circle({1, 1}, 0.5f, Motion::dynamic, {2, 0.5f});
+    Body turned = box({4, 1.5f}, {0.5f, 1});
+    turned.angle = 0.3f;
+    const std::vector<std::vector<Body>> scenes{{box({4, 1.25f}, {0.5f, 1})},
+                                                {turned},
+                                                {circle({4, 1.5f}, 0.75f, Motion::dynamic, {-1, 0.25f})},
+                                                {box({2.125f, 1.25f}, {0.5f, 0.5f})}};
+    for (const auto &obstacles : scenes) {
+        const auto base = steer_forces(agent, {8, 1.5f}, obstacles, edge(1));
+        REQUIRE(base.encounter);
+        REQUIRE(base.avoidance != Vec2{});
+        // The last scene starts inside the widened bounds, which the look ahead meets at once.
+        if (&obstacles == &scenes.back())
+            REQUIRE(base.encounter->time == 0);
+        for (const float f : factors()) {
+            CAPTURE(f);
+            const auto forces =
+                steer_forces(scaled(agent, f), Vec2{8, 1.5f} * f, scaled(obstacles, f), edge(f));
+            check_scaled(forces.seek, base.seek, f);
+            check_scaled(forces.separation, base.separation, f);
+            check_scaled(forces.avoidance, base.avoidance, f);
+            check_scaled(forces.acceleration, base.acceleration, f);
+            REQUIRE(forces.encounter);
+            check_scaled(forces.encounter->time, base.encounter->time, 1);
+            check_scaled(forces.encounter->agent, base.encounter->agent, f);
+        }
+    }
+    // Two agents head-on, each the other's moving neighbor, integrated until they have passed.
+    const auto run = [&](float f) {
+        std::array<Body, 2> agents{circle(Vec2{0, 0} * f, 0.5f * f, Motion::controlled),
+                                   circle(Vec2{6, 0.25f} * f, 0.5f * f, Motion::controlled)};
+        const std::array<Vec2, 2> goals{Vec2{6, 0} * f, Vec2{0, 0.25f} * f};
+        const Steering settings = edge(f);
+        for (int step = 0; step < 120; ++step) {
+            std::array<Vec2, 2> accelerations;
+            for (std::size_t i = 0; i < 2; ++i)
+                accelerations[i] = steer(agents[i], goals[i], std::span{&agents[1 - i], 1}, settings);
+            for (std::size_t i = 0; i < 2; ++i) {
+                agents[i].velocity = integrate_velocity(agents[i].velocity, accelerations[i], 0.05f);
+                agents[i].position += agents[i].velocity * 0.05f;
+            }
+        }
+        return agents;
+    };
+    const auto base = run(1);
+    // They passed each other, off the line between their starts.
+    REQUIRE(base[0].position.x > base[1].position.x);
+    for (const float f : factors()) {
+        CAPTURE(f);
+        const auto agents = run(f);
+        for (std::size_t i = 0; i < 2; ++i) {
+            check_scaled(agents[i].position, base[i].position, f);
+            check_scaled(agents[i].velocity, base[i].velocity, f);
+        }
+    }
+}
+
 // The exact relaxation divides a gap by a time that depends on times alone, so it scales as the
 // linear one does.
 TEST_CASE("steering and an overlap escape with the exact relaxation scale bit for bit") {

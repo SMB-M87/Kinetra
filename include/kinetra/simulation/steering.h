@@ -8,10 +8,39 @@
 
 namespace kinetra {
 
+/// How steer() looks ahead and what its avoidance aims for once an obstacle lies ahead.
+enum class SteerAvoidance {
+    /// Looks ahead along the agent's velocity, or along the desired one at or below
+    /// `Steering::travel_speed`, and on a hit aims for an escape velocity at `max_speed`, away
+    /// from the obstacle and past it, in place of seek and separation. The default, and the
+    /// behavior from before the setting existed. It switches on and off at the edge of its ray
+    /// test: when one update changes the velocity by more than the approach needs to clear the
+    /// widened bounds, the velocity overshoots that edge, seek turns it back, and the agent
+    /// chatters at a step that a finer one would resolve into a slide along the edge.
+    escape,
+    /// Looks ahead along the velocity seek wants (SteerForces::desired), and on a hit aims for
+    /// a velocity on the edge of the obstacle's velocity obstacle, the cone of relative
+    /// velocities whose ray ever meets its widened bounds: the desired velocity turned onto the
+    /// half-plane of the cone's leg nearer to it, at the desired speed and capped at
+    /// `max_speed`; inside the widened bounds the half-plane of the velocities that do not close
+    /// in on the nearest face. A tie between the legs goes to the escape's passing side. Seek
+    /// and separation then act toward that velocity instead of the desired one. Against a
+    /// moving obstacle, which may steer alike, the agent takes half of the correction, as a
+    /// reciprocal velocity obstacle does: it turns `2 desired - velocity` onto the edge and
+    /// aims for the mean of that and its own velocity, so its velocity relative to the obstacle
+    /// settles on the edge whether the obstacle steers or not. The velocity aimed for equals
+    /// the desired one at the edge of the ray test and is continuous across it, so an update
+    /// cannot overshoot the edge: the agent slides along it at every step. The cone is not cut
+    /// off at `lookahead`, which still decides when avoidance starts. Does not read
+    /// `travel_speed`.
+    edge,
+};
+
 /// Tuning of steer(), in world units and seconds, or in another time unit when every value
 /// with a time in it uses that one. Every value must be finite and nonnegative,
 /// `response_time` positive, `slow_radius` larger than `stop_radius`, `tolerances` a known
-/// ToleranceMode, `relaxation` a known Relaxation and, with Relaxation::exact, `step` positive.
+/// ToleranceMode, `relaxation` a known Relaxation, `avoidance` a known SteerAvoidance and, with
+/// Relaxation::exact, `step` positive.
 struct Steering {
     /// Top speed (units per second) and acceleration cap (units per second squared).
     float max_speed{5}, max_acceleration{12};
@@ -41,7 +70,7 @@ struct Steering {
     /// velocity; at or below it, along the velocity the agent wants, so an agent that stands
     /// or creeps still sees what lies between it and its target. A speed and not a share of
     /// `max_speed`: a caller whose time unit is a step converts it with its other speeds, or a
-    /// finer step would move it up the speed range.
+    /// finer step would move it up the speed range. Read only with SteerAvoidance::escape.
     float travel_speed{0.2f};
     /// Speed, in the units of `max_speed`, below which the velocity avoidance looks ahead along
     /// counts as standing still: steer() then skips avoidance and returns seek and separation.
@@ -57,10 +86,14 @@ struct Steering {
     /// How the two rounding guards above are sized: from their fields, the default, or
     /// relative to the speeds they compare, which ignores the fields.
     ToleranceMode tolerances{ToleranceMode::absolute};
+    /// What avoidance looks ahead along and aims for: a fixed escape velocity, the default,
+    /// or the edge of the obstacle's velocity obstacle (SteerAvoidance).
+    SteerAvoidance avoidance{SteerAvoidance::escape};
 };
 
 /// Returns bounded acceleration, not a position change. Arrival reduces desired speed
-/// inside slow_radius; avoidance predicts a swept circle against nearby obstacle bounds.
+/// inside slow_radius; avoidance predicts a swept circle against nearby obstacle bounds and
+/// responds to the obstacle it meets first as `Steering::avoidance` says.
 /// Supply neighbors from a SpatialGrid query; boxes use expanded local-space bounds.
 /// rectangular_clearance uses summed half extents for axis-aligned box pairs only;
 /// rotated boxes and all other shape pairs retain the conservative circular envelope.
@@ -79,17 +112,20 @@ Vec2 steer(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obsta
 struct SteerForces {
     /// `seek`: arrival toward the target, capped at `max_acceleration`. `separation`: the push
     /// away from neighbors within `separation_radius`, before the cap; zero without one.
-    /// `avoidance`: the acceleration that replaces seek and separation when an obstacle lies
-    /// ahead within `lookahead`; zero otherwise. `acceleration`: what steer() returns.
+    /// `avoidance`: when an obstacle lies ahead within `lookahead`, with SteerAvoidance::escape
+    /// the acceleration that replaces seek and separation, and with SteerAvoidance::edge seek
+    /// toward the edge velocity, capped, which replaces seek and to which separation is added;
+    /// zero otherwise. `acceleration`: what steer() returns.
     Vec2 seek{}, separation{}, avoidance{}, acceleration{};
     /// The velocity seek aims for: toward the target at `max_speed`, slowed down inside
     /// `slow_radius` and zero within `stop_radius`; what the agent wants without obstacles.
     Vec2 desired{};
     /// The obstacle whose nearest hit within `lookahead` decides `avoidance`, the first in
     /// `obstacles` on a tie; empty when no obstacle lies ahead. Its time is the hit time,
-    /// and its positions are the agent's along the velocity steer() looks ahead with and the
-    /// obstacle's along its own velocity, or where it stands when it is fixed, at that time:
-    /// where their expanded bounds first touch.
+    /// and its positions are the agent's along the velocity steer() looks ahead with (with
+    /// SteerAvoidance::edge the desired one, or `2 desired - velocity` against a moving
+    /// obstacle) and the obstacle's along its own velocity, or where it stands when it is
+    /// fixed, at that time: where their expanded bounds first touch.
     std::optional<Encounter> encounter;
 };
 /// steer() with its parts: `acceleration` equals steer() bit for bit, with the same
@@ -121,12 +157,13 @@ enum class PreferredVelocity {
 /// `agent` is the agent's envelope as avoid_collisions() takes it; seek reads only its
 /// position and velocity. `steering` sets seek: `max_speed`, `max_acceleration`,
 /// `response_time`, `slow_radius` and `stop_radius`. Its avoidance (`lookahead`,
-/// `clearance`, separation, `rectangular_clearance` and `travel_speed`) takes no part, as
-/// avoid_collisions() replaces it, but is validated as steer() validates it. `avoidance` sets
-/// the limits, horizon, clearance and passing preference of the avoidance; the two settings
-/// are separate, and a caller that wants one speed and acceleration limit gives both the
-/// same values. `dt`, every time in both settings and every velocity use one time unit.
-/// The neighbor to draw as the reason for the avoidance is first_contact()'s.
+/// `clearance`, separation, `rectangular_clearance`, `travel_speed` and `avoidance`) takes no
+/// part, as avoid_collisions() replaces it, but is validated as steer() validates it. The
+/// argument `avoidance` sets the limits, horizon, clearance and passing preference of the
+/// avoidance; the two settings are separate, and a caller that wants one speed and
+/// acceleration limit gives both the same values. `dt`, every time in both settings and every
+/// velocity use one time unit. The neighbor to draw as the reason for the avoidance is
+/// first_contact()'s.
 ///
 /// Throws std::invalid_argument for a target or `steering` that steer() rejects, for what
 /// avoid_collisions() rejects, and for an unknown PreferredVelocity value.
