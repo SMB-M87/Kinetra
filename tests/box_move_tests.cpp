@@ -40,9 +40,61 @@ constexpr float gap = 0.125f, flush = 1.f / 64;
 
 /// clear_box_move() for a box whose center lies at `offset` from the obstacle's, in scene units,
 /// in world units of `frame`.
-Vec2 clear_move_in(const Frame &frame, Vec2 offset, Vec2 move, float scene_flush = flush) {
+Vec2 clear_move_in(const Frame &frame, Vec2 offset, Vec2 move, float scene_flush = flush,
+                   FlushExit flush_exit = FlushExit::moving_away) {
     return clear_box_move(frame.at(obstacle + offset) - frame.at(obstacle), move * frame.scale,
-                          extent * frame.scale, gap * frame.scale, scene_flush * frame.scale);
+                          extent * frame.scale, gap * frame.scale, scene_flush * frame.scale, flush_exit);
+}
+
+/// The x component of `v` for axis 0, its y component otherwise.
+float &component(Vec2 &v, int axis) {
+    return axis == 0 ? v.x : v.y;
+}
+
+/// A random scene for the FlushExit cases: a box's center at `offset` from an obstacle's, the
+/// summed half extents, the gap and two moves, in scene units. Half the scenes start flush on one
+/// axis, up to the flush tolerance inside touching, and move on it by up to twice the tolerance:
+/// the scenes where FlushExit::moving_away leaves that axis before the box is out of the obstacle.
+struct FlushScene {
+    Vec2 center, combined, offset, move_a, move_b;
+    float gap = 0;
+};
+FlushScene flush_scene(std::mt19937 &random, int scene, float most_move) {
+    FlushScene result;
+    result.center = {uniform_between(random, -20, 20), uniform_between(random, -20, 20)};
+    result.combined = {uniform_between(random, 0.25f, 3), uniform_between(random, 0.25f, 3)};
+    result.gap = uniform_between(random, 0, 0.25f);
+    result.offset = {uniform_between(random, -6, 6), uniform_between(random, -6, 6)};
+    result.move_a = {uniform_between(random, -most_move, most_move),
+                     uniform_between(random, -most_move, most_move)};
+    result.move_b = {uniform_between(random, -most_move, most_move),
+                     uniform_between(random, -most_move, most_move)};
+    if (scene % 2 == 0) {
+        const int axis = scene % 4 == 0 ? 0 : 1;
+        const float side = uniform_between(random, -1, 1) < 0 ? -1.f : 1.f;
+        component(result.offset, axis) =
+            side * (component(result.combined, axis) - uniform_between(random, 0, flush));
+        component(result.move_a, axis) = uniform_between(random, -2 * flush, 2 * flush);
+        component(result.move_b, axis) = uniform_between(random, -flush, flush);
+    }
+    return result;
+}
+
+/// Whether a box at `offset` from an obstacle overlaps it on both axes, deeper than `depth` on one of
+/// them at least, for `combined` the summed half extents: what FlushExit::at_touch never ends in.
+bool overlaps_beyond(Vec2 offset, Vec2 combined, float depth) {
+    const float x = combined.x - std::abs(offset.x), y = combined.y - std::abs(offset.y);
+    return x > 0 && y > 0 && (x > depth || y > depth);
+}
+
+/// Whether the move from `from` to `to` of a point at a box's center passes, on the way, through a
+/// place where the box overlaps the obstacle on both axes deeper than `depth` on one of them, up to
+/// `rounding`: the swept test against the two regions of such places.
+bool sweeps_beyond(Vec2 from, Vec2 to, Vec2 combined, float depth, float rounding) {
+    Body deeper_x, deeper_y;
+    deeper_x.half_extents = {combined.x - depth - rounding, combined.y - rounding};
+    deeper_y.half_extents = {combined.x - rounding, combined.y - depth - rounding};
+    return swept_box_overlaps(from, to, {0, 0}, deeper_x) || swept_box_overlaps(from, to, {0, 0}, deeper_y);
 }
 
 /// Checks a result in world units of `frame` against `expected` in scene units.
@@ -220,6 +272,125 @@ TEST_CASE("a clear box move keeps a box out of the region it started outside of"
     }
 }
 
+// Kinetra-Lab#244, step 8: a box 0.0498 mm from a neighbor on x, within the gap, and 0.00098 mm
+// inside touching on y, within the flush, moves 0.6 mm toward it on x and away on y by 0.00034 mm,
+// less than its depth. With FlushExit::moving_away y counts as left at once and x is not cut: the
+// boxes end overlapping 0.55 mm on x and 0.00064 mm on y, a contact. With FlushExit::at_touch they
+// still overlap on y at the end, so x is cut, here to 0, as the box is within the gap on x already.
+TEST_CASE("a clear box move that leaves a flush axis by less than its depth cuts the other at touch") {
+    const Vec2 offset{-138.549805f, 138.499023f}, move{0.600000024f, 0.000341922569f},
+        combined{138.5f, 138.5f};
+    constexpr float lab_gap = 0.0500000007f, lab_flush = 0.00100000005f;
+    CHECK(clear_box_move(offset, move, combined, lab_gap, lab_flush) == move);
+    CHECK(clear_box_move(offset, move, combined, lab_gap, lab_flush, FlushExit::moving_away) == move);
+    CHECK(overlaps_beyond(offset + move, combined, lab_flush));
+    const Vec2 found = clear_box_move(offset, move, combined, lab_gap, lab_flush, FlushExit::at_touch);
+    CHECK(bits(found.x) == bits(0.f));
+    CHECK(bits(found.y) == bits(move.y));
+    CHECK_FALSE(overlaps_beyond(offset + found, combined, lab_flush));
+    // The pair's time of impact likewise, the second box at rest or taking half the closing on x.
+    const BoxPairMoves alone{move, {0, 0}}, halves{{0.300000012f, move.y}, {-0.300000012f, 0}};
+    for (const auto &[a, b] : {alone, halves}) {
+        CAPTURE(b.x);
+        CHECK(box_pair_time_of_impact(offset, a, b, combined, lab_gap, lab_flush) == BoxPairMoves{a, b});
+        const auto pair =
+            box_pair_time_of_impact(offset, a, b, combined, lab_gap, lab_flush, FlushExit::at_touch);
+        CHECK(pair.a.x == 0);
+        CHECK(pair.b.x == 0);
+        CHECK(bits(pair.a.y) == bits(a.y));
+        CHECK(bits(pair.b.y) == bits(b.y));
+        // The overload on two centers, with a flush of its own: at these coordinates 2 epsilons of
+        // 138.5, 0.000033 mm, so y is not flush there, overlaps, and x is cut either way.
+        CHECK(box_pair_time_of_impact(offset, {0, 0}, a, b, combined, lab_gap, FlushExit::at_touch) == pair);
+    }
+}
+
+TEST_CASE("a clear box move with FlushExit::at_touch leaves a flush axis at touching") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        // 1/128 inside touching on y, within the flush; x enters its gap at a share of 0.375.
+        const Vec2 offset{-2.5f, 1 - 1.f / 128};
+        auto both = [&](Vec2 move) {
+            return std::pair{clear_move_in(frame, offset, move),
+                             clear_move_in(frame, offset, move, flush, FlushExit::at_touch)};
+        };
+        // Out to touching on y at a share of 0.125, before x enters: kept either way.
+        for (const auto &found : {both({1, 1.f / 16}).first, both({1, 1.f / 16}).second})
+            check_near(frame, found, {1, 1.f / 16});
+        // Out to touching at 0.5, after x enters, out by a quarter of the depth only, or standing
+        // on y: x is cut where it enters, at 0.375. Moving away on y the default does not cut.
+        for (const float y : {1.f / 64, 1.f / 512, 0.f}) {
+            CAPTURE(y);
+            const auto [by_default, at_touch] = both({1, y});
+            check_near(frame, by_default, {1, y});
+            check_near(frame, at_touch, {0.375f, y});
+        }
+        // Toward the obstacle on y it enters y at once and x last: x is cut either way.
+        const auto [by_default, at_touch] = both({1, -1.f / 16});
+        check_near(frame, by_default, {0.375f, -1.f / 16});
+        check_near(frame, at_touch, {0.375f, -1.f / 16});
+        // Within the gap on x and flush on y, approaching on both: both enter at once, a tie,
+        // which by default cuts y and lets x run into the obstacle. At touch x is cut.
+        check_near(frame, clear_move_in(frame, {-2.0625f, 1 - 1.f / 128}, {1, -1.f / 16}), {1, 0});
+        check_near(
+            frame,
+            clear_move_in(frame, {-2.0625f, 1 - 1.f / 128}, {1, -1.f / 16}, flush, FlushExit::at_touch),
+            {0, -1.f / 16});
+        // Flush on both and approaching on both: at touch it comes no closer on either.
+        const Vec2 corner{-(2 - 1.f / 128), 1 - 1.f / 128};
+        check_near(frame, clear_move_in(frame, corner, {1, -1.f / 16}), {1, 0});
+        check_near(frame, clear_move_in(frame, corner, {1, -1.f / 16}, flush, FlushExit::at_touch), {0, 0});
+        const auto pair = box_pair_time_of_impact(
+            frame.at(obstacle + corner) - frame.at(obstacle), Vec2{0.5f, -1.f / 32} * frame.scale,
+            Vec2{-0.5f, 1.f / 32} * frame.scale, extent * frame.scale, gap * frame.scale, flush * frame.scale,
+            FlushExit::at_touch);
+        CHECK(pair == BoxPairMoves{{0, 0}, {0, 0}});
+        // Sliding along y from a flush x, the obstacle beside it on y: kept, as by default.
+        check_near(frame, clear_move_in(frame, {-(2 - 1.f / 128), 0.5f}, {0, 1}, flush, FlushExit::at_touch),
+                   {0, 1});
+    }
+}
+
+TEST_CASE("a clear box move with FlushExit::at_touch never ends overlapping deeper than flush") {
+    std::mt19937 random(5807);
+    int caught = 0;
+    for (int scene = 0; scene < 4000; ++scene) {
+        CAPTURE(scene);
+        const auto [center, combined, offset, move, unused, scene_gap] = flush_scene(random, scene, 5);
+        auto limit = [&](float distance, float touch) {
+            return distance < touch + scene_gap && distance >= touch - flush ? distance : touch + scene_gap;
+        };
+        const Vec2 keep{limit(std::abs(offset.x), combined.x), limit(std::abs(offset.y), combined.y)};
+        // A start inside the region on both axes, or overlapping deeper than flush, is a contact.
+        if ((std::abs(offset.x) < keep.x && std::abs(offset.y) < keep.y) ||
+            overlaps_beyond(offset, combined, flush))
+            continue;
+        for (const auto &frame : frames) {
+            CAPTURE(frame.scale);
+            const Vec2 start = frame.at(center + offset) - frame.at(center);
+            const Vec2 wanted = move * frame.scale, scaled_extent = combined * frame.scale;
+            const float scaled_gap = scene_gap * frame.scale, scaled_flush = flush * frame.scale;
+            const auto found =
+                clear_box_move(start, wanted, scaled_extent, scaled_gap, scaled_flush, FlushExit::at_touch);
+            const auto by_default = clear_box_move(start, wanted, scaled_extent, scaled_gap, scaled_flush);
+            CHECK(found.x * wanted.x >= 0);
+            CHECK(found.y * wanted.y >= 0);
+            CHECK(std::abs(found.x) <= std::abs(wanted.x));
+            CHECK(std::abs(found.y) <= std::abs(wanted.y));
+            const float rounding = 0.0001f * frame.scale;
+            Body region;
+            region.half_extents = keep * frame.scale - Vec2{rounding, rounding};
+            CHECK_FALSE(swept_box_overlaps(start, start + found, {0, 0}, region));
+            // Never overlapping on both axes deeper than flush on one, at the end or on the way.
+            CHECK_FALSE(sweeps_beyond(start, start + found, scaled_extent, scaled_flush, rounding));
+            if (sweeps_beyond(start, start + by_default, scaled_extent, scaled_flush, rounding))
+                ++caught;
+        }
+    }
+    // The default ends in such an overlap in many of these scenes: the run exercises the case.
+    CHECK(caught > 100);
+}
+
 // The overload on both centers derives its flush from them: 2 float epsilons of the largest
 // coordinate, here of 131072 millimetres, 1/32. A box a rounding or two inside touching there
 // slides along as flush; four roundings inside, the gap counts, as with no flush at all.
@@ -262,6 +433,10 @@ TEST_CASE("a clear box move rejects nonfinite input and a negative extent, gap o
     CHECK_THROWS_AS(clear_box_move(offset, move, {2, -1}, gap, flush), std::invalid_argument);
     CHECK_THROWS_AS(clear_box_move(offset, move, extent, -gap, flush), std::invalid_argument);
     CHECK_THROWS_AS(clear_box_move(offset, move, extent, gap, -flush), std::invalid_argument);
+    CHECK_THROWS_AS(clear_box_move(offset, move, extent, gap, flush, static_cast<FlushExit>(2)),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(clear_box_move(Vec2{-5, 0}, Vec2{0, 0}, move, extent, gap, static_cast<FlushExit>(-1)),
+                    std::invalid_argument);
     // Zero is no negative: a point against a point, without gap or tolerance.
     const auto zero = clear_box_move(offset, move, {0, 0}, 0, 0);
     CHECK(zero.x == 4);
@@ -457,6 +632,68 @@ TEST_CASE("a box pair's time of impact keeps the pair out of the region it start
     CHECK(cut > 500);
 }
 
+TEST_CASE("a box pair's time of impact with FlushExit::at_touch never ends overlapping deeper than flush") {
+    std::mt19937 random(6151);
+    int caught = 0;
+    for (int scene = 0; scene < 4000; ++scene) {
+        CAPTURE(scene);
+        const auto [center, combined, offset, move_a, move_b, scene_gap] = flush_scene(random, scene, 3);
+        auto limit = [&](float distance, float touch) {
+            return distance < touch + scene_gap && distance >= touch - flush ? distance : touch + scene_gap;
+        };
+        const Vec2 keep{limit(std::abs(offset.x), combined.x), limit(std::abs(offset.y), combined.y)};
+        if ((std::abs(offset.x) < keep.x && std::abs(offset.y) < keep.y) ||
+            overlaps_beyond(offset, combined, flush))
+            continue;
+        for (const auto &frame : frames) {
+            CAPTURE(frame.scale);
+            const Vec2 start = frame.at(center + offset) - frame.at(center);
+            const Vec2 a = move_a * frame.scale, b = move_b * frame.scale;
+            const Vec2 scaled_extent = combined * frame.scale;
+            const float scaled_gap = scene_gap * frame.scale, scaled_flush = flush * frame.scale;
+            auto at_touch = [&](Vec2 from, Vec2 first, Vec2 second) {
+                return box_pair_time_of_impact(from, first, second, scaled_extent, scaled_gap, scaled_flush,
+                                               FlushExit::at_touch);
+            };
+            const auto found = at_touch(start, a, b);
+            const auto by_default =
+                box_pair_time_of_impact(start, a, b, scaled_extent, scaled_gap, scaled_flush);
+            for (const auto &[own, kept] : {std::pair{a, found.a}, std::pair{b, found.b}}) {
+                CHECK(kept.x * own.x >= 0);
+                CHECK(kept.y * own.y >= 0);
+                CHECK(std::abs(kept.x) <= std::abs(own.x));
+                CHECK(std::abs(kept.y) <= std::abs(own.y));
+            }
+            // One axis cut at most, or both stopped, from flush on both.
+            const bool x_cut = found.a.x != a.x || found.b.x != b.x,
+                       y_cut = found.a.y != a.y || found.b.y != b.y;
+            if (x_cut && y_cut)
+                CHECK(found == BoxPairMoves{{0, 0}, {0, 0}});
+            const float rounding = 0.0001f * frame.scale;
+            Body region;
+            region.half_extents = keep * frame.scale - Vec2{rounding, rounding};
+            const Vec2 end = start + found.a - found.b;
+            CHECK_FALSE(swept_box_overlaps(start, end, {0, 0}, region));
+            CHECK_FALSE(sweeps_beyond(start, end, scaled_extent, scaled_flush, rounding));
+            if (sweeps_beyond(start, start + by_default.a - by_default.b, scaled_extent, scaled_flush,
+                              rounding))
+                ++caught;
+            // Still a fixed point and order-free.
+            const auto again = at_touch(start, found.a, found.b);
+            CHECK(bits(again.a.x) == bits(found.a.x));
+            CHECK(bits(again.a.y) == bits(found.a.y));
+            CHECK(bits(again.b.x) == bits(found.b.x));
+            CHECK(bits(again.b.y) == bits(found.b.y));
+            const auto swapped = at_touch(-start, b, a);
+            CHECK(bits(swapped.a.x) == bits(found.b.x));
+            CHECK(bits(swapped.a.y) == bits(found.b.y));
+            CHECK(bits(swapped.b.x) == bits(found.a.x));
+            CHECK(bits(swapped.b.y) == bits(found.a.y));
+        }
+    }
+    CHECK(caught > 100);
+}
+
 // Two boxes 20 mm apart close head-on at 400 mm/s each while the first also slides up at
 // 100 mm/s, stepped at 200 and at 1600 steps per second, each step cut by the pair's time of
 // impact on the overload with two centers. Both runs stop the pair at the gap on x and keep the
@@ -536,6 +773,9 @@ TEST_CASE("a box pair's time of impact rejects nonfinite input and a negative ex
     CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, {-2, 1}, gap, flush), std::invalid_argument);
     CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, extent, -gap, flush), std::invalid_argument);
     CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, extent, gap, -flush), std::invalid_argument);
+    CHECK_THROWS_AS(
+        box_pair_time_of_impact(offset, move, -move, extent, gap, flush, static_cast<FlushExit>(2)),
+        std::invalid_argument);
 }
 
 TEST_CASE("a box body covers its area") {

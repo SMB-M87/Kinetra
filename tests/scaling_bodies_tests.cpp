@@ -342,6 +342,36 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
                 check_scaled(centers.b, base_centers.b, f);
             }
         }
+        // FlushExit::at_touch: from within the gap on x and flush on y, and flush on both, moving
+        // away on y by less than the depth, standing on it, or approaching on both.
+        for (const Vec2 offset : {Vec2{-0.78125f, 0.4921875f}, Vec2{-0.7421875f, 0.4921875f}}) {
+            for (const Vec2 move : {Vec2{3, 0.001953125f}, Vec2{3, 0}, Vec2{0.5f, -0.25f}}) {
+                check_scaled(clear_box_move(offset * f, move * f, Vec2{0.75f, 0.5f} * f, 0.05f * f, 0.01f * f,
+                                            FlushExit::at_touch),
+                             clear_box_move(offset, move, {0.75f, 0.5f}, 0.05f, 0.01f, FlushExit::at_touch),
+                             f);
+                const Vec2 center = Vec2{3, 1} + offset;
+                check_scaled(clear_box_move(center * f, Vec2{3, 1} * f, move * f, Vec2{0.75f, 0.5f} * f,
+                                            0.05f * f, FlushExit::at_touch),
+                             clear_box_move(center, {3, 1}, move, {0.75f, 0.5f}, 0.05f, FlushExit::at_touch),
+                             f);
+                const Vec2 move_b{-0.25f, 0.0009765625f};
+                const auto base = box_pair_time_of_impact(offset, move, move_b, {0.75f, 0.5f}, 0.05f, 0.01f,
+                                                          FlushExit::at_touch);
+                const auto found =
+                    box_pair_time_of_impact(offset * f, move * f, move_b * f, Vec2{0.75f, 0.5f} * f,
+                                            0.05f * f, 0.01f * f, FlushExit::at_touch);
+                check_scaled(found.a, base.a, f);
+                check_scaled(found.b, base.b, f);
+                const auto base_centers = box_pair_time_of_impact(center, {3, 1}, move, move_b, {0.75f, 0.5f},
+                                                                  0.05f, FlushExit::at_touch);
+                const auto centers =
+                    box_pair_time_of_impact(center * f, Vec2{3, 1} * f, move * f, move_b * f,
+                                            Vec2{0.75f, 0.5f} * f, 0.05f * f, FlushExit::at_touch);
+                check_scaled(centers.a, base_centers.a, f);
+                check_scaled(centers.b, base_centers.b, f);
+            }
+        }
         std::vector<Vec2> scaled_path;
         for (const auto point : path)
             scaled_path.push_back(point * f);

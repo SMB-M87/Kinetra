@@ -207,6 +207,25 @@ Body box_body(Vec2 position, Vec2 half_extents, Motion motion);
 /// validate() throws, so a radius below 0.0001 world units or a nonfinite value throws.
 Body circle_body(Vec2 position, float radius, Motion motion);
 
+/// When clear_box_move() and box_pair_time_of_impact() count a box as having left an axis on
+/// which it starts a hair inside touching, no deeper than `flush`: the axis on which they treat
+/// the boxes as flush.
+enum class FlushExit {
+    /// As soon as the move turns away from the obstacle on that axis, by however little. The
+    /// default, and the behavior from before the setting existed. A box a hair inside on one axis
+    /// that moves away from it by less than its depth then is not cut on the other axis, and can
+    /// end overlapping the obstacle on both.
+    moving_away,
+    /// Once the move takes the box out to touching on that axis, at the share of the move where it
+    /// does; until then the boxes count as overlapping on it, and the other axis is cut where it
+    /// enters its region. Where a box at the edge of its region on both axes approaches on both,
+    /// a tie, the axis it is not flush on is cut, not y, and a box flush on both comes no closer
+    /// on either. From a start that is neither inside the region on both axes nor overlapping
+    /// deeper than `flush` on one, the box then never overlaps the obstacle on both axes deeper
+    /// than `flush` on one of them during the move.
+    at_touch,
+};
+
 /// The part of `move` that an axis-aligned box can travel without coming closer than `gap` to
 /// an axis-aligned obstacle, sliding along the obstacle where it would.
 ///
@@ -229,17 +248,24 @@ Body circle_body(Vec2 position, float radius, Motion motion);
 ///   contact, keeps its move but for the component that approaches the obstacle on the axis
 ///   it overlaps least, which becomes zero; on a tie that axis is x.
 ///
+/// `flush_exit` says when a move leaves an axis on which the box starts within `flush` inside
+/// touching: with FlushExit::moving_away, the default, as soon as it moves away on it; with
+/// FlushExit::at_touch only once it is out to touching there, so that a box a hair inside on one
+/// axis cannot move into the obstacle on the other.
+///
 /// Each component of the result is the move's own or a share of it in [0, 1], so the result
-/// never turns the box. Throws std::invalid_argument for a nonfinite argument and for a
-/// negative component of `extent`, `gap` or `flush`.
-Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush);
+/// never turns the box. Throws std::invalid_argument for a nonfinite argument, for a
+/// negative component of `extent`, `gap` or `flush`, and for an unknown FlushExit.
+Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush,
+                    FlushExit flush_exit = FlushExit::moving_away);
 /// clear_box_move() for a box centered on `center` and an obstacle centered on `obstacle`, with
 /// `flush` a rounding guard derived from them (ToleranceMode::relative): 2 float epsilons times
 /// the largest coordinate of both centers and component of `extent`, the rounding of the offset
 /// between two positions that large. The same as the other with `offset = center - obstacle`
 /// and that `flush`, so it scales with a scene by a power of two bit for bit without a caller's
 /// tolerance. Throws what the other throws.
-Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap);
+Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap,
+                    FlushExit flush_exit = FlushExit::moving_away);
 
 /// The moves of two boxes over one step, as box_pair_time_of_impact() returns them, in world
 /// units.
@@ -261,7 +287,8 @@ struct BoxPairMoves {
 /// other axis, the one they slide along. Only the component that causes the contact is cut; a cut
 /// of the whole move would stop a box that slides along the other's face. `offset` is the first
 /// box's center minus the second's and `extent` both half extents summed; `gap` and `flush` and
-/// the region they make are clear_box_move()'s, in world units. A pair that starts inside the
+/// the region they make are clear_box_move()'s, in world units, and so is `flush_exit`, which says
+/// when the relative move leaves an axis on which the pair starts flush. A pair that starts inside the
 /// region on both axes, as after a contact, stops approaching on the axis it overlaps least: both
 /// components on that axis become zero where the relative move approaches, otherwise nothing is
 /// cut.
@@ -269,7 +296,8 @@ struct BoxPairMoves {
 /// - **No overlap.** From a start outside the region on one axis at least, the relative move of
 ///   the result does not enter the region, touching its edge at most: the boxes neither overlap
 ///   nor come closer than `gap` during the step, up to the rounding of the offset.
-/// - **Sliding.** At most one axis is cut. Boxes moving along each other's face, or only apart,
+/// - **Sliding.** At most one axis is cut, but for a pair flush on both axes under
+///   FlushExit::at_touch, which stops on both. Boxes moving along each other's face, or only apart,
 ///   keep their moves bit for bit.
 /// - **A fixed point.** Passing the result back in returns it bit for bit, so a caller that cuts
 ///   many pairs in rounds, each round on the last round's moves, stops when no pair changes. For
@@ -284,16 +312,16 @@ struct BoxPairMoves {
 ///
 /// Each component of each result is that box's own or a share of it in [0, 1], the same share for
 /// both boxes, so the result never turns a box; a caller that combines several pairs per box takes
-/// the smaller share per axis. Throws std::invalid_argument for a nonfinite argument and for a
-/// negative component of `extent`, `gap` or `flush`.
+/// the smaller share per axis. Throws std::invalid_argument for a nonfinite argument, for a
+/// negative component of `extent`, `gap` or `flush`, and for an unknown FlushExit.
 BoxPairMoves box_pair_time_of_impact(Vec2 offset, Vec2 move_a, Vec2 move_b, Vec2 extent, float gap,
-                                     float flush);
+                                     float flush, FlushExit flush_exit = FlushExit::moving_away);
 /// box_pair_time_of_impact() for boxes centered on `center_a` and `center_b`, with `flush` the
 /// rounding guard clear_box_move()'s overload on two centers derives from them and `extent`, so it
 /// scales with a scene by a power of two bit for bit without a caller's tolerance. The same as the
 /// other with `offset = center_a - center_b` and that `flush`; throws what the other throws.
 BoxPairMoves box_pair_time_of_impact(Vec2 center_a, Vec2 center_b, Vec2 move_a, Vec2 move_b, Vec2 extent,
-                                     float gap);
+                                     float gap, FlushExit flush_exit = FlushExit::moving_away);
 
 /// Sweeps any supported convex body to `end`, holding both orientations fixed.
 /// Obstacle motion and both angular velocities are ignored; initial contact is included.

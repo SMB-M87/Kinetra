@@ -676,6 +676,9 @@ struct BoxEntry {
         inside,
         /// The move enters the region at the share `fraction` of it, last on `axis`.
         entering,
+        /// FlushExit::at_touch only: the box starts flush on both axes and approaches on both, so
+        /// it comes no closer on either.
+        flush_corner,
     };
     Kind kind = Kind::clear;
     int axis = 0;
@@ -693,10 +696,12 @@ float component(const Vec2 &v, int axis) {
 /// Throws as clear_box_move() promises for its arguments.
 template <std::size_t N>
 void check_box_move_input(const std::array<float, N> &values, Vec2 extent, float gap, float flush,
-                          const char *what) {
+                          FlushExit flush_exit, const char *what) {
     if (!all_finite(values) || extent.x < 0 || extent.y < 0 || gap < 0 || flush < 0)
         throw std::invalid_argument(std::string(what) +
                                     " needs finite input and a nonnegative extent, gap and flush");
+    if (flush_exit != FlushExit::moving_away && flush_exit != FlushExit::at_touch)
+        throw std::invalid_argument(std::string(what) + " requires a known FlushExit");
 }
 
 /// The flush of the box moves' overloads on two centers, a rounding guard of their coordinates
@@ -726,8 +731,9 @@ Vec2 box_region(Vec2 offset, Vec2 extent, float gap, float flush) {
     return limit;
 }
 
-/// Where `move` from `offset` meets the region `limit` of box_region().
-BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit) {
+/// Where `move` from `offset` meets the region `limit` of box_region(), leaving an axis on which
+/// the box starts flush as `flush_exit` says.
+BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit, FlushExit flush_exit) {
     // Inside on both axes, as after a contact: no entry point exists, so the box only stops
     // approaching on the axis it overlaps least, the one it can leave soonest.
     const bool inside_x = std::abs(offset.x) < limit.x, inside_y = std::abs(offset.y) < limit.y;
@@ -738,19 +744,32 @@ BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit) {
     // Slab test of the move against the region: the share of the move before it enters, and
     // the axis on which it enters last. Cutting only that axis lets the box slide along the
     // other, which a cut of the whole move would stop.
+    //
+    // The box enters an axis's slab at its near edge, `half`, and leaves it at the far edge,
+    // `out`. They differ only on an axis the box starts flush on, a hair inside touching, where
+    // box_region() put the edge where the box is. With FlushExit::moving_away the box leaves that
+    // axis at once when it moves away, however little; with FlushExit::at_touch only at touching,
+    // so the boxes count as overlapping there until then, and the other axis is cut where it
+    // enters. Only that axis has `half` below touching, as the gap is nonnegative.
+    const bool at_touch = flush_exit == FlushExit::at_touch;
     float enter = 0, leave = 1;
     int entering = -1;
+    std::array<bool, 2> flush{}, at_once{};
     for (int axis = 0; axis < 2; ++axis) {
         const float start = component(offset, axis), step = component(move, axis);
         const float half = component(limit, axis);
+        const auto index = static_cast<std::size_t>(axis);
+        flush[index] = half < component(extent, axis);
+        const float out = at_touch && flush[index] ? component(extent, axis) : half;
         if (step == 0) {
-            if (std::abs(start) >= half)
+            if (std::abs(start) >= out)
                 return {};
             continue;
         }
-        float first = (-half - start) / step, last = (half - start) / step;
-        if (first > last)
-            std::swap(first, last);
+        // The same quotients as a symmetric slab's, ordered by the direction of the step.
+        const float first = ((step > 0 ? -half : half) - start) / step;
+        const float last = ((step > 0 ? out : -out) - start) / step;
+        at_once[index] = first == 0;
         if (first >= enter) {
             enter = first;
             entering = axis;
@@ -759,14 +778,23 @@ BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit) {
     }
     if (enter >= leave || entering < 0)
         return {};
+    // Both axes entered at once, as a box at the edge of its region on both approaches on both: a
+    // tie, which cuts y. A box flush on y then keeps x and ends overlapping on both. With
+    // FlushExit::at_touch the axis it is not flush on is cut, and both when it is flush on both.
+    if (at_touch && at_once[0] && at_once[1] && (flush[0] || flush[1])) {
+        if (flush[0] && flush[1])
+            return {BoxEntry::Kind::flush_corner, 0, 0};
+        entering = flush[0] ? 1 : 0;
+    }
     return {BoxEntry::Kind::entering, entering, enter};
 }
 } // namespace
 
-Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush) {
+Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush, FlushExit flush_exit) {
     check_box_move_input(std::array{offset.x, offset.y, move.x, move.y, extent.x, extent.y, gap, flush},
-                         extent, gap, flush, "A clear box move");
-    const BoxEntry entry = box_entry(offset, move, extent, box_region(offset, extent, gap, flush));
+                         extent, gap, flush, flush_exit, "A clear box move");
+    const BoxEntry entry =
+        box_entry(offset, move, extent, box_region(offset, extent, gap, flush), flush_exit);
     switch (entry.kind) {
     case BoxEntry::Kind::clear:
         break;
@@ -779,18 +807,24 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
     case BoxEntry::Kind::entering:
         component(move, entry.axis) *= entry.fraction;
         break;
+    case BoxEntry::Kind::flush_corner:
+        move = {0, 0};
+        break;
     }
     return move;
 }
 
-Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap) {
-    return clear_box_move(center - obstacle, move, extent, gap, centers_flush(center, obstacle, extent));
+Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap, FlushExit flush_exit) {
+    return clear_box_move(center - obstacle, move, extent, gap, centers_flush(center, obstacle, extent),
+                          flush_exit);
 }
 
 namespace {
 /// Whether a relative move of `step` on one axis, from `start`, stays out of the slab of half
 /// width `half` over the whole move, as box_entry() decides it for that axis: it never enters, or
 /// enters at a share of 1 or more. Then box_entry() finds the move clear, whatever the other axis.
+/// An axis the pair starts flush on is entered at once or never, so it is cut only to a share of 0
+/// and never reaches this test: under either FlushExit the far edge of a cut axis is `half`.
 bool stays_out(float start, float step, float half) {
     if (step == 0)
         return std::abs(start) >= half;
@@ -799,16 +833,20 @@ bool stays_out(float start, float step, float half) {
 } // namespace
 
 BoxPairMoves box_pair_time_of_impact(Vec2 offset, Vec2 move_a, Vec2 move_b, Vec2 extent, float gap,
-                                     float flush) {
+                                     float flush, FlushExit flush_exit) {
     check_box_move_input(std::array{offset.x, offset.y, move_a.x, move_a.y, move_b.x, move_b.y, extent.x,
                                     extent.y, gap, flush},
-                         extent, gap, flush, "A box pair's time of impact");
+                         extent, gap, flush, flush_exit, "A box pair's time of impact");
     const Vec2 relative = move_a - move_b, limit = box_region(offset, extent, gap, flush);
-    const BoxEntry entry = box_entry(offset, relative, extent, limit);
+    const BoxEntry entry = box_entry(offset, relative, extent, limit, flush_exit);
     BoxPairMoves result{move_a, move_b};
     const int axis = entry.axis;
     switch (entry.kind) {
     case BoxEntry::Kind::clear:
+        break;
+    case BoxEntry::Kind::flush_corner:
+        // Flush on both axes and approaching on both: the time of impact is now on both.
+        result = {{0, 0}, {0, 0}};
         break;
     case BoxEntry::Kind::inside:
         // Both stop approaching on the axis they overlap least: the time of impact is now.
@@ -845,9 +883,9 @@ BoxPairMoves box_pair_time_of_impact(Vec2 offset, Vec2 move_a, Vec2 move_b, Vec2
 }
 
 BoxPairMoves box_pair_time_of_impact(Vec2 center_a, Vec2 center_b, Vec2 move_a, Vec2 move_b, Vec2 extent,
-                                     float gap) {
+                                     float gap, FlushExit flush_exit) {
     return box_pair_time_of_impact(center_a - center_b, move_a, move_b, extent, gap,
-                                   centers_flush(center_a, center_b, extent));
+                                   centers_flush(center_a, center_b, extent), flush_exit);
 }
 
 std::optional<SweepContact> sweep_translation(const Body &body, Vec2 end, const Body &obstacle) {
