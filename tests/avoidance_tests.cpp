@@ -535,3 +535,59 @@ TEST_CASE("first_contact rejects what avoidance rejects") {
     settings.clearance = -0.1f;
     CHECK_THROWS_AS(first_contact(agent, {}, settings), std::invalid_argument);
 }
+
+// A circle heads straight at a resting noncooperative circle, its velocity parallel to their
+// offset within an ulp. Which tangent of the velocity obstacle it takes is the side of the offset
+// on which its velocity lies: with Predicates::exact the side orient2d() gives, so the new
+// velocity passes on that side, on every candidate; float rounding picks the other side on some.
+TEST_CASE("exact predicates pick the tangent of a pair on the side exact arithmetic gives") {
+    AvoidanceSettings settings;
+    settings.max_speed = 10;
+    settings.max_acceleration = 1000;
+    settings.passing_bias = 0;
+    int float_other_side = 0, decided = 0;
+    for (int sample = 0; sample < 2000; ++sample) {
+        const float angle = 0.001f + float(sample) * 0.0031f;
+        const Vec2 offset = unit_vector(angle) * 3;
+        Vec2 velocity = offset * (4.f / 3);
+        for (int i = 0; i < sample % 5 - 2; ++i)
+            velocity.x = std::nextafter(velocity.x, 10.f);
+        for (int i = 0; i > sample % 5 - 2; --i)
+            velocity.x = std::nextafter(velocity.x, -10.f);
+        for (int i = 0; i < sample / 5 % 5 - 2; ++i)
+            velocity.y = std::nextafter(velocity.y, 10.f);
+        for (int i = 0; i > sample / 5 % 5 - 2; --i)
+            velocity.y = std::nextafter(velocity.y, -10.f);
+        const int side = orient2d({}, offset, velocity);
+        if (side == 0)
+            continue;
+        ++decided;
+        const AvoidanceAgent agent{0, {}, velocity, 0.5f};
+        const AvoidanceAgent obstacle{1, offset, {}, 0.5f, false};
+        CAPTURE(sample);
+        settings.predicates = Predicates::exact;
+        const auto exact = avoid_collisions(agent, velocity, {&obstacle, 1}, 0.1f, settings);
+        REQUIRE(exact.feasible);
+        REQUIRE(orient2d({}, offset, exact.velocity) == side);
+        settings.predicates = Predicates::filtered;
+        const auto rounded = avoid_collisions(agent, velocity, {&obstacle, 1}, 0.1f, settings);
+        float_other_side += orient2d({}, offset, rounded.velocity) != side;
+    }
+    CHECK(decided > 1000);
+    CHECK(float_other_side > 0);
+    settings.predicates = Predicates(7);
+    CHECK_THROWS_AS(avoid_collisions(moving_agent(), {}, crossing_neighbors(), 0.1f, settings),
+                    std::invalid_argument);
+}
+
+// Exact predicates change only signs that rounding decides: on an ordinary crossing, away from
+// any tie, they give the default's result bit for bit.
+TEST_CASE("exact predicates leave an avoidance decision away from ties unchanged") {
+    AvoidanceSettings settings;
+    const auto rounded = avoid_collisions(moving_agent(), {2, 0}, crossing_neighbors(), 0.1f, settings);
+    settings.predicates = Predicates::exact;
+    const auto exact = avoid_collisions(moving_agent(), {2, 0}, crossing_neighbors(), 0.1f, settings);
+    CHECK(exact.velocity == rounded.velocity);
+    CHECK(exact.acceleration == rounded.acceleration);
+    CHECK(exact.violation == rounded.violation);
+}

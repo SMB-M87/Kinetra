@@ -23,7 +23,14 @@ class Navigation {
     /// too many cells, and a start inside the envelope departs two grid steps. A scene in
     /// other units, with the resolution and radius scaled alike, therefore plans the same
     /// route in those units, in millimeters as in meters.
-    explicit Navigation(float resolution = 1, float radius = 0.85f);
+    ///
+    /// `signs` decides the signs of the planner's geometry: whether a sweep crosses an edge
+    /// of a box, and the convexity of a polygon in rebuild() (validate(const Body &,
+    /// Predicates)). Predicates::filtered, the default, solves the crossing in float and counts
+    /// a sweep and an edge whose cross product is within a millionth of a squared grid step as
+    /// parallel, leaving them to the clearance test; Predicates::exact decides the crossing by
+    /// orient2d(), so there is no parallel case. Throws std::invalid_argument for an unknown value.
+    explicit Navigation(float resolution = 1, float radius = 0.85f, Predicates signs = Predicates::filtered);
     /// Copies `obstacles`, then caches grid occupancy, swept neighbor links and connected
     /// regions for the area `bounds`. Throws std::invalid_argument for invalid bounds, more
     /// than 262,144 grid points, an invalid body, or a body that spans more than 100,000
@@ -52,6 +59,7 @@ class Navigation {
     bool clear_body(const kinetra::Body &body, kinetra::Vec2 a, kinetra::Vec2 b) const;
 
     float spacing, clearance;
+    Predicates predicates;
     kinetra::Aabb area{};
     int width{}, height{};
     // Opposite directions have complementary indices (7 - direction).

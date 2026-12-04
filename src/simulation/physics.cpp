@@ -351,6 +351,12 @@ void ValidBody::reject_motion() {
 }
 
 void validate(const Body &b) {
+    validate(b, Predicates::filtered);
+}
+
+void validate(const Body &b, Predicates predicates) {
+    if (predicates != Predicates::filtered && predicates != Predicates::exact)
+        throw std::invalid_argument("Body validation requires a known Predicates value");
     // Steering, contacts and stall detection validate every body they read, several times a
     // step. So the fields are tested together, without a branch per field: first that every
     // value is finite, then each bound as a comparison of a value with its lower limit, where
@@ -380,9 +386,14 @@ void validate(const Body &b) {
             const auto a = b.vertices[i], c = b.vertices[(i + 1) % b.vertices.size()];
             if (!finite(a) || length(c - a) < 0.0001f)
                 throw std::invalid_argument("Polygon vertices must be finite and edges nondegenerate");
-            for (std::size_t j = 0; j < b.vertices.size(); ++j)
-                if (j != i && j != (i + 1) % b.vertices.size() && cross(c - a, b.vertices[j] - a) <= 0)
+            for (std::size_t j = 0; j < b.vertices.size(); ++j) {
+                if (j == i || j == (i + 1) % b.vertices.size())
+                    continue;
+                const bool concave = predicates == Predicates::exact ? orient2d(a, c, b.vertices[j]) <= 0
+                                                                     : cross(c - a, b.vertices[j] - a) <= 0;
+                if (concave)
                     throw std::invalid_argument("Polygon must be strictly convex and counterclockwise");
+            }
             const float weight = cross(a, c);
             area += weight;
             centroid += (a + c) * weight;
