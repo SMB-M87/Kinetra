@@ -1406,73 +1406,103 @@ TEST_CASE("steering avoids by an escape velocity by default and validates its av
     Body ahead = box({4, 0}, {0.5f, 0.5f});
     ahead.motion = Motion::fixed;
     const std::array<Body, 1> obstacles{ahead};
-    Steering escape, edge;
-    edge.avoidance = SteerAvoidance::edge;
-    CHECK(steer(agent, {10, 0}, obstacles, escape) != steer(agent, {10, 0}, obstacles, edge));
-    // Both overloads and steer_forces() agree bit for bit under the edge avoidance too.
+    Steering escape, bounded;
+    bounded.avoidance = SteerAvoidance::bounded_escape;
+    bounded.step = 0.25f;
+    CHECK(steer(agent, {10, 0}, obstacles, escape) != steer(agent, {10, 0}, obstacles, bounded));
+    // Both overloads and steer_forces() agree bit for bit under the bounded escape too.
     const std::array<ValidBody, 1> valid{ValidBody(ahead)};
-    const Vec2 edged = steer(agent, {10, 0}, obstacles, edge);
-    CHECK(edged == steer(ValidBody(agent), {10, 0}, valid, edge));
-    CHECK(edged == steer_forces(agent, {10, 0}, obstacles, edge).acceleration);
+    const Vec2 cut = steer(agent, {10, 0}, obstacles, bounded);
+    CHECK(cut == steer(ValidBody(agent), {10, 0}, valid, bounded));
+    CHECK(cut == steer_forces(agent, {10, 0}, obstacles, bounded).acceleration);
+    // It needs the update it cuts.
+    Steering stepless = bounded;
+    stepless.step = 0;
+    CHECK_THROWS_AS(steer(agent, {10, 0}, obstacles, stepless), std::invalid_argument);
     Steering unknown;
     unknown.avoidance = static_cast<SteerAvoidance>(7);
     CHECK_THROWS_AS(steer(agent, {10, 0}, obstacles, unknown), std::invalid_argument);
 }
 
-// The agent heads along x toward a fixed box whose widened bounds (half extents 0.5 plus the
-// agent's radius 0.5 and the clearance 0.3) end just below or just above the ray it looks along.
-TEST_CASE("edge avoidance is continuous across the edge of its ray test, where the escape jumps") {
+namespace {
+/// The velocity `agent` has after one update of `settings.step` with `acceleration`.
+Vec2 after_update(const Body &agent, Vec2 acceleration, const Steering &settings) {
+    return integrate_velocity(agent.velocity, acceleration, settings.step, settings.max_speed);
+}
+} // namespace
+
+// The agent heads along x at a fixed box ahead; one update of the escape would carry its velocity
+// far past the edge of its look ahead.
+TEST_CASE("a bounded escape cuts the escape where the update just clears the look ahead") {
     Body agent = circle({0, 0});
-    agent.velocity = {5, 0};
-    const auto across = [&](float box_y, const Steering &settings) {
-        Body obstacle = box({4, box_y}, {0.5f, 0.5f});
-        obstacle.motion = Motion::fixed;
-        const std::array<Body, 1> obstacles{obstacle};
-        return steer_forces(agent, {10, 0}, obstacles, settings);
-    };
-    Steering escape, edge;
-    edge.avoidance = SteerAvoidance::edge;
-    const float meets = 1.3f - 0.0001f, misses = 1.3f + 0.0001f;
-    REQUIRE(across(meets, edge).encounter);
-    REQUIRE_FALSE(across(misses, edge).encounter);
-    REQUIRE(across(meets, escape).encounter);
-    REQUIRE_FALSE(across(misses, escape).encounter);
-    CHECK(distance(across(meets, edge).acceleration, across(misses, edge).acceleration) < 0.01f);
-    CHECK(distance(across(meets, escape).acceleration, across(misses, escape).acceleration) > 5);
+    agent.velocity = {3, 0.25f};
+    Body obstacle = box({4, 0}, {0.5f, 0.5f});
+    obstacle.motion = Motion::fixed;
+    const std::array<Body, 1> obstacles{obstacle};
+    Steering escape, bounded;
+    escape.step = bounded.step = 0.25f;
+    bounded.avoidance = SteerAvoidance::bounded_escape;
+    const auto whole = steer_forces(agent, {10, 0}, obstacles, escape);
+    const auto cut = steer_forces(agent, {10, 0}, obstacles, bounded);
+    REQUIRE(cut.encounter);
+    // A share of the escape, along it.
+    const float share = length(cut.avoidance) / length(whole.avoidance);
+    CHECK(share > 0.05f);
+    CHECK(share < 0.95f);
+    CHECK(std::abs(cross(cut.avoidance, whole.avoidance)) <=
+          0.00001f * dot(whole.avoidance, whole.avoidance));
+    CHECK(cut.acceleration == cut.avoidance);
+    // After the update the look ahead misses the box, which it meets a hair short of that.
+    Body next = agent;
+    next.velocity = after_update(agent, cut.acceleration, bounded);
+    CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
+    next.velocity = after_update(agent, cut.acceleration * 0.999f, bounded);
+    CHECK(steer_forces(next, {10, 0}, obstacles, escape).encounter);
+    // The whole escape carries the velocity past the edge: the look ahead misses by far.
+    next.velocity = after_update(agent, whole.acceleration * 0.5f, bounded);
+    CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
 }
 
-TEST_CASE("edge avoidance turns toward the nearer leg, and head-on toward the escape's side") {
+// The agent moves up past a fixed box to its right and seeks a target beyond it: seek alone would
+// turn its velocity into the box's look ahead in one update.
+TEST_CASE("a bounded escape cuts seek where the update would turn into an obstacle's look ahead") {
     Body agent = circle({0, 0});
-    agent.velocity = {5, 0};
-    Steering escape, edge;
-    edge.avoidance = SteerAvoidance::edge;
-    const auto turn = [&](Vec2 position, const Steering &settings) {
-        Body obstacle = box(position, {0.5f, 0.5f});
-        obstacle.motion = Motion::fixed;
-        const std::array<Body, 1> obstacles{obstacle};
-        const auto forces = steer_forces(agent, {10, 0}, obstacles, settings);
-        REQUIRE(forces.encounter);
-        return forces.acceleration.y;
-    };
-    // Grazing from above or below: away from the box, on the side the ray already nearly clears.
-    CHECK(turn({4, 0.5f}, edge) < 0);
-    CHECK(turn({4, -0.5f}, edge) > 0);
-    // Straight ahead both legs are as near: the tie goes to the escape's passing side.
-    CHECK(turn({4, 0}, edge) * turn({4, 0}, escape) > 0);
+    agent.velocity = {0, 2};
+    Body obstacle = box({3, 0.5f}, {0.5f, 0.5f});
+    obstacle.motion = Motion::fixed;
+    const std::array<Body, 1> obstacles{obstacle};
+    Steering escape, bounded;
+    escape.step = bounded.step = 0.25f;
+    bounded.avoidance = SteerAvoidance::bounded_escape;
+    const auto whole = steer_forces(agent, {10, 0.5f}, obstacles, escape);
+    const auto cut = steer_forces(agent, {10, 0.5f}, obstacles, bounded);
+    REQUIRE_FALSE(whole.encounter);
+    REQUIRE_FALSE(cut.encounter);
+    CHECK(whole.acceleration == whole.seek);
+    const float share = length(cut.acceleration) / length(whole.acceleration);
+    CHECK(share > 0.05f);
+    CHECK(share < 0.95f);
+    Body next = agent;
+    next.velocity = after_update(agent, whole.acceleration, bounded);
+    CHECK(steer_forces(next, {10, 0.5f}, obstacles, escape).encounter);
+    next.velocity = after_update(agent, cut.acceleration, bounded);
+    CHECK_FALSE(steer_forces(next, {10, 0.5f}, obstacles, escape).encounter);
+    // Without an obstacle in reach seek is whole.
+    CHECK(steer(agent, {10, 0.5f}, {}, bounded) == whole.seek);
 }
 
-TEST_CASE("edge avoidance lets two movers head-on pass on their own sides, mirrored") {
-    // Each reads the other as a moving neighbor and takes half of the correction; the scene is
-    // a point reflection, so the accelerations are too, and each turns to its own left.
+TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mirrored") {
+    // The scene is a point reflection, so the accelerations are too.
     Body left = circle({-2, 0}), right = circle({2, 0});
     left.velocity = {3, 0};
     right.velocity = {-3, 0};
     Steering settings;
-    settings.avoidance = SteerAvoidance::edge;
+    settings.avoidance = SteerAvoidance::bounded_escape;
+    settings.step = 0.25f;
     const Vec2 a = steer(left, {10, 0}, std::array<Body, 1>{right}, settings);
     const Vec2 b = steer(right, {-10, 0}, std::array<Body, 1>{left}, settings);
     CHECK(a == -b);
-    CHECK(a.y > 0);
+    CHECK(a.y != 0);
 }
 
 TEST_CASE("steer_forces rejects what steer rejects") {
