@@ -242,6 +242,11 @@ int main() {
     const auto pair = kinetra::box_pair_time_of_impact({-5, 0}, {4, 0}, {-4, 0}, {2, 1}, 0.125f, 0.015625f);
     if (pair != kinetra::BoxPairMoves{{1.4375f, 0}, {-1.4375f, 0}})
         return 60;
+    // A box flush on y that moves away on it by less than its depth stops on x at touch.
+    const kinetra::Vec2 flush_stop = kinetra::clear_box_move(
+        {-2.0625f, 0.9921875f}, {1, 0.001953125f}, {2, 1}, 0.125f, 0.015625f, kinetra::FlushExit::at_touch);
+    if (flush_stop != kinetra::Vec2{0, 0.001953125f})
+        return 63;
     // A chunk cache makes the two chunks a view touches resident, and a wall and a pillar
     // placed in a chunk collide where they overlap.
     kinetra::ChunkCache<std::vector<kinetra::Body>> chunks(32, 1024, 16);
