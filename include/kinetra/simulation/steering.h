@@ -29,7 +29,8 @@ enum class SteerAvoidance {
     /// agent moves along, else on the side of the target, else the other side where that one is
     /// closed; the agent stands only where neighbors close every way out. An obstacle that the
     /// look ahead along the desired velocity meets while the agent's own does not blocks the goal:
-    /// the agent goes around it along the face it lies in front of, at `max_speed`. An obstacle
+    /// the agent goes around it along the face it lies in front of, at `max_speed`. A standing one
+    /// that look ahead meets no sooner than the agent reaches its target blocks nothing. An obstacle
     /// whose widened bounds hold the target is not passed where the target is where the trip ends
     /// (Steering::final_target, the default); a waypoint there is moved to just past their edge
     /// first. Where it is not passed, from outside them the agent stands at

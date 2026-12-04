@@ -1138,6 +1138,15 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
             // it heads for. Exactly the obstacles that hold the waypoint, whatever their order.
             if (waypoint && hit * length(along) >= distance && holds(obstacle, extent, waypoint_given))
                 continue;
+            // Nor does a standing obstacle that a look ahead along the desired velocity meets no
+            // sooner than the agent reaches its target: the agent stops there or passes on along
+            // the caller's route, which may turn before the obstacle. Taken as blocking, it closed
+            // every side of i4sim's mover 77, its waypoint 15 mm ahead and a parked mover 62 mm
+            // ahead, and the mover backed off into the goal of the mover waiting behind it, for
+            // 500 s (Kinetra-Lab#244 step 11, 8640x4800, seed 25).
+            if (bounded && along == desired && hit * length(along) >= distance &&
+                length(velocity_of(obstacle)) <= s.travel_speed)
+                continue;
             if (hit < nearest) {
                 nearest = hit;
                 if (Explain || bounded)
