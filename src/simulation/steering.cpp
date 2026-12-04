@@ -151,6 +151,35 @@ Vec2 edge_velocity(const Body &agent, const Body &obstacle, Vec2 desired, Vec2 t
     return limited(fixed ? on_edge : (on_edge + agent.velocity) * 0.5f, max_speed);
 }
 
+/// The bounds of `obstacle` widened for `agent` of bounding radius `agent_radius`, half extents
+/// in the obstacle's frame: grown by that radius and the clearance, or, for two unturned boxes
+/// with `rectangular_clearance`, both half extents and the clearance summed.
+Vec2 widened_extent(const Body &agent, float agent_radius, const Body &obstacle, const Steering &s) {
+    const float radius = agent_radius + s.clearance;
+    Vec2 extent = obstacle.shape == Shape::circle ? Vec2{obstacle.radius + radius, obstacle.radius + radius}
+                                                  : local_extents(obstacle) + Vec2{radius, radius};
+    if (s.rectangular_clearance && agent.shape == Shape::box && obstacle.shape == Shape::box &&
+        agent.angle == 0 && obstacle.angle == 0)
+        extent = agent.half_extents + obstacle.half_extents + Vec2{s.clearance, s.clearance};
+    return extent;
+}
+
+/// The look ahead of steer() from `agent` along `looking`, the velocity of the agent it tests,
+/// against `obstacle` and its widened bounds `extent`: whether the ray meets them within
+/// `lookahead`, with the hit time and the local normal of ray_box(). `relative` sizes the
+/// parallel guard from the speeds, as ToleranceMode::relative does.
+bool looks_into(const Body &agent, const Body &obstacle, Vec2 looking, Vec2 extent, const Steering &s,
+                bool relative, float &hit, Vec2 &normal) {
+    const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
+    const Vec2 relative_velocity = looking - obstacle_velocity;
+    const float parallel =
+        relative ? rounding_guard(parallel_epsilons, std::max(length(looking), length(obstacle_velocity)))
+                 : s.parallel_speed;
+    return ray_box(rotated(agent.position - obstacle.position, -obstacle.angle),
+                   rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, parallel, relative, hit,
+                   normal);
+}
+
 const Body &body_of(const Body &body) {
     return body;
 }
@@ -226,25 +255,10 @@ SteerForces steer_validated(const Body &a, Vec2 target, std::span<const Obstacle
     Vec2 local_normal{}, nearest_extent{};
     for (std::size_t index = 0; index < obstacles.size(); ++index) {
         const Body &obstacle = body_of(obstacles[index]);
-        const float radius = agent_radius + s.clearance;
-        Vec2 extent = obstacle.shape == Shape::circle
-                          ? Vec2{obstacle.radius + radius, obstacle.radius + radius}
-                          : local_extents(obstacle) + Vec2{radius, radius};
-        if (s.rectangular_clearance && a.shape == Shape::box && obstacle.shape == Shape::box &&
-            a.angle == 0 && obstacle.angle == 0)
-            extent = a.half_extents + obstacle.half_extents + Vec2{s.clearance, s.clearance};
+        const Vec2 extent = widened_extent(a, agent_radius, obstacle, s);
         float hit;
         Vec2 normal;
-        const Vec2 obstacle_velocity = obstacle.motion == Motion::fixed ? Vec2{} : obstacle.velocity;
-        const Vec2 looking = probe(obstacle);
-        const Vec2 relative_velocity = looking - obstacle_velocity;
-        const float parallel =
-            relative ? rounding_guard(parallel_epsilons, std::max(length(looking), length(obstacle_velocity)))
-                     : s.parallel_speed;
-        if (ray_box(rotated(a.position - obstacle.position, -obstacle.angle),
-                    rotated(relative_velocity, -obstacle.angle), extent, s.lookahead, parallel, relative, hit,
-                    normal) &&
-            hit < nearest) {
+        if (looks_into(a, obstacle, probe(obstacle), extent, s, relative, hit, normal) && hit < nearest) {
             nearest = hit;
             if (Explain || edge)
                 nearest_index = index;
