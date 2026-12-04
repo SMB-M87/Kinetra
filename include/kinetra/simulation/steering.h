@@ -31,7 +31,14 @@ enum class SteerAvoidance {
     /// look ahead along the desired velocity meets while the agent's own does not blocks the goal:
     /// the agent goes around it along the face it lies in front of, at `max_speed`. An obstacle
     /// whose widened bounds hold the target is not passed: from outside them the agent stands at
-    /// their edge, its velocity relaxing to zero within `max_acceleration`. Against
+    /// their edge, its velocity relaxing to zero within `max_acceleration`, unless steer() is given
+    /// the goal of that obstacle, a neighbor that may move, and the agent lies in its lane: within
+    /// the widened bounds swept from it toward its goal, ahead of it and short of that goal, which
+    /// lies outside the agent's widened bounds, with no wall across the way to the agent. The agent
+    /// then steps across that lane at `max_speed`, to the nearer side, or the other where a wall or
+    /// another neighbor closes that one, and stands once out of it, also while it moves faster than
+    /// `travel_speed`; where both sides are closed, it stands. On the middle of the lane, the agent
+    /// that gives way by position takes the side of the lexicographically smaller direction. Against
     /// an obstacle that is not Motion::fixed, every test uses the agent's velocity plus twice the
     /// update's change, so that two agents that steer each take half of a correction; within its
     /// widened bounds, only where both close in on each other, and else the agent takes the whole
@@ -130,14 +137,21 @@ struct Steering {
 /// Leave `agent` itself out of `obstacles`: it would be avoided like any other body.
 /// `walls` are segments of any direction that SteerAvoidance::bounded_escape reads only to tell
 /// which way past an obstacle is closed; SteerAvoidance::escape ignores them, and no wall is ever
-/// avoided, kept clear of or pushed away from. Throws std::invalid_argument for an invalid body,
-/// a nonfinite target or wall end, or settings outside the ranges documented on Steering.
+/// avoided, kept clear of or pushed away from. `goals` is empty, where no obstacle's goal is known,
+/// or holds one per obstacle, in their order: where that obstacle heads, its own target as its
+/// steer() takes it, or its position for one that heads nowhere. SteerAvoidance::bounded_escape
+/// reads them only to step out of the way of a neighbor whose widened bounds hold the agent's goal
+/// and whose way to its own goal runs through the agent; SteerAvoidance::escape ignores them, and
+/// without them the agent waits at the edge of those bounds as before. Throws
+/// std::invalid_argument for an invalid body, a nonfinite target, wall end or goal, `goals` neither
+/// empty nor as long as `obstacles`, or settings outside the ranges documented on Steering.
 Vec2 steer(const Body &agent, Vec2 target, std::span<const Body> obstacles, const Steering &settings = {},
-           std::span<const Segment> walls = {});
+           std::span<const Segment> walls = {}, std::span<const Vec2> goals = {});
 /// steer() for bodies validated already: the same result, and the same exceptions for the
-/// target, walls and settings, without validating `agent` or `obstacles` again.
+/// target, walls, goals and settings, without validating `agent` or `obstacles` again.
 Vec2 steer(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obstacles,
-           const Steering &settings = {}, std::span<const Segment> walls = {});
+           const Steering &settings = {}, std::span<const Segment> walls = {},
+           std::span<const Vec2> goals = {});
 
 /// The parts of steer(), for diagnostics and debug drawing, in the order steer() applies them.
 struct SteerForces {
@@ -145,8 +159,9 @@ struct SteerForces {
     /// away from neighbors within `separation_radius`, before the cap; zero without one.
     /// `avoidance`: when an obstacle lies ahead within `lookahead`, the acceleration toward the
     /// escape velocity that replaces seek and separation, with SteerAvoidance::bounded_escape
-    /// cut at the edge of the look ahead, around an obstacle that blocks the goal, or, where every
-    /// side is closed, the back off or the goal of the one that does not give way; zero
+    /// cut at the edge of the look ahead, around an obstacle that blocks the goal, out of the way of
+    /// a neighbor that holds the goal and heads through the agent, or, where every side is closed,
+    /// the back off or the goal of the one that does not give way; zero
     /// otherwise. `acceleration`: what steer() returns; with SteerAvoidance::bounded_escape and
     /// no obstacle ahead, seek and separation cut so that the update keeps the velocity clear of
     /// every obstacle's look ahead.
@@ -165,10 +180,12 @@ struct SteerForces {
 /// steer() with its parts: `acceleration` equals steer() bit for bit, with the same
 /// exceptions. A caller that draws or inspects the parts calls this instead of steer().
 SteerForces steer_forces(const Body &agent, Vec2 target, std::span<const Body> obstacles,
-                         const Steering &settings = {}, std::span<const Segment> walls = {});
+                         const Steering &settings = {}, std::span<const Segment> walls = {},
+                         std::span<const Vec2> goals = {});
 /// steer_forces() for bodies validated already, without validating them again.
 SteerForces steer_forces(const ValidBody &agent, Vec2 target, std::span<const ValidBody> obstacles,
-                         const Steering &settings = {}, std::span<const Segment> walls = {});
+                         const Steering &settings = {}, std::span<const Segment> walls = {},
+                         std::span<const Vec2> goals = {});
 
 /// Which velocity reciprocal_steer() asks avoid_collisions() to keep closest to: the agent's
 /// velocity plus steer()'s seek acceleration over a time this names.

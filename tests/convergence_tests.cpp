@@ -10,8 +10,9 @@
 // neighbors instead of standing, no dance of two movers that both steer, seek and no step toward
 // a neighbor that drives away within the clearance, walls that close the sides past a parked
 // neighbor and in a corridor too narrow for two, where one mover gives way, a crossing where the
-// one that can back off the way it came gives way, and the same path and the same time to pass at
-// 200 and 1600 steps per second.
+// one that can back off the way it came gives way, a step out of the way of a neighbor that holds
+// the goal and heads through the agent, and the same path and the same time to pass at 200 and 1600
+// steps per second.
 #include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/steering.h>
@@ -1385,6 +1386,10 @@ Crossroads crossroads(float rate, bool a_first) {
             move(a, to_a, b);
         }
         result.a_south = std::max(result.a_south, a.position.y);
+        if (box_gap(a, b) < result.closest && box_gap(a, b) < 2)
+            MESSAGE("dip ", i, " ", box_gap(a, b), " a ", a.position.x, ",", a.position.y, " v ",
+                    a.velocity.x, ",", a.velocity.y, " b ", b.position.x, ",", b.position.y, " v ",
+                    b.velocity.x, ",", b.velocity.y);
         result.closest = std::min(result.closest, box_gap(a, b));
         const float time = float(i + 1) / rate;
         if (result.a_arrived < 0 && distance(a.position, a_target) < 1)
@@ -1528,4 +1533,153 @@ TEST_CASE(
         b.position += b.velocity;
     }
     CHECK(length(a.velocity) < 1e-6f);
+}
+
+namespace {
+/// steer() as Kinetra-Lab's i4sim calls it at `rate` steps per second: lab_steering()'s exact
+/// relaxation and relative rounding guards with mover_steering()'s rates, i4sim's slowing radius for
+/// a mover of 155 mm on its last waypoint.
+Steering lab_steering_at(float rate) {
+    Steering s = mover_steering(rate, SteerAvoidance::bounded_escape);
+    s.relaxation = Relaxation::exact;
+    s.tolerances = ToleranceMode::relative;
+    s.slow_radius = length(Vec2{155, 155}) * 0.45f;
+    return s;
+}
+
+/// A crossing for i4sim's movers of 155 mm, which steer() sees and which stop moves: a north and a
+/// south arm 310 mm wide, x from 715 to 1025, too narrow for two side by side, and a west-east arm
+/// from y = 640 to 812 that holds one; the south arm is a dead end at y = 1000.
+constexpr std::array<Segment, 10> lane_walls{{{{715, 0}, {715, 640}},
+                                              {{1025, 0}, {1025, 640}},
+                                              {{0, 640}, {715, 640}},
+                                              {{1025, 640}, {1600, 640}},
+                                              {{0, 812}, {715, 812}},
+                                              {{1025, 812}, {1600, 812}},
+                                              {{715, 812}, {715, 1000}},
+                                              {{1025, 812}, {1025, 1000}},
+                                              {{715, 1000}, {1025, 1000}},
+                                              {{0, 0}, {1600, 0}}}};
+
+/// What i4sim's movers 8 and 9 did in the crossing of lane_walls over eight seconds at `rate` steps
+/// per second, both steering from the same state, with each other's goal given to steer() where
+/// `goals`: A from (856.02, 725.46) to (802.5, 877.5), within the widened bounds of B; B from
+/// (870.44, 882.5) north to (870, 473), through A. The walls stop each move into them, and i4sim's
+/// SAFETY STOP each move into the other mover; `a_first` moves A first.
+struct Waiting {
+    /// When each first came within 1 mm of its goal, in seconds; negative if it never did.
+    float a_arrived = -1, b_arrived = -1;
+    /// The smallest gap between them, in mm.
+    float closest = std::numeric_limits<float>::max();
+    Vec2 a_end, b_end;
+};
+
+Waiting goal_within_neighbor(float rate, bool goals, bool a_first) {
+    const Steering settings = lab_steering_at(rate);
+    Body a = mover_at({856.02f, 725.46f}), b = mover_at({870.44f, 882.5f});
+    a.half_extents = b.half_extents = {77.5f, 77.5f};
+    const Vec2 a_target{802.5f, 877.5f}, b_target{870, 473};
+    const auto move = [&](Body &body, Vec2 acceleration, const Body &other) {
+        body.velocity = integrate_velocity(body.velocity, acceleration, 1, settings.max_speed);
+        stop_at(body, lane_walls);
+        body.velocity = clear_box_move(body.position - other.position, body.velocity, {155, 155}, 0.05f,
+                                       0.001f, FlushExit::at_touch);
+        body.position += body.velocity;
+    };
+    const std::span<const Vec2> a_goals = goals ? std::span{&b_target, 1} : std::span<const Vec2>{},
+                                b_goals = goals ? std::span{&a_target, 1} : std::span<const Vec2>{};
+    Waiting result;
+    for (int i = 0; i < int(8 * rate); ++i) {
+        const Vec2 to_a = steer(a, a_target, std::span{&b, 1}, settings, lane_walls, a_goals),
+                   to_b = steer(b, b_target, std::span{&a, 1}, settings, lane_walls, b_goals);
+        if (a_first) {
+            move(a, to_a, b);
+            move(b, to_b, a);
+        } else {
+            move(b, to_b, a);
+            move(a, to_a, b);
+        }
+        result.closest = std::min(result.closest, box_gap(a, b));
+        const float time = float(i + 1) / rate;
+        if (result.a_arrived < 0 && distance(a.position, a_target) < 1)
+            result.a_arrived = time;
+        if (result.b_arrived < 0 && distance(b.position, b_target) < 1)
+            result.b_arrived = time;
+    }
+    result.a_end = a.position;
+    result.b_end = b.position;
+    return result;
+}
+} // namespace
+
+// i4sim's movers 8 and 9 (Kinetra-Lab#244 step 11, test-environment, seed 1, 200 steps per second,
+// t = 584.4 to 600 s): A's goal lies within the widened bounds of B, and B heads north through A.
+// A stood at the edge of those bounds, waiting for its goal, B stood in front of A, its sides and
+// its way back closed by the arm's walls, and both stood to the end of the run. Given B's goal, A
+// steps out of B's lane into the west-east arm, B passes north, and A then reaches its goal; without
+// it, both still stand. Both decide from the same state, so the order of the moves changes nothing.
+TEST_CASE("the bounded escape steps out of the way of a neighbor that holds the goal and heads through it") {
+    for (const float rate : {200.f, 400.f, 800.f, 1600.f}) {
+        CAPTURE(rate);
+        const Waiting blind = goal_within_neighbor(rate, false, true);
+        CHECK(blind.a_arrived < 0);
+        CHECK(blind.b_arrived < 0);
+        const Waiting seeing = goal_within_neighbor(rate, true, true);
+        CHECK(seeing.b_arrived > 0);
+        CHECK(seeing.a_arrived > seeing.b_arrived);
+        CHECK(seeing.a_arrived <= 4);
+        CHECK(distance(seeing.a_end, {802.5f, 877.5f}) < 1);
+        CHECK(distance(seeing.b_end, {870, 473}) < 1);
+        CHECK(seeing.closest >= 2 - 0.001f);
+        const Waiting swapped = goal_within_neighbor(rate, true, false);
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.a_end) ==
+              std::bit_cast<std::array<float, 2>>(seeing.a_end));
+        CHECK(std::bit_cast<std::array<float, 2>>(swapped.b_end) ==
+              std::bit_cast<std::array<float, 2>>(seeing.b_end));
+        CHECK(swapped.a_arrived == seeing.a_arrived);
+    }
+}
+
+// Where stepping aside frees no way, the goals change nothing, bit for bit, and the agent waits at
+// the edge as before: an arm that closes both sides, a neighbor whose own goal lies within the
+// agent's widened bounds or short of it, one with no goal of its own, a fixed one, and a wall across
+// the neighbor's way. With an arm open on one side, the agent takes that side, even the farther one.
+TEST_CASE("the bounded escape steps aside only where that frees the neighbor's way") {
+    const Steering settings = lab_steering_at(200);
+    Body a = mover_at({856.02f, 725.46f}), b = mover_at({870.44f, 882.5f});
+    a.half_extents = b.half_extents = {77.5f, 77.5f};
+    const Vec2 a_target{802.5f, 877.5f}, north{870, 473};
+    const auto acceleration = [&](const Body &other, std::span<const Segment> walls,
+                                  std::span<const Vec2> goals) {
+        return steer(a, a_target, std::span{&other, 1}, settings, walls, goals);
+    };
+    const auto same = [](Vec2 x, Vec2 y) {
+        return std::bit_cast<std::array<float, 2>>(x) == std::bit_cast<std::array<float, 2>>(y);
+    };
+    // Open: A steps west, the nearer side, out of B's way north.
+    const Vec2 stepped = acceleration(b, lane_walls, std::span{&north, 1});
+    CHECK(stepped.x < -settings.max_acceleration / 2);
+    CHECK(std::abs(stepped.y) <= settings.max_acceleration / 1000);
+    CHECK(length(acceleration(b, lane_walls, {})) == 0);
+    // A in a lane of its own, walls along both its sides: it stands.
+    constexpr std::array<Segment, 2> shut{{{{778, 0}, {778, 1000}}, {{935, 0}, {935, 1000}}}};
+    CHECK(same(acceleration(b, shut, std::span{&north, 1}), acceleration(b, shut, {})));
+    // Only the east open: A takes it.
+    constexpr std::array<Segment, 1> west{{{{778, 0}, {778, 1000}}}};
+    CHECK(acceleration(b, west, std::span{&north, 1}).x > settings.max_acceleration / 2);
+    // B's goal within A's widened bounds, or short of A: B passes A no way, or needs no way past it.
+    for (const Vec2 goal : {Vec2{870, 700}, Vec2{870, 800}, Vec2{870.44f, 882.5f}})
+        CHECK(same(acceleration(b, lane_walls, std::span{&goal, 1}), acceleration(b, lane_walls, {})));
+    // A wall across B's way north, between B and A.
+    constexpr std::array<Segment, 1> across{{{{700, 804}, {1100, 804}}}};
+    CHECK(same(acceleration(b, across, std::span{&north, 1}), acceleration(b, across, {})));
+    // A fixed B never moves out of the way it holds.
+    Body fixed = b;
+    fixed.motion = Motion::fixed;
+    CHECK(same(acceleration(fixed, lane_walls, std::span{&north, 1}), acceleration(fixed, lane_walls, {})));
+    // Goals neither empty nor one per obstacle, or not finite, are rejected.
+    const std::array<Vec2, 2> two{north, north};
+    CHECK_THROWS_AS(acceleration(b, lane_walls, two), std::invalid_argument);
+    const Vec2 nowhere{std::numeric_limits<float>::infinity(), 0};
+    CHECK_THROWS_AS(acceleration(b, lane_walls, std::span{&nowhere, 1}), std::invalid_argument);
 }
