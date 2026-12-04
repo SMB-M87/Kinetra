@@ -72,6 +72,7 @@ flowchart TD
         Progress["progress_windows.h"]
         Graph["graph.h"]
         Assign["assignment.h"]
+        Slot["slot_tracking.h"]
     end
     Diag["diagnostic_record.h"] --> Pipe
     Diag --> Physics
@@ -83,6 +84,7 @@ flowchart TD
     BoxRoute --> WGrid & Physics
     Raster --> WGrid & CGrid
     Roadmap --> WGrid
+    Field["distance_field.h"] --> WGrid
     Reserve --> Roadmap & Geometry & Broad
     Steer --> Physics
     Passing --> Physics
@@ -107,6 +109,7 @@ flowchart TD
 | [chunk_cache.h](../../include/kinetra/simulation/chunk_cache.h) | The resident chunks of a world generated around a view |
 | [navigation.h](../../include/kinetra/simulation/navigation.h) | A* and Theta* over swept circular clearance, string pulling, `route_target` |
 | [weighted_grid.h](../../include/kinetra/simulation/weighted_grid.h) | Congestion-weighted A* and Theta* with a rectangular footprint; merged free-space borders |
+| [distance_field.h](../../include/kinetra/simulation/distance_field.h) | Travel time to one goal from every cell of a `WeightedGrid` by fast marching, and its descent as a flow field |
 | [box_route.h](../../include/kinetra/simulation/box_route.h) | A box's grid route around other boxes; where a box fits in a cell |
 | [roadmap.h](../../include/kinetra/simulation/roadmap.h) | A graph of positions and straight moves; the roadmap of a footprint on a `WeightedGrid`, any-angle within a sight range |
 | [reservations.h](../../include/kinetra/simulation/reservations.h) | Reservations of trajectories in continuous space and time, their blocked departures, and SIPP on a roadmap |
@@ -114,6 +117,7 @@ flowchart TD
 | [route_follower.h](../../include/kinetra/simulation/route_follower.h) | One mover's trip along a route; planner and target policy are parameters |
 | [path_smoothing.h](../../include/kinetra/simulation/path_smoothing.h) | Shortcutting, the funnel over a corridor of cells, a centripetal Catmull-Rom spline, Chaikin corner cutting and fillets of a turn radius, checked span by span; `smoothed()` as a planner and the `pursuit` target policy |
 | [steering.h](../../include/kinetra/simulation/steering.h) | `steer`, `priority_steer`, `reciprocal_steer`, `tangent_steer` and their diagnostic variants |
+| [slot_tracking.h](../../include/kinetra/simulation/slot_tracking.h) | `track_slot`: the velocity that holds a moving formation slot, the slot's own plus a gain times the offset |
 | [avoidance.h](../../include/kinetra/simulation/avoidance.h) | ORCA-style velocity selection under limits, with hard constraints that keep agents apart by construction (`AvoidanceGuarantee::hard`, `guarantee_bounds`); `first_contact` |
 | [passing.h](../../include/kinetra/simulation/passing.h), [passing_coordinator.h](../../include/kinetra/simulation/passing_coordinator.h) | Head-on conflict timing and lanes; the lifecycle of passing plans |
 | [stall_detector.h](../../include/kinetra/simulation/stall_detector.h) | Episodes of sustained lack of progress and their evidence |
@@ -206,6 +210,12 @@ A `ReservationTable` holds what movers that do not turn have reserved: segments 
 ### Assignment
 
 `min_cost_assignment` pairs the rows of a cost matrix with its columns, such as free movers with open tasks, at the least total cost, by the Hungarian method in O(min² · max). Rows and columns may differ in number; a pair of cost `excluded_pair` is never assigned. *Why a cost pair inside:* the method orders costs as (excluded pairs, cost), so it keeps as many pairs as the allowed ones permit before it minimizes their cost, where a large finite stand-in would swallow real costs or be beaten by them. Among tied optima the lowest column wins at each step, so the same matrix gives the same assignment on every platform ([planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-planning-assignment#work-and-parking-as-assignments)).
+
+### Flow fields and slot tracking
+
+`DistanceField` marches from one goal over a `WeightedGrid`: the travel time from every cell center, solving the eikonal equation |∇T| = 1 + weight by first-order upwind differences over the four side neighbors, cells settled in order of time with ties by the lower id. Along a row or column of equal weights it is the route cost of `path()` exactly; elsewhere it follows the straight line where the eight-neighbor route zigzags. `direction(position)` is the descent −∇T, bilinear between the four nearest cell centers that the position's cell joins, and straight at the goal in the goal's cell. *Why the descent keeps out of cells it does not join:* a bilinear blend near a wall corner points into the corner cell, and on a ridge between two valleys the upwind differences of two cells point at each other; a component towards a cell the position's cell does not join goes, and a diagonal only towards a lower corner cell stays, so a step shorter than a cell never enters a cell the position's cell does not join, and on the tests' random grids every descent reaches the goal ([paths design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-paths-smoothing#flow-fields-for-crowds)).
+
+`track_slot` gives the velocity of an agent that holds a slot of a moving formation: the slot's velocity plus a gain times the offset, capped at the top speed. Which agent holds which slot is the caller's, by `min_cost_assignment` on squared distances. *Why the slot's velocity:* a leg to a point ahead of the slot lags behind a turning formation; with the slot's own velocity fed forward, the offset closes at the gain's rate and stays at the explicit step's error ([paths design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-paths-smoothing#fleets-slots)).
 
 ### Chunks around a view
 
@@ -327,7 +337,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Geometry and physics | `kinetra_behavior`, `kinetra_polygons`, `kinetra_sweeps`, `kinetra_translation_sweeps`, `kinetra_moving_contacts`, `kinetra_contact_response`, `kinetra_world_handles`, `kinetra_world_sleep` |
 | GJK, EPA and time of impact | `kinetra_geometry`: distance against brute force on polygons, EPA against SAT's depth and normal on 10^5 random overlapping pairs, a thin box turning fast against a wall at eight step sizes, no tunnelling with `RotationalSweep::on` (and tunnelling without it), `on` equal to `off` bit for bit without a turning box or polygon, exact signs against `orient2d`; the scaling suites hold all three and a world with the sweep |
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
-| Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_reservations`, `kinetra_route_follower`, `kinetra_path_smoothing`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
+| Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_reservations`, `kinetra_route_follower`, `kinetra_path_smoothing`, `kinetra_distance_field`, `kinetra_slot_tracking`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Guaranteed avoidance | `kinetra_avoidance_guarantee`: braking always admitted, the relaxation never past a hard constraint, a noncooperative body that keeps its velocity, swept bounds and `SweptNeighbors`, a pair that starts too close, the binding neighbor, a column of followers at Demo's slot distance and Demo's follower of tick 202, a hard-only wall, agents moved by `World::step`, power-of-two scaling bit for bit, invalid input. `kinetra_avoidance_guarantee_property` (label `slow`): no pair below the clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons among walls, at four step sizes and four scales, with each `StepDisplacement` |
 | Exact predicates | `kinetra_behavior` (`orient2d` against 128-bit integer arithmetic on near-collinear points, far from the origin and at mixed magnitudes, where float rounding errs), `kinetra_polygons` (convexity within an ulp), `kinetra_avoidance` (the tangent side), `kinetra_navigation`, `kinetra_weighted_navigation`, and the scaling suites with `exact` ([exact predicates](#exact-predicates)) |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic`, `kinetra_graph`, `kinetra_assignment` |
