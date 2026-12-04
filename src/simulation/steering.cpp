@@ -603,9 +603,9 @@ bool gives_way(const Body &agent, const Body &met) {
 
 /// Whether `agent` steps out of the way of `met` where each one's goal lies within the other's
 /// widened bounds, for step_aside(): the smaller of the two by bounding radius, and on equal radii
-/// the one that gives_way(). The other keeps to its goal and stands until its way is free. Both
-/// read the same two bodies, so exactly one of them steps aside, whichever steers first, unless
-/// they are equal in every component that gives_way() reads.
+/// the one that gives_way(); step_aside() says when the other steps aside too. Both read the same
+/// two bodies, so exactly one of them yields, whichever steers first, unless they are equal in every
+/// component that gives_way() reads.
 bool yields_to(const Body &agent, const Body &met) {
     const float own = bounding_radius(agent), other = bounding_radius(met);
     return own != other ? own < other : gives_way(agent, met);
@@ -772,17 +772,17 @@ Vec2 step_out(const Body &agent, float agent_radius, std::span<const Obstacle> o
 }
 
 /// step_out() for `agent`, whose own goal is `agent_goal` where known, where it may step aside. Where
-/// `met_goal` lies within the agent's widened bounds seen from `met`, each holds the other's goal:
-/// only the one that yields_to() the other steps aside, and the other stands until its way is free
-/// (i4sim 8640x4800, seed 12, Kinetra-Lab#244 step 11: movers 25 and 93, 2 mm apart, each heading for
-/// a goal within the other, both stood for 500 s). The other steps aside all the same where the one
-/// that yields can step out of its way nowhere, as far as the agent sees it with its own `obstacles`
-/// and `walls` (step_out() from that one's side), or where it already moves out of the way of `met`
-/// faster than `travel_speed`. i4sim's mover 8, which gives way by position, stood flush in a corner
-/// of two walls, and mover 9 waited for it for 400 s (Kinetra-Lab#244 step 11, test-environment, seed
-/// 6). Without the second rule, once 9 had stepped aside part of the way, 8 moved, and 9, seeing a way
-/// out for 8 along a wall that only 8 is given, stopped half way, for good: a step aside begun is
-/// carried on until the agent is out of the lane.
+/// `met_goal` lies within the agent's widened bounds seen from `met`, each holds the other's goal
+/// (i4sim 8640x4800, seed 12, Kinetra-Lab#244 step 11: movers 25 and 93, 2 mm apart, both stood for
+/// 500 s): the one that yields_to() the other steps aside, and the other waits only while it sees that
+/// one move out of its way, faster than `travel_speed` along the step that one would take as far as
+/// the agent sees it with its own `obstacles` and `walls` (step_out() from that one's side); else it
+/// steps aside too. Once it moves along its own step faster than `travel_speed`, it carries the step on
+/// until it is out of the lane. The one that yields may not step aside at all: i4sim's mover 8, which
+/// gives way by position, stood flush against a wall in a corner, heading for a waypoint that it moved
+/// out of the bounds of mover 9 and so never stepping aside, and 9 waited for it until the end of the
+/// run, where 9 saw no way out for 8 (test-environment, seed 6) and where it saw one along walls that
+/// only 8 is given (seed 27). A step that stopped as soon as 8 seemed free stopped half way, for good.
 template <class Obstacle>
 Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
                 std::span<const Segment> walls, const Body &met, Vec2 extent, std::optional<Vec2> met_goal,
@@ -796,10 +796,9 @@ Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle>
     if (!agent_goal)
         return {};
     const float met_radius = bounding_radius(met);
-    return step_out(met, met_radius, obstacles, walls, agent, widened_extent(met, met_radius, agent, s),
-                    agent_goal, s) == Vec2{}
-               ? aside
-               : Vec2{};
+    const Vec2 theirs = step_out(met, met_radius, obstacles, walls, agent,
+                                 widened_extent(met, met_radius, agent, s), agent_goal, s);
+    return theirs != Vec2{} && dot(velocity_of(met), normalized(theirs)) > s.travel_speed ? Vec2{} : aside;
 }
 
 /// SteerAvoidance::bounded_escape around `met`, of widened bounds `extent`, an obstacle that
