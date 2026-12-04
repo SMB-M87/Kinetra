@@ -139,4 +139,13 @@ void WideQuery::query(const SpatialGrid &index, Aabb area, float slack, std::vec
             result.push_back(id);
 }
 
+std::span<const OverlapPair> SweptNeighbors::pairs(std::span<const AvoidanceAgent> agents, float dt,
+                                                   const AvoidanceSettings &settings) {
+    bounds_.clear();
+    bounds_.reserve(agents.size());
+    for (const auto &agent : agents)
+        bounds_.push_back(guarantee_bounds(agent, dt, settings));
+    return sweep_.pairs(bounds_);
+}
+
 } // namespace kinetra

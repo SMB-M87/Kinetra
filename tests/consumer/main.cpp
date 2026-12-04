@@ -32,6 +32,7 @@
 #include <kinetra/view/timing.h>
 #include <kinetra/view/zoom_control.h>
 
+#include <array>
 #include <random>
 #include <span>
 #include <vector>
@@ -152,6 +153,17 @@ int main() {
     if (!kinetra::finite(seeking.velocity) || seeking.velocity.x <= 0 ||
         seeking_parts.result.velocity != seeking.velocity || seeking_parts.preferred.x <= 0)
         return 54;
+    // Guaranteed avoidance: two circles closing fast stay apart by braking, and SweptNeighbors
+    // pairs them although their bodies lie apart.
+    kinetra::AvoidanceSettings guaranteed;
+    guaranteed.guarantee = kinetra::AvoidanceGuarantee::hard;
+    const std::array<kinetra::AvoidanceAgent, 2> closing{
+        kinetra::AvoidanceAgent{0, {}, {3, 0}, 0.3f}, kinetra::AvoidanceAgent{1, {2.5f, 0}, {-3, 0}, 0.3f}};
+    const auto kept = kinetra::avoid_collisions(closing[0], {3, 0}, {&closing[1], 1}, 0.1f, guaranteed);
+    kinetra::SweptNeighbors swept;
+    if (!kinetra::finite(kept.velocity) || kept.velocity.x >= 3 ||
+        swept.pairs(closing, 0.1f, guaranteed).size() != 1)
+        return 65;
     // Seeded values and durations in ticks are header-only and need no other header.
     std::mt19937 random(7);
     if (kinetra::uniform_index(random, 3) > 2 || kinetra::ticks_in(0.5, 60) != 30)

@@ -2,6 +2,7 @@
 
 #include <compare>
 #include <cstddef>
+#include <kinetra/simulation/avoidance.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/spatial_grid.h>
@@ -137,6 +138,31 @@ class WideQuery {
     bool valid_{};
     Aabb wide_;
     std::vector<std::size_t> ids_;
+};
+
+/// The neighbors that AvoidanceGuarantee::hard needs: the pairs of a snapshot of avoidance
+/// agents whose guarantee_bounds() overlap, found by an OverlapSweep over those bounds.
+///
+/// A pair whose bounds do not overlap cannot come within the clearance in the update, so a
+/// caller that gives each agent at least the agents it is paired with here, besides those it
+/// wants for its ORCA planes, misses no pair the guarantee needs. More is harmless:
+/// avoid_collisions() skips the hard constraint of a pair whose bounds do not meet. Fixed
+/// obstacles kept in a SpatialGrid instead are found by querying the grid with an area that
+/// holds the agent's guarantee_bounds() grown by the obstacles' half of the clearance and their
+/// rounding guard. Not thread-safe, as OverlapSweep.
+class SweptNeighbors {
+  public:
+    /// Every pair `(first, second)` of indices into `agents`, `first < second`, whose
+    /// guarantee_bounds() for `dt` and `settings` overlap, ascending as OverlapSweep::pairs()
+    /// gives them. The view is valid until the next call. Throws as guarantee_bounds() does.
+    std::span<const OverlapPair> pairs(std::span<const AvoidanceAgent> agents, float dt,
+                                       const AvoidanceSettings &settings);
+    /// The bounds of the last call's agents, by index; valid until the next call.
+    std::span<const Aabb> bounds() const { return bounds_; }
+
+  private:
+    std::vector<Aabb> bounds_;
+    OverlapSweep sweep_;
 };
 
 } // namespace kinetra

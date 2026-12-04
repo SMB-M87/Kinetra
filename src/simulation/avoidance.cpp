@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <kinetra/simulation/avoidance.h>
+#include <kinetra/simulation/detail/avoidance_guarantee.h>
 #include <kinetra/simulation/physics.h>
 #include <limits>
 #include <optional>
@@ -25,17 +26,7 @@ double dot_precise(Vec2 a, Vec2 b) {
 // unitless, so it is not one of AvoidanceSettings' tolerances in velocity units.
 constexpr double edge_share_tolerance = 0.000001;
 
-void validate_agent(const AvoidanceAgent &agent) {
-    if (!finite(agent.position) || !finite(agent.velocity) || !std::isfinite(length(agent.velocity)) ||
-        !std::isfinite(agent.radius) || agent.radius <= 0)
-        throw std::invalid_argument("Avoidance agents require finite state and a positive radius");
-    const auto half = agent.half_extents;
-    if (!std::isfinite(agent.angle))
-        throw std::invalid_argument("Avoidance agents require a finite angle");
-    if (!finite(half) || !(half == Vec2{} || (half.x > 0 && half.y > 0 && std::isfinite(length(half)) &&
-                                              agent.radius >= length(half))))
-        throw std::invalid_argument("Avoidance rectangles require positive extents and an enclosing radius");
-}
+using detail::validate_agent;
 
 bool inside(Vec2 point, const Disc &disc, double tolerance) {
     const auto offset = point - disc.center;
@@ -658,6 +649,10 @@ AvoidanceSettings checked_settings(const AvoidanceAgent &agent, Vec2 preferred, 
         throw std::invalid_argument("Avoidance requires a known Relaxation");
     if (given.predicates != Predicates::filtered && given.predicates != Predicates::exact)
         throw std::invalid_argument("Avoidance requires a known Predicates value");
+    if (given.guarantee != AvoidanceGuarantee::off && given.guarantee != AvoidanceGuarantee::hard)
+        throw std::invalid_argument("Avoidance requires a known AvoidanceGuarantee value");
+    if (given.guarantee == AvoidanceGuarantee::hard)
+        detail::braking_deceleration(given);
     if (!std::isfinite(given.max_speed * given.max_speed) ||
         !std::isfinite(given.max_acceleration * given.max_acceleration))
         throw std::invalid_argument("Avoidance motion limits exceed numerical range");
@@ -733,12 +728,123 @@ AvoidanceResult finished(const AvoidanceAgent &agent, Vec2 solution, std::span<c
     result.feasible = result.violation <= settings.feasibility_tolerance;
     return result;
 }
+
+/// The velocity that brakes `velocity` toward a stop at `braking` over `dt`: its speed less
+/// `braking × dt` along it, or zero.
+Vec2 braking_target(Vec2 velocity, float dt, double braking) {
+    const double speed = std::sqrt(dot_precise(velocity, velocity));
+    if (speed <= braking * dt)
+        return {};
+    return velocity * float((speed - braking * dt) / speed);
+}
+
+/// A plane for the velocity solver that stands in for `hard`: the hard constraint holds the
+/// motion along its normal `u` to `u (dt + |v| / (2 b)) <= margin`, which is no half-plane, as
+/// `|v|` varies. Taking `|v|` as the fastest speed the discs allow makes the plane lie inside the
+/// constraint; it is lowered only as far as keeps `stop`, the braking velocity, on its allowed
+/// side, so the solver always has a velocity that satisfies every such plane. The result is
+/// checked against the constraint itself after.
+Plane hard_plane(const detail::HardConstraint &hard, Vec2 stop, double fastest, float dt, double braking) {
+    const double along_stop = hard.normal_x * stop.x + hard.normal_y * stop.y;
+    double speed = fastest;
+    if (along_stop > 0)
+        speed = std::min(speed, std::max(0.0, 2 * braking * (hard.margin / along_stop - dt)));
+    const double limit = hard.margin / (dt + speed / (2 * braking));
+    return {{float(-hard.normal_x), float(-hard.normal_y)}, -limit};
+}
+
+/// Whether `velocity` satisfies every hard constraint.
+bool within(std::span<const detail::HardConstraint> hard, Vec2 velocity, float dt, double braking) {
+    return std::all_of(hard.begin(), hard.end(), [&](const auto &constraint) {
+        return detail::hard_slack(constraint, velocity, dt, braking) >= 0;
+    });
+}
+
+/// avoid_collisions() with AvoidanceGuarantee::hard: the hard constraints' planes come first and
+/// are never relaxed; the minimax relaxation relaxes the ORCA planes only, from the braking
+/// velocity, which satisfies every hard constraint; and the result is checked against the hard
+/// constraints themselves, falling back along the line toward the braking result where it
+/// violates one. Braking satisfies them all, so the fallback always ends within them.
+AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
+                           std::span<const AvoidanceAgent> neighbors, float dt, AvoidanceSettings settings) {
+    settings.predicates = Predicates::exact;
+    const double braking = detail::braking_deceleration(settings);
+    const auto soft = soft_constraints(agent, preferred, neighbors, dt, settings);
+    const auto hard = detail::hard_constraints(agent, neighbors, dt, settings);
+    const Disc speed{{}, std::max(settings.max_speed, length(agent.velocity))};
+    const Disc reachable{agent.velocity, double(settings.max_acceleration) * dt};
+    const double tolerance = settings.velocity_tolerance;
+    const double line_tolerance = settings.disc_line_tolerance;
+    const Vec2 stop = braking_target(agent.velocity, dt, braking);
+    const double fastest = std::min(speed.radius, length(agent.velocity) + reachable.radius);
+    std::vector<Plane> planes;
+    planes.reserve(hard.size() + soft.planes.size());
+    for (const auto &constraint : hard)
+        planes.push_back(hard_plane(constraint, stop, fastest, dt, braking));
+    planes.insert(planes.end(), soft.planes.begin(), soft.planes.end());
+    auto solution = solve(planes, soft.preferred, speed, reachable, 0, tolerance, line_tolerance,
+                          Predicates::exact, hard.size());
+    if (!solution) {
+        // Minimize the largest violation of the ORCA planes within the hard ones, from the
+        // braking velocity, which satisfies the hard planes.
+        double lower = 0, upper = 0;
+        for (const auto &plane : soft.planes)
+            upper = std::max(upper, plane.minimum - dot_precise(plane.normal, stop));
+        upper += tolerance;
+        solution = stop;
+        for (int iteration = 0; iteration < 20; ++iteration) {
+            const double middle = (lower + upper) / 2;
+            if (auto candidate = solve(planes, soft.preferred, speed, reachable, middle, tolerance,
+                                       line_tolerance, Predicates::exact, hard.size())) {
+                upper = middle;
+                solution = candidate;
+            } else {
+                lower = middle;
+            }
+        }
+    }
+    AvoidanceResult result = finished(agent, *solution, soft.planes, dt, settings);
+    if (!within(hard, result.velocity, dt, braking)) {
+        // The hard planes stand in for the constraints only near the braking velocity: keep the
+        // farthest point toward the solution that satisfies the constraints themselves, as the
+        // result's own float velocity does. The braking result is the fallback.
+        AvoidanceResult kept = finished(agent, stop, soft.planes, dt, settings);
+        double lower = 0, upper = 1;
+        for (int iteration = 0; iteration < 24; ++iteration) {
+            const double middle = (lower + upper) / 2;
+            const Vec2 candidate = stop + (*solution - stop) * float(middle);
+            const AvoidanceResult trial = finished(agent, candidate, soft.planes, dt, settings);
+            if (within(hard, trial.velocity, dt, braking)) {
+                lower = middle;
+                kept = trial;
+            } else {
+                upper = middle;
+            }
+        }
+        result = kept;
+    }
+    // The hard constraint that holds the result back: its own slack over `dt`, or its plane's,
+    // in velocity units, the least within the velocity tolerance.
+    double least = settings.velocity_tolerance;
+    for (std::size_t i = 0; i < hard.size(); ++i) {
+        result.unguarded += hard[i].guaranteed ? 0u : 1u;
+        const double slack = std::min(detail::hard_slack(hard[i], result.velocity, dt, braking) / dt,
+                                      dot_precise(planes[i].normal, result.velocity) - planes[i].minimum);
+        if (slack <= least) {
+            least = slack;
+            result.binding = hard[i].id;
+        }
+    }
+    return result;
+}
 } // namespace
 
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &given) {
     const AvoidanceSettings settings = checked_settings(agent, preferred, dt, given);
+    if (settings.guarantee == AvoidanceGuarantee::hard)
+        return guaranteed(agent, preferred, neighbors, dt, settings);
     const auto soft = soft_constraints(agent, preferred, neighbors, dt, settings);
     const auto &planes = soft.planes;
     const Disc speed{{}, std::max(settings.max_speed, length(agent.velocity))};

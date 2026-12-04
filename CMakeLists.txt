@@ -22,6 +22,7 @@ include(cmake/KinetraTesting.cmake)
 add_library(kinetra_simulation
     src/simulation/traffic.cpp
     src/simulation/avoidance.cpp
+    src/simulation/avoidance_guarantee.cpp
     src/simulation/box_route.cpp
     src/simulation/broad_phase.cpp
     src/simulation/collision_grid.cpp
@@ -130,6 +131,12 @@ if(BUILD_TESTING)
         SOURCES tests/avoidance_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_avoidance_shape_tests PREFIX kinetra_avoidance_shapes
         SOURCES tests/avoidance_shape_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_avoidance_guarantee_tests PREFIX kinetra_avoidance_guarantee
+        SOURCES tests/avoidance_guarantee_tests.cpp LIBRARIES Kinetra::Simulation)
+    # 10^6 randomized updates: about 3 s per case in Release and 30 s in Debug.
+    kinetra_add_doctest(kinetra_avoidance_guarantee_property_tests PREFIX kinetra_avoidance_guarantee_property
+        SOURCES tests/avoidance_guarantee_property_tests.cpp LIBRARIES Kinetra::Simulation
+        LABELS slow TIMEOUT 600)
     kinetra_add_doctest(kinetra_reciprocal_steering_tests PREFIX kinetra_reciprocal_steering
         SOURCES tests/reciprocal_steering_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_moving_contact_tests PREFIX kinetra_moving_contacts

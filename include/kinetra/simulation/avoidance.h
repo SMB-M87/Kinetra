@@ -34,6 +34,12 @@ struct AvoidanceAgent {
     /// `half_extents.x` lies along (cos angle, sin angle). Zero, the default, is an
     /// axis-aligned rectangle. Finite; ignored for a circle.
     float angle{};
+    /// Optional convex polygon: 3 to 32 vertices relative to `position`, counterclockwise with
+    /// a left turn at every corner, turned by `angle` as Body turns its vertices, each within
+    /// `radius`; `half_extents` must then be zero. Only AvoidanceGuarantee::hard reads it, for
+    /// its hard constraints; the ORCA planes, first_contact() and the default meet the polygon
+    /// as the circle of `radius`. A view: the vertices must outlive the call that reads them.
+    std::span<const Vec2> polygon{};
 };
 /// How avoid_collisions() and first_contact() shape a pair of a circle and a rectangle.
 enum class MixedPairs {
@@ -43,6 +49,18 @@ enum class MixedPairs {
     /// As their shapes: the rectangle, turned by its angle, with its corners rounded by the
     /// circle's radius plus the clearance. Keeps the free space beside a long wall free.
     shapes,
+};
+/// Whether avoid_collisions() keeps agents apart by construction or only steers them apart.
+enum class AvoidanceGuarantee {
+    /// ORCA planes over the horizon, with a bounded minimax relaxation where they conflict: a
+    /// pair may close when its solve is infeasible. The default, and the behavior from before the
+    /// setting existed, bit for bit.
+    off,
+    /// Hard constraints under the ORCA planes, which keep every pair at least `clearance` apart
+    /// through the update and leave it able to stop before contact at the braking deceleration,
+    /// so that braking always satisfies them; the minimax relaxation relaxes the ORCA planes only.
+    /// The guarantee and its preconditions are avoid_collisions()' contract.
+    hard,
 };
 /// Limits and tuning of avoid_collisions(); all values finite and nonnegative, `horizon`
 /// positive.
@@ -101,6 +119,17 @@ struct AvoidanceSettings {
     /// (orient2d() and the exact sums behind it), the same with any ToleranceMode, its guards
     /// included in the exact comparison. Reaches reciprocal_steer() through its settings.
     Predicates predicates{Predicates::filtered};
+    /// Whether the result keeps agents apart by construction (AvoidanceGuarantee::hard) or only
+    /// steers them apart, the default. With `hard`, the solver decides its signs exactly,
+    /// whatever `predicates` says, and the hard constraints meet every pair as its exact shapes,
+    /// whatever `mixed_pairs` says; `mixed_pairs` still shapes the ORCA planes.
+    AvoidanceGuarantee guarantee{AvoidanceGuarantee::off};
+    /// Deceleration, per caller time unit squared, at which AvoidanceGuarantee::hard assumes
+    /// every agent can brake to a stop along its velocity: its stopping distance at speed `s` is
+    /// `s² / (2 × braking_deceleration)`. Zero, the default, takes `max_acceleration`. Finite,
+    /// nonnegative and at most `max_acceleration`; with `hard` the deceleration taken must be
+    /// positive. A lower value keeps longer gaps. Not read with `off`.
+    float braking_deceleration{};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {
@@ -109,29 +138,73 @@ struct AvoidanceResult {
     /// False when no velocity satisfies every constraint within the limits: when `violation`
     /// exceeds AvoidanceSettings::feasibility_tolerance.
     bool feasible{true};
-    /// Largest residual half-plane violation in velocity units; zero when satisfied.
+    /// Largest residual half-plane violation in velocity units; zero when satisfied. With
+    /// AvoidanceGuarantee::hard, of the ORCA planes only: `feasible` false means they were
+    /// relaxed, never a hard constraint.
     float violation{};
+    /// With AvoidanceGuarantee::hard, the number of neighbors whose pair started outside the
+    /// guarantee: closer than the clearance, counting the braking distances, so that the pair is
+    /// only kept from closing further along its separating direction. Zero with `off`.
+    std::size_t unguarded{};
+    /// With AvoidanceGuarantee::hard, the id of the neighbor whose hard constraint holds the
+    /// result back: the one with the least slack in velocity units, where that slack, of the
+    /// constraint or of the solver's plane that stands in for it, is within the velocity
+    /// tolerance. Empty when no hard constraint holds it back, and with `off`.
+    std::optional<std::uint64_t> binding{};
 };
 
-/// ORCA-style local avoidance of circles and rectangles with explicit speed/acceleration
-/// constraints. Each pair meets as an envelope: two circles as one circle of their summed radii
-/// plus `clearance`; two rectangles as their Minkowski sum, each grown by half the `clearance`
-/// on every side (a rectangle when both are axis-aligned or turned alike, an octagon when they
-/// turn apart); a circle and a rectangle as circles, or with MixedPairs::shapes as the
-/// rectangle rounded by the circle's radius plus `clearance`.
-/// Use one immutable neighbor snapshot per update; neighbors exclude the agent.
-/// dt and horizon use the same caller-selected time units as velocities/acceleration.
-/// Infeasible constraints use bounded minimax relaxation and report feasible=false;
-/// acceleration remains bounded. Existing overspeed may persist but cannot increase.
-/// Rectangles keep their angle: this is not path planning, clearance for turning bodies or a
-/// general collision-free guarantee. The passing preference (`passing_bias`) looks at the
-/// circles of every pair. Inputs without a turned rectangle and with MixedPairs::circles give
-/// the results of the axis-aligned version bit for bit.
+/// ORCA-style local avoidance of circles, rectangles and, with AvoidanceGuarantee::hard,
+/// polygons, with explicit speed/acceleration constraints. Each pair meets as an envelope: two
+/// circles as one circle of their summed radii plus `clearance`; two rectangles as their
+/// Minkowski sum, each grown by half the `clearance` on every side (a rectangle when both are
+/// axis-aligned or turned alike, an octagon when they turn apart); a circle and a rectangle as
+/// circles, or with MixedPairs::shapes as the rectangle rounded by the circle's radius plus
+/// `clearance`. Use one immutable neighbor snapshot per update; neighbors exclude the agent. dt
+/// and horizon use the same caller-selected time units as velocities/acceleration. Infeasible
+/// constraints use bounded minimax relaxation and report feasible=false; acceleration remains
+/// bounded. Existing overspeed may persist but cannot increase. Rectangles keep their angle:
+/// this is not path planning or clearance for turning bodies, and with AvoidanceGuarantee::off
+/// no collision-free guarantee. The passing preference (`passing_bias`) looks at the circles of
+/// every pair. Inputs without a turned rectangle and with MixedPairs::circles give the results
+/// of the axis-aligned version bit for bit.
+///
+/// With AvoidanceGuarantee::hard, each neighbor whose guarantee_bounds() meet the agent's adds a
+/// hard constraint under the ORCA planes: the pair's braking regions (each envelope, exact for
+/// circles, rectangles and polygons, swept from its center along its stopping displacement at
+/// the braking deceleration) are split by a line along their separating direction (GJK on their
+/// exact Minkowski difference), halfway against a cooperative neighbor, wholly against a
+/// noncooperative one, whose region also holds its own motion over `dt`; the agent's motion over
+/// `dt` and its next braking region stay on its side. Braking at the braking deceleration
+/// satisfies every hard constraint, so they never conflict; the minimax relaxation relaxes the
+/// ORCA planes only, and a result that would violate a hard constraint falls back toward
+/// braking. The guarantee: when every cooperative agent of a snapshot runs this with the same
+/// `dt`, `clearance`, limits and braking deceleration, is given at least every body whose
+/// guarantee_bounds() meet its own (SweptNeighbors), and then moves by exactly
+/// `position + velocity × dt` without turning, and every noncooperative body is fixed or keeps
+/// its velocity over the update, then a pair whose braking regions started at least `clearance`
+/// apart stays at least `clearance` apart through the update and ends so. A pair that starts
+/// closer is counted in AvoidanceResult::unguarded and only kept from closing further along its
+/// separating direction; the ORCA planes then part it as they do with `off`.
 /// Throws invalid_argument for invalid parameters, an unknown MixedPairs, ToleranceMode,
-/// Relaxation or Predicates value, duplicate IDs or nonfinite state.
+/// Relaxation, Predicates or AvoidanceGuarantee value, with `hard` a braking deceleration that is
+/// not positive and at most `max_acceleration`, duplicate IDs, an invalid polygon or nonfinite
+/// state.
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
+
+/// The bounds that hold everything one update of avoid_collisions() with
+/// AvoidanceGuarantee::hard can make `agent` occupy, and half the clearance around it, with a
+/// rounding guard. For a cooperative agent, its envelope moved by any velocity reachable within
+/// the speed and acceleration limits over `dt`, followed by its stopping distance at the
+/// braking deceleration; for a noncooperative one, its envelope moved by its own velocity over
+/// `dt`, then by its stopping distance. Two agents whose bounds do not overlap cannot come within
+/// the clearance in this update, nor leave their pair outside the guarantee: they need no hard
+/// constraint on each other, and a caller passes avoid_collisions() at least every agent whose
+/// bounds meet the agent's (SweptNeighbors in broad_phase.h finds them). In world units; `dt`
+/// and `settings` as avoid_collisions() takes them, which throws for the same arguments, apart
+/// from the preferred velocity, with `guarantee` read as AvoidanceGuarantee::hard.
+Aabb guarantee_bounds(const AvoidanceAgent &agent, float dt, const AvoidanceSettings &settings = {});
 
 /// The neighbor that touches `agent` first when both keep their current velocities: the
 /// earliest time in [0, `settings.horizon`] at which their envelopes, as avoid_collisions()
