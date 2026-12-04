@@ -26,6 +26,7 @@ add_library(kinetra_simulation
     src/simulation/broad_phase.cpp
     src/simulation/collision_grid.cpp
     src/simulation/contacts.cpp
+    src/simulation/geometry.cpp
     src/simulation/occupancy_raster.cpp
     src/simulation/make_way.cpp
     src/simulation/navigation.cpp
@@ -141,6 +142,8 @@ if(BUILD_TESTING)
         SOURCES tests/sweep_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_polygon_tests PREFIX kinetra_polygons
         SOURCES tests/polygon_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_geometry_tests PREFIX kinetra_geometry
+        SOURCES tests/geometry_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_weighted_navigation_tests PREFIX kinetra_weighted_navigation
         SOURCES tests/weighted_navigation_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_passing_coordinator_tests PREFIX kinetra_passing_coordinator
