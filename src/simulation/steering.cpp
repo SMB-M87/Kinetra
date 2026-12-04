@@ -559,15 +559,15 @@ bool wall_closes(const Body &agent, Vec2 direction, float reach, std::span<const
     return false;
 }
 
-/// Whether another of `obstacles` than `met` closes the unit direction `direction` to `agent`
-/// before it moves `reach` along it: the agent would enter its widened bounds sooner or, within
-/// them, close in on them (bounds_distance()).
+/// Whether another of `obstacles` than `met` and `agent` itself closes the unit direction `direction` to
+/// `agent` before it moves `reach` along it: the agent would enter its widened bounds sooner or, within them,
+/// close in on them (bounds_distance()).
 template <class Obstacle>
 bool neighbor_closes(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
                      const Body &met, Vec2 direction, float reach, const Steering &s) {
     for (const auto &entry : obstacles) {
         const Body &obstacle = body_of(entry);
-        if (&obstacle != &met &&
+        if (&obstacle != &met && &obstacle != &agent &&
             bounds_distance(local_origin(agent, obstacle), rotated(direction, -obstacle.angle),
                             widened_extent(agent, agent_radius, obstacle, s)) < reach)
             return true;
@@ -698,45 +698,42 @@ Vec2 back_off_direction(const Body &agent, float agent_radius, std::span<const O
 
 /// SteerAvoidance::bounded_escape for `agent`, outside the widened bounds `extent` of `met`, which
 /// hold its goal: the unit direction in which it steps out of the way of `met`, or zero where it
-/// stands. Where the agent waited at their edge, a neighbor whose way to `met_goal`, its own goal,
-/// ran through the agent waited too, for good (i4sim, Kinetra-Lab#244 step 11: mover 8 waiting on
-/// its goal within mover 9, mover 9 heading north through it). The way of `met` is its lane: the
-/// widened bounds swept from `met` toward `met_goal`. The agent steps across it where it lies within
-/// it, ahead of `met` and short of `met_goal`, while `met_goal` lies outside the agent's own widened
-/// bounds seen from `met`, which `met` could otherwise not reach past it either, and no wall ends the
-/// way of `met` before the agent. Where `met_goal` lies within them, each holds the other's goal: the
-/// one that yields_to() the other steps aside as here, and the other stands until its way is free
-/// (i4sim 8640x4800, seed 12, Kinetra-Lab#244 step 11: movers 25 and 93, 2 mm apart, each heading for
-/// a goal within the other, both stood for 500 s). It steps to the nearer side of the lane, the one it lies
-/// on from its middle, as far as the lane's half width, slow enough to stop there; where that is closed, to
-/// the other; where both are, it leads `met` ahead along the lane first, along one straight line to a point
-/// out of it, the shortest lead first, at most to `met_goal`; on the middle, the side of the
-/// lexicographically smaller direction, x before y, for the agent that gives_way(), else the other, less any
-/// part toward the face of `met` it lies in front of. A side is closed where a wall or another of `obstacles`
-/// ends it before the agent leaves the lane (wall_closes(), neighbor_closes()); then the other side, and
-/// where both are closed it stands. Without a goal of
-/// `met`, a fixed `met` or one whose goal is its position, it stands as before: steer() cannot tell a
-/// neighbor parked on its own goal, where stepping aside only moves the agent away from its goal, from
-/// one held up by the agent. It reads only the two bodies, `met_goal`, `walls` and `obstacles`, so it
-/// is the same whichever steers first.
-/// Leads that step_aside() tries, in equal parts of the way left to the neighbor's goal: eight, a
+/// cannot; step_aside() decides whether it does. Where the agent waited at their edge, a neighbor
+/// whose way to `met_goal`, its own goal, ran through the agent waited too, for good (i4sim,
+/// Kinetra-Lab#244 step 11: mover 8 waiting on its goal within mover 9, mover 9 heading north
+/// through it). The way of `met` is its lane: the widened bounds swept from `met` toward `met_goal`.
+/// The agent steps across it where it lies within it, ahead of `met` and short of `met_goal`, and no
+/// wall ends the way of `met` before the agent. It steps to the nearer side of the lane, the one it
+/// lies on from its middle, as far as the lane's half width, slow enough to stop there; where that is
+/// closed, to the other; where both are, it leads `met` ahead along the lane first, along one straight
+/// line to a point out of it, the shortest lead first, at most to `met_goal`; on the middle, the side
+/// of the lexicographically smaller direction, x before y, for the agent that gives_way(), else the
+/// other, less any part toward the face of `met` it lies in front of. A side is closed where a wall or
+/// another of `obstacles` ends it before the agent leaves the lane (wall_closes(), neighbor_closes());
+/// then the other side, and where both are closed it stands. Without a goal of `met`, a fixed `met` or
+/// one whose goal is its position, it stands as before: steer() cannot tell a neighbor parked on its
+/// own goal, where stepping aside only moves the agent away from its goal, from one held up by the
+/// agent. It reads only the two bodies, `met_goal`, `walls` and `obstacles`, so it is the same
+/// whichever steers first.
+template <class Obstacle>
+Vec2 step_out(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+              std::span<const Segment> walls, const Body &met, Vec2 extent, std::optional<Vec2> met_goal,
+              const Steering &s);
+
+/// Leads that step_out() tries, in equal parts of the way left to the neighbor's goal: eight, a
 /// part of about 30 mm for a neighbor 250 mm short of its goal, finer than a mover's half width.
 constexpr int lead_steps = 8;
 
 template <class Obstacle>
-Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
-                std::span<const Segment> walls, const Body &met, Vec2 extent, std::optional<Vec2> met_goal,
-                const Steering &s) {
+Vec2 step_out(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+              std::span<const Segment> walls, const Body &met, Vec2 extent, std::optional<Vec2> met_goal,
+              const Steering &s) {
     if (!met_goal || met.motion == Motion::fixed || *met_goal == met.position)
         return {};
     const Vec2 way = *met_goal - met.position, lane = normalized(way);
     const Vec2 offset = agent.position - met.position;
     const float ahead = dot(offset, lane);
-    if (ahead <= 0 || ahead >= length(way) ||
-        (within(rotated(*met_goal - agent.position, -agent.angle),
-                widened_extent(met, bounding_radius(met), agent, s)) &&
-         !yields_to(agent, met)) ||
-        wall_closes(met, lane, ahead, walls))
+    if (ahead <= 0 || ahead >= length(way) || wall_closes(met, lane, ahead, walls))
         return {};
     const Vec2 across = perpendicular(lane), local = rotated(across, -met.angle);
     const float half_width = std::abs(local.x) * extent.x + std::abs(local.y) * extent.y;
@@ -772,6 +769,37 @@ Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle>
         }
     }
     return {};
+}
+
+/// step_out() for `agent`, whose own goal is `agent_goal` where known, where it may step aside. Where
+/// `met_goal` lies within the agent's widened bounds seen from `met`, each holds the other's goal:
+/// only the one that yields_to() the other steps aside, and the other stands until its way is free
+/// (i4sim 8640x4800, seed 12, Kinetra-Lab#244 step 11: movers 25 and 93, 2 mm apart, each heading for
+/// a goal within the other, both stood for 500 s). The other steps aside all the same where the one
+/// that yields can step out of its way nowhere, as far as the agent sees it with its own `obstacles`
+/// and `walls` (step_out() from that one's side), or where it already moves out of the way of `met`
+/// faster than `travel_speed`. i4sim's mover 8, which gives way by position, stood flush in a corner
+/// of two walls, and mover 9 waited for it for 400 s (Kinetra-Lab#244 step 11, test-environment, seed
+/// 6). Without the second rule, once 9 had stepped aside part of the way, 8 moved, and 9, seeing a way
+/// out for 8 along a wall that only 8 is given, stopped half way, for good: a step aside begun is
+/// carried on until the agent is out of the lane.
+template <class Obstacle>
+Vec2 step_aside(const Body &agent, float agent_radius, std::span<const Obstacle> obstacles,
+                std::span<const Segment> walls, const Body &met, Vec2 extent, std::optional<Vec2> met_goal,
+                std::optional<Vec2> agent_goal, const Steering &s) {
+    const Vec2 aside = step_out(agent, agent_radius, obstacles, walls, met, extent, met_goal, s);
+    if (aside == Vec2{} || yields_to(agent, met) ||
+        !within(rotated(*met_goal - agent.position, -agent.angle),
+                widened_extent(met, bounding_radius(met), agent, s)) ||
+        dot(agent.velocity, normalized(aside)) > s.travel_speed)
+        return aside;
+    if (!agent_goal)
+        return {};
+    const float met_radius = bounding_radius(met);
+    return step_out(met, met_radius, obstacles, walls, agent, widened_extent(met, met_radius, agent, s),
+                    agent_goal, s) == Vec2{}
+               ? aside
+               : Vec2{};
 }
 
 /// SteerAvoidance::bounded_escape around `met`, of widened bounds `extent`, an obstacle that
@@ -841,7 +869,8 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
     // In the way of a neighbor that heads through the agent, it steps out of that way instead
     // (step_aside()), at `max_speed`, and stands once out.
     if (goal_within) {
-        const Vec2 aside = step_aside(agent, agent_radius, obstacles, walls, met, extent, met_goal, s);
+        const Vec2 aside =
+            step_aside(agent, agent_radius, obstacles, walls, met, extent, met_goal, target, s);
         return aside != Vec2{} ? escape_toward(aside, true) : escape_toward(aim(tangent), false);
     }
     // A side is closed where a wall ends it before the end of the face (wall_closes()), or where
