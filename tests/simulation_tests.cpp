@@ -1678,12 +1678,12 @@ TEST_CASE("a bounded escape moves a waypoint within two obstacles' bounds alike 
     }
 }
 
-// Every order of the same obstacles steers the same, bit for bit, under the bounded escape with a
-// waypoint on the way: crowded scenes of three movers of i4sim's size around the agent, fixed or
-// moving, with and without their goals, the waypoint within one of them or anywhere. Moved out of
-// one obstacle after another, the waypoint, the slide along the faces, the cut at the edge of each
-// look ahead and the first of equal hits all followed the order given.
-TEST_CASE("a bounded escape with a waypoint on the way steers alike for every order of the obstacles") {
+// Every order of the same obstacles steers the same, bit for bit, under the bounded escape, for a
+// waypoint on the way and for the trip's end: crowded scenes of three movers of i4sim's size around
+// the agent, fixed or moving, with and without their goals, the target within one of them or
+// anywhere. Moved out of one obstacle after another, the waypoint, the slide along the faces, the
+// cut at the edge of each look ahead and the first of equal hits all followed the order given.
+TEST_CASE("a bounded escape steers alike for every order of the obstacles") {
     std::mt19937 random{198};
     std::uniform_real_distribution<float> place(-250, 250), speed(-2, 2), chance(0, 1);
     Steering settings;
@@ -1700,10 +1700,11 @@ TEST_CASE("a bounded escape with a waypoint on the way steers alike for every or
     settings.tolerances = ToleranceMode::relative;
     settings.avoidance = SteerAvoidance::bounded_escape;
     settings.step = 1;
-    settings.final_target = false;
     int encounters = 0;
     for (int scene = 0; scene < 2000; ++scene) {
         CAPTURE(scene);
+        // A waypoint on the way and the trip's end, half the scenes each.
+        settings.final_target = scene % 2 == 0;
         Body agent = box({0, 0}, {77.5f, 77.5f});
         agent.motion = Motion::controlled;
         agent.velocity = {speed(random), speed(random)};

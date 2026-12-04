@@ -1824,6 +1824,40 @@ TEST_CASE("the bounded escape passes a waypoint the same way for every order of 
     }
 }
 
+// i4sim's pressure-lane-intrusion at 200 steps per second, just before tick 267, where the runs with
+// the movers in either order part (Kinetra c03604d): mover 0 heads east for a passing target that
+// lies within the widened bounds of both movers 1 and 2. Moved out of one after the other, in their
+// order, the target ended past the top face of 2 with neighbors [1, 2], desired (1.95903623,
+// 0.402711987), and past the west face of 1 with [2, 1], desired (1.95868111, 0.404436141); the
+// target, given by i4sim's predictive passing, is rebuilt from those two directions, (1329, 650).
+// Both orders now steer alike, bit for bit, for a waypoint and for the trip's end.
+TEST_CASE("the bounded escape steers i4sim's mover 0 alike for either order of its neighbors") {
+    const auto mover = [](Vec2 position, Vec2 velocity) {
+        Body body = mover_at(position);
+        body.half_extents = {56.5f, 56.5f};
+        body.velocity = velocity;
+        return body;
+    };
+    const Body agent = mover({956.852966f, 645.626648f}, {1.96042573f, 0.39586851f});
+    const Body one = mover({1442.35632f, 764.6073f}, {-2, 0.000260211615f}),
+               two = mover({1323.69727f, 607.117554f}, {0.183466315f, 0.840736568f});
+    const Vec2 target{1329, 650};
+    const std::array<Body, 2> forward{one, two}, reverse{two, one};
+    const std::array<Vec2, 2> forward_goals{Vec2{1500, 700}, Vec2{1330, 636}},
+        reverse_goals{forward_goals[1], forward_goals[0]};
+    for (const bool final_target : {false, true}) {
+        CAPTURE(final_target);
+        Steering settings = lab_steering_at(200);
+        settings.final_target = final_target;
+        const SteerForces x = steer_forces(agent, target, forward, settings, {}, forward_goals);
+        const SteerForces y = steer_forces(agent, target, reverse, settings, {}, reverse_goals);
+        CHECK(same(x.desired.x, y.desired.x));
+        CHECK(same(x.desired.y, y.desired.y));
+        CHECK(same(x.acceleration.x, y.acceleration.x));
+        CHECK(same(x.acceleration.y, y.acceleration.y));
+    }
+}
+
 // Where stepping aside frees no way, the goals change nothing, bit for bit, and the agent waits at
 // the edge as before: an arm that closes both sides, a neighbor whose own goal lies within the
 // agent's widened bounds or short of it, one with no goal of its own, a fixed one, and a wall across
