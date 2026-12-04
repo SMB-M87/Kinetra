@@ -1543,9 +1543,11 @@ TEST_CASE("a bounded escape stops at the edge of an obstacle whose widened bound
     const Vec2 target{3.2f, 0.25f};
     const auto forces = steer_forces(agent, target, obstacles, bounded);
     REQUIRE(forces.encounter);
-    // It only brakes toward the box: no part across it, which would carry it along the face.
+    // It brakes to a stand: against its velocity, with no part across it, which would carry it
+    // along the face.
     CHECK(forces.acceleration.x < 0);
-    CHECK(forces.acceleration.y == doctest::Approx(0));
+    CHECK(forces.acceleration.x * agent.velocity.y - forces.acceleration.y * agent.velocity.x ==
+          doctest::Approx(0));
 }
 
 TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mirrored") {

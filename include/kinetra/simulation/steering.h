@@ -30,8 +30,8 @@ enum class SteerAvoidance {
     /// closed; the agent stands only where neighbors close every way out. An obstacle that the
     /// look ahead along the desired velocity meets while the agent's own does not blocks the goal:
     /// the agent goes around it along the face it lies in front of, at `max_speed`. An obstacle
-    /// whose widened bounds hold the target is not passed: from outside them the agent stops at
-    /// their edge. Against
+    /// whose widened bounds hold the target is not passed: from outside them the agent stands at
+    /// their edge, its velocity relaxing to zero within `max_acceleration`. Against
     /// an obstacle that is not Motion::fixed, every test uses the agent's velocity plus twice the
     /// update's change, so that two agents that steer each take half of a correction; within its
     /// widened bounds, only where both close in on each other, and else the agent takes the whole
@@ -48,12 +48,17 @@ enum class SteerAvoidance {
     /// ends it before the agent passes the end of the face: a corridor too narrow for two closes
     /// both. A wall only decides that, with no clearance and no push: an agent flush along a wall
     /// and clear of every obstacle steers as without it. The escape takes the other side where the
-    /// chosen one is closed; where every side is closed, the agent backs off straight away from the
-    /// obstacle instead of standing. Against a neighbor that moves faster than `travel_speed`,
-    /// which may be closed in the same way, only one gives way: the one whose position is
-    /// lexicographically smaller, x before y, then velocity x before y, backs off, and the other
-    /// keeps to its goal without closing in on it. Both decide this from the same two bodies,
-    /// whichever steers first. Without walls, steer() sees none: a caller that keeps its agents
+    /// chosen one is closed; where every side is closed, the agent backs off instead of standing:
+    /// the way it came, against its desired velocity, else against its own velocity, else straight
+    /// away less the part along the neighbor's heading, else against that heading, the first that
+    /// no wall or other obstacle closes within twice its bounding radius, and straight away from the
+    /// obstacle where all are closed. None of the first four heads toward the neighbor or along its
+    /// heading, the direction of its velocity above `travel_speed`. Against a neighbor that moves faster
+    /// than `travel_speed`, which may be closed in the same way, only one gives way: the one that
+    /// can back off where only one can, judged from the two bodies and the walls, else the one
+    /// whose position is lexicographically smaller, x before y, then velocity x before y; the other
+    /// keeps to its goal without closing in on it. Both decide this from the same two bodies and
+    /// walls, whichever steers first. Without walls, steer() sees none: a caller that keeps its agents
     /// off borders on its own may see one stop the way the escape takes.
     bounded_escape,
 };
