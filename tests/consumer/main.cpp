@@ -233,6 +233,10 @@ int main() {
     if (stopped != kinetra::Vec2{2.875f, 0} ||
         kinetra::swept_path_overlaps({-4, 3}, around, {0.5f, 0.5f}, fixed_box))
         return 47;
+    // Two boxes closing head-on both stop at the gap, each after the same share of its move.
+    const auto pair = kinetra::box_pair_time_of_impact({-5, 0}, {4, 0}, {-4, 0}, {2, 1}, 0.125f, 0.015625f);
+    if (pair != kinetra::BoxPairMoves{{1.4375f, 0}, {-1.4375f, 0}})
+        return 60;
     // A chunk cache makes the two chunks a view touches resident, and a wall and a pillar
     // placed in a chunk collide where they overlap.
     kinetra::ChunkCache<std::vector<kinetra::Body>> chunks(32, 1024, 16);

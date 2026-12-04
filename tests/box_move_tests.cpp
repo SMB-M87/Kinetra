@@ -1,5 +1,6 @@
 // Contract tests for the moves of axis-aligned boxes in include/kinetra/simulation/physics.h:
-// clear_box_move(), the part of a move that keeps a gap to an obstacle; box_body(), a box Body
+// clear_box_move(), the part of a move that keeps a gap to an obstacle; box_pair_time_of_impact(),
+// the moves of two boxes cut at their time of impact; box_body(), a box Body
 // over an Aabb or at a position, and circle_body(); and swept_path_overlaps(), a box swept along
 // a polyline. Every case runs at two world scales, the second away from the origin. The constructed scenes
 // use dyadic values, which both frames hold exactly, so a tie or an edge stays one in the second frame.
@@ -15,6 +16,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -264,6 +266,276 @@ TEST_CASE("a clear box move rejects nonfinite input and a negative extent, gap o
     const auto zero = clear_box_move(offset, move, {0, 0}, 0, 0);
     CHECK(zero.x == 4);
     CHECK(zero.y == 0);
+}
+
+// box_pair_time_of_impact(): two boxes that both move, in the scenes of clear_box_move() above;
+// the first box's center lies at `offset` from the second's, in scene units.
+
+namespace {
+/// box_pair_time_of_impact() in world units of `frame`, for scene moves.
+BoxPairMoves pair_in(const Frame &frame, Vec2 offset, Vec2 move_a, Vec2 move_b) {
+    return box_pair_time_of_impact(frame.at(obstacle + offset) - frame.at(obstacle), move_a * frame.scale,
+                                   move_b * frame.scale, extent * frame.scale, gap * frame.scale,
+                                   flush * frame.scale);
+}
+
+/// Checks that both moves have the bits of `a` and `b` in scene units scaled to `frame`.
+void check_kept(const Frame &frame, const BoxPairMoves &found, Vec2 a, Vec2 b) {
+    CHECK(bits(found.a.x) == bits(a.x * frame.scale));
+    CHECK(bits(found.a.y) == bits(a.y * frame.scale));
+    CHECK(bits(found.b.x) == bits(b.x * frame.scale));
+    CHECK(bits(found.b.y) == bits(b.y * frame.scale));
+}
+
+/// Checks that the pair's relative move from `offset` ends on the region's edge on x, the
+/// first box's center 2.125 scene units left of the second's.
+void check_at_gap_on_x(const Frame &frame, Vec2 offset, const BoxPairMoves &found) {
+    const float end = offset.x * frame.scale + found.a.x - found.b.x;
+    CHECK(std::abs(end + (extent.x + gap) * frame.scale) <= 0.00001f * frame.scale);
+}
+} // namespace
+
+TEST_CASE("a box pair's time of impact keeps moves that never come within the gap") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        // Short of the gap, both moving; past the corner; and a convoy at the same velocity,
+        // closer than the gap would allow a closing pair.
+        check_kept(frame, pair_in(frame, {-5, 0}, {1, 0}, {-1, 0}), {1, 0}, {-1, 0});
+        check_kept(frame, pair_in(frame, {-4, 3}, {2, -0.75f}, {-2, 0.75f}), {2, -0.75f}, {-2, 0.75f});
+        check_kept(frame, pair_in(frame, {-2.125f, 0}, {3, 0.5f}, {3, 0.5f}), {3, 0.5f}, {3, 0.5f});
+        // Both moving apart, from the edge of the gap.
+        check_kept(frame, pair_in(frame, {-2.125f, 0}, {-1, 0}, {1, 0}), {-1, 0}, {1, 0});
+    }
+}
+
+TEST_CASE("a box pair's time of impact stops a head-on pair at the gap, both boxes cut") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        // Closing at 4 from 5 apart: they meet the gap at a share of 2.875 / 4 of their moves.
+        const auto equal = pair_in(frame, {-5, 0}, {2, 0}, {-2, 0});
+        check_near(frame, equal.a, {1.4375f, 0});
+        check_near(frame, equal.b, {-1.4375f, 0});
+        check_at_gap_on_x(frame, {-5, 0}, equal);
+        // Unequal speeds and moves through each other: the same share of each.
+        const auto unequal = pair_in(frame, {-5, 0}, {6, 0}, {-4, 0});
+        check_near(frame, unequal.a, {1.725f, 0});
+        check_near(frame, unequal.b, {-1.15f, 0});
+        check_at_gap_on_x(frame, {-5, 0}, unequal);
+        // A faster box behind a slower one: both stop at the shared time of impact, 2.875 / 3,
+        // as D6 of Kinetra-Lab's numerical foundation settles.
+        const auto chase = pair_in(frame, {-5, 0}, {4, 0}, {1, 0});
+        check_near(frame, chase.a, {4 * 2.875f / 3, 0});
+        check_near(frame, chase.b, {2.875f / 3, 0});
+        check_at_gap_on_x(frame, {-5, 0}, chase);
+    }
+}
+
+TEST_CASE("a box pair's time of impact cuts a glancing pair on the axis it enters last") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        // The relative move (2, 2.5) of clear_box_move()'s corner case enters on x at 0.4375
+        // and on y at 0.75: both y components are cut to 0.75 of their own, both x kept, and
+        // the boxes pass beside each other on y's edge.
+        const auto found = pair_in(frame, {-3, -3}, {1, 1.5f}, {-1, -1});
+        CHECK(bits(found.a.x) == bits(1 * frame.scale));
+        CHECK(bits(found.b.x) == bits(-1 * frame.scale));
+        check_near(frame, found.a, {1, 1.125f});
+        check_near(frame, found.b, {-1, -0.75f});
+        // The same relative move with the second box at rest is clear_box_move()'s.
+        const auto fixed = pair_in(frame, {-3, -3}, {2, 2.5f}, {0, 0});
+        check_near(frame, fixed.a, {2, 1.875f});
+        CHECK(fixed.b == Vec2{0, 0});
+    }
+}
+
+TEST_CASE("a box pair's time of impact keeps a pair sliding along a face") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        // At the gap's edge on x, side by side on y, each pressing toward the other on x while
+        // passing on y: x stops for both, y is kept bit for bit. A cut of the whole move, as
+        // the prototype of Kinetra-Lab#397 made, would stop both.
+        for (const float x : {-2.125f, -2.0625f, 2.125f}) {
+            CAPTURE(x);
+            const float toward = x < 0 ? 1 : -1;
+            const auto found = pair_in(frame, {x, 0.5f}, {0.5f * toward, 1}, {-0.25f * toward, -1});
+            CHECK(found.a.x == 0);
+            CHECK(found.b.x == 0);
+            CHECK(bits(found.a.y) == bits(1 * frame.scale));
+            CHECK(bits(found.b.y) == bits(-1 * frame.scale));
+        }
+        // Only sliding, nothing toward the other: kept bit for bit.
+        check_kept(frame, pair_in(frame, {-2.125f, 0.5f}, {0, 1}, {0, -1}), {0, 1}, {0, -1});
+    }
+}
+
+TEST_CASE("a box pair's time of impact inside the gap on both axes stops approaching on the axis it overlaps "
+          "least") {
+    for (const auto &frame : frames) {
+        CAPTURE(frame.scale);
+        // Overlapping 0.5 on x and 0.75 on y: both x components become zero when the pair
+        // approaches on x, and nothing is cut when it separates.
+        const auto closing = pair_in(frame, {-1.5f, 0.25f}, {1, 1}, {-0.5f, 0});
+        CHECK(closing.a == Vec2{0, 1 * frame.scale});
+        CHECK(closing.b == Vec2{0, 0});
+        check_kept(frame, pair_in(frame, {-1.5f, 0.25f}, {-1, -1}, {0.5f, 0}), {-1, -1}, {0.5f, 0});
+    }
+}
+
+// The contract over many scenes, as clear_box_move()'s seeded run checks it, with both boxes
+// moving: shares on one axis at most, no entry into the region, a fixed point, order-free.
+TEST_CASE("a box pair's time of impact keeps the pair out of the region it started outside of") {
+    std::mt19937 random(4417);
+    int cut = 0;
+    for (int scene = 0; scene < 4000; ++scene) {
+        CAPTURE(scene);
+        const Vec2 center{uniform_between(random, -20, 20), uniform_between(random, -20, 20)};
+        const Vec2 combined{uniform_between(random, 0.25f, 3), uniform_between(random, 0.25f, 3)};
+        const float scene_gap = uniform_between(random, 0, 0.25f);
+        const Vec2 offset{uniform_between(random, -6, 6), uniform_between(random, -6, 6)};
+        const Vec2 move_a{uniform_between(random, -3, 3), uniform_between(random, -3, 3)};
+        const Vec2 move_b{uniform_between(random, -3, 3), uniform_between(random, -3, 3)};
+        auto limit = [&](float distance, float touch) {
+            return distance < touch + scene_gap && distance >= touch - flush ? distance : touch + scene_gap;
+        };
+        const Vec2 keep{limit(std::abs(offset.x), combined.x), limit(std::abs(offset.y), combined.y)};
+        if (std::abs(offset.x) < keep.x && std::abs(offset.y) < keep.y)
+            continue;
+        for (const auto &frame : frames) {
+            CAPTURE(frame.scale);
+            const Vec2 start = frame.at(center + offset) - frame.at(center);
+            const Vec2 a = move_a * frame.scale, b = move_b * frame.scale;
+            const Vec2 scaled_extent = combined * frame.scale;
+            const float scaled_gap = scene_gap * frame.scale, scaled_flush = flush * frame.scale;
+            const auto found = box_pair_time_of_impact(start, a, b, scaled_extent, scaled_gap, scaled_flush);
+            // Each component is the box's own or a share of it, on one axis at most, the same
+            // share for both boxes.
+            for (const auto &[own, kept] : {std::pair{a, found.a}, std::pair{b, found.b}}) {
+                CHECK(kept.x * own.x >= 0);
+                CHECK(kept.y * own.y >= 0);
+                CHECK(std::abs(kept.x) <= std::abs(own.x));
+                CHECK(std::abs(kept.y) <= std::abs(own.y));
+            }
+            const bool x_cut = found.a.x != a.x || found.b.x != b.x,
+                       y_cut = found.a.y != a.y || found.b.y != b.y;
+            CHECK_FALSE((x_cut && y_cut));
+            if (x_cut || y_cut) {
+                ++cut;
+                const float own_a = x_cut ? a.x : a.y, own_b = x_cut ? b.x : b.y;
+                const float cut_a = x_cut ? found.a.x : found.a.y, cut_b = x_cut ? found.b.x : found.b.y;
+                CHECK(std::abs(cut_a * own_b - cut_b * own_a) <= 0.000001f * std::abs(own_a * own_b));
+            }
+            // The relative move does not cross the gap, up to rounding.
+            const float rounding = 0.0001f * frame.scale;
+            Body region;
+            region.half_extents = keep * frame.scale - Vec2{rounding, rounding};
+            CHECK_FALSE(swept_box_overlaps(start, start + found.a - found.b, {0, 0}, region));
+            // A fixed point: the result passed back in comes back bit for bit.
+            const auto again =
+                box_pair_time_of_impact(start, found.a, found.b, scaled_extent, scaled_gap, scaled_flush);
+            CHECK(bits(again.a.x) == bits(found.a.x));
+            CHECK(bits(again.a.y) == bits(found.a.y));
+            CHECK(bits(again.b.x) == bits(found.b.x));
+            CHECK(bits(again.b.y) == bits(found.b.y));
+            // Order-free: the boxes swapped give the moves swapped, bit for bit.
+            const auto swapped =
+                box_pair_time_of_impact(-start, b, a, scaled_extent, scaled_gap, scaled_flush);
+            CHECK(bits(swapped.a.x) == bits(found.b.x));
+            CHECK(bits(swapped.a.y) == bits(found.b.y));
+            CHECK(bits(swapped.b.x) == bits(found.a.x));
+            CHECK(bits(swapped.b.y) == bits(found.a.y));
+            // With the second box at rest, the first box's move is clear_box_move()'s, up to the
+            // units in the last place the fixed point may lower its share by.
+            const auto fixed =
+                box_pair_time_of_impact(start, a, {0, 0}, scaled_extent, scaled_gap, scaled_flush);
+            const auto single = clear_box_move(start, a, scaled_extent, scaled_gap, scaled_flush);
+            CHECK(fixed.b == Vec2{0, 0});
+            CHECK(std::abs(fixed.a.x - single.x) <= 0.000004f * std::abs(single.x));
+            CHECK(std::abs(fixed.a.y - single.y) <= 0.000004f * std::abs(single.y));
+        }
+    }
+    // The run must exercise the cut, not only clear moves.
+    CHECK(cut > 500);
+}
+
+// Two boxes 20 mm apart close head-on at 400 mm/s each while the first also slides up at
+// 100 mm/s, stepped at 200 and at 1600 steps per second, each step cut by the pair's time of
+// impact on the overload with two centers. Both runs stop the pair at the gap on x and keep the
+// slide on y, so they end in the same place up to rounding: the cut does not depend on the step.
+TEST_CASE("a box pair's time of impact stops a closing pair at the gap at any step and keeps its slide") {
+    const Vec2 half{5, 5}, velocity_a{400, 100}, velocity_b{-400, 0};
+    constexpr float pair_gap = 0.05f, seconds = 0.04f;
+    for (const Vec2 origin : {Vec2{0, 0}, Vec2{65536, -32768}}) {
+        CAPTURE(origin.x);
+        std::array<std::array<Vec2, 2>, 2> ends{};
+        for (std::size_t rate = 0; rate < 2; ++rate) {
+            const int steps_per_second = rate == 0 ? 200 : 1600;
+            const float dt = 1.f / float(steps_per_second);
+            Vec2 a = origin + Vec2{-10, 0}, b = origin + Vec2{10, 0};
+            for (int step = 0; step < int(seconds * float(steps_per_second) + 0.5f); ++step) {
+                const auto moves =
+                    box_pair_time_of_impact(a, b, velocity_a * dt, velocity_b * dt, half * 2, pair_gap);
+                a += moves.a;
+                b += moves.b;
+                // Never closer than the gap on x while the boxes overlap on y.
+                CHECK(b.x - a.x >= 10 + pair_gap - 0.01f);
+            }
+            ends[rate] = {a, b};
+        }
+        for (std::size_t box = 0; box < 2; ++box) {
+            CAPTURE(box);
+            const Vec2 at_200 = ends[0][box], at_1600 = ends[1][box];
+            CHECK(std::abs(at_200.x - at_1600.x) <= 0.01f);
+            CHECK(std::abs(at_200.y - at_1600.y) <= 0.01f);
+        }
+        // At the gap, symmetric about the start's middle, and slid up 4 mm.
+        CHECK(std::abs(ends[1][1].x - ends[1][0].x - (10 + pair_gap)) <= 0.01f);
+        CHECK(std::abs(ends[1][0].x + ends[1][1].x - 2 * origin.x) <= 0.01f);
+        CHECK(std::abs(ends[1][0].y - origin.y - 4) <= 0.01f);
+    }
+}
+
+TEST_CASE(
+    "a box pair's time of impact between two centers takes the rounding of their coordinates as flush") {
+    const Vec2 far_b{131072, 0}, far_extent{512, 256}, move_a{-16, -128}, move_b{16, 128};
+    constexpr float far_gap = 32, rounding = 1.f / 64;
+    // A rounding inside touching on x, beside the other on y, closing on y: slides along as flush.
+    const Vec2 center_a = far_b + Vec2{-(far_extent.x - rounding), 384};
+    const auto found = box_pair_time_of_impact(center_a, far_b, move_a, move_b, far_extent, far_gap);
+    CHECK(found == BoxPairMoves{move_a, move_b});
+    CHECK(found ==
+          box_pair_time_of_impact(center_a - far_b, move_a, move_b, far_extent, far_gap, 2 * rounding));
+    // With no flush the gap counts on x, and y is cut where the pair enters it, at 0.375.
+    const auto strict = box_pair_time_of_impact(center_a - far_b, move_a, move_b, far_extent, far_gap, 0);
+    CHECK(strict == BoxPairMoves{{-16, -48}, {16, 48}});
+    CHECK_THROWS_AS(
+        box_pair_time_of_impact(Vec2{std::nanf(""), 0}, far_b, move_a, move_b, far_extent, far_gap),
+        std::invalid_argument);
+}
+
+TEST_CASE("a box pair's time of impact rejects nonfinite input and a negative extent, gap or flush") {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    const Vec2 offset{-5, 0}, move{2, 0};
+    for (const float bad : {nan, infinity, -infinity}) {
+        CAPTURE(bad);
+        CHECK_THROWS_AS(box_pair_time_of_impact({bad, 0}, move, -move, extent, gap, flush),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(box_pair_time_of_impact(offset, {0, bad}, -move, extent, gap, flush),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, {bad, 0}, extent, gap, flush),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, {0, bad}, extent, gap, flush),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, {2, bad}, gap, flush),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, extent, bad, flush),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, extent, gap, bad),
+                        std::invalid_argument);
+    }
+    CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, {-2, 1}, gap, flush), std::invalid_argument);
+    CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, extent, -gap, flush), std::invalid_argument);
+    CHECK_THROWS_AS(box_pair_time_of_impact(offset, move, -move, extent, gap, -flush), std::invalid_argument);
 }
 
 TEST_CASE("a box body covers its area") {

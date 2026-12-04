@@ -241,6 +241,60 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
 /// tolerance. Throws what the other throws.
 Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float gap);
 
+/// The moves of two boxes over one step, as box_pair_time_of_impact() returns them, in world
+/// units.
+struct BoxPairMoves {
+    /// The first box's move.
+    Vec2 a;
+    /// The second box's move.
+    Vec2 b;
+    /// Both moves equal, component by component.
+    bool operator==(const BoxPairMoves &) const = default;
+};
+/// The moves of two axis-aligned boxes that both move over the same step, cut at their time of
+/// impact so that they come no closer than `gap`, each sliding along the other where it would.
+///
+/// It is clear_box_move() on the pair's relative move `move_a - move_b`, with the cut shared by
+/// both boxes: where that cuts the relative move's component on one axis to a share `t` of it,
+/// both boxes' components on that axis become `t` times their own, so the pair stops at the
+/// region's edge on that axis at the time of impact `t`, and both keep their components on the
+/// other axis, the one they slide along. Only the component that causes the contact is cut; a cut
+/// of the whole move would stop a box that slides along the other's face. `offset` is the first
+/// box's center minus the second's and `extent` both half extents summed; `gap` and `flush` and
+/// the region they make are clear_box_move()'s, in world units. A pair that starts inside the
+/// region on both axes, as after a contact, stops approaching on the axis it overlaps least: both
+/// components on that axis become zero where the relative move approaches, otherwise nothing is
+/// cut.
+///
+/// - **No overlap.** From a start outside the region on one axis at least, the relative move of
+///   the result does not enter the region, touching its edge at most: the boxes neither overlap
+///   nor come closer than `gap` during the step, up to the rounding of the offset.
+/// - **Sliding.** At most one axis is cut. Boxes moving along each other's face, or only apart,
+///   keep their moves bit for bit.
+/// - **A fixed point.** Passing the result back in returns it bit for bit, so a caller that cuts
+///   many pairs in rounds, each round on the last round's moves, stops when no pair changes. For
+///   that `t` is lowered while the rounded cut components would still enter the region, by a
+///   unit in the last place and then by twice the last step, down to 0 at most, which is always
+///   clear.
+/// - **Order-free.** Swapping the boxes, with `-offset` and the moves swapped, swaps the result
+///   bit for bit.
+/// - **Scale.** Scaling every length by a power of two scales the result by it bit for bit.
+/// - With `move_b` zero the second box is a fixed obstacle, and `a` is clear_box_move()'s result
+///   for `move_a` unless rounding lowered `t`.
+///
+/// Each component of each result is that box's own or a share of it in [0, 1], the same share for
+/// both boxes, so the result never turns a box; a caller that combines several pairs per box takes
+/// the smaller share per axis. Throws std::invalid_argument for a nonfinite argument and for a
+/// negative component of `extent`, `gap` or `flush`.
+BoxPairMoves box_pair_time_of_impact(Vec2 offset, Vec2 move_a, Vec2 move_b, Vec2 extent, float gap,
+                                     float flush);
+/// box_pair_time_of_impact() for boxes centered on `center_a` and `center_b`, with `flush` the
+/// rounding guard clear_box_move()'s overload on two centers derives from them and `extent`, so it
+/// scales with a scene by a power of two bit for bit without a caller's tolerance. The same as the
+/// other with `offset = center_a - center_b` and that `flush`; throws what the other throws.
+BoxPairMoves box_pair_time_of_impact(Vec2 center_a, Vec2 center_b, Vec2 move_a, Vec2 move_b, Vec2 extent,
+                                     float gap);
+
 /// Sweeps any supported convex body to `end`, holding both orientations fixed.
 /// Obstacle motion and both angular velocities are ignored; initial contact is included.
 /// Polygon contact reconstruction uses a scale-dependent floating-point tolerance, bounded
