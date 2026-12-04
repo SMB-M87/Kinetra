@@ -181,6 +181,27 @@ class PassingCoordinator {
     /// Ends every plan as PassingOutcome::cancelled, in plan order, and returns the events.
     /// Every retry delay ends too, so a caller that renumbers its movers starts afresh.
     std::vector<PassingEvent> clear();
+    /// Moves every point the coordinator keeps by `offset`, for a caller whose origin moved
+    /// (a floating origin): each lane's entry and exit, the reserved space and each
+    /// participant's braking point. Everything else stays: plan ids, mover indices, the
+    /// waits and progress counters, the retry delays and the step count. Ends no plan and
+    /// reports no event.
+    ///
+    /// Each point becomes `point + offset`, rounded once, so a sum that is a float is exact.
+    /// A component of `offset` that is exactly zero (either sign) leaves that coordinate of
+    /// every point alone, bit for bit, so a zero offset changes nothing, not even a −0. Translation
+    /// commutes with step(): when the caller passes its movers from the next step() on in the
+    /// moved frame (position and destination plus `offset`; heading and velocity unchanged)
+    /// and every moved value is exact, the coordinator holds what one that ran in the moved
+    /// frame from the start holds, so every later event, target() and plans() is that
+    /// coordinator's bit for bit. Exact means that each sum is a float and that the points
+    /// such a coordinator computed are this one's plus `offset`, as on a grid coarse enough
+    /// that no coordinate rounds in either frame. A sum beyond the range of float becomes
+    /// infinite; the caller keeps its world within range.
+    ///
+    /// Throws std::invalid_argument for a nonfinite `offset`, before changing anything;
+    /// nothing else throws.
+    void translate(Vec2 offset);
 
     /// The point `mover` heads for in its plan, if it takes part in one.
     std::optional<PassingTarget> target(std::size_t mover) const;

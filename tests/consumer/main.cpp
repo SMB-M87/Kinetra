@@ -206,6 +206,11 @@ int main() {
         return 42;
     if (follower.arrive({3, 0}) || !follower.arrive({3.75f, 0}) || follower.following())
         return 43;
+    // A floating origin moves the trip's points by a whole chunk.
+    follower.follow({{1, 0}, {4, 0}});
+    follower.translate({32, -64});
+    if (follower.goal() != kinetra::Vec2{36, -64} || follower.route().front() != kinetra::Vec2{33, -64})
+        return 61;
     // The broad phase of an application that moves its bodies itself: the bounds of two
     // bodies, the pair they form, and the fixed box near the first, kept for the next area.
     kinetra::Body left, right;
@@ -372,6 +377,11 @@ int main() {
     const auto events = coordinator.step(movers, coordination, {});
     if (events.size() != 1 || !coordinator.target(0))
         return 22;
+    // A floating origin moves the plan's points by a whole chunk.
+    const auto before = coordinator.target(0)->point;
+    coordinator.translate({32, -64});
+    if (coordinator.target(0)->point != before + kinetra::Vec2{32, -64})
+        return 62;
     kinetra::StallDetector stalls;
     std::vector<kinetra::StallMover> stalled(1);
     stalled[0].body = kinetra::ValidBody(rectangle);

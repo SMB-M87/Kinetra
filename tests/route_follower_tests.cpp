@@ -1,14 +1,20 @@
 // Contract tests for kinetra::RouteFollower (include/kinetra/simulation/route_follower.h). Every
-// case but the invalid-input ones runs at two world scales, the second away from the origin.
+// case but the invalid-input ones and those of translate() runs at two world scales, the second
+// away from the origin; translate() moves a trip 32,768 units out on a grid exact there.
 #include <kinetra/simulation/navigation.h>
 #include <kinetra/simulation/route_follower.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -580,4 +586,159 @@ TEST_CASE("a follower with arrival before the step matches travel written by han
         CHECK(goal != commanded);
         CHECK(ticks > int(interval / tick_seconds));
     }
+}
+
+// translate(), for a caller whose origin moved: a floating origin that rebases by whole chunks
+// of 32 units. A trip moved halfway equals a trip in the moved frame from the start.
+namespace {
+/// The rebase of the floating origin cases: 1,024 chunks of 32 east and 3 south.
+const Vec2 rebase{1024 * 32, -3 * 32};
+
+/// A planner that keeps to the frame it is called in: east or west first, then north or
+/// south. It copies coordinates, so it plans the same route in every frame.
+std::vector<Vec2> corner_route(Vec2 position, Vec2 goal) {
+    return {{goal.x, position.y}, goal};
+}
+
+/// Moves `position` toward `target` by at most a quarter unit per axis: exact on a quarter
+/// grid, 32,768 units out as near the origin.
+Vec2 quarter_step(Vec2 position, Vec2 target) {
+    const auto toward = [](float from, float to) { return from + std::clamp(to - from, -0.25f, 0.25f); };
+    return {toward(position.x, target.x), toward(position.y, target.y)};
+}
+
+/// Whether two floats have the same bits, so that −0 differs from +0.
+bool same_bits(float a, float b) {
+    return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
+}
+bool same_bits(Vec2 a, Vec2 b) {
+    return same_bits(a.x, b.x) && same_bits(a.y, b.y);
+}
+bool same_bits(std::span<const Vec2> a, std::span<const Vec2> b) {
+    return std::ranges::equal(a, b, [](Vec2 p, Vec2 q) { return same_bits(p, q); });
+}
+
+/// Whether `follower` holds exactly `goal`, `route` and `replan_in`, bit for bit.
+bool holds(const RouteFollower &follower, std::optional<Vec2> goal, std::span<const Vec2> route,
+           float replan_in) {
+    return follower.goal().has_value() == goal.has_value() && (!goal || same_bits(*follower.goal(), *goal)) &&
+           same_bits(follower.route(), route) && same_bits(follower.replan_in(), replan_in);
+}
+} // namespace
+
+TEST_CASE("a trip moved halfway runs as a trip in the moved frame from the start") {
+    const RouteFollowerSettings tuning{2, 0.5f, ReplanGoal::kept, FailedReplan::drops_route};
+    const Vec2 start{-20, 3}, destination{-6, -5};
+    const Reach reach{0.5f};
+    for (const int moved_at : {0, 1, 7, 30, 52}) {
+        CAPTURE(moved_at);
+        // The reference starts in the moved frame; the candidate moves there after `moved_at` ticks.
+        RouteFollower reference(tuning), candidate(tuning);
+        REQUIRE(reference.follow(start + rebase, destination + rebase, corner_route));
+        REQUIRE(candidate.follow(start, destination, corner_route));
+        Vec2 position = start;
+        int arrived_at = -1;
+        for (int tick = 0; tick < 120 && arrived_at < 0; ++tick) {
+            CAPTURE(tick);
+            if (tick == moved_at) {
+                candidate.translate(rebase);
+                position += rebase;
+            }
+            const Vec2 offset = tick < moved_at ? rebase : Vec2{};
+            const Vec2 moved = position + offset;
+            REQUIRE(same_bits(moved - offset, position));
+            if (tick >= moved_at)
+                CHECK(holds(candidate, reference.goal(), reference.route(), reference.replan_in()));
+            CHECK(candidate.arrive(position) == reference.arrive(moved));
+            if (!reference.following()) {
+                arrived_at = tick;
+                break;
+            }
+            const Vec2 target = candidate.advance(position, 0.5f, corner_route, reach);
+            const Vec2 expected = reference.advance(moved, 0.5f, corner_route, reach);
+            if (tick >= moved_at)
+                CHECK(same_bits(target, expected));
+            else
+                CHECK(same_bits(target + rebase, expected));
+            position = quarter_step(position, target);
+        }
+        // The trip arrives within the ticks, after at least one replan in the moved frame.
+        CHECK(arrived_at > moved_at);
+        CHECK_FALSE(candidate.following());
+    }
+}
+
+TEST_CASE("a moved trip replans as a trip in the moved frame from the start") {
+    for (const auto goal : {ReplanGoal::kept, ReplanGoal::route_end}) {
+        const RouteFollowerSettings tuning{2, 0.5f, goal, FailedReplan::keeps_route};
+        RouteFollower reference(tuning), candidate(tuning);
+        reference.follow({-20 + rebase.x, 3 + rebase.y}, Vec2{-6, -5} + rebase, corner_route);
+        candidate.follow({-20, 3}, {-6, -5}, corner_route);
+        candidate.advance({-19.5f, 3}, 0.75f, Reach{0.5f});
+        reference.advance(Vec2{-19.5f, 3} + rebase, 0.75f, Reach{0.5f});
+        candidate.translate(rebase);
+        CHECK(holds(candidate, reference.goal(), reference.route(), reference.replan_in()));
+        // A planner that moves the end, so a route_end goal follows it.
+        const auto shifted_end = [](Vec2 position, Vec2 end) {
+            return std::vector<Vec2>{{end.x, position.y}, end + Vec2{0.25f, 0}};
+        };
+        const Vec2 position = Vec2{-19, 3} + rebase;
+        CHECK(candidate.replan(position, shifted_end) == reference.replan(position, shifted_end));
+        CHECK(holds(candidate, reference.goal(), reference.route(), reference.replan_in()));
+        CHECK(candidate.replan(position, [](Vec2, Vec2) { return std::vector<Vec2>{}; }) ==
+              reference.replan(position, [](Vec2, Vec2) { return std::vector<Vec2>{}; }));
+        CHECK(holds(candidate, reference.goal(), reference.route(), reference.replan_in()));
+    }
+}
+
+TEST_CASE("translate moves only what a follower holds") {
+    const RouteFollowerSettings tuning{2, 0.5f, ReplanGoal::kept, FailedReplan::drops_route};
+    // A follower that follows nothing has nothing to move.
+    RouteFollower idle(tuning);
+    idle.translate(rebase);
+    CHECK_FALSE(idle.following());
+    CHECK_FALSE(idle.goal());
+    CHECK(idle.route().empty());
+    // A trip without a route yet moves its goal alone; the replan stays due.
+    RouteFollower heading(tuning);
+    heading.head_for({-6, -5});
+    heading.translate(rebase);
+    CHECK(holds(heading, Vec2{-6, -5} + rebase, {}, 0));
+    CHECK(heading.replan_due());
+    CHECK(heading.settings().replan_interval == tuning.replan_interval);
+}
+
+TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any change") {
+    RouteFollower follower({2, 0.5f, ReplanGoal::kept, FailedReplan::drops_route});
+    const std::vector<Vec2> route{{-0.f, 1}, {3, -0.f}};
+    follower.follow(route);
+    follower.advance({-0.f, 0}, 0.5f, [](Vec2, std::vector<Vec2> &ahead) { return ahead.front(); });
+    for (const Vec2 zero : {Vec2{0, 0}, Vec2{-0.f, -0.f}, Vec2{0, -0.f}}) {
+        follower.translate(zero);
+        CHECK(holds(follower, Vec2{3, -0.f}, route, 1.5f));
+    }
+    for (const Vec2 offset : {Vec2{not_a_number, 0}, Vec2{0, infinite}, Vec2{-infinite, 1}}) {
+        CHECK_THROWS_AS(follower.translate(offset), std::invalid_argument);
+        CHECK(holds(follower, Vec2{3, -0.f}, route, 1.5f));
+    }
+    // A rebase along one axis leaves the other alone, its -0 too.
+    RouteFollower along_y = follower;
+    along_y.translate({0, 32});
+    CHECK(holds(along_y, Vec2{3, 32}, std::vector<Vec2>{{-0.f, 33}, {3, 32}}, 1.5f));
+    RouteFollower along_x = follower;
+    along_x.translate({32, 0});
+    CHECK(holds(along_x, Vec2{35, -0.f}, std::vector<Vec2>{{32, 1}, {35, -0.f}}, 1.5f));
+    // An offset that does not land on a float rounds each point once, to the nearest float.
+    const Vec2 offset{0.1f, -1e-3f};
+    follower.translate(offset);
+    std::vector<Vec2> points = copy(follower.route());
+    points.push_back(*follower.goal());
+    std::vector<Vec2> exact = route;
+    exact.push_back(route.back());
+    for (std::size_t i = 0; i < points.size(); ++i)
+        for (const auto &[moved, from, by] :
+             {std::tuple{points[i].x, exact[i].x, offset.x}, std::tuple{points[i].y, exact[i].y, offset.y}}) {
+            const float ulp = std::nextafter(std::abs(moved), infinite) - std::abs(moved);
+            CHECK(std::abs(double(moved) - (double(from) + double(by))) <= 0.5 * ulp);
+        }
 }

@@ -207,6 +207,7 @@ Three mechanisms every lab wrote by hand, none holding a game rule ([refactor pr
 - **Stable handles, movable indices.** A `BodyHandle` lasts until its body is removed or the world cleared. `remove` swap-removes, which changes the order `step` visits and so later results ([contract](../../docs/engine/math-physics.md#bodies-in-a-world-indices-and-handles)).
 - **Sleep is the caller's.** The world never sleeps or wakes a body itself, and a sleeper is bit for bit unchanged by a step.
 - **Steering never integrates.** The caller owns the clock and the integration step. Kinetra's one scheme is semi-implicit Euler, `integrate_velocity` then `advance`, which `integrate` and `World::step` run too ([scheme](../../docs/engine/math-physics.md#integration-scheme)).
+- **A moving origin.** `PassingCoordinator` and `RouteFollower`, the parts that keep world points across steps, move them with `translate(offset)` for a caller that moves its origin: each point once rounded, a zero offset bit for bit a no-op, and on an exact grid every later result that of a run in the moved frame from the start ([contract](../../docs/engine/navigation.md#moving-the-origin)). `World` needs none; the caller moves its bodies.
 - **Defaults keep results.** A time constant's `Relaxation` is `linear` by default, and `Steering::avoidance` is `SteerAvoidance::escape`, each the behavior from before the setting, bit for bit; `exact` and `edge` are opt-in.
 
 ### Power-of-two scaling

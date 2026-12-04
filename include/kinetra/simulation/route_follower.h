@@ -165,6 +165,29 @@ class RouteFollower {
         if (following())
             replan_in_ = 0;
     }
+    /// Moves the goal and every waypoint by `offset`, for a caller whose origin moved (a
+    /// floating origin). following(), replan_in() and the settings stay; a follower that
+    /// follows nothing stays as it is. Each point becomes `point + offset`, rounded once, so
+    /// a sum that is a float is exact. A component of `offset` that is exactly zero (either
+    /// sign) leaves that coordinate of every point alone, bit for bit, so a zero offset changes
+    /// nothing, not even a −0.
+    ///
+    /// When every moved point is exact, the follower afterwards, advanced or replanned with
+    /// positions in the moved frame and a planner and policy that work in it, behaves bit for
+    /// bit as a follower that was given everything in that frame from the start, with the
+    /// same replan timing. A sum beyond the range of float becomes infinite; the caller keeps
+    /// its world within range. Throws std::invalid_argument for a nonfinite `offset`, before
+    /// changing anything; nothing else throws.
+    void translate(Vec2 offset) {
+        if (!finite(offset))
+            throw std::invalid_argument("Route follower requires a finite offset");
+        if (offset.x == 0 && offset.y == 0)
+            return;
+        if (goal_)
+            *goal_ = moved(*goal_, offset);
+        for (auto &waypoint : route_)
+            waypoint = moved(waypoint, offset);
+    }
 
     /// Plans the route again now, from `position` to the goal, whatever the replan time, and
     /// restarts that time. Returns whether the planner found a route; RouteFollowerSettings
@@ -233,6 +256,11 @@ class RouteFollower {
     }
 
   private:
+    /// `point` moved by `offset` in one addition per axis. An axis whose offset is zero keeps
+    /// its bits: -0 + 0 is +0, and a rebase along one axis must not change the other.
+    static Vec2 moved(Vec2 point, Vec2 offset) {
+        return {offset.x == 0 ? point.x : point.x + offset.x, offset.y == 0 ? point.y : point.y + offset.y};
+    }
     static void require_finite(Vec2 point) {
         if (!finite(point))
             throw std::invalid_argument("Route follower requires finite positions and goals");
