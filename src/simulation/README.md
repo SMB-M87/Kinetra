@@ -133,6 +133,8 @@ Each `.cpp` here implements the header of its name (`priority_steering.cpp` the 
 
 **Integration and time constants.** A caller integrates its agents by semi-implicit Euler: the velocity from the acceleration (`integrate_velocity`), then the position from the new velocity (`advance`), every agent's acceleration taken from one snapshot. Steering and avoidance close a gap with a time constant, `Steering::response_time` and `AvoidanceSettings::overlap_horizon`, by asking for the gap over `relaxation_time()`: the time constant itself (`Relaxation::linear`) or its exact relaxation over the update (`Relaxation::exact`). *Why exact:* linear closes the whole gap in one update once the step is as long as the time constant, so results at that step depart from what finer steps give; exact closes what the continuous model closes, at every step, so a caller keeps its step and still converges ([scheme](../../docs/engine/math-physics.md#integration-scheme)).
 
+**`steer`'s two avoidances.** Once its look ahead meets an obstacle, `steer` by default aims for an escape velocity at top speed (`SteerAvoidance::escape`); with `SteerAvoidance::edge` it aims for the velocity on the edge of the obstacle's velocity obstacle that is nearest the desired one, taking half of the correction against a moving obstacle ([contract](../../docs/engine/navigation.md#weighted-grids-and-priority-steering)). *Why the edge:* the escape switches on and off at the edge of its ray test, and where one update moves the velocity further than the approach needs, it overshoots the edge and chatters every few updates, which i4sim measured as most of its waiting at the default step (Kinetra-Lab #411). The edge's velocity equals the desired one at that edge and does not depend on the agent's own velocity, so no update overshoots it and the agent slides along the edge at every step.
+
 For Lab's force arrows, `steer_forces` and `reciprocal_steer_forces` return the parts beside the same result bit for bit, `priority_steer` returns its parts always (`overlap_recovery` is the overlap force alone), and `first_contact` names the neighbor ORCA answers ([contract](../../docs/engine/navigation.md#weighted-grids-and-priority-steering)). A caller that draws nothing pays nothing more.
 
 ### Broad phase outside World
@@ -205,7 +207,7 @@ Three mechanisms every lab wrote by hand, none holding a game rule ([refactor pr
 - **Stable handles, movable indices.** A `BodyHandle` lasts until its body is removed or the world cleared. `remove` swap-removes, which changes the order `step` visits and so later results ([contract](../../docs/engine/math-physics.md#bodies-in-a-world-indices-and-handles)).
 - **Sleep is the caller's.** The world never sleeps or wakes a body itself, and a sleeper is bit for bit unchanged by a step.
 - **Steering never integrates.** The caller owns the clock and the integration step. Kinetra's one scheme is semi-implicit Euler, `integrate_velocity` then `advance`, which `integrate` and `World::step` run too ([scheme](../../docs/engine/math-physics.md#integration-scheme)).
-- **Defaults keep results.** A time constant's `Relaxation` is `linear` by default, which is the behavior from before the setting, bit for bit; `exact` is opt-in.
+- **Defaults keep results.** A time constant's `Relaxation` is `linear` by default, and `Steering::avoidance` is `SteerAvoidance::escape`, each the behavior from before the setting, bit for bit; `exact` and `edge` are opt-in.
 
 ### Power-of-two scaling
 
@@ -255,7 +257,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Outside `World` | `kinetra_broad_phase`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
 | Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_route_follower`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering` |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic` |
-| Integration | `kinetra_convergence`: the scheme's two halves, `relaxation_time`, and an observed order of about 1 per mechanism |
+| Integration | `kinetra_convergence`: the scheme's two halves, `relaxation_time`, an observed order of about 1 per mechanism, and `steer`'s edge avoidance without a limit cycle and on the same path at 200 and 1600 steps per second |
 | Power-of-two scaling | `kinetra_scaling_bodies`, `kinetra_scaling_motion`, and both again with relative rounding guards (`kinetra_scaling_bodies_relative`, `kinetra_scaling_motion_relative`) ([relation and constants](#power-of-two-scaling)) |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |
 
