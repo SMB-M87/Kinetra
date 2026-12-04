@@ -1562,6 +1562,56 @@ TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mir
     CHECK(a.y != 0);
 }
 
+// A mover in a corridor too narrow to pass a fixed box ahead: walls close both sides.
+TEST_CASE("steer reads walls only under the bounded escape and validates them") {
+    Body agent = box({0, 0}, {0.5f, 0.5f});
+    agent.velocity = {2, 0};
+    Body ahead = box({3, 0}, {0.5f, 0.5f});
+    ahead.motion = Motion::fixed;
+    const std::array<Body, 1> obstacles{ahead};
+    const std::array<Segment, 2> walls{{{{-5, -0.6f}, {5, -0.6f}}, {{-5, 0.6f}, {5, 0.6f}}}};
+    Steering escape, bounded;
+    bounded.avoidance = SteerAvoidance::bounded_escape;
+    bounded.step = 0.25f;
+    // The escape ignores them, bit for bit.
+    CHECK(steer(agent, {10, 0}, obstacles, escape, walls) == steer(agent, {10, 0}, obstacles, escape));
+    // The bounded escape, with every side closed by a wall, backs off straight away from the box.
+    const Vec2 cut = steer(agent, {10, 0}, obstacles, bounded, walls);
+    CHECK(cut != steer(agent, {10, 0}, obstacles, bounded));
+    CHECK(cut.x < 0);
+    CHECK(cut.y == 0);
+    const std::array<ValidBody, 1> valid{ValidBody(ahead)};
+    CHECK(cut == steer(ValidBody(agent), {10, 0}, valid, bounded, walls));
+    CHECK(cut == steer_forces(agent, {10, 0}, obstacles, bounded, walls).acceleration);
+    const std::array<Segment, 1> broken{{{{0, 0}, {std::numeric_limits<float>::infinity(), 0}}}};
+    CHECK_THROWS_AS(steer(agent, {10, 0}, obstacles, bounded, broken), std::invalid_argument);
+    CHECK_THROWS_AS(steer_forces(agent, {10, 0}, obstacles, escape, broken), std::invalid_argument);
+}
+
+// Two movers head-on, each with every side closed by the walls: the one at the smaller position
+// backs off and the other keeps to its goal, whichever steers first and in a mirrored scene.
+TEST_CASE("a bounded escape lets the mover at the smaller position give way where every side is closed") {
+    const std::array<Segment, 2> walls{{{{-5, -0.6f}, {5, -0.6f}}, {{-5, 0.6f}, {5, 0.6f}}}};
+    Body left = box({-1.2f, 0}, {0.5f, 0.5f}), right = box({1.2f, 0}, {0.5f, 0.5f});
+    left.velocity = {2, 0};
+    right.velocity = {-2, 0};
+    Steering settings;
+    settings.avoidance = SteerAvoidance::bounded_escape;
+    settings.step = 0.25f;
+    const Vec2 to_left = steer(left, {10, 0}, std::array<Body, 1>{right}, settings, walls);
+    const Vec2 to_right = steer(right, {-10, 0}, std::array<Body, 1>{left}, settings, walls);
+    // The left one backs off at the cap; the right one only stops closing in faster than the left
+    // one backs off, and does not back off itself.
+    CHECK(to_left.x == doctest::Approx(-settings.max_acceleration));
+    CHECK(to_right.x > to_left.x);
+    CHECK(to_right.x < settings.max_acceleration);
+    // Both moved along y: the order along x decides as before.
+    Body low = left, high = right;
+    low.position.y = high.position.y = 0.05f;
+    CHECK(steer(low, {10, 0.05f}, std::array<Body, 1>{high}, settings, walls).x ==
+          doctest::Approx(-settings.max_acceleration));
+}
+
 TEST_CASE("steer_forces rejects what steer rejects") {
     const Body agent = circle({0, 0}, 0.2f);
     Steering settings;
