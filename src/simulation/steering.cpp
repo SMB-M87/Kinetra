@@ -342,13 +342,19 @@ Vec2 bounded_escape(const Body &agent, float agent_radius, std::span<const Obsta
                     const Steering &s, float step, bool relative) {
     const Vec2 escape = limited((avoid_velocity - agent.velocity) / response, s.max_acceleration);
     const float share = escape_share(agent, met, escape, extent, s, step, relative);
-    const Vec2 acceleration =
-        share == 1 || !slide
-            ? escape * share
-            : ahead_along_edge(agent, met, escape, share,
-                               edge_direction(agent, met, extent,
-                                              velocity_after(agent, escape, share, step, s.max_speed), s),
-                               step, s);
+    const Vec2 origin = local_origin(agent, met);
+    Vec2 acceleration = escape * share;
+    if (share < 1 && within(origin, extent))
+        // Within the bounds, closing in on their nearest face: the cut stops only the closing in,
+        // and the part of the escape along the face is kept whole. Cut along its whole line, an
+        // escape from a neighbor that creeps closer would shrink to the creep, and the agent stand.
+        acceleration =
+            slid_along_edge(escape, share, rotated(perpendicular(nearest_face(origin, extent)), met.angle));
+    else if (share < 1 && slide)
+        acceleration = ahead_along_edge(
+            agent, met, escape, share,
+            edge_direction(agent, met, extent, velocity_after(agent, escape, share, step, s.max_speed), s),
+            step, s);
     return keep_clear(agent, agent_radius, obstacles, acceleration, s, step, relative);
 }
 
@@ -430,10 +436,12 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
     Vec2 tangent = passing_side(normal, target - agent.position);
     if (inside || around)
         tangent = chosen_side(agent, met, tangent, target, s);
-    // A goal within the widened bounds cannot be reached past them: the escape then only stops
-    // closing in on them, and the agent rests at their edge, where an escape away and along would
-    // slide it along the face, away from the goal, for as long as it is there.
-    const bool goal_within = within(rotated(target - met.position, -met.angle), extent);
+    // A goal within the widened bounds cannot be reached past them: from outside, the escape then
+    // only stops closing in on them, and the agent rests at their edge, where an escape away and
+    // along would slide it along the face, away from the goal, for as long as it is there. From
+    // inside, the agent still leaves them: in i4sim a mover within the clearance of the neighbor
+    // standing on its goal would otherwise stand there, in the way of that neighbor.
+    const bool goal_within = !inside && within(rotated(target - met.position, -met.angle), extent);
     const auto aim = [&](Vec2 side) {
         if (goal_within)
             return agent.velocity - normal * std::min(0.f, dot(agent.velocity - velocity_of(met), normal));
@@ -445,7 +453,7 @@ Vec2 bounded_avoidance(const Body &agent, float agent_radius, std::span<const Ob
     // Within the bounds, the escape must not stand while the other side is free: an agent between
     // two neighbors whose way out along the chosen side a third one closes takes the other. Where
     // neither side is free, as between neighbors on every side within the clearance, it stands.
-    if (inside && !goal_within && dot(avoidance, tangent) <= 0) {
+    if (inside && dot(avoidance, tangent) <= 0) {
         const Vec2 other = bounded_escape(agent, agent_radius, obstacles, met, extent, aim(-tangent), true,
                                           response, s, step, relative);
         if (dot(other, -tangent) > 0)

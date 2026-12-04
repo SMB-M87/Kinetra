@@ -30,7 +30,8 @@ enum class SteerAvoidance {
     /// closed; the agent stands only where neighbors close every way out. An obstacle that the
     /// look ahead along the desired velocity meets while the agent's own does not blocks the goal:
     /// the agent goes around it along the face it lies in front of, at `max_speed`. An obstacle
-    /// whose widened bounds hold the target is not passed: the agent stops at their edge. Against
+    /// whose widened bounds hold the target is not passed: from outside them the agent stops at
+    /// their edge. Against
     /// an obstacle that is not Motion::fixed, every test uses the agent's velocity plus twice the
     /// update's change, so that two agents that steer each take half of a correction. The velocity
     /// then ends an update at the edge from either side and slides along it, as the escape does at
