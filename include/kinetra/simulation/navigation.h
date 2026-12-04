@@ -49,6 +49,16 @@ class Navigation {
     /// that departure point is the first waypoint.
     std::vector<kinetra::Vec2> path(kinetra::Vec2 start, kinetra::Vec2 goal) const;
 
+    /// Any-angle route (Theta*) from `start` to `goal`: path()'s search, where a grid point
+    /// may instead be reached straight from its predecessor's predecessor, or from `start`,
+    /// when clear() holds for that leg, so legs leave the grid's eight directions. Endpoints,
+    /// goal replacement, departure from inside the envelope and the final string pulling are
+    /// those of path(). Every leg after the departure is clear. The route is often shorter
+    /// than path()'s and can be a little longer: Theta* picks its corners among grid points,
+    /// and path()'s string pulling of its grid route sometimes finds a better corner.
+    /// Deterministic. Empty when path() is.
+    std::vector<kinetra::Vec2> any_angle_path(kinetra::Vec2 start, kinetra::Vec2 goal) const;
+
     /// Continuous swept-circle clearance, shared by planning and route following.
     /// Touching the envelope counts as blocked; the rebuilt area is not enforced. Every sweep
     /// between points of the rebuilt area fits the obstacle index; one far beyond it can span
@@ -56,6 +66,10 @@ class Navigation {
     bool clear(kinetra::Vec2 a, kinetra::Vec2 b) const;
 
   private:
+    /// How plan() searches the grid: A* over the eight neighbor links, or Theta*.
+    enum class Search { grid, any_angle };
+    /// path() and any_angle_path(), which differ only in `search`.
+    std::vector<kinetra::Vec2> plan(kinetra::Vec2 start, kinetra::Vec2 goal, Search search) const;
     bool clear_body(const kinetra::Body &body, kinetra::Vec2 a, kinetra::Vec2 b) const;
 
     float spacing, clearance;
