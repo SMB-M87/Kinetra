@@ -231,6 +231,168 @@ TEST_CASE("a search from a blocked or outside start is empty and negative extent
     CHECK_THROWS_AS(grid.search({5, 5}, [](int) { return true; }, {}, {-1, 0}), std::invalid_argument);
 }
 
+namespace {
+/// Length of `route` from `start`.
+double route_length(Vec2 start, const std::vector<Vec2> &route) {
+    double total = 0;
+    for (Vec2 point : route) {
+        total += distance(start, point);
+        start = point;
+    }
+    return total;
+}
+
+/// Whether `a` and `b` lie in the same or neighboring cells of `grid`.
+bool neighboring(const WeightedGrid &grid, Vec2 a, Vec2 b) {
+    const int p = grid.cell(a), q = grid.cell(b);
+    return std::abs(p % grid.width() - q % grid.width()) <= 1 &&
+           std::abs(p / grid.width() - q / grid.width()) <= 1;
+}
+
+/// A random grid of 24 by 16 cells of 10 by 8, about a quarter of them blocked, from `seed`,
+/// with random weights up to 3 when `weighted`, and a free start and goal off the cell centers.
+struct RandomScene {
+    WeightedGrid grid{{240, 128}, {10, 8}};
+    Vec2 start, goal;
+};
+RandomScene random_scene(unsigned seed, bool weighted) {
+    std::mt19937 random(seed);
+    RandomScene scene;
+    std::uniform_int_distribution<int> any_cell(0, scene.grid.width() * scene.grid.height() - 1);
+    std::uniform_real_distribution<float> unit(0.f, 1.f);
+    for (int cell = 0; cell < scene.grid.width() * scene.grid.height(); ++cell)
+        scene.grid.block(cell, unit(random) < 0.25f);
+    if (weighted) {
+        std::vector<float> weights(static_cast<std::size_t>(scene.grid.width() * scene.grid.height()));
+        for (float &weight : weights)
+            weight = 3 * unit(random);
+        scene.grid.weights(weights);
+    }
+    const auto free_point = [&] {
+        for (;;) {
+            const int cell = any_cell(random);
+            if (!scene.grid.blocked(cell))
+                return scene.grid.center(cell) + Vec2{3 * unit(random) - 1.5f, 3 * unit(random) - 1.5f};
+        }
+    };
+    scene.start = free_point();
+    scene.goal = free_point();
+    return scene;
+}
+} // namespace
+
+TEST_CASE("an any-angle route crosses open floor in one straight leg where A* follows the grid") {
+    const WeightedGrid grid({100, 100}, {10, 10});
+    const auto route = grid.any_angle_path({5, 5}, {95, 35});
+    REQUIRE(route.size() == 1u);
+    CHECK(route.front() == Vec2{95, 35});
+    CHECK(grid.path({5, 5}, {95, 35}).size() > 1u);
+}
+
+TEST_CASE("an any-angle route is no longer than A*'s, every leg is clear and it is deterministic") {
+    const Vec2 footprints[]{{0, 0}, {2, 1.5f}};
+    int shorter = 0, routes = 0;
+    for (unsigned seed = 1; seed <= 200; ++seed)
+        for (Vec2 half_extents : footprints)
+            for (float clearance : {0.f, 1.f}) {
+                CAPTURE(seed);
+                CAPTURE(half_extents);
+                CAPTURE(clearance);
+                const auto scene = random_scene(seed, false);
+                const AnyAngleOptions options{half_extents, clearance, {}};
+                const auto grid_route = scene.grid.path(scene.start, scene.goal, half_extents);
+                const auto route = scene.grid.any_angle_path(scene.start, scene.goal, options);
+                REQUIRE(route.empty() == grid_route.empty());
+                if (route.empty())
+                    continue;
+                ++routes;
+                CHECK(route.back() == scene.goal);
+                CHECK(route == scene.grid.any_angle_path(scene.start, scene.goal, options));
+                const double length = route_length(scene.start, route);
+                const double grid_length = route_length(scene.start, grid_route);
+                CHECK(length <= grid_length * (1 + 1e-6));
+                shorter += length < grid_length * (1 - 1e-6) ? 1 : 0;
+                const Vec2 grown = half_extents + Vec2{clearance, clearance};
+                Vec2 from = scene.start;
+                for (Vec2 to : route) {
+                    CHECK(scene.grid.clear(from, to, half_extents));
+                    // A leg past a cell is in sight, which the grown footprint clears.
+                    if (!neighboring(scene.grid, from, to))
+                        CHECK(scene.grid.clear(from, to, grown));
+                    from = to;
+                }
+            }
+    // The comparison is not vacuous: most routes are strictly shorter.
+    CHECK(shorter * 2 > routes);
+}
+
+TEST_CASE("an any-angle route whose legs are all grid moves is A*'s route, with weights too") {
+    for (unsigned seed = 1; seed <= 100; ++seed)
+        for (bool weighted : {false, true}) {
+            CAPTURE(seed);
+            CAPTURE(weighted);
+            const auto scene = random_scene(seed, weighted);
+            // Forbidding every cell leaves no leg in sight, only the moves of path().
+            const AnyAngleOptions options{{1, 1}, 0, [](int, Vec2, Vec2) { return true; }};
+            CHECK(scene.grid.any_angle_path(scene.start, scene.goal, options) ==
+                  scene.grid.path(scene.start, scene.goal, {1, 1}));
+        }
+}
+
+TEST_CASE("a leg in sight overlaps no cell the caller forbids") {
+    for (unsigned seed = 1; seed <= 100; ++seed) {
+        CAPTURE(seed);
+        const auto scene = random_scene(seed, true);
+        // Forbid a random tenth of the free cells; the same grid with them blocked as well tells
+        // whether a leg's footprint overlaps one.
+        std::mt19937 random(seed + 1000);
+        std::uniform_real_distribution<float> unit(0.f, 1.f);
+        std::vector<bool> forbidden(static_cast<std::size_t>(scene.grid.width() * scene.grid.height()));
+        auto walled = scene.grid;
+        for (int cell = 0; cell < int(forbidden.size()); ++cell)
+            if (!scene.grid.blocked(cell) && cell != scene.grid.cell(scene.start) &&
+                cell != scene.grid.cell(scene.goal) && unit(random) < 0.1f) {
+                forbidden[static_cast<std::size_t>(cell)] = true;
+                walled.block(cell);
+            }
+        const Vec2 half_extents{2, 2};
+        const AnyAngleOptions options{half_extents, 0, [&](int cell, Vec2, Vec2) {
+                                          return bool(forbidden[static_cast<std::size_t>(cell)]);
+                                      }};
+        const auto route = scene.grid.any_angle_path(scene.start, scene.goal, options);
+        REQUIRE(route.empty() == scene.grid.path(scene.start, scene.goal, half_extents).empty());
+        Vec2 from = scene.start;
+        for (Vec2 to : route) {
+            CHECK(scene.grid.clear(from, to, half_extents));
+            if (!neighboring(scene.grid, from, to))
+                CHECK(walled.clear(from, to, half_extents));
+            from = to;
+        }
+    }
+}
+
+TEST_CASE("the forbidden cells are asked about with the leg they would veto") {
+    const WeightedGrid grid({100, 30}, {10, 10});
+    // The goal lies in cell 15, in the middle row. A leg may pass that cell only where it ends
+    // at the goal: the one leg straight across from the start does.
+    const Vec2 start{5, 15}, goal{55, 15};
+    const AnyAngleOptions ending{{}, 0, [&](int cell, Vec2, Vec2 to) { return cell == 15 && to != goal; }};
+    CHECK(grid.any_angle_path(start, goal, ending) == std::vector<Vec2>{goal});
+    // Never past cell 15: the route reaches it by a move of path(), from the next cell's center.
+    const AnyAngleOptions never{{}, 0, [](int cell, Vec2, Vec2) { return cell == 15; }};
+    CHECK(grid.any_angle_path(start, goal, never) == std::vector<Vec2>{grid.center(14), goal});
+}
+
+TEST_CASE("an any-angle route rejects negative or nonfinite footprints and clearance") {
+    const auto grid = corridor_grid();
+    CHECK_THROWS_AS(grid.any_angle_path({5, 5}, {45, 25}, {{-1, 0}, 0, {}}), std::invalid_argument);
+    CHECK_THROWS_AS(grid.any_angle_path({5, 5}, {45, 25}, {{}, -1, {}}), std::invalid_argument);
+    CHECK_THROWS_AS(grid.any_angle_path({5, 5}, {45, 25}, {{}, std::numeric_limits<float>::infinity(), {}}),
+                    std::invalid_argument);
+    CHECK(grid.any_angle_path({-1, 5}, {45, 25}).empty());
+    CHECK(blocked_corridor().any_angle_path({5, 5}, {15, 15}).empty());
+}
+
 TEST_CASE("blocked cells produce free-space borders") {
     CHECK_FALSE(blocked_corridor().borders().empty());
 }

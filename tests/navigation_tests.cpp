@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -244,6 +245,88 @@ TEST_CASE("a rebuild with a body the obstacle index rejects throws and keeps the
     for (std::size_t i = 0; i < after.size(); ++i)
         CHECK(distance(after[i], before[i]) == 0);
     CHECK_FALSE(navigation.clear({-2, 0}, {2, 0}));
+}
+
+namespace {
+/// Length of `route` from `start`.
+double route_length(Vec2 start, const std::vector<Vec2> &route) {
+    double total = 0;
+    for (Vec2 point : route) {
+        total += distance(start, point);
+        start = point;
+    }
+    return total;
+}
+} // namespace
+
+TEST_CASE(
+    "an any-angle route is about as long as A*'s or shorter, every leg is clear and it is deterministic") {
+    int shorter = 0, routes = 0;
+    for (unsigned seed = 1; seed <= 60; ++seed) {
+        CAPTURE(seed);
+        // Twelve circles and boxes, some turned, in [-10, 10]^2, and a start and goal outside them.
+        std::mt19937 random(seed);
+        std::uniform_real_distribution<float> coordinate(-9.5f, 9.5f), size(0.3f, 1.5f), angle(0.f, 3.f);
+        std::vector<Body> obstacles;
+        for (int i = 0; i < 12; ++i) {
+            Body body;
+            body.position = {coordinate(random), coordinate(random)};
+            if (i % 2) {
+                body.shape = Shape::box;
+                body.half_extents = {size(random), size(random)};
+                body.angle = angle(random);
+            } else {
+                body.radius = size(random);
+            }
+            obstacles.push_back(body);
+        }
+        Navigation navigation(0.5f, 0.3f);
+        navigation.rebuild({{-10, -10}, {10, 10}}, obstacles);
+        const auto free_point = [&] {
+            for (;;) {
+                const Vec2 point{coordinate(random), coordinate(random)};
+                if (navigation.clear(point, point))
+                    return point;
+            }
+        };
+        const Vec2 start = free_point(), goal = free_point();
+        const auto grid_route = navigation.path(start, goal);
+        const auto route = navigation.any_angle_path(start, goal);
+        REQUIRE(route.empty() == grid_route.empty());
+        if (route.empty())
+            continue;
+        ++routes;
+        CHECK(route.back() == grid_route.back());
+        CHECK(route == navigation.any_angle_path(start, goal));
+        const double length = route_length(start, route), grid_length = route_length(start, grid_route);
+        // Theta* corners at grid points and path()'s string pulling each win some scenes; on
+        // these, Theta* is shorter in 9 and longer by at most 0.1 % in 2.
+        CHECK(length <= grid_length * 1.01);
+        shorter += length < grid_length * (1 - 1e-5) ? 1 : 0;
+        Vec2 from = start;
+        for (Vec2 to : route) {
+            CHECK(navigation.clear(from, to));
+            from = to;
+        }
+    }
+    CHECK(routes > 30);
+    CHECK(shorter > 5);
+}
+
+TEST_CASE("an any-angle route departs from inside the envelope and ends as path() does") {
+    const auto navigation = around_box();
+    // Inside the clearance of the box's right face, heading around it to the left.
+    const Vec2 start{0.6f, 0}, goal{-3, 0};
+    const auto grid_route = navigation.path(start, goal);
+    const auto route = navigation.any_angle_path(start, goal);
+    REQUIRE(!route.empty());
+    CHECK(route.front() == grid_route.front());
+    CHECK(route.back() == goal);
+    for (std::size_t i = 1; i < route.size(); ++i)
+        CHECK(navigation.clear(route[i - 1], route[i]));
+    // An occupied goal is replaced as path() replaces it.
+    CHECK(navigation.any_angle_path({-3, 0}, {0, 0}).back() == navigation.path({-3, 0}, {0, 0}).back());
+    CHECK(navigation.any_angle_path({-3, 0}, {std::numeric_limits<float>::quiet_NaN(), 0}).empty());
 }
 
 TEST_CASE("a NaN goal yields no path") {
