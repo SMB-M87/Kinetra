@@ -721,6 +721,13 @@ TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any c
         CHECK_THROWS_AS(follower.translate(offset), std::invalid_argument);
         CHECK(holds(follower, Vec2{3, -0.f}, route, 1.5f));
     }
+    // A rebase along one axis leaves the other alone, its -0 too.
+    RouteFollower along_y = follower;
+    along_y.translate({0, 32});
+    CHECK(holds(along_y, Vec2{3, 32}, std::vector<Vec2>{{-0.f, 33}, {3, 32}}, 1.5f));
+    RouteFollower along_x = follower;
+    along_x.translate({32, 0});
+    CHECK(holds(along_x, Vec2{35, -0.f}, std::vector<Vec2>{{32, 1}, {35, -0.f}}, 1.5f));
     // An offset that does not land on a float rounds each point once, to the nearest float.
     const Vec2 offset{0.1f, -1e-3f};
     follower.translate(offset);

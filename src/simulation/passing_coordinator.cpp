@@ -59,6 +59,12 @@ FormationReach formation_reach(const PassingCoordination &settings, float larges
     return {horizon, 2 * prediction.speed * horizon + 2 * largest};
 }
 
+/// `point` moved by `offset` in one addition per axis. An axis whose offset is zero keeps its
+/// bits: -0 + 0 is +0, and a rebase along one axis must not change the other.
+Vec2 moved(Vec2 point, Vec2 offset) {
+    return {offset.x == 0 ? point.x : point.x + offset.x, offset.y == 0 ? point.y : point.y + offset.y};
+}
+
 /// Target of one participant in its current phase, ignoring a wait.
 Vec2 lane_target(const PassingLane &lane, bool crossing) {
     return crossing ? lane.exit : lane.entry;
@@ -170,21 +176,20 @@ std::vector<PassingEvent> PassingCoordinator::clear() {
 void PassingCoordinator::translate(Vec2 offset) {
     if (!finite(offset))
         throw std::invalid_argument("Passing coordinator requires a finite offset");
-    // An early return, not a sum, so that a zero offset keeps every bit: -0 + 0 is +0.
     if (offset.x == 0 && offset.y == 0)
         return;
-    // Every point moves by one addition, so it rounds at most once. Only points move: the
-    // counters, retry delays and ids count steps and name indices, which no origin changes,
-    // and the one distance a plan keeps, best_remaining, is a difference of points.
+    // Every point moves by one addition per axis, so it rounds at most once. Only points move:
+    // the counters, retry delays and ids count steps and name indices, which no origin
+    // changes, and the one distance a plan keeps, best_remaining, is a difference of points.
     for (auto &plan : plans_) {
         for (auto &lane : plan.lanes) {
-            lane.entry += offset;
-            lane.exit += offset;
+            lane.entry = moved(lane.entry, offset);
+            lane.exit = moved(lane.exit, offset);
         }
         for (auto &area : plan.space)
-            area = {area.min + offset, area.max + offset};
+            area = {moved(area.min, offset), moved(area.max, offset)};
         for (auto &hold : plan.hold)
-            hold += offset;
+            hold = moved(hold, offset);
     }
 }
 

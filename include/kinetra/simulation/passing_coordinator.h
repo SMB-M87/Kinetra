@@ -188,7 +188,8 @@ class PassingCoordinator {
     /// reports no event.
     ///
     /// Each point becomes `point + offset`, rounded once, so a sum that is a float is exact.
-    /// An `offset` of exactly zero (either sign) changes no bit, not even a −0. Translation
+    /// A component of `offset` that is exactly zero (either sign) leaves that coordinate of
+    /// every point alone, bit for bit, so a zero offset changes nothing, not even a −0. Translation
     /// commutes with step(): when the caller passes its movers from the next step() on in the
     /// moved frame (position and destination plus `offset`; heading and velocity unchanged)
     /// and every moved value is exact, the coordinator holds what one that ran in the moved

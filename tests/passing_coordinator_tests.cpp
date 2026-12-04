@@ -849,7 +849,7 @@ TEST_CASE("a coordinator moved in any phase of a plan runs on as one in the move
     }
 }
 
-TEST_CASE("a zero offset keeps every bit, a nonfinite one throws, and each point rounds once") {
+TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any change") {
     // A plan whose second lane lies on the line of travel, at y = -0: movers at y = -0, and a
     // world check that clears the second mover's legs only on that line.
     ExactHost host;
@@ -889,6 +889,17 @@ TEST_CASE("a zero offset keeps every bit, a nonfinite one throws, and each point
         }));
         CHECK(unchanged(untouched));
     }
+
+    // A rebase along x leaves every y alone, the -0 too, and moves every x exactly.
+    PassingCoordinator along_x = host.coordinator;
+    along_x.translate({32, 0});
+    const auto before_lanes = host.coordinator.plans()[0].lanes, after_lanes = along_x.plans()[0].lanes;
+    for (std::size_t side = 0; side < 2; ++side)
+        for (const auto &[from, to] : {std::pair{before_lanes[side].entry, after_lanes[side].entry},
+                                       std::pair{before_lanes[side].exit, after_lanes[side].exit}}) {
+            CHECK(same_bits(to.y, from.y));
+            CHECK(to.x == from.x + 32);
+        }
 
     const float infinite = std::numeric_limits<float>::infinity();
     const PassingCoordinator kept = host.coordinator;
