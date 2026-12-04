@@ -36,7 +36,9 @@ enum class SteerAvoidance {
     /// their edge, its velocity relaxing to zero within `max_acceleration`, unless steer() is given
     /// the goal of that obstacle, a neighbor that may move, and the agent lies in its lane: within
     /// the widened bounds swept from it toward its goal, ahead of it and short of that goal, which
-    /// lies outside the agent's widened bounds, with no wall across the way to the agent. The agent
+    /// lies outside the agent's widened bounds, with no wall across the way to the agent; where each
+    /// one's goal lies within the other's widened bounds, only the smaller by bounding radius, on
+    /// equal radii the one that gives way by position, and the other stands until it can pass. The agent
     /// then steps out of that lane, at most at `max_speed` and slow enough to stop where it leaves it:
     /// across it to the nearer side, or the other where a wall or another neighbor closes that one,
     /// else ahead along it first, toward the neighbor's goal, to where a side opens, the shortest
@@ -96,8 +98,8 @@ struct Steering {
     Relaxation relaxation{Relaxation::linear};
     /// The update over which the caller applies steer()'s acceleration, in the time unit of
     /// `response_time` (1 for a caller whose time unit is its update). Read only with
-    /// Relaxation::exact and SteerAvoidance::bounded_escape, where it must be positive;
-    /// reciprocal_steer() takes its `dt` instead.
+    /// Relaxation::exact and SteerAvoidance::bounded_escape, where it must be positive, and to end
+    /// a subnormal velocity at zero; reciprocal_steer() takes its `dt` instead.
     float step{};
     /// `lookahead`: prediction horizon in seconds. `clearance`: extra gap kept from
     /// obstacles, in world units.
@@ -166,7 +168,9 @@ struct Steering {
 /// steer() takes it, or its position for one that heads nowhere. SteerAvoidance::bounded_escape
 /// reads them only to step out of the way of a neighbor whose widened bounds hold the agent's goal
 /// and whose way to its own goal runs through the agent; SteerAvoidance::escape ignores them, and
-/// without them the agent waits at the edge of those bounds as before. Throws
+/// without them the agent waits at the edge of those bounds as before. With a positive
+/// Steering::step, an acceleration that would leave a component of the agent's velocity subnormal
+/// after the update ends it at zero instead. Throws
 /// std::invalid_argument for an invalid body, a nonfinite target, wall end or goal, `goals` neither
 /// empty nor as long as `obstacles`, or settings outside the ranges documented on Steering.
 Vec2 steer(const Body &agent, Vec2 target, std::span<const Body> obstacles, const Steering &settings = {},
