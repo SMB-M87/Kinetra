@@ -67,12 +67,19 @@ class WeightedGrid {
     std::vector<Segment> borders() const;
 
   private:
-    /// Best-first expansion shared by path() and search(): settles cells from `first` in
-    /// order of cost plus `heuristic`, and returns the route to the first settled cell that
-    /// `accept` takes, ending at `point` of that cell. Defined and used in the .cpp only.
-    template <typename Point, typename Heuristic, typename Accept, typename Enter>
+    /// Best-first expansion shared by path(), search() and any_angle_path(): settles cells
+    /// from `first` in order of cost plus `heuristic`, and returns the route to the first
+    /// settled cell that `accept` takes, ending at `point` of that cell. A cell is reached from
+    /// the cell it neighbors, or, where `shortcut` gives a finite cost for the leg from that
+    /// cell's predecessor, straight from the predecessor when that is cheaper. Defined and
+    /// used in the .cpp only.
+    template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut>
     std::vector<Vec2> expand(int first, Vec2 half_extents, Point point, Heuristic heuristic, Accept accept,
-                             Enter enter) const;
+                             Enter enter, Shortcut shortcut) const;
+    /// Whether a box of `half_extents` swept from `start` to `goal` overlaps, with positive
+    /// area, a cell of the grid that `hit` takes. The sweep must lie within the grid. Defined
+    /// and used in the .cpp only.
+    template <typename Hit> bool touches(Vec2 start, Vec2 goal, Vec2 half_extents, Hit hit) const;
 
     int width_, height_;
     Vec2 cell_size_;
