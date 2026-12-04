@@ -162,17 +162,21 @@ struct TimeOfImpact {
     float distance;
 };
 
-/// The first time within `seconds` at which `a` and `b`, each moving at its velocity and turning
-/// at its angular velocity about its position, come within the touching distance of `settings`,
-/// by conservative advancement (Mirtich): at each time it takes GJK's distance `d` and normal
-/// `n`, and the bound `mu = dot(v_a - v_b, n) + |w_a| R_a + |w_b| R_b` on how fast they can
-/// close, `R` being bounding_radius() for a box or polygon and zero for a circle, which turning
-/// does not change; it then advances by `(d - touching / 2) / mu`, over which their distance
-/// stays above half the touching distance. So it never reports a time after the true first
-/// contact, and no turning body passes through another between the times it visits.
+/// A time within `seconds` at which `a` and `b`, each moving at its velocity and turning at its
+/// angular velocity about its position, are within the touching distance of `settings`, no later
+/// than their first contact, by conservative advancement (Mirtich): at each time it takes GJK's
+/// distance `d` and normal `n`, and the bound `mu = dot(v_a - v_b, n) + |w_a| R_a + |w_b| R_b` on
+/// how fast they can close, `R` being bounding_radius() for a box or polygon and zero for a
+/// circle, which turning does not change; it then advances by `(d - touching / 2) / mu`, over
+/// which their distance stays above half the touching distance. Where that step would pass
+/// `seconds`, it advances by `(d - touching) / mu` instead, over which the distance stays above
+/// the touching distance itself. So it never reports a time after the true first contact, no
+/// turning body passes through another between the times it visits, and a pair that comes
+/// within the touching distance before `seconds` gets a time.
 ///
-/// - Returns std::nullopt when they do not come that close within `seconds`, or when `mu` is
-///   zero or less, so that they cannot approach.
+/// - Returns std::nullopt exactly when they do not come within the touching distance within
+///   `seconds`: the bound keeps them beyond it until `seconds`, or `mu` is zero or less, so that
+///   they cannot approach.
 /// - A pair that starts within the touching distance, or overlapping, gives time zero, with
 ///   penetration()'s normal where they overlap.
 /// - A body with Motion::fixed stands still, whatever its velocities, as in World::step().
