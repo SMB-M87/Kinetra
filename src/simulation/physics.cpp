@@ -665,32 +665,59 @@ Body circle_body(Vec2 position, float radius, Motion motion) {
     return circle;
 }
 
-Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush) {
-    if (!all_finite(std::array{offset.x, offset.y, move.x, move.y, extent.x, extent.y, gap, flush}) ||
-        extent.x < 0 || extent.y < 0 || gap < 0 || flush < 0)
+namespace {
+/// Where a box's move against an obstacle meets the region its center may not enter.
+struct BoxEntry {
+    enum class Kind {
+        /// The move never enters the region, touching its edge at most, or only leaves it.
+        clear,
+        /// The box starts inside the region on both axes; `axis` is the one it overlaps least.
+        inside,
+        /// The move enters the region at the share `fraction` of it, last on `axis`.
+        entering,
+    };
+    Kind kind = Kind::clear;
+    int axis = 0;
+    float fraction = 1;
+};
+
+/// The x component of `v` for axis 0, its y component otherwise.
+float &component(Vec2 &v, int axis) {
+    return axis == 0 ? v.x : v.y;
+}
+
+/// Throws as clear_box_move() promises for its arguments.
+template <std::size_t N>
+void check_box_move_input(const std::array<float, N> &values, Vec2 extent, float gap, float flush) {
+    if (!all_finite(values) || extent.x < 0 || extent.y < 0 || gap < 0 || flush < 0)
         throw std::invalid_argument(
             "A clear box move needs finite input and a nonnegative extent, gap and flush");
-    // The region the box's center may not enter, per axis: the gap counts, unless the box is
-    // already closer on that axis, flush or nearly so, when it may only come no closer. A box
-    // that overlaps on one axis, as one beside the obstacle does, keeps the gap on that axis.
+}
+
+/// The region a box's center may not enter, per axis: the gap counts, unless the box is already
+/// closer on that axis, flush or nearly so, when it may only come no closer. A box that overlaps
+/// on one axis, as one beside the obstacle does, keeps the gap on that axis.
+Vec2 box_region(Vec2 offset, Vec2 extent, float gap, float flush) {
     Vec2 limit;
     for (int axis = 0; axis < 2; ++axis) {
-        const float distance = std::abs(axis == 0 ? offset.x : offset.y);
-        const float touch = axis == 0 ? extent.x : extent.y;
+        const float distance = std::abs(component(offset, axis));
+        const float touch = component(extent, axis);
         float bound = touch + gap;
         if (distance < bound && distance >= touch - flush)
             bound = distance;
-        (axis == 0 ? limit.x : limit.y) = bound;
+        component(limit, axis) = bound;
     }
+    return limit;
+}
+
+/// Where `move` from `offset` meets the region `limit` of box_region().
+BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit) {
     // Inside on both axes, as after a contact: no entry point exists, so the box only stops
     // approaching on the axis it overlaps least, the one it can leave soonest.
     const bool inside_x = std::abs(offset.x) < limit.x, inside_y = std::abs(offset.y) < limit.y;
     if (inside_x && inside_y) {
         const bool x_axis = std::abs(offset.x) - extent.x >= std::abs(offset.y) - extent.y;
-        float &along = x_axis ? move.x : move.y;
-        if ((x_axis ? offset.x : offset.y) * along < 0)
-            along = 0;
-        return move;
+        return {BoxEntry::Kind::inside, x_axis ? 0 : 1, 0};
     }
     // Slab test of the move against the region: the share of the move before it enters, and
     // the axis on which it enters last. Cutting only that axis lets the box slide along the
@@ -698,11 +725,11 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
     float enter = 0, leave = 1;
     int entering = -1;
     for (int axis = 0; axis < 2; ++axis) {
-        const float start = axis == 0 ? offset.x : offset.y, step = axis == 0 ? move.x : move.y;
-        const float half = axis == 0 ? limit.x : limit.y;
+        const float start = component(offset, axis), step = component(move, axis);
+        const float half = component(limit, axis);
         if (step == 0) {
             if (std::abs(start) >= half)
-                return move;
+                return {};
             continue;
         }
         float first = (-half - start) / step, last = (half - start) / step;
@@ -715,8 +742,28 @@ Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush)
         leave = std::min(leave, last);
     }
     if (enter >= leave || entering < 0)
-        return move;
-    (entering == 0 ? move.x : move.y) *= enter;
+        return {};
+    return {BoxEntry::Kind::entering, entering, enter};
+}
+} // namespace
+
+Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush) {
+    check_box_move_input(std::array{offset.x, offset.y, move.x, move.y, extent.x, extent.y, gap, flush},
+                         extent, gap, flush);
+    const BoxEntry entry = box_entry(offset, move, extent, box_region(offset, extent, gap, flush));
+    switch (entry.kind) {
+    case BoxEntry::Kind::clear:
+        break;
+    case BoxEntry::Kind::inside: {
+        float &along = component(move, entry.axis);
+        if (component(offset, entry.axis) * along < 0)
+            along = 0;
+        break;
+    }
+    case BoxEntry::Kind::entering:
+        component(move, entry.axis) *= entry.fraction;
+        break;
+    }
     return move;
 }
 
