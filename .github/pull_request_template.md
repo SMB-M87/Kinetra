@@ -1,0 +1,31 @@
+<!--
+The description is the record of this change and becomes its design page in the wiki after the
+merge. Template and rules: docs/workflow.md#the-pull-request-description and
+docs/github.md#tracing-the-work-of-agents. Keep docs/workflow.md's template and this file the same.
+
+Only for a change with a design choice: Problem, Decisions, Test plan.
+-->
+
+## Problem
+
+## Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+
+## Test plan
+
+| Goal or scenario | Check | Level |
+| --- | --- | --- |
+
+<!-- Every pull request: -->
+
+## What and why
+
+Closes #
+
+## Verification
+
+## Review notes
+
+Sessions:
