@@ -51,29 +51,8 @@ std::size_t checked_pursuers(const PursuitRules &rules) {
 
 PursuitGame::PursuitGame(std::size_t vertex_count, std::span<const DirectedEdge> links,
                          std::span<const std::size_t> exits, PursuitRules rules)
-    : rules_(std::move(rules)),
-      keys_(zobrist_count(checked_vertex_count(vertex_count), checked_pursuers(rules_))) {
-    const std::size_t n = vertex_count;
-    for (const std::uint32_t speed : rules_.pursuer_speeds)
-        if (speed == 0 || speed > pursuit_max_speed)
-            throw std::invalid_argument("PursuitGame: pursuer speed " + std::to_string(speed) +
-                                        " quarters, expected 1 to " + std::to_string(pursuit_max_speed));
-    const PursuitWeights &w = rules_.weights;
-    if (w.territory < 0 || w.exits < 0 || w.distance < 0)
-        throw std::invalid_argument("PursuitGame: evaluation weights must not be negative");
-    if (rules_.capture_value <= 0 || rules_.capture_value >= game_value_limit)
-        throw std::invalid_argument("PursuitGame: capture value " + std::to_string(rules_.capture_value) +
-                                    " is out of (0, game_value_limit)");
-    GameValue most = 0;
-    const std::size_t pursuers = rules_.pursuer_speeds.size();
-    const bool fits = rules_.distance_cap <= std::numeric_limits<std::uint64_t>::max() / pursuers &&
-                      add_term(w.territory, n, most) && add_term(w.exits, n, most) &&
-                      add_term(w.distance, std::uint64_t{rules_.distance_cap} * pursuers, most);
-    if (!fits)
-        throw std::invalid_argument("PursuitGame: weights and distance cap can carry an evaluation past "
-                                    "game_value_limit");
-    speeds_ = rules_.pursuer_speeds;
-
+    : keys_(0) {
+    const std::size_t n = checked_vertex_count(vertex_count);
     // Links in both directions, sorted and without repeats or self-links, so the graph and
     // every result depend only on the set of links.
     std::vector<std::pair<std::size_t, std::size_t>> arcs;
@@ -105,8 +84,58 @@ PursuitGame::PursuitGame(std::size_t vertex_count, std::span<const DirectedEdge>
                                         std::to_string(n) + " vertices");
         is_exit_[exit] = 1;
     }
+    adopt(std::move(rules));
+
+    // Every pair's distance once, so a search's evaluations and move orders run no breadth-first
+    // search of their own; a distance below pursuit_table_vertices fits in two bytes. The rows
+    // come from breadth-first searches while table_ is still empty, and move in whole.
+    if (n <= pursuit_table_vertices) {
+        std::vector<std::uint16_t> table(n * n);
+        std::vector<std::uint32_t> row;
+        for (std::size_t from = 0; from < n; ++from) {
+            distances({&from, 1}, row);
+            for (std::size_t to = 0; to < n; ++to)
+                table[from * n + to] =
+                    row[to] == unreached ? table_unreached : static_cast<std::uint16_t>(row[to]);
+        }
+        table_ = std::move(table);
+    }
+}
+
+PursuitGame PursuitGame::with_rules(PursuitRules rules) const {
+    PursuitGame game = *this;
+    game.adopt(std::move(rules));
+    return game;
+}
+
+/// Checks `rules` against the graph and builds what depends on them: the cycle of moves, the
+/// strides of the numbered states and the Zobrist keys.
+void PursuitGame::adopt(PursuitRules rules) {
+    const std::size_t n = vertex_count();
+    const std::size_t pursuers = checked_pursuers(rules);
+    for (const std::uint32_t speed : rules.pursuer_speeds)
+        if (speed == 0 || speed > pursuit_max_speed)
+            throw std::invalid_argument("PursuitGame: pursuer speed " + std::to_string(speed) +
+                                        " quarters, expected 1 to " + std::to_string(pursuit_max_speed));
+    const PursuitWeights &w = rules.weights;
+    if (w.territory < 0 || w.exits < 0 || w.distance < 0)
+        throw std::invalid_argument("PursuitGame: evaluation weights must not be negative");
+    if (rules.capture_value <= 0 || rules.capture_value >= game_value_limit)
+        throw std::invalid_argument("PursuitGame: capture value " + std::to_string(rules.capture_value) +
+                                    " is out of (0, game_value_limit)");
+    GameValue most = 0;
+    const bool fits = rules.distance_cap <= std::numeric_limits<std::uint64_t>::max() / pursuers &&
+                      add_term(w.territory, n, most) && add_term(w.exits, n, most) &&
+                      add_term(w.distance, std::uint64_t{rules.distance_cap} * pursuers, most);
+    if (!fits)
+        throw std::invalid_argument("PursuitGame: weights and distance cap can carry an evaluation past "
+                                    "game_value_limit");
+    rules_ = std::move(rules);
+    speeds_ = rules_.pursuer_speeds;
+    keys_ = ZobristKeys(zobrist_count(n, pursuers));
 
     // The cycle: the rounds until every pursuer's pattern repeats, 4 / gcd(4, speeds) of them.
+    movers_.clear();
     std::uint32_t common = pursuit_equal_speed;
     for (const std::uint32_t speed : speeds_)
         common = std::gcd(common, speed);
@@ -120,12 +149,14 @@ PursuitGame::PursuitGame(std::size_t vertex_count, std::span<const DirectedEdge>
             movers_.insert(movers_.end(), count, static_cast<std::uint8_t>(i + 1));
         }
     }
-    closes_.resize(movers_.size());
+    closes_.assign(movers_.size(), 0);
     for (std::size_t step = 0; step < movers_.size(); ++step)
         closes_[step] = movers_[(step + 1) % movers_.size()] == 0 ? 1 : 0;
 
     // An index is the step plus each piece's vertex times its stride: step fastest, then the
     // evader, then the pursuers in order.
+    strides_.clear();
+    state_count_.reset();
     std::size_t stride = movers_.size();
     bool overflow = false;
     for (std::size_t p = 0; p <= pursuers; ++p) {
@@ -219,23 +250,54 @@ PursuitEvaluation PursuitGame::evaluation(const State &state) const {
     return result;
 }
 
+GameValue PursuitGame::evaluate(const State &state) const {
+    const PursuitWeights &w = rules_.weights;
+    if (table_.empty() || w.territory != 0 || w.exits != 0)
+        return evaluation(state).value;
+    // The distances alone: one lookup per pursuer, the same sum evaluation() weighs.
+    std::size_t distance = 0;
+    for (std::size_t i = 0; i < pursuer_count(); ++i) {
+        const std::uint32_t apart = table_distance(state.pursuers[i], state.evader);
+        distance +=
+            apart == unreached ? rules_.distance_cap : std::min<std::size_t>(apart, rules_.distance_cap);
+    }
+    return w.distance * static_cast<GameValue>(distance);
+}
+
 void PursuitGame::moves(const State &state, std::vector<Move> &out) const {
     const std::size_t who = movers_[state.step];
     const std::size_t from = piece(state, who);
     // A pursuer tries the vertices nearest the evader first, the evader those farthest from
-    // its nearest pursuer: the likely best moves first, so alpha-beta prunes more.
+    // its nearest pursuer: the likely best moves first, so alpha-beta prunes more. With the
+    // table, a vertex's distance from the nearest of several pieces is the least of their rows,
+    // as the breadth-first search from all of them gives it.
     std::vector<std::uint32_t> distance;
-    if (who == 0)
-        distances({state.pursuers.data(), pursuer_count()}, distance);
-    else
-        distances({&state.evader, 1}, distance);
+    if (table_.empty()) {
+        if (who == 0)
+            distances({state.pursuers.data(), pursuer_count()}, distance);
+        else
+            distances({&state.evader, 1}, distance);
+    }
+    const auto key = [&](std::size_t v) {
+        if (!table_.empty()) {
+            if (who != 0)
+                return table_distance(state.evader, v);
+            std::uint32_t nearest = unreached;
+            for (std::size_t i = 0; i < pursuer_count(); ++i)
+                nearest = std::min(nearest, table_distance(state.pursuers[i], v));
+            return nearest;
+        }
+        return distance[v];
+    };
     const std::size_t first = out.size();
     out.push_back(from);
     for (std::size_t k = offsets_[from]; k < offsets_[from + 1]; ++k)
         out.push_back(adjacent_[k]);
     std::sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end(), [&](std::size_t a, std::size_t b) {
-        if (distance[a] != distance[b])
-            return who == 0 ? distance[a] > distance[b] : distance[a] < distance[b];
+        const std::uint32_t da = key(a);
+        const std::uint32_t db = key(b);
+        if (da != db)
+            return who == 0 ? da > db : da < db;
         return a < b;
     });
 }
@@ -343,12 +405,19 @@ std::size_t PursuitGame::piece(const State &state, std::size_t which) const {
     return which == 0 ? state.evader : state.pursuers[which - 1];
 }
 
-/// Breadth-first distances in moves from the nearest of `sources`; `unreached` where none
-/// leads.
+/// Distances in moves from the nearest of `sources`; `unreached` where none leads. A single
+/// source with the table copies its row; otherwise a breadth-first search.
 void PursuitGame::distances(std::span<const std::size_t> sources, std::vector<std::uint32_t> &out) const {
-    out.assign(vertex_count(), unreached);
+    const std::size_t n = vertex_count();
+    if (sources.size() == 1 && !table_.empty()) {
+        out.resize(n);
+        for (std::size_t v = 0; v < n; ++v)
+            out[v] = table_distance(sources[0], v);
+        return;
+    }
+    out.assign(n, unreached);
     std::vector<std::size_t> queue;
-    queue.reserve(vertex_count());
+    queue.reserve(n);
     for (const std::size_t source : sources)
         if (out[source] == unreached) {
             out[source] = 0;
