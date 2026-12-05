@@ -8,7 +8,7 @@ How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from t
 - [What each part holds](#what-each-part-holds)
 - [Linking across the two repositories](#linking-across-the-two-repositories)
 - [Tracing the work of agents](#tracing-the-work-of-agents)
-- [Templates and the security policy](#templates-and-the-security-policy)
+- [Templates and the security policy](#templates-and-community-files)
 - [Open points](#open-points)
 
 [Workflow](workflow.md) · [Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../.agents/README.md)
@@ -68,11 +68,14 @@ Most commits are made by agents. For each of them a reader can find the session 
 - **Decisions.** What the user decided in a session goes into the issue or the pull request with its date; the `grilling` skill records it in *Decisions*.
 - **Checked by CI**, planned: SMB-M87/Kinetra#230 fails a pull request whose description lacks its sections and warns about agent commits without a session trailer.
 
-## Templates and the security policy
+## Templates and community files
 
 - **Issue forms** in `.github/ISSUE_TEMPLATE/`: *Idea*, *Bug* and *Work item*, each with the labels `roadmap` would give. They are for people in the browser; agents open issues through the API by the `roadmap` skill.
 - **Pull request template** in `.github/pull_request_template.md`: the [description's template](workflow.md#the-pull-request-description) for a pull request opened in the browser. When the template there changes, change this file with it.
-- **Security policy** in [SECURITY.md](../SECURITY.md): how to report a vulnerability without making it public. Kinetra-Lab has its own copy of all three; change them together.
+- **Security policy** in [SECURITY.md](../SECURITY.md): how to report a vulnerability without making it public.
+- **Contributing** in [CONTRIBUTING.md](../CONTRIBUTING.md): the links a newcomer needs, which GitHub shows next to the forms.
+
+Kinetra-Lab has its own copy of each; change them together.
 
 ## Open points
 
