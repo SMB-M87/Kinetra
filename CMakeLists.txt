@@ -39,6 +39,7 @@ add_library(kinetra_simulation
     src/simulation/path_smoothing.cpp
     src/simulation/physics.cpp
     src/simulation/progress_windows.cpp
+    src/simulation/pursuit_game.cpp
     src/simulation/reservations.cpp
     src/simulation/roadmap.cpp
     src/simulation/slot_tracking.cpp
@@ -166,6 +167,8 @@ if(BUILD_TESTING)
         SOURCES tests/assignment_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_game_search_tests PREFIX kinetra_game_search
         SOURCES tests/game_search_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_pursuit_game_tests PREFIX kinetra_pursuit_game
+        SOURCES tests/pursuit_game_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_distance_field_tests PREFIX kinetra_distance_field
         SOURCES tests/distance_field_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_slot_tracking_tests PREFIX kinetra_slot_tracking
