@@ -17,7 +17,7 @@ The headless half of Kinetra (`Kinetra::Simulation`). Applications such as those
 
 ## Purpose and scope
 
-Reusable motion mechanisms: what happens when bodies touch, how an agent finds a route and steers along it, how agents pass or yield, who may enter a shared zone first, and the parts a tick is built from (clocks, a pipeline of systems, states, events, new contacts and debug diagnostics). It depends only on the C++ standard library.
+Reusable motion mechanisms: what happens when bodies touch, how an agent finds a route and steers along it, how agents pass or yield, who may enter a shared zone first, a game search that decides against an opponent, and the parts a tick is built from (clocks, a pipeline of systems, states, events, new contacts and debug diagnostics). It depends only on the C++ standard library.
 
 Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulation does not link it), and every application policy: world generation, goal selection, retry and replanning schedules, update rates, AI decisions and unit conversion ([responsibility map](../../docs/architecture.md#responsibility-map)).
 
@@ -72,6 +72,7 @@ flowchart TD
         Progress["progress_windows.h"]
         Graph["graph.h"]
         Assign["assignment.h"]
+        Search["game_search.h"]
         Slot["slot_tracking.h"]
     end
     Diag["diagnostic_record.h"] --> Pipe
@@ -127,6 +128,7 @@ flowchart TD
 | [traffic.h](../../include/kinetra/simulation/traffic.h) | Occupancy-aware FIFO admission to one conflict zone |
 | [graph.h](../../include/kinetra/simulation/graph.h) | Strongly connected components (iterative Tarjan, numbered by the edge set alone) and a `WaitForGraph` whose cycles are deadlocks |
 | [assignment.h](../../include/kinetra/simulation/assignment.h) | Rectangular min-cost assignment (Hungarian method) with excluded pairs and a fixed tie-break |
+| [game_search.h](../../include/kinetra/simulation/game_search.h) | Minimax with alpha-beta, iterative deepening, a transposition table and a node budget over a `SearchGame`; `ZobristKeys` from a fixed seed |
 | [clock.h](../../include/kinetra/simulation/clock.h) | `FixedClock`, `TickClock`, `RunClock`, `TickBudget`, `ticks_in` |
 | [pipeline.h](../../include/kinetra/simulation/pipeline.h) | `Pipeline`, `Every`, `SystemTimes` |
 | [diagnostic_record.h](../../include/kinetra/simulation/diagnostic_record.h) | `DiagnosticRecord`, `RefillDiagnostics` |
@@ -211,6 +213,27 @@ A `ReservationTable` holds what movers that do not turn have reserved: segments 
 
 `min_cost_assignment` pairs the rows of a cost matrix with its columns, such as free movers with open tasks, at the least total cost, by the Hungarian method in O(min² · max). Rows and columns may differ in number; a pair of cost `excluded_pair` is never assigned. *Why a cost pair inside:* the method orders costs as (excluded pairs, cost), so it keeps as many pairs as the allowed ones permit before it minimizes their cost, where a large finite stand-in would swallow real costs or be beaten by them. Among tied optima the lowest column wins at each step, so the same matrix gives the same assignment on every platform ([planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-planning-assignment#work-and-parking-as-assignments)).
 
+### Game search
+
+`AlphaBetaSearch` searches a game the caller describes as a `SearchGame`: positions and moves as values, the side to move, the legal moves in the game's fixed order, the position after a move, a terminal value, an evaluation at the horizon and a 64-bit hash. Each iteration searches one step deeper, a step being a move or what the game's `depth_cost` counts, such as a whole round of several moves. The result is the last complete iteration's value and principal variation.
+
+```mermaid
+flowchart LR
+    Root["search(game, root)"] --> Iter["iteration at depth d"]
+    Iter --> Visit["visit: budget, terminal, horizon"]
+    Visit --> Table{"entry for<br/>(hash, d)?"}
+    Table -- "value or bound decides" --> Back["return"]
+    Table -- "no" --> Expand["expand: table move first,<br/>then the game's order"]
+    Expand --> Visit
+    Iter -- "complete" --> Keep["keep value and line;<br/>stop when solved or at max_depth"]
+    Keep --> Iter
+    Visit -- "budget spent" --> Last["result of the last complete depth"]
+```
+
+*Takeaway:* the budget and the table never change what an iteration returns, only how many positions it visits and how deep the result goes.
+
+*Why a node budget, never a clock:* a result depends only on the game and the settings, on every machine and at every thread count; iterative deepening still gives a result at any budget, and the first depth always completes so there is always a move. *Why ties by the game's order:* a move earlier in the order than the best so far is searched with the window widened by one toward the best value, which with integer values tells "equal" from "worse", so at every position inside the window the chosen move is the first best in the game's order, as plain minimax that keeps its first best move chooses. *Why the table is keyed by position and depth:* a value counts only at its own depth, so every iteration equals plain minimax to its depth, and a position met at two depths keeps both entries, so the line through a transposition can be followed in the table; an entry one step shallower, from the previous iteration, still orders the moves. The table is cleared per search by a generation count, in constant time. When no line of an iteration reached the horizon the value is the game's own (`solved`) and deepening stops. The [game theory design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-game-theory-tuning#the-search) says how Dotio's pursuers use it.
+
 ### Flow fields and slot tracking
 
 `DistanceField` marches from one goal over a `WeightedGrid`: the travel time from every cell center, solving the eikonal equation |∇T| = 1 + weight by first-order upwind differences over the four side neighbors, cells settled in order of time with ties by the lower id. Along a row or column of equal weights it is the route cost of `path()` exactly; elsewhere it follows the straight line where the eight-neighbor route zigzags. `direction(position)` is the descent −∇T, bilinear between the four nearest cell centers that the position's cell joins, and straight at the goal in the goal's cell. *Why the descent keeps out of cells it does not join:* a bilinear blend near a wall corner points into the corner cell, and on a ridge between two valleys the upwind differences of two cells point at each other; a component towards a cell the position's cell does not join goes, and a diagonal only towards a lower corner cell stays, so a step shorter than a cell never enters a cell the position's cell does not join, and on the tests' random grids every descent reaches the goal ([paths design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-paths-smoothing#flow-fields-for-crowds)).
@@ -267,7 +290,7 @@ Three mechanisms every lab wrote by hand, none holding a game rule ([refactor pr
 ## Invariants and contracts
 
 - **Headless.** No source here includes SDL, OpenGL or a Lab header; the external consumer builds this target without the runtime.
-- **Determinism.** No random generator or global mutable state, so equal inputs give equal outputs on one machine. `random.h` uses the raw bits of the caller's seeded generator, never a standard distribution, which differs between standard libraries; simulation code calls `kinetra::sin`, `cos`, `exp`, `atan2` and `asin`, never the `std::` float functions, and `std::sqrt`, not `std::hypot`, so results do not depend on the C library ([limits](../../docs/engine/math-physics.md#limits-and-verification)).
+- **Determinism.** No random generator or global mutable state, so equal inputs give equal outputs on one machine; `ZobristKeys` draws its keys from the raw bits of `std::mt19937_64` with a fixed seed, the same on every platform, and the game search counts positions, never time. `random.h` uses the raw bits of the caller's seeded generator, never a standard distribution, which differs between standard libraries; simulation code calls `kinetra::sin`, `cos`, `exp`, `atan2` and `asin`, never the `std::` float functions, and `std::sqrt`, not `std::hypot`, so results do not depend on the C library ([limits](../../docs/engine/math-physics.md#limits-and-verification)).
 - **Validation at the boundary.** Public entry points throw `std::invalid_argument` (or `std::out_of_range`) before changing state; a rejected `Navigation::rebuild` keeps the previous snapshot. A few geometric queries (`bounds`, the swept box tests, `BoundsCache::of`, `OverlapSweep::pairs`) validate nothing, as their summaries say.
 - **Values, not references.** `World` and `Navigation` copy the bodies they are given. `CollisionGrid` is the one borrowed view: its cell span must outlive the query.
 - **Stable handles, movable indices.** A `BodyHandle` lasts until its body is removed or the world cleared. `remove` swap-removes, which changes the order `step` visits and so later results ([contract](../../docs/engine/math-physics.md#bodies-in-a-world-indices-and-handles)).
@@ -341,6 +364,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Guaranteed avoidance | `kinetra_avoidance_guarantee`: braking always admitted, the relaxation never past a hard constraint, a noncooperative body that keeps its velocity, swept bounds and `SweptNeighbors`, a pair that starts too close, the binding neighbor, a column of followers at Demo's slot distance and Demo's follower of tick 202, a hard-only wall, agents moved by `World::step`, power-of-two scaling bit for bit, invalid input. `kinetra_avoidance_guarantee_property` (label `slow`): no pair below the clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons among walls, at four step sizes and four scales, with each `StepDisplacement` |
 | Exact predicates | `kinetra_behavior` (`orient2d` against 128-bit integer arithmetic on near-collinear points, far from the origin and at mixed magnitudes, where float rounding errs), `kinetra_polygons` (convexity within an ulp), `kinetra_avoidance` (the tangent side), `kinetra_navigation`, `kinetra_weighted_navigation`, and the scaling suites with `exact` ([exact predicates](#exact-predicates)) |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic`, `kinetra_graph`, `kinetra_assignment` |
+| Game search | `kinetra_game_search`: value and line equal to plain minimax on random trees and on graphs with transpositions and rounds, Nim and tic-tac-toe, the same result twice, the budget's last complete depth |
 | Integration | `kinetra_convergence`: the scheme's two halves, `relaxation_time`, an observed order of about 1 per mechanism, and `steer`'s bounded escape without turning back, out of a corner, out of the clearance between two neighbors, without a dance of two movers, never toward a neighbor that drives away, past a parked neighbor and out of a narrow corridor with walls, out of the way of a neighbor that holds the goal and heads through the agent, and on the same path and in the same time at 200 and 1600 steps per second |
 | Power-of-two scaling | `kinetra_scaling_bodies`, `kinetra_scaling_motion`, and both again with relative rounding guards (`kinetra_scaling_bodies_relative`, `kinetra_scaling_motion_relative`) ([relation and constants](#power-of-two-scaling)) |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |
