@@ -41,7 +41,7 @@ Decisions are made in a conversation, with the user or in a review, but they are
 | Pull requests | The record of a change: plan, verification, review notes, review threads | The author; reviewers | REST `repos/<owner>/<repo>/pulls`; review threads through the routes the agent's tool provides | In use |
 | Actions | CI's gate, the `lab-pointer` and `wiki-history` workflows, Lab's release | Workflows | REST runs, jobs and logs | In use |
 | Security and quality | Secret scanning with push protection; code scanning, Dependabot and private reports to come | GitHub and the workflows | REST alerts, where the session's token may read them | Secret scanning in use; CodeQL (SMB-M87/Kinetra#227), clang-tidy (SMB-M87/Kinetra-Lab#528) and Dependabot (SMB-M87/Kinetra#228) planned |
-| Releases | Lab's Windows zip: the pre-release `main-build` and `v*` releases | Lab's `release` workflow | REST releases | In use; provenance and notes planned (SMB-M87/Kinetra-Lab#529) |
+| Releases | Lab's versions: a `v*` release with its text, its video and its Windows zip; nothing is released between two versions | Lab's `release` and `tour` workflows | REST releases | In use; provenance and notes planned (SMB-M87/Kinetra-Lab#529) |
 | Wiki | Every maintained page, and a design page per merged pull request | The `wiki-history` workflow only ([wiki](documentation.md#the-wiki)) | Read the repository instead: it is the source | In use |
 | Pages | A site for Lab: progress, coverage, experiment results and later the web build | Workflows | The site is public | Planned (SMB-M87/Kinetra-Lab#503, SMB-M87/Kinetra-Lab#530, SMB-M87/Kinetra-Lab#531, SMB-M87/Kinetra-Lab#483) |
 
