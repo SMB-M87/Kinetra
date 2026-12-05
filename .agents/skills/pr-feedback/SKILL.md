@@ -54,7 +54,7 @@ Post the list in Dutch (item, kind, planned action). Wait for the user only when
 
 - Make one commit per item, or per group of closely related items: `type(scope): address review: <what>`. The cycle rules apply: tests first for behavior changes, refactor separate from behavior.
 - No force-push, amend or rebase of pushed commits. The reviewer must be able to see what changed since their review.
-- Add the round to the description's **Review notes** (item → resolution → commit), and adjust the plan's **Decisions** if a decision changed.
+- Add the round to the description's **Review notes** (item → resolution → commit), add this session and the reviewing agent's session to its *Sessions* line ([trace](../../../docs/github.md#tracing-the-work-of-agents)), and adjust the plan's **Decisions** if a decision changed.
 - Before the push, bring along everything that names a changed part ([rule](../../README.md#git)): search the key words of each changed part in the live description (with its plan), and, for a change across Kinetra and Lab, in the other repository's pull request and copy of the same job, script, page or claim, in both directions. Change every hit in this push; the description goes with `gh pr edit` in step 5.4.
 - Add each check an agent review proposes to the [review checklist](../pr-review/checklist.md#adding-a-check), in its own commit: `docs(review): <check>`. The checklist lives in Kinetra: for a Lab-only pull request, add it in a docs-only Kinetra pull request of its own. Skip one the checklist already holds.
 - Verify at the level the new commits require (`verify` skill).

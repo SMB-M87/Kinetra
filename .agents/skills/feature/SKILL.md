@@ -12,7 +12,7 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 
 1. Determine the repositories involved: Kinetra, Lab or both.
 2. In each: `git status --short` and `git branch --show-current`. Leave unrelated changes alone; ask before continuing on a branch that is not `main` and not obviously this topic's.
-3. Read the issue, if there is one, and search the issues of both repositories for the topic (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab <key words>'`). Read the agent guide's routing table rows this task needs, the module README, the code and tests involved, and the [review checklist](../pr-review/checklist.md).
+3. Read the issue, if there is one, and search the issues of both repositories for the topic (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <key words>'`). Read the agent guide's routing table rows this task needs, the module README, the code and tests involved, and the [review checklist](../pr-review/checklist.md).
 
 ## 2. Branch, plan and decisions
 
@@ -33,7 +33,7 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 
 - Review your own final diff against the pull request base by the [workflow's review](../../../docs/workflow.md#review) and the review checklist. Fix findings and rerun the affected checks.
 - Update the module README, contract pages and diagrams (`doc-module` if a README is thin), and the rule a decision set.
-- Complete the description, short: *What and why* with `Closes #<n>`, *Verification*, *Review notes*. Follow-ups someone intends to act on become issues.
+- Complete the description, short: *What and why* with `Closes #<n>`, *Verification*, *Review notes* ending with *Sessions*, the link to this session ([trace](../../../docs/github.md#tracing-the-work-of-agents)). Follow-ups someone intends to act on become issues.
 - Run the docs check.
 
 ## 5. Push, pull request, merge

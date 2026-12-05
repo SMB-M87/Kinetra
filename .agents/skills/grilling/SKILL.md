@@ -59,7 +59,7 @@ Recompute the frontier and ask the next round. When every answer matched your re
 
 - Stop when the frontier is empty, or immediately when the user says stop ("stop", "klaar", "doe maar"). Unresolved branches then become stated assumptions.
 - When the scope is too big for one change, propose splitting it into phases and grill only the first phase in detail. The later phases, and branches of the tree the user deferred, become issues (`roadmap` skill), so they are not lost.
-- Record every decision in the **Decisions** table of the pull request's plan: decision, choice, why. Note which choices differed from the recommendation.
+- Record every decision in the **Decisions** table of the pull request's plan: decision, choice, why. Note which choices differed from the recommendation. A round about the backlog, with no pull request, records them in the issue as *Decided with the user on \<date\>*; a decision only in the chat is lost ([trace](../../../docs/github.md#tracing-the-work-of-agents)).
 - Ask one final form to confirm the shared understanding, then start the work. Irreversible or outward-facing actions keep their own confirmation rules.
 
 ## Do not grill
