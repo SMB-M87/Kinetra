@@ -25,6 +25,10 @@ inline constexpr std::size_t pursuit_max_pursuers = 4;
 inline constexpr std::uint32_t pursuit_equal_speed = 4;
 /// The fastest pursuer, in quarters of the evader's speed: four moves per round.
 inline constexpr std::uint32_t pursuit_max_speed = 16;
+/// The most vertices of a PursuitGame that keeps every pair's distance in a table (two bytes
+/// per pair, 2 MiB at most), so evaluating and ordering moves read the table instead of
+/// running a breadth-first search per piece. A larger graph searches as before.
+inline constexpr std::size_t pursuit_table_vertices = 1024;
 
 /// The weights of PursuitGame::evaluate(), in evaluation units per cell, per exit and per move
 /// of distance. Not negative, so an evaluation is never below zero and a capture is worth less
@@ -119,8 +123,13 @@ struct PursuitEvaluation {
 /// `state_count()` is `cycle_length() × vertex_count()^(pursuers + 1)`; the move count is not
 /// part of a numbered state.
 ///
-/// Evaluating and ordering moves cost a breadth-first search over the graph per piece. Copies
-/// are independent; const members are thread-safe if the capture test is.
+/// **Cost.** A game of at most `pursuit_table_vertices` vertices builds the distance of every
+/// pair of vertices once, a breadth-first search per vertex, when it is constructed, and
+/// with_rules() keeps it; then evaluate() costs a lookup per pursuer when the territory's and the exits'
+/// weights are zero, and evaluation() a pass over the vertices per piece, and moves() a lookup per move and
+/// piece. A larger game runs a breadth-first search over the graph per piece instead. The values, moves and
+/// their order are the same either way. Copies are independent; const members are thread-safe if the capture
+/// test is.
 class PursuitGame {
   public:
     using State = PursuitState;
@@ -134,6 +143,11 @@ class PursuitGame {
     /// weights that could carry an evaluation past `game_value_limit`.
     PursuitGame(std::size_t vertex_count, std::span<const DirectedEdge> links,
                 std::span<const std::size_t> exits, PursuitRules rules = {});
+
+    /// The same graph and exits under `rules`, without building the distances again: for
+    /// searches on one graph whose pieces or speeds change. Throws as the constructor for rules
+    /// out of range.
+    PursuitGame with_rules(PursuitRules rules) const;
 
     std::size_t vertex_count() const { return offsets_.size() - 1; }
     std::size_t pursuer_count() const { return speeds_.size(); }
@@ -169,7 +183,8 @@ class PursuitGame {
     /// Throws std::invalid_argument for a move that is not to the mover's vertex or a linked one.
     State apply(const State &state, Move move) const;
     std::optional<GameValue> terminal_value(const State &state) const;
-    GameValue evaluate(const State &state) const { return evaluation(state).value; }
+    /// evaluation()'s value; see the class for its cost.
+    GameValue evaluate(const State &state) const;
     std::uint64_t hash(const State &state) const;
     std::size_t depth_cost(const State &state, Move) const { return closes_[state.step] ? 1 : 0; }
 
@@ -191,10 +206,18 @@ class PursuitGame {
 
   private:
     static constexpr std::uint32_t unreached = std::numeric_limits<std::uint32_t>::max();
+    static constexpr std::uint16_t table_unreached = std::numeric_limits<std::uint16_t>::max();
 
+    void adopt(PursuitRules rules);
     std::size_t &piece(State &state, std::size_t which) const;
     std::size_t piece(const State &state, std::size_t which) const;
     void distances(std::span<const std::size_t> sources, std::vector<std::uint32_t> &out) const;
+    /// The distance in moves from `from` to `to` by the table, `unreached` where none leads;
+    /// only with a table.
+    std::uint32_t table_distance(std::size_t from, std::size_t to) const {
+        const std::uint16_t d = table_[from * vertex_count() + to];
+        return d == table_unreached ? unreached : d;
+    }
     void check_vertex(std::size_t vertex, const char *what) const;
     void neighbor_indices(std::size_t index, std::size_t step, std::vector<std::size_t> &out) const;
 
@@ -207,6 +230,9 @@ class PursuitGame {
     std::vector<std::uint8_t> closes_;       // per step: the last move of its round
     std::vector<std::size_t> strides_;       // per piece: its vertex's place value in an index
     std::optional<std::size_t> state_count_; // empty when it overflows
+    // Per pair (from, to), row by row: the distance in moves, table_unreached where none leads.
+    // Empty above pursuit_table_vertices.
+    std::vector<std::uint16_t> table_;
     ZobristKeys keys_;
 };
 } // namespace kinetra
