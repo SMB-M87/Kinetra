@@ -44,6 +44,16 @@ double upwind(double a, double b, double hx, double hy, double f) {
 
 DistanceField::DistanceField(const WeightedGrid &grid, Vec2 goal, Vec2 half_extents)
     : width_(grid.width()), height_(grid.height()), cell_size_(grid.cell_size()), goal_(goal) {
+    march(grid, std::span<const Vec2>(&goal, 1), half_extents);
+}
+
+DistanceField::DistanceField(const WeightedGrid &grid, std::span<const Vec2> goals, Vec2 half_extents)
+    : width_(grid.width()), height_(grid.height()), cell_size_(grid.cell_size()),
+      goal_(goals.empty() ? Vec2{} : goals.front()) {
+    march(grid, goals, half_extents);
+}
+
+void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals, Vec2 half_extents) {
     if (!finite(half_extents) || half_extents.x < 0 || half_extents.y < 0)
         throw std::invalid_argument("Distance field requires finite nonnegative half extents");
     const std::size_t cells = slot(width_) * slot(height_);
@@ -71,19 +81,37 @@ DistanceField::DistanceField(const WeightedGrid &grid, Vec2 goal, Vec2 half_exte
                 links_[slot(id)] |= up_link;
         }
 
-    const int first = grid.cell(goal);
-    if (first < 0 || !open[slot(first)] || !grid.clear(goal, grid.center(first), half_extents))
+    // Each usable goal starts its cell at its distance from the center; where goals share a
+    // cell, the least time starts it, the first goal on a tie.
+    for (const Vec2 goal : goals) {
+        const int first = grid.cell(goal);
+        if (first < 0 || !open[slot(first)] || !grid.clear(goal, grid.center(first), half_extents))
+            continue;
+        const Vec2 offset = grid.center(first) - goal;
+        const double start = std::hypot(double(offset.x), double(offset.y)) * slowness_[slot(first)];
+        const auto at = std::lower_bound(goal_cells_.begin(), goal_cells_.end(), first);
+        const auto index = std::size_t(at - goal_cells_.begin());
+        if (at != goal_cells_.end() && *at == first) {
+            if (start < time_[slot(first)]) {
+                time_[slot(first)] = start;
+                cell_goals_[index] = goal;
+            }
+            continue;
+        }
+        goal_cells_.insert(at, first);
+        cell_goals_.insert(cell_goals_.begin() + std::ptrdiff_t(index), goal);
+        time_[slot(first)] = start;
+    }
+    if (goal_cells_.empty())
         return;
-    goal_cell_ = first;
 
     const double hx = cell_size_.x;
     const double hy = cell_size_.y;
     std::vector<bool> settled(cells);
     using Entry = std::pair<double, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> trial;
-    const Vec2 offset = grid.center(first) - goal;
-    time_[slot(first)] = std::hypot(double(offset.x), double(offset.y)) * slowness_[slot(first)];
-    trial.emplace(time_[slot(first)], first);
+    for (const int first : goal_cells_)
+        trial.emplace(time_[slot(first)], first);
     // The lowest settled time of the side neighbors of `id` along one axis, through clear links.
     const auto lowest = [&](int id, int step) {
         double best = unreached;
@@ -123,6 +151,13 @@ bool DistanceField::joined(int a, int b) const {
         return (links_[slot(low)] & up_link) != 0;
     // Side neighbors in one row; ids one apart across a row's end are not neighbors.
     return high - low == 1 && low % width_ != width_ - 1 && (links_[slot(low)] & right_link) != 0;
+}
+
+const Vec2 *DistanceField::goal_of(int cell) const {
+    const auto at = std::lower_bound(goal_cells_.begin(), goal_cells_.end(), cell);
+    if (at == goal_cells_.end() || *at != cell)
+        return nullptr;
+    return &cell_goals_[std::size_t(at - goal_cells_.begin())];
 }
 
 bool DistanceField::reachable(int cell) const {
@@ -177,8 +212,8 @@ Vec2 DistanceField::direction(Vec2 position) const {
     const int own = int(position.y / cell_size_.y) * width_ + int(position.x / cell_size_.x);
     if (!reachable(own))
         return {};
-    if (own == goal_cell_)
-        return normalized(goal_ - position);
+    if (const Vec2 *goal = goal_of(own))
+        return normalized(*goal - position);
     // The four cell centers around the position, and its place between them.
     const float u = position.x / cell_size_.x - 0.5f;
     const float v = position.y / cell_size_.y - 0.5f;
@@ -210,8 +245,8 @@ Vec2 DistanceField::direction(Vec2 position) const {
             if (!counts || !reachable(id))
                 continue;
             const float weight = (i == 0 ? 1 - tx : tx) * (j == 0 ? 1 - ty : ty);
-            const Vec2 d =
-                id == goal_cell_ ? normalized(goal_ - position) * float(slowness_[slot(id)]) : descent(id);
+            const Vec2 *goal = goal_of(id);
+            const Vec2 d = goal ? normalized(*goal - position) * float(slowness_[slot(id)]) : descent(id);
             sum += d * weight;
         }
     // Where the blend would leave towards a cell the position's cell does not join, or

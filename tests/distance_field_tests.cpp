@@ -14,6 +14,7 @@
 #include <limits>
 #include <queue>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -264,4 +265,146 @@ TEST_CASE("Invalid half extents throw") {
     const WeightedGrid grid({5, 5}, {1, 1});
     CHECK_THROWS_AS(DistanceField(grid, {1, 1}, {-1, 0}), std::invalid_argument);
     CHECK_THROWS_AS(DistanceField(grid, {1, 1}, {0, std::nanf("")}), std::invalid_argument);
+}
+
+namespace {
+/// Follows direction() from `start` in steps of `step`, as descends() does, and returns
+/// whether it came within `step` of one of `goals` without entering a blocked cell.
+bool descends_to_any(const DistanceField &field, const WeightedGrid &grid, std::span<const Vec2> goals,
+                     Vec2 start, float step, int steps) {
+    const auto nearest = [&](Vec2 p) {
+        float best = std::numeric_limits<float>::infinity();
+        for (const Vec2 goal : goals)
+            best = std::min(best, distance(p, goal));
+        return best;
+    };
+    Vec2 p = start;
+    for (int i = 0; i < steps; ++i) {
+        if (nearest(p) <= step)
+            return true;
+        const Vec2 d = field.direction(p);
+        if (d == Vec2{})
+            return false;
+        p += d * std::min(step, nearest(p));
+        if (grid.blocked(grid.cell(p)))
+            return false;
+    }
+    return nearest(p) <= step;
+}
+
+/// `count` goals in free cells of `grid`, anywhere in their cells, drawn from `seed`.
+std::vector<Vec2> free_goals(const WeightedGrid &grid, int count, unsigned seed) {
+    std::mt19937 random(seed);
+    std::uniform_int_distribution<int> cell(0, grid.width() * grid.height() - 1);
+    std::uniform_real_distribution<float> offset(-0.45f, 0.45f);
+    std::vector<Vec2> goals;
+    while (int(goals.size()) < count) {
+        const int id = cell(random);
+        if (!grid.blocked(id))
+            goals.push_back(grid.center(id) +
+                            Vec2{offset(random) * grid.cell_size().x, offset(random) * grid.cell_size().y});
+    }
+    return goals;
+}
+} // namespace
+
+TEST_CASE("One goal in a list marches as the constructor of one goal, bit for bit") {
+    for (unsigned seed = 1; seed <= 10; ++seed) {
+        const WeightedGrid grid =
+            random_grid(30, 20, seed % 2 == 0 ? Vec2{1, 1} : Vec2{2, 1}, 0.2, 1.5f, seed);
+        const Vec2 goal = free_goals(grid, 1, seed + 50).front();
+        const DistanceField single(grid, goal);
+        const std::vector<Vec2> list{goal};
+        const DistanceField listed(grid, std::span<const Vec2>(list));
+        CHECK(listed.goal() == single.goal());
+        for (int id = 0; id < 30 * 20; ++id) {
+            const double a = single.time(id);
+            const double b = listed.time(id);
+            CHECK(std::memcmp(&a, &b, sizeof a) == 0);
+            for (const Vec2 at : {grid.center(id), grid.center(id) + Vec2{0.3f, -0.2f}}) {
+                const Vec2 da = single.direction(at);
+                const Vec2 db = listed.direction(at);
+                CHECK(std::memcmp(&da, &db, sizeof da) == 0);
+            }
+        }
+    }
+}
+
+TEST_CASE("Several goals give at most the least of their fields, within a step of it") {
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        const Vec2 size = seed % 2 == 0 ? Vec2{1, 1} : Vec2{2, 1};
+        const WeightedGrid grid = random_grid(24, 20, size, 0.2, seed % 3 == 0 ? 0.0f : 1.5f, seed + 200);
+        const auto goals = free_goals(grid, 1 + int(seed % 5), seed + 300);
+        const DistanceField field(grid, std::span<const Vec2>(goals));
+        std::vector<DistanceField> alone;
+        for (const Vec2 goal : goals)
+            alone.emplace_back(grid, goal);
+        // A cell between two basins may take one neighbor from each in its upwind step, which
+        // lowers its time below either field's by less than one cell's step times its slowness.
+        const double step = std::max(size.x, size.y) * 2.5;
+        for (int id = 0; id < 24 * 20; ++id) {
+            INFO("seed " << seed << ", cell " << id);
+            double least = infinity;
+            for (const auto &one : alone)
+                least = std::min(least, one.time(id));
+            CHECK(field.reachable(id) == (least != infinity));
+            if (least == infinity)
+                continue;
+            CHECK(field.time(id) <= least + 1e-9 * least);
+            CHECK(field.time(id) >= least - step);
+        }
+        // Each goal's own cell starts at the least of the goals' times there.
+        for (const Vec2 goal : goals) {
+            const int id = grid.cell(goal);
+            double least = infinity;
+            for (const auto &one : alone)
+                least = std::min(least, one.time(id));
+            CHECK(field.time(id) == doctest::Approx(least));
+        }
+    }
+}
+
+TEST_CASE("On a row the field of several goals is the least of their fields exactly") {
+    WeightedGrid grid({40, 1}, {1, 1});
+    const std::vector<Vec2> goals{{5.2f, 0.5f}, {31.7f, 0.5f}, {18.5f, 0.5f}};
+    const DistanceField field(grid, std::span<const Vec2>(goals));
+    for (int id = 0; id < 40; ++id) {
+        double least = infinity;
+        for (const Vec2 goal : goals)
+            least = std::min(least, DistanceField(grid, goal).time(id));
+        CHECK(field.time(id) == least);
+    }
+}
+
+TEST_CASE("Descent along a field of several goals reaches one of them on random grids") {
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        const Vec2 size = seed % 2 == 0 ? Vec2{1, 1} : Vec2{2, 1};
+        const WeightedGrid grid = random_grid(24, 20, size, 0.2, seed % 3 == 0 ? 0.0f : 1.5f, seed + 400);
+        const auto goals = free_goals(grid, 2 + int(seed % 4), seed + 500);
+        const DistanceField field(grid, std::span<const Vec2>(goals));
+        const float step = 0.1f * std::min(size.x, size.y);
+        for (int id = 0; id < 24 * 20; ++id) {
+            if (!field.reachable(id))
+                continue;
+            INFO("seed " << seed << ", cell " << id);
+            CHECK(descends_to_any(field, grid, goals, grid.center(id), step, 20000));
+        }
+    }
+}
+
+TEST_CASE("Goals sharing a cell start it at the nearest, and unusable goals are skipped") {
+    WeightedGrid grid({10, 10}, {1, 1});
+    grid.block(55);
+    const std::vector<Vec2> goals{{3.9f, 3.9f}, {3.45f, 3.55f}, {5.5f, 5.5f}, {-4, 2}};
+    const DistanceField field(grid, std::span<const Vec2>(goals));
+    // Cell 33 starts at the second goal, nearer its center; the blocked and outside goals add
+    // nothing.
+    CHECK(field.time(33) == doctest::Approx(std::hypot(0.05, 0.05)));
+    CHECK(field.direction({3.2f, 3.2f}) == normalized(Vec2{3.45f, 3.55f} - Vec2{3.2f, 3.2f}));
+    CHECK_FALSE(field.reachable(55));
+    CHECK(field.reachable(0));
+    const std::vector<Vec2> none{{-1, -1}, {5.5f, 5.5f}};
+    const DistanceField nothing(grid, std::span<const Vec2>(none));
+    for (int id = 0; id < 100; ++id)
+        CHECK_FALSE(nothing.reachable(id));
 }
