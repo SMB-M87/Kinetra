@@ -28,13 +28,17 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 | What is the contract of an engine subsystem? | `docs/engine/*.md` |
 | Why was a boundary chosen? | The *Decisions* of the pull request that chose it, a design document in the wiki after the merge; the ADRs written until 2026-12 are design documents there too ([index](https://github.com/SMB-M87/Kinetra/wiki/2026-12-01-decision-index)). A rule that keeps holding is also written into the architecture, the conventions or a contract page |
 | What changed in a pull request, and why? | Its description, with a plan for a design choice ([template](workflow.md#the-pull-request-description)); after the merge, its page under *Design documents* in the wiki |
-| What still has to be done, and which ideas are waiting? | The repository's GitHub issues, by label `now`, `next`, `later` or `idea` (`roadmap` skill) |
+| What still has to be done, and which ideas are waiting? | The repository's GitHub issues, by label `now`, `next`, `later` or `idea` (`roadmap` skill), in the order of [SMB-M87/Kinetra-Lab#505](https://github.com/SMB-M87/Kinetra-Lab/issues/505) |
+| How do issues, discussions, the board and pull requests link, and where does the work of an agent leave its trace? | [GitHub in the process](github.md) |
+| What does a person fill in when opening an issue or a pull request in the browser? | The forms in `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md`, copies of the rules in [GitHub in the process](github.md#templates-and-community-files) and the [description's template](workflow.md#the-pull-request-description) |
+| How is a vulnerability reported? | Root `SECURITY.md` |
+| How can someone contribute? | Root `CONTRIBUTING.md`, which only points to the pages above |
 | Which skill fits my situation, and what will it do? | The skill's `README.md` ([template](#skill-readme-template)); all skills in the [skills overview](../.agents/skills/README.md) |
 | How do we work? | The [agent guide](../.agents/README.md), [workflow](workflow.md), [conventions](conventions.md), [testing](testing.md) and this page |
 | What must an agent read, and which rules hold? | `.agents/`: the [agent guide](../.agents/README.md) and the skills. The root `AGENTS.md` only points there |
 | Where do I read all of this? | The repository's [wiki](#the-wiki), published from these files |
 
-Every row but the last two is a file in the repository, also when people read it in the wiki. The root holds only the project `README.md`, the `AGENTS.md` pointer and the files whose tools look for them there (CMake, clang-format, clang-tidy, clangd, the licence, Git and agent settings).
+Every row but the last two is a file in the repository, also when people read it in the wiki. The root holds only the project `README.md`, the `AGENTS.md` pointer and the files whose tools look for them there (CMake, clang-format, clang-tidy, clangd, the licence, Git and agent settings, and GitHub's `SECURITY.md` and `CONTRIBUTING.md`).
 
 Modules are engine subsystems (simulation, runtime, launcher), Lab applications (Demo, Dotio, i4sim), the bundled launcher and test suites. A subdirectory such as `include/`, `src/` or `tests/` gets its own README only when it has something to say beyond its parent, for example a non-obvious file layout or a contract of its own. Third-party directories keep a short provenance README.
 

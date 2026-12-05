@@ -19,6 +19,7 @@ Keeps the backlog of Kinetra and Kinetra-Lab in GitHub issues: ideas from a brai
 | You want to know what is next | "Wat pakken we hierna op?" | The oldest `next` issue proposed, with the reason |
 | An idea is agreed | "Dat Android-idee wil ik nu uitwerken" | The open questions settled, the issue labelled `next` with a first step |
 | A design session leaves work for later | From `feature` or `grilling` | A `later` issue that links the pull request |
+| Someone proposes an idea in a discussion | "Zet dat idee uit de discussie op de roadmap" | An `idea` issue that links the discussion, and a reply there that links the issue |
 
 ## When not to use it
 

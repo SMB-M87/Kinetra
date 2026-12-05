@@ -21,6 +21,7 @@ Each issue also has one or more `area:<name>` labels (`area:i4sim`, `area:runtim
 
 - Engine work (simulation, runtime, launcher library, rendering, platforms) is a Kinetra issue; applications, Lab tools, media and the Lab build a Lab issue.
 - Work in both repositories is **one** issue, in the repository with most of it, labelled `with-kinetra` or `with-lab`; the other part is a section *Kinetra's part* or *Lab's part* in it.
+- Once Discussions is on, a brainstorm also reads the open discussions of both repositories (`gh api repos/SMB-M87/<repo>/discussions`) for ideas that belong to it; post there only by the agent guide's [rule](../../README.md#git).
 - Before adding, search both repositories on the key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue is:open <words>'`) and extend an existing issue instead of adding a duplicate.
 
 ## 1. Brainstorm: collect ideas
