@@ -1,14 +1,15 @@
 // Contract tests of AvoidanceGuarantee::hard in kinetra::avoid_collisions
 // (include/kinetra/simulation/avoidance.h), kinetra::guarantee_bounds and kinetra::SweptNeighbors
-// (broad_phase.h): the default leaves it off; braking is always admitted, so a pair closing at
-// full speed stops short of the clearance; the relaxation gives up ORCA planes, never a hard
-// constraint; a noncooperative body that keeps its velocity is avoided; a pair that only swept
-// bounds bring together is found; a pair that starts too close is reported and closes no further;
-// the neighbor that bounds the result is named; a column of followers at Demo's slot distance
-// keeps its speed, and Demo's follower of tick 202 is not held back; a hard-only wall gets no ORCA
-// plane but is still kept clear; agents moved by World::step() stay apart, World's free motion is
-// world_step_position() bit for bit; results scale by a power of two bit for bit; and invalid
-// settings and polygons throw. Gaps are measured with guarantee_crowd.h's own geometry.
+// (broad_phase.h): the default leaves it off, and each guarantee mutation lets a head-on pair
+// touch; braking is always admitted, so a pair closing at full speed stops short of the clearance;
+// the relaxation gives up ORCA planes, never a hard constraint; a noncooperative body that keeps
+// its velocity is avoided; a pair that only swept bounds bring together is found; a pair that
+// starts too close is reported and closes no further; the neighbor that bounds the result is named;
+// a column of followers at Demo's slot distance keeps its speed, and Demo's follower of tick 202 is
+// not held back; a hard-only wall gets no ORCA plane but is still kept clear; agents moved by
+// World::step() stay apart, World's free motion is world_step_position() bit for bit; results scale
+// by a power of two bit for bit; and invalid settings and polygons throw. Gaps are measured with
+// guarantee_crowd.h's own geometry.
 #include "guarantee_crowd.h"
 
 #include <kinetra/simulation/avoidance.h>
@@ -129,6 +130,29 @@ TEST_CASE("The guarantee is off by default, and off ignores its settings") {
     CHECK(off.velocity == ignored.velocity);
     CHECK(off.unguarded == 0);
     CHECK_FALSE(off.binding.has_value());
+}
+
+TEST_CASE("A guarantee mutation is off by default, and each one lets a head-on pair touch") {
+    CHECK(AvoidanceSettings{}.mutation == GuaranteeMutation::none);
+    // The head-on pair of the next case, which the guarantee keeps apart: with either fault, the
+    // check a mutation is for sees the pair come within the clearance.
+    for (const auto mutation :
+         {GuaranteeMutation::drop_hard_constraint, GuaranteeMutation::minimax_relaxation}) {
+        CAPTURE(int(mutation));
+        auto settings = guaranteed_settings(1);
+        settings.mutation = mutation;
+        const float speed = settings.max_speed;
+        const float half_gap =
+            settings.clearance / 2 + stopping_distance(speed, settings.max_acceleration) + 0.02f;
+        std::vector<AvoidanceAgent> bodies{circle(0, {-0.5f - half_gap, 0}, {speed, 0}),
+                                           circle(1, {0.5f + half_gap, 0}, {-speed, 0})};
+        double least = gap(envelope_of(bodies[0]), envelope_of(bodies[1]));
+        for (int step = 0; step < 240; ++step) {
+            update(bodies, 2, {{speed, 0}, {-speed, 0}}, settings);
+            least = std::min(least, gap(envelope_of(bodies[0]), envelope_of(bodies[1])));
+        }
+        CHECK(least < settings.clearance);
+    }
 }
 
 TEST_CASE("Braking is always admitted: a pair closing head-on at full speed stops short of the clearance") {
@@ -446,6 +470,12 @@ TEST_CASE("Invalid guarantee settings and polygons throw") {
     settings = guaranteed_settings(1);
     settings.guarantee = static_cast<AvoidanceGuarantee>(7);
     CHECK_THROWS_AS(avoid_collisions(agent, {}, {}, dt, settings), std::invalid_argument);
+    settings = guaranteed_settings(1);
+    settings.mutation = static_cast<GuaranteeMutation>(7);
+    CHECK_THROWS_AS(avoid_collisions(agent, {}, {}, dt, settings), std::invalid_argument);
+    CHECK_THROWS_AS(guarantee_bounds(agent, dt, settings), std::invalid_argument);
+    settings.guarantee = AvoidanceGuarantee::off; // Not read with off.
+    CHECK_NOTHROW(avoid_collisions(agent, {}, {}, dt, settings));
     CHECK_THROWS_AS(guarantee_bounds(agent, 0, guaranteed_settings(1)), std::invalid_argument);
 
     const std::vector<Vec2> two{{0, 0}, {0.1f, 0}};

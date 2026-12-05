@@ -70,6 +70,23 @@ enum class AvoidanceGuarantee {
     /// The guarantee and its preconditions are avoid_collisions()' contract.
     hard,
 };
+/// A deliberate fault in AvoidanceGuarantee::hard, for a mutation check: a test or a bench
+/// variant turns one on to show that the checks guarding the guarantee catch a regression of
+/// it (Kinetra-Lab #245, step 9). Never for motion a caller relies on: every value but `none`
+/// breaks the guarantee by design.
+enum class GuaranteeMutation {
+    /// No fault: the guarantee as avoid_collisions() states it. The default.
+    none,
+    /// One hard constraint left out: of the hard constraints of a call, the one with the
+    /// smallest margin, the neighbor the agent may move toward the least, the earliest by id
+    /// on a tie. Its ORCA plane stays.
+    drop_hard_constraint,
+    /// The minimax relaxation of AvoidanceGuarantee::off over the hard constraints' planes and
+    /// the ORCA planes alike, from the agent's velocity, with no check of the result against
+    /// the hard constraints: where the planes conflict, a hard plane gives way as an ORCA plane
+    /// does.
+    minimax_relaxation,
+};
 /// How a caller moves an agent over one update from its velocity `v` to the result's `v'`: the
 /// displacement AvoidanceGuarantee::hard computes with, for the update and for braking after it.
 enum class StepDisplacement {
@@ -154,6 +171,9 @@ struct AvoidanceSettings {
     /// StepDisplacement::world_step a gap that may dip within the update by up to
     /// `max_acceleration × dt² / 4`, which the split keeps too. Not read with `off`.
     StepDisplacement displacement{StepDisplacement::end_velocity};
+    /// A deliberate fault in AvoidanceGuarantee::hard for a mutation check; `none`, the default,
+    /// is the guarantee. Only for tests and bench variants. Not read with `off`.
+    GuaranteeMutation mutation{GuaranteeMutation::none};
 };
 /// Selected motion for the next update.
 struct AvoidanceResult {
@@ -217,8 +237,8 @@ struct AvoidanceResult {
 /// they do with `off`. A neighbor marked AvoidanceAgent::hard_only adds its hard constraint only.
 /// Throws invalid_argument for invalid parameters, an unknown MixedPairs, ToleranceMode,
 /// Relaxation, Predicates or AvoidanceGuarantee value, with `hard` a braking deceleration that is
-/// not positive and at most `max_acceleration` or an unknown StepDisplacement, duplicate IDs, an
-/// invalid polygon or nonfinite state.
+/// not positive and at most `max_acceleration`, an unknown StepDisplacement or an unknown
+/// GuaranteeMutation, duplicate IDs, an invalid polygon or nonfinite state.
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred_velocity,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
                                  const AvoidanceSettings &settings = {});
