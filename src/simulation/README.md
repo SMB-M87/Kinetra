@@ -17,7 +17,7 @@ The headless half of Kinetra (`Kinetra::Simulation`). Applications such as those
 
 ## Purpose and scope
 
-Reusable motion mechanisms: what happens when bodies touch, how an agent finds a route and steers along it, how agents pass or yield, who may enter a shared zone first, a game search that decides against an opponent (alpha-beta, or Monte Carlo tree search where the tree is too wide), and the parts a tick is built from (clocks, a pipeline of systems, states, events, new contacts and debug diagnostics). It depends only on the C++ standard library.
+Reusable motion mechanisms: what happens when bodies touch, how an agent finds a route and steers along it, how agents pass or yield, who may enter a shared zone first, a game search that decides against an opponent (alpha-beta, or Monte Carlo tree search where the tree is too wide), a pursuit game on a graph with its exact values by retrograde analysis, and the parts a tick is built from (clocks, a pipeline of systems, states, events, new contacts and debug diagnostics). It depends only on the C++ standard library.
 
 Not here: drawing, input and windows ([runtime](../runtime/README.md); Simulation does not link it), and every application policy: world generation, goal selection, retry and replanning schedules, update rates, AI decisions and unit conversion ([responsibility map](../../docs/architecture.md#responsibility-map)).
 
@@ -74,6 +74,7 @@ flowchart TD
         Assign["assignment.h"]
         Search["game_search.h"]
         Carlo["monte_carlo_search.h"]
+        Retro["retrograde.h"]
         Slot["slot_tracking.h"]
     end
     Carlo --> Search & Random
@@ -97,6 +98,7 @@ flowchart TD
     Others["make_way.h, chunk_cache.h"] --> Math
     Follower["route_follower.h"] --> Math
     Smooth["path_smoothing.h"] --> Follower & CGrid
+    Pursuit["pursuit_game.h"] --> Search & Graph
 ```
 
 *Takeaway:* everything rests on one geometry header and physics is the hub; the tick parts stand alone, so a consumer can take one without the rest.
@@ -132,6 +134,8 @@ flowchart TD
 | [assignment.h](../../include/kinetra/simulation/assignment.h) | Rectangular min-cost assignment (Hungarian method) with excluded pairs and a fixed tie-break |
 | [game_search.h](../../include/kinetra/simulation/game_search.h) | Minimax with alpha-beta, iterative deepening, a transposition table and a node budget over a `SearchGame`; `ZobristKeys` from a fixed seed |
 | [monte_carlo_search.h](../../include/kinetra/simulation/monte_carlo_search.h) | Monte Carlo tree search (UCT) over a `SearchGame` with an iteration budget, playouts from the caller's `std::mt19937` or the game's own policy |
+| [pursuit_game.h](../../include/kinetra/simulation/pursuit_game.h) | `PursuitGame`: pursuers and an evader on an undirected graph, rounds by speed in quarters, capture by the caller's test, a territory evaluation in integers; a `SearchGame` and a `RetrogradeGame` |
+| [retrograde.h](../../include/kinetra/simulation/retrograde.h) | `retrograde_analysis` of a numbered `RetrogradeGame`: moves to the attacker's win under best play, or `retrograde_never`, two bytes per state |
 | [clock.h](../../include/kinetra/simulation/clock.h) | `FixedClock`, `TickClock`, `RunClock`, `TickBudget`, `ticks_in` |
 | [pipeline.h](../../include/kinetra/simulation/pipeline.h) | `Pipeline`, `Every`, `SystemTimes` |
 | [diagnostic_record.h](../../include/kinetra/simulation/diagnostic_record.h) | `DiagnosticRecord`, `RefillDiagnostics` |
@@ -252,6 +256,27 @@ flowchart LR
 *Takeaway:* the result depends only on the game, the settings and the state of the caller's generator, and with enough iterations the most visited move is the minimax move.
 
 *Why the caller's generator:* the simulation keeps no random state of its own; a caller seeds a stream for the search from its seed and a tag, as Lab does for wander and behavior, so the search shifts no other feature's draws. A playout draws one `uniform_index()` per move, never a standard distribution, and a game with `playout_move` (`PlayoutGame`) draws nothing. *Why its own logarithm:* `std::log` may differ in the last bit between C libraries, which could tip a comparison of two scores; `visit_log` uses only IEEE arithmetic in a fixed order, and the score adds `std::sqrt`, which IEEE rounds alike. *Why the next move in the game's order, not a random one:* ties of scores and of visits go to the earliest move, as in alpha-beta, so every choice the tree makes is fixed by the game. Values map to rewards linearly between `reward_low` and `reward_high`, or by the game's own `reward` (`RewardGame`). There is no transposition table: `hash` is not used.
+
+### Pursuit game and retrograde analysis
+
+`PursuitGame` is the game Dotio's pursuers search, on any undirected graph: one evader and one to four pursuers, one vertex each. In a round the evader moves once, then each pursuer in turn as often as its speed gives it, in quarters of the evader's speed spread evenly over the rounds (⌊(r + 1)q/4⌋ − ⌊rq/4⌋ moves in round r); a move goes to a linked vertex or stays. The moves of the rounds until the pattern repeats form a cycle, and a state's `step` is its place in it, so who moves and the round's phase are part of the position. The game ends when the caller's capture test holds for a pursuer, worth −(C − p) after p moves; a position that goes on is worth w_t × territory + w_e × exits + w_d × distance, where the territory is the vertices the evader reaches strictly before every pursuer by breadth-first distance, each side at its speed, the exits are the caller's among them, and the distance sums the pursuers' distances to the evader, each capped.
+
+`retrograde_analysis` solves a finite game between an attacker and a defender whose states are numbered, here the pursuers and the evader: it starts from the won states and works backwards in layers, an attacker's state won in d + 1 moves once one successor is won in d, a defender's once the last successor is, counted down per state. The result is the exact number of moves to capture under best play by both, or `retrograde_never`.
+
+```mermaid
+flowchart LR
+    Won["won states:<br/>value 0"] --> Queue["queue in order of value"]
+    Queue --> Pred["predecessors of a state<br/>of value d"]
+    Pred -- "attacker to move,<br/>unresolved" --> Set["value d + 1, queued"]
+    Pred -- "defender to move" --> Count["count down its<br/>unresolved successors"]
+    Count -- "reaches 0" --> Set
+    Set --> Queue
+    Queue -- "empty" --> Never["the rest: retrograde_never"]
+```
+
+*Takeaway:* every state is queued at most once and in order of its value, so the first successor that resolves an attacker's state is its best and the last that resolves a defender's state is its longest delay.
+
+*Why capture values fall with the move count:* the pursuers prefer a sooner capture and the evader a later one, so full-depth alpha-beta's value is −(C − d) with d the table's value; the move count is in the state and its hash, as `SearchGame` asks of a game that rewards an early end. *Why weights are not negative:* an evaluation is then at least zero and every capture below it, so the evader never prefers a capture to a position that goes on. *Why the hash sorts pursuers of equal speed only where the evader moves:* there they are interchangeable; within a round, one may have moved and the other not. *Why numbered states keep the pursuers unsorted:* the index is a plain mixed radix with step fastest, and predecessors are the mover's linked vertices, since links join both ways; on a 16 × 16 arena of 158 free cells with eight neighbors, two pursuers give 11.8 million states, solved in 1.7 s with `-O2` at about eight bytes per state during the solve, twice what sorting would give but within the design's means. Ordering moves and evaluating cost a breadth-first search per piece; caching distance rows is left until a profile asks for it. The [game theory design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-game-theory-tuning#the-exact-capture-value) says how Dotio measures its pursuers against the table.
 
 ### Flow fields and slot tracking
 
@@ -383,7 +408,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Guaranteed avoidance | `kinetra_avoidance_guarantee`: braking always admitted, the relaxation never past a hard constraint, a noncooperative body that keeps its velocity, swept bounds and `SweptNeighbors`, a pair that starts too close, the binding neighbor, a column of followers at Demo's slot distance and Demo's follower of tick 202, a hard-only wall, agents moved by `World::step`, power-of-two scaling bit for bit, invalid input. `kinetra_avoidance_guarantee_property` (label `slow`): no pair below the clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons among walls, at four step sizes and four scales, with each `StepDisplacement` |
 | Exact predicates | `kinetra_behavior` (`orient2d` against 128-bit integer arithmetic on near-collinear points, far from the origin and at mixed magnitudes, where float rounding errs), `kinetra_polygons` (convexity within an ulp), `kinetra_avoidance` (the tangent side), `kinetra_navigation`, `kinetra_weighted_navigation`, and the scaling suites with `exact` ([exact predicates](#exact-predicates)) |
 | Coordination | `kinetra_passing_coordinator`, `kinetra_stall_detector`, `kinetra_progress_windows`, `kinetra_right_of_way`, `kinetra_make_way`, `kinetra_traffic`, `kinetra_graph`, `kinetra_assignment` |
-| Game search | `kinetra_game_search`: value and line equal to plain minimax on random trees and on graphs with transpositions and rounds, Nim and tic-tac-toe, the same result twice, the budget's last complete depth. `kinetra_monte_carlo_search`: the minimax move on random trees, on a tree where the mean reward misleads and in Nim; the same result and generator state per seed; playouts by depth cost, by the game's policy and its rewards; ties by the game's order |
+| Game search | `kinetra_game_search`: value and line equal to plain minimax on random trees and on graphs with transpositions and rounds, Nim and tic-tac-toe, the same result twice, the budget's last complete depth. `kinetra_pursuit_game`: retrograde values equal to minimax by layers on random numbered games and small graphs, full-depth alpha-beta equal to the table, capture on every tree and never on a cycle of four or more, the same evaluation and values on an isomorphic graph. `kinetra_monte_carlo_search`: the minimax move on random trees, on a tree where the mean reward misleads and in Nim; the same result and generator state per seed; playouts by depth cost, by the game's policy and its rewards; ties by the game's order |
 | Integration | `kinetra_convergence`: the scheme's two halves, `relaxation_time`, an observed order of about 1 per mechanism, and `steer`'s bounded escape without turning back, out of a corner, out of the clearance between two neighbors, without a dance of two movers, never toward a neighbor that drives away, past a parked neighbor and out of a narrow corridor with walls, out of the way of a neighbor that holds the goal and heads through the agent, and on the same path and in the same time at 200 and 1600 steps per second |
 | Power-of-two scaling | `kinetra_scaling_bodies`, `kinetra_scaling_motion`, and both again with relative rounding guards (`kinetra_scaling_bodies_relative`, `kinetra_scaling_motion_relative`) ([relation and constants](#power-of-two-scaling)) |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |
