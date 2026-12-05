@@ -1,6 +1,6 @@
 # Architecture
 
-The public API is under `include/kinetra/`, in one folder per layer: `simulation/` for `Kinetra::Simulation`, `experiment/` for `Kinetra::Experiment`, the headless runner and statistics of experiments over seeded runs, `view/` for the header-only camera, input, debug-menu and frame-timing types that headless logic may use, and `runtime/` for `Kinetra::Runtime` and `Kinetra::Launcher` ([directory layout](conventions.md#directory-layout)). Four core CMake targets express linking boundaries; directories are not separate libraries.
+The public API is under `include/kinetra/`, in one folder per layer: `simulation/` for `Kinetra::Simulation`, `experiment/` for `Kinetra::Experiment`, the headless runner and statistics of experiments over seeded runs and the CMA-ES that tunes parameters against them, `view/` for the header-only camera, input, debug-menu and frame-timing types that headless logic may use, and `runtime/` for `Kinetra::Runtime` and `Kinetra::Launcher` ([directory layout](conventions.md#directory-layout)). Four core CMake targets express linking boundaries; directories are not separate libraries.
 
 ## Table of contents
 

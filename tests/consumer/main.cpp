@@ -1,3 +1,4 @@
+#include <kinetra/experiment/cma_es.h>
 #include <kinetra/experiment/runner.h>
 #include <kinetra/experiment/statistics.h>
 #include <kinetra/simulation/avoidance.h>
@@ -33,6 +34,7 @@
 #include <kinetra/view/zoom_control.h>
 
 #include <array>
+#include <cmath>
 #include <random>
 #include <span>
 #include <vector>
@@ -479,6 +481,22 @@ int main() {
     const auto interval = kinetra::percentile_interval(bootstrap);
     if (!interval || interval->low <= 0 || kinetra::equivalent(*interval, 0.5))
         return 57;
+    // CMA-ES moves its best toward a minimum at 0.25 within ten generations, from normal draws.
+    kinetra::CmaEsSettings tuning;
+    tuning.dimension = 2;
+    tuning.max_generations = 10;
+    kinetra::CmaEs strategy(tuning);
+    while (!strategy.stopped()) {
+        std::vector<double> scores;
+        for (const auto &candidate : strategy.ask())
+            scores.push_back((candidate[0] - 0.25) * (candidate[0] - 0.25) +
+                             (candidate[1] - 0.25) * (candidate[1] - 0.25));
+        strategy.tell(scores);
+    }
+    std::mt19937 normal_random(3);
+    if (!strategy.best_value() || *strategy.best_value() > 0.01 ||
+        !(std::abs(kinetra::standard_normal(normal_random)) < 10))
+        return 66;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;
