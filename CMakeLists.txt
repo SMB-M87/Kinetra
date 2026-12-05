@@ -60,6 +60,7 @@ set_target_properties(kinetra_simulation PROPERTIES CXX_EXTENSIONS OFF)
 # header-only random draws of the simulation layer, and threads.
 find_package(Threads REQUIRED)
 add_library(kinetra_experiment
+    src/experiment/cma_es.cpp
     src/experiment/runner.cpp
     src/experiment/statistics.cpp
 )
@@ -212,6 +213,8 @@ if(BUILD_TESTING)
         SOURCES tests/runner_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_statistics_tests PREFIX kinetra_statistics
         SOURCES tests/statistics_tests.cpp LIBRARIES Kinetra::Experiment)
+    kinetra_add_doctest(kinetra_cma_es_tests PREFIX kinetra_cma_es
+        SOURCES tests/cma_es_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()
