@@ -167,6 +167,8 @@ if(BUILD_TESTING)
         SOURCES tests/assignment_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_game_search_tests PREFIX kinetra_game_search
         SOURCES tests/game_search_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_monte_carlo_search_tests PREFIX kinetra_monte_carlo_search
+        SOURCES tests/monte_carlo_search_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_pursuit_game_tests PREFIX kinetra_pursuit_game
         SOURCES tests/pursuit_game_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_distance_field_tests PREFIX kinetra_distance_field
