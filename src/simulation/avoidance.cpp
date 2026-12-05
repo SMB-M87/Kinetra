@@ -833,7 +833,11 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
     settings.predicates = Predicates::exact;
     const detail::StepModel model = detail::step_model(settings, dt);
     const auto soft = soft_constraints(agent, preferred, neighbors, dt, settings);
-    const auto hard = detail::hard_constraints(agent, neighbors, dt, settings);
+    auto hard = detail::hard_constraints(agent, neighbors, dt, settings);
+    if (settings.mutation == GuaranteeMutation::drop_hard_constraint && !hard.empty())
+        // A mutant for the gates' check: the tightest constraint left out, the first on a tie.
+        hard.erase(std::min_element(hard.begin(), hard.end(),
+                                    [](const auto &a, const auto &b) { return a.margin < b.margin; }));
     const Problem problem{{{}, std::max(settings.max_speed, length(agent.velocity))},
                           {agent.velocity, double(settings.max_acceleration) * dt},
                           soft.preferred,
@@ -847,6 +851,15 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
     for (const auto &constraint : hard)
         planes.push_back(hard_plane(constraint, agent.velocity, stop, fastest, model));
     planes.insert(planes.end(), soft.planes.begin(), soft.planes.end());
+    if (settings.mutation == GuaranteeMutation::minimax_relaxation) {
+        // A mutant for the gates' check: AvoidanceGuarantee::off's solve over every plane, the
+        // hard ones relaxed as the ORCA planes are, and no check against the constraints.
+        AvoidanceResult result =
+            finished(agent, solved(planes, 0, agent.velocity, problem), planes, dt, settings);
+        for (const auto &constraint : hard)
+            result.unguarded += constraint.guaranteed ? 0u : 1u;
+        return result;
+    }
     const Vec2 solution = solved(planes, hard.size(), stop, problem);
     AvoidanceResult result = within_hard(agent, solution, stop, hard, soft.planes, dt, settings, model);
     // The hard constraint that holds the result back: its own slack over `dt`, or its plane's,

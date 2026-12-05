@@ -476,6 +476,10 @@ StepModel step_model(const AvoidanceSettings &settings, float dt) {
     } else if (settings.displacement != StepDisplacement::end_velocity) {
         throw std::invalid_argument("Guaranteed avoidance requires a known StepDisplacement");
     }
+    if (settings.mutation != GuaranteeMutation::none &&
+        settings.mutation != GuaranteeMutation::drop_hard_constraint &&
+        settings.mutation != GuaranteeMutation::minimax_relaxation)
+        throw std::invalid_argument("Guaranteed avoidance requires a known GuaranteeMutation");
     return model;
 }
 
