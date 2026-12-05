@@ -96,7 +96,7 @@ Give each kept finding one severity: **blocking** (a bug, a missed goal, a broke
    ```markdown
    **Agent review** · Conclusion: Ready to merge | Fix first | Questions
 
-   Reviewed <head sha> at level <level>. Goals met: <n> of <m>. Checklist: <n> of <m> passed. CI: green on <head sha>.
+   Reviewed <head sha> at level <level>. Goals met: <n> of <m>. Checklist: <n> of <m> passed. CI: green on <head sha>. Session: <link to this review session, when the tool gives one>.
 
    Points of attention:
    1. <the most important first, with severity>

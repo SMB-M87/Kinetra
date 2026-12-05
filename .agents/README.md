@@ -32,7 +32,8 @@ Read only what the task needs, and only the sections a row names.
 | Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
 | Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
 | Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [conventions](../docs/conventions.md#engine-or-application); the why in the pull request's design document in the wiki |
-| Planned work, or record an idea | The issues of both repositories, searched on key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab <words>'`); the `roadmap` skill |
+| Planned work, or record an idea | The issues of both repositories, searched on key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <words>'`); the `roadmap` skill |
+| Link work across both repositories or to a discussion, or trace an agent's work | [GitHub in the process](../docs/github.md) |
 | Why an earlier change was made | Its pull request, or its page under *Design documents* in the wiki, when a link, an issue or the user points at it |
 
 ## Identity and scope
@@ -49,7 +50,7 @@ Every change follows the [workflow](../docs/workflow.md); the `feature` skill wa
 - **A plan only for a design choice**: a new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Its problem, decisions and test plan go at the top of the description before the code, in a draft pull request; a change across Kinetra and Lab has one plan, in the pull request with most of the change. A bug fix, a small refactor or a tuning change needs none.
 - Settle open, load-bearing decisions with the user before implementing (`grilling` skill when there are several). Record them in the *Decisions* of the pull request's plan; a decision that sets a rule for later changes also goes into the architecture, the conventions or a contract page.
 - Keep refactoring and behavior changes in separate commits.
-- **Issues are the backlog** (`roadmap` skill): labels `now`, `next`, `later` and `idea`, an area label and `with-kinetra` or `with-lab` for work in both. Work across both repositories has one issue, where most of it is. A pull request closes its issue; follow-ups and the user's ideas become issues, never files.
+- **Issues are the backlog** (`roadmap` skill): labels `now`, `next`, `later` and `idea`, an area label and `with-kinetra` or `with-lab` for work in both. Work across both repositories has one issue, where most of it is. A pull request closes its issue; follow-ups and the user's ideas become issues, never files. Discussions hold conversations that are not work yet, and a Projects board only shows the labels ([GitHub in the process](../docs/github.md#what-each-part-holds)).
 
 ## Verification by impact
 
@@ -73,6 +74,7 @@ Choose the lowest level that covers the change; commands are in [testing](../doc
 - Never force-push, rebase published history, tag or change remotes. If SSH is unavailable, push once over HTTPS with the GitHub CLI's credentials: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/<owner>/<repo>.git <branch>`.
 - The author reviews its own change ([workflow](../docs/workflow.md#review)) and handles review feedback with `pr-feedback`; an independent `pr-review` runs on the user's request.
 - A review fix carries everything that names what it changes: the live pull request description and, for a change across both repositories, the other repository's pull request.
+- **Trace.** An agent commit keeps the trailers its tool adds (the agent as `Co-Authored-By:`, and its session link, such as `Claude-Session:`); the pull request's *Review notes* end with *Sessions*, a link to each agent session that worked on it; everything an agent posts on GitHub ends with its tool's marker ([rules](../docs/github.md#tracing-the-work-of-agents)).
 - **Merge rule.** The author merges once its final review is done, the required checks are green on the current head, GitHub reports no conflict, every review thread is resolved and every prerequisite pull request has merged, plus a review the user asked for. Merge with a merge commit, never a squash: bottom-up for stacks, Kinetra before Lab. The user checks merged work afterwards.
 - **Across Kinetra and Lab.** An engine change used by Lab is committed and pushed in Kinetra first, then the pointer is committed in Lab (`git add external/Kinetra`) at a commit on a pushed Kinetra branch. The Lab pull request links the Kinetra one, which merges first; while that branch moves in review, Lab follows it with pointer commits ([workflow](../docs/workflow.md#changes-across-kinetra-and-lab)).
 - **Pointer-only pull requests.** After the Kinetra merge, a separate Lab pull request moves the pointer to the merge commit on Kinetra `main`: Kinetra's `lab-pointer` workflow opens it and turns on auto-merge ([tool](../tools/README.md#lab_pointersh)). Open one by hand only when the workflow failed, and never push that move onto an open Lab pull request.
