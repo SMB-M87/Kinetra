@@ -164,6 +164,8 @@ if(BUILD_TESTING)
         SOURCES tests/graph_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_assignment_tests PREFIX kinetra_assignment
         SOURCES tests/assignment_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_game_search_tests PREFIX kinetra_game_search
+        SOURCES tests/game_search_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_distance_field_tests PREFIX kinetra_distance_field
         SOURCES tests/distance_field_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_slot_tracking_tests PREFIX kinetra_slot_tracking
