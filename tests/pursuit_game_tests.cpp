@@ -2,7 +2,8 @@
 // evaluation's parts, retrograde values equal to minimax by layers on random numbered games and
 // small graphs, full-depth alpha-beta equal to the table, the classical facts of capture at
 // distance zero (trees and cycles), the same evaluation and values on an isomorphic graph, the
-// hash of interchangeable pursuers, the move order, and invalid input.
+// hash of interchangeable pursuers, the move order, the distance table against breadth-first
+// distances, a game with other rules, and invalid input.
 #include <kinetra/simulation/game_search.h>
 #include <kinetra/simulation/graph.h>
 #include <kinetra/simulation/pursuit_game.h>
@@ -462,6 +463,123 @@ TEST_CASE("moves come nearest the evader first for a pursuer and farthest from t
     CHECK(game.depth_cost(state, 1) == 0);
     CHECK(game.depth_cost(after, 3) == 1);
     CHECK_THROWS_AS(game.apply(after, 2), std::invalid_argument);
+}
+
+namespace {
+/// Breadth-first distances in moves from `source` over `links`, independent of PursuitGame.
+std::vector<std::uint32_t> reference_distances(std::size_t n, const std::vector<DirectedEdge> &links,
+                                               std::size_t source) {
+    std::vector<std::vector<std::size_t>> adjacent(n);
+    for (const DirectedEdge &link : links) {
+        adjacent[link.from].push_back(link.to);
+        adjacent[link.to].push_back(link.from);
+    }
+    std::vector<std::uint32_t> out(n, infinite);
+    std::vector<std::size_t> queue{source};
+    out[source] = 0;
+    for (std::size_t head = 0; head < queue.size(); ++head)
+        for (const std::size_t next : adjacent[queue[head]])
+            if (out[next] == infinite) {
+                out[next] = out[queue[head]] + 1;
+                queue.push_back(next);
+            }
+    return out;
+}
+
+/// Checks evaluate(), the evaluation's distance and the move order of `state` against
+/// reference_distances(), for a game with the distances alone in its evaluation.
+void check_against_reference(const PursuitGame &game, const std::vector<DirectedEdge> &links,
+                             const PursuitState &state) {
+    const std::size_t n = game.vertex_count();
+    const auto evader = reference_distances(n, links, state.evader);
+    std::size_t distance = 0;
+    std::vector<std::vector<std::uint32_t>> pursuers;
+    for (std::size_t i = 0; i < game.pursuer_count(); ++i) {
+        pursuers.push_back(reference_distances(n, links, state.pursuers[i]));
+        distance += std::min<std::size_t>(evader[state.pursuers[i]], game.rules().distance_cap);
+    }
+    CHECK(game.evaluation(state).distance == distance);
+    CHECK(game.evaluate(state) == game.rules().weights.distance * static_cast<GameValue>(distance));
+    for (std::size_t step = 0; step < game.cycle_length(); ++step) {
+        PursuitState at = state;
+        at.step = step;
+        const std::size_t who = game.mover(step);
+        const std::size_t from = who == 0 ? at.evader : at.pursuers[who - 1];
+        const auto key = [&](std::size_t v) {
+            if (who != 0)
+                return evader[v];
+            std::uint32_t nearest = infinite;
+            for (const auto &row : pursuers)
+                nearest = std::min(nearest, row[v]);
+            return nearest;
+        };
+        std::vector<std::size_t> expected = {from};
+        for (const std::size_t v : game.neighbors(from))
+            expected.push_back(v);
+        std::sort(expected.begin(), expected.end(), [&](std::size_t a, std::size_t b) {
+            if (key(a) != key(b))
+                return who == 0 ? key(a) > key(b) : key(a) < key(b);
+            return a < b;
+        });
+        std::vector<std::size_t> moves;
+        game.moves(at, moves);
+        CHECK(moves == expected);
+    }
+}
+} // namespace
+
+TEST_CASE("the evaluation and the move order follow breadth-first distances with and without the table") {
+    std::mt19937 random(2402);
+    PursuitRules rules = rules_with({4, 5, 4});
+    rules.weights = {.territory = 0, .exits = 0, .distance = 3};
+    rules.distance_cap = 12;
+    // Small graphs keep a table of every pair; a larger one searches by breadth.
+    for (const std::size_t n : {std::size_t{2}, std::size_t{9}, std::size_t{40}, pursuit_table_vertices,
+                                pursuit_table_vertices + 50}) {
+        const auto links = random_graph(random, n, n / 3);
+        const PursuitGame game(n, links, {}, rules);
+        for (int trial = 0; trial < 20; ++trial) {
+            const std::vector<std::size_t> pursuers{random() % n, random() % n, random() % n};
+            check_against_reference(game, links, game.start(random() % n, pursuers));
+        }
+    }
+    // Two components: an unreached pursuer counts the cap, and the order still holds.
+    const std::vector<DirectedEdge> split{{0, 1}, {1, 2}, {3, 4}};
+    const PursuitGame apart(5, split, {}, rules);
+    check_against_reference(apart, split, apart.start(0, std::vector<std::size_t>{1, 3, 4}));
+}
+
+TEST_CASE("a game with other rules equals one built with them") {
+    std::mt19937 random(77);
+    const std::size_t n = 30;
+    const auto links = random_graph(random, n, 8);
+    const std::vector<std::size_t> exits{0, 7, 21};
+    const PursuitGame base(n, links, exits);
+    PursuitRules rules = rules_with({5, 4});
+    rules.weights = {.territory = 2, .exits = 3, .distance = 5};
+    rules.distance_cap = 6;
+    rules.capture = [](std::size_t pursuer, std::size_t evader) { return pursuer + 1 == evader; };
+    const PursuitGame adopted = base.with_rules(rules);
+    const PursuitGame built(n, links, exits, rules);
+    CHECK(adopted.pursuer_count() == 2);
+    CHECK(adopted.cycle_length() == built.cycle_length());
+    CHECK(adopted.state_count() == built.state_count());
+    for (int trial = 0; trial < 50; ++trial) {
+        PursuitState state = built.start(random() % n, std::vector<std::size_t>{random() % n, random() % n});
+        state.step = random() % built.cycle_length();
+        CHECK(adopted.evaluate(state) == built.evaluate(state));
+        CHECK(adopted.terminal_value(state) == built.terminal_value(state));
+        CHECK(adopted.hash(state) == built.hash(state));
+        CHECK(adopted.index(state) == built.index(state));
+        std::vector<std::size_t> a, b;
+        adopted.moves(state, a);
+        built.moves(state, b);
+        CHECK(a == b);
+    }
+    // The base game keeps its own rules, and rules out of range throw as in the constructor.
+    CHECK(base.pursuer_count() == 1);
+    CHECK_THROWS_AS(base.with_rules(rules_with({})), std::invalid_argument);
+    CHECK_THROWS_AS(base.with_rules(rules_with({17})), std::invalid_argument);
 }
 
 TEST_CASE("a capture is worth less the later it comes and less than any position that goes on") {
