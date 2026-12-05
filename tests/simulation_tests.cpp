@@ -2003,6 +2003,94 @@ TEST_CASE("an index range without an index is refused before a draw") {
     CHECK_MESSAGE(unchanged, "a refused call leaves the generator where it was");
 }
 
+TEST_CASE("a normal value takes two draws per attempt and gives the same bits on every platform") {
+    // The default seed's first two draws lie inside the unit circle: one attempt. The values
+    // use only the basic operations, std::sqrt and the portable logarithm, so they hold on
+    // every toolchain that does not fuse multiply-adds.
+    std::mt19937 random, reference;
+    CHECK(standard_normal(random) == 0x1.033c96fb60ea5p-2);
+    reference.discard(2);
+    const bool two_draws = random == reference;
+    CHECK_MESSAGE(two_draws, "an accepted first attempt takes two draws");
+    CHECK(standard_normal(random) == 0x1.5a7b29c5f2b03p-4);
+    CHECK(standard_normal(random) == 0x1.fc1263395cf27p-1);
+    CHECK(standard_normal(random) == -0x1.d2415bba0ba8p-1);
+
+    // Seed 1's first two draws lie outside the circle: a second attempt, two draws more.
+    std::mt19937 rejected(1), rejected_reference(1);
+    CHECK(standard_normal(rejected) == 0x1.3f9f4fa59d5b5p-3);
+    rejected_reference.discard(4);
+    const bool four_draws = rejected == rejected_reference;
+    CHECK_MESSAGE(four_draws, "a rejected attempt takes two draws more");
+}
+
+TEST_CASE("normal values have the standard normal's mean, spread and tails") {
+    // Over 200000 values each bound lies more than four standard errors from the true value.
+    std::mt19937 random(2026);
+    constexpr int count = 200000;
+    double sum = 0, squares = 0, fourth_powers = 0, largest = 0;
+    int beyond_95 = 0, beyond_3 = 0;
+    for (int i = 0; i < count; ++i) {
+        const double value = standard_normal(random);
+        sum += value;
+        squares += value * value;
+        fourth_powers += value * value * value * value;
+        largest = std::max(largest, std::abs(value));
+        beyond_95 += std::abs(value) > 1.959964 ? 1 : 0;
+        beyond_3 += std::abs(value) > 3 ? 1 : 0;
+    }
+    const double mean = sum / count, variance = squares / count - mean * mean;
+    CHECK(std::abs(mean) < 0.01);
+    CHECK(variance == doctest::Approx(1).epsilon(0.015));
+    CHECK(fourth_powers / count / (variance * variance) == doctest::Approx(3).epsilon(0.02));
+    CHECK(static_cast<double>(beyond_95) / count == doctest::Approx(0.05).epsilon(0.05));
+    CHECK(static_cast<double>(beyond_3) / count == doctest::Approx(0.0027).epsilon(0.2));
+    CHECK(largest < 9.5);
+}
+
+namespace {
+/// The distance of two finite doubles of one sign in units in the last place.
+std::int64_t ulps_apart(double a, double b) {
+    const auto bits_a = std::bit_cast<std::int64_t>(a), bits_b = std::bit_cast<std::int64_t>(b);
+    return bits_a > bits_b ? bits_a - bits_b : bits_b - bits_a;
+}
+} // namespace
+
+TEST_CASE(
+    "the portable logarithm and exponential lie within two units in the last place of the C library's") {
+    // Read through a volatile, so the sweep runs at run time and the C library computes it.
+    volatile double start = 1e-300;
+    std::int64_t worst_log = 0, worst_exp = 0;
+    for (double value = start; value < 1e300; value *= 1.0137) {
+        worst_log = std::max(worst_log, ulps_apart(detail::portable_log(value), std::log(value)));
+        const double near_one = 1 + (value - std::floor(value)) * 1e-3;
+        worst_log = std::max(worst_log, ulps_apart(detail::portable_log(near_one), std::log(near_one)));
+    }
+    volatile double low = -700;
+    for (double value = low; value < 700; value += 0.0731)
+        worst_exp = std::max(worst_exp, ulps_apart(detail::portable_exp(value), std::exp(value)));
+    CHECK(worst_log <= 2);
+    CHECK(worst_exp <= 2);
+}
+
+TEST_CASE("the portable logarithm and exponential give the limits at their edges") {
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    volatile double one = 1, zero = 0;
+    CHECK(detail::portable_log(one) == 0);
+    CHECK(detail::portable_log(zero) == -infinity);
+    CHECK(detail::portable_log(infinity) == infinity);
+    CHECK(std::isnan(detail::portable_log(-one)));
+    CHECK(std::isnan(detail::portable_log(std::numeric_limits<double>::quiet_NaN())));
+    CHECK(detail::portable_log(std::numeric_limits<double>::denorm_min()) ==
+          doctest::Approx(-744.44007192138126).epsilon(1e-15));
+    CHECK(detail::portable_exp(zero) == 1);
+    CHECK(detail::portable_exp(1000 * one) == infinity);
+    CHECK(detail::portable_exp(infinity) == infinity);
+    CHECK(detail::portable_exp(-1000 * one) == 0);
+    CHECK(detail::portable_exp(-infinity) == 0);
+    CHECK(std::isnan(detail::portable_exp(std::numeric_limits<double>::quiet_NaN())));
+}
+
 TEST_CASE("the tick clock runs its rate in ticks per second whatever the frame rate") {
     TickClock a(120), b(120), fast(1000000);
     std::uint64_t ticks_a = 0, ticks_b = 0, ticks_fast = 0;

@@ -1,14 +1,19 @@
 #pragma once
 
+#include <kinetra/simulation/detail/portable_math.h>
+
+#include <cmath>
 #include <random>
 #include <stdexcept>
 
-/// Uniform values from a seeded generator that the caller owns, the same on every platform.
+/// Uniform and normal values from a seeded generator that the caller owns, the same on every
+/// platform.
 ///
 /// Every value comes from the raw bits of std::mt19937, whose sequence the C++ standard
 /// fixes. The standard distributions are not fixed and differ between standard libraries, so
-/// with them one seed would give different runs on Linux and Windows. Each function takes
-/// exactly one draw, so the number of calls decides where a generator stands. The functions
+/// with them one seed would give different runs on Linux and Windows. Each uniform function
+/// takes exactly one draw, so the number of calls decides where a generator stands;
+/// standard_normal() takes a number of draws that its generator's state decides. The functions
 /// keep no state of their own; a generator shared between threads needs the caller's lock.
 namespace kinetra {
 
@@ -42,6 +47,28 @@ namespace kinetra {
     const int drawn = static_cast<int>(uniform_unit(random) * static_cast<float>(count));
     // The product can round up to `count` when `count` is no float.
     return drawn < count ? drawn : count - 1;
+}
+
+/// A value of the standard normal distribution (mean 0, standard deviation 1), in double
+/// precision, by Marsaglia's polar method.
+///
+/// Each attempt takes two draws, each a uniform value in (-1, 1) with 32 bits, exact in a
+/// double and never zero, and is accepted when the point lies inside the unit circle, with
+/// probability pi / 4; the second normal value an attempt yields is dropped, so the function
+/// keeps no state. The number of draws is therefore even and at least two, and decided by the
+/// generator's state. The logarithm is detail::portable_log(), so a seed gives the same values
+/// on every platform. Values lie within about 9.4 of zero, which the 32-bit draws bound.
+[[nodiscard]] inline double standard_normal(std::mt19937 &random) {
+    constexpr double half_range = 2147483648.0; // 2^31
+    for (;;) {
+        // (draw + 1/2) / 2^31 - 1 is exact, lies in (-1, 1) and is never zero, so a point
+        // inside the circle has a positive squared radius and a finite logarithm.
+        const double u = (static_cast<double>(random()) + 0.5) / half_range - 1.0;
+        const double v = (static_cast<double>(random()) + 0.5) / half_range - 1.0;
+        const double squared_radius = u * u + v * v;
+        if (squared_radius < 1.0)
+            return u * std::sqrt(-2.0 * detail::portable_log(squared_radius) / squared_radius);
+    }
 }
 
 } // namespace kinetra
