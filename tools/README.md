@@ -9,6 +9,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [check_test_input.py](#check_test_inputpy)
 - [make_icon.py](#make_iconpy)
 - [lab_pointer.sh](#lab_pointersh)
+- [project_sync.py](#project_syncpy)
 - [wiki_history.py](#wiki_historypy)
 - [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
@@ -74,6 +75,22 @@ Moves Kinetra-Lab's `external/Kinetra` pointer forward to Kinetra `main`, so no 
 
 ```sh
 bash tools/lab_pointer.sh --dry-run   # with gh's own login: says what it would do, writes nothing
+```
+
+## project_sync.py
+
+Keeps the Projects board *Kinetra roadmap* in step with the issues of Kinetra and Kinetra-Lab, so that the board can be the overview while every fact stays in the issues ([planning by version](../docs/github.md#planning-by-version)). [project-sync.yml](../.github/workflows/project-sync.yml) runs it after a change to an issue, hourly and by hand; a pull request that changes the workflow or the script runs it with `--mode dry-run`.
+
+- A board shows an issue's milestone, labels and parent by itself. The script adds what a board cannot take from the issue: an item for every open issue of both repositories, and for every closed one in a version that is still open, and each item's *Status* from the issue's label (`idea`, `later`, `next`, `now`; a closed issue is Done). When an option of *Status* is missing, it sets the options to Idea, Later, Next, Now and Done: an option of that name stays, with the items in it, and any other option goes.
+- It never removes an item, so a note that someone adds to the board by hand stays. Pull requests get no item: an issue's card shows the pull request linked to it.
+- Every run ends with the board as a table, per version and per item, in the log and on the run's summary page. *Why:* an agent's cloud session cannot open a board ([reach](../docs/github.md#what-a-cloud-session-reaches)), so it starts this workflow and reads the board's state from the run.
+- `--mode check` only reads: whose token it is, the board, its fields and its items. `dry-run` adds what a sync would write, and `sync` writes it. A second sync on an unchanged backlog writes nothing.
+- It needs the repository secret `PROJECT_TOKEN`: a classic personal access token of the board's owner with the scope `project` and nothing else. The board belongs to an account, which the workflow's own token cannot reach, and a fine-grained token does not reach a user's board. It reads the issues with the same token.
+- A refusal by GitHub, a missing token or a missing board stops it with a non-zero status, so a failed run shows red in Actions.
+
+```sh
+PROJECT_TOKEN=<token> python3 tools/project_sync.py --mode dry-run   # says what it would write, writes nothing
+python3 -B -m unittest discover -s tools/tests -p test_project_sync.py
 ```
 
 ## wiki_history.py
