@@ -76,7 +76,7 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
 | On the board | Comes from | An agent changes it by |
 | --- | --- | --- |
 | An item | Every open issue, and every closed one in a version that is still open; pull requests get none | Opening an issue |
-| *Status*: Idea, Later, Next, Now, Done | The label; a closed issue is Done. The workflow writes it | Changing the label, or closing the issue |
+| *Status*: Idea, Later, Next, Now, Done | The label; a closed issue is Done. The workflow writes it, and the board's own rule for a closed item sets Done at once | Changing the label, or closing the issue |
 | *Milestone*, *Labels*, *Parent issue*, *Sub-issues progress*, *Assignees* | The issue itself: the board shows these fields without help | Changing the issue |
 
 - **Reading it.** Every run of the workflow ends with the board as tables in its log and on its summary page: the count per version and state, who is waited on, and a row per item with status, version, bundle and area. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then the log of its job (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue or one version, the REST API of the issues is shorter.
