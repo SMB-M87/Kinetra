@@ -46,6 +46,8 @@ The board follows an issue of Kinetra within a minute and one of Lab within the 
 
 An issue moves to `next` when the goal is clear, a first step is concrete and nothing blocks it. Settle open questions with the user (`grilling` with several). Split a large issue: the first slice becomes `next`, the rest stays `later` and names what it depends on (`Depends on: #<n>`). Edit the body; replace outdated text instead of adding "update:" lines. Write each decision as *Decided with the user on \<date\>*.
 
+When the next version is shaped, first read the last release's review and the reactions under it in its discussion (`release-review` skill; `gh api repos/SMB-M87/Kinetra-Lab/discussions/<n>/comments`), make an `idea` issue of each idea you would plan, with a link to the review, and name them in the hand-over, where the user can strike any. Its bugs are issues already.
+
 A shaped issue has its version. Choose it by the test of what makes a version (SMB-M87/Kinetra-Lab#573): one sentence that someone from outside understands, something new to see within a minute, and small work that rides along. When an issue moves to another version, change its milestone and its first line together; when the order inside the version in the making changes, change the milestone's description.
 
 ## 3. Pick up
