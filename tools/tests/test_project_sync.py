@@ -161,9 +161,9 @@ class Board:
                 for entry in self.items] + [{"id": "draft", "content": {"__typename": "DraftIssue"}, "fieldValueByName": None}]}}}
         self.writes.append((query, variables))
         if query == project_sync.SET_OPTIONS:
-            self.options = {option["name"]: f"n-{option['name']}" for option in variables["options"]}
-            for entry in self.items:
-                entry["status"] = None
+            self.options = {option["name"]: option.get("id", f"n-{option['name']}") for option in variables["options"]}
+            for entry in self.items:  # an item whose option is gone loses its Status
+                entry["status"] = entry["status"] if entry["status"] in self.options else None
             return {"updateProjectV2Field": {"projectV2Field": {"options": [{"id": value, "name": name} for name, value in self.options.items()]}}}
         names = {value: name for name, value in self.options.items()}
         if query == project_sync.ADD:
@@ -236,10 +236,14 @@ class RunTest(unittest.TestCase):
 
     def test_sync_sets_the_options_first_when_one_is_missing(self):
         board = self.board(options=("Todo", "In Progress", "Done"))
+        board.items[1]["status"] = "Done"
         status, text = self.run_mode(board, "sync")
         self.assertEqual(status, 0)
         self.assertEqual(board.writes[0][0], project_sync.SET_OPTIONS)
-        self.assertEqual([option["name"] for option in board.writes[0][1]["options"]], list(self.ALL))
+        self.assertNotIn("i2", [variables.get("item") for _query, variables in board.writes], "an item in a kept option is not written again")
+        sent = board.writes[0][1]["options"]
+        self.assertEqual([option["name"] for option in sent], list(self.ALL))
+        self.assertEqual({option["name"]: option.get("id") for option in sent}, {"Idea": None, "Later": None, "Next": None, "Now": None, "Done": "o-Done"})
         self.assertEqual(board.statuses(), {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Lab#3": "Idea"})
 
     def test_a_board_that_is_not_there_stops_the_run(self):

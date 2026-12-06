@@ -375,12 +375,13 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
         say([f"Would write {len(actions)} changes:"] + [f"- {action.line()}" for action in actions])
     elif mode == "sync":
         if lacking:
-            wanted = [{"name": name, "color": color, "description": ""} for name, color in OPTIONS]
+            # An option that stays is sent with its id, so that the items in it keep their Status.
+            wanted = [{"name": name, "color": color, "description": ""} | ({"id": options[name]} if name in options else {}) for name, color in OPTIONS]
             updated = github.graphql(SET_OPTIONS, field=status["id"], options=wanted)["updateProjectV2Field"]["projectV2Field"]
             options = {option["name"]: option["id"] for option in updated["options"]}
             say(f"Set the options of {STATUS_FIELD} to " + ", ".join(options) + ".")
-            # New options have new ids, so every item's Status is set again below.
-            items = {key: Item(item.item_id, key, None, item.closed) for key, item in items.items()}
+            # What the change did to the items' Status is read from the board, not assumed.
+            items = read_items(github, board["id"])
             actions = plan(issues, items)
         for action in actions:
             item_id = items[action.key].item_id if action.key in items else None
