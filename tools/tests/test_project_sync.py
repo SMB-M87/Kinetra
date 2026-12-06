@@ -24,8 +24,10 @@ Item = project_sync.Item
 Action = project_sync.Action
 
 
-def issue(number: int, *labels: str, state: str = "open", milestone: str | None = None, title: str = "A step", repo: str = "acme/Engine", children: int = 0) -> dict:
+def issue(number: int, *labels: str, state: str = "open", milestone: str | None = None, title: str = "A step", repo: str = "acme/Engine", children: int = 0,
+          assignees: tuple[str, ...] = ()) -> dict:
     return {
+        "assignees": [{"login": login} for login in assignees],
         "number": number,
         "node_id": f"I_{repo}_{number}",
         "title": title,
@@ -104,8 +106,26 @@ class TableTest(unittest.TestCase):
         items = {key: Item(f"i{key}", key, project_sync.state_of(value)) for key, value in issues.items()}
         rows = project_sync.table(issues, items, {"Engine#2": "Engine#9"})
         self.assertEqual([row.split(" | ")[0] for row in rows[2:]], ["| Engine#3", "| Engine#2", "| Engine#1", "| Engine#4"])
-        self.assertEqual(rows[2], "| Engine#3 | Now | v0.2.0 |  | ci, docs | A / in the title |")
-        self.assertEqual(rows[3], "| Engine#2 | Next | v0.2.0 | Engine#9 |  | A step |")
+        self.assertEqual(rows[2], "| Engine#3 | Now | v0.2.0 |  |  | ci, docs | A / in the title |")
+        self.assertEqual(rows[3], "| Engine#2 | Next | v0.2.0 | Engine#9 |  |  | A step |")
+
+    def test_a_milestone_that_is_no_version_comes_after_the_versions(self):
+        names = ["", "after v0.11.0", "v0.11.0", "v0.2.0", "v0.10.0"]
+        self.assertEqual(sorted(names, key=project_sync.version_key), ["v0.2.0", "v0.10.0", "v0.11.0", "after v0.11.0", ""])
+
+    def test_an_open_issue_waits_on_its_assignees(self):
+        issues = {
+            "Engine#1": issue(1, "next", assignees=("user",)),
+            "Engine#2": issue(2, "next", assignees=("user", "other")),
+            "Engine#3": issue(3, "next", state="closed", assignees=("user",)),
+            "Lab#4": issue(4, "idea"),
+        }
+        items = {key: Item(f"i{key}", key, project_sync.state_of(value)) for key, value in issues.items()}
+        rows = project_sync.table(issues, items, {})
+        self.assertIn("| Engine#2 | Next |  |  | other, user |  | A step |", rows)
+        self.assertIn("| Engine#3 | Done |  |  |  |  | A step |", rows)
+        self.assertEqual(project_sync.waiting(issues), ["- other: Engine#2", "- user: Engine#1, Engine#2"])
+        self.assertEqual(project_sync.waiting({"Lab#4": issues["Lab#4"]}), ["- nobody"])
 
     def test_a_long_title_is_cut(self):
         issues = {"Engine#1": issue(1, title="x" * 200)}
@@ -227,8 +247,8 @@ class RunTest(unittest.TestCase):
         status, text = self.run_mode(board, "sync")
         self.assertEqual(status, 0)
         self.assertEqual(board.statuses(), {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Lab#3": "Idea"})
-        self.assertIn("| Engine#9 | Next | v0.2.0 |  |  | A step |", text)
-        self.assertIn("| Engine#8 | Later |  | Engine#9 |  | A step |", text)
+        self.assertIn("| Engine#9 | Next | v0.2.0 |  |  |  | A step |", text)
+        self.assertIn("| Engine#8 | Later |  | Engine#9 |  |  | A step |", text)
         self.assertIn("And 1 items of issues that closed outside the open versions.", text)
         board.writes.clear()
         self.assertEqual(self.run_mode(board, "sync")[0], 0)

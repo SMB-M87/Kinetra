@@ -105,9 +105,16 @@ def version_of(issue: dict) -> str:
 
 
 def version_key(version: str) -> tuple:
-    """Sorts v0.2.0 before v0.10.0, and issues without a version last."""
+    """Sorts v0.2.0 before v0.10.0, a milestone such as *after v0.11.0* behind the versions, and no version last."""
     numbers = [int(part) for part in re.findall(r"\d+", version)]
-    return (0, numbers) if numbers else (1, [])
+    if not numbers:
+        return (2, [])
+    return (0 if re.fullmatch(r"v\d+(\.\d+)*", version) else 1, numbers)
+
+
+def waits_on(issue: dict) -> str:
+    """Whom an open issue waits on: its assignees, since an agent's work has none."""
+    return ", ".join(sorted(person["login"] for person in issue.get("assignees") or [])) if issue.get("state") != "closed" else ""
 
 
 def plan(issues: dict[str, dict], items: dict[str, Item]) -> list[Action]:
@@ -147,15 +154,24 @@ def table(issues: dict[str, dict], items: dict[str, Item], parents: dict[str, st
         repo, number = key.split("#")
         return (version_key(version_of(issue)), order.get(items[key].status or "", len(order)), repo, int(number))
 
-    rows = ["| Item | Status | Version | Bundle | Area | Title |", "| --- | --- | --- | --- | --- | --- |"]
+    rows = ["| Item | Status | Version | Bundle | Waits on | Area | Title |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for key in sorted((key for key in items if key in issues), key=sort_key):
         issue = issues[key]
         areas = ", ".join(sorted(label["name"][5:] for label in issue.get("labels", []) if label["name"].startswith("area:")))
         title = issue["title"].replace("|", "/")
         if len(title) > TITLE_WIDTH:
             title = title[: TITLE_WIDTH - 1] + "…"
-        rows.append(f"| {key} | {items[key].status or ''} | {version_of(issue)} | {parents.get(key, '')} | {areas} | {title} |")
+        rows.append(f"| {key} | {items[key].status or ''} | {version_of(issue)} | {parents.get(key, '')} | {waits_on(issue)} | {areas} | {title} |")
     return rows
+
+
+def waiting(issues: dict[str, dict]) -> list[str]:
+    """Per person, the open issues that wait on them."""
+    per_person: dict[str, list[str]] = {}
+    for key, issue in issues.items():
+        for person in filter(None, waits_on(issue).split(", ")):
+            per_person.setdefault(person, []).append(key)
+    return [f"- {person}: " + ", ".join(sorted(keys, key=lambda key: (key.split("#")[0], int(key.split("#")[1])))) for person, keys in sorted(per_person.items())] or ["- nobody"]
 
 
 def counts(issues: dict[str, dict], items: dict[str, Item]) -> list[str]:
@@ -398,6 +414,7 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
 
     outside = sum(1 for key in items if key not in issues)
     say(["", "## The board, by version"] + counts(issues, items))
+    say(["", "## Waiting on"] + waiting(issues))
     say(["", "## The board's items"] + table(issues, items, parents))
     if outside:
         say(f"And {outside} items of issues that closed outside the open versions.")
