@@ -1,0 +1,65 @@
+# Keeps the Projects board "Kinetra roadmap" in step with the issues of Kinetra and
+# Kinetra-Lab. After a change to an issue here, every hour (to catch up with Lab's issues
+# and after a skipped or failed run) and by hand, tools/project_sync.py puts every open
+# issue of both repositories on the board and sets each item's Status from the issue's
+# label. It ends with the board as a table in the log and on the run's summary page: an
+# agent's cloud session cannot open a board and reads its state there. See
+# tools/README.md#project_syncpy and docs/github.md#planning-by-version.
+#
+# Needs the repository secret PROJECT_TOKEN: a classic personal access token of the board's
+# owner with the scope project and nothing else. The board belongs to an account, which the
+# workflow's own token cannot reach. GitHub turns off the hourly run after 60 days without
+# activity in this repository; a change to an issue or a manual run still works.
+name: Project sync
+
+on:
+  issues:
+    types: [opened, closed, reopened, labeled, unlabeled, milestoned, demilestoned, transferred, deleted]
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "sync writes; dry-run says what a sync would write; check only reads the board"
+        type: choice
+        options: [sync, dry-run, check]
+        default: sync
+  # A pull request that changes this workflow or its script runs it as a dry run.
+  pull_request:
+    paths:
+      - .github/workflows/project-sync.yml
+      - tools/project_sync.py
+
+permissions:
+  contents: read
+
+# Runs that write wait for each other. GitHub keeps one waiting run per group, so a burst
+# of label changes ends in one sync that sees them all.
+concurrency:
+  group: project-sync-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools
+          persist-credentials: false
+
+      - name: Bring the board in step with the issues
+        env:
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          MODE: ${{ github.event_name == 'pull_request' && 'dry-run' || inputs.mode || 'sync' }}
+        run: |
+          if [ -z "$PROJECT_TOKEN" ]; then
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              echo "::warning title=No board token::PROJECT_TOKEN is not available to this run (a fork, or the secret is missing); the dry run stops here."
+              exit 0
+            fi
+            echo "::error title=No board token::The repository secret PROJECT_TOKEN is missing; see the header of .github/workflows/project-sync.yml."
+            exit 1
+          fi
+          python3 -B tools/project_sync.py --mode "$MODE"
