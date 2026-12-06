@@ -42,7 +42,7 @@ Decisions are made in a conversation, with the user or in a review, but they are
 | Issues | The backlog: labels `idea`, `later`, `next`, `now`, `area:<name>`, `with-kinetra`, `with-lab`; a first line that names the version; the user as assignee when it waits on the user | The user, agents through `roadmap` | REST `repos/<owner>/<repo>/issues` and `search/issues` (the query needs `is:issue` or `is:pull-request`) | In use |
 | Milestones | One per version of Lab, without a date, with the version's issues; its description holds the version's sentence, its tracks and, for the version in the making, the order ([planning](#planning-by-version)) | Agents through `roadmap` | REST `repos/<owner>/<repo>/milestones`, and the `milestone` of an issue | In use |
 | Sub-issues and dependencies | The bundle of a large item: its issue is the parent of its steps. What waits on what | Agents through `roadmap` | REST `repos/<owner>/<repo>/issues/<n>/sub_issues` and `.../parent`; `.../dependencies/blocked_by` to read | In use: Evo (SMB-M87/Kinetra-Lab#263), the GitHub foundation (SMB-M87/Kinetra#240), Lab on the web (SMB-M87/Kinetra-Lab#483) and Android (SMB-M87/Kinetra-Lab#261) |
-| Discussions | The cycle's place for design and for feedback: a version's announcement and the reactions to it, a design conversation before there is a plan, questions, ideas from others | Everyone; agents only through a workflow | REST `repos/<owner>/<repo>/discussions` to read, in each repository; no writing from a session ([reach](#what-a-cloud-session-reaches)) | On; a discussion per version (SMB-M87/Kinetra-Lab#585) and the workflow for agents (SMB-M87/Kinetra#237) planned |
+| Discussions | The cycle's place for design and for feedback: a version's announcement and the reactions to it, a design conversation before there is a plan, questions, ideas from others | Everyone; agents through the `discussion` workflow | REST `repos/<owner>/<repo>/discussions` to read, in each repository; to write, a session starts `discussion.yml` ([tool](../tools/README.md#discussionpy)) | On; a discussion per version from Kinetra-Lab's release (SMB-M87/Kinetra-Lab#585) |
 | Projects board | The plan and the overview of both repositories: [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8), with every issue by version, by state and by bundle | The `project-sync` workflow only, from the issues' own fields ([tool](../tools/README.md#project_syncpy)) | Not reachable from agent sessions. Agents change it by changing an issue's label, milestone, parent or assignee, and read it in the last run of [`project-sync`](https://github.com/SMB-M87/Kinetra/actions/workflows/project-sync.yml) ([the board](#the-board)) | In use since 2026-12-06 |
 | Pull requests | The record of a change: plan, verification, review notes, review threads | The author; reviewers | REST `repos/<owner>/<repo>/pulls`; review threads through the routes the agent's tool provides | In use |
 | Actions | CI's gate, the `lab-pointer`, `wiki-history` and `project-sync` workflows, Lab's release; and the way in to what a session cannot reach | Workflows | REST runs, jobs, logs and artifacts; a session can start a workflow that has `workflow_dispatch` | In use |
@@ -53,8 +53,8 @@ Decisions are made in a conversation, with the user or in a review, but they are
 | Pages | A site for Lab: progress, coverage, experiment results and later the web build | Workflows | The site is public | Planned (SMB-M87/Kinetra-Lab#503, SMB-M87/Kinetra-Lab#530, SMB-M87/Kinetra-Lab#531, SMB-M87/Kinetra-Lab#483); the user switches it on once the web build exists |
 
 - **An issue's own fields are the source.** The label is its state, the milestone its version, the parent issue its bundle, and the assignee the one it waits on. The board only shows them, because agents cannot open a user's board from their sessions and what they cannot see would break the trail.
-- **Discussions are part of the cycle**, for design and for feedback (decided with the user on 2026-12-06). Agents read what was written there when a version is shaped. Until agents can write there, answers and announcements are the user's ([agent guide](../.agents/README.md#git)).
-- **Ideas stay issues** with `idea`; whether new ideas move to Discussions is the user's choice once agents can write there (SMB-M87/Kinetra#233).
+- **Discussions are part of the cycle**, for design and for feedback (decided with the user on 2026-12-06). Agents read what was written there when a version is shaped, and write there through the `discussion` workflow: each version's release opens a discussion, an agent posts its review of the release there (SMB-M87/Kinetra-Lab#594), and an agent replies where it links an issue. Whether an agent also answers others on its own is not settled (SMB-M87/Kinetra#237).
+- **Ideas stay issues** with `idea`; whether new ideas move to Discussions is the user's choice (SMB-M87/Kinetra#233).
 
 ## Planning by version
 
@@ -95,12 +95,12 @@ An agent in a cloud session reaches GitHub through the REST API of the repositor
 | Starts | A workflow that has `workflow_dispatch` (`actions/workflows/<file>/dispatches`), with its inputs; the run starts within seconds |
 | Reads | Discussions; releases and tags; the runs, logs and artifacts of Actions; rulesets, Dependabot alerts and security advisories; traffic and stargazers; an issue's dependencies. Writing is refused for releases and has no route for discussions; for the others it was not tried |
 | Is refused | GraphQL. Everything outside its repositories, which includes a Projects board: a board belongs to the account. Creating, editing or deleting a release. Repository settings: the description, topics, Pages, secrets, variables, environments, webhooks and collaborators. Code scanning alerts |
-| Finds no route | Opening a discussion, or reading its categories: the REST API answers 404, and GraphQL, which has them, is refused |
+| Finds no route | Opening a discussion, or reading its categories: the REST API answers 404, and GraphQL, which has them, is refused. The `discussion` workflow does both for a session ([tool](../tools/README.md#discussionpy)) |
 
 What a session cannot do reaches GitHub in one of two ways:
 
 - **The user**, for settings and for the tag of a version (SMB-M87/Kinetra#226 lists the settings).
-- **A workflow in the repository**, which has GraphQL and a token of its own, and runs on an event or when a session starts it: `project-sync`, which keeps the board, and, both planned, the release that opens its discussion (SMB-M87/Kinetra-Lab#585) and the workflow that writes in Discussions (SMB-M87/Kinetra#237). Such a workflow does one named thing, takes its input as text and never as code, and writes to its log who started it and what it posted.
+- **A workflow in the repository**, which has GraphQL and a token of its own, and runs on an event or when a session starts it: `project-sync`, which keeps the board, `discussion`, which writes in Discussions ([tool](../tools/README.md#discussionpy)), and Kinetra-Lab's release workflows, which open a version's discussion (SMB-M87/Kinetra-Lab#585). Such a workflow does one named thing, takes its input as text and never as code, and writes to its log who started it and what it posted.
 
 A workflow is not a general way around a refusal. Releases, settings and other repositories stay the user's.
 
@@ -134,8 +134,7 @@ Kinetra-Lab has its own copy of each; change them together.
 
 ## Open points
 
-- The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#227, SMB-M87/Kinetra#228, SMB-M87/Kinetra#229, SMB-M87/Kinetra#230, SMB-M87/Kinetra#231, SMB-M87/Kinetra#233 and SMB-M87/Kinetra#237, and in Lab SMB-M87/Kinetra-Lab#528, SMB-M87/Kinetra-Lab#529, SMB-M87/Kinetra-Lab#530, SMB-M87/Kinetra-Lab#531 and SMB-M87/Kinetra-Lab#585; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
-- How far agents answer in Discussions on their own is not settled (SMB-M87/Kinetra#237).
+- The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#227, SMB-M87/Kinetra#228, SMB-M87/Kinetra#229, SMB-M87/Kinetra#230, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#528, SMB-M87/Kinetra-Lab#529, SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
+- How far agents answer others in Discussions on their own is not settled: the user decided only the review of a release (SMB-M87/Kinetra-Lab#594).
 - The issue forms do not link the discussions' *Q&A* yet.
-- The criteria for a version and the rhythm of about a week are in SMB-M87/Kinetra-Lab#573 and not yet in Lab's release guide.
 - Lab has no copy of `project-sync`, so a change to an issue of Lab reaches the board within the hour or when a session starts the workflow (SMB-M87/Kinetra#229).

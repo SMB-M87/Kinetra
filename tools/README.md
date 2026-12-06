@@ -10,6 +10,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [make_icon.py](#make_iconpy)
 - [lab_pointer.sh](#lab_pointersh)
 - [project_sync.py](#project_syncpy)
+- [discussion.py](#discussionpy)
 - [wiki_history.py](#wiki_historypy)
 - [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
@@ -92,6 +93,23 @@ Keeps the Projects board *Kinetra roadmap* in step with the issues of Kinetra an
 ```sh
 PROJECT_TOKEN=<token> python3 tools/project_sync.py --mode dry-run   # says what it would write, writes nothing
 python3 -B -m unittest discover -s tools/tests -p test_project_sync.py
+```
+
+## discussion.py
+
+Writes in a repository's Discussions for an agent. A cloud session reads discussions through the REST API and cannot write them, because GitHub writes discussions only through GraphQL ([reach](../docs/github.md#what-a-cloud-session-reaches)). A workflow has GraphQL with its own token and a session may start one, so [discussion.yml](../.github/workflows/discussion.yml), in Kinetra and in Kinetra-Lab, runs this script.
+
+- `categories` lists the categories, which a session cannot read. `open` starts a discussion in a category, by name or slug, and stops with the list of categories when that one is missing. `comment` replies in a discussion, given by its number or by the tag of the release that links it, and `--reply-to` answers a comment by its node ID.
+- A post appears as `github-actions[bot]`, never under a person's name, and ends with a line that links the run that posted it. The run's log and summary name who started it and link the post, which is the trail ([tracing](../docs/github.md#tracing-the-work-of-agents)). The text the agent passes ends with the footer of every post by an agent.
+- The inputs reach the script as environment variables and a file, and the text goes to GitHub as a GraphQL variable: a text never runs as code or as part of a query.
+- `announce` gives a version's release its discussion, for Kinetra-Lab's release workflows (SMB-M87/Kinetra-Lab#585). It names the category on the release, so GitHub opens a discussion with the release's text and links the two. A text longer than 60,000 characters, about what a discussion holds, gets a discussion of the version's short text with a link to the release, and the release's text then ends with `**Discussion:** <link>`; a second run finds either and does nothing. Whatever goes wrong is a warning with exit status 0, so it never fails a release.
+- A session starts it and reads the answer in the run:
+
+```sh
+gh api -X POST repos/SMB-M87/Kinetra-Lab/actions/workflows/discussion.yml/dispatches \
+  -f ref=main -f 'inputs[action]=comment' -f 'inputs[target]=v0.2.0' -F 'inputs[text]=@review.md'
+gh api 'repos/SMB-M87/Kinetra-Lab/actions/workflows/discussion.yml/runs?per_page=1' --jq '.workflow_runs[0].html_url'
+python3 -B -m unittest discover -s tools/tests -p test_discussion.py
 ```
 
 ## wiki_history.py
