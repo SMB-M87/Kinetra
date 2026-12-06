@@ -1,6 +1,6 @@
 # roadmap
 
-Keeps the backlog of Kinetra and Kinetra-Lab in GitHub issues: ideas from a brainstorm become issues, issues get shaped until they can be picked up, and a merged pull request closes its issue.
+Keeps the backlog of Kinetra and Kinetra-Lab in GitHub issues, planned by version: ideas from a brainstorm become issues, issues get shaped until they can be picked up and get the version that would show them, and a merged pull request closes its issue.
 
 ## Table of contents
 
@@ -16,7 +16,9 @@ Keeps the backlog of Kinetra and Kinetra-Lab in GitHub issues: ideas from a brai
 | Situation | Example request | Result |
 | --- | --- | --- |
 | You brainstorm about a future direction | "Ik wil ooit Kinetra-Lab op Android draaien" | An issue labelled `idea`, with the facts it rests on |
-| You want to know what is next | "Wat pakken we hierna op?" | The oldest `next` issue proposed, with the reason |
+| You want to know what is next | "Wat pakken we hierna op?" | The next issue of the version in the making proposed, with the reason |
+| You want to know what a version holds | "Wat zit er in v0.3.0?" | The issues of the version's milestone, with what is still open |
+| The plan changes | "Schuif het geluid een versie naar voren" | The issue's milestone, its first line and the plan changed together |
 | An idea is agreed | "Dat Android-idee wil ik nu uitwerken" | The open questions settled, the issue labelled `next` with a first step |
 | A design session leaves work for later | From `feature` or `grilling` | A `later` issue that links the pull request |
 | Someone proposes an idea in a discussion | "Zet dat idee uit de discussie op de roadmap" | An `idea` issue that links the discussion, and a reply there that links the issue |
@@ -41,7 +43,7 @@ stateDiagram-v2
 *Takeaway:* an issue only moves up on the user's agreement, and its pull request closes it.
 
 - It searches both repositories' issues before adding one, so work in both stays one issue with `with-kinetra` or `with-lab`.
-- It writes through `gh api` and never closes an idea of the user without asking. The labels stay the source of an issue's state; a Projects board only shows them, and an idea from a discussion links back to it ([GitHub in the process](../../../docs/github.md)).
+- It writes through `gh api` and never closes an idea of the user without asking. An issue's own fields stay the source: the label is its state, the milestone its version and the parent issue its bundle. A Projects board only shows them, and an idea from a discussion links back to it ([GitHub in the process](../../../docs/github.md)).
 
 ## Related skills
 
