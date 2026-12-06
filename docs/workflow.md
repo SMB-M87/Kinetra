@@ -68,6 +68,12 @@ interaction changes. For a stack: the steps with their pull requests.
 ## What and why
 What changed and why, in a few lines; `Closes #<n>`.
 
+<!-- Only for a change a viewer can see: -->
+## Release video
+- **Title card** A few words.
+- **Plain narration** One spoken line in plain language: what a viewer sees.
+- **Programmer narration** One spoken line that names the mechanism or the choice.
+
 ## Verification
 Commands and results, failure evidence for new critical tests, checks still pending.
 
@@ -76,7 +82,7 @@ The author's findings and how they were resolved; remaining limits, merge order.
 Sessions: a link to each agent session that wrote, reviewed or answered feedback on it.
 ```
 
-A step of a stack starts with its place in the stack and "merge after #<n>"; the plan sits on the first step.
+A step of a stack starts with its place in the stack and "merge after #<n>"; the plan sits on the first step. *Release video* is for a change that a viewer of Kinetra-Lab can see: a version's text and video are written from these blocks of its pull requests ([making a version](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/release/README.md#making-a-version)). Documentation, tests, tools and refactoring leave it out.
 
 ## Review
 

@@ -33,7 +33,7 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 
 - Review your own final diff against the pull request base by the [workflow's review](../../../docs/workflow.md#review) and the review checklist. Fix findings and rerun the affected checks.
 - Update the module README, contract pages and diagrams (`doc-module` if a README is thin), and the rule a decision set.
-- Complete the description, short: *What and why* with `Closes #<n>`, *Verification*, *Review notes* ending with *Sessions*, the link to this session ([trace](../../../docs/github.md#tracing-the-work-of-agents)). Follow-ups someone intends to act on become issues.
+- Complete the description, short: *What and why* with `Closes #<n>`, *Release video* for a change a viewer can see, *Verification*, *Review notes* ending with *Sessions*, the link to this session ([trace](../../../docs/github.md#tracing-the-work-of-agents)). Follow-ups someone intends to act on become issues.
 - Run the docs check.
 
 ## 5. Push, pull request, merge
