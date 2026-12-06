@@ -42,7 +42,7 @@ The detailed behavior of each subsystem: units, limits, edge cases and the reaso
 | Question | Authoritative page |
 | --- | --- |
 | How does a change move from idea to commit? | [Workflow](workflow.md) |
-| How do issues, discussions, the board, checks and releases fit together, and how is the work of agents traced? | [GitHub in the process](github.md) |
+| How do issues, versions, discussions, the board, checks and releases fit together, and how is the work of agents traced? | [GitHub in the process](github.md) |
 | How do I report a vulnerability? | [Security policy](../SECURITY.md) |
 | How is C++ and CMake written here? | [Conventions](conventions.md) |
 | What do I test, and which checks does a change need? | [Testing](testing.md) |
@@ -50,7 +50,7 @@ The detailed behavior of each subsystem: units, limits, edge cases and the reaso
 | What does CI check on a pull request? | [Testing: continuous integration](testing.md#continuous-integration) |
 | How are READMEs, diagrams and `///` comments written? | [Documentation guide](documentation.md) |
 | What is being changed now, and why? | The open pull requests, and issues labelled `now`; earlier changes under [Design documents](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) in the wiki |
-| What is planned next, and which ideas are waiting? | The [issues](https://github.com/SMB-M87/Kinetra/issues), by label `next`, `later` and `idea`, in the order of [SMB-M87/Kinetra-Lab#505](https://github.com/SMB-M87/Kinetra-Lab/issues/505) |
+| What is planned next, and which ideas are waiting? | The [issues](https://github.com/SMB-M87/Kinetra/issues), by label `next`, `later` and `idea`, planned by version in [SMB-M87/Kinetra-Lab#505](https://github.com/SMB-M87/Kinetra-Lab/issues/505) |
 | What rules must agents follow? | [Agent guide](../.agents/README.md) and [agent skills](../.agents/skills/README.md) |
 | Which mistakes did reviews find before? | The [review checklist](../.agents/skills/pr-review/checklist.md); its history in the [review lessons](https://github.com/SMB-M87/Kinetra/wiki/Review-lessons) |
 | Which skill fits my situation, and what will it do? | [Skills overview](../.agents/skills/README.md) and each skill's README ([template](documentation.md#skill-readme-template)) |
