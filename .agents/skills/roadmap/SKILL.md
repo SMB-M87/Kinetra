@@ -6,7 +6,7 @@ argument-hint: "<idea, issue or question about the backlog>"
 
 # Roadmap: the backlog in GitHub issues
 
-The backlog is the open issues of [Kinetra](https://github.com/SMB-M87/Kinetra/issues) and [Kinetra-Lab](https://github.com/SMB-M87/Kinetra-Lab/issues), planned by version in [SMB-M87/Kinetra-Lab#505](https://github.com/SMB-M87/Kinetra-Lab/issues/505); there is no roadmap file. An issue's own fields are the source: the label is its state, the milestone its version and the parent issue its bundle. A Projects board only shows them, and discussions hold conversations, not work ([GitHub in the process](../../../docs/github.md#what-each-part-holds)). Talk to the user in Dutch; write issues in English. Use `gh api` (REST), for example `gh api repos/<owner>/<repo>/issues -f title=... -f body=... -f 'labels[]=idea'`.
+The backlog is the open issues of [Kinetra](https://github.com/SMB-M87/Kinetra/issues) and [Kinetra-Lab](https://github.com/SMB-M87/Kinetra-Lab/issues), planned by version on the board [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8); there is no roadmap file and no page that lists the plan. An issue's own fields are the source: the label is its state, the milestone its version, the parent issue its bundle and the assignee the one it waits on. The board only shows them: change the issue and never the board, and read the board in the last run of `project-sync` ([the board](../../../docs/github.md#the-board)). Discussions hold conversations, not work ([GitHub in the process](../../../docs/github.md#what-each-part-holds)). Talk to the user in Dutch; write issues in English. Use `gh api` (REST), for example `gh api repos/<owner>/<repo>/issues -f title=... -f body=... -f 'labels[]=idea'`.
 
 | Label | Holds | Moves on when |
 | --- | --- | --- |
@@ -20,10 +20,13 @@ Each issue also has one or more `area:<name>` labels (`area:i4sim`, `area:runtim
 Each issue also says when it would be shown ([planning by version](../../../docs/github.md#planning-by-version)):
 
 - **Its version** is its milestone: `v0.3.0` in Lab, `Kinetra-Lab v0.3.0` in Kinetra. Find the number with `gh api repos/<owner>/<repo>/milestones --jq '.[]|"\(.number) \(.title)"'` and set it with `gh api -X PATCH repos/<owner>/<repo>/issues/<n> -F milestone=<number>`.
-- **Its first line** repeats that, with what the version's video would show of it: `**Release estimate (<date>):** [v0.3.0](<milestone link>), *<the version's sentence>*. In its video: <what a viewer sees>. The plan is #505.` Work with nothing to show *rides along with* a version; an issue outside the plan says `after <the last planned version>` or `no version planned`, with the reason.
-- **Its bundle**: a step of a large item is a sub-issue of that item's issue. `gh api -X POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<id>`, where `<id>` is the `id` of the step's issue and not its number.
+- **Its first line** repeats that, with what the version's video would show of it: `**Release estimate (<date>):** [v0.3.0](<milestone link>), *<the version's sentence>*. In its video: <what a viewer sees>. The plan is the [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) board.` Work with nothing to show *rides along with* a version. An issue that comes after the planned versions has the milestone `after v0.11.0` (`Kinetra-Lab after v0.11.0` in Kinetra) and says so; one with no version planned has no milestone and says why.
+- **Its bundle**: a step of a large item is a sub-issue of that item's issue, also when the parent is in the other repository. `gh api -X POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<id>`, where `<id>` is the `id` of the step's issue and not its number. The bundles: Evo (SMB-M87/Kinetra-Lab#263), the GitHub foundation (SMB-M87/Kinetra#240), Lab on the web (SMB-M87/Kinetra-Lab#483) and Android (SMB-M87/Kinetra-Lab#261).
+- **Who it waits on**: when an issue cannot move without the user (a choice, a setting, the user's eye or ear), say in its text what it waits for and make the user its assignee: `gh api -X POST repos/<owner>/<repo>/issues/<n>/assignees -f 'assignees[]=SMB-M87'`. Take the assignee off (`-X DELETE`, the same route) once the user has answered.
 
-Inside a version the order is that of the version's issue (SMB-M87/Kinetra-Lab#578 for `v0.2.0`); where nothing orders two issues, the oldest comes first (`sort=created&direction=asc`). Note a proposed order in the hand-over.
+Inside the version in the making the order is in its milestone's description (`gh api repos/SMB-M87/Kinetra-Lab/milestones/<number> --jq .description`); where nothing orders two issues, the oldest comes first (`sort=created&direction=asc`). Note a proposed order in the hand-over. The last issue of a version is the one that makes it: its text, its video, its tag and its discussion (SMB-M87/Kinetra-Lab#578 for `v0.2.0`).
+
+The board follows an issue of Kinetra within a minute and one of Lab within the hour. To see it at once, or after a round of changes in Lab, start the sync and read its run ([the board](../../../docs/github.md#the-board)).
 
 ## 0. Find the right place
 
@@ -43,11 +46,11 @@ Inside a version the order is that of the version's issue (SMB-M87/Kinetra-Lab#5
 
 An issue moves to `next` when the goal is clear, a first step is concrete and nothing blocks it. Settle open questions with the user (`grilling` with several). Split a large issue: the first slice becomes `next`, the rest stays `later` and names what it depends on (`Depends on: #<n>`). Edit the body; replace outdated text instead of adding "update:" lines. Write each decision as *Decided with the user on \<date\>*.
 
-A shaped issue has its version. Choose it by the plan's own test of what makes a version (SMB-M87/Kinetra-Lab#505): one sentence that someone from outside understands, something new to see within a minute, and small work that rides along. When an issue moves to another version, or the order changes, change its milestone, its first line and SMB-M87/Kinetra-Lab#505 together.
+A shaped issue has its version. Choose it by the test of what makes a version (SMB-M87/Kinetra-Lab#573): one sentence that someone from outside understands, something new to see within a minute, and small work that rides along. When an issue moves to another version, change its milestone and its first line together; when the order inside the version in the making changes, change the milestone's description.
 
 ## 3. Pick up
 
-When the user asks what is next, propose the next open issue of the version in the making, by the order in that version's issue; when that version has none left, the oldest `next` issue (say why if you suggest another). Once the user agrees, start it with the `feature` skill, which labels it `now`.
+When the user asks what is next, propose the next open issue of the version in the making, by the order in its milestone's description; when that version has none left, the oldest `next` issue (say why if you suggest another). Once the user agrees, start it with the `feature` skill, which labels it `now`.
 
 ## 4. Close
 
