@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/error_view.h>
@@ -18,24 +19,47 @@ bool known_configuration(const LaunchChoice &choice, std::size_t configuration) 
     return count == 0 ? configuration == 0 : configuration < count;
 }
 
-void draw_preview(Runtime &runtime, const LaunchChoice &choice, Vec2 origin, float scale) {
-    const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(origin + point * scale); };
-    const float units = scale / runtime.camera.pixels_per_unit;
-    runtime.renderer().box(world(preview_size / 2), preview_size * (units / 2), 0, {0.06f, 0.1f, 0.16f});
-    Vec2 description_origin = preview_inset;
-    if (choice.preview) {
-        const Vec2 pixels{static_cast<float>(choice.preview->width()),
-                          static_cast<float>(choice.preview->height())};
-        const Vec2 size = pixels * std::min(image_slot.x / pixels.x, image_slot.y / pixels.y);
-        runtime.renderer().image(choice.preview, world(preview_inset + (image_slot - size) / 2),
-                                 size * units);
-        description_origin.y += image_slot.y + preview_inset.y;
+/// Whether `entries` and the pages below them are valid for a choice of `count` configurations.
+bool valid_entries(const std::vector<LaunchEntry> &entries, std::size_t count) {
+    if (entries.empty())
+        return false;
+    return std::ranges::all_of(entries, [count](const LaunchEntry &entry) {
+        if (entry.configuration)
+            return *entry.configuration < count && entry.entries.empty();
+        if (entry.name.empty())
+            return false;
+        return entry.entries.empty() ? !entry.text.empty() : valid_entries(entry.entries, count);
+    });
+}
+
+/// Appends to `path` the rows that lead to the row of `entries` that starts `configuration`,
+/// the first in reading order; false, with `path` as it was, when no row starts it.
+bool find_path(const std::vector<LaunchEntry> &entries, std::size_t configuration,
+               std::vector<std::size_t> &path) {
+    for (std::size_t row = 0; row < entries.size(); ++row) {
+        path.push_back(row);
+        if (entries[row].configuration == configuration ||
+            find_path(entries[row].entries, configuration, path))
+            return true;
+        path.pop_back();
     }
+    return false;
+}
+
+/// The panel beside the list, in panel pixels from `origin`.
+void draw_panel_box(Runtime &runtime, Vec2 origin, float scale) {
+    const float units = scale / runtime.camera.pixels_per_unit;
+    runtime.renderer().box(runtime.camera.screen_to_world(origin + preview_size / 2 * scale),
+                           preview_size * (units / 2), 0, {0.06f, 0.1f, 0.16f});
+}
+
+/// Draws up to `lines` lines of `text` from `at` (panel pixels from `origin`), wrapped to the
+/// panel's width.
+void draw_wrapped(Runtime &runtime, std::string_view text, Vec2 origin, Vec2 at, float scale, int lines) {
     // The bitmap font advances six units per character. Keep the panel size fixed as
     // choices change, preferring word boundaries and honoring explicit line breaks.
     constexpr std::size_t columns = static_cast<std::size_t>(image_slot.x / 6);
-    std::string_view text = choice.description;
-    for (int row = 0; row < 4 && !text.empty(); ++row) {
+    for (int row = 0; row < lines && !text.empty(); ++row) {
         const auto line_end = std::min(text.find('\n'), text.size());
         auto length = std::min(line_end, columns);
         if (length < line_end && text[length] != ' ') {
@@ -43,16 +67,41 @@ void draw_preview(Runtime &runtime, const LaunchChoice &choice, Vec2 origin, flo
             if (space != 0 && space != std::string_view::npos)
                 length = space;
         }
-        draw_text(runtime, text.substr(0, length), origin + description_origin * scale, scale,
-                  {0.85f, 0.9f, 1});
+        draw_text(runtime, text.substr(0, length), origin + at * scale, scale, {0.85f, 0.9f, 1});
         text.remove_prefix(length);
         while (text.starts_with(' '))
             text.remove_prefix(1);
         if (text.starts_with('\n'))
             text.remove_prefix(1);
-        description_origin.y += 11;
+        at.y += 11;
     }
 }
+
+void draw_preview(Runtime &runtime, const LaunchChoice &choice, Vec2 origin, float scale) {
+    draw_panel_box(runtime, origin, scale);
+    Vec2 description_origin = preview_inset;
+    if (choice.preview) {
+        const float units = scale / runtime.camera.pixels_per_unit;
+        const Vec2 pixels{static_cast<float>(choice.preview->width()),
+                          static_cast<float>(choice.preview->height())};
+        const Vec2 size = pixels * std::min(image_slot.x / pixels.x, image_slot.y / pixels.y);
+        runtime.renderer().image(
+            choice.preview,
+            runtime.camera.screen_to_world(origin + (preview_inset + (image_slot - size) / 2) * scale),
+            size * units);
+        description_origin.y += image_slot.y + preview_inset.y;
+    }
+    draw_wrapped(runtime, choice.description, origin, description_origin, scale, 4);
+}
+
+/// The text of a page's highlighted row: as many lines as the panel holds.
+void draw_note(Runtime &runtime, std::string_view text, Vec2 origin, float scale) {
+    draw_panel_box(runtime, origin, scale);
+    constexpr int lines = static_cast<int>((preview_size.y - 2 * preview_inset.y) / 11);
+    draw_wrapped(runtime, text, origin, preview_inset, scale, lines);
+}
+
+const std::vector<LaunchEntry> no_entries;
 } // namespace
 
 MenuLayout::MenuLayout(Vec2 viewport, std::size_t rows) : MenuLayout(viewport, rows, false) {
@@ -106,18 +155,81 @@ LaunchMenu::LaunchMenu(std::vector<LaunchChoice> choices, std::string heading, L
             (choice.configurations.empty() ? choice.default_configuration != 0
                                            : choice.default_configuration >= choice.configurations.size()))
             throw std::invalid_argument("Invalid launcher name or default configuration");
+        if (!choice.entries.empty() &&
+            (choice.configurations.empty() || !valid_entries(choice.entries, choice.configurations.size())))
+            throw std::invalid_argument("Invalid launcher entries for " + choice.name);
         configurations_.push_back(choice.default_configuration);
+        std::vector<std::size_t> path;
+        if (choice.entries.empty()) {
+            if (!choice.configurations.empty())
+                path.push_back(choice.default_configuration);
+        } else if (!find_path(choice.entries, choice.default_configuration, path))
+            path.push_back(0);
+        paths_.push_back(std::move(path));
         has_previews_ = has_previews_ || static_cast<bool>(choice.preview);
     }
 }
+const std::vector<LaunchEntry> &LaunchMenu::page_entries() const {
+    const auto &choice = choices_[application_];
+    if (depth_ == 0 || choice.entries.empty())
+        return no_entries;
+    const auto *page = &choice.entries;
+    for (std::size_t level = 0; level + 1 < depth_; ++level)
+        page = &(*page)[paths_[application_][level]].entries;
+    return *page;
+}
+bool LaunchMenu::page_has_text() const {
+    return std::ranges::any_of(page_entries(), [](const LaunchEntry &entry) { return !entry.text.empty(); });
+}
+void LaunchMenu::highlight(std::size_t row) {
+    if (depth_ == 0) {
+        application_ = row;
+        return;
+    }
+    auto &path = paths_[application_];
+    if (path[depth_ - 1] != row) {
+        path[depth_ - 1] = row;
+        path.resize(depth_);
+    }
+    const auto &entries = page_entries();
+    if (entries.empty())
+        configurations_[application_] = row;
+    else if (entries[row].configuration)
+        configurations_[application_] = *entries[row].configuration;
+}
 std::size_t LaunchMenu::selected() const {
-    return configuring_ ? configuration() : application_;
+    return depth_ == 0 ? application_ : paths_[application_][depth_ - 1];
 }
 std::size_t LaunchMenu::row_count() const {
-    return configuring_ ? choices_[application_].configurations.size() : choices_.size();
+    if (depth_ == 0)
+        return choices_.size();
+    const auto &entries = page_entries();
+    return entries.empty() ? choices_[application_].configurations.size() : entries.size();
 }
 std::string_view LaunchMenu::row_name(std::size_t row) const {
-    return configuring_ ? choices_[application_].configurations.at(row) : choices_.at(row).name;
+    if (depth_ == 0)
+        return choices_.at(row).name;
+    const auto &choice = choices_[application_];
+    if (choice.entries.empty())
+        return choice.configurations.at(row);
+    const auto &entry = page_entries().at(row);
+    return entry.name.empty() ? std::string_view(choice.configurations[*entry.configuration]) : entry.name;
+}
+std::string_view LaunchMenu::row_text(std::size_t row) const {
+    if (row >= row_count())
+        throw std::out_of_range("Unknown menu row");
+    const auto &entries = page_entries();
+    return entries.empty() ? std::string_view{} : entries[row].text;
+}
+std::string_view LaunchMenu::page_title() const {
+    if (depth_ == 0)
+        return {};
+    if (depth_ == 1)
+        return "SELECT CONFIGURATION";
+    const auto *page = &choices_[application_].entries;
+    for (std::size_t level = 0; level + 2 < depth_; ++level)
+        page = &(*page)[paths_[application_][level]].entries;
+    return (*page)[paths_[application_][depth_ - 2]].name;
 }
 std::string_view LaunchMenu::description() const {
     return choices_[application_].description;
@@ -128,11 +240,24 @@ void LaunchMenu::show_configurations(LaunchSelection selection) {
         throw std::out_of_range("Unknown application configuration");
     application_ = selection.application;
     configurations_[application_] = selection.configuration;
-    configuring_ = !choice.configurations.empty();
+    auto &path = paths_[application_];
+    if (choice.configurations.empty())
+        depth_ = 0;
+    else if (choice.entries.empty()) {
+        path = {selection.configuration};
+        depth_ = 1;
+    } else {
+        std::vector<std::size_t> found;
+        if (find_path(choice.entries, selection.configuration, found))
+            path = std::move(found);
+        else
+            path.resize(1);
+        depth_ = path.size();
+    }
     settle_pointer_ = true;
 }
 std::optional<float> LaunchMenu::footer_x(FooterButton button) const {
-    const bool launcher = configuring_ || launcher_ == LauncherButton::every_page;
+    const bool launcher = depth_ > 0 || launcher_ == LauncherButton::every_page;
     const bool paged = row_count() > MenuLayout::page_size;
     if (!paged && (button == FooterButton::previous || button == FooterButton::next))
         return std::nullopt;
@@ -148,7 +273,7 @@ std::optional<float> LaunchMenu::footer_x(FooterButton button) const {
     return 37.5f + 75.f * static_cast<float>(button);
 }
 MenuLayout LaunchMenu::layout(Vec2 viewport) const {
-    return MenuLayout(viewport, row_count(), has_previews_ && !configuring_);
+    return MenuLayout(viewport, row_count(), depth_ == 0 ? has_previews_ : page_has_text());
 }
 std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewport, std::string_view error) {
     // A new message starts at its first line; the wheel scrolls one that does not fit.
@@ -174,22 +299,22 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         input.clicked = false;
     }
     pointer_ = input.mouse;
-    if (configuring_ && input.hit(Key::m)) {
-        configuring_ = false;
+    if (depth_ > 0 && input.hit(Key::m)) {
+        --depth_;
         return std::nullopt;
     }
-    auto &selection = configuring_ ? configurations_[application_] : application_;
+    const auto rows = row_count();
     if (input.hit(Key::down))
-        selection = (selection + 1) % row_count();
+        highlight((selected() + 1) % rows);
     if (input.hit(Key::up))
-        selection = (selection + row_count() - 1) % row_count();
+        highlight((selected() + rows - 1) % rows);
     const auto menu_layout = layout(viewport);
-    const auto first = selection / MenuLayout::page_size * MenuLayout::page_size;
+    const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
     // A resting pointer must not undo keyboard navigation on the next frame.
     if (pointer_moved && !input.hit(Key::down) && !input.hit(Key::up)) {
-        for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < row_count(); ++i)
+        for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < rows; ++i)
             if (menu_layout.contains(i, input.mouse)) {
-                selection = first + i;
+                highlight(first + i);
                 break;
             }
     }
@@ -208,32 +333,49 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             if (launcher_ == LauncherButton::every_page)
                 launcher_requested_ = true;
             else
-                configuring_ = false;
+                --depth_;
             return std::nullopt;
         }
         if (on(FooterButton::previous)) {
-            selection = first == 0 ? (row_count() - 1) / MenuLayout::page_size * MenuLayout::page_size
-                                   : first - MenuLayout::page_size;
+            highlight(first == 0 ? (rows - 1) / MenuLayout::page_size * MenuLayout::page_size
+                                 : first - MenuLayout::page_size);
             return std::nullopt;
         }
         if (on(FooterButton::next)) {
-            selection = first + MenuLayout::page_size < row_count() ? first + MenuLayout::page_size : 0;
+            highlight(first + MenuLayout::page_size < rows ? first + MenuLayout::page_size : 0);
             return std::nullopt;
         }
-        for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < row_count(); ++i)
+        for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < rows; ++i)
             if (menu_layout.contains(i, input.mouse)) {
-                selection = first + i;
+                highlight(first + i);
                 confirm = true;
                 break;
             }
     }
     if (!confirm)
         return std::nullopt;
-    if (!configuring_ && !choices_[application_].configurations.empty()) {
-        configuring_ = true;
+    if (depth_ == 0) {
+        if (choices_[application_].configurations.empty())
+            return LaunchSelection{application_, 0};
+        depth_ = 1;
         return std::nullopt;
     }
-    configuring_ = false;
+    const auto &entries = page_entries();
+    if (!entries.empty()) {
+        const auto &entry = entries[selected()];
+        if (!entry.configuration) {
+            // A row that opens a page goes down to it, where the path remembers its row; a row
+            // that only informs is already highlighted, which shows its text.
+            if (!entry.entries.empty()) {
+                if (paths_[application_].size() == depth_++)
+                    paths_[application_].push_back(0);
+                highlight(selected());
+            }
+            return std::nullopt;
+        }
+        configurations_[application_] = *entry.configuration;
+    }
+    depth_ = 0;
     return LaunchSelection{application_, configuration()};
 }
 void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
@@ -241,8 +383,8 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
     runtime.begin();
     draw_text(runtime, heading_, layout.origin + Vec2{10, 10} * layout.scale, layout.scale * 3,
               {0.55f, 1, 0.35f});
-    if (configuring_)
-        draw_text(runtime, "SELECT CONFIGURATION", layout.origin + Vec2{10, 44} * layout.scale, layout.scale,
+    if (depth_ > 0)
+        draw_text(runtime, page_title(), layout.origin + Vec2{10, 44} * layout.scale, layout.scale,
                   {0.8f, 0.85f, 1});
     const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
     for (std::size_t i = 0; i < layout.visible_rows && first + i < row_count(); ++i) {
@@ -260,13 +402,20 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
                   layout.scale,
                   layout.footer_contains(pointer_, x) ? Color{0.25f, 0.65f, 1.f} : Color{0.8f, 0.85f, 1});
     };
+    // Below the configuration page the launcher's own LAUNCHER goes up one page.
+    const auto *launcher =
+        depth_ > 1 && launcher_ == LauncherButton::configuration_page ? "BACK" : "LAUNCHER";
     for (const auto &[label, which] :
-         {std::pair{"PREVIOUS", FooterButton::previous}, std::pair{"LAUNCHER", FooterButton::launcher},
+         {std::pair{"PREVIOUS", FooterButton::previous}, std::pair{launcher, FooterButton::launcher},
           std::pair{"EXIT", FooterButton::exit}, std::pair{"NEXT", FooterButton::next}})
         if (const auto x = footer_x(which))
             button(label, *x);
-    if (layout.preview_origin)
-        draw_preview(runtime, choices_[application_], *layout.preview_origin, layout.scale);
+    if (layout.preview_origin) {
+        if (depth_ == 0)
+            draw_preview(runtime, choices_[application_], *layout.preview_origin, layout.scale);
+        else
+            draw_note(runtime, row_text(selected()), *layout.preview_origin, layout.scale);
+    }
     // Last, so the panel covers what it overlaps, as update() gives it the pointer there.
     error_panel::draw(runtime, error, real_pointer_, layout.footer_bounds(),
                       error == error_text_ ? error_first_line_ : 0);

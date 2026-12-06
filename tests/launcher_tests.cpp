@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -87,6 +88,108 @@ TEST_CASE("show_configurations opens an application's page with its configuratio
     CHECK_THROWS_AS(menu.show_configurations({0, 1}), std::out_of_range);
     CHECK_MESSAGE((menu.configuring() && menu.row_name(menu.selected()) == "LARGE"),
                   "a rejected selection changed the menu");
+}
+
+namespace {
+/// A lab with three configurations in pages: a folder of two, a page that only informs, and the
+/// third on the configuration page itself, as Evo's habitats, schools and open world are.
+LaunchChoice paged_lab() {
+    LaunchChoice lab{"LAB", "PAGES", {"MEADOW", "MAZE", "OPEN", "HIDDEN"}, 1};
+    lab.entries = {
+        {"HABITATS", std::nullopt, {{"", 0}, {"", 1}}},
+        {"SCHOOLS",
+         std::nullopt,
+         {{"FIRST", std::nullopt, {}, "THE FIRST REPORT"}, {"SECOND", std::nullopt, {}, "THE SECOND"}}},
+        {"OPEN WORLD", 2}};
+    return lab;
+}
+} // namespace
+
+TEST_CASE("entries arrange an application's configurations in pages that open, start or inform") {
+    const Vec2 viewport{1280, 800};
+    LaunchMenu menu({paged_lab()});
+    SyntheticInput keys;
+    const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.depth() == 1);
+    CHECK(menu.page_title() == "SELECT CONFIGURATION");
+    CHECK(menu.row_count() == 3);
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "HABITATS", "the default's row is not highlighted");
+    CHECK_MESSAGE(menu.row_name(2) == "OPEN WORLD", "a row's own name gave way to its configuration's");
+    CHECK_FALSE_MESSAGE(menu.layout(viewport).preview_origin, "a page without texts shows a panel");
+
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.depth() == 2);
+    CHECK(menu.page_title() == "HABITATS");
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "MAZE", "the default configuration is not highlighted");
+    CHECK_MESSAGE(menu.row_name(0) == "MEADOW", "a row without a name takes its configuration's");
+    CHECK(menu.footer_x(FooterButton::launcher));
+    CHECK_FALSE(press(Key::m));
+    CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 0),
+                  "M goes up one page, to the row that opened it");
+
+    press(Key::down);
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.page_title() == "SCHOOLS");
+    REQUIRE_MESSAGE(menu.layout(viewport).preview_origin, "a page with texts shows its panel");
+    CHECK(menu.row_text(menu.selected()) == "THE FIRST REPORT");
+    CHECK_FALSE_MESSAGE(press(Key::enter), "a row that only informs started something");
+    CHECK_MESSAGE((menu.depth() == 2 && menu.selected() == 0),
+                  "confirming a row that informs moved the menu");
+    press(Key::down);
+    CHECK(menu.row_text(menu.selected()) == "THE SECOND");
+    SyntheticInput pointer;
+    pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
+    CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
+    CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 1), "BACK goes up one page");
+    CHECK_FALSE(menu.launcher_requested());
+
+    press(Key::down);
+    const auto open = press(Key::enter);
+    REQUIRE_MESSAGE(open, "a row on the configuration page did not start");
+    CHECK((open->application == 0 && open->configuration == 2));
+    CHECK(menu.depth() == 0);
+    CHECK_FALSE(press(Key::enter));
+    CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 2), "the application forgot its last row");
+    press(Key::up);
+    press(Key::up);
+    CHECK_FALSE(press(Key::enter));
+    INFO("the folder was left for another row, so it opens on its first row and starts that one");
+    CHECK(menu.selected() == 0);
+    const auto meadow = press(Key::enter);
+    REQUIRE(meadow);
+    CHECK(meadow->configuration == 0);
+}
+
+TEST_CASE("show_configurations opens the page whose row starts the configuration") {
+    LaunchMenu menu({{"PLAIN", "", {}, 0}, paged_lab()});
+    menu.show_configurations({1, 0});
+    CHECK(
+        (menu.depth() == 2 && menu.page_title() == "HABITATS" && menu.row_name(menu.selected()) == "MEADOW"));
+    CHECK(menu.configuration() == 0);
+    menu.show_configurations({1, 2});
+    CHECK((menu.depth() == 1 && menu.row_name(menu.selected()) == "OPEN WORLD"));
+    menu.show_configurations({1, 3});
+    CHECK_MESSAGE((menu.depth() == 1 && menu.configuration() == 3),
+                  "a configuration without a row opens the configuration page");
+    CHECK_THROWS_AS(menu.show_configurations({1, 4}), std::out_of_range);
+    CHECK_THROWS_AS(menu.row_text(3), std::out_of_range);
+}
+
+TEST_CASE("entries that a menu cannot show are refused") {
+    const auto refused = [](std::vector<LaunchEntry> entries,
+                            std::vector<std::string> configurations = {"ONE"}) {
+        LaunchChoice choice{"LAB", "", std::move(configurations), 0};
+        choice.entries = std::move(entries);
+        CHECK_THROWS_AS(LaunchMenu({choice}), std::invalid_argument);
+    };
+    refused({{"BOTH", 0, {{"", 0}}}});
+    refused({{"", 1}});
+    refused({{"", std::nullopt, {}, "TEXT"}});
+    refused({{"NOTHING"}});
+    refused({{"FOLDER", std::nullopt, {{"EMPTY"}}}});
+    refused({{"INFO", std::nullopt, {}, "TEXT"}}, {});
+    CHECK_NOTHROW(LaunchMenu({paged_lab()}));
 }
 
 TEST_CASE("preview layout follows selection and only applies to the application list") {

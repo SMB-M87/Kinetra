@@ -11,6 +11,22 @@ namespace kinetra {
 /// Window title run_launcher() shows while the menu is open. A running session supplies
 /// its own name through Session::title().
 inline constexpr std::string_view launcher_window_title = "Launcher";
+/// A row of an application's configuration page when the application arranges its
+/// configurations in pages (LaunchChoice::entries). The row does one of three things: it starts
+/// `configuration`, it opens a page of its own `entries`, or it only informs, with `text`.
+struct LaunchEntry {
+    /// Row label. Empty takes the name of `configuration`; required for a row that starts none.
+    std::string name{};
+    /// Index into LaunchChoice::configurations that the row starts; std::nullopt for a row that
+    /// opens a page or only informs.
+    std::optional<std::size_t> configuration{};
+    /// The rows of the page the row opens, in order; empty for a row that starts or informs.
+    std::vector<LaunchEntry> entries{};
+    /// Text shown in a panel beside the page while the row is highlighted, wrapped to the
+    /// panel; a line break starts a new line. The panel shows on a page when one of its rows has
+    /// a text. Required for a row that only informs, which confirming leaves highlighted.
+    std::string text{};
+};
 /// One application entry of the launcher menu.
 struct LaunchChoice {
     /// Row label; must not be empty.
@@ -25,6 +41,11 @@ struct LaunchChoice {
     /// Optional still shown when this application is highlighted. One image enables
     /// the preview panel for the whole application list.
     std::shared_ptr<const RgbaImage> preview{};
+    /// The rows of the configuration page when the configurations are arranged in pages, such
+    /// as a folder of habitats beside a page that only informs; empty lists `configurations`
+    /// as the page's rows. Needs configurations. A configuration need not have a row: a host
+    /// can still start it, and show_configurations() then opens the first page.
+    std::vector<LaunchEntry> entries{};
 };
 /// Application and configuration index picked in the menu.
 struct LaunchSelection {
@@ -84,11 +105,14 @@ enum class LauncherButton {
 enum class FooterButton { previous, launcher, exit, next };
 /// Value-owned registration metadata; configuration names have no engine semantics.
 ///
-/// Two pages: the application list and, for an application with configurations, its
-/// configuration list. Up/Down, the pointer and Enter/Space or a click select; M returns
-/// from the configuration page, and so does the LAUNCHER button in the default
-/// LauncherButton::configuration_page menu, while a LauncherButton::every_page menu only
-/// reports it. Each application remembers its last configuration.
+/// The application list and, for an application with configurations, its configuration page:
+/// the list of its configurations, or the rows of its LaunchChoice::entries, where a row can
+/// open a page of its own and so on. Up/Down, the pointer and Enter/Space or a click select;
+/// M returns a page, to the page above or from the configuration page to the list, and so does
+/// the footer's LAUNCHER button in the default LauncherButton::configuration_page menu: it reads
+/// LAUNCHER on the configuration page and BACK on a page below it. A
+/// LauncherButton::every_page menu only reports it. Each application remembers its last
+/// configuration, and the rows it went through to reach it.
 ///
 /// The footer holds EXIT, LAUNCHER where the LauncherButton puts it, and PREVIOUS and NEXT
 /// when the list has more than one page. Without LAUNCHER they sit at panel x 50 (PREVIOUS),
@@ -96,8 +120,10 @@ enum class FooterButton { previous, launcher, exit, next };
 /// 37.5, 112.5, 187.5 and 262.5 in the order PREVIOUS, LAUNCHER, EXIT, NEXT.
 class LaunchMenu {
   public:
-    /// Throws std::invalid_argument for an empty list, an empty name or a default
-    /// configuration out of range.
+    /// Throws std::invalid_argument for an empty list, an empty name, a default configuration
+    /// out of range, or entries that are not valid: on an application without configurations,
+    /// a row that both starts and opens a page, an empty page, a configuration out of range, or
+    /// a row that neither starts nor opens nor has a text.
     explicit LaunchMenu(std::vector<LaunchChoice> choices, std::string heading = "KINETRA LAUNCHER",
                         LauncherButton launcher = LauncherButton::configuration_page);
     /// Applies one frame of input; `viewport` in logical window pixels. Returns the
@@ -124,15 +150,19 @@ class LaunchMenu {
     /// Panel x-coordinate of `button` on the current page, for MenuLayout::footer_center();
     /// std::nullopt when the page does not show it.
     std::optional<float> footer_x(FooterButton button) const;
-    /// Whether the configuration page is showing.
-    bool configuring() const { return configuring_; }
+    /// Whether a configuration page, or a page below it, is showing.
+    bool configuring() const { return depth_ > 0; }
+    /// How many pages down the menu shows: 0 for the application list, 1 for the configuration
+    /// page, 2 for a page that a row of it opened, and so on.
+    std::size_t depth() const { return depth_; }
     /// Shows the configuration page of `selection.application` with
     /// `selection.configuration` selected, as a host does when a session asks for
-    /// SessionRequest::configurations. For an application without configurations it shows
-    /// the application list with that application selected. The next update() takes the
-    /// pointer as resting where it finds it, so a pointer that the session left over another
-    /// row does not replace the selection until it moves. Throws std::out_of_range for an
-    /// unknown application or configuration, and changes nothing then.
+    /// SessionRequest::configurations: for an application with entries, the page whose row
+    /// starts it, or the first page when no row does. For an application without
+    /// configurations it shows the application list with that application selected. The next update() takes
+    /// the pointer as resting where it finds it, so a pointer that the session left over another row does not
+    /// replace the selection until it moves. Throws std::out_of_range for an unknown application or
+    /// configuration, and changes nothing then.
     void show_configurations(LaunchSelection selection);
     /// Configuration currently chosen for the highlighted application.
     std::size_t configuration() const { return configurations_[application_]; }
@@ -141,6 +171,13 @@ class LaunchMenu {
     /// Label of `row` in the current list; throws std::out_of_range for an invalid row.
     /// The view stays valid as long as the menu.
     std::string_view row_name(std::size_t row) const;
+    /// Text of `row` in the current list (LaunchEntry::text), empty for a row without one and on
+    /// the application list; throws std::out_of_range for an invalid row. Valid as long as the
+    /// menu.
+    std::string_view row_text(std::size_t row) const;
+    /// What the page shows under the heading: SELECT CONFIGURATION on the configuration page,
+    /// the name of the row that opened a page below it, and nothing on the application list.
+    std::string_view page_title() const;
     /// Description of the highlighted application; valid as long as the menu.
     std::string_view description() const;
     /// Layout of the current page in logical window pixels, shared by drawing and picking.
@@ -157,9 +194,14 @@ class LaunchMenu {
     std::vector<LaunchChoice> choices_;
     std::string heading_;
     std::vector<std::size_t> configurations_;
+    /// Per application, the highlighted row of each page from the configuration page down: the
+    /// last is the row highlighted on the deepest page that was open, and the earlier ones the
+    /// rows that opened the pages below. An application without entries has one, the
+    /// configuration.
+    std::vector<std::vector<std::size_t>> paths_;
     LauncherButton launcher_;
-    std::size_t application_{};
-    bool configuring_{}, exit_requested_{}, launcher_requested_{}, error_closed_{};
+    std::size_t application_{}, depth_{};
+    bool exit_requested_{}, launcher_requested_{}, error_closed_{};
     bool has_previews_{};
     Vec2 pointer_{-1, -1};
     /// The pointer as the window reports it. pointer_ is the menu's view of it, off the window
@@ -170,6 +212,15 @@ class LaunchMenu {
     double error_first_line_{};
     /// Set by show_configurations: the next update() records the pointer without hovering.
     bool settle_pointer_{};
+
+    /// The rows of the page at `depth_` (at least 1) of the highlighted application: its entries,
+    /// or those of the rows its path opened; empty for an application without entries.
+    const std::vector<LaunchEntry> &page_entries() const;
+    /// Whether a row of the current page has a text, which shows the text panel.
+    bool page_has_text() const;
+    /// Highlights `row` of the current page: an application row, or a row of a page whose
+    /// deeper path it drops when it is another row; a row that starts remembers its configuration.
+    void highlight(std::size_t row);
 };
 /// An application the launcher can start.
 struct ApplicationRegistration {
