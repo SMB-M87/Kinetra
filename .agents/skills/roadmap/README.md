@@ -21,6 +21,7 @@ Keeps the backlog of Kinetra and Kinetra-Lab in GitHub issues, planned by versio
 | The plan changes | "Schuif het geluid een versie naar voren" | The issue's milestone, its first line and the plan changed together |
 | An idea is agreed | "Dat Android-idee wil ik nu uitwerken" | The open questions settled, the issue labelled `next` with a first step |
 | A design session leaves work for later | From `feature` or `grilling` | A `later` issue that links the pull request |
+| The next version is shaped | "Wat komt er in de volgende versie?" | The ideas of the last release review that it would plan, as `idea` issues that link the review |
 | Someone proposes an idea in a discussion | "Zet dat idee uit de discussie op de roadmap" | An `idea` issue that links the discussion, and a reply there that links the issue |
 
 ## When not to use it
