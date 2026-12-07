@@ -2,7 +2,8 @@
 # Kinetra-Lab. After a change to an issue here, every hour (to catch up with Lab's issues
 # and after a skipped or failed run) and by hand, tools/project_sync.py puts every open
 # issue of both repositories on the board and sets each item's Status from the issue's
-# label and its Horizon (Sprint, Next version, Backlog, Released) from the milestone. It ends with the board as a table in the log and on the run's summary page: an
+# label, its Horizon (Sprint, Next version, Backlog, Released) from the milestone, and its
+# Order in the sprint from the list in the sprint milestone's description. It ends with the board as a table in the log and on the run's summary page: an
 # agent's cloud session cannot open a board and reads its state there. See
 # tools/README.md#project_syncpy and docs/github.md#planning-by-version.
 #
@@ -15,6 +16,9 @@ name: Project sync
 on:
   issues:
     types: [opened, closed, reopened, labeled, unlabeled, milestoned, demilestoned, transferred, deleted]
+  # A milestone's description holds the sprint's order, and closing one releases a version.
+  milestone:
+    types: [created, edited, closed, opened, deleted]
   schedule:
     - cron: "37 * * * *"
   workflow_dispatch:

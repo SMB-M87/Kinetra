@@ -81,23 +81,24 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
 
 ### The board
 
-[Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) is a board of the user's account, public and linked to both repositories, where the tab *Projects* leads to it. The [`project-sync`](../.github/workflows/project-sync.yml) workflow in Kinetra keeps it in step: after a change to an issue of Kinetra, every hour for the issues of Lab, and when someone starts it.
+[Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) is a board of the user's account, public and linked to both repositories, where the tab *Projects* leads to it. The [`project-sync`](../.github/workflows/project-sync.yml) workflow in Kinetra keeps it in step: after a change to an issue or a milestone of Kinetra, every hour for the issues of Lab, and when someone starts it.
 
 | On the board | Comes from | An agent changes it by |
 | --- | --- | --- |
 | An item | Every open issue, and every closed one with a milestone; pull requests get none | Opening an issue |
 | *Status*: Idea, Later, Next, Now, Done | The label; a closed issue is Done. The workflow writes it, and the board's own rule for a closed item sets Done at once | Changing the label, or closing the issue |
 | *Horizon*: Sprint, Next version, Backlog, Released | The milestone ([the layers](#planning-by-version)): the lowest unreleased version is the Sprint, the one after it the Next version, any other open issue Backlog, and an issue completed in a version with a closed milestone Released. The workflow writes it and makes the field when the board lacks it | Changing the milestone, or closing it |
+| *Order*: 1, 2, 3, … | The sprint's order ([`project_sync.py`](../tools/README.md#project_syncpy)): the issues the list items in the description of the sprint's milestone name, in their order, then the sprint's other issues, oldest first. Only a sprint issue has one. The workflow writes it and makes the field when the board lacks it; a change to a milestone starts it | Changing the list in the milestone's description |
 | *Milestone*, *Labels*, *Parent issue*, *Sub-issues progress*, *Assignees* | The issue itself: the board shows these fields without help | Changing the issue |
 
-- **Reading it.** Every run of the workflow ends with the board as tables in its log and on its summary page: which versions are the sprint and the next, the count per version and state, who is waited on, and a row per item that is not yet released, with status, horizon, version, bundle and area. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then the log of its job (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue or one version, the REST API of the issues is shorter.
+- **Reading it.** Every run of the workflow ends with the board as tables in its log and on its summary page: which versions are the sprint and the next, the count per version and state, who is waited on, and a row per item that is not yet released, with status, horizon, order, version, bundle and area. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then the log of its job (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue or one version, the REST API of the issues is shorter.
 - **Bringing it in step now.** After changing issues of Lab, or to see the result at once, start the workflow: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`. The modes `dry-run` and `check` write nothing.
-- **Nobody sets a status or a horizon on the board by hand**: the next run puts them back to what the label and the milestone say. A milestone, a label, a parent or an assignee that the user changes on the board changes the issue itself, and that counts.
+- **Nobody sets a status, a horizon or an order on the board by hand**: the next run puts them back to what the label, the milestone and its description say. A milestone, a label, a parent or an assignee that the user changes on the board changes the issue itself, and that counts.
 - **Its views** are made by hand on the board, since no API makes them. They hold no facts of their own, and because they filter on *Horizon*, none changes when a version is released:
 
   | View | Layout | Filter | Shows |
   | --- | --- | --- | --- |
-  | *Sprint* | Board, columns by *Status* | `horizon:Sprint` | The version in the making: what is next, now and done |
+  | *Sprint* | Board, columns by *Status*, sorted by *Order*; the columns Idea and Later hidden, since a sprint issue is shaped (`next` or `now`) | `horizon:Sprint` | The version in the making: what is next, now and done, each column in the order in which an agent picks it up |
   | *Backlog* | Table, grouped by *Horizon*, sorted by *Status* | `horizon:"Next version",Backlog` | Everything after the sprint: the next version's issues first, then the backlog |
   | *Release log* | Table, grouped by *Milestone*, newest first | `horizon:Released` | What each released version delivered |
   | *Waits on the user* | Table | `is:open assignee:SMB-M87` | What waits on the user's answer |

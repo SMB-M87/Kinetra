@@ -6,7 +6,7 @@ Usage:
 
 The board is a view: an issue's label is its state, its milestone its version and its parent
 issue its bundle (docs/github.md#planning-by-version). Those are the issue's own fields, which
-a board shows by itself. Two fields live on the board alone, and this script sets both:
+a board shows by itself. Three fields live on the board alone, and this script sets them:
 
 - *Status*, from the label: ``idea``, ``later``, ``next`` and ``now`` become Idea, Later, Next
   and Now, and a closed issue is Done.
@@ -14,12 +14,15 @@ a board shows by itself. Two fields live on the board alone, and this script set
   version), Next version for the one after it, Backlog for any other open issue, and Released
   for an issue completed in a version whose milestone is closed. The board's views filter on
   it, so that no view changes when a version is released.
+- *Order*, from the description of the sprint's milestone: the place in which an agent picks
+  up the sprint's issues. The issues its list items name come first, in the order they are
+  named; the sprint's other issues follow, oldest first. Only a sprint issue has an order.
 
 ``check`` reads the board and says what it found: whose token it is, the board, its fields
 and how many items it holds. ``dry-run`` also says what a sync would write. ``sync`` writes
-it: the field *Horizon* when the board lacks it, the options of both fields, an item for every
-open issue of the repositories and for every closed one in a version, and each item's two
-fields. It never removes an item, so a note that someone adds by hand stays. Every mode ends with the board as a table,
+it: the fields *Horizon* and *Order* when the board lacks them, the options of Status and
+Horizon, an item for every open issue of the repositories and for every closed one in a
+version, and each item's three fields. It never removes an item, so a note that someone adds by hand stays. Every mode ends with the board as a table,
 because an agent's cloud session cannot open a board and reads its state from this log.
 
 Needs Python 3 and two tokens in the environment: PROJECT_TOKEN, a classic personal access
@@ -46,6 +49,7 @@ BOARD = "Kinetra roadmap"
 REPOSITORIES = ("SMB-M87/Kinetra", "SMB-M87/Kinetra-Lab")
 STATUS_FIELD = "Status"
 HORIZON_FIELD = "Horizon"
+ORDER_FIELD = "Order"
 # The label that is an issue's state, and the option of Status that shows it. When an issue
 # carries two of them, the one furthest along wins.
 STATES = (("now", "Now"), ("next", "Next"), ("later", "Later"), ("idea", "Idea"))
@@ -75,6 +79,7 @@ class Item:
     status: str | None  # the name of the option of Status, or None
     closed: bool = False
     horizon: str | None = None  # the name of the option of Horizon, or None
+    order: int | None = None  # the place in the sprint, or None
 
 
 @dataclass(frozen=True)
@@ -83,14 +88,15 @@ class Action:
 
     kind: str  # "add", "set" or "clear"
     key: str
-    value: str | None = None  # the option to set; for "add", the Status
+    value: str | None = None  # the option to set, or for Order the number; for "add", the Status
     field: str = STATUS_FIELD
 
     def line(self) -> str:
         if self.kind == "add":
             return f"add {self.key}" + (f", {self.value}" if self.value else "")
-        if self.field == HORIZON_FIELD:
-            return f"set the horizon of {self.key} to {self.value}" if self.kind == "set" else f"clear the horizon of {self.key}"
+        if self.field in (HORIZON_FIELD, ORDER_FIELD):
+            name = self.field.lower()
+            return f"set the {name} of {self.key} to {self.value}" if self.kind == "set" else f"clear the {name} of {self.key}"
         if self.kind == "set":
             return f"set {self.key} to {self.value}"
         return f"clear the status of {self.key}"
@@ -159,6 +165,48 @@ def horizon_of(issue: dict, sprint: str, next_version: str, released: set[str] |
     return None
 
 
+# A list item in a milestone's description: "1. ...", "1) ...", "- ..." or "* ...".
+LIST_ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*])\s")
+# A reference to an issue: "#648" in the milestone's own repository, or "SMB-M87/Kinetra#217".
+REFERENCE = re.compile(r"(?<![\w/#])(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
+
+
+def listed(repo: str, description: str) -> list[str]:
+    """The issues the list items of a milestone's description name, by key, in the order they are named.
+
+    Only list items count, so that a paragraph that mentions an issue, such as one that
+    moved to another version, takes no place in the order.
+    """
+    keys: list[str] = []
+    for line in (description or "").splitlines():
+        if LIST_ITEM.match(line):
+            for other, number in REFERENCE.findall(line):
+                key = key_of(other or repo, int(number))
+                if key not in keys:
+                    keys.append(key)
+    return keys
+
+
+def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
+    """The place of each issue of the sprint, from 1: first the issues the sprint's milestones list, in their order, then the others, oldest first.
+
+    The descriptions are read in the order of the repositories in ``issues``; an issue that
+    more than one lists keeps its first place. A listed issue outside the sprint takes no place.
+    """
+    members = {key for key, issue in issues.items() if sprint and version_of(issue) == sprint}
+    ranked: list[str] = []
+    seen_repos: list[str] = []
+    for key, issue in issues.items():
+        repo = issue["repository_url"].split("/repos/")[-1]
+        if key in members and repo not in seen_repos:
+            seen_repos.append(repo)
+            for named in listed(repo, (issue.get("milestone") or {}).get("description") or ""):
+                if named in members and named not in ranked:
+                    ranked.append(named)
+    rest = sorted(members - set(ranked), key=lambda key: (issues[key].get("created_at") or "", key.split("#")[0], int(key.split("#")[1])))
+    return {key: place for place, key in enumerate(ranked + rest, start=1)}
+
+
 def waits_on(issue: dict) -> str:
     """Whom an open issue waits on: its assignees, since an agent's work has none."""
     return ", ".join(sorted(person["login"] for person in issue.get("assignees") or [])) if issue.get("state") != "closed" else ""
@@ -169,20 +217,25 @@ def plan(issues: dict[str, dict], items: dict[str, Item]) -> list[Action]:
 
     An issue of ``issues`` that is not on the board is added. An item whose Status differs
     from the issue's label gets the label's, and one whose Horizon differs from the issue's
-    milestone gets the milestone's. An item whose issue closed and is no longer in ``issues``
-    becomes Done and loses its Horizon. Any other item is left alone.
+    milestone gets the milestone's; likewise Order, from the sprint's order. An item whose issue
+    closed and is no longer in ``issues`` becomes Done and loses its Horizon and Order. Any other
+    item is left alone.
     """
     sprint, next_version = horizons(issues)
     released = released_versions(issues)
+    places = orders(issues, sprint)
     actions = []
     for key in sorted(issues, key=lambda k: (k.split("#")[0], int(k.split("#")[1]))):
         wanted = state_of(issues[key])
         horizon = horizon_of(issues[key], sprint, next_version, released)
+        place = places.get(key)
         item = items.get(key)
         if item is None:
             actions.append(Action("add", key, wanted))
             if horizon:
                 actions.append(Action("set", key, horizon, HORIZON_FIELD))
+            if place:
+                actions.append(Action("set", key, str(place), ORDER_FIELD))
             continue
         if wanted is None and item.status is not None:
             actions.append(Action("clear", key))
@@ -192,12 +245,18 @@ def plan(issues: dict[str, dict], items: dict[str, Item]) -> list[Action]:
             actions.append(Action("clear", key, field=HORIZON_FIELD))
         elif horizon is not None and item.horizon != horizon:
             actions.append(Action("set", key, horizon, HORIZON_FIELD))
+        if place is None and item.order is not None:
+            actions.append(Action("clear", key, field=ORDER_FIELD))
+        elif place is not None and item.order != place:
+            actions.append(Action("set", key, str(place), ORDER_FIELD))
     for key, item in sorted(items.items()):
         if key not in issues and item.closed:
             if item.status != DONE:
                 actions.append(Action("set", key, DONE))
             if item.horizon is not None:
                 actions.append(Action("clear", key, field=HORIZON_FIELD))
+            if item.order is not None:
+                actions.append(Action("clear", key, field=ORDER_FIELD))
     return actions
 
 
@@ -207,22 +266,22 @@ def missing_options(options: dict[str, str], wanted: tuple[tuple[str, str], ...]
 
 
 def table(issues: dict[str, dict], items: dict[str, Item], parents: dict[str, str]) -> list[str]:
-    """The board as Markdown: one row per item that is an issue and not yet released, by version, state and number."""
+    """The board as Markdown: one row per item that is an issue and not yet released, by version, state, order and number."""
     order = {name: index for index, name in enumerate(("Now", "Next", "Later", "Idea", "", DONE))}
 
     def sort_key(key: str):
         issue = issues[key]
         repo, number = key.split("#")
-        return (version_key(version_of(issue)), order.get(items[key].status or "", len(order)), repo, int(number))
+        return (version_key(version_of(issue)), order.get(items[key].status or "", len(order)), items[key].order or sys.maxsize, repo, int(number))
 
-    rows = ["| Item | Status | Horizon | Version | Bundle | Waits on | Area | Title |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    rows = ["| Item | Status | Horizon | Order | Version | Bundle | Waits on | Area | Title |", "| --- | --- | --- | ---: | --- | --- | --- | --- | --- |"]
     for key in sorted((key for key in items if key in issues and items[key].horizon != RELEASED), key=sort_key):
         issue = issues[key]
         areas = ", ".join(sorted(label["name"][5:] for label in issue.get("labels", []) if label["name"].startswith("area:")))
         title = issue["title"].replace("|", "/")
         if len(title) > TITLE_WIDTH:
             title = title[: TITLE_WIDTH - 1] + "…"
-        rows.append(f"| {key} | {items[key].status or ''} | {items[key].horizon or ''} | {version_of(issue)} | {parents.get(key, '')} | {waits_on(issue)} | {areas} | {title} |")
+        rows.append(f"| {key} | {items[key].status or ''} | {items[key].horizon or ''} | {items[key].order or ''} | {version_of(issue)} | {parents.get(key, '')} | {waits_on(issue)} | {areas} | {title} |")
     return rows
 
 
@@ -325,6 +384,7 @@ query($board: ID!, $after: String) {
       content { __typename ... on Issue { number closed repository { nameWithOwner } } }
       fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
       horizon: fieldValueByName(name: "Horizon") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+      order: fieldValueByName(name: "Order") { ... on ProjectV2ItemFieldNumberValue { number } }
     }
   } } }
 }"""
@@ -351,6 +411,13 @@ mutation($board: ID!, $name: String!, $options: [ProjectV2SingleSelectFieldOptio
   }
 }"""
 
+CREATE_NUMBER_FIELD = """
+mutation($board: ID!, $name: String!) {
+  createProjectV2Field(input: {projectId: $board, dataType: NUMBER, name: $name}) {
+    projectV2Field { ... on ProjectV2Field { id name } }
+  }
+}"""
+
 ADD = """
 mutation($board: ID!, $content: ID!) {
   addProjectV2ItemById(input: {projectId: $board, contentId: $content}) { item { id } }
@@ -359,6 +426,11 @@ mutation($board: ID!, $content: ID!) {
 SET = """
 mutation($board: ID!, $item: ID!, $field: ID!, $option: String!) {
   updateProjectV2ItemFieldValue(input: {projectId: $board, itemId: $item, fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } }
+}"""
+
+SET_NUMBER = """
+mutation($board: ID!, $item: ID!, $field: ID!, $number: Float!) {
+  updateProjectV2ItemFieldValue(input: {projectId: $board, itemId: $item, fieldId: $field, value: {number: $number}}) { projectV2Item { id } }
 }"""
 
 CLEAR = """
@@ -402,8 +474,9 @@ def read_items(github: GitHub, board: str) -> dict[str, Item]:
             content = node.get("content") or {}
             if content.get("__typename") == "Issue":
                 key = key_of(content["repository"]["nameWithOwner"], content["number"])
+                number = (node.get("order") or {}).get("number")
                 items[key] = Item(node["id"], key, (node.get("fieldValueByName") or {}).get("name"), bool(content.get("closed")),
-                                  (node.get("horizon") or {}).get("name"))
+                                  (node.get("horizon") or {}).get("name"), int(number) if number is not None else None)
         if not page["pageInfo"]["hasNextPage"]:
             return items
         after = page["pageInfo"]["endCursor"]
@@ -445,6 +518,10 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
     if horizon is not None and "options" not in horizon:
         say(f"::error title=Horizon is no single select::The board's field '{HORIZON_FIELD}' is not a single-select field; rename or delete it.")
         return 1
+    order = fields.get(ORDER_FIELD)
+    if order is not None and order.get("dataType") != "NUMBER":
+        say(f"::error title=Order is no number::The board's field '{ORDER_FIELD}' is not a number field; rename or delete it.")
+        return 1
     options = {name: {option["name"]: option["id"] for option in field["options"]} for name, field in ((STATUS_FIELD, status), (HORIZON_FIELD, horizon)) if field}
     for name in options:
         say(f"Options of {name}: " + ", ".join(options[name]) + ".")
@@ -465,18 +542,23 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
     if mode == "dry-run":
         if horizon is None:
             say(f"Would create the field {HORIZON_FIELD} with the options " + ", ".join(name for name, _color in HORIZON_OPTIONS) + ".")
+        if order is None:
+            say(f"Would create the number field {ORDER_FIELD}.")
         for name, missing in lacking.items():
             if missing and name in options:
                 say(f"Would set the options of {name} to " + ", ".join(option for option, _color in FIELD_OPTIONS[name]) + f" (missing: {', '.join(missing)}).")
         say([f"Would write {len(actions)} changes:"] + [f"- {action.line()}" for action in actions])
     elif mode == "sync":
-        field_ids = {STATUS_FIELD: status["id"]} | ({HORIZON_FIELD: horizon["id"]} if horizon else {})
+        field_ids = {STATUS_FIELD: status["id"]} | ({HORIZON_FIELD: horizon["id"]} if horizon else {}) | ({ORDER_FIELD: order["id"]} if order else {})
         if horizon is None:
             wanted = [{"name": name, "color": color, "description": ""} for name, color in HORIZON_OPTIONS]
             created = github.graphql(CREATE_FIELD, board=board["id"], name=HORIZON_FIELD, options=wanted)["createProjectV2Field"]["projectV2Field"]
             field_ids[HORIZON_FIELD] = created["id"]
             options[HORIZON_FIELD] = {option["name"]: option["id"] for option in created["options"]}
             say(f"Created the field {HORIZON_FIELD} with the options " + ", ".join(options[HORIZON_FIELD]) + ".")
+        if order is None:
+            field_ids[ORDER_FIELD] = github.graphql(CREATE_NUMBER_FIELD, board=board["id"], name=ORDER_FIELD)["createProjectV2Field"]["projectV2Field"]["id"]
+            say(f"Created the number field {ORDER_FIELD}.")
         changed = False
         for name, missing in lacking.items():
             if missing and name in options and missing_options(options[name], FIELD_OPTIONS[name]):
@@ -500,6 +582,8 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
                 time.sleep(PAUSE_SECONDS)
             if action.kind == "clear":
                 github.graphql(CLEAR, board=board["id"], item=item_id, field=field_ids[action.field])
+            elif action.field == ORDER_FIELD:
+                github.graphql(SET_NUMBER, board=board["id"], item=item_id, field=field_ids[action.field], number=float(action.value))
             elif action.value:
                 github.graphql(SET, board=board["id"], item=item_id, field=field_ids[action.field], option=options[action.field][action.value])
             time.sleep(PAUSE_SECONDS)
