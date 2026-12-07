@@ -25,15 +25,16 @@ Action = project_sync.Action
 
 
 def issue(number: int, *labels: str, state: str = "open", milestone: str | None = None, title: str = "A step", repo: str = "acme/Engine", children: int = 0,
-          assignees: tuple[str, ...] = ()) -> dict:
+          assignees: tuple[str, ...] = (), milestone_state: str = "open", reason: str | None = None) -> dict:
     return {
+        "state_reason": reason or ("completed" if state == "closed" else None),
         "assignees": [{"login": login} for login in assignees],
         "number": number,
         "node_id": f"I_{repo}_{number}",
         "title": title,
         "state": state,
         "labels": [{"name": label} for label in labels],
-        "milestone": {"title": milestone} if milestone else None,
+        "milestone": {"title": milestone, "state": milestone_state} if milestone else None,
         "repository_url": f"https://api.github.com/repos/{repo}",
         "sub_issues_summary": {"total": children},
     }
@@ -65,34 +66,68 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(sorted(versions, key=project_sync.version_key), ["v0.2.0", "v0.9.0", "v0.10.0", ""])
 
 
+class HorizonTest(unittest.TestCase):
+    def test_the_two_lowest_open_versions_are_the_sprint_and_the_next(self):
+        issues = {"a": issue(1, milestone="Kinetra-Lab v0.10.0"), "b": issue(2, milestone="v0.4.0"), "c": issue(3, milestone="v0.3.0"),
+                  "d": issue(4, milestone="v0.2.0", milestone_state="closed"), "e": issue(5, milestone="after v0.11.0"), "f": issue(6)}
+        self.assertEqual(project_sync.horizons(issues), ("v0.3.0", "v0.4.0"))
+        self.assertEqual(project_sync.horizons({}), ("", ""))
+
+    def test_a_version_released_in_one_repository_is_released_in_both(self):
+        issues = {"Lab#1": issue(1, state="closed", milestone="v0.2.0", milestone_state="closed", repo="acme/Lab"),
+                  "Engine#2": issue(2, state="closed", milestone="Kinetra-Lab v0.2.0"), "Engine#3": issue(3, milestone="Kinetra-Lab v0.3.0")}
+        self.assertEqual(project_sync.horizons(issues), ("v0.3.0", ""))
+        self.assertEqual(project_sync.horizon_of(issues["Engine#2"], "v0.3.0", "", project_sync.released_versions(issues)), "Released")
+
+    def test_an_issue_is_placed_by_its_milestone(self):
+        horizon = lambda value: project_sync.horizon_of(value, "v0.3.0", "v0.4.0")
+        self.assertEqual(horizon(issue(1, "next", milestone="Kinetra-Lab v0.3.0")), "Sprint")
+        self.assertEqual(horizon(issue(1, "next", state="closed", milestone="v0.3.0")), "Sprint")  # done in the sprint
+        self.assertEqual(horizon(issue(1, "next", milestone="v0.4.0")), "Next version")
+        self.assertEqual(horizon(issue(1, "idea")), "Backlog")
+        self.assertEqual(horizon(issue(1, "later", milestone="after v0.11.0")), "Backlog")
+        self.assertEqual(horizon(issue(1, state="closed", milestone="v0.2.0", milestone_state="closed")), "Released")
+
+    def test_a_closed_issue_outside_the_plan_has_no_horizon(self):
+        horizon = lambda value: project_sync.horizon_of(value, "v0.3.0", "v0.4.0")
+        self.assertIsNone(horizon(issue(1, state="closed")))
+        self.assertIsNone(horizon(issue(1, state="closed", milestone="v0.2.0", milestone_state="closed", reason="not_planned")))
+
+
 class PlanTest(unittest.TestCase):
-    def test_an_issue_that_is_missing_is_added_with_its_state(self):
+    def test_an_issue_that_is_missing_is_added_with_its_state_and_horizon(self):
         actions = project_sync.plan({"Engine#1": issue(1, "next")}, {})
-        self.assertEqual(actions, [Action("add", "Engine#1", "Next")])
+        self.assertEqual(actions, [Action("add", "Engine#1", "Next"), Action("set", "Engine#1", "Backlog", "Horizon")])
+        self.assertEqual(actions[1].line(), "set the horizon of Engine#1 to Backlog")
 
     def test_a_status_that_differs_follows_the_label(self):
-        items = {"Engine#1": Item("i1", "Engine#1", "Later")}
+        items = {"Engine#1": Item("i1", "Engine#1", "Later", horizon="Backlog")}
         self.assertEqual(project_sync.plan({"Engine#1": issue(1, "now")}, items), [Action("set", "Engine#1", "Now")])
 
     def test_a_status_without_a_state_label_is_cleared(self):
-        items = {"Engine#1": Item("i1", "Engine#1", "Next")}
+        items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Backlog")}
         self.assertEqual(project_sync.plan({"Engine#1": issue(1, "area:docs")}, items), [Action("clear", "Engine#1")])
+
+    def test_a_horizon_follows_the_milestone_when_a_version_is_released(self):
+        issues = {"Engine#1": issue(1, state="closed", milestone="v0.2.0", milestone_state="closed"), "Engine#2": issue(2, "next", milestone="v0.3.0")}
+        items = {"Engine#1": Item("i1", "Engine#1", "Done", True, "Sprint"), "Engine#2": Item("i2", "Engine#2", "Next", horizon="Next version")}
+        self.assertEqual(project_sync.plan(issues, items), [Action("set", "Engine#1", "Released", "Horizon"), Action("set", "Engine#2", "Sprint", "Horizon")])
 
     def test_a_board_in_step_needs_nothing(self):
         issues = {"Engine#1": issue(1, "next"), "Engine#2": issue(2)}
-        items = {"Engine#1": Item("i1", "Engine#1", "Next"), "Engine#2": Item("i2", "Engine#2", None)}
+        items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Backlog"), "Engine#2": Item("i2", "Engine#2", None, horizon="Backlog")}
         self.assertEqual(project_sync.plan(issues, items), [])
 
-    def test_an_item_whose_issue_closed_outside_the_versions_becomes_done(self):
-        items = {"Engine#7": Item("i7", "Engine#7", "Now", closed=True), "Engine#8": Item("i8", "Engine#8", "Done", closed=True)}
-        self.assertEqual(project_sync.plan({}, items), [Action("set", "Engine#7", "Done")])
+    def test_an_item_whose_issue_closed_outside_the_versions_becomes_done_without_a_horizon(self):
+        items = {"Engine#7": Item("i7", "Engine#7", "Now", closed=True, horizon="Sprint"), "Engine#8": Item("i8", "Engine#8", "Done", closed=True)}
+        self.assertEqual(project_sync.plan({}, items), [Action("set", "Engine#7", "Done"), Action("clear", "Engine#7", field="Horizon")])
 
     def test_an_open_item_that_is_no_issue_of_the_repositories_is_left_alone(self):
         self.assertEqual(project_sync.plan({}, {"Other#3": Item("i3", "Other#3", "Next")}), [])
 
     def test_issues_are_planned_in_the_order_of_their_number(self):
         issues = {"Engine#10": issue(10, "next"), "Engine#9": issue(9, "next")}
-        self.assertEqual([action.key for action in project_sync.plan(issues, {})], ["Engine#9", "Engine#10"])
+        self.assertEqual([action.key for action in project_sync.plan(issues, {}) if action.kind == "add"], ["Engine#9", "Engine#10"])
 
 
 class TableTest(unittest.TestCase):
@@ -106,8 +141,13 @@ class TableTest(unittest.TestCase):
         items = {key: Item(f"i{key}", key, project_sync.state_of(value)) for key, value in issues.items()}
         rows = project_sync.table(issues, items, {"Engine#2": "Engine#9"})
         self.assertEqual([row.split(" | ")[0] for row in rows[2:]], ["| Engine#3", "| Engine#2", "| Engine#1", "| Engine#4"])
-        self.assertEqual(rows[2], "| Engine#3 | Now | v0.2.0 |  |  | ci, docs | A / in the title |")
-        self.assertEqual(rows[3], "| Engine#2 | Next | v0.2.0 | Engine#9 |  |  | A step |")
+        self.assertEqual(rows[2], "| Engine#3 | Now |  | v0.2.0 |  |  | ci, docs | A / in the title |")
+        self.assertEqual(rows[3], "| Engine#2 | Next |  | v0.2.0 | Engine#9 |  |  | A step |")
+
+    def test_released_items_are_left_out_of_the_table(self):
+        issues = {"Engine#1": issue(1, state="closed", milestone="v0.2.0", milestone_state="closed"), "Engine#2": issue(2, "next")}
+        items = {"Engine#1": Item("i1", "Engine#1", "Done", True, "Released"), "Engine#2": Item("i2", "Engine#2", "Next", horizon="Backlog")}
+        self.assertEqual(project_sync.table(issues, items, {})[2:], ["| Engine#2 | Next | Backlog |  |  |  |  | A step |"])
 
     def test_a_milestone_that_is_no_version_comes_after_the_versions(self):
         names = ["", "after v0.11.0", "v0.11.0", "v0.2.0", "v0.10.0"]
@@ -122,8 +162,8 @@ class TableTest(unittest.TestCase):
         }
         items = {key: Item(f"i{key}", key, project_sync.state_of(value)) for key, value in issues.items()}
         rows = project_sync.table(issues, items, {})
-        self.assertIn("| Engine#2 | Next |  |  | other, user |  | A step |", rows)
-        self.assertIn("| Engine#3 | Done |  |  |  |  | A step |", rows)
+        self.assertIn("| Engine#2 | Next |  |  |  | other, user |  | A step |", rows)
+        self.assertIn("| Engine#3 | Done |  |  |  |  |  | A step |", rows)
         self.assertEqual(project_sync.waiting(issues), ["- other: Engine#2", "- user: Engine#1, Engine#2"])
         self.assertEqual(project_sync.waiting({"Lab#4": issues["Lab#4"]}), ["- nobody"])
 
@@ -144,11 +184,18 @@ class TableTest(unittest.TestCase):
 class Board:
     """A board and two repositories in memory, with the calls project_sync makes."""
 
-    def __init__(self, options: tuple[str, ...], issues: dict[str, list[dict]], items: list[dict]) -> None:
-        self.options = {name: f"o-{name}" for name in options}
+    def __init__(self, options: tuple[str, ...], issues: dict[str, list[dict]], items: list[dict], horizon: tuple[str, ...] | None = None) -> None:
+        # Options by field id: F1 is Status, F2 is Horizon when the board has it.
+        self.fields = {"F1": ("Status", {name: f"o-{name}" for name in options})}
+        if horizon is not None:
+            self.fields["F2"] = ("Horizon", {name: f"h-{name}" for name in horizon})
         self.issues = issues
-        self.items = items  # {"id", "repo", "number", "closed", "status"}
+        self.items = items  # {"id", "repo", "number", "closed", "status", "horizon"}
         self.writes: list[tuple] = []
+
+    @property
+    def options(self) -> dict[str, str]:
+        return self.fields["F1"][1]
 
     def rest(self, path: str) -> list[dict]:
         repo = "/".join(path.split("/")[1:3])
@@ -166,55 +213,69 @@ class Board:
                 {"id": "P1", "number": 4, "title": "Roadmap", "url": "https://example.test/4", "public": True, "closed": False},
                 {"id": "P2", "number": 5, "title": "Old", "url": "https://example.test/5", "public": False, "closed": True}]}}}
         if query == project_sync.FIELDS:
-            return {"node": {"fields": {"nodes": [
-                {"__typename": "ProjectV2Field", "id": "F0", "name": "Title", "dataType": "TITLE"},
-                {"__typename": "ProjectV2SingleSelectField", "id": "F1", "name": "Status", "dataType": "SINGLE_SELECT",
-                 "options": [{"id": value, "name": name} for name, value in self.options.items()]}]}}}
+            return {"node": {"fields": {"nodes": [{"__typename": "ProjectV2Field", "id": "F0", "name": "Title", "dataType": "TITLE"}] + [
+                {"__typename": "ProjectV2SingleSelectField", "id": field, "name": name, "dataType": "SINGLE_SELECT",
+                 "options": [{"id": value, "name": option} for option, value in options.items()]} for field, (name, options) in self.fields.items()]}}}
         if query == project_sync.LINKED:
             return {"node": {"repositories": {"nodes": [{"nameWithOwner": "acme/Engine"}]}}}
         if query == project_sync.SCHEMA:
             return {"field": {"inputFields": [{"name": "fieldId"}, {"name": "singleSelectOptions"}]}, "option": None}
         if query == project_sync.ITEMS:
+            value = lambda name: {"name": name} if name else None
             return {"node": {"items": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
-                {"id": entry["id"], "fieldValueByName": {"name": entry["status"]} if entry["status"] else None,
+                {"id": entry["id"], "fieldValueByName": value(entry["status"]), "horizon": value(entry.get("horizon")),
                  "content": {"__typename": "Issue", "number": entry["number"], "closed": entry["closed"], "repository": {"nameWithOwner": entry["repo"]}}}
                 for entry in self.items] + [{"id": "draft", "content": {"__typename": "DraftIssue"}, "fieldValueByName": None}]}}}
         self.writes.append((query, variables))
+        if query == project_sync.CREATE_FIELD:
+            self.fields["F2"] = (variables["name"], {option["name"]: f"h-{option['name']}" for option in variables["options"]})
+            return {"createProjectV2Field": {"projectV2Field": {"id": "F2", "name": variables["name"],
+                                                                "options": [{"id": value, "name": name} for name, value in self.fields["F2"][1].items()]}}}
         if query == project_sync.SET_OPTIONS:
-            self.options = {option["name"]: option.get("id", f"n-{option['name']}") for option in variables["options"]}
-            for entry in self.items:  # an item whose option is gone loses its Status
-                entry["status"] = entry["status"] if entry["status"] in self.options else None
-            return {"updateProjectV2Field": {"projectV2Field": {"options": [{"id": value, "name": name} for name, value in self.options.items()]}}}
-        names = {value: name for name, value in self.options.items()}
+            name, _old = self.fields[variables["field"]]
+            options = {option["name"]: option.get("id", f"n-{option['name']}") for option in variables["options"]}
+            self.fields[variables["field"]] = (name, options)
+            attribute = "status" if name == "Status" else "horizon"
+            for entry in self.items:  # an item whose option is gone loses its value
+                entry[attribute] = entry.get(attribute) if entry.get(attribute) in options else None
+            return {"updateProjectV2Field": {"projectV2Field": {"options": [{"id": value, "name": option} for option, value in options.items()]}}}
         if query == project_sync.ADD:
             repo, number = variables["content"].split("_")[1:]
-            self.items.append({"id": f"new-{number}", "repo": repo, "number": int(number), "closed": False, "status": None})
+            self.items.append({"id": f"new-{number}", "repo": repo, "number": int(number), "closed": False, "status": None, "horizon": None})
             return {"addProjectV2ItemById": {"item": {"id": f"new-{number}"}}}
+        name, options = self.fields[variables["field"]]
+        names = {value: option for option, value in options.items()}
         entry = next(entry for entry in self.items if entry["id"] == variables["item"])
-        entry["status"] = names[variables["option"]] if query == project_sync.SET else None
+        entry["status" if name == "Status" else "horizon"] = names[variables["option"]] if query == project_sync.SET else None
         return {}
 
     def statuses(self) -> dict[str, str | None]:
         return {f"{entry['repo'].split('/')[-1]}#{entry['number']}": entry["status"] for entry in self.items}
 
+    def horizons(self) -> dict[str, str | None]:
+        return {f"{entry['repo'].split('/')[-1]}#{entry['number']}": entry.get("horizon") for entry in self.items}
+
 
 class RunTest(unittest.TestCase):
     ALL = ("Idea", "Later", "Next", "Now", "Done")
+    HORIZONS = ("Sprint", "Next version", "Backlog", "Released")
+    STEP = {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Engine#5": "Done", "Lab#3": "Idea"}
+    PLACED = {"Engine#8": "Backlog", "Engine#2": None, "Engine#7": "Sprint", "Engine#9": "Sprint", "Engine#5": "Released", "Lab#3": "Next version"}
 
     def setUp(self):
         patcher = mock.patch.object(project_sync, "PAUSE_SECONDS", 0)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def board(self, options: tuple[str, ...] = ALL) -> Board:
+    def board(self, options: tuple[str, ...] = ALL, horizon: tuple[str, ...] | None = HORIZONS) -> Board:
         issues = {
             "acme/Engine": [issue(9, "next", milestone="Kinetra-Lab v0.2.0", children=1), issue(8, "later"), issue(7, "now", state="closed", milestone="Kinetra-Lab v0.2.0"),
-                            {**issue(6, "next"), "pull_request": {}}],
-            "acme/Lab": [issue(3, "idea", repo="acme/Lab")],
+                            issue(5, state="closed", milestone="Kinetra-Lab v0.1.0", milestone_state="closed"), {**issue(6, "next"), "pull_request": {}}],
+            "acme/Lab": [issue(3, "idea", repo="acme/Lab", milestone="v0.3.0")],
         }
-        items = [{"id": "i8", "repo": "acme/Engine", "number": 8, "closed": False, "status": "Next" if "Next" in options else None},
-                 {"id": "i2", "repo": "acme/Engine", "number": 2, "closed": True, "status": "Now" if "Now" in options else None}]
-        return Board(options, issues, items)
+        items = [{"id": "i8", "repo": "acme/Engine", "number": 8, "closed": False, "status": "Next" if "Next" in options else None, "horizon": None},
+                 {"id": "i2", "repo": "acme/Engine", "number": 2, "closed": True, "status": "Now" if "Now" in options else None, "horizon": "Sprint" if horizon else None}]
+        return Board(options, issues, items, horizon)
 
     def run_mode(self, board: Board, mode: str, title: str = "roadmap") -> tuple[int, str]:
         output = io.StringIO()
@@ -231,14 +292,16 @@ class RunTest(unittest.TestCase):
         self.assertIn("Board *Roadmap*, number 4, public", text)
         self.assertIn("Linked to: acme/Engine.", text)
         self.assertIn("Schema, field input: fieldId, singleSelectOptions.", text)
-        self.assertIn("4 issues should be on the board; it holds 2 items that are issues.", text)
+        self.assertIn("5 issues should be on the board; it holds 2 items that are issues.", text)
+        self.assertIn("Sprint: v0.2.0. Next version: v0.3.0.", text)
 
     def test_dry_run_says_what_it_would_write_and_writes_nothing(self):
         board = self.board()
         status, text = self.run_mode(board, "dry-run")
         self.assertEqual(status, 0)
         self.assertEqual(board.writes, [])
-        for line in ("- add Engine#7, Done", "- add Engine#9, Next", "- add Lab#3, Idea", "- set Engine#8 to Later", "- set Engine#2 to Done"):
+        for line in ("- add Engine#7, Done", "- add Engine#9, Next", "- add Lab#3, Idea", "- set Engine#8 to Later", "- set Engine#2 to Done",
+                     "- set the horizon of Engine#9 to Sprint", "- set the horizon of Engine#5 to Released", "- clear the horizon of Engine#2"):
             self.assertIn(line, text)
         self.assertNotIn("Engine#6", text)  # a pull request is no item
 
@@ -246,13 +309,27 @@ class RunTest(unittest.TestCase):
         board = self.board()
         status, text = self.run_mode(board, "sync")
         self.assertEqual(status, 0)
-        self.assertEqual(board.statuses(), {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Lab#3": "Idea"})
-        self.assertIn("| Engine#9 | Next | v0.2.0 |  |  |  | A step |", text)
-        self.assertIn("| Engine#8 | Later |  | Engine#9 |  |  | A step |", text)
+        self.assertEqual(board.statuses(), self.STEP)
+        self.assertEqual(board.horizons(), self.PLACED)
+        self.assertIn("| Engine#9 | Next | Sprint | v0.2.0 |  |  |  | A step |", text)
+        self.assertIn("| Engine#8 | Later | Backlog |  | Engine#9 |  |  | A step |", text)
+        self.assertNotIn("| Engine#5 |", text)
+        self.assertIn("And 1 released items, in the view *Release log*.", text)
         self.assertIn("And 1 items of issues that closed outside the open versions.", text)
         board.writes.clear()
         self.assertEqual(self.run_mode(board, "sync")[0], 0)
         self.assertEqual(board.writes, [])
+
+    def test_sync_creates_the_horizon_field_when_the_board_lacks_it(self):
+        board = self.board(horizon=None)
+        status, text = self.run_mode(board, "dry-run")
+        self.assertIn("Would create the field Horizon with the options Sprint, Next version, Backlog, Released.", text)
+        self.assertEqual(board.writes, [])
+        status, text = self.run_mode(board, "sync")
+        self.assertEqual(status, 0)
+        self.assertEqual(board.writes[0][0], project_sync.CREATE_FIELD)
+        self.assertEqual([option["name"] for option in board.writes[0][1]["options"]], list(self.HORIZONS))
+        self.assertEqual(board.horizons(), self.PLACED)
 
     def test_sync_sets_the_options_first_when_one_is_missing(self):
         board = self.board(options=("Todo", "In Progress", "Done"))
@@ -260,11 +337,12 @@ class RunTest(unittest.TestCase):
         status, text = self.run_mode(board, "sync")
         self.assertEqual(status, 0)
         self.assertEqual(board.writes[0][0], project_sync.SET_OPTIONS)
-        self.assertNotIn("i2", [variables.get("item") for _query, variables in board.writes], "an item in a kept option is not written again")
+        self.assertNotIn(("i2", "F1"), [(variables.get("item"), variables.get("field")) for _query, variables in board.writes],
+                         "an item in a kept option is not written again")
         sent = board.writes[0][1]["options"]
         self.assertEqual([option["name"] for option in sent], list(self.ALL))
         self.assertEqual({option["name"]: option.get("id") for option in sent}, {"Idea": None, "Later": None, "Next": None, "Now": None, "Done": "o-Done"})
-        self.assertEqual(board.statuses(), {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Lab#3": "Idea"})
+        self.assertEqual(board.statuses(), self.STEP)
 
     def test_a_board_that_is_not_there_stops_the_run(self):
         board = self.board()

@@ -40,10 +40,10 @@ Decisions are made in a conversation, with the user or in a review, but they are
 | Part | Holds | Written by | How agents reach it | State |
 | --- | --- | --- | --- | --- |
 | Issues | The backlog: labels `idea`, `later`, `next`, `now`, `area:<name>`, `with-kinetra`, `with-lab`; a first line that names the version; the user as assignee when it waits on the user | The user, agents through `roadmap` | REST `repos/<owner>/<repo>/issues` and `search/issues` (the query needs `is:issue` or `is:pull-request`) | In use |
-| Milestones | One per version of Lab, without a date, with the version's issues; its description holds the version's sentence, its tracks and, for the version in the making, the order ([planning](#planning-by-version)) | Agents through `roadmap` | REST `repos/<owner>/<repo>/milestones`, and the `milestone` of an issue | In use |
+| Milestones | The version in the making and the one after it, without a date, with their issues; a description holds the version's sentence, its tracks and, for the version in the making, the order. A closed milestone is a released version ([planning](#planning-by-version)) | Agents through `roadmap` | REST `repos/<owner>/<repo>/milestones`, and the `milestone` of an issue | In use |
 | Sub-issues and dependencies | The bundle of a large item: its issue is the parent of its steps. What waits on what | Agents through `roadmap` | REST `repos/<owner>/<repo>/issues/<n>/sub_issues` and `.../parent`; `.../dependencies/blocked_by` to read | In use: Evo (SMB-M87/Kinetra-Lab#263), the GitHub foundation (SMB-M87/Kinetra#240), Lab on the web (SMB-M87/Kinetra-Lab#483) and Android (SMB-M87/Kinetra-Lab#261) |
 | Discussions | The cycle's place for design and for feedback: a version's announcement and the reactions to it, a design conversation before there is a plan, questions, ideas from others | Everyone; agents through the `discussion` workflow | REST `repos/<owner>/<repo>/discussions` to read, in each repository; to write, a session starts `discussion.yml` ([tool](../tools/README.md#discussionpy)) | On; a discussion per version from Kinetra-Lab's release (SMB-M87/Kinetra-Lab#585) |
-| Projects board | The plan and the overview of both repositories: [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8), with every issue by version, by state and by bundle | The `project-sync` workflow only, from the issues' own fields ([tool](../tools/README.md#project_syncpy)) | Not reachable from agent sessions. Agents change it by changing an issue's label, milestone, parent or assignee, and read it in the last run of [`project-sync`](https://github.com/SMB-M87/Kinetra/actions/workflows/project-sync.yml) ([the board](#the-board)) | In use since 2026-12-06 |
+| Projects board | The plan and the overview of both repositories: [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8), with the sprint, the backlog and the release log, by state and by bundle | The `project-sync` workflow only, from the issues' own fields ([tool](../tools/README.md#project_syncpy)) | Not reachable from agent sessions. Agents change it by changing an issue's label, milestone, parent or assignee, and read it in the last run of [`project-sync`](https://github.com/SMB-M87/Kinetra/actions/workflows/project-sync.yml) ([the board](#the-board)) | In use since 2026-12-06 |
 | Pull requests | The record of a change: plan, verification, review notes, review threads | The author; reviewers | REST `repos/<owner>/<repo>/pulls`; review threads through the routes the agent's tool provides | In use |
 | Actions | CI's gate, the `lab-pointer`, `wiki-history` and `project-sync` workflows, Lab's release; and the way in to what a session cannot reach | Workflows | REST runs, jobs, logs and artifacts; a session can start a workflow that has `workflow_dispatch` | In use |
 | Security and quality | Secret scanning with push protection; code scanning, Dependabot and private reports to come | GitHub and the workflows | REST alerts, where the session's token may read them | Secret scanning in use; CodeQL (SMB-M87/Kinetra#227), clang-tidy (SMB-M87/Kinetra-Lab#528) and Dependabot (SMB-M87/Kinetra#228) planned |
@@ -58,16 +58,26 @@ Decisions are made in a conversation, with the user or in a review, but they are
 
 ## Planning by version
 
-Lab is released in versions, each with a text and a video ([Lab's release guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/release/README.md#versions)). Since 2026-12-06 the backlog of both repositories is planned by those versions.
+Lab is released in versions, each with a text and a video ([Lab's release guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/release/README.md#versions)), about a week apart. Since 2026-12-06 the backlog of both repositories is planned by those versions; since 2026-12-07 only two versions ahead, in three layers (decided with the user on 2026-12-07):
 
-- **The plan** is the board [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8): every issue of both repositories, by version. It is an estimate, firm for the version in the making and rougher after it. The decisions behind its order and what makes a version are in SMB-M87/Kinetra-Lab#573. Until 2026-12-06 the plan was a page of its own, SMB-M87/Kinetra-Lab#505; the user chose the board because a page has to be found first.
-- **A milestone per version**, without a date: `v0.2.0` in Lab, and `Kinetra-Lab v0.2.0` in Kinetra for Kinetra's part of that version. Its description holds the version's sentence and its tracks, and for the version in the making the order of its issues.
-- **What has no version yet** has the milestone `after v0.11.0` (`Kinetra-Lab after v0.11.0` in Kinetra), named after the last planned version, with the conditions between its tracks in its description. An issue without a milestone has no version planned and says why on its own page; the parent of a bundle that spans versions has none either.
-- **An issue's first line** repeats its version, with what the version's video would show of the issue: `**Release estimate (<date>):** …`. Work with nothing to show rides along with a version and says so.
+| Layer | Holds | Milestone | On the board |
+| --- | --- | --- | --- |
+| **Sprint** | The version in the making: shaped work only (`next`, `now`) and what it already delivered | The lowest open version, such as `v0.3.0` | *Horizon* Sprint |
+| **Next version** | What the version after it is meant to hold: a look ahead, not yet firm | The version after it | *Horizon* Next version |
+| **Backlog** | Every other open issue: ideas, wishes, work for later | None | *Horizon* Backlog |
+| **Released** | What the released versions delivered | A closed milestone | *Horizon* Released |
+
+*Takeaway:* a version further ahead than the next one is not planned. With a version a week, a plan of ten versions only looked firm; the backlog keeps that work without a promise of when.
+
+- **The plan** is the board [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8). The decisions behind what makes a version are in SMB-M87/Kinetra-Lab#573. Until 2026-12-06 the plan was a page of its own, SMB-M87/Kinetra-Lab#505; the user chose the board because a page has to be found first. Until 2026-12-07 every issue had a version up to `v0.11.0` and *after v0.11.0*.
+- **Two milestones per repository at most**, without a date: `v0.3.0` in Lab, and `Kinetra-Lab v0.3.0` in Kinetra for Kinetra's part of that version. A description holds the version's sentence and its tracks, and for the version in the making the order of its issues.
+- **The sprint holds shaped work.** An issue gets the sprint's milestone when it is `next` or `now`: its goal and first step are clear and nothing blocks it. An `idea` never has a milestone; a `later` issue is shaped first.
+- **When a version is released**, its milestone closes, in both repositories, and the next version becomes the sprint by itself. Its version issue's last step opens the milestone after it, with the issues the user picks from the backlog with the agent (`roadmap` skill), and the order of the new sprint.
+- **An issue's first line** says where it stands: `**Release estimate (<date>):** [v0.3.0](<milestone>), *<sentence>*. In its video: …` for a version, or `**Backlog (<date>):** no version yet. In a video: …` for the backlog. Work with nothing to show rides along with a version and says so.
 - **An issue per version** holds the steps of making it: its text, its video, its tag and its discussion (SMB-M87/Kinetra-Lab#578 is the first). It is the last issue of its milestone.
-- **A large item is a bundle**: its issue is the parent, and its steps are sub-issues, also across the two repositories. A track gets a parent when one issue is its goal or when its order needs a home; the other tracks are found by their `area:` label and their version.
+- **A large item is a bundle**: its issue is the parent, and its steps are sub-issues, also across the two repositories. The parent has no milestone and no state label: its steps carry both, and *Sub-issues progress* shows how far it is. A track gets a parent when one issue is its goal or when its order needs a home; the other tracks are found by their `area:` label.
 - **An issue that waits on the user has the user as its assignee**, and says in its text what it waits for. GitHub lists it for the user under *Assigned to you*. The agent takes the assignee off once the user has answered. An agent's own work has no assignee: its state is the label.
-- **Change them together.** Whoever moves an issue to another version changes its milestone and its first line in one go, and the order in the milestone's description when the version is in the making (`roadmap` skill).
+- **Change them together.** Whoever moves an issue to another version or to the backlog changes its milestone and its first line in one go, and the order in the milestone's description when the version is in the making (`roadmap` skill).
 
 ### The board
 
@@ -75,14 +85,22 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
 
 | On the board | Comes from | An agent changes it by |
 | --- | --- | --- |
-| An item | Every open issue, and every closed one in a version that is still open; pull requests get none | Opening an issue |
+| An item | Every open issue, and every closed one with a milestone; pull requests get none | Opening an issue |
 | *Status*: Idea, Later, Next, Now, Done | The label; a closed issue is Done. The workflow writes it, and the board's own rule for a closed item sets Done at once | Changing the label, or closing the issue |
+| *Horizon*: Sprint, Next version, Backlog, Released | The milestone ([the layers](#planning-by-version)): the lowest unreleased version is the Sprint, the one after it the Next version, any other open issue Backlog, and an issue completed in a version with a closed milestone Released. The workflow writes it and makes the field when the board lacks it | Changing the milestone, or closing it |
 | *Milestone*, *Labels*, *Parent issue*, *Sub-issues progress*, *Assignees* | The issue itself: the board shows these fields without help | Changing the issue |
 
-- **Reading it.** Every run of the workflow ends with the board as tables in its log and on its summary page: the count per version and state, who is waited on, and a row per item with status, version, bundle and area. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then the log of its job (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue or one version, the REST API of the issues is shorter.
+- **Reading it.** Every run of the workflow ends with the board as tables in its log and on its summary page: which versions are the sprint and the next, the count per version and state, who is waited on, and a row per item that is not yet released, with status, horizon, version, bundle and area. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then the log of its job (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue or one version, the REST API of the issues is shorter.
 - **Bringing it in step now.** After changing issues of Lab, or to see the result at once, start the workflow: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`. The modes `dry-run` and `check` write nothing.
-- **Nobody sets a status on the board by hand**: the next run puts it back to what the label says. A milestone, a label, a parent or an assignee that the user changes on the board changes the issue itself, and that counts.
-- **Its views** are made by hand on the board, since no API makes them: the plan by version, the kanban by status, the bundles by parent issue, and what waits on the user. They hold no facts of their own.
+- **Nobody sets a status or a horizon on the board by hand**: the next run puts them back to what the label and the milestone say. A milestone, a label, a parent or an assignee that the user changes on the board changes the issue itself, and that counts.
+- **Its views** are made by hand on the board, since no API makes them. They hold no facts of their own, and because they filter on *Horizon*, none changes when a version is released:
+
+  | View | Layout | Filter | Shows |
+  | --- | --- | --- | --- |
+  | *Sprint* | Board, columns by *Status* | `horizon:Sprint` | The version in the making: what is next, now and done |
+  | *Backlog* | Table, grouped by *Horizon*, sorted by *Status* | `horizon:"Next version",Backlog` | Everything after the sprint: the next version's issues first, then the backlog |
+  | *Release log* | Table, grouped by *Milestone*, newest first | `horizon:Released` | What each released version delivered |
+  | *Waits on the user* | Table | `is:open assignee:SMB-M87` | What waits on the user's answer |
 - **It needs** the repository secret `PROJECT_TOKEN`, a token of the user that expires. A run that fails for it shows red in Actions; the board then stands still, and the issues stay right.
 
 ## What a cloud session reaches
