@@ -113,7 +113,7 @@ def state_of(issue: dict) -> str | None:
 
 
 def version_of(issue: dict) -> str:
-    """The version an issue is planned for: its milestone without Kinetra's prefix, or ""."""
+    """The version an issue is planned for: its milestone, without the prefix *Kinetra-Lab* that Kinetra's milestones had until 2026-12-07, or ""."""
     title = (issue.get("milestone") or {}).get("title", "")
     return title.removeprefix("Kinetra-Lab ").strip()
 
