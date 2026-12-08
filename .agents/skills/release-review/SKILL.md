@@ -10,7 +10,7 @@ A version is reviewed once, by a session that did not build it: it has the relea
 
 ## 1. Know what was released
 
-- `preview` reviews the pre-release `tour-preview`, before the user sets the tag. The review then goes to the user in the chat and is not posted; the review of the version itself follows its release.
+- `preview` reviews the version's draft release *Video vX.Y.Z* (its tour and shorts, seen only by people with push access) and the text on `main`, before the user sets the tag. The review then goes to the user in the chat and is not posted; the review of the version itself follows its release.
 - For a tag: `gh api repos/SMB-M87/Kinetra-Lab/releases/tags/<tag>` gives the text, the files and `discussion_url`. Read the text whole: it is what the release promises. Note the tagged commit (`gh api repos/SMB-M87/Kinetra-Lab/commits/<tag> --jq .sha`) and the Kinetra commit it records (`git ls-tree <tag> external/Kinetra`).
 - Do not read the pull requests or the sessions behind the version before step 4. The review is of what a newcomer gets.
 
@@ -21,7 +21,7 @@ A cloud session runs Linux without a screen; the release's download is a Windows
 1. Check out the tag with its submodule and build it on Linux: `cmake --preset graphics` and `cmake --build --preset graphics --target kinetra kinetra_capture` (the applications the text names too, such as `kinetra_evo`).
 2. Start each thing in the order the text names it, from the launcher on, with SDL's offscreen driver and software OpenGL (`SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1`). Look at it through screenshots and short clips of `kinetra_capture` (Lab's `tools/capture/README.md`), and run what the text says to run without a window, such as a census.
 3. For each promise of the text: is it there within a minute of starting, which is the measure of a version (SMB-M87/Kinetra-Lab#573)? Does it look and behave as the text says?
-4. Download the video (`kinetra-lab-tour.mp4`) and look at frames of it (`ffmpeg -i kinetra-lab-tour.mp4 -vf fps=1/10 frame-%03d.png`), at least one per chapter of the transcript (`kinetra-lab-tour-transcript.json`). Check that what the voice says matches the picture and the text.
+4. Download the video (`kinetra-lab-tour.mp4`) from the version's draft release *Video vX.Y.Z*, not from the public release, which holds only the zip and the text from v0.3.0 on, and look at frames of it (`ffmpeg -i kinetra-lab-tour.mp4 -vf fps=1/10 frame-%03d.png`), at least one per chapter of the transcript (`kinetra-lab-tour-transcript.json`). Check that what the voice says matches the picture and the text.
 5. Write down what you did as you go: the review's *What I tried* is that list.
 
 Measure nothing the text does not claim; a review is not a benchmark.
