@@ -12,14 +12,14 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 
 1. Determine the repositories involved: Kinetra, Lab or both.
 2. In each: `git status --short` and `git branch --show-current`. Leave unrelated changes alone; ask before continuing on a branch that is not `main` and not obviously this topic's.
-3. Read the issue, if there is one, and search the issues of both repositories for the topic (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <key words>'`). Read the agent guide's routing table rows this task needs, the module README, the code and tests involved, and the [review checklist](../pr-review/checklist.md).
+3. **Claim the issue before anything else** ([claiming an issue](../../../docs/github.md#claiming-an-issue)). If it is labeled `now`, another session has it: take the next one, or ask the user. Otherwise label it `now` and take `next` or `later` off (`gh api -X POST repos/<owner>/<repo>/issues/<n>/labels -f 'labels[]=now'`, `gh api -X DELETE repos/<owner>/<repo>/issues/<n>/labels/next`), then start the board's sync so it shows in *Now* at once: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`.
+4. Read the issue, if there is one, and search the issues of both repositories for the topic (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <key words>'`). Read the agent guide's routing table rows this task needs, the module README, the code and tests involved, and the [review checklist](../pr-review/checklist.md).
 
 ## 2. Branch, plan and decisions
 
 1. Branch from up-to-date `main` (`git switch -c <type>/<topic>`), or from the branch below in a [stack](../../../docs/workflow.md#stacked-pull-requests) when the goal splits into steps that can each be reviewed.
 2. **Design choice?** A new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Then write *Problem*, *Decisions* and *Test plan* ([template](../../../docs/workflow.md#the-pull-request-description)) in the session scratchpad, push the branch with its first commit and open a **draft** pull request with that plan, so it can be read before the code. Otherwise keep a short test plan in the scratchpad.
 3. List the open decisions. One load-bearing decision: ask it in a form; several: the `grilling` skill. Record the outcomes in the plan's *Decisions*. A decision that sets a rule for later changes also goes into the architecture, the conventions or a contract page.
-4. Label the issue `now` (`gh api -X POST repos/<owner>/<repo>/issues/<n>/labels -f 'labels[]=now'`, and remove `next` or `later`).
 
 ## 3. Implement and verify
 
