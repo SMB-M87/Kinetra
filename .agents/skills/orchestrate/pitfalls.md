@@ -31,6 +31,7 @@ sequenceDiagram
 - After "plan ready", end your turn and wait for "go".
 - Keep turns short around a pull request, and read your messages before pushing.
 - The session's stop hook wants work committed and pushed at the end of a turn. Plan turn ends so that a push is wanted then, or keep unfinished experiments outside the repository (in the scratchpad); otherwise it costs an unplanned CI run.
+- A worker creates no scheduled reminders (`send_later`, `create_trigger`): they outlive its archive and fire into a dead session, and CI events already wake it. When the orchestrator archives a worker, it lists the triggers and deletes those bound to that session.
 
 ## Git and GitHub
 
@@ -40,9 +41,11 @@ sequenceDiagram
 - A merge by PUT is usually refused by a worker's permission check: report `CI green on <sha>, please merge` instead of retrying.
 - Branches auto-delete on merge; a worker cannot delete branches, so do not try.
 - Commit trailers keep what the tool adds; do not rewrite history to change them.
+- A pull request that changes a workflow with a dry run (such as `usage.yml`) spends that workflow's API budget on every push: see the API budget in `docs/github.md` once SMB-M87/Kinetra#273 lands, and do not dispatch a full run of it in the same hour.
 
 ## CI and compilers
 
+- Kinetra's Python tests leave `__pycache__` in `tools/` (and in `external/Kinetra/tools` when run from Lab), which trips the stop hook and shows the submodule as modified: run them with `python3 -B`, or delete the folders before a turn ends.
 - A conflicted pull request runs no CI at all. After a merge on `main`, check open pull requests for `dirty` and merge `origin/main` in.
 - Compile new code with Clang too: `clang++ -std=c++20 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -fsyntax-only` on the file, with its command from `build-dev/compile_commands.json`.
 - Clang reads `CHECK_THROWS_AS(Type(arg), ...)` as a declaration (most vexing parse): use braces, `Type{arg}`.
