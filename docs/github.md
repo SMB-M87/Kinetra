@@ -175,6 +175,7 @@ flowchart LR
     R --> L
     D --> L
     P["The session's previous post"] -->|difference| L
+    G -->|"no usage in the<br/>session's own output"| F["Effort: counted by<br/>the orchestrator at the merge"]
 ```
 
 *Takeaway:* every number is copied from one tool call made just before the post; "this post" is the difference from the session's previous post.
@@ -183,6 +184,7 @@ flowchart LR
 - **"this post"** is the difference from the session's previous post; leave it out when there was none.
 - **Tokens written** is the measure that lasts. **Read** includes the context that is read again on every turn, so it is much larger.
 - **Whose session:** a worker's posts show its own session, the orchestrator's posts the orchestrator session.
+- **When the session's own `get_session` shows no usage**, as in a worker session, the post says `_Effort: counted by the orchestrator at the merge_`. The orchestrator's `get_session` with the worker's id does show it: when it closes the worker, it posts one comment on the pull request with the worker's effort line, labelled "the worker session", and the sprint log adds those numbers up.
 
 ## Templates and community files
 

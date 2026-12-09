@@ -110,7 +110,7 @@ flowchart LR
 ## 6. Close a worker
 
 1. Archive the worker session once its pull request has merged.
-2. Record in the sprint log: cost in dollars, duration, CI rounds, rework after review.
+2. Record in the sprint log: cost in dollars, duration, CI rounds, rework after review. A worker's own `get_session` shows no usage, so read it with `get_session` and the worker's id, post one comment on its pull request with its [effort line](../../../docs/github.md#the-effort-line), labelled "the worker session", and add the numbers up in the sprint log.
 3. Copy its pull request's *Release video* (what to film, with which seed, and why it explains something) into the **shot list** in the release issue, under its lab and with a priority (step 8).
 4. Copy its "For the next worker" notes into [pitfalls.md](pitfalls.md) when they hold a general lesson (step 10).
 5. Tell the user in 2–3 lines what to try now.
