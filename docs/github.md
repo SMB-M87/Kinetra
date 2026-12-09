@@ -245,11 +245,11 @@ The workflow pushes the wiki with its own token, as wiki-history does, so storin
 
 ### API budget
 
-GitHub allows each token a number of API calls per hour, and counts REST and GraphQL apart. The workflow token `GITHUB_TOKEN` has 1000 REST calls per hour **per repository**, shared by every workflow of that repository. So one greedy workflow can make the others fail. The user's rule of 2026-12-09 (SMB-M87/Kinetra#273): the hourly limit must never become a bottleneck.
+GitHub allows each token a number of API calls per hour, and counts REST and GraphQL apart. The workflow token `GITHUB_TOKEN` has one budget **per repository**, shared by every workflow of that repository: GitHub documents 1000 REST calls per hour, and the usage dry run of 2026-12-09 saw `5000` in the headers. So one greedy workflow can make the others fail. The user's rule of 2026-12-09 (SMB-M87/Kinetra#273): the hourly limit must never become a bottleneck.
 
 ```mermaid
 flowchart LR
-    T["GITHUB_TOKEN of Kinetra:<br/>1000 REST / hour"] --- U["usage"]
+    T["GITHUB_TOKEN of Kinetra:<br/>one REST budget / hour"] --- U["usage"]
     T --- S["project-sync (reads)"]
     T --- H["wiki-history"]
     T --- L["lab-pointer (Kinetra side)"]
@@ -262,7 +262,7 @@ flowchart LR
 
 | Workflow | Token and budget | Cost per run | Runs |
 |---|---|---|---|
-| `usage` | `GITHUB_TOKEN`: REST and GraphQL | a full rebuild about 25 REST and 35 GraphQL calls (estimate; it was 814 REST); every 6 hours only the new posts, a few calls; the pull request dry run reads 7 days | every 6 hours, by hand, on a pull request that changes it |
+| `usage` | `GITHUB_TOKEN`: REST and GraphQL | a full rebuild about 25 REST and 35 GraphQL calls (estimate; it was 814 REST); every 6 hours only the new posts, a few calls; the pull request dry run reads 7 days: 11 REST and 10 GraphQL calls (measured) | every 6 hours, by hand, on a pull request that changes it |
 | `project-sync` | REST on `GITHUB_TOKEN`; GraphQL on `PROJECT_TOKEN`, the user's own | about 15 REST (issue lists per milestone, plus one per issue with sub-issues) and 15 GraphQL, plus one per board field it changes (estimate) | every issue or milestone event, and hourly |
 | `wiki-history` | `GITHUB_TOKEN`: REST | 2 to 4 calls (estimate) | every push to `main`, and hourly |
 | `lab-pointer` | `GITHUB_TOKEN` for Kinetra, `LAB_POINTER_TOKEN` for Lab | 2 calls on Kinetra, about 10 on Lab (estimate) | every push to `main`, and hourly |
