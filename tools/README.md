@@ -1,6 +1,6 @@
 # Tools
 
-Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh` and `wiki_history.sh` run in CI and talk to GitHub; `cloud_setup.sh` prepares a cloud agent session. Each script's docstring or header comment holds its full usage and exit statuses; this page says what each is for and what to watch. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs.
+Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh`, `wiki_history.sh` and `usage_ledger.py` run in CI and talk to GitHub; `cloud_setup.sh` prepares a cloud agent session. Each script's docstring or header comment holds its full usage and exit statuses; this page says what each is for and what to watch. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs.
 
 ## Table of contents
 
@@ -11,6 +11,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [lab_pointer.sh](#lab_pointersh)
 - [project_sync.py](#project_syncpy)
 - [discussion.py](#discussionpy)
+- [usage_ledger.py](#usage_ledgerpy)
 - [wiki_history.py](#wiki_historypy)
 - [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
@@ -110,6 +111,25 @@ gh api -X POST repos/SMB-M87/Kinetra-Lab/actions/workflows/discussion.yml/dispat
   -f ref=main -f 'inputs[action]=comment' -f 'inputs[target]=v0.2.0' -F 'inputs[text]=@review.md'
 gh api 'repos/SMB-M87/Kinetra-Lab/actions/workflows/discussion.yml/runs?per_page=1' --jq '.workflow_runs[0].html_url'
 python3 -B -m unittest discover -s tools/tests -p test_discussion.py
+```
+
+## usage_ledger.py
+
+Keeps the [usage ledger](../docs/github.md#the-usage-ledger). [usage.yml](../.github/workflows/usage.yml) runs it every 6 hours and by hand. On a pull request that changes it, the workflow does a dry run: a full read whose page lands in the run's summary, with no push.
+
+- `collect` reads the hidden `kinetra-usage` blocks in Kinetra and Kinetra-Lab into `usage/ledger.jsonl`. It reads only what changed since the ledger's last run, or everything with `--rebuild`.
+  - REST gives issue and pull request texts, comments, review comments and reviews.
+  - GraphQL gives discussions with their comments and replies. A refused GraphQL call is only a warning, because a cloud session cannot reach GraphQL while the workflow can.
+  - Only blocks outside code count, and only from the owner, a member, a collaborator or `github-actions[bot]`.
+- `render` writes the wiki page `Usage` from the ledger: the limit points as an `xychart-beta`, the ratio once 5 points exist, and spend per sprint, per worker and per pull request or issue.
+- **How costs are derived:** a session's totals only grow, so a post's own cost is the difference from that session's block with the next lower totals. A worker's block quoted twice costs nothing the second time.
+- **Limit windows:** a window whose week % fell is a weekly reset and does not count.
+
+```sh
+git clone -q https://github.com/SMB-M87/Kinetra.wiki.git ../Kinetra.wiki
+GH_TOKEN=$(gh auth token) python3 tools/usage_ledger.py collect --repo SMB-M87/Kinetra --ledger ../Kinetra.wiki/usage/ledger.jsonl
+python3 tools/usage_ledger.py render --ledger ../Kinetra.wiki/usage/ledger.jsonl --page ../Kinetra.wiki/Usage.md
+python3 -B -m unittest discover -s tools/tests -p test_usage_ledger.py
 ```
 
 ## wiki_history.py
