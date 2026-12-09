@@ -3,7 +3,7 @@
 limit percentages (SMB-M87/Kinetra#262).
 
 Usage:
-  usage_ledger.py collect --repo OWNER/NAME [--repo OWNER/NAME ...] --ledger FILE [--rebuild]
+  usage_ledger.py collect --repo OWNER/NAME [--repo OWNER/NAME ...] --ledger FILE [--rebuild | --since TIME]
   usage_ledger.py render  --ledger FILE --page FILE
 
 Every agent post on GitHub ends with an effort line and, under it, a hidden block
@@ -12,13 +12,21 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
   <!-- kinetra-usage {"kind":"post","session":"session_…","role":"worker","written":1,"read":2,"usd":0.5,"at":"…"} -->
   <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->
 
-``collect`` reads issue and pull request bodies, comments, review comments and reviews
-through REST, and discussions with their comments and replies through GraphQL, in each
-``--repo``, since the ledger's last run (everything with ``--rebuild``). It keeps a block only
+``collect`` reads issue and pull request bodies, comments and review comments through REST, and
+reviews and discussions with their comments and replies through GraphQL, 50 pull requests or 25
+discussions per query, in each ``--repo``, since the ledger's last run (everything with
+``--rebuild``, or since an ISO time with ``--since``). It keeps a block only
 from the repository's owner, a member or a collaborator, or from github-actions[bot], so a
 stranger's comment cannot plant numbers. Each block becomes one row, keyed by its post's URL
 and its place in the post; a post read again replaces its rows. The first line of the ledger
 holds the run's time and each issue's milestone (the sprint).
+
+The budget guard: GitHub allows a token so many calls per hour, REST and GraphQL counted apart.
+Before each call ``GitHub`` checks what the last answer said remains; at RESERVE or below it stops
+reading without failing. The rows read are saved, but ``collected_at`` stays where it was: the
+newest-first lists leave their unread part in the middle of the window, so only a complete run
+moves the mark. A refused GraphQL query keeps the mark too, and so does a run with ``--since``. The next run reads the same window again. Every run prints its calls and the
+remaining budgets.
 
 ``render`` writes the report page from the ledger: spend per sprint, per worker and per pull
 request, the limit points as a chart, and the fitted ratio "% of the week per $" once at least
@@ -28,7 +36,8 @@ those differences between two limit points.
 
 Needs Python 3 and, for ``collect``, GH_TOKEN with read access (the workflow's own token reads
 both public repositories). Exit status: 0, 1 when GitHub refuses a REST call, 2 for invalid
-arguments. A refused GraphQL call (discussions) is a warning: the rest is still collected.
+arguments. A refused GraphQL query (reviews, discussions) is a warning: the rest is still collected. Running low on
+the hourly budget is a notice, never a failure.
 """
 
 from __future__ import annotations
@@ -54,10 +63,16 @@ TOKENS_PER_PAGE = 650
 # Below this many limit points the page gives no ratio: two points fit any line.
 MIN_POINTS = 5
 NO_SPRINT = "no milestone"
+# Calls left in the hour below which collecting stops, so other workflows on the same token keep room.
+RESERVE = 150
 
 
 class Refused(Exception):
     """GitHub refused a call."""
+
+
+class Exhausted(Exception):
+    """The hourly budget of a call's kind is down to the reserve."""
 
 
 # --- Parsing -----------------------------------------------------------------------------
@@ -168,24 +183,49 @@ class Ledger:
 
 
 class GitHub:
-    def __init__(self, token: str) -> None:
+    def __init__(self, token: str, reserve: int = RESERVE) -> None:
         self.token = token
-        self.calls = 0
+        self.reserve = reserve
+        self.calls = {"core": 0, "graphql": 0}
+        # Per kind ("core" for REST, "graphql"), what the last answer's headers said.
+        self.budget: dict[str, dict] = {}
+
+    def _note(self, kind: str, headers) -> None:
+        if headers is None or headers.get("X-RateLimit-Remaining") is None:
+            return
+        kind = headers.get("X-RateLimit-Resource") or kind
+        reset = int(headers.get("X-RateLimit-Reset") or 0)
+        self.budget[kind] = {"remaining": int(headers["X-RateLimit-Remaining"]), "limit": int(headers.get("X-RateLimit-Limit") or 0),
+                             "reset": dt.datetime.fromtimestamp(reset, dt.timezone.utc).strftime("%H:%M UTC")}
 
     def _open(self, url: str, payload: dict | None = None):
+        kind = "graphql" if payload is not None else "core"
+        left = self.budget.get(kind, {}).get("remaining")
+        if left is not None and left <= self.reserve:
+            raise Exhausted(f"{left} {kind} calls left, the reserve is {self.reserve}; resets at {self.budget[kind]['reset']}")
         headers = {"Accept": "application/vnd.github+json", "User-Agent": "kinetra-usage-ledger", "X-GitHub-Api-Version": "2022-11-28"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         data = json.dumps(payload).encode() if payload is not None else None
         request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
-        self.calls += 1
+        self.calls[kind] += 1
         try:
-            return urllib.request.urlopen(request, timeout=60)
+            response = urllib.request.urlopen(request, timeout=60)
         except urllib.error.HTTPError as error:
+            self._note(kind, error.headers)
+            if error.code in (403, 429) and self.budget.get(kind, {}).get("remaining") == 0:
+                raise Exhausted(f"no {kind} calls left; resets at {self.budget[kind]['reset']}") from error
             detail = error.read().decode(errors="replace")[:300]
             raise Refused(f"{url.removeprefix(API)} answered {error.code}: {detail}") from error
         except urllib.error.URLError as error:
             raise Refused(f"{url.removeprefix(API)} could not be reached: {error.reason}") from error
+        self._note(kind, response.headers)
+        return response
+
+    def report(self) -> str:
+        """The calls this run made and what remains of each budget."""
+        left = "; ".join(f"{k} {b['remaining']}/{b['limit']} left until {b['reset']}" for k, b in sorted(self.budget.items()))
+        return f"{self.calls['core']} REST and {self.calls['graphql']} GraphQL calls ({left or 'no budget seen'})"
 
     def pages(self, path: str):
         """Every item of a paginated REST list, following the Link header."""
@@ -215,25 +255,18 @@ def number_from(url: str) -> int:
 
 
 def rest_posts(github: GitHub, repo: str, since: str | None, ledger: Ledger):
-    """Issue and pull request bodies, comments, review comments and reviews."""
+    """Issue and pull request bodies, comments and review comments."""
     query = "&since=" + since if since else ""
-    pulls = []
     for issue in github.pages(f"repos/{repo}/issues?state=all&per_page=100{query}"):
         ref = f"{repo}#{issue['number']}"
         ledger.meta["milestones"][ref] = (issue.get("milestone") or {}).get("title")
         if "pull_request" in issue:
-            pulls.append(issue["number"])
             ledger.meta["closes"][ref] = closes_of(repo, issue.get("body"))
         yield rest_post(repo, issue["number"], issue)
     for comment in github.pages(f"repos/{repo}/issues/comments?per_page=100{query}"):
         yield rest_post(repo, number_from(comment["issue_url"]), comment)
     for comment in github.pages(f"repos/{repo}/pulls/comments?per_page=100{query}"):
         yield rest_post(repo, number_from(comment["pull_request_url"]), comment)
-    # A review has no `since` filter; its pull request's update time covers it.
-    for num in pulls:
-        for review in github.pages(f"repos/{repo}/pulls/{num}/reviews?per_page=100"):
-            if review.get("body"):
-                yield rest_post(repo, num, review)
 
 
 DISCUSSIONS = """
@@ -260,6 +293,55 @@ def graph_post(repo: str, num: int, node: dict) -> dict:
             "association": node.get("authorAssociation"), "login": (node.get("author") or {}).get("login")}
 
 
+REVIEWS = """
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 50, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number updatedAt
+        reviews(first: 50) { pageInfo { hasNextPage endCursor } nodes { url body authorAssociation author { login } } }
+      }
+    }
+  }
+}"""
+
+MORE_REVIEWS = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviews(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { url body authorAssociation author { login } } }
+    }
+  }
+}"""
+
+
+def review_posts(github: GitHub, repo: str, since: str | None):
+    """Pull request reviews, newest pull request update first, down to `since`.
+
+    A review has no time filter of its own; its pull request's update time covers it.
+    """
+    owner, name = repo.split("/", 1)
+    after = None
+    while True:
+        found = github.graphql(REVIEWS, owner=owner, name=name, after=after)["repository"]["pullRequests"]
+        for node in found["nodes"]:
+            if since and node["updatedAt"] < since:
+                return
+            reviews = node["reviews"]
+            while True:
+                for review in reviews["nodes"]:
+                    if review.get("body"):
+                        yield graph_post(repo, node["number"], review)
+                if not reviews["pageInfo"]["hasNextPage"]:
+                    break
+                reviews = github.graphql(MORE_REVIEWS, owner=owner, name=name, number=node["number"],
+                                         after=reviews["pageInfo"]["endCursor"])["repository"]["pullRequest"]["reviews"]
+        if not found["pageInfo"]["hasNextPage"]:
+            return
+        after = found["pageInfo"]["endCursor"]
+
+
 def discussion_posts(github: GitHub, repo: str, since: str | None):
     """Discussions with their comments and replies, newest update first, down to `since`."""
     owner, name = repo.split("/", 1)
@@ -284,24 +366,42 @@ def now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool) -> int:
+def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool, since: str | None = None) -> int:
+    """Reads the posts since `since` (default: the ledger's last run) into the ledger.
+
+    Only a complete run from the ledger's own mark moves `collected_at`. A stop at the budget's
+    reserve or a refused query keeps what was read but not the new time (see the module doc), and
+    a run with `since` leaves the mark alone, so it never skips the gap before `since`.
+    """
     ledger = Ledger() if rebuild else Ledger.load(ledger_path)
-    started, since = now(), None if rebuild else ledger.meta.get("collected_at")
+    started, mark = now(), None if rebuild else ledger.meta.get("collected_at")
+    since = None if rebuild else since or mark
     posts = blocks = 0
-    for repo in repos:
-        for post in rest_posts(github, repo, since, ledger):
-            posts += 1
-            blocks += ledger.replace(post)
-        try:
-            for post in discussion_posts(github, repo, since):
+    stopped, refused = None, False
+    try:
+        for repo in repos:
+            for post in rest_posts(github, repo, since, ledger):
                 posts += 1
                 blocks += ledger.replace(post)
-        except Refused as error:
-            print(f"::warning title=Discussions not read::{repo}: {error}")
-    ledger.meta["collected_at"] = started
+            for what, read in (("Reviews", review_posts), ("Discussions", discussion_posts)):
+                try:
+                    for post in read(github, repo, since):
+                        posts += 1
+                        blocks += ledger.replace(post)
+                except Refused as error:
+                    refused = True
+                    print(f"::warning title={what} not read::{repo}: {error}")
+    except Exhausted as error:
+        stopped = error
+    # The newest-first lists leave an unread gap inside the window on a stop: keep the old mark.
+    ledger.meta["collected_at"] = started if since == mark and not stopped and not refused else mark
+    if stopped:
+        print(f"::notice title=Stopped at the API reserve::{stopped}. The posts read are kept; "
+              f"the next run reads again since {mark or 'the start'}.")
     ledger.save(ledger_path)
-    print(f"Read {posts} posts in {', '.join(repos)} since {since or 'the start'} ({github.calls} calls): "
+    print(f"Read {posts} posts in {', '.join(repos)} since {since or 'the start'}: "
           f"{blocks} usage blocks; the ledger holds {len(ledger.rows)}.")
+    print(f"API budget: {github.report()}.")
     return 0
 
 
@@ -481,7 +581,9 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("collect")
     c.add_argument("--repo", action="append", required=True)
     c.add_argument("--ledger", type=Path, required=True)
-    c.add_argument("--rebuild", action="store_true")
+    when = c.add_mutually_exclusive_group()
+    when.add_argument("--rebuild", action="store_true")
+    when.add_argument("--since", help="read since this ISO time (UTC) instead of the ledger's last run")
     r = sub.add_parser("render")
     r.add_argument("--ledger", type=Path, required=True)
     r.add_argument("--page", type=Path, required=True)
@@ -489,8 +591,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "collect":
         if any(repo.count("/") != 1 for repo in args.repo):
             parser.error("--repo must be OWNER/NAME")
+        if args.since and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args.since):
+            parser.error("--since must be a UTC time like 2026-12-09T00:00:00Z")
         try:
-            return collect(GitHub(os.environ.get("GH_TOKEN", "")), args.repo, args.ledger, args.rebuild)
+            return collect(GitHub(os.environ.get("GH_TOKEN", "")), args.repo, args.ledger, args.rebuild, args.since)
         except Refused as error:
             print(f"::error title=GitHub refused::{error}")
             return 1

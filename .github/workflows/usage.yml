@@ -20,8 +20,9 @@ on:
         description: "Read every post again instead of only those since the last run"
         type: boolean
         default: false
-  # A pull request that changes this workflow or its script runs it as a dry run: it reads,
-  # writes the page into the run's summary, and pushes nothing.
+  # A pull request that changes this workflow or its script runs it as a dry run: it reads the
+  # last 7 days on top of the published ledger, writes the page into the run's summary, and
+  # pushes nothing. A full read stays a manual run with "rebuild", so a dry run costs a few calls.
   pull_request:
     paths:
       - .github/workflows/usage.yml
@@ -64,8 +65,11 @@ jobs:
           # In the clone's config, so the commit and the rebase of a retry both have an identity.
           git -C "$wiki" config user.name 'github-actions[bot]'
           git -C "$wiki" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # The script prints its calls and the remaining hourly budgets, and stops without failing
+          # at its reserve (docs/github.md#api-budget).
           flags=()
-          if [ "$REBUILD" = true ] || [ "$DRY_RUN" = true ]; then flags=(--rebuild); fi
+          if [ "$REBUILD" = true ]; then flags=(--rebuild); fi
+          if [ "$DRY_RUN" = true ]; then flags=(--since "$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"); fi
           python3 -B tools/usage_ledger.py collect --repo "$REPO" --repo "$OTHER_REPO" \
             --ledger "$wiki/usage/ledger.jsonl" "${flags[@]}"
           python3 -B tools/usage_ledger.py render --ledger "$wiki/usage/ledger.jsonl" --page "$wiki/Usage.md"

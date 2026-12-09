@@ -1,5 +1,6 @@
 """Tests for tools/usage_ledger.py: parsing, the author filter, the ledger, the differences, the
-totals, the limit windows, the ratio and the page; no network.
+totals, the limit windows, the ratio, the page, and collecting against a fake GitHub (the review
+batches and the budget guard); no network.
 
 Run: python3 -B -m unittest discover -s tools/tests -p test_usage_ledger.py
 """
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -180,6 +182,152 @@ class Page(unittest.TestCase):
         page = ul.render(ul.Ledger())
         self.assertIn("None yet", page)
         self.assertTrue(page.startswith("# Usage\n"))
+
+
+# --- Collecting against a fake GitHub ------------------------------------------------------
+
+
+class Answer:
+    """A fake HTTP answer: a JSON body and rate limit headers."""
+
+    def __init__(self, body: object, remaining: int, resource: str, link: str = "") -> None:
+        self.body = json.dumps(body).encode()
+        self.headers = {"X-RateLimit-Remaining": str(remaining), "X-RateLimit-Limit": "1000",
+                        "X-RateLimit-Reset": "1765324800", "X-RateLimit-Resource": resource, "Link": link}
+
+    def read(self, *_):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def review(url: str, body: str) -> dict:
+    return {"url": url, "body": body, "authorAssociation": "OWNER", "author": {"login": "someone"}}
+
+
+def pull(number: int, updated: str, reviews: list[dict], more: bool = False) -> dict:
+    return {"number": number, "updatedAt": updated,
+            "reviews": {"pageInfo": {"hasNextPage": more, "endCursor": "r1"}, "nodes": reviews}}
+
+
+class FakeGitHub:
+    """Answers the REST lists empty and the GraphQL queries from `pull_pages`; counts down budgets."""
+
+    def __init__(self, pull_pages: list[list[dict]], more_reviews: list[dict] | None = None, rest: int = 900, graphql: int = 4000) -> None:
+        self.pull_pages = pull_pages
+        self.more_reviews = more_reviews or []
+        self.left = {"core": rest, "graphql": graphql}
+        self.requests: list[tuple[str, dict | None]] = []
+
+    def __call__(self, request, timeout=None):
+        payload = json.loads(request.data) if request.data else None
+        self.requests.append((request.full_url, payload))
+        if payload is None:
+            self.left["core"] -= 1
+            return Answer([], self.left["core"], "core")
+        self.left["graphql"] -= 1
+        query, variables = payload["query"], payload["variables"]
+        if "pullRequest(number" in query:
+            reviews = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": self.more_reviews}
+            return Answer({"data": {"repository": {"pullRequest": {"reviews": reviews}}}}, self.left["graphql"], "graphql")
+        if "pullRequests(" in query:
+            page = int(variables["after"] or 0)
+            nodes = self.pull_pages[page] if page < len(self.pull_pages) else []
+            found = {"pageInfo": {"hasNextPage": page + 1 < len(self.pull_pages), "endCursor": str(page + 1)}, "nodes": nodes}
+            return Answer({"data": {"repository": {"pullRequests": found}}}, self.left["graphql"], "graphql")
+        empty = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}
+        return Answer({"data": {"repository": {"discussions": empty}}}, self.left["graphql"], "graphql")
+
+
+class Collecting(unittest.TestCase):
+    def run_collect(self, fake: FakeGitHub, ledger: ul.Ledger | None = None, since: str | None = None, rebuild: bool = False):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ledger.jsonl"
+            if ledger:
+                ledger.save(path)
+            github = ul.GitHub("token")
+            with mock.patch.object(ul.urllib.request, "urlopen", fake), mock.patch("builtins.print") as printed:
+                self.assertEqual(ul.collect(github, [REPO], path, rebuild, since), 0)
+            out = "\n".join(str(c.args[0]) for c in printed.call_args_list)
+            return ul.Ledger.load(path), github, out
+
+    def test_reviews_in_batches_down_to_since(self):
+        block = post_block("s", 1.0, 1, "2026-12-09T10:00:00Z")
+        fake = FakeGitHub([
+            [pull(9, "2026-12-09T12:00:00Z", [review("https://x/r9", block)], more=True),
+             pull(8, "2026-12-09T11:00:00Z", [review("https://x/r8", "no block"), review("https://x/empty", "")])],
+            [pull(7, "2026-12-01T00:00:00Z", [review("https://x/r7", block)])],
+        ], more_reviews=[review("https://x/r9b", block)])
+        ledger, github, out = self.run_collect(fake, since="2026-12-05T00:00:00Z")
+        self.assertEqual(sorted(r["url"] for r in ledger.rows.values()), ["https://x/r9", "https://x/r9b"])
+        self.assertEqual(ledger.rows["https://x/r9#0"]["number"], 9)
+        # Three REST lists; then the first batch, the rest of #9's reviews, the second batch
+        # (whose #7 is older than `since`, so no third), and the discussions.
+        self.assertEqual(github.calls, {"core": 3, "graphql": 4})
+        self.assertTrue(all("since=2026-12-05T00:00:00Z" in url for url, payload in fake.requests if payload is None))
+        self.assertIn("API budget: 3 REST and 4 GraphQL calls (core 897/1000 left", out)
+
+    def test_guard_stops_at_the_reserve_and_keeps_the_mark(self):
+        block = post_block("s", 1.0, 1, "2026-12-09T10:00:00Z")
+        old = ul.Ledger()
+        old.meta["collected_at"] = "2026-12-01T00:00:00Z"
+        # GraphQL is one call above the reserve: the first batch is read, the second is not.
+        pages = [[pull(9, "2026-12-09T12:00:00Z", [review("https://x/r9", block)])],
+                 [pull(8, "2026-12-08T12:00:00Z", [review("https://x/r8", block)])]]
+        fake = FakeGitHub(pages, graphql=ul.RESERVE + 1)
+        ledger, github, out = self.run_collect(fake, old)
+        self.assertEqual([r["url"] for r in ledger.rows.values()], ["https://x/r9"])
+        self.assertEqual(ledger.meta["collected_at"], "2026-12-01T00:00:00Z")
+        self.assertIn("::notice title=Stopped at the API reserve::", out)
+        self.assertEqual(github.calls["graphql"], 1)
+
+    def test_a_complete_run_moves_the_mark(self):
+        old = ul.Ledger()
+        old.meta["collected_at"] = "2026-12-01T00:00:00Z"
+        ledger, _, _ = self.run_collect(FakeGitHub([[]]), old)
+        self.assertGreater(ledger.meta["collected_at"], "2026-12-01T00:00:00Z")
+
+    def test_a_refused_query_keeps_the_mark(self):
+        old = ul.Ledger()
+        old.meta["collected_at"] = "2026-12-01T00:00:00Z"
+        fake = FakeGitHub([[]])
+
+        def refuse_graphql(request, timeout=None):
+            if request.data:
+                raise ul.urllib.error.HTTPError(request.full_url, 403, "no GraphQL", {}, None)
+            return fake(request, timeout)
+        ledger, _, out = self.run_collect(refuse_graphql, old)
+        self.assertEqual(ledger.meta["collected_at"], "2026-12-01T00:00:00Z")
+        self.assertIn("::warning title=Reviews not read::", out)
+
+    def test_a_run_with_since_keeps_the_mark(self):
+        old = ul.Ledger()
+        old.meta["collected_at"] = "2026-12-01T00:00:00Z"
+        ledger, _, _ = self.run_collect(FakeGitHub([[]]), old, since="2026-12-05T00:00:00Z")
+        self.assertEqual(ledger.meta["collected_at"], "2026-12-01T00:00:00Z")
+
+    def test_exhausted_answer_is_a_stop_not_a_failure(self):
+        def refuse(request, timeout=None):
+            headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1765324800", "X-RateLimit-Resource": "core"}
+            raise ul.urllib.error.HTTPError(request.full_url, 403, "rate limited", headers, None)
+        ledger, _, out = self.run_collect(refuse, rebuild=True)
+        self.assertIsNone(ledger.meta["collected_at"])
+        self.assertIn("no core calls left", out)
+
+    def test_since_overrides_the_ledger_and_must_be_utc(self):
+        old = ul.Ledger()
+        old.meta["collected_at"] = "2026-01-01T00:00:00Z"
+        fake = FakeGitHub([[]])
+        self.run_collect(fake, old, since="2026-12-02T00:00:00Z")
+        self.assertIn("since=2026-12-02T00:00:00Z", fake.requests[0][0])
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            ul.main(["collect", "--repo", REPO, "--ledger", "x", "--since", "7 days ago"])
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            ul.main(["collect", "--repo", REPO, "--ledger", "x", "--rebuild", "--since", "2026-12-02T00:00:00Z"])
 
 
 if __name__ == "__main__":

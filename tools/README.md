@@ -115,11 +115,12 @@ python3 -B -m unittest discover -s tools/tests -p test_discussion.py
 
 ## usage_ledger.py
 
-Keeps the [usage ledger](../docs/github.md#the-usage-ledger). [usage.yml](../.github/workflows/usage.yml) runs it every 6 hours and by hand. On a pull request that changes it, the workflow does a dry run: a full read whose page lands in the run's summary, with no push.
+Keeps the [usage ledger](../docs/github.md#the-usage-ledger). [usage.yml](../.github/workflows/usage.yml) runs it every 6 hours and by hand. On a pull request that changes it, the workflow does a dry run: it reads the last 7 days (`--since`) on top of the published ledger, and the page lands in the run's summary, with no push.
 
 - `collect` reads the hidden `kinetra-usage` blocks in Kinetra and Kinetra-Lab into `usage/ledger.jsonl`. It reads only what changed since the ledger's last run, or everything with `--rebuild`.
-  - REST gives issue and pull request texts, comments, review comments and reviews.
-  - GraphQL gives discussions with their comments and replies. A refused GraphQL call is only a warning, because a cloud session cannot reach GraphQL while the workflow can.
+  - REST gives issue and pull request texts, comments and review comments, 100 per call.
+  - GraphQL gives reviews, 50 pull requests per query, and discussions with their comments and replies. A refused GraphQL call is only a warning, because a cloud session cannot reach GraphQL while the workflow can.
+  - **Budget guard:** at 150 calls left in the hour (REST or GraphQL) it stops without failing and keeps the old `collected_at`, so the next run reads the same window again. A refused GraphQL query and a run with `--since` keep the old mark too. The last line, `API budget:`, gives the calls and what remains ([API budget](../docs/github.md#api-budget)).
   - Only blocks outside code count, and only from the owner, a member, a collaborator or `github-actions[bot]`.
 - `render` writes the wiki page `Usage` from the ledger: the limit points as an `xychart-beta`, the ratio once 5 points exist, and spend per sprint, per worker and per pull request or issue.
 - **How costs are derived:** a session's totals only grow, so a post's own cost is the difference from that session's block with the next lower totals. A worker's block quoted twice costs nothing the second time.
