@@ -1,6 +1,6 @@
 # Worker pitfalls
 
-General lessons from earlier sprints, which the orchestrator sends to every worker after the [brief](brief-template.md). Lessons of one sprint's subject stay in that sprint's issue; this page keeps only what holds for any work in Kinetra or Kinetra-Lab. The orchestrator adds a lesson here itself ([skill, step 9](SKILL.md#9-learn-and-adapt)).
+General lessons from earlier sprints, which the orchestrator sends to every worker after the [brief](brief-template.md). Lessons of one sprint's subject stay in that sprint's issue; this page keeps only what holds for any work in Kinetra or Kinetra-Lab. The orchestrator adds a lesson here itself ([skill, step 10](SKILL.md#10-learn-and-adapt)).
 
 ## Table of contents
 
