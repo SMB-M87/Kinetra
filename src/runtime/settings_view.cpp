@@ -49,10 +49,10 @@ constexpr Button exit_button{"EXIT", SettingsOverlay::exit_x, 40};
 
 // Closed-state toolbar, in screen pixels at the top-left corner of the window. A button is
 // clickable in its whole cell and drawn `toolbar_inset` inside it.
-constexpr float toolbar_height = 24;
-constexpr float settings_button_right = 64;
-constexpr float debug_button_right = 112;
-constexpr float toolbar_inset = 3;
+constexpr float toolbar_height = SettingsOverlay::toolbar_height;
+constexpr float settings_button_right = SettingsOverlay::settings_button_right;
+constexpr float debug_button_right = SettingsOverlay::debug_button_right;
+constexpr float toolbar_inset = SettingsOverlay::toolbar_inset;
 
 /// Screen position of `point`, in panel pixels, on a panel of half size `half` centered in
 /// `viewport`: the one mapping that drawing, picking and SettingsOverlay::screen_point() share.

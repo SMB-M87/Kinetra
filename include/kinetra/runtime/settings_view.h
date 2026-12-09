@@ -68,6 +68,15 @@ class SettingsOverlay {
     /// Where update_debug() places the debug menu: its top-left corner in logical window
     /// pixels, below the toolbar (DebugMenu::screen_origin).
     static constexpr Vec2 debug_menu_origin{8, 32};
+    /// The closed overlay's toolbar row at the top-left corner of the window, in logical
+    /// window pixels: its height, the right edges of the SETTINGS cell (from x 0) and the
+    /// DEBUG cell (from `settings_button_right`), and the inset at which a button is drawn
+    /// inside its cell. A whole cell is clickable. Public so an application can put its own
+    /// buttons on the same row.
+    static constexpr float toolbar_height = 24;
+    static constexpr float settings_button_right = 64;
+    static constexpr float debug_button_right = 112;
+    static constexpr float toolbar_inset = 3;
 
     /// Takes the rows in display order. `debug_mode`, if given, is borrowed and must outlive
     /// the overlay: the DEBUG toolbar button shows while it is true, and update_debug() sets
