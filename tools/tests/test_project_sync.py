@@ -118,7 +118,13 @@ class OrderTest(unittest.TestCase):
         issues = {"Engine#3": sprint(3), "Engine#5": sprint(5, state="closed"), "Lab#4": sprint(4, repo="acme/Lab"),
                   "Engine#8": sprint(8, created="2026-11-01T00:00:00Z"), "Engine#2": sprint(2),
                   "Engine#7": issue(7, "next", milestone="v0.4.0"), "Engine#6": issue(6, "idea")}
-        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#5": 1, "Lab#4": 2, "Engine#3": 3, "Engine#8": 4, "Engine#2": 5})
+        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Lab#4": 1, "Engine#3": 2, "Engine#8": 3, "Engine#2": 4})  # closed #5 takes no place
+
+    def test_a_closed_sprint_issue_keeps_its_order_when_the_list_changes(self):
+        issues = {"Engine#1": issue(1, "next", milestone="v0.3.0", description="1. #2\n2. #1"), "Engine#2": issue(2, state="closed", milestone="v0.3.0")}
+        items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=1), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=2)}
+        self.assertEqual(project_sync.plan(issues, items), [])
+        self.assertEqual(project_sync.plan(issues, {**items, "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint")}), [])
 
     def test_without_a_sprint_nothing_has_an_order(self):
         self.assertEqual(project_sync.orders({"Engine#1": issue(1, "next")}, ""), {})
@@ -380,7 +386,7 @@ class RunTest(unittest.TestCase):
     HORIZONS = ("Sprint", "Next version", "Backlog", "Released")
     STEP = {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Engine#5": "Done", "Lab#3": "Idea"}
     PLACED = {"Engine#8": "Backlog", "Engine#2": None, "Engine#7": "Sprint", "Engine#9": "Sprint", "Engine#5": "Released", "Lab#3": "Next version"}
-    ORDERED = {"Engine#9": 1.0, "Engine#7": 2.0}  # the sprint's milestone lists #9; #7 follows
+    ORDERED = {"Engine#9": 1.0}  # the sprint's milestone lists #9; #7 is closed and takes no place
     RELEASED = {"Engine#7": "v0.2.0", "Engine#5": "v0.2.0"}  # both closed on 2026-12-04
 
     def setUp(self):

@@ -16,7 +16,8 @@ a board shows by itself. Four fields live on the board alone, and this script se
   it, so that no view changes when a version is released.
 - *Order*, from the description of the sprint's milestone: the place in which an agent picks
   up the sprint's issues. The issues its list items name come first, in the order they are
-  named; the sprint's other issues follow, oldest first. Only a sprint issue has an order.
+  named; the sprint's other open issues follow, oldest first. Only an open sprint issue gets
+  an order; a closed one keeps the order it had, so a changed list does not reshuffle Done.
 - *Release*, from Kinetra-Lab's releases: for an issue closed as completed, the first release
   published after it closed, a preview marked "(preview)". A milestone cannot say this: the
   milestone of v0.3.0 stays open while its previews v0.2.1, v0.2.2, … come out. One option
@@ -217,12 +218,14 @@ def listed(repo: str, description: str) -> list[str]:
 
 
 def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
-    """The place of each issue of the sprint, from 1: first the issues the sprint's milestones list, in their order, then the others, oldest first.
+    """The place of each open issue of the sprint, from 1: first the issues the sprint's milestones list, in their order, then the others, oldest first.
+
+    A closed issue takes no place, so that a list that changes later does not reorder what is done.
 
     The descriptions are read in the order of the repositories in ``issues``; an issue that
     more than one lists keeps its first place. A listed issue outside the sprint takes no place.
     """
-    members = {key for key, issue in issues.items() if sprint and version_of(issue) == sprint}
+    members = {key for key, issue in issues.items() if sprint and version_of(issue) == sprint and issue.get("state") != "closed"}
     ranked: list[str] = []
     seen_repos: list[str] = []
     for key, issue in issues.items():
@@ -277,7 +280,7 @@ def plan(issues: dict[str, dict], items: dict[str, Item], releases: list[tuple[s
             actions.append(Action("clear", key, field=HORIZON_FIELD))
         elif horizon is not None and item.horizon != horizon:
             actions.append(Action("set", key, horizon, HORIZON_FIELD))
-        if place is None and item.order is not None:
+        if place is None and item.order is not None and issues[key].get("state") != "closed":  # a done issue keeps its order
             actions.append(Action("clear", key, field=ORDER_FIELD))
         elif place is not None and item.order != place:
             actions.append(Action("set", key, str(place), ORDER_FIELD))
