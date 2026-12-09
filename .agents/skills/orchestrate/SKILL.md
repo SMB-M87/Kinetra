@@ -58,6 +58,8 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 
 **Push notification** (set by the user on 2026-12-09, SMB-M87/Kinetra-Lab#699): send one (`PushNotification` in Claude Code) when the session waits on the user, for a form, a tag or a review, or when a long task finishes while the user may be away; never for routine progress. One line under 200 characters that says what to act on first. It reaches the phone only when notifications for the Claude app are turned on there.
 
+**Mockups at a hard design choice** (set by the user on 2026-12-09, SMB-M87/Kinetra#282): when a worker meets a design choice of look or UX and is unsure, it makes 2–3 mockups: screenshots from Kinetra where the engine can draw the options, an artifact page otherwise. It reports "mockups ready" with the links and ends its turn; you put the mockups to the user in a form, one option per mockup, and send the answer back as the decision.
+
 **Own code first.** Prefer the project's own code over a third-party library: a worker may propose a library with its trade-off, but what can reasonably be built is built ([engineering rules](../../README.md#engineering-rules)). Example: the UI kit is built in Kinetra, not taken from Dear ImGui.
 
 ## 3. Start a worker
