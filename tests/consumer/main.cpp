@@ -16,6 +16,7 @@
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/passing_coordinator.h>
 #include <kinetra/simulation/pipeline.h>
+#include <kinetra/simulation/point_index.h>
 #include <kinetra/simulation/progress_windows.h>
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
@@ -252,6 +253,14 @@ int main() {
     near.query(fixed_boxes, boxes[0].expanded({1, 1}), 0.5f, found);
     if (found != std::vector<std::size_t>{0} || !near.covers(boxes[0]))
         return 45;
+    // An index of points finds the points in an area in order, and lists close neighbors.
+    kinetra::PointIndex points(2);
+    points.rebuild(std::vector<kinetra::Vec2>{{5, 5}, {0, 0}, {0.5f, 0.5f}});
+    points.query({{-1, -1}, {1, 1}}, found);
+    std::vector<std::uint32_t> starts, neighbors;
+    points.neighbors_within(1, starts, neighbors);
+    if (found != std::vector<std::size_t>{1, 2} || neighbors != std::vector<std::uint32_t>{2, 1})
+        return 67;
     // Box moves: a head-on move stops at the gap, and a box swept along a path around a fixed
     // box misses it.
     const kinetra::Vec2 stopped = kinetra::clear_box_move({-5, 0}, {4, 0}, {2, 1}, 0.125f, 0.015625f);
