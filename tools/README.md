@@ -120,7 +120,7 @@ Keeps the [usage ledger](../docs/github.md#the-usage-ledger). [usage.yml](../.gi
 - `collect` reads the hidden `kinetra-usage` blocks in Kinetra and Kinetra-Lab into `usage/ledger.jsonl`. It reads only what changed since the ledger's last run, or everything with `--rebuild`.
   - REST gives issue and pull request texts, comments and review comments, 100 per call.
   - GraphQL gives reviews, 50 pull requests per query, and discussions with their comments and replies. A refused GraphQL call is only a warning, because a cloud session cannot reach GraphQL while the workflow can.
-  - **Budget guard:** at 150 calls left in the hour (REST or GraphQL) it stops without failing and keeps the old `collected_at`, so the next run reads the same window again. The last line, `API budget:`, gives the calls and what remains ([API budget](../docs/github.md#api-budget)).
+  - **Budget guard:** at 150 calls left in the hour (REST or GraphQL) it stops without failing and keeps the old `collected_at`, so the next run reads the same window again. A refused GraphQL query and a run with `--since` keep the old mark too. The last line, `API budget:`, gives the calls and what remains ([API budget](../docs/github.md#api-budget)).
   - Only blocks outside code count, and only from the owner, a member, a collaborator or `github-actions[bot]`.
 - `render` writes the wiki page `Usage` from the ledger: the limit points as an `xychart-beta`, the ratio once 5 points exist, and spend per sprint, per worker and per pull request or issue.
 - **How costs are derived:** a session's totals only grow, so a post's own cost is the difference from that session's block with the next lower totals. A worker's block quoted twice costs nothing the second time.

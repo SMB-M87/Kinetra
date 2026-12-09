@@ -291,6 +291,25 @@ class Collecting(unittest.TestCase):
         ledger, _, _ = self.run_collect(FakeGitHub([[]]), old)
         self.assertGreater(ledger.meta["collected_at"], "2026-12-01T00:00:00Z")
 
+    def test_a_refused_query_keeps_the_mark(self):
+        old = ul.Ledger()
+        old.meta["collected_at"] = "2026-12-01T00:00:00Z"
+        fake = FakeGitHub([[]])
+
+        def refuse_graphql(request, timeout=None):
+            if request.data:
+                raise ul.urllib.error.HTTPError(request.full_url, 403, "no GraphQL", {}, None)
+            return fake(request, timeout)
+        ledger, _, out = self.run_collect(refuse_graphql, old)
+        self.assertEqual(ledger.meta["collected_at"], "2026-12-01T00:00:00Z")
+        self.assertIn("::warning title=Reviews not read::", out)
+
+    def test_a_run_with_since_keeps_the_mark(self):
+        old = ul.Ledger()
+        old.meta["collected_at"] = "2026-12-01T00:00:00Z"
+        ledger, _, _ = self.run_collect(FakeGitHub([[]]), old, since="2026-12-05T00:00:00Z")
+        self.assertEqual(ledger.meta["collected_at"], "2026-12-01T00:00:00Z")
+
     def test_exhausted_answer_is_a_stop_not_a_failure(self):
         def refuse(request, timeout=None):
             headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1765324800", "X-RateLimit-Resource": "core"}

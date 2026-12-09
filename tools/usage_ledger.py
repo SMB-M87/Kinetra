@@ -25,7 +25,7 @@ The budget guard: GitHub allows a token so many calls per hour, REST and GraphQL
 Before each call ``GitHub`` checks what the last answer said remains; at RESERVE or below it stops
 reading without failing. The rows read are saved, but ``collected_at`` stays where it was: the
 newest-first lists leave their unread part in the middle of the window, so only a complete run
-moves the mark. The next run reads the same window again. Every run prints its calls and the
+moves the mark. A refused GraphQL query keeps the mark too, and so does a run with ``--since``. The next run reads the same window again. Every run prints its calls and the
 remaining budgets.
 
 ``render`` writes the report page from the ledger: spend per sprint, per worker and per pull
@@ -369,13 +369,15 @@ def now() -> str:
 def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool, since: str | None = None) -> int:
     """Reads the posts since `since` (default: the ledger's last run) into the ledger.
 
-    A stop at the budget's reserve keeps what was read but not the new time: see the module doc.
+    Only a complete run from the ledger's own mark moves `collected_at`. A stop at the budget's
+    reserve or a refused query keeps what was read but not the new time (see the module doc), and
+    a run with `since` leaves the mark alone, so it never skips the gap before `since`.
     """
     ledger = Ledger() if rebuild else Ledger.load(ledger_path)
-    started = now()
-    since = None if rebuild else since or ledger.meta.get("collected_at")
+    started, mark = now(), None if rebuild else ledger.meta.get("collected_at")
+    since = None if rebuild else since or mark
     posts = blocks = 0
-    stopped = None
+    stopped, refused = None, False
     try:
         for repo in repos:
             for post in rest_posts(github, repo, since, ledger):
@@ -387,16 +389,15 @@ def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool, 
                         posts += 1
                         blocks += ledger.replace(post)
                 except Refused as error:
+                    refused = True
                     print(f"::warning title={what} not read::{repo}: {error}")
     except Exhausted as error:
         stopped = error
+    # The newest-first lists leave an unread gap inside the window on a stop: keep the old mark.
+    ledger.meta["collected_at"] = started if since == mark and not stopped and not refused else mark
     if stopped:
-        # The newest-first lists leave an unread gap inside the window: keep the old mark.
-        ledger.meta["collected_at"] = None if rebuild else ledger.meta.get("collected_at")
         print(f"::notice title=Stopped at the API reserve::{stopped}. The posts read are kept; "
-              f"the next run reads again since {ledger.meta['collected_at'] or 'the start'}.")
-    else:
-        ledger.meta["collected_at"] = started
+              f"the next run reads again since {mark or 'the start'}.")
     ledger.save(ledger_path)
     print(f"Read {posts} posts in {', '.join(repos)} since {since or 'the start'}: "
           f"{blocks} usage blocks; the ledger holds {len(ledger.rows)}.")
