@@ -146,8 +146,9 @@ TEST_CASE("a point index lists every neighbor within a reach, ascending, and eac
 }
 
 TEST_CASE("a point index refuses what it cannot index or answer") {
-    CHECK_THROWS_AS(kinetra::PointIndex(0), std::invalid_argument);
-    CHECK_THROWS_AS(kinetra::PointIndex(std::numeric_limits<float>::infinity()), std::invalid_argument);
+    const float infinite = std::numeric_limits<float>::infinity();
+    CHECK_THROWS_AS(kinetra::PointIndex{0}, std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::PointIndex{infinite}, std::invalid_argument);
     kinetra::PointIndex index(3);
     CHECK_THROWS_AS(index.set_cell(-1), std::invalid_argument);
     CHECK(index.cell() == 3);
