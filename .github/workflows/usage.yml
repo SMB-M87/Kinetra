@@ -61,6 +61,9 @@ jobs:
           wiki="$RUNNER_TEMP/wiki"
           # The repository is public, so its wiki clones without a token.
           git clone -q "$server/$REPO.wiki.git" "$wiki"
+          # In the clone's config, so the commit and the rebase of a retry both have an identity.
+          git -C "$wiki" config user.name 'github-actions[bot]'
+          git -C "$wiki" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           flags=()
           if [ "$REBUILD" = true ] || [ "$DRY_RUN" = true ]; then flags=(--rebuild); fi
           python3 -B tools/usage_ledger.py collect --repo "$REPO" --repo "$OTHER_REPO" \
@@ -76,15 +79,14 @@ jobs:
             echo "The ledger and the page are unchanged."
             exit 0
           fi
-          git -C "$wiki" -c user.name='github-actions[bot]' \
-            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -q -m "Usage ledger: collect at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git -C "$wiki" commit -q -m "Usage ledger: collect at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           # wiki-history pushes the same wiki; on a lost race, rebase onto its push and retry.
           for attempt in 1 2 3; do
             if git -C "$wiki" -c "$auth" push -q origin HEAD; then
               echo "Published the usage ledger: $server/$REPO/wiki/Usage" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
+            if [ "$attempt" = 3 ]; then break; fi
             sleep $((attempt * 10))
             git -C "$wiki" -c "$auth" pull -q --rebase origin HEAD
           done
