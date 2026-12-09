@@ -31,6 +31,7 @@ add_library(kinetra_simulation
     src/simulation/distance_field.cpp
     src/simulation/geometry.cpp
     src/simulation/graph.cpp
+    src/simulation/heading_body.cpp
     src/simulation/occupancy_raster.cpp
     src/simulation/make_way.cpp
     src/simulation/navigation.cpp
@@ -125,6 +126,8 @@ if(BUILD_TESTING)
         SOURCES tests/broad_phase_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_point_index_tests PREFIX kinetra_point_index
         SOURCES tests/point_index_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_heading_body_tests PREFIX kinetra_heading_body
+        SOURCES tests/heading_body_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_box_move_tests PREFIX kinetra_box_moves
         SOURCES tests/box_move_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_box_route_tests PREFIX kinetra_box_route
