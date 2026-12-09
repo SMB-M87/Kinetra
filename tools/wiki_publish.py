@@ -50,7 +50,7 @@ SPECIAL_NAMES = {
 }
 # Directories a module path starts with that would only repeat itself in every name.
 CONTAINERS = ("docs", "src", "labs")
-WORKFLOW_PAGES = {f"docs/{name}.md" for name in ("workflow", "github", "conventions", "testing", "development", "documentation")}
+WORKFLOW_PAGES = {f"docs/{name}.md" for name in ("agents", "workflow", "github", "conventions", "testing", "development", "documentation")}
 IMAGE = re.compile(r"\.(?:png|gif|jpe?g|svg|webp)$", re.IGNORECASE)
 HTML_TARGET = re.compile(r"""(\b(?:src|href)=")([^"]+)(")""")
 FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
