@@ -17,6 +17,7 @@
 - [Traffic admission](#traffic-admission)
 - [Weighted grids and priority steering](#weighted-grids-and-priority-steering)
 - [Flow fields and slot tracking](#flow-fields-and-slot-tracking)
+- [Flocking](#flocking)
 - [Occupancy raster](#occupancy-raster)
 - [Application policies](#application-policies)
 - [Verification](#verification)
@@ -474,6 +475,14 @@ A passing target can feed any solver through a caller adapter. The solvers keep 
 With a list of goals (`DistanceField(grid, goals, half_extents)`) the field marches from all of them at once: every usable goal starts its cell at its distance from the center (the nearest where goals share a cell), and each cell is settled from the goal nearest in travel time, so one field leads a crowd heading for a group of goals to the nearest of them and spreads it over the group. A cell's time is at most the least of the goals' own fields, and equal to it except where its upwind step takes one neighbor from each of two goals' basins, which lowers it by less than one cell's step times its slowness (half a cell at most on the tests' random grids); along a row it is that least exactly. One goal in a list marches as the constructor of one goal, bit for bit.
 
 [`track_slot`](../../include/kinetra/simulation/slot_tracking.h) returns the slot's velocity plus `SlotTracking::gain` times the offset from the agent to the slot, capped at `SlotTracking::max_speed`, and throws `std::invalid_argument` for nonfinite input or a negative gain or top speed. Where the slot moves slower than the cap, the offset decays as exp(−gain t). The slots, their velocities and the assignment of agents to them are the caller's.
+
+## Flocking
+
+[`flock_forces`](../../include/kinetra/simulation/flocking.h) gives Reynolds' three flocking rules as steering forces for one boid among `mates`, each the desired velocity minus the boid's own, capped at `FlockSettings::max_acceleration`. A mate counts when its squared distance is positive and at most `radius` squared; one at the boid's position, such as the boid itself, is skipped and never divided by. *Separation* aims at `max_speed` along the sum of (p − m) / |p − m|² over the mates within `separation_radius`, so a nearer mate weighs more. *Alignment* aims at `max_speed` along the mates' mean velocity, and is zero where that mean is zero: there is no heading to align to, so it does not brake. *Cohesion* is arrival at the mates' centroid, slowing linearly over `radius`: (c − p) · `max_speed` / `radius`. A rule with no mate in its range is zero; `FlockForces::acceleration` is the weighted sum (1.5, 1, 1 by default) capped at `max_acceleration`, zero without mates. Invalid settings or nonfinite input throw `std::invalid_argument`.
+
+[`contain`](../../include/kinetra/simulation/flocking.h) keeps a body inside an `Aabb`: per axis, within `margin` of an edge or beyond it, the desired component is `max_speed` inward and the steering component the part of that the body's velocity lacks, never outward and never a brake on a body that moves inward at `max_speed` or faster; an axis farther than `margin` from both edges gives zero, and the whole is capped at `max_acceleration`.
+
+Both use only +, −, ·, / and sqrt in one order over the mates as given, so an input gives the same bits on GCC, Clang and MinGW; the [flocking tests](../../tests/flocking_tests.cpp) hold recorded values. The mates, their search (a `PointIndex` or `SpatialGrid` query) and the integration are the caller's. Kinetra-Lab's Evo steers its Boids teacher by them (Kinetra-Lab#633).
 
 ## Occupancy raster
 
