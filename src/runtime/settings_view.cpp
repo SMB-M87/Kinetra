@@ -47,13 +47,6 @@ static_assert(static_cast<float>(leave_label_limit) * 6 - 1 < leave_width - 4,
 constexpr Button resume_button{"RESUME", SettingsOverlay::resume_x, 56};
 constexpr Button exit_button{"EXIT", SettingsOverlay::exit_x, 40};
 
-// Closed-state toolbar, in screen pixels at the top-left corner of the window. A button is
-// clickable in its whole cell and drawn `toolbar_inset` inside it.
-constexpr float toolbar_height = 24;
-constexpr float settings_button_right = 64;
-constexpr float debug_button_right = 112;
-constexpr float toolbar_inset = 3;
-
 /// Screen position of `point`, in panel pixels, on a panel of half size `half` centered in
 /// `viewport`: the one mapping that drawing, picking and SettingsOverlay::screen_point() share.
 Vec2 panel_to_screen(Vec2 viewport, Vec2 half, Vec2 point) {
@@ -69,7 +62,7 @@ bool in_band(Vec2 point, float y) {
     return point.y >= y - band_above && point.y < y + band_below;
 }
 bool on_toolbar(Vec2 mouse, float left, float right) {
-    return mouse.x >= left && mouse.x < right && mouse.y >= 0 && mouse.y < toolbar_height;
+    return mouse.x >= left && mouse.x < right && mouse.y >= 0 && mouse.y < SettingsOverlay::toolbar_height;
 }
 bool is_section(const SettingsRow &row) {
     return std::holds_alternative<HelpSection>(row);

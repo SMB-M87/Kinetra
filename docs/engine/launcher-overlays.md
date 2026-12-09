@@ -96,6 +96,8 @@ The leave button is the overlay's `LeaveAction`: LAUNCHER with `menu` by default
 | Shift+Ctrl (`debug_chord`) | On the frame the second key goes down, in either order: sets the borrowed debug flag and shows the debug menu, or hides a showing menu. Nothing while the panel is open |
 | DEBUG button | Shows or hides the debug menu |
 
+The closed overlay draws its buttons on a toolbar row at the top-left corner of the window, in logical window pixels: SETTINGS from x 0 to `SettingsOverlay::settings_button_right` (64), DEBUG from there to `debug_button_right` (112), both `toolbar_height` (24) high and drawn `toolbar_inset` (3) inside their cells. These constants are public so an application can put its own buttons on the same row, right of `debug_button_right`.
+
 `update()` returns true while the panel captures input: whenever it is open, including the frame of the click that closes it. Sessions then ignore gameplay input. `update_debug()` places the `DebugMenu` at screen pixels `(8, 32)` (`SettingsOverlay::debug_menu_origin`), below the toolbar, and returns true while the pointer is on the menu or its button. It hides the menu and captures nothing while the panel is open or the debug flag is false, so a session needs no conditions around it. An overlay without a debug flag has no debug menu.
 
 **Layout.** All positions are logical panel pixels and are shared by picking and drawing:
