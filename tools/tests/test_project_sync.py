@@ -256,6 +256,17 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(project_sync.release_of(issue(1, state="closed", closed="2026-12-05T10:00:00Z"), self.released), "v0.2.0")
         self.assertEqual(project_sync.release_of(issue(1, state="closed", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.1 (preview)")
 
+    def test_a_published_milestone_wins_over_the_closing_time(self):
+        # Kinetra-Lab#578: milestone v0.2.0, closed after v0.2.0 was published.
+        self.assertEqual(project_sync.release_of(issue(578, state="closed", milestone="v0.2.0", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.0")
+        self.assertEqual(project_sync.release_of(issue(2, state="closed", milestone="Kinetra-Lab v0.2.0", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.0")
+
+    def test_a_preview_era_issue_gets_the_first_release_after_it_closed(self):
+        # Milestone v0.3.0 has no release yet; v0.2.1 is a preview published while it is open.
+        self.assertEqual(project_sync.release_of(issue(1, state="closed", milestone="v0.3.0", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.1 (preview)")
+        self.assertIsNone(project_sync.release_of(issue(1, state="closed", milestone="v0.3.0", closed="2026-12-09T00:00:00Z"), self.released))
+        self.assertIsNone(project_sync.release_of(issue(1, state="closed", reason="not_planned", milestone="v0.2.0", closed="2026-12-06T00:00:00Z"), self.released))
+
     def test_open_not_planned_and_unreleased_get_none(self):
         self.assertIsNone(project_sync.release_of(issue(1), self.released))
         self.assertIsNone(project_sync.release_of(issue(1, state="closed", reason="not_planned", closed="2026-12-02T00:00:00Z"), self.released))
@@ -387,7 +398,7 @@ class RunTest(unittest.TestCase):
     STEP = {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Engine#5": "Done", "Lab#3": "Idea"}
     PLACED = {"Engine#8": "Backlog", "Engine#2": None, "Engine#7": "Sprint", "Engine#9": "Sprint", "Engine#5": "Released", "Lab#3": "Next version"}
     ORDERED = {"Engine#9": 1.0}  # the sprint's milestone lists #9; #7 is closed and takes no place
-    RELEASED = {"Engine#7": "v0.2.0", "Engine#5": "v0.2.0"}  # both closed on 2026-12-04
+    RELEASED = {"Engine#7": "v0.2.0", "Engine#5": "v0.1.0"}  # both closed on 2026-12-04; #5 in the published v0.1.0
 
     def setUp(self):
         patcher = mock.patch.object(project_sync, "PAUSE_SECONDS", 0)
@@ -430,7 +441,7 @@ class RunTest(unittest.TestCase):
         for line in ("- add Engine#7, Done", "- add Engine#9, Next", "- add Lab#3, Idea", "- set Engine#8 to Later", "- set Engine#2 to Done",
                      "- set the horizon of Engine#9 to Sprint", "- set the horizon of Engine#5 to Released", "- clear the horizon of Engine#2",
                      "Would create the field Release with the options v0.2.1 (preview), v0.2.0, v0.1.0.", "- set the release of Engine#7 to v0.2.0",
-                     "## Release log", "- v0.2.0: Engine#5, Engine#7"):
+                     "## Release log", "- v0.2.0: Engine#7", "- v0.1.0: Engine#5", "- set the release of Engine#5 to v0.1.0"):
             self.assertIn(line, text)
         self.assertNotIn("Engine#6", text)  # a pull request is no item
 
@@ -443,7 +454,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(board.orders(), self.ORDERED)
         self.assertEqual(board.released(), self.RELEASED)
         self.assertIn("Created the field Release with the options v0.2.1 (preview), v0.2.0, v0.1.0.", text)
-        self.assertIn("- v0.2.0: Engine#5, Engine#7", text)
+        self.assertIn("- v0.2.0: Engine#7\n- v0.1.0: Engine#5", text)
         self.assertIn("| Engine#9 | Next | Sprint | 1 | v0.2.0 |  |  |  | A step |", text)
         self.assertIn("| Engine#8 | Later | Backlog |  |  | Engine#9 |  |  | A step |", text)
         self.assertNotIn("| Engine#5 |", text)

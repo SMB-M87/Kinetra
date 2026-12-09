@@ -18,8 +18,9 @@ a board shows by itself. Four fields live on the board alone, and this script se
   up the sprint's issues. The issues its list items name come first, in the order they are
   named; the sprint's other open issues follow, oldest first. Only an open sprint issue gets
   an order; a closed one keeps the order it had, so a changed list does not reshuffle Done.
-- *Release*, from Kinetra-Lab's releases: for an issue closed as completed, the first release
-  published after it closed, a preview marked "(preview)". A milestone cannot say this: the
+- *Release*, from Kinetra-Lab's releases: for an issue closed as completed, its milestone's
+  version when that is published, otherwise the first release published after it closed, a
+  preview marked "(preview)". A milestone cannot say this: the
   milestone of v0.3.0 stays open while its previews v0.2.1, v0.2.2, … come out. One option
   per release, newest first, so that the view *Release log* groups by it in that order.
 
@@ -182,10 +183,13 @@ def published(releases: list[dict]) -> list[tuple[str, str]]:
 
 
 def release_of(issue: dict, releases: list[tuple[str, str]]) -> str | None:
-    """The first release published after an issue closed as completed, or None: open, not planned, or not yet released."""
+    """The release of an issue closed as completed: its milestone's version when that is published, else the first release published after it closed; None when open, not planned, or not yet released."""
     closed = issue.get("closed_at")
     if issue.get("state") != "closed" or issue.get("state_reason") != "completed" or not closed:
         return None
+    version = version_of(issue)
+    if any(name == version for _time, name in releases):
+        return version
     return next((name for time, name in releases if time >= closed), None)
 
 
@@ -665,7 +669,7 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
     released = sum(1 for key, item in items.items() if key in issues and item.horizon == RELEASED)
     say(["", "## The board, by version"] + counts(issues, items))
     say(["", "## Waiting on"] + waiting(issues))
-    say(["", "## Release log", "", "The first release of each issue closed as completed, newest first:"] + release_log(issues, releases))
+    say(["", "## Release log", "", "The release of each issue closed as completed, newest first:"] + release_log(issues, releases))
     say(["", "## The board's items"] + table(issues, items, parents))
     if released:
         say(f"And {released} released items, in the view *Release log*.")
