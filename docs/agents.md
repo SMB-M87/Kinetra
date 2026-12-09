@@ -182,7 +182,7 @@ flowchart TD
 
 *Takeaway:* the user tries each piece in public before it counts, and the official version is the last preview plus its feedback.
 
-Each pull request names a shot for the video in its *Release video* section; the orchestrator collects them into a shot list, and the videos follow it in a fixed order.
+Each pull request with something to film names a shot for the video in its *Release video* section (the others leave the section out); the orchestrator collects them into a shot list, and the videos follow it in a fixed order.
 
 ```mermaid
 flowchart LR

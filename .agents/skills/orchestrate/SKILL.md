@@ -115,7 +115,7 @@ flowchart LR
 
 1. Archive the worker session once its pull request has merged.
 2. Record in the sprint log: cost in dollars, duration, CI rounds, rework after review. A worker's own `get_session` shows no usage, so its pull request description ends with the placeholder `Effort: counted by the orchestrator at the merge`. **Before you merge**, read the worker's usage with `get_session` and its id, and replace that placeholder with the worker's [effort line](../../../docs/github.md#the-effort-line) and its [usage block](../../../docs/github.md#the-usage-ledger) (`"role":"worker"`, the worker's session id). No separate comment: the cost reaches the wiki's history page with the merge. Add the numbers up in the sprint log.
-3. Copy its pull request's *Release video* (what to film, with which seed, and why it explains something) into the **shot list** in the release issue, under its lab and with a priority (step 8).
+3. Copy its pull request's *Release video* (what to film, with which seed, and why it explains something) into the **shot list** in the release issue, under its lab and with a priority (step 8). A pull request without the section has nothing to film: nothing to copy.
 4. Copy its "For the next worker" notes into [pitfalls.md](pitfalls.md) when they hold a general lesson (step 10).
 5. Tell the user in 2–3 lines what to try now.
 
