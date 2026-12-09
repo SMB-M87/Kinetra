@@ -190,8 +190,9 @@ flowchart TD
 
 - Right after each answer, post the percentages in the sprint log as a `limit` [usage block](../../../docs/github.md#the-usage-ledger); the wiki page *Usage* fits the ratio "% of the week per $" from these points.
 - The percentage question is a form, never prose. Ask it also at every milestone and every preview (step 8), whatever the status.
+- **Before a session stops**, yours or at the hand-over, ask the form once more (week and 5-hour) and post the answer as a `limit` block (set by the user on 2026-12-09). When the session does not show when the 5-hour limit resets, the form also asks that, and the block records it as `"five_hour_reset":"<ISO time>"`.
 - **Finish** means: the worker commits, pushes, writes resume notes in its pull request or plan, and reports "stopped at a safe point".
-- **Hand-over state:** every branch pushed, every pull request with notes, the sprint log updated, workers archived. You update the sprint log before you stop.
+- **Hand-over state:** every branch pushed, every pull request with notes, the sprint log updated with a last limit point, workers archived. You update the sprint log before you stop.
 
 ## 10. Learn and adapt
 

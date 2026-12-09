@@ -221,6 +221,7 @@ flowchart LR
 ```
 
 - `role` is `orchestrator` or `worker`; `at` is the time of the `get_session` call (for a limit, of the form's answer), in UTC.
+- A limit block may add `"five_hour_reset":"<ISO time>"`, when the 5-hour limit resets, if the session does not show it; the orchestrator asks it in the form before a session stops. The ledger reads only the keys it knows, so an added key does no harm.
 - **A worker** cannot see its own usage, so its posts carry no block. Before the merge the orchestrator writes the worker's block into the pull request description, with `role: worker` and the worker's session id.
 - **A limit point** is posted by the orchestrator in the sprint log right after the user answers the limit form ([orchestrate](../.agents/skills/orchestrate/SKILL.md#9-usage-limits-the-most-important-rule)).
 - **Only a bare comment counts.** A block inside code, like the example above, is ignored. So is a block by anyone but the owner, a member, a collaborator or `github-actions[bot]`.

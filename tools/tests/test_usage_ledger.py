@@ -35,6 +35,10 @@ def post(url: str, body: str, number: int = 1, association: str = "OWNER", login
 
 
 class Parsing(unittest.TestCase):
+    def test_a_limit_block_may_carry_the_five_hour_reset(self):
+        block = '<!-- kinetra-usage {"kind":"limit","week_pct":96,"five_hour_pct":30,"five_hour_reset":"2026-12-10T02:00:00Z","at":"2026-12-09T22:30:00Z"} -->'
+        self.assertEqual(ul.parse_blocks(block), [{"kind": "limit", "week_pct": 96, "five_hour_pct": 30, "at": "2026-12-09T22:30:00Z"}])
+
     def test_post_and_limit_blocks(self):
         body = "text\n" + post_block("s1", 1.5, 1000, "2026-12-09T10:00:00Z") + "\n" + limit_block(92, "2026-12-09T10:05:00Z")
         blocks = ul.parse_blocks(body)
