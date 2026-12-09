@@ -70,4 +70,5 @@ sequenceDiagram
 ## Reviews and UI
 
 - Before approving a UI placement, check the layout in the code: free corners and rows are not guessed.
+- A default "for everyone" means every place that founds a world for a player: the program, the launcher, the tour and the captures. Put a grep for the settings struct in the plan, so none is missed (SMB-M87/Kinetra-Lab#718).
 - The orchestrator describes a task in an issue and lets a worker implement it; it never pushes code itself.
