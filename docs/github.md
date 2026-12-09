@@ -185,6 +185,52 @@ flowchart LR
 - **Tokens written** is the measure that lasts. **Read** includes the context that is read again on every turn, so it is much larger.
 - **Whose session:** a worker's posts show its own session, the orchestrator's posts the orchestrator session.
 - **When the session's own `get_session` shows no usage**, as in a worker session, the post says `_Effort: counted by the orchestrator at the merge_`. The orchestrator's `get_session` with the worker's id does show it: when it closes the worker, it posts one comment on the pull request with the worker's effort line, labelled "the worker session", and the sprint log adds those numbers up.
+- **Known limit:** the usage in `get_session` is updated only at turn boundaries. A post's numbers can therefore lag one turn behind, and "this post" can read 0 when the session posts twice in one turn. The next post's difference catches up, so the totals stay right.
+- **Under the line** stands a hidden [usage block](#the-usage-ledger) with the same numbers.
+
+### The usage ledger
+
+The usage ledger shows what posts, pull requests and sprints cost, next to the share of the user's limits that work used. From it comes the figure a sprint is budgeted with: "1% of the weekly limit ≈ $X ≈ Y pages written". Decided with the user on 2026-12-09 (SMB-M87/Kinetra#262): a GitHub Action collects it, so nothing is lost and nobody has to remember.
+
+```mermaid
+flowchart LR
+    P["Every agent post:<br/>effort line + hidden block"] --> A["usage.yml, every 6 hours<br/>and by hand"]
+    L["The user's limit %, posted by the<br/>orchestrator after each form"] --> A
+    A --> D["usage/ledger.jsonl<br/>in the wiki's Git repository"]
+    A --> W["The wiki page Usage:<br/>chart, ratio, totals"]
+```
+
+*Takeaway:* agents only write one HTML comment per post; the workflow does all the counting and publishes it in the wiki.
+
+**The block.** Under every effort line stands an HTML comment, which GitHub does not show. A `post` block carries the session's totals at that moment, the same numbers as the effort line (the full token and dollar counts, not rounded). A `limit` block carries the percentages the user gave in a form.
+
+```text
+<!-- kinetra-usage {"kind":"post","session":"session_…","role":"orchestrator","written":447131,"read":196935943,"usd":58.86,"at":"2026-12-09T21:03:29Z"} -->
+<!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"2026-12-09T20:55:00Z"} -->
+```
+
+- `role` is `orchestrator` or `worker`; `at` is the time of the `get_session` call (for a limit, of the form's answer), in UTC.
+- **A worker** cannot see its own usage, so its posts carry no block. The orchestrator's comment at the merge carries the worker's block, with `role: worker` and the worker's session id, under its own block.
+- **A limit point** is posted by the orchestrator in the sprint log right after the user answers the limit form ([orchestrate](../.agents/skills/orchestrate/SKILL.md#9-usage-limits-the-most-important-rule)).
+- **Only a bare comment counts.** A block inside code, like the example above, is ignored. So is a block by anyone but the owner, a member, a collaborator or `github-actions[bot]`.
+
+**The collector.** [usage.yml](../.github/workflows/usage.yml) runs [usage_ledger.py](../tools/README.md#usage_ledgerpy) every 6 hours, and by hand with the option to rebuild from scratch.
+- **What it reads:** issue and pull request texts, comments, review comments, reviews and discussions in both repositories, since its last run.
+- **What it derives:**
+  - a post's own cost, which is the difference from the same session's previous block;
+  - totals per session, per pull request or issue, and per sprint (the issue's milestone, or that of the issue a pull request closes);
+  - the spend between two limit points.
+- **When it shows the ratio:** "% of the week per $" and "per 100 pages written" appear on the page once 5 limit points exist. Until then the page says there are too few points.
+- **Caveat:** the user's percentage covers all their Claude use, also outside these repositories, so the ratio is an upper bound.
+
+**Where it lives.** The report is the wiki page [Usage](https://github.com/SMB-M87/Kinetra/wiki/Usage). The data is `usage/ledger.jsonl` in the wiki's own Git repository, `SMB-M87/Kinetra.wiki`, which is part of the project like the code. Clone it to read the data or work with it:
+
+```sh
+git clone https://github.com/SMB-M87/Kinetra.wiki.git
+head -n 3 Kinetra.wiki/usage/ledger.jsonl   # line 1: the last run and each issue's milestone; then one row per block
+```
+
+The workflow pushes the wiki with its own token, as wiki-history does, so storing the data needs no pull request, no CI run and no secret. Each ledger row is keyed by its post's URL and its place in the post. When a post is edited, the next run replaces that post's rows.
 
 ## Templates and community files
 

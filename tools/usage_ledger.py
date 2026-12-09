@@ -1,0 +1,503 @@
+#!/usr/bin/env python3
+"""Keeps the usage ledger: what agent posts, pull requests and sprints cost, next to the user's
+limit percentages (SMB-M87/Kinetra#262).
+
+Usage:
+  usage_ledger.py collect --repo OWNER/NAME [--repo OWNER/NAME ...] --ledger FILE [--rebuild]
+  usage_ledger.py render  --ledger FILE --page FILE
+
+Every agent post on GitHub ends with an effort line and, under it, a hidden block
+(docs/github.md#the-usage-ledger):
+
+  <!-- kinetra-usage {"kind":"post","session":"session_…","role":"worker","written":1,"read":2,"usd":0.5,"at":"…"} -->
+  <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->
+
+``collect`` reads issue and pull request bodies, comments, review comments and reviews
+through REST, and discussions with their comments and replies through GraphQL, in each
+``--repo``, since the ledger's last run (everything with ``--rebuild``). It keeps a block only
+from the repository's owner, a member or a collaborator, or from github-actions[bot], so a
+stranger's comment cannot plant numbers. Each block becomes one row, keyed by its post's URL
+and its place in the post; a post read again replaces its rows. The first line of the ledger
+holds the run's time and each issue's milestone (the sprint).
+
+``render`` writes the report page from the ledger: spend per sprint, per worker and per pull
+request, the limit points as a chart, and the fitted ratio "% of the week per $" once at least
+MIN_POINTS limit points exist. A ``post`` block holds a session's totals, so a post's own cost is
+the difference from the same session's previous block; a limit window's spend is the sum of
+those differences between two limit points.
+
+Needs Python 3 and, for ``collect``, GH_TOKEN with read access (the workflow's own token reads
+both public repositories). Exit status: 0, 1 when GitHub refuses a REST call, 2 for invalid
+arguments. A refused GraphQL call (discussions) is a warning: the rest is still collected.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+API = "https://api.github.com"
+BLOCK = re.compile(r"<!--\s*kinetra-usage\s+(\{.*?\})\s*-->", re.S)
+# Code shows a block as an example (in the docs, in an issue); only a bare comment counts.
+CODE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)|(`+)(?!`).+?(?<!`)\2(?!`)", re.S | re.M)
+CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:([\w.-]+/[\w.-]+))?#(\d+)", re.I)
+TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
+BOT = "github-actions[bot]"
+TOKENS_PER_PAGE = 650
+# Below this many limit points the page gives no ratio: two points fit any line.
+MIN_POINTS = 5
+NO_SPRINT = "no milestone"
+
+
+class Refused(Exception):
+    """GitHub refused a call."""
+
+
+# --- Parsing -----------------------------------------------------------------------------
+
+
+def number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def parse_blocks(text: str | None) -> list[dict]:
+    """The valid usage blocks in a post's text, in order; an invalid block is skipped."""
+    blocks = []
+    for match in BLOCK.finditer(CODE.sub("", text or "")):
+        try:
+            data = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("at"), str):
+            continue
+        if data.get("kind") == "post":
+            if not isinstance(data.get("session"), str):
+                continue
+            values = {k: number(data.get(k)) for k in ("written", "read", "usd")}
+            if None in values.values():
+                continue
+            role = data.get("role") if data.get("role") in ("orchestrator", "worker") else "unknown"
+            blocks.append({"kind": "post", "session": data["session"], "role": role, **values, "at": data["at"]})
+        elif data.get("kind") == "limit":
+            week, five = number(data.get("week_pct")), number(data.get("five_hour_pct"))
+            if week is None:
+                continue
+            blocks.append({"kind": "limit", "week_pct": week, "five_hour_pct": five, "at": data["at"]})
+    return blocks
+
+
+def trusted(association: str | None, login: str | None) -> bool:
+    return (association or "").upper() in TRUSTED or login == BOT
+
+
+def rows_of(post: dict) -> list[dict]:
+    """The ledger rows of one post: {url, repo, number, body, association, login}."""
+    if not trusted(post.get("association"), post.get("login")):
+        return []
+    return [
+        {"key": f"{post['url']}#{i}", "url": post["url"], "repo": post["repo"], "number": post["number"], **block}
+        for i, block in enumerate(parse_blocks(post.get("body")))
+    ]
+
+
+def closes_of(repo: str, text: str | None) -> list[str]:
+    """The issues a pull request's text closes, as OWNER/NAME#N."""
+    return [f"{other or repo}#{n}" for other, n in CLOSES.findall(text or "")]
+
+
+# --- The ledger file ---------------------------------------------------------------------
+
+
+class Ledger:
+    def __init__(self) -> None:
+        self.meta: dict = {"kind": "meta", "collected_at": None, "milestones": {}, "closes": {}}
+        self.rows: dict[str, dict] = {}
+
+    @classmethod
+    def load(cls, path: Path) -> "Ledger":
+        ledger = cls()
+        if not path.exists():
+            return ledger
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if row.get("kind") == "meta":
+                ledger.meta.update(row)
+            else:
+                ledger.rows[row["key"]] = row
+        return ledger
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lines = [json.dumps(self.meta, sort_keys=True)]
+        lines += [json.dumps(r, sort_keys=True) for r in sorted(self.rows.values(), key=lambda r: (r["at"], r["key"]))]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def replace(self, post: dict) -> int:
+        """Replaces the rows of one post with what it holds now; returns how many it holds."""
+        for key in [k for k, r in self.rows.items() if r["url"] == post["url"]]:
+            del self.rows[key]
+        rows = rows_of(post)
+        for row in rows:
+            self.rows[row["key"]] = row
+        return len(rows)
+
+    def sprint(self, repo: str, num: int) -> str:
+        """The milestone of an issue, or of the issue a pull request closes."""
+        ref = f"{repo}#{num}"
+        milestones = self.meta["milestones"]
+        if milestones.get(ref):
+            return milestones[ref]
+        for closed in self.meta["closes"].get(ref, []):
+            if milestones.get(closed):
+                return milestones[closed]
+        return NO_SPRINT
+
+
+# --- Collecting --------------------------------------------------------------------------
+
+
+class GitHub:
+    def __init__(self, token: str) -> None:
+        self.token = token
+        self.calls = 0
+
+    def _open(self, url: str, payload: dict | None = None):
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "kinetra-usage-ledger", "X-GitHub-Api-Version": "2022-11-28"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        data = json.dumps(payload).encode() if payload is not None else None
+        request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+        self.calls += 1
+        try:
+            return urllib.request.urlopen(request, timeout=60)
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode(errors="replace")[:300]
+            raise Refused(f"{url.removeprefix(API)} answered {error.code}: {detail}") from error
+        except urllib.error.URLError as error:
+            raise Refused(f"{url.removeprefix(API)} could not be reached: {error.reason}") from error
+
+    def pages(self, path: str):
+        """Every item of a paginated REST list, following the Link header."""
+        url = f"{API}/{path}"
+        while url:
+            with self._open(url) as response:
+                yield from json.load(response)
+                match = re.search(r'<([^>]+)>;\s*rel="next"', response.headers.get("Link", ""))
+            url = match.group(1) if match else None
+
+    def graphql(self, query: str, **variables: object) -> dict:
+        with self._open(f"{API}/graphql", {"query": query, "variables": variables}) as response:
+            answer = json.load(response)
+        if answer.get("errors"):
+            raise Refused("; ".join(e.get("message", "?") for e in answer["errors"]))
+        return answer["data"]
+
+
+def rest_post(repo: str, num: int, item: dict) -> dict:
+    user = item.get("user") or {}
+    return {"url": item["html_url"], "repo": repo, "number": num, "body": item.get("body"),
+            "association": item.get("author_association"), "login": user.get("login")}
+
+
+def number_from(url: str) -> int:
+    return int(url.rstrip("/").rsplit("/", 1)[1])
+
+
+def rest_posts(github: GitHub, repo: str, since: str | None, ledger: Ledger):
+    """Issue and pull request bodies, comments, review comments and reviews."""
+    query = "&since=" + since if since else ""
+    pulls = []
+    for issue in github.pages(f"repos/{repo}/issues?state=all&per_page=100{query}"):
+        ref = f"{repo}#{issue['number']}"
+        ledger.meta["milestones"][ref] = (issue.get("milestone") or {}).get("title")
+        if "pull_request" in issue:
+            pulls.append(issue["number"])
+            ledger.meta["closes"][ref] = closes_of(repo, issue.get("body"))
+        yield rest_post(repo, issue["number"], issue)
+    for comment in github.pages(f"repos/{repo}/issues/comments?per_page=100{query}"):
+        yield rest_post(repo, number_from(comment["issue_url"]), comment)
+    for comment in github.pages(f"repos/{repo}/pulls/comments?per_page=100{query}"):
+        yield rest_post(repo, number_from(comment["pull_request_url"]), comment)
+    # A review has no `since` filter; its pull request's update time covers it.
+    for num in pulls:
+        for review in github.pages(f"repos/{repo}/pulls/{num}/reviews?per_page=100"):
+            if review.get("body"):
+                yield rest_post(repo, num, review)
+
+
+DISCUSSIONS = """
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    discussions(first: 25, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number url body updatedAt authorAssociation author { login }
+        comments(first: 100) {
+          nodes {
+            url body authorAssociation author { login }
+            replies(first: 100) { nodes { url body authorAssociation author { login } } }
+          }
+        }
+      }
+    }
+  }
+}"""
+
+
+def graph_post(repo: str, num: int, node: dict) -> dict:
+    return {"url": node["url"], "repo": repo, "number": num, "body": node.get("body"),
+            "association": node.get("authorAssociation"), "login": (node.get("author") or {}).get("login")}
+
+
+def discussion_posts(github: GitHub, repo: str, since: str | None):
+    """Discussions with their comments and replies, newest update first, down to `since`."""
+    owner, name = repo.split("/", 1)
+    after = None
+    while True:
+        found = github.graphql(DISCUSSIONS, owner=owner, name=name, after=after)["repository"]["discussions"]
+        for node in found["nodes"]:
+            if since and node["updatedAt"] < since:
+                return
+            num = node["number"]
+            yield graph_post(repo, num, node)
+            for comment in node["comments"]["nodes"]:
+                yield graph_post(repo, num, comment)
+                for reply in comment["replies"]["nodes"]:
+                    yield graph_post(repo, num, reply)
+        if not found["pageInfo"]["hasNextPage"]:
+            return
+        after = found["pageInfo"]["endCursor"]
+
+
+def now() -> str:
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool) -> int:
+    ledger = Ledger() if rebuild else Ledger.load(ledger_path)
+    started, since = now(), None if rebuild else ledger.meta.get("collected_at")
+    posts = blocks = 0
+    for repo in repos:
+        for post in rest_posts(github, repo, since, ledger):
+            posts += 1
+            blocks += ledger.replace(post)
+        try:
+            for post in discussion_posts(github, repo, since):
+                posts += 1
+                blocks += ledger.replace(post)
+        except Refused as error:
+            print(f"::warning title=Discussions not read::{repo}: {error}")
+    ledger.meta["collected_at"] = started
+    ledger.save(ledger_path)
+    print(f"Read {posts} posts in {', '.join(repos)} since {since or 'the start'} ({github.calls} calls): "
+          f"{blocks} usage blocks; the ledger holds {len(ledger.rows)}.")
+    return 0
+
+
+# --- Deriving ----------------------------------------------------------------------------
+
+
+def post_costs(rows: list[dict]) -> list[dict]:
+    """Each post row with its own cost: the difference from the same session's previous block.
+
+    A session's totals only grow, so its blocks are ordered by their totals, not by `at`; the
+    first block counts from zero. A block repeated in a second post (a worker's block quoted at
+    the merge) costs nothing the second time.
+    """
+    out, last = [], {}
+    posts = sorted((r for r in rows if r["kind"] == "post"), key=lambda r: (r["session"], r["usd"], r["written"], r["at"]))
+    for row in posts:
+        before = last.get(row["session"], {"written": 0.0, "read": 0.0, "usd": 0.0})
+        cost = {k: max(0.0, row[k] - before[k]) for k in ("written", "read", "usd")}
+        out.append({**row, "cost": cost})
+        last[row["session"]] = row
+    return sorted(out, key=lambda r: (r["at"], r["key"]))
+
+
+def add(total: dict, cost: dict) -> None:
+    for k in ("written", "read", "usd"):
+        total[k] = total.get(k, 0.0) + cost[k]
+
+
+def totals(costs: list[dict], key) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for row in costs:
+        add(out.setdefault(key(row), {}), row["cost"])
+    return out
+
+
+def sessions(costs: list[dict]) -> dict[str, dict]:
+    """Per session: its role, its last totals and where its blocks were posted."""
+    out: dict[str, dict] = {}
+    for row in costs:
+        entry = out.setdefault(row["session"], {"role": row["role"], "written": 0.0, "read": 0.0, "usd": 0.0, "where": set()})
+        for k in ("written", "read", "usd"):
+            entry[k] = max(entry[k], row[k])
+        entry["where"].add(f"{row['repo']}#{row['number']}")
+    return out
+
+
+def windows(rows: list[dict], costs: list[dict]) -> list[dict]:
+    """Per pair of consecutive limit points: the change in week % and the spend between them.
+
+    A window whose week % fell is a weekly reset and does not count.
+    """
+    points = sorted((r for r in rows if r["kind"] == "limit"), key=lambda r: r["at"])
+    out = []
+    for a, b in zip(points, points[1:]):
+        spent: dict = {"written": 0.0, "read": 0.0, "usd": 0.0}
+        for row in costs:
+            if a["at"] < row["at"] <= b["at"]:
+                add(spent, row["cost"])
+        out.append({"from": a, "to": b, "week": b["week_pct"] - a["week_pct"], "reset": b["week_pct"] < a["week_pct"], **spent})
+    return out
+
+
+def ratio(points: int, spans: list[dict]) -> dict | None:
+    """% of the week per dollar and per 100 pages written, or None below MIN_POINTS."""
+    valid = [w for w in spans if not w["reset"]]
+    week = sum(w["week"] for w in valid)
+    usd = sum(w["usd"] for w in valid)
+    pages = sum(w["written"] for w in valid) / TOKENS_PER_PAGE
+    if points < MIN_POINTS or usd <= 0 or pages <= 0:
+        return None
+    return {"per_usd": week / usd, "per_100_pages": week / pages * 100, "windows": len(valid), "usd": usd}
+
+
+# --- Rendering ---------------------------------------------------------------------------
+
+
+def money(usd: float) -> str:
+    return f"${usd:,.2f}"
+
+
+def pages_of(written: float) -> str:
+    return f"{written / TOKENS_PER_PAGE:,.0f}"
+
+
+def link(ref: str) -> str:
+    repo, num = ref.split("#")
+    # GitHub redirects an issue link to its pull request.
+    return f"[{repo.split('/')[1]}#{num}](https://github.com/{repo}/issues/{num})"
+
+
+def render(ledger: Ledger) -> str:
+    rows = list(ledger.rows.values())
+    costs = post_costs(rows)
+    points = sorted((r for r in rows if r["kind"] == "limit"), key=lambda r: r["at"])
+    spans = windows(rows, costs)
+    fit = ratio(len(points), spans)
+    out = [
+        "# Usage",
+        "",
+        "What the agents' work on Kinetra and Kinetra-Lab cost, next to the share of the user's limits it used. "
+        "The [usage ledger workflow](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/usage.yml) writes this page "
+        "from the hidden usage blocks under every effort line "
+        "([how](https://github.com/SMB-M87/Kinetra/wiki/Github#the-usage-ledger)); an edit here is lost at the next run.",
+        "",
+        f"Collected at {ledger.meta.get('collected_at') or 'never'}: {len(costs)} post blocks from "
+        f"{len(sessions(costs))} sessions, {len(points)} limit points. "
+        "The data is `usage/ledger.jsonl` in this wiki's repository: `git clone https://github.com/SMB-M87/Kinetra.wiki.git`.",
+        "",
+        "## The ratio",
+        "",
+    ]
+    if fit:
+        out += [
+            f"**1% of the weekly limit ≈ {money(1 / fit['per_usd'])} ≈ {100 / fit['per_100_pages']:,.0f} pages written.** "
+            f"That is {fit['per_usd']:.3f}% of the week per dollar and {fit['per_100_pages']:.2f}% per 100 pages, "
+            f"fitted over {fit['windows']} windows between {len(points)} limit points ({money(fit['usd'])} spent in them).",
+        ]
+    else:
+        out += [f"**Too few points for a ratio yet:** {len(points)} limit points, at least {MIN_POINTS} needed."]
+    out += [
+        "",
+        "*Caveat:* the user's percentage covers all their Claude use, also outside these repositories, "
+        "so the ratio is an upper bound on what this work costs of the limit until many points agree.",
+        "",
+        "## Limit points",
+        "",
+    ]
+    if points:
+        labels = []
+        for point in points:
+            cumulative = sum(r["cost"]["usd"] for r in costs if r["at"] <= point["at"])
+            labels.append(f'"{cumulative:.0f}"')
+        out += [
+            "```mermaid",
+            "xychart-beta",
+            '    title "Weekly limit used against dollars spent"',
+            f'    x-axis "Spent so far ($)" [{", ".join(labels)}]',
+            '    y-axis "Week %" 0 --> 100',
+            "    line [" + ", ".join(f"{p['week_pct']:g}" for p in points) + "]",
+            "```",
+            "",
+            "*Takeaway:* a steeper line means each dollar costs more of the week.",
+            "",
+            "| At | Week % | 5-hour % | Spent since the previous point |",
+            "|---|---|---|---|",
+        ]
+        spent = {w["to"]["key"]: w for w in spans}
+        for point in points:
+            w = spent.get(point["key"])
+            since = "—" if not w else ("weekly reset" if w["reset"] else f"{money(w['usd'])}, {pages_of(w['written'])} pages")
+            five = "—" if point["five_hour_pct"] is None else f"{point['five_hour_pct']:g}"
+            out.append(f"| {point['at']} | {point['week_pct']:g} | {five} | {since} |")
+    else:
+        out.append("None yet: the orchestrator posts one after each limit form.")
+    out += ["", "## Per sprint", "", "| Sprint | Spent | Pages written | Read |", "|---|---|---|---|"]
+    for name, t in sorted(totals(costs, lambda r: ledger.sprint(r["repo"], r["number"])).items()):
+        out.append(f"| {name} | {money(t['usd'])} | {pages_of(t['written'])} | {t['read'] / 1e6:,.1f}M |")
+    out += ["", "## Per worker", "", "| Session | Posted on | Spent | Pages written |", "|---|---|---|---|"]
+    for session, s in sorted(sessions(costs).items(), key=lambda kv: -kv[1]["usd"]):
+        if s["role"] == "worker":
+            where = ", ".join(link(ref) for ref in sorted(s["where"]))
+            out.append(f"| `{session}` | {where} | {money(s['usd'])} | {pages_of(s['written'])} |")
+    out += ["", "## Per pull request or issue", "", "| Where | Sprint | Spent | Pages written |", "|---|---|---|---|"]
+    per = totals(costs, lambda r: f"{r['repo']}#{r['number']}")
+    for ref, t in sorted(per.items(), key=lambda kv: -kv[1]["usd"]):
+        repo, num = ref.split("#")
+        out.append(f"| {link(ref)} | {ledger.sprint(repo, int(num))} | {money(t['usd'])} | {pages_of(t['written'])} |")
+    return "\n".join(out) + "\n"
+
+
+# --- Command line ------------------------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    c = sub.add_parser("collect")
+    c.add_argument("--repo", action="append", required=True)
+    c.add_argument("--ledger", type=Path, required=True)
+    c.add_argument("--rebuild", action="store_true")
+    r = sub.add_parser("render")
+    r.add_argument("--ledger", type=Path, required=True)
+    r.add_argument("--page", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.command == "collect":
+        if any(repo.count("/") != 1 for repo in args.repo):
+            parser.error("--repo must be OWNER/NAME")
+        try:
+            return collect(GitHub(os.environ.get("GH_TOKEN", "")), args.repo, args.ledger, args.rebuild)
+        except Refused as error:
+            print(f"::error title=GitHub refused::{error}")
+            return 1
+    args.page.write_text(render(Ledger.load(args.ledger)), encoding="utf-8")
+    print(f"Wrote {args.page}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
