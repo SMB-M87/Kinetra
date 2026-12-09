@@ -32,7 +32,7 @@ flowchart LR
 
 **Without an argument**, `/orchestrate` takes the sprint and its sprint log: the sprint is the lowest open version, as the board's *Horizon* defines it ([project_sync.py](../../../tools/README.md#project_syncpy)), so the bare command always means the version in the making. When both repositories have that version open, Kinetra-Lab's milestone leads, since the plan lives there. Its sprint log is the issue titled `vX.Y.Z sprint log`. Ask the user only when no sprint log exists, or when there are two.
 
-1. Read the milestone and its issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> milestone:<version> is:open'`). The sprint's target is a fixed `vX.Y.0` (step 8).
+1. Read the milestone and its issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> milestone:<version> is:issue is:open'`; the search answers HTTP 422 without `is:issue`, and `is:pull-request` in its place lists the milestone's open pull requests). The sprint's target is a fixed `vX.Y.0` (step 8).
 2. Open or reuse a **sprint issue** as the log, labelled `now` when you open it (without a label the board puts it under "No status"), with a sub-issue per step ([what each part holds](../../../docs/github.md#what-each-part-holds)). Its plan names the **milestones**: coherent pieces that can each be tried as a whole, one preview each. Each milestone gets an epic issue.
 3. Plan the order: which issues depend on which, which are independent, which touch the same files (step 5). Write it as the numbered list in the description of **Kinetra-Lab's** milestone: the board's *Order* comes from there ([the board](../../../docs/github.md#the-board)); a Kinetra milestone keeps no list.
 4. Read the current [pitfalls](pitfalls.md) and fill the [brief template](brief-template.md) for the first worker.
@@ -55,6 +55,8 @@ flowchart TD
 *Takeaway:* five kinds of decision go to the user; the rest you decide, and every decision is recorded where the next reader looks.
 
 Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex), never in prose. Every tag, a preview's too, is such a form: a tag is public and cannot be undone.
+
+**Push notification** (set by the user on 2026-12-09, SMB-M87/Kinetra-Lab#699): send one (`PushNotification` in Claude Code) when the session waits on the user, for a form, a tag or a review, or when a long task finishes while the user may be away; never for routine progress. One line under 200 characters that says what to act on first. It reaches the phone only when notifications for the Claude app are turned on there.
 
 **Own code first.** Prefer the project's own code over a third-party library: a worker may propose a library with its trade-off, but what can reasonably be built is built ([engineering rules](../../README.md#engineering-rules)). Example: the UI kit is built in Kinetra, not taken from Dear ImGui.
 
@@ -193,6 +195,7 @@ flowchart TD
 - **Before a session stops**, yours or at the hand-over, ask the form once more (week and 5-hour) and post the answer as a `limit` block (set by the user on 2026-12-09). When the session does not show when the 5-hour limit resets, the form also asks that, and the block records it as `"five_hour_reset":"<ISO time>"`.
 - **Finish** means: the worker commits, pushes, writes resume notes in its pull request or plan, and reports "stopped at a safe point".
 - **Hand-over state:** every branch pushed, every pull request with notes, the sprint log updated with a last limit point, workers archived. You update the sprint log before you stop.
+- **Notify at the hand-over:** when the session stops while the user may be away, send one push notification (step 2): one line under 200 characters with what to act on first.
 
 ## 10. Learn and adapt
 
