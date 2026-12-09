@@ -226,7 +226,7 @@ flowchart LR
 - **Only a bare comment counts.** A block inside code, like the example above, is ignored. So is a block by anyone but the owner, a member, a collaborator or `github-actions[bot]`.
 
 **The collector.** [usage.yml](../.github/workflows/usage.yml) runs [usage_ledger.py](../tools/README.md#usage_ledgerpy) every 6 hours, and by hand with the option to rebuild from scratch.
-- **What it reads:** issue and pull request texts, comments, review comments, reviews and discussions in both repositories, since its last run.
+- **What it reads:** issue and pull request texts, comments, review comments, reviews and discussions in both repositories, since its last run. A pull request's dry run reads the last 7 days on top of the published ledger; a full rebuild is only by hand ([API budget](#api-budget)).
 - **What it derives:**
   - a post's own cost, which is the difference from the same session's previous block;
   - totals per session, per pull request or issue, and per sprint (the issue's milestone, or that of the issue a pull request closes);
@@ -242,6 +242,33 @@ head -n 3 Kinetra.wiki/usage/ledger.jsonl   # line 1: the last run and each issu
 ```
 
 The workflow pushes the wiki with its own token, as wiki-history does, so storing the data needs no pull request, no CI run and no secret. Each ledger row is keyed by its post's URL and its place in the post. When a post is edited, the next run replaces that post's rows.
+
+### API budget
+
+GitHub allows each token a number of API calls per hour, and counts REST and GraphQL apart. The workflow token `GITHUB_TOKEN` has one budget **per repository**, shared by every workflow of that repository: GitHub documents 1000 REST calls per hour, and the usage dry run of 2026-12-09 saw `5000` in the headers. So one greedy workflow can make the others fail. The user's rule of 2026-12-09 (SMB-M87/Kinetra#273): the hourly limit must never become a bottleneck.
+
+```mermaid
+flowchart LR
+    T["GITHUB_TOKEN of Kinetra:<br/>one REST budget / hour"] --- U["usage"]
+    T --- S["project-sync (reads)"]
+    T --- H["wiki-history"]
+    T --- L["lab-pointer (Kinetra side)"]
+    P["PROJECT_TOKEN:<br/>the user's own GraphQL budget"] --- S2["project-sync (board)"]
+```
+
+*Takeaway:* the workflows share one REST budget, so each one must stay cheap per run.
+
+**The usage ledger is guarded.** Reviews have no repository-wide REST list, so they were one call per pull request: a full read cost 814 calls on 2026-12-09. Now they come through GraphQL, 50 pull requests per query. Before each call the script checks what GitHub's last answer said remains. At 150 or below it stops without failing: it saves what it read but keeps the old `collected_at`, so the next run reads the same window again. Every run prints its calls and the remaining budgets in its log, on the line `API budget:`.
+
+| Workflow | Token and budget | Cost per run | Runs |
+|---|---|---|---|
+| `usage` | `GITHUB_TOKEN`: REST and GraphQL | a full rebuild about 25 REST and 35 GraphQL calls (estimate; it was 814 REST); every 6 hours only the new posts, a few calls; the pull request dry run reads 7 days: 11 REST and 10 GraphQL calls (measured) | every 6 hours, by hand, on a pull request that changes it |
+| `project-sync` | REST on `GITHUB_TOKEN`; GraphQL on `PROJECT_TOKEN`, the user's own | about 15 REST (issue lists per milestone, plus one per issue with sub-issues) and 15 GraphQL, plus one per board field it changes (estimate) | every issue or milestone event, and hourly |
+| `wiki-history` | `GITHUB_TOKEN`: REST | 2 to 4 calls (estimate) | every push to `main`, and hourly |
+| `lab-pointer` | `GITHUB_TOKEN` for Kinetra, `LAB_POINTER_TOKEN` for Lab | 2 calls on Kinetra, about 10 on Lab (estimate) | every push to `main`, and hourly |
+| `discussion` | `GITHUB_TOKEN`: GraphQL | 2 or 3 calls | by hand |
+
+*Estimate* means read from the script, not measured: only `usage` prints its calls. The busiest hour is a sprint's, when every label change starts `project-sync`.
 
 ## Templates and community files
 
