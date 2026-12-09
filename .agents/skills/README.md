@@ -23,7 +23,7 @@ Choose a skill below to see example requests and expected results. Each guide li
 | [refactor](refactor/README.md) | Behavior-preserving restructuring in tested steps | On request, or scheduled by a pull request's plan |
 | [pr-feedback](pr-feedback/README.md) | Process feedback already posted on GitHub | In the author’s session once there is feedback to handle |
 | [pr-review](pr-review/README.md) | Check an open pull request or stack independently; holds the [review checklist](pr-review/checklist.md) that `feature` reads too | On the user’s request |
-| [release-review](release-review/README.md) | Try a released version as a newcomer would, file its bugs as issues and post a review in the release's discussion | On the user's request after a release, or on the tour preview before the tag |
+| [release-review](release-review/README.md) | Try a released version as a newcomer would, file its bugs as issues and post a review in the release's discussion | On the user's request after a release, or on a preview tag, or on the draft release's tour before the tag |
 | [roadmap](roadmap/README.md) | Keep the backlog in GitHub issues, planned by version: ideas from a brainstorm, issues to pick up, issues closed on merge | On request (`/roadmap`, a brainstorm), or from `feature` and `grilling` |
 | [orchestrate](orchestrate/README.md) | Drive a sprint as an orchestrator: one worker session per issue or step, every diff reviewed and merged, the course and the usage limits tracked, lessons kept in its [pitfalls](orchestrate/pitfalls.md) | On request (`/orchestrate`, a sprint or a version to run with workers) |
 
