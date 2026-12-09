@@ -9,7 +9,7 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 - [Module README template](#module-readme-template)
 - [Skill README template](#skill-readme-template)
 - [Code comments](#code-comments)
-- [Diagrams](#diagrams)
+- [Writing to teach](#writing-to-teach)
 - [Page layout](#page-layout)
 - [Style and maintenance](#style-and-maintenance)
 - [Open points](#open-points)
@@ -205,9 +205,90 @@ const float braking_distance = speed * speed / max_force;
 
 Larger algorithms get a short block comment above the function that names the approach and the trade-off, and links the README section that explains it in depth.
 
-## Diagrams
+## Writing to teach
 
-Use Mermaid, which GitHub renders. Pick the form that explains the local code best:
+Everything this project writes should teach: documentation, agent instructions and skills, issue and pull request text, release videos, and an agent's answers in a session. The reader should come away knowing *what* happens and *why*, and be able to find their own way from there. This section holds the rules; other pages link here.
+
+```mermaid
+flowchart TD
+    Q{"What does the reader need?"} -->|"how something flows, decides,<br/>changes state or depends"| D["A diagram first,<br/>prose around it"]
+    Q -->|"a value to look up:<br/>options, fields, numbers"| T[A table]
+    Q -->|a new concept| E["One concrete example,<br/>then the rule"]
+    D --> W[The why before the how]
+    T --> W
+    E --> W
+```
+
+*Takeaway:* pick the form by what the reader needs; a process is drawn, a lookup is a table, a concept gets an example.
+
+### Visual first
+
+Use a schema, flow, sequence or state diagram wherever it explains faster than text: processes, data flow, lifecycles, decisions, ownership. Put the diagram first and the prose around it: the prose names the takeaway and what the picture cannot show.
+
+### Tables for reference
+
+Tables stay where they work best: real reference material such as command-line options, file fields, measured numbers, routing tables like [What goes where](#what-goes-where), and the *Decisions* table of a pull request. Do not use a table to describe a process or a relationship: steps in rows hide the order, the branches and the loops back.
+
+### Teacher tone
+
+- Short. The *why* before the *how*.
+- Explain a new concept once, with an example, and link to that explanation afterwards.
+- Prefer one concrete example over an abstract rule.
+
+### Form per medium
+
+```mermaid
+flowchart LR
+    C[Content to explain] --> G["GitHub: docs, READMEs, skills,<br/>issues, pull requests"]
+    C --> S[An agent's chat answer]
+    C --> V[A video]
+    G --> GM["Mermaid source:<br/>GitHub renders it"]
+    S --> ST["A text diagram in a code block:<br/>arrows, trees, boxes"]
+    V --> VC["A picture plus a short<br/>caption per step"]
+```
+
+*Takeaway:* the chat shows Mermaid as source, so chat answers draw with text; GitHub renders Mermaid, so GitHub pages use it.
+
+### Session answers
+
+An agent's answer in a session is short, gives the why, explains one concept when it is new, and adds a small text diagram when that is faster than sentences:
+
+```text
+issue --claim--> worker --PR--> review --green CI--> merge
+                   ^                |
+                   +---- fixes -----+
+```
+
+Questions to the user go through the interactive form tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex), never as prose.
+
+### Existing tables
+
+Convert a table that describes a process only when its page is touched anyway. There is no separate clean-up pass.
+
+### Before and after
+
+A process as a table hides its order and its loops:
+
+| Step | Who | Next |
+| --- | --- | --- |
+| Open the pull request | Author | Review |
+| Review | Reviewer | Fix, or merge |
+| Fix | Author | Review |
+| Merge | Author | Done |
+
+The same process as a flowchart shows them at a glance:
+
+```mermaid
+flowchart LR
+    O[Author opens the pull request] --> R[Review]
+    R -->|findings| F[Author fixes in new commits]
+    F --> R
+    R -->|approved, checks green| M[Author merges]
+```
+
+### Diagrams
+
+Use Mermaid on GitHub pages. Pick the form that explains the local code best:
 
 | Question | Diagram |
 | --- | --- |
@@ -215,9 +296,9 @@ Use Mermaid, which GitHub renders. Pick the form that explains the local code be
 | Which types own or use which? | `classDiagram` (composition is not inheritance) |
 | Who calls whom, in what order? | `sequenceDiagram` |
 | Which states exist and what moves between them? | `stateDiagram-v2` |
-| How does an algorithm decide? | `flowchart` |
+| How does an algorithm or a process decide? | `flowchart` |
 
-Every diagram reflects implemented code, labels its relationships, and is followed or preceded by one sentence that states its takeaway. Keep diagrams focused on the page's subject and link the architecture page for the big picture. No diagrams for trivial functions or one per class.
+Every diagram reflects implemented code or the process as it runs, labels its relationships, and is followed or preceded by one sentence that states its takeaway. Keep diagrams focused on the page's subject and link the architecture page for the big picture. No diagrams for trivial functions or one per class. Quote a label that holds parentheses, slashes or `<br/>` (`A["one<br/>two"]`), because GitHub's renderer breaks on them otherwise.
 
 ## Page layout
 
@@ -244,7 +325,7 @@ Directory guides: [child](child/README.md).
 
 ## Style and maintenance
 
-- Write in English, in short paragraphs, tables and lists. Concise means no filler; it does not mean leaving out the explanation a reader needs.
+- Write in English, in short paragraphs, diagrams, lists and reference tables ([writing to teach](#writing-to-teach)). Concise means no filler; it does not mean leaving out the explanation a reader needs.
 - Say what is implemented, and mark anything planned as planned.
 - One authoritative place per concept: explain it there and link from elsewhere. Explain locally what the local reader needs, then link for depth.
 - Replace outdated text; do not append corrections below it.

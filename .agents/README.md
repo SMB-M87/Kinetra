@@ -116,6 +116,7 @@ Details and examples are in the [conventions](../docs/conventions.md).
 - **Wiki.** The repository is the source of all documentation; after each merge to `main` the `wiki-history` workflow publishes every maintained page to the repository's wiki, which is where people read it ([tool](../tools/README.md#wiki_publishpy)). Never edit a published page in the wiki: the next run overwrites it. A new page needs a `# ` title and a path whose page name is free; `check_docs.py` checks both.
 - Diagrams show implemented code and state their takeaway. Pages follow the [page layout](../docs/documentation.md#page-layout), end with **Open points** when gaps exist, and replace outdated text instead of appending to it.
 - Documentation and comments are in English; talk to the user in Dutch.
+- **Write and answer to teach**, visual first: a diagram where it explains faster than a table or prose, the why before the how, Mermaid on GitHub and text diagrams in chat ([writing to teach](../docs/documentation.md#writing-to-teach)).
 
 ## Skills
 

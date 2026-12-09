@@ -1,0 +1,70 @@
+# Worker pitfalls
+
+General lessons from earlier sprints, which the orchestrator sends to every worker after the [brief](brief-template.md). Lessons of one sprint's subject stay in that sprint's issue; this page keeps only what holds for any work in Kinetra or Kinetra-Lab. The orchestrator adds a lesson here itself ([skill, step 9](SKILL.md#9-learn-and-adapt)).
+
+## Table of contents
+
+- [Messages and turns](#messages-and-turns)
+- [Git and GitHub](#git-and-github)
+- [CI and compilers](#ci-and-compilers)
+- [Determinism and measurements](#determinism-and-measurements)
+- [Across Kinetra and Lab](#across-kinetra-and-lab)
+- [Reviews and UI](#reviews-and-ui)
+
+[Instructions for agents](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md)
+
+## Messages and turns
+
+```mermaid
+sequenceDiagram
+    participant W as Worker
+    participant O as Orchestrator
+    W->>O: plan ready
+    O-->>W: go, with points (queued)
+    Note over W: a worker that works on<br/>sees the points only at its turn end
+    W->>W: ends its turn
+    O->>W: go, with points (delivered)
+```
+
+*Takeaway:* a message reaches a session only when its turn ends, so end the turn after every report that waits for an answer.
+
+- After "plan ready", end your turn and wait for "go".
+- Keep turns short around a pull request, and read your messages before pushing.
+- The session's stop hook wants work committed and pushed at the end of a turn. Plan turn ends so that a push is wanted then, or keep unfinished experiments outside the repository (in the scratchpad); otherwise it costs an unplanned CI run.
+
+## Git and GitHub
+
+- Always `git fetch` before branching: a session's `origin/main` can be stale.
+- Never force-push, also not your own branch: add commits, or open a new branch.
+- Copy shas only from git or gh output, never from memory.
+- A merge by PUT is usually refused by a worker's permission check: report `CI green on <sha>, please merge` instead of retrying.
+- Branches auto-delete on merge; a worker cannot delete branches, so do not try.
+- Commit trailers keep what the tool adds; do not rewrite history to change them.
+
+## CI and compilers
+
+- A conflicted pull request runs no CI at all. After a merge on `main`, check open pull requests for `dirty` and merge `origin/main` in.
+- Compile new code with Clang too: `clang++ -std=c++20 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -fsyntax-only` on the file, with its command from `build-dev/compile_commands.json`.
+- Clang reads `CHECK_THROWS_AS(Type(arg), ...)` as a declaration (most vexing parse): use braces, `Type{arg}`.
+- GCC's `-Wmissing-field-initializers`: give every new member of an aggregate a `{}` initializer. CLANG64 fails on an unused `const`, and flags a file-local `constexpr` alias of a class member as unused.
+- A new Kinetra test target goes into its row of the impact table (`tools/verify/impact.md`), and into the rows of every header it includes; `python3 -m unittest discover -s tools/tests` checks that.
+- clang-tidy on the changed files takes minutes: run it in the background while you do other checks, and rerun it after a merge commit, because a run during a merge reads conflict markers.
+
+## Determinism and measurements
+
+- Never put two random draws in one arithmetic expression: the evaluation order is unspecified, GCC and Clang differ, and fingerprints break on one compiler. One draw per statement.
+- Where a pull request promises identical results, hash the state before and after each commit, and run every fingerprint test.
+- Timings on a cloud machine vary by about 10%: compare against a base build run alternately (best of five), in a release build; the dev build is far too slow for speed tables and long searches.
+- Long measurement batches run as an Actions workflow with artifacts, not in a worker container.
+
+## Across Kinetra and Lab
+
+- In a fresh Lab clone `external/Kinetra` is empty: run `git submodule update --init` first.
+- A Kinetra change from a Lab session needs push access to Kinetra, which is often refused: report "blocked", and the orchestrator starts a worker in Kinetra.
+- Engine mechanisms go to Kinetra even with one user ([architecture boundaries](../../README.md#architecture-boundaries)).
+- The Kinetra pull request merges first. While an open Lab pull request changes `external/Kinetra`, the `lab-pointer` workflow waits for it, so that Lab pull request records Kinetra main's merge commit itself.
+
+## Reviews and UI
+
+- Before approving a UI placement, check the layout in the code: free corners and rows are not guessed.
+- The orchestrator describes a task in an issue and lets a worker implement it; it never pushes code itself.
