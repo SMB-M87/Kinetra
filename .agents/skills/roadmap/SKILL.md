@@ -11,7 +11,7 @@ The backlog is the open issues of [Kinetra](https://github.com/SMB-M87/Kinetra/i
 | Label | Holds | Moves on when |
 | --- | --- | --- |
 | `now` | Work with a branch or an open pull request | Its pull request merges and closes the issue |
-| `next` | Agreed and shaped: the goal and a first step are clear, nothing blocks it | Someone starts it: `now` |
+| `next` | Agreed and shaped: the goal and a first step are clear, nothing blocks it | Someone starts it: `now`, before the first commit; a session that stops without a pull request puts it back |
 | `later` | Wanted, but large, blocked or not yet shaped | It is shaped and unblocked: `next` |
 | `idea` | A wish of the user, not yet agreed | The user agrees to pursue it: `later` or `next` |
 

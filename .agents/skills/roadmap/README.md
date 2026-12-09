@@ -48,4 +48,4 @@ stateDiagram-v2
 
 ## Related skills
 
-[Feature](../feature/README.md) picks up `next` issues and labels them `now`. [Grilling](../grilling/README.md) settles open questions before an issue moves up.
+[Feature](../feature/README.md) picks up `next` issues and claims them as `now` before the first commit ([claiming an issue](../../../docs/github.md#claiming-an-issue)). [Grilling](../grilling/README.md) settles open questions before an issue moves up.

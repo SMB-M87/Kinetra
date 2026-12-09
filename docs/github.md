@@ -104,6 +104,22 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
   | *Waits on the user* | Table | `is:open assignee:SMB-M87` | What waits on the user's answer |
 - **It needs** the repository secret `PROJECT_TOKEN`, a token of the user that expires. A run that fails for it shows red in Actions; the board then stands still, and the issues stay right.
 
+### Claiming an issue
+
+The label `now` is how sessions tell each other what is taken: several agents work on the same sprint, and none of them sees another's branch before it is pushed.
+
+1. **Before you start**, read the issue's labels. `now` means another session has it, unless the issue's branch or pull request is your own: take the next one in the sprint's order, or ask the user.
+2. **When you start**, before the first commit: label it `now`, take `next` or `later` off, and start the sync, so the board shows it in *Now* within a minute instead of within the hour for an issue of Lab:
+   ```sh
+   gh api -X POST repos/<owner>/<repo>/issues/<n>/labels -f 'labels[]=now'
+   gh api -X DELETE repos/<owner>/<repo>/issues/<n>/labels/next
+   gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'
+   ```
+3. **While you work**, it stays `now`: it has a branch or an open pull request. An issue done in steps over several pull requests stays `now` only while one of them is open; between steps it goes back to `next`.
+4. **When you stop** without a pull request, put the label back to `next`. The merge that closes the issue ends `now` by itself: the board shows it as Done.
+
+The board itself cannot be set from a session ([what a session reaches](#what-a-cloud-session-reaches)); the label is the only way, and it is also what the next session reads.
+
 ## What a cloud session reaches
 
 An agent in a cloud session reaches GitHub through the REST API of the repositories its session was given, and through nothing else. Measured on 2026-12-06; a refusal can change, so measure again before building on a line of this table.
