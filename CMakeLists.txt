@@ -128,6 +128,8 @@ if(BUILD_TESTING)
         SOURCES tests/point_index_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_cell_grid_tests PREFIX kinetra_cell_grid
         SOURCES tests/cell_grid_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_flocking_tests PREFIX kinetra_flocking
+        SOURCES tests/flocking_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_heading_body_tests PREFIX kinetra_heading_body
         SOURCES tests/heading_body_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_box_move_tests PREFIX kinetra_box_moves
