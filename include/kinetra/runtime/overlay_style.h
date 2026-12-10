@@ -78,7 +78,8 @@ inline void draw_panel(Runtime &runtime, Vec2 corner, Vec2 size, float title_hei
     draw_rectangle(runtime, corner, {size.x, title_height}, title_color);
     const float text_top = (title_height - 7 * scale) / 2;
     draw_text(runtime, title, snapped(corner + Vec2{6 * scale, text_top}), scale, bright_color);
-    draw_text(runtime, hint, snapped(corner + Vec2{size.x - (6 + text_width(hint)) * scale, text_top}), scale,
+    draw_text(runtime, hint,
+              snapped(corner + Vec2{size.x - (6 + drawn_text_width(runtime, hint)) * scale, text_top}), scale,
               dim_color);
     draw_outline(runtime, corner, size, scale, border_color);
 }
@@ -99,7 +100,8 @@ inline void draw_text_button(Runtime &runtime, Vec2 corner, Vec2 size, std::stri
     draw_rectangle(runtime, corner, size, lit ? band_color : button_color);
     draw_outline(runtime, corner, size, scale, lit ? accent_color : border_color);
     draw_text(runtime, text,
-              snapped(corner + Vec2{(size.x - text_width(text) * scale) / 2, (size.y - 7 * scale) / 2}),
+              snapped(corner +
+                      Vec2{(size.x - drawn_text_width(runtime, text) * scale) / 2, (size.y - 7 * scale) / 2}),
               scale, lit ? bright_color : text_color);
 }
 } // namespace kinetra::overlay

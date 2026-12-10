@@ -221,11 +221,11 @@ struct DebugMenu {
             if (typed_here) {
                 // The cursor marks the digits as not yet applied.
                 const std::string value = typed_ + "_";
-                draw_text(runtime, value, at(right - text_width(value), top + text_top), size,
+                draw_text(runtime, value, at(right - drawn_text_width(runtime, value), top + text_top), size,
                           overlay::bright_color);
             } else if (entry.value) {
                 const std::string value = entry.value();
-                draw_text(runtime, value, at(right - text_width(value), top + text_top), size,
+                draw_text(runtime, value, at(right - drawn_text_width(runtime, value), top + text_top), size,
                           overlay::value_color);
             }
         }
