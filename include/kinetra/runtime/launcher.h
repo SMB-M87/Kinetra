@@ -27,8 +27,9 @@ struct LaunchEntry {
     /// under the row's name and wrapped to the card; a line break starts a new line. Required for
     /// a row that only informs, which confirming leaves highlighted.
     std::string text{};
-    /// Picture on the row's preview card, the panel beside the page, above its `text`. The panel
-    /// shows on a page when one of its rows has a text or a picture.
+    /// Picture on the row's preview card, the panel beside the page, below its `text`, fitted into
+    /// what the text leaves of the card. The panel shows on a page when one of its rows has a text
+    /// or a picture.
     std::shared_ptr<const RgbaImage> preview{};
 };
 /// The three sections an application's configuration page can hold, the same in every
