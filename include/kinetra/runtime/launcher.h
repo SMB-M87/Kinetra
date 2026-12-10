@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <kinetra/runtime/session.h>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,10 +23,26 @@ struct LaunchEntry {
     std::optional<std::size_t> configuration{};
     /// The rows of the page the row opens, in order; empty for a row that starts or informs.
     std::vector<LaunchEntry> entries{};
-    /// Text shown in a panel beside the page while the row is highlighted, wrapped to the
-    /// panel; a line break starts a new line. The panel shows on a page when one of its rows has
-    /// a text. Required for a row that only informs, which confirming leaves highlighted.
+    /// Text of the row's preview card, the panel beside the page while the row is highlighted,
+    /// under the row's name and wrapped to the card; a line break starts a new line. Required for
+    /// a row that only informs, which confirming leaves highlighted.
     std::string text{};
+    /// Picture on the row's preview card, the panel beside the page, below its `text`, fitted into
+    /// what the text leaves of the card. The panel shows on a page when one of its rows has a text
+    /// or a picture.
+    std::shared_ptr<const RgbaImage> preview{};
+};
+/// The three sections an application's configuration page can hold, the same in every
+/// application: learn what the engine shows, play with it, build something of your own.
+enum class LaunchSectionKind { learn, play, build };
+/// The row label of `kind` on the configuration page: LEARN, PLAY or BUILD.
+std::string_view section_name(LaunchSectionKind kind);
+/// One section of an application's configuration page (LaunchChoice::sections): a row that
+/// opens a page of `entries`.
+struct LaunchSection {
+    LaunchSectionKind kind{};
+    /// The rows of the section's page, as LaunchChoice::entries; empty hides the section.
+    std::vector<LaunchEntry> entries{};
 };
 /// One application entry of the launcher menu.
 struct LaunchChoice {
@@ -46,6 +63,11 @@ struct LaunchChoice {
     /// as the page's rows. Needs configurations. A configuration need not have a row: a host
     /// can still start it, and show_configurations() then opens the first page.
     std::vector<LaunchEntry> entries{};
+    /// The configuration page as sections: each section with entries is a row, in the order
+    /// LEARN, PLAY, BUILD, that opens a page of its entries; a section without entries is not
+    /// shown. Each kind at most once, in that order. Needs configurations and excludes `entries`;
+    /// with no section that has entries, the page is as without sections.
+    std::vector<LaunchSection> sections{};
 };
 /// Application and configuration index picked in the menu.
 struct LaunchSelection {
@@ -123,7 +145,9 @@ class LaunchMenu {
     /// Throws std::invalid_argument for an empty list, an empty name, a default configuration
     /// out of range, or entries that are not valid: on an application without configurations,
     /// a row that both starts and opens a page, an empty page, a configuration out of range, or
-    /// a row that neither starts nor opens nor has a text.
+    /// a row that neither starts nor opens nor has a text; or sections that are not valid: a kind
+    /// twice or out of order, on an application without configurations or beside entries, or with
+    /// entries that are not valid.
     explicit LaunchMenu(std::vector<LaunchChoice> choices, std::string heading = "KINETRA LAUNCHER",
                         LauncherButton launcher = LauncherButton::configuration_page);
     /// Applies one frame of input; `viewport` in logical window pixels. Returns the
@@ -216,7 +240,7 @@ class LaunchMenu {
     /// The rows of the page at `depth_` (at least 1) of the highlighted application: its entries,
     /// or those of the rows its path opened; empty for an application without entries.
     const std::vector<LaunchEntry> &page_entries() const;
-    /// Whether a row of the current page has a text, which shows the text panel.
+    /// Whether a row of the current page has a text or a picture, which shows the preview card.
     bool page_has_text() const;
     /// Highlights `row` of the current page: an application row, or a row of a page whose
     /// deeper path it drops when it is another row; a row that starts remembers its configuration.

@@ -8,6 +8,7 @@
 #include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/theme.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 
@@ -44,6 +45,18 @@ constexpr FrameStyle control_frame(const Theme &theme, bool lit) {
             theme.metrics.border_width, theme.metrics.corner_radius};
 }
 
+/// Corner radius of a fill inside a frame of `theme`, within its border: the corner radius less
+/// the border width, so a title bar, a band or a slider's fill follows the border's inner curve
+/// instead of painting over it.
+constexpr float inner_radius(const Theme &theme) {
+    return std::max(0.f, theme.metrics.corner_radius - theme.metrics.border_width);
+}
+
+/// Fills `rect` (logical screen pixels) in `color` with its top corners rounded by `radius` (panel pixels)
+/// and its bottom corners square: the title bar or header at the top of a rounded frame. Edges
+/// snap to whole pixels as draw_frame()'s do; a radius that rounds to zero fills it square.
+void draw_top_rounded(Runtime &runtime, Rect rect, Color color, float radius, float scale);
+
 /// Draws `rect` (logical screen pixels) in `style`, with `scale` screen pixels per panel pixel:
 /// shadow first, then the border, then the fill inside it. Edges snap to whole pixels, as
 /// overlay::draw_rectangle()'s do; a rectangle that snaps to nothing draws nothing.
@@ -60,6 +73,16 @@ inline void draw_icon(Runtime &runtime, const Theme &theme, Icon which, Vec2 cor
 /// this, never by counting characters: the UI font is proportional.
 constexpr float text_width(const Theme &theme, TextRole role, std::string_view text) {
     const float width = theme.font == FontStyle::pixel ? bitmap_text_width(text) : kinetra::text_width(text);
+    return width * theme.style(role).size;
+}
+
+/// Width of `text` in `role` as draw_text() below draws it on `runtime`, in panel pixels at
+/// scale 1: text_width() above, except that the theme's UI font measures as the bitmap font
+/// when the context falls back to it (kinetra::drawn_text_width()). Measure with it where text
+/// is aligned to a right edge or centered, so fallback text ends where the layout expects.
+inline float drawn_text_width(Runtime &runtime, const Theme &theme, TextRole role, std::string_view text) {
+    const float width =
+        theme.font == FontStyle::pixel ? bitmap_text_width(text) : kinetra::drawn_text_width(runtime, text);
     return width * theme.style(role).size;
 }
 
@@ -87,4 +110,18 @@ inline void draw_text(Runtime &runtime, const Theme &theme, TextRole role, std::
     draw_text(runtime, theme, role, text, origin, scale, theme.style(role).color);
 }
 
+/// A panel of the overlays (settings, debug menu, inspector): `rect` in `theme`'s panel frame,
+/// a title bar `title_height` screen pixels high with `title` at its left and the dimmer `hint`
+/// at its right, both `theme.metrics.padding` from the edges. The border is drawn last, over
+/// the title bar, as a panel's outline.
+void draw_titled_panel(Runtime &runtime, const Theme &theme, Rect rect, float title_height,
+                       std::string_view title, std::string_view hint, float scale);
+/// A small square control showing `sign`, a 5 × 7 bitmap, in its middle: the accent color with
+/// the sign in the surface color when `lit` (under the pointer), a plain button otherwise.
+void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const IconBitmap &sign, float scale,
+                      bool lit);
+/// A control with `text` in its middle, in `theme`'s control frame; `lit` is the look under the
+/// pointer.
+void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
+                      bool lit);
 } // namespace kinetra::ui

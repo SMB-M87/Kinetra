@@ -1,7 +1,7 @@
 #include <kinetra/runtime/inspector_view.h>
 
 #include <kinetra/runtime/hud_text.h>
-#include <kinetra/runtime/overlay_style.h>
+#include <kinetra/runtime/ui/draw.h>
 
 #include <algorithm>
 #include <cmath>
@@ -86,6 +86,9 @@ Aabb lock_bounds(const Layout &panel) {
     return {origin, origin + Vec2{lock_width, close_size}};
 }
 
+ui::Rect rect(Aabb box) {
+    return {box.min, box.max - box.min};
+}
 // Line `line` of `text` wrapped to `width` screen pixels; empty past its last line.
 std::string_view line_text(std::string_view text, std::size_t line, float width) {
     const auto lines = hud::wrap(text, width);
@@ -108,25 +111,29 @@ InspectorInput InspectorView::update(const Input &input, const InspectorSnapshot
             clicked && snapshot.lock.has_value() && contains(lock_bounds(panel), pointer_)};
 }
 
-void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area) const {
+void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area,
+                         const ui::Theme &theme) const {
     const auto panel = layout(snapshot, area);
     if (!panel.fits())
         return;
+    const auto &colors = theme.colors;
     const Vec2 corner = panel.bounds.min;
     const Vec2 size = panel.bounds.max - corner;
     const float buttons = close_size + (snapshot.lock ? lock_width + lock_gap : 0);
-    overlay::draw_panel(runtime, corner, size, title_height,
-                        fitting_prefix(snapshot.title, std::max(0.f, size.x - buttons - 2 * padding)), {}, 1);
-    overlay::draw_sign_button(runtime, panel.close_origin(), {close_size, close_size}, 'X', 1,
-                              contains(close_bounds(panel), pointer_));
+    ui::draw_titled_panel(runtime, theme, rect(panel.bounds), title_height,
+                          fitting_prefix(snapshot.title, std::max(0.f, size.x - buttons - 2 * padding)), {},
+                          1);
+    ui::draw_sign_button(runtime, theme, rect(close_bounds(panel)), glyph('X'), 1,
+                         contains(close_bounds(panel), pointer_));
     if (snapshot.lock) {
         // The mark and label sit on the font's 7-pixel cell, centered in the button's height.
-        const Vec2 origin = overlay::snapped(panel.lock_origin() + Vec2{2, (close_size - 7) / 2});
+        const Vec2 at = panel.lock_origin() + Vec2{2, (close_size - 7) / 2};
+        const Vec2 origin{std::round(at.x), std::round(at.y)};
         const bool lit = contains(lock_bounds(panel), pointer_);
-        draw_glyph(runtime, *snapshot.lock ? overlay::check_on : overlay::check_off, origin, 1,
-                   *snapshot.lock ? overlay::on_color : overlay::dim_color);
-        draw_text(runtime, lock_label, origin + Vec2{lock_label_offset, 0}, 1,
-                  lit ? overlay::bright_color : overlay::text_color);
+        ui::draw_icon(runtime, theme, *snapshot.lock ? ui::Icon::check_on : ui::Icon::check_off, origin, 1,
+                      *snapshot.lock ? colors.on : colors.dim);
+        ui::draw_text(runtime, theme, ui::TextRole::body, lock_label, origin + Vec2{lock_label_offset, 0}, 1,
+                      lit ? colors.bright : colors.text);
     }
 
     const auto first = static_cast<std::size_t>(std::min(first_line_, panel.last_scroll()));
@@ -137,11 +144,11 @@ void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aa
         const auto count = std::max(wrapped_lines(label, width), wrapped_lines(value, panel.value_width()));
         for (std::size_t i = std::max(line, first); i < std::min(line + count, end); ++i) {
             const float top = title_height + padding / 2 + static_cast<float>(i - first) * line_height;
-            const Vec2 origin = overlay::snapped(corner + Vec2{padding, top});
-            draw_text(runtime, line_text(label, i - line, width), origin, 1,
-                      heading ? overlay::bright_color : overlay::text_color);
-            draw_text(runtime, line_text(value, i - line, panel.value_width()),
-                      origin + Vec2{panel.value_x(), 0}, 1, overlay::value_color);
+            const Vec2 origin{std::round(corner.x + padding), std::round(corner.y + top)};
+            ui::draw_text(runtime, theme, ui::TextRole::body, line_text(label, i - line, width), origin, 1,
+                          heading ? colors.bright : colors.text);
+            ui::draw_text(runtime, theme, ui::TextRole::body, line_text(value, i - line, panel.value_width()),
+                          origin + Vec2{panel.value_x(), 0}, 1, colors.value);
         }
         line += count;
     };
@@ -157,10 +164,21 @@ void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aa
             std::max(3.f, track * static_cast<float>(panel.visible_lines) / static_cast<float>(panel.lines));
         const float offset =
             (track - thumb) * static_cast<float>(first) / static_cast<float>(panel.last_scroll());
-        overlay::draw_rectangle(runtime,
-                                {panel.bounds.max.x - 4, corner.y + title_height + padding / 2 + offset},
-                                {2, thumb}, overlay::dim_color);
+        ui::draw_frame(runtime,
+                       {{panel.bounds.max.x - 4, corner.y + title_height + padding / 2 + offset}, {2, thumb}},
+                       {.fill = colors.dim}, 1);
     }
+}
+
+void InspectorView::explain(ui::Frame &frame, const InspectorSnapshot &snapshot, Aabb area,
+                            const InspectorCards &cards) const {
+    const auto panel = layout(snapshot, area);
+    if (!panel.fits())
+        return;
+    frame.explain(rect(panel.bounds), cards.panel);
+    frame.explain(rect(close_bounds(panel)), cards.close);
+    if (snapshot.lock)
+        frame.explain(rect(lock_bounds(panel)), cards.lock);
 }
 
 void InspectorView::reset() {

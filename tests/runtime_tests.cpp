@@ -545,14 +545,18 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     const ui::Rect panel{{40, 30}, {120, 80}};
     constexpr float scale = 1.5f;
 
-    // The default theme's panel frame draws exactly what the overlays' own pieces drew.
+    // A square, shadowless panel frame draws exactly what the overlays' own pieces draw: the
+    // default theme (style "Calm") with its corners squared and its shadow taken away.
+    auto square = ui::default_theme();
+    square.metrics.corner_radius = 0;
+    square.metrics.shadow = {0, 0, 0, 0};
     runtime.begin({0, 0, 0, 1});
     overlay::draw_rectangle(runtime, panel.corner, panel.size, overlay::panel_color);
     overlay::draw_outline(runtime, panel.corner, panel.size, scale, overlay::border_color);
     runtime.end();
     const auto before = frame().rgba;
     runtime.begin({0, 0, 0, 1});
-    ui::draw_frame(runtime, panel, ui::panel_frame(ui::default_theme()), scale);
+    ui::draw_frame(runtime, panel, ui::panel_frame(square), scale);
     runtime.end();
     CHECK_MESSAGE(frame().rgba == before, "a square frame changed pixels the overlays drew");
 
@@ -591,6 +595,12 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     CHECK(edge[2] < 200);
     CHECK(at({100, 112})[2] < edge[2]);
     CHECK((at({100, 132}) == Rgba{0, 0, 255, 255}));
+    // A titled panel's title bar follows the body's rounded top: at scale 2 the corner pixel
+    // outside the arc is not title-bar colored (a square bar would stick out past the outline).
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_titled_panel(runtime, ui::default_theme(), panel, 20, "", "", 2);
+    runtime.end();
+    CHECK(at(panel.corner) != at({panel.center().x, panel.top() + 10}));
     // An icon draws its set pixels in the given color at its scale: check_on is a filled 5x5
     // square in rows 1 to 5, so at scale 2 from (60, 60) the pixel (65, 65) is set and (65, 61) not.
     runtime.begin({0, 0, 1, 1});
@@ -638,7 +648,7 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     const ui::Theme theme = ui::default_theme();
     const auto &c = theme.colors;
     const ui::Rect outer{{10, 10}, {300, 220}}, run{{20, 40}, {80, 20}}, lit{{120, 40}, {80, 20}},
-        speed{{20, 80}, {200, 20}}, rows{{20, 120}, {200, 3 * 14}};
+        speed{{20, 80}, {200, 20}}, rows{{20, 120}, {200, 3 * theme.metrics.row_height}};
     float value = 0.5f;
     ui::ListState state{.selected = 1};
     const std::vector<std::string> items{"ONE", "TWO", "THREE"};
@@ -655,12 +665,17 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     ui::list(frame, rows, items, state, "test.list");
     runtime.end();
 
-    CHECK(shows(outer.corner + Vec2{150, 200}, c.surface));
+    // The surface is slightly see-through: over the black background it shows darkened.
+    const Color surface{c.surface.r * c.surface.a, c.surface.g * c.surface.a, c.surface.b * c.surface.a};
+    CHECK(shows(outer.corner + Vec2{150, 200}, surface));
+    // The title bar keeps inside the rounded border: the pixel just inside the corner is not it.
+    CHECK_FALSE(shows(outer.corner + Vec2{1, 1}, c.title_bar));
     CHECK(shows(outer.corner + Vec2{290, 6}, c.title_bar));
     CHECK(shows(run.corner + Vec2{3, 3}, c.button));
-    CHECK(shows(run.corner, c.border));
+    // The theme rounds its corners, so the edges are checked half way along the top.
+    CHECK(shows(run.corner + Vec2{run.size.x / 2, 0}, c.border));
     CHECK(shows(lit.corner + Vec2{3, 3}, c.band));
-    CHECK(shows(lit.corner, c.accent));
+    CHECK(shows(lit.corner + Vec2{lit.size.x / 2, 0}, c.accent));
     // The slider is filled with the accent up to its value, half way, and not beyond.
     CHECK(shows(speed.corner + Vec2{speed.size.x / 2 - 4, 2}, c.accent));
     CHECK(shows(speed.corner + Vec2{speed.size.x / 2 + 4, 2}, c.button));
@@ -686,8 +701,8 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
     };
     const ui::Theme theme = ui::default_theme();
     const auto &c = theme.colors;
-    const ui::Rect field{{10, 10}, {140, 20}}, card{{170, 10}, {140, 80}}, legend{{10, 50}, {140, 3 * 14}},
-        bar{{10, 110}, {200, 20}};
+    const ui::Rect field{{10, 10}, {140, 20}}, card{{170, 10}, {140, 80}},
+        legend{{10, 50}, {140, 3 * theme.metrics.row_height}}, bar{{10, 110}, {200, 20}};
     ui::TextFieldState text{.text = "seed", .caret = 4, .max_length = 64, .focused = true};
     std::vector<ui::LegendRow> rows{{c.categories[2], "ROUTES", "test.routes", true, "no agent has a route"},
                                     {c.categories[5], "FORCES", "test.forces", false, ""}};
@@ -708,8 +723,9 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
     runtime.end();
 
     // A text field with the keys is lit: the accent edges it.
-    CHECK(shows(field.corner, c.accent));
-    CHECK(shows(card.corner + Vec2{130, 70}, c.surface));
+    CHECK(shows(field.corner + Vec2{field.size.x / 2, 0}, c.accent));
+    const Color surface{c.surface.r * c.surface.a, c.surface.g * c.surface.a, c.surface.b * c.surface.a};
+    CHECK(shows(card.corner + Vec2{130, 70}, surface));
     // The legend's first row shows its swatch; the bar is filled a quarter of the way.
     const ui::Rect row = ui::legend_row(frame, legend, legend_state, 0);
     const float swatch = ui::text_height(theme, ui::TextRole::body);
@@ -1116,6 +1132,31 @@ TEST_CASE("SDF text draws its outline and shadow, in call order with shapes") {
     }
     CHECK_MESSAGE(inked(runtime, box, {1, 1, 1}, 30) == 0, "a box drawn after the text covers it");
     CHECK_THROWS_AS(runtime.renderer().glyphs({}, {1, 1, 1}, {{1, 0, 0, 1}, -1}), std::invalid_argument);
+}
+
+TEST_CASE("a section row's preview card draws its picture below its text") {
+    const std::uint8_t red[]{255, 0, 0, 255};
+    LaunchChoice lab{"LAB", "", {"PICTURED", "PLAIN"}, 0};
+    lab.sections = {{.kind = LaunchSectionKind::learn,
+                     .entries = {{.configuration = 0,
+                                  .text = "A SHORT LINE",
+                                  .preview = std::make_shared<const RgbaImage>(1, 1, red)},
+                                 {.configuration = 1, .text = "NO PICTURE"}}}};
+    LaunchMenu menu({lab});
+    menu.show_configurations({0, 0});
+    Runtime runtime("Launcher preview card", 1280, 800);
+    runtime.reader().read_back(true);
+    const auto layout = menu.layout(runtime.camera.viewport);
+    REQUIRE(layout.preview_origin);
+    // Low in the card, under the title and one line of text, where the picture is fitted.
+    const auto picture = *layout.preview_origin + Vec2{135, 195} * layout.scale;
+    menu.draw(runtime);
+    menu.draw(runtime);
+    CHECK(presented(runtime, picture, {1, 0, 0}));
+    menu.show_configurations({0, 1});
+    menu.draw(runtime);
+    menu.draw(runtime);
+    CHECK_FALSE_MESSAGE(presented(runtime, picture, {1, 0, 0}), "a row without a picture drew one");
 }
 
 TEST_CASE("the drawn preview and its description follow the highlighted application") {

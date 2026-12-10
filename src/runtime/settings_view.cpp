@@ -1,8 +1,10 @@
 #include <kinetra/runtime/bitmap_text.h>
-#include <kinetra/runtime/overlay_style.h>
 #include <kinetra/runtime/settings_view.h>
+#include <kinetra/runtime/ui/draw.h>
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 #include <stdexcept>
 #include <string_view>
 
@@ -55,6 +57,14 @@ Vec2 panel_to_screen(Vec2 viewport, Vec2 half, Vec2 point) {
 /// The leave button for a label; the label is borrowed for the button's use.
 Button leave_button_for(std::string_view label) {
     return {label, SettingsOverlay::leave_x, leave_width};
+}
+
+/// A toolbar button between `left` and `right`, in logical window pixels.
+ui::Rect toolbar_rect(float left, float right) {
+    using Overlay = SettingsOverlay;
+    return {
+        {left + Overlay::toolbar_inset, Overlay::toolbar_inset},
+        {right - left - 2 * Overlay::toolbar_inset, Overlay::toolbar_height - 2 * Overlay::toolbar_inset}};
 }
 
 bool in_band(Vec2 point, float y) {
@@ -245,13 +255,12 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
     return captured;
 }
 
-void SettingsOverlay::draw(Runtime &runtime) const {
+void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
     const Camera2D &camera = runtime.camera;
+    const auto &colors = theme.colors;
     if (!visible_) {
-        const Vec2 size{0, toolbar_height - 2 * toolbar_inset};
-        auto button = [&](std::string_view text, float left, float right, bool lit) {
-            overlay::draw_text_button(runtime, {left + toolbar_inset, toolbar_inset},
-                                      {right - left - 2 * toolbar_inset, size.y}, text, 1, lit);
+        const auto button = [&](std::string_view text, float left, float right, bool lit) {
+            ui::draw_text_button(runtime, theme, toolbar_rect(left, right), text, 1, lit);
         };
         button("SETTINGS", 0, settings_button_right, on_toolbar(pointer_, 0, settings_button_right));
         if (debug_mode_ && *debug_mode_)
@@ -266,9 +275,17 @@ void SettingsOverlay::draw(Runtime &runtime) const {
     const Vec2 origin = panel_to_screen(camera.viewport, half, {0, 0});
     // Screen position of a point given in panel pixels, on a whole pixel.
     const auto at = [&](float x, float y) {
-        return overlay::snapped(panel_to_screen(camera.viewport, half, {x, y}));
+        const Vec2 point = panel_to_screen(camera.viewport, half, {x, y});
+        return Vec2{std::round(point.x), std::round(point.y)};
     };
-    overlay::draw_panel(runtime, origin, half * (2 * size), title_height * size, "SETTINGS", "CTRL", size);
+    const auto text = [&](std::string_view line, Vec2 corner, Color color) {
+        ui::draw_text(runtime, theme, ui::TextRole::body, line, corner, size, color);
+    };
+    const auto mark = [&](ui::Icon icon, Vec2 corner, Color color) {
+        ui::draw_icon(runtime, theme, icon, corner, size, color);
+    };
+    ui::draw_titled_panel(runtime, theme, {origin, half * (2 * size)}, title_height * size, "SETTINGS",
+                          "CTRL", size);
     const Vec2 point = (pointer_ - origin) / size;
     const bool inside = point.x >= 0 && point.x <= panel_width;
     for (std::size_t i = 0; i < rows_.size(); ++i) {
@@ -278,41 +295,70 @@ void SettingsOverlay::draw(Runtime &runtime) const {
         // A zoom row is two buttons; the others are clickable as a whole.
         const bool lit = on_row && !zoom_row;
         if (lit)
-            overlay::draw_rectangle(runtime, at(1, y - band_above), Vec2{panel_width - 2, row_spacing} * size,
-                                    overlay::band_color);
-        const Color color = lit ? overlay::bright_color : overlay::text_color;
+            ui::draw_frame(runtime, {at(1, y - band_above), Vec2{panel_width - 2, row_spacing} * size},
+                           {.fill = colors.band}, size);
+        const Color color = lit ? colors.bright : colors.text;
         if (zoom_row) {
-            draw_text(runtime, "ZOOM", at(label_x, y), size, color);
+            text("ZOOM", at(label_x, y), color);
             const int hovered = on_row ? zoom_button_at(point.x) : 0;
             const Vec2 button{stepper_width * size, (row_spacing - 4) * size};
-            overlay::draw_sign_button(runtime, at(zoom_out_x - stepper_width / 2, y - band_above + 2), button,
-                                      '-', size, hovered < 0);
-            overlay::draw_sign_button(runtime, at(zoom_in_x - stepper_width / 2, y - band_above + 2), button,
-                                      '+', size, hovered > 0);
+            ui::draw_sign_button(runtime, theme,
+                                 {at(zoom_out_x - stepper_width / 2, y - band_above + 2), button}, glyph('-'),
+                                 size, hovered < 0);
+            ui::draw_sign_button(runtime, theme,
+                                 {at(zoom_in_x - stepper_width / 2, y - band_above + 2), button}, glyph('+'),
+                                 size, hovered > 0);
         } else if (const auto *toggle = std::get_if<ToggleRow>(&rows_[i])) {
             const bool on = *toggle->value;
-            draw_glyph(runtime, on ? overlay::check_on : overlay::check_off, at(mark_x, y), size,
-                       on ? overlay::on_color : overlay::dim_color);
-            draw_text(runtime, toggle->label, at(label_x, y), size, color);
+            mark(on ? ui::Icon::check_on : ui::Icon::check_off, at(mark_x, y), on ? colors.on : colors.dim);
+            text(toggle->label, at(label_x, y), color);
         } else {
             const auto &section = std::get<HelpSection>(rows_[i]);
-            draw_glyph(runtime, expanded_[i] ? overlay::arrow_open : overlay::arrow_closed, at(mark_x, y),
-                       size, overlay::accent_color);
-            draw_text(runtime, section.label, at(label_x, y), size, color);
+            mark(expanded_[i] ? ui::Icon::fold_open : ui::Icon::fold_closed, at(mark_x, y), colors.accent);
+            text(section.label, at(label_x, y), color);
             if (expanded_[i])
                 for (std::size_t k = 0; k < section.lines.size(); ++k)
-                    draw_text(runtime, section.lines[k],
-                              at(label_x, y + row_spacing + line_spacing * static_cast<float>(k)), size,
-                              overlay::dim_color);
+                    text(section.lines[k],
+                         at(label_x, y + row_spacing + line_spacing * static_cast<float>(k)), colors.dim);
         }
     }
-    overlay::draw_rectangle(runtime, at(mark_x, actions - rule_above_actions),
-                            {(panel_width - 2 * mark_x) * size, std::max(1.f, size)}, overlay::rule_color);
+    ui::draw_frame(
+        runtime,
+        {at(mark_x, actions - rule_above_actions), {(panel_width - 2 * mark_x) * size, std::max(1.f, size)}},
+        {.fill = colors.rule}, size);
     const float button_top = actions - (button_height - 7) / 2;
     for (const auto &button : {leave_button_for(leave_.label), resume_button, exit_button})
-        overlay::draw_text_button(
-            runtime, at(button.left(), button_top), Vec2{button.width, button_height} * size, button.text,
-            size, inside && in_band(point, actions) && point.x >= button.left() && point.x < button.right());
+        ui::draw_text_button(
+            runtime, theme, {at(button.left(), button_top), Vec2{button.width, button_height} * size},
+            button.text, size,
+            inside && in_band(point, actions) && point.x >= button.left() && point.x < button.right());
+}
+
+void SettingsOverlay::explain(ui::Frame &frame, Vec2 viewport, const SettingsCards &cards) const {
+    if (!visible_) {
+        frame.explain(toolbar_rect(0, settings_button_right), cards.settings_button);
+        if (debug_mode_ && *debug_mode_)
+            frame.explain(toolbar_rect(settings_button_right, debug_button_right), cards.debug_button);
+        return;
+    }
+    const auto positions = layout();
+    const float actions = positions.back() + actions_gap;
+    const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
+    const float size = scale(viewport);
+    // Screen rectangle of a rectangle given in panel pixels.
+    const auto rect = [&](float x, float y, float width, float height) {
+        return ui::Rect{panel_to_screen(viewport, half, {x, y}), Vec2{width, height} * size};
+    };
+    frame.explain(rect(0, 0, panel_width, 2 * half.y), cards.panel);
+    // A row reaches down to the next row's band, so a help section's lines belong to it.
+    for (std::size_t i = 0; i < rows_.size(); ++i)
+        frame.explain(rect(0, positions[i] - band_above, panel_width, positions[i + 1] - positions[i]),
+                      std::visit([](const auto &row) -> std::string_view { return row.card; }, rows_[i]));
+    const float button_top = actions - (button_height - 7) / 2;
+    const Button buttons[]{leave_button_for(leave_.label), resume_button, exit_button};
+    const std::string_view ids[]{cards.leave, cards.resume, cards.exit};
+    for (std::size_t i = 0; i < std::size(buttons); ++i)
+        frame.explain(rect(buttons[i].left(), button_top, buttons[i].width, button_height), ids[i]);
 }
 
 } // namespace kinetra

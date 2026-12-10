@@ -192,6 +192,104 @@ TEST_CASE("entries that a menu cannot show are refused") {
     CHECK_NOTHROW(LaunchMenu({paged_lab()}));
 }
 
+namespace {
+/// A lab in sections, as Demo is: scenes to learn from, a terrain to play in, and no editor yet.
+LaunchChoice sectioned_lab() {
+    LaunchChoice lab{"LAB", "SECTIONS", {"FLOCK", "CROWD", "TERRAIN"}, 2};
+    lab.sections = {
+        {.kind = LaunchSectionKind::learn, .entries = {{.configuration = 0}, {.configuration = 1}}},
+        {.kind = LaunchSectionKind::play, .entries = {{.configuration = 2, .text = "WALK THE HILLS"}}},
+        {.kind = LaunchSectionKind::build, .entries = {}}};
+    return lab;
+}
+} // namespace
+
+TEST_CASE("sections are rows of the configuration page, and an empty one is not shown") {
+    const Vec2 viewport{1280, 800};
+    LaunchMenu menu({sectioned_lab()});
+    SyntheticInput keys;
+    const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.depth() == 1);
+    REQUIRE_MESSAGE(menu.row_count() == 2, "the empty BUILD section is shown");
+    CHECK((menu.row_name(0) == "LEARN" && menu.row_name(1) == "PLAY"));
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "PLAY", "the default's section is not highlighted");
+
+    CHECK_FALSE(press(Key::up));
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.depth() == 2);
+    CHECK(menu.page_title() == "LEARN");
+    CHECK((menu.row_name(0) == "FLOCK" && menu.row_name(1) == "CROWD"));
+    CHECK_FALSE(press(Key::m));
+    CHECK_MESSAGE((menu.depth() == 1 && menu.row_name(menu.selected()) == "LEARN"),
+                  "M did not return a page");
+
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.depth() == 2);
+    SyntheticInput pointer;
+    pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
+    CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
+    CHECK_MESSAGE(menu.depth() == 1, "the footer's BACK did not return a page");
+
+    press(Key::down);
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.page_title() == "PLAY");
+    CHECK_MESSAGE(menu.layout(viewport).preview_origin, "a row with a text shows no preview card");
+    CHECK(menu.row_text(0) == "WALK THE HILLS");
+    const auto terrain = press(Key::enter);
+    REQUIRE(terrain);
+    CHECK(terrain->configuration == 2);
+
+    menu.show_configurations({0, 1});
+    CHECK((menu.depth() == 2 && menu.page_title() == "LEARN" && menu.row_name(menu.selected()) == "CROWD"));
+}
+
+TEST_CASE("a choice without sections, or with only empty ones, lists its configurations as before") {
+    LaunchChoice plain{"LAB", "", {"SMALL", "LARGE"}, 0};
+    LaunchChoice empty = plain;
+    empty.sections = {{.kind = LaunchSectionKind::build, .entries = {}}};
+    for (const auto &choice : {plain, empty}) {
+        LaunchMenu menu({choice});
+        SyntheticInput keys;
+        CHECK_FALSE(menu.update(keys.tap(Key::enter).next_frame(), {800, 600}));
+        CHECK((menu.depth() == 1 && menu.row_count() == 2 && menu.row_name(1) == "LARGE"));
+        CHECK(menu.page_title() == "SELECT CONFIGURATION");
+    }
+}
+
+TEST_CASE("a row's picture alone shows its preview card") {
+    const std::uint8_t pixel[4]{255, 255, 255, 255};
+    LaunchChoice lab{"LAB", "", {"ONE", "TWO"}, 0};
+    lab.sections = {
+        {.kind = LaunchSectionKind::learn,
+         .entries = {{.configuration = 0, .preview = std::make_shared<const RgbaImage>(1, 1, pixel)},
+                     {.configuration = 1}}}};
+    LaunchMenu menu({lab});
+    menu.show_configurations({0, 0});
+    CHECK(menu.layout({1280, 800}).preview_origin);
+}
+
+TEST_CASE("sections that a menu cannot show are refused") {
+    const auto refused = [](std::vector<LaunchSection> sections,
+                            std::vector<std::string> configurations = {"ONE"}) {
+        LaunchChoice choice{"LAB", "", std::move(configurations), 0};
+        choice.sections = std::move(sections);
+        CHECK_THROWS_AS(LaunchMenu({choice}), std::invalid_argument);
+    };
+    const std::vector<LaunchEntry> one{{.configuration = 0}};
+    refused({{.kind = LaunchSectionKind::play, .entries = one},
+             {.kind = LaunchSectionKind::learn, .entries = one}});
+    refused({{.kind = LaunchSectionKind::play, .entries = one},
+             {.kind = LaunchSectionKind::play, .entries = {}}});
+    refused({{.kind = LaunchSectionKind::learn, .entries = {{.configuration = 1}}}});
+    refused({{.kind = LaunchSectionKind::learn, .entries = {}}}, {});
+    LaunchChoice both{"LAB", "", {"ONE"}, 0};
+    both.entries = one;
+    both.sections = {{.kind = LaunchSectionKind::learn, .entries = one}};
+    CHECK_THROWS_AS(LaunchMenu({both}), std::invalid_argument);
+    CHECK(section_name(LaunchSectionKind::build) == "BUILD");
+}
+
 TEST_CASE("preview layout follows selection and only applies to the application list") {
     const std::uint8_t pixel[]{0, 0, 0, 255};
     const auto image = std::make_shared<const RgbaImage>(1, 1, pixel);

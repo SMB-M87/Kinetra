@@ -1,8 +1,13 @@
 #pragma once
-// The drawn style the screen-space overlays share: colors, state marks and panel pieces.
-// The settings panel and the debug menu draw with these, so they look like one program.
+// The overlays' style before the UI kit, kept as thin aliases of the kit's default theme
+// (view/ui/theme.h) and panel pieces (runtime/ui/draw.h) for code outside Kinetra that still
+// draws with them. Kinetra's own overlays draw through the kit with a ui::Theme, so since the
+// style pick ("Calm": rounded corners and a shadow) a panel built from draw_rectangle() and
+// draw_outline() no longer matches a kit panel; build panels with overlay::draw_panel() or
+// ui::draw_frame() instead.
 
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/ui/theme.h>
 
 #include <algorithm>
@@ -10,8 +15,6 @@
 #include <string_view>
 
 namespace kinetra::overlay {
-// The constants below are the default theme's (view/ui/theme.h): the panels that do not
-// draw through the UI kit yet keep the kit's look this way.
 /// Panel body and title bar.
 inline constexpr Color panel_color = ui::default_theme().colors.surface,
                        title_color = ui::default_theme().colors.title_bar;
@@ -71,37 +74,22 @@ inline void draw_outline(Runtime &runtime, Vec2 corner, Vec2 size, float thickne
 
 /// A panel: body, a title bar of `title_height` with `title` at its left and the dimmer
 /// `hint` at its right, and an outline. Positions and sizes are screen pixels; `scale` is
-/// the screen pixels per font pixel of the text, which sits `scale` × 6 from the edges.
+/// the screen pixels per font pixel of the text, which sits `scale` × 6 from the edges. The
+/// default theme's ui::draw_titled_panel().
 inline void draw_panel(Runtime &runtime, Vec2 corner, Vec2 size, float title_height, std::string_view title,
                        std::string_view hint, float scale) {
-    draw_rectangle(runtime, corner, size, panel_color);
-    draw_rectangle(runtime, corner, {size.x, title_height}, title_color);
-    const float text_top = (title_height - 7 * scale) / 2;
-    draw_text(runtime, title, snapped(corner + Vec2{6 * scale, text_top}), scale, bright_color);
-    draw_text(runtime, hint,
-              snapped(corner + Vec2{size.x - (6 + drawn_text_width(runtime, hint)) * scale, text_top}), scale,
-              dim_color);
-    draw_outline(runtime, corner, size, scale, border_color);
+    ui::draw_titled_panel(runtime, ui::default_theme(), {corner, size}, title_height, title, hint, scale);
 }
-
 /// A small button showing `sign`, a character of the bitmap font, centered in a box of
-/// `size` screen pixels; `lit` draws it as the button under the pointer.
+/// `size` screen pixels; `lit` draws it as the button under the pointer. The default theme's
+/// ui::draw_sign_button().
 inline void draw_sign_button(Runtime &runtime, Vec2 corner, Vec2 size, char sign, float scale, bool lit) {
-    draw_rectangle(runtime, corner, size, lit ? accent_color : button_color);
-    draw_glyph(runtime, glyph(sign),
-               snapped(corner + Vec2{(size.x - 5 * scale) / 2, (size.y - 7 * scale) / 2}), scale,
-               lit ? panel_color : text_color);
+    ui::draw_sign_button(runtime, ui::default_theme(), {corner, size}, glyph(sign), scale, lit);
 }
-
 /// A button with centered text and an outline, in a box of `size` screen pixels; `lit` draws
-/// it as the button under the pointer.
+/// it as the button under the pointer. The default theme's ui::draw_text_button().
 inline void draw_text_button(Runtime &runtime, Vec2 corner, Vec2 size, std::string_view text, float scale,
                              bool lit) {
-    draw_rectangle(runtime, corner, size, lit ? band_color : button_color);
-    draw_outline(runtime, corner, size, scale, lit ? accent_color : border_color);
-    draw_text(runtime, text,
-              snapped(corner +
-                      Vec2{(size.x - drawn_text_width(runtime, text) * scale) / 2, (size.y - 7 * scale) / 2}),
-              scale, lit ? bright_color : text_color);
+    ui::draw_text_button(runtime, ui::default_theme(), {corner, size}, text, scale, lit);
 }
 } // namespace kinetra::overlay

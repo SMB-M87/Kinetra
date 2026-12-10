@@ -1,5 +1,10 @@
 #pragma once
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/frame.h>
+
+#include <algorithm>
+#include <cstddef>
 #include <span>
 #include <string_view>
 
@@ -21,7 +26,26 @@ struct HelpStyle {
     Color background{0.025f, 0.035f, 0.06f};
     /// Color of the lines, and of the first line (or the collapsed line).
     Color text{0.9f, 0.93f, 1.f}, heading{0.55f, 1.f, 0.35f};
+    /// Id of the help panel's explain card (kinetra/view/ui/explain.h); empty for none.
+    std::string_view card{};
 };
+
+/// Screen pixels per panel pixel of the help panel in `viewport`: `style.reference_view` fills
+/// it, at most 2x.
+inline float help_scale(Vec2 viewport, const HelpStyle &style = {}) {
+    return std::min({2.f, viewport.x / style.reference_view.x, viewport.y / style.reference_view.y});
+}
+
+/// The help panel's rectangle in logical window pixels for `viewport`, showing `lines` lines
+/// when `expanded` and the collapsed line otherwise.
+inline ui::Rect help_rect(Vec2 viewport, std::size_t lines, bool expanded, const HelpStyle &style = {}) {
+    const float scale = help_scale(viewport, style);
+    const std::size_t count = expanded ? lines : 1;
+    const Vec2 size{expanded ? style.width : style.collapsed_width,
+                    expanded && style.expanded_height > 0 ? style.expanded_height
+                                                          : static_cast<float>(12 + 10 * count)};
+    return {style.origin * scale, size * scale};
+}
 /// Screen-space help content may include category headings and application sections.
 /// Draw after world content; application bindings remain independent of the renderer.
 ///
@@ -29,19 +53,22 @@ struct HelpStyle {
 /// line. The first line uses the heading color. The views must stay valid during the call.
 inline void draw_help(Runtime &runtime, std::span<const std::string_view> lines, bool expanded,
                       const HelpStyle &style = {}) {
-    const float scale = std::min({2.f, runtime.camera.viewport.x / style.reference_view.x,
-                                  runtime.camera.viewport.y / style.reference_view.y});
+    const float scale = help_scale(runtime.camera.viewport, style);
     const std::size_t count = expanded ? lines.size() : 1;
-    const Vec2 half{(expanded ? style.width : style.collapsed_width) * scale / 2,
-                    (expanded && style.expanded_height > 0 ? style.expanded_height
-                                                           : static_cast<float>(12 + 10 * count)) *
-                        scale / 2};
-    runtime.renderer().box(runtime.camera.screen_to_world(style.origin * scale + half),
-                           half / runtime.camera.pixels_per_unit, 0, style.background);
+    const auto &theme = ui::default_theme();
+    ui::draw_frame(runtime, help_rect(runtime.camera.viewport, lines.size(), expanded, style),
+                   {.fill = style.background}, scale);
     for (std::size_t row = 0; row < count; ++row)
-        draw_text(runtime, expanded ? lines[row] : style.collapsed,
-                  (style.text_origin + Vec2{0, static_cast<float>(row) * 10.f}) * scale, scale,
-                  row == 0 ? style.heading : style.text);
+        ui::draw_text(runtime, theme, ui::TextRole::body, expanded ? lines[row] : style.collapsed,
+                      (style.text_origin + Vec2{0, static_cast<float>(row) * 10.f}) * scale, scale,
+                      row == 0 ? style.heading : style.text);
+}
+
+/// Registers with `frame`, for explain mode, the help panel that draw_help() draws with the
+/// same arguments, with `style.card`.
+inline void explain_help(ui::Frame &frame, Vec2 viewport, std::size_t lines, bool expanded,
+                         const HelpStyle &style = {}) {
+    frame.explain(help_rect(viewport, lines, expanded, style), style.card);
 }
 /// Optional visibility controller for applications using the default H binding.
 struct HelpOverlay {
@@ -55,6 +82,10 @@ struct HelpOverlay {
     /// Draws the help in its current state; see draw_help().
     void draw(Runtime &runtime, std::span<const std::string_view> lines, const HelpStyle &style = {}) const {
         draw_help(runtime, lines, expanded, style);
+    }
+    /// Registers the help panel in its current state; see explain_help().
+    void explain(ui::Frame &frame, Vec2 viewport, std::size_t lines, const HelpStyle &style = {}) const {
+        explain_help(frame, viewport, lines, expanded, style);
     }
 };
 } // namespace kinetra
