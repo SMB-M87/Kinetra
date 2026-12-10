@@ -50,6 +50,8 @@ bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, 
                     const Camera2D &camera) {
     if (!entry.world)
         return entry.rect.contains(pointer);
+    if (pointer.x < 0 || pointer.y < 0 || pointer.x >= camera.viewport.x || pointer.y >= camera.viewport.y)
+        return false;
     return contains(registry.core(entry), entry.radius, camera.screen_to_world(pointer));
 }
 

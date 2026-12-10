@@ -3,12 +3,14 @@
 // registers its rectangle and the id of the card that explains it, and the cards themselves
 // come from card blocks in the docs (tools/make_cards.py). Headless, so a test reads what a
 // frame drew without a window. Explain mode, which looks up the card under the pointer, and
-// the check that every element has a card are in runtime/ui/explain_mode.h.
+// the check that every element has a card are in runtime/ui/explain_mode.h. The tour's steps
+// and the hints' lines are content too; runtime/ui/tour.h and runtime/ui/hints.h show them.
 
 #include <kinetra/view/ui/layout.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -109,5 +111,41 @@ class CardCatalog {
   private:
     std::vector<ExplainCard> cards_;
 };
+
+/// One step of a lab's tour (runtime/ui/tour.h). The step outlines the element registered
+/// with `card` this frame, if any, and shows that card: its title, and `text` below it, or the
+/// card's own body when `text` is empty. `on_enter` is called once each time the tour enters
+/// the step; it may change view state only (layers, selection, camera), never the simulation.
+struct TourStep {
+    std::string card;
+    std::string text;
+    std::function<void()> on_enter;
+};
+
+/// The device the player uses, which decides the words of a hint. Always keys and mouse until
+/// touch input arrives (SMB-M87/Kinetra#219).
+enum class InputDevice {
+    keys_and_mouse,
+};
+
+/// One line in the hint strip (runtime/ui/hints.h), such as "Drag to pan the view". It goes
+/// once `done()` reports that the player did it, and stays gone for the run. `touch` holds the
+/// words for touch input; it is required but unused until SMB-M87/Kinetra#219. A hint without
+/// `done` goes only when dismissed.
+struct Hint {
+    std::string id;
+    std::string keys_and_mouse;
+    std::string touch;
+    std::function<bool()> done;
+};
+
+/// The words of `hint` for `device`.
+inline const std::string &hint_text(const Hint &hint, InputDevice device) {
+    switch (device) {
+    case InputDevice::keys_and_mouse:
+        break;
+    }
+    return hint.keys_and_mouse;
+}
 
 } // namespace kinetra::ui

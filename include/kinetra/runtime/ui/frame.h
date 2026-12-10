@@ -88,11 +88,17 @@ class Frame {
     WidgetId active() const { return state_.active; }
     /// Gives the pointer to `widget` until the left button goes up.
     void activate(WidgetId widget) { state_.active = widget; }
-    /// Whether the pointer lies in `rect` and no other widget holds it: the look under the
-    /// pointer, and where a press acts.
+    /// Whether the pointer lies in `rect`, outside the covered rectangle, and no other widget
+    /// holds it: the look under the pointer, and where a press acts.
     bool hovered(Rect rect, WidgetId widget) const {
-        return rect.contains(input_.mouse) && (state_.active == 0 || state_.active == widget);
+        return rect.contains(input_.mouse) && !covered_.contains(input_.mouse) &&
+               (state_.active == 0 || state_.active == widget);
     }
+    /// Keeps the widgets called after this from taking the pointer inside `rect`, until the next
+    /// cover(); an empty `rect` covers nothing. For an overlay drawn late in the frame over the
+    /// widgets, such as the tour's card (TourState::card of runtime/ui/tour.h): cover its place
+    /// of last frame first thing, and the overlay uncovers it before its own controls.
+    void cover(Rect rect) { covered_ = rect; }
 
     /// Records that `rect` shows what `card` explains; every widget calls this.
     void explain(Rect rect, std::string_view card) { explained_.add(rect, card); }
@@ -111,6 +117,7 @@ class Frame {
     FrameState &state_;
     Runtime *runtime_;
     ExplainRegistry explained_;
+    Rect covered_{};
     /// Hashes of (label, card) used this frame, with how often each came again.
     std::vector<std::pair<std::uint64_t, std::uint64_t>> seen_;
 };
