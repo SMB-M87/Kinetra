@@ -73,8 +73,9 @@ void restart_tour(TourState &state);
 Rect explained_rect(const Frame &frame, std::string_view card, const Camera2D &camera);
 
 /// Where tour() would draw this frame; call it before tour(), which may move to another step
-/// and registers its own card. The card is explain_card_width wide, below its target
-/// where it fits, else above it, else at the bottom of `camera.viewport`, and kept inside it.
+/// and registers its own card. The card is explain_card_width wide, to the right of its target
+/// and level with its top where it fits, else to its left, else below it, else above it, else
+/// at the bottom of `camera.viewport`; it is kept inside the viewport.
 TourLayout tour_layout(const Frame &frame, std::span<const TourStep> steps, const TourState &state,
                        const CardCatalog &catalog, const Camera2D &camera);
 

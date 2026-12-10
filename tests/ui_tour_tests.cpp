@@ -148,10 +148,12 @@ TEST_CASE("on_enter is called once each time the tour enters a step") {
 TEST_CASE("each step outlines the element that registered its card") {
     Screen screen;
     screen.frame();
-    // A widget: its rectangle, grown by the theme's gap; the card goes below it.
+    // A widget: its rectangle, grown by the theme's gap; the card goes to its right, level with
+    // its top, so the column below it (the rows a step names) stays in view.
     CHECK(screen.layout.target.contains(run_rect.center()));
     CHECK(screen.layout.target.left() < run_rect.left());
-    CHECK(screen.layout.card.top() >= run_rect.bottom());
+    CHECK(screen.layout.card.left() > screen.layout.target.right());
+    CHECK(screen.layout.card.top() == doctest::Approx(screen.layout.target.top()));
 
     // A world object: its bounds where the camera shows it.
     screen.click(screen.layout.next);
@@ -164,6 +166,28 @@ TEST_CASE("each step outlines the element that registered its card") {
     CHECK(screen.layout.target.size.x == 0);
     CHECK(screen.layout.card.size.x > 0);
     CHECK(screen.layout.card.bottom() <= screen.camera.viewport.y);
+}
+
+TEST_CASE("the tour card goes beside its target, else below it") {
+    SyntheticInput device;
+    ui::FrameState state{.active = 0};
+    const ui::TourState tour{.running = true, .step = 0, .entered = ui::tour_not_entered, .card = {}};
+    const Camera2D camera{.position = {0, 0}, .pixels_per_unit = 20, .viewport = {800, 600}};
+    const std::vector<ui::TourStep> steps{{.card = "test.run", .text = "Press it.", .on_enter = {}}};
+    const auto layout_for = [&](ui::Rect target) {
+        const Input input = device.next_frame();
+        ui::Frame frame(input, theme, 1, state);
+        ui::button(frame, target, "RUN", "test.run");
+        return ui::tour_layout(frame, steps, tour, catalog, camera);
+    };
+    // A row of a menu on the right edge: the card goes to its left.
+    const ui::TourLayout right_menu = layout_for({{700, 140}, {90, 16}});
+    CHECK(right_menu.card.right() < right_menu.target.left());
+    CHECK(right_menu.card.top() == doctest::Approx(right_menu.target.top()));
+    // A bar as wide as the screen: no room beside it, so the card goes below it.
+    const ui::TourLayout bar = layout_for({{0, 40}, {800, 16}});
+    CHECK(bar.card.top() >= bar.target.bottom());
+    CHECK(!bar.card.contains(bar.target.center()));
 }
 
 TEST_CASE("the ? button turns explain mode over and starts the tour again") {
