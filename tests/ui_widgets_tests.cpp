@@ -1,6 +1,7 @@
 // Window-free tests for the UI kit's widgets (include/kinetra/runtime/ui/frame.h and
 // widgets.h): a Frame without a Runtime draws nothing but answers input and registers cards,
 // so each case drives the widgets with a SyntheticInput, one Frame per frame.
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -8,6 +9,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using kinetra::Input;
@@ -314,4 +316,263 @@ TEST_CASE("every widget registers its rectangle and card in drawing order") {
     CHECK(inside == ui::Rect{{padding, title + padding}, {300 - 2 * padding, 200 - title - 2 * padding}});
     // Without a title there is no title row.
     CHECK(ui::panel(frame, outer, "", "test.panel") == ui::inset(outer, padding));
+}
+
+namespace {
+/// Whether `text` is whole, well-formed UTF-8: no code point split or broken.
+bool whole_utf8(std::string_view text) {
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const auto lead = static_cast<unsigned char>(text[at]);
+        const std::size_t length = lead < 0x80u              ? 1
+                                   : (lead & 0xe0u) == 0xc0u ? 2
+                                   : (lead & 0xf0u) == 0xe0u ? 3
+                                   : (lead & 0xf8u) == 0xf0u ? 4
+                                                             : 0;
+        if (length == 0 || at + length > text.size())
+            return false;
+        for (std::size_t i = 1; i < length; ++i)
+            if ((static_cast<unsigned char>(text[at + i]) & 0xc0u) != 0x80u)
+                return false;
+        at += length;
+    }
+    return true;
+}
+
+constexpr ui::Rect field_rect{{20, 60}, {200, 16}};
+} // namespace
+
+TEST_CASE("a text field takes keys after a press on it and edits by whole code points") {
+    Screen screen;
+    ui::TextFieldState state;
+    ui::TextFieldEvent event{};
+    const auto draw = [&](ui::Frame &frame) {
+        event = ui::text_field(frame, field_rect, "name", state, "test.field");
+    };
+
+    // Without the keys, typing does nothing.
+    screen.device.type("x");
+    screen.frame(draw);
+    CHECK(state.text.empty());
+    CHECK(event == ui::TextFieldEvent::none);
+
+    screen.device.move_to(field_rect.center()).click();
+    screen.frame(draw);
+    CHECK(state.focused);
+    screen.device.type("h\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"); // h, é, €, 😀
+    screen.frame(draw);
+    CHECK(event == ui::TextFieldEvent::changed);
+    CHECK(state.text == "h\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80");
+    CHECK(state.caret == state.text.size());
+
+    // Backspace takes the four bytes of the emoji, then the three of the euro sign.
+    screen.device.tap(Key::backspace);
+    screen.frame(draw);
+    CHECK(state.text == "h\xc3\xa9\xe2\x82\xac");
+    screen.device.tap(Key::backspace);
+    screen.frame(draw);
+    CHECK(state.text == "h\xc3\xa9");
+
+    // Left steps over the two bytes of é; typing goes in before it.
+    screen.device.tap(Key::left);
+    screen.frame(draw);
+    CHECK(state.caret == 1);
+    screen.device.type("a");
+    screen.frame(draw);
+    CHECK(state.text == "ha\xc3\xa9");
+    screen.device.tap(Key::right);
+    screen.frame(draw);
+    CHECK(state.caret == state.text.size());
+
+    // Broken bytes and control characters are dropped.
+    screen.device.type("\xff\xc3\t!");
+    screen.frame(draw);
+    CHECK(state.text == "ha\xc3\xa9!");
+    CHECK(whole_utf8(state.text));
+
+    // A press elsewhere lets go of the keys.
+    screen.device.move_to({5, 5}).click();
+    screen.frame(draw);
+    CHECK_FALSE(state.focused);
+    screen.device.type("z");
+    screen.frame(draw);
+    CHECK(state.text == "ha\xc3\xa9!");
+}
+
+TEST_CASE("a text field caps its length in code points and never splits one") {
+    Screen screen;
+    ui::TextFieldState state;
+    state.max_length = 5;
+    state.focused = true;
+    const auto draw = [&](ui::Frame &frame) { ui::text_field(frame, field_rect, "", state, "test.field"); };
+    for (int i = 0; i < 4; ++i) {
+        screen.device.type("\xc3\xa9\xf0\x9f\x98\x80");
+        screen.frame(draw);
+        CHECK(whole_utf8(state.text));
+    }
+    CHECK(state.text == "\xc3\xa9\xf0\x9f\x98\x80\xc3\xa9\xf0\x9f\x98\x80\xc3\xa9");
+    // A caret set inside a code point is moved onto its start.
+    state.caret = 1;
+    screen.device.type("x");
+    screen.frame(draw);
+    CHECK(state.text.size() == 14); // Full: nothing went in.
+    CHECK(state.caret == 0);
+    screen.device.tap(Key::backspace);
+    screen.frame(draw);
+    CHECK(whole_utf8(state.text));
+    CHECK(state.text.size() == 14);
+}
+
+TEST_CASE("Enter submits a text field and Escape cancels it, both letting go of the keys") {
+    Screen screen;
+    ui::TextFieldState state{.text = "seed", .caret = 4, .max_length = 64, .focused = true};
+    ui::TextFieldEvent event{};
+    const auto draw = [&](ui::Frame &frame) {
+        event = ui::text_field(frame, field_rect, "", state, "test.field");
+    };
+    screen.device.tap(Key::enter);
+    screen.frame(draw);
+    CHECK(event == ui::TextFieldEvent::submitted);
+    CHECK_FALSE(state.focused);
+    state.focused = true;
+    screen.device.tap(Key::escape);
+    screen.frame(draw);
+    CHECK(event == ui::TextFieldEvent::cancelled);
+    CHECK_FALSE(state.focused);
+    CHECK(state.text == "seed");
+}
+
+TEST_CASE("a press on a text field puts the caret at the nearest boundary") {
+    Screen screen;
+    ui::TextFieldState state{.text = "abcdef", .caret = 0, .max_length = 64, .focused = false};
+    const auto draw = [&](ui::Frame &frame) { ui::text_field(frame, field_rect, "", state, "test.field"); };
+    const float padding = theme.metrics.padding;
+    screen.device.move_to({field_rect.left() + padding + 1, field_rect.center().y}).click();
+    screen.frame(draw);
+    CHECK(state.caret == 0);
+    screen.device.move_to({field_rect.right() - 2, field_rect.center().y}).click();
+    screen.frame(draw);
+    CHECK(state.caret == 6);
+}
+
+TEST_CASE("a card wraps its text by width at spaces, and inside a word only when it must") {
+    const std::string text = "Where each agent goes, and how fast it gets there.";
+    const auto wide = ui::wrap_text(theme, ui::TextRole::body, text, 1000);
+    CHECK(wide == std::vector<std::string>{text});
+    const float width = 80;
+    const auto lines = ui::wrap_text(theme, ui::TextRole::body, text, width);
+    CHECK(lines.size() > 1);
+    std::string joined;
+    for (const auto &line : lines) {
+        CHECK(ui::text_width(theme, ui::TextRole::body, line) <= width);
+        joined += (joined.empty() ? "" : " ") + line;
+    }
+    CHECK(joined == text);
+
+    // A word wider than a line is cut, at whole code points only.
+    const std::string word = "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9";
+    const auto pieces = ui::wrap_text(theme, ui::TextRole::body, word, 12);
+    CHECK(pieces.size() > 1);
+    std::string rejoined;
+    for (const auto &piece : pieces) {
+        CHECK(whole_utf8(piece));
+        CHECK_FALSE(piece.empty());
+        rejoined += piece;
+    }
+    CHECK(rejoined == word);
+
+    // Newlines keep their lines; an empty text has none.
+    CHECK(ui::wrap_text(theme, ui::TextRole::body, "a\n\nb", 100) == std::vector<std::string>{"a", "", "b"});
+    CHECK(ui::wrap_text(theme, ui::TextRole::body, "", 100).empty());
+
+    // A narrower card needs more height, and registers its rectangle.
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        CHECK(ui::card_height(frame, 100, "Velocity", text) > ui::card_height(frame, 400, "Velocity", text));
+        const ui::Rect rect{{0, 0}, {100, ui::card_height(frame, 100, "Velocity", text)}};
+        ui::card(frame, rect, "Velocity", text, "test.card");
+        CHECK(frame.explained().entries() == std::vector<ui::ExplainEntry>{{rect, "test.card"}});
+    });
+}
+
+TEST_CASE("a legend folds by its title, turns rows over and says why a row draws nothing") {
+    Screen screen;
+    std::vector<ui::LegendRow> rows{
+        {theme.colors.categories[0], "VELOCITY", "test.velocity", true, ""},
+        {theme.colors.categories[1], "ROUTES", "test.routes", true, "no agent has a route"}};
+    ui::LegendState state;
+    const ui::Rect rect{{10, 10}, {200, 100}};
+    bool changed = false;
+    std::vector<ui::ExplainEntry> registered;
+    const auto draw = [&](ui::Frame &frame) {
+        changed = ui::legend(frame, rect, "LAYERS", rows, state, "test.legend");
+        registered = frame.explained().entries();
+    };
+
+    CHECK(ui::legend_note(rows[0]).empty());
+    CHECK(ui::legend_note(rows[1]) == "nothing to draw: no agent has a route");
+
+    screen.frame(draw);
+    ui::Rect second{};
+    screen.frame([&](ui::Frame &frame) {
+        draw(frame);
+        second = ui::legend_row(frame, rect, state, 1);
+        CHECK(ui::legend_height(frame, rows.size(), state) == 3 * theme.metrics.row_height);
+    });
+    CHECK(registered == std::vector<ui::ExplainEntry>{{rect, "test.legend"},
+                                                      {ui::Rect{{10, 24}, {200, 14}}, "test.velocity"},
+                                                      {second, "test.routes"}});
+
+    // A press on a row turns it over.
+    screen.device.move_to(second.center()).click();
+    screen.frame(draw);
+    CHECK(changed);
+    CHECK_FALSE(rows[1].on);
+    CHECK(rows[0].on);
+
+    // A press on the title folds it: no rows are shown or registered, and none can be pressed.
+    screen.device.move_to({rect.left() + 50, rect.top() + 5}).click();
+    screen.frame(draw);
+    CHECK_FALSE(state.open);
+    screen.device.move_to(second.center()).click();
+    screen.frame([&](ui::Frame &frame) {
+        draw(frame);
+        CHECK(ui::legend_row(frame, rect, state, 1).size.y == 0);
+        CHECK(ui::legend_height(frame, rows.size(), state) == theme.metrics.row_height);
+    });
+    CHECK_FALSE(changed);
+    CHECK_FALSE(rows[1].on);
+    CHECK(registered == std::vector<ui::ExplainEntry>{{rect, "test.legend"}});
+}
+
+TEST_CASE("a named bar shows its label, value and unit") {
+    CHECK(ui::named_bar_text("ALIVE", 42, "agents") == "ALIVE 42 agents");
+    CHECK(ui::named_bar_text("SPEED", 2.4f, "") == "SPEED 2.4");
+    CHECK(ui::named_bar_text("", 3, "m") == "3 m");
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        ui::named_bar(frame, run_rect, "ALIVE", 42, 100, "agents", theme.colors.accent, "test.bar");
+        CHECK(frame.explained().entries() == std::vector<ui::ExplainEntry>{{run_rect, "test.bar"}});
+    });
+}
+
+TEST_CASE("an object tag keeps its size at any camera zoom and stands above the object") {
+    Screen screen;
+    screen.scale = 2;
+    screen.frame([&](ui::Frame &frame) {
+        kinetra::Camera2D camera;
+        const Vec2 point{3, 4};
+        camera.pixels_per_unit = 0.5f;
+        const ui::Rect far = ui::tag_rect(frame, camera, point, 1, "SEEKING");
+        camera.pixels_per_unit = 500;
+        const ui::Rect near = ui::tag(frame, camera, point, 1, "SEEKING", theme.colors.on, "test.tag");
+        CHECK(near.size == far.size);
+        // Readable: the small role's text at the frame's scale, with room around it.
+        CHECK(near.size.y > ui::text_height(theme, ui::TextRole::small) * 2);
+        CHECK(near.size.x > ui::text_width(theme, ui::TextRole::small, "SEEKING") * 2);
+        const Vec2 at = camera.world_to_screen(point);
+        CHECK(near.center().x == doctest::Approx(at.x));
+        CHECK(near.bottom() < at.y - 1 * camera.pixels_per_unit);
+        CHECK(frame.explained().entries() == std::vector<ui::ExplainEntry>{{near, "test.tag"}});
+    });
 }

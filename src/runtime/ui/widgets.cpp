@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace kinetra::ui {
 namespace {
@@ -34,6 +35,88 @@ float on_step(float value, SliderRange range) {
 /// The highest scroll offset of a list of `count` items showing `visible` rows.
 float max_scroll(std::size_t count, std::size_t visible) {
     return count > visible ? static_cast<float>(count - visible) : 0.f;
+}
+/// Whether `byte` continues a UTF-8 code point rather than starting one.
+bool continues(char byte) {
+    return (static_cast<unsigned char>(byte) & 0xc0u) == 0x80u;
+}
+
+/// The offset of the code point after the one at `at`, or the end.
+std::size_t next_point(std::string_view text, std::size_t at) {
+    if (at >= text.size())
+        return text.size();
+    ++at;
+    while (at < text.size() && continues(text[at]))
+        ++at;
+    return at;
+}
+
+/// The offset of the code point before `at`, or zero.
+std::size_t previous_point(std::string_view text, std::size_t at) {
+    at = std::min(at, text.size());
+    if (at == 0)
+        return 0;
+    --at;
+    while (at > 0 && continues(text[at]))
+        --at;
+    return at;
+}
+
+/// `at` moved back onto the start of a code point of `text`.
+std::size_t on_point(std::string_view text, std::size_t at) {
+    at = std::min(at, text.size());
+    while (at > 0 && at < text.size() && continues(text[at]))
+        --at;
+    return at;
+}
+
+/// The number of code points of `text`.
+std::size_t point_count(std::string_view text) {
+    std::size_t count = 0;
+    for (const char c : text)
+        count += continues(c) ? 0u : 1u;
+    return count;
+}
+
+/// The well-formed, printable code points of `typed`, each a whole UTF-8 sequence, in order.
+std::vector<std::string_view> typed_points(std::string_view typed) {
+    std::vector<std::string_view> points;
+    std::size_t at = 0;
+    while (at < typed.size()) {
+        const auto lead = static_cast<unsigned char>(typed[at]);
+        const std::size_t length = lead < 0x80u              ? 1
+                                   : (lead & 0xe0u) == 0xc0u ? 2
+                                   : (lead & 0xf0u) == 0xe0u ? 3
+                                   : (lead & 0xf8u) == 0xf0u ? 4
+                                                             : 0;
+        bool whole = length > 0 && at + length <= typed.size() && (length == 1 || lead >= 0xc2u);
+        for (std::size_t i = 1; whole && i < length; ++i)
+            whole = continues(typed[at + i]);
+        if (!whole) {
+            ++at; // A broken byte: skip it and resynchronise on the next one.
+            continue;
+        }
+        if (length > 1 || (lead >= 0x20u && lead != 0x7fu))
+            points.push_back(typed.substr(at, length));
+        at += length;
+    }
+    return points;
+}
+
+/// The byte range [first, last) of `text` a field `width` pixels wide shows with its caret at
+/// `caret`: the longest stretch from the start that keeps the caret in view.
+std::pair<std::size_t, std::size_t> shown_range(const Frame &frame, std::string_view text, std::size_t caret,
+                                                float width) {
+    const auto wide = [&](std::size_t from, std::size_t to) {
+        return text_width(frame.theme(), TextRole::body, text.substr(from, to - from)) * frame.scale();
+    };
+    std::size_t first = 0;
+    while (first < caret && wide(first, caret) > width)
+        first = next_point(text, first);
+    std::size_t last = text.size();
+    while (last > caret && wide(first, last) > width)
+        last = previous_point(text, last);
+    return {first, last};
 }
 } // namespace
 
@@ -210,6 +293,330 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
         }
     }
     return state.selected != before;
+}
+
+TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFieldState &state,
+                          std::string_view card) {
+    frame.explain(rect, card);
+    const WidgetId id = frame.id(hint, card);
+    const Input &input = frame.input();
+    const Theme &theme = frame.theme();
+    const float scale = frame.scale();
+    const float padding = theme.metrics.padding * scale;
+    const float inner = std::max(0.f, rect.size.x - 2 * padding);
+    state.caret = on_point(state.text, state.caret);
+    TextFieldEvent event = TextFieldEvent::none;
+
+    const bool lit = frame.hovered(rect, id);
+    if (input.clicked) {
+        state.focused = lit;
+        if (lit) {
+            frame.activate(id);
+            // The caret goes to the boundary nearest the pointer among those shown.
+            const auto [first, last] = shown_range(frame, state.text, state.caret, inner);
+            const float x = input.mouse.x - rect.left() - padding;
+            std::size_t best = first;
+            float best_distance = std::abs(x);
+            for (std::size_t at = first; at < last;) {
+                at = next_point(state.text, at);
+                const std::string_view part = std::string_view(state.text).substr(first, at - first);
+                const float distance = std::abs(x - text_width(theme, TextRole::body, part) * scale);
+                if (distance < best_distance) {
+                    best = at;
+                    best_distance = distance;
+                }
+            }
+            state.caret = best;
+        }
+    }
+    if (state.focused && !input.focus_lost) {
+        // Typed text first, then the keys: text and Backspace in one frame are rare, and this
+        // order lets a typed character be taken back within the frame it came in.
+        std::size_t count = point_count(state.text);
+        for (const std::string_view point : typed_points(input.text)) {
+            if (count >= state.max_length)
+                break;
+            state.text.insert(state.caret, point);
+            state.caret += point.size();
+            ++count;
+            event = TextFieldEvent::changed;
+        }
+        if (input.hit(Key::backspace) && state.caret > 0) {
+            const std::size_t from = previous_point(state.text, state.caret);
+            state.text.erase(from, state.caret - from);
+            state.caret = from;
+            event = TextFieldEvent::changed;
+        }
+        if (input.hit(Key::left))
+            state.caret = previous_point(state.text, state.caret);
+        if (input.hit(Key::right))
+            state.caret = next_point(state.text, state.caret);
+        if (input.hit(Key::enter)) {
+            state.focused = false;
+            event = TextFieldEvent::submitted;
+        } else if (input.hit(Key::escape)) {
+            state.focused = false;
+            event = TextFieldEvent::cancelled;
+        }
+    }
+
+    if (Runtime *runtime = frame.runtime()) {
+        draw_frame(*runtime, rect, control_frame(theme, lit || state.focused), scale);
+        if (state.text.empty()) {
+            draw_text(*runtime, theme, TextRole::body, hint,
+                      text_origin(frame, rect, TextRole::body, hint, padding), scale, theme.colors.dim);
+        } else {
+            const auto [first, last] = shown_range(frame, state.text, state.caret, inner);
+            const std::string_view shown = std::string_view(state.text).substr(first, last - first);
+            draw_text(*runtime, theme, TextRole::body, shown,
+                      text_origin(frame, rect, TextRole::body, shown, padding), scale);
+        }
+        if (state.focused) {
+            const std::size_t first = shown_range(frame, state.text, state.caret, inner).first;
+            const std::string_view before = std::string_view(state.text).substr(first, state.caret - first);
+            const float height = text_height(theme, TextRole::body) * scale;
+            const float x = rect.left() + padding + text_width(theme, TextRole::body, before) * scale;
+            draw_frame(
+                *runtime,
+                {{x, rect.center().y - height / 2 - scale}, {std::max(1.f, scale), height + 2 * scale}},
+                {.fill = theme.colors.bright}, scale);
+        }
+    }
+    return event;
+}
+
+std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::string_view text, float width) {
+    std::vector<std::string> lines;
+    if (text.empty())
+        return lines;
+    const auto fits = [&](std::string_view line) { return text_width(theme, role, line) <= width; };
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t end = std::min(text.find('\n', start), text.size());
+        const std::string_view paragraph = text.substr(start, end - start);
+        std::string line;
+        std::size_t at = 0;
+        while (at < paragraph.size()) {
+            if (paragraph[at] == ' ') {
+                ++at;
+                continue;
+            }
+            const std::size_t word_end = std::min(paragraph.find(' ', at), paragraph.size());
+            std::string_view word = paragraph.substr(at, word_end - at);
+            at = word_end;
+            const std::string joined = line.empty() ? std::string(word) : line + ' ' + std::string(word);
+            if (fits(joined)) {
+                line = joined;
+                continue;
+            }
+            if (!line.empty()) {
+                lines.push_back(std::move(line));
+                line.clear();
+            }
+            // A word wider than a line: cut it into the longest pieces that fit, a code point at least.
+            while (!fits(word)) {
+                std::size_t cut = next_point(word, 0);
+                for (std::size_t next = next_point(word, cut);
+                     next <= word.size() && fits(word.substr(0, next)); next = next_point(word, next)) {
+                    cut = next;
+                    if (next == word.size())
+                        break;
+                }
+                if (cut >= word.size())
+                    break;
+                lines.emplace_back(word.substr(0, cut));
+                word.remove_prefix(cut);
+            }
+            line = std::string(word);
+        }
+        lines.push_back(std::move(line));
+        if (end >= text.size())
+            break;
+        start = end + 1;
+    }
+    return lines;
+}
+
+namespace {
+/// The height of one wrapped line of `role` in screen pixels: the text and a gap below it.
+float line_height(const Frame &frame, TextRole role) {
+    return (text_height(frame.theme(), role) + frame.theme().metrics.gap) * frame.scale();
+}
+
+/// The width in panel pixels at scale 1 that a card `width` screen pixels wide wraps its body to.
+float card_wrap_width(const Frame &frame, float width) {
+    const float padding = frame.theme().metrics.padding * frame.scale();
+    return frame.scale() > 0 ? std::max(0.f, width - 2 * padding) / frame.scale() : 0.f;
+}
+} // namespace
+
+float card_height(const Frame &frame, float width, std::string_view title, std::string_view body) {
+    const float padding = frame.theme().metrics.padding * frame.scale();
+    const float bar = title.empty() ? 0.f : row_height(frame);
+    const auto lines = wrap_text(frame.theme(), TextRole::body, body, card_wrap_width(frame, width));
+    return bar + 2 * padding + static_cast<float>(lines.size()) * line_height(frame, TextRole::body);
+}
+
+void card(Frame &frame, Rect rect, std::string_view title, std::string_view body, std::string_view card) {
+    const Rect inside = panel(frame, rect, title, card);
+    Runtime *runtime = frame.runtime();
+    if (!runtime)
+        return;
+    const float line = line_height(frame, TextRole::body);
+    float y = inside.top();
+    for (const std::string &text :
+         wrap_text(frame.theme(), TextRole::body, body, card_wrap_width(frame, rect.size.x))) {
+        if (y + text_height(frame.theme(), TextRole::body) * frame.scale() > inside.bottom() + 0.5f)
+            break;
+        draw_text(*runtime, frame.theme(), TextRole::body, text, {inside.left(), y}, frame.scale());
+        y += line;
+    }
+}
+
+std::string legend_note(const LegendRow &row) {
+    return row.nothing.empty() ? std::string() : "nothing to draw: " + row.nothing;
+}
+
+float legend_height(const Frame &frame, std::size_t count, const LegendState &state) {
+    return row_height(frame) * (1 + (state.open ? static_cast<float>(count) : 0.f));
+}
+
+Rect legend_row(const Frame &frame, Rect rect, const LegendState &state, std::size_t row) {
+    const float height = row_height(frame);
+    const float top = rect.top() + height * static_cast<float>(row + 1);
+    if (!state.open || top + height > rect.bottom() + 1e-3f)
+        return {rect.corner, {rect.size.x, 0}};
+    return {{rect.left(), top}, {rect.size.x, height}};
+}
+
+bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow> rows, LegendState &state,
+            std::string_view card) {
+    frame.explain(rect, card);
+    const WidgetId id = frame.id(title, card);
+    const Input &input = frame.input();
+    const Theme &theme = frame.theme();
+    const float scale = frame.scale();
+    const Rect header{rect.corner, {rect.size.x, std::min(rect.size.y, row_height(frame))}};
+    const bool lit = frame.hovered(rect, id);
+    bool changed = false;
+    if (lit && input.clicked) {
+        frame.activate(id);
+        if (header.contains(input.mouse)) {
+            state.open = !state.open;
+        } else {
+            for (std::size_t row = 0; row < rows.size(); ++row)
+                if (legend_row(frame, rect, state, row).contains(input.mouse)) {
+                    rows[row].on = !rows[row].on;
+                    changed = true;
+                }
+        }
+    }
+    for (std::size_t row = 0; row < rows.size(); ++row) {
+        const Rect at = legend_row(frame, rect, state, row);
+        if (at.size.y > 0)
+            frame.explain(at, rows[row].card);
+    }
+
+    if (Runtime *runtime = frame.runtime()) {
+        const float padding = theme.metrics.padding * scale;
+        const float icon_width = 5 * scale;
+        const float icon_height = 7 * scale;
+        draw_frame(*runtime, rect, panel_frame(theme), scale);
+        draw_frame(*runtime, inset(header, std::max(1.f, theme.metrics.border_width * scale)),
+                   {.fill = theme.colors.title_bar}, scale);
+        draw_icon(*runtime, theme, state.open ? Icon::fold_open : Icon::fold_closed,
+                  {header.left() + padding, header.center().y - icon_height / 2}, scale, theme.colors.text);
+        const float title_left = padding + icon_width + theme.metrics.gap * scale;
+        draw_text(*runtime, theme, TextRole::heading, title,
+                  text_origin(frame, header, TextRole::heading, title, title_left), scale);
+        for (std::size_t row = 0; row < rows.size(); ++row) {
+            const Rect at = legend_row(frame, rect, state, row);
+            if (at.size.y <= 0)
+                continue;
+            const LegendRow &item = rows[row];
+            if (lit && at.contains(input.mouse))
+                draw_frame(*runtime, at, {.fill = theme.colors.section}, scale);
+            const float swatch = text_height(theme, TextRole::body) * scale;
+            draw_frame(*runtime, {{at.left() + padding, at.center().y - swatch / 2}, {swatch, swatch}},
+                       {.fill = item.swatch}, scale);
+            const float label_left = padding + swatch + theme.metrics.gap * scale;
+            draw_text(*runtime, theme, TextRole::body, item.label,
+                      text_origin(frame, at, TextRole::body, item.label, label_left), scale,
+                      item.on ? theme.style(TextRole::body).color : theme.colors.dim);
+            const std::string note = legend_note(item);
+            if (!note.empty()) {
+                const float note_left = label_left + text_width(theme, TextRole::body, item.label) * scale +
+                                        theme.metrics.gap * scale;
+                draw_text(*runtime, theme, TextRole::small, note,
+                          text_origin(frame, at, TextRole::small, note, note_left), scale,
+                          theme.colors.warning);
+            }
+            draw_icon(*runtime, theme, item.on ? Icon::check_on : Icon::check_off,
+                      {at.right() - padding - icon_width, at.center().y - icon_height / 2}, scale,
+                      item.on ? theme.colors.on : theme.colors.dim);
+        }
+    }
+    return changed;
+}
+
+std::string named_bar_text(std::string_view label, float value, std::string_view unit) {
+    char number[32];
+    const bool whole = std::abs(value - std::round(value)) < 1e-4f;
+    std::snprintf(number, sizeof number, whole ? "%.0f" : "%.1f", static_cast<double>(value));
+    std::string text(label);
+    if (!text.empty())
+        text += ' ';
+    text += number;
+    if (!unit.empty()) {
+        text += ' ';
+        text += unit;
+    }
+    return text;
+}
+
+void named_bar(Frame &frame, Rect rect, std::string_view label, float value, float maximum,
+               std::string_view unit, Color color, std::string_view card) {
+    frame.explain(rect, card);
+    Runtime *runtime = frame.runtime();
+    if (!runtime)
+        return;
+    const Theme &theme = frame.theme();
+    const float scale = frame.scale();
+    draw_frame(*runtime, rect, control_frame(theme, false), scale);
+    const float share = maximum > 0 ? std::clamp(value / maximum, 0.f, 1.f) : 0.f;
+    Rect filled = inset(rect, std::max(1.f, theme.metrics.border_width * scale));
+    filled.size.x *= share;
+    draw_frame(*runtime, filled, {.fill = color}, scale);
+    const std::string text = named_bar_text(label, value, unit);
+    draw_text(*runtime, theme, TextRole::body, text,
+              text_origin(frame, rect, TextRole::body, text, theme.metrics.padding * scale), scale,
+              theme.colors.bright);
+}
+
+Rect tag_rect(const Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text) {
+    const Theme &theme = frame.theme();
+    const float scale = frame.scale();
+    const float pad = theme.metrics.padding / 2 * scale;
+    const Vec2 size{text_width(theme, TextRole::small, text) * scale + 2 * pad,
+                    text_height(theme, TextRole::small) * scale + 2 * pad};
+    const Vec2 at = camera.world_to_screen(point);
+    const float bottom = at.y - std::max(0.f, radius) * camera.pixels_per_unit - theme.metrics.gap * scale;
+    return {{at.x - size.x / 2, bottom - size.y}, size};
+}
+
+Rect tag(Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text, Color color,
+         std::string_view card) {
+    const Rect rect = tag_rect(frame, camera, point, radius, text);
+    frame.explain(rect, card);
+    if (Runtime *runtime = frame.runtime()) {
+        const Theme &theme = frame.theme();
+        Color backing = theme.colors.surface;
+        backing.a = 0.75f;
+        draw_frame(*runtime, rect, {.fill = backing, .radius = theme.metrics.corner_radius}, frame.scale());
+        draw_text(*runtime, theme, TextRole::small, text,
+                  text_origin(frame, rect, TextRole::small, text, 0, true), frame.scale(), color);
+    }
+    return rect;
 }
 
 } // namespace kinetra::ui

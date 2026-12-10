@@ -670,6 +670,56 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their theme's roles") {
+    Runtime runtime("Kinetra UI widgets, part two", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const auto shows = [&](Vec2 point, Color color) {
+        const auto &pixels = runtime.reader().frame();
+        const auto pixel = pixels.pixel(int(point.x * float(pixels.width) / runtime.camera.viewport.x),
+                                        int(point.y * float(pixels.height) / runtime.camera.viewport.y));
+        const float want[]{color.r, color.g, color.b};
+        for (std::size_t i = 0; i < 3; ++i)
+            if (std::abs(float(pixel[i]) - want[i] * 255) > 1.5f)
+                return false;
+        return true;
+    };
+    const ui::Theme theme = ui::default_theme();
+    const auto &c = theme.colors;
+    const ui::Rect field{{10, 10}, {140, 20}}, card{{170, 10}, {140, 80}}, legend{{10, 50}, {140, 3 * 14}},
+        bar{{10, 110}, {200, 20}};
+    ui::TextFieldState text{.text = "seed", .caret = 4, .max_length = 64, .focused = true};
+    std::vector<ui::LegendRow> rows{{c.categories[2], "ROUTES", "test.routes", true, "no agent has a route"},
+                                    {c.categories[5], "FORCES", "test.forces", false, ""}};
+    ui::LegendState legend_state;
+    SyntheticInput device;
+    device.move_to({300, 230});
+    const Input input = device.next_frame();
+    ui::FrameState frame_state;
+    runtime.camera.position = {0, 0};
+    runtime.camera.pixels_per_unit = 20;
+    runtime.begin({0, 0, 0, 1});
+    ui::Frame frame(input, theme, 1, frame_state, &runtime);
+    ui::text_field(frame, field, "", text, "test.field");
+    ui::card(frame, card, "Velocity", "Where each agent goes, and how fast.", "test.card");
+    ui::legend(frame, legend, "LAYERS", rows, legend_state, "test.legend");
+    ui::named_bar(frame, bar, "ALIVE", 25, 100, "agents", c.on, "test.bar");
+    const ui::Rect tag = ui::tag(frame, runtime.camera, {0, -4}, 1, "SEEKING", c.warning, "test.tag");
+    runtime.end();
+
+    // A text field with the keys is lit: the accent edges it.
+    CHECK(shows(field.corner, c.accent));
+    CHECK(shows(card.corner + Vec2{130, 70}, c.surface));
+    // The legend's first row shows its swatch; the bar is filled a quarter of the way.
+    const ui::Rect row = ui::legend_row(frame, legend, legend_state, 0);
+    const float swatch = ui::text_height(theme, ui::TextRole::body);
+    CHECK(shows(row.corner + Vec2{theme.metrics.padding + swatch / 2, row.size.y / 2}, c.categories[2]));
+    CHECK(shows(bar.corner + Vec2{bar.size.x / 4 - 4, 2}, c.on));
+    CHECK(shows(bar.corner + Vec2{bar.size.x / 4 + 4, 2}, c.button));
+    CHECK(tag.bottom() < runtime.camera.world_to_screen({0, -3}).y);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("read-back ignores the caller's read state and restores it") {
     // An odd width: at an alignment of 8, OpenGL would pad each 4 * 161-byte row to 648.
     Runtime runtime("Kinetra read-back pack state", 161, 121);
