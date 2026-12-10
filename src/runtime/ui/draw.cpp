@@ -41,7 +41,8 @@ void draw_rounded(Runtime &runtime, Rect rect, const FrameStyle &style, float ra
     const int segments = corner_segments(radius);
     const auto outer = to_world(runtime, rounded_outline(rect, radius, segments));
     if (border <= 0) {
-        runtime.renderer().polygon(outer, style.fill);
+        if (style.fill.a > 0)
+            runtime.renderer().polygon(outer, style.fill);
         return;
     }
     // The border is a ring of convex quads between two outlines that pair point by point; the
