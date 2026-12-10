@@ -77,7 +77,7 @@ std::string card_body(const ExplainCard &card) {
         if (text.empty())
             return;
         if (!body.empty())
-            body += '\n';
+            body += "\n\n"; // a blank line between paragraphs
         body += text;
     };
     paragraph(card.what);

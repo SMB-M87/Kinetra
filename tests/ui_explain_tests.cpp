@@ -274,7 +274,7 @@ TEST_CASE("unexplained lists a widget without a card and an id without a catalog
     CHECK(ui::unexplained(ui::ExplainRegistry{}, catalog).empty());
 }
 
-TEST_CASE("a card's body is what, why and what to try, the empty parts left out") {
-    CHECK(ui::card_body(*catalog.find("test.ball")) == "A ball.\nIt rolls.\nTry: Push it.");
+TEST_CASE("a card's body is what, why and what to try, a blank line apart, the empty parts left out") {
+    CHECK(ui::card_body(*catalog.find("test.ball")) == "A ball.\n\nIt rolls.\n\nTry: Push it.");
     CHECK(ui::card_body(*catalog.find("test.run")) == "Runs.");
 }

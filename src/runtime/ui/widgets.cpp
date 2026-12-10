@@ -406,8 +406,17 @@ std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::strin
     while (true) {
         const std::size_t end = std::min(text.find('\n', start), text.size());
         const std::string_view paragraph = text.substr(start, end - start);
-        std::string line;
-        std::size_t at = 0;
+        // The paragraph's leading spaces indent each of its lines, also the wrapped ones, unless
+        // its first letter no longer fits after them. A line of only spaces has no indent.
+        std::string_view indent =
+            paragraph.substr(0, std::min(paragraph.find_first_not_of(' '), paragraph.size()));
+        if (indent.size() == paragraph.size() ||
+            !fits(std::string(indent) +
+                  std::string(
+                      paragraph.substr(indent.size(), next_point(paragraph, indent.size()) - indent.size()))))
+            indent = {};
+        std::string line(indent);
+        std::size_t at = indent.size();
         while (at < paragraph.size()) {
             if (paragraph[at] == ' ') {
                 ++at;
@@ -416,30 +425,35 @@ std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::strin
             const std::size_t word_end = std::min(paragraph.find(' ', at), paragraph.size());
             std::string_view word = paragraph.substr(at, word_end - at);
             at = word_end;
-            const std::string joined = line.empty() ? std::string(word) : line + ' ' + std::string(word);
+            const bool bare = line.size() == indent.size();
+            const std::string joined = bare ? line + std::string(word) : line + ' ' + std::string(word);
             if (fits(joined)) {
                 line = joined;
                 continue;
             }
-            if (!line.empty()) {
+            if (!bare) {
                 lines.push_back(std::move(line));
-                line.clear();
+                line = std::string(indent);
             }
             // A word wider than a line: cut it into the longest pieces that fit, a code point at least.
-            while (!fits(word)) {
+            const auto fits_indented = [&](std::string_view piece) {
+                return fits(line + std::string(piece));
+            };
+            while (!fits_indented(word)) {
                 std::size_t cut = next_point(word, 0);
                 for (std::size_t next = next_point(word, cut);
-                     next <= word.size() && fits(word.substr(0, next)); next = next_point(word, next)) {
+                     next <= word.size() && fits_indented(word.substr(0, next));
+                     next = next_point(word, next)) {
                     cut = next;
                     if (next == word.size())
                         break;
                 }
                 if (cut >= word.size())
                     break;
-                lines.emplace_back(word.substr(0, cut));
+                lines.push_back(line + std::string(word.substr(0, cut)));
                 word.remove_prefix(cut);
             }
-            line = std::string(word);
+            line += std::string(word);
         }
         lines.push_back(std::move(line));
         if (end >= text.size())
