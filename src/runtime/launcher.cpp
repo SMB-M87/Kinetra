@@ -6,6 +6,7 @@
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/ui/theme.h>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace kinetra {
@@ -312,16 +313,24 @@ std::optional<float> LaunchMenu::footer_x(FooterButton button) const {
     const bool paged = row_count() > MenuLayout::page_size;
     if (!paged && (button == FooterButton::previous || button == FooterButton::next))
         return std::nullopt;
+    // Leaving on the left, paging on the right: LAUNCHER (or BACK), EXIT, PREVIOUS, NEXT, so the
+    // button that goes up a page never stands between the two that turn one.
     if (!launcher) {
         if (button == FooterButton::launcher)
             return std::nullopt;
+        if (!paged)
+            return 150.f; // EXIT alone, in the middle
         // The three slots of a 300-pixel footer.
-        return button == FooterButton::previous ? 50.f : button == FooterButton::exit ? 150.f : 250.f;
+        return button == FooterButton::exit ? 50.f : button == FooterButton::previous ? 150.f : 250.f;
     }
     if (!paged)
         return button == FooterButton::launcher ? 100.f : 200.f;
-    // Four slots, a quarter of the footer each, in the order of FooterButton.
-    return 37.5f + 75.f * static_cast<float>(button);
+    // Four slots, a quarter of the footer each.
+    const auto slot = button == FooterButton::launcher   ? 0.f
+                      : button == FooterButton::exit     ? 1.f
+                      : button == FooterButton::previous ? 2.f
+                                                         : 3.f;
+    return 37.5f + 75.f * slot;
 }
 MenuLayout LaunchMenu::layout(Vec2 viewport) const {
     return MenuLayout(viewport, row_count(), depth_ == 0 ? has_previews_ : page_has_text());
@@ -438,6 +447,15 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         draw_text(runtime, page_title(), layout.origin + Vec2{10, 44} * layout.scale, layout.scale,
                   {0.8f, 0.85f, 1});
     const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
+    if (row_count() > MenuLayout::page_size) {
+        // Which page shows, right-aligned on the line under the heading.
+        const auto page = "PAGE " + std::to_string(first / MenuLayout::page_size + 1) + "/" +
+                          std::to_string((row_count() - 1) / MenuLayout::page_size + 1);
+        draw_text(runtime, page,
+                  layout.origin + Vec2{290, 44} * layout.scale -
+                      Vec2{drawn_text_width(runtime, page), 0} * layout.scale,
+                  layout.scale, {0.6f, 0.65f, 0.8f});
+    }
     for (std::size_t i = 0; i < layout.visible_rows && first + i < row_count(); ++i) {
         runtime.renderer().box(runtime.camera.screen_to_world(layout.row_center(i)),
                                Vec2{140, 16} * (layout.scale / runtime.camera.pixels_per_unit), 0,

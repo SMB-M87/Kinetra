@@ -502,6 +502,10 @@ TEST_CASE("menu pages wrap and stay pickable at every viewport") {
         for (int i = 0; i < 14; ++i)
             entries.push_back({"LAB " + std::to_string(i), "", {}, 0});
         LaunchMenu pages(entries);
+        INFO("EXIT on the left, the two page buttons together on the right");
+        CHECK(pages.footer_x(FooterButton::exit) == 50);
+        CHECK(pages.footer_x(FooterButton::previous) == 150);
+        CHECK(pages.footer_x(FooterButton::next) == 250);
         MenuLayout layout(viewport, entries.size());
         SyntheticInput pointer;
         pointer.move_to(layout.footer_center(*pages.footer_x(FooterButton::next)));
@@ -558,15 +562,15 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
         for (int i = 0; i < 8; ++i)
             entries.push_back({"FLOOR " + std::to_string(i), "", {}, 0});
         LaunchMenu menu(entries, "CATALOG", LauncherButton::every_page);
-        INFO("with paging, four buttons a quarter of the footer apart");
-        CHECK(menu.footer_x(FooterButton::previous) == 37.5f);
-        CHECK(menu.footer_x(FooterButton::launcher) == 112.5f);
-        CHECK(menu.footer_x(FooterButton::exit) == 187.5f);
+        INFO("with paging, four buttons a quarter of the footer apart: leaving left, paging right");
+        CHECK(menu.footer_x(FooterButton::launcher) == 37.5f);
+        CHECK(menu.footer_x(FooterButton::exit) == 112.5f);
+        CHECK(menu.footer_x(FooterButton::previous) == 187.5f);
         CHECK(menu.footer_x(FooterButton::next) == 262.5f);
         const auto layout = menu.layout(viewport);
-        for (const auto &[left, right] : {std::pair{FooterButton::previous, FooterButton::launcher},
-                                          std::pair{FooterButton::launcher, FooterButton::exit},
-                                          std::pair{FooterButton::exit, FooterButton::next}}) {
+        for (const auto &[left, right] : {std::pair{FooterButton::launcher, FooterButton::exit},
+                                          std::pair{FooterButton::exit, FooterButton::previous},
+                                          std::pair{FooterButton::previous, FooterButton::next}}) {
             const Vec2 between = layout.footer_center((*menu.footer_x(left) + *menu.footer_x(right)) / 2);
             CHECK_FALSE(layout.footer_contains(between, *menu.footer_x(left)));
             CHECK_FALSE(layout.footer_contains(between, *menu.footer_x(right)));
