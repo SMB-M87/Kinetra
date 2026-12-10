@@ -23,17 +23,19 @@ float segment_distance_squared(Vec2 point, Vec2 a, Vec2 b) {
     return delta.x * delta.x + delta.y * delta.y;
 }
 
-/// Whether `point` lies in the counterclockwise convex polygon `core` grown by `radius`, edges
-/// included. One point is a circle, two a capsule.
+/// Whether `point` lies in the convex polygon `core` grown by `radius`, edges included, whichever
+/// way its points wind. One point is a circle, two a capsule.
 bool contains(std::span<const Vec2> core, float radius, Vec2 point) {
     if (core.size() >= 3) {
-        bool inside = true;
-        for (std::size_t i = 0; i < core.size() && inside; ++i) {
+        bool left = true, right = true;
+        for (std::size_t i = 0; i < core.size() && (left || right); ++i) {
             const Vec2 a = core[i];
             const Vec2 b = core[(i + 1) % core.size()];
-            inside = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) >= 0;
+            const float cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+            left = left && cross >= 0;
+            right = right && cross <= 0;
         }
-        if (inside)
+        if (left || right)
             return true;
     }
     float nearest = std::numeric_limits<float>::infinity();
@@ -93,14 +95,13 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     const Vec2 pointer = frame.input().mouse;
     const ExplainEntry *under = explained_at(frame.explained(), pointer, camera);
     const std::string card_id = under ? under->card : std::string();
-    if (card_id.empty() || card_id != state.resting) {
+    if (card_id != state.resting) {
         state.resting = card_id;
         state.rested = 0;
-        return {};
     }
     state.rested += elapsed;
     const ExplainCard *card = catalog.find(card_id);
-    if (!card || state.rested < explain_delay)
+    if (card_id.empty() || !card || state.rested < explain_delay)
         return {};
 
     // Beside the pointer, below and to the right; flipped to the other side where the screen
@@ -108,7 +109,9 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     const std::string body = card_body(*card);
     const float offset = explain_card_offset * frame.scale();
     const float width = std::min(explain_card_width * frame.scale(), camera.viewport.x);
-    const float height = card_height(frame, width, card->title, body);
+    // A card taller than the screen is cut to it; the card widget leaves out the lines that do
+    // not fit.
+    const float height = std::min(card_height(frame, width, card->title, body), camera.viewport.y);
     Vec2 corner = pointer + Vec2{offset, offset};
     if (corner.x + width > camera.viewport.x)
         corner.x = pointer.x - offset - width;

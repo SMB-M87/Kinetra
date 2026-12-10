@@ -170,6 +170,27 @@ TEST_CASE("a world polygon is hit inside and within its radius, not beyond") {
     CHECK(at({1, -0.6f}) == nullptr);
 }
 
+TEST_CASE("a clockwise polygon is hit inside as well") {
+    ui::ExplainRegistry registry;
+    const std::vector<Vec2> square{{0, 0}, {0, 2}, {2, 2}, {2, 0}}; // Clockwise.
+    registry.add_world(square, 0, "test.box");
+    const Camera2D camera{.position = {1, 1}, .pixels_per_unit = 10, .viewport = {100, 100}};
+    CHECK(ui::explained_at(registry, camera.world_to_screen({1, 1}), camera) != nullptr);
+    CHECK(ui::explained_at(registry, camera.world_to_screen({1.9f, 0.1f}), camera) != nullptr);
+    CHECK(ui::explained_at(registry, camera.world_to_screen({2.5f, 1}), camera) == nullptr);
+}
+
+TEST_CASE("a card taller than the screen is cut to it") {
+    Screen screen;
+    screen.camera.viewport = {800, 40};
+    screen.draw = [](ui::Frame &frame) { ui::panel(frame, ui::Rect{{0, 0}, {800, 40}}, "", "test.ball"); };
+    screen.device.move_to({100, 20});
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.ball");
+    CHECK(screen.shown.rect.top() >= 0);
+    CHECK(screen.shown.rect.bottom() <= 40);
+}
+
 TEST_CASE("input passes through to the widgets and the world while explain mode is on") {
     Screen screen;
     int presses = 0;

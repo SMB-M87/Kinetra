@@ -23,7 +23,7 @@ namespace kinetra::ui {
 ///
 /// A widget is a rectangle `rect` in logical screen pixels. A world object (`world` true) is a
 /// convex shape in world units instead: the registry's world_points() from `first`, `count` of
-/// them, counterclockwise, grown by `radius`; its `rect` is empty. It is looked up through the
+/// them, in either winding, grown by `radius`; its `rect` is empty. It is looked up through the
 /// camera the frame was drawn with, so it is hit wherever the camera moved it.
 struct ExplainEntry {
     Rect rect{};
@@ -43,9 +43,9 @@ class ExplainRegistry {
     void add(Rect rect, std::string_view card) {
         entries_.push_back({rect, std::string(card), false, 0, 0, 0});
     }
-    /// Records a world object: the convex hull of `core` in world units, counterclockwise as
-    /// convex_shape() of simulation/geometry.h gives it, grown by `radius` (a circle is its
-    /// center with its radius). An empty `core` records nothing.
+    /// Records a world object: the convex polygon `core` in world units, in either winding
+    /// (convex_shape() of simulation/geometry.h gives it counterclockwise), grown by `radius`
+    /// (a circle is its center with its radius). An empty `core` records nothing.
     void add_world(std::span<const Vec2> core, float radius, std::string_view card) {
         if (core.empty())
             return;

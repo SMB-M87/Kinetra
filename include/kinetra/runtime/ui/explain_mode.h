@@ -34,9 +34,11 @@ inline constexpr float explain_card_offset = 16;
 struct ExplainModeState {
     /// Whether explain mode is on; the `?` button turns it over.
     bool on{};
-    /// The card of the element the pointer rested on last frame; empty for none.
+    /// The card id of the element under the pointer last frame; empty for none. The rest is
+    /// counted per card id: moving onto another element with the same card keeps it.
     std::string resting{};
-    /// How long the pointer has rested on that element, in seconds.
+    /// How long the pointer has rested on elements with that card, this frame included, in
+    /// seconds.
     double rested{};
 };
 
@@ -47,7 +49,7 @@ struct ExplainShown {
 };
 
 /// Registers a world object with `card`: `shape` in world units, as convex_shape() of
-/// simulation/geometry.h gives it for a body, so its core is counterclockwise. Call it where the
+/// simulation/geometry.h gives it for a body (its core in either winding). Call it where the
 /// object is drawn, in drawing order with the widgets.
 inline void explain(Frame &frame, const ConvexShape &shape, std::string_view card) {
     frame.explain_world(shape.core(), shape.radius, card);
@@ -72,9 +74,11 @@ std::vector<ExplainEntry> unexplained(const ExplainRegistry &registry, const Car
 std::string card_body(const ExplainCard &card);
 
 /// Explain mode for one frame; call it after every widget and world object of the frame. While
-/// `state.on`, finds the top-most element under the pointer; once the pointer has rested on the
-/// same element for explain_delay seconds (`elapsed` is this frame's length), draws its card
-/// from `catalog` beside the pointer, kept inside `camera.viewport`, and returns it. Shows
+/// `state.on`, finds the top-most element under the pointer; once the pointer has rested on
+/// elements with the same card id for explain_delay seconds, counting this frame's `elapsed`
+/// seconds, draws its card
+/// from `catalog` beside the pointer, kept inside `camera.viewport` (a taller card is cut to
+/// it), and returns it. Shows
 /// nothing for an element without a card in `catalog`, and while off, which also forgets the
 /// resting element. Consumes no input.
 ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
