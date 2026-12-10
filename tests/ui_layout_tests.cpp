@@ -1,6 +1,6 @@
 // Window-free tests for the UI kit's headless parts (include/kinetra/view/ui/layout.h, theme.h
 // and explain.h): rectangles, rows and columns by width, rounded outlines, the default theme,
-// which must keep the overlays' look until the user's style pick replaces it, and the card catalog.
+// which is the user's style pick ("Calm", SMB-M87/Kinetra-Lab#745), and the card catalog.
 #include <kinetra/view/ui/explain.h>
 #include <kinetra/view/ui/kinetra_cards.h>
 #include <kinetra/view/ui/layout.h>
@@ -137,31 +137,35 @@ TEST_CASE("a rounded outline is convex, inside its rectangle, and pairs point by
     CHECK(rounded_outline(rect, 6, 0).size() == 8);
 }
 
-TEST_CASE("the default theme keeps the overlays' look until the style pick") {
-    // The values the overlays drew before the kit (overlay_style.h before SMB-M87/Kinetra-Lab#701).
-    // A change here is the user's style pick, which updates this test with it.
+TEST_CASE("the default theme is the picked style, Calm") {
+    // Style 1 "Calm", picked by the user on 2026-12-10 from the mockups of SMB-M87/Kinetra-Lab#745.
+    // A change here is a new style pick, which updates this test with it.
     constexpr auto theme = kinetra::ui::default_theme();
-    CHECK(same(theme.colors.surface, {0.043f, 0.059f, 0.098f}));
-    CHECK(same(theme.colors.title_bar, {0.078f, 0.110f, 0.176f}));
-    CHECK(same(theme.colors.border, {0.196f, 0.275f, 0.400f}));
-    CHECK(same(theme.colors.rule, {0.137f, 0.188f, 0.282f}));
-    CHECK(same(theme.colors.band, {0.106f, 0.176f, 0.290f}));
-    CHECK(same(theme.colors.section, {0.063f, 0.086f, 0.141f}));
-    CHECK(same(theme.colors.text, {0.82f, 0.89f, 1}));
-    CHECK(same(theme.colors.bright, {1, 1, 1}));
-    CHECK(same(theme.colors.dim, {0.50f, 0.58f, 0.72f}));
-    CHECK(same(theme.colors.accent, {0.25f, 0.65f, 1}));
-    CHECK(same(theme.colors.value, {0.55f, 0.85f, 1}));
-    CHECK(same(theme.colors.on, {0.35f, 0.90f, 0.55f}));
-    CHECK(same(theme.colors.button, {0.106f, 0.153f, 0.243f}));
-    static_assert(theme.metrics.corner_radius == 0 && theme.metrics.shadow.a == 0);
+    CHECK(same(theme.colors.surface, {0.067f, 0.082f, 0.118f, 0.96f}));
+    CHECK(same(theme.colors.title_bar, {0.094f, 0.114f, 0.161f}));
+    CHECK(same(theme.colors.border, {0.165f, 0.204f, 0.275f}));
+    CHECK(same(theme.colors.rule, {0.118f, 0.145f, 0.196f}));
+    CHECK(same(theme.colors.band, {0.122f, 0.180f, 0.263f}));
+    CHECK(same(theme.colors.section, {0.082f, 0.102f, 0.145f}));
+    CHECK(same(theme.colors.text, {0.80f, 0.84f, 0.90f}));
+    CHECK(same(theme.colors.bright, {0.95f, 0.97f, 1}));
+    CHECK(same(theme.colors.dim, {0.50f, 0.56f, 0.64f}));
+    CHECK(same(theme.colors.accent, {0.42f, 0.66f, 0.92f}));
+    CHECK(same(theme.colors.value, {0.62f, 0.80f, 0.95f}));
+    CHECK(same(theme.colors.on, {0.45f, 0.80f, 0.62f}));
+    CHECK(same(theme.colors.button, {0.102f, 0.129f, 0.180f}));
+    static_assert(theme.metrics.corner_radius == 3 && theme.metrics.border_width == 1);
+    static_assert(theme.metrics.padding == 7 && theme.metrics.gap == 4 && theme.metrics.row_height == 15);
+    static_assert(theme.metrics.shadow.a == 0.45f && theme.metrics.shadow_blur == 8);
+    static_assert(theme.metrics.shadow_offset.x == 0 && theme.metrics.shadow_offset.y == 2);
     static_assert(theme.font == kinetra::ui::FontStyle::ui);
     using kinetra::ui::Icon;
     static_assert(theme.icon(Icon::fold_closed) == kinetra::ui::IconBitmap{0, 8, 12, 14, 12, 8, 0});
     static_assert(theme.icon(Icon::check_on) == kinetra::ui::IconBitmap{0, 31, 31, 31, 31, 31, 0});
     static_assert(theme.icon(Icon::radio_off) == kinetra::ui::IconBitmap{0, 14, 17, 17, 17, 14, 0});
     using kinetra::ui::TextRole;
-    static_assert(theme.style(TextRole::body).size == 1 && theme.style(TextRole::title).size == 2);
+    static_assert(theme.style(TextRole::body).size == 1 && theme.style(TextRole::small).size == 0.85f);
+    static_assert(theme.style(TextRole::heading).size == 1.1f && theme.style(TextRole::title).size == 2);
     CHECK(same(theme.style(TextRole::small).color, theme.colors.dim));
 }
 

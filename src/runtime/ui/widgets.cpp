@@ -145,7 +145,7 @@ Rect panel(Frame &frame, Rect rect, std::string_view title, std::string_view car
             const float border =
                 theme.metrics.border_width > 0 ? std::max(1.f, theme.metrics.border_width * scale) : 0.f;
             const Rect title_rect = inset(Rect{rect.corner, {rect.size.x, bar}}, border);
-            draw_frame(*runtime, title_rect, {.fill = theme.colors.title_bar}, scale);
+            draw_top_rounded(*runtime, title_rect, theme.colors.title_bar, inner_radius(theme), scale);
             draw_text(*runtime, theme, TextRole::heading, title,
                       text_origin(frame, title_rect, TextRole::heading, title, theme.metrics.padding * scale),
                       scale);
@@ -200,7 +200,7 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
         const float border = std::max(1.f, theme.metrics.border_width * scale);
         Rect filled = inset(rect, border);
         filled.size.x *= share;
-        draw_frame(*runtime, filled, {.fill = theme.colors.accent}, scale);
+        draw_frame(*runtime, filled, {.fill = theme.colors.accent, .radius = inner_radius(theme)}, scale);
         const float padding = theme.metrics.padding * scale;
         draw_text(*runtime, theme, TextRole::body, label,
                   text_origin(frame, rect, TextRole::body, label, padding), scale,
@@ -278,6 +278,7 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
         const float scale = frame.scale();
         draw_frame(*runtime, rect, control_frame(theme, false), scale);
         const float padding = theme.metrics.padding * scale;
+        const float border = std::max(1.f, theme.metrics.border_width * scale);
         for (std::size_t row = 0; row < items.size(); ++row) {
             const Rect at = list_row(frame, rect, state, row);
             if (at.size.y <= 0)
@@ -285,7 +286,10 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
             const bool selected = row == state.selected;
             const bool under = lit && at.contains(input.mouse);
             if (selected || under)
-                draw_frame(*runtime, at, {.fill = selected ? theme.colors.band : theme.colors.section},
+                // Inside the list's border, so a band at its first or last row keeps the rounded edge.
+                draw_frame(*runtime, inset(at, border),
+                           {.fill = selected ? theme.colors.band : theme.colors.section,
+                            .radius = inner_radius(theme)},
                            scale);
             draw_text(*runtime, theme, TextRole::body, items[row],
                       text_origin(frame, at, TextRole::body, items[row], padding), scale,
@@ -522,8 +526,8 @@ bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow
         const float icon_width = 5 * scale;
         const float icon_height = 7 * scale;
         draw_frame(*runtime, rect, panel_frame(theme), scale);
-        draw_frame(*runtime, inset(header, std::max(1.f, theme.metrics.border_width * scale)),
-                   {.fill = theme.colors.title_bar}, scale);
+        draw_top_rounded(*runtime, inset(header, std::max(1.f, theme.metrics.border_width * scale)),
+                         theme.colors.title_bar, inner_radius(theme), scale);
         draw_icon(*runtime, theme, state.open ? Icon::fold_open : Icon::fold_closed,
                   {header.left() + padding, header.center().y - icon_height / 2}, scale, theme.colors.text);
         const float title_left = padding + icon_width + theme.metrics.gap * scale;
@@ -535,7 +539,8 @@ bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow
                 continue;
             const LegendRow &item = rows[row];
             if (lit && at.contains(input.mouse))
-                draw_frame(*runtime, at, {.fill = theme.colors.section}, scale);
+                draw_frame(*runtime, inset(at, std::max(1.f, theme.metrics.border_width * scale)),
+                           {.fill = theme.colors.section, .radius = inner_radius(theme)}, scale);
             const float swatch = text_height(theme, TextRole::body) * scale;
             draw_frame(*runtime, {{at.left() + padding, at.center().y - swatch / 2}, {swatch, swatch}},
                        {.fill = item.swatch}, scale);
@@ -588,7 +593,7 @@ void named_bar(Frame &frame, Rect rect, std::string_view label, float value, flo
     const float share = maximum > 0 ? std::clamp(value / maximum, 0.f, 1.f) : 0.f;
     Rect filled = inset(rect, std::max(1.f, theme.metrics.border_width * scale));
     filled.size.x *= share;
-    draw_frame(*runtime, filled, {.fill = color}, scale);
+    draw_frame(*runtime, filled, {.fill = color, .radius = inner_radius(theme)}, scale);
     const std::string text = named_bar_text(label, value, unit);
     draw_text(*runtime, theme, TextRole::body, text,
               text_origin(frame, rect, TextRole::body, text, theme.metrics.padding * scale), scale,
