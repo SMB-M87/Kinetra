@@ -126,7 +126,9 @@ TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFi
 
 /// `text` cut into lines that fit `width` panel pixels in `role` at scale 1: at spaces where it
 /// can, inside a word only for a word wider than a line, never inside a code point. A newline
-/// starts a new line; an empty text gives no lines.
+/// starts a new line, so an empty line stays as a blank line; a line's leading spaces indent it
+/// and every line it wraps into (dropped only where they leave no room for a letter). An empty
+/// text gives no lines.
 std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::string_view text, float width);
 
 /// The height in screen pixels card() needs to show `title` and `body` at `width` screen pixels.

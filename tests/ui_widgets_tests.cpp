@@ -485,6 +485,21 @@ TEST_CASE("a card wraps its text by width at spaces, and inside a word only when
     CHECK(ui::wrap_text(theme, ui::TextRole::body, "a\n\nb", 100) == std::vector<std::string>{"a", "", "b"});
     CHECK(ui::wrap_text(theme, ui::TextRole::body, "", 100).empty());
 
+    // A line's leading spaces indent it and every line it wraps into.
+    const auto indented = ui::wrap_text(theme, ui::TextRole::body, "Keys:\n  " + text, width);
+    REQUIRE(indented.size() > 2);
+    CHECK(indented[0] == "Keys:");
+    std::string unindented;
+    for (std::size_t i = 1; i < indented.size(); ++i) {
+        CHECK(indented[i].starts_with("  "));
+        CHECK(indented[i][2] != ' ');
+        CHECK(ui::text_width(theme, ui::TextRole::body, indented[i]) <= width);
+        unindented += (unindented.empty() ? "" : " ") + indented[i].substr(2);
+    }
+    CHECK(unindented == text);
+    // An indent that leaves no room for a letter is dropped.
+    CHECK(ui::wrap_text(theme, ui::TextRole::body, "            ab", 12).front().front() != ' ');
+
     // A narrower card needs more height, and registers its rectangle.
     Screen screen;
     screen.frame([&](ui::Frame &frame) {

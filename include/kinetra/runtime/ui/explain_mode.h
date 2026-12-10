@@ -71,7 +71,7 @@ const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, 
 std::vector<ExplainEntry> unexplained(const ExplainRegistry &registry, const CardCatalog &catalog);
 
 /// The body of `card` for the card widget: what, why and "Try: " what to try, one paragraph
-/// each, with the empty ones left out.
+/// each with a blank line between them, the empty ones left out.
 std::string card_body(const ExplainCard &card);
 
 /// Explain mode for one frame; call it after every widget and world object of the frame. While
