@@ -119,6 +119,12 @@
       "filter": { "exclude": { "label": "graphics" } }
     },
     { "name": "dev", "configurePreset": "dev", "inherits": "no-graphics" },
+    {
+      "name": "dev-fast",
+      "displayName": "dev without the tests labelled soak or slow (a command-line -LE does not combine with a preset's exclude)",
+      "inherits": "dev",
+      "filter": { "exclude": { "label": "^(graphics|soak|slow)$" } }
+    },
     { "name": "release", "configurePreset": "release", "inherits": "no-graphics" },
     { "name": "headless", "configurePreset": "headless", "inherits": "base" },
     { "name": "asan", "configurePreset": "asan", "inherits": "base" },
