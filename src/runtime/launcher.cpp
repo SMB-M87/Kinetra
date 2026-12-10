@@ -3,6 +3,8 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/ui/theme.h>
 #include <stdexcept>
 #include <utility>
 
@@ -95,15 +97,53 @@ void draw_preview(Runtime &runtime, const LaunchChoice &choice, Vec2 origin, flo
     draw_wrapped(runtime, choice.description, origin, description_origin, scale, 4);
 }
 
-/// The text of a page's highlighted row: as many lines as the panel holds.
-void draw_note(Runtime &runtime, std::string_view text, Vec2 origin, float scale) {
-    draw_panel_box(runtime, origin, scale);
-    constexpr int lines = static_cast<int>((preview_size.y - 2 * preview_inset.y) / 11);
-    draw_wrapped(runtime, text, origin, preview_inset, scale, lines);
+/// The preview card of a page's highlighted row, named `title`: a card with the row's text, and
+/// below it the row's picture, fitted into what the text leaves of the panel.
+void draw_card(Runtime &runtime, std::string_view title, const LaunchEntry &entry, Vec2 origin, float scale) {
+    Input input;
+    input.mouse = {-1, -1}; // the card only shows; nothing on it answers the pointer
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+    ui::Frame frame(input, theme, scale, state, &runtime);
+    const ui::Rect rect{origin, preview_size * scale};
+    ui::card(frame, rect, title, entry.text, {});
+    if (!entry.preview)
+        return;
+    const float top = rect.top() + ui::card_height(frame, rect.size.x, title, entry.text);
+    const Vec2 slot{image_slot.x * scale, rect.bottom() - preview_inset.y * scale - top};
+    if (slot.y <= 0)
+        return;
+    const Vec2 pixels{static_cast<float>(entry.preview->width()),
+                      static_cast<float>(entry.preview->height())};
+    const Vec2 size = pixels * std::min(slot.x / pixels.x, slot.y / pixels.y);
+    const Vec2 corner = Vec2{rect.left() + preview_inset.x * scale, top} + (slot - size) / 2;
+    runtime.renderer().image(entry.preview, runtime.camera.screen_to_world(corner),
+                             size / runtime.camera.pixels_per_unit);
+}
+
+/// Whether `sections` hold each kind at most once, in the order of LaunchSectionKind.
+bool ordered(const std::vector<LaunchSection> &sections) {
+    for (std::size_t i = 0; i < sections.size(); ++i)
+        if (sections[i].kind > LaunchSectionKind::build ||
+            (i > 0 && sections[i].kind <= sections[i - 1].kind))
+            return false;
+    return true;
 }
 
 const std::vector<LaunchEntry> no_entries;
 } // namespace
+
+std::string_view section_name(LaunchSectionKind kind) {
+    switch (kind) {
+    case LaunchSectionKind::learn:
+        return "LEARN";
+    case LaunchSectionKind::play:
+        return "PLAY";
+    case LaunchSectionKind::build:
+        return "BUILD";
+    }
+    throw std::invalid_argument("Unknown launcher section");
+}
 
 MenuLayout::MenuLayout(Vec2 viewport, std::size_t rows) : MenuLayout(viewport, rows, false) {
 }
@@ -151,11 +191,20 @@ LaunchMenu::LaunchMenu(std::vector<LaunchChoice> choices, std::string heading, L
     : choices_(std::move(choices)), heading_(std::move(heading)), launcher_(launcher) {
     if (choices_.empty())
         throw std::invalid_argument("Launcher requires at least one application");
-    for (const auto &choice : choices_) {
+    for (auto &choice : choices_) {
         if (choice.name.empty() ||
             (choice.configurations.empty() ? choice.default_configuration != 0
                                            : choice.default_configuration >= choice.configurations.size()))
             throw std::invalid_argument("Invalid launcher name or default configuration");
+        if (!choice.sections.empty()) {
+            if (choice.configurations.empty() || !choice.entries.empty() || !ordered(choice.sections))
+                throw std::invalid_argument("Invalid launcher sections for " + choice.name);
+            // A section is a row that opens its page; checked below as any entries are.
+            for (const auto &section : choice.sections)
+                if (!section.entries.empty())
+                    choice.entries.push_back(
+                        {std::string(section_name(section.kind)), std::nullopt, section.entries});
+        }
         if (!choice.entries.empty() &&
             (choice.configurations.empty() || !valid_entries(choice.entries, choice.configurations.size())))
             throw std::invalid_argument("Invalid launcher entries for " + choice.name);
@@ -180,7 +229,8 @@ const std::vector<LaunchEntry> &LaunchMenu::page_entries() const {
     return *page;
 }
 bool LaunchMenu::page_has_text() const {
-    return std::ranges::any_of(page_entries(), [](const LaunchEntry &entry) { return !entry.text.empty(); });
+    return std::ranges::any_of(page_entries(),
+                               [](const LaunchEntry &entry) { return !entry.text.empty() || entry.preview; });
 }
 void LaunchMenu::highlight(std::size_t row) {
     if (depth_ == 0) {
@@ -413,7 +463,8 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         if (depth_ == 0)
             draw_preview(runtime, choices_[application_], *layout.preview_origin, layout.scale);
         else
-            draw_note(runtime, row_text(selected()), *layout.preview_origin, layout.scale);
+            draw_card(runtime, row_name(selected()), page_entries()[selected()], *layout.preview_origin,
+                      layout.scale);
     }
     // Last, so the panel covers what it overlaps, as update() gives it the pointer there.
     error_panel::draw(runtime, error, real_pointer_, layout.footer_bounds(),
