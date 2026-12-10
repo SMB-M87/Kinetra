@@ -16,6 +16,7 @@
 #include <kinetra/runtime/overlay_style.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/frame_rate.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -526,6 +527,91 @@ TEST_CASE("read-back frames hold the drawn pixels from the top left until switch
     CHECK((at({40, 30}) == Rgba{0, 255, 0, 255}));
     runtime.reader().read_back(false);
     CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners and cast shadows") {
+    Runtime runtime("Kinetra UI frames", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const auto frame = [&]() -> const FramePixels & { return runtime.reader().frame(); };
+    using Rgba = std::array<std::uint8_t, 4>;
+    const auto at = [&](Vec2 point) {
+        const auto &pixels = frame();
+        return pixels.pixel(int(point.x * float(pixels.width) / runtime.camera.viewport.x),
+                            int(point.y * float(pixels.height) / runtime.camera.viewport.y));
+    };
+    const ui::Rect panel{{40, 30}, {120, 80}};
+    constexpr float scale = 1.5f;
+
+    // The default theme's panel frame draws exactly what the overlays' own pieces drew.
+    runtime.begin({0, 0, 0, 1});
+    overlay::draw_rectangle(runtime, panel.corner, panel.size, overlay::panel_color);
+    overlay::draw_outline(runtime, panel.corner, panel.size, scale, overlay::border_color);
+    runtime.end();
+    const auto before = frame().rgba;
+    runtime.begin({0, 0, 0, 1});
+    ui::draw_frame(runtime, panel, ui::panel_frame(ui::default_theme()), scale);
+    runtime.end();
+    CHECK_MESSAGE(frame().rgba == before, "a square frame changed pixels the overlays drew");
+
+    // A rounded corner leaves the rectangle's corner pixel to the background.
+    const ui::FrameStyle rounded{.fill = {1, 0, 0, 1}, .radius = 20};
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_frame(runtime, panel, rounded, 1);
+    runtime.end();
+    CHECK((at({41, 31}) == Rgba{0, 0, 255, 255}));
+    CHECK((at({100, 31}) == Rgba{255, 0, 0, 255}));
+    CHECK((at(panel.center()) == Rgba{255, 0, 0, 255}));
+
+    // A border rings the fill on every side, also round a rounded corner.
+    const ui::FrameStyle bordered{
+        .fill = {1, 0, 0, 1}, .border = {0, 1, 0, 1}, .border_width = 3, .radius = 12};
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_frame(runtime, panel, bordered, 1);
+    runtime.end();
+    CHECK((at({100, 31}) == Rgba{0, 255, 0, 255}));
+    CHECK((at({41, 70}) == Rgba{0, 255, 0, 255}));
+    CHECK((at({100, 40}) == Rgba{255, 0, 0, 255}));
+
+    // A hard shadow shows below the panel; a blurred one fades out across its edge.
+    ui::FrameStyle shadowed{.fill = {1, 0, 0, 1}, .shadow = {0, 0, 0, 1}, .shadow_offset = {0, 10}};
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_frame(runtime, panel, shadowed, 1);
+    runtime.end();
+    CHECK((at({100, 115}) == Rgba{0, 0, 0, 255}));
+    CHECK((at({100, 125}) == Rgba{0, 0, 255, 255}));
+    shadowed.shadow_blur = 16;
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_frame(runtime, panel, shadowed, 1);
+    runtime.end();
+    const auto edge = at({100, 120}); // The shadow's edge: half way through its fade.
+    CHECK(edge[2] > 60);
+    CHECK(edge[2] < 200);
+    CHECK(at({100, 112})[2] < edge[2]);
+    CHECK((at({100, 132}) == Rgba{0, 0, 255, 255}));
+    // An icon draws its set pixels in the given color at its scale: check_on is a filled 5x5
+    // square in rows 1 to 5, so at scale 2 from (60, 60) the pixel (65, 65) is set and (65, 61) not.
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_icon(runtime, ui::default_theme(), ui::Icon::check_on, {60, 60}, 2, {0, 1, 0, 1});
+    runtime.end();
+    CHECK((at({65, 65}) == Rgba{0, 255, 0, 255}));
+    CHECK((at({65, 61}) == Rgba{0, 0, 255, 255}));
+    // Text by role in a pixel theme is the bitmap font: the top-left pixel of "E" at scale 2
+    // (title size 2 at scale 1) is set, the pixel right of its 10-pixel row is not, in the role's color
+    // unless one is given.
+    auto pixel_theme = ui::default_theme();
+    pixel_theme.font = ui::FontStyle::pixel;
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_text(runtime, pixel_theme, ui::TextRole::title, "E", {100, 60}, 1, {1, 0, 0, 1});
+    runtime.end();
+    CHECK((at({101, 61}) == Rgba{255, 0, 0, 255}));
+    CHECK((at({111, 61}) == Rgba{0, 0, 255, 255}));
+    // A faded polygon needs pairs of points: a band edge without its outer point is refused.
+    runtime.begin({0, 0, 1, 1});
+    const Vec2 inner[]{{0, 0}, {1, 0}, {0, 1}}, outer[]{{-1, -1}, {2, -1}};
+    CHECK_THROWS_AS(runtime.renderer().faded_polygon(inner, outer, {0, 0, 0, 1}), std::invalid_argument);
+    runtime.end();
     CHECK(glGetError() == GL_NO_ERROR);
 }
 

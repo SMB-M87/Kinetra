@@ -81,12 +81,13 @@ Two habits run through the suites, so a row does not repeat them. A mechanism mo
 | [presentation_tests.cpp](presentation_tests.cpp) | `kinetra_presentation` | HUD text, zoom, frame times, debug rows and `DebugSetter`, the inspector, debug arrows at every zoom, trails |
 | [layer_set_tests.cpp](layer_set_tests.cpp) | `kinetra_layer_set` | `LayerSet` selection and parts, `add_layer_rows` |
 | [label_stack_tests.cpp](label_stack_tests.cpp) | `kinetra_label_stack` | `LabelStack` placement, at screen size and moved and scaled |
+| [ui_layout_tests.cpp](ui_layout_tests.cpp) | `kinetra_ui_layout` | The UI kit's `Rect`, `rows`, `columns` and `rounded_outline`; the default theme against the overlays' look |
 | [synthetic_input_tests.cpp](synthetic_input_tests.cpp) | `kinetra_synthetic_input` | `SyntheticInput` keys, buttons, pointer, wheel, text and lost focus |
 | **Runtime build** (`KINETRA_BUILD_RUNTIME`, window-free) | | |
 | [launcher_tests.cpp](launcher_tests.cpp) | `kinetra_launcher` | Menu paging, the error panel, `SessionHost` transitions, debug actions and rows, typed numbers |
 | [settings_view_tests.cpp](settings_view_tests.cpp) | `kinetra_settings_view` | Settings overlay layout, rows, help sections, capture and actions |
 | **Graphics** (`KINETRA_TEST_GRAPHICS`, label `graphics`) | | |
-| [runtime_tests.cpp](runtime_tests.cpp) | `kinetra_engine_graphics` | Input against `SyntheticInput`, rendering and resize in a real OpenGL context, frame timing, debug drawing at two zooms, `run_session` and `run_launcher` |
+| [runtime_tests.cpp](runtime_tests.cpp) | `kinetra_engine_graphics` | Input against `SyntheticInput`, rendering and resize in a real OpenGL context, frame timing, debug drawing at two zooms, the UI kit's frames (square, rounded, bordered, shadowed), `run_session` and `run_launcher` |
 | [consumer/](consumer/) (separate project) | none | Public headers and CMake source integration ([external consumer](#external-consumer)) |
 
 ## Execution

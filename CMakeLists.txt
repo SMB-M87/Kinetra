@@ -87,6 +87,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/runtime.cpp
         src/runtime/session.cpp
         src/runtime/settings_view.cpp
+        src/runtime/ui/draw.cpp
         src/runtime/window.cpp
         src/glad.c)
     add_library(Kinetra::Runtime ALIAS kinetra_runtime)
@@ -142,6 +143,9 @@ if(BUILD_TESTING)
     # runtime; the Simulation target only supplies the include directory here.
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
         SOURCES tests/presentation_tests.cpp LIBRARIES Kinetra::Simulation)
+    # The UI kit's layout and theme are headless, like the presentation helpers above.
+    kinetra_add_doctest(kinetra_ui_layout_tests PREFIX kinetra_ui_layout
+        SOURCES tests/ui_layout_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_layer_set_tests PREFIX kinetra_layer_set
         SOURCES tests/layer_set_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_label_stack_tests PREFIX kinetra_label_stack

@@ -72,6 +72,7 @@ One line per document, module, header, tool and skill: where to look before open
 - `include/kinetra/runtime/renderer.h` — The drawing of one Runtime, reached through Runtime::renderer(): filled shapes and images in world coordinates, which… Names: RgbaImage, GlyphQuad, GlyphOutline, Renderer.
 - `include/kinetra/runtime/session.h` — Application-owned behavior. Names: SessionRequest, Session, run_session.
 - `include/kinetra/runtime/settings_view.h` — "ZOOM" with a `[-]` and a `[+]` button. Names: ZoomRow, ToggleRow, HelpSection, SettingsRow, LeaveAction, SettingsOverlay.
+- `include/kinetra/runtime/ui/draw.h` — How draw_frame() fills and edges a rectangle. Names: FrameStyle, panel_frame, control_frame, draw_frame, draw_icon, text_width, +2.
 - `include/kinetra/simulation/assignment.h` — A matching of rows to columns: each row has at most one column and each column at most one row. Names: excluded_pair, Assignment, min_cost_assignment.
 - `include/kinetra/simulation/avoidance.h` — Immutable avoidance envelope: a circle, or a rectangle, axis-aligned or turned, inside an enclosing circle; use… Names: AvoidanceAgent, MixedPairs, AvoidanceGuarantee, GuaranteeMutation, StepDisplacement, AvoidanceSettings, +4.
 - `include/kinetra/simulation/box_route.h` — Routes of an axis-aligned box on a WeightedGrid among other axis-aligned boxes: where in a cell the box fits, the… Names: fitting_point, shortest_clear_path, BoxRouteOptions, route_around_boxes.
@@ -131,6 +132,8 @@ One line per document, module, header, tool and skill: where to look before open
 - `include/kinetra/view/synthetic_input.h` — A scripted keyboard, mouse and wheel that produces one Input per frame. Names: MouseButton, SyntheticInput.
 - `include/kinetra/view/timing.h` — Measures how often something happens per second, over fixed windows of elapsed time. Names: RateCounter, FrameTimes, FrameLimiter, timed_ticks.
 - `include/kinetra/view/trail.h` — Where a body was during the last `seconds` of a time that the caller supplies: the points of a debug trail, without a… Names: Trail.
+- `include/kinetra/view/ui/layout.h` — An axis-aligned rectangle in logical screen pixels: `corner` is its top-left corner, y down, and `size` its width and… Names: Rect, inset, snapped, fill, piece_lengths, rows, +2.
+- `include/kinetra/view/ui/theme.h` — The whole look. Names: TextRole, text_role_count, FontStyle, Icon, icon_count, IconBitmap, +5.
 - `include/kinetra/view/zoom_control.h` — The zoom row of a debug menu. Names: ZoomControl.
 - `tests/guarantee_crowd.h` — An agent's envelope in world coordinates: the hull of `points` grown by `radius`. Names: Envelope, envelope_of, segment_distance, separated_by_edges, gap, guaranteed_settings, +4.
 - `tests/scaling.h` — The ToleranceMode of every settings struct with rounding guards in this build of the suites. Names: guards, contact_settings, opaque, factors, same_bits, pair_text, +2.
