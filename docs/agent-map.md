@@ -37,6 +37,7 @@ One line per document, module, header, tool and skill: where to look before open
 
 ## Modules
 
+- `resources/fonts/` — The font that Kinetra's text is baked from.
 - `src/experiment/` — The headless library `Kinetra::Experiment`: the runner of an experiment over seeded runs, the statistics that judge a…
 - `src/runtime/` — The optional interactive half of Kinetra: an SDL2/OpenGL 3.3 window with input and 2D drawing (`Kinetra::Runtime`),…
 - `src/simulation/` — The headless half of Kinetra (`Kinetra::Simulation`).
@@ -48,7 +49,7 @@ One line per document, module, header, tool and skill: where to look before open
 - `include/kinetra/experiment/cma_es.h` — CMA-ES, the covariance matrix adaptation evolution strategy, with an ask-and-tell interface: a minimizer for a few to… Names: CmaEsStop, CmaEsSettings, CmaEs.
 - `include/kinetra/experiment/runner.h` — The runner of an experiment: every variant × scenario × seed, each run on its own on a pool of threads, the results in… Names: Experiment, ExperimentRun, ExperimentFilter, experiment_runs, default_jobs, run_parallel, +1.
 - `include/kinetra/experiment/statistics.h` — Paired statistics for comparing a candidate with a baseline over seeded runs. Names: Description, describe, differences, log_ratios, standardized_difference, PairedSummary, +11.
-- `include/kinetra/runtime/bitmap_text.h` — One character of the built-in bitmap font: seven rows of five pixels, top row first. Names: Glyph, glyph, text_width, draw_glyph, draw_text.
+- `include/kinetra/runtime/bitmap_text.h` — One character of the built-in bitmap font: seven rows of five pixels, top row first. Names: Glyph, glyph, bitmap_text_width, draw_glyph, draw_bitmap_text, TextEffects, +2.
 - `include/kinetra/runtime/body_view.h` — Draws `body` filled in `color` at its position and angle, in world coordinates: a circle of its radius, a box of its… Names: draw_body, draw_heading.
 - `include/kinetra/runtime/debug_menu.h` — Shared screen-space debug controls: a panel that draws DebugEntry rows and maps clicks to them. Names: debug_chord, DebugMenu, entries_while_visible.
 - `include/kinetra/runtime/debug_shapes.h` — How DebugLabels draws its labels. Names: draw_debug_circle, draw_debug_box, draw_debug_arrow, draw_debug_route, draw_debug_trail, draw_debug_label, +4.
@@ -58,6 +59,7 @@ One line per document, module, header, tool and skill: where to look before open
 - `include/kinetra/runtime/detail/window.h` — The window of one Runtime: SDL's video subsystem, the window with its icon and title, the OpenGL 3.3 context, the… Names: PixelSize, Window.
 - `include/kinetra/runtime/engine.h` — SDL2/OpenGL 3.3 window and input, with three parts: renderer() draws, pacer() spaces the presented frames and reader()… Names: Runtime.
 - `include/kinetra/runtime/error_view.h` — What the error panel did with this frame's pointer. Names: ErrorPanelInput, bounds, close_bounds, lines, visible_lines, update, +1.
+- `include/kinetra/runtime/font.h` — One character of the UI font. Names: FontGlyph, KerningPair, cap_height, pixels_per_unit, pixels_per_atlas_pixel, descent, +6.
 - `include/kinetra/runtime/frame_pacer.h` — The frame pacing of one Runtime, reached through Runtime::pacer(): VSync, the frame limiter that spaces frames without… Names: FramePacing, FramePacer.
 - `include/kinetra/runtime/frame_reader.h` — The frame read-back of one Runtime, reached through Runtime::reader(). Names: FramePixels, FrameReader.
 - `include/kinetra/runtime/frame_time_graph.h` — Layout of the frame-time graph in logical screen pixels. Names: FrameTimeGraph, draw_frame_times.
@@ -67,7 +69,7 @@ One line per document, module, header, tool and skill: where to look before open
 - `include/kinetra/runtime/inspector_view.h` — Scrollable inspector anchored at the top right of a caller-provided area, with a close button and, for a snapshot with… Names: InspectorInput, InspectorView.
 - `include/kinetra/runtime/launcher.h` — A row of an application's configuration page when the application arranges its configurations in pages… Names: launcher_window_title, LaunchEntry, LaunchChoice, LaunchSelection, MenuLayout, LauncherButton, +7.
 - `include/kinetra/runtime/overlay_style.h` — Panel body and title bar. Names: panel_color, border_color, band_color, text_color, accent_color, button_color, +7.
-- `include/kinetra/runtime/renderer.h` — The drawing of one Runtime, reached through Runtime::renderer(): filled shapes and images in world coordinates, which… Names: RgbaImage, Renderer.
+- `include/kinetra/runtime/renderer.h` — The drawing of one Runtime, reached through Runtime::renderer(): filled shapes and images in world coordinates, which… Names: RgbaImage, GlyphQuad, GlyphOutline, Renderer.
 - `include/kinetra/runtime/session.h` — Application-owned behavior. Names: SessionRequest, Session, run_session.
 - `include/kinetra/runtime/settings_view.h` — "ZOOM" with a `[-]` and a `[+]` button. Names: ZoomRow, ToggleRow, HelpSection, SettingsRow, LeaveAction, SettingsOverlay.
 - `include/kinetra/simulation/assignment.h` — A matching of rows to columns: each row has at most one column and each column at most one row. Names: excluded_pair, Assignment, min_cost_assignment.
@@ -143,6 +145,7 @@ One line per document, module, header, tool and skill: where to look before open
 - `tools/discussion.py` — Writes in a repository's GitHub Discussions on behalf of an agent, from a workflow.
 - `tools/format_changes.sh` — Formats the C and C++ files that differ from HEAD in a checkout, with the clang-format version CI checks with…
 - `tools/lab_pointer.sh` — Moves Kinetra-Lab's submodule pointer to Kinetra main: opens Lab's pointer-only pull request, or adds a commit to the…
+- `tools/make_font.py` — Bakes Kinetra's UI font into a signed-distance-field atlas and its metric tables.
 - `tools/make_icon.py` — Draws the Kinetra application icon and writes every file derived from it.
 - `tools/merge_pr.py` — Merges a pull request in one step for the orchestrator (SMB-M87/Kinetra#287).
 - `tools/project_sync.py` — Keeps a GitHub Projects board in step with the issues of Kinetra and Kinetra-Lab.
