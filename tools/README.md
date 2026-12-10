@@ -6,6 +6,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 
 - [check_docs.py](#check_docspy)
 - [check_copies.py](#check_copiespy)
+- [agent_map.py](#agent_mappy)
 - [check_test_input.py](#check_test_inputpy)
 - [make_icon.py](#make_iconpy)
 - [lab_pointer.sh](#lab_pointersh)
@@ -43,6 +44,18 @@ python3 external/Kinetra/tools/check_copies.py --base origin/main  # in Kinetra-
 ```
 
 A hit is a candidate, so look at each one. It exits 0, or 1 with `--strict` when anything was found. *Why it exists:* reviews kept finding stale copies by hand, such as testing still naming "job `ubuntu`" after the job became a matrix run (#35); on that history the script finds it.
+
+## agent_map.py
+
+Writes the [agent map](../docs/agent-map.md): one line per document, module README, header, tool and skill, with what it is for and, for a header, its main names. Agents start there to open one file or one section instead of several (SMB-M87/Kinetra#292). Each line comes from a source that already exists: a page's first sentence below its title, the `///` summaries of a header's column-0 declarations (a summary above `namespace` describes the whole file; else the declaration named like the file, else the longest summary), a tool's docstring or first comment, a skill's `description`. Vendor code and `external/` are skipped.
+
+```sh
+python3 tools/agent_map.py                     # rewrite docs/agent-map.md
+python3 tools/agent_map.py --check             # CI: exit 1 when the map is stale
+python3 external/Kinetra/tools/agent_map.py    # in Kinetra-Lab, for Lab's own map
+```
+
+A change to a page's first sentence, a header's `///` summaries, a tool's docstring or a skill's description makes the map stale: rerun the script and commit `docs/agent-map.md` with the change. CI runs `--check` in the docs-only path too.
 
 ## check_test_input.py
 
