@@ -60,6 +60,12 @@ class ParseTests(unittest.TestCase):
         text = "```cpp\ntitle: not a card\n```\n"
         self.assertEqual(make_cards.cards_in(text, "a.md"), [])
 
+    def test_a_fence_named_like_card_is_not_a_card(self):
+        for info in ("cards", "cardano id=x"):
+            with self.subTest(info=info):
+                self.assertEqual(make_cards.cards_in(f"```{info}\nanything\n```\n", "a.md"), [])
+        self.assertEqual(make_cards.cards_in("```cards\nnever closed\n", "a.md"), [])
+
     def test_a_missing_field_is_refused(self):
         with self.assertRaisesRegex(make_cards.CardError, r"a\.md:1: .* lacks why"):
             make_cards.cards_in(block(why=None), "a.md")
@@ -109,7 +115,7 @@ class OutputTests(unittest.TestCase):
 
     def test_a_duplicate_id_across_pages_is_refused(self):
         (self.root / "docs" / "c.md").write_text(block(), encoding="utf-8")
-        with self.assertRaisesRegex(make_cards.CardError, "already used at docs/a.md#layers"):
+        with self.assertRaisesRegex(make_cards.CardError, r"docs/c\.md:1: .*already used at docs/a\.md:5"):
             make_cards.collect(self.root, [self.root])
 
     def test_cards_are_sorted_by_id_and_escaped_as_ascii(self):
@@ -137,6 +143,13 @@ class OutputTests(unittest.TestCase):
         (self.root / "docs" / "c.md").write_text(block("demo.kind.other", what=None), encoding="utf-8")
         self.assertEqual(self.run_tool(), 1)
         self.assertFalse((self.root / "cards.h").exists())
+
+    def test_a_page_outside_the_root_is_refused_with_a_message(self):
+        with tempfile.TemporaryDirectory() as other:
+            page = Path(other) / "x.md"
+            page.write_text(block(), encoding="utf-8")
+            with self.assertRaisesRegex(make_cards.CardError, "outside the root"):
+                make_cards.collect(self.root, [page])
 
     def test_build_and_hidden_directories_are_skipped(self):
         for name in ("build-dev", ".git", "external"):

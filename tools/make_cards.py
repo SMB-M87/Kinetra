@@ -23,7 +23,7 @@ import argparse
 import os
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -55,6 +55,7 @@ class Card:
     why: str
     try_this: str
     source: str
+    where: str = field(default="", compare=False)  # `path:line`, for messages only
 
 
 def anchor(heading: str, seen: dict[str, int]) -> str:
@@ -65,6 +66,11 @@ def anchor(heading: str, seen: dict[str, int]) -> str:
     count = seen.get(slug, 0)
     seen[slug] = count + 1
     return slug if count == 0 else f"{slug}-{count}"
+
+
+def is_card(info: str) -> bool:
+    """Whether a fence's info string opens a card block (`card`, not `cards` or `cardano`)."""
+    return info.split(maxsplit=1)[:1] == ["card"]
 
 
 def parse_block(lines: list[str], info: str, where: str, source: str) -> Card:
@@ -96,7 +102,7 @@ def parse_block(lines: list[str], info: str, where: str, source: str) -> Card:
     missing = [key for key in FIELDS if key not in values]
     if missing:
         raise CardError(f"{where}: {card_id} lacks {', '.join(missing)}")
-    return Card(card_id, values["title"], values["what"], values["why"], values["try"], source)
+    return Card(card_id, values["title"], values["what"], values["why"], values["try"], source, where)
 
 
 def cards_in(text: str, page: str) -> list[Card]:
@@ -114,7 +120,7 @@ def cards_in(text: str, page: str) -> list[Card]:
         if fence:
             closing = found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence)
             if closing and not found.group(2).strip():
-                if info.startswith("card"):
+                if is_card(info):
                     source = f"{page}#{heading}" if heading else page
                     cards.append(parse_block(body, info, f"{page}:{start}", source))
                 fence = ""
@@ -127,7 +133,7 @@ def cards_in(text: str, page: str) -> list[Card]:
         title = HEADING_PATTERN.match(line)
         if title:
             heading = anchor(title.group(2), seen_anchors)
-    if fence and info.startswith("card"):
+    if fence and is_card(info):
         raise CardError(f"{page}:{start}: a card block is never closed")
     return cards
 
@@ -154,13 +160,15 @@ def collect(root: Path, paths: list[Path]) -> list[Card]:
     """Every card under `paths`, sorted by id; refuses a duplicate id."""
     cards: list[Card] = []
     for path in markdown_files(root, paths):
+        if not path.is_relative_to(root.resolve()):
+            raise CardError(f"{path}: outside the root {root}; pass --root")
         page = path.relative_to(root.resolve()).as_posix()
         cards.extend(cards_in(path.read_text(encoding="utf-8"), page))
     first: dict[str, Card] = {}
     for card in cards:
         if card.id in first:
             raise CardError(
-                f"{card.source}: id {card.id} is already used at {first[card.id].source}"
+                f"{card.where}: id {card.id} is already used at {first[card.id].where}"
             )
         first[card.id] = card
     return sorted(cards, key=lambda card: card.id)

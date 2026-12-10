@@ -324,7 +324,7 @@ GitHub and the wiki show the block as plain text, so it reads as part of the pag
 | `try` | One thing to do that shows the mechanism at work; at most 160 characters |
 | Source | Not written: the tool records the page and the heading the block stands under, so a card links back to its docs |
 
-All four fields are required, each on one line and given once; any other line is an error. The [teacher tone](#teacher-tone) holds: say what happens and why, plainly, without filler. A card block shown as an example, like the one above, sits inside a fence of four backticks, which the tool skips.
+All four fields are required, each on one line and given once; any other line is an error. Keep to the characters the UI font holds (ASCII, Latin-1 and a few typographic marks, see [make_font.py](../tools/README.md#make_fontpy)): an arrow or `≥` draws as a missing glyph. The [teacher tone](#teacher-tone) holds: say what happens and why, plainly, without filler. A card block shown as an example, like the one above, sits inside a fence of four backticks, which the tool skips.
 
 ## Page layout
 
