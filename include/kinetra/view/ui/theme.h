@@ -142,7 +142,7 @@ constexpr Theme default_theme() {
     c.warning = {1, 0.78f, 0.25f};
     c.danger = {1, 0.38f, 0.33f};
     // Eight hues far apart in tone as well as hue, so a legend stays readable for the common
-    // forms of color blindness (the Okabe-Ito set).
+    // forms of color blindness: the Okabe-Ito set, with its black made grey to show on a dark panel.
     c.categories = {{{0.90f, 0.62f, 0.00f},
                      {0.34f, 0.71f, 0.91f},
                      {0.00f, 0.62f, 0.45f},

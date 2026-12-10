@@ -591,6 +591,23 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     CHECK(edge[2] < 200);
     CHECK(at({100, 112})[2] < edge[2]);
     CHECK((at({100, 132}) == Rgba{0, 0, 255, 255}));
+    // An icon draws its set pixels in the given color at its scale: check_on is a filled 5x5
+    // square in rows 1 to 5, so at scale 2 from (60, 60) the pixel (65, 65) is set and (65, 61) not.
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_icon(runtime, ui::default_theme(), ui::Icon::check_on, {60, 60}, 2, {0, 1, 0, 1});
+    runtime.end();
+    CHECK((at({65, 65}) == Rgba{0, 255, 0, 255}));
+    CHECK((at({65, 61}) == Rgba{0, 0, 255, 255}));
+    // Text by role in a pixel theme is the bitmap font: the top-left pixel of "E" at scale 2
+    // (title size 2 at scale 1) is set, the pixel right of its 10-pixel row is not, in the role's color
+    // unless one is given.
+    auto pixel_theme = ui::default_theme();
+    pixel_theme.font = ui::FontStyle::pixel;
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_text(runtime, pixel_theme, ui::TextRole::title, "E", {100, 60}, 1, {1, 0, 0, 1});
+    runtime.end();
+    CHECK((at({101, 61}) == Rgba{255, 0, 0, 255}));
+    CHECK((at({111, 61}) == Rgba{0, 0, 255, 255}));
     // A faded polygon needs pairs of points: a band edge without its outer point is refused.
     runtime.begin({0, 0, 1, 1});
     const Vec2 inner[]{{0, 0}, {1, 0}, {0, 1}}, outer[]{{-1, -1}, {2, -1}};

@@ -115,16 +115,25 @@ class OrderTest(unittest.TestCase):
 
     def test_listed_issues_come_first_and_the_rest_of_the_sprint_follows_oldest_first(self):
         sprint = lambda number, repo="acme/Engine", **extra: issue(number, "next", milestone="v0.3.0", repo=repo, description=ORDER if repo == "acme/Engine" else "", **extra)
-        issues = {"Engine#3": sprint(3), "Engine#5": sprint(5, state="closed"), "Lab#4": sprint(4, repo="acme/Lab"),
+        issues = {"Engine#3": sprint(3), "Lab#4": sprint(4, repo="acme/Lab"),
                   "Engine#8": sprint(8, created="2026-11-01T00:00:00Z"), "Engine#2": sprint(2),
                   "Engine#7": issue(7, "next", milestone="v0.4.0"), "Engine#6": issue(6, "idea")}
-        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Lab#4": 1, "Engine#3": 2, "Engine#8": 3, "Engine#2": 4})  # closed #5 takes no place
+        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Lab#4": 1, "Engine#3": 2, "Engine#8": 3, "Engine#2": 4})
 
-    def test_a_closed_sprint_issue_keeps_its_order_when_the_list_changes(self):
-        issues = {"Engine#1": issue(1, "next", milestone="v0.3.0", description="1. #2\n2. #1"), "Engine#2": issue(2, state="closed", milestone="v0.3.0")}
-        items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=1), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=2)}
-        self.assertEqual(project_sync.plan(issues, items), [])
-        self.assertEqual(project_sync.plan(issues, {**items, "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint")}), [])
+    def test_one_numbering_runs_from_done_through_now_and_next(self):
+        # SMB-M87/Kinetra#302: no number twice in the sprint, Done first, then Now, then Next.
+        sprint = lambda number, label="next", **extra: issue(number, label, milestone="v0.3.0", description="1. #6\n2. #5\n3. #4\n4. #3", **extra)
+        issues = {"Engine#1": sprint(1), "Engine#2": sprint(2, state="closed"), "Engine#3": sprint(3, state="closed"),
+                  "Engine#4": sprint(4, "now"), "Engine#5": sprint(5), "Engine#6": sprint(6, "later"), "Engine#7": sprint(7, "now")}
+        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#3": 1, "Engine#2": 2, "Engine#4": 3, "Engine#7": 4,
+                                                                 "Engine#5": 5, "Engine#1": 6, "Engine#6": 7})
+
+    def test_a_closed_sprint_issue_follows_the_list_when_it_changes(self):
+        issues = {"Engine#1": issue(1, "next", milestone="v0.3.0", description="1. #2\n2. #1"), "Engine#2": issue(2, state="closed", milestone="v0.3.0"),
+                  "Engine#3": issue(3, state="closed", milestone="v0.3.0")}
+        items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=1), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=1),
+                 "Engine#3": Item("i3", "Engine#3", "Done", True, "Sprint", order=3)}
+        self.assertEqual(project_sync.plan(issues, items), [Action("set", "Engine#1", "3", "Order"), Action("set", "Engine#3", "2", "Order")])
 
     def test_without_a_sprint_nothing_has_an_order(self):
         self.assertEqual(project_sync.orders({"Engine#1": issue(1, "next")}, ""), {})
@@ -397,7 +406,7 @@ class RunTest(unittest.TestCase):
     HORIZONS = ("Sprint", "Next version", "Backlog", "Released")
     STEP = {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Engine#5": "Done", "Lab#3": "Idea"}
     PLACED = {"Engine#8": "Backlog", "Engine#2": None, "Engine#7": "Sprint", "Engine#9": "Sprint", "Engine#5": "Released", "Lab#3": "Next version"}
-    ORDERED = {"Engine#9": 1.0}  # the sprint's milestone lists #9; #7 is closed and takes no place
+    ORDERED = {"Engine#7": 1.0, "Engine#9": 2.0}  # closed #7 comes first in Done, then the listed #9 in Next
     RELEASED = {"Engine#7": "v0.2.0", "Engine#5": "v0.1.0"}  # both closed on 2026-12-04; #5 in the published v0.1.0
 
     def setUp(self):
@@ -455,7 +464,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(board.released(), self.RELEASED)
         self.assertIn("Created the field Release with the options v0.2.1 (preview), v0.2.0, v0.1.0.", text)
         self.assertIn("- v0.2.0: Engine#7\n- v0.1.0: Engine#5", text)
-        self.assertIn("| Engine#9 | Next | Sprint | 1 | v0.2.0 |  |  |  | A step |", text)
+        self.assertIn("| Engine#9 | Next | Sprint | 2 | v0.2.0 |  |  |  | A step |", text)
         self.assertIn("| Engine#8 | Later | Backlog |  |  | Engine#9 |  |  | A step |", text)
         self.assertNotIn("| Engine#5 |", text)
         self.assertIn("And 1 released items, in the view *Release log*.", text)
@@ -479,7 +488,8 @@ class RunTest(unittest.TestCase):
         board = self.board(order=False)
         status, text = self.run_mode(board, "dry-run")
         self.assertIn("Would create the number field Order.", text)
-        self.assertIn("- set the order of Engine#9 to 1", text)
+        self.assertIn("- set the order of Engine#7 to 1", text)
+        self.assertIn("- set the order of Engine#9 to 2", text)
         self.assertEqual(board.writes, [])
         status, text = self.run_mode(board, "sync")
         self.assertEqual(status, 0)

@@ -17,6 +17,7 @@ Use `orchestrate` to run a sprint or a version with one orchestrator session and
 | --- | --- | --- |
 | A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request reviewed by a reviewer session its worker starts, each merged in one step. |
 | The milestone is done, or the orchestrator's context is large | “Milestone 1 is klaar” | A handover comment in the sprint log and a short prompt for the next orchestrator, which reads only the handover. |
+| An issue's plan has several steps | “Orkestreer #701” | One manager session that writes the plan, starts a fresh session per step, merges each and reports `merged #<n>` per step; no session's context grows across steps. |
 | Two steps touch the same files | “Orkestreer #651 stap 3 en 4” | Both pull requests ride one merge train on `integration/<concept>` with one CI run, then one merge to `main`. |
 | The weekly limit is close | “Hoeveel kunnen we nog doen?” | A form that asks the percentage used, and a plan that only finishes running work to a mergeable state. |
 | A milestone is done | “Milestone 1 is klaar” | A form for the preview tag (v0.2.1 while v0.3.0 is made) and the limit percentages; after the tag, the agent's review and the user's roast in its discussion become issues. |
@@ -60,7 +61,7 @@ sequenceDiagram
 - Only `vX.Y.0` is official. Each milestone is first a public preview on the previous version's number, which the user plays and roasts; the version is the last preview plus its feedback, with the videos picked from a shot list that every pull request feeds ([step 8](SKILL.md#8-previews-and-the-release)).
 - Every post ends with a compact [effort line](../../../docs/github.md#the-effort-line) (tokens written, tokens read and dollars of the session that wrote it) and its hidden block; the posting tool adds the only footer.
 - The orchestrator keeps its context lean, because every tool call reads it again: short briefs by reference, verdicts instead of diffs, a merge in one call ([merge_pr.py](../../../tools/README.md#merge_prpy)), and one orchestrator per milestone with a handover in the sprint log.
-- Every lesson goes somewhere: [pitfalls.md](pitfalls.md) for workers, a skill or the [brief template](brief-template.md) for recurring work, and a form to the user for the orchestrator's own boundaries.
+- Every lesson goes somewhere: [pitfalls.md](pitfalls.md) for workers, a skill (often the [worker skill](../worker/README.md)) for recurring work, and a form to the user for the orchestrator's own boundaries.
 - It never merges against the [merge rule](../../README.md#git) and never force-pushes.
 
 ## Related skills

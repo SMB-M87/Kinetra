@@ -1,12 +1,12 @@
 ---
 name: pr-review
-description: Independently review an open pull request or stack in Kinetra or Kinetra-Lab on the user’s request. Check the goals, code, scenario evidence and repository checklist. Post findings and a summary, then follow the discussion rules. Use for "/pr-review", "review deze PR" or "kijk de stack na".
-argument-hint: "<repo>#<number> | PR URL (the top of a stack reviews the whole stack) [code-review depth: low|medium|high, or higher on request]"
+description: Independently review an open pull request or stack in Kinetra or Kinetra-Lab on the user’s request, or in reviewer mode for a worker session that started it. Check the goals, code, scenario evidence and repository checklist. Post findings and a summary, then follow the discussion rules. Use for "/pr-review", "review deze PR", "kijk de stack na", or a prompt that asks for reviewer mode.
+argument-hint: "<repo>#<number> | PR URL (the top of a stack reviews the whole stack) [code-review depth: low|medium|high, or higher on request] [reviewer mode; report to <session id>]"
 ---
 
 # PR review: an agent reviews a pull request
 
-Use this skill when the user requests an independent review. The implementing session owns the [author review](../../../docs/workflow.md#review), local verification and follow-through on CI. Check its evidence using the steps below. The author handles findings with `pr-feedback` and follows the [merge rule](../../README.md#git).
+Use this skill when the user requests an independent review, or in [reviewer mode](#reviewer-mode) when a worker session starts you for its code pull request. The implementing session owns the [author review](../../../docs/workflow.md#review), local verification and follow-through on CI. Check its evidence using the steps below. The author handles findings with `pr-feedback` and follows the [merge rule](../../README.md#git).
 
 Everything on GitHub is in English: the inline comments, the summary and its conclusion. Only the hand-over in the chat (step 10) is in Dutch.
 
@@ -30,6 +30,15 @@ The names below describe depth, not a product: map them onto whatever the agent 
 | Only Markdown, skills and comments | `low`: only clear, high-confidence findings |
 | Code inside one module, tests, scripts | `medium`: the usual pass |
 | Code across several modules, runtime, launcher or overlay behavior (also behind private headers), a public `include/kinetra/` header, simulation behavior, timing or threads, CMake, CI, the release, or a Lab pointer to a Kinetra range with engine sources | `high`: thorough, also less certain findings |
+
+## Reviewer mode
+
+A worker session starts you for its code pull request with a prompt that says "reviewer mode" and names the session to report to ([worker skill](../worker/SKILL.md#how-you-work)). Steps 0 to 9 hold, with these differences, so the review costs little (a reviewer cost $2.45 on SMB-M87/Kinetra#285):
+
+- **Read only the diff and the contracts it touches:** in step 2 read the [review checklist](checklist.md), the description and its issue, the diff, and of the agent guide and the docs only the sections the diff's areas name; search a header or a contract page by its heading, and cap outputs (`--stat`, `head`, `--jq`).
+- **CI is the build and test evidence.** Build or run locally only when the diff needs a run that CI does not do, and say which; when your permission check refuses `cmake`, review by reading and say so in the summary.
+- **Report one verdict line** with `send_message` to the session in the prompt: `approve` when the conclusion is *Ready to merge*, otherwise `changes: <the blocking and should-fix points, one phrase each>`. The worker fixes and asks you to look again (step 8).
+- **A terse chat, and no post beyond the review itself:** no step 10 hand-over in the chat, no extra summary comment. Nobody reads the chat.
 
 ## 0. Rules
 

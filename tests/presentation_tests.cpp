@@ -7,6 +7,7 @@
 #include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/inspector_layout.h>
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/camera.h>
 #include <kinetra/view/debug_arrow.h>
@@ -1156,4 +1157,25 @@ TEST_CASE("a trail keeps the points of its last seconds and starts again when ti
     CHECK_THROWS_AS(kinetra::Trail(0), std::invalid_argument);
     CHECK_THROWS_AS(static_cast<void>(kinetra::Trail(std::numeric_limits<double>::quiet_NaN())),
                     std::invalid_argument);
+}
+
+TEST_CASE("the UI kit measures text by its theme's font and the role's size") {
+    using kinetra::ui::TextRole;
+    constexpr auto theme = kinetra::ui::default_theme();
+    constexpr auto pixel = [] {
+        auto t = kinetra::ui::default_theme();
+        t.font = kinetra::ui::FontStyle::pixel;
+        return t;
+    }();
+    constexpr std::string_view text = "Wave 12";
+    static_assert(kinetra::ui::text_width(theme, TextRole::body, text) == kinetra::text_width(text));
+    static_assert(kinetra::ui::text_width(theme, TextRole::title, text) == 2 * kinetra::text_width(text));
+    static_assert(kinetra::ui::text_width(pixel, TextRole::body, text) == kinetra::bitmap_text_width(text));
+    static_assert(kinetra::ui::text_width(pixel, TextRole::title, text) ==
+                  2 * kinetra::bitmap_text_width(text));
+    // The two fonts differ for this text, so a branch that measured with the wrong one fails.
+    static_assert(kinetra::text_width(text) != kinetra::bitmap_text_width(text));
+    static_assert(kinetra::ui::text_height(theme, TextRole::body) == kinetra::font::cap_height);
+    static_assert(kinetra::ui::text_height(theme, TextRole::title) == 2 * kinetra::font::cap_height);
+    CHECK(kinetra::ui::text_width(theme, TextRole::small, "") == 0);
 }

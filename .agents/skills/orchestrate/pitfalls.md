@@ -1,9 +1,10 @@
 # Worker pitfalls
 
-General lessons from earlier sprints, which every worker reads after the [brief template](brief-template.md); the short brief points here. Lessons of one sprint's subject stay in that sprint's issue; this page keeps only what holds for any work in Kinetra or Kinetra-Lab. The orchestrator adds a lesson here itself ([skill, step 10](SKILL.md#10-learn-and-adapt)).
+General lessons from earlier sprints, which every worker reads at the start, as the [worker skill](../worker/SKILL.md) says. Lessons of one sprint's subject stay in that sprint's issue; this page keeps only what holds for any work in Kinetra or Kinetra-Lab. The orchestrator adds a lesson here itself ([skill, step 10](SKILL.md#10-learn-and-adapt)).
 
 ## Table of contents
 
+- [Reading](#reading)
 - [Messages and turns](#messages-and-turns)
 - [Git and GitHub](#git-and-github)
 - [CI and compilers](#ci-and-compilers)
@@ -12,6 +13,10 @@ General lessons from earlier sprints, which every worker reads after the [brief 
 - [Reviews and UI](#reviews-and-ui)
 
 [Instructions for agents](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md)
+
+## Reading
+
+Every token read stays in the context and is read again on each later turn, so the cheapest file is the one not opened. The [reading rules](../../README.md#where-to-read-what) of the agent guide hold the how: start from the agent map (`docs/agent-map.md`, written at a session's start), `grep -n` before opening a file, read one section by its heading, and cap long output. A whole-file read of a long page or a full `gh api` response costs more than the rest of a small task.
 
 ## Messages and turns
 
