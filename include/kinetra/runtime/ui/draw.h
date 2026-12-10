@@ -87,4 +87,18 @@ inline void draw_text(Runtime &runtime, const Theme &theme, TextRole role, std::
     draw_text(runtime, theme, role, text, origin, scale, theme.style(role).color);
 }
 
+/// A panel of the overlays (settings, debug menu, inspector): `rect` in `theme`'s panel frame,
+/// a title bar `title_height` screen pixels high with `title` at its left and the dimmer `hint`
+/// at its right, both `theme.metrics.padding` from the edges. The border is drawn last, over
+/// the title bar, as a panel's outline.
+void draw_titled_panel(Runtime &runtime, const Theme &theme, Rect rect, float title_height,
+                       std::string_view title, std::string_view hint, float scale);
+/// A small square control showing `sign`, a 5 × 7 bitmap, in its middle: the accent color with
+/// the sign in the surface color when `lit` (under the pointer), a plain button otherwise.
+void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const IconBitmap &sign, float scale,
+                      bool lit);
+/// A control with `text` in its middle, in `theme`'s control frame; `lit` is the look under the
+/// pointer.
+void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
+                      bool lit);
 } // namespace kinetra::ui

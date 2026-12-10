@@ -4,15 +4,18 @@
 // kinetra/view/debug_menu.h, which an application builds and tests headless.
 
 #include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <kinetra/runtime/bitmap_text.h>
-#include <kinetra/runtime/overlay_style.h>
+#include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/frame.h>
 #include <kinetra/view/debug_menu.h>
 #include <kinetra/view/input.h>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -162,18 +165,27 @@ struct DebugMenu {
         keys_captured_ = false;
     }
 
-    /// Draws the panel in screen space when visible; pass the same entries as to update().
-    void draw(Runtime &runtime, std::span<const DebugEntry> entries) const {
+    /// Draws the panel in screen space when visible, in `theme`; pass the same entries as to
+    /// update().
+    void draw(Runtime &runtime, std::span<const DebugEntry> entries,
+              const ui::Theme &theme = ui::default_theme()) const {
         if (!visible)
             return;
         const Vec2 viewport = runtime.camera.viewport;
         const float size = scale(viewport);
-        const Vec2 origin = this->origin(viewport);
-        // Screen position of a point given in panel pixels, on a whole pixel.
-        const auto at = [&](float x, float y) { return overlay::snapped(screen_point(viewport, {x, y})); };
-        overlay::draw_panel(runtime, origin, Vec2{panel_width, height(entries.size())} * size,
-                            heading_height * size, "DEBUG", "SHIFT+CTRL", size);
-        const Vec2 point = (pointer - origin) / size;
+        const auto &colors = theme.colors;
+        // Screen rectangle of a rectangle given in panel pixels, its corner on a whole pixel.
+        const auto at = [&](float x, float y, Vec2 extent) {
+            const Vec2 corner = screen_point(viewport, {x, y});
+            return ui::Rect{{std::round(corner.x), std::round(corner.y)}, extent};
+        };
+        const auto text = [&](std::string_view line, float x, float y, Color color) {
+            ui::draw_text(runtime, theme, ui::TextRole::body, line, screen_point(viewport, {x, y}), size,
+                          color);
+        };
+        ui::draw_titled_panel(runtime, theme, panel_rect(viewport, entries.size()), heading_height * size,
+                              "DEBUG", "SHIFT+CTRL", size);
+        const Vec2 point = (pointer - origin(viewport)) / size;
         for (std::size_t row = 0; row < entries.size(); ++row) {
             const auto &entry = entries[row];
             const float top = row_top(row);
@@ -184,51 +196,67 @@ struct DebugMenu {
             const bool lit = on_row && hovered == RowPart::label && static_cast<bool>(entry.action);
             // The band stays inside the outline, which is one panel pixel wide.
             if (lit || heading)
-                overlay::draw_rectangle(runtime, at(1, top), Vec2{panel_width - 2, row_height} * size,
-                                        lit ? overlay::band_color : overlay::section_color);
+                ui::draw_frame(runtime, at(1, top, Vec2{panel_width - 2, row_height} * size),
+                               {.fill = lit ? colors.band : colors.section}, size);
             if (entry.rule_above)
-                overlay::draw_rectangle(runtime, at(text_margin, top),
-                                        {(panel_width - 2 * text_margin) * size, std::max(1.f, size)},
-                                        overlay::rule_color);
+                ui::draw_frame(
+                    runtime,
+                    at(text_margin, top, {(panel_width - 2 * text_margin) * size, std::max(1.f, size)}),
+                    {.fill = colors.rule}, size);
             const float label = label_left(entry.depth);
             const bool active = entry.active && entry.active();
-            draw_mark(runtime, entry.kind, active, at(label - mark_width, top + text_top), size);
+            draw_mark(runtime, theme, entry.kind, active,
+                      screen_point(viewport, {label - mark_width, top + text_top}), size);
             // Dim text is for a row that only shows something; a row with buttons or one that
             // takes a typed number is live.
             const bool adjustable = entry.increase || entry.decrease;
             const bool typed_here = typing() && row == typed_row_ && entry.label == typed_label_;
-            draw_text(runtime, entry.label, at(label, top + text_top), size,
-                      lit || heading                            ? overlay::bright_color
-                      : entry.action || adjustable || entry.set ? overlay::text_color
-                                                                : overlay::dim_color);
+            text(entry.label, label, top + text_top,
+                 lit || heading                            ? colors.bright
+                 : entry.action || adjustable || entry.set ? colors.text
+                                                           : colors.dim);
             float right = panel_width - text_margin;
             if (adjustable) {
                 const Vec2 button{stepper_width * size, (row_height - 4) * size};
                 if (entry.decrease)
-                    overlay::draw_sign_button(runtime, at(decrease_left, top + 2), button, '-', size,
-                                              on_row && hovered == RowPart::decrease);
+                    ui::draw_sign_button(runtime, theme, at(decrease_left, top + 2, button), glyph('-'), size,
+                                         on_row && hovered == RowPart::decrease);
                 if (entry.increase)
-                    overlay::draw_sign_button(runtime, at(increase_left, top + 2), button, '+', size,
-                                              on_row && hovered == RowPart::increase);
+                    ui::draw_sign_button(runtime, theme, at(increase_left, top + 2, button), glyph('+'), size,
+                                         on_row && hovered == RowPart::increase);
                 right = decrease_left - text_margin;
             }
             if (entry.swatch) {
                 right -= swatch_size;
-                overlay::draw_rectangle(runtime, at(right, top + text_top),
-                                        Vec2{swatch_size, swatch_size} * size, *entry.swatch);
+                ui::draw_frame(runtime, at(right, top + text_top, Vec2{swatch_size, swatch_size} * size),
+                               {.fill = *entry.swatch}, size);
                 right -= text_margin;
             }
             if (typed_here) {
                 // The cursor marks the digits as not yet applied.
                 const std::string value = typed_ + "_";
-                draw_text(runtime, value, at(right - text_width(value), top + text_top), size,
-                          overlay::bright_color);
+                text(value, right - ui::text_width(theme, ui::TextRole::body, value), top + text_top,
+                     colors.bright);
             } else if (entry.value) {
                 const std::string value = entry.value();
-                draw_text(runtime, value, at(right - text_width(value), top + text_top), size,
-                          overlay::value_color);
+                text(value, right - ui::text_width(theme, ui::TextRole::body, value), top + text_top,
+                     colors.value);
             }
         }
+    }
+
+    /// Registers with `frame`, for explain mode, what draw() shows when visible: the panel with
+    /// card `card`, then each row's rectangle with its DebugEntry::card, in logical window
+    /// pixels for `viewport`. Registers nothing while hidden.
+    void explain(ui::Frame &frame, Vec2 viewport, std::span<const DebugEntry> entries,
+                 std::string_view card = {}) const {
+        if (!visible)
+            return;
+        frame.explain(panel_rect(viewport, entries.size()), card);
+        const float size = scale(viewport);
+        for (std::size_t row = 0; row < entries.size(); ++row)
+            frame.explain({screen_point(viewport, {0, row_top(row)}), Vec2{panel_width, row_height} * size},
+                          entries[row].card);
     }
 
   private:
@@ -288,23 +316,29 @@ struct DebugMenu {
         return RowPart::label;
     }
     /// Draws the state mark of a row of `kind` at screen position `corner`; a button has none.
-    static void draw_mark(Runtime &runtime, DebugEntryKind kind, bool active, Vec2 corner, float size) {
+    static void draw_mark(Runtime &runtime, const ui::Theme &theme, DebugEntryKind kind, bool active,
+                          Vec2 corner, float size) {
+        const auto mark = [&](ui::Icon icon, Color color) {
+            ui::draw_icon(runtime, theme, icon, corner, size, color);
+        };
+        const Color state = active ? theme.colors.on : theme.colors.dim;
         switch (kind) {
         case DebugEntryKind::button:
             break;
         case DebugEntryKind::check:
-            draw_glyph(runtime, active ? overlay::check_on : overlay::check_off, corner, size,
-                       active ? overlay::on_color : overlay::dim_color);
+            mark(active ? ui::Icon::check_on : ui::Icon::check_off, state);
             break;
         case DebugEntryKind::choice:
-            draw_glyph(runtime, active ? overlay::radio_on : overlay::radio_off, corner, size,
-                       active ? overlay::on_color : overlay::dim_color);
+            mark(active ? ui::Icon::radio_on : ui::Icon::radio_off, state);
             break;
         case DebugEntryKind::group:
-            draw_glyph(runtime, active ? overlay::arrow_open : overlay::arrow_closed, corner, size,
-                       overlay::accent_color);
+            mark(active ? ui::Icon::fold_open : ui::Icon::fold_closed, theme.colors.accent);
             break;
         }
+    }
+    /// The panel's rectangle with `rows` rows, in logical window pixels.
+    ui::Rect panel_rect(Vec2 viewport, std::size_t rows) const {
+        return {origin(viewport), Vec2{panel_width, height(rows)} * scale(viewport)};
     }
 };
 

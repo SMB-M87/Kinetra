@@ -17,6 +17,8 @@ namespace kinetra {
 /// depend on application state such as a debug mode.
 struct ZoomRow {
     std::function<ZoomLimits()> limits;
+    /// Id of the row's explain card (kinetra/view/ui/explain.h); empty for none.
+    std::string card{};
 };
 
 /// Check box and label over a borrowed flag. The flag must outlive the overlay's update()
@@ -24,6 +26,8 @@ struct ZoomRow {
 struct ToggleRow {
     std::string label;
     bool *value{};
+    /// Id of the row's explain card; empty for none.
+    std::string card{};
 };
 
 /// A heading that opens and closes read-only help lines below it. Each section starts
@@ -31,6 +35,17 @@ struct ToggleRow {
 struct HelpSection {
     std::string label;
     std::vector<std::string> lines;
+    /// Id of the section's explain card, for its heading and its lines; empty for none.
+    std::string card{};
+};
+
+/// The explain cards of the settings overlay's own parts, by id; an empty id is a part without
+/// a card. The rows carry their own.
+struct SettingsCards {
+    /// The panel, and the SETTINGS and DEBUG buttons of the toolbar.
+    std::string panel{}, settings_button{}, debug_button{};
+    /// The buttons of the action row.
+    std::string leave{}, resume{}, exit{};
 };
 
 /// One application-supplied entry of the settings panel, in display order.
@@ -108,8 +123,12 @@ class SettingsOverlay {
     bool update_debug(const Input &input, Vec2 viewport, DebugMenu &menu,
                       std::span<const DebugEntry> entries);
 
-    /// Draws the toolbar while closed, or the panel while open, in screen space.
-    void draw(Runtime &runtime) const;
+    /// Draws the toolbar while closed, or the panel while open, in screen space, in `theme`.
+    void draw(Runtime &runtime, const ui::Theme &theme = ui::default_theme()) const;
+    /// Registers with `frame`, for explain mode, what draw() shows for `viewport`: the toolbar's
+    /// buttons while closed; while open, the panel, each row (a help section with its lines)
+    /// with its own card, and the action buttons, with their ids from `cards`.
+    void explain(ui::Frame &frame, Vec2 viewport, const SettingsCards &cards = {}) const;
 
     /// Whether the panel is open.
     bool visible() const { return visible_; }
