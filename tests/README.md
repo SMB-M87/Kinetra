@@ -86,7 +86,7 @@ Two habits run through the suites, so a row does not repeat them. A mechanism mo
 | [ui_explain_tests.cpp](ui_explain_tests.cpp) | `kinetra_ui_explain` | Explain mode with `SyntheticInput` and no window: a card shows after the pointer rests, the top-most element wins, a world circle is hit after a camera move and zoom, either winding of a polygon, input passes through, a card flips at the screen's edge, and `unexplained` lists elements without a card |
 | [synthetic_input_tests.cpp](synthetic_input_tests.cpp) | `kinetra_synthetic_input` | `SyntheticInput` keys, buttons, pointer, wheel, text and lost focus |
 | **Runtime build** (`KINETRA_BUILD_RUNTIME`, window-free) | | |
-| [launcher_tests.cpp](launcher_tests.cpp) | `kinetra_launcher` | Menu paging, the error panel, `SessionHost` transitions, debug actions and rows, typed numbers |
+| [launcher_tests.cpp](launcher_tests.cpp) | `kinetra_launcher` | Menu paging, sections (shown, hidden when empty, refused), the error panel, `SessionHost` transitions, debug actions and rows, typed numbers |
 | [settings_view_tests.cpp](settings_view_tests.cpp) | `kinetra_settings_view` | Settings overlay layout, rows, help sections, capture and actions |
 | **Graphics** (`KINETRA_TEST_GRAPHICS`, label `graphics`) | | |
 | [runtime_tests.cpp](runtime_tests.cpp) | `kinetra_engine_graphics` | Input against `SyntheticInput`, rendering and resize in a real OpenGL context, frame timing, debug drawing at two zooms, the UI kit's frames (square, rounded, bordered, shadowed) and widgets in their theme's roles, `run_session` and `run_launcher` |

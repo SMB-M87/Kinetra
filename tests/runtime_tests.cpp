@@ -1115,6 +1115,31 @@ TEST_CASE("SDF text draws its outline and shadow, in call order with shapes") {
     CHECK_THROWS_AS(runtime.renderer().glyphs({}, {1, 1, 1}, {{1, 0, 0, 1}, -1}), std::invalid_argument);
 }
 
+TEST_CASE("a section row's preview card draws its picture below its text") {
+    const std::uint8_t red[]{255, 0, 0, 255};
+    LaunchChoice lab{"LAB", "", {"PICTURED", "PLAIN"}, 0};
+    lab.sections = {{.kind = LaunchSectionKind::learn,
+                     .entries = {{.configuration = 0,
+                                  .text = "A SHORT LINE",
+                                  .preview = std::make_shared<const RgbaImage>(1, 1, red)},
+                                 {.configuration = 1, .text = "NO PICTURE"}}}};
+    LaunchMenu menu({lab});
+    menu.show_configurations({0, 0});
+    Runtime runtime("Launcher preview card", 1280, 800);
+    runtime.reader().read_back(true);
+    const auto layout = menu.layout(runtime.camera.viewport);
+    REQUIRE(layout.preview_origin);
+    // Low in the card, under the title and one line of text, where the picture is fitted.
+    const auto picture = *layout.preview_origin + Vec2{135, 195} * layout.scale;
+    menu.draw(runtime);
+    menu.draw(runtime);
+    CHECK(presented(runtime, picture, {1, 0, 0}));
+    menu.show_configurations({0, 1});
+    menu.draw(runtime);
+    menu.draw(runtime);
+    CHECK_FALSE_MESSAGE(presented(runtime, picture, {1, 0, 0}), "a row without a picture drew one");
+}
+
 TEST_CASE("the drawn preview and its description follow the highlighted application") {
     const std::uint8_t red[]{255, 0, 0, 255}, green[]{0, 255, 0, 255};
     LaunchMenu menu({{"FIRST", "FIRST", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)},
