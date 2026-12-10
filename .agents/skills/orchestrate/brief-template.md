@@ -1,11 +1,12 @@
 # Worker brief template
 
-The orchestrator sends each worker a **short brief** by reference: repository, issue, branch, small task or plan first, and only what differs from this page. The worker reads this page and the [pitfalls](pitfalls.md) in the repository itself, and follows [How you work](#how-you-work) as its rule set. *Why:* on 2026-12-09 every brief was printed and pasted again in the orchestrator's context, about 8k tokens per worker that each later tool call read again (SMB-M87/Kinetra#287). Keep one verification block, the one for the worker's repository. The [skill](SKILL.md) says when each part applies.
+The orchestrator sends each worker a **short brief** by reference: repository, issue, branch, small task or plan first, and only what differs from this page. The worker reads this page and the [pitfalls](pitfalls.md) in the repository itself, and follows [How you work](#how-you-work) as its rule set. *Why:* on 2026-12-09 every brief was printed and pasted again in the orchestrator's context, about 8k tokens per worker that each later tool call read again (SMB-M87/Kinetra#287). Keep one verification block, the one for the worker's repository. The [skill](SKILL.md) says when each part applies. A task of several steps gets a manager instead of one worker: [managing a multi-step task](#managing-a-multi-step-task).
 
 ## Table of contents
 
 - [How the brief is used](#how-the-brief-is-used)
 - [The brief](#the-brief)
+- [Managing a multi-step task](#managing-a-multi-step-task)
 - [Verification blocks](#verification-blocks)
 
 [Instructions for agents](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md)
@@ -78,6 +79,52 @@ Run the block the brief names, from [verification blocks](#verification-blocks).
 ### Rules of this sprint
 
 Only what differs from the repository's rules stands in the brief: a decisions file, a format version, a measurement that waits for a batch.
+
+## Managing a multi-step task
+
+For a task whose plan has several steps, one pull request each, the worker becomes the task's **manager**: it owns the plan and starts a fresh session for each step, so no session's context grows across steps (decided with the user on 2026-12-10, SMB-M87/Kinetra#294). *Why:* one session that planned, built and went through two review rounds ended at 385k tokens of context and $16.85; a one-PR docs task ended at 112k and $0.87. A one-PR task keeps one worker, because a fresh session costs its start-up reading.
+
+```mermaid
+flowchart LR
+    O[Orchestrator] -->|manager brief| M["Manager: the plan,<br/>one issue"]
+    M -->|"step brief:<br/>plan section N"| S1["Step session 1"]
+    M -->|"step brief:<br/>plan section N+1"| S2["Step session 2"]
+    S1 -->|starts| R["Reviewer: pr-review"]
+    S1 -->|"CI green on sha, approved"| M
+    M -->|"merge_pr.py, archive"| G[GitHub]
+    M -->|"merged #n, per step"| O
+```
+
+*Takeaway:* the orchestrator hears one line per step from the manager; the manager hears one line per step from its step session; the plan carries everything else.
+
+**Manager brief.** The orchestrator's [short brief](#the-brief), with this line under "Differs from the template":
+
+```markdown
+You are the MANAGER of this task: follow "How you manage" in `brief-template.md`. Plan first; after "go", start one step session per plan step.
+```
+
+**Step brief.** What the manager writes straight into `create_session`'s prompt for each step:
+
+```markdown
+You are a WORKER for <repo>#<issue>, step <N>, for manager session <manager session id> (report to it with send_message).
+
+Read first, and follow: `.agents/skills/orchestrate/brief-template.md` (the brief part "How you work"; verification block "<block name>") and `.agents/skills/orchestrate/pitfalls.md`.
+
+Your task: step <N> of the plan in <plan pull request link>, section "<step heading>"; read only that section and the Decisions. Branch `<branch>`. No plan: build it. The issue is claimed. Your pull request says `Part of #<issue>`; the last step says `Closes #<issue>`.
+
+Differs from the template: report to the manager, not the orchestrator; the manager merges.
+```
+
+### How you manage
+
+The rules of [How you work](#how-you-work) hold, with these differences:
+
+- **The plan is the handover.** Write it as a plan-first pull request and report "plan ready" to the orchestrator; end your turn and wait for "go". Per step the plan names: files, tests, dependencies on earlier steps, and what the next step must know. A step session reads only its section, so a section stands on its own.
+- **One step session at a time**, unless the plan marks steps independent and they touch different files. Start each with the step brief (`create_session`); never print a brief first. It starts its own reviewer for a code pull request, as in [How you work](#how-you-work).
+- **Merge each step yourself** when its session reports `CI green on <sha>, approved` (or `docs-only`): one `get_session` with the step session's id, then `merge_pr.py` with its usage, as the orchestrator does ([skill, step 5](SKILL.md#5-merge-alone-or-by-train)). If your permission check refuses, report `CI green on <sha>` to the orchestrator and let it merge. Then archive the step session and report `merged #<n>` to the orchestrator in one line.
+- **Between steps:** copy the step's "For the next worker" notes into the plan section of the next step, when they matter to it; check open step pull requests for `dirty` after a merge.
+- **Report** to the orchestrator at: plan ready, each `merged #<n>`, blocked, CI red twice in a step, and done. Your own pull request (the plan) merges last, or closes when the plan lives in an issue comment.
+- **Out of scope for a manager:** sprint logs, milestones and previews, limit forms, check-ins, the release and the retro. Those stay with the orchestrator; you ask the user nothing, and when your usage looks high, you report it.
 
 ## Verification blocks
 

@@ -33,6 +33,7 @@ flowchart LR
 - **Session starter (the user):** decides what step 2 lists.
 - **Orchestrator (you):** plans, delegates, merges, keeps the sprint log. All code and every measurement go to workers; a small change in the other repository gets its own worker, working from an issue. An auto-mode check refuses an orchestrator that pushes its own diff, or that starts a worker only to push it.
 - **Worker:** one issue or one step, one pull request; lives until it merges. It starts the reviewer of its code pull request, and merges a docs-only pull request itself (step 4).
+- **Manager:** a worker for a task of several steps, one pull request each. It writes the plan, starts a fresh step session per step, merges each step and reports `merged #<n>` per step ([managing a multi-step task](brief-template.md#managing-a-multi-step-task)). It runs no sprint: no log, previews, limit forms or release.
 - **Reviewer:** a session the worker starts for its code pull request, with the [pr-review](../pr-review/SKILL.md) skill: it builds and tests, posts its review on the pull request, and sends the worker one line, `approve` or `changes: …`.
 
 Worker and reviewer chats are read by nobody (decided with the user on 2026-12-10, SMB-M87/Kinetra#289): no summaries, no narration, no recap at a turn's end. What matters goes in the pull request and in the one-line reports.
@@ -75,6 +76,7 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 
 1. **Claim the issue yourself** before the worker starts ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). The brief tells the worker to skip its claim step and to write only `Closes #<its own issue>`.
 2. Write the **short brief** ([the form and an example](brief-template.md#the-brief)): repository, issue, branch, small task or plan first, only what differs from the template, and "read `brief-template.md` and `pitfalls.md` in the repository first". Write it straight into the `create_session` call; never print a brief in your context before you send it.
+   For a task whose plan has several steps, one pull request each, send a **manager brief** instead ([the form](brief-template.md#managing-a-multi-step-task)): the manager starts a fresh session per step, so no context grows across steps. A one-PR task keeps one worker.
 3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change.
 4. Note the worker in the sprint log: number, session, issue, start time.
 
