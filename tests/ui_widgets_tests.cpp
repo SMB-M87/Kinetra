@@ -198,8 +198,8 @@ TEST_CASE("a list selects by click and by keys, and keeps the selection in view"
     std::vector<std::string> items;
     for (int i = 0; i < 20; ++i)
         items.push_back("ITEM " + std::to_string(i));
-    // Five rows of the theme's 14 pixels, and part of a sixth that is not shown.
-    constexpr ui::Rect rect{{10, 10}, {120, 5 * 14 + 9}};
+    // Five rows of the theme's row height, and part of a sixth that is not shown.
+    const ui::Rect rect{{10, 10}, {120, 5 * theme.metrics.row_height + 9}};
     ui::ListState state;
     bool changed = false;
     std::size_t shown = 0;

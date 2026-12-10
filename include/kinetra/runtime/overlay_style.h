@@ -1,7 +1,10 @@
 #pragma once
 // The overlays' style before the UI kit, kept as thin aliases of the kit's default theme
 // (view/ui/theme.h) and panel pieces (runtime/ui/draw.h) for code outside Kinetra that still
-// draws with them. Kinetra's own overlays draw through the kit with a ui::Theme.
+// draws with them. Kinetra's own overlays draw through the kit with a ui::Theme, so since the
+// style pick ("Calm": rounded corners and a shadow) a panel built from draw_rectangle() and
+// draw_outline() no longer matches a kit panel; build panels with overlay::draw_panel() or
+// ui::draw_frame() instead.
 
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/ui/draw.h>

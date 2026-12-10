@@ -595,6 +595,12 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     CHECK(edge[2] < 200);
     CHECK(at({100, 112})[2] < edge[2]);
     CHECK((at({100, 132}) == Rgba{0, 0, 255, 255}));
+    // A titled panel's title bar follows the body's rounded top: at scale 2 the corner pixel
+    // outside the arc is not title-bar colored (a square bar would stick out past the outline).
+    runtime.begin({0, 0, 1, 1});
+    ui::draw_titled_panel(runtime, ui::default_theme(), panel, 20, "", "", 2);
+    runtime.end();
+    CHECK(at(panel.corner) != at({panel.center().x, panel.top() + 10}));
     // An icon draws its set pixels in the given color at its scale: check_on is a filled 5x5
     // square in rows 1 to 5, so at scale 2 from (60, 60) the pixel (65, 65) is set and (65, 61) not.
     runtime.begin({0, 0, 1, 1});
@@ -659,7 +665,11 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     ui::list(frame, rows, items, state, "test.list");
     runtime.end();
 
-    CHECK(shows(outer.corner + Vec2{150, 200}, c.surface));
+    // The surface is slightly see-through: over the black background it shows darkened.
+    const Color surface{c.surface.r * c.surface.a, c.surface.g * c.surface.a, c.surface.b * c.surface.a};
+    CHECK(shows(outer.corner + Vec2{150, 200}, surface));
+    // The title bar keeps inside the rounded border: the pixel just inside the corner is not it.
+    CHECK_FALSE(shows(outer.corner + Vec2{1, 1}, c.title_bar));
     CHECK(shows(outer.corner + Vec2{290, 6}, c.title_bar));
     CHECK(shows(run.corner + Vec2{3, 3}, c.button));
     // The theme rounds its corners, so the edges are checked half way along the top.
@@ -714,7 +724,8 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
 
     // A text field with the keys is lit: the accent edges it.
     CHECK(shows(field.corner + Vec2{field.size.x / 2, 0}, c.accent));
-    CHECK(shows(card.corner + Vec2{130, 70}, c.surface));
+    const Color surface{c.surface.r * c.surface.a, c.surface.g * c.surface.a, c.surface.b * c.surface.a};
+    CHECK(shows(card.corner + Vec2{130, 70}, surface));
     // The legend's first row shows its swatch; the bar is filled a quarter of the way.
     const ui::Rect row = ui::legend_row(frame, legend, legend_state, 0);
     const float swatch = ui::text_height(theme, ui::TextRole::body);
