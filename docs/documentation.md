@@ -300,6 +300,32 @@ Use Mermaid on GitHub pages. Pick the form that explains the local code best:
 
 Every diagram reflects implemented code or the process as it runs, labels its relationships, and is followed or preceded by one sentence that states its takeaway. Keep diagrams focused on the page's subject and link the architecture page for the big picture. No diagrams for trivial functions or one per class. Quote a label that holds parentheses, slashes or `<br/>` (`A["one<br/>two"]`), because GitHub's renderer breaks on them otherwise.
 
+### Card blocks
+
+An explain card is what the UI kit's explain mode shows when the pointer rests on something: what it is, why it behaves so, and what to try. Each card is written once, as a card block in the module README beside the text it explains, and [make_cards.py](../tools/README.md#make_cardspy) compiles every block into the application, so the docs and the screen never say different things.
+
+````markdown
+```card id=demo.layer.velocity
+title: Velocity
+what: Where each agent goes, and how fast.
+why: The arrow's length is its share of MAX SPEED.
+try: Turn on FORCES and see which push wins.
+```
+````
+
+GitHub and the wiki show the block as plain text, so it reads as part of the page.
+
+| Part | Rule |
+| --- | --- |
+| Opening line | `card id=<lab>.<kind>.<name>`: three lowercase parts of letters, digits and `_`, such as `demo.layer.velocity` or `i4sim.panel.throughput`. Each id is used once across all pages |
+| `title` | The concept's name as the screen shows it; at most 40 characters |
+| `what` | What the reader sees, in one sentence; at most 160 characters |
+| `why` | Why it looks or behaves so: the mechanism, not a repeat of *what*; at most 160 characters |
+| `try` | One thing to do that shows the mechanism at work; at most 160 characters |
+| Source | Not written: the tool records the page and the heading the block stands under, so a card links back to its docs |
+
+All four fields are required, each on one line and given once; any other line is an error. The [teacher tone](#teacher-tone) holds: say what happens and why, plainly, without filler. A card block shown as an example, like the one above, sits inside a fence of four backticks, which the tool skips.
+
 ## Page layout
 
 Every maintained Markdown page has this shape:
