@@ -14,13 +14,21 @@ float row_height(const Frame &frame) {
     return frame.theme().metrics.row_height * frame.scale();
 }
 
+/// Width of `text` in `role` as it is drawn, in screen pixels: drawn_text_width() when the frame
+/// draws on a runtime, so text aligned to a right edge or centered follows the bitmap fallback,
+/// and text_width() otherwise.
+float drawn_width(const Frame &frame, TextRole role, std::string_view text) {
+    const float width = frame.runtime() ? drawn_text_width(*frame.runtime(), frame.theme(), role, text)
+                                        : text_width(frame.theme(), role, text);
+    return width * frame.scale();
+}
+
 /// The top-left corner for `text` in `role` centered on `rect` vertically, `left` pixels in from
 /// its left edge, or centered both ways when `centered`.
 Vec2 text_origin(const Frame &frame, Rect rect, TextRole role, std::string_view text, float left,
                  bool centered = false) {
     const float height = text_height(frame.theme(), role) * frame.scale();
-    const float x = centered ? rect.center().x - text_width(frame.theme(), role, text) * frame.scale() / 2
-                             : rect.left() + left;
+    const float x = centered ? rect.center().x - drawn_width(frame, role, text) / 2 : rect.left() + left;
     return {x, rect.center().y - height / 2};
 }
 
@@ -206,7 +214,7 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
                   text_origin(frame, rect, TextRole::body, label, padding), scale,
                   held ? theme.colors.bright : theme.style(TextRole::body).color);
         const std::string shown = slider_text(value, range);
-        const float width = text_width(theme, TextRole::body, shown) * scale;
+        const float width = drawn_width(frame, TextRole::body, shown);
         draw_text(*runtime, theme, TextRole::body, shown,
                   text_origin(frame, rect, TextRole::body, shown, rect.size.x - padding - width), scale,
                   theme.colors.value);
