@@ -66,6 +66,9 @@ struct DebugEntry {
     std::optional<Color> swatch{};
     /// Draws a line across the menu above this row, to set commands apart from sections.
     bool rule_above{};
+    /// Id of the explain card of what the row shows or does (`<lab>.<kind>.<name>`, see
+    /// kinetra/view/ui/explain.h); empty when it has none yet.
+    std::string card{};
 };
 
 /// A setting with a fixed set of values, of which one is in effect, as a list of a debug
@@ -85,6 +88,8 @@ template <typename Value> struct DebugChoices {
     std::function<void(Value)> choose{};
     /// Nesting level of the heading; the values sit one level deeper.
     int depth{1};
+    /// Explain card of the setting, for its heading and its value rows; empty for none.
+    std::string card{};
 };
 
 /// One section of a debug menu: the label of its heading, and what appends its rows.
@@ -92,6 +97,8 @@ struct DebugSection {
     std::string label{};
     /// Appends the section's rows; called only while the section is open.
     std::function<void(std::vector<DebugEntry> &)> add{};
+    /// Explain card of the section's heading row; empty for none.
+    std::string card{};
 };
 
 /// Remembers which section and which list of a debug menu are open, and makes their heading
@@ -108,8 +115,8 @@ class DebugFolds {
     DebugFolds(const DebugFolds &) = delete;
     DebugFolds &operator=(const DebugFolds &) = delete;
 
-    /// The heading row of section `label`, at depth 0.
-    DebugEntry section(std::string label) {
+    /// The heading row of section `label`, at depth 0, explained by card `card`.
+    DebugEntry section(std::string label, std::string card = {}) {
         return {.label = label,
                 .action =
                     [this, label] {
@@ -117,19 +124,22 @@ class DebugFolds {
                         list_.clear();
                     },
                 .kind = DebugEntryKind::group,
-                .active = [this, label] { return section_ == label; }};
+                .active = [this, label] { return section_ == label; },
+                .card = std::move(card)};
     }
     /// Whether section `label` is open, so its rows belong in the menu.
     bool section_open(std::string_view label) const { return section_ == label; }
     /// The heading row of the list `label` at `depth`, showing `value`, the name of the
-    /// current choice. A click opens the list or closes it.
-    DebugEntry list(std::string label, std::function<std::string()> value, int depth = 1) {
+    /// current choice, explained by card `card`. A click opens the list or closes it.
+    DebugEntry list(std::string label, std::function<std::string()> value, int depth = 1,
+                    std::string card = {}) {
         return {.label = label,
                 .action = [this, label] { list_ = list_ == label ? std::string() : label; },
                 .kind = DebugEntryKind::group,
                 .active = [this, label] { return list_ == label; },
                 .value = std::move(value),
-                .depth = depth};
+                .depth = depth,
+                .card = std::move(card)};
     }
     /// Whether the list `label` is open, so its choices belong in the menu.
     bool list_open(std::string_view label) const { return list_ == label; }
@@ -144,7 +154,7 @@ class DebugFolds {
             throw std::invalid_argument("Invalid debug choices");
         entries.push_back(list(
             setting.label, [name = setting.name, current = setting.current] { return name(current()); },
-            setting.depth));
+            setting.depth, setting.card));
         if (!list_open(setting.label))
             return;
         for (const Value value : setting.values)
@@ -156,7 +166,8 @@ class DebugFolds {
                                    },
                                .kind = DebugEntryKind::choice,
                                .active = [current = setting.current, value] { return current() == value; },
-                               .depth = setting.depth + 1});
+                               .depth = setting.depth + 1,
+                               .card = setting.card});
     }
     /// Appends to `entries` the heading of every section of `sections`, in order, and below
     /// the heading of the one that is open its rows. Throws std::invalid_argument for a
@@ -166,7 +177,7 @@ class DebugFolds {
             if (!each.add)
                 throw std::invalid_argument("Invalid debug section");
         for (const auto &each : sections) {
-            entries.push_back(section(each.label));
+            entries.push_back(section(each.label, each.card));
             if (section_open(each.label))
                 each.add(entries);
         }

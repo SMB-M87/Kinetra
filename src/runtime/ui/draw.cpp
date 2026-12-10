@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace kinetra::ui {
@@ -80,4 +81,38 @@ void draw_frame(Runtime &runtime, Rect rect, const FrameStyle &style, float scal
         overlay::draw_outline(runtime, snapped_rect.corner, snapped_rect.size, border, style.border);
 }
 
+void draw_titled_panel(Runtime &runtime, const Theme &theme, Rect rect, float title_height,
+                       std::string_view title, std::string_view hint, float scale) {
+    FrameStyle body = panel_frame(theme);
+    const Color border = std::exchange(body.border, Color{0, 0, 0, 0});
+    draw_frame(runtime, rect, body, scale);
+    draw_frame(runtime, {rect.corner, {rect.size.x, title_height}}, {.fill = theme.colors.title_bar}, scale);
+    const float padding = theme.metrics.padding * scale;
+    const float top = rect.top() + (title_height - text_height(theme, TextRole::heading) * scale) / 2;
+    draw_text(runtime, theme, TextRole::heading, title, {rect.left() + padding, top}, scale);
+    draw_text(runtime, theme, TextRole::small, hint,
+              {rect.right() - padding - text_width(theme, TextRole::small, hint) * scale, top}, scale);
+    body.fill = Color{0, 0, 0, 0};
+    body.border = border;
+    body.shadow = Color{0, 0, 0, 0};
+    draw_frame(runtime, rect, body, scale);
+}
+
+void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const IconBitmap &sign, float scale,
+                      bool lit) {
+    draw_frame(runtime, rect, {.fill = lit ? theme.colors.accent : theme.colors.button}, scale);
+    draw_glyph(runtime, sign,
+               {std::round(rect.left() + (rect.size.x - 5 * scale) / 2),
+                std::round(rect.top() + (rect.size.y - 7 * scale) / 2)},
+               scale, lit ? theme.colors.surface : theme.colors.text);
+}
+
+void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
+                      bool lit) {
+    draw_frame(runtime, rect, control_frame(theme, lit), scale);
+    draw_text(runtime, theme, TextRole::body, text,
+              {rect.left() + (rect.size.x - text_width(theme, TextRole::body, text) * scale) / 2,
+               rect.top() + (rect.size.y - text_height(theme, TextRole::body) * scale) / 2},
+              scale, lit ? theme.colors.bright : theme.colors.text);
+}
 } // namespace kinetra::ui

@@ -2,6 +2,7 @@
 // rows, the Ctrl and Shift+Ctrl shortcuts, and the debug menu it shows and hides. Every
 // layout case runs with a row set of four help lines and one of three, at a large and a
 // tiny viewport.
+#include <kinetra/runtime/help_view.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/view/synthetic_input.h>
@@ -632,4 +633,188 @@ TEST_CASE("inspector layout wraps long values and snaps its input bounds inward"
     CHECK_FALSE(inspector.update(pointer.click().next_frame(), snapshot, area).captured);
     pointer.move_to({long_box.min.x, 18});
     CHECK(inspector.update(pointer.click().next_frame(), snapshot, area).captured);
+}
+
+namespace {
+/// The cards one frame registered, in drawing order.
+std::vector<std::string> cards_of(const kinetra::ui::Frame &frame) {
+    std::vector<std::string> cards;
+    for (const auto &entry : frame.explained().entries())
+        cards.push_back(entry.card);
+    return cards;
+}
+} // namespace
+
+TEST_CASE("the settings overlay registers its toolbar, rows and buttons with their cards") {
+    namespace ui = kinetra::ui;
+    bool flag = false, debug = true;
+    const Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    SettingsOverlay overlay({ZoomRow{.limits = [] { return ZoomLimits{25, 50}; }, .card = "app.zoom"},
+                             ToggleRow{.label = "FLAG", .value = &flag, .card = "app.flag"},
+                             HelpSection{.label = "KEYS", .lines = {"A", "B"}, .card = "app.keys"}},
+                            &debug);
+    const kinetra::SettingsCards cards{.panel = "app.settings",
+                                       .settings_button = "app.settings_button",
+                                       .debug_button = "app.debug_button",
+                                       .leave = "app.leave",
+                                       .resume = "app.resume",
+                                       .exit = "app.exit"};
+    SyntheticInput device;
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+
+    const kinetra::Input closed = device.next_frame();
+    ui::Frame toolbar(closed, theme, 1, state);
+    overlay.explain(toolbar, viewport, cards);
+    CHECK(cards_of(toolbar) == std::vector<std::string>{"app.settings_button", "app.debug_button"});
+    CHECK(toolbar.explained().entries()[0].rect.contains({10, 10}));
+
+    device.move_to({10, 10}).click();
+    overlay.update(device.next_frame(), camera);
+    REQUIRE(overlay.visible());
+    overlay.update(device.move_to(overlay.row_point(viewport, 2)).click().next_frame(), camera);
+    REQUIRE(overlay.expanded(2));
+    const kinetra::Input open = device.next_frame();
+    ui::Frame panel(open, theme, 1, state);
+    overlay.explain(panel, viewport, cards);
+    CHECK(cards_of(panel) == std::vector<std::string>{"app.settings", "app.zoom", "app.flag", "app.keys",
+                                                      "app.leave", "app.resume", "app.exit"});
+    const auto &entries = panel.explained().entries();
+    for (std::size_t row = 0; row < 3; ++row) {
+        CAPTURE(row);
+        CHECK(entries[row + 1].rect.contains(overlay.row_point(viewport, row)));
+        CHECK(entries[0].rect.contains(entries[row + 1].rect.corner));
+    }
+    INFO("an open help section's lines belong to its row");
+    CHECK(entries[3].rect.bottom() >
+          overlay.row_point(viewport, 2).y + 2 * 12 * SettingsOverlay::scale(viewport));
+    CHECK(entries[5].rect.contains(
+        overlay.screen_point(viewport, {SettingsOverlay::resume_x, overlay.actions_y()})));
+}
+
+TEST_CASE("the debug menu registers its panel and each row with the row's card while it shows") {
+    namespace ui = kinetra::ui;
+    bool layer = false;
+    kinetra::DebugFolds folds;
+    std::vector<DebugEntry> entries;
+    folds.sections(entries, {{.label = "VIEW",
+                              .add =
+                                  [&layer](auto &rows) {
+                                      auto row = kinetra::debug_check("LAYER", layer);
+                                      row.card = "app.layer";
+                                      rows.push_back(std::move(row));
+                                  },
+                              .card = "app.view"}});
+    entries.front().action();
+    entries.clear();
+    folds.sections(entries, {{.label = "VIEW",
+                              .add =
+                                  [&layer](auto &rows) {
+                                      auto row = kinetra::debug_check("LAYER", layer);
+                                      row.card = "app.layer";
+                                      rows.push_back(std::move(row));
+                                  },
+                              .card = "app.view"}});
+    REQUIRE(entries.size() == 2);
+    const Vec2 viewport{1280, 800};
+    DebugMenu menu;
+    SyntheticInput device;
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+
+    const kinetra::Input hidden_input = device.next_frame();
+    ui::Frame hidden(hidden_input, theme, 1, state);
+    menu.explain(hidden, viewport, entries, "app.debug");
+    CHECK(hidden.explained().entries().empty());
+
+    menu.visible = true;
+    const kinetra::Input shown_input = device.next_frame();
+    ui::Frame shown(shown_input, theme, 1, state);
+    menu.explain(shown, viewport, entries, "app.debug");
+    CHECK(cards_of(shown) == std::vector<std::string>{"app.debug", "app.view", "app.layer"});
+    for (std::size_t row = 0; row < entries.size(); ++row) {
+        CAPTURE(row);
+        const auto rect = shown.explained().entries()[row + 1].rect;
+        CHECK(rect.contains(menu.row_point(viewport, row)));
+        CHECK(rect.contains(menu.row_point(viewport, row, DebugMenu::increase_left + 1)));
+    }
+}
+
+TEST_CASE("a debug list passes its card to its heading and its values") {
+    enum class Mode { a, b };
+    Mode mode = Mode::a;
+    kinetra::DebugFolds folds;
+    const auto add = [&](std::vector<DebugEntry> &rows) {
+        folds.choices(rows,
+                      kinetra::DebugChoices<Mode>{.label = "MODE",
+                                                  .values = {Mode::a, Mode::b},
+                                                  .name = [](Mode m) { return m == Mode::a ? "A" : "B"; },
+                                                  .current = [&mode] { return mode; },
+                                                  .choose = [&mode](Mode m) { mode = m; },
+                                                  .card = "app.mode"});
+    };
+    std::vector<DebugEntry> rows;
+    add(rows);
+    rows.front().action();
+    rows.clear();
+    add(rows);
+    REQUIRE(rows.size() == 3);
+    for (const auto &row : rows)
+        CHECK(row.card == "app.mode");
+}
+
+TEST_CASE("the inspector registers its panel, close button and lock check") {
+    namespace ui = kinetra::ui;
+    kinetra::InspectorView inspector;
+    const kinetra::Aabb area{{266.45f, 8.25f}, {530.75f, 401.75f}};
+    kinetra::InspectorSnapshot snapshot{"MOVER", {{"", {{"ROUTE", "A"}}}}};
+    const kinetra::InspectorCards cards{.panel = "app.inspector", .close = "app.close", .lock = "app.lock"};
+    SyntheticInput device;
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+
+    const kinetra::Input first = device.next_frame();
+    ui::Frame unlocked(first, theme, 1, state);
+    inspector.explain(unlocked, snapshot, area, cards);
+    CHECK(cards_of(unlocked) == std::vector<std::string>{"app.inspector", "app.close"});
+    const auto bounds = inspector.bounds(snapshot, area);
+    const auto panel = unlocked.explained().entries()[0].rect;
+    CHECK(panel.corner == bounds.min);
+    CHECK(panel.corner + panel.size == bounds.max);
+    INFO("a click on the registered close button closes the panel");
+    const Vec2 close = unlocked.explained().entries()[1].rect.center();
+    CHECK(inspector.update(device.move_to(close).click().next_frame(), snapshot, area).close);
+
+    snapshot.lock = false;
+    const kinetra::Input second = device.next_frame();
+    ui::Frame locked(second, theme, 1, state);
+    inspector.explain(locked, snapshot, area, cards);
+    CHECK(cards_of(locked) == std::vector<std::string>{"app.inspector", "app.close", "app.lock"});
+    const Vec2 lock = locked.explained().entries()[2].rect.center();
+    CHECK(inspector.update(device.move_to(lock).click().next_frame(), snapshot, area).toggle_lock);
+}
+
+TEST_CASE("the help panel registers the rectangle it draws in, collapsed or expanded") {
+    namespace ui = kinetra::ui;
+    const kinetra::HelpStyle style{.card = "app.help"};
+    const Vec2 viewport{600, 420};
+    CHECK(kinetra::help_scale(viewport, style) == 2);
+    const auto collapsed = kinetra::help_rect(viewport, 5, false, style);
+    CHECK(collapsed.corner == Vec2{8, 8});
+    CHECK(collapsed.size == Vec2{216, 44});
+    const auto expanded = kinetra::help_rect(viewport, 5, true, style);
+    CHECK(expanded.size == Vec2{572, 124});
+
+    kinetra::HelpOverlay help;
+    help.expanded = true;
+    SyntheticInput device;
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+    const kinetra::Input input = device.next_frame();
+    ui::Frame frame(input, theme, 1, state);
+    help.explain(frame, viewport, 5, style);
+    REQUIRE(frame.explained().entries().size() == 1);
+    CHECK(frame.explained().entries()[0] == ui::ExplainEntry{expanded, "app.help"});
 }
