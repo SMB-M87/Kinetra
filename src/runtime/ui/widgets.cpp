@@ -561,8 +561,10 @@ bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow
 
 std::string named_bar_text(std::string_view label, float value, std::string_view unit) {
     char number[32];
-    const bool whole = std::abs(value - std::round(value)) < 1e-4f;
-    std::snprintf(number, sizeof number, whole ? "%.0f" : "%.1f", static_cast<double>(value));
+    // Rounded to the decimal shown first, so 41.96 shows as 42 and a tiny negative as 0, not -0.
+    const float tenths = std::round(value * 10) / 10 + 0.f;
+    const bool whole = tenths == std::round(tenths);
+    std::snprintf(number, sizeof number, whole ? "%.0f" : "%.1f", static_cast<double>(tenths));
     std::string text(label);
     if (!text.empty())
         text += ' ';

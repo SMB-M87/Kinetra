@@ -82,7 +82,7 @@ std::size_t visible_rows(const Frame &frame, Rect rect);
 Rect list_row(const Frame &frame, Rect rect, const ListState &state, std::size_t row);
 
 /// What a text field keeps from frame to frame; the caller owns it. A new one is empty, holds
-/// at most 64 characters and does not take keys.
+/// at most 64 code points and does not take keys.
 struct TextFieldState {
     /// The text, UTF-8. The field keeps it whole code points and at most `max_length` of them;
     /// it never shortens a text the caller set longer.
@@ -116,6 +116,11 @@ enum class TextFieldEvent {
 /// nothing past `max_length` code points), then Backspace removes the code point before the
 /// caret, Left and Right move the caret one code point, and Enter or Escape end the edit. A
 /// text wider than the field is shown from where the caret stays in view.
+///
+/// The field consumes nothing: the keys and text it acts on stay in the frame's Input for
+/// whatever reads that Input after it. While `state.focused` is true, the caller hands other
+/// readers (its own key bindings, a focused list, the run loop's Escape) an input without them,
+/// such as without_keys() of view/input.h.
 TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFieldState &state,
                           std::string_view card);
 

@@ -549,6 +549,8 @@ TEST_CASE("a named bar shows its label, value and unit") {
     CHECK(ui::named_bar_text("ALIVE", 42, "agents") == "ALIVE 42 agents");
     CHECK(ui::named_bar_text("SPEED", 2.4f, "") == "SPEED 2.4");
     CHECK(ui::named_bar_text("", 3, "m") == "3 m");
+    CHECK(ui::named_bar_text("ALIVE", 41.96f, "") == "ALIVE 42");
+    CHECK(ui::named_bar_text("ALIVE", -0.00001f, "") == "ALIVE 0");
     Screen screen;
     screen.frame([&](ui::Frame &frame) {
         ui::named_bar(frame, run_rect, "ALIVE", 42, 100, "agents", theme.colors.accent, "test.bar");
