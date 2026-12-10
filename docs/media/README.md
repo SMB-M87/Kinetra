@@ -24,7 +24,7 @@ The GIFs behind the README's [shared UI](../../README.md#shared-ui) section: the
 ## Capture details
 
 - **Rendering.** Lab's `kinetra_capture` drives the real launcher and Demo session with a scripted user, as Lab's tour video does, and draws the pointer, click rings and keycaps on each frame after it was read back. The applications draw nothing of this.
-- **Size and rate.** 960 × 540, the size of Lab's clips, so the bitmap font stays sharp and the overlays are large; 15 frames per second, every fourth frame of a 60 Hz run. Each GIF is about 1 MB or less.
+- **Size and rate.** 960 × 540, the size of Lab's clips, so small text stays legible and the overlays are large; 15 frames per second, every fourth frame of a 60 Hz run. Each GIF is about 1 MB or less.
 - **Frame times.** The capture calls `runtime.pacer().fix_frame_times(1.0 / 60)`, so every frame counts as one 60 Hz refresh and the graph reads 16.7 ms in every capture; the offscreen driver reports VSync, so it names VSYNC as the pacing ([runtime](../engine/runtime.md#sessions-and-timing)). A real run shows its own frame times.
 - **Reproducibility.** Seed 42, fixed steps and software rendering: two refreshes on the same machine give the same frames. Another machine can differ in a few pixels, through another Mesa or ffmpeg, so only GIFs that a change makes stale are refreshed (below).
 
@@ -38,7 +38,7 @@ GIFs are refreshed only when the user asks ([rule](../../.agents/README.md#repos
 | `SettingsOverlay` and the toolbar ([settings_view.h](../../include/kinetra/runtime/settings_view.h), `src/runtime/settings_view.cpp`) | `ui-settings`, `ui-inspector` |
 | `DebugMenu` and its rows ([runtime/debug_menu.h](../../include/kinetra/runtime/debug_menu.h), [view/debug_menu.h](../../include/kinetra/view/debug_menu.h)) | `ui-debug-menu`, `ui-debug-layers` |
 | `InspectorView` ([inspector_view.h](../../include/kinetra/runtime/inspector_view.h), `src/runtime/inspector_view.cpp`) or the frame-time graph (`draw_frame_times`) | `ui-inspector` |
-| Bitmap text, the overlay colors ([bitmap_text.h](../../include/kinetra/runtime/bitmap_text.h), [overlay_style.h](../../include/kinetra/runtime/overlay_style.h)) or the runtime's drawing ([engine.h](../../include/kinetra/runtime/engine.h)) | Every GIF here, and Lab's captures ([Lab's table](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/media/README.md#which-captures-a-change-makes-stale)) |
+| Text and its font, the overlay colors ([bitmap_text.h](../../include/kinetra/runtime/bitmap_text.h), [font.h](../../include/kinetra/runtime/font.h), `tools/make_font.py`, [overlay_style.h](../../include/kinetra/runtime/overlay_style.h)) or the runtime's drawing ([engine.h](../../include/kinetra/runtime/engine.h)) | Every GIF here, and Lab's captures ([Lab's table](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/media/README.md#which-captures-a-change-makes-stale)) |
 
 A change in Kinetra-Lab that alters only Demo in these GIFs, such as its scene, its rows or its colors, does not need a Kinetra pull request: these GIFs are about the shared UI, and they follow such a change with the next Kinetra change that makes them stale. A row that a script clicks by its label and that was renamed stops the capture, so Lab's scripts follow the rename in the Lab pull request.
 

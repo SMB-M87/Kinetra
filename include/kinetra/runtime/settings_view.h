@@ -84,7 +84,7 @@ class SettingsOverlay {
     /// it when the debug shortcut is used. `leave` is the first button of the action row.
     /// Throws std::invalid_argument when a zoom or toggle row follows a help section, when
     /// a toggle row has no flag, when a zoom row has no limits, or when `leave` has an empty
-    /// label, a label longer than 11 characters, or a request other than `menu` and
+    /// label, a label wider than 68 font pixels, or a request other than `menu` and
     /// `configurations`.
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
                              LeaveAction leave = {});
