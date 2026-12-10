@@ -1041,6 +1041,9 @@ TEST_CASE("the SDF font draws stems, counters and accents") {
     Runtime runtime("SDF text", 320, 160);
     runtime.reader().read_back(true);
     REQUIRE(runtime.renderer().text_available());
+    // With the distance field available, text is measured as the UI font draws it.
+    CHECK(drawn_text_width(runtime, "Wide value") == text_width("Wide value"));
+    CHECK(drawn_text_width(runtime, "Wide value") != bitmap_text_width("Wide value"));
     constexpr float scale = 4;
     const Vec2 origin{20, 20};
     for (int frame = 0; frame < 2; ++frame) {

@@ -111,7 +111,8 @@ void draw_titled_panel(Runtime &runtime, const Theme &theme, Rect rect, float ti
     const float top = rect.top() + (title_height - text_height(theme, TextRole::heading) * scale) / 2;
     draw_text(runtime, theme, TextRole::heading, title, {rect.left() + padding, top}, scale);
     draw_text(runtime, theme, TextRole::small, hint,
-              {rect.right() - padding - text_width(theme, TextRole::small, hint) * scale, top}, scale);
+              {rect.right() - padding - drawn_text_width(runtime, theme, TextRole::small, hint) * scale, top},
+              scale);
     body.fill = Color{0, 0, 0, 0};
     body.border = border;
     body.shadow = Color{0, 0, 0, 0};
@@ -132,9 +133,10 @@ void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const Ico
 void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
                       bool lit) {
     draw_frame(runtime, rect, control_frame(theme, lit), scale);
-    draw_text(runtime, theme, TextRole::body, text,
-              {rect.left() + (rect.size.x - text_width(theme, TextRole::body, text) * scale) / 2,
-               rect.top() + (rect.size.y - text_height(theme, TextRole::body) * scale) / 2},
-              scale, lit ? theme.colors.bright : theme.colors.text);
+    draw_text(
+        runtime, theme, TextRole::body, text,
+        {rect.left() + (rect.size.x - drawn_text_width(runtime, theme, TextRole::body, text) * scale) / 2,
+         rect.top() + (rect.size.y - text_height(theme, TextRole::body) * scale) / 2},
+        scale, lit ? theme.colors.bright : theme.colors.text);
 }
 } // namespace kinetra::ui

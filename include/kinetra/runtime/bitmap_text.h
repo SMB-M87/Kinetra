@@ -174,9 +174,11 @@ inline std::vector<GlyphQuad> glyph_quads(const Camera2D &camera, std::string_vi
 /// font pixels tall below it, on a baseline at `origin.y + font::cap_height * scale`, and
 /// descenders and accents reach past that box. `scale` is screen pixels per font pixel, as for
 /// the bitmap font, and text_width() gives the advance. When the context cannot draw the
-/// distance field (Renderer::text_available()), the text falls back to draw_bitmap_text(),
-/// still laid out by callers with text_width(): fallback text can run wider than its box, and
-/// stays readable, which is all a fallback has to be.
+/// distance field (Renderer::text_available()), the text falls back to draw_bitmap_text();
+/// callers that align text to a right edge or a center measure it with drawn_text_width(),
+/// which follows the fallback. Wrapping and fitting still measure with text_width(), so
+/// fallback text can run wider than its box there, and stays readable, which is all a fallback
+/// has to be.
 inline void draw_text(Runtime &runtime, std::string_view text, Vec2 origin, float scale, Color color,
                       const TextEffects &effects = {}) {
     auto &renderer = runtime.renderer();
@@ -195,6 +197,14 @@ inline void draw_text(Runtime &runtime, std::string_view text, Vec2 origin, floa
             effects.shadow, {effects.shadow, outline});
     renderer.glyphs(detail::glyph_quads(runtime.camera, text, origin, scale), color,
                     {effects.outline, outline});
+}
+
+/// Width of `text` in font pixels at scale 1 as draw_text() draws it on `runtime`:
+/// text_width() with the UI font, or bitmap_text_width() when the context falls back to the
+/// bitmap font (Renderer::text_available()). Measure with it where text is aligned to a right
+/// edge or centered, so the fallback text ends where the layout expects.
+inline float drawn_text_width(Runtime &runtime, std::string_view text) {
+    return runtime.renderer().text_available() ? text_width(text) : bitmap_text_width(text);
 }
 
 } // namespace kinetra
