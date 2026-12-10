@@ -179,6 +179,10 @@ bool BatchRenderer::glyphs_ready() {
     glEnableVertexAttribArray(2);
     glBindVertexArray(vao_); // Leave the shape batch's vertex array bound, as before.
 
+    // An error left pending by an earlier call is not the upload's; read it off first, so the
+    // check after the upload sees only its own.
+    while (glGetError() != GL_NO_ERROR) {
+    }
     glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &atlas_);
     glBindTexture(GL_TEXTURE_2D, atlas_);

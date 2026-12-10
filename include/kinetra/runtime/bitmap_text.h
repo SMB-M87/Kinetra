@@ -174,7 +174,9 @@ inline std::vector<GlyphQuad> glyph_quads(const Camera2D &camera, std::string_vi
 /// font pixels tall below it, on a baseline at `origin.y + font::cap_height * scale`, and
 /// descenders and accents reach past that box. `scale` is screen pixels per font pixel, as for
 /// the bitmap font, and text_width() gives the advance. When the context cannot draw the
-/// distance field (Renderer::text_available()), the text falls back to draw_bitmap_text().
+/// distance field (Renderer::text_available()), the text falls back to draw_bitmap_text(),
+/// still laid out by callers with text_width(): fallback text can run wider than its box, and
+/// stays readable, which is all a fallback has to be.
 inline void draw_text(Runtime &runtime, std::string_view text, Vec2 origin, float scale, Color color,
                       const TextEffects &effects = {}) {
     auto &renderer = runtime.renderer();
