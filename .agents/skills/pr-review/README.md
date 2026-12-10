@@ -1,6 +1,6 @@
 # pr-review
 
-Use `pr-review` to request an independent review of an open pull request or stack. The reviewer reads the diff and checks the author’s scenario evidence and verification. It posts findings and a conclusion. The author handles the findings with `pr-feedback`.
+Use `pr-review` to request an independent review of an open pull request or stack; a worker session in a sprint starts it in reviewer mode for its code pull request. The reviewer reads the diff and checks the author’s scenario evidence and verification. It posts findings and a conclusion. The author handles the findings with `pr-feedback`.
 
 ## Table of contents
 
@@ -18,6 +18,7 @@ Use `pr-review` to request an independent review of an open pull request or stac
 | You want a second opinion on a pull request | “review deze PR” | An independent check of goals, correctness and the evidence, with findings for the author. |
 | A stack of pull requests waits | "review de stack met pr-review, vanaf de bovenste PR" | Each pull request of the stack reviewed bottom-up, each finding on the pull request it belongs to |
 | You want a deeper look than the levels give | "pr-review op Kinetra#25, diepte high" | The same, with the code review at `high` even if the diff would get `low` or `medium` |
+| A worker in a sprint opened a code pull request | "Run the `pr-review` skill in reviewer mode on SMB-M87/Kinetra#285; report to session <worker id>" (the worker starts it) | A review on the pull request built on the diff and CI's result, and one line to the worker: `approve` or `changes: …` ([reviewer mode](SKILL.md#reviewer-mode)) |
 
 ## When not to use it
 
@@ -46,6 +47,7 @@ flowchart LR
 - It reads the rules, the [review checklist](checklist.md) and the description with its plan, and checks every goal of the issue and the description against the diff, with a test or recorded run as wide as the goal's wording.
 - It runs the agent's code review (Claude Code's `/code-review`, or a global `code-review` skill) for correctness and checks every finding itself. Then it walks a checklist from the rules: tests, verification level, docs, every copy of a changed rule or procedure, issues, conventions, description (including the links to the agent sessions) and merge order.
 - Its depth follows the change: the reviewer's session runs on the most capable model at high reasoning effort, one level higher for a large pull request with much logic, and the code review at `low` for docs, `medium` for code in one module, `high` for public headers, simulation behavior, CMake, CI and releases ([levels](SKILL.md#levels)). It names no model or product, so it works with any agent.
+- In reviewer mode it reads only the diff and the contracts it touches, takes CI's result as the build and test evidence, sends its worker one verdict line and writes no chat hand-over ([reviewer mode](SKILL.md#reviewer-mode)).
 - It builds, tests and runs nothing: the pull request's gate runs the tests on each push, graphics included. Missing screenshots or captures are no finding: they come only when you ask for them.
 - Everything it posts on GitHub, the conclusion included, is in English and starts with **Agent review**. It reports to you in the chat in Dutch.
 - Round 1 reviews the whole diff; a later round reviews only the commits since the last conclusion, at the depth they need, so it does not find new nits on lines an earlier round passed. Nits go only into the summary, and fixing them in Markdown-only commits that leave the agent rules alone keeps a *Ready to merge*. From round 3 on, a pull request gets only blocking findings; the rest is listed for you to check after the merge ([levels and rounds](SKILL.md#6-classify)).

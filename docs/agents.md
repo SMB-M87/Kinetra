@@ -45,8 +45,8 @@ flowchart TD
 
 - **The user** decides what only they can decide ([deciding and asking](#deciding-and-asking)) and checks merged work afterwards.
 - **The orchestrator** plans a sprint, starts workers, merges each code pull request once the reviewer session its worker started approves; it writes no product code ([orchestrate, roles](../.agents/skills/orchestrate/SKILL.md#0-roles)).
-- **A worker** takes one issue or one step to a merged pull request, with the [feature](../.agents/skills/feature/README.md) skill.
-- **Reviewers** are sessions that did not build the work: [pr-review](../.agents/skills/pr-review/README.md) on the user's request or, for a code pull request in a sprint, the orchestrator's, [release-review](../.agents/skills/release-review/README.md) for a released version.
+- **A worker** takes one issue or one step to a merged pull request, with the [worker](../.agents/skills/worker/README.md) and [feature](../.agents/skills/feature/README.md) skills.
+- **Reviewers** are sessions that did not build the work: [pr-review](../.agents/skills/pr-review/README.md) on the user's request or, for a code pull request in a sprint, in reviewer mode started by its worker, [release-review](../.agents/skills/release-review/README.md) for a released version.
 - **GitHub** holds each kind of record in its own part ([what each part holds](github.md#what-each-part-holds)); what a cloud session can and cannot reach there is [measured](github.md#what-a-cloud-session-reaches).
 
 ## One change, from issue to merge
@@ -114,7 +114,7 @@ stateDiagram-v2
 
 - The orchestrator checks in about every half hour and posts the course in the sprint issue; a large deviation is a course change for the user ([track the course](../.agents/skills/orchestrate/SKILL.md#7-track-the-course)).
 - Related pull requests ride one `integration/<concept>` branch with one CI run; independent ones merge alone ([merge alone or by train](../.agents/skills/orchestrate/SKILL.md#5-merge-alone-or-by-train)).
-- Every worker gets a short brief and reads the [brief template](../.agents/skills/orchestrate/brief-template.md) and the [pitfalls](../.agents/skills/orchestrate/pitfalls.md) itself.
+- Every worker gets a one-line [brief](../.agents/skills/orchestrate/brief-template.md) that invokes the [worker skill](../.agents/skills/worker/README.md); it reads the skill and the [pitfalls](../.agents/skills/orchestrate/pitfalls.md) itself, and its reviewer runs [pr-review in reviewer mode](../.agents/skills/pr-review/SKILL.md#reviewer-mode).
 
 ## One real day
 
@@ -249,6 +249,7 @@ flowchart LR
     AG --> DC["Documentation guide"]
     SK --> FE[feature]
     SK --> OR[orchestrate]
+    SK --> WK[worker]
     SK --> RV["pr-review, release-review"]
     G --> LAB["Lab's agents page"]
 ```
@@ -263,6 +264,7 @@ flowchart LR
 | Where does each kind of record live on GitHub? | [GitHub in the process](github.md) |
 | Which checks does a change need? | [Testing](testing.md#verification-levels) |
 | How do I run a sprint? | [orchestrate](../.agents/skills/orchestrate/SKILL.md) |
+| How do I work as a worker in a sprint? | [worker](../.agents/skills/worker/SKILL.md) |
 | How do I write a page or a diagram? | [Documentation guide](documentation.md) |
 | What does Lab add? | [Lab's agents page](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/agents.md) |
 
