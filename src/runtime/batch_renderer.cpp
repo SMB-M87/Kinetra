@@ -154,6 +154,8 @@ void BatchRenderer::flush_shapes() {
 }
 
 bool BatchRenderer::glyphs_ready() {
+    if (glyphs_forced_off_)
+        return false;
     if (glyph_program_ || glyphs_failed_)
         return !glyphs_failed_;
     try {

@@ -51,6 +51,8 @@ class BatchRenderer {
     /// Compiles the glyph shader and uploads the font atlas on the first call; true when
     /// both succeeded, now or before. A failure is kept: later calls return false at once.
     bool glyphs_ready();
+    /// Makes glyphs_ready() false while `forced` is true, without touching the shader.
+    void force_glyph_fallback(bool forced) { glyphs_forced_off_ = forced; }
     /// Adds one corner of a glyph triangle at `point` showing atlas texel coordinates `uv`
     /// (0 to 1, from the top left) in `color`, with straight alpha. Flushes the shape batch
     /// first, so the draw order holds. Requires glyphs_ready().
@@ -91,6 +93,8 @@ class BatchRenderer {
     int outline_color_{}, outline_width_{};
     /// Whether glyphs_ready() failed once.
     bool glyphs_failed_{};
+    /// Whether force_glyph_fallback() turned the glyphs off.
+    bool glyphs_forced_off_{};
     /// The outline of the pending glyphs; width in atlas pixels.
     Color outline_{0, 0, 0, 0};
     float outline_pixels_{};

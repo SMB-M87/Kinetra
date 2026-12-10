@@ -129,6 +129,10 @@ bool Renderer::text_available() {
     return batch_.glyphs_ready();
 }
 
+void Renderer::force_text_fallback(bool forced) {
+    batch_.force_glyph_fallback(forced);
+}
+
 void Renderer::glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline) {
     if (!batch_.glyphs_ready())
         throw std::logic_error("Text drawing is not available in this OpenGL context");
