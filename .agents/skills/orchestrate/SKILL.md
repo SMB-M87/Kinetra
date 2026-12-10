@@ -77,7 +77,7 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 1. **Claim the issue yourself** before the worker starts ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). The brief tells the worker to skip its claim step and to write only `Closes #<its own issue>`.
 2. Write the **short brief** ([the form and an example](brief-template.md#the-brief)): one `/worker` line with repository, issue, branch, small task or plan first, the verification block and your session id, and a second line only for what differs from the [worker skill](../worker/SKILL.md). Write it straight into the `create_session` call; never print a brief in your context before you send it.
    For a task whose plan has several steps, one pull request each, send a **manager brief** instead ([the form](brief-template.md#the-manager-brief)): the manager starts a fresh session per step, so no context grows across steps. A one-PR task keeps one worker.
-3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change.
+3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change, with `effort` set ([which level](brief-template.md#the-brief)): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug.
 4. Note the worker in the sprint log: number, session, issue, start time.
 
 Only start as many workers as step 9 allows.
