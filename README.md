@@ -108,4 +108,4 @@ Rendering supports standalone RGBA images supplied by the caller. Applications o
 
 ## License
 
-MIT; see [LICENSE](LICENSE). Generated GLAD retains embedded licenses.
+MIT; see [LICENSE](LICENSE). Generated GLAD retains embedded licenses. The UI font, Nunito, is under the SIL Open Font License 1.1; see [resources/fonts](resources/fonts/README.md).
