@@ -642,8 +642,9 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     float value = 0.5f;
     ui::ListState state{.selected = 1};
     const std::vector<std::string> items{"ONE", "TWO", "THREE"};
-    Input input;
-    input.mouse = lit.corner + Vec2{3, 3};
+    SyntheticInput device;
+    device.move_to(lit.corner + Vec2{3, 3});
+    const Input input = device.next_frame();
     ui::FrameState frame_state;
     runtime.begin({0, 0, 0, 1});
     ui::Frame frame(input, theme, 1, frame_state, &runtime);
