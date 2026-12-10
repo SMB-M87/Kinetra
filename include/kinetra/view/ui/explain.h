@@ -40,7 +40,9 @@ class ExplainRegistry {
   public:
     /// Records that `rect` shows what card `card` explains; an empty `card` records an element
     /// without one.
-    void add(Rect rect, std::string_view card) { entries_.push_back({rect, std::string(card), false, 0, 0, 0}); }
+    void add(Rect rect, std::string_view card) {
+        entries_.push_back({rect, std::string(card), false, 0, 0, 0});
+    }
     /// Records a world object: the convex hull of `core` in world units, counterclockwise as
     /// convex_shape() of simulation/geometry.h gives it, grown by `radius` (a circle is its
     /// center with its radius). An empty `core` records nothing.
