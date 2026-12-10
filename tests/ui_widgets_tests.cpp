@@ -164,6 +164,24 @@ TEST_CASE("a slider being dragged keeps the pointer from the button it passes") 
     CHECK(value == doctest::Approx(0.7f));
 }
 
+TEST_CASE("a press in the poll that released a slider goes to the widget under it") {
+    Screen screen;
+    constexpr ui::Rect bar{{0, 0}, {100, 16}}, below{{0, 40}, {100, 16}};
+    float value = 0;
+    bool pressed = false;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::slider(frame, bar, "S", value, {0, 1, 0}, "test.s");
+        pressed |= ui::button(frame, below, "B", "test.b");
+    };
+    screen.device.move_to(bar.center()).press_button(MouseButton::left);
+    screen.frame(draw);
+    // Release and the next press over the button reach one frame: clicked and still down.
+    screen.device.release_button(MouseButton::left).move_to(below.center()).press_button(MouseButton::left);
+    screen.frame(draw);
+    CHECK(pressed);
+    CHECK(value == doctest::Approx(0.5f));
+}
+
 TEST_CASE("a list selects by click and by keys, and keeps the selection in view") {
     Screen screen;
     std::vector<std::string> items;

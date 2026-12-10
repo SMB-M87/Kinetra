@@ -43,11 +43,12 @@ class Frame {
   public:
     /// `scale` is screen pixels per panel pixel, which every theme metric and text size is
     /// multiplied by; rectangles passed to widgets are logical screen pixels already. Without
-    /// `runtime`, widgets draw nothing. A left button that is up (and was not clicked since
-    /// the previous frame) releases the active widget.
+    /// `runtime`, widgets draw nothing. A left button that is up, or that went down since the
+    /// previous frame, releases the active widget: a new press always starts a new hold, also
+    /// when the release of the previous one fell in the same poll.
     Frame(const Input &input, const Theme &theme, float scale, FrameState &state, Runtime *runtime = nullptr)
         : input_(input), theme_(theme), scale_(scale), state_(state), runtime_(runtime) {
-        if (!input.mouse_down && !input.clicked)
+        if (input.clicked || !input.mouse_down)
             state_.active = 0;
     }
     Frame(const Frame &) = delete;
