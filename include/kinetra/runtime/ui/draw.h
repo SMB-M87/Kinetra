@@ -52,10 +52,10 @@ constexpr float inner_radius(const Theme &theme) {
     return std::max(0.f, theme.metrics.corner_radius - theme.metrics.border_width);
 }
 
-/// Fills `rect` (logical screen pixels) with its top corners rounded by `radius` (panel pixels)
+/// Fills `rect` (logical screen pixels) in `color` with its top corners rounded by `radius` (panel pixels)
 /// and its bottom corners square: the title bar or header at the top of a rounded frame. Edges
 /// snap to whole pixels as draw_frame()'s do; a radius that rounds to zero fills it square.
-void draw_top_rounded(Runtime &runtime, Rect rect, Color fill, float radius, float scale);
+void draw_top_rounded(Runtime &runtime, Rect rect, Color color, float radius, float scale);
 
 /// Draws `rect` (logical screen pixels) in `style`, with `scale` screen pixels per panel pixel:
 /// shadow first, then the border, then the fill inside it. Edges snap to whole pixels, as

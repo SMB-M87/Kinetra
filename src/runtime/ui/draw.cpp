@@ -81,14 +81,14 @@ void draw_frame(Runtime &runtime, Rect rect, const FrameStyle &style, float scal
         overlay::draw_outline(runtime, snapped_rect.corner, snapped_rect.size, border, style.border);
 }
 
-void draw_top_rounded(Runtime &runtime, Rect rect, Color fill, float radius, float scale) {
+void draw_top_rounded(Runtime &runtime, Rect rect, Color color, float radius, float scale) {
     const float r = std::max(0.f, std::round(radius * scale));
     if (r <= 0) {
-        draw_frame(runtime, rect, {.fill = fill}, scale);
+        draw_frame(runtime, rect, {.fill = color}, scale);
         return;
     }
     const Rect snapped_rect = snapped(rect);
-    if (snapped_rect.size.x <= 0 || snapped_rect.size.y <= 0 || fill.a <= 0)
+    if (snapped_rect.size.x <= 0 || snapped_rect.size.y <= 0 || color.a <= 0)
         return;
     // The rounded outline's top two corners, then the bottom two made square: still convex.
     const int segments = corner_segments(r);
@@ -96,7 +96,7 @@ void draw_top_rounded(Runtime &runtime, Rect rect, Color fill, float radius, flo
     points.resize(2 * static_cast<std::size_t>(segments + 1));
     points.push_back({snapped_rect.right(), snapped_rect.bottom()});
     points.push_back({snapped_rect.left(), snapped_rect.bottom()});
-    runtime.renderer().polygon(to_world(runtime, std::move(points)), fill);
+    runtime.renderer().polygon(to_world(runtime, std::move(points)), color);
 }
 
 void draw_titled_panel(Runtime &runtime, const Theme &theme, Rect rect, float title_height,
