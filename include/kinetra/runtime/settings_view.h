@@ -40,7 +40,8 @@ using SettingsRow = std::variant<ZoomRow, ToggleRow, HelpSection>;
 /// on it sets. The default leaves for the launcher's application list; an application with
 /// its own choice of variant names that choice and asks for SessionRequest::configurations.
 struct LeaveAction {
-    /// Button text in capitals; at most 11 characters, to fit the button.
+    /// Button text in capitals; at most 68 font pixels wide (text_width()), about ten
+    /// capitals, to fit the button.
     std::string label{"LAUNCHER"};
     /// SessionRequest::menu or SessionRequest::configurations.
     SessionRequest request{SessionRequest::menu};

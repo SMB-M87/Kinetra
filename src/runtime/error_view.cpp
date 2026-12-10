@@ -16,8 +16,8 @@ constexpr float title_height = 24;
 constexpr float padding = 8;
 constexpr float close_size = 18;
 constexpr std::string_view title = "ERROR";
-// Screen pixels per character of the message, which uses the HUD text scale.
-constexpr float character_width = 6 * hud::text_scale;
+// The narrowest text area a message is shown in, in screen pixels: a few characters.
+constexpr float min_text_width = 24 * hud::text_scale;
 // One wheel notch moves one line: an error has few lines, each worth reading.
 constexpr double lines_per_notch = 1;
 
@@ -52,10 +52,9 @@ Layout layout(std::string_view message, Vec2 viewport, std::optional<Aabb> keep_
         return (bottom - top - title_height - padding) / hud::line_height;
     };
     const float most_lines = lines_between(hud::margin, window_bottom);
-    if (message.empty() || width < 2 * padding + character_width || most_lines < 1)
+    if (message.empty() || width < 2 * padding + min_text_width || most_lines < 1)
         return result;
-    const auto columns = static_cast<std::size_t>((width - 2 * padding) / character_width);
-    const auto wrapped = hud::wrap(message, columns);
+    const auto wrapped = hud::wrap(message, (width - 2 * padding) / hud::text_scale);
     const auto height_of = [](std::size_t lines) {
         return title_height + padding + static_cast<float>(lines) * hud::line_height;
     };

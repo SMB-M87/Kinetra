@@ -1,6 +1,7 @@
 #include <kinetra/runtime/renderer.h>
 
 #include <kinetra/runtime/detail/batch_renderer.h>
+#include <kinetra/runtime/font.h>
 
 #include <algorithm>
 #include <cmath>
@@ -105,6 +106,37 @@ void Renderer::image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_lef
     if (!image || !finite(first) || !finite(last) || size.x <= 0 || size.y <= 0)
         throw std::invalid_argument("Image drawing requires an image and valid bounds");
     batch_.image(image, image->pixels_, first, last);
+}
+
+bool Renderer::text_available() {
+    return batch_.glyphs_ready();
+}
+
+void Renderer::glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline) {
+    if (!batch_.glyphs_ready())
+        throw std::logic_error("Text drawing is not available in this OpenGL context");
+    if (!(outline.width >= 0 && outline.width <= static_cast<float>(detail::font_spread)))
+        throw std::invalid_argument("Glyph outline width must be between zero and the atlas spread");
+    for (const auto &quad : quads)
+        if (!finite(quad.top_left) || !finite(quad.bottom_right) || !finite(quad.atlas_top_left) ||
+            !finite(quad.atlas_bottom_right))
+            throw std::invalid_argument("Glyph drawing requires finite quads");
+    batch_.glyph_outline(outline.color, outline.width);
+    const Vec2 atlas_size{static_cast<float>(detail::font_atlas_width),
+                          static_cast<float>(detail::font_atlas_height)};
+    for (const auto &quad : quads) {
+        const Vec2 a = clip_point(quad.top_left), c = clip_point(quad.bottom_right);
+        const Vec2 b{c.x, a.y}, d{a.x, c.y};
+        const Vec2 ua{quad.atlas_top_left.x / atlas_size.x, quad.atlas_top_left.y / atlas_size.y};
+        const Vec2 uc{quad.atlas_bottom_right.x / atlas_size.x, quad.atlas_bottom_right.y / atlas_size.y};
+        const Vec2 ub{uc.x, ua.y}, ud{ua.x, uc.y};
+        batch_.glyph_vertex(a, ua, color);
+        batch_.glyph_vertex(b, ub, color);
+        batch_.glyph_vertex(c, uc, color);
+        batch_.glyph_vertex(a, ua, color);
+        batch_.glyph_vertex(c, uc, color);
+        batch_.glyph_vertex(d, ud, color);
+    }
 }
 
 } // namespace kinetra

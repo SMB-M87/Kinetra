@@ -34,10 +34,11 @@ class BatchRenderer {
     /// Adds one corner of a triangle to the batch: every three calls make a triangle. With
     /// straight alpha.
     void vertex(Vec2 point, Color color);
-    /// Uploads and draws the batch, then empties it; does nothing for an empty batch.
+    /// Uploads and draws the pending shapes or glyphs, then empties the batch; does nothing
+    /// for an empty batch.
     void flush();
     /// Draws `image` in the rectangle from `first`, where its top left texel goes, to `last`,
-    /// over the shapes added before it: binds its texture, flushes the batch, then draws.
+    /// over the shapes added before it: flushes the batch, binds its texture, then draws.
     /// `pixels` are the image's premultiplied bytes, uploaded only when `image` is not the
     /// image of the last upload, which is not kept alive. The image shader is compiled on
     /// the first call. Throws std::invalid_argument for dimensions above the context's
@@ -47,11 +48,29 @@ class BatchRenderer {
     void image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
                Vec2 first, Vec2 last);
 
+    /// Compiles the glyph shader and uploads the font atlas on the first call; true when
+    /// both succeeded, now or before. A failure is kept: later calls return false at once.
+    bool glyphs_ready();
+    /// Adds one corner of a glyph triangle at `point` showing atlas texel coordinates `uv`
+    /// (0 to 1, from the top left) in `color`, with straight alpha. Flushes the shape batch
+    /// first, so the draw order holds. Requires glyphs_ready().
+    void glyph_vertex(Vec2 point, Vec2 uv, Color color);
+    /// Sets the outline of the glyphs added after this call; flushes pending glyphs when it
+    /// changes. `width` in atlas pixels.
+    void glyph_outline(Color color, float width);
+
   private:
     /// One corner in the vertex buffer: a point in clip coordinates and its color.
     struct Vertex {
         float x, y, r, g, b, a;
     };
+    /// One corner of a glyph: a point in clip coordinates, its atlas coordinates and color.
+    struct GlyphVertex {
+        float x, y, u, v, r, g, b, a;
+    };
+
+    void flush_shapes();
+    void flush_glyphs();
 
     void bind_image_texture(const std::shared_ptr<const RgbaImage> &image,
                             std::span<const std::uint8_t> pixels);
@@ -65,5 +84,16 @@ class BatchRenderer {
     /// The image whose pixels the texture holds; expired when that image is gone.
     std::weak_ptr<const RgbaImage> uploaded_image_;
     std::vector<Vertex> vertices_;
+    /// The glyph shader with its vertex array and buffer and the atlas texture; zero until
+    /// glyphs_ready() made them.
+    unsigned int glyph_program_{}, glyph_vao_{}, glyph_vbo_{}, atlas_{};
+    /// Locations of the glyph shader's outline uniforms.
+    int outline_color_{}, outline_width_{};
+    /// Whether glyphs_ready() failed once.
+    bool glyphs_failed_{};
+    /// The outline of the pending glyphs; width in atlas pixels.
+    Color outline_{0, 0, 0, 0};
+    float outline_pixels_{};
+    std::vector<GlyphVertex> glyph_vertices_;
 };
 } // namespace kinetra::detail

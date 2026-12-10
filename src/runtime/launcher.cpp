@@ -56,12 +56,13 @@ void draw_panel_box(Runtime &runtime, Vec2 origin, float scale) {
 /// Draws up to `lines` lines of `text` from `at` (panel pixels from `origin`), wrapped to the
 /// panel's width.
 void draw_wrapped(Runtime &runtime, std::string_view text, Vec2 origin, Vec2 at, float scale, int lines) {
-    // The bitmap font advances six units per character. Keep the panel size fixed as
-    // choices change, preferring word boundaries and honoring explicit line breaks.
-    constexpr std::size_t columns = static_cast<std::size_t>(image_slot.x / 6);
+    // Keep the panel size fixed as choices change, preferring word boundaries and honoring
+    // explicit line breaks; a line holds one character at least, so drawing moves forward.
     for (int row = 0; row < lines && !text.empty(); ++row) {
         const auto line_end = std::min(text.find('\n'), text.size());
-        auto length = std::min(line_end, columns);
+        auto length = fitting_prefix(text.substr(0, line_end), image_slot.x).size();
+        if (length == 0 && line_end > 0)
+            font::next_code_point(text, length);
         if (length < line_end && text[length] != ' ') {
             const auto space = text.rfind(' ', length);
             if (space != 0 && space != std::string_view::npos)
@@ -396,9 +397,7 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
                   layout.scale, {0.95f, 0.95f, 1});
     }
     auto button = [&](std::string_view label, float x) {
-        draw_text(runtime, label,
-                  layout.footer_center(x) -
-                      Vec2{(static_cast<float>(label.size()) * 6.f - 1) / 2, 4} * layout.scale,
+        draw_text(runtime, label, layout.footer_center(x) - Vec2{text_width(label) / 2, 4} * layout.scale,
                   layout.scale,
                   layout.footer_contains(pointer_, x) ? Color{0.25f, 0.65f, 1.f} : Color{0.8f, 0.85f, 1});
     };
