@@ -17,6 +17,7 @@
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/frame_rate.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -612,6 +613,110 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     const Vec2 inner[]{{0, 0}, {1, 0}, {0, 1}}, outer[]{{-1, -1}, {2, -1}};
     CHECK_THROWS_AS(runtime.renderer().faded_polygon(inner, outer, {0, 0, 0, 1}), std::invalid_argument);
     runtime.end();
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("the UI kit's widgets draw in their theme's roles") {
+    Runtime runtime("Kinetra UI widgets", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    using Rgba = std::array<std::uint8_t, 4>;
+    const auto at = [&](Vec2 point) {
+        const auto &pixels = runtime.reader().frame();
+        return pixels.pixel(int(point.x * float(pixels.width) / runtime.camera.viewport.x),
+                            int(point.y * float(pixels.height) / runtime.camera.viewport.y));
+    };
+    // Within one step of a byte: the conversion of a channel may round either way.
+    const auto shows = [&](Vec2 point, Color color) {
+        const Rgba pixel = at(point);
+        const float want[]{color.r, color.g, color.b};
+        for (std::size_t i = 0; i < 3; ++i)
+            if (std::abs(float(pixel[i]) - want[i] * 255) > 1.5f)
+                return false;
+        return true;
+    };
+    const ui::Theme theme = ui::default_theme();
+    const auto &c = theme.colors;
+    const ui::Rect outer{{10, 10}, {300, 220}}, run{{20, 40}, {80, 20}}, lit{{120, 40}, {80, 20}},
+        speed{{20, 80}, {200, 20}}, rows{{20, 120}, {200, 3 * 14}};
+    float value = 0.5f;
+    ui::ListState state{.selected = 1};
+    const std::vector<std::string> items{"ONE", "TWO", "THREE"};
+    SyntheticInput device;
+    device.move_to(lit.corner + Vec2{3, 3});
+    const Input input = device.next_frame();
+    ui::FrameState frame_state;
+    runtime.begin({0, 0, 0, 1});
+    ui::Frame frame(input, theme, 1, frame_state, &runtime);
+    ui::panel(frame, outer, "PANEL", "test.panel");
+    ui::button(frame, run, "RUN", "test.run");
+    ui::button(frame, lit, "LIT", "test.lit");
+    ui::slider(frame, speed, "SPEED", value, {0, 1, 0}, "test.speed");
+    ui::list(frame, rows, items, state, "test.list");
+    runtime.end();
+
+    CHECK(shows(outer.corner + Vec2{150, 200}, c.surface));
+    CHECK(shows(outer.corner + Vec2{290, 6}, c.title_bar));
+    CHECK(shows(run.corner + Vec2{3, 3}, c.button));
+    CHECK(shows(run.corner, c.border));
+    CHECK(shows(lit.corner + Vec2{3, 3}, c.band));
+    CHECK(shows(lit.corner, c.accent));
+    // The slider is filled with the accent up to its value, half way, and not beyond.
+    CHECK(shows(speed.corner + Vec2{speed.size.x / 2 - 4, 2}, c.accent));
+    CHECK(shows(speed.corner + Vec2{speed.size.x / 2 + 4, 2}, c.button));
+    // The selected row is banded; the others keep the list's own fill.
+    CHECK(shows(ui::list_row(frame, rows, state, 1).corner + Vec2{190, 3}, c.band));
+    CHECK(shows(ui::list_row(frame, rows, state, 2).corner + Vec2{190, 3}, c.button));
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their theme's roles") {
+    Runtime runtime("Kinetra UI widgets, part two", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const auto shows = [&](Vec2 point, Color color) {
+        const auto &pixels = runtime.reader().frame();
+        const auto pixel = pixels.pixel(int(point.x * float(pixels.width) / runtime.camera.viewport.x),
+                                        int(point.y * float(pixels.height) / runtime.camera.viewport.y));
+        const float want[]{color.r, color.g, color.b};
+        for (std::size_t i = 0; i < 3; ++i)
+            if (std::abs(float(pixel[i]) - want[i] * 255) > 1.5f)
+                return false;
+        return true;
+    };
+    const ui::Theme theme = ui::default_theme();
+    const auto &c = theme.colors;
+    const ui::Rect field{{10, 10}, {140, 20}}, card{{170, 10}, {140, 80}}, legend{{10, 50}, {140, 3 * 14}},
+        bar{{10, 110}, {200, 20}};
+    ui::TextFieldState text{.text = "seed", .caret = 4, .max_length = 64, .focused = true};
+    std::vector<ui::LegendRow> rows{{c.categories[2], "ROUTES", "test.routes", true, "no agent has a route"},
+                                    {c.categories[5], "FORCES", "test.forces", false, ""}};
+    ui::LegendState legend_state;
+    SyntheticInput device;
+    device.move_to({300, 230});
+    const Input input = device.next_frame();
+    ui::FrameState frame_state;
+    runtime.camera.position = {0, 0};
+    runtime.camera.pixels_per_unit = 20;
+    runtime.begin({0, 0, 0, 1});
+    ui::Frame frame(input, theme, 1, frame_state, &runtime);
+    ui::text_field(frame, field, "", text, "test.field");
+    ui::card(frame, card, "Velocity", "Where each agent goes, and how fast.", "test.card");
+    ui::legend(frame, legend, "LAYERS", rows, legend_state, "test.legend");
+    ui::named_bar(frame, bar, "ALIVE", 25, 100, "agents", c.on, "test.bar");
+    const ui::Rect tag = ui::tag(frame, runtime.camera, {0, -4}, 1, "SEEKING", c.warning, "test.tag");
+    runtime.end();
+
+    // A text field with the keys is lit: the accent edges it.
+    CHECK(shows(field.corner, c.accent));
+    CHECK(shows(card.corner + Vec2{130, 70}, c.surface));
+    // The legend's first row shows its swatch; the bar is filled a quarter of the way.
+    const ui::Rect row = ui::legend_row(frame, legend, legend_state, 0);
+    const float swatch = ui::text_height(theme, ui::TextRole::body);
+    CHECK(shows(row.corner + Vec2{theme.metrics.padding + swatch / 2, row.size.y / 2}, c.categories[2]));
+    CHECK(shows(bar.corner + Vec2{bar.size.x / 4 - 4, 2}, c.on));
+    CHECK(shows(bar.corner + Vec2{bar.size.x / 4 + 4, 2}, c.button));
+    CHECK(tag.bottom() < runtime.camera.world_to_screen({0, -3}).y);
     CHECK(glGetError() == GL_NO_ERROR);
 }
 

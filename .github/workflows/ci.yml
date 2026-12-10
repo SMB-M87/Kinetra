@@ -209,6 +209,9 @@ jobs:
       - name: Font files match their generator
         run: python3 tools/make_font.py --check
 
+      - name: Explain cards match the card blocks in the docs
+        run: python3 tools/make_cards.py --check
+
       - name: Headless build and test (no SDL2/OpenGL)
         run: cmake --workflow --preset headless
 
