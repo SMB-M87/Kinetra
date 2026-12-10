@@ -88,6 +88,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/session.cpp
         src/runtime/settings_view.cpp
         src/runtime/ui/draw.cpp
+        src/runtime/ui/widgets.cpp
         src/runtime/window.cpp
         src/glad.c)
     add_library(Kinetra::Runtime ALIAS kinetra_runtime)
@@ -105,6 +106,8 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/launcher_tests.cpp LIBRARIES Kinetra::Launcher)
         kinetra_add_doctest(kinetra_settings_view_tests PREFIX kinetra_settings_view
             SOURCES tests/settings_view_tests.cpp LIBRARIES Kinetra::Runtime)
+        kinetra_add_doctest(kinetra_ui_widgets_tests PREFIX kinetra_ui_widgets
+            SOURCES tests/ui_widgets_tests.cpp LIBRARIES Kinetra::Runtime)
     endif()
 endif()
 
