@@ -29,7 +29,7 @@ struct WidgetSettings {
     /// Indented member: not a main name.
     int size{};
 };
-/// A widget that turns: the main type of this header, so its summary is the longest one.
+/// A widget that turns.
 class Widget {
   public:
     /// Member, indented.
@@ -51,6 +51,13 @@ class Summaries(unittest.TestCase):
         text = "# Title\n\nThe [first](a.md) sentence. The second.\n\n## Table of contents\n"
         self.assertEqual(agent_map.markdown_summary(text), "The first sentence.")
 
+    def test_markdown_keeps_a_paragraph_that_starts_with_a_link(self):
+        text = "# Title\n\n[Kinetra](../README.md) is the engine. More.\n"
+        self.assertEqual(agent_map.markdown_summary(text), "Kinetra is the engine.")
+
+    def test_a_quote_starts_a_new_sentence(self):
+        self.assertEqual(agent_map.shorten('Filled by poll(). "Pressed" flags.'), "Filled by poll().")
+
     def test_markdown_skips_front_matter_and_navigation_lines(self):
         text = "---\nname: x\n---\n# Title\n\n[Index](README.md)\n\nBody text.\n"
         self.assertEqual(agent_map.markdown_summary(text), "Body text.")
@@ -64,6 +71,10 @@ class Summaries(unittest.TestCase):
         text = '#!/usr/bin/env python3\n"""Does one thing\nacross two lines.\n\nUsage: x\n"""\n'
         self.assertEqual(agent_map.python_summary(text), "Does one thing across two lines.")
 
+    def test_python_skips_comments_before_the_docstring(self):
+        text = '#!/usr/bin/env python3\n# SPDX: MIT\n"""Does one thing."""\n'
+        self.assertEqual(agent_map.python_summary(text), "Does one thing.")
+
     def test_shell_takes_the_first_comment_block(self):
         text = "#!/usr/bin/env bash\n# Moves a pointer\n# to main. Details.\nset -e\n"
         self.assertEqual(agent_map.shell_summary(text), "Moves a pointer to main.")
@@ -75,21 +86,50 @@ class Summaries(unittest.TestCase):
 
 class Headers(unittest.TestCase):
     def test_names_are_the_documented_column_zero_declarations(self):
-        names = [name for name, _ in agent_map.header_declarations(HEADER)]
+        names = [found[0] for found in agent_map.header_declarations(HEADER)]
         self.assertEqual(names, ["WidgetSettings", "Widget", "make_widget"])
 
-    def test_the_longest_summary_stands_for_the_header(self):
+    def test_the_first_type_stands_for_the_header(self):
         line = agent_map.header_line("include/x/gadget.h", HEADER)
-        self.assertIn("A widget that turns", line)
+        self.assertIn("— Settings of a Widget. Names:", line)
         self.assertTrue(line.endswith("Names: WidgetSettings, Widget, make_widget."))
 
     def test_a_declaration_named_like_the_file_wins(self):
-        line = agent_map.header_line("include/x/widget_settings.h", HEADER)
-        self.assertIn("— Settings of a Widget. Names:", line)
+        line = agent_map.header_line("include/x/widget.h", HEADER)
+        self.assertIn("— A widget that turns. Names:", line)
+
+    def test_a_function_before_the_first_type_does_not_stand_for_the_header(self):
+        text = "/// A helper.\nint helper();\n/// The main type.\nstruct Main {};\n"
+        self.assertIn("— The main type. Names: helper, Main.", agent_map.header_line("x.h", text))
 
     def test_a_summary_above_the_namespace_describes_the_file(self):
         text = HEADER.replace("namespace kinetra {", "/// The widget module.\nnamespace kinetra {")
         self.assertIn("— The widget module. Names:", agent_map.header_line("include/x/widget.h", text))
+
+    def test_the_declaration_shapes_of_the_repository_give_their_names(self):
+        shapes = {
+            "template <class T> class CellGrid {": "CellGrid",
+            "template <std::movable Event> class EventLog {": "EventLog",
+            "template <MachineState... States>\n    requires(sizeof...(States) > 0 && detail::distinct<States...>)\nclass StateMachine {": "StateMachine",
+            "template <class State>\nconcept StateWithMemory = requires(State &state) {": "StateWithMemory",
+            "template <class T>\n    requires std::movable<T> && Small<T>\nstruct Box {": "Box",
+            "std::array<std::optional<PassingLanes>, 6>\npassing_lane_candidates(const PassingApproach &first,\n    PassingMargins margins);": "passing_lane_candidates",
+            "inline constexpr std::uint16_t retrograde_never = std::numeric_limits<std::uint16_t>::max();": "retrograde_never",
+            "inline constexpr Color panel_color{0.043f, 0.059f, 0.098f}, title_color{0.1f, 0.1f, 0.2f};": "panel_color",
+            "inline constexpr ArrowStyle velocity_arrow{\n    .width = 0.04f, .head = 0.16f};": "velocity_arrow",
+            "template <class Layer, std::size_t Count, Layer (*Parent)(Layer) = own_layer<Layer>>\nclass LayerSet {": "LayerSet",
+            "template <class Layer> constexpr Layer own_layer(Layer layer) {": "own_layer",
+            "enum class Shape : std::uint8_t { circle, box };": "Shape",
+            "using Seconds = double;": "Seconds",
+        }
+        for code, name in shapes.items():
+            with self.subTest(name=name):
+                declarations = agent_map.header_declarations(f"/// Summary.\n{code}\n/// Next.\nint next();\n")
+                self.assertEqual([found[0] for found in declarations], [name, "next"])
+
+    def test_a_summary_does_not_run_into_the_next_declaration(self):
+        text = "/// First.\ntemplate <class T> struct A {};\n/// Second.\nstruct B {};\n"
+        self.assertEqual(agent_map.header_declarations(text), [("A", "First.", True), ("B", "Second.", True)])
 
     def test_a_header_without_summaries_has_no_line(self):
         self.assertIsNone(agent_map.header_line("include/x/empty.h", "#pragma once\nint x();\n"))
@@ -119,6 +159,8 @@ class Repository(unittest.TestCase):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text, encoding="utf-8")
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
+        (self.root / "NOTES.md").write_text("# Notes\n\nScratch, not added.\n", encoding="utf-8")
 
     def tearDown(self):
         self.directory.cleanup()
@@ -139,13 +181,14 @@ class Repository(unittest.TestCase):
             "[Documentation index](README.md)",
         ):
             self.assertIn(expected, text)
-        for absent in ("third_party", "external/", "test_run.py", "Skill guide", "agent-map.md`"):
+        for absent in ("third_party", "external/", "test_run.py", "Skill guide", "agent-map.md`", "NOTES.md"):
             self.assertNotIn(absent, text)
 
     def test_check_passes_on_a_fresh_map_and_fails_on_a_stale_one(self):
         self.assertEqual(self.run_tool("--check"), 1)  # no map yet
         self.run_tool()
         self.assertEqual(self.run_tool("--check"), 0)
+        self.assertEqual(self.run_tool("--check"), 0, "an untracked file does not make the map stale")
         (self.root / "src/core/README.md").write_text("# Core\n\nChanged.\n", encoding="utf-8")
         self.assertEqual(self.run_tool("--check"), 1)
 

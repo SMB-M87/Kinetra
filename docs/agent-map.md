@@ -48,89 +48,90 @@ One line per document, module, header, tool and skill: where to look before open
 - `include/kinetra/experiment/cma_es.h` — CMA-ES, the covariance matrix adaptation evolution strategy, with an ask-and-tell interface: a minimizer for a few to… Names: CmaEsStop, CmaEsSettings, CmaEs.
 - `include/kinetra/experiment/runner.h` — The runner of an experiment: every variant × scenario × seed, each run on its own on a pool of threads, the results in… Names: Experiment, ExperimentRun, ExperimentFilter, experiment_runs, default_jobs, run_parallel, +1.
 - `include/kinetra/experiment/statistics.h` — Paired statistics for comparing a candidate with a baseline over seeded runs. Names: Description, describe, differences, log_ratios, standardized_difference, PairedSummary, +11.
-- `include/kinetra/runtime/bitmap_text.h` — Returns the bitmap for `c`. Names: Glyph, glyph, text_width, draw_glyph, draw_text.
+- `include/kinetra/runtime/bitmap_text.h` — One character of the built-in bitmap font: seven rows of five pixels, top row first. Names: Glyph, glyph, text_width, draw_glyph, draw_text.
 - `include/kinetra/runtime/body_view.h` — Draws `body` filled in `color` at its position and angle, in world coordinates: a circle of its radius, a box of its… Names: draw_body, draw_heading.
 - `include/kinetra/runtime/debug_menu.h` — Shared screen-space debug controls: a panel that draws DebugEntry rows and maps clicks to them. Names: debug_chord, DebugMenu, entries_while_visible.
-- `include/kinetra/runtime/debug_shapes.h` — Draws text labels above world points for one frame, stacked by a LabelStack so that no label covers an earlier one:… Names: draw_debug_circle, draw_debug_box, draw_debug_arrow, draw_debug_route, draw_debug_trail, draw_debug_label, +4.
+- `include/kinetra/runtime/debug_shapes.h` — How DebugLabels draws its labels. Names: draw_debug_circle, draw_debug_box, draw_debug_arrow, draw_debug_route, draw_debug_trail, draw_debug_label, +4.
 - `include/kinetra/runtime/detail/batch_renderer.h` — Draws the frames of one Runtime with OpenGL: shapes as a batch of colored triangles, and images as textured… Names: BatchRenderer.
 - `include/kinetra/runtime/detail/frame_pacer.h` — Spaces and times the frames of one Runtime: whether the display, the frame limiter or nothing paces them, the… Names: FramePacer.
 - `include/kinetra/runtime/detail/frame_reader.h` — Copies drawn frames of one Runtime out of the window's draw buffer, for kinetra::FrameReader::read_back and… Names: FrameReader.
 - `include/kinetra/runtime/detail/window.h` — The window of one Runtime: SDL's video subsystem, the window with its icon and title, the OpenGL 3.3 context, the… Names: PixelSize, Window.
 - `include/kinetra/runtime/engine.h` — SDL2/OpenGL 3.3 window and input, with three parts: renderer() draws, pacer() spaces the presented frames and reader()… Names: Runtime.
-- `include/kinetra/runtime/error_view.h` — The panel for `message` in a viewport of logical window pixels: as wide as the viewport less the HUD margin on each… Names: ErrorPanelInput, bounds, close_bounds, lines, visible_lines, update, +1.
+- `include/kinetra/runtime/error_view.h` — What the error panel did with this frame's pointer. Names: ErrorPanelInput, bounds, close_bounds, lines, visible_lines, update, +1.
 - `include/kinetra/runtime/frame_pacer.h` — The frame pacing of one Runtime, reached through Runtime::pacer(): VSync, the frame limiter that spaces frames without… Names: FramePacing, FramePacer.
 - `include/kinetra/runtime/frame_reader.h` — The frame read-back of one Runtime, reached through Runtime::reader(). Names: FramePixels, FrameReader.
 - `include/kinetra/runtime/frame_time_graph.h` — Layout of the frame-time graph in logical screen pixels. Names: FrameTimeGraph, draw_frame_times.
-- `include/kinetra/runtime/help_view.h` — Screen-space help content may include category headings and application sections. Names: HelpStyle, draw_help, HelpOverlay.
-- `include/kinetra/runtime/hud_text.h` — `text` split into lines of at most `columns` characters. Names: text_scale, line_height, margin, statistics_color, error_color, cut_mark, +7.
+- `include/kinetra/runtime/help_view.h` — Appearance of the help panel. Names: HelpStyle, draw_help, HelpOverlay.
+- `include/kinetra/runtime/hud_text.h` — Screen pixels per font pixel of HUD text. Names: text_scale, line_height, margin, statistics_color, error_color, cut_mark, +7.
 - `include/kinetra/runtime/inspector_layout.h` — Where an inspector sits next to the other overlays: right of the debug menu, above the frame-time graph and above a… Names: inspector_margin, inspector_left, inspector_graph_scale, inspector_area, draw_inspector.
 - `include/kinetra/runtime/inspector_view.h` — Scrollable inspector anchored at the top right of a caller-provided area, with a close button and, for a snapshot with… Names: InspectorInput, InspectorView.
-- `include/kinetra/runtime/launcher.h` — Value-owned registration metadata; configuration names have no engine semantics. Names: launcher_window_title, LaunchEntry, LaunchChoice, LaunchSelection, MenuLayout, LauncherButton, +7.
-- `include/kinetra/runtime/overlay_style.h` — A panel: body, a title bar of `title_height` with `title` at its left and the dimmer `hint` at its right, and an… Names: panel_color, border_color, band_color, text_color, accent_color, button_color, +7.
+- `include/kinetra/runtime/launcher.h` — A row of an application's configuration page when the application arranges its configurations in pages… Names: launcher_window_title, LaunchEntry, LaunchChoice, LaunchSelection, MenuLayout, LauncherButton, +7.
+- `include/kinetra/runtime/overlay_style.h` — Panel body and title bar. Names: panel_color, border_color, band_color, text_color, accent_color, button_color, +7.
 - `include/kinetra/runtime/renderer.h` — The drawing of one Runtime, reached through Runtime::renderer(): filled shapes and images in world coordinates, which… Names: RgbaImage, Renderer.
 - `include/kinetra/runtime/session.h` — Application-owned behavior. Names: SessionRequest, Session, run_session.
-- `include/kinetra/runtime/settings_view.h` — Modal settings panel that applications fill with their own rows. Names: ZoomRow, ToggleRow, HelpSection, SettingsRow, LeaveAction, SettingsOverlay.
-- `include/kinetra/simulation/assignment.h` — A matching of rows to columns: each row has at most one column and each column at most one row. Names: infinity, Assignment, min_cost_assignment.
-- `include/kinetra/simulation/avoidance.h` — ORCA-style local avoidance of circles, rectangles and, with AvoidanceGuarantee::hard, polygons, with explicit… Names: AvoidanceAgent, MixedPairs, AvoidanceGuarantee, GuaranteeMutation, StepDisplacement, AvoidanceSettings, +4.
+- `include/kinetra/runtime/settings_view.h` — "ZOOM" with a `[-]` and a `[+]` button. Names: ZoomRow, ToggleRow, HelpSection, SettingsRow, LeaveAction, SettingsOverlay.
+- `include/kinetra/simulation/assignment.h` — A matching of rows to columns: each row has at most one column and each column at most one row. Names: excluded_pair, Assignment, min_cost_assignment.
+- `include/kinetra/simulation/avoidance.h` — Immutable avoidance envelope: a circle, or a rectangle, axis-aligned or turned, inside an enclosing circle; use… Names: AvoidanceAgent, MixedPairs, AvoidanceGuarantee, GuaranteeMutation, StepDisplacement, AvoidanceSettings, +4.
 - `include/kinetra/simulation/box_route.h` — Routes of an axis-aligned box on a WeightedGrid among other axis-aligned boxes: where in a cell the box fits, the… Names: fitting_point, shortest_clear_path, BoxRouteOptions, route_around_boxes.
 - `include/kinetra/simulation/broad_phase.h` — The broad phase of an application that moves its bodies itself, outside World: the bounds of its bodies, the pairs of… Names: OverlapPair, BoundsCache, OverlapSweep, WideQuery, SweptNeighbors.
-- `include/kinetra/simulation/cell_grid.h` — The share of a cell's amount that spread() moves out of it, `numerator / denominator`, as a ratio of integers so that… Names: CellSlice, CellNeighbors, SpreadShare.
-- `include/kinetra/simulation/chunk_cache.h` — A chunk of a square grid of chunks without bounds: chunk (x, y) covers world x from `x * chunk_size` to `(x + 1) *… Names: ChunkCoordinate, ChunkRange.
-- `include/kinetra/simulation/clock.h` — A tick rate in ticks per wall-clock second, for a simulation whose tick has a fixed length in simulated time: the rate… Names: FixedClock, TickClock, RunMode, RunClock, ticks_in, TickBudget.
+- `include/kinetra/simulation/cell_grid.h` — A dense field of values, one `T` per square cell of `cell_size` over a box, stored row by row: cell (row, column) has… Names: CellSlice, CellNeighbors, CellGrid, SpreadShare, spread_quarter, spread.
+- `include/kinetra/simulation/chunk_cache.h` — The resident chunks of a world generated in square chunks around a view: what update() keeps, generates and evicts as… Names: ChunkCoordinate, ChunkRange, ChunkCache.
+- `include/kinetra/simulation/clock.h` — Fixed update clock with a bounded backlog. Names: FixedClock, TickClock, RunMode, RunClock, ticks_in, TickBudget.
 - `include/kinetra/simulation/collision_grid.h` — Row-major occupancy; nonzero cells are solid. Names: CollisionGrid, GridCell, grid_cell, grid_cell_center, contains, validate_raster, +3.
-- `include/kinetra/simulation/contacts.h` — Which contacts start and which end from one tick to the next. Names: ContactPair, ContactTracker.
+- `include/kinetra/simulation/contacts.h` — Two things that touch, by the ids the application gives them (an index into its bodies, or a border numbered after… Names: ContactPair, ContactTracker.
 - `include/kinetra/simulation/detail/avoidance_guarantee.h` — The hard constraints of AvoidanceGuarantee::hard, for avoid_collisions(): internal to the simulation module… Names: StepModel, step_model, HardConstraint, braking_deceleration, hard_constraints, hard_slack, +3.
 - `include/kinetra/simulation/detail/footprint.h` — An axis-aligned box centered on the body's position that covers its bounds, with the body's velocity: the footprint by… Names: footprint.
 - `include/kinetra/simulation/detail/portable_math.h` — Natural logarithm and exponential computed from the four basic operations and exact scalings only, so the same… Names: ln2_high, portable_log, portable_exp.
-- `include/kinetra/simulation/diagnostic_record.h` — The forces type of a DiagnosticRecord that keeps no forces, because the application writes them into its own bodies. Names: AidedBodies, DiagnosticKey, DiagnosticInputs, NoForces, DiagnosticReplay.
+- `include/kinetra/simulation/diagnostic_record.h` — What the steering, or any other part of a tick, diagnosed per body for the debug views: the forces of every body it… Names: AidedBodies, DiagnosticSlot, DiagnosticKey, DiagnosticChoice, DiagnosticInputs, NoForces, +3.
 - `include/kinetra/simulation/distance_field.h` — The travel time to one goal from every cell of a WeightedGrid, by fast marching, and its gradient as a flow field: an… Names: DistanceField.
 - `include/kinetra/simulation/encounter.h` — A first contact between an agent and one of its neighbors that a solver predicts: the neighbor its avoidance answers,… Names: Encounter.
-- `include/kinetra/simulation/flocking.h` — Reynolds' flocking (1987, 1999): separation, alignment and cohesion as steering forces, each the desired velocity… Names: FlockMate, FlockSettings, FlockForces, flock_forces, contain.
-- `include/kinetra/simulation/game_search.h` — Game search over a game the caller describes: minimax with alpha-beta pruning, iterative deepening, a transposition… Names: GameValue, game_value_limit, zobrist_seed, ZobristKeys, SearchGame, DepthCostGame, +6.
-- `include/kinetra/simulation/geometry.h` — A time within `seconds` at which `a` and `b`, each moving at its velocity and turning at its angular velocity about… Names: ConvexShape, validate, convex_hull, convex_shape, rounded, minkowski_sum, +8.
-- `include/kinetra/simulation/graph.h` — The strongly connected components of a directed graph: maximal sets of vertices in which every vertex reaches every… Names: DirectedEdge, StronglyConnectedComponents, strongly_connected_components, WaitForGraph.
+- `include/kinetra/simulation/events.h` — A log of the events of a simulation, of the application's own event type, in the order they were added. Names: EventLog.
+- `include/kinetra/simulation/flocking.h` — A neighbor of a flocking boid: where it is and how it moves, in the boid's units. Names: FlockMate, FlockSettings, FlockForces, flock_forces, contain.
+- `include/kinetra/simulation/game_search.h` — Game search over a game the caller describes: minimax with alpha-beta pruning, iterative deepening, a transposition… Names: GameValue, game_value_limit, zobrist_seed, ZobristKeys, SearchGame, DepthCostGame, +8.
+- `include/kinetra/simulation/geometry.h` — A convex shape in world coordinates for the distance, penetration and time-of-impact queries below: the convex hull of… Names: ConvexShape, validate, convex_hull, convex_shape, rounded, minkowski_sum, +8.
+- `include/kinetra/simulation/graph.h` — A directed edge between two vertices of a graph, given by their indices. Names: DirectedEdge, StronglyConnectedComponents, strongly_connected_components, WaitForGraph.
 - `include/kinetra/simulation/heading_body.h` — The motion state of a body that points somewhere: a velocity, the direction it faces and how fast that direction turns. Names: HeadingBody, HeadingLimits, HeadingCommand, step_heading_body.
 - `include/kinetra/simulation/make_way.h` — Coordinates temporary yielding for existing stall episodes. Names: MakeWaySettings, MakeWayMotion, MakeWayMover, MakeWayBlocker, MakeWayRelocation, MakeWayRoute, +4.
-- `include/kinetra/simulation/math.h` — The exact sign of cross(`b` - `a`, `c` - `a`) for float points: 1 when `c` lies to the left of the directed line from… Names: Vec2, dot, cross, perpendicular, length, normalized, +32.
-- `include/kinetra/simulation/monte_carlo_search.h` — Monte Carlo tree search (UCT) over a SearchGame, for games whose tree is too wide for alpha-beta to search deep enough. Names: PlayoutGame, RewardGame, MonteCarloSettings, visit_log, monte_carlo_search, playout_index.
+- `include/kinetra/simulation/math.h` — Two-component float vector for positions, directions, velocities and extents. Names: Vec2, dot, cross, perpendicular, length, normalized, +33.
+- `include/kinetra/simulation/monte_carlo_search.h` — Monte Carlo tree search (UCT) over a SearchGame, for games whose tree is too wide for alpha-beta to search deep enough. Names: PlayoutGame, RewardGame, MonteCarloSettings, MonteCarloMove, MonteCarloResult, visit_log, +8.
 - `include/kinetra/simulation/navigation.h` — Bounded eight-neighbor A* over body geometry, with swept circular clearance. Names: Navigation, route_target.
 - `include/kinetra/simulation/occupancy_raster.h` — An occupancy raster that owns its route planner and keeps both in step: walls for collision, sight lines and sweeps… Names: OccupancyRaster.
-- `include/kinetra/simulation/passing.h` — Predict the time of closest approach for opposing headings at the same speed. Names: PassingApproach, passing_conflict_time, PassingMargins, PassingLane, PassingLanes, PassingObstruction, +3.
+- `include/kinetra/simulation/passing.h` — An axis-aligned footprint, route heading and final goal in world coordinates. Names: PassingApproach, passing_conflict_time, PassingMargins, PassingLane, PassingLanes, passing_lane_candidates, +4.
 - `include/kinetra/simulation/passing_coordinator.h` — Coordinates head-on passing between movers that follow routes. Names: PassingMoverState, PassingMover, PassingCoordination, PassingOutcome, PassingEventKind, PassingEvent, +4.
 - `include/kinetra/simulation/path_smoothing.h` — How smooth_path() smooths a route. Names: PathSmoothing, ClearTest, CorridorGrid, Portal, PathSmoothingSettings, SmoothedPath, +10.
-- `include/kinetra/simulation/physics.h` — Impulse simulation with a spatial broad phase. Names: Shape, Motion, Body, Contact, local_extents, bounding_radius, +30.
-- `include/kinetra/simulation/pipeline.h` — An observer that a Pipeline calls around each system it runs: `before(index)` just before the system with that index… Names: TickSystem, PipelineHook.
+- `include/kinetra/simulation/physics.h` — Collision geometry of a Body: Body::radius, Body::half_extents or Body::vertices. Names: Shape, Motion, Body, Contact, local_extents, bounding_radius, +30.
+- `include/kinetra/simulation/pipeline.h` — Runs the systems of a tick in a fixed order, known at compile time, on one context, and lets each be switched off at… Names: TickSystem, PipelineHook, Pipeline, Every, SystemTimes.
 - `include/kinetra/simulation/point_index.h` — Rebuildable index of points by square cells. Names: PointIndex.
 - `include/kinetra/simulation/progress_windows.h` — Measures waiting by net displacement over fixed windows of simulated time, so that the measure holds at every step: it… Names: ProgressWindowSettings, ProgressSample, ProgressWindows.
 - `include/kinetra/simulation/pursuit_game.h` — A pursuit game on a graph: pursuers chase an evader from vertex to vertex in rounds, each side at its speed, until a… Names: pursuit_max_pursuers, pursuit_equal_speed, pursuit_max_speed, pursuit_table_vertices, PursuitWeights, PursuitCapture, +4.
 - `include/kinetra/simulation/random.h` — Uniform and normal values from a seeded generator that the caller owns, the same on every platform. Names: uniform_unit, uniform_signed_unit, uniform_between, uniform_index, standard_normal.
 - `include/kinetra/simulation/reservations.h` — Planning in continuous space and time: movers that do not turn reserve the volume their shape sweeps over time, and… Names: PlanningShape, validate, TrajectorySegment, position_at, TimeInterval, ReservationSettings, +6.
-- `include/kinetra/simulation/retrograde.h` — Retrograde analysis of a finite game between an attacker, who wants to reach a won state, and a defender, who wants to… Names: max, RetrogradeGame.
+- `include/kinetra/simulation/retrograde.h` — Retrograde analysis of a finite game between an attacker, who wants to reach a won state, and a defender, who wants to… Names: retrograde_never, RetrogradeGame, retrograde_analysis.
 - `include/kinetra/simulation/right_of_way.h` — A temporary motion fallback for a mover that a neighbor keeps from its goal: a stalled mover that a neighbor drives… Names: RightOfWaySettings, RightOfWayGrant, RightOfWayEvent, RightOfWay.
 - `include/kinetra/simulation/roadmap.h` — A graph of positions joined by straight moves, for planners that search in space and time (plan_route() in… Names: Roadmap, grid_roadmap.
 - `include/kinetra/simulation/route_follower.h` — Keeps one mover's trip along a route: the goal, the waypoints still ahead, the time until the route is planned again,… Names: RoutePlanner, RouteTargetPolicy, ReplanGoal, FailedReplan, RouteFollowerSettings, RouteFollower.
 - `include/kinetra/simulation/slot_tracking.h` — Gains and limits of track_slot(). Names: SlotTracking, track_slot.
 - `include/kinetra/simulation/spatial_grid.h` — Rebuildable AABB index. Names: SpatialGrid.
 - `include/kinetra/simulation/stall_detector.h` — Watches movers that follow routes and reports sustained lack of progress as episodes, each with the evidence at its… Names: StallMoverState, StallMover, StallProgress, StallMovers, StallObservation, StallReason, +8.
-- `include/kinetra/simulation/state_machine.h` — A state that keeps data beyond one visit: it declares a nested type `Memory` and holds a public data member `memory`… Names: NoMemory, StateWithMemory, MachineState.
+- `include/kinetra/simulation/state_machine.h` — One current state out of a closed set of state types, with hooks on a change of state and data that a state keeps from… Names: NoMemory, StateWithMemory, memory_of, MachineState, StateMachine.
 - `include/kinetra/simulation/steering.h` — Tuning of steer(), in world units and seconds, or in another time unit when every value with a time in it uses that one. Names: SteerAvoidance, Steering, steer, SteerForces, steer_forces, PreferredVelocity, +11.
-- `include/kinetra/simulation/traffic.h` — Exclusive, occupancy-aware FIFO admission for one caller-defined conflict zone. Names: TrafficAdmission, TrafficGate.
+- `include/kinetra/simulation/traffic.h` — Result of one TrafficGate::update(). Names: TrafficAdmission, TrafficGate.
 - `include/kinetra/simulation/weighted_grid.h` — Eight-neighbor A* with rectangular cells and nonnegative congestion costs. Names: AnyAngleOptions, WeightedGrid, GridRouteOptions, route_target.
-- `include/kinetra/view/camera.h` — Moves a camera by `offset` world units and puts it back when destroyed, also when the code in between throws. Names: Camera2D, ZoomLimits, validate, zoom_factor, zoom, pan_step, +1.
+- `include/kinetra/view/camera.h` — Camera with Y-up world coordinates and Y-down screen pixels. Names: Camera2D, ZoomLimits, validate, zoom_factor, zoom, pan_step, +1.
 - `include/kinetra/view/debug_arrow.h` — The geometry of a debug arrow without a window: where its shaft and head lie in the world. Names: ArrowStyle, velocity_arrow, force_arrow, result_arrow, arrow_vector, DebugArrow, +1.
-- `include/kinetra/view/debug_menu.h` — A number row over a whole-number rate, such as ticks or frames per second: it shows `get()`, its `[-]` and `[+]`… Names: DebugEntryKind, DebugEntry, DebugSection, DebugFolds, debug_number_text, debug_check, +7.
-- `include/kinetra/view/frame_rate.h` — A session's FPS setting: one debug-menu row, and the calls of the Runtime's FramePacer that carry it out. Names: FrameRateMode, FrameRateSetting.
-- `include/kinetra/view/input.h` — Input state of one frame, filled by Runtime::poll(). "Pressed" and "clicked" flags and the wheel describe events since… Names: Key, Input, without_keys, Color.
-- `include/kinetra/view/inspector.h` — Format a number as locale-independent inspector text. Names: InspectorRow, InspectorGroup, InspectorSnapshot, inspector_number, inspector_vector.
+- `include/kinetra/view/debug_menu.h` — How a debug-menu row shows its state, and what its state means. Names: DebugEntryKind, DebugEntry, DebugChoices, DebugSection, DebugFolds, debug_number_text, +9.
+- `include/kinetra/view/frame_rate.h` — How a FrameRateSetting asks the Runtime to space frames. Names: FrameRateMode, FrameRateSetting.
+- `include/kinetra/view/input.h` — Input state of one frame, filled by Runtime::poll(). Names: Key, Input, without_keys, Color.
+- `include/kinetra/view/inspector.h` — One read-only diagnostic value, with units in the display text where applicable. Names: InspectorRow, InspectorGroup, InspectorSnapshot, inspector_number, inspector_vector.
 - `include/kinetra/view/label_stack.h` — Places labels above their anchors in screen space, each moved up until it is clear of the labels placed before it, so… Names: LabelStackStyle, LabelStack.
-- `include/kinetra/view/layer_set.h` — Appends to `entries` the check rows of `rows`, in their order, over `layers`: a click on a row toggles its layer, and… Names: add_layer_rows.
+- `include/kinetra/view/layer_set.h` — Which of an application's debug layers are selected: a set of the values of its enum `Layer`, some of which may be… Names: own_layer, valid_layer_tree, LayerSet, LayerRow, add_layer_rows.
 - `include/kinetra/view/modal_pause.h` — Pauses an application while a modal panel is open, and restores the pause state it had when the panel opened. Names: ModalPause.
 - `include/kinetra/view/synthetic_input.h` — A scripted keyboard, mouse and wheel that produces one Input per frame. Names: MouseButton, SyntheticInput.
-- `include/kinetra/view/timing.h` — Measures how often something happens per second, over fixed windows of elapsed time. Names: RateCounter, FrameTimes, FrameLimiter.
+- `include/kinetra/view/timing.h` — Measures how often something happens per second, over fixed windows of elapsed time. Names: RateCounter, FrameTimes, FrameLimiter, timed_ticks.
 - `include/kinetra/view/trail.h` — Where a body was during the last `seconds` of a time that the caller supplies: the points of a debug trail, without a… Names: Trail.
 - `include/kinetra/view/zoom_control.h` — The zoom row of a debug menu. Names: ZoomControl.
-- `tests/guarantee_crowd.h` — A crowd of cooperating agents and the walls around and inside its arena, with the goals the agents seek; walls are… Names: Envelope, envelope_of, segment_distance, separated_by_edges, gap, guaranteed_settings, +4.
-- `tests/scaling.h` — The factors each relation runs at: down two octaves, up three and up ten. Names: contact_settings, opaque, factors, same_bits, pair_text, check_scaled, +1.
+- `tests/guarantee_crowd.h` — An agent's envelope in world coordinates: the hull of `points` grown by `radius`. Names: Envelope, envelope_of, segment_distance, separated_by_edges, gap, guaranteed_settings, +4.
+- `tests/scaling.h` — The ToleranceMode of every settings struct with rounding guards in this build of the suites. Names: guards, contact_settings, opaque, factors, same_bits, pair_text, +2.
 
 ## Tools
 
