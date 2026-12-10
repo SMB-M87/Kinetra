@@ -16,7 +16,7 @@ General lessons from earlier sprints, which every worker reads at the start, as 
 
 ## Reading
 
-Every token read stays in the context and is read again on each later turn, so the cheapest file is the one not opened. The [reading rules](../../README.md#where-to-read-what) of the agent guide hold the how: start from the [agent map](../../../docs/agent-map.md), `grep -n` before opening a file, read one section by its heading, and cap long output. A whole-file read of a long page or a full `gh api` response costs more than the rest of a small task.
+Every token read stays in the context and is read again on each later turn, so the cheapest file is the one not opened. The [reading rules](../../README.md#where-to-read-what) of the agent guide hold the how: start from the agent map (`docs/agent-map.md`, written at a session's start), `grep -n` before opening a file, read one section by its heading, and cap long output. A whole-file read of a long page or a full `gh api` response costs more than the rest of a small task.
 
 ## Messages and turns
 

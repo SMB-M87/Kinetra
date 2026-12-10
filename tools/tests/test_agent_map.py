@@ -121,6 +121,8 @@ class Headers(unittest.TestCase):
             "template <class Layer> constexpr Layer own_layer(Layer layer) {": "own_layer",
             "enum class Shape : std::uint8_t { circle, box };": "Shape",
             "using Seconds = double;": "Seconds",
+            "extern const std::array<HabitatRule, habitats.size()> habitat_rules;": "habitat_rules",
+            "std::array<float, sizes.size()>\nweights(const Grid &grid);": "weights",
         }
         for code, name in shapes.items():
             with self.subTest(name=name):
@@ -147,6 +149,7 @@ class Repository(unittest.TestCase):
             "README.md": "# Project\n\nA project.\n",
             "docs/README.md": "# Documentation\n\nThe index.\n",
             "src/core/README.md": "# Core\n\nThe core module.\n",
+            "src/core/decisions.md": "# Decisions\n\nWhy the core is so.\n",
             "include/core/widget.h": HEADER,
             "third_party/lib/lib.h": "/// Vendor.\nint vendor();\n",
             "external/Other/README.md": "# Other\n\nAnother repository.\n",
@@ -175,6 +178,7 @@ class Repository(unittest.TestCase):
         for expected in (
             "- `README.md` — A project.",
             "- `src/core/` — The core module.",
+            "- `src/core/decisions.md` — Why the core is so.",
             "- `include/core/widget.h` — A widget that turns",
             "- `tools/run.py` — Runs it.",
             "- `.agents/skills/go/` — Go somewhere.",
@@ -192,10 +196,14 @@ class Repository(unittest.TestCase):
         (self.root / "src/core/README.md").write_text("# Core\n\nChanged.\n", encoding="utf-8")
         self.assertEqual(self.run_tool("--check"), 1)
 
-    def test_the_map_of_this_repository_is_current(self):
+    def test_the_map_of_this_repository_renders_and_is_never_committed(self):
         repository = Path(__file__).resolve().parents[2]
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(agent_map.main(["--root", str(repository), "--check"]), 0)
+        text = agent_map.render(repository, agent_map.DEFAULT_OUTPUT)
+        self.assertIn("## Headers", text)
+        ignored = subprocess.run(
+            ["git", "-C", str(repository), "check-ignore", "-q", "--no-index", agent_map.DEFAULT_OUTPUT]
+        )
+        self.assertEqual(ignored.returncode, 0, "docs/agent-map.md is written per session, not committed (#300)")
 
 
 if __name__ == "__main__":

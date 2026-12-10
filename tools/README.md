@@ -48,15 +48,15 @@ A hit is a candidate, so look at each one. It exits 0, or 1 with `--strict` when
 
 ## agent_map.py
 
-Writes the [agent map](../docs/agent-map.md): one line per document, module README, header, tool and skill, with what it is for and, for a header, its main names. Agents start there to open one file or one section instead of several (SMB-M87/Kinetra#292). Each line comes from a source that already exists: a page's first sentence below its title, the `///` summaries of a header's column-0 declarations, joined over lines and past template heads and `requires` clauses (a summary above the first `namespace` describes the whole file; else the declaration named like the file, else the first type, else the first declaration), a tool's docstring or first comment, a skill's `description`. Only tracked files count, so `git add` a new file before regenerating; vendor code and `external/` are skipped.
+Writes the agent map, `docs/agent-map.md`: one line per document, module README, header, tool and skill, with what it is for and, for a header, its main names. Agents start there to open one file or one section instead of several (SMB-M87/Kinetra#292). Each line comes from a source that already exists: a page's first sentence below its title, the `///` summaries of a header's column-0 declarations, joined over lines and past template heads and `requires` clauses (a summary above the first `namespace` describes the whole file; else the declaration named like the file, else the first type, else the first declaration), a tool's docstring or first comment, a skill's `description`. Only tracked files count, so `git add` a new file before regenerating; vendor code and `external/` are skipped.
 
 ```sh
-python3 tools/agent_map.py                     # rewrite docs/agent-map.md
-python3 tools/agent_map.py --check             # CI: exit 1 when the map is stale
+python3 tools/agent_map.py                     # write docs/agent-map.md
+python3 tools/agent_map.py --check             # exit 1 when a committed map is stale (Lab)
 python3 external/Kinetra/tools/agent_map.py    # in Kinetra-Lab, for Lab's own map
 ```
 
-A change to a page's first sentence, a header's `///` summaries, a tool's docstring or a skill's description makes the map stale: rerun the script and commit `docs/agent-map.md` with the change. CI runs `--check` in the docs-only path too.
+Kinetra does not commit the map (SMB-M87/Kinetra#300): a committed map went stale on every open pull request when main moved, and two pull requests that changed READMEs or `///` summaries conflicted on it. The SessionStart hook in `.claude/settings.json` writes it at each session's start, so it matches the checkout; `.gitignore` keeps it out of commits. After a change to a page's first sentence, a header's `///` summaries, a tool's docstring or a skill's description, rerun the script to see the new line. A module's own pages (`labs/evo/decisions.md`) are mapped as documents, and template arguments are skipped when a declaration is named (`std::array<T, n.size()> x` is `x`). Kinetra-Lab still commits its map and runs `--check` until it does the same.
 
 ## check_test_input.py
 

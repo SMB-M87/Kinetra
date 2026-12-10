@@ -23,7 +23,7 @@ The brief's arguments: the issue, the branch, `small` (no plan: build, verify, o
 
 A session's cost is its turns times its context: every tool call reads the whole context again (SMB-M87/Kinetra#297). The rules you read at the start are small; what grows the context is how you work.
 
-- **Start from the [agent map](../../../docs/agent-map.md)** (SMB-M87/Kinetra#292): it names the files for your area, so you do not search the tree.
+- **Start from the agent map**, `docs/agent-map.md` (SMB-M87/Kinetra#292), written at the session's start ([agent_map.py](../../../tools/README.md#agent_mappy)): it names the files for your area, so you do not search the tree.
 - **Read a section by its heading**, not a whole file: `grep -n '^## ' <file>`, then read only the lines of that section. Read a whole file only when you change most of it.
 - **Cap every output:** `head`, `--jq`, `git diff --stat` before `git diff`, `-q` on fetches and builds, a `grep` on a log instead of the log.
 - **Do not read a file again** that is already in your context, unless it changed since; after your own edit, trust the edit.
