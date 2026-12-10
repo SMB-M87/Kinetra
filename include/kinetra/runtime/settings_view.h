@@ -40,7 +40,8 @@ using SettingsRow = std::variant<ZoomRow, ToggleRow, HelpSection>;
 /// on it sets. The default leaves for the launcher's application list; an application with
 /// its own choice of variant names that choice and asks for SessionRequest::configurations.
 struct LeaveAction {
-    /// Button text in capitals; at most 11 characters, to fit the button.
+    /// Button text in capitals; at most 68 font pixels wide (text_width()), about ten
+    /// capitals, to fit the button.
     std::string label{"LAUNCHER"};
     /// SessionRequest::menu or SessionRequest::configurations.
     SessionRequest request{SessionRequest::menu};
@@ -83,7 +84,7 @@ class SettingsOverlay {
     /// it when the debug shortcut is used. `leave` is the first button of the action row.
     /// Throws std::invalid_argument when a zoom or toggle row follows a help section, when
     /// a toggle row has no flag, when a zoom row has no limits, or when `leave` has an empty
-    /// label, a label longer than 11 characters, or a request other than `menu` and
+    /// label, a label wider than 68 font pixels, or a request other than `menu` and
     /// `configurations`.
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
                              LeaveAction leave = {});

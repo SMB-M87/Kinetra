@@ -205,10 +205,54 @@ TEST_CASE("angle interpolation takes the shorter way around") {
     CHECK(kinetra::lerp_angle(0.5f, 0.5f + 6.28318531f, 0.5f) == doctest::Approx(0.5f));
 }
 
-TEST_CASE("text width counts six pixels per character less the last gap") {
-    CHECK(kinetra::text_width("") == 0);
-    CHECK(kinetra::text_width("A") == 5);
-    CHECK(kinetra::text_width("DEBUG") == 29);
+TEST_CASE("bitmap text width counts six pixels per character less the last gap") {
+    CHECK(kinetra::bitmap_text_width("") == 0);
+    CHECK(kinetra::bitmap_text_width("A") == 5);
+    CHECK(kinetra::bitmap_text_width("DEBUG") == 29);
+}
+
+TEST_CASE("text width is proportional, kerned and usable at compile time") {
+    using kinetra::text_width;
+    CHECK(text_width("") == 0);
+    CHECK(text_width("i") < text_width("n"));
+    CHECK(text_width("n") < text_width("W"));
+    CHECK_MESSAGE(text_width("0") == text_width("8"), "figures are tabular, so numbers do not jitter");
+    CHECK_MESSAGE(text_width("AV") < text_width("A") + text_width("V"), "a kerned pair sits closer");
+    CHECK(text_width("ab") == doctest::Approx(text_width("a") + text_width("b")));
+    static_assert(kinetra::text_width("DEBUG") > 0);
+    // A capital is font::cap_height font pixels tall, so its advance is of the same order.
+    CHECK(text_width("H") > 0.6f * kinetra::font::cap_height);
+    CHECK(text_width("H") < 1.4f * kinetra::font::cap_height);
+}
+
+TEST_CASE("text decodes UTF-8 and draws a replacement for what the font lacks") {
+    namespace font = kinetra::font;
+    std::size_t at = 0;
+    CHECK(font::next_code_point("\xC3\xA9t\xC3\xA9", at) == U'\u00E9');
+    CHECK(at == 2);
+    CHECK(font::glyph(U'\u00E9').code == U'\u00E9');
+    CHECK(font::glyph(U'\u20AC').code == U'\u20AC');
+    CHECK_MESSAGE(kinetra::text_width("\xC3\xA9") == kinetra::text_width("\u00E9"), "one accented letter");
+    CHECK_MESSAGE(kinetra::text_width("\xC3\xA9") < kinetra::text_width("??"), "not two bytes");
+    CHECK_MESSAGE(font::glyph(U'\u4E2D').code == font::replacement, "a character outside the font");
+    for (const std::string_view bad : {"\xC3", "\xFF", "\xC0\xAF", "\xED\xA0\x80", "\xE2\x82"}) {
+        INFO("invalid UTF-8 of ", bad.size(), " bytes");
+        at = 0;
+        CHECK(font::next_code_point(bad, at) == U'\uFFFD');
+        CHECK_MESSAGE(at == 1, "an invalid sequence moves one byte");
+        CHECK(kinetra::text_width(bad) ==
+              doctest::Approx(static_cast<float>(bad.size()) * kinetra::text_width("?")));
+    }
+}
+
+TEST_CASE("the fitting prefix ends between code points") {
+    using kinetra::fitting_prefix;
+    using kinetra::text_width;
+    CHECK(fitting_prefix("ABC", text_width("ABC")) == "ABC");
+    CHECK(fitting_prefix("ABC", text_width("AB")) == "AB");
+    CHECK(fitting_prefix("ABC", 0) == "");
+    CHECK_MESSAGE(fitting_prefix("a\xC3\xA9", text_width("a") + 0.5f * text_width("\xC3\xA9")) == "a",
+                  "half an accented letter does not fit");
 }
 
 TEST_CASE("HUD lines count up from the bottom of the viewport") {
@@ -224,44 +268,78 @@ TEST_CASE("HUD lines count up from the bottom of the viewport") {
     CHECK(hud::lines_below(viewport, 800) == 0);
 }
 
-TEST_CASE("HUD columns fit the width between the margins and are at least one") {
+TEST_CASE("the HUD line width lies between the margins and is never negative") {
     namespace hud = kinetra::hud;
-    // Nine screen pixels per character at scale 1.5, ten pixels of margin on each side.
-    CHECK(hud::columns(1280) == 140);
-    CHECK(hud::columns(29) == 1);
-    CHECK(hud::columns(0) == 1);
-    CHECK(hud::columns(-5) == 1);
+    // Ten pixels of margin on each side at scale 1.5.
+    CHECK(hud::line_width(1280) == doctest::Approx(840));
+    CHECK(hud::line_width(20) == 0);
+    CHECK(hud::line_width(-5) == 0);
 }
 
+namespace {
+// The checks every wrap must pass: no line wider than `width`, and the lines are the words of
+// `text` in order.
+void check_wrap(std::string_view text, float width) {
+    const auto lines = kinetra::hud::wrap(text, width);
+    std::string joined, words;
+    for (const auto line : lines) {
+        CHECK_MESSAGE((kinetra::text_width(line) <= width || kinetra::hud::wrap(line, 1e6f).size() == 1),
+                      line);
+        CHECK(!line.empty());
+        joined += line;
+    }
+    for (const char c : text)
+        if (c != ' ')
+            words += c;
+    std::erase(joined, ' ');
+    CHECK(joined == words);
+}
+} // namespace
+
 TEST_CASE("error text wraps at spaces and cuts words longer than a line") {
+    using kinetra::text_width;
     using kinetra::hud::wrap;
     using Lines = std::vector<std::string_view>;
     CHECK(wrap("", 10).empty());
-    CHECK((wrap("SHORT", 10) == Lines{"SHORT"}));
-    CHECK((wrap("GOAL REJECTED: MOVER BUSY", 14) == Lines{"GOAL REJECTED:", "MOVER BUSY"}));
-    CHECK((wrap("ONE TWO THREE", 7) == Lines{"ONE TWO", "THREE"}));
-    CHECK((wrap("/A/VERY/LONG/PATH.JSON", 8) == Lines{"/A/VERY/", "LONG/PAT", "H.JSON"}));
-    CHECK_MESSAGE((wrap(" LEADING", 4) == Lines{" LEA", "DING"}), "a space at the start gives no empty line");
-    CHECK_MESSAGE((wrap("ONE  TWO", 3) == Lines{"ONE", "TWO"}), "a run of spaces at a break goes");
-    CHECK_MESSAGE((wrap("ONE   ", 3) == Lines{"ONE"}), "trailing spaces give no empty line");
-    CHECK_MESSAGE((wrap("ONE  TWO", 4) == Lines{"ONE", "TWO"}), "a line keeps no space before its break");
-    CHECK_MESSAGE((wrap("  LEADING", 4) == Lines{"  LE", "ADIN", "G"}),
-                  "a break before the first word counts as no break");
-    CHECK_MESSAGE(wrap("   ", 4).empty(), "only spaces give no line");
+    CHECK((wrap("SHORT", text_width("SHORT")) == Lines{"SHORT"}));
+    CHECK((wrap("GOAL REJECTED: MOVER BUSY", text_width("GOAL REJECTED:")) ==
+           Lines{"GOAL REJECTED:", "MOVER BUSY"}));
+    CHECK((wrap("ONE TWO THREE", text_width("ONE TWO")) == Lines{"ONE TWO", "THREE"}));
+    const auto path = wrap("/A/VERY/LONG/PATH.JSON", text_width("/A/VERY/"));
+    CHECK(path.front() == "/A/VERY/");
+    CHECK(path.size() > 1);
+    CHECK_MESSAGE((wrap(" LEADING", text_width(" LEAD")) == Lines{" LEAD", "ING"}),
+                  "a space at the start gives no empty line");
+    const float one_or_two = std::max(text_width("ONE"), text_width("TWO"));
+    CHECK_MESSAGE((wrap("ONE  TWO", one_or_two) == Lines{"ONE", "TWO"}), "a run of spaces at a break goes");
+    CHECK_MESSAGE((wrap("ONE   ", text_width("ONE")) == Lines{"ONE"}), "trailing spaces give no empty line");
+    CHECK_MESSAGE((wrap("ONE  TWO", one_or_two + text_width(" ")) == Lines{"ONE", "TWO"}),
+                  "a line keeps no space before its break");
+    CHECK_MESSAGE(wrap("   ", 20).empty(), "only spaces give no line");
+    CHECK_MESSAGE((wrap("W", 1) == Lines{"W"}), "a line holds one character even when it is too wide");
+    CHECK_MESSAGE((wrap("\xC3\xA9\xC3\xA9", text_width("\xC3\xA9") * 1.5f) == Lines{"\xC3\xA9", "\xC3\xA9"}),
+                  "a cut never splits a UTF-8 character");
+    check_wrap("Avoidance mode reciprocal, caf\xC3\xA9 speed 12.5 km/h", 40);
+    check_wrap("/A/VERY/LONG/PATH.JSON WITH WORDS", 25);
     CHECK_THROWS_AS(wrap("TEXT", 0), std::invalid_argument);
 }
 
 TEST_CASE("an error longer than its lines ends with the cut mark") {
+    using kinetra::text_width;
     using kinetra::hud::error_lines;
     using Lines = std::vector<std::string>;
-    CHECK((error_lines("ONE TWO THREE FOUR", 9, 4) == Lines{"ONE TWO", "THREE", "FOUR"}));
-    CHECK((error_lines("ONE TWO THREE FOUR", 9, 2) == Lines{"ONE TWO", "THREE..."}));
-    CHECK((error_lines("ABCDEFGHIJKL", 6, 1) == Lines{"ABC..."}));
-    CHECK(error_lines("ONE TWO", 9, 0).empty());
-    CHECK(error_lines("", 9, 3).empty());
-    CHECK_MESSAGE((error_lines("ABCDEFGH", 2, 1) == Lines{".."}),
+    const float width = std::max(text_width("ONE TWO"), text_width("THREE..."));
+    CHECK((error_lines("ONE TWO THREE FOUR", width, 4) == Lines{"ONE TWO", "THREE", "FOUR"}));
+    CHECK((error_lines("ONE TWO THREE FOUR", width, 2) == Lines{"ONE TWO", "THREE..."}));
+    const auto cut = error_lines("ABCDEFGHIJKL", text_width("ABC..."), 1);
+    REQUIRE(cut.size() == 1);
+    CHECK(cut[0].ends_with("..."));
+    CHECK(text_width(cut[0]) <= text_width("ABC...") + 0.01f);
+    CHECK(error_lines("ONE TWO", width, 0).empty());
+    CHECK(error_lines("", width, 3).empty());
+    CHECK_MESSAGE((error_lines("ABCDEFGH", text_width(".."), 1) == Lines{".."}),
                   "a line narrower than the mark keeps what fits");
-    CHECK((error_lines("ABCDEFGH", 3, 1) == Lines{"..."}));
+    CHECK((error_lines("ABCDEFGH", text_width("..."), 1) == Lines{"..."}));
 }
 
 TEST_CASE("the frame limiter spaces frames one interval apart") {

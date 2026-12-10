@@ -40,10 +40,9 @@ struct Button {
 };
 // The leave button's text is the application's; its width fits the longest LeaveAction label.
 constexpr float leave_width = 72;
-constexpr std::size_t leave_label_limit = 11;
-// Six font pixels per character, less the gap after the last, inside the button's border.
-static_assert(static_cast<float>(leave_label_limit) * 6 - 1 < leave_width - 4,
-              "the longest leave label must fit its button");
+// The widest leave label in font pixels: the button inside its border, about ten capitals.
+constexpr float leave_label_limit = leave_width - 4;
+static_assert(text_width("LAUNCHER") <= leave_label_limit, "the default leave label must fit its button");
 constexpr Button resume_button{"RESUME", SettingsOverlay::resume_x, 56};
 constexpr Button exit_button{"EXIT", SettingsOverlay::exit_x, 40};
 
@@ -81,8 +80,8 @@ int zoom_button_at(float x) {
 SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode, LeaveAction leave)
     : rows_(std::move(rows)), leave_(std::move(leave)), expanded_(rows_.size(), false),
       debug_mode_(debug_mode) {
-    if (leave_.label.empty() || leave_.label.size() > leave_label_limit)
-        throw std::invalid_argument("Leave button label must have 1 to 11 characters");
+    if (leave_.label.empty() || text_width(leave_.label) > leave_label_limit)
+        throw std::invalid_argument("Leave button label must be 1 character to 68 font pixels wide");
     if (leave_.request != SessionRequest::menu && leave_.request != SessionRequest::configurations)
         throw std::invalid_argument("Leave button must request the menu or the configurations");
     bool sections = false;

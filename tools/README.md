@@ -8,6 +8,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [check_copies.py](#check_copiespy)
 - [check_test_input.py](#check_test_inputpy)
 - [make_icon.py](#make_iconpy)
+- [make_font.py](#make_fontpy)
 - [lab_pointer.sh](#lab_pointersh)
 - [project_sync.py](#project_syncpy)
 - [discussion.py](#discussionpy)
@@ -65,6 +66,17 @@ python3 tools/make_icon.py --check  # exit 1 when a committed file no longer mat
 ```
 
 The check compares decoded pixels, not bytes, because another zlib version may compress the same PNG differently. CI runs it next to the documentation check.
+
+## make_font.py
+
+Bakes the UI font ([resources/fonts](../resources/fonts/README.md)) into a signed-distance-field atlas and writes `include/kinetra/runtime/detail/font_metrics.inc` (line metrics, one record per glyph and the kerning pairs, as `constexpr` data) and `src/runtime/font_atlas.inc` (the atlas pixels, which the renderer uploads once). It reads the TrueType file with its own minimal reader: the tables it needs, composite glyphs for accented letters, and GPOS pair kerning; a variable or CFF font is refused with a message.
+
+```sh
+python3 tools/make_font.py          # regenerate, about one second
+python3 tools/make_font.py --check  # exit 1 when a committed file no longer matches the font and the script
+```
+
+The constants at the top set the bake: the character set (ASCII, Latin-1 and a few typographic marks), 32 atlas pixels per em, a spread of 4 pixels and the smallest kerning pair kept. The output is text compared byte for byte, and the same on every machine because only IEEE arithmetic goes into it. CI runs the check next to the icon's. Rebake after changing the font or a constant, and commit both generated files.
 
 ## lab_pointer.sh
 

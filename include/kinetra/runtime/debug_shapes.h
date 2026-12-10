@@ -151,7 +151,7 @@ class DebugLabels {
     void add(std::string_view text, Vec2 at) {
         const auto &camera = runtime_.camera;
         const Vec2 anchor = camera.world_to_screen(at);
-        const float width = static_cast<float>(text.size()) * 6 * style_.scale;
+        const float width = text_width(text) * style_.scale;
         const float height = 7 * style_.scale;
         const Vec2 label = stack_.place(anchor, {width, height});
         // The leader goes first, so the box hides the part of it that runs under the text.
