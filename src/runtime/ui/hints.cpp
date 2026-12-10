@@ -1,6 +1,7 @@
 #include <kinetra/runtime/ui/hints.h>
 
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/widgets.h>
 
 #include <algorithm>
 
@@ -44,10 +45,16 @@ const Hint *hints(Frame &frame, Rect rect, std::span<const Hint> hints, HintStat
         const Theme &theme = frame.theme();
         const float scale = frame.scale();
         draw_frame(*runtime, rect, panel_frame(theme), scale);
-        const std::string &text = hint_text(*shown, device);
+        // One line, cut where the close button begins: the first line of the text wrapped to the
+        // room left of it.
+        const float padding = theme.metrics.padding * scale;
+        const float room = std::max(0.f, (close.left() - rect.left() - 2 * padding) / scale);
+        const std::vector<std::string> lines =
+            wrap_text(theme, TextRole::body, hint_text(*shown, device), room);
+        const std::string text = lines.empty() ? std::string() : lines.front();
         const float height = text_height(theme, TextRole::body) * scale;
         draw_text(*runtime, theme, TextRole::body, text,
-                  {rect.left() + theme.metrics.padding * scale, rect.center().y - height / 2}, scale);
+                  {rect.left() + padding, rect.center().y - height / 2}, scale);
         const Vec2 icon{5 * scale, 7 * scale};
         draw_icon(*runtime, theme, Icon::close, close.center() - icon * 0.5f, scale,
                   lit ? theme.colors.bright : theme.colors.text);

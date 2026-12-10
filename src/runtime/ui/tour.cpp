@@ -22,10 +22,35 @@ std::string_view step_title(const TourStep &step, const ExplainCard *card) {
     return card ? std::string_view(card->title) : std::string_view(step.card);
 }
 
+/// Whether `rect` covers anything: a target or a card that is there.
+bool present(Rect rect) {
+    return rect.size.x > 0 && rect.size.y > 0;
+}
+
+/// Enters the shown step of `state` once: calls its on_enter unless it is the step entered last.
+void enter(std::span<const TourStep> steps, TourState &state) {
+    if (!state.running || state.step >= steps.size() || state.entered == state.step)
+        return;
+    state.entered = state.step;
+    if (steps[state.step].on_enter)
+        steps[state.step].on_enter();
+}
+
 } // namespace
 
+Input beside_tour(const TourState &state, Input input) {
+    if (state.running && state.card.contains(input.mouse)) {
+        input.clicked = false;
+        input.mouse_down = false;
+        input.right_clicked = false;
+        input.right_mouse_down = false;
+        input.wheel = 0;
+    }
+    return input;
+}
+
 void restart_tour(TourState &state) {
-    state = TourState{.running = true, .step = 0, .entered = tour_not_entered};
+    state = TourState{.running = true, .step = 0, .entered = tour_not_entered, .card = {}};
 }
 
 Rect explained_rect(const Frame &frame, std::string_view card, const Camera2D &camera) {
@@ -66,13 +91,13 @@ TourLayout tour_layout(const Frame &frame, std::span<const TourStep> steps, cons
 
     TourLayout layout;
     layout.target = explained_rect(frame, step.card, camera);
-    const bool has_target = layout.target.size.x > 0 || layout.target.size.y > 0;
+    const bool has_target = present(layout.target);
     if (has_target)
         layout.target = inset(layout.target, -gap);
 
     const float width = std::min(explain_card_width * scale, viewport.x);
     const float text = card_height(frame, width, step_title(step, card), step_body(step, card));
-    const float height = std::min(text + row + padding, viewport.y);
+    const float height = std::min(text + row + 2 * padding, viewport.y);
     Vec2 corner{(viewport.x - width) / 2, viewport.y - height - gap};
     if (has_target) {
         corner.x = layout.target.left();
@@ -104,18 +129,17 @@ TourAction tour(Frame &frame, std::span<const TourStep> steps, TourState &state,
                 const Camera2D &camera) {
     if (state.running && state.step >= steps.size())
         state.running = false;
-    if (!state.running)
+    if (!state.running) {
+        state.card = {};
         return TourAction::none;
-    const TourStep &step = steps[state.step];
-    if (state.entered != state.step) {
-        state.entered = state.step;
-        if (step.on_enter)
-            step.on_enter();
     }
+    enter(steps, state);
+    const TourStep &step = steps[state.step];
 
     const TourLayout layout = tour_layout(frame, steps, state, catalog, camera);
+    state.card = layout.card;
     const ExplainCard *card = catalog.find(step.card);
-    if (Runtime *runtime = frame.runtime(); runtime && layout.target.size.x > 0) {
+    if (Runtime *runtime = frame.runtime(); runtime && present(layout.target)) {
         const Theme &theme = frame.theme();
         draw_frame(*runtime, layout.target,
                    {.fill = {0, 0, 0, 0},
@@ -124,8 +148,16 @@ TourAction tour(Frame &frame, std::span<const TourStep> steps, TourState &state,
                     .radius = theme.metrics.corner_radius},
                    frame.scale());
     }
-    ui::card(frame, layout.card, step_title(step, card), step_body(step, card), step.card);
+    // The text above the row of buttons, so a card cut to the screen never runs under them; the
+    // buttons sit on a panel of their own below it.
+    const float strip =
+        layout.card.bottom() - layout.next.top() + frame.theme().metrics.padding * frame.scale();
+    const Rect text{layout.card.corner, {layout.card.size.x, std::max(0.f, layout.card.size.y - strip)}};
+    ui::card(frame, text, step_title(step, card), step_body(step, card), step.card);
+    panel(frame, {{text.left(), text.bottom()}, {text.size.x, layout.card.bottom() - text.bottom()}}, "",
+          step.card);
 
+    frame.cover({});
     const bool last = state.step + 1 == steps.size();
     TourAction action = TourAction::none;
     if (state.step > 0 && button(frame, layout.back, "BACK", step.card))
@@ -149,6 +181,8 @@ TourAction tour(Frame &frame, std::span<const TourStep> steps, TourState &state,
         state.running = false;
         break;
     }
+    // Entered now, so its view changes are in place when the next frame draws.
+    enter(steps, state);
     return action;
 }
 

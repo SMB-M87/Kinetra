@@ -63,7 +63,7 @@ struct Screen {
     SyntheticInput device;
     ui::FrameState state{.active = 0};
     ui::ExplainModeState explain{.on = false, .resting = "", .rested = 0};
-    ui::TourState tour{.running = true, .step = 0, .entered = ui::tour_not_entered};
+    ui::TourState tour{.running = true, .step = 0, .entered = ui::tour_not_entered, .card = {}};
     Camera2D camera{.position = {0, 0}, .pixels_per_unit = 20, .viewport = {800, 600}};
     std::array<int, 3> entered{};
     std::vector<ui::TourStep> steps{
@@ -188,13 +188,54 @@ TEST_CASE("the ? button turns explain mode over and starts the tour again") {
 TEST_CASE("a tour with no steps shows nothing and stops") {
     SyntheticInput device;
     ui::FrameState state{.active = 0};
-    ui::TourState tour{.running = true, .step = 0, .entered = ui::tour_not_entered};
+    ui::TourState tour{.running = true, .step = 0, .entered = ui::tour_not_entered, .card = {}};
     const Camera2D camera{.position = {0, 0}, .pixels_per_unit = 20, .viewport = {800, 600}};
     const Input input = device.next_frame();
     ui::Frame frame(input, theme, 1, state);
     CHECK(ui::tour(frame, {}, tour, catalog, camera) == ui::TourAction::none);
     CHECK_FALSE(tour.running);
     CHECK(frame.explained().entries().empty());
+}
+
+TEST_CASE("a control under the tour card does not take a press meant for the tour") {
+    SyntheticInput device;
+    ui::FrameState state{.active = 0};
+    ui::TourState tour{.running = true, .step = 0, .entered = ui::tour_not_entered, .card = {}};
+    const Camera2D camera{.position = {0, 0}, .pixels_per_unit = 20, .viewport = {800, 600}};
+    const std::vector<ui::TourStep> steps{
+        {.card = "test.run", .text = "Press it.", .on_enter = {}},
+        {.card = "test.ball", .text = "Then this.", .on_enter = {}},
+    };
+    // RESET lies below RUN, where the card of the first step goes, and is as big as the card.
+    ui::Rect reset_rect{{0, 0}, {0, 0}};
+    int resets = 0;
+    ui::TourAction action{};
+    ui::TourLayout layout{};
+    const auto step_frame = [&] {
+        const Input input = device.next_frame();
+        ui::Frame frame(input, theme, 1, state);
+        frame.cover(tour.card);
+        ui::button(frame, run_rect, "RUN", "test.run");
+        resets += ui::button(frame, reset_rect, "RESET", "test.run") ? 1 : 0;
+        layout = ui::tour_layout(frame, steps, tour, catalog, camera);
+        action = ui::tour(frame, steps, tour, catalog, camera);
+    };
+    step_frame();
+    REQUIRE(tour.card.size.x > 0);
+    reset_rect = tour.card;
+    step_frame();
+    REQUIRE(layout.card.contains(layout.next.center()));
+    // Without the cover, RESET would take this press.
+    device.move_to(layout.next.center()).click();
+    step_frame();
+    CHECK(action == ui::TourAction::next);
+    CHECK(tour.step == 1);
+    CHECK(resets == 0);
+    // Outside the card, RESET takes presses as before.
+    reset_rect = {{0, 0}, {800, 600}};
+    device.move_to({5, 5}).click();
+    step_frame();
+    CHECK(resets == 1);
 }
 
 namespace {

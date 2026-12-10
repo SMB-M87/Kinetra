@@ -33,6 +33,9 @@ struct TourState {
     std::size_t step{};
     /// The step whose on_enter was called last; tour_not_entered when none since the start.
     std::size_t entered{tour_not_entered};
+    /// Where tour() drew its card last frame, buttons included; empty while it shows nothing.
+    /// Widgets drawn before the tour read it through beside_tour().
+    Rect card{};
 };
 
 /// What a press in the tour did this frame.
@@ -57,6 +60,11 @@ struct TourLayout {
     Rect skip{};
 };
 
+/// `input` for the world drawn before the tour: without the presses, button
+/// holds and wheel while the pointer lies on the card the tour drew last frame (`state.card`),
+/// unchanged otherwise.
+Input beside_tour(const TourState &state, Input input);
+
 /// Starts `state` again from the first step.
 void restart_tour(TourState &state);
 
@@ -64,21 +72,26 @@ void restart_tour(TourState &state);
 /// widget's rectangle, or a world object's bounds where `camera` shows it. Empty for none.
 Rect explained_rect(const Frame &frame, std::string_view card, const Camera2D &camera);
 
-/// Where tour() would draw this frame. The card is explain_card_width wide, below its target
+/// Where tour() would draw this frame; call it before tour(), which may move to another step
+/// and registers its own card. The card is explain_card_width wide, below its target
 /// where it fits, else above it, else at the bottom of `camera.viewport`, and kept inside it.
 TourLayout tour_layout(const Frame &frame, std::span<const TourStep> steps, const TourState &state,
                        const CardCatalog &catalog, const Camera2D &camera);
 
 /// The tour for one frame; call it after every widget and world object, before explain_mode().
-/// While `state.running`, enters the shown step (calling its on_enter once per entry), outlines
+/// While `state.running`, enters the shown step (calling its on_enter once per entry: on the
+/// press that moves to it, so its view changes are in place for the next frame, or here on the
+/// first frame of the tour and after restart_tour()), outlines
 /// its target, draws its card with Back (not on the first step), Next (DONE on the last) and
 /// Skip, and acts on a press of one of them. The card's title comes from `catalog`, or is the
 /// card id when the catalog has no such card. Its buttons register the step's card. A tour
 /// with no steps, or past its last, stops running.
 ///
-/// Like every widget, the tour sees the frame's press after the widgets drawn before it: keep
-/// the card's place free of controls, or hand those widgets an input without the press while
-/// tour_layout().card holds the pointer.
+/// Like every widget, the tour sees the frame's press after the widgets drawn before it, which
+/// would take a press meant for its buttons. So a frame starts with `frame.cover(state.card)`,
+/// the card the tour drew last frame, which keeps those widgets from the pointer there, and
+/// hands the world the input of beside_tour(). The tour uncovers (`frame.cover({})`) before its
+/// buttons, and stores the card it drew in `state.card`.
 TourAction tour(Frame &frame, std::span<const TourStep> steps, TourState &state, const CardCatalog &catalog,
                 const Camera2D &camera);
 
