@@ -3,32 +3,44 @@
 // The settings panel and the debug menu draw with these, so they look like one program.
 
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/view/ui/theme.h>
 
 #include <algorithm>
 #include <cmath>
 #include <string_view>
 
 namespace kinetra::overlay {
+// The constants below are the default theme's (view/ui/theme.h): the panels that do not
+// draw through the UI kit yet keep the kit's look this way.
 /// Panel body and title bar.
-inline constexpr Color panel_color{0.043f, 0.059f, 0.098f}, title_color{0.078f, 0.110f, 0.176f};
+inline constexpr Color panel_color = ui::default_theme().colors.surface,
+                       title_color = ui::default_theme().colors.title_bar;
 /// Panel outline, and the line that sets rows apart.
-inline constexpr Color border_color{0.196f, 0.275f, 0.400f}, rule_color{0.137f, 0.188f, 0.282f};
+inline constexpr Color border_color = ui::default_theme().colors.border,
+                       rule_color = ui::default_theme().colors.rule;
 /// Background of the row under the pointer, and of a section heading.
-inline constexpr Color band_color{0.106f, 0.176f, 0.290f}, section_color{0.063f, 0.086f, 0.141f};
+inline constexpr Color band_color = ui::default_theme().colors.band,
+                       section_color = ui::default_theme().colors.section;
 /// Row text, text of the row or button under the pointer and of headings, and text that
 /// cannot be clicked.
-inline constexpr Color text_color{0.82f, 0.89f, 1}, bright_color{1, 1, 1}, dim_color{0.50f, 0.58f, 0.72f};
+inline constexpr Color text_color = ui::default_theme().colors.text,
+                       bright_color = ui::default_theme().colors.bright,
+                       dim_color = ui::default_theme().colors.dim;
 /// The button under the pointer, a value, and a mark that is on.
-inline constexpr Color accent_color{0.25f, 0.65f, 1}, value_color{0.55f, 0.85f, 1},
-    on_color{0.35f, 0.90f, 0.55f};
+inline constexpr Color accent_color = ui::default_theme().colors.accent,
+                       value_color = ui::default_theme().colors.value,
+                       on_color = ui::default_theme().colors.on;
 /// Background of a button that is not under the pointer.
-inline constexpr Color button_color{0.106f, 0.153f, 0.243f};
+inline constexpr Color button_color = ui::default_theme().colors.button;
 
 /// State marks in the bitmap font's cell: a group that is closed or open, a check box and
 /// a radio mark, each off and on.
-inline constexpr Glyph arrow_closed{0, 8, 12, 14, 12, 8, 0}, arrow_open{0, 0, 31, 14, 4, 0, 0};
-inline constexpr Glyph check_off{0, 31, 17, 17, 17, 31, 0}, check_on{0, 31, 31, 31, 31, 31, 0};
-inline constexpr Glyph radio_off{0, 14, 17, 17, 17, 14, 0}, radio_on{0, 14, 31, 31, 31, 14, 0};
+inline constexpr Glyph arrow_closed = ui::default_theme().icon(ui::Icon::fold_closed),
+                       arrow_open = ui::default_theme().icon(ui::Icon::fold_open);
+inline constexpr Glyph check_off = ui::default_theme().icon(ui::Icon::check_off),
+                       check_on = ui::default_theme().icon(ui::Icon::check_on);
+inline constexpr Glyph radio_off = ui::default_theme().icon(ui::Icon::radio_off),
+                       radio_on = ui::default_theme().icon(ui::Icon::radio_on);
 
 /// `point` moved to the nearest whole pixel. Text and marks start on whole pixels, so a font
 /// pixel never has an edge on a pixel center, where it would be drawn or not by chance.

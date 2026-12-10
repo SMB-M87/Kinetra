@@ -86,6 +86,23 @@ void Renderer::polygon(std::span<const Vec2> vertices, Color color) {
         triangle(vertices[0], vertices[i], vertices[i + 1], color);
 }
 
+void Renderer::faded_polygon(std::span<const Vec2> inner, std::span<const Vec2> outer, Color color) {
+    if (inner.size() != outer.size())
+        throw std::invalid_argument("A faded polygon needs as many outer points as inner ones");
+    for (auto vertex : outer)
+        if (!finite(vertex))
+            throw std::invalid_argument("Polygon drawing requires finite vertices");
+    polygon(inner, color); // Checks `inner` before it draws anything.
+    // Each edge's band is two triangles, opaque on the inner edge and transparent on the
+    // outer one; blending then fades it, with no texture and no extra shader.
+    const Color clear{color.r, color.g, color.b, 0};
+    for (std::size_t i = 0; i < inner.size(); ++i) {
+        const std::size_t next = (i + 1) % inner.size();
+        triangle(inner[i], inner[next], outer[next], color, color, clear);
+        triangle(inner[i], outer[next], outer[i], color, clear, clear);
+    }
+}
+
 void Renderer::box(Vec2 center, Vec2 extent, float angle, Color color) {
     const Vec2 a = center + rotated({-extent.x, -extent.y}, angle);
     const Vec2 b = center + rotated({extent.x, -extent.y}, angle);

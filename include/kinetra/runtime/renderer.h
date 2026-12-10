@@ -70,6 +70,12 @@ class Renderer {
     /// Filled convex polygon in world coordinates; caller supplies convex ordered vertices.
     /// Throws std::invalid_argument for fewer than three or nonfinite vertices.
     void polygon(std::span<const Vec2> vertices, Color color);
+    /// The convex polygon `inner` filled with `color`, and a band from its edge out to `outer`
+    /// that fades from `color` to transparent: a soft edge, such as a panel's shadow.
+    /// `outer[i]` is where `inner[i]` fades out, so both list their points in the same order
+    /// and `outer` surrounds `inner`. Throws std::invalid_argument for fewer than three points,
+    /// lists of different lengths or nonfinite points.
+    void faded_polygon(std::span<const Vec2> inner, std::span<const Vec2> outer, Color color);
     /// Straight line of `width` world units.
     void line(Vec2 from, Vec2 to, float width, Color color);
     /// Draws `image` in a world-space rectangle starting at `top_left`, with positive `size`.

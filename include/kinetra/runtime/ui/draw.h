@@ -1,0 +1,90 @@
+#pragma once
+// The drawing of the UI kit (SMB-M87/Kinetra-Lab#701): a Theme's frames, icons and text in
+// logical screen pixels. With text_width(), these are the only calls that turn a Theme into
+// pixels, so a new look (the user's style pick) changes the Theme and, at most, this file.
+
+#include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/engine.h>
+#include <kinetra/view/ui/layout.h>
+#include <kinetra/view/ui/theme.h>
+
+#include <cmath>
+#include <string_view>
+
+namespace kinetra::ui {
+
+/// How draw_frame() fills and edges a rectangle. Sizes are panel pixels, which draw_frame()
+/// multiplies by its scale. Transparent colors draw nothing of that part.
+struct FrameStyle {
+    Color fill{};
+    /// An outline drawn inside the rectangle, at least one screen pixel wide when drawn.
+    Color border{0, 0, 0, 0};
+    float border_width{0};
+    /// Corner radius; zero draws square corners, pixel for pixel as the overlays did before
+    /// the kit (overlay::draw_rectangle() and overlay::draw_outline()).
+    float radius{0};
+    /// A copy of the shape under it, moved by `shadow_offset` and fading out over
+    /// `shadow_blur` (half inside its edge, half outside).
+    Color shadow{0, 0, 0, 0};
+    Vec2 shadow_offset{};
+    float shadow_blur{0};
+};
+
+/// The frame of a panel in `theme`: its surface, border, corner radius and shadow.
+constexpr FrameStyle panel_frame(const Theme &theme) {
+    const auto &m = theme.metrics;
+    return {theme.colors.surface, theme.colors.border, m.border_width, m.corner_radius, m.shadow,
+            m.shadow_offset,      m.shadow_blur};
+}
+
+/// The frame of a control in `theme`, such as a button: lit is the look under the pointer. A
+/// control has the panel's corners but no shadow.
+constexpr FrameStyle control_frame(const Theme &theme, bool lit) {
+    return {lit ? theme.colors.band : theme.colors.button, lit ? theme.colors.accent : theme.colors.border,
+            theme.metrics.border_width, theme.metrics.corner_radius};
+}
+
+/// Draws `rect` (logical screen pixels) in `style`, with `scale` screen pixels per panel pixel:
+/// shadow first, then the border, then the fill inside it. Edges snap to whole pixels, as
+/// overlay::draw_rectangle()'s do; a rectangle that snaps to nothing draws nothing.
+void draw_frame(Runtime &runtime, Rect rect, const FrameStyle &style, float scale);
+
+/// Draws `which` from `theme`'s icon set with its top-left corner at `corner` (snapped to a
+/// whole pixel), every icon pixel a square of `scale` screen pixels: 5 × 7 icon pixels in all.
+inline void draw_icon(Runtime &runtime, const Theme &theme, Icon which, Vec2 corner, float scale,
+                      Color color) {
+    draw_glyph(runtime, theme.icon(which), {std::round(corner.x), std::round(corner.y)}, scale, color);
+}
+
+/// Width of `text` in `role` with `theme`'s font, in panel pixels at scale 1. Lay text out with
+/// this, never by counting characters: the UI font is proportional.
+constexpr float text_width(const Theme &theme, TextRole role, std::string_view text) {
+    const float width = theme.font == FontStyle::pixel ? bitmap_text_width(text) : kinetra::text_width(text);
+    return width * theme.style(role).size;
+}
+
+/// Height of a capital letter in `role`, in panel pixels at scale 1: the height a row reserves
+/// for one line of text, without descenders.
+constexpr float text_height(const Theme &theme, TextRole role) {
+    return font::cap_height * theme.style(role).size;
+}
+
+/// Draws `text` in `role`'s size and `color` with `theme`'s font, its top-left corner at
+/// `origin` (snapped to a whole pixel), `scale` screen pixels per panel pixel.
+inline void draw_text(Runtime &runtime, const Theme &theme, TextRole role, std::string_view text, Vec2 origin,
+                      float scale, Color color) {
+    const Vec2 at{std::round(origin.x), std::round(origin.y)};
+    const float size = scale * theme.style(role).size;
+    if (theme.font == FontStyle::pixel)
+        draw_bitmap_text(runtime, text, at, size, color);
+    else
+        kinetra::draw_text(runtime, text, at, size, color);
+}
+
+/// Draws `text` as draw_text() above, in `role`'s own color.
+inline void draw_text(Runtime &runtime, const Theme &theme, TextRole role, std::string_view text, Vec2 origin,
+                      float scale) {
+    draw_text(runtime, theme, role, text, origin, scale, theme.style(role).color);
+}
+
+} // namespace kinetra::ui
