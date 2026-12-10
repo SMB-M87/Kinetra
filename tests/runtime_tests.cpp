@@ -1138,9 +1138,9 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
         const Vec2 origin = panel.min + Vec2{8 + float(column) * value_x, 28 + 13 * float(line)};
         return Aabb{origin, origin + Vec2{6, font::cap_height}};
     };
-    const auto blank = [&](Aabb area) {
-        return inked(runtime, area, overlay::text_color) == 0 &&
-               inked(runtime, area, overlay::bright_color) == 0;
+    const auto blank = [&](Aabb where) {
+        return inked(runtime, where, overlay::text_color) == 0 &&
+               inked(runtime, where, overlay::bright_color) == 0;
     };
     const auto draw = [&] {
         runtime.begin({0, 0, 0});
