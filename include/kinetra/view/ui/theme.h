@@ -5,8 +5,8 @@
 //
 // Where the style plugs in: the values of default_theme(), its icon set, its font and text
 // sizes, and the two drawing calls of runtime/ui/draw.h (draw_frame() and draw_icon()), the
-// only code that turns these numbers into triangles. The user picks the look from three style
-// screenshots (#220's look step); that pick changes default_theme() alone.
+// only code that turns these numbers into triangles. The user picked the look, style "Calm",
+// from three style screenshots (SMB-M87/Kinetra-Lab#745); a new pick changes default_theme() alone.
 
 #include <kinetra/view/input.h>
 
@@ -119,26 +119,26 @@ struct Theme {
     constexpr const IconBitmap &icon(Icon which) const { return icons[static_cast<std::size_t>(which)]; }
 };
 
-/// The neutral look the kit starts with: the colors and marks the overlays drew before the kit
-/// (runtime/overlay_style.h reads its constants from here), square corners and no shadow, so
-/// moving a panel onto the kit changes no pixel by itself. The user's style pick replaces
-/// these values.
+/// The kit's look: style 1 "Calm", which the user picked on 2026-12-10 from the mockups of
+/// SMB-M87/Kinetra-Lab#745. Muted blue-grey panels, slightly see-through, with rounded corners
+/// and a soft shadow. runtime/overlay_style.h reads its constants from here, so the overlays
+/// share the look.
 constexpr Theme default_theme() {
     Theme theme;
     auto &c = theme.colors;
-    c.surface = {0.043f, 0.059f, 0.098f};
-    c.title_bar = {0.078f, 0.110f, 0.176f};
-    c.border = {0.196f, 0.275f, 0.400f};
-    c.rule = {0.137f, 0.188f, 0.282f};
-    c.band = {0.106f, 0.176f, 0.290f};
-    c.section = {0.063f, 0.086f, 0.141f};
-    c.text = {0.82f, 0.89f, 1};
-    c.bright = {1, 1, 1};
-    c.dim = {0.50f, 0.58f, 0.72f};
-    c.accent = {0.25f, 0.65f, 1};
-    c.value = {0.55f, 0.85f, 1};
-    c.on = {0.35f, 0.90f, 0.55f};
-    c.button = {0.106f, 0.153f, 0.243f};
+    c.surface = {0.067f, 0.082f, 0.118f, 0.96f};
+    c.title_bar = {0.094f, 0.114f, 0.161f};
+    c.border = {0.165f, 0.204f, 0.275f};
+    c.rule = {0.118f, 0.145f, 0.196f};
+    c.band = {0.122f, 0.180f, 0.263f};
+    c.section = {0.082f, 0.102f, 0.145f};
+    c.text = {0.80f, 0.84f, 0.90f};
+    c.bright = {0.95f, 0.97f, 1};
+    c.dim = {0.50f, 0.56f, 0.64f};
+    c.accent = {0.42f, 0.66f, 0.92f};
+    c.value = {0.62f, 0.80f, 0.95f};
+    c.on = {0.45f, 0.80f, 0.62f};
+    c.button = {0.102f, 0.129f, 0.180f};
     c.warning = {1, 0.78f, 0.25f};
     c.danger = {1, 0.38f, 0.33f};
     // Eight hues far apart in tone as well as hue, so a legend stays readable for the common
@@ -151,7 +151,17 @@ constexpr Theme default_theme() {
                      {0.84f, 0.37f, 0.00f},
                      {0.80f, 0.47f, 0.65f},
                      {0.60f, 0.60f, 0.60f}}};
-    theme.text = {{{1, c.text}, {1, c.dim}, {1, c.bright}, {2, c.bright}}};
+    auto &m = theme.metrics;
+    m.corner_radius = 3;
+    m.border_width = 1;
+    m.padding = 7;
+    m.gap = 4;
+    m.row_height = 15;
+    m.shadow = {0, 0, 0, 0.45f};
+    m.shadow_offset = {0, 2};
+    m.shadow_blur = 8;
+    // Size and color per TextRole: body, small, heading, title.
+    theme.text = {{{1, c.text}, {0.85f, c.dim}, {1.1f, c.bright}, {2, c.bright}}};
     theme.icons = {{{0, 8, 12, 14, 12, 8, 0},
                     {0, 0, 31, 14, 4, 0, 0},
                     {0, 31, 17, 17, 17, 31, 0},

@@ -545,14 +545,18 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     const ui::Rect panel{{40, 30}, {120, 80}};
     constexpr float scale = 1.5f;
 
-    // The default theme's panel frame draws exactly what the overlays' own pieces drew.
+    // A square, shadowless panel frame draws exactly what the overlays' own pieces draw: the
+    // default theme (style "Calm") with its corners squared and its shadow taken away.
+    auto square = ui::default_theme();
+    square.metrics.corner_radius = 0;
+    square.metrics.shadow = {0, 0, 0, 0};
     runtime.begin({0, 0, 0, 1});
     overlay::draw_rectangle(runtime, panel.corner, panel.size, overlay::panel_color);
     overlay::draw_outline(runtime, panel.corner, panel.size, scale, overlay::border_color);
     runtime.end();
     const auto before = frame().rgba;
     runtime.begin({0, 0, 0, 1});
-    ui::draw_frame(runtime, panel, ui::panel_frame(ui::default_theme()), scale);
+    ui::draw_frame(runtime, panel, ui::panel_frame(square), scale);
     runtime.end();
     CHECK_MESSAGE(frame().rgba == before, "a square frame changed pixels the overlays drew");
 
@@ -638,7 +642,7 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     const ui::Theme theme = ui::default_theme();
     const auto &c = theme.colors;
     const ui::Rect outer{{10, 10}, {300, 220}}, run{{20, 40}, {80, 20}}, lit{{120, 40}, {80, 20}},
-        speed{{20, 80}, {200, 20}}, rows{{20, 120}, {200, 3 * 14}};
+        speed{{20, 80}, {200, 20}}, rows{{20, 120}, {200, 3 * theme.metrics.row_height}};
     float value = 0.5f;
     ui::ListState state{.selected = 1};
     const std::vector<std::string> items{"ONE", "TWO", "THREE"};
@@ -658,9 +662,10 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     CHECK(shows(outer.corner + Vec2{150, 200}, c.surface));
     CHECK(shows(outer.corner + Vec2{290, 6}, c.title_bar));
     CHECK(shows(run.corner + Vec2{3, 3}, c.button));
-    CHECK(shows(run.corner, c.border));
+    // The theme rounds its corners, so the edges are checked half way along the top.
+    CHECK(shows(run.corner + Vec2{run.size.x / 2, 0}, c.border));
     CHECK(shows(lit.corner + Vec2{3, 3}, c.band));
-    CHECK(shows(lit.corner, c.accent));
+    CHECK(shows(lit.corner + Vec2{lit.size.x / 2, 0}, c.accent));
     // The slider is filled with the accent up to its value, half way, and not beyond.
     CHECK(shows(speed.corner + Vec2{speed.size.x / 2 - 4, 2}, c.accent));
     CHECK(shows(speed.corner + Vec2{speed.size.x / 2 + 4, 2}, c.button));
@@ -686,8 +691,8 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
     };
     const ui::Theme theme = ui::default_theme();
     const auto &c = theme.colors;
-    const ui::Rect field{{10, 10}, {140, 20}}, card{{170, 10}, {140, 80}}, legend{{10, 50}, {140, 3 * 14}},
-        bar{{10, 110}, {200, 20}};
+    const ui::Rect field{{10, 10}, {140, 20}}, card{{170, 10}, {140, 80}},
+        legend{{10, 50}, {140, 3 * theme.metrics.row_height}}, bar{{10, 110}, {200, 20}};
     ui::TextFieldState text{.text = "seed", .caret = 4, .max_length = 64, .focused = true};
     std::vector<ui::LegendRow> rows{{c.categories[2], "ROUTES", "test.routes", true, "no agent has a route"},
                                     {c.categories[5], "FORCES", "test.forces", false, ""}};
@@ -708,7 +713,7 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
     runtime.end();
 
     // A text field with the keys is lit: the accent edges it.
-    CHECK(shows(field.corner, c.accent));
+    CHECK(shows(field.corner + Vec2{field.size.x / 2, 0}, c.accent));
     CHECK(shows(card.corner + Vec2{130, 70}, c.surface));
     // The legend's first row shows its swatch; the bar is filled a quarter of the way.
     const ui::Rect row = ui::legend_row(frame, legend, legend_state, 0);

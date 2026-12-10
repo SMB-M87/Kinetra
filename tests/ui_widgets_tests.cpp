@@ -264,7 +264,7 @@ TEST_CASE("a list selects by click and by keys, and keeps the selection in view"
 TEST_CASE("the wheel scrolls a list within its items and leaves the selection") {
     Screen screen;
     const std::vector<std::string> items(12, "ROW");
-    constexpr ui::Rect rect{{0, 0}, {100, 4 * 14}};
+    const ui::Rect rect{{0, 0}, {100, 4 * theme.metrics.row_height}};
     ui::ListState state{.selected = 1};
     const auto draw = [&](ui::Frame &frame) { ui::list(frame, rect, items, state, "test.list"); };
     screen.device.move_to(rect.center()).scroll(-3);
@@ -519,9 +519,11 @@ TEST_CASE("a legend folds by its title, turns rows over and says why a row draws
         second = ui::legend_row(frame, rect, state, 1);
         CHECK(ui::legend_height(frame, rows.size(), state) == 3 * theme.metrics.row_height);
     });
-    CHECK(registered == std::vector<ui::ExplainEntry>{{rect, "test.legend"},
-                                                      {ui::Rect{{10, 24}, {200, 14}}, "test.velocity"},
-                                                      {second, "test.routes"}});
+    CHECK(registered == std::vector<ui::ExplainEntry>{
+                            {rect, "test.legend"},
+                            {ui::Rect{{10, 10 + theme.metrics.row_height}, {200, theme.metrics.row_height}},
+                             "test.velocity"},
+                            {second, "test.routes"}});
 
     // A press on a row turns it over.
     screen.device.move_to(second.center()).click();
