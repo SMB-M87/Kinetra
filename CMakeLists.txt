@@ -89,6 +89,8 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/settings_view.cpp
         src/runtime/ui/draw.cpp
         src/runtime/ui/explain_mode.cpp
+        src/runtime/ui/hints.cpp
+        src/runtime/ui/tour.cpp
         src/runtime/ui/widgets.cpp
         src/runtime/window.cpp
         src/glad.c)
@@ -111,6 +113,8 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/ui_widgets_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_explain_tests PREFIX kinetra_ui_explain
             SOURCES tests/ui_explain_tests.cpp LIBRARIES Kinetra::Runtime)
+        kinetra_add_doctest(kinetra_ui_tour_tests PREFIX kinetra_ui_tour
+            SOURCES tests/ui_tour_tests.cpp LIBRARIES Kinetra::Runtime)
     endif()
 endif()
 
