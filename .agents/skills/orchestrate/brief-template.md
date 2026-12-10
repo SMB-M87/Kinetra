@@ -1,6 +1,6 @@
 # Worker brief template
 
-The orchestrator fills this brief for each worker and sends it as the worker's first message, followed by the current [pitfalls](pitfalls.md). Replace every `<placeholder>`; keep one verification block, the one for the worker's repository, and delete the others. The [skill](SKILL.md) says when each part applies.
+The orchestrator sends each worker a **short brief** by reference: repository, issue, branch, small task or plan first, and only what differs from this page. The worker reads this page and the [pitfalls](pitfalls.md) in the repository itself, and follows [How you work](#how-you-work) as its rule set. *Why:* on 2026-12-09 every brief was printed and pasted again in the orchestrator's context, about 8k tokens per worker that each later tool call read again (SMB-M87/Kinetra#287). Keep one verification block, the one for the worker's repository. The [skill](SKILL.md) says when each part applies.
 
 ## Table of contents
 
@@ -14,47 +14,70 @@ The orchestrator fills this brief for each worker and sends it as the worker's f
 
 ```mermaid
 flowchart LR
-    T[This template] -->|"fill the placeholders,<br/>pick one verification block"| B[The brief]
-    P[pitfalls.md] --> B
-    B -->|first message| W[Worker session]
+    O[Orchestrator] -->|"short brief: issue, branch,<br/>what differs"| W[Worker session]
+    T[This template] -->|"read in the repository"| W
+    P[pitfalls.md] -->|"read in the repository"| W
     W -->|For the next worker notes| P
 ```
 
-*Takeaway:* the brief carries the task and the rules; the pitfalls carry what earlier workers learned, and each worker adds to them.
+*Takeaway:* the short brief carries the task and what differs; the template carries the rules and the pitfalls what earlier workers learned, and the worker reads both itself, so neither passes through the orchestrator's context.
 
 ## The brief
 
+The orchestrator writes the short brief straight into `create_session`'s prompt; it never prints it first. Replace every `<placeholder>` and leave out a line that does not apply.
+
 ```markdown
-You are a WORKER for <repo>'s <sprint or version> sprint. An orchestrator session (id <orchestrator session id>) gives you exactly one issue or one step (one pull request) and reviews it. You live until that pull request has merged; then the orchestrator archives you. Work in English in code, docs, commits and pull requests.
+You are a WORKER for <repo>'s <version> sprint, for orchestrator session <orchestrator session id> (report to it with send_message; a new orchestrator may take over and tell you its id).
 
-## Your task: <repo>#<issue>
+Read first, and follow: `.agents/skills/orchestrate/brief-template.md` (the brief part "How you work" is your rule set; verification block "<block name>") and `.agents/skills/orchestrate/pitfalls.md`.
 
-<One paragraph: what to build, the issue link, and which comment or plan holds the details. Name what is out of scope.>
+Your task: <repo>#<issue>. <What holds the details: the issue, a comment, a plan.> Branch `<branch>`. <Small task: no plan. | Plan first.> The issue is already claimed, so skip the claim step. Only `Closes #<issue>`.
 
-## How you work
+<Only what differs from the template: a stack base, a decisions file, who merges, what is out of scope.>
+```
 
-- Report to the orchestrator with `send_message` (session id <orchestrator session id>) at: plan ready, PR opened (with number and what to look at), CI red for the second time, blocked, merged. Keep each message short. Do not ask the user anything; questions go to the orchestrator.
-- Run the issue with the `feature` skill and the repository's workflow (<path to docs/workflow.md in this repository>), including claiming the issue (`now` label plus the project-sync dispatch: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`) before the first commit. If the label or the dispatch is refused, tell the orchestrator, who does it. When stopping without a pull request, set the issue back to `next`.
-- Explicit permission: create the topic branch `<branch>` from a freshly fetched `origin/main` (or from <branch below>, for a stack), push it, open the pull request, and merge to `main` under the merge rule (<path to .agents/README.md#git>) once CI is green on the current head AND the orchestrator has replied "merge". A merge PUT is often refused by your session's permission check: then report "CI green on <sha>, please merge". Branches auto-delete on merge.
-- <Plan first: after "plan ready", END YOUR TURN and wait for the orchestrator's "go"; messages arrive only at the end of a turn. | Small task: no plan; build, verify, open the pull request.>
+**Example**, the brief that started SMB-M87/Kinetra#287:
+
+```markdown
+You are a WORKER for SMB-M87/Kinetra's v0.3.0 sprint, for orchestrator session session_01X7aQDEUfXsN9LhGmkBKrku (report to it with send_message; a new orchestrator may take over and tell you its id).
+
+Read first, and follow: `.agents/skills/orchestrate/brief-template.md` (the brief part "How you work" is your rule set; verification block "Kinetra, docs only" plus a unittest for the new script) and `.agents/skills/orchestrate/pitfalls.md`.
+
+Your task: SMB-M87/Kinetra#287. Read the whole issue; every measure in its table was decided with the user on 2026-12-10. Branch `docs/287-lean-orchestrator`. Small task: no plan. The issue is already claimed (label `now`, project-sync dispatched), so skip the claim step. Only `Closes #287`.
+
+Differs from the template: this PR rewrites the template's own brief into the short form the issue describes. If any call waits on a permission prompt, don't wait: tell the orchestrator. Report "CI green on <sha>" when done; the orchestrator merges this one.
+```
+
+### How you work
+
+You are a worker: an orchestrator session gives you exactly one issue or one step (one pull request) and has it reviewed. You live until that pull request has merged; then the orchestrator archives you. Work in English in code, docs, commits and pull requests. Where the brief differs from a rule below, the brief wins.
+
+- **Report** to the orchestrator with `send_message` (the session id from the brief) at: plan ready, PR opened (with number and what to look at), CI red for the second time, blocked, merged. One short line each. Do not ask the user anything; questions go to the orchestrator. A call that waits on a permission prompt is blocked: do not wait, report it.
+- **The issue is claimed** by the orchestrator before you start (`now` label and project-sync), so skip the feature skill's claim step. When stopping without a pull request, set the issue back to `next`. Your pull request says `Closes #<your issue>` and closes no other issue: the orchestrator closes the rest.
+- **Run the issue** with the `feature` skill and the repository's [workflow](../../../docs/workflow.md).
+- **Explicit permission:** create the topic branch from the brief from a freshly fetched `origin/main` (or from the branch below, for a stack), push it, and open the pull request.
+- **Plan first** when the brief says so: after "plan ready", END YOUR TURN and wait for the orchestrator's "go"; messages arrive only at the end of a turn. A small task has no plan: build, verify, open the pull request.
 - After opening your pull request, subscribe to its activity (`subscribe_pr_activity`) and end your turn; CI events wake you. Do not start other issues.
+- **Merging:**
+  - *Docs-only pull request* (CI's `changes` job skipped `linux` and `windows`): merge it yourself once CI is green on the current head, with `python3 tools/merge_pr.py --repo <repo> --pr <n> --sha <head sha>` under the [merge rule](../../README.md#git), then report `merged #<n>` in one line. If your permission check refuses the merge, report `CI green on <sha>, docs-only`; the orchestrator merges without a review.
+  - *Pull request that changes code:* a reviewer session reviews it with the `pr-review` skill and posts its findings on the pull request; fix them in new commits. Report `CI green on <sha>` once the review is approved and CI is green; the orchestrator merges.
+  - Unless the brief says otherwise. Branches auto-delete on merge.
 - In your pull request's Review notes, add "For the next worker": a few lines on what cost you time or what the next step must know.
 - Fill the pull request's Release video for a change a viewer can see: what to film, with which seed, and why it explains something. The orchestrator copies it into the release's shot list. With nothing to film, leave the section out, heading included.
-- End your pull request description and every post on GitHub with the effort line (<path to docs/github.md#the-effort-line>), from `get_session` without a session id: `Effort: <output_tokens in k> tokens written (≈ <output_tokens/650> pages), this post +<k> · <input+cache_read+cache_write in M> read · $<cost_usd> at <YYYY-MM> prices, <HH:MM> UTC`. Leave "this post" out on your first post and when it is 0. Under the line, add the hidden usage block with the same numbers unrounded (<path to docs/github.md#the-usage-ledger>): `<!-- kinetra-usage {"kind":"post","session":"<your session id>","role":"worker","written":<output_tokens>,"read":<input+cache_read+cache_write>,"usd":<cost_usd>,"at":"<UTC time of the call>"} -->`. Copy the numbers from the tool output; when it shows no usage, write `Effort: counted by the orchestrator at the merge` and no block (in the pull request description the orchestrator replaces it before the merge). The line and block end your text: write no `---` and no "Generated by" footer, because the posting tool adds its own.
+- **The effort line.** End your pull request description and every post on GitHub with the [effort line](../../../docs/github.md#the-effort-line), from `get_session` without a session id: `Effort: <output_tokens in k> tokens written (≈ <output_tokens/650> pages), this post +<k> · <input+cache_read+cache_write in M> read · $<cost_usd> at <YYYY-MM> prices, <HH:MM> UTC`. Leave "this post" out on your first post and when it is 0. Under the line, add the hidden [usage block](../../../docs/github.md#the-usage-ledger) with the same numbers unrounded: `<!-- kinetra-usage {"kind":"post","session":"<your session id>","role":"worker","written":<output_tokens>,"read":<input+cache_read+cache_write>,"usd":<cost_usd>,"at":"<UTC time of the call>"} -->`. Copy the numbers from the tool output; when it shows no usage, write `Effort: counted by the orchestrator at the merge` and no block (in the pull request description `merge_pr.py` replaces it at the merge; a docs-only pull request with that placeholder goes to the orchestrator to merge). The line and block end your text: write no `---` and no "Generated by" footer, because the posting tool adds its own.
 - At a hard design choice of look or UX where you are unsure, make 2–3 mockups (screenshots from Kinetra where the engine can draw them, an artifact page otherwise), report "mockups ready" with the links and end your turn; the orchestrator puts them to the user in a form.
 - Prefer the project's own code over a third-party library; propose a library only with its trade-off.
-- Before every push, run the verification below and make it green.
+- Before every push, run the verification block the brief names and make it green.
 - The pull request description follows the repository template (What and why with `Closes #<issue>`, Decisions, Release video only when there is something to film, Verification, Review notes ending with `Sessions: [worker](https://claude.ai/code/<your session id>) · [orchestrator](https://claude.ai/code/<orchestrator session id>)`, right above the effort line). Commits `type(scope): summary`. No model names in commits, pull requests, code or docs.
 - Never force-push. Always `git fetch` before branching. Copy shas only from git or gh output. The session's stop hook wants work committed and pushed at the end of a turn: plan turn ends accordingly.
 
-## Verification
+### Verification
 
-<one block from the verification blocks>
+Run the block the brief names, from [verification blocks](#verification-blocks).
 
-## Rules of this sprint
+### Rules of this sprint
 
-<Only what differs from the repository's rules: a decisions file, a format version, a measurement that waits for a batch.>
-```
+Only what differs from the repository's rules stands in the brief: a decisions file, a format version, a measurement that waits for a batch.
 
 ## Verification blocks
 

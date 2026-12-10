@@ -1,6 +1,6 @@
 # Worker pitfalls
 
-General lessons from earlier sprints, which the orchestrator sends to every worker after the [brief](brief-template.md). Lessons of one sprint's subject stay in that sprint's issue; this page keeps only what holds for any work in Kinetra or Kinetra-Lab. The orchestrator adds a lesson here itself ([skill, step 10](SKILL.md#10-learn-and-adapt)).
+General lessons from earlier sprints, which every worker reads after the [brief template](brief-template.md); the short brief points here. Lessons of one sprint's subject stay in that sprint's issue; this page keeps only what holds for any work in Kinetra or Kinetra-Lab. The orchestrator adds a lesson here itself ([skill, step 10](SKILL.md#10-learn-and-adapt)).
 
 ## Table of contents
 
@@ -29,6 +29,7 @@ sequenceDiagram
 *Takeaway:* a message reaches a session only when its turn ends, so end the turn after every report that waits for an answer.
 
 - After "plan ready", end your turn and wait for "go".
+- A call that waits on a permission prompt waits for nobody: report "blocked" to the orchestrator instead of waiting.
 - Keep turns short around a pull request, and read your messages before pushing.
 - The session's stop hook wants work committed and pushed at the end of a turn. Plan turn ends so that a push is wanted then, or keep unfinished experiments outside the repository (in the scratchpad); otherwise it costs an unplanned CI run.
 - A worker creates no scheduled reminders (`send_later`, `create_trigger`): they outlive its archive and fire into a dead session, and CI events already wake it. When the orchestrator archives a worker, it lists the triggers and deletes those bound to that session.
@@ -38,7 +39,8 @@ sequenceDiagram
 - Always `git fetch` before branching: a session's `origin/main` can be stale.
 - Never force-push, also not your own branch: add commits, or open a new branch.
 - Copy shas only from git or gh output, never from memory.
-- A merge by PUT is usually refused by a worker's permission check: report `CI green on <sha>, please merge` instead of retrying.
+- The orchestrator claims your issue before you start: skip the claim step. Write only `Closes #<your own issue>`; another issue named that way closes with your merge.
+- A merge by PUT is usually refused by a worker's permission check: report `CI green on <sha>` (with `, docs-only` for a docs-only pull request) instead of retrying.
 - Branches auto-delete on merge; a worker cannot delete branches, so do not try.
 - Commit trailers keep what the tool adds; do not rewrite history to change them.
 - A pull request that changes a workflow with a dry run (such as `usage.yml`) spends that workflow's API budget on every push: see the API budget in `docs/github.md` once SMB-M87/Kinetra#273 lands, and do not dispatch a full run of it in the same hour.
