@@ -87,7 +87,7 @@ ctest --preset dev -R 'kinetra_traffic:clear'   # or:
 ```
 
 - **Shared setup.** For setup that several cases need, use a small helper function (as `replay` does in the traffic tests) or doctest `SUBCASE`s. Do not use global mutable state.
-- **Labels and timeouts.** Every case gets the label `unit`; pass `LABELS graphics` for cases that need a window (the `dev` and `release` test presets exclude them; `graphics` and `ci` run them with software OpenGL) and `TIMEOUT <seconds>` for long cases; `LABELS slow` marks a suite of long property runs, which CI runs and `ctest -LE slow` leaves out locally. `kinetra_add_test` remains for a program that cannot use doctest; no Kinetra suite needs it.
+- **Labels and timeouts.** Every case gets the label `unit`; pass `LABELS graphics` for cases that need a window (the `dev` and `release` test presets exclude them; `graphics` and `ci` run them with software OpenGL) and `TIMEOUT <seconds>` for long cases; `LABELS slow` marks a suite of long property runs, which CI runs and the `dev-fast` test preset leaves out locally (`ctest --preset dev-fast`). Do not add `-LE` to a test preset that has a label exclude of its own, as `dev` has for `graphics`: the preset's exclude replaces the command-line one and the labelled tests run anyway (CMake 3.28). `kinetra_add_test` remains for a program that cannot use doctest; no Kinetra suite needs it.
 
 ## Verification levels
 

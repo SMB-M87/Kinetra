@@ -67,7 +67,7 @@ You are a WORKER for <repo>'s <sprint or version> sprint. An orchestrator sessio
 **Kinetra, code:**
 
 ```markdown
-- Build and test the targets of the impact table (`tools/verify/impact.md`) for the changed files: `cmake --build --preset dev --target <targets>` and `ctest --preset dev -R '<regex>' -LE 'soak|slow'`.
+- Build and test the targets of the impact table (`tools/verify/impact.md`) for the changed files: `cmake --build --preset dev --target <targets>` and `ctest --preset dev-fast -R '<regex>'` (the `dev` tests without those labelled `soak` or `slow`).
 - clang-format <version> with `--dry-run --Werror` on the changed `*.h` and `*.cpp`; a Clang syntax check of each changed file.
 - A new test target also goes into its row of the impact table; `python3 -m unittest discover -s tools/tests` checks that.
 - `python3 tools/check_docs.py` and `python3 tools/check_copies.py --base origin/main`.
@@ -77,7 +77,7 @@ You are a WORKER for <repo>'s <sprint or version> sprint. An orchestrator sessio
 
 ```markdown
 - `git submodule update --init` first in a fresh clone.
-- `python3 tools/verify/verify_impact.py` names the targets; build and test them: `cmake --build --preset dev --target <targets>` and `ctest --preset dev -R '<regex>' -LE 'soak|slow'`.
+- `python3 tools/verify/verify_impact.py` names the targets; build and test them: `cmake --build --preset dev --target <targets>` and `ctest --preset dev-fast -R '<regex>'` (the `dev` tests without those labelled `soak` or `slow`).
 - For anything that changes behaviour or drawing: `cmake --build --preset graphics --target <targets>` and `ctest --preset graphics -R '<regex>'` (works headless).
 - clang-format <version> with `--dry-run --Werror` on the changed `*.h` and `*.cpp`; `cmake --preset tidy`, then `python3 tools/tidy/tidy_changed.py --base origin/main`.
 - `python3 tools/math_check/check_math.py --base origin/main`, `python3 external/Kinetra/tools/check_docs.py` and `python3 external/Kinetra/tools/check_copies.py --base origin/main`.
