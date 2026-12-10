@@ -22,7 +22,7 @@ Directory guide: [media](media/README.md).
 | How are a candidate and a baseline compared over seeded runs? | [Experiment](../src/experiment/README.md) |
 | How do the window, sessions, overlays and launcher work? | [Runtime and launcher](../src/runtime/README.md) |
 | Which test suites exist, and how does the external consumer work? | [Core tests](../tests/README.md) |
-| Which file or module holds a name or a capability, in one line each? | [Agent map](agent-map.md), generated |
+| Which file or module holds a name or a capability, in one line each? | The agent map, `docs/agent-map.md`, written at a session's start by [agent_map.py](../tools/README.md#agent_mappy) |
 | What exactly does one function promise? | The `///` summary in its header in [include/kinetra](../include/kinetra/) |
 | What depends on what? Who owns objects? | [Architecture](architecture.md) |
 

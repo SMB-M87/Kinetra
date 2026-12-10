@@ -22,7 +22,7 @@ Directory guides: [skills](skills/README.md).
 
 Read only what the task needs, and only the sections a row names. Most of a session's cost is context read again on every turn, so open fewer and smaller pieces:
 
-- **Start from the [agent map](../docs/agent-map.md)**: one generated line per document, module, header, tool and skill, so you open the right file first.
+- **Start from the agent map**, `docs/agent-map.md`, which the session's start hook writes (else run `python3 tools/agent_map.py`; [tool](../tools/README.md#agent_mappy)): one generated line per document, module, header, tool and skill, so you open the right file first.
 - **Search before opening:** `grep -n '<name>' <path>` (or `git grep -n`) to find the line, then read around it (`sed -n '<from>,<to>p'`).
 - **Read a section by its heading**, not a whole file: `awk '/^## Heading/{p=1;print;next} /^## /{p=0} p' <file>`.
 - **Cap long output:** `head`, `tail`, `--jq` on `gh api`, `--stat` or `--name-only` on `git diff` and `git log`.
