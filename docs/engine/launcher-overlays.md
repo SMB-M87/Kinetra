@@ -40,7 +40,7 @@ A request is state, not an event: it stays set until the host acts on it, once, 
 flowchart LR
     List[Application list] -->|EVO| Page[Configuration page]
     Page -->|HABITATS| Habitats[Page of habitats: rows that start]
-    Page -->|SCHOOLS| Schools[Page of schools: rows that inform, with a text panel]
+    Page -->|SCHOOLS| Schools[Page of schools: rows that inform, with a preview card]
     Page -->|OPEN WORLD| Start((start))
     Habitats --> Start
 ```
@@ -180,7 +180,7 @@ Header-only helpers for the glue every interactive session needs:
 
 | Behavior | Suite | Needs a window |
 | --- | --- | --- |
-| Menu paging and configuration, the error panel and its capture over the menu, `SessionHost` transitions and the requests its `step()` serves, debug-menu clicks, row points, buttons and scale | `kinetra_launcher` ([launcher_tests.cpp](../../tests/launcher_tests.cpp)) | No |
+| Menu paging and configuration, sections as rows and the sections refused, the error panel and its capture over the menu, `SessionHost` transitions and the requests its `step()` serves, debug-menu clicks, row points, buttons and scale | `kinetra_launcher` ([launcher_tests.cpp](../../tests/launcher_tests.cpp)) | No |
 | Overlay layout, rows, row points, capture and actions, Ctrl and Shift+Ctrl, showing and hiding the debug menu | `kinetra_settings_view` ([settings_view_tests.cpp](../../tests/settings_view_tests.cpp)) | No |
 | Glyph table, font metrics and UTF-8, HUD lines and error wrapping, zoom stepping, rate counter, frame limiter, debug folds, choice lists and rows, rows through a setter | `kinetra_presentation` ([presentation_tests.cpp](../../tests/presentation_tests.cpp)) | No |
 | Label placement: offset, steps up, margin, the bound on moves, invalid input, on the screen as it is and scaled and moved | `kinetra_label_stack` ([label_stack_tests.cpp](../../tests/label_stack_tests.cpp)) | No |
