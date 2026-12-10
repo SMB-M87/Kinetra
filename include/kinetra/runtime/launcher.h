@@ -137,9 +137,12 @@ enum class FooterButton { previous, launcher, exit, next };
 /// configuration, and the rows it went through to reach it.
 ///
 /// The footer holds EXIT, LAUNCHER where the LauncherButton puts it, and PREVIOUS and NEXT
-/// when the list has more than one page. Without LAUNCHER they sit at panel x 50 (PREVIOUS),
-/// 150 (EXIT) and 250 (NEXT); with it at 100 (LAUNCHER) and 200 (EXIT), or with paging at
-/// 37.5, 112.5, 187.5 and 262.5 in the order PREVIOUS, LAUNCHER, EXIT, NEXT.
+/// when the list has more than one page: leaving on the left, paging on the right. Without
+/// LAUNCHER, EXIT stands alone at panel x 150, or with paging at 50 before PREVIOUS (150) and
+/// NEXT (250); with LAUNCHER at 100
+/// (LAUNCHER) and 200 (EXIT), or with paging at 37.5, 112.5, 187.5 and 262.5 in the order
+/// LAUNCHER, EXIT, PREVIOUS, NEXT. A list of more than one page shows PAGE n/m on the line
+/// under the heading, at its right.
 class LaunchMenu {
   public:
     /// Throws std::invalid_argument for an empty list, an empty name, a default configuration
