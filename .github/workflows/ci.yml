@@ -214,6 +214,9 @@ jobs:
       - name: Icon files match their generator
         run: python3 tools/make_icon.py --check
 
+      - name: Font files match their generator
+        run: python3 tools/make_font.py --check
+
       - name: Headless build and test (no SDL2/OpenGL)
         run: cmake --workflow --preset headless
 

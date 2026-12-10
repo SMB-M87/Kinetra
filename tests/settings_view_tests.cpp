@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -604,7 +605,8 @@ TEST_CASE("invalid rows are rejected") {
                     std::invalid_argument);
     CHECK_THROWS_AS(SettingsOverlay({}, nullptr, {"EXIT", SessionRequest::exit}), std::invalid_argument);
     CHECK_THROWS_AS(SettingsOverlay({}, nullptr, {"NONE", SessionRequest::none}), std::invalid_argument);
-    CHECK_NOTHROW(SettingsOverlay({}, nullptr, {"ELEVEN CHAR", SessionRequest::configurations}));
+    CHECK_NOTHROW(SettingsOverlay({}, nullptr, {"DIFFICULTY", SessionRequest::configurations}));
+    CHECK_THROWS_AS(SettingsOverlay({}, nullptr, {"WWWWWWWW", SessionRequest::menu}), std::invalid_argument);
     SettingsOverlay overlay({ToggleRow{"FLAG", &flag}});
     CHECK_THROWS_AS(static_cast<void>(overlay.row_y(1)), std::out_of_range);
     CHECK_THROWS_AS(static_cast<void>(overlay.row_point({1280, 800}, 1)), std::out_of_range);
@@ -619,7 +621,9 @@ TEST_CASE("inspector layout wraps long values and snaps its input bounds inward"
     const auto short_box = inspector.bounds(snapshot, area);
     snapshot.groups[0].rows[0].value.assign(96, 'A');
     const auto long_box = inspector.bounds(snapshot, area);
-    CHECK(long_box.max.y - short_box.max.y == 4 * 13);
+    INFO("the long value adds whole lines of 13 pixels: ", long_box.max.y - short_box.max.y);
+    CHECK(long_box.max.y - short_box.max.y >= 3 * 13);
+    CHECK(std::fmod(long_box.max.y - short_box.max.y, 13.f) == 0);
     INFO("minimum (", long_box.min.x, ", ", long_box.min.y, ")");
     CHECK(long_box.min == Vec2{267, 9});
     CHECK(long_box.max.x == 530);

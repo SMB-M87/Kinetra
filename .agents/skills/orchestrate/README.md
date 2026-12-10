@@ -15,8 +15,9 @@ Use `orchestrate` to run a sprint or a version with one orchestrator session and
 
 | Situation | Example request | Result |
 | --- | --- | --- |
-| A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request reviewed by a reviewer session, each merged in one step. |
+| A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request reviewed by a reviewer session its worker starts, each merged in one step. |
 | The milestone is done, or the orchestrator's context is large | “Milestone 1 is klaar” | A handover comment in the sprint log and a short prompt for the next orchestrator, which reads only the handover. |
+| An issue's plan has several steps | “Orkestreer #701” | One manager session that writes the plan, starts a fresh session per step, merges each and reports `merged #<n>` per step; no session's context grows across steps. |
 | Two steps touch the same files | “Orkestreer #651 stap 3 en 4” | Both pull requests ride one merge train on `integration/<concept>` with one CI run, then one merge to `main`. |
 | The weekly limit is close | “Hoeveel kunnen we nog doen?” | A form that asks the percentage used, and a plan that only finishes running work to a mergeable state. |
 | A milestone is done | “Milestone 1 is klaar” | A form for the preview tag (v0.2.1 while v0.3.0 is made) and the limit percentages; after the tag, the agent's review and the user's roast in its discussion become issues. |
@@ -65,4 +66,4 @@ sequenceDiagram
 
 ## Related skills
 
-Each worker runs [feature](../feature/README.md), with [verify](../verify/README.md), and [pr-feedback](../pr-feedback/README.md) for feedback on GitHub. A reviewer session runs [pr-review](../pr-review/README.md) on each code pull request. The orchestrator asks the user like [grilling](../grilling/README.md) does, and keeps issues with [roadmap](../roadmap/README.md).
+Each worker runs [feature](../feature/README.md), with [verify](../verify/README.md), and [pr-feedback](../pr-feedback/README.md) for feedback on GitHub. Each worker starts a reviewer session that runs [pr-review](../pr-review/README.md) on its code pull request. The orchestrator asks the user like [grilling](../grilling/README.md) does, and keeps issues with [roadmap](../roadmap/README.md).

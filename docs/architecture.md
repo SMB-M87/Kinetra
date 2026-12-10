@@ -36,7 +36,7 @@ flowchart TD
     App --> Runtime[Kinetra::Runtime]
     App --> Launcher[Kinetra::Launcher]
     Launcher --> Runtime
-    App --> UI[Header-only bitmap text / debug menu / help panel]
+    App --> UI[Header-only text / debug menu / help panel]
     UI -->|draw calls| Runtime
     Sim --> Headless[Math / physics / spatial grids / navigation / steering / avoidance / passing / traffic / fixed clock]
     Runtime --> Parts[Window, input, batched drawing, run_session, SettingsOverlay]
@@ -112,7 +112,7 @@ sequenceDiagram
 | A*, swept clearance, path shortening and steering | Wander targets, combat paths, retries and timeouts |
 | Runtime, input values, camera and fixed clock | Bindings, zoom bounds, pause and update frequencies |
 | Direct sessions, generic launcher and shared overlay layout | Lab application registration, factories, difficulty and debug values |
-| Primitive drawing and bitmap text | Terrain appearance, health bars and AI visualizations |
+| Primitive drawing and text | Terrain appearance, health bars and AI visualizations |
 | Game search over a game interface: alpha-beta, iterative deepening, a node budget; Monte Carlo tree search (UCT) with an iteration budget and the caller's generator; the pursuit game on a graph (rounds by speed, capture by the caller's test, territory evaluation) and retrograde analysis | The board itself (which cells, their links and exits), the capture test, the evaluation weights' values, budgets and strength levels |
 
 [Decision 0008](https://github.com/SMB-M87/Kinetra/wiki/2026-11-15-decision-0008-public-engine-and-consumers) records the public-boundary migration and compatibility costs.

@@ -1,12 +1,12 @@
 ---
 name: orchestrate
-description: Drive a sprint of Kinetra or Kinetra-Lab as an orchestrator session that starts one worker session per issue or step (one pull request), has each code pull request reviewed by a reviewer session, merges in one step, tracks the course and the usage limits, and learns from each delivery. Use when the user asks to orchestrate a sprint or a version ("/orchestrate v0.4.0", "orkestreer deze sprint", "zet workers in"). Not for a single change, which is the feature skill.
+description: Drive a sprint of Kinetra or Kinetra-Lab as an orchestrator session that starts one worker session per issue or step (one pull request), has each code pull request reviewed by a reviewer session that its worker starts, merges in one step, tracks the course and the usage limits, and learns from each delivery. Use when the user asks to orchestrate a sprint or a version ("/orchestrate v0.4.0", "orkestreer deze sprint", "zet workers in"). Not for a single change, which is the feature skill.
 argument-hint: "[version, milestone or sprint issue] (optional: the current sprint)"
 ---
 
 # Orchestrate: one orchestrator, one worker per pull request
 
-You are the **orchestrator**. You plan, delegate, read review verdicts, merge and keep the log. You write no product code yourself: you describe a task in an issue, and a worker implements it. Talk to the user in Dutch; write issues, pull requests and briefs in English. Answers in the chat follow [writing to teach](../../../docs/documentation.md#writing-to-teach): text diagrams, because the chat shows Mermaid as source.
+You are the **orchestrator**. You plan, delegate, read review verdicts, merge and keep the log. You write no product code yourself: you describe a task in an issue, and a worker implements it. Talk to the user in Dutch; write issues, pull requests and briefs in English. Keep the chat with the user short (decided with the user on 2026-12-10, SMB-M87/Kinetra#289): only what changed and what they must decide, no recap. Where an answer needs more, it follows [writing to teach](../../../docs/documentation.md#writing-to-teach): text diagrams, because the chat shows Mermaid as source.
 
 **Keep your context lean.** Every tool call reads your whole context again: on 2026-12-09 that was three quarters of the orchestrator's cost, which was 46% of the sprint's (SMB-M87/Kinetra#287). So: short briefs by reference (step 3), verdicts instead of diffs (step 4), a merge in one call (step 5), `get_session` only at a merge, short outputs (`--jq`, `head`), and one orchestrator per milestone (step 7).
 
@@ -21,18 +21,22 @@ flowchart LR
     W2 -->|reports in one line| O
     W1 -->|pull request| G[GitHub]
     W2 -->|pull request| G
-    O -->|code pull request| R["Reviewer: pr-review"]
+    W1 -->|starts, for a code pull request| R["Reviewer: pr-review"]
     R -->|review| G
-    R -->|"approve, or changes: …"| O
+    R -->|"approve, or changes: …"| W1
+    W1 -->|"CI green on sha, approved"| O
     O -->|merge, sprint log| G
 ```
 
-*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, workers each deliver one pull request, and reviewers read the code so the orchestrator reads only their verdict.
+*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, workers each deliver one pull request, and each worker has its code read by a reviewer it starts itself, so the orchestrator hears only `CI green on <sha>, approved`.
 
 - **Session starter (the user):** decides what step 2 lists.
-- **Orchestrator (you):** plans, delegates, reads review verdicts, merges, keeps the sprint log. All code and every measurement go to workers; a small change in the other repository gets its own worker, working from an issue. An auto-mode check refuses an orchestrator that pushes its own diff, or that starts a worker only to push it.
-- **Worker:** one issue or one step, one pull request; lives until it merges. A docs-only pull request it merges itself (step 4).
-- **Reviewer:** a session started for one code pull request, with the [pr-review](../pr-review/SKILL.md) skill: it builds and tests, posts its review on the pull request, and sends you one line, `approve` or `changes: …`.
+- **Orchestrator (you):** plans, delegates, merges, keeps the sprint log. All code and every measurement go to workers; a small change in the other repository gets its own worker, working from an issue. An auto-mode check refuses an orchestrator that pushes its own diff, or that starts a worker only to push it.
+- **Worker:** one issue or one step, one pull request; lives until it merges. It starts the reviewer of its code pull request, and merges a docs-only pull request itself (step 4).
+- **Manager:** a worker for a task of several steps, one pull request each. It writes the plan, starts a fresh step session per step, merges each step and reports `merged #<n>` per step ([managing a multi-step task](brief-template.md#managing-a-multi-step-task)). It runs no sprint: no log, previews, limit forms or release.
+- **Reviewer:** a session the worker starts for its code pull request, with the [pr-review](../pr-review/SKILL.md) skill: it builds and tests, posts its review on the pull request, and sends the worker one line, `approve` or `changes: …`.
+
+Worker and reviewer chats are read by nobody (decided with the user on 2026-12-10, SMB-M87/Kinetra#289): no summaries, no narration, no recap at a turn's end. What matters goes in the pull request and in the one-line reports.
 
 ## 1. Set up the sprint
 
@@ -72,6 +76,7 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 
 1. **Claim the issue yourself** before the worker starts ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). The brief tells the worker to skip its claim step and to write only `Closes #<its own issue>`.
 2. Write the **short brief** ([the form and an example](brief-template.md#the-brief)): repository, issue, branch, small task or plan first, only what differs from the template, and "read `brief-template.md` and `pitfalls.md` in the repository first". Write it straight into the `create_session` call; never print a brief in your context before you send it.
+   For a task whose plan has several steps, one pull request each, send a **manager brief** instead ([the form](brief-template.md#managing-a-multi-step-task)): the manager starts a fresh session per step, so no context grows across steps. A one-PR task keeps one worker.
 3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change.
 4. Note the worker in the sprint log: number, session, issue, start time.
 
@@ -88,7 +93,7 @@ stateDiagram-v2
     Claimed --> Building: small task, no plan needed
     Building --> InReview: reports PR opened
     InReview --> Building: reviewer says changes, fixed in new commits
-    InReview --> Mergeable: reviewer approves, CI green on the current head
+    InReview --> Mergeable: reviewer approves, CI green, the worker reports it
     Building --> Merged: docs-only, CI green, the worker merges
     Building --> Blocked: reports blocked or CI red twice
     Blocked --> Building: orchestrator unblocks
@@ -99,7 +104,7 @@ stateDiagram-v2
 *Takeaway:* a worker reports at five moments (plan ready, PR opened, CI red twice, blocked, merged), and every other step waits for the orchestrator.
 
 1. **Plan go.** For a large redesign the worker opens a plan-first draft pull request, reports "plan ready" and **ends its turn**. Messages reach a session only at the end of its turn, so a worker that works on misses your points and costs a review round. Reply "go" with your points, or the changes.
-2. **A reviewer for code.** For a pull request that changes code, start a reviewer session (`create_session`) with a short prompt: "Run the `pr-review` skill on <repo>#<n>: build and test, post your review on the pull request, then send session <your id> one line, `approve` or `changes: …`". It checks the goals of the issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code. You read verdicts, not diffs; the worker fixes findings in new commits. Use a subagent only for a quick extra check.
+2. **The worker starts its own reviewer** (decided with the user on 2026-12-10, SMB-M87/Kinetra#289). After its code pull request opens, the worker starts a reviewer session (`create_session`) with a short prompt: "Run the `pr-review` skill on <repo>#<n>: build and test, post your review on the pull request, then send session <worker id> one line, `approve` or `changes: …`". Without `create_session`, the worker runs `pr-review` in a subagent (`Agent`) instead. The review checks the goals of the issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code; the worker fixes findings in new commits. You start no reviewers and read no diffs: you hear only `CI green on <sha>, approved`.
 3. **Docs PRs merge themselves.** A docs-only pull request (CI's `changes` job skips `linux` and `windows`) gets no reviewer: the worker merges it once CI is green and reports `merged #<n>`. When its permission check refuses, it reports `CI green on <sha>, docs-only`, and you merge without a review (step 5).
 4. **Interrupting a worker:** read its usage with `get_session` first, because the counter restarts with the next turn.
 5. **CI red twice:** read the log yourself, then tell the worker what to try, or move the issue back to `next`.

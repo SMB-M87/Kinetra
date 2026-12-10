@@ -668,6 +668,33 @@ bool presented(const Runtime &runtime, Vec2 point, Color expected) {
     };
     return near(pixel[0], expected.r) && near(pixel[1], expected.g) && near(pixel[2], expected.b);
 }
+
+/// The pixels of the frame in `box` (logical pixels) within `tolerance` of `color` on every
+/// channel. Text is antialiased, so its tests look for ink in the area a glyph covers instead
+/// of at one pixel.
+int inked(const Runtime &runtime, Aabb box, Color color, float tolerance = 48) {
+    const auto &frame = runtime.reader().frame();
+    const float sx = float(frame.width) / runtime.camera.viewport.x,
+                sy = float(frame.height) / runtime.camera.viewport.y;
+    int count = 0;
+    for (int y = std::max(0, int(box.min.y * sy)); y < std::min(frame.height, int(std::ceil(box.max.y * sy)));
+         ++y)
+        for (int x = std::max(0, int(box.min.x * sx));
+             x < std::min(frame.width, int(std::ceil(box.max.x * sx))); ++x) {
+            const auto pixel = frame.pixel(x, y);
+            const auto near = [&](std::uint8_t channel, float value) {
+                return std::abs(float(channel) - value * 255) <= tolerance;
+            };
+            count += near(pixel[0], color.r) && near(pixel[1], color.g) && near(pixel[2], color.b);
+        }
+    return count;
+}
+
+/// The box of the text that draw_text() draws from `origin` at `scale`: from the origin, as
+/// wide as text_width(), and the capitals' height.
+Aabb text_box(Vec2 origin, std::string_view text, float scale) {
+    return {origin, origin + Vec2{text_width(text), font::cap_height} * scale};
+}
 } // namespace
 
 TEST_CASE("RGBA images keep their row order and blend between ordinary shapes") {
@@ -784,6 +811,119 @@ TEST_CASE("a pending OpenGL error leaves the previous image usable") {
     CHECK(presented(runtime, {160, 120}, {0, 1, 0}));
 }
 
+namespace {
+/// Brightness 0 to 255 of the red channel along drawable row `y` from drawable column `from`
+/// to `to`.
+std::vector<int> scanline(const Runtime &runtime, int y, int from, int to) {
+    std::vector<int> row;
+    for (int x = from; x < to; ++x)
+        row.push_back(runtime.reader().frame().pixel(x, y)[0]);
+    return row;
+}
+
+/// The runs of `row` brighter than half.
+int ink_runs(const std::vector<int> &row) {
+    int runs = 0;
+    for (std::size_t i = 0; i < row.size(); ++i)
+        runs += row[i] > 127 && (i == 0 || row[i - 1] <= 127);
+    return runs;
+}
+} // namespace
+
+TEST_CASE("the SDF font draws stems, counters and accents") {
+    Runtime runtime("SDF text", 320, 160);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.renderer().text_available());
+    constexpr float scale = 4;
+    const Vec2 origin{20, 20};
+    for (int frame = 0; frame < 2; ++frame) {
+        runtime.begin({0, 0, 0, 1});
+        draw_text(runtime, "H\xC3\xA9", origin, scale, {1, 1, 1});
+        runtime.end();
+    }
+    const auto &frame = runtime.reader().frame();
+    const float to_drawable = float(frame.width) / runtime.camera.viewport.x;
+    const auto drawable = [&](float logical) { return int(logical * to_drawable); };
+    const float h = text_width("H") * scale;
+    // A row through the upper half of the capital, above the H's bar: two stems.
+    const auto upper = scanline(runtime, drawable(origin.y + 0.25f * font::cap_height * scale),
+                                drawable(origin.x), drawable(origin.x + h));
+    CHECK_MESSAGE(ink_runs(upper) == 2, "the two stems of H");
+    CHECK_MESSAGE(*std::max_element(upper.begin(), upper.end()) >= 240, "a stem is solid white");
+    const auto middle = upper[upper.size() / 2];
+    CHECK_MESSAGE(middle <= 15, "between the stems is black: ", middle);
+    // The acute accent stands above the x-height, over the e.
+    const Aabb accent{origin + Vec2{h, -0.2f * font::cap_height * scale},
+                      origin + Vec2{text_width("H\xC3\xA9") * scale, 0.3f * font::cap_height * scale}};
+    CHECK_MESSAGE(inked(runtime, accent, {1, 1, 1}) > 0, "the accent of the e");
+    CHECK_MESSAGE(inked(runtime,
+                        {origin + Vec2{text_width("H\xC3\xA9") * scale + 4, 0},
+                         origin + Vec2{text_width("H\xC3\xA9") * scale + 40, font::cap_height * scale}},
+                        {1, 1, 1}, 200) == 0,
+                  "nothing past the text's width");
+}
+
+TEST_CASE("SDF text keeps a sharp edge at every scale") {
+    Runtime runtime("SDF sharpness", 640, 360);
+    runtime.reader().read_back(true);
+    for (const float scale : {1.5f, 3.f, 6.f, 12.f}) {
+        CAPTURE(scale);
+        const Vec2 origin{10, 10};
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            draw_text(runtime, "H", origin, scale, {1, 1, 1});
+            runtime.end();
+        }
+        const float to_drawable = float(runtime.reader().frame().width) / runtime.camera.viewport.x;
+        const auto row =
+            scanline(runtime, int((origin.y + 0.25f * font::cap_height * scale) * to_drawable),
+                     int(origin.x * to_drawable), int((origin.x + text_width("H") * scale) * to_drawable));
+        // Pixels that are neither background nor stem: the antialiased edges of the two stems.
+        const auto soft =
+            std::count_if(row.begin(), row.end(), [](int value) { return value > 30 && value < 225; });
+        CHECK_MESSAGE(soft <= 2 * 3, "four edges of about one pixel each, not a blur");
+        CHECK(ink_runs(row) == 2);
+    }
+}
+
+TEST_CASE("SDF text draws its outline and shadow, in call order with shapes") {
+    Runtime runtime("SDF effects", 320, 160);
+    runtime.reader().read_back(true);
+    constexpr float scale = 6;
+    const Vec2 origin{20, 20};
+    const Aabb box = text_box(origin, "H", scale);
+    const Aabb around{box.min - Vec2{scale, scale}, box.max + Vec2{2 * scale, 2 * scale}};
+    const Color red{1, 0, 0}, green{0, 1, 0};
+    const auto draw = [&](const TextEffects &effects) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            draw_text(runtime, "H", origin, scale, {1, 1, 1}, effects);
+            runtime.end();
+        }
+    };
+    draw({});
+    CHECK_MESSAGE(inked(runtime, around, red, 60) == 0, "no outline by default");
+    draw({.outline = {1, 0, 0, 1}, .outline_width = 0.6f});
+    CHECK_MESSAGE(inked(runtime, around, red, 60) > 0, "a red outline around the stems");
+    CHECK_MESSAGE(inked(runtime, box, {1, 1, 1}, 30) > 0, "the white fill inside it");
+    draw({.shadow = {0, 1, 0, 1}, .shadow_offset = {1, 1}});
+    CHECK_MESSAGE(inked(runtime, around, green, 60) > 0, "a green shadow down and to the right");
+    CHECK_MESSAGE(inked(runtime,
+                        {box.min - Vec2{scale, scale}, box.min + Vec2{scale * 0.3f, box.max.y - box.min.y}},
+                        green, 60) == 0,
+                  "and none to the left of the text");
+
+    for (int frame = 0; frame < 2; ++frame) {
+        runtime.begin({0, 0, 0, 1});
+        draw_text(runtime, "H", origin, scale, {1, 1, 1});
+        runtime.renderer().box(runtime.camera.screen_to_world((box.min + box.max) / 2),
+                               (box.max - box.min) / runtime.camera.pixels_per_unit, 0, {0, 0, 1});
+        runtime.end();
+    }
+    CHECK_MESSAGE(inked(runtime, box, {1, 1, 1}, 30) == 0, "a box drawn after the text covers it");
+    CHECK_THROWS_AS(runtime.renderer().glyphs({}, {1, 1, 1}, {{1, 0, 0, 1}, -1}), std::invalid_argument);
+}
+
 TEST_CASE("the drawn preview and its description follow the highlighted application") {
     const std::uint8_t red[]{255, 0, 0, 255}, green[]{0, 255, 0, 255};
     LaunchMenu menu({{"FIRST", "FIRST", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)},
@@ -793,24 +933,34 @@ TEST_CASE("the drawn preview and its description follow the highlighted applicat
     const auto layout = menu.layout(runtime.camera.viewport);
     REQUIRE(layout.preview_origin);
     const auto image_center = *layout.preview_origin + Vec2{135, 80} * layout.scale;
-    const auto caption_start = *layout.preview_origin + Vec2{10.5f, 160.5f} * layout.scale;
+    // The caption's first line from its origin: FIRST is shorter than I AM NEXT, so the part of
+    // the line past FIRST holds ink only for the second application.
+    const auto caption = *layout.preview_origin + Vec2{10, 160} * layout.scale;
+    const auto first_caption = text_box(caption, "FIRST", layout.scale);
+    const Aabb past_first{{first_caption.max.x + 2 * layout.scale, caption.y},
+                          text_box(caption, "I AM NEXT", layout.scale).max};
+    const auto caption_shows = [&](std::string_view which) {
+        return which == "FIRST" ? inked(runtime, first_caption, {0.85f, 0.9f, 1}) > 0 &&
+                                      inked(runtime, past_first, {0.85f, 0.9f, 1}) == 0
+                                : inked(runtime, past_first, {0.85f, 0.9f, 1}) > 0;
+    };
     const auto draw = [&] {
         menu.draw(runtime);
         menu.draw(runtime);
     };
     draw();
     CHECK(presented(runtime, image_center, {1, 0, 0}));
-    CHECK(presented(runtime, caption_start, {0.85f, 0.9f, 1})); // First pixel of F.
+    CHECK(caption_shows("FIRST"));
     SyntheticInput device;
     device.move_to(layout.row_center(1));
     CHECK_FALSE(menu.update(device.next_frame(), runtime.camera.viewport));
     draw();
     CHECK(presented(runtime, image_center, {0, 1, 0}));
-    CHECK(presented(runtime, caption_start, {0.06f, 0.1f, 0.16f})); // First pixel of I is blank.
+    CHECK(caption_shows("I AM NEXT"));
     CHECK_FALSE(menu.update(device.tap(Key::up).next_frame(), runtime.camera.viewport));
     draw();
     CHECK(presented(runtime, image_center, {1, 0, 0}));
-    CHECK(presented(runtime, caption_start, {0.85f, 0.9f, 1}));
+    CHECK(caption_shows("FIRST"));
 }
 
 TEST_CASE("the drawn configuration page shows LAUNCHER beside EXIT") {
@@ -818,12 +968,14 @@ TEST_CASE("the drawn configuration page shows LAUNCHER beside EXIT") {
     Runtime runtime("Launcher footer", 640, 480);
     runtime.reader().read_back(true);
     const auto lit_in_column_zero = [&](std::string_view label, FooterButton button) {
-        // The middle of the first column of the label's first letter (L and E fill it), at the
-        // drawn position: centered on the button, four pixels above its center.
+        // Ink in the label's first letter (L and E have a full left stem), at the drawn
+        // position: centered on the button, four pixels above its center.
         const auto layout = menu.layout(runtime.camera.viewport);
         const float x = *menu.footer_x(button);
-        const Vec2 point = layout.footer_center(x) + Vec2{0.5f - text_width(label) / 2, -0.5f} * layout.scale;
-        return presented(runtime, point, {0.8f, 0.85f, 1});
+        const Vec2 origin = layout.footer_center(x) - Vec2{text_width(label) / 2, 4} * layout.scale;
+        const Aabb first_letter{origin, origin + Vec2{text_width(label.substr(0, 1)) / 2, font::cap_height} *
+                                                     layout.scale};
+        return inked(runtime, first_letter, {0.8f, 0.85f, 1}) > 0;
     };
     menu.draw(runtime);
     menu.draw(runtime);
@@ -841,27 +993,36 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     Runtime runtime("Error panel", 640, 480);
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
-    // Two lines at 640 pixels (67 columns): sixty E, then 1 and nine E. E lights its top-left
-    // font pixel and 1 only its third column, so swapped lines would show.
-    const std::string error = std::string(60, 'E') + " 1" + std::string(9, 'E');
     const auto footer = menu.layout(viewport).footer_bounds();
-    REQUIRE(error_panel::lines(error, viewport, footer).size() == 2);
+    // Two lines at 640 pixels: a long run of E, then a short word. The short second line shows
+    // which line is drawn where.
+    std::string error;
+    for (std::size_t count = 20; error_panel::lines(error, viewport, footer).size() != 2; ++count)
+        error = std::string(count, 'E') + " 12EE";
+    const auto lines = error_panel::lines(error, viewport, footer);
+    REQUIRE(lines.size() == 2);
+    REQUIRE(lines[1] == "12EE");
     const auto panel = error_panel::bounds(error, viewport, footer);
     const auto close = error_panel::close_bounds(error, viewport, footer);
-    // The top-left font pixel of line `i`, as error_panel::draw places it.
-    const auto line_start = [&](int i) {
+    // The text box of line `i`, as error_panel::draw places it.
+    const auto line_box = [&](int i, std::string_view text) {
         const float top = 24 + 4 + float(i) * hud::line_height + (hud::line_height - 7 * hud::text_scale) / 2;
-        return overlay::snapped(panel.min + Vec2{8, top}) + Vec2{0.75f, 0.75f};
+        return text_box(overlay::snapped(panel.min + Vec2{8, top}), text, hud::text_scale);
+    };
+    // The part of each line's band past the short second line's end.
+    const auto past_second = [&](int i) {
+        auto box = line_box(i, lines[0]);
+        box.min.x = line_box(1, lines[1]).max.x + 4;
+        return box;
     };
     SyntheticInput pointer;
     menu.update(pointer.move_to({1, 1}).next_frame(), viewport, error);
     menu.draw(runtime, error);
     menu.draw(runtime, error);
-    CHECK_MESSAGE(presented(runtime, line_start(0), hud::error_color), "the first line in red");
-    CHECK_MESSAGE(!presented(runtime, line_start(1), hud::error_color), "the second line starts with 1");
-    CHECK_MESSAGE(presented(runtime, line_start(1) + Vec2{2 * hud::text_scale, 0}, hud::error_color),
-                  "the second line below it");
-    CHECK_MESSAGE(presented(runtime, line_start(1) + Vec2{20 * 6 * hud::text_scale, 0}, overlay::panel_color),
+    CHECK_MESSAGE(inked(runtime, line_box(0, lines[0]), hud::error_color) > 0, "the first line in red");
+    CHECK_MESSAGE(inked(runtime, past_second(0), hud::error_color) > 0, "the long line first");
+    CHECK_MESSAGE(inked(runtime, line_box(1, lines[1]), hud::error_color) > 0, "the second line below it");
+    CHECK_MESSAGE(inked(runtime, past_second(1), hud::error_color) == 0,
                   "the short second line ends where its text does");
     CHECK_MESSAGE(
         presented(runtime, {(panel.min.x + panel.max.x) / 2, panel.min.y + 12}, overlay::title_color),
@@ -880,23 +1041,30 @@ TEST_CASE("a HUD error puts its first line on the higher HUD line") {
     Runtime runtime("HUD error", 640, 480);
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
-    // Two lines at 640 pixels (68 columns): one starting with E, which lights its top-left font
-    // pixel, then one starting with 1, which lights only its third column.
-    const std::string message = std::string(65, 'E') + " 1" + std::string(3, 'E');
-    REQUIRE(hud::error_lines(message, hud::columns(viewport.x), 4).size() == 2);
-    const auto start = [&](int line) {
-        return Vec2{hud::margin, hud::line_top(viewport, line)} + Vec2{0.75f, 0.75f};
+    // Two lines at 640 pixels: a long run of E, then a short word.
+    std::string message;
+    for (std::size_t count = 20; hud::error_lines(message, hud::line_width(viewport.x), 4).size() != 2;
+         ++count)
+        message = std::string(count, 'E') + " 12EE";
+    const auto lines = hud::error_lines(message, hud::line_width(viewport.x), 4);
+    REQUIRE(lines.size() == 2);
+    const auto band = [&](int line) {
+        return text_box(Vec2{hud::margin, hud::line_top(viewport, line)}, lines[0], hud::text_scale);
+    };
+    const auto past_second = [&](int line) {
+        auto box = band(line);
+        box.min.x = hud::margin + (text_width(lines[1]) + 4) * hud::text_scale;
+        return box;
     };
     for (int frame = 0; frame < 2; ++frame) {
         runtime.begin();
         CHECK(hud::draw_error(runtime, message, 3, 4) == 2);
         runtime.end();
     }
-    CHECK_MESSAGE(presented(runtime, start(4), hud::error_color), "the first line on line 4");
-    CHECK_MESSAGE(!presented(runtime, start(3), hud::error_color), "line 3 starts with the 1");
-    CHECK_MESSAGE(presented(runtime, start(3) + Vec2{2 * hud::text_scale, 0}, hud::error_color),
-                  "the second line on line 3");
-    CHECK_MESSAGE(!presented(runtime, start(5), hud::error_color), "nothing above the message");
+    CHECK_MESSAGE(inked(runtime, past_second(4), hud::error_color) > 0, "the long first line on line 4");
+    CHECK_MESSAGE(inked(runtime, band(3), hud::error_color) > 0, "the second line on line 3");
+    CHECK_MESSAGE(inked(runtime, past_second(3), hud::error_color) == 0, "line 3 holds the short line");
+    CHECK_MESSAGE(inked(runtime, band(5), hud::error_color) == 0, "nothing above the message");
 }
 
 TEST_CASE("debug labels stack above their points, each over a box with a leader under it") {
@@ -916,20 +1084,21 @@ TEST_CASE("debug labels stack above their points, each over a box with a leader 
         runtime.end();
         REQUIRE(labels.stack().placed().size() == 2);
     }
-    // Two characters are 12 pixels wide: the first label's text starts at (174, 124), the
-    // second one step of 14 higher. E lights its top-left font pixel and not (1, 1).
-    const Vec2 first{174, 124}, second{174, 110}, pixel{0.5f, 0.5f};
-    CHECK_MESSAGE(presented(runtime, first + pixel, style.text), "the first label's text");
-    CHECK_MESSAGE(presented(runtime, second + pixel, style.text), "the second label, one step up");
-    CHECK_MESSAGE(presented(runtime, first + Vec2{1, 1} + pixel, style.background),
+    // The first label's text is centered on x = 180 with its top at 124, the second one step of
+    // 14 higher.
+    const float width = text_width("EE");
+    const Vec2 first{180 - width / 2, 124}, second = first - Vec2{0, 14}, pixel{0.5f, 0.5f};
+    CHECK_MESSAGE(inked(runtime, text_box(first, "EE", 1), style.text) > 0, "the first label's text");
+    CHECK_MESSAGE(inked(runtime, text_box(second, "EE", 1), style.text) > 0, "the second label, one step up");
+    CHECK_MESSAGE(presented(runtime, first + Vec2{-2, 3} + pixel, style.background),
                   "the box behind the text");
     CHECK_MESSAGE(presented(runtime, first + Vec2{-3, -3} + pixel, style.background),
                   "padded above and left");
-    CHECK_MESSAGE(presented(runtime, first + Vec2{14, 10} + pixel, style.background),
+    CHECK_MESSAGE(presented(runtime, first + Vec2{width + 1.5f, 10} + pixel, style.background),
                   "padded right and below");
-    CHECK_MESSAGE(presented(runtime, first + Vec2{-4, 5} + pixel, Color{0, 0, 0}),
+    CHECK_MESSAGE(presented(runtime, first + Vec2{-5, 5} + pixel, Color{0, 0, 0}),
                   "no box beyond the padding");
-    CHECK_MESSAGE(presented(runtime, first + Vec2{1, 11} + pixel, Color{0, 0, 0}),
+    CHECK_MESSAGE(presented(runtime, first + Vec2{1, 12} + pixel, Color{0, 0, 0}),
                   "no box below the padding");
     CHECK_MESSAGE(presented(runtime, {180.5f, 137.5f}, style.leader),
                   "the leader from the point up to the box");
@@ -961,6 +1130,18 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     SyntheticInput device;
     device.move_to({box.min.x - 1, box.min.y + 10});
     CHECK_FALSE(view.update(device.scroll(-10).next_frame(), snapshot, area).captured);
+    // The area of the first character of line `line` in the label column (0) or the value
+    // column (1), as the inspector lays them out: text at scale 1 from (8, 28), lines 13 apart,
+    // values from the middle of the text area.
+    const auto cell = [](Aabb panel, int line, int column) {
+        const float value_x = std::floor((panel.max.x - panel.min.x - 16) / 2);
+        const Vec2 origin = panel.min + Vec2{8 + float(column) * value_x, 28 + 13 * float(line)};
+        return Aabb{origin, origin + Vec2{6, font::cap_height}};
+    };
+    const auto blank = [&](Aabb where) {
+        return inked(runtime, where, overlay::text_color) == 0 &&
+               inked(runtime, where, overlay::bright_color) == 0;
+    };
     const auto draw = [&] {
         runtime.begin({0, 0, 0});
         view.draw(runtime, snapshot, area);
@@ -968,16 +1149,16 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     };
     draw();
     CHECK(presented(runtime, {box.max.x - 12, box.min.y + 6}, overlay::button_color));
-    CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::bright_color));
+    CHECK(inked(runtime, cell(box, 0, 0), overlay::bright_color) > 0);
     device.move_to({box.max.x - 10, box.max.y - 1});
     CHECK(view.update(device.scroll(-1).next_frame(), snapshot, area).captured);
     draw();
     // The first visible line here is a continuation of the long value, without its label.
-    CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::panel_color));
-    CHECK(presented(runtime, {box.min.x + 153, box.min.y + 28}, overlay::value_color));
+    CHECK(blank(cell(box, 0, 0)));
+    CHECK(inked(runtime, cell(box, 0, 1), overlay::value_color) > 0);
     CHECK(view.update(device.scroll(-100).next_frame(), snapshot, area).captured);
     draw();
-    CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::text_color));
+    CHECK(inked(runtime, cell(box, 0, 0), overlay::text_color) > 0);
 
     const Aabb resized{{340, 12}, {632, 96}};
     const auto larger = view.bounds(snapshot, resized);
@@ -985,9 +1166,9 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     view.draw(runtime, snapshot, resized);
     runtime.end();
     // Four rows now fit. They start with a continuation and still end at LAST.
-    CHECK(presented(runtime, {larger.min.x + 8, larger.min.y + 28}, overlay::panel_color));
-    CHECK(presented(runtime, {larger.min.x + 153, larger.min.y + 28}, overlay::value_color));
-    CHECK(presented(runtime, {larger.min.x + 8, larger.min.y + 67}, overlay::text_color));
+    CHECK(blank(cell(larger, 0, 0)));
+    CHECK(inked(runtime, cell(larger, 0, 1), overlay::value_color) > 0);
+    CHECK(inked(runtime, cell(larger, 3, 0), overlay::text_color) > 0);
     device.move_to({larger.max.x - 12, larger.min.y + 12});
     const auto result = view.update(device.click().next_frame(), snapshot, resized);
     CHECK(result.captured);
@@ -998,7 +1179,7 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     runtime.begin({0, 0, 0});
     view.draw(runtime, replacement, area);
     runtime.end();
-    CHECK(presented(runtime, {box.min.x + 8, box.min.y + 28}, overlay::bright_color));
+    CHECK(inked(runtime, cell(box, 0, 0), overlay::bright_color) > 0);
 }
 
 TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a click on it") {
@@ -1068,7 +1249,8 @@ TEST_CASE("the debug menu and inspector stay interactive with the graph below th
     runtime.end();
     CHECK(presented(runtime, {box.max.x - 12, box.min.y + 6}, overlay::button_color));
     CHECK(presented(runtime, graph + Vec2{8, FrameTimeGraph::height - 3} * graph_scale, {0.3f, 0.9f, 0.4f}));
-    CHECK(presented(runtime, graph + Vec2{0, FrameTimeGraph::height + 4} * graph_scale, {1, 1, 1}));
+    const Vec2 graph_text = graph + Vec2{0, FrameTimeGraph::height + 4} * graph_scale;
+    CHECK(inked(runtime, {graph_text, graph_text + Vec2{8, font::cap_height} * graph_scale}, {1, 1, 1}) > 0);
 
     // One frame's input reaches both panels, as in a session.
     SyntheticInput pointer;
@@ -1159,18 +1341,20 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
                             overlay::button_color),
                   "RESUME button");
     CHECK_MESSAGE(presented(runtime, {6, 6}, {0, 0, 0}), "the toolbar is hidden while the panel is open");
-    // The leave button centers its label: DIFFICULTY starts left of where LAUNCHER does, and
-    // the left column of its D is lit through every row.
-    const Vec2 left_of_launcher = at(19, overlay.actions_y() + 3.5f);
-    CHECK_MESSAGE(presented(runtime, left_of_launcher, overlay::button_color), "LAUNCHER by default");
+    // The leave button centers its label: a wider label starts left of where LAUNCHER does.
+    const float launcher_left = SettingsOverlay::leave_x - text_width("LAUNCHER") / 2;
+    const Aabb left_of_launcher{at(launcher_left - 3, overlay.actions_y()),
+                                at(launcher_left - 1, overlay.actions_y() + 7)};
+    CHECK_MESSAGE(inked(runtime, left_of_launcher, overlay::text_color) == 0, "LAUNCHER by default");
+    // A label of wide letters, 66 font pixels against LAUNCHER's 54.
     SettingsOverlay difficulty({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
                                 HelpSection{"CONTROLS", {"WASD  MOVE"}}},
-                               &debug, {"DIFFICULTY", SessionRequest::configurations});
+                               &debug, {"WWWWWW", SessionRequest::configurations});
     REQUIRE(difficulty.update(device.tap(Key::control).next_frame(), runtime.camera));
     runtime.begin({0, 0, 0, 1});
     difficulty.draw(runtime);
     runtime.end();
-    CHECK_MESSAGE(presented(runtime, left_of_launcher, overlay::text_color), "the application's label");
+    CHECK_MESSAGE(inked(runtime, left_of_launcher, overlay::text_color) > 0, "the application's label");
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
