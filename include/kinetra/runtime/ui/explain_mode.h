@@ -57,7 +57,8 @@ inline void explain(Frame &frame, const ConvexShape &shape, std::string_view car
 
 /// Whether `entry` of `registry` lies under `pointer` (logical screen pixels): a widget when its
 /// rectangle contains the pointer, a world object when its shape contains the world point that
-/// `camera` shows at the pointer (edges included).
+/// `camera` shows at the pointer (edges included). A pointer outside `camera.viewport`, such as
+/// the launcher's `{-1, -1}` for "no pointer", is over no world object.
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
                     const Camera2D &camera);
 
@@ -76,11 +77,9 @@ std::string card_body(const ExplainCard &card);
 /// Explain mode for one frame; call it after every widget and world object of the frame. While
 /// `state.on`, finds the top-most element under the pointer; once the pointer has rested on
 /// elements with the same card id for explain_delay seconds, counting this frame's `elapsed`
-/// seconds, draws its card
-/// from `catalog` beside the pointer, kept inside `camera.viewport` (a taller card is cut to
-/// it), and returns it. Shows
-/// nothing for an element without a card in `catalog`, and while off, which also forgets the
-/// resting element. Consumes no input.
+/// seconds, draws its card from `catalog` beside the pointer, kept inside `camera.viewport` (a
+/// taller card is cut to it), and returns it. Shows nothing for an element without a card in
+/// `catalog`, and while off, which also forgets the resting element. Consumes no input.
 ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
                           const Camera2D &camera, double elapsed);
 
