@@ -14,10 +14,11 @@ a board shows by itself. Four fields live on the board alone, and this script se
   version), Next version for the one after it, Backlog for any other open issue, and Released
   for an issue completed in a version whose milestone is closed. The board's views filter on
   it, so that no view changes when a version is released.
-- *Order*, from the description of the sprint's milestone: the place in which an agent picks
-  up the sprint's issues. The issues its list items name come first, in the order they are
-  named; the sprint's other open issues follow, oldest first. Only an open sprint issue gets
-  an order; a closed one keeps the order it had, so a changed list does not reshuffle Done.
+- *Order*, from the description of the sprint's milestone: one number per sprint issue, unique
+  over the whole sprint, a lower number a higher priority. It starts at 1 in Done and runs on
+  through Now and Next (then any other state); within each, the issues its list items name come
+  first, in the order they are named, then the others, oldest first. Done may reshuffle when the
+  list changes (SMB-M87/Kinetra#302).
 - *Release*, from Kinetra-Lab's releases: for an issue closed as completed, its milestone's
   version when that is published, otherwise the first release published after it closed, a
   preview marked "(preview)". A milestone cannot say this: the
@@ -222,14 +223,16 @@ def listed(repo: str, description: str) -> list[str]:
 
 
 def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
-    """The place of each open issue of the sprint, from 1: first the issues the sprint's milestones list, in their order, then the others, oldest first.
+    """The place of each issue of the sprint, open or closed, from 1 and unique over the sprint.
 
-    A closed issue takes no place, so that a list that changes later does not reorder what is done.
+    The places run through the columns of the board in turn: Done first, then Now, Next and any
+    other state (SMB-M87/Kinetra#302). Within a column, the issues the sprint's milestones list
+    come first, in their order, then the others, oldest first.
 
     The descriptions are read in the order of the repositories in ``issues``; an issue that
     more than one lists keeps its first place. A listed issue outside the sprint takes no place.
     """
-    members = {key for key, issue in issues.items() if sprint and version_of(issue) == sprint and issue.get("state") != "closed"}
+    members = {key for key, issue in issues.items() if sprint and version_of(issue) == sprint}
     ranked: list[str] = []
     seen_repos: list[str] = []
     for key, issue in issues.items():
@@ -239,8 +242,13 @@ def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
             for named in listed(repo, (issue.get("milestone") or {}).get("description") or ""):
                 if named in members and named not in ranked:
                     ranked.append(named)
-    rest = sorted(members - set(ranked), key=lambda key: (issues[key].get("created_at") or "", key.split("#")[0], int(key.split("#")[1])))
-    return {key: place for place, key in enumerate(ranked + rest, start=1)}
+    columns = {DONE: 0, "Now": 1, "Next": 2}
+
+    def rank(key: str) -> tuple:
+        position = ranked.index(key) if key in ranked else len(ranked)
+        return (columns.get(state_of(issues[key]) or "", len(columns)), position, issues[key].get("created_at") or "", key.split("#")[0], int(key.split("#")[1]))
+
+    return {key: place for place, key in enumerate(sorted(members, key=rank), start=1)}
 
 
 def waits_on(issue: dict) -> str:
@@ -284,7 +292,7 @@ def plan(issues: dict[str, dict], items: dict[str, Item], releases: list[tuple[s
             actions.append(Action("clear", key, field=HORIZON_FIELD))
         elif horizon is not None and item.horizon != horizon:
             actions.append(Action("set", key, horizon, HORIZON_FIELD))
-        if place is None and item.order is not None and issues[key].get("state") != "closed":  # a done issue keeps its order
+        if place is None and item.order is not None:
             actions.append(Action("clear", key, field=ORDER_FIELD))
         elif place is not None and item.order != place:
             actions.append(Action("set", key, str(place), ORDER_FIELD))
