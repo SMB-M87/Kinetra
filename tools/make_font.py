@@ -280,7 +280,9 @@ class Font:
     def kerning(self, glyphs):
         """{(left, right): adjustment in font units} for pairs of `glyphs` (a set of glyph
         indices), from the GPOS 'kern' feature. Lookups add up; within one lookup the first
-        subtable that covers the left glyph decides, as in OpenType."""
+        subtable that matches a pair decides, as in OpenType. The lookups of every script and
+        language system's 'kern' feature are taken together, which suits a font whose scripts
+        share them (Nunito has one); script-specific kerning would add up here."""
         if "GPOS" not in self.tables:
             return {}
         gpos = self.table("GPOS")
@@ -298,14 +300,18 @@ class Font:
             lookup = lookups + self.read.u16(lookups + 2 + 2 * lookup_index)
             subtables = self.pair_subtables(lookup)
             for left in ordered:
+                # A pair is decided by the first subtable that matches it: format 1 only for
+                # the right glyphs in its pair set, so a later class subtable still kerns the
+                # others.
+                decided = set()
                 for subtable in subtables:
                     found = self.pair_adjustments(subtable, left, ordered)
-                    if found is None:
-                        continue
-                    for right, value in found.items():
+                    for right, value in (found or {}).items():
+                        if right in decided:
+                            continue
+                        decided.add(right)
                         if value:
                             pairs[(left, right)] = pairs.get((left, right), 0) + value
-                    break
         return {pair: value for pair, value in pairs.items() if value}
 
     def pair_subtables(self, lookup):

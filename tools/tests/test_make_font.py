@@ -51,6 +51,15 @@ class ReaderTests(unittest.TestCase):
         pairs = self.font.kerning({glyph("A"), glyph("V"), glyph("o")})
         self.assertLess(pairs.get((glyph("A"), glyph("V")), 0), 0, "AV is kerned tighter")
 
+    def test_a_later_class_subtable_kerns_pairs_the_first_one_lacks(self):
+        # Y has a pair set in the first subtable of Nunito's kern lookup, but Yo and YA come
+        # from the class subtable after it; a reader that stops at the first covering subtable
+        # misses them.
+        glyph = lambda c: self.font.cmap[ord(c)]
+        pairs = self.font.kerning({glyph("Y"), glyph("o"), glyph("A")})
+        self.assertLess(pairs.get((glyph("Y"), glyph("o")), 0), -make_font.KERNING_MINIMUM)
+        self.assertLess(pairs.get((glyph("Y"), glyph("A")), 0), -make_font.KERNING_MINIMUM)
+
     def test_rejects_other_files(self):
         with self.assertRaises(make_font.FontError):
             make_font.Font(b"OTTO" + bytes(64))
