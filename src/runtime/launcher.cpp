@@ -397,7 +397,8 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
                   layout.scale, {0.95f, 0.95f, 1});
     }
     auto button = [&](std::string_view label, float x) {
-        draw_text(runtime, label, layout.footer_center(x) - Vec2{text_width(label) / 2, 4} * layout.scale,
+        draw_text(runtime, label,
+                  layout.footer_center(x) - Vec2{drawn_text_width(runtime, label) / 2, 4} * layout.scale,
                   layout.scale,
                   layout.footer_contains(pointer_, x) ? Color{0.25f, 0.65f, 1.f} : Color{0.8f, 0.85f, 1});
     };

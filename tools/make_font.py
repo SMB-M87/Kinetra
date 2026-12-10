@@ -51,7 +51,7 @@ GAP = 1
 # Largest distance in atlas pixels between a quadratic curve and the lines that replace it.
 FLATNESS = 0.01
 # Smallest kerning adjustment kept, in font units: 2 % of an em is under a pixel even in a
-# 32 px title, and dropping the smaller ones keeps about 1,800 of the font's 5,200 pairs.
+# 32 px title, and dropping the smaller ones keeps about 2,600 of the font's 6,550 pairs.
 KERNING_MINIMUM = 20
 
 # Printable ASCII, Latin-1 Supplement and the typographic marks the UI uses.
