@@ -406,11 +406,14 @@ std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::strin
     while (true) {
         const std::size_t end = std::min(text.find('\n', start), text.size());
         const std::string_view paragraph = text.substr(start, end - start);
-        // The paragraph's leading spaces indent each of its lines, also the wrapped ones, as
-        // long as a word still fits after them.
+        // The paragraph's leading spaces indent each of its lines, also the wrapped ones, unless
+        // its first letter no longer fits after them. A line of only spaces has no indent.
         std::string_view indent =
             paragraph.substr(0, std::min(paragraph.find_first_not_of(' '), paragraph.size()));
-        if (!fits(std::string(indent) + "W"))
+        if (indent.size() == paragraph.size() ||
+            !fits(std::string(indent) +
+                  std::string(
+                      paragraph.substr(indent.size(), next_point(paragraph, indent.size()) - indent.size()))))
             indent = {};
         std::string line(indent);
         std::size_t at = indent.size();

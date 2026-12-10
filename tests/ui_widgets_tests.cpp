@@ -497,8 +497,28 @@ TEST_CASE("a card wraps its text by width at spaces, and inside a word only when
         unindented += (unindented.empty() ? "" : " ") + indented[i].substr(2);
     }
     CHECK(unindented == text);
-    // An indent that leaves no room for a letter is dropped.
+    // A word cut into pieces keeps the indent on each piece.
+    const auto cut = ui::wrap_text(theme, ui::TextRole::body, "  " + word, 24);
+    REQUIRE(cut.size() > 1);
+    std::string recut;
+    for (const auto &piece : cut) {
+        REQUIRE(piece.starts_with("  "));
+        CHECK(piece.size() > 2);
+        CHECK(whole_utf8(piece.substr(2)));
+        CHECK(ui::text_width(theme, ui::TextRole::body, piece) <= 24);
+        recut += piece.substr(2);
+    }
+    CHECK(recut == word);
+    // A line of only spaces stays an empty line.
+    CHECK(ui::wrap_text(theme, ui::TextRole::body, "a\n   \nb", 100) ==
+          std::vector<std::string>{"a", "", "b"});
+    // An indent that leaves no room for the first letter is dropped, also for a wide letter.
     CHECK(ui::wrap_text(theme, ui::TextRole::body, "            ab", 12).front().front() != ' ');
+    ui::Theme pixel = theme;
+    pixel.font = ui::FontStyle::pixel;
+    const std::string wide_letter = "\xc3\xa9\xc3\xa9";
+    for (const auto &line : ui::wrap_text(pixel, ui::TextRole::body, "  " + wide_letter, 20))
+        CHECK(ui::text_width(pixel, ui::TextRole::body, line) <= 20);
 
     // A narrower card needs more height, and registers its rectangle.
     Screen screen;
