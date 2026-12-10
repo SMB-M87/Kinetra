@@ -28,7 +28,8 @@ Rect panel(Frame &frame, Rect rect, std::string_view title, std::string_view car
 bool button(Frame &frame, Rect rect, std::string_view label, std::string_view card);
 
 /// The values a slider can take: `min` to `max`, in multiples of `step` from `min` (no steps
-/// when `step` is zero or less). `max` below `min` counts as `min`.
+/// when `step` is zero or less). `max` below `min` counts as `min`. When `max - min` is not a
+/// whole number of steps, `max` itself is a value too, the one value off the steps.
 struct SliderRange {
     float min{0};
     float max{1};
@@ -43,6 +44,10 @@ struct SliderRange {
 /// changed this frame.
 bool slider(Frame &frame, Rect rect, std::string_view label, float &value, SliderRange range,
             std::string_view card);
+
+/// `value` as a slider over `range` shows it: as many decimals as its step needs to be whole
+/// (0.25 two, 2.5 one, 5 none; at most six), two without steps.
+std::string slider_text(float value, SliderRange range);
 
 /// What a list keeps from frame to frame; the caller owns it. A new one selects the first
 /// item, shows the list from its top and does not take keys.

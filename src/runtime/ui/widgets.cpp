@@ -31,21 +31,25 @@ float on_step(float value, SliderRange range) {
     return std::clamp(value, range.min, top);
 }
 
-/// `value` as the slider shows it: as many decimals as its step needs, two without steps.
-std::string format_value(float value, SliderRange range) {
-    int decimals = 2;
-    if (range.step > 0)
-        decimals = std::clamp(static_cast<int>(std::ceil(-std::log10(range.step) - 1e-4f)), 0, 6);
-    char text[32];
-    std::snprintf(text, sizeof text, "%.*f", decimals, static_cast<double>(value));
-    return text;
-}
-
 /// The highest scroll offset of a list of `count` items showing `visible` rows.
 float max_scroll(std::size_t count, std::size_t visible) {
     return count > visible ? static_cast<float>(count - visible) : 0.f;
 }
 } // namespace
+
+std::string slider_text(float value, SliderRange range) {
+    int decimals = 2;
+    if (range.step > 0) {
+        // The fewest decimals that make the step whole, within a float's precision.
+        decimals = 0;
+        for (double scaled = range.step; decimals < 6; ++decimals, scaled *= 10)
+            if (std::abs(scaled - std::round(scaled)) < 1e-4 * scaled)
+                break;
+    }
+    char text[32];
+    std::snprintf(text, sizeof text, "%.*f", decimals, static_cast<double>(value));
+    return text;
+}
 
 Rect panel(Frame &frame, Rect rect, std::string_view title, std::string_view card) {
     frame.explain(rect, card);
@@ -118,7 +122,7 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
         draw_text(*runtime, theme, TextRole::body, label,
                   text_origin(frame, rect, TextRole::body, label, padding), scale,
                   held ? theme.colors.bright : theme.style(TextRole::body).color);
-        const std::string shown = format_value(value, range);
+        const std::string shown = slider_text(value, range);
         const float width = text_width(theme, TextRole::body, shown) * scale;
         draw_text(*runtime, theme, TextRole::body, shown,
                   text_origin(frame, rect, TextRole::body, shown, rect.size.x - padding - width), scale,

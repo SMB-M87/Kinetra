@@ -182,6 +182,15 @@ TEST_CASE("a press in the poll that released a slider goes to the widget under i
     CHECK(value == doctest::Approx(0.5f));
 }
 
+TEST_CASE("a slider shows as many decimals as its step needs") {
+    CHECK(ui::slider_text(0.25f, {0, 1, 0.25f}) == "0.25");
+    CHECK(ui::slider_text(0.125f, {0, 1, 0.125f}) == "0.125");
+    CHECK(ui::slider_text(2.5f, {0, 10, 2.5f}) == "2.5");
+    CHECK(ui::slider_text(0.3f, {0, 1, 0.1f}) == "0.3");
+    CHECK(ui::slider_text(15, {0, 100, 5}) == "15");
+    CHECK(ui::slider_text(0.5f, {0, 1, 0}) == "0.50");
+}
+
 TEST_CASE("a list selects by click and by keys, and keeps the selection in view") {
     Screen screen;
     std::vector<std::string> items;
