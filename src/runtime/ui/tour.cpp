@@ -100,11 +100,22 @@ TourLayout tour_layout(const Frame &frame, std::span<const TourStep> steps, cons
     const float height = std::min(text + row + 2 * padding, viewport.y);
     Vec2 corner{(viewport.x - width) / 2, viewport.y - height - gap};
     if (has_target) {
-        corner.x = layout.target.left();
-        if (layout.target.bottom() + gap + height <= viewport.y)
-            corner.y = layout.target.bottom() + gap;
-        else if (layout.target.top() - gap - height >= 0)
-            corner.y = layout.target.top() - gap - height;
+        // Beside the target first, level with its top: a target is often a row of a menu, and the
+        // rows a step asks to use lie below it, where a card under the target would hide them.
+        corner.y = layout.target.top();
+        if (layout.target.right() + gap + width <= viewport.x)
+            corner.x = layout.target.right() + gap;
+        else if (layout.target.left() - gap - width >= 0)
+            corner.x = layout.target.left() - gap - width;
+        else {
+            corner.x = layout.target.left();
+            if (layout.target.bottom() + gap + height <= viewport.y)
+                corner.y = layout.target.bottom() + gap;
+            else if (layout.target.top() - gap - height >= 0)
+                corner.y = layout.target.top() - gap - height;
+            else
+                corner.y = viewport.y - height - gap;
+        }
     }
     corner.x = std::clamp(corner.x, 0.f, std::max(0.f, viewport.x - width));
     corner.y = std::clamp(corner.y, 0.f, std::max(0.f, viewport.y - height));
