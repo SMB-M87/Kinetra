@@ -76,6 +76,16 @@ constexpr float text_width(const Theme &theme, TextRole role, std::string_view t
     return width * theme.style(role).size;
 }
 
+/// Width of `text` in `role` as draw_text() below draws it on `runtime`, in panel pixels at
+/// scale 1: text_width() above, except that the theme's UI font measures as the bitmap font
+/// when the context falls back to it (kinetra::drawn_text_width()). Measure with it where text
+/// is aligned to a right edge or centered, so fallback text ends where the layout expects.
+inline float drawn_text_width(Runtime &runtime, const Theme &theme, TextRole role, std::string_view text) {
+    const float width =
+        theme.font == FontStyle::pixel ? bitmap_text_width(text) : kinetra::drawn_text_width(runtime, text);
+    return width * theme.style(role).size;
+}
+
 /// Height of a capital letter in `role`, in panel pixels at scale 1: the height a row reserves
 /// for one line of text, without descenders.
 constexpr float text_height(const Theme &theme, TextRole role) {

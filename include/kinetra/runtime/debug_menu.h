@@ -235,12 +235,12 @@ struct DebugMenu {
             if (typed_here) {
                 // The cursor marks the digits as not yet applied.
                 const std::string value = typed_ + "_";
-                text(value, right - ui::text_width(theme, ui::TextRole::body, value), top + text_top,
-                     colors.bright);
+                text(value, right - ui::drawn_text_width(runtime, theme, ui::TextRole::body, value),
+                     top + text_top, colors.bright);
             } else if (entry.value) {
                 const std::string value = entry.value();
-                text(value, right - ui::text_width(theme, ui::TextRole::body, value), top + text_top,
-                     colors.value);
+                text(value, right - ui::drawn_text_width(runtime, theme, ui::TextRole::body, value),
+                     top + text_top, colors.value);
             }
         }
     }
