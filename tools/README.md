@@ -10,6 +10,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [check_test_input.py](#check_test_inputpy)
 - [make_icon.py](#make_iconpy)
 - [make_font.py](#make_fontpy)
+- [make_cards.py](#make_cardspy)
 - [lab_pointer.sh](#lab_pointersh)
 - [project_sync.py](#project_syncpy)
 - [discussion.py](#discussionpy)
@@ -90,6 +91,20 @@ python3 tools/make_font.py --check  # exit 1 when a committed file no longer mat
 ```
 
 The constants at the top set the bake: the character set (ASCII, Latin-1 and a few typographic marks), 32 atlas pixels per em, a spread of 4 pixels and the smallest kerning pair kept. The output is text compared byte for byte, and the same on every machine because only IEEE arithmetic goes into it. CI runs the check next to the icon's. Rebake after changing the font or a constant, and commit both generated files.
+
+## make_cards.py
+
+Collects the explain cards from the [card blocks](../docs/documentation.md#card-blocks) in the Markdown pages it is given, checks each one (the id's form, the four fields, their lengths, an id used twice) and writes a header whose function returns them as a `kinetra::ui::CardCatalog` ([explain.h](../include/kinetra/view/ui/explain.h)), sorted by id. Without arguments it searches every page of Kinetra and writes `include/kinetra/view/ui/kinetra_cards.h`, which holds no cards yet.
+
+```sh
+python3 tools/make_cards.py          # regenerate Kinetra's own cards
+python3 tools/make_cards.py --check  # exit 1 when the committed header no longer matches the docs
+# an application: its own pages, header, namespace and function
+python3 external/Kinetra/tools/make_cards.py --root . --out labs/demo/src/demo_cards.h \
+    --namespace demo --function demo_cards labs/demo
+```
+
+It skips hidden directories, build trees, `external` and `third_party`, and a card block inside an outer fence, which is an example. The header is ASCII (UTF-8 as octal escapes) and the same bytes on every machine, so the web build needs no files at run time. CI runs the check next to the icon's.
 
 ## lab_pointer.sh
 

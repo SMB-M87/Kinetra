@@ -81,7 +81,7 @@ Two habits run through the suites, so a row does not repeat them. A mechanism mo
 | [presentation_tests.cpp](presentation_tests.cpp) | `kinetra_presentation` | HUD text, zoom, frame times, debug rows and `DebugSetter`, the inspector, debug arrows at every zoom, trails |
 | [layer_set_tests.cpp](layer_set_tests.cpp) | `kinetra_layer_set` | `LayerSet` selection and parts, `add_layer_rows` |
 | [label_stack_tests.cpp](label_stack_tests.cpp) | `kinetra_label_stack` | `LabelStack` placement, at screen size and moved and scaled |
-| [ui_layout_tests.cpp](ui_layout_tests.cpp) | `kinetra_ui_layout` | The UI kit's `Rect`, `rows`, `columns` and `rounded_outline`; the default theme against the overlays' look |
+| [ui_layout_tests.cpp](ui_layout_tests.cpp) | `kinetra_ui_layout` | The UI kit's `Rect`, `rows`, `columns` and `rounded_outline`; the default theme against the overlays' look; `CardCatalog` lookup (first id wins, null for a missing id) and that the generated `kinetra_cards.h` compiles |
 | [ui_widgets_tests.cpp](ui_widgets_tests.cpp) | `kinetra_ui_widgets` | The UI kit's widgets with `SyntheticInput` and no window: a button presses once, a slider drags, clamps and steps, a list selects by click and keys and scrolls, every widget registers its rectangle and card |
 | [synthetic_input_tests.cpp](synthetic_input_tests.cpp) | `kinetra_synthetic_input` | `SyntheticInput` keys, buttons, pointer, wheel, text and lost focus |
 | **Runtime build** (`KINETRA_BUILD_RUNTIME`, window-free) | | |
