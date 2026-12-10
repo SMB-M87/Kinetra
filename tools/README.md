@@ -1,6 +1,6 @@
 # Tools
 
-Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh`, `wiki_history.sh` and `usage_ledger.py` run in CI and talk to GitHub; `cloud_setup.sh` prepares a cloud agent session. Each script's docstring or header comment holds its full usage and exit statuses; this page says what each is for and what to watch. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs.
+Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh`, `wiki_history.sh` and `usage_ledger.py` run in CI and talk to GitHub, and `merge_pr.py` talks to it through `gh`; `cloud_setup.sh` prepares a cloud agent session. Each script's docstring or header comment holds its full usage and exit statuses; this page says what each is for and what to watch. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs.
 
 ## Table of contents
 
@@ -13,6 +13,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [project_sync.py](#project_syncpy)
 - [discussion.py](#discussionpy)
 - [usage_ledger.py](#usage_ledgerpy)
+- [merge_pr.py](#merge_prpy)
 - [wiki_history.py](#wiki_historypy)
 - [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
@@ -144,6 +145,18 @@ GH_TOKEN=$(gh auth token) python3 tools/usage_ledger.py collect --repo SMB-M87/K
 python3 tools/usage_ledger.py render --ledger ../Kinetra.wiki/usage/ledger.jsonl --page ../Kinetra.wiki/Usage.md
 python3 -B -m unittest discover -s tools/tests -p test_usage_ledger.py
 ```
+
+## merge_pr.py
+
+The orchestrator's merge in one step ([orchestrate, step 5](../.agents/skills/orchestrate/SKILL.md#5-merge-alone-or-by-train)), so a merge costs one call and one line of output instead of several. It checks that the pull request is open, that its head is still the given sha, that GitHub reports no conflict and that every check run on that head finished as success, neutral or skipped. With the worker's usage from `get_session`, it replaces the placeholder `Effort: counted by the orchestrator at the merge` with the [effort line](../docs/github.md#the-effort-line) and its usage block. Then it merges with a merge commit pinned to that sha and prints `merged <repo>#<n> at <sha>` or `not merged <repo>#<n>: <reason>`.
+
+```sh
+python3 tools/merge_pr.py --repo SMB-M87/Kinetra --pr 290 --sha <head sha> \
+    --session <worker session id> --written <output_tokens> --read <input+cache tokens> --usd <cost_usd> --at <time of the call>
+python3 tools/merge_pr.py --repo SMB-M87/Kinetra-Lab --pr 720 --sha <head sha> --dry-run   # checks only
+```
+
+It needs `gh` with write access, and checks no review threads: the rest of the [merge rule](../.agents/README.md#git) stays with whoever merges. Exit status 0 when merged, 1 when not.
 
 ## wiki_history.py
 

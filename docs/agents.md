@@ -44,9 +44,9 @@ flowchart TD
 *Takeaway:* sessions do not share memory with each other; they share GitHub, so everything that must outlive a session is written there.
 
 - **The user** decides what only they can decide ([deciding and asking](#deciding-and-asking)) and checks merged work afterwards.
-- **The orchestrator** plans a sprint, starts workers, reviews every diff and merges; it writes no product code ([orchestrate, roles](../.agents/skills/orchestrate/SKILL.md#0-roles)).
+- **The orchestrator** plans a sprint, starts workers, has each code pull request reviewed by a reviewer session and merges; it writes no product code ([orchestrate, roles](../.agents/skills/orchestrate/SKILL.md#0-roles)).
 - **A worker** takes one issue or one step to a merged pull request, with the [feature](../.agents/skills/feature/README.md) skill.
-- **Reviewers** are sessions that did not build the work: [pr-review](../.agents/skills/pr-review/README.md) on the user's request, [release-review](../.agents/skills/release-review/README.md) for a released version.
+- **Reviewers** are sessions that did not build the work: [pr-review](../.agents/skills/pr-review/README.md) on the user's request or, for a code pull request in a sprint, the orchestrator's, [release-review](../.agents/skills/release-review/README.md) for a released version.
 - **GitHub** holds each kind of record in its own part ([what each part holds](github.md#what-each-part-holds)); what a cloud session can and cannot reach there is [measured](github.md#what-a-cloud-session-reaches).
 
 ## One change, from issue to merge
@@ -114,7 +114,7 @@ stateDiagram-v2
 
 - The orchestrator checks in about every half hour and posts the course in the sprint issue; a large deviation is a course change for the user ([track the course](../.agents/skills/orchestrate/SKILL.md#7-track-the-course)).
 - Related pull requests ride one `integration/<concept>` branch with one CI run; independent ones merge alone ([merge alone or by train](../.agents/skills/orchestrate/SKILL.md#5-merge-alone-or-by-train)).
-- Every worker gets the [brief template](../.agents/skills/orchestrate/brief-template.md) filled in, plus the [pitfalls](../.agents/skills/orchestrate/pitfalls.md).
+- Every worker gets a short brief and reads the [brief template](../.agents/skills/orchestrate/brief-template.md) and the [pitfalls](../.agents/skills/orchestrate/pitfalls.md) itself.
 
 ## One real day
 

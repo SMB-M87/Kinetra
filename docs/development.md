@@ -56,6 +56,7 @@ cmake --workflow --preset dev
 | Preset | Build type | Runtime | Extras | Tests run |
 | --- | --- | --- | --- | --- |
 | `dev` | Debug | on | warnings | all except `graphics` |
+| `dev-fast` (test preset only) | the `dev` build | | | all except `graphics`, `soak` and `slow` |
 | `release` | Release | on | | all except `graphics` |
 | `headless` | Release | off | | all |
 | `asan` | Debug | off | AddressSanitizer + UndefinedBehaviorSanitizer | all |

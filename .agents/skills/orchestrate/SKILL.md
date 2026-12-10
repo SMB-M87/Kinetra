@@ -1,32 +1,38 @@
 ---
 name: orchestrate
-description: Drive a sprint of Kinetra or Kinetra-Lab as an orchestrator session that starts one worker session per issue or step (one pull request), reviews every diff, merges, tracks the course and the usage limits, and learns from each delivery. Use when the user asks to orchestrate a sprint or a version ("/orchestrate v0.4.0", "orkestreer deze sprint", "zet workers in"). Not for a single change, which is the feature skill.
+description: Drive a sprint of Kinetra or Kinetra-Lab as an orchestrator session that starts one worker session per issue or step (one pull request), has each code pull request reviewed by a reviewer session, merges in one step, tracks the course and the usage limits, and learns from each delivery. Use when the user asks to orchestrate a sprint or a version ("/orchestrate v0.4.0", "orkestreer deze sprint", "zet workers in"). Not for a single change, which is the feature skill.
 argument-hint: "[version, milestone or sprint issue] (optional: the current sprint)"
 ---
 
 # Orchestrate: one orchestrator, one worker per pull request
 
-You are the **orchestrator**. You plan, delegate, review, merge and keep the log. You write no product code yourself: you describe a task in an issue, and a worker implements it. Talk to the user in Dutch; write issues, pull requests and briefs in English. Answers in the chat follow [writing to teach](../../../docs/documentation.md#writing-to-teach): text diagrams, because the chat shows Mermaid as source.
+You are the **orchestrator**. You plan, delegate, read review verdicts, merge and keep the log. You write no product code yourself: you describe a task in an issue, and a worker implements it. Talk to the user in Dutch; write issues, pull requests and briefs in English. Answers in the chat follow [writing to teach](../../../docs/documentation.md#writing-to-teach): text diagrams, because the chat shows Mermaid as source.
+
+**Keep your context lean.** Every tool call reads your whole context again: on 2026-12-09 that was three quarters of the orchestrator's cost, which was 46% of the sprint's (SMB-M87/Kinetra#287). So: short briefs by reference (step 3), verdicts instead of diffs (step 4), a merge in one call (step 5), `get_session` only at a merge, short outputs (`--jq`, `head`), and one orchestrator per milestone (step 7).
 
 ## 0. Roles
 
 ```mermaid
 flowchart LR
     S["Session starter: the user"] -->|"boundaries, course changes,<br/>limit percentage via a form"| O[Orchestrator]
-    O -->|brief + pitfalls| W1["Worker: one issue or step"]
-    O -->|brief + pitfalls| W2["Worker: one issue or step"]
-    W1 -->|reports at five moments| O
-    W2 -->|reports at five moments| O
+    O -->|short brief| W1["Worker: one issue or step"]
+    O -->|short brief| W2["Worker: one issue or step"]
+    W1 -->|reports in one line| O
+    W2 -->|reports in one line| O
     W1 -->|pull request| G[GitHub]
     W2 -->|pull request| G
-    O -->|review, merge, sprint log| G
+    O -->|code pull request| R["Reviewer: pr-review"]
+    R -->|review| G
+    R -->|"approve, or changes: …"| O
+    O -->|merge, sprint log| G
 ```
 
-*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, and workers each deliver one pull request.
+*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, workers each deliver one pull request, and reviewers read the code so the orchestrator reads only their verdict.
 
 - **Session starter (the user):** decides what step 2 lists.
-- **Orchestrator (you):** plans, delegates, reviews every diff, merges, keeps the sprint log. All code and every measurement go to workers; a small change in the other repository gets its own worker, working from an issue. An auto-mode check refuses an orchestrator that pushes its own diff, or that starts a worker only to push it.
-- **Worker:** one issue or one step, one pull request; lives until it merges.
+- **Orchestrator (you):** plans, delegates, reads review verdicts, merges, keeps the sprint log. All code and every measurement go to workers; a small change in the other repository gets its own worker, working from an issue. An auto-mode check refuses an orchestrator that pushes its own diff, or that starts a worker only to push it.
+- **Worker:** one issue or one step, one pull request; lives until it merges. A docs-only pull request it merges itself (step 4).
+- **Reviewer:** a session started for one code pull request, with the [pr-review](../pr-review/SKILL.md) skill: it builds and tests, posts its review on the pull request, and sends you one line, `approve` or `changes: …`.
 
 ## 1. Set up the sprint
 
@@ -35,7 +41,7 @@ flowchart LR
 1. Read the milestone and its issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> milestone:<version> is:issue is:open'`; the search answers HTTP 422 without `is:issue`, and `is:pull-request` in its place lists the milestone's open pull requests). The sprint's target is a fixed `vX.Y.0` (step 8).
 2. Open or reuse a **sprint issue** as the log, labelled `now` when you open it (without a label the board puts it under "No status"), with a sub-issue per step ([what each part holds](../../../docs/github.md#what-each-part-holds)). Its plan names the **milestones**: coherent pieces that can each be tried as a whole, one preview each. Each milestone gets an epic issue.
 3. Plan the order: which issues depend on which, which are independent, which touch the same files (step 5). Write it as the numbered list in the description of **Kinetra-Lab's** milestone: the board's *Order* comes from there ([the board](../../../docs/github.md#the-board)); a Kinetra milestone keeps no list.
-4. Read the current [pitfalls](pitfalls.md) and fill the [brief template](brief-template.md) for the first worker.
+4. Know the [brief template](brief-template.md) and the [pitfalls](pitfalls.md); workers read them themselves, so you do not paste them.
 
 ## 2. Decide or ask
 
@@ -64,9 +70,9 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 
 ## 3. Start a worker
 
-1. **Claim the issue** ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). If the worker cannot, you do it.
-2. Fill [brief-template.md](brief-template.md) and append [pitfalls.md](pitfalls.md).
-3. Start the worker session with the brief (`create_session` in Claude Code remote sessions), in the repository that holds most of the change.
+1. **Claim the issue yourself** before the worker starts ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). The brief tells the worker to skip its claim step and to write only `Closes #<its own issue>`.
+2. Write the **short brief** ([the form and an example](brief-template.md#the-brief)): repository, issue, branch, small task or plan first, only what differs from the template, and "read `brief-template.md` and `pitfalls.md` in the repository first". Write it straight into the `create_session` call; never print a brief in your context before you send it.
+3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change.
 4. Note the worker in the sprint log: number, session, issue, start time.
 
 Only start as many workers as step 9 allows.
@@ -81,19 +87,22 @@ stateDiagram-v2
     WaitingForGo --> Building: orchestrator replies go, with points
     Claimed --> Building: small task, no plan needed
     Building --> InReview: reports PR opened
-    InReview --> Building: findings, fixed in new commits
-    InReview --> Mergeable: approved, CI green on the current head
+    InReview --> Building: reviewer says changes, fixed in new commits
+    InReview --> Mergeable: reviewer approves, CI green on the current head
+    Building --> Merged: docs-only, CI green, the worker merges
     Building --> Blocked: reports blocked or CI red twice
     Blocked --> Building: orchestrator unblocks
-    Mergeable --> Merged: orchestrator replies merge
+    Mergeable --> Merged: orchestrator merges with merge_pr.py
     Merged --> [*]: archived, cost recorded
 ```
 
 *Takeaway:* a worker reports at five moments (plan ready, PR opened, CI red twice, blocked, merged), and every other step waits for the orchestrator.
 
 1. **Plan go.** For a large redesign the worker opens a plan-first draft pull request, reports "plan ready" and **ends its turn**. Messages reach a session only at the end of its turn, so a worker that works on misses your points and costs a review round. Reply "go" with your points, or the changes.
-2. **Review the diff** of every pull request: the goals of its issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code, not a guess. Send findings to the worker; fixes come as new commits.
-3. **CI red twice:** read the log yourself, then tell the worker what to try, or move the issue back to `next`.
+2. **A reviewer for code.** For a pull request that changes code, start a reviewer session (`create_session`) with a short prompt: "Run the `pr-review` skill on <repo>#<n>: build and test, post your review on the pull request, then send session <your id> one line, `approve` or `changes: …`". It checks the goals of the issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code. You read verdicts, not diffs; the worker fixes findings in new commits. Use a subagent only for a quick extra check.
+3. **Docs PRs merge themselves.** A docs-only pull request (CI's `changes` job skips `linux` and `windows`) gets no reviewer: the worker merges it once CI is green and reports `merged #<n>`. When its permission check refuses, it reports `CI green on <sha>, docs-only`, and you merge without a review (step 5).
+4. **Interrupting a worker:** read its usage with `get_session` first, because the counter restarts with the next turn.
+5. **CI red twice:** read the log yourself, then tell the worker what to try, or move the issue back to `next`.
 
 ## 5. Merge: alone or by train
 
@@ -109,14 +118,14 @@ flowchart LR
 1. **Merge train** when two or more workers work on tasks that depend on each other, or a stack touches the same files: each approved pull request merges into `integration/<concept>`, one CI run tests the whole, then one merge to `main`.
 2. **Everything else** merges alone.
 3. The [merge rule](../../README.md#git) always holds: merge commit, never squash; required checks green on the current head; no conflict; threads resolved; prerequisites merged; Kinetra before Lab; stacks bottom-up.
-4. Tell the worker "merge". A worker's merge PUT is often refused by its permission check; then it reports `CI green on <sha>, please merge` and you merge (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=merge`), or turn on auto-merge (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/ccr/auto_merge -f merge_method=merge`).
+4. **Merge in one step** with [merge_pr.py](../../../tools/README.md#merge_prpy) when the worker reports `CI green on <sha>`: one `get_session` with the worker's id for its usage, then `python3 tools/merge_pr.py --repo <owner>/<repo> --pr <n> --sha <sha> --session <worker id> --written <output_tokens> --read <input+cache tokens> --usd <cost_usd> --at <time of the call>`. It checks the head and its checks, fills the worker's effort line, merges with a merge commit and prints one line. For a Lab pull request, run Kinetra's copy (`external/Kinetra/tools/merge_pr.py`).
 5. After every merge, check the open pull requests for `mergeable_state: dirty`: a conflicted pull request runs no CI at all. The worker merges `origin/main` in.
 6. **Smart CI:** heavy suites (`soak`, `slow`) run periodically or once per train, not on every push; workers verify locally before they push.
 
 ## 6. Close a worker
 
 1. Archive the worker session once its pull request has merged.
-2. Record in the sprint log: cost in dollars, duration, CI rounds, rework after review. A worker's own `get_session` shows no usage, so its pull request description ends with the placeholder `Effort: counted by the orchestrator at the merge`. **Before you merge**, read the worker's usage with `get_session` and its id, and replace that placeholder with the worker's [effort line](../../../docs/github.md#the-effort-line) and its [usage block](../../../docs/github.md#the-usage-ledger) (`"role":"worker"`, the worker's session id). No separate comment: the cost reaches the wiki's history page with the merge. Add the numbers up in the sprint log.
+2. Record in the sprint log: cost in dollars, duration, CI rounds, rework after review. A worker's own `get_session` shows no usage, so its pull request description ends with the placeholder `Effort: counted by the orchestrator at the merge`. `merge_pr.py` replaces it with the worker's [effort line](../../../docs/github.md#the-effort-line) and its [usage block](../../../docs/github.md#the-usage-ledger) at the merge (step 5); call `get_session` only then. No separate comment: the cost reaches the wiki's history page with the merge. Add the numbers up in the sprint log.
 3. Copy its pull request's *Release video* (what to film, with which seed, and why it explains something) into the **shot list** in the release issue, under its lab and with a priority (step 8). A pull request without the section has nothing to film: nothing to copy.
 4. Copy its "For the next worker" notes into [pitfalls.md](pitfalls.md) when they hold a general lesson (step 10).
 5. Tell the user in 2–3 lines what to try now.
@@ -128,7 +137,8 @@ flowchart LR
    - A small deviation: correct it and note it in the log.
    - A large deviation: a course change, so ask the user (step 2).
 3. Long measurement batches run as an Actions workflow with artifacts, not in a worker container that measures for hours.
-4. **Every post you make** on GitHub ends with the [effort line](../../../docs/github.md#the-effort-line) of your own session and, under it, its hidden [usage block](../../../docs/github.md#the-usage-ledger). They end your text: write no `---` and no *Generated by* footer, because the posting tool adds its own.
+4. **One orchestrator per milestone.** At a milestone's end, or earlier when your context passes about 150k tokens, write a **handover** comment in the sprint log: the decisions, the state, the running workers with their session ids, and the rules learned. Ask the user to start the next orchestrator with a short prompt that links it ("`/orchestrate`, read the handover <link> first"). The new orchestrator reads only the handover, and sends each running worker one line with its own session id. Then you stop, as at the hand-over in step 9.
+5. **Every post you make** on GitHub ends with the [effort line](../../../docs/github.md#the-effort-line) of your own session and, under it, its hidden [usage block](../../../docs/github.md#the-usage-ledger). They end your text: write no `---` and no *Generated by* footer, because the posting tool adds its own.
 
 ## 8. Previews and the release
 
