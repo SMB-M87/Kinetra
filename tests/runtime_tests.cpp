@@ -1037,6 +1037,36 @@ int ink_runs(const std::vector<int> &row) {
 }
 } // namespace
 
+TEST_CASE("a forced text fallback draws and measures in the bitmap font, and lifts again") {
+    Runtime runtime("Text fallback", 320, 160);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.renderer().text_available());
+    runtime.renderer().force_text_fallback(true);
+    CHECK_FALSE(runtime.renderer().text_available());
+    constexpr std::string_view text = "Wide value";
+    CHECK(drawn_text_width(runtime, text) == bitmap_text_width(text));
+    // Right-aligned to x = 300 by drawn_text_width(): the bitmap text ends there, and starts
+    // where its own width says.
+    constexpr float scale = 2, right = 300;
+    const Vec2 origin{right - drawn_text_width(runtime, text) * scale, 40};
+    for (int frame = 0; frame < 2; ++frame) {
+        runtime.begin({0, 0, 0, 1});
+        draw_text(runtime, text, origin, scale, {1, 1, 1});
+        runtime.end();
+    }
+    const auto row = [&](float from, float to) {
+        return Aabb{{from, origin.y}, {to, origin.y + font::cap_height * scale}};
+    };
+    CHECK_MESSAGE(inked(runtime, row(origin.x, origin.x + 2 * scale), {1, 1, 1}) > 0, "the W at the start");
+    CHECK_MESSAGE(inked(runtime, row(origin.x - 6 * scale, origin.x - 1), {1, 1, 1}) == 0,
+                  "nothing before the start");
+    CHECK_MESSAGE(inked(runtime, row(right - 6 * scale, right), {1, 1, 1}) > 0, "the e at the end");
+    CHECK_MESSAGE(inked(runtime, row(right + 1, 320), {1, 1, 1}) == 0, "nothing past the right edge");
+    runtime.renderer().force_text_fallback(false);
+    CHECK(runtime.renderer().text_available());
+    CHECK(drawn_text_width(runtime, text) == text_width(text));
+}
+
 TEST_CASE("the SDF font draws stems, counters and accents") {
     Runtime runtime("SDF text", 320, 160);
     runtime.reader().read_back(true);
