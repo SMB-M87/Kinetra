@@ -1,0 +1,259 @@
+// Window-free tests for explain mode (include/kinetra/runtime/ui/explain_mode.h): a Frame
+// without a Runtime draws nothing but registers cards and answers input, so each case drives
+// the widgets, the world objects and explain mode with a SyntheticInput, one Frame per frame.
+#include <kinetra/runtime/ui/explain_mode.h>
+#include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/synthetic_input.h>
+
+#include <doctest/doctest.h>
+
+#include <functional>
+#include <string>
+#include <vector>
+
+using kinetra::Camera2D;
+using kinetra::ConvexShape;
+using kinetra::Input;
+using kinetra::MouseButton;
+using kinetra::SyntheticInput;
+using kinetra::Vec2;
+namespace ui = kinetra::ui;
+
+namespace {
+const ui::Theme theme = ui::default_theme();
+
+const ui::CardCatalog catalog({
+    ui::ExplainCard{.id = "test.ball",
+                    .title = "Ball",
+                    .what = "A ball.",
+                    .why = "It rolls.",
+                    .try_this = "Push it.",
+                    .source = "tests/README.md#ball"},
+    ui::ExplainCard{.id = "test.panel",
+                    .title = "Panel",
+                    .what = "A panel.",
+                    .why = "",
+                    .try_this = "",
+                    .source = "tests/README.md#panel"},
+    ui::ExplainCard{.id = "test.run",
+                    .title = "Run",
+                    .what = "Runs.",
+                    .why = "",
+                    .try_this = "",
+                    .source = "tests/README.md#run"},
+});
+
+/// A circle of `radius` world units around `center`.
+ConvexShape circle(Vec2 center, float radius) {
+    ConvexShape shape;
+    shape.points[0] = center;
+    shape.count = 1;
+    shape.radius = radius;
+    return shape;
+}
+
+/// A device, a camera and the state that lasts between frames: what an application keeps.
+struct Screen {
+    SyntheticInput device;
+    ui::FrameState state{.active = 0};
+    ui::ExplainModeState explain{.on = true, .resting = "", .rested = 0};
+    Camera2D camera{.position = {0, 0}, .pixels_per_unit = 20, .viewport = {800, 600}};
+    /// The world objects and widgets this screen draws, in drawing order.
+    std::function<void(ui::Frame &)> draw = [](ui::Frame &) {};
+    /// What the last frame's explain mode showed.
+    ui::ExplainShown shown{};
+
+    /// One frame of `elapsed` seconds with what the device holds.
+    void frame(double elapsed = 0.25) {
+        const Input input = device.next_frame();
+        ui::Frame frame(input, theme, 1, state);
+        draw(frame);
+        shown = ui::explain_mode(frame, explain, catalog, camera, elapsed);
+    }
+    /// Frames until the pointer has rested longer than the delay.
+    void rest() {
+        for (int i = 0; i < 4; ++i)
+            frame();
+    }
+    std::string shown_id() const { return shown.card ? shown.card->id : std::string(); }
+};
+
+constexpr ui::Rect panel_rect{{100, 100}, {200, 200}};
+constexpr ui::Rect run_rect{{120, 140}, {80, 16}};
+} // namespace
+
+TEST_CASE("a card shows only after the pointer rests on one element for the delay") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) { ui::panel(frame, panel_rect, "PANEL", "test.panel"); };
+    screen.device.move_to(panel_rect.center());
+    screen.frame(0.1);
+    CHECK(screen.shown.card == nullptr);
+    screen.frame(0.2);
+    CHECK(screen.shown.card == nullptr);
+    screen.frame(0.3);
+    CHECK(screen.shown_id() == "test.panel");
+    // Beside the pointer, on screen.
+    CHECK(screen.shown.rect.left() > panel_rect.center().x);
+    CHECK(screen.shown.rect.top() > panel_rect.center().y);
+    CHECK(screen.shown.rect.right() <= screen.camera.viewport.x);
+    // Moving within the same element keeps the card.
+    screen.device.move_to(panel_rect.center() + Vec2{30, 0});
+    screen.frame();
+    CHECK(screen.shown_id() == "test.panel");
+    // Off every element: nothing, and the rest starts over on the next element.
+    screen.device.move_to({600, 500});
+    screen.frame();
+    CHECK(screen.shown.card == nullptr);
+    screen.device.move_to(panel_rect.center());
+    screen.frame();
+    CHECK(screen.shown.card == nullptr);
+}
+
+TEST_CASE("the top-most element under the pointer wins") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) {
+        ui::explain(frame, circle({0, 0}, 50), "test.ball"); // Covers the whole screen.
+        ui::panel(frame, panel_rect, "PANEL", "test.panel");
+        ui::button(frame, run_rect, "RUN", "test.run");
+    };
+    screen.device.move_to(run_rect.center());
+    screen.rest();
+    CHECK(screen.shown_id() == "test.run");
+    screen.device.move_to(panel_rect.corner + Vec2{5, 190});
+    screen.rest();
+    CHECK(screen.shown_id() == "test.panel");
+    screen.device.move_to({600, 500});
+    screen.rest();
+    CHECK(screen.shown_id() == "test.ball");
+}
+
+TEST_CASE("a world circle is hit where the camera shows it, after a move and a zoom") {
+    Screen screen;
+    const Vec2 center{10, 5};
+    screen.draw = [&](ui::Frame &frame) { ui::explain(frame, circle(center, 1), "test.ball"); };
+
+    screen.device.move_to(screen.camera.world_to_screen(center));
+    screen.rest();
+    CHECK(screen.shown_id() == "test.ball");
+
+    // The camera moves and zooms in: the ball's old screen point now shows empty world.
+    const Vec2 old_point = screen.camera.world_to_screen(center);
+    screen.camera.position = {12, 3};
+    screen.camera.pixels_per_unit = 60;
+    screen.device.move_to(old_point);
+    screen.rest();
+    CHECK(screen.shown.card == nullptr);
+    // Its new screen point, and a point just inside its edge, hit it.
+    screen.device.move_to(screen.camera.world_to_screen(center));
+    screen.rest();
+    CHECK(screen.shown_id() == "test.ball");
+    screen.device.move_to(screen.camera.world_to_screen(center + Vec2{0.95f, 0}));
+    screen.rest();
+    CHECK(screen.shown_id() == "test.ball");
+    screen.device.move_to(screen.camera.world_to_screen(center + Vec2{1.05f, 0}));
+    screen.rest();
+    CHECK(screen.shown.card == nullptr);
+}
+
+TEST_CASE("a world polygon is hit inside and within its radius, not beyond") {
+    ui::ExplainRegistry registry;
+    const std::vector<Vec2> square{{0, 0}, {2, 0}, {2, 2}, {0, 2}}; // Counterclockwise.
+    registry.add_world(square, 0.5f, "test.box");
+    const Camera2D camera{.position = {1, 1}, .pixels_per_unit = 10, .viewport = {100, 100}};
+    const auto at = [&](Vec2 world) {
+        return ui::explained_at(registry, camera.world_to_screen(world), camera);
+    };
+    CHECK(at({1, 1}) != nullptr);
+    CHECK(at({2.4f, 1}) != nullptr);
+    CHECK(at({2.4f, 2.2f}) != nullptr);
+    CHECK(at({2.4f, 2.4f}) == nullptr); // Past the rounded corner.
+    CHECK(at({1, -0.6f}) == nullptr);
+}
+
+TEST_CASE("input passes through to the widgets and the world while explain mode is on") {
+    Screen screen;
+    int presses = 0;
+    screen.draw = [&](ui::Frame &frame) {
+        presses += ui::button(frame, run_rect, "RUN", "test.run") ? 1 : 0;
+    };
+    screen.device.move_to(run_rect.center());
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.run");
+    screen.device.click();
+    const Input input = screen.device.next_frame();
+    const Input before = input;
+    ui::Frame frame(input, theme, 1, screen.state);
+    presses += ui::button(frame, run_rect, "RUN", "test.run") ? 1 : 0;
+    ui::explain_mode(frame, screen.explain, catalog, screen.camera, 0.25);
+    CHECK(presses == 1);
+    // What the world reads after explain mode is the input as it came.
+    CHECK(frame.input().clicked == before.clicked);
+    CHECK(frame.input().mouse_down == before.mouse_down);
+    CHECK(frame.input().mouse == before.mouse);
+}
+
+TEST_CASE("off, explain mode shows nothing and forgets where the pointer rested") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) { ui::panel(frame, panel_rect, "PANEL", "test.panel"); };
+    screen.device.move_to(panel_rect.center());
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.panel");
+    screen.explain.on = false;
+    screen.frame();
+    CHECK(screen.shown.card == nullptr);
+    CHECK(screen.explain.resting.empty());
+    screen.explain.on = true;
+    screen.frame();
+    CHECK(screen.shown.card == nullptr); // The rest starts over.
+}
+
+TEST_CASE("a card near the screen's edge flips to the other side of the pointer") {
+    Screen screen;
+    const ui::Rect corner_rect{{700, 520}, {100, 80}};
+    screen.draw = [&](ui::Frame &frame) { ui::panel(frame, corner_rect, "PANEL", "test.panel"); };
+    screen.device.move_to({790, 590});
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.panel");
+    CHECK(screen.shown.rect.right() <= 790);
+    CHECK(screen.shown.rect.bottom() <= 590);
+    CHECK(screen.shown.rect.left() >= 0);
+    CHECK(screen.shown.rect.top() >= 0);
+}
+
+TEST_CASE("an element without a card id or with an unknown one shows nothing") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) {
+        ui::panel(frame, panel_rect, "PANEL", "test.missing");
+        ui::button(frame, run_rect, "RUN", "");
+    };
+    screen.device.move_to(panel_rect.corner + Vec2{5, 190});
+    screen.rest();
+    CHECK(screen.shown.card == nullptr);
+    screen.device.move_to(run_rect.center());
+    screen.rest();
+    CHECK(screen.shown.card == nullptr);
+}
+
+TEST_CASE("unexplained lists a widget without a card and an id without a catalog entry") {
+    SyntheticInput device;
+    ui::FrameState state{.active = 0};
+    const Input input = device.next_frame();
+    ui::Frame frame(input, theme, 1, state);
+    ui::panel(frame, panel_rect, "PANEL", "test.panel");
+    ui::button(frame, run_rect, "RUN", "");
+    ui::explain(frame, circle({0, 0}, 1), "test.missing");
+    ui::explain(frame, circle({3, 0}, 1), "test.ball");
+
+    const std::vector<ui::ExplainEntry> missing = ui::unexplained(frame.explained(), catalog);
+    REQUIRE(missing.size() == 2);
+    CHECK(missing[0].card.empty());
+    CHECK(missing[0].rect == run_rect);
+    CHECK(missing[1].card == "test.missing");
+    CHECK(missing[1].world);
+    CHECK(ui::unexplained(ui::ExplainRegistry{}, catalog).empty());
+}
+
+TEST_CASE("a card's body is what, why and what to try, the empty parts left out") {
+    CHECK(ui::card_body(*catalog.find("test.ball")) == "A ball.\nIt rolls.\nTry: Push it.");
+    CHECK(ui::card_body(*catalog.find("test.run")) == "Runs.");
+}

@@ -15,6 +15,7 @@
 #include <kinetra/view/ui/theme.h>
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -95,6 +96,11 @@ class Frame {
 
     /// Records that `rect` shows what `card` explains; every widget calls this.
     void explain(Rect rect, std::string_view card) { explained_.add(rect, card); }
+    /// Records a world object for `card`; see ExplainRegistry::add_world(). Applications call
+    /// ui::explain() of runtime/ui/explain_mode.h, which takes the object's shape.
+    void explain_world(std::span<const Vec2> core, float radius, std::string_view card) {
+        explained_.add_world(core, radius, card);
+    }
     /// What this frame's widgets registered, in drawing order.
     const ExplainRegistry &explained() const { return explained_; }
 
