@@ -1,6 +1,8 @@
-// Window-free tests for the UI kit's layout and theme (include/kinetra/view/ui/layout.h and
-// theme.h): rectangles, rows and columns by width, rounded outlines, and the default theme,
-// which must keep the overlays' look until the user's style pick replaces it.
+// Window-free tests for the UI kit's headless parts (include/kinetra/view/ui/layout.h, theme.h
+// and explain.h): rectangles, rows and columns by width, rounded outlines, the default theme,
+// which must keep the overlays' look until the user's style pick replaces it, and the card catalog.
+#include <kinetra/view/ui/explain.h>
+#include <kinetra/view/ui/kinetra_cards.h>
 #include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/theme.h>
 
@@ -12,6 +14,7 @@
 
 using kinetra::Color;
 using kinetra::Vec2;
+namespace ui = kinetra::ui;
 using kinetra::ui::columns;
 using kinetra::ui::fill;
 using kinetra::ui::inset;
@@ -168,4 +171,24 @@ TEST_CASE("the default theme's legend colors are all different") {
     for (std::size_t i = 0; i < categories.size(); ++i)
         for (std::size_t j = i + 1; j < categories.size(); ++j)
             CHECK_FALSE(same(categories[i], categories[j]));
+}
+
+TEST_CASE("a card catalog finds a card by its id, the first one when an id repeats") {
+    const ui::CardCatalog catalog({
+        {"demo.layer.velocity", "Velocity", "Where it goes.", "Its speed.", "Look.", "a.md#layers"},
+        {"demo.kind.obstacle", "Obstacle", "A wall.", "Agents go around.", "Push.", "a.md"},
+        {"demo.layer.velocity", "Second", "", "", "", ""},
+    });
+    const ui::ExplainCard *velocity = catalog.find("demo.layer.velocity");
+    REQUIRE(velocity != nullptr);
+    CHECK(velocity->title == "Velocity");
+    CHECK(velocity->source == "a.md#layers");
+    CHECK(catalog.contains("demo.kind.obstacle"));
+    CHECK_FALSE(catalog.contains("demo.kind.agent"));
+    CHECK(catalog.find("") == nullptr);
+    CHECK(catalog.cards().size() == 3);
+}
+
+TEST_CASE("Kinetra's generated card header compiles and holds no cards yet") {
+    CHECK(ui::kinetra_cards().cards().empty());
 }
