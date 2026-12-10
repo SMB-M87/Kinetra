@@ -88,6 +88,10 @@ class Renderer {
     /// atlas on the first call. False when the OpenGL context cannot, such as on a driver that
     /// fails the shader; text then falls back to the 5x7 bitmap font (bitmap_text.h).
     bool text_available();
+    /// Makes text_available() false while `forced` is true, as on a context that fails the
+    /// distance-field shader, so text falls back to the bitmap font; false gives the context's
+    /// own answer again. For tests and checks of a layout under the fallback.
+    void force_text_fallback(bool forced);
     /// Draws `quads` of the font atlas in `color`, sharp at any size, with `outline` around
     /// them, in call order with the shapes. Throws std::logic_error when text_available() is
     /// false, and std::invalid_argument for a nonfinite quad or an outline width outside zero
