@@ -43,6 +43,10 @@ Differs: SMB-M87/Kinetra#293 (the agent map, open) touches pitfalls.md and .agen
 
 An agent without skill commands gets the same line as "Run the `worker` skill (`.agents/skills/worker/SKILL.md`) with: <arguments>".
 
+**In `create_session`, open the prompt with "Run the `worker` skill with: <arguments>"**, never with "/": a prompt that opens with "/" is read as a command and is not sent as a brief.
+
+**Set `effort` on every `create_session`** (decided with the user on 2026-12-10, SMB-M87/Kinetra-Lab#699): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug, `medium` for a reviewer.
+
 ## The manager brief
 
 For a task whose plan has several steps, one pull request each ([how a manager works](../worker/SKILL.md#how-you-manage)), the orchestrator's brief with `manager` in place of `small` or `plan first`:
