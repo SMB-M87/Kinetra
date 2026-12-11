@@ -2,9 +2,12 @@
 
 #include <kinetra/simulation/math.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 // Plain input and color types shared by the runtime and headless application logic. They
 // need no window: Runtime::poll() fills an Input from the window's events, and a test or a
@@ -52,6 +55,29 @@ enum class Key {
 /// A mouse button: what a SyntheticInput presses and an action binding names.
 enum class MouseButton { left, right };
 
+/// One finger on a touch screen in one frame. Positions are logical window pixels, Y down,
+/// as the mouse's.
+///
+/// A finger is in Input::fingers from the frame it goes down (`started`) to the frame it goes
+/// up (`ended`, no longer `down`), both included; a touch within one frame is both. Losing
+/// window focus cancels every finger: it leaves without an `ended` frame, so a cancelled touch
+/// is never a tap.
+struct Finger {
+    /// Names the finger while it touches; another finger may reuse it later.
+    std::int64_t id{};
+    /// Where it is now, where it went down, and where it was in the previous frame (where it
+    /// went down, in its first frame).
+    Vec2 position{}, start{}, previous{};
+    /// The largest distance from `start` it reached so far, in logical pixels: a finger that
+    /// moved away and came back is not a tap.
+    float farthest{};
+    /// The most other fingers that were down together with it so far: a finger that shared the
+    /// screen is not a tap.
+    std::size_t company{};
+    /// Touching now; went down this frame; went up this frame.
+    bool down{}, started{}, ended{};
+};
+
 /// Input state of one frame, filled by Runtime::poll().
 ///
 /// "Pressed" and "clicked" flags and the wheel describe events since the previous poll;
@@ -76,11 +102,64 @@ struct Input {
     /// The window lost focus since the previous poll. The keys and buttons that are no longer
     /// held were released by that, not by the user.
     bool focus_lost{};
+    /// The fingers on a touch screen, in the order they went down (Finger). Touch does not move
+    /// the mouse or press its buttons.
+    std::vector<Finger> fingers{};
     /// Whether `key` is held. Throws std::out_of_range for Key::count.
     bool down(Key key) const { return held.at(static_cast<std::size_t>(key)); }
     /// Whether `key` went down this frame. Throws std::out_of_range for Key::count.
     bool hit(Key key) const { return pressed.at(static_cast<std::size_t>(key)); }
 };
+/// The finger of `input` with `id` that is down; null if none is.
+inline Finger *finger_down(Input &input, std::int64_t id) {
+    for (Finger &finger : input.fingers)
+        if (finger.down && finger.id == id)
+            return &finger;
+    return nullptr;
+}
+
+/// Touch events into `input`, as Runtime::poll() and SyntheticInput record them. A finger goes
+/// down at `position`; false, and no change, if the finger with `id` is down already.
+inline bool touch_down(Input &input, std::int64_t id, Vec2 position) {
+    if (finger_down(input, id))
+        return false;
+    input.fingers.push_back({id, position, position, position, 0, 0, true, true, false});
+    std::size_t down = 0;
+    for (const Finger &finger : input.fingers)
+        down += finger.down ? 1 : 0;
+    for (Finger &finger : input.fingers)
+        if (finger.down)
+            finger.company = std::max(finger.company, down - 1);
+    return true;
+}
+/// The finger with `id` moves to `position`; false, and no change, if it is not down.
+inline bool touch_move(Input &input, std::int64_t id, Vec2 position) {
+    Finger *finger = finger_down(input, id);
+    if (!finger)
+        return false;
+    finger->position = position;
+    finger->farthest = std::max(finger->farthest, length(position - finger->start));
+    return true;
+}
+/// The finger with `id` goes up at `position`; false, and no change, if it is not down.
+inline bool touch_up(Input &input, std::int64_t id, Vec2 position) {
+    if (!touch_move(input, id, position))
+        return false;
+    Finger *finger = finger_down(input, id);
+    finger->down = false;
+    finger->ended = true;
+    return true;
+}
+/// Starts a new frame of `input`'s fingers: those that went up leave, the others are no
+/// longer `started` and remember where they are as `previous`.
+inline void next_touch_frame(Input &input) {
+    std::erase_if(input.fingers, [](const Finger &finger) { return !finger.down; });
+    for (Finger &finger : input.fingers) {
+        finger.started = false;
+        finger.previous = finger.position;
+    }
+}
+
 /// `input` without its keys and typed text, the pointer kept: what an application gets on a
 /// frame whose keys an overlay took, such as a debug menu taking a typed number
 /// (DebugMenu::keys_captured), so a digit, Enter or Escape typed there does not also act in

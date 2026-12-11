@@ -6,6 +6,7 @@
 // the check that every element has a card are in runtime/ui/explain_mode.h. The tour's steps
 // and the hints' lines are content too; runtime/ui/tour.h and runtime/ui/hints.h show them.
 
+#include <kinetra/view/actions.h>
 #include <kinetra/view/ui/layout.h>
 
 #include <algorithm>
@@ -122,16 +123,23 @@ struct TourStep {
     std::function<void()> on_enter;
 };
 
-/// The device the player uses, which decides the words of a hint. Always keys and mouse until
-/// touch input arrives (SMB-M87/Kinetra#219).
+/// The device the player uses, which decides the words of a hint: hint_device() of the last
+/// device (Actions::device).
 enum class InputDevice {
     keys_and_mouse,
+    touch,
 };
+
+/// The hint words for `device`: touch for a finger, keys and mouse otherwise (also before the
+/// first event).
+inline InputDevice hint_device(Device device) {
+    return device == Device::touch ? InputDevice::touch : InputDevice::keys_and_mouse;
+}
 
 /// One line in the hint strip (runtime/ui/hints.h), such as "Drag to pan the view". It goes
 /// once `done()` reports that the player did it, and stays gone for the run. `touch` holds the
-/// words for touch input; it is required but unused until SMB-M87/Kinetra#219. A hint without
-/// `done` goes only when dismissed.
+/// words for touch input, shown when the player last used a finger. A hint without `done` goes
+/// only when dismissed.
 struct Hint {
     std::string id;
     std::string keys_and_mouse;
@@ -141,11 +149,7 @@ struct Hint {
 
 /// The words of `hint` for `device`.
 inline const std::string &hint_text(const Hint &hint, InputDevice device) {
-    switch (device) {
-    case InputDevice::keys_and_mouse:
-        break;
-    }
-    return hint.keys_and_mouse;
+    return device == InputDevice::touch ? hint.touch : hint.keys_and_mouse;
 }
 
 } // namespace kinetra::ui

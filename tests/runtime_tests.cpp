@@ -250,6 +250,69 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
     }
 }
 
+namespace {
+/// Pushes a finger event at logical pixel `position` of a window `size` wide and high.
+void finger(Uint32 type, SDL_FingerID id, Vec2 position, Vec2 size) {
+    SDL_Event event{};
+    event.type = type;
+    event.tfinger.fingerId = id;
+    event.tfinger.x = position.x / size.x;
+    event.tfinger.y = position.y / size.y;
+    send(event);
+}
+} // namespace
+
+TEST_CASE("poll() reads SDL's finger events as the fingers a SyntheticInput scripts") {
+    Runtime runtime("Kinetra touch test", 320, 240);
+    runtime.poll();
+    const Vec2 size = runtime.camera.viewport; // the window's logical size
+    SyntheticInput device;
+    auto check = [&](std::string_view step) {
+        CAPTURE(step);
+        runtime.poll(false);
+        const Input &window = runtime.input();
+        const Input scripted = device.next_frame();
+        REQUIRE(window.fingers.size() == scripted.fingers.size());
+        for (std::size_t i = 0; i < scripted.fingers.size(); ++i) {
+            const Finger &got = window.fingers[i], &want = scripted.fingers[i];
+            CHECK(got.id == want.id);
+            CHECK(got.position.x == doctest::Approx(want.position.x).epsilon(1e-3));
+            CHECK(got.position.y == doctest::Approx(want.position.y).epsilon(1e-3));
+            CHECK(got.start.x == doctest::Approx(want.start.x).epsilon(1e-3));
+            CHECK(got.previous.y == doctest::Approx(want.previous.y).epsilon(1e-3));
+            CHECK(got.down == want.down);
+            CHECK(got.started == want.started);
+            CHECK(got.ended == want.ended);
+            CHECK(got.company == want.company);
+        }
+        // Touch neither clicks nor moves the mouse's button: one tap is read once.
+        CHECK_FALSE(window.clicked);
+        CHECK_FALSE(window.mouse_down);
+    };
+    finger(SDL_FINGERDOWN, 3, {80, 60}, size);
+    device.touch_down(3, {80, 60});
+    check("down");
+    finger(SDL_FINGERMOTION, 3, {160, 60}, size);
+    finger(SDL_FINGERDOWN, 4, {200, 120}, size);
+    device.touch_move(3, {160, 60}).touch_down(4, {200, 120});
+    check("move and a second finger");
+    finger(SDL_FINGERUP, 3, {160, 60}, size);
+    device.touch_up(3);
+    check("first finger up");
+    check("ended finger gone");
+    finger(SDL_FINGERUP, 4, {200, 120}, size);
+    device.touch_up(4);
+    check("second finger up");
+    finger(SDL_FINGERDOWN, 5, {40, 40}, size);
+    finger(SDL_FINGERUP, 5, {40, 40}, size);
+    device.touch_tap(5, {40, 40});
+    check("a tap");
+    CHECK(runtime.actions().point.started);
+    CHECK(runtime.actions().device == Device::touch);
+    check("nothing");
+    CHECK_FALSE(runtime.actions().point.started);
+}
+
 TEST_CASE("poll() refreshes Runtime::actions() and carries the previous frame over") {
     Runtime runtime("Kinetra actions test", 320, 240);
     runtime.poll();
