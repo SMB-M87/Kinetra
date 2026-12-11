@@ -880,3 +880,85 @@ TEST_CASE("the help, settings and debug shortcuts are their actions, and no othe
     CHECK(kinetra::debug_chord(input));
     CHECK(kinetra::ui_actions(input)[kinetra::UiAction::debug_menu].started);
 }
+
+TEST_CASE("the toolbar's time controls follow the debug cell and act on the overlay's TimeControl") {
+    namespace ui = kinetra::ui;
+    INFO("the cells run from the debug cell's right edge to time_controls_right, in order");
+    CHECK(SettingsOverlay::debug_button_right < SettingsOverlay::pause_button_right);
+    CHECK(SettingsOverlay::pause_button_right < SettingsOverlay::step_button_right);
+    CHECK(SettingsOverlay::step_button_right < SettingsOverlay::time_controls_right);
+
+    kinetra::TimeControl time;
+    const Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    // Without the debug mode on: the cells stay where they are.
+    SettingsOverlay overlay({}, nullptr, {}, &time);
+    SyntheticInput device;
+    constexpr float y = SettingsOverlay::toolbar_height / 2;
+    const Vec2 pause{(SettingsOverlay::debug_button_right + SettingsOverlay::pause_button_right) / 2, y},
+        step{(SettingsOverlay::pause_button_right + SettingsOverlay::step_button_right) / 2, y},
+        speed{(SettingsOverlay::step_button_right + SettingsOverlay::time_controls_right) / 2, y};
+
+    CHECK(overlay.update(device.move_to(pause).click().next_frame(), camera));
+    CHECK(time.paused());
+    CHECK_FALSE(overlay.visible());
+    CHECK_FALSE_MESSAGE(overlay.update(device.next_frame(), camera),
+                        "only the frame of the press is captured");
+    CHECK(overlay.update(device.move_to(pause).click().next_frame(), camera));
+    CHECK_FALSE(time.paused());
+
+    CHECK(overlay.update(device.move_to(step).click().next_frame(), camera));
+    CHECK(time.paused());
+    CHECK(time.mode() == kinetra::RunMode::single_tick);
+    CHECK(time.mode() == kinetra::RunMode::paused);
+
+    for (const double expected : {0.5, 0.25, 0.125, 1.0}) {
+        CHECK(overlay.update(device.move_to(speed).click().next_frame(), camera));
+        CHECK(time.speed() == expected);
+    }
+
+    INFO("a finger tap presses a time control as a click does");
+    device.touch_tap(1, pause);
+    CHECK(overlay.update(device.next_frame(), camera));
+    CHECK_FALSE(time.paused());
+
+    INFO("a press beside the cells, or below the row, changes nothing");
+    for (const Vec2 beside : {Vec2{SettingsOverlay::time_controls_right + 1, y},
+                              Vec2{pause.x, SettingsOverlay::toolbar_height + 1}}) {
+        CHECK_FALSE(overlay.update(device.move_to(beside).click().next_frame(), camera));
+        CHECK_FALSE(time.paused());
+        CHECK(time.speed() == 1.0);
+    }
+
+    INFO("while the panel is open, the toolbar is hidden and its cells do nothing");
+    overlay.update(device.move_to({10, 10}).click().next_frame(), camera);
+    REQUIRE(overlay.visible());
+    CHECK(overlay.update(device.move_to(pause).click().next_frame(), camera));
+    CHECK_FALSE(time.paused());
+
+    INFO("an overlay without a TimeControl has no time controls");
+    SettingsOverlay plain({});
+    CHECK_FALSE(plain.update(device.move_to(pause).click().next_frame(), camera));
+
+    INFO("explain mode registers the three buttons after SETTINGS, with their cards");
+    const Vec2 resume = overlay.screen_point(viewport, {SettingsOverlay::resume_x, overlay.actions_y() + 3});
+    overlay.update(device.move_to(resume).click().next_frame(), camera);
+    REQUIRE_FALSE(overlay.visible());
+    const kinetra::SettingsCards cards{.settings_button = "app.settings_button",
+                                       .pause_button = "app.pause",
+                                       .step_button = "app.step",
+                                       .speed_button = "app.speed"};
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+    const kinetra::Input input = device.next_frame();
+    ui::Frame frame(input, theme, 1, state);
+    overlay.explain(frame, viewport, cards);
+    CHECK(cards_of(frame) ==
+          std::vector<std::string>{"app.settings_button", "app.pause", "app.step", "app.speed"});
+    const auto &entries = frame.explained().entries();
+    REQUIRE(entries.size() == 4);
+    CHECK(entries[1].rect.contains(pause));
+    CHECK(entries[2].rect.contains(step));
+    CHECK(entries[3].rect.contains(speed));
+}

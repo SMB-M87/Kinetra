@@ -132,6 +132,9 @@ void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const Ico
 /// pointer.
 void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
                       bool lit);
+/// A control with `icon` in its middle, in `theme`'s control frame, as draw_text_button() draws
+/// text; `lit` is the look under the pointer.
+void draw_icon_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, float scale, bool lit);
 /// draw_text_button() with `icon` before `text`, `theme.metrics.gap` apart, the two centered
 /// together: the toolbar's settings button with its gear.
 void draw_icon_text_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, std::string_view text,

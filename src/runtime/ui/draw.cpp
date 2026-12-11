@@ -140,6 +140,13 @@ void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::stri
         scale, lit ? theme.colors.bright : theme.colors.text);
 }
 
+void draw_icon_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, float scale, bool lit) {
+    draw_frame(runtime, rect, control_frame(theme, lit), scale);
+    draw_icon(runtime, theme, icon,
+              {rect.left() + (rect.size.x - 5 * scale) / 2, rect.top() + (rect.size.y - 7 * scale) / 2},
+              scale, lit ? theme.colors.bright : theme.colors.text);
+}
+
 void draw_icon_text_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, std::string_view text,
                            float scale, bool lit) {
     draw_frame(runtime, rect, control_frame(theme, lit), scale);

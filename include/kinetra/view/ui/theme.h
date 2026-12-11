@@ -50,9 +50,13 @@ enum class Icon {
     help,
     /// The toolbar's settings button.
     gear,
+    /// The time controls (runtime/ui/time_controls.h): pause, play and one tick.
+    pause,
+    play,
+    step,
 };
 /// Number of Icon values.
-inline constexpr std::size_t icon_count = 9;
+inline constexpr std::size_t icon_count = 12;
 
 /// One icon: seven rows of five pixels, top row first, bit 4 the left column; the layout of
 /// the bitmap font's Glyph (runtime/bitmap_text.h), so either can draw the other.
@@ -194,7 +198,10 @@ constexpr Theme default_theme() {
                     {0, 14, 31, 31, 31, 14, 0},
                     {0, 17, 10, 4, 10, 17, 0},
                     {14, 17, 1, 2, 4, 0, 4},
-                    {0, 21, 14, 27, 14, 21, 0}}};
+                    {0, 21, 14, 27, 14, 21, 0},
+                    {0, 27, 27, 27, 27, 27, 0},
+                    {16, 24, 28, 30, 28, 24, 16},
+                    {0, 17, 25, 29, 25, 17, 0}}};
     return theme;
 }
 
