@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- The page of a Kinetra web build (cmake/KinetraWeb.cmake): one canvas that fills the tab.
+     The application draws everything in it; the status line shows only while loading and
+     after an error. Arguments reach main() from the query: page.html?arg=--seed&arg=7. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Kinetra</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
+  #canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+  #status { position: fixed; left: 0; right: 0; top: 45%; text-align: center;
+            font: 16px system-ui, sans-serif; color: #c8d0d8; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="status">Loading…</div>
+<script>
+  const status = document.getElementById('status');
+  const fail = (text) => { status.textContent = text; status.hidden = false; };
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    arguments: new URLSearchParams(location.search).getAll('arg'),
+    print: (text) => console.log(text),
+    printErr: (text) => console.error(text),
+    setStatus: (text) => { status.textContent = text; status.hidden = !text; },
+    onAbort: (what) => fail('Stopped: ' + what),
+  };
+  window.addEventListener('error', (event) => fail('Error: ' + event.message));
+  Module.canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    fail('The graphics context was lost; reload the page.');
+  });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
