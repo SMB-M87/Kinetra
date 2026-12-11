@@ -12,6 +12,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [make_font.py](#make_fontpy)
 - [make_cards.py](#make_cardspy)
 - [lab_pointer.sh](#lab_pointersh)
+- [lab_ref.py](#lab_refpy)
 - [project_sync.py](#project_syncpy)
 - [alert_mirror.py](#alert_mirrorpy)
 - [discussion.py](#discussionpy)
@@ -118,9 +119,25 @@ Moves Kinetra-Lab's `external/Kinetra` pointer forward to Kinetra `main`, so no 
 - The commit also runs [`wiki_history.py relink`](#wiki_historypy) on Lab, as Lab's own run would: Kinetra's wiki-history run moves pages that Lab links through `external/Kinetra`, and without it the pointer move would break Lab's docs check.
 - It needs the repository secret `LAB_POINTER_TOKEN`: a fine-grained token for Kinetra-Lab only with *Contents* and *Pull requests* read and write. The workflow's own token cannot write to Lab, and a pull request opened with it would not start Lab's CI.
 - Every API failure stops it with a non-zero status, so a failed run shows red in Actions. A pointer pull request whose CI fails stays open and is fixed like any pointer move.
+- A Kinetra change that breaks Lab's build is caught earlier: CI's `lab` job builds Lab against every Kinetra pull request and fails until the Lab fix is open in a pull request that moves `external/Kinetra`, which this script then waits for. A behaviour break still reaches this pull request, whose CI runs Lab's tests ([the Lab check](../docs/workflow.md#the-lab-check), [lab_ref.py](#lab_refpy)).
 
 ```sh
 bash tools/lab_pointer.sh --dry-run   # with gh's own login: says what it would do, writes nothing
+```
+
+## lab_ref.py
+
+Names the Kinetra-Lab commit that CI's [`lab` job](../docs/workflow.md#the-lab-check) builds against a Kinetra change: the newest open Lab pull request that links the Kinetra pull request (`SMB-M87/Kinetra#<n>`, `Kinetra#<n>` or its URL) and changes `external/Kinetra`, else Lab `main`.
+
+- Only a Lab pull request from a branch in Kinetra-Lab itself counts, never a fork's. *Why:* the run on `main` saves the compiler cache that every pull request and job restores, so it must not run CMake or compile code that anyone could have proposed (the cache-poisoning route).
+
+- On a push to `main` (`--commit`) it looks up the pull request that the commit merged, so `main`'s run builds the same pair.
+- It skips `lab_pointer.sh`'s own pull request, whose description lists the Kinetra pull requests it brings.
+- It reads the public REST API with `GITHUB_TOKEN` when set: one call per 100 open Lab pull requests, one per linked one, and one for `--commit`. A failed read falls back to Lab `main` with a warning, because Lab `main` is what most changes need.
+- It prints `ref=`, `pull=` and `kinetra_pr=` and appends them to `$GITHUB_OUTPUT`. Tests: `tools/tests/test_lab_ref.py`, against a fake GitHub.
+
+```sh
+python3 tools/lab_ref.py --pr 370          # which Lab commit CI builds for Kinetra#370
 ```
 
 ## project_sync.py

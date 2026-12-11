@@ -5,7 +5,8 @@
 # CI workflows and clang_format_version in Kinetra's tools/cloud_setup.sh together.
 # Package installation uses the Azure mirror with a bounded fallback to the image's sources.
 # Keep the workflow name "CI" and required status job "checks" stable.
-# The separate Lab pointer workflow follows main after a merge.
+# The "lab" job builds Kinetra-Lab against each change; the separate Lab pointer workflow
+# follows main after a merge.
 # ccache keeps compiled objects between runs. Every run restores the newest cache of main, and
 # only a run on main saves one: GitHub shows a pull request's cache to that pull request only,
 # and caches of pull requests would push main's out of the repository's 10 GB.
@@ -449,28 +450,154 @@ jobs:
           path: .cache/ccache
           key: ccache-windows-${{ matrix.msystem }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The required status. It passes when "linux" and every "windows" entry passed, or when
-  # "changes" decided that a docs-only pull request needs no build and ran the docs check
-  # itself. Any other outcome, a failed or cancelled "linux" or "windows" run included,
+  # Builds Kinetra-Lab against this change (SMB-M87/Kinetra#369), so a Kinetra change that
+  # breaks Lab's build fails here, before it merges, and not in Lab's pointer pull request after
+  # it. It builds every Lab target, the tests included, but runs no tests: Lab's fast tests take
+  # 17 to 20 minutes on this runner (measured 2026-12-11), the build 24 seconds with a warm cache,
+  # so a behaviour break is still caught only by the pointer pull request.
+  # tools/lab_ref.py picks the Lab commit: the open Lab pull request from a branch of Kinetra-Lab
+  # itself (never a fork's, since main's run saves the cache every pull request restores) that
+  # links this pull request and moves external/Kinetra, else Lab main. Both repositories are public, so the workflow's
+  # own token reads Lab, also on a fork's pull request. On a push to main it builds the pair of
+  # the merged pull request: the baseline a red run on a pull request is compared with, and the
+  # compiler cache that pull requests read. Runs when "linux" does; see
+  # docs/workflow.md#the-lab-check.
+  lab:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    runs-on: ubuntu-24.04
+    # A cold build takes about three and a half minutes.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache-lab
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Ubuntu's packages
+        # The runner image already reads Ubuntu's archive from the Azure mirror. The package
+        # set of the "linux" job, without what the image has, plus what Lab adds (its JSON
+        # reader). A package Lab starts to need goes here too; its configure error names it.
+        timeout-minutes: 15
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 nlohmann-json3-dev
+          gcc --version | sed -n 1p; cmake --version | sed -n 1p; ninja --version
+
+      - uses: actions/checkout@v7
+        with:
+          path: kinetra
+          persist-credentials: false
+
+      - name: Choose the Lab commit
+        id: lab
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -n "$PR" ]; then
+            python3 -B kinetra/tools/lab_ref.py --pr "$PR"
+          else
+            python3 -B kinetra/tools/lab_ref.py --commit "$SHA"
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          repository: SMB-M87/Kinetra-Lab
+          ref: ${{ steps.lab.outputs.ref }}
+          path: lab
+          persist-credentials: false
+
+      - name: Put this Kinetra in Lab's external/Kinetra
+        id: place
+        run: |
+          echo "kinetra_sha=$(git -C kinetra rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "lab_sha=$(git -C lab rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # Lab's other submodules, if any; external/Kinetra is this checkout.
+          git -C lab -c submodule.external/Kinetra.update=none submodule update --init --recursive
+          rm -rf lab/external/Kinetra
+          mv kinetra lab/external/Kinetra
+
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/ccache-lab
+          key: ccache-lab-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-lab-
+
+      - name: Build Lab and its tests (dev preset)
+        working-directory: lab
+        run: |
+          ccache --zero-stats
+          cmake --preset dev
+          cmake --build --preset dev
+
+      - name: Say what a red Lab build means
+        if: ${{ failure() && steps.place.outcome == 'success' }}
+        env:
+          LAB_PULL: ${{ steps.lab.outputs.pull }}
+          LAB_SHA: ${{ steps.place.outputs.lab_sha }}
+          KINETRA_SHA: ${{ steps.place.outputs.kinetra_sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          DOCS: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/workflow.md#the-lab-check
+          MAIN_RUNS: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/ci.yml?query=branch%3Amain
+        run: |
+          lab="Lab main"
+          [ -n "$LAB_PULL" ] && lab="Lab pull request SMB-M87/Kinetra-Lab#$LAB_PULL"
+          if [ -n "$BASE" ]; then
+            built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at this pull request's merge commit ${KINETRA_SHA:0:7} (Kinetra main ${BASE:0:7} plus this change)."
+            next="If the lab job of the latest CI run on main is red as well ($MAIN_RUNS), Lab main already fails against Kinetra main and this change is not the cause: re-run this job after Lab main is fixed. Otherwise open the Lab fix as a pull request that links this one and moves external/Kinetra, then re-run this job ($DOCS)."
+          else
+            built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra main ${KINETRA_SHA:0:7}."
+            next="Lab's pointer pull request will fail the same way: open the Lab fix as a pull request that moves external/Kinetra ($DOCS)."
+          fi
+          echo "::error title=Lab does not build against this Kinetra::$built $next"
+          printf '### Lab does not build against this Kinetra\n\n%s\n\n%s\n' "$built" "$next" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: ccache --show-stats
+
+      - name: Save the compiler cache (main only)
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/ccache-lab
+          key: ccache-lab-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # The required status. It passes when "linux", every "windows" entry, "web" and "lab"
+  # passed, or when "changes" decided that a docs-only pull request needs no build and ran the
+  # docs check itself. Any other outcome, a failed or cancelled run of one of them included,
   # fails it. GitHub reports a matrix job as failed when any of its entries failed.
   checks:
-    needs: [changes, linux, windows, web]
+    needs: [changes, linux, windows, web, lab]
     # always(), not !cancelled(): a skipped required job counts as passed, so on a
     # cancelled run this job must still run and fail.
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Linux, Windows and web passed or the documentation check passed
+      - name: Linux, Windows, web and Lab passed or the documentation check passed
         env:
           CHANGES: ${{ needs.changes.result }}
           SKIP: ${{ needs.changes.outputs.skip_build }}
           LINUX: ${{ needs.linux.result }}
           WINDOWS: ${{ needs.windows.result }}
           WEB: ${{ needs.web.result }}
+          LAB: ${{ needs.lab.result }}
         run: |
-          echo "changes: $CHANGES, skip_build: $SKIP, linux: $LINUX, windows: $WINDOWS, web: $WEB"
-          if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ]; then
+          echo "changes: $CHANGES, skip_build: $SKIP, linux: $LINUX, windows: $WINDOWS, web: $WEB, lab: $LAB"
+          if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ] && [ "$LAB" = skipped ]; then
             exit 0
           fi
-          test "$LINUX" = success && test "$WINDOWS" = success && test "$WEB" = success
+          test "$LINUX" = success && test "$WINDOWS" = success && test "$WEB" = success && test "$LAB" = success

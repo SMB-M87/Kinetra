@@ -140,7 +140,7 @@ sequenceDiagram
     K->>G: push, open Kinetra pull request (holds the plan)
     L->>L: commit the submodule pointer at the Kinetra branch commit
     L->>G: push, open Lab pull request (links Kinetra's)
-    G->>G: required checks on both
+    G->>G: required checks on both; Kinetra's lab job builds the Lab pull request
     G->>G: merge Kinetra first, then Lab, with merge commits
     G->>G: lab-pointer workflow moves Lab's pointer to Kinetra main
 ```
@@ -149,3 +149,11 @@ sequenceDiagram
 - Push Kinetra first, so Lab's pointer can be fetched. While the Kinetra branch moves in review, Lab follows it with pointer commits.
 - Merge with a merge commit, never a squash, so Lab's pointer stays reachable. After both merge, Kinetra's `lab-pointer` workflow opens the pointer-only pull request to Kinetra's merge commit within the hour and turns on auto-merge ([tool](../tools/README.md#lab_pointersh)); open one by hand only when the workflow failed, and never push that move onto an open Lab pull request. Which pointer moves skip Lab's build is in [Lab's rule](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab).
 - Branch protection on `main` requires the `CI / checks` status: a red check is fixed on the branch, never bypassed.
+
+### The Lab check
+
+CI's `lab` job builds Kinetra-Lab, every target and test included, with `external/Kinetra` replaced by the Kinetra pull request's merge commit (Lab's `dev` preset); `CI / checks` requires it. It runs no tests: Lab's fast tests take 17 to 20 minutes on the runner, the build 24 seconds with a warm cache (measured 2026-12-11). So it catches a compile break, such as a renamed or removed API; **a behaviour break is still caught only by Lab's pointer pull request**, which runs Lab's tests. It builds the open Lab pull request that links the Kinetra one (`SMB-M87/Kinetra#<n>`, `Kinetra#<n>` or its URL) and changes `external/Kinetra`, or else Lab `main` ([tool](../tools/README.md#lab_refpy)). That Lab pull request must come from a branch of Kinetra-Lab itself: a fork's is never built, because the run on `main` saves the compiler cache that every pull request restores. *Why:* the `lab-pointer` workflow waits only for a Lab pull request that is already open, so a Kinetra change that broke Lab with its fix still planned moved the pointer onto the break, and the pointer pull request went red four times on 2026-12-11 (SMB-M87/Kinetra#369).
+
+- **A change that breaks Lab on purpose**, such as a renamed or removed public API: open the Lab fix as a pull request that links the Kinetra one and moves `external/Kinetra` to the Kinetra branch commit, then re-run the `lab` job. It builds that pair, and after the Kinetra merge the pointer workflow waits for the Lab pull request. If the Lab fix cannot be ready, keep the old API one step longer, deprecated, and remove it in a later step after Lab moved.
+- **Red, but not this change:** when the `lab` job of the latest CI run on `main` is red as well, Lab `main` already fails against Kinetra `main`. The failure message names the Lab commit and the Kinetra commit it built. Fix Lab first, then re-run the job; do not merge around it.
+- On a push to `main` the job builds the pair of the merged pull request, which is the baseline above, and saves the compiler cache that pull requests read.
