@@ -15,8 +15,9 @@ alert on the ref and makes the issues match:
   sessions'.
 - An issue is found by the hidden marker ``<!-- code-scanning-alert: <number> -->`` in its
   body, among all issues with ``area:ci``, open or closed, so a run never makes a second one.
-- An open alert whose issue is closed reopens it; one whose location or message changed gets
-  its body rewritten.
+- An open alert whose issue is closed reopens it. When what the body shows of the alert changes
+  (a fingerprint of rule, file, line, severity and message in the marker), the body is
+  rewritten; an edit of the body otherwise stays, but notes belong in comments.
 - An open issue whose alert is no longer open on the ref (fixed, dismissed, or gone) gets a
   comment that says so and is closed.
 
@@ -31,6 +32,7 @@ GitHub refuses, 2 for invalid arguments.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -42,8 +44,8 @@ API = "https://api.github.com"
 PAGE = 100
 AREA = "area:ci"
 STATE = "next"
-MARKER = "<!-- code-scanning-alert: {number} -->"
-MARKER_PATTERN = re.compile(r"<!-- code-scanning-alert: (\d+) -->")
+MARKER = "<!-- code-scanning-alert: {number} {fingerprint} -->"
+MARKER_PATTERN = re.compile(r"<!-- code-scanning-alert: (\d+)(?: ([0-9a-f]+))? -->")
 VERSION = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -124,16 +126,32 @@ def body_of(alert: dict) -> str:
         "Fix it in a pull request that closes this issue; the alert closes when the fix reaches the branch. "
         "If it is a false positive or will not be fixed, argue that here: dismissing an alert stays with the user, in the Security tab.",
         "",
-        "_Kept by the `alert-mirror` workflow (docs/github.md#code-scanning): it rewrites this body when the alert moves and closes the issue when the alert is fixed or dismissed._",
+        "_Kept by the `alert-mirror` workflow (docs/github.md#code-scanning): it rewrites this body when the alert moves, so put notes in comments, and closes the issue when the alert is fixed or dismissed._",
         "",
-        MARKER.format(number=alert["number"]),
+        MARKER.format(number=alert["number"], fingerprint=fingerprint_of(alert)),
     ]
     return "\n".join(lines)
+
+
+def fingerprint_of(alert: dict) -> str:
+    """A short hash of what the body shows of the alert, so a run knows the alert moved without
+    comparing the whole body, which sessions and the user may edit."""
+    rule = alert.get("rule", {})
+    instance = alert.get("most_recent_instance", {})
+    location = instance.get("location", {})
+    shown = [rule.get("id"), rule.get("description"), location.get("path"), location.get("start_line"),
+             severity_of(alert), " ".join((instance.get("message", {}).get("text") or "").split()), instance.get("ref")]
+    return hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:12]
 
 
 def marker_of(issue: dict) -> int | None:
     found = MARKER_PATTERN.search(issue.get("body") or "")
     return int(found.group(1)) if found else None
+
+
+def marked_fingerprint(issue: dict) -> str | None:
+    found = MARKER_PATTERN.search(issue.get("body") or "")
+    return found.group(2) if found else None
 
 
 def current_milestone(milestones: list[dict]) -> int | None:
@@ -158,7 +176,7 @@ def closing_note(number: int, alert: dict | None) -> tuple[str, str]:
         comment = alert.get("dismissed_comment")
         text = f"Alert #{number} was dismissed ({reason}{': ' + comment if comment else ''}), so this issue closes."
         return text, "not_planned"
-    return f"Alert #{number} is no longer open on the branch (state `{state}`), so this issue closes.", "completed"
+    return f"Alert #{number} is no longer open on the branch (state `{state}`), so this issue closes.", "not_planned"
 
 
 def mirror(github, repo: str, ref: str, exclude: list[str], dry_run: bool, log=print) -> int:
@@ -204,13 +222,13 @@ def mirror(github, repo: str, ref: str, exclude: list[str], dry_run: bool, log=p
         changes: dict = {}
         if issue.get("state") == "closed":
             changes["state"] = "open"
-        if issue.get("body") != body:
+        if marked_fingerprint(issue) != fingerprint_of(alert):
             changes["body"] = body
         if changes:
             if "state" in changes:
-                write(f"note on #{issue['number']} that alert #{number} is open again",
+                write(f"note on #{issue['number']} that alert #{number} is still open",
                       f"repos/{repo}/issues/{issue['number']}/comments",
-                      {"body": f"Alert #{number} is open again on `{ref}`, so this issue reopens."}, "POST")
+                      {"body": f"Alert #{number} is still open on `{ref}`, so this issue reopens. To settle a false positive, the user dismisses the alert in the Security tab."}, "POST")
             write(f"update #{issue['number']} for alert #{number}: {', '.join(sorted(changes))}",
                   f"repos/{repo}/issues/{issue['number']}", changes, "PATCH")
 

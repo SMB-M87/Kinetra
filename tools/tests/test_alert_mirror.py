@@ -97,7 +97,7 @@ class Mirror(unittest.TestCase):
         self.assertEqual(first["milestone"], 2)
         for text in ("`cpp/unbounded-write`", "`labs/evo/genome.cpp`, line 42", "high (security), error",
                      "with input from argv may overflow", "https://github.com/acme/Lab/security/code-scanning/3",
-                     "<!-- code-scanning-alert: 3 -->"):
+                     "<!-- code-scanning-alert: 3 "):
             self.assertIn(text, first["body"])
         self.assertIn("- **Severity:** warning", created[1]["body"])
 
@@ -157,7 +157,7 @@ class Mirror(unittest.TestCase):
         run(github)
         self.assertEqual(github.issues[100]["state"], "open")
         self.assertEqual(sum(m == "POST" and "title" in p for m, _, p in github.writes), 0)
-        self.assertIn("open again", github.writes[0][2]["body"])
+        self.assertIn("still open", github.writes[0][2]["body"])
 
     def test_a_moved_alert_rewrites_the_body_only(self) -> None:
         github = FakeGitHub(ALERTS[:1])
@@ -170,6 +170,35 @@ class Mirror(unittest.TestCase):
         method, path, payload = github.writes[0]
         self.assertEqual((method, list(payload)), ("PATCH", ["body"]))
         self.assertIn("line 44", payload["body"])
+
+    def test_an_edited_body_stays_until_the_alert_moves(self) -> None:
+        github = FakeGitHub(ALERTS[:1])
+        run(github)
+        github.issues[100]["body"] = "Triage: a real overflow.\n\n" + github.issues[100]["body"]
+        github.writes.clear()
+        self.assertEqual(run(github), 0)
+        github.alerts[3]["most_recent_instance"]["message"]["text"] = "Another message."
+        run(github)
+        self.assertNotIn("Triage", github.issues[100]["body"])
+        self.assertIn("Another message.", github.issues[100]["body"])
+
+    def test_a_closed_issue_of_a_never_closed_alert_reopens(self) -> None:
+        github = FakeGitHub(ALERTS[:1])
+        run(github)
+        github.issues[100]["state"] = "closed"
+        github.writes.clear()
+        run(github)
+        self.assertEqual(github.issues[100]["state"], "open")
+        self.assertIn("Alert #3 is still open on `refs/heads/main`", github.writes[0][2]["body"])
+
+    def test_an_unknown_state_closes_as_not_planned(self) -> None:
+        self.assertEqual(alert_mirror.closing_note(4, {"state": "closed"})[1], "not_planned")
+        self.assertEqual(alert_mirror.closing_note(4, {"state": "fixed"})[1], "completed")
+
+    def test_an_old_marker_without_fingerprint_is_found_and_rewritten(self) -> None:
+        github = FakeGitHub(ALERTS[:1], issues=[{"number": 50, "state": "open", "body": "<!-- code-scanning-alert: 3 -->"}])
+        run(github)
+        self.assertEqual([(m, p) for m, p, _ in github.writes], [("PATCH", f"repos/{REPO}/issues/50")])
 
     def test_pages_are_all_read(self) -> None:
         many = []

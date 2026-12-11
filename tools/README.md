@@ -142,8 +142,8 @@ python3 -B -m unittest discover -s tools/tests -p test_project_sync.py
 
 Keeps one issue per open code-scanning alert on `main`, so agent sessions, which get 403 on the alerts API, read the alerts as issues ([code scanning](../docs/github.md#code-scanning)). The `alert-mirror` workflow runs it with `--exclude third_party/` (vendored code) in Kinetra and, adding `--exclude external/Kinetra/`, in Kinetra-Lab, which checks out this directory at the commit it records. The log names each alert it leaves out.
 
-- An issue is found by a hidden marker `<!-- code-scanning-alert: <number> -->` among all issues with `area:ci`, open or closed; a second run on unchanged alerts writes nothing.
-- Labels (`area:ci`, `next`) and the milestone (the open one with the lowest `vX.Y.Z` title) are set only when the issue is made. Later runs only rewrite the body, reopen the issue when its alert opens again, or comment and close it when the alert is fixed, dismissed or gone (`completed` for fixed, `not_planned` otherwise).
+- An issue is found by a hidden marker `<!-- code-scanning-alert: <number> <fingerprint> -->` among all issues with `area:ci`, open or closed; a second run on unchanged alerts writes nothing.
+- Labels (`area:ci`, `next`) and the milestone (the open one with the lowest `vX.Y.Z` title) are set only when the issue is made. Later runs only rewrite the body when the alert's fingerprint (rule, file, line, severity, message) changes, so an edit stays until the alert moves (notes belong in comments), reopen a closed issue whose alert is still open, or comment and close it when the alert is fixed, dismissed or gone (`completed` for fixed, `not_planned` otherwise).
 - It never dismisses an alert: that stays with the user.
 - A session cannot run it for real (403); its tests use a fixture in the form of the alerts API's answer, `tests/fixtures/code_scanning_alerts.json`. A pull request that changes it runs the workflow as a dry run.
 
