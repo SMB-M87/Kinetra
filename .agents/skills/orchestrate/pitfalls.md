@@ -45,6 +45,8 @@ sequenceDiagram
 - Never force-push, also not your own branch: add commits, or open a new branch.
 - Copy shas only from git or gh output, never from memory.
 - The orchestrator claims your issue before you start: skip the claim step. Write only `Closes #<your own issue>`; another issue named that way closes with your merge.
+- One `Closes #n` line per issue: `Closes #751, #752` closes only the first (#752 was closed by hand, 2026-12-10).
+- Keep the line `Effort: counted by the orchestrator at the merge` in the description until the merge: without it `merge_pr.py` refuses (Kinetra-Lab #758).
 - A merge by PUT is usually refused by a worker's permission check: report `CI green on <sha>` (with `, docs-only` for a docs-only pull request) instead of retrying.
 - Branches auto-delete on merge; a worker cannot delete branches, so do not try.
 - Commit trailers keep what the tool adds; do not rewrite history to change them.
@@ -76,6 +78,7 @@ sequenceDiagram
 
 ## Reviews and UI
 
+- Push every fix, nits included, before starting the reviewer, and nothing after its approval: a push re-runs CI and the merge waits a round (seen three times on 2026-12-10). A nit the reviewer leaves goes into the next pull request.
 - A reviewer session's `cmake` can be refused by its permission check (2026-12-10): it then reviews by reading the code, relies on CI for the build and tests, and says so in its review.
 - Before approving a UI placement, check the layout in the code: free corners and rows are not guessed.
 - A default "for everyone" means every place that founds a world for a player: the program, the launcher, the tour and the captures. Put a grep for the settings struct in the plan, so none is missed (SMB-M87/Kinetra-Lab#718).
