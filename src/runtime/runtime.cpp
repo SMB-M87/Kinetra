@@ -32,6 +32,9 @@ struct Runtime::Impl {
     detail::FramePacer pacer;
     detail::BatchRenderer renderer;
     detail::FrameReader reader;
+    /// After the window, so it is destroyed first: its device closes before the window's
+    /// SDL_Quit().
+    Audio audio;
     /// The viewport size that begin() set, in drawable pixels: what end() reads back.
     int frame_width{}, frame_height{};
     /// Kinetra's actions of the last poll(), read from the window's input.
@@ -49,6 +52,9 @@ Runtime::Runtime(const std::string &text, int width, int height)
 }
 
 Runtime::~Runtime() = default;
+Audio &Runtime::audio() {
+    return impl_->audio;
+}
 const Input &Runtime::input() const {
     return impl_->window.input();
 }

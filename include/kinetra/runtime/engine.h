@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <kinetra/runtime/audio.h>
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/renderer.h>
@@ -16,10 +17,10 @@
 
 namespace kinetra {
 
-/// SDL2/OpenGL 3.3 window and input, with three parts: renderer() draws, pacer() spaces the
-/// presented frames and reader() reads them back. Own on the main thread; only one Runtime
-/// may exist at a time. Throws runtime_error on setup, shader or rendering initialization
-/// failures. No simulation dependency. Neither copyable nor movable, so the references to its
+/// SDL2/OpenGL 3.3 window and input, with four parts: renderer() draws, pacer() spaces the
+/// presented frames, reader() reads them back and audio() plays sound effects. Own on the
+/// main thread; only one Runtime may exist at a time. Throws runtime_error on setup, shader or rendering
+/// initialization failures. No simulation dependency. Neither copyable nor movable, so the references to its
 /// parts stay valid for its lifetime.
 ///
 /// A frame is poll(), then begin(), any number of drawing calls on renderer(), and end().
@@ -72,6 +73,8 @@ class Runtime {
     FrameReader &reader() { return reader_; }
     /// The read-back of the frames that end() draws.
     const FrameReader &reader() const { return reader_; }
+    /// The sound: procedural effects on SDL's audio device, which opens on the first play().
+    Audio &audio();
 
     /// The look the application draws its UI in, and that Kinetra's overlays read through
     /// ui::overlay_theme() (runtime/ui/draw.h): ui::default_theme() until set_theme(). The

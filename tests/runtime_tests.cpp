@@ -2115,3 +2115,39 @@ TEST_CASE("escape follows the session during a run and the bindings in the menu"
                       "Escape closes the menu by default");
     }
 }
+
+TEST_CASE("audio opens on the first play(), and stays silent without a device or with sound off") {
+    // SDL reads SDL_AUDIODRIVER when the audio subsystem starts, which is at the first play().
+    SUBCASE("SDL's dummy driver opens on the first play()") {
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        Runtime runtime("Kinetra audio test", 320, 240);
+        CHECK(SDL_WasInit(SDL_INIT_AUDIO) == 0);
+        CHECK_FALSE(runtime.audio().available());
+        runtime.audio().play(sounds::click());
+        CHECK(runtime.audio().available());
+        CHECK(runtime.audio().error().empty());
+        CHECK(SDL_WasInit(SDL_INIT_AUDIO) != 0);
+        runtime.audio().apply({.on = true, .volume = 0.8f});
+        runtime.audio().play(sounds::death(), 0.5f);
+        CHECK(runtime.audio().settings().volume == 0.8f);
+    }
+    SUBCASE("an unknown driver leaves the runtime silent, without throwing or trying again") {
+        SDL_setenv("SDL_AUDIODRIVER", "kinetra-no-such-driver", 1);
+        Runtime runtime("Kinetra audio test", 320, 240);
+        CHECK_NOTHROW(runtime.audio().play(sounds::click()));
+        CHECK_FALSE(runtime.audio().available());
+        CHECK_FALSE(runtime.audio().error().empty());
+        CHECK_NOTHROW(runtime.audio().play(sounds::hit()));
+        CHECK_FALSE(runtime.audio().available());
+        runtime.poll();
+    }
+    SUBCASE("with sound off, play() opens nothing") {
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        Runtime runtime("Kinetra audio test", 320, 240);
+        runtime.audio().apply({.on = false});
+        runtime.audio().play(sounds::click());
+        CHECK_FALSE(runtime.audio().available());
+        CHECK(SDL_WasInit(SDL_INIT_AUDIO) == 0);
+    }
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+}
