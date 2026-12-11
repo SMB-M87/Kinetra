@@ -1,0 +1,41 @@
+[
+  {
+    "number": 3,
+    "state": "open",
+    "html_url": "https://github.com/acme/Lab/security/code-scanning/3",
+    "rule": {"id": "cpp/unbounded-write", "severity": "error", "security_severity_level": "high", "description": "Unbounded write"},
+    "tool": {"name": "CodeQL"},
+    "most_recent_instance": {
+      "ref": "refs/heads/main",
+      "state": "open",
+      "location": {"path": "labs/evo/genome.cpp", "start_line": 42, "end_line": 42},
+      "message": {"text": "This 'call to sprintf' with input from\nargv may overflow the destination."}
+    }
+  },
+  {
+    "number": 5,
+    "state": "open",
+    "html_url": "https://github.com/acme/Lab/security/code-scanning/5",
+    "rule": {"id": "actions/missing-workflow-permissions", "severity": "warning", "security_severity_level": null, "description": "Workflow does not contain permissions"},
+    "tool": {"name": "CodeQL"},
+    "most_recent_instance": {
+      "ref": "refs/heads/main",
+      "state": "open",
+      "location": {"path": ".github/workflows/ci.yml", "start_line": 12, "end_line": 12},
+      "message": {"text": "Actions job or workflow does not limit the permissions of the GITHUB_TOKEN."}
+    }
+  },
+  {
+    "number": 8,
+    "state": "open",
+    "html_url": "https://github.com/acme/Lab/security/code-scanning/8",
+    "rule": {"id": "cpp/uninitialized-local", "severity": "warning", "security_severity_level": "medium", "description": "Potentially uninitialized local variable"},
+    "tool": {"name": "CodeQL"},
+    "most_recent_instance": {
+      "ref": "refs/heads/main",
+      "state": "open",
+      "location": {"path": "external/Kinetra/src/core/world.cpp", "start_line": 7, "end_line": 7},
+      "message": {"text": "The variable 'x' may not be initialized."}
+    }
+  }
+]
