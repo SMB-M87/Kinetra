@@ -45,7 +45,7 @@ Read only what the task needs, and only the sections a row names. Most of a sess
 
 ## Identity and scope
 
-- Kinetra is a C++20 2D engine: a headless simulation library plus an optional SDL2/OpenGL 3.3 runtime and launcher.
+- Kinetra is a C++20 2D engine: a headless simulation library plus an optional SDL2/OpenGL 3.3 runtime (OpenGL ES 3.0 optional) and launcher.
 - Kinetra holds reusable core, its tests and development infrastructure. Demo, Dotio, i4sim, the bundled launcher executable and application tests live in Kinetra-Lab, which tracks Kinetra as the submodule `external/Kinetra`.
 - Both build from source on Linux and Windows. CI's reference is Ubuntu 24.04 LTS, plus MSYS2 on Windows with GCC (UCRT64) and Clang (CLANG64).
 

@@ -21,7 +21,7 @@ flowchart LR
     Lab[Kinetra-Lab applications and launcher] --> K
     K --> Sim[Headless simulation]
     K --> Runtime[Optional runtime]
-    Runtime --> Backend[SDL2 / OpenGL 3.3 / GLAD]
+    Runtime --> Backend["SDL2 / OpenGL 3.3 (ES 3.0 optional) / GLAD"]
 ```
 
 Kinetra owns Simulation, Runtime and the generic `Kinetra::Launcher` menu, host and event loop, with the public headers, the core tests and the development tools; core builds and tests need no sibling repository. Kinetra-Lab owns the applications, the bundled launcher executable with its application registration and command line, the application tests and the behavior guides. Lab consumes the public source targets through `add_subdirectory`, from its `external/Kinetra` submodule, which records the engine revision, or from the checkout that `KINETRA_SOURCE_DIR` names; there is no installed package and no automatic download. Which code belongs on which side: [engine or application](conventions.md#engine-or-application).
@@ -40,7 +40,7 @@ flowchart TD
     UI -->|draw calls| Runtime
     Sim --> Headless[Math / physics / spatial grids / navigation / steering / avoidance / passing / traffic / fixed clock]
     Runtime --> Parts[Window, input, batched drawing, run_session, SettingsOverlay]
-    Parts --> Platform[SDL2 / OpenGL 3.3 / GLAD, private]
+    Parts --> Platform["SDL2 / OpenGL 3.3 (ES 3.0 optional) / GLAD, private"]
 ```
 
 Arrows denote consumption; the header-only UI calls the Runtime's drawing part rather than adding a linked module, while `SettingsOverlay` is compiled into Runtime. `FixedClock` (`simulation/clock.h`), `Pipeline` (`simulation/pipeline.h`), `DiagnosticRecord` (`simulation/diagnostic_record.h`), `StateMachine` (`simulation/state_machine.h`), `EventLog` (`simulation/events.h`), `RouteFollower` (`simulation/route_follower.h`), `ChunkCache` (`simulation/chunk_cache.h`) and `Camera2D`, `RateCounter`, `FrameTimes`, `FrameLimiter`, `LayerSet` and `SyntheticInput` (`view/`) are header-only utilities that need no runtime. `Kinetra::Experiment` links only the platform's threads: it includes the header-only `random.h` of the simulation layer. Runtime does not link Simulation, and engine source never includes application headers: the one runtime header that calls into Simulation, `body_view.h`, is header-only, and a caller of its `draw_heading` links both. [CMake](../CMakeLists.txt) is authoritative for target composition.
