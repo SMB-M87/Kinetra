@@ -121,6 +121,8 @@ TEST_CASE("proximity clusters are the connected components a flood over all pair
                 CHECK(result.clusters[result.labels[a]].first == expected[a]);
                 const auto &bounds = result.clusters[result.labels[a]].bounds;
                 CHECK(bounds.min.x <= points[a].x);
+                CHECK(bounds.min.y <= points[a].y);
+                CHECK(bounds.max.x >= points[a].x);
                 CHECK(bounds.max.y >= points[a].y);
             }
             for (std::size_t at = 1; at < result.clusters.size(); ++at)
@@ -143,8 +145,24 @@ TEST_CASE("proximity clusters are the same under translation and another scale o
             CHECK(result.clusters[at].count == base.clusters[at].count);
             CHECK(result.clusters[at].center.x ==
                   doctest::Approx(base.clusters[at].center.x * scale + by.x).epsilon(1e-5));
+            CHECK(result.clusters[at].center.y ==
+                  doctest::Approx(base.clusters[at].center.y * scale + by.y).epsilon(1e-5));
         }
     }
+}
+
+TEST_CASE("proximity clusters take a reach below the floor as zero, and one up to the limit") {
+    const std::vector<Vec2> points{{3, -2}, {3, -2}, {3.5f, -2}, {-1e30f, 1e30f}};
+    for (const float tiny :
+         {1e-39f, std::numeric_limits<float>::denorm_min(), kinetra::proximity_reach_floor / 2}) {
+        CAPTURE(tiny);
+        const auto result = kinetra::proximity_clusters(points, tiny);
+        CHECK(result.labels == std::vector<std::uint32_t>{0, 0, 1, 2});
+    }
+    const auto whole = kinetra::proximity_clusters(points, kinetra::proximity_reach_limit);
+    CHECK(whole.clusters.size() == 1);
+    CHECK_THROWS_AS(kinetra::proximity_clusters(points, kinetra::proximity_reach_limit * 2),
+                    std::invalid_argument);
 }
 
 TEST_CASE("proximity clusters refuse a negative or nonfinite reach, and a nonfinite point") {

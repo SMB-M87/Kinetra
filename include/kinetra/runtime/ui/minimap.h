@@ -33,11 +33,13 @@ struct MinimapMark {
 /// minimap() call.
 struct MinimapView {
     /// The part of the world the map shows, fitted into it with its aspect kept. Valid when
-    /// `min` <= `max`; a world of zero width or height still maps.
+    /// finite with `min` <= `max`; a world of zero width or height still maps. An invalid world,
+    /// such as an empty bounds accumulator, draws the map's frame alone and takes no press.
     Aabb world{};
     /// Shaded in order, over the map's background; parts outside the map are cut off.
     std::span<const MinimapArea> areas{};
-    /// Drawn in order, over the areas; a dot whose center lies outside the map is left out.
+    /// Drawn in order, over the areas; a dot whose center lies outside the map is left out, one on
+    /// its edge is drawn (MinimapFit::shows()).
     std::span<const MinimapMark> marks{};
     /// What the camera sees, outlined in the theme's accent over everything, cut off at the
     /// map's edge; none draws no outline.
@@ -50,20 +52,24 @@ struct MinimapFit {
     /// The part of the map's rectangle the world is drawn in: inside its border and a gap.
     Rect inner{};
     Aabb world{};
-    /// Screen pixels per world unit; positive.
+    /// Screen pixels per world unit; positive, the smallest positive float when the map has no
+    /// room on an axis the world spans.
     float pixels_per_unit{1};
 
     /// Screen point of world `point`.
     Vec2 to_screen(Vec2 point) const;
     /// World point under screen `point`; the inverse of to_screen().
     Vec2 to_world(Vec2 point) const;
+    /// Whether screen `point` lies on the map: inside `inner`, its four edges included, so a
+    /// thing on the world's edge shows.
+    bool shows(Vec2 point) const;
     /// The screen rectangle of world box `box`, not cut to `inner`.
     Rect to_screen(Aabb box) const;
 };
 
 /// The fit minimap() uses for `world` on a map over `rect` at `frame`'s theme and scale. A world
-/// of zero width or height takes the scale of the other axis, and a world of a single point one
-/// screen pixel per unit, centered.
+/// of zero width or height takes the scale of the other axis, and a world of a single point, or
+/// an invalid one, one screen pixel per unit, centered.
 MinimapFit minimap_fit(const Frame &frame, Rect rect, Aabb world);
 
 /// A map over `rect` showing `view`, registered with `card`. On the frame the left button goes

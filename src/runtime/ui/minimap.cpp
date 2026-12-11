@@ -5,6 +5,8 @@
 #include <kinetra/view/actions.h>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace kinetra::ui {
 
@@ -15,6 +17,12 @@ Rect clipped(Rect rect, Rect clip) {
     const float left = std::max(rect.left(), clip.left()), top = std::max(rect.top(), clip.top());
     const float right = std::min(rect.right(), clip.right()), bottom = std::min(rect.bottom(), clip.bottom());
     return {{left, top}, {std::max(0.f, right - left), std::max(0.f, bottom - top)}};
+}
+
+/// Whether `world` can be mapped: finite, with `min` <= `max` on both axes.
+bool valid_world(Aabb world) {
+    return std::isfinite(world.min.x) && std::isfinite(world.min.y) && std::isfinite(world.max.x) &&
+           std::isfinite(world.max.y) && world.min.x <= world.max.x && world.min.y <= world.max.y;
 }
 
 Vec2 clamped(Vec2 point, Aabb box) {
@@ -55,6 +63,11 @@ Vec2 MinimapFit::to_world(Vec2 point) const {
             world.max.y - (point.y - start.y) / pixels_per_unit};
 }
 
+bool MinimapFit::shows(Vec2 point) const {
+    return point.x >= inner.left() && point.x <= inner.right() && point.y >= inner.top() &&
+           point.y <= inner.bottom();
+}
+
 Rect MinimapFit::to_screen(Aabb box) const {
     const Vec2 corner = to_screen(Vec2{box.min.x, box.max.y});
     return {corner, (box.max - box.min) * pixels_per_unit};
@@ -65,15 +78,18 @@ MinimapFit minimap_fit(const Frame &frame, Rect rect, Aabb world) {
     const float edge =
         std::max(1.f, theme.metrics.border_width * frame.scale()) + theme.metrics.gap * frame.scale();
     MinimapFit fit{inset(rect, edge), world, 1};
+    if (!valid_world(world))
+        return fit;
     const Vec2 span = world.max - world.min;
-    // The axis that fills the map first sets the scale; an axis of zero width has no say.
-    float scale = 0;
+    // The axis that fills the map first sets the scale; an axis of zero width has no say, but
+    // one with a span does even when the map has no room on it.
+    std::optional<float> scale;
     if (span.x > 0)
         scale = fit.inner.size.x / span.x;
     if (span.y > 0)
-        scale = scale > 0 ? std::min(scale, fit.inner.size.y / span.y) : fit.inner.size.y / span.y;
-    if (scale > 0)
-        fit.pixels_per_unit = scale;
+        scale = std::min(scale.value_or(fit.inner.size.y / span.y), fit.inner.size.y / span.y);
+    if (scale)
+        fit.pixels_per_unit = std::max(*scale, std::numeric_limits<float>::min());
     return fit;
 }
 
@@ -85,14 +101,17 @@ std::optional<Vec2> minimap(Frame &frame, Rect rect, const MinimapView &view, st
     const bool lit = frame.hovered(rect, id);
     if (lit && actions.point.started)
         frame.activate(id);
+    const bool valid = valid_world(view.world);
     std::optional<Vec2> pressed;
-    if (frame.active() == id)
+    if (frame.active() == id && valid)
         pressed = clamped(fit.to_world(actions.point.position), view.world);
 
     if (Runtime *runtime = frame.runtime()) {
         const Theme &theme = frame.theme();
         const float scale = frame.scale();
         draw_frame(*runtime, rect, control_frame(theme, lit || frame.active() == id), scale);
+        if (!valid)
+            return pressed;
         for (const auto &area : view.areas) {
             const Rect shown = clipped(fit.to_screen(area.area), fit.inner);
             overlay::draw_rectangle(*runtime, shown.corner, shown.size, area.color);
@@ -100,7 +119,9 @@ std::optional<Vec2> minimap(Frame &frame, Rect rect, const MinimapView &view, st
         const float per_unit = runtime->camera.pixels_per_unit;
         for (const auto &mark : view.marks) {
             const Vec2 at = fit.to_screen(mark.at);
-            if (fit.inner.contains(at) && per_unit > 0)
+            // shows() and not Rect::contains(), which leaves out the right and bottom edges,
+            // where a world's outermost thing lands.
+            if (fit.shows(at) && per_unit > 0)
                 runtime->renderer().circle(runtime->camera.screen_to_world(at),
                                            mark.radius * scale / per_unit, mark.color);
         }

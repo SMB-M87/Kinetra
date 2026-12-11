@@ -719,6 +719,38 @@ TEST_CASE("a minimap fits its world with the aspect kept, centered, and maps bac
     });
 }
 
+TEST_CASE("a minimap shows a thing on every edge of its world, and nothing beyond") {
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        // The world's height fills the map: its top and bottom edges land on the map's own.
+        const auto fit = ui::minimap_fit(frame, map_rect, map_world);
+        for (const Vec2 edge : {Vec2{-100, 30}, Vec2{100, 30}, Vec2{0, -20}, Vec2{0, 80}, Vec2{100, -20}}) {
+            CAPTURE(edge.x);
+            CAPTURE(edge.y);
+            CHECK(fit.shows(fit.to_screen(edge)));
+        }
+        CHECK(fit.to_screen(Vec2{0, -20}).y == doctest::Approx(fit.inner.bottom()));
+        CHECK_FALSE(fit.shows(fit.to_screen(Vec2{0, 81})));
+        CHECK_FALSE(fit.shows(fit.to_screen(Vec2{0, -21})));
+        // A map with no room left on an axis the world spans still maps at a positive scale.
+        const auto flat = ui::minimap_fit(frame, {{0, 0}, {4, 100}}, map_world);
+        CHECK(flat.pixels_per_unit > 0);
+        CHECK(flat.pixels_per_unit < 1e-3f);
+    });
+}
+
+TEST_CASE("a minimap of an invalid world takes no press") {
+    Screen screen;
+    std::optional<Vec2> target;
+    const kinetra::Aabb empty{{1, 1}, {-1, -1}};
+    screen.device.move_to(map_rect.center()).press_button(MouseButton::left);
+    screen.frame([&](ui::Frame &frame) {
+        target = ui::minimap(frame, map_rect, {.world = empty}, "test.map");
+        CHECK(ui::minimap_fit(frame, map_rect, empty).pixels_per_unit == 1);
+    });
+    CHECK_FALSE(target);
+}
+
 TEST_CASE("a press on a minimap returns its world point, a drag keeps returning it, clamped") {
     Screen screen;
     std::optional<Vec2> target;

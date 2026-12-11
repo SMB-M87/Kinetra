@@ -12,11 +12,14 @@ namespace kinetra {
 
 namespace {
 
-/// The union-find forest over the points: each set keeps its lowest index as its root, so the
-/// roots, and from them the clusters, do not depend on the order the pairs come in.
+/// The union-find forest over the points, by size and with path compression, so a join costs
+/// nearly a constant. Which point a set's root is depends on the order the pairs come in; the
+/// clusters do not, since proximity_clusters() names them by their lowest point.
 class Forest {
   public:
-    explicit Forest(std::size_t size) : parent_(size) { std::iota(parent_.begin(), parent_.end(), 0u); }
+    explicit Forest(std::size_t size) : parent_(size), size_(size, 1) {
+        std::iota(parent_.begin(), parent_.end(), 0u);
+    }
 
     std::uint32_t root(std::uint32_t point) {
         auto top = point;
@@ -33,29 +36,35 @@ class Forest {
         b = root(b);
         if (a == b)
             return;
-        // The lower root stays: sets stay shallow enough for a crowd, and the root is the
-        // set's first point.
-        if (b < a)
+        // The larger set takes the smaller one in: its paths grow only for the fewer points.
+        if (size_[a] < size_[b])
             std::swap(a, b);
         parent_[b] = a;
+        size_[a] += size_[b];
     }
 
   private:
     std::vector<std::uint32_t> parent_;
+    std::vector<std::uint32_t> size_;
 };
 
 /// The point index's cell for `reach`: pairs_within() wants the reach below 0.99 of the cell.
 /// A reach of zero still needs a positive cell; any will do, since only identical points join.
+/// A reach below proximity_reach_floor is zero here (see proximity_clusters()).
 float cell_for(float reach) {
-    return reach > 0 ? reach * 1.25f : 1.f;
+    return reach >= proximity_reach_floor ? reach * 1.25f : 1.f;
 }
 
 } // namespace
 
 Clusters proximity_clusters(std::span<const Vec2> points, float reach) {
-    if (!std::isfinite(reach) || reach < 0)
-        throw std::invalid_argument("proximity_clusters: the reach must be finite and at least zero");
-    if (points.size() > std::numeric_limits<std::uint32_t>::max())
+    if (!std::isfinite(reach) || reach < 0 || reach > proximity_reach_limit)
+        throw std::invalid_argument("proximity_clusters: the reach must be finite, at least zero and at most "
+                                    "proximity_reach_limit");
+    // Below the floor the index's cells would be so small that their inverse is no longer finite.
+    if (reach < proximity_reach_floor)
+        reach = 0;
+    if (points.size() >= std::numeric_limits<std::uint32_t>::max())
         throw std::invalid_argument("proximity_clusters: more points than an uint32_t counts");
     Clusters result;
     if (points.empty())
