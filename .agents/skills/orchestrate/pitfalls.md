@@ -79,6 +79,7 @@ sequenceDiagram
 ## Reviews and UI
 
 - Push every fix, nits included, before starting the reviewer, and nothing after its approval: a push re-runs CI and the merge waits a round (seen three times on 2026-12-10). A nit the reviewer leaves goes into the next pull request.
+- Start every reviewer session with SMB-M87/Kinetra-Lab as its source, also for a Kinetra pull request: two reviewer sessions started with SMB-M87/Kinetra as their only source answered that no `pr-review` skill was installed, and the reviews stalled for about 25 minutes (cause unknown; SMB-M87/Kinetra#330). If a reviewer still says the skill is missing, run the review in a subagent in reviewer mode.
 - A reviewer session's `cmake` can be refused by its permission check (2026-12-10): it then reviews by reading the code, relies on CI for the build and tests, and says so in its review.
 - Before approving a UI placement, check the layout in the code: free corners and rows are not guessed.
 - A default "for everyone" means every place that founds a world for a player: the program, the launcher, the tour and the captures. Put a grep for the settings struct in the plan, so none is missed (SMB-M87/Kinetra-Lab#718).
