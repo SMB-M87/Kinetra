@@ -15,6 +15,10 @@ namespace kinetra {
 namespace {
 constexpr Vec2 preview_size{270, 214};
 constexpr Vec2 preview_inset{10, 10};
+/// Half the size of a row of the list, and the width of an application's stripe on its row, in
+/// panel pixels.
+constexpr Vec2 row_half_size{140, 16};
+constexpr float row_stripe_width = 3;
 constexpr Vec2 image_slot{250, 140};
 constexpr float panel_gap = 18;
 
@@ -51,11 +55,10 @@ bool find_path(const std::vector<LaunchEntry> &entries, std::size_t configuratio
     return false;
 }
 
-/// The panel beside the list, in panel pixels from `origin`.
+/// The panel beside the list, in panel pixels from `origin`, framed as a panel of the theme.
 void draw_panel_box(Runtime &runtime, Vec2 origin, float scale) {
-    const float units = scale / runtime.camera.pixels_per_unit;
-    runtime.renderer().box(runtime.camera.screen_to_world(origin + preview_size / 2 * scale),
-                           preview_size * (units / 2), 0, {0.06f, 0.1f, 0.16f});
+    ui::draw_frame(runtime, {origin, preview_size * scale}, ui::panel_frame(ui::overlay_theme(runtime)),
+                   scale);
 }
 
 /// Draws up to `lines` lines of `text` from `at` (panel pixels from `origin`), wrapped to the
@@ -73,7 +76,8 @@ void draw_wrapped(Runtime &runtime, std::string_view text, Vec2 origin, Vec2 at,
             if (space != 0 && space != std::string_view::npos)
                 length = space;
         }
-        draw_text(runtime, text.substr(0, length), origin + at * scale, scale, {0.85f, 0.9f, 1});
+        draw_text(runtime, text.substr(0, length), origin + at * scale, scale,
+                  ui::overlay_theme(runtime).colors.text);
         text.remove_prefix(length);
         while (text.starts_with(' '))
             text.remove_prefix(1);
@@ -455,12 +459,13 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
 }
 void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
     const auto layout = this->layout(runtime.camera.viewport);
+    const ui::Theme &theme = ui::overlay_theme(runtime);
     runtime.begin();
     draw_text(runtime, heading_, layout.origin + Vec2{10, 10} * layout.scale, layout.scale * 3,
-              {0.55f, 1, 0.35f});
+              theme.colors.bright);
     if (depth_ > 0)
         draw_text(runtime, page_title(), layout.origin + Vec2{10, 44} * layout.scale, layout.scale,
-                  {0.8f, 0.85f, 1});
+                  theme.colors.text);
     const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
     if (row_count() > MenuLayout::page_size) {
         // Which page shows, right-aligned on the line under the heading.
@@ -469,21 +474,35 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         draw_text(runtime, page,
                   layout.origin + Vec2{290, 44} * layout.scale -
                       Vec2{drawn_text_width(runtime, page), 0} * layout.scale,
-                  layout.scale, {0.6f, 0.65f, 0.8f});
+                  layout.scale, theme.colors.dim);
     }
     for (std::size_t i = 0; i < layout.visible_rows && first + i < row_count(); ++i) {
-        runtime.renderer().box(runtime.camera.screen_to_world(layout.row_center(i)),
-                               Vec2{140, 16} * (layout.scale / runtime.camera.pixels_per_unit), 0,
-                               first + i == selected() ? Color{0.15f, 0.3f, 0.4f}
-                                                       : Color{0.06f, 0.1f, 0.16f});
+        const bool lit = first + i == selected();
+        // An application's row on the main list in its own accent: the lit row's edge, a stripe
+        // and the name; every other row in the launcher's theme.
+        const std::optional<Color> accent = depth_ == 0 ? choices_[first + i].accent : std::nullopt;
+        ui::Theme row_theme = theme;
+        if (accent)
+            row_theme.colors.accent = *accent;
+        const ui::Rect row{layout.row_center(i) - row_half_size * layout.scale,
+                           row_half_size * (2 * layout.scale)};
+        ui::draw_frame(runtime, row, ui::control_frame(row_theme, lit), layout.scale);
+        if (accent) {
+            // Inside the row's border, its corners following the border's inner curve.
+            const float inset = row_theme.metrics.border_width * layout.scale;
+            ui::draw_frame(runtime,
+                           {row.corner + Vec2{inset, inset},
+                            {row_stripe_width * layout.scale, row.size.y - (2 * inset)}},
+                           {.fill = *accent, .radius = ui::inner_radius(row_theme)}, layout.scale);
+        }
         draw_text(runtime, row_name(first + i), layout.row_center(i) - Vec2{130, 4} * layout.scale,
-                  layout.scale, {0.95f, 0.95f, 1});
+                  layout.scale, accent ? *accent : (lit ? theme.colors.bright : theme.colors.text));
     }
     auto button = [&](std::string_view label, float x) {
         draw_text(runtime, label,
                   layout.footer_center(x) - Vec2{drawn_text_width(runtime, label) / 2, 4} * layout.scale,
                   layout.scale,
-                  layout.footer_contains(pointer_, x) ? Color{0.25f, 0.65f, 1.f} : Color{0.8f, 0.85f, 1});
+                  layout.footer_contains(pointer_, x) ? theme.colors.accent : theme.colors.text);
     };
     // Below the configuration page the launcher's own LAUNCHER goes up one page.
     const auto *launcher =
@@ -514,8 +533,11 @@ SessionHost::SessionHost(std::vector<ApplicationRegistration> applications)
 }
 std::vector<LaunchChoice> SessionHost::choices() const {
     std::vector<LaunchChoice> result;
-    for (const auto &application : applications_)
+    for (const auto &application : applications_) {
         result.push_back(application.choice);
+        if (!result.back().accent && application.theme)
+            result.back().accent = application.theme->colors.accent;
+    }
     return result;
 }
 void SessionHost::start(LaunchSelection selection, Camera2D &camera) {

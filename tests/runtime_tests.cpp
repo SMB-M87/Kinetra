@@ -1372,6 +1372,33 @@ TEST_CASE("a section row's preview card draws its picture below its text") {
     CHECK_FALSE_MESSAGE(presented(runtime, picture, {1, 0, 0}), "a row without a picture drew one");
 }
 
+TEST_CASE("the menu draws in the Runtime's theme and an application's row in its accent") {
+    Runtime runtime("Launcher accents", 1280, 800);
+    runtime.reader().read_back(true);
+    ui::Theme theme = ui::default_theme();
+    theme.colors.button = {0.2f, 0.6f, 0.2f};
+    theme.colors.band = {0.2f, 0.2f, 0.6f};
+    runtime.set_theme(theme);
+    LaunchChoice accented{"ACCENTED", "", {}, 0};
+    accented.accent = Color{1, 0, 1};
+    LaunchMenu menu({accented, {"PLAIN", "", {}, 0}});
+    const auto layout = menu.layout(runtime.camera.viewport);
+    // Just inside each row's left edge, where the stripe lies: 140 panel pixels is half a row.
+    const auto stripe = [&](std::size_t row) {
+        return layout.row_center(row) - Vec2{137.5f, 0} * layout.scale;
+    };
+    // Halfway to the row's name, clear of the stripe and the text.
+    const auto fill = [&](std::size_t row) { return layout.row_center(row) - Vec2{134, 0} * layout.scale; };
+    menu.draw(runtime);
+    menu.draw(runtime);
+    CHECK_MESSAGE(presented(runtime, stripe(0), {1, 0, 1}), "the accented row has no stripe in its accent");
+    CHECK_MESSAGE(presented(runtime, fill(0), theme.colors.band), "the lit row is not in the theme's band");
+    CHECK_MESSAGE(presented(runtime, stripe(1), theme.colors.button),
+                  "a row without an accent drew a stripe");
+    CHECK_MESSAGE(presented(runtime, fill(1), theme.colors.button),
+                  "an unlit row is not in the theme's button color");
+}
+
 TEST_CASE("the drawn preview and its description follow the highlighted application") {
     const std::uint8_t red[]{255, 0, 0, 255}, green[]{0, 255, 0, 255};
     LaunchMenu menu({{"FIRST", "FIRST", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)},
