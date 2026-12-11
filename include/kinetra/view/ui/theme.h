@@ -8,6 +8,7 @@
 // only code that turns these numbers into triangles. The user picked the look, style "Calm",
 // from three style screenshots (SMB-M87/Kinetra-Lab#745); a new pick changes default_theme() alone.
 
+#include <kinetra/view/accessibility.h>
 #include <kinetra/view/input.h>
 
 #include <array>
@@ -96,6 +97,24 @@ struct Metrics {
     float shadow_blur{0};
 };
 
+/// How much the look may move: what screen shake, flashes and transitions read (SMB-M87/Kinetra#220
+/// brings them), so that calm mode (Accessibility::calm) switches them off in one place.
+struct Motion {
+    /// Factor on every screen shake's amplitude; zero shakes nothing.
+    float shake_scale{1};
+    /// Whether anything may flash: a hit, a pickup or a surprise, a light that flickers, and any
+    /// change that repeats more than calm_flashes_per_second times a second, and every full-screen
+    /// flash (view/accessibility.h). When false, the effect shows as a steady mark instead (an
+    /// outline, a tint that holds).
+    bool flashes{true};
+    /// Factor on the length of every transition (a panel sliding in, a card fading); zero ends
+    /// each at once.
+    float transition_scale{1};
+};
+
+/// The motion of calm mode: no shake, no flashes, transitions end at once.
+inline constexpr Motion calm_motion{0, false, 0};
+
 /// The size and color of one TextRole. `size` is font pixels per panel pixel, so a capital
 /// stands 7 × `size` panel pixels tall (runtime/font.h's cap height).
 struct TextStyle {
@@ -114,6 +133,7 @@ struct Theme {
     FontStyle font{FontStyle::ui};
     /// Indexed by Icon.
     std::array<IconBitmap, icon_count> icons{};
+    Motion motion{};
 
     constexpr const TextStyle &style(TextRole role) const { return text[static_cast<std::size_t>(role)]; }
     constexpr const IconBitmap &icon(Icon which) const { return icons[static_cast<std::size_t>(which)]; }
@@ -170,6 +190,14 @@ constexpr Theme default_theme() {
                     {0, 14, 31, 31, 31, 14, 0},
                     {0, 17, 10, 4, 10, 17, 0},
                     {14, 17, 1, 2, 4, 0, 4}}};
+    return theme;
+}
+
+/// `theme` as the player's settings want it: with calm_motion under calm mode, unchanged
+/// otherwise. Applications draw with theme_for(their Accessibility) instead of default_theme().
+constexpr Theme theme_for(const Accessibility &settings, Theme theme = default_theme()) {
+    if (settings.calm)
+        theme.motion = calm_motion;
     return theme;
 }
 

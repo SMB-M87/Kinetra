@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/session.h>
+#include <kinetra/view/accessibility.h>
 #include <kinetra/view/camera.h>
 
 #include <cstddef>
@@ -29,6 +30,13 @@ struct ToggleRow {
     /// Id of the row's explain card; empty for none.
     std::string card{};
 };
+
+/// The settings row of calm mode, over `settings.calm` (kinetra/view/accessibility.h), labelled
+/// CALM MODE in every application. `settings` must outlive the overlay; an application keeps it
+/// for the whole run, so the choice holds across its sessions.
+inline ToggleRow calm_mode_row(Accessibility &settings) {
+    return ToggleRow{"CALM MODE", &settings.calm};
+}
 
 /// A heading that opens and closes read-only help lines below it. Each section starts
 /// collapsed and keeps its own expanded state.
