@@ -11,6 +11,7 @@ How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from t
 - [Planning by version](#planning-by-version)
 - [What a cloud session reaches](#what-a-cloud-session-reaches)
 - [Code scanning](#code-scanning)
+- [Dependabot](#dependabot)
 - [Linking across the two repositories](#linking-across-the-two-repositories)
 - [Tracing the work of agents](#tracing-the-work-of-agents)
 - [Templates and the security policy](#templates-and-community-files)
@@ -47,7 +48,7 @@ Decisions are made in a conversation, with the user or in a review, but they are
 | Projects board | The plan and the overview of both repositories: [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8), with the sprint, the backlog and the release log, by state and by bundle | The `project-sync` workflow only, from the issues' own fields ([tool](../tools/README.md#project_syncpy)) | Not reachable from agent sessions. Agents change it by changing an issue's label, milestone, parent or assignee, and read it in the last run of [`project-sync`](https://github.com/SMB-M87/Kinetra/actions/workflows/project-sync.yml) ([the board](#the-board)) | In use since 2026-12-06 |
 | Pull requests | The record of a change: plan, verification, review notes, review threads | The author; reviewers | REST `repos/<owner>/<repo>/pulls`; review threads through the routes the agent's tool provides | In use |
 | Actions | CI's gate, the `lab-pointer`, `wiki-history` and `project-sync` workflows, Lab's release; and the way in to what a session cannot reach | Workflows | REST runs, jobs, logs and artifacts; a session can start a workflow that has `workflow_dispatch` | In use |
-| Security and quality | Secret scanning with push protection; code scanning with CodeQL; Dependabot and private reports to come | GitHub and the workflows | Not the alerts themselves (a session gets 403 on `code-scanning/alerts`): the `alert-mirror` workflow keeps one issue per open alert ([code scanning](#code-scanning)) | Secret scanning and CodeQL (default setup, both repositories) in use; the alert mirror from SMB-M87/Kinetra#227; clang-tidy (SMB-M87/Kinetra-Lab#528) and Dependabot (SMB-M87/Kinetra#228) planned |
+| Security and quality | Secret scanning with push protection; code scanning with CodeQL; Dependabot version updates of the Actions; private reports to come | GitHub and the workflows | Not the alerts themselves (a session gets 403 on `code-scanning/alerts`): the `alert-mirror` workflow keeps one issue per open alert ([code scanning](#code-scanning)); Dependabot's pull requests like any other ([Dependabot](#dependabot)) | Secret scanning and CodeQL (default setup, both repositories) in use; the alert mirror from SMB-M87/Kinetra#227; Dependabot version updates from SMB-M87/Kinetra#228; clang-tidy (SMB-M87/Kinetra-Lab#528) planned |
 | Releases | Lab's versions: a `v*` release with its text, its video and its Windows zip; nothing is released between two versions | Lab's `release` and `tour` workflows, on the user's tag | REST releases, to read; a session cannot create, edit or delete one | In use; provenance and notes planned (SMB-M87/Kinetra-Lab#529) |
 | Insights | Views, clones and referrers of the last fourteen days, and who starred when: how far a version reached | GitHub | REST `repos/<owner>/<repo>/traffic/views`, `.../traffic/clones`, `.../traffic/popular/referrers` and `.../stargazers` | Readable; no skill or page uses them yet (SMB-M87/Kinetra-Lab#503) |
 | Wiki | Every maintained page, and a design page per merged pull request | The `wiki-history` workflow only ([wiki](documentation.md#the-wiki)) | Read the repository instead: it is the source | In use |
@@ -156,6 +157,16 @@ A session gets 403 on `code-scanning/alerts`, so the alerts reach it as issues. 
 - **Vendored code is left out:** alerts under `third_party/` get no issue in either repository (not ours to fix; the user dismisses them in the tab), and Kinetra-Lab's mirror, which runs Kinetra's tool at the commit Lab records, also leaves out `external/Kinetra/`. The run's log names each alert it leaves out.
 
 Whether a high alert blocks a merge through the ruleset is still open ([open points](#open-points)).
+
+## Dependabot
+
+Dependabot keeps the GitHub Actions of both repositories' workflows current (`actions/checkout`, `actions/cache` and the like), from `.github/dependabot.yml` in each repository (SMB-M87/Kinetra#228):
+
+- **One pull request a week** for the `github-actions` ecosystem, with every update grouped into it, labelled `area:ci`, with commits titled `ci(deps): …`. CI checks it like any other pull request.
+- **Left out on purpose:** Kinetra-Lab's file has no `gitsubmodule` ecosystem, because the `lab-pointer` workflow moves `external/Kinetra`. The pinned clang-format (`CLANG_FORMAT_VERSION` in both `ci.yml` files and `tools/cloud_setup.sh`) and gcovr are in no manifest Dependabot reads, so they stay manual.
+- Dependabot alerts and security updates are switched on by the user in the settings (SMB-M87/Kinetra#226).
+
+Who merges Dependabot's pull requests, an agent under the merge rule once CI is green or the user, is still open ([open points](#open-points)).
 
 ## Linking across the two repositories
 
@@ -300,7 +311,8 @@ Kinetra-Lab has its own copy of each; change them together.
 
 ## Open points
 
-- The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#228, SMB-M87/Kinetra#229, SMB-M87/Kinetra#230, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#528, SMB-M87/Kinetra-Lab#529, SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
+- The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#229, SMB-M87/Kinetra#230, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#528, SMB-M87/Kinetra-Lab#529, SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
+- Who merges Dependabot's pull requests: an agent under the merge rule once CI is green, or the user (SMB-M87/Kinetra#228).
 - Whether code scanning blocks a merge: the ruleset's code-scanning rule can require no new alerts of severity high or above. Advised: report only while the first alerts are triaged through the mirror, then block on high (SMB-M87/Kinetra#227).
 - How far agents answer others in Discussions on their own is not settled: the user decided only the review of a release (SMB-M87/Kinetra-Lab#594).
 - The issue forms do not link the discussions' *Q&A* yet.
