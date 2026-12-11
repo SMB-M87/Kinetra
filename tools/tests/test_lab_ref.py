@@ -99,9 +99,12 @@ class ResolveTest(unittest.TestCase):
     def test_a_fork_pull_request_is_never_built(self):
         for repo in ("someone/Kinetra-Lab", None):
             fork = pull(842, "Kinetra#369", repo=repo)
-            api = FakeGitHub([fork], {842: [lr.POINTER_PATH]})
+            sha = "e" * 40
+            # The push to main resolves Kinetra#369, so the --commit case reaches the fork filter.
+            api = FakeGitHub([fork], {842: [lr.POINTER_PATH]},
+                             merged={sha: [{"number": 369, "merge_commit_sha": sha}]})
             self.assertEqual(run(api, pr=369)[0]["ref"], "main", repo)
-            self.assertEqual(run(api, commit="e" * 40)[0]["ref"], "main", repo)
+            self.assertEqual(run(api, commit=sha)[0], {"ref": "main", "pull": "", "kinetra_pr": "369"}, repo)
             self.assertNotIn(f"repos/{LAB}/pulls/842/files", " ".join(api.calls))
 
     def test_a_lab_branch_is_built_next_to_a_newer_fork(self):
