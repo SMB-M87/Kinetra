@@ -75,6 +75,7 @@ sequenceDiagram
 - A Kinetra change from a Lab session needs push access to Kinetra, which is often refused: report "blocked", and the orchestrator starts a worker in Kinetra.
 - Engine mechanisms go to Kinetra even with one user ([architecture boundaries](../../README.md#architecture-boundaries)).
 - The Kinetra pull request merges first. While an open Lab pull request changes `external/Kinetra`, the `lab-pointer` workflow waits for it, so that Lab pull request records Kinetra main's merge commit itself.
+- A Kinetra pull request that breaks Lab merges only after its Lab fix is open as a pull request that changes `external/Kinetra`: the `lab-pointer` workflow waits only for an open one, not for a planned "later step", so it moves the pointer onto the break and its pull request goes red (Kinetra #364, Lab #837 and #839; SMB-M87/Kinetra#369).
 
 ## Reviews and UI
 
