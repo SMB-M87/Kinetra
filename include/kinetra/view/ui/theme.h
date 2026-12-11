@@ -142,7 +142,9 @@ constexpr Theme default_theme() {
     c.warning = {1, 0.78f, 0.25f};
     c.danger = {1, 0.38f, 0.33f};
     // Eight hues far apart in tone as well as hue, so a legend stays readable for the common
-    // forms of color blindness: the Okabe-Ito set, with its black made grey to show on a dark panel.
+    // forms of color blindness: the Okabe-Ito set, with its black made a pale cyan to show on a
+    // dark panel (grey merged with purple and green for protans and deutans; #501's check,
+    // view/color_vision.h, keeps every pair apart).
     c.categories = {{{0.90f, 0.62f, 0.00f},
                      {0.34f, 0.71f, 0.91f},
                      {0.00f, 0.62f, 0.45f},
@@ -150,7 +152,7 @@ constexpr Theme default_theme() {
                      {0.00f, 0.45f, 0.70f},
                      {0.84f, 0.37f, 0.00f},
                      {0.80f, 0.47f, 0.65f},
-                     {0.60f, 0.60f, 0.60f}}};
+                     {0.60f, 1.00f, 1.00f}}};
     auto &m = theme.metrics;
     m.corner_radius = 3;
     m.border_width = 1;
