@@ -181,7 +181,9 @@ TEST_CASE("calm mode takes the theme's shake, flashes and transitions away and k
     constexpr auto plain = kinetra::ui::default_theme();
     static_assert(plain.motion.shake_scale == 1 && plain.motion.flashes &&
                   plain.motion.transition_scale == 1);
-    static_assert(kinetra::ui::theme_for(kinetra::Accessibility{}).motion.flashes);
+    constexpr auto settled = kinetra::ui::theme_for(kinetra::Accessibility{});
+    static_assert(settled.motion.shake_scale == 1 && settled.motion.flashes &&
+                  settled.motion.transition_scale == 1);
 
     constexpr auto calm = kinetra::ui::theme_for(kinetra::Accessibility{.calm = true});
     static_assert(calm.motion.shake_scale == 0 && !calm.motion.flashes && calm.motion.transition_scale == 0);

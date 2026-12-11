@@ -13,9 +13,10 @@ struct Accessibility {
     bool calm{false};
 };
 
-/// The most flashes a second that calm mode allows: a brightness or size change that repeats
-/// faster than this, or any full-screen flash, is switched off (WCAG 2.2, success criterion
-/// 2.3.1, "Three Flashes or Below Threshold").
+/// A brightness or size change that repeats more than this many times a second counts as a
+/// flash (WCAG 2.2, success criterion 2.3.1, "Three Flashes or Below Threshold"), as does every
+/// full-screen flash. Under calm mode (ui::Motion::flashes false) these are switched off, along
+/// with every hit, pickup or surprise flash.
 inline constexpr float calm_flashes_per_second = 3;
 
 } // namespace kinetra

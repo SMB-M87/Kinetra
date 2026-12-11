@@ -102,8 +102,10 @@ struct Metrics {
 struct Motion {
     /// Factor on every screen shake's amplitude; zero shakes nothing.
     float shake_scale{1};
-    /// Whether a hit, a pickup or a surprise may flash, or a light may flicker; when false, the
-    /// effect shows as a steady mark instead (an outline, a tint that holds).
+    /// Whether anything may flash: a hit, a pickup or a surprise, a light that flickers, and any
+    /// change that repeats more than calm_flashes_per_second times a second, and every full-screen
+    /// flash (view/accessibility.h). When false, the effect shows as a steady mark instead (an
+    /// outline, a tint that holds).
     bool flashes{true};
     /// Factor on the length of every transition (a panel sliding in, a card fading); zero ends
     /// each at once.
