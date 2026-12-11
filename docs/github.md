@@ -283,6 +283,7 @@ flowchart LR
     T --- S["project-sync (reads)"]
     T --- H["wiki-history"]
     T --- L["lab-pointer (Kinetra side)"]
+    T --- C["ci: lab job"]
     P["PROJECT_TOKEN:<br/>the user's own GraphQL budget"] --- S2["project-sync (board)"]
 ```
 
@@ -296,6 +297,7 @@ flowchart LR
 | `project-sync` | REST on `GITHUB_TOKEN`; GraphQL on `PROJECT_TOKEN`, the user's own | about 15 REST (issue lists per milestone, plus one per issue with sub-issues) and 15 GraphQL, plus one per board field it changes (estimate) | every issue or milestone event, and hourly |
 | `wiki-history` | `GITHUB_TOKEN`: REST | 2 to 4 calls (estimate) | every push to `main`, and hourly |
 | `lab-pointer` | `GITHUB_TOKEN` for Kinetra, `LAB_POINTER_TOKEN` for Lab | 2 calls on Kinetra, about 10 on Lab (estimate) | every push to `main`, and hourly |
+| `ci`, job `lab` | `GITHUB_TOKEN`: REST, reading the public Kinetra-Lab | 1 call, plus 1 per Lab pull request that links the change, plus 1 on `main` ([lab_ref.py](../tools/README.md#lab_refpy)) | every code pull request update and push to `main` |
 | `discussion` | `GITHUB_TOKEN`: GraphQL | 2 or 3 calls | by hand |
 
 *Estimate* means read from the script, not measured: only `usage` prints its calls. The busiest hour is a sprint's, when every label change starts `project-sync`.
