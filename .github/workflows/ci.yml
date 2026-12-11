@@ -478,13 +478,14 @@ jobs:
     steps:
       - name: Install Ubuntu's packages
         # The runner image already reads Ubuntu's archive from the Azure mirror. The package
-        # set of the "linux" job, without what the image has.
+        # set of the "linux" job, without what the image has, plus what Lab adds (its JSON
+        # reader). A package Lab starts to need goes here too; its configure error names it.
         timeout-minutes: 15
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0
+          sudo apt-get install -y --no-install-recommends ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 nlohmann-json3-dev
           gcc --version | sed -n 1p; cmake --version | sed -n 1p; ninja --version
 
       - uses: actions/checkout@v7
