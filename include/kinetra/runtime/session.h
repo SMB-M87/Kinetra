@@ -34,6 +34,8 @@ class Session {
 /// Runs a directly launched session until the window closes, the session requests `menu`
 /// or `exit`, or `frame_limit` frames were presented. A request ends the run without
 /// rendering that frame. Zero means no frame limit; returns the frames presented.
-/// Throws std::invalid_argument for a negative frame limit.
+/// Throws std::invalid_argument for a negative frame limit. In a browser (Emscripten) it never
+/// returns: the browser calls each frame, and the code after it does not run
+/// (detail::run_frames).
 int run_session(Runtime &runtime, Session &session, int frame_limit = 0);
 } // namespace kinetra

@@ -42,6 +42,7 @@ flowchart LR
     end
     subgraph Runtime["Kinetra::Runtime"]
         SE["session.cpp<br/>run_session"]
+        FL["frame_loop.cpp<br/>run_frames: a loop, or the browser"]
         OV["settings_view.cpp, inspector_view.cpp,<br/>error_view.cpp: overlays"]
         RT["runtime.cpp<br/>Runtime: the order of a frame"]
         subgraph Public["public parts"]
@@ -58,6 +59,8 @@ flowchart LR
     end
     VW["include/kinetra/view<br/>header-only, headless"]
     LA --> SE
+    LA --> FL
+    SE --> FL
     LA --> OV
     SE --> RT
     OV --> RT
@@ -81,7 +84,8 @@ flowchart LR
 | [batch_renderer.cpp](batch_renderer.cpp) | `detail::BatchRenderer`: shaders, the vertex batch, image textures |
 | [frame_reader.cpp](frame_reader.cpp) | `detail::FrameReader` and the public `FrameReader`: read-back of the drawn frame with the caller's OpenGL state restored |
 | [frame_pacer.cpp](frame_pacer.cpp) | `detail::FramePacer` and the public `FramePacer`: VSync, the frame limiter or nothing, and the frame times |
-| [session.cpp](session.cpp) | `run_session`: the loop for one directly launched session |
+| [session.cpp](session.cpp) | `run_session`: the frame step for one directly launched session |
+| [frame_loop.cpp](frame_loop.cpp) | `detail::run_frames`: calls a host's frame step in a blocking loop, or from the browser's `requestAnimationFrame` under Emscripten ([frame_loop.h](../../include/kinetra/runtime/detail/frame_loop.h)) |
 | [settings_view.cpp](settings_view.cpp), [inspector_view.cpp](inspector_view.cpp), [error_view.cpp](error_view.cpp) | `SettingsOverlay`, `InspectorView`, `error_panel` |
 | [launcher.cpp](launcher.cpp) | `LaunchMenu`, `MenuLayout`, `SessionHost`, `run_launcher` (`Kinetra::Launcher`) |
 | [glad.c](../glad.c) | Generated OpenGL and OpenGL ES loader; keep its generated contents ([provenance](../../include/glad/README.md)) |
@@ -113,7 +117,7 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 
 ## How it works
 
-**Hosts.** `run_session` polls, advances, reads `request()` and only then renders, so a session that asks to leave is never drawn again; without a launcher, `menu` and `configurations` end the run. `run_launcher` alternates between the menu and one hosted session ([requests](../../docs/engine/launcher-overlays.md#sessions-and-requests), [launcher](../../docs/engine/launcher-overlays.md#launcher)). After a transition the clock restarts, so building a world does not count as simulated time, and the title is refreshed on a transition and at most every 500 ms otherwise.
+**Hosts.** Each host is a frame step: `run_session` and `run_launcher` (in a `LauncherLoop`) keep what lasts between frames inside the step, on the heap, and hand it to `detail::run_frames`, which calls it until it returns false. `run_session` polls, advances, reads `request()` and only then renders, so a session that asks to leave is never drawn again; without a launcher, `menu` and `configurations` end the run. `run_launcher` alternates between the menu and one hosted session ([requests](../../docs/engine/launcher-overlays.md#sessions-and-requests), [launcher](../../docs/engine/launcher-overlays.md#launcher)). After a transition the clock restarts, so building a world does not count as simulated time, and the title is refreshed on a transition and at most every 500 ms otherwise.
 
 **Settings overlay.** `layout()` computes every row's position; `update()` takes that layout *before* applying the click, so the click hits what was drawn in the previous frame, and `draw()` uses the same layout and click bands. That shared layout keeps drawing and picking in step.
 
@@ -123,7 +127,9 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 
 **Rendering.** Circles adapt their segment count to their size on screen and fade over a one-pixel edge for antialiasing. Read-back copies the drawn buffer top-down and opaque before the swap, so tests and capture tools read pixels without OpenGL ([limits](../../docs/engine/runtime.md#verification-and-limits)).
 
-**The OpenGL ES 3.0 path.** One build draws through one API, chosen at configure time: OpenGL 3.3 core by default (Linux, Windows), OpenGL ES 3.0 with `KINETRA_GLES3`, the API of WebGL 2 and Android. The option is a private compile definition of `kinetra_runtime`, read in two places: `window.cpp` asks SDL for an ES 3.0 context and loads it with GLAD's ES loader (the bundled GLAD carries both APIs), and `batch_renderer.cpp` puts `#version 300 es` instead of `#version 330 core` in front of every shader. The shader bodies are one source, kept to the overlap of GLSL 3.30 and GLSL ES 3.00, with `precision highp float;` (ES fragment shaders need a float precision; GLSL 3.30 ignores it). Every other call, read-back included, lies in the subset both APIs share. *Why build time:* a browser and Android only ever have ES, and a desktop never needs it, so a switch at run time would only be a second path to keep alive. The web build ([#218](https://github.com/SMB-M87/Kinetra/issues/218)) and the Android runtime ([#127](https://github.com/SMB-M87/Kinetra/issues/127)) set `KINETRA_GLES3` in their toolchain or preset (`if(EMSCRIPTEN) set(KINETRA_GLES3 ON)` before the option, or `-DKINETRA_GLES3=ON`) and supply their own link to the GL library; the code needs nothing more. CI runs the graphics suite on both paths (the `gles3` preset).
+**The OpenGL ES 3.0 path.** One build draws through one API, chosen at configure time: OpenGL 3.3 core by default (Linux, Windows), OpenGL ES 3.0 with `KINETRA_GLES3`, the API of WebGL 2 and Android. The option is a private compile definition of `kinetra_runtime`, read in two places: `window.cpp` asks SDL for an ES 3.0 context and loads it with GLAD's ES loader (the bundled GLAD carries both APIs), and `batch_renderer.cpp` puts `#version 300 es` instead of `#version 330 core` in front of every shader. The shader bodies are one source, kept to the overlap of GLSL 3.30 and GLSL ES 3.00, with `precision highp float;` (ES fragment shaders need a float precision; GLSL 3.30 ignores it). Every other call, read-back included, lies in the subset both APIs share. *Why build time:* a browser and Android only ever have ES, and a desktop never needs it, so a switch at run time would only be a second path to keep alive. The web build (below) sets it in `CMakeLists.txt` (`if(EMSCRIPTEN) set(KINETRA_GLES3 ON)` before the option); the Android runtime ([#127](https://github.com/SMB-M87/Kinetra/issues/127)) sets `-DKINETRA_GLES3=ON` in its toolchain or preset and supplies its own link to the GL library; the code needs nothing more. CI runs the graphics suite on both paths (the `gles3` preset).
+
+**The web build.** The same application runs in a browser tab, compiled to WebAssembly with Emscripten (the `web` preset; [#218](https://github.com/SMB-M87/Kinetra/issues/218)). Three things differ, all behind `__EMSCRIPTEN__` or the toolchain, so the Linux and Windows executables do not change. *The frame loop:* a browser gives the page time only between its own frames, so `run_frames` hands the step to `emscripten_set_main_loop` (zero frames per second: `requestAnimationFrame` paces) and never returns; it leaves by a JavaScript exception that keeps `main`'s stack, so the `Runtime` and the sessions `main` made stay alive, while the step's state lives on the heap and needs no stack below `main`. When the step returns false (a session asks to exit, the launcher's EXIT), the browser stops calling it, the step and what it owns are destroyed, and the canvas keeps its last frame. *Pacing:* `Window::wait_for_display()` reports that the display always paces, so the pacer stays at `vsync` and its limiter never sleeps on the browser's main thread. *The backend:* [cmake/KinetraWeb.cmake](../../cmake/KinetraWeb.cmake) makes `SDL2::SDL2` and `OpenGL::GL` from Emscripten's SDL2 port and WebGL 2, and `kinetra_web_executable(<target>)` turns an executable into `<target>.html` (with `.js` and `.wasm`) around [resources/web/shell.html](../../resources/web/shell.html): one canvas that fills the tab, and a status line only while loading or after an error. The page passes `?arg=` values to `main` as arguments. *Why a step function and not Asyncify*, which would keep the blocking loop: Asyncify instruments every function on the call path, which costs download size and speed in the whole program; the step costs one heap object per host. The browser smoke test ([web_smoke.cpp](../../tests/web_smoke.cpp), run by [web_smoke.mjs](../../tools/README.md#web_smokemjs)) proves the loop, the ES 3.0 context and the stack rule in headless Chromium.
 
 ## Invariants and contracts
 
@@ -131,6 +137,7 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 - No header, `runtime/detail/` included, exposes SDL, GLAD or OpenGL types; Runtime does not link Simulation.
 - The window's OpenGL context outlives the renderer and the reader (`Impl` holds the window first).
 - Every OpenGL call and shader line is valid in both OpenGL 3.3 core and OpenGL ES 3.0; only the context request, the loader and the `#version` line differ, behind `KINETRA_GLES3`.
+- A host keeps what lasts between frames inside its frame step, never on its own stack: on the web the browser calls the step after the host function was left. An application on the web keeps its `Runtime` and sessions in `main` (or on the heap) and puts no code after `run_session` or `run_launcher` that must run, since there they never return.
 - A host reads `request()` after every advance and before render; a session never sees a frame after its `menu`, `configurations` or `exit` request.
 - `run_launcher` starts a session only from the menu, after the previous one was destroyed, so two sessions never exist at once (Dotio's world is a singleton); `SessionHost::start` keeps the old session until the factory succeeds, so a throwing factory changes nothing.
 - Overlay positions are in logical panel pixels, scaled by a factor that depends only on the viewport.
@@ -160,6 +167,8 @@ Window-free: `kinetra_launcher`, `kinetra_settings_view`, and the headless view 
 cmake --workflow --preset dev        # window-free suites
 cmake --workflow --preset graphics   # adds the graphics suite (software OpenGL, offscreen SDL)
 cmake --workflow --preset gles3      # the graphics suite on OpenGL ES 3.0 (KINETRA_GLES3)
+cmake --workflow --preset web        # WebAssembly: the window-free suites under Node (needs emsdk)
+node tools/web_smoke.mjs build-web   # the browser smoke test in headless Chromium (needs playwright)
 ```
 
 The offscreen driver accepts a swap interval, so the pacing case only checks that the limiter stays out of the way there. To see the limiter work, run the suite's executable against a real window on a platform without VSync: `build-graphics/kinetra_engine_runtime_tests -tc="without vsync*"`.

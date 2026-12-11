@@ -341,7 +341,9 @@ struct LauncherBindings {
 /// propagate.
 ///
 /// `initial` starts that session immediately instead of showing the menu. The loop also
-/// ends when the window closes or EXIT is clicked in the menu.
+/// ends when the window closes or EXIT is clicked in the menu. In a browser (Emscripten) it
+/// never returns: the browser calls each frame, and the code after it does not run
+/// (detail::run_frames).
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial = std::nullopt, int frame_limit = 0,
                  LauncherBindings bindings = {});

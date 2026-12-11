@@ -21,6 +21,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
 - [cloud_setup.sh](#cloud_setupsh)
+- [web_smoke.mjs](#web_smokemjs)
 - [verify/impact.md](#verifyimpactmd)
 - [Open points](#open-points)
 
@@ -265,6 +266,16 @@ It runs only with `--cloud` or when `CLAUDE_CODE_REMOTE` is `true`, installs the
 *Why time limits:* the index update and downloads get two and five minutes, so a stalled mirror cannot hold a session's start; the install itself has none, because stopping dpkg halfway would break the next run. An index that fails to download, or an update that exits 100 because a source outside Ubuntu's archive is refused, stops nothing, since every package is in Ubuntu's archive: the install still runs and decides, and the line names the update's failure. When dpkg was left half-configured, the script runs `dpkg --configure -a` first; if that fails, the line says so and apt is not run, since it could not install either.
 
 Keep the package set in this script, the development guide and CI in sync, and `clang_format_version` with `CLANG_FORMAT_VERSION` in both workflows. Sessions with several repositories, and a project's threads, load no repository hooks and use the environment's setup script. `bash tools/tests/check_cloud_setup.sh` checks the entry points, the failure status, a refused source, a missing index and a failed `dpkg --configure -a` with stubbed package managers; `test_cloud_setup.py` runs it in the tools' tests, so CI does too.
+
+## web_smoke.mjs
+
+The browser smoke test of the [web build](../src/runtime/README.md#how-it-works): serves a `web` build directory, opens `kinetra_web_smoke.html` ([web_smoke.cpp](../tests/web_smoke.cpp)) in headless Chromium once through `run_session` and once through `run_launcher` (`?arg=--launcher`), and fails unless each prints its `ok` line (and the launcher its destroyed session) without a console error. It prints the WebGL version the page got. WebGL 2 runs on SwiftShader, so no GPU is needed.
+
+```sh
+node tools/web_smoke.mjs build-web
+```
+
+It imports `playwright`, which CI installs at a pinned version next to a copy of the script (the `web` job in [ci.yml](../.github/workflows/ci.yml)); locally, run it from a directory where `playwright` resolves.
 
 ## verify/impact.md
 
