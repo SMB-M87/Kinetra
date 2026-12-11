@@ -70,7 +70,7 @@ TEST_CASE("a perceptual mix ends at its colors and its lightness rises evenly") 
 
 TEST_CASE("a clash names the closest pair and the vision it merges under") {
     // Dotio's enemy states before #501: pursue (orange) and recover (green) merge for deutans,
-    // attack and kamikaze for every vision.
+    // attack and kamikaze for normal, deutan and tritan vision.
     const std::array states{Color{0, 0.5f, 1}, Color{1, 0.65f, 0}, Color{1, 0, 0}, Color{0, 1, 0},
                             Color{1, 0.3f, 0.3f}};
     const auto clash = kinetra::find_clash(states);
