@@ -693,9 +693,11 @@ int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applicat
                  std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings) {
     if (frame_limit < 0)
         throw std::invalid_argument("Negative frame limit");
-    // Shared, because std::function copies its target; the step is the only owner.
+    // Shared, because std::function copies its target. Moved in, so the step is the only
+    // owner: on the web this function is never left, and a copy here would keep the loop
+    // (and its session) alive after the browser ends it.
     auto loop =
         std::make_shared<LauncherLoop>(runtime, std::move(applications), initial, frame_limit, bindings);
-    return detail::run_frames([loop](int &frames) { return loop->frame(frames); });
+    return detail::run_frames([loop = std::move(loop)](int &frames) { return loop->frame(frames); });
 }
 } // namespace kinetra
