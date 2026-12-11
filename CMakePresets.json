@@ -81,6 +81,12 @@
       }
     },
     {
+      "name": "gles3",
+      "displayName": "CI: the ci preset's settings, drawing through OpenGL ES 3.0 (the browser's and Android's API)",
+      "inherits": "ci",
+      "cacheVariables": { "KINETRA_GLES3": "ON" }
+    },
+    {
       "name": "windows-native",
       "displayName": "Windows, native MSYS2 (UCRT64 or CLANG64): the ci preset's settings",
       "inherits": "ci"
@@ -102,6 +108,7 @@
     { "name": "asan", "configurePreset": "asan" },
     { "name": "graphics", "configurePreset": "graphics" },
     { "name": "ci", "configurePreset": "ci" },
+    { "name": "gles3", "configurePreset": "gles3", "targets": ["kinetra_engine_runtime_tests"] },
     { "name": "windows-native", "configurePreset": "windows-native" },
     { "name": "windows-headless", "configurePreset": "windows-headless" }
   ],
@@ -136,6 +143,12 @@
     },
     { "name": "graphics", "configurePreset": "graphics", "inherits": "software-gl" },
     { "name": "ci", "configurePreset": "ci", "inherits": "software-gl" },
+    {
+      "name": "gles3",
+      "configurePreset": "gles3",
+      "inherits": "software-gl",
+      "filter": { "include": { "label": "^graphics$" } }
+    },
     {
       "name": "windows-native",
       "configurePreset": "windows-native",
@@ -183,6 +196,14 @@
         { "type": "configure", "name": "ci" },
         { "type": "build", "name": "ci" },
         { "type": "test", "name": "ci" }
+      ]
+    },
+    {
+      "name": "gles3",
+      "steps": [
+        { "type": "configure", "name": "gles3" },
+        { "type": "build", "name": "gles3" },
+        { "type": "test", "name": "gles3" }
       ]
     },
     {

@@ -218,6 +218,10 @@ jobs:
       - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
         run: cmake --workflow --preset ci
 
+      # The browser's and Android's API: only the graphics tests, on Mesa's OpenGL ES 3.0.
+      - name: Graphics tests on OpenGL ES 3.0 (KINETRA_GLES3)
+        run: cmake --workflow --preset gles3
+
       - name: External consumer
         run: |
           cmake -S tests/consumer -B build-consumer -G Ninja -DKINETRA_SOURCE="$PWD" -DCONSUMER_GRAPHICS=ON
