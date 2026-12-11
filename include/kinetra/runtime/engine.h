@@ -17,11 +17,12 @@
 
 namespace kinetra {
 
-/// SDL2/OpenGL 3.3 window and input, with four parts: renderer() draws, pacer() spaces the
-/// presented frames, reader() reads them back and audio() plays sound effects. Own on the
-/// main thread; only one Runtime may exist at a time. Throws runtime_error on setup, shader or rendering
-/// initialization failures. No simulation dependency. Neither copyable nor movable, so the references to its
-/// parts stay valid for its lifetime.
+/// SDL2/OpenGL 3.3 window and input (OpenGL ES 3.0 in a KINETRA_GLES3 build), with four
+/// parts: renderer() draws, pacer() spaces the presented frames, reader() reads them back and
+/// audio() plays sound effects. Own on the main thread; only one Runtime may exist at a time.
+/// Throws runtime_error on setup, shader or rendering initialization failures. No simulation
+/// dependency. Neither copyable nor movable, so the references to its parts stay valid for its
+/// lifetime.
 ///
 /// A frame is poll(), then begin(), any number of drawing calls on renderer(), and end().
 /// Drawing calls take world coordinates and go through `camera`. Shapes fill a batch, which a
@@ -32,8 +33,8 @@ class Runtime {
     /// The icon is not shown where the platform ignores window icons: native Wayland, and
     /// the title bar that WSLg draws (its taskbar entry does show it). Throws
     /// std::invalid_argument for nonpositive dimensions and std::runtime_error when another
-    /// Runtime is active or SDL, the OpenGL 3.3 context or the shaders fail; a context older
-    /// than 3.3 throws with the version the driver reports.
+    /// Runtime is active or SDL, the OpenGL context or the shaders fail; a context older
+    /// than 3.3 (ES 3.0 with KINETRA_GLES3) throws with the version the driver reports.
     explicit Runtime(const std::string &title = "Kinetra", int width = 1280, int height = 800);
     /// Destroys the window and the OpenGL context, and allows a new Runtime.
     ~Runtime();

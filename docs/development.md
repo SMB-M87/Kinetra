@@ -39,6 +39,7 @@ CI installs clang-format 23.1.5 from PyPI in a Python virtual environment. Insta
 | --- | --- | --- |
 | `KINETRA_BUILD_RUNTIME` | OFF | Build the optional SDL2/OpenGL `Kinetra::Runtime` and `Kinetra::Launcher` |
 | `BUILD_TESTING` | ON | Build core tests |
+| `KINETRA_GLES3` | OFF | Draw through OpenGL ES 3.0 instead of OpenGL 3.3 core: the API of WebGL 2 and Android ([runtime module](../src/runtime/README.md#how-it-works)) |
 | `KINETRA_TEST_GRAPHICS` | OFF | Add runtime tests that need an OpenGL context (CTest label `graphics`) |
 | `KINETRA_WARNINGS` | OFF | Compile Kinetra targets with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion` |
 | `KINETRA_WARNINGS_AS_ERRORS` | OFF | Add `-Werror` to that warning set. CI enables it: Kinetra must stay warning-free |
@@ -62,6 +63,7 @@ cmake --workflow --preset dev
 | `asan` | Debug | off | AddressSanitizer + UndefinedBehaviorSanitizer | all |
 | `graphics` | Release | on | graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
 | `ci` | Release | on | warnings as errors, graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
+| `gles3` | Release | on | the `ci` settings with `KINETRA_GLES3`; builds only `kinetra_engine_runtime_tests` | `graphics` only, on Mesa's OpenGL ES 3.0 |
 | `windows-native` | Release | on | the `ci` settings in MSYS2; `GALLIUM_DRIVER=llvmpipe` for the tests | all, including `graphics` |
 | `windows-headless` | Release | off | warnings as errors, in MSYS2 | all |
 
@@ -71,6 +73,7 @@ cmake --workflow --preset dev
 
 ```sh
 cmake --workflow --preset ci       # CI: everything compiled, warnings as errors
+cmake --workflow --preset gles3    # CI: the graphics tests on OpenGL ES 3.0
 cmake --workflow --preset headless # CI: simulation only, without SDL2/OpenGL
 cmake --workflow --preset dev      # day-to-day
 ```

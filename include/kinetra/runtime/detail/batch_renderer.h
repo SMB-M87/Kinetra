@@ -16,7 +16,7 @@ namespace kinetra::detail {
 /// images as textured rectangles, in the order of the calls. Every point is in clip
 /// coordinates, -1 to 1 on both axes with y up; the Runtime maps world coordinates to them.
 ///
-/// Needs the Runtime's OpenGL 3.3 context current, with the window as the draw framebuffer,
+/// Needs the Runtime's OpenGL 3.3 (or ES 3.0) context current, with the window as the draw framebuffer,
 /// from construction to destruction. Not copyable: it owns its OpenGL objects.
 class BatchRenderer {
   public:

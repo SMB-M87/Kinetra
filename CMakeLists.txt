@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(Kinetra VERSION 0.1.0 LANGUAGES C CXX)
 
 option(KINETRA_BUILD_RUNTIME "Build SDL2/OpenGL runtime" OFF)
+option(KINETRA_GLES3 "Draw with OpenGL ES 3.0 instead of OpenGL 3.3 core (the browser's and Android's API)" OFF)
 option(KINETRA_TEST_GRAPHICS "Enable graphics tests (requires OpenGL context)" OFF)
 option(KINETRA_WARNINGS "Compile Kinetra targets with the extended warning set" OFF)
 option(KINETRA_WARNINGS_AS_ERRORS "Treat Kinetra warnings as errors (requires KINETRA_WARNINGS)" OFF)
@@ -101,6 +102,9 @@ if(KINETRA_BUILD_RUNTIME)
     target_include_directories(kinetra_runtime PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL)
+    if(KINETRA_GLES3)
+        target_compile_definitions(kinetra_runtime PRIVATE KINETRA_GLES3)
+    endif()
     add_library(kinetra_launcher src/runtime/launcher.cpp)
     add_library(Kinetra::Launcher ALIAS kinetra_launcher)
     target_compile_features(kinetra_launcher PUBLIC cxx_std_20)
@@ -255,6 +259,9 @@ if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
         SOURCES tests/runtime_tests.cpp LIBRARIES Kinetra::Launcher Kinetra::Simulation SDL2::SDL2
         OpenGL::GL
         LABELS graphics)
+    if(KINETRA_GLES3)
+        target_compile_definitions(kinetra_engine_runtime_tests PRIVATE KINETRA_GLES3)
+    endif()
 endif()
 
 # Applies to the targets above only; vendored third-party targets are exempt.

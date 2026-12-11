@@ -117,6 +117,36 @@ std::optional<Key> key(SDL_Keycode code) {
     }
 }
 
+// The context each build asks for: OpenGL 3.3 core on Linux and Windows, OpenGL ES 3.0 with
+// KINETRA_GLES3, the API of WebGL 2 and Android. BatchRenderer's shaders match it.
+#ifdef KINETRA_GLES3
+constexpr int context_profile = SDL_GL_CONTEXT_PROFILE_ES;
+constexpr int context_minor = 0;
+constexpr const char *context_name = "OpenGL ES 3.0";
+#else
+constexpr int context_profile = SDL_GL_CONTEXT_PROFILE_CORE;
+constexpr int context_minor = 3;
+constexpr const char *context_name = "OpenGL 3.3";
+#endif
+
+/// Loads the context's functions through GLAD's loader for its API; false when none loaded.
+bool load_context_functions() {
+    const auto load = reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress);
+#ifdef KINETRA_GLES3
+    return gladLoadGLES2Loader(load) != 0;
+#else
+    return gladLoadGLLoader(load) != 0;
+#endif
+}
+
+/// Whether the loaded context is at least the version asked for.
+bool context_version_present() {
+#ifdef KINETRA_GLES3
+    return GLAD_GL_ES_VERSION_3_0 != 0;
+#else
+    return GLAD_GL_VERSION_3_3 != 0;
+#endif
+}
 } // namespace
 
 Window::Window(const std::string &title, int width, int height) {
@@ -145,8 +175,8 @@ void Window::open(const std::string &title, int width, int height) {
     owns_sdl_ = true;
     window_active = true;
     if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) != 0 ||
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) != 0 ||
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) != 0 ||
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, context_minor) != 0 ||
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, context_profile) != 0 ||
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) != 0)
         throw std::runtime_error(SDL_GetError());
     window_ = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
@@ -160,14 +190,14 @@ void Window::open(const std::string &title, int width, int height) {
     context_ = SDL_GL_CreateContext(window_);
     if (!context_)
         throw std::runtime_error(SDL_GetError());
-    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)))
-        throw std::runtime_error("OpenGL 3.3 functions could not be loaded");
+    if (!load_context_functions())
+        throw std::runtime_error(std::string(context_name) + " functions could not be loaded");
     // A context can be older than the one asked for: without a driver, Windows' own
     // opengl32.dll gives OpenGL 1.1, and the 3.3 functions stay null, so the first shader
     // call would crash. Report the version instead.
-    if (!GLAD_GL_VERSION_3_3) {
+    if (!context_version_present()) {
         const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
-        throw std::runtime_error(std::string("OpenGL 3.3 is not available; the driver offers ") +
+        throw std::runtime_error(std::string(context_name) + " is not available; the driver offers " +
                                  (version ? version : "no version"));
     }
     title_ = title;
