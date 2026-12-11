@@ -314,6 +314,41 @@ TEST_CASE("poll() reads SDL's finger events as the fingers a SyntheticInput scri
     CHECK_FALSE(runtime.actions().point.started);
 }
 
+TEST_CASE("poll() keeps the mouse where it was for SDL's mouse motion and wheel made from touch") {
+    Runtime runtime("Kinetra touch mouse test", 320, 240);
+    runtime.poll();
+    SDL_Window *window = SDL_GL_GetCurrentWindow();
+    SDL_WarpMouseInWindow(window, 40, 30);
+    runtime.poll(false);
+    const Vec2 mouse = runtime.input().mouse;
+    REQUIRE(mouse == Vec2{40, 30});
+    // SDL's mouse state moves, as a touch-made motion moves it; only the event's `which` says
+    // that touch made it.
+    SDL_WarpMouseInWindow(window, 200, 150);
+    SDL_FlushEvent(SDL_MOUSEMOTION);
+    SDL_Event motion{};
+    motion.type = SDL_MOUSEMOTION;
+    motion.motion.which = SDL_TOUCH_MOUSEID;
+    motion.motion.x = 200;
+    motion.motion.y = 150;
+    SDL_PushEvent(&motion);
+    SDL_Event wheel{};
+    wheel.type = SDL_MOUSEWHEEL;
+    wheel.wheel.which = SDL_TOUCH_MOUSEID;
+    wheel.wheel.y = 1;
+    wheel.wheel.preciseY = 1.f;
+    SDL_PushEvent(&wheel);
+    runtime.poll(false);
+    CHECK(runtime.input().mouse == mouse);
+    CHECK(runtime.input().wheel == 0);
+    CHECK(runtime.actions().zoom == 0);
+    // The mouse's own motion still moves it, to where SDL has it.
+    motion.motion.which = 0;
+    SDL_PushEvent(&motion);
+    runtime.poll(false);
+    CHECK(runtime.input().mouse == Vec2{200, 150});
+}
+
 TEST_CASE("poll() refreshes Runtime::actions() and carries the previous frame over") {
     Runtime runtime("Kinetra actions test", 320, 240);
     runtime.poll();

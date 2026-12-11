@@ -152,7 +152,9 @@ class TouchControls {
     /// takes it until it lifts or the window loses focus; read_actions() never sees that finger.
     /// A movement stick adds to Actions::move (each axis then clamped to [-1, 1]); an action's
     /// stick or button holds and starts the action, as its keys do. A held control's finger
-    /// that goes down, moves or lifts makes the device touch.
+    /// that goes down, moves or lifts makes the device touch. A control keeps its finger while
+    /// a key or the mouse hides the controls: a stick held still goes on moving or firing
+    /// until its finger lifts.
     Actions<A> read(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous,
                     Vec2 viewport) {
         layout(viewport);
