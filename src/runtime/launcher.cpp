@@ -203,8 +203,9 @@ LaunchMenu::LaunchMenu(std::vector<LaunchChoice> choices, std::string heading, L
             // A section is a row that opens its page; checked below as any entries are.
             for (const auto &section : choice.sections)
                 if (!section.entries.empty())
-                    choice.entries.push_back(
-                        {std::string(section_name(section.kind)), std::nullopt, section.entries});
+                    choice.entries.push_back({.name = std::string(section_name(section.kind)),
+                                              .entries = section.entries,
+                                              .text = section.text});
         }
         if (!choice.entries.empty() &&
             (choice.configurations.empty() || !valid_entries(choice.entries, choice.configurations.size())))

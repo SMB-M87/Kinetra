@@ -198,7 +198,9 @@ LaunchChoice sectioned_lab() {
     LaunchChoice lab{"LAB", "SECTIONS", {"FLOCK", "CROWD", "TERRAIN"}, 2};
     lab.sections = {
         {.kind = LaunchSectionKind::learn, .entries = {{.configuration = 0}, {.configuration = 1}}},
-        {.kind = LaunchSectionKind::play, .entries = {{.configuration = 2, .text = "WALK THE HILLS"}}},
+        {.kind = LaunchSectionKind::play,
+         .entries = {{.configuration = 2, .text = "WALK THE HILLS"}},
+         .text = "ROAM A WORLD"},
         {.kind = LaunchSectionKind::build, .entries = {}}};
     return lab;
 }
@@ -213,6 +215,8 @@ TEST_CASE("sections are rows of the configuration page, and an empty one is not 
     REQUIRE(menu.depth() == 1);
     REQUIRE_MESSAGE(menu.row_count() == 2, "the empty BUILD section is shown");
     CHECK((menu.row_name(0) == "LEARN" && menu.row_name(1) == "PLAY"));
+    CHECK(menu.row_text(1) == "ROAM A WORLD");
+    CHECK(menu.row_text(0).empty());
     CHECK_MESSAGE(menu.row_name(menu.selected()) == "PLAY", "the default's section is not highlighted");
 
     CHECK_FALSE(press(Key::up));
