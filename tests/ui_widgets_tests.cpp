@@ -2,12 +2,14 @@
 // widgets.h): a Frame without a Runtime draws nothing but answers input and registers cards,
 // so each case drives the widgets with a SyntheticInput, one Frame per frame.
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/minimap.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -679,4 +681,115 @@ TEST_CASE("a focused list and text field answer their actions, and no other key"
         CHECK_MESSAGE((event == ui::TextFieldEvent::cancelled) == started(kinetra::UiAction::back), "key ",
                       k);
     }
+}
+
+namespace {
+constexpr ui::Rect map_rect{{400, 100}, {200, 100}};
+/// A world twice as wide as high on a map twice as wide as high, less the map's edge.
+constexpr kinetra::Aabb map_world{{-100, -20}, {100, 80}};
+} // namespace
+
+TEST_CASE("a minimap fits its world with the aspect kept, centered, and maps back") {
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        // A wide world on a square map: the width sets the scale, the height is centered.
+        constexpr ui::Rect square{{0, 0}, {120, 120}};
+        const auto fit = ui::minimap_fit(frame, square, map_world);
+        CHECK(fit.inner.size.x < square.size.x);
+        CHECK(fit.pixels_per_unit == doctest::Approx(fit.inner.size.x / 200));
+        CHECK(fit.to_screen(map_world.center()).x == doctest::Approx(square.center().x));
+        CHECK(fit.to_screen(map_world.center()).y == doctest::Approx(square.center().y));
+        // Y up in the world is up on the map: the world's top edge has the smaller screen y.
+        CHECK(fit.to_screen(Vec2{0, 80}).y < fit.to_screen(Vec2{0, -20}).y);
+        CHECK(fit.to_screen(Vec2{-100, 0}).x == doctest::Approx(fit.inner.left()));
+        for (const Vec2 point : {Vec2{-100, -20}, Vec2{37, 12.5f}, Vec2{100, 80}}) {
+            const auto back = fit.to_world(fit.to_screen(point));
+            CHECK(back.x == doctest::Approx(point.x));
+            CHECK(back.y == doctest::Approx(point.y));
+        }
+        const auto box = fit.to_screen(kinetra::Aabb{{0, 0}, {10, 20}});
+        CHECK(box.size.x == doctest::Approx(10 * fit.pixels_per_unit));
+        CHECK(box.top() == doctest::Approx(fit.to_screen(Vec2{0, 20}).y));
+        // A world of one point, or of a line, still maps, and onto the map's center.
+        const auto point = ui::minimap_fit(frame, square, {{5, 5}, {5, 5}});
+        CHECK(point.pixels_per_unit == 1);
+        CHECK(point.to_screen(Vec2{5, 5}).x == doctest::Approx(square.center().x));
+        const auto line = ui::minimap_fit(frame, square, {{0, 5}, {0, 25}});
+        CHECK(line.pixels_per_unit == doctest::Approx(line.inner.size.y / 20));
+    });
+}
+
+TEST_CASE("a minimap shows a thing on every edge of its world, and nothing beyond") {
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        // The world's height fills the map: its top and bottom edges land on the map's own.
+        const auto fit = ui::minimap_fit(frame, map_rect, map_world);
+        for (const Vec2 edge : {Vec2{-100, 30}, Vec2{100, 30}, Vec2{0, -20}, Vec2{0, 80}, Vec2{100, -20}}) {
+            CAPTURE(edge.x);
+            CAPTURE(edge.y);
+            CHECK(fit.shows(fit.to_screen(edge)));
+        }
+        CHECK(fit.to_screen(Vec2{0, -20}).y == doctest::Approx(fit.inner.bottom()));
+        CHECK_FALSE(fit.shows(fit.to_screen(Vec2{0, 81})));
+        CHECK_FALSE(fit.shows(fit.to_screen(Vec2{0, -21})));
+        // A map with no room left on an axis the world spans still maps at a positive scale.
+        const auto flat = ui::minimap_fit(frame, {{0, 0}, {4, 100}}, map_world);
+        CHECK(flat.pixels_per_unit > 0);
+        CHECK(flat.pixels_per_unit < 1e-3f);
+    });
+}
+
+TEST_CASE("a minimap of an invalid world takes no press") {
+    Screen screen;
+    std::optional<Vec2> target;
+    const kinetra::Aabb empty{{1, 1}, {-1, -1}};
+    screen.device.move_to(map_rect.center()).press_button(MouseButton::left);
+    screen.frame([&](ui::Frame &frame) {
+        target = ui::minimap(frame, map_rect, {.world = empty}, "test.map");
+        CHECK(ui::minimap_fit(frame, map_rect, empty).pixels_per_unit == 1);
+    });
+    CHECK_FALSE(target);
+}
+
+TEST_CASE("a press on a minimap returns its world point, a drag keeps returning it, clamped") {
+    Screen screen;
+    std::optional<Vec2> target;
+    const auto draw = [&](ui::Frame &frame) {
+        target = ui::minimap(frame, map_rect, {.world = map_world}, "test.map");
+        CHECK(frame.explained().entries() == std::vector<ui::ExplainEntry>{{map_rect, "test.map"}});
+    };
+    std::optional<ui::MinimapFit> fit;
+    screen.frame([&](ui::Frame &frame) { fit = ui::minimap_fit(frame, map_rect, map_world); });
+
+    screen.frame(draw);
+    CHECK_FALSE(target);
+    screen.device.move_to(fit->to_screen(Vec2{50, 30})).press_button(MouseButton::left);
+    screen.frame(draw);
+    REQUIRE(target);
+    CHECK(target->x == doctest::Approx(50));
+    CHECK(target->y == doctest::Approx(30));
+    // Dragged beyond the map: the world's edge.
+    screen.device.move_to({map_rect.right() + 300, map_rect.top() - 200});
+    screen.frame(draw);
+    REQUIRE(target);
+    CHECK(target->x == doctest::Approx(100));
+    CHECK(target->y == doctest::Approx(80));
+    // Released: nothing more.
+    screen.device.release_button(MouseButton::left);
+    screen.frame(draw);
+    CHECK_FALSE(target);
+}
+
+TEST_CASE("a press beside a minimap, dragged onto it, moves nothing") {
+    Screen screen;
+    std::optional<Vec2> target;
+    const auto draw = [&](ui::Frame &frame) {
+        target = ui::minimap(frame, map_rect, {.world = map_world}, "test.map");
+    };
+    screen.device.move_to({map_rect.left() - 20, map_rect.center().y}).press_button(MouseButton::left);
+    screen.frame(draw);
+    CHECK_FALSE(target);
+    screen.device.move_to(map_rect.center());
+    screen.frame(draw);
+    CHECK_FALSE(target);
 }
