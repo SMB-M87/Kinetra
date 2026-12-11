@@ -124,8 +124,9 @@ flowchart LR
 2. **Everything else** merges alone.
 3. The [merge rule](../../README.md#git) always holds: merge commit, never squash; required checks green on the current head; no conflict; threads resolved; prerequisites merged; Kinetra before Lab; stacks bottom-up.
 4. **Merge in one step** with [merge_pr.py](../../../tools/README.md#merge_prpy) when the worker reports `CI green on <sha>`: one `get_session` with the worker's id for its usage, then `python3 tools/merge_pr.py --repo <owner>/<repo> --pr <n> --sha <sha> --session <worker id> --written <output_tokens> --read <input+cache tokens> --usd <cost_usd> --at <time of the call>`. It checks the head and its checks, fills the worker's effort line, merges with a merge commit and prints one line. For a Lab pull request, run Kinetra's copy (`external/Kinetra/tools/merge_pr.py`).
-5. After every merge, check the open pull requests for `mergeable_state: dirty`: a conflicted pull request runs no CI at all. The worker merges `origin/main` in.
-6. **Smart CI:** heavy suites (`soak`, `slow`) run periodically or once per train, not on every push; workers verify locally before they push.
+5. **Dependabot's pull requests** (the weekly `ci(deps): …` update of the Actions) you merge yourself once CI is green on their head: `python3 tools/merge_pr.py --repo <owner>/<repo> --pr <n> --sha <sha>`, without `--session`. No worker, no review and no effort line; the `Record` check skips them ([Dependabot](../../../docs/github.md#dependabot), decided with the user on 2026-12-11).
+6. After every merge, check the open pull requests for `mergeable_state: dirty`: a conflicted pull request runs no CI at all. The worker merges `origin/main` in.
+7. **Smart CI:** heavy suites (`soak`, `slow`) run periodically or once per train, not on every push; workers verify locally before they push.
 
 ## 6. Close a worker
 
@@ -138,7 +139,7 @@ flowchart LR
 ## 7. Track the course
 
 1. Post an update in the sprint issue after every substantial delivery: a merged visible pull request, a closed issue, a measurement batch.
-2. Schedule a check-in about every 30 minutes (`send_later` in Claude Code remote sessions). At each one, compare progress against the milestone, cost, limit status and risks; use search filters such as `is:open label:now`.
+2. Schedule a check-in about every 30 minutes (`send_later` in Claude Code remote sessions). At each one, compare progress against the milestone, cost, limit status and risks; use search filters such as `is:open label:now`, and look for open Dependabot pull requests (`is:pr is:open author:app/dependabot`) to merge (step 5).
    - A small deviation: correct it and note it in the log.
    - A large deviation: a course change, so ask the user (step 2).
 3. Long measurement batches run as an Actions workflow with artifacts, not in a worker container that measures for hours.
