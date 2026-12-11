@@ -566,8 +566,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: ccache --show-stats
 
+      # TEMPORARY (SMB-M87/Kinetra#370): also saved on this pull request, to measure a warm run.
       - name: Save the compiler cache (main only)
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() }}
         uses: actions/cache/save@v6
         with:
           path: .cache/ccache-lab
