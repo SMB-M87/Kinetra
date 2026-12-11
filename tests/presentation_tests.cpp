@@ -23,6 +23,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -79,6 +80,33 @@ TEST_CASE("existing glyphs keep their pixels") {
     CHECK(glyph(':') == Glyph{0, 4, 4, 0, 4, 4, 0});
 }
 
+TEST_CASE("Dotio's explain hint keeps its question mark") {
+    // Kinetra-Lab#845: Dotio draws in the pixel style, and "Press ? and rest the pointer on
+    // anything" lost its "?".
+    CHECK(glyph('?') == Glyph{14, 17, 1, 2, 4, 0, 4});
+}
+
+TEST_CASE("every printable ASCII character but space has a glyph") {
+    for (char c = '!'; c <= '~'; ++c) {
+        CAPTURE(c);
+        CHECK(glyph(c) != Glyph{});
+    }
+    CHECK(glyph(' ') == Glyph{});
+}
+
+TEST_CASE("every punctuation glyph differs from the others") {
+    std::vector<char> marks;
+    for (char c = '!'; c <= '~'; ++c)
+        if (!std::isalnum(static_cast<unsigned char>(c)))
+            marks.push_back(c);
+    for (std::size_t i = 0; i < marks.size(); ++i)
+        for (std::size_t j = i + 1; j < marks.size(); ++j) {
+            CAPTURE(marks[i]);
+            CAPTURE(marks[j]);
+            CHECK(glyph(marks[i]) != glyph(marks[j]));
+        }
+}
+
 TEST_CASE("lowercase letters draw with the uppercase glyph") {
     for (char c = 'a'; c <= 'z'; ++c) {
         CAPTURE(c);
@@ -104,7 +132,7 @@ TEST_CASE("a parser diagnostic's punctuation has glyphs") {
 }
 
 TEST_CASE("unsupported characters are blank") {
-    for (char c : {' ', '!', '?', '#', '\n', '\0', '~'}) {
+    for (char c : {' ', '\n', '\t', '\0', '\x7f', '\xc3'}) {
         CAPTURE(static_cast<int>(c));
         CHECK(glyph(c) == Glyph{});
     }
