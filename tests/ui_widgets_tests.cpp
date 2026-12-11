@@ -3,6 +3,7 @@
 // so each case drives the widgets with a SyntheticInput, one Frame per frame.
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/minimap.h>
+#include <kinetra/runtime/ui/time_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -792,4 +793,82 @@ TEST_CASE("a press beside a minimap, dragged onto it, moves nothing") {
     screen.device.move_to(map_rect.center());
     screen.frame(draw);
     CHECK_FALSE(target);
+}
+
+TEST_CASE("time controls lay out two squares and the speed button, a gap apart") {
+    const ui::Rect rect{{10, 20}, {100, 18}};
+    const auto rects = ui::time_button_rects(rect, 4);
+    CHECK(rects[0] == ui::Rect{{10, 20}, {18, 18}});
+    CHECK(rects[1] == ui::Rect{{32, 20}, {18, 18}});
+    CHECK(rects[2] == ui::Rect{{54, 20}, {56, 18}});
+
+    INFO("a narrow rectangle cuts the buttons from the right, down to zero width");
+    const auto narrow = ui::time_button_rects({{0, 0}, {30, 18}}, 4);
+    CHECK(narrow[0].size.x == 18);
+    CHECK(narrow[1] == ui::Rect{{22, 0}, {8, 18}});
+    CHECK(narrow[2].size.x == 0);
+    CHECK(narrow[2].right() <= 30);
+}
+
+TEST_CASE("time controls apply a click or a tap to the TimeControl, once per press") {
+    Screen screen;
+    kinetra::TimeControl time;
+    const ui::Rect rect{{10, 10}, {100, 18}};
+    const auto rects = ui::time_button_rects(rect, theme.metrics.gap);
+    const ui::TimeControlCards cards{.pause = "test.pause", .step = "test.step", .speed = "test.speed"};
+    ui::TimeButton pressed = ui::TimeButton::none;
+    std::vector<std::string> explained;
+    const auto controls = [&](ui::Frame &frame) {
+        pressed = ui::time_controls(frame, rect, time, cards);
+        explained.clear();
+        for (const auto &entry : frame.explained().entries())
+            explained.emplace_back(entry.card);
+    };
+
+    screen.device.move_to(rects[0].center()).press_button(MouseButton::left);
+    screen.frame(controls);
+    CHECK(pressed == ui::TimeButton::pause);
+    CHECK(time.paused());
+    CHECK(explained == std::vector<std::string>{"test.pause", "test.step", "test.speed"});
+    // Held down: no second press.
+    screen.frame(controls);
+    CHECK(pressed == ui::TimeButton::none);
+    CHECK(time.paused());
+    screen.device.release_button(MouseButton::left);
+
+    screen.device.move_to(rects[1].center()).click();
+    screen.frame(controls);
+    CHECK(pressed == ui::TimeButton::step);
+    CHECK(time.mode() == kinetra::RunMode::single_tick);
+
+    screen.device.move_to(rects[2].center()).click();
+    screen.frame(controls);
+    CHECK(pressed == ui::TimeButton::speed);
+    CHECK(time.speed() == 0.5);
+
+    INFO("a finger tap presses as a click does");
+    screen.device.touch_tap(1, rects[0].center());
+    screen.frame(controls);
+    CHECK(pressed == ui::TimeButton::pause);
+    CHECK_FALSE(time.paused());
+
+    INFO("a click in the gap between buttons presses none");
+    screen.device.move_to({rects[0].right() + 1, rects[0].center().y}).click();
+    screen.frame(controls);
+    CHECK(pressed == ui::TimeButton::none);
+    CHECK_FALSE(time.paused());
+    CHECK(time.speed() == 0.5);
+}
+
+TEST_CASE("apply() turns each time button into its TimeControl call") {
+    kinetra::TimeControl time;
+    ui::apply(ui::TimeButton::none, time);
+    CHECK_FALSE(time.paused());
+    ui::apply(ui::TimeButton::step, time);
+    CHECK(time.step_pending());
+    ui::apply(ui::TimeButton::pause, time);
+    CHECK_FALSE(time.paused());
+    CHECK_FALSE(time.step_pending());
+    ui::apply(ui::TimeButton::speed, time);
+    CHECK(time.speed_index() == 1);
 }
