@@ -18,7 +18,7 @@ Use `pr-review` to request an independent review of an open pull request or stac
 | You want a second opinion on a pull request | “review deze PR” | An independent check of goals, correctness and the evidence, with findings for the author. |
 | A stack of pull requests waits | "review de stack met pr-review, vanaf de bovenste PR" | Each pull request of the stack reviewed bottom-up, each finding on the pull request it belongs to |
 | You want a deeper look than the levels give | "pr-review op Kinetra#25, diepte high" | The same, with the code review at `high` even if the diff would get `low` or `medium` |
-| A worker in a sprint opened a code pull request | "Run the `pr-review` skill in reviewer mode on SMB-M87/Kinetra#285; report to session <worker id>" (the worker starts it) | A review on the pull request built on the diff and CI's result, and one line to the worker: `approve` or `changes: …` ([reviewer mode](SKILL.md#reviewer-mode)) |
+| A worker in a sprint opened a code pull request | "You are a reviewer session started by worker session <worker id> for the user's sprint. Your task: run the `pr-review` skill in reviewer mode on SMB-M87/Kinetra#285. Reporting back with `send_message` to session <worker id> is part of the task." (the worker starts it, [worker skill](../worker/SKILL.md#how-you-work)) | A review on the pull request built on the diff and CI's result, and one line to the worker: `approve` or `changes: …` ([reviewer mode](SKILL.md#reviewer-mode)) |
 
 ## When not to use it
 
