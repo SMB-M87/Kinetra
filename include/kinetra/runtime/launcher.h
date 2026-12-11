@@ -320,7 +320,7 @@ class SessionHost {
     bool fresh_{};
 };
 /// Keys the standard launcher loop handles itself; sessions receive all other input.
-struct LauncherKeyBindings {
+struct LauncherBindings {
     /// Whether UiAction::menu (M by default) returns from a running session to the menu.
     /// false leaves leaving to the session's own requests, SessionRequest::menu and
     /// SessionRequest::configurations.
@@ -347,5 +347,5 @@ struct LauncherKeyBindings {
 /// shell's error line. Only the `initial` factory's, thrown before the first frame, propagates.
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial = std::nullopt, int frame_limit = 0,
-                 LauncherKeyBindings bindings = {});
+                 LauncherBindings bindings = {});
 } // namespace kinetra

@@ -142,7 +142,7 @@ bool ordered(const std::vector<LaunchSection> &sections) {
 const std::vector<LaunchEntry> no_entries;
 
 /// Whether UiAction::menu asks to leave the running session this frame.
-bool menu_requested(const LauncherKeyBindings &bindings, const Runtime &runtime) {
+bool menu_requested(const LauncherBindings &bindings, const Runtime &runtime) {
     return bindings.menu_action && runtime.actions()[UiAction::menu].started;
 }
 } // namespace
@@ -586,7 +586,7 @@ namespace {
 class LauncherLoop {
   public:
     LauncherLoop(Runtime &runtime, std::vector<ApplicationRegistration> applications,
-                 std::optional<LaunchSelection> initial, int frame_limit, LauncherKeyBindings bindings)
+                 std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings)
         : restore_{runtime, runtime.theme()}, themes_(themes_of(applications)),
           host_(std::move(applications)), menu_(host_.choices()), bindings_(bindings),
           frame_limit_(frame_limit) {
@@ -677,7 +677,7 @@ class LauncherLoop {
     std::vector<std::optional<ui::Theme>> themes_;
     SessionHost host_;
     LaunchMenu menu_;
-    LauncherKeyBindings bindings_;
+    LauncherBindings bindings_;
     int frame_limit_;
     Clock::time_point previous_{};
     std::optional<Clock::time_point> last_title_; // empty until the first frame sets it
@@ -685,7 +685,7 @@ class LauncherLoop {
 } // namespace
 
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
-                 std::optional<LaunchSelection> initial, int frame_limit, LauncherKeyBindings bindings) {
+                 std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings) {
     if (frame_limit < 0)
         throw std::invalid_argument("Negative frame limit");
     // Shared, because std::function copies its target. Moved in, so the step is the only
