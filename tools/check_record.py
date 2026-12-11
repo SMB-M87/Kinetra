@@ -14,7 +14,7 @@ placeholder ``Effort: counted by the orchestrator at the merge`` passes.
 
 It warns, without failing, for each commit whose ``Co-Authored-By:`` names an agent but which has
 no session trailer (``Claude-Session:`` or another ``*-Session:``), and for agent commits in a
-pull request whose description has no ``Sessions:`` line (docs/github.md#tracing-the-work-of-agents).
+pull request whose ``## Review notes`` have no ``Sessions:`` line (docs/github.md#tracing-the-work-of-agents).
 In GitHub Actions the findings become annotations; with ``$GITHUB_STEP_SUMMARY`` set they also go
 into the run's summary.
 
@@ -48,6 +48,7 @@ COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"^\s{0,3}##[ \t]+(.*?)[ \t#]*$")
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.+)$")
+# Searched in the Review notes only, where the template puts it and the warning says.
 SESSIONS_LINE = re.compile(r"^\s*Sessions:", re.MULTILINE)
 
 
@@ -136,7 +137,7 @@ def commit_warnings(commits: list[Commit], body: str) -> list[str]:
             subject = commit.message.strip().splitlines()[0] if commit.message.strip() else ""
             warnings.append(f"commit {commit.sha[:10]} ({subject}) has an agent as Co-Authored-By "
                             "but no session trailer such as Claude-Session:")
-    if agents and not SESSIONS_LINE.search(COMMENT.sub("", body)):
+    if agents and not SESSIONS_LINE.search(sections(body).get("Review notes", "")):
         warnings.append("agent commits, but the description has no `Sessions:` line in its Review notes")
     return warnings
 
