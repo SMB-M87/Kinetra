@@ -34,6 +34,9 @@ struct Runtime::Impl {
     detail::FrameReader reader;
     /// The viewport size that begin() set, in drawable pixels: what end() reads back.
     int frame_width{}, frame_height{};
+    /// Kinetra's actions of the last poll(), read from the window's input.
+    Actions<> actions;
+    Bindings<> bindings;
 
     Impl(const std::string &title, int width, int height)
         : window(title, width, height), pacer(opening_pacer(window)) {}
@@ -49,12 +52,16 @@ Runtime::~Runtime() = default;
 const Input &Runtime::input() const {
     return impl_->window.input();
 }
+const Actions<> &Runtime::actions() const {
+    return impl_->actions;
+}
 void Runtime::title(const std::string &text) {
     impl_->window.title(text);
 }
 
 bool Runtime::poll(bool close_on_escape) {
     const bool open = impl_->window.poll();
+    impl_->actions = read_actions(impl_->window.input(), impl_->bindings, impl_->actions);
     const auto size = impl_->window.size();
     camera.viewport = {float(std::max(size.width, 1)), float(std::max(size.height, 1))};
     return open && !(close_on_escape && impl_->window.input().hit(Key::escape));

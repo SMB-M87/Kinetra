@@ -162,6 +162,8 @@ if(BUILD_TESTING)
         SOURCES tests/label_stack_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_synthetic_input_tests PREFIX kinetra_synthetic_input
         SOURCES tests/synthetic_input_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_action_tests PREFIX kinetra_actions
+        SOURCES tests/action_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_avoidance_tests PREFIX kinetra_avoidance
         SOURCES tests/avoidance_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_avoidance_shape_tests PREFIX kinetra_avoidance_shapes
