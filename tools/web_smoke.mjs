@@ -1,6 +1,7 @@
 // Runs the browser smoke test of the web build (tests/web_smoke.cpp) in headless Chromium:
 // serves the build directory, opens the page once through run_session() and once through
-// run_launcher(), and fails unless each prints its `ok` line without a console error.
+// run_launcher(), and fails unless each prints its `ok` line without a console error. The
+// session page also checks that a key resumes the AudioContext its first sound made suspended.
 //
 //   node tools/web_smoke.mjs build-web
 //
@@ -27,7 +28,7 @@ const base = `http://127.0.0.1:${server.address().port}/kinetra_web_smoke.html`;
 
 // What each page must print; the launcher also destroys its session when the loop ends.
 const runs = [
-  { mode: 'session', query: '', expect: ['kinetra-web-smoke: ok session'] },
+  { mode: 'session', query: '', expect: ['kinetra-web-smoke: ok session'], audio: true },
   {
     mode: 'launcher',
     query: '?arg=--launcher',
@@ -35,7 +36,10 @@ const runs = [
   },
 ];
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+// The autoplay policy of a desktop browser: audio waits for a gesture.
+const browser = await chromium.launch({
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'],
+});
 let failed = false;
 for (const run of runs) {
   const page = await browser.newPage();
@@ -57,8 +61,18 @@ for (const run of runs) {
     return gl ? gl.getParameter(gl.VERSION) : 'no WebGL 2 context';
   });
   const missing = run.expect.filter((line) => !lines.some((seen) => seen.startsWith(line)));
+  let audio = '';
+  if (run.audio) {
+    const state = () => page.evaluate(() => Module.SDL2?.audioContext?.state ?? 'no AudioContext');
+    const before = await state();
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    const after = await state();
+    audio = `, audio ${before} then ${after} after a key`;
+    if (after !== 'running') missing.push('a running AudioContext after a key');
+  }
   const ok = missing.length === 0 && errors.length === 0 && !lines.some((seen) => seen.includes('FAIL'));
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${run.mode} (${version})`);
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${run.mode} (${version}${audio})`);
   for (const line of lines) console.log(`  ${line}`);
   for (const line of errors) console.log(`  error: ${line}`);
   for (const line of missing) console.log(`  missing: ${line}`);

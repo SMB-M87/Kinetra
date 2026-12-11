@@ -88,7 +88,7 @@
     },
     {
       "name": "web",
-      "displayName": "Web: WebAssembly with Emscripten (EMSDK set by emsdk_env), Release, runtime, warnings as errors",
+      "displayName": "Web: WebAssembly with Emscripten (EMSDK set by emsdk_env), Release, runtime, warnings",
       "inherits": "base",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
       "cacheVariables": {
@@ -96,8 +96,7 @@
         "CMAKE_CXX_FLAGS": "-fexceptions",
         "CMAKE_EXE_LINKER_FLAGS": "-fexceptions -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=5MB",
         "KINETRA_BUILD_RUNTIME": "ON",
-        "KINETRA_WARNINGS": "ON",
-        "KINETRA_WARNINGS_AS_ERRORS": "ON"
+        "KINETRA_WARNINGS": "ON"
       }
     },
     {

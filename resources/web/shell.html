@@ -29,6 +29,15 @@
     onAbort: (what) => fail('Stopped: ' + what),
   };
   window.addEventListener('error', (event) => fail('Error: ' + event.message));
+  // A browser starts an AudioContext suspended until the page gets a tap, click or key.
+  // SDL's audio device makes its context on the first sound (Module.SDL2.audioContext), which
+  // may come before that, so every gesture resumes it while it is suspended.
+  const resumeAudio = () => {
+    const context = Module.SDL2 && Module.SDL2.audioContext;
+    if (context && context.state === 'suspended') context.resume();
+  };
+  for (const type of ['pointerdown', 'keydown', 'touchend'])
+    window.addEventListener(type, resumeAudio, { capture: true });
   Module.canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     fail('The graphics context was lost; reload the page.');

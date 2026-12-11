@@ -2,9 +2,11 @@
 // The Runtime lives on main's stack, as in an application: on the web run_session() and
 // run_launcher() never return, and the browser calls each frame after main was left.
 // The page passes `--launcher` to run through run_launcher() instead of run_session().
+#include <kinetra/runtime/audio.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/session.h>
+#include <kinetra/runtime/sound.h>
 
 #include <cstdio>
 #include <memory>
@@ -31,6 +33,10 @@ class SmokeSession final : public Session {
             fail("negative frame time");
     }
     void render(Runtime &runtime) override {
+        // Before any gesture, as a game's first sound: the page resumes the browser's
+        // suspended AudioContext on the first tap or key (tools/web_smoke.mjs checks it).
+        if (frames_ == 0)
+            runtime.audio().play(sounds::click());
         runtime.reader().read_back(true);
         runtime.begin(background);
         runtime.end();
@@ -43,7 +49,8 @@ class SmokeSession final : public Session {
             return value >= expected - 1 && value <= expected + 1;
         };
         if (near(pixel[0], 51) && near(pixel[1], 153) && near(pixel[2], 230))
-            std::printf("kinetra-web-smoke: ok %s %dx%d\n", mode_.c_str(), frame.width, frame.height);
+            std::printf("kinetra-web-smoke: ok %s %dx%d, audio %s\n", mode_.c_str(), frame.width,
+                        frame.height, runtime.audio().available() ? "open" : runtime.audio().error().c_str());
         else
             fail("pixel " + std::to_string(pixel[0]) + " " + std::to_string(pixel[1]) + " " +
                  std::to_string(pixel[2]));

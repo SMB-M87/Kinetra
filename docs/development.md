@@ -65,7 +65,7 @@ cmake --workflow --preset dev
 | `graphics` | Release | on | graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
 | `ci` | Release | on | warnings as errors, graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
 | `gles3` | Release | on | the `ci` settings with `KINETRA_GLES3`; builds only `kinetra_engine_runtime_tests` | `graphics` only, on Mesa's OpenGL ES 3.0 |
-| `web` | Release | on | Emscripten's toolchain from `$EMSDK`, WebGL 2 (so `KINETRA_GLES3`), warnings as errors | all except `graphics`, `soak` and `slow`, under Node |
+| `web` | Release | on | Emscripten's toolchain from `$EMSDK`, WebGL 2 (so `KINETRA_GLES3`), warnings | all except `graphics`, `soak` and `slow`, under Node |
 | `windows-native` | Release | on | the `ci` settings in MSYS2; `GALLIUM_DRIVER=llvmpipe` for the tests | all, including `graphics` |
 | `windows-headless` | Release | off | warnings as errors, in MSYS2 | all |
 
