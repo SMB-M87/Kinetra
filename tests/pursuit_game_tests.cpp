@@ -622,7 +622,11 @@ TEST_CASE("invalid games, states and moves are rejected") {
     PursuitRules heavy;
     heavy.weights.territory = game_value_limit / 2;
     CHECK_THROWS_AS(PursuitGame(3, links, {}, heavy), std::invalid_argument);
+    // The cap alone carries the evaluation past the limit, with a 32-bit size_t (WebAssembly)
+    // as with a 64-bit one; the same weight with the default cap fits.
     PursuitRules far;
+    far.weights.distance = GameValue{1} << 40;
+    CHECK_NOTHROW(PursuitGame(3, links, {}, far));
     far.distance_cap = std::numeric_limits<std::size_t>::max();
     CHECK_THROWS_AS(PursuitGame(3, links, {}, far), std::invalid_argument);
     PursuitRules no_capture;

@@ -154,7 +154,7 @@ Lab keeps its own table, which its [agent guide](https://github.com/SMB-M87/Kine
 | `cmake --workflow --preset headless` | `linux` | The simulation library or its tests need SDL2/OpenGL, or a headless test fails |
 | `cmake --workflow --preset ci` | `linux` | A compiler warning, build failure or test failure, including the offscreen graphics cases |
 | `cmake --workflow --preset gles3` | `linux` | A graphics case fails on Mesa's OpenGL ES 3.0, the path of the browser and Android builds (`KINETRA_GLES3`; only `kinetra_engine_runtime_tests` is built) |
-| `cmake --workflow --preset web` | `web` | The runtime or a suite fails to build with Emscripten, or a window-free suite fails under Node: WebAssembly gives another result than Linux and Windows |
+| `cmake --workflow --preset web` | `web` | The runtime or a suite fails to build with Emscripten, or a window-free suite fails under Node (all of them run, except those labelled `soak` or `slow`): WebAssembly gives another result than Linux and Windows |
 | `node tools/web_smoke.mjs build-web` | `web` | The browser smoke test ([web_smoke.cpp](../tests/web_smoke.cpp)) prints no `ok` line in headless Chromium, through `run_session` or `run_launcher`, or the page logs an error; the job summary lists the download size |
 | External consumer with `CONSUMER_GRAPHICS=ON` | `linux`, `windows` | The public headers or targets no longer work for an outside project |
 | `cmake --workflow --preset windows-headless` | `windows` | The simulation library fails to build without warnings, or a headless test fails, with that entry's compiler and C library |

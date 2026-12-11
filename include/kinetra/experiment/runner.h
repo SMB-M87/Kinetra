@@ -63,7 +63,8 @@ unsigned default_jobs();
 /// end, so the exception does not depend on the threads when the tasks throw
 /// deterministically. When a thread cannot start, the threads already running stop at their
 /// next index, and the error of the thread's start is rethrown after they have joined. Throws
-/// std::invalid_argument, before any call, for zero `jobs`.
+/// std::invalid_argument, before any call, for zero `jobs`. A WebAssembly build without
+/// threads (the `web` preset) runs every call on the calling thread, whatever `jobs` says.
 void run_parallel(std::size_t count, unsigned jobs, const std::function<void(std::size_t)> &task);
 
 /// Runs every run of `runs` with `run(runs[i])` through run_parallel() and returns the
