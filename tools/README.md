@@ -13,6 +13,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [make_cards.py](#make_cardspy)
 - [lab_pointer.sh](#lab_pointersh)
 - [project_sync.py](#project_syncpy)
+- [alert_mirror.py](#alert_mirrorpy)
 - [discussion.py](#discussionpy)
 - [usage_ledger.py](#usage_ledgerpy)
 - [merge_pr.py](#merge_prpy)
@@ -135,6 +136,20 @@ Keeps the Projects board *Kinetra roadmap* in step with the issues of Kinetra an
 ```sh
 PROJECT_TOKEN=<token> python3 tools/project_sync.py --mode dry-run   # says what it would write, writes nothing
 python3 -B -m unittest discover -s tools/tests -p test_project_sync.py
+```
+
+## alert_mirror.py
+
+Keeps one issue per open code-scanning alert on `main`, so agent sessions, which get 403 on the alerts API, read the alerts as issues ([code scanning](../docs/github.md#code-scanning)). The `alert-mirror` workflow runs it in Kinetra and, with `--exclude external/Kinetra/`, in Kinetra-Lab, which checks out this directory at the commit it records.
+
+- An issue is found by a hidden marker `<!-- code-scanning-alert: <number> -->` among all issues with `area:ci`, open or closed; a second run on unchanged alerts writes nothing.
+- Labels (`area:ci`, `next`) and the milestone (the open one with the lowest `vX.Y.Z` title) are set only when the issue is made. Later runs only rewrite the body, reopen the issue when its alert opens again, or comment and close it when the alert is fixed, dismissed or gone (`completed` for fixed, `not_planned` otherwise).
+- It never dismisses an alert: that stays with the user.
+- A session cannot run it for real (403); its tests use a fixture in the form of the alerts API's answer, `tests/fixtures/code_scanning_alerts.json`. A pull request that changes it runs the workflow as a dry run.
+
+```sh
+GH_TOKEN=<token with security-events: read> python3 tools/alert_mirror.py --repo SMB-M87/Kinetra --dry-run
+python3 -B -m unittest discover -s tools/tests -p test_alert_mirror.py
 ```
 
 ## discussion.py

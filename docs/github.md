@@ -10,6 +10,7 @@ How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from t
 - [What each part holds](#what-each-part-holds)
 - [Planning by version](#planning-by-version)
 - [What a cloud session reaches](#what-a-cloud-session-reaches)
+- [Code scanning](#code-scanning)
 - [Linking across the two repositories](#linking-across-the-two-repositories)
 - [Tracing the work of agents](#tracing-the-work-of-agents)
 - [Templates and the security policy](#templates-and-community-files)
@@ -140,6 +141,21 @@ What a session cannot do reaches GitHub in one of two ways:
 - **A workflow in the repository**, which has GraphQL and a token of its own, and runs on an event or when a session starts it: `project-sync`, which keeps the board, `discussion`, which writes in Discussions ([tool](../tools/README.md#discussionpy)), and Kinetra-Lab's release workflows, which open a version's discussion (SMB-M87/Kinetra-Lab#585). Such a workflow does one named thing, takes its input as text and never as code, and writes to its log who started it and what it posted.
 
 A workflow is not a general way around a refusal. Releases, settings and other repositories stay the user's.
+
+## Code scanning
+
+Both repositories run CodeQL through GitHub's **default setup** (`actions`, `c-cpp` and `python`, on every pull request, on pushes to `main` and weekly): its findings show in the *Security and quality* tab and as annotations on pull requests. Kinetra-Lab's analysis covers its own code; alerts under `external/Kinetra` are Kinetra's to handle, because Kinetra scans that code itself.
+
+A session gets 403 on `code-scanning/alerts`, so the alerts reach it as issues. The **alert mirror** (`.github/workflows/alert-mirror.yml`, [tool](../tools/README.md#alert_mirrorpy)), in each repository, keeps one issue per open alert on `main` (SMB-M87/Kinetra#227):
+
+- It runs on every alert event of an analysis (`code_scanning_alert`), daily, and by hand; each run syncs all alerts of `main`, so the daily run also closes what a missed event left open.
+- A new alert gets an issue titled `Code scanning: <rule id> in <path>`, with the rule, file, line, message, severity and the alert's link, the labels `area:ci` and `next`, and the milestone of the version in the making. After that the issue is the sessions': the mirror never moves its label or milestone, and only rewrites the body when the alert moves.
+- A hidden marker `<!-- code-scanning-alert: <number> -->` ties issue and alert, so no alert gets two issues; an alert that opens again reopens its issue.
+- When the alert is fixed or dismissed, the issue gets a comment saying which and closes.
+- **Dismissing stays with the user.** A session that finds a false positive or a finding not worth fixing argues it on the issue or in its pull request; the user dismisses the alert in the tab, and the next run closes the issue. The mirror never dismisses.
+- Kinetra-Lab's mirror runs Kinetra's tool at the commit Lab records, with `--exclude external/Kinetra/`.
+
+Whether a high alert blocks a merge through the ruleset is still open ([open points](#open-points)).
 
 ## Linking across the two repositories
 
@@ -284,7 +300,8 @@ Kinetra-Lab has its own copy of each; change them together.
 
 ## Open points
 
-- The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#227, SMB-M87/Kinetra#228, SMB-M87/Kinetra#229, SMB-M87/Kinetra#230, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#528, SMB-M87/Kinetra-Lab#529, SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
+- The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#228, SMB-M87/Kinetra#229, SMB-M87/Kinetra#230, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#528, SMB-M87/Kinetra-Lab#529, SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
+- Whether code scanning blocks a merge: the ruleset's code-scanning rule can require no new alerts of severity high or above. Advised: report only while the first alerts are triaged through the mirror, then block on high (SMB-M87/Kinetra#227).
 - How far agents answer others in Discussions on their own is not settled: the user decided only the review of a release (SMB-M87/Kinetra-Lab#594).
 - The issue forms do not link the discussions' *Q&A* yet.
 - Lab has no copy of `project-sync`, so a change to an issue of Lab reaches the board within the hour or when a session starts the workflow (SMB-M87/Kinetra#229).
