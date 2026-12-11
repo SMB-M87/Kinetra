@@ -17,6 +17,8 @@ using FrameStep = std::function<bool(int &frames)>;
 /// `step` once per animation frame (requestAnimationFrame) and this function never returns:
 /// the code after it does not run, and the caller's `main` keeps its stack, so what `main`
 /// made stays alive. When `step` returns false there, the browser stops calling it and `step`
-/// is destroyed; the canvas keeps its last frame. One loop at a time.
+/// is destroyed; the canvas keeps its last frame. An exception from `step` there is thrown
+/// into the browser's frame callback, where no caller can catch it: it ends the page, which
+/// shows the shell's error line. One loop at a time.
 int run_frames(FrameStep step);
 } // namespace kinetra::detail

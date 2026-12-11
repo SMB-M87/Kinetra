@@ -8,13 +8,18 @@
 // Needs the `playwright` package and its Chromium; WebGL 2 runs on SwiftShader.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
 const root = resolve(process.argv[2] ?? 'build-web');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = createServer(async (request, response) => {
   const path = join(root, decodeURIComponent(new URL(request.url, 'http://x').pathname));
+  // Only files inside the build directory.
+  if (path !== root && !path.startsWith(root + sep)) {
+    response.writeHead(404).end();
+    return;
+  }
   try {
     const body = await readFile(path);
     response.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' });
