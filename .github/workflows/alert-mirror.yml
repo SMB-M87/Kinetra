@@ -4,15 +4,18 @@
 # alert is fixed or dismissed. It never dismisses an alert: that stays with the user. See
 # docs/github.md#code-scanning and tools/README.md#alert_mirrorpy.
 #
-# CodeQL runs through GitHub's default setup, a workflow GitHub keeps itself, so this one starts
-# on code_scanning_alert: each analysis that opens, fixes or reopens an alert. Every run syncs
-# all alerts of main, so the daily run catches any event that was missed, and a pull request
+# CodeQL runs through GitHub's default setup, a workflow GitHub keeps itself named "CodeQL"
+# (dynamic/github-code-scanning/codeql), so this one starts when a run of it on main completes.
+# (code_scanning_alert is a webhook event, not a workflow trigger.) Every run syncs all alerts
+# of main, so the daily run also catches an analysis that did not start it, and a pull request
 # that changes the mirror runs it as a dry run.
 name: Alert mirror
 
 on:
-  code_scanning_alert:
-    types: [created, reopened, fixed, appeared_in_branch, closed_by_user, reopened_by_user]
+  workflow_run:
+    workflows: [CodeQL]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:

@@ -148,7 +148,7 @@ Both repositories run CodeQL through GitHub's **default setup** (`actions`, `c-c
 
 A session gets 403 on `code-scanning/alerts`, so the alerts reach it as issues. The **alert mirror** (`.github/workflows/alert-mirror.yml`, [tool](../tools/README.md#alert_mirrorpy)), in each repository, keeps one issue per open alert on `main` (SMB-M87/Kinetra#227):
 
-- It runs on every alert event of an analysis (`code_scanning_alert`), daily, and by hand; each run syncs all alerts of `main`, so the daily run also closes what a missed event left open.
+- It runs after each CodeQL analysis on `main` (`workflow_run` of default setup's `CodeQL` workflow), daily, and by hand; each run syncs all alerts of `main`, so the daily run also closes what an analysis that did not start it left open. A pull request that changes the mirror runs it as a dry run.
 - A new alert gets an issue titled `Code scanning: <rule id> in <path>`, with the rule, file, line, message, severity and the alert's link, the labels `area:ci` and `next`, and the milestone of the version in the making. After that the issue is the sessions': the mirror never moves its label or milestone, and only rewrites the body when the alert moves.
 - A hidden marker `<!-- code-scanning-alert: <number> -->` ties issue and alert, so no alert gets two issues; an alert that opens again reopens its issue.
 - When the alert is fixed or dismissed, the issue gets a comment saying which and closes.
