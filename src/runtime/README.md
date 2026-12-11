@@ -94,7 +94,7 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 
 | Header | Responsibility |
 | --- | --- |
-| [engine.h](../../include/kinetra/runtime/engine.h) | `Runtime`: window, frame and camera, with `renderer()`, `pacer()` and `reader()` |
+| [engine.h](../../include/kinetra/runtime/engine.h) | `Runtime`: window, frame and camera, with `renderer()`, `pacer()`, `reader()` and `audio()` |
 | [renderer.h](../../include/kinetra/runtime/renderer.h), [frame_pacer.h](../../include/kinetra/runtime/frame_pacer.h), [frame_reader.h](../../include/kinetra/runtime/frame_reader.h), [audio.h](../../include/kinetra/runtime/audio.h) | The four public parts: drawing in world coordinates, frame pacing, read-back, sound |
 | [sound.h](../../include/kinetra/runtime/sound.h) | Sound effects, the palette, `SoundSettings` and `SoundMixer`; header-only and free of SDL |
 | [session.h](../../include/kinetra/runtime/session.h), [launcher.h](../../include/kinetra/runtime/launcher.h) | `Session`, `SessionRequest`, `run_session`; `LaunchMenu`, `SessionHost`, `run_launcher` |
