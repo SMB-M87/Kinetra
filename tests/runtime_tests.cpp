@@ -2108,8 +2108,8 @@ TEST_CASE("the launcher menu key is configurable") {
         ScriptedApplication application;
         press(SDLK_m);
         run_launcher(runtime, application.registrations(), LaunchSelection{}, 2,
-                     LauncherBindings{std::nullopt, true});
-        CHECK_MESSAGE(application.renders == 2, "a disabled menu key leaves the session running");
+                     LauncherBindings{false, true});
+        CHECK_MESSAGE(application.renders == 2, "a disabled menu action leaves the session running");
     }
 }
 
@@ -2134,7 +2134,7 @@ TEST_CASE("escape follows the session during a run and the bindings in the menu"
         ScriptedApplication application;
         press(SDLK_ESCAPE);
         CHECK_MESSAGE(run_launcher(runtime, application.registrations(), std::nullopt, 3,
-                                   LauncherBindings{Key::m, false}) == 3,
+                                   LauncherBindings{true, false}) == 3,
                       "the menu keeps the window open when Escape is not bound");
     }
     {
