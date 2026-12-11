@@ -59,6 +59,10 @@ class FakeGitHub:
             return {"createDiscussion": {"discussion": {"number": number, "url": self.discussions[number]["url"]}}}
         if "discussion(number" in query:
             return {"repository": {"discussion": self.discussions.get(variables["number"])}}
+        if "updateDiscussion" in query:
+            found = next(d for d in self.discussions.values() if d["id"] == variables["discussion"])
+            found.update(title=variables["title"], body=variables["body"])
+            return {"updateDiscussion": {"discussion": {"url": found["url"]}}}
         if "addDiscussionComment" in query:
             return {"addDiscussionComment": {"comment": {"url": f"https://github.com/acme/Lab/discussions/x#c-{len(self.calls)}"}}}
         raise AssertionError(query)
@@ -143,12 +147,51 @@ class Announce(unittest.TestCase):
         self.assertIn("discussions/12", out)
         self.assertIn(("PATCH", "repos/acme/Lab/releases/41", {"discussion_category_name": "Announcements"}), github.calls)
 
-    def test_a_release_that_has_its_discussion_is_left_alone(self):
-        github = FakeGitHub({"v0.2.0": release(discussion_url="https://github.com/acme/Lab/discussions/3")})
+    def linked(self, title: str, body: str, release_body: str = "What is new.") -> FakeGitHub:
+        github = FakeGitHub({"v0.2.0": release(body=release_body, discussion_url="https://github.com/acme/Lab/discussions/3")})
+        github.discussions[3] = {"id": "D_3", "url": "https://github.com/acme/Lab/discussions/3", "title": title, "body": body}
+        return github
+
+    def updates(self, github: FakeGitHub) -> list[tuple]:
+        return [call for call in github.calls if call[0] == "graphql" and call[1] == "mutation" and "title" in call[2]]
+
+    def test_a_discussion_that_matches_its_release_is_left_alone(self):
+        github = self.linked("Kinetra-Lab v0.2.0", "What is new.\r\n")
         status, out = self.announce(github)
         self.assertEqual(status, 0)
         self.assertIn("discussions/3", out)
-        self.assertFalse([call for call in github.calls if call[0] != "GET"])
+        self.assertFalse([call for call in github.calls if call[0] not in ("GET", "graphql")])
+        self.assertFalse(self.updates(github))
+
+    def test_a_release_made_by_hand_gives_its_discussion_the_later_title_and_text(self):
+        # GitHub opened the discussion with the release's first title and an empty text.
+        github = self.linked("v0.2.0: Merge pull request #748", "")
+        status, out = self.announce(github)
+        self.assertEqual(status, 0)
+        self.assertIn("discussions/3", out)
+        self.assertEqual(github.discussions[3]["title"], "Kinetra-Lab v0.2.0")
+        self.assertEqual(github.discussions[3]["body"], "What is new.")
+        self.assertEqual(len(github.discussions), 2)
+        # Run again, as the second release workflow does: nothing more changes.
+        before = len(self.updates(github))
+        self.assertEqual(self.announce(github)[0], 0)
+        self.assertEqual(len(self.updates(github)), before)
+
+    def test_an_empty_or_too_long_release_text_leaves_the_discussion_text(self):
+        github = self.linked("Old title", "Kept.", release_body="")
+        self.assertEqual(self.announce(github)[0], 0)
+        self.assertEqual(github.discussions[3], {**github.discussions[3], "title": "Kinetra-Lab v0.2.0", "body": "Kept."})
+        github = self.linked("Old title", "Kept.", release_body="x" * (discussion.DISCUSSION_TEXT_LIMIT + 1))
+        self.assertEqual(self.announce(github)[0], 0)
+        self.assertEqual(github.discussions[3]["title"], "Old title")
+        self.assertFalse(self.updates(github))
+
+    def test_a_refused_update_warns_and_never_fails_the_release(self):
+        github = FakeGitHub({"v0.2.0": release(discussion_url="https://github.com/acme/Lab/discussions/99")})
+        status, out = self.announce(github)
+        self.assertEqual(status, 0)
+        self.assertIn("::warning title=Discussion of v0.2.0 not updated::", out)
+        self.assertIn("discussions/99", out)
 
     def test_a_text_too_long_gets_a_discussion_of_the_short_text_linked_both_ways(self):
         github = FakeGitHub({"v0.2.0": release(body="x" * (discussion.DISCUSSION_TEXT_LIMIT + 1))})

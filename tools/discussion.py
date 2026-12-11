@@ -19,7 +19,10 @@ link, and add a line that names the run that posted it (``--run-url``). ``announ
 version's release its discussion (SMB-M87/Kinetra-Lab#585): it names the category on the
 release, so GitHub opens a discussion with the release's text and links the two; a text too
 long for a discussion gets one with the short text and a link to the release instead, and the
-release links that discussion in its text. ``announce`` never fails a release: whatever goes
+release links that discussion in its text. A release that links a discussion already, such as
+one made by hand with a category named, keeps it, and ``announce`` gives that discussion the
+release's title and text where they differ, because GitHub copies them only once, when it opens
+the discussion (SMB-M87/Kinetra-Lab#764). ``announce`` never fails a release: whatever goes
 wrong becomes a warning and exit status 0.
 
 The text is read from a file and sent as a GraphQL variable, never pasted into a query or a
@@ -88,13 +91,17 @@ query($owner: String!, $name: String!) {
 }"""
 DISCUSSION = """
 query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) { discussion(number: $number) { id url } }
+  repository(owner: $owner, name: $name) { discussion(number: $number) { id url title body } }
 }"""
 OPEN = """
 mutation($repository: ID!, $category: ID!, $title: String!, $body: String!) {
   createDiscussion(input: {repositoryId: $repository, categoryId: $category, title: $title, body: $body}) {
     discussion { number url }
   }
+}"""
+UPDATE = """
+mutation($discussion: ID!, $title: String!, $body: String!) {
+  updateDiscussion(input: {discussionId: $discussion, title: $title, body: $body}) { discussion { url } }
 }"""
 COMMENT = """
 mutation($discussion: ID!, $body: String!, $replyTo: ID) {
@@ -152,12 +159,16 @@ def open_discussion(github: GitHub, repo: str, category: str, title: str, body: 
     return opened["createDiscussion"]["discussion"]["url"]
 
 
-def comment(github: GitHub, repo: str, target: str, body: str, reply_to: str | None) -> str:
+def find_discussion(github: GitHub, repo: str, number: int) -> dict:
     owner, name = split_repo(repo)
-    number = discussion_number(target, github, repo)
     found = github.graphql(DISCUSSION, owner=owner, name=name, number=number)["repository"]["discussion"]
     if not found:
         raise Refused(f"{repo} has no discussion {number}")
+    return found
+
+
+def comment(github: GitHub, repo: str, target: str, body: str, reply_to: str | None) -> str:
+    found = find_discussion(github, repo, discussion_number(target, github, repo))
     posted = github.graphql(COMMENT, discussion=found["id"], body=body, replyTo=reply_to)
     return posted["addDiscussionComment"]["comment"]["url"]
 
@@ -167,6 +178,10 @@ def announce(github: GitHub, repo: str, tag: str, category: str, short_body: str
     release = github.rest(f"repos/{repo}/releases/tags/{tag}")
     text = release.get("body") or ""
     if release.get("discussion_url"):
+        try:
+            follow_release(github, repo, release)
+        except (Refused, KeyError, TypeError, ValueError) as refusal:
+            print(f"::warning title=Discussion of {tag} not updated::{refusal}. It keeps its title and text.")
         return release["discussion_url"]
     if RELEASE_LINK_MARK in text:
         return text[text.index(RELEASE_LINK_MARK):].split("\n", 1)[0].removeprefix(RELEASE_LINK_MARK).strip()
@@ -180,6 +195,31 @@ def announce(github: GitHub, repo: str, tag: str, category: str, short_body: str
     url = open_discussion(github, repo, category, release.get("name") or tag, body)
     github.rest(f"repos/{repo}/releases/{release['id']}", {"body": f"{text.rstrip()}\n\n{RELEASE_LINK_MARK} {url}"}, "PATCH")
     return url
+
+
+def same_text(left: str, right: str) -> bool:
+    """Equal apart from line endings and trailing white space, which GitHub may change."""
+    return left.replace("\r\n", "\n").rstrip() == right.replace("\r\n", "\n").rstrip()
+
+
+def follow_release(github: GitHub, repo: str, release: dict) -> None:
+    """Gives the discussion the release links the release's title and text, where they differ.
+
+    GitHub copies a release's title and text into its discussion once, when it opens it; a
+    release made by hand gets its text later, from the release workflow (SMB-M87/Kinetra-Lab#764).
+    A text too long for a discussion, or an empty one, is left as it is.
+    """
+    text = release.get("body") or ""
+    if len(text) > DISCUSSION_TEXT_LIMIT:
+        return
+    match = re.search(r"/discussions/(\d+)$", release["discussion_url"])
+    if not match:
+        raise Refused(f"the release {release.get('tag_name')} links {release['discussion_url']!r}, not a discussion")
+    found = find_discussion(github, repo, int(match.group(1)))
+    title = release.get("name") or release.get("tag_name") or ""
+    if not title or (found.get("title") == title and (not text or same_text(found.get("body") or "", text))):
+        return
+    github.graphql(UPDATE, discussion=found["id"], title=title, body=text or found.get("body") or "")
 
 
 def say(line: str) -> None:
