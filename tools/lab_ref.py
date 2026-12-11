@@ -9,9 +9,14 @@ moves `external/Kinetra`; the job builds that Lab pull request instead of Lab `m
     python3 tools/lab_ref.py --pr 370          # a Kinetra pull request
     python3 tools/lab_ref.py --commit <sha>    # a push to main: the pull request it merged
 
-Prints `ref=<Lab ref>`, `pull=<Lab pull request or empty>` and `kinetra_pr=<number or
-empty>`, one per line, after its notes (stdout, where Actions reads the annotations), and appends them to $GITHUB_OUTPUT when that is set. Reads the public
-REST API, with $GITHUB_TOKEN when set (for the rate limit). Any API failure falls back to Lab
+Only a Lab pull request whose branch is in Kinetra-Lab itself is paired, never a fork's: the
+run on main saves the compiler cache that every pull request restores, so it must not build
+code from outside the repositories.
+
+Prints its notes, then `ref=<Lab ref>`, `pull=<Lab pull request or empty>` and
+`kinetra_pr=<number or empty>`, one per line, on stdout (where Actions reads annotations),
+and appends the three to $GITHUB_OUTPUT when that is set. Reads the public REST API, with
+$GITHUB_TOKEN when set (for the rate limit). Any API failure falls back to Lab
 `main` with a warning: a resolver that cannot read GitHub must not block a pull request on its
 own, and Lab `main` is the build most changes need. See tools/README.md#lab_refpy.
 """
@@ -81,12 +86,12 @@ def kinetra_pr_of(api: Api, sha: str, kinetra: str = KINETRA) -> int | None:
 
 
 def paired_lab_pulls(api: Api, number: int, kinetra: str = KINETRA, lab: str = LAB) -> list[int]:
-    """Open Lab pull requests that link Kinetra pull request `number` and move the pointer,
-    newest first."""
+    """Open Lab pull requests from Lab's own branches that link Kinetra pull request `number`
+    and move the pointer, newest first. A fork's pull request is never built: see the top."""
     found = []
     for pull in pages(api, f"repos/{lab}/pulls?state=open"):
         head = pull.get("head") or {}
-        if head.get("ref") == POINTER_BRANCH and (head.get("repo") or {}).get("full_name") == lab:
+        if (head.get("repo") or {}).get("full_name") != lab or head.get("ref") == POINTER_BRANCH:
             continue
         if not links(pull.get("body"), number, kinetra):
             continue

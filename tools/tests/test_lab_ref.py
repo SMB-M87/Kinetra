@@ -96,10 +96,20 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(run(api, pr=369)[0]["ref"], "main")
         self.assertNotIn(f"repos/{LAB}/pulls/841/files", " ".join(api.calls))
 
-    def test_a_fork_branch_named_like_the_pointer_branch_still_counts(self):
-        api = FakeGitHub([pull(842, "Kinetra#369", ref=lr.POINTER_BRANCH, repo="someone/Kinetra-Lab")],
-                         {842: [lr.POINTER_PATH]})
-        self.assertEqual(run(api, pr=369)[0]["pull"], "842")
+    def test_a_fork_pull_request_is_never_built(self):
+        for repo in ("someone/Kinetra-Lab", None):
+            fork = pull(842, "Kinetra#369", repo=repo)
+            api = FakeGitHub([fork], {842: [lr.POINTER_PATH]})
+            self.assertEqual(run(api, pr=369)[0]["ref"], "main", repo)
+            self.assertEqual(run(api, commit="e" * 40)[0]["ref"], "main", repo)
+            self.assertNotIn(f"repos/{LAB}/pulls/842/files", " ".join(api.calls))
+
+    def test_a_lab_branch_is_built_next_to_a_newer_fork(self):
+        api = FakeGitHub([pull(850, "Kinetra#369"), pull(860, "Kinetra#369", repo="someone/Kinetra-Lab")],
+                         {850: [lr.POINTER_PATH], 860: [lr.POINTER_PATH]})
+        result, notes = run(api, pr=369)
+        self.assertEqual(result["pull"], "850")
+        self.assertNotIn("Several", notes)
 
     def test_the_newest_of_several_is_built_with_a_notice(self):
         api = FakeGitHub([pull(850, "Kinetra#369"), pull(860, "Kinetra#369")],

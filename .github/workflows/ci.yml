@@ -455,8 +455,9 @@ jobs:
   # it. It builds every Lab target, the tests included, but runs no tests: Lab's fast tests take
   # 17 to 20 minutes on this runner (measured 2026-12-11), the build 24 seconds with a warm cache,
   # so a behaviour break is still caught only by the pointer pull request.
-  # tools/lab_ref.py picks the Lab commit: the open Lab pull request that links this pull request
-  # and moves external/Kinetra, else Lab main. Both repositories are public, so the workflow's
+  # tools/lab_ref.py picks the Lab commit: the open Lab pull request from a branch of Kinetra-Lab
+  # itself (never a fork's, since main's run saves the cache every pull request restores) that
+  # links this pull request and moves external/Kinetra, else Lab main. Both repositories are public, so the workflow's
   # own token reads Lab, also on a fork's pull request. On a push to main it builds the pair of
   # the merged pull request: the baseline a red run on a pull request is compared with, and the
   # compiler cache that pull requests read. Runs when "linux" does; see
@@ -465,7 +466,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # A cold build takes about three and a half minutes.
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read

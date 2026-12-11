@@ -129,6 +129,8 @@ bash tools/lab_pointer.sh --dry-run   # with gh's own login: says what it would 
 
 Names the Kinetra-Lab commit that CI's [`lab` job](../docs/workflow.md#the-lab-check) builds against a Kinetra change: the newest open Lab pull request that links the Kinetra pull request (`SMB-M87/Kinetra#<n>`, `Kinetra#<n>` or its URL) and changes `external/Kinetra`, else Lab `main`.
 
+- Only a Lab pull request from a branch in Kinetra-Lab itself counts, never a fork's. *Why:* the run on `main` saves the compiler cache that every pull request and job restores, so it must not run CMake or compile code that anyone could have proposed (the cache-poisoning route).
+
 - On a push to `main` (`--commit`) it looks up the pull request that the commit merged, so `main`'s run builds the same pair.
 - It skips `lab_pointer.sh`'s own pull request, whose description lists the Kinetra pull requests it brings.
 - It reads the public REST API with `GITHUB_TOKEN` when set: one call per 100 open Lab pull requests, one per linked one, and one for `--commit`. A failed read falls back to Lab `main` with a warning, because Lab `main` is what most changes need.
