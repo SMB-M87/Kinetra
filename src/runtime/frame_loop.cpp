@@ -1,6 +1,5 @@
 #include <kinetra/runtime/detail/frame_loop.h>
 
-
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 #endif
