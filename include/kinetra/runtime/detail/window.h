@@ -48,7 +48,7 @@ class Window {
     void present();
     /// Asks the platform to wait for the display when presenting (true), or to stop waiting
     /// (false), and returns whether presenting now waits. A platform that refuses to stop
-    /// keeps waiting.
+    /// keeps waiting. In a browser presenting always waits: requestAnimationFrame paces.
     bool wait_for_display(bool wait);
     /// Seconds between refreshes of the display that shows the window now; 1/60 when SDL
     /// does not know the display's rate.
