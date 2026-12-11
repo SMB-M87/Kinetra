@@ -17,9 +17,9 @@ The optional interactive half of Kinetra: an SDL2/OpenGL 3.3 window with input a
 
 ## Purpose and scope
 
-Input, a camera, colored primitives and images; the loops that drive sessions; and the same menu, settings panel and debug controls for every application.
+Input, a camera, colored primitives and images; procedural sound effects; the loops that drive sessions; and the same menu, settings panel and debug controls for every application.
 
-Not here: the headless simulation ([src/simulation](../simulation/README.md)), application rules and registrations (Kinetra-Lab), image decoding, audio and alternate backends.
+Not here: the headless simulation ([src/simulation](../simulation/README.md)), application rules and registrations (Kinetra-Lab), image decoding, sound files, music and alternate backends.
 
 ## Concepts
 
@@ -31,7 +31,8 @@ Not here: the headless simulation ([src/simulation](../simulation/README.md)), a
 | Request | `none`, `menu`, `configurations` or `exit`, read by the host after every advance |
 | Host | The loop that owns a session: `run_session` for one application, `run_launcher` with a `SessionHost` for many |
 | Overlay | Screen-space panel that owns its layout, drawing and input capture; the application supplies content |
-| Public and internal parts | `Renderer`, `FramePacer` and `FrameReader`, which an application reaches through `Runtime`; the `detail::` classes behind them, which hold SDL and OpenGL |
+| Sound effect | A `SoundEffect` of up to four synthesized `Tone`s (waveform, pitch slide, envelope, delay) in [sound.h](../../include/kinetra/runtime/sound.h); `sounds::` holds Kinetra's palette, `SoundMixer` turns effects into samples without SDL |
+| Public and internal parts | `Renderer`, `FramePacer`, `FrameReader` and `Audio`, which an application reaches through `Runtime`; the `detail::` classes behind them, which hold SDL and OpenGL |
 
 ## Structure
 
@@ -48,6 +49,7 @@ flowchart LR
             PR["Renderer"]
             PP["FramePacer"]
             PF["FrameReader"]
+            PA["Audio<br/>SDL's audio device"]
         end
         subgraph Detail["detail:: (one job each, none knows another)"]
             W["Window<br/>SDL, context, Input"]
@@ -67,15 +69,17 @@ flowchart LR
     PP --> DP
     PP --> W
     PF --> DF
+    PA --> SM["SoundMixer<br/>header-only, no SDL"]
     RT --> VW
     OV --> VW
 ```
 
-*Takeaway:* sessions and overlays draw only through `Runtime` and its three public parts; only `Runtime` and those parts pass anything between the internal parts, which hide SDL and OpenGL. The view types need no window, so headless application logic uses them too.
+*Takeaway:* sessions and overlays draw only through `Runtime` and its four public parts; only `Runtime` and those parts pass anything between the internal parts, which hide SDL and OpenGL. The view types need no window, so headless application logic uses them too.
 
 | File | Responsibility |
 | --- | --- |
 | [runtime.cpp](runtime.cpp) | `Runtime`: the order of a frame over the internal parts, and the wiring of its public parts to them |
+| [audio.cpp](audio.cpp) | `Audio`: opens SDL's audio device on the first audible `play()` and runs `SoundMixer` in its callback |
 | [renderer.cpp](renderer.cpp) | `Renderer`: world to clip coordinates, the triangles of each shape; `RgbaImage` |
 | [window.cpp](window.cpp) | `detail::Window`: SDL, the window with its icon ([window_icon.inc](window_icon.inc)) and title, the OpenGL 3.3 context, events as `Input`, the swap and the swap interval |
 | [batch_renderer.cpp](batch_renderer.cpp) | `detail::BatchRenderer`: shaders, the vertex batch, image textures |
@@ -121,13 +125,16 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 
 *Why this member order:* `Window` is the first member of `Impl`, so its OpenGL context is current before the batch makes its objects and still exists when it deletes them. `impl_` comes before the public parts in `Runtime`, so they are made after what they refer to; `Runtime` is neither copyable nor movable, so those references stay valid. The detail headers name no SDL or OpenGL type, so they compile without those libraries.
 
+**Sound.** `Audio` opens SDL's audio subsystem and device on the first `play()` while sound is on, asking for 48 kHz mono float in buffers of 512 samples (about 11 ms); SDL converts to what the device has, so the mixer's rate never changes. A device that does not open leaves the runtime silent, with SDL's reason in `error()`, and is not tried again. The mixer runs in SDL's callback on the audio thread, which holds the device's lock; `play()` and `apply()` take that lock for the few instructions that add a voice or change the volume. *Why a callback, not a queue fed each frame:* a slow or stalled frame, such as a window drag, would starve the queue. *Why procedural:* no sound files to make, license or package. The mixer's output depends only on its calls, so it is tested sample by sample without a device.
+
 **Rendering.** Circles adapt their segment count to their size on screen and fade over a one-pixel edge for antialiasing. Read-back copies the drawn buffer top-down and opaque before the swap, so tests and capture tools read pixels without OpenGL ([limits](../../docs/engine/runtime.md#verification-and-limits)).
 
 ## Invariants and contracts
 
 - One `Runtime` at a time, created, used and destroyed on the main thread. Sessions are destroyed before the Runtime.
 - No header, `runtime/detail/` included, exposes SDL, GLAD or OpenGL types; Runtime does not link Simulation.
-- The window's OpenGL context outlives the renderer and the reader (`Impl` holds the window first).
+- The window's OpenGL context outlives the renderer and the reader (`Impl` holds the window first). `Audio` comes after the window in `Impl`, so its device closes before the window's `SDL_Quit()`.
+- The simulation never waits for sound: applications call `audio().play()` from presentation code, so runs stay deterministic with or without a device. `SoundMixer::mix()` allocates nothing and does bounded work, since it runs in the audio callback.
 - A host reads `request()` after every advance and before render; a session never sees a frame after its `menu`, `configurations` or `exit` request.
 - `run_launcher` starts a session only from the menu, after the previous one was destroyed, so two sessions never exist at once (Dotio's world is a singleton); `SessionHost::start` keeps the old session until the factory succeeds, so a throwing factory changes nothing.
 - Overlay positions are in logical panel pixels, scaled by a factor that depends only on the viewport.
@@ -141,6 +148,7 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 - **A new kind of debug row:** a `DebugEntryKind`, its mark in the theme's icon set (`view/ui/theme.h`), its branch in `DebugMenu::draw_mark`; a click case in `launcher_tests.cpp` and a pixel in `runtime_tests.cpp`.
 - **A new character in the UI font:** add its code point to `CHARACTERS` in `tools/make_font.py`, run the script and commit both generated files; a case in `presentation_tests.cpp`. Another font or bake size: the constants there, the record in `resources/fonts/README.md`, and the pixel cases in `runtime_tests.cpp`.
 - **The look (the user's style pick):** the values of `ui::default_theme()` in `view/ui/theme.h`, its icons and text sizes; rounded corners, borders and shadows are drawn in `ui/draw.cpp`. Update the default-theme case in `ui_layout_tests.cpp` and the frame case in `runtime_tests.cpp`. Colors with a meaning (the legend categories, `on`, `warning` and `danger`) must pass `find_clash()`; `color_vision_tests.cpp` checks them.
+- **A new effect in the palette:** a function in `sounds::` in `sound.h`, under 1.5 s, and its name in the palette case of `sound_tests.cpp`. A new waveform: `Waveform`, its branch in `SoundMixer::next_sample()`, a case in `sound_tests.cpp`.
 - **A new bitmap glyph:** add it to `glyph()` in `bitmap_text.h` and a case to `presentation_tests.cpp`.
 - **Text layout:** measure with `text_width()` (`drawn_text_width()` for text aligned to a right edge or centered, so it follows the bitmap fallback) and cut with `fitting_prefix()` or `hud::wrap()`, never with a character count: the font is proportional.
 - **The HUD or error style:** the constants in `hud_text.h`; cases in `presentation_tests.cpp` and `launcher_tests.cpp`. A new scale or line height moves Lab's statistics, so its captures go stale; they are rendered again when the user asks.
@@ -151,7 +159,7 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 
 ## Tests
 
-Window-free: `kinetra_launcher`, `kinetra_settings_view`, and the headless view suites `kinetra_presentation`, `kinetra_layer_set`, `kinetra_label_stack`, `kinetra_synthetic_input` and `kinetra_actions`. With a window (`KINETRA_TEST_GRAPHICS`): `kinetra_engine_graphics` for input, rendering, read-back, pacing, the drawn panels and the host rules. The [test map](../../tests/README.md#test-map) says what each covers, and the [external consumer](../../tests/README.md#external-consumer) links the public API from outside the repository.
+Window-free: `kinetra_launcher`, `kinetra_settings_view`, `kinetra_sound` (the mixer and the palette), and the headless view suites `kinetra_presentation`, `kinetra_layer_set`, `kinetra_label_stack`, `kinetra_synthetic_input` and `kinetra_actions`. With a window (`KINETRA_TEST_GRAPHICS`): `kinetra_engine_graphics` for input, rendering, read-back, pacing, the drawn panels, the host rules and the audio device (with SDL's dummy driver). The [test map](../../tests/README.md#test-map) says what each covers, and the [external consumer](../../tests/README.md#external-consumer) links the public API from outside the repository.
 
 ```sh
 cmake --workflow --preset dev        # window-free suites
@@ -166,5 +174,6 @@ The offscreen driver accepts a swap interval, so the pacing case only checks tha
 - `kinetra_engine_graphics` under WSL2 needs one run after the wheel fix, to confirm that its old mouse-input failure had the same cause as in CI ([testing, open points](../../docs/testing.md#open-points)).
 - The fallback to the 5x7 font when the distance-field shader fails is forced with `Renderer::force_text_fallback()`, which turns `text_available()` false for the graphics suite to check that `draw_text()` and `drawn_text_width()` agree there; no test makes the shader itself fail. Right-aligned and centered text measures with `drawn_text_width()`, which follows the fallback; wrapping and fitting still measure with the UI font's `text_width()`, so wrapped fallback text, at six pixels per character, can run past its panel or the viewport; accepted, since a fallback only has to stay readable.
 - Kinetra-Lab's capture tool draws its tour captions on the CPU with `glyph()` and `text_width()`; the latter now measures the UI font, so the canvas moves to `bitmap_text_width()` or to a CPU sampler of the atlas in Lab.
+- Sound: the browser build (SMB-M87/Kinetra#218) must resume the page's AudioContext after the first tap or key, since browsers start it suspended; captures and the release video carry no sound yet, though the mixer could render next to the captured frames; the settings panel has a SOUND row (`sound_row()`) but no volume row yet.
 - The settings panel's leave button (LAUNCHER, or an application's `configurations` button) stays visible when an application runs without a launcher, where it ends the program, unless the session serves the request itself.
 - The UI kit has its theme, layout, frame drawing and widgets (panel, button, slider, list, text field, card, legend, named bar, object tag) and explain mode; the tour, the hints and the `?` button follow in the steps of the [plan](https://github.com/SMB-M87/Kinetra/pull/290), which also move the overlays onto them.

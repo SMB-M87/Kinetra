@@ -85,6 +85,8 @@ The window title names what is on screen, nothing more: `launcher_window_title` 
 
 `calm_mode_row(settings)` is the `ToggleRow` of calm mode, CALM MODE over `Accessibility::calm` ([accessibility.h](../../include/kinetra/view/accessibility.h)), the same in every application. The application keeps its `Accessibility` for the whole run, so the choice holds across sessions, and draws with `ui::theme_for(settings)`, which it passes to `Runtime::set_theme()` so that Kinetra's overlays follow it too: under calm mode the theme's `Motion` has no shake, no flashes and transitions that end at once, and screen shake, flashes and transitions read it ([SMB-M87/Kinetra-Lab#501](https://github.com/SMB-M87/Kinetra-Lab/issues/501)).
 
+`sound_row(settings)` is the `ToggleRow` of sound, SOUND over `SoundSettings::on` ([sound.h](../../include/kinetra/runtime/sound.h)), the same in every application; the application keeps its `SoundSettings` for the run and hands it to `Runtime::audio().apply()` after a change ([sound](runtime.md#sound)).
+
 Kinetra supplies the rest:
 - the title bar: SETTINGS and the `CTRL` hint;
 - the closed-state toolbar: SETTINGS at screen pixels `x 0–64`, and DEBUG at `64–112` while the borrowed debug flag is true, both at `y 0–24`. DEBUG is lit while the debug menu shows;

@@ -2,7 +2,7 @@
 
 `Kinetra::Runtime` owns the SDL2/OpenGL backend and direct-session runner. Public headers contain no SDL, GLAD or raw OpenGL types.
 
-A `Runtime` is the window: `poll()`, `input()`, `title()`, the frame's `begin()` and `end()`, the `camera`, and the `theme()` the application draws its UI in (`set_theme()`; `ui::default_theme()` until set), which Kinetra's overlays follow through `ui::overlay_theme()` ([launcher and overlays](launcher-overlays.md#settings-overlay)). Beside it are its three parts, which it owns and which live as long as it does: `renderer()` draws ([renderer.h](../../include/kinetra/runtime/renderer.h)), `pacer()` spaces the presented frames and times them ([frame_pacer.h](../../include/kinetra/runtime/frame_pacer.h)), and `reader()` reads frames back ([frame_reader.h](../../include/kinetra/runtime/frame_reader.h)); [engine.h](../../include/kinetra/runtime/engine.h) includes all three. A part is reached only through its Runtime and cannot be copied.
+A `Runtime` is the window: `poll()`, `input()`, `title()`, the frame's `begin()` and `end()`, the `camera`, and the `theme()` the application draws its UI in (`set_theme()`; `ui::default_theme()` until set), which Kinetra's overlays follow through `ui::overlay_theme()` ([launcher and overlays](launcher-overlays.md#settings-overlay)). Beside it are its four parts, which it owns and which live as long as it does: `renderer()` draws ([renderer.h](../../include/kinetra/runtime/renderer.h)), `pacer()` spaces the presented frames and times them ([frame_pacer.h](../../include/kinetra/runtime/frame_pacer.h)), `reader()` reads frames back ([frame_reader.h](../../include/kinetra/runtime/frame_reader.h)), and `audio()` plays sound effects ([audio.h](../../include/kinetra/runtime/audio.h), [below](#sound)); [engine.h](../../include/kinetra/runtime/engine.h) includes all four. A part is reached only through its Runtime and cannot be copied.
 
 ## Table of contents
 
@@ -12,6 +12,7 @@ A `Runtime` is the window: `poll()`, `input()`, `title()`, the frame's `begin()`
 - [Actions](#actions)
 - [Touch](#touch)
 - [Sessions and timing](#sessions-and-timing)
+- [Sound](#sound)
 - [External consumers](#external-consumers)
 - [Verification and limits](#verification-and-limits)
 
@@ -201,6 +202,15 @@ The graph tells two kinds of stutter apart. Long frames mean the frame reached t
 Without a limit a loop in WSLg presents two to three frames per refresh of its 60 Hz compositor, which shows whichever is newest: the age of the shown frame then varies by up to a whole frame, and the loop competes with the compositor for the processor. The limiter (`FrameLimiter` in [timing.h](../../include/kinetra/view/timing.h)) advances its deadlines by exactly one `frame_interval()`, one over the refresh rate of the window's display and 1/60 s when SDL does not know it, so the average rate is exact. A frame more than one interval late starts a new series instead of a burst of short frames. The wait sleeps until 1.5 ms before the deadline and yields for the rest. It cannot lock to the compositor's phase: when the two clocks drift past each other, a frame is shown twice or skipped, which only real VSync avoids. `limit_frames(false)` is for comparing, and for a program that renders frames into files. `draw_frame_times` names the pacing below the graph.
 
 **Choosing a frame rate.** The pacer's `vsync(bool)` asks the platform to wait for the display or not, and returns whether it does; `frame_limit(frames_per_second)`, 1 to 1000, sets the interval the limiter aims for, which applies while pacing is `limited`. `refresh_interval()` stays the display's. `FrameRateSetting` ([frame_rate.h](../../include/kinetra/view/frame_rate.h)) is the FPS row of a debug menu over these: a click on its label moves from VSYNC to the limit to UNCAPPED, and its buttons and a typed number set the limit (see `debug_rate` in [launcher, sessions and overlays](launcher-overlays.md#debug-menu-help-and-text)). It is headless, so an application's logic layer owns it and puts its row among its own; the row runs in a session's `advance()`, out of reach of the Runtime, so the presentation calls `apply(runtime.pacer())` once per drawn frame, a template so that the header needs no window; the first call reads the pacer's pacing, so a session opened from a launcher keeps the previous session's choice and a capture tool's uncapped frames stay uncapped. `interval()` is the time a frame may spend, the base of a tick budget: the frame interval, or 1/60 s uncapped.
+
+## Sound
+
+Sound belongs to the presentation: the simulation reports events, the application maps them to effects and calls `runtime.audio().play(effect, gain)` where it draws, and nothing waits for audio, so runs stay deterministic with or without a sound device (SMB-M87/Kinetra#223).
+
+- **Effects are synthesized, not loaded.** A `SoundEffect` ([sound.h](../../include/kinetra/runtime/sound.h)) layers up to four `Tone`s: a waveform (sine, square, triangle, saw or noise), a pitch that slides exponentially from `start_hz` to `end_hz`, a linear attack-hold-release envelope, a delay and a volume. `sounds::click()`, `hit()`, `pickup()`, `death()` and `warning()` are Kinetra's palette; an application may define its own as constants.
+- **Settings.** An application keeps a `SoundSettings` (`on`, `volume`) for the run, like its `Accessibility`; the defaults, sound on at volume 0.3, were chosen by the user on 2026-12-11. `sound_row()` is the settings panel's SOUND check box; after a change the application calls `audio().apply(settings)`. While sound is off, `play()` does nothing.
+- **The device.** It opens on the first audible `play()`, not with the window: a program that plays nothing opens nothing. When it cannot open (no sound card, a container, CI), `available()` is false, `error()` holds SDL's reason, nothing throws and the runtime stays silent. At most 16 effects sound at once; a further one replaces the oldest.
+- **Mixing.** `SoundMixer` is header-only and free of SDL: mono float samples, clamped to [-1, 1], the same samples for the same calls. `Audio` runs it in SDL's audio callback.
 
 ## External consumers
 
