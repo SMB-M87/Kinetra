@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 project(Kinetra VERSION 0.1.0 LANGUAGES C CXX)
 
 option(KINETRA_BUILD_RUNTIME "Build SDL2/OpenGL runtime" OFF)
+# A browser has only WebGL 2, which is OpenGL ES 3.0 (src/runtime/README.md).
+if(EMSCRIPTEN)
+    set(KINETRA_GLES3 ON)
+endif()
 option(KINETRA_GLES3 "Draw with OpenGL ES 3.0 instead of OpenGL 3.3 core (the browser's and Android's API)" OFF)
 option(KINETRA_TEST_GRAPHICS "Enable graphics tests (requires OpenGL context)" OFF)
 option(KINETRA_WARNINGS "Compile Kinetra targets with the extended warning set" OFF)
@@ -9,6 +13,7 @@ option(KINETRA_WARNINGS_AS_ERRORS "Treat Kinetra warnings as errors (requires KI
 include(CTest)
 include(cmake/KinetraWarnings.cmake)
 include(cmake/KinetraIcon.cmake)
+include(cmake/KinetraWeb.cmake)
 
 # Do not change an embedding project's output paths.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -77,12 +82,16 @@ set_target_properties(kinetra_experiment PROPERTIES CXX_EXTENSIONS OFF)
 
 if(KINETRA_BUILD_RUNTIME)
     # 2.0.18 added SDL_MouseWheelEvent::preciseY, which Runtime::poll reads.
-    find_package(SDL2 2.0.18 REQUIRED)
-    find_package(OpenGL REQUIRED)
+    # On the web, cmake/KinetraWeb.cmake made both targets from Emscripten's ports.
+    if(NOT EMSCRIPTEN)
+        find_package(SDL2 2.0.18 REQUIRED)
+        find_package(OpenGL REQUIRED)
+    endif()
     add_library(kinetra_runtime
         src/runtime/audio.cpp
         src/runtime/batch_renderer.cpp
         src/runtime/error_view.cpp
+        src/runtime/frame_loop.cpp
         src/runtime/frame_pacer.cpp
         src/runtime/frame_reader.cpp
         src/runtime/inspector_view.cpp
@@ -104,6 +113,11 @@ if(KINETRA_BUILD_RUNTIME)
     target_include_directories(kinetra_runtime PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL)
+    if(EMSCRIPTEN)
+        # Their link options (-sUSE_SDL=2, WebGL 2) belong on every page that links the
+        # runtime, and a static library passes a private dependency's options on to no one.
+        target_link_libraries(kinetra_runtime INTERFACE SDL2::SDL2 OpenGL::GL)
+    endif()
     if(KINETRA_GLES3)
         target_compile_definitions(kinetra_runtime PRIVATE KINETRA_GLES3)
     endif()
@@ -127,6 +141,12 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/ui_tour_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_touch_controls_tests PREFIX kinetra_ui_touch_controls
             SOURCES tests/ui_touch_controls_tests.cpp LIBRARIES Kinetra::Runtime)
+    endif()
+    if(EMSCRIPTEN AND BUILD_TESTING)
+        # The browser smoke test: a web page that tools/web_smoke.mjs opens in headless Chromium.
+        add_executable(kinetra_web_smoke tests/web_smoke.cpp)
+        target_link_libraries(kinetra_web_smoke PRIVATE Kinetra::Launcher)
+        kinetra_web_executable(kinetra_web_smoke)
     endif()
 endif()
 

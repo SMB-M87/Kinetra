@@ -1,6 +1,6 @@
-# Generated OpenGL loader headers
+# Generated OpenGL and OpenGL ES loader headers
 
-This directory contains the generated GLAD header used by the optional SDL2/OpenGL runtime.
+This directory contains the generated GLAD header used by the optional SDL2/OpenGL runtime. It was generated with the `gl` and `gles2` APIs (among others), so one header serves both the OpenGL 3.3 core path and the OpenGL ES 3.0 path (`KINETRA_GLES3`).
 
 ## Table of contents
 

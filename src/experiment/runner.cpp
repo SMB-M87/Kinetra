@@ -85,7 +85,13 @@ void run_parallel(std::size_t count, unsigned jobs, const std::function<void(std
             }
         }
     };
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    // WebAssembly without threads (the `web` preset) cannot start one: every index runs on
+    // this thread, which gives the same results, since they never depend on the thread count.
+    const unsigned threads = 1;
+#else
     const auto threads = static_cast<unsigned>(std::min<std::size_t>(jobs, std::max<std::size_t>(count, 1)));
+#endif
     std::vector<std::thread> pool;
     try {
         for (unsigned t = 1; t < threads; ++t)

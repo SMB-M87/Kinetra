@@ -239,6 +239,90 @@ jobs:
           path: .cache/ccache
           key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # The web build (#218): the runtime and the headless suites compiled to WebAssembly with
+  # Emscripten, the suites run under Node, and the browser smoke test (tests/web_smoke.cpp)
+  # in headless Chromium. Runs when the linux and windows jobs do.
+  web:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # One pinned version: a new one changes code generation and the download size.
+      EMSDK_VERSION: 7.0.3
+      PLAYWRIGHT_VERSION: 1.55.0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      # The SDK with its built SDL2 port: saved once per version, after the first build,
+      # also when a later step fails.
+      - name: Restore the Emscripten SDK
+        id: emsdk-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-sdl2-v1
+
+      - name: Install the Emscripten SDK
+        if: steps.emsdk-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 15
+        run: |
+          git clone --quiet --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git emsdk
+          ./emsdk/emsdk install "$EMSDK_VERSION"
+          ./emsdk/emsdk activate "$EMSDK_VERSION"
+
+      - name: Ninja
+        run: command -v ninja || sudo apt-get install -y -qq ninja-build
+
+      - name: Build and run the headless suites under Node
+        run: |
+          source ./emsdk/emsdk_env.sh > /dev/null
+          cmake --workflow --preset web
+
+      - name: Save the Emscripten SDK
+        if: ${{ !cancelled() && steps.emsdk-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-sdl2-v1
+
+      - name: Browser smoke test (headless Chromium, WebGL 2 on SwiftShader)
+        timeout-minutes: 10
+        run: |
+          smoke="$RUNNER_TEMP/web-smoke"
+          mkdir -p "$smoke"
+          cp tools/web_smoke.mjs "$smoke/"
+          (cd "$smoke" && npm install --silent --no-save "playwright@$PLAYWRIGHT_VERSION" && npx playwright install --with-deps chromium > /dev/null)
+          node "$smoke/web_smoke.mjs" build-web
+
+      - name: Download size
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Web build: download of the smoke page"
+            echo "| File | Bytes | Gzip bytes |"
+            echo "| --- | ---: | ---: |"
+            for file in build-web/kinetra_web_smoke.wasm build-web/kinetra_web_smoke.js build-web/kinetra_web_smoke.html; do
+              [ -f "$file" ] && echo "| $(basename "$file") | $(stat -c %s "$file") | $(gzip -9 -c "$file" | wc -c) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the smoke page
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-smoke
+          path: |
+            build-web/kinetra_web_smoke.html
+            build-web/kinetra_web_smoke.js
+            build-web/kinetra_web_smoke.wasm
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Builds and tests what can differ on Windows, once per MSYS2 toolchain: UCRT64 (GCC,
   # libstdc++) and CLANG64 (Clang, libc++). The ci settings (warnings as errors, every suite,
   # the graphics cases on Mesa's software OpenGL), the headless build and the external
@@ -370,22 +454,23 @@ jobs:
   # itself. Any other outcome, a failed or cancelled "linux" or "windows" run included,
   # fails it. GitHub reports a matrix job as failed when any of its entries failed.
   checks:
-    needs: [changes, linux, windows]
+    needs: [changes, linux, windows, web]
     # always(), not !cancelled(): a skipped required job counts as passed, so on a
     # cancelled run this job must still run and fail.
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Linux and Windows passed or the documentation check passed
+      - name: Linux, Windows and web passed or the documentation check passed
         env:
           CHANGES: ${{ needs.changes.result }}
           SKIP: ${{ needs.changes.outputs.skip_build }}
           LINUX: ${{ needs.linux.result }}
           WINDOWS: ${{ needs.windows.result }}
+          WEB: ${{ needs.web.result }}
         run: |
-          echo "changes: $CHANGES, skip_build: $SKIP, linux: $LINUX, windows: $WINDOWS"
-          if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ]; then
+          echo "changes: $CHANGES, skip_build: $SKIP, linux: $LINUX, windows: $WINDOWS, web: $WEB"
+          if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ]; then
             exit 0
           fi
-          test "$LINUX" = success && test "$WINDOWS" = success
+          test "$LINUX" = success && test "$WINDOWS" = success && test "$WEB" = success

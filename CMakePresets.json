@@ -87,6 +87,20 @@
       "cacheVariables": { "KINETRA_GLES3": "ON" }
     },
     {
+      "name": "web",
+      "displayName": "Web: WebAssembly with Emscripten (EMSDK set by emsdk_env), Release, runtime, warnings as errors",
+      "inherits": "base",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS": "-fexceptions",
+        "CMAKE_EXE_LINKER_FLAGS": "-fexceptions -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=5MB",
+        "KINETRA_BUILD_RUNTIME": "ON",
+        "KINETRA_WARNINGS": "ON",
+        "KINETRA_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
       "name": "windows-native",
       "displayName": "Windows, native MSYS2 (UCRT64 or CLANG64): the ci preset's settings",
       "inherits": "ci"
@@ -109,6 +123,7 @@
     { "name": "graphics", "configurePreset": "graphics" },
     { "name": "ci", "configurePreset": "ci" },
     { "name": "gles3", "configurePreset": "gles3", "targets": ["kinetra_engine_runtime_tests"] },
+    { "name": "web", "configurePreset": "web" },
     { "name": "windows-native", "configurePreset": "windows-native" },
     { "name": "windows-headless", "configurePreset": "windows-headless" }
   ],
@@ -148,6 +163,13 @@
       "configurePreset": "gles3",
       "inherits": "software-gl",
       "filter": { "include": { "label": "^graphics$" } }
+    },
+    {
+      "name": "web",
+      "displayName": "web: the headless suites under Node, without the tests labelled soak or slow",
+      "configurePreset": "web",
+      "inherits": "no-graphics",
+      "filter": { "exclude": { "label": "^(graphics|soak|slow)$" } }
     },
     {
       "name": "windows-native",
@@ -204,6 +226,14 @@
         { "type": "configure", "name": "gles3" },
         { "type": "build", "name": "gles3" },
         { "type": "test", "name": "gles3" }
+      ]
+    },
+    {
+      "name": "web",
+      "steps": [
+        { "type": "configure", "name": "web" },
+        { "type": "build", "name": "web" },
+        { "type": "test", "name": "web" }
       ]
     },
     {

@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <random>
@@ -65,7 +66,8 @@ std::vector<std::vector<std::uint32_t>> neighbor_lists(const kinetra::PointIndex
     index.neighbors_within(reach, starts, near);
     std::vector<std::vector<std::uint32_t>> lists;
     for (std::size_t one = 0; one + 1 < starts.size(); ++one)
-        lists.emplace_back(near.begin() + starts[one], near.begin() + starts[one + 1]);
+        lists.emplace_back(near.begin() + static_cast<std::ptrdiff_t>(starts[one]),
+                           near.begin() + static_cast<std::ptrdiff_t>(starts[one + 1]));
     return lists;
 }
 
