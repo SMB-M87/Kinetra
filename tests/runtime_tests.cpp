@@ -2147,6 +2147,9 @@ TEST_CASE("escape follows the session during a run and the bindings in the menu"
 }
 
 TEST_CASE("audio opens on the first play(), and stays silent without a device or with sound off") {
+    // Restored at the end, so later cases see the environment the suite started with.
+    const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
+    const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
     // SDL reads SDL_AUDIODRIVER when the audio subsystem starts, which is at the first play().
     SUBCASE("SDL's dummy driver opens on the first play()") {
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -2179,5 +2182,8 @@ TEST_CASE("audio opens on the first play(), and stays silent without a device or
         CHECK_FALSE(runtime.audio().available());
         CHECK(SDL_WasInit(SDL_INIT_AUDIO) == 0);
     }
-    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    if (before)
+        SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
+    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+        SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
