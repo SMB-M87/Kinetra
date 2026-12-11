@@ -79,6 +79,7 @@ if(KINETRA_BUILD_RUNTIME)
     find_package(SDL2 2.0.18 REQUIRED)
     find_package(OpenGL REQUIRED)
     add_library(kinetra_runtime
+        src/runtime/audio.cpp
         src/runtime/batch_renderer.cpp
         src/runtime/error_view.cpp
         src/runtime/frame_pacer.cpp
@@ -112,6 +113,8 @@ if(KINETRA_BUILD_RUNTIME)
         # Window-free: these suites link the runtime libraries but never open a window.
         kinetra_add_doctest(kinetra_launcher_tests PREFIX kinetra_launcher
             SOURCES tests/launcher_tests.cpp LIBRARIES Kinetra::Launcher)
+        kinetra_add_doctest(kinetra_sound_tests PREFIX kinetra_sound
+            SOURCES tests/sound_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_settings_view_tests PREFIX kinetra_settings_view
             SOURCES tests/settings_view_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_widgets_tests PREFIX kinetra_ui_widgets

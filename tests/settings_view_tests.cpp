@@ -313,6 +313,28 @@ TEST_CASE("the calm mode row flips the application's setting") {
     CHECK_FALSE(settings.calm);
 }
 
+TEST_CASE("the sound row switches the application's sound on and off") {
+    kinetra::SoundSettings settings;
+    REQUIRE(settings.on);
+    const ToggleRow row = kinetra::sound_row(settings);
+    CHECK(row.label == "SOUND");
+    CHECK(row.value == &settings.on);
+
+    const Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    SettingsOverlay overlay({kinetra::sound_row(settings)});
+    SyntheticInput device;
+    device.move_to({10, 10}).click();
+    REQUIRE(overlay.update(device.next_frame(), camera));
+    device.move_to(overlay.row_point(viewport, 0)).click();
+    overlay.update(device.next_frame(), camera);
+    CHECK_FALSE(settings.on);
+    device.click();
+    overlay.update(device.next_frame(), camera);
+    CHECK(settings.on);
+}
+
 TEST_CASE("a row point is on the row's label in the middle of its band") {
     Harness h(4, {1280, 800});
     INFO("the panel is 208 by 161 at a scale of 2, centered");

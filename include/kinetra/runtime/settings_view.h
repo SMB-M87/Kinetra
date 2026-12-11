@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/session.h>
+#include <kinetra/runtime/sound.h>
 #include <kinetra/view/accessibility.h>
 #include <kinetra/view/camera.h>
 
@@ -36,6 +37,13 @@ struct ToggleRow {
 /// for the whole run, so the choice holds across its sessions.
 inline ToggleRow calm_mode_row(Accessibility &settings) {
     return ToggleRow{"CALM MODE", &settings.calm};
+}
+
+/// The settings row that switches sound on and off, over `settings.on` (kinetra/runtime/sound.h),
+/// labelled SOUND in every application. `settings` must outlive the overlay, as for
+/// calm_mode_row(); the application hands it to Runtime::audio().apply() after each change.
+inline ToggleRow sound_row(SoundSettings &settings) {
+    return ToggleRow{"SOUND", &settings.on};
 }
 
 /// A heading that opens and closes read-only help lines below it. Each section starts
