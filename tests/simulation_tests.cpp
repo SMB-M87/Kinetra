@@ -625,6 +625,27 @@ TEST_CASE("flip_y mirrors a point in the X axis and undoes itself") {
 
 // Under translation and at another scale of world units: the helpers are exact halvings,
 // sums and differences, so the expected values hold exactly for powers of two.
+TEST_CASE("two boxes merge into the smallest box around both, in either order") {
+    static_assert(Aabb{{0, 0}, {1, 1}}.merged({{2, -1}, {3, 0.5f}}).min == Vec2{0, -1});
+    for (const float scale : {1.f, 1024.f})
+        for (const Vec2 offset : {Vec2{}, Vec2{-4096, 8192}}) {
+            CAPTURE(scale);
+            CAPTURE(offset.x);
+            const Aabb a{Vec2{-2, 1} * scale + offset, Vec2{4, 5} * scale + offset};
+            const Aabb b{Vec2{1, -3} * scale + offset, Vec2{6, 2} * scale + offset};
+            const Aabb both = a.merged(b);
+            CHECK(both.min == Vec2{-2, -3} * scale + offset);
+            CHECK(both.max == Vec2{6, 5} * scale + offset);
+            CHECK(b.merged(a).min == both.min);
+            CHECK(b.merged(a).max == both.max);
+            // A box inside another merges to the outer one; a box with itself to itself.
+            const Aabb inner = a.expanded(Vec2{-1, -1} * scale);
+            CHECK(a.merged(inner).min == a.min);
+            CHECK(a.merged(inner).max == a.max);
+            CHECK(a.merged(a).max == a.max);
+        }
+}
+
 TEST_CASE("a box gives its center, half extents and a box moved out or in by a margin") {
     static_assert(Aabb{{-2, 1}, {4, 5}}.center() == Vec2{1, 3});
     for (const float scale : {1.f, 1024.f})
