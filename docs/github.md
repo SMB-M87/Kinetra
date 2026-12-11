@@ -153,7 +153,7 @@ A session gets 403 on `code-scanning/alerts`, so the alerts reach it as issues. 
 - A hidden marker `<!-- code-scanning-alert: <number> -->` ties issue and alert, so no alert gets two issues; an alert that opens again reopens its issue.
 - When the alert is fixed or dismissed, the issue gets a comment saying which and closes.
 - **Dismissing stays with the user.** A session that finds a false positive or a finding not worth fixing argues it on the issue or in its pull request; the user dismisses the alert in the tab, and the next run closes the issue. The mirror never dismisses.
-- Kinetra-Lab's mirror runs Kinetra's tool at the commit Lab records, with `--exclude external/Kinetra/`.
+- **Vendored code is left out:** alerts under `third_party/` get no issue in either repository (not ours to fix; the user dismisses them in the tab), and Kinetra-Lab's mirror, which runs Kinetra's tool at the commit Lab records, also leaves out `external/Kinetra/`. The run's log names each alert it leaves out.
 
 Whether a high alert blocks a merge through the ruleset is still open ([open points](#open-points)).
 

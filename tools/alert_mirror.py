@@ -21,7 +21,8 @@ alert on the ref and makes the issues match:
   comment that says so and is closed.
 
 The mirror never dismisses an alert: that stays with the user. Alerts whose path starts with
-an ``--exclude`` prefix are left out (Kinetra-Lab leaves ``external/Kinetra/`` to Kinetra).
+an ``--exclude`` prefix are left out and named in the log: vendored ``third_party/`` in both
+repositories, and in Kinetra-Lab also ``external/Kinetra/``, which Kinetra scans itself.
 
 Needs Python 3 and GH_TOKEN (or GITHUB_TOKEN) in the environment. Exit status: 0, 1 when
 GitHub refuses, 2 for invalid arguments.
@@ -162,8 +163,13 @@ def closing_note(number: int, alert: dict | None) -> tuple[str, str]:
 
 def mirror(github, repo: str, ref: str, exclude: list[str], dry_run: bool, log=print) -> int:
     """Makes the issues match the alerts. Returns the number of writes (made or, dry, planned)."""
-    alerts = [alert for alert in get_all(github, f"repos/{repo}/code-scanning/alerts?state=open&ref={ref}")
-              if not any(path_of(alert).startswith(prefix) for prefix in exclude)]
+    alerts = []
+    for alert in get_all(github, f"repos/{repo}/code-scanning/alerts?state=open&ref={ref}"):
+        if any(path_of(alert).startswith(prefix) for prefix in exclude):
+            line = alert.get("most_recent_instance", {}).get("location", {}).get("start_line")
+            log(f"leave out alert #{alert['number']} ({alert.get('rule', {}).get('id', '?')} at {path_of(alert)}:{line}): excluded path")
+        else:
+            alerts.append(alert)
     issues = [issue for issue in get_all(github, f"repos/{repo}/issues?labels={AREA}&state=all")
               if "pull_request" not in issue]
     by_alert: dict[int, dict] = {}

@@ -103,8 +103,10 @@ class Mirror(unittest.TestCase):
 
     def test_excluded_path_makes_no_issue(self) -> None:
         github = FakeGitHub(ALERTS)
-        run(github, exclude=["external/Kinetra/"])
+        lines: list[str] = []
+        alert_mirror.mirror(github, REPO, "refs/heads/main", ["third_party/", "external/Kinetra/"], False, log=lines.append)
         self.assertFalse(any("world.cpp" in p["title"] for m, _, p in github.writes if m == "POST"))
+        self.assertIn("leave out alert #8 (cpp/uninitialized-local at external/Kinetra/src/core/world.cpp:7): excluded path", lines)
         github = FakeGitHub(ALERTS)
         run(github)
         self.assertEqual(sum(m == "POST" for m, _, _ in github.writes), 3)

@@ -140,7 +140,7 @@ python3 -B -m unittest discover -s tools/tests -p test_project_sync.py
 
 ## alert_mirror.py
 
-Keeps one issue per open code-scanning alert on `main`, so agent sessions, which get 403 on the alerts API, read the alerts as issues ([code scanning](../docs/github.md#code-scanning)). The `alert-mirror` workflow runs it in Kinetra and, with `--exclude external/Kinetra/`, in Kinetra-Lab, which checks out this directory at the commit it records.
+Keeps one issue per open code-scanning alert on `main`, so agent sessions, which get 403 on the alerts API, read the alerts as issues ([code scanning](../docs/github.md#code-scanning)). The `alert-mirror` workflow runs it with `--exclude third_party/` (vendored code) in Kinetra and, adding `--exclude external/Kinetra/`, in Kinetra-Lab, which checks out this directory at the commit it records. The log names each alert it leaves out.
 
 - An issue is found by a hidden marker `<!-- code-scanning-alert: <number> -->` among all issues with `area:ci`, open or closed; a second run on unchanged alerts writes nothing.
 - Labels (`area:ci`, `next`) and the milestone (the open one with the lowest `vX.Y.Z` title) are set only when the issue is made. Later runs only rewrite the body, reopen the issue when its alert opens again, or comment and close it when the alert is fixed, dismissed or gone (`completed` for fixed, `not_planned` otherwise).

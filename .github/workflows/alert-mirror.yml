@@ -1,7 +1,8 @@
 # Mirrors code-scanning alerts into issues (SMB-M87/Kinetra#227). Agent sessions get 403 on
 # the alerts API, so tools/alert_mirror.py keeps one issue per open alert on main, with the
 # labels area:ci and next and the milestone of the version in the making, and closes it when the
-# alert is fixed or dismissed. It never dismisses an alert: that stays with the user. See
+# alert is fixed or dismissed. It never dismisses an alert: that stays with the user. Alerts in
+# vendored code (third_party/) are left out: not ours to fix. See
 # docs/github.md#code-scanning and tools/README.md#alert_mirrorpy.
 #
 # CodeQL runs through GitHub's default setup, a workflow GitHub keeps itself named "CodeQL"
@@ -53,4 +54,4 @@ jobs:
           set -euo pipefail
           flags=()
           if [ "$DRY_RUN" = true ]; then flags+=(--dry-run); fi
-          python3 -B tools/alert_mirror.py --repo "$REPO" --ref refs/heads/main "${flags[@]}"
+          python3 -B tools/alert_mirror.py --repo "$REPO" --ref refs/heads/main --exclude third_party/ "${flags[@]}"
