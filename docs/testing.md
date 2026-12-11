@@ -157,7 +157,7 @@ Lab keeps its own table, which its [agent guide](https://github.com/SMB-M87/Kine
 | `cmake --workflow --preset web` | `web` | The runtime or a suite fails to build with Emscripten, or a window-free suite fails under Node (all of them run, except those labelled `soak` or `slow`): WebAssembly gives another result than Linux and Windows |
 | `node tools/web_smoke.mjs build-web` | `web` | The browser smoke test ([web_smoke.cpp](../tests/web_smoke.cpp)) prints no `ok` line in headless Chromium, through `run_session` or `run_launcher`, or the page logs an error; the job summary lists the download size |
 | External consumer with `CONSUMER_GRAPHICS=ON` | `linux`, `windows` | The public headers or targets no longer work for an outside project |
-| Kinetra-Lab's `dev` build and `dev-fast` tests, with `external/Kinetra` at this change | `lab` | The Kinetra change breaks Lab's build or fast tests and no open Lab pull request that links it carries the fix ([the Lab check](workflow.md#the-lab-check)) |
+| Kinetra-Lab's `dev` build, its tests compiled but not run, with `external/Kinetra` at this change | `lab` | The Kinetra change breaks Lab's build and no open Lab pull request that links it carries the fix ([the Lab check](workflow.md#the-lab-check)); a behaviour break shows only in Lab's pointer pull request |
 | `cmake --workflow --preset windows-headless` | `windows` | The simulation library fails to build without warnings, or a headless test fails, with that entry's compiler and C library |
 | `cmake --workflow --preset windows-native` | `windows` | A compiler warning, build failure or test failure on Windows, including the graphics cases on Mesa's software OpenGL |
 

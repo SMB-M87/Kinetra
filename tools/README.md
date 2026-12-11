@@ -119,7 +119,7 @@ Moves Kinetra-Lab's `external/Kinetra` pointer forward to Kinetra `main`, so no 
 - The commit also runs [`wiki_history.py relink`](#wiki_historypy) on Lab, as Lab's own run would: Kinetra's wiki-history run moves pages that Lab links through `external/Kinetra`, and without it the pointer move would break Lab's docs check.
 - It needs the repository secret `LAB_POINTER_TOKEN`: a fine-grained token for Kinetra-Lab only with *Contents* and *Pull requests* read and write. The workflow's own token cannot write to Lab, and a pull request opened with it would not start Lab's CI.
 - Every API failure stops it with a non-zero status, so a failed run shows red in Actions. A pointer pull request whose CI fails stays open and is fixed like any pointer move.
-- A Kinetra change that would turn its pull request red is caught earlier: CI's `lab` job builds Lab against every Kinetra pull request and fails until the Lab fix is open in a pull request that moves `external/Kinetra`, which this script then waits for ([the Lab check](../docs/workflow.md#the-lab-check), [lab_ref.py](#lab_refpy)).
+- A Kinetra change that breaks Lab's build is caught earlier: CI's `lab` job builds Lab against every Kinetra pull request and fails until the Lab fix is open in a pull request that moves `external/Kinetra`, which this script then waits for. A behaviour break still reaches this pull request, whose CI runs Lab's tests ([the Lab check](../docs/workflow.md#the-lab-check), [lab_ref.py](#lab_refpy)).
 
 ```sh
 bash tools/lab_pointer.sh --dry-run   # with gh's own login: says what it would do, writes nothing
