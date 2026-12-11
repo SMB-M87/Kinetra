@@ -64,7 +64,7 @@ flowchart TD
 
 *Takeaway:* five kinds of decision go to the user; the rest you decide, and every decision is recorded where the next reader looks.
 
-Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex), never in prose. Every tag, a preview's too, is such a form: a tag is public and cannot be undone.
+Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex), never in prose. Every tag, a preview's too, is such a form: a tag is public and cannot be undone. A session restart can drop a form that is still open: when your session restarts or resumes while a form had no answer, ask it again (set by the user on 2026-12-11, SMB-M87/Kinetra-Lab#699).
 
 **Push notification** (set by the user on 2026-12-09, SMB-M87/Kinetra-Lab#699): send one (`PushNotification` in Claude Code) when the session waits on the user, for a form, a tag or a review, or when a long task finishes while the user may be away; never for routine progress. One line under 200 characters that says what to act on first. It reaches the phone only when notifications for the Claude app are turned on there.
 
@@ -77,7 +77,7 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 1. **Claim the issue yourself** before the worker starts ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). The brief tells the worker to skip its claim step and to write only `Closes #<its own issue>`.
 2. Write the **short brief** ([the form and an example](brief-template.md#the-brief)): one `/worker` line with repository, issue, branch, small task or plan first, the verification block and your session id, and a second line only for what differs from the [worker skill](../worker/SKILL.md). Write it straight into the `create_session` call; never print a brief in your context before you send it.
    For a task whose plan has several steps, one pull request each, send a **manager brief** instead ([the form](brief-template.md#the-manager-brief)): the manager starts a fresh session per step, so no context grows across steps. A one-PR task keeps one worker.
-3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change, with `effort` set ([which level](brief-template.md#the-brief)): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug.
+3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change, with the `model` and `effort` the user chose for workers (step 7.4). Without such a choice, leave the model unset and set `effort` by [the level](brief-template.md#the-brief): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug.
 4. Note the worker in the sprint log: number, session, issue, start time.
 
 Only start as many workers as step 9 allows.
@@ -142,7 +142,12 @@ flowchart LR
    - A small deviation: correct it and note it in the log.
    - A large deviation: a course change, so ask the user (step 2).
 3. Long measurement batches run as an Actions workflow with artifacts, not in a worker container that measures for hours.
-4. **One orchestrator per milestone.** At a milestone's end, or earlier when your context passes about 150k tokens, write a **handover** comment in the sprint log: the decisions, the state, the running workers with their session ids, and the rules learned. Ask the user to start the next orchestrator with a short prompt that links it ("`/orchestrate`, read the handover <link> first"). The new orchestrator reads only the handover, and sends each running worker one line with its own session id. Then you stop, as at the hand-over in step 9.
+4. **One orchestrator per milestone, and a hand-over as a habit** (set by the user on 2026-12-11, SMB-M87/Kinetra-Lab#699). Hand over at a milestone's end, when your context reaches about **230k–300k tokens**, or whenever the user asks for it. When a merge or a form is in flight, finish it first. Then:
+   1. Write a **handover** comment in the sprint log: the decisions, the state, the running workers with their session ids, and the rules learned.
+   2. **Start the next orchestrator yourself** with `create_session` and a short prompt: "Run the `orchestrate` skill for vX.Y.Z. Read the handover <link> first (only that comment). You take over from <your session id>. Send each running worker one line with your session id. Workers: model <model>, effort <effort>." The **model and effort** of the next orchestrator, and those of its workers, come from the user: set them in the `create_session` call and carry the workers' choice in the prompt. When you do not know them, ask them in the limit form before you stop (step 9).
+   3. Cancel your own scheduled check-ins, ask the limit form once more (step 9) and stop, as at the hand-over in step 9.
+
+   The new orchestrator reads only the handover, and sends each running worker one line with its own session id.
 5. **Every post you make** on GitHub ends with the [effort line](../../../docs/github.md#the-effort-line) of your own session and, under it, its hidden [usage block](../../../docs/github.md#the-usage-ledger). They end your text: write no `---` and no *Generated by* footer, because the posting tool adds its own.
 
 ## 8. Previews and the release
@@ -212,7 +217,7 @@ flowchart TD
 - The percentage question is a form, never prose. Ask it also at every milestone and every preview (step 8), whatever the status.
 - **Before a session stops**, yours or at the hand-over, ask the form once more (week and 5-hour) and post the answer as a `limit` block (set by the user on 2026-12-09). When the session does not show when the 5-hour limit resets, the form also asks that, and the block records it as `"five_hour_reset":"<ISO time>"`.
 - **Finish** means: the worker commits, pushes, writes resume notes in its pull request or plan, and reports "stopped at a safe point".
-- **Hand-over state:** every branch pushed, every pull request with notes, the sprint log updated with a last limit point, workers archived. You update the sprint log before you stop.
+- **Hand-over state:** every branch pushed, every pull request with notes, the sprint log updated with a last limit point, workers archived. You update the sprint log before you stop. At the hand-over to a next orchestrator (step 7.4), running workers stay running, your check-ins are cancelled, and the next orchestrator is started by you.
 - **Notify at the hand-over:** when the session stops while the user may be away, send one push notification (step 2): one line under 200 characters with what to act on first.
 
 ## 10. Learn and adapt
@@ -226,6 +231,8 @@ flowchart TD
 ```
 
 *Takeaway:* you improve the workers' lessons and the tools yourself; your own boundaries change only with the user.
+
+- **The hand-over threshold** is a lesson too: at each hand-over, note in the sprint log your context size and the cost per tool call it gave (a `get_session` before and after a few calls). When cost per call grew too much before 230k, or stayed reasonable up to 300k, propose a new threshold for step 7.4.
 
 ## 11. Retro
 
