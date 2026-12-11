@@ -98,6 +98,32 @@ class Checks(unittest.TestCase):
                 {"name": "c", "status": "completed", "conclusion": "neutral"}]
         self.assertEqual(mp.failed_checks(runs), ["a: in_progress", "b: failure"])
 
+    def record(self, id_: int, conclusion: str, completed_at: str) -> dict:
+        return {"id": id_, "name": "record", "status": "completed", "conclusion": conclusion,
+                "completed_at": completed_at}
+
+    def test_cancelled_then_success_passes(self):
+        runs = [self.record(4, "cancelled", "2026-12-11T10:00:05Z"), self.record(5, "success", "2026-12-11T10:00:40Z")]
+        self.assertEqual(mp.failed_checks(runs), [])
+
+    def test_success_then_cancelled_refuses(self):
+        runs = [self.record(4, "success", "2026-12-11T10:00:05Z"), self.record(5, "cancelled", "2026-12-11T10:00:40Z")]
+        self.assertEqual(mp.failed_checks(runs), ["record: cancelled"])
+
+    def test_cancelled_alone_refuses(self):
+        self.assertEqual(mp.failed_checks([self.record(4, "cancelled", "2026-12-11T10:00:05Z")]), ["record: cancelled"])
+
+    def test_a_twin_of_another_name_does_not_count(self):
+        runs = [self.record(4, "cancelled", "2026-12-11T10:00:05Z"),
+                {"id": 5, "name": "checks", "status": "completed", "conclusion": "success", "completed_at": "2026-12-11T10:00:40Z"}]
+        self.assertEqual(mp.failed_checks(runs), ["record: cancelled"])
+
+    def test_a_cancelled_twin_does_not_block_the_merge(self):
+        fake = FakeGitHub()
+        fake.runs.insert(2, {"id": 0, "name": "record", "status": "completed", "conclusion": "cancelled"})
+        code, out = run(fake)
+        self.assertEqual((code, out), (0, f"merged {REPO}#7 at {'b' * 40}"))
+
 
 class RecordAfterTheEdit(unittest.TestCase):
     """The effort line edits the description, which starts a new record run (#361)."""
