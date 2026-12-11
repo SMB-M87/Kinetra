@@ -21,9 +21,10 @@ BrowserLoop &browser_loop() {
 void browser_frame() {
     BrowserLoop &loop = browser_loop();
     if (!loop.step(loop.frames)) {
-        emscripten_cancel_main_loop();
-        // Ends what the step owns (a session, a theme to restore) as the desktop does.
+        // Ends what the step owns (a session, a theme to restore) as the desktop does. First,
+        // because a cancelled loop can end the program's runtime, after which nothing runs.
         loop.step = nullptr;
+        emscripten_cancel_main_loop();
     }
 }
 } // namespace
