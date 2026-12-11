@@ -55,7 +55,7 @@ inline void draw_help(Runtime &runtime, std::span<const std::string_view> lines,
                       const HelpStyle &style = {}) {
     const float scale = help_scale(runtime.camera.viewport, style);
     const std::size_t count = expanded ? lines.size() : 1;
-    const auto &theme = ui::default_theme();
+    const auto &theme = ui::overlay_theme(runtime);
     ui::draw_frame(runtime, help_rect(runtime.camera.viewport, lines.size(), expanded, style),
                    {.fill = style.background}, scale);
     for (std::size_t row = 0; row < count; ++row)

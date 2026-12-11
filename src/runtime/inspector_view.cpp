@@ -111,6 +111,10 @@ InspectorInput InspectorView::update(const Input &input, const InspectorSnapshot
             clicked && snapshot.lock.has_value() && contains(lock_bounds(panel), pointer_)};
 }
 
+void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area) const {
+    draw(runtime, snapshot, area, ui::overlay_theme(runtime));
+}
+
 void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area,
                          const ui::Theme &theme) const {
     const auto panel = layout(snapshot, area);

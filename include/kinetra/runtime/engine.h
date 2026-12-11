@@ -7,6 +7,7 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/input.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/ui/theme.h>
 #include <memory>
 #include <optional>
 #include <span>
@@ -66,6 +67,15 @@ class Runtime {
     /// The read-back of the frames that end() draws.
     const FrameReader &reader() const { return reader_; }
 
+    /// The look the application draws its UI in, and that Kinetra's overlays read through
+    /// ui::overlay_theme() (runtime/ui/draw.h): ui::default_theme() until set_theme(). The
+    /// reference stays valid for the Runtime's lifetime; set_theme() changes what it shows.
+    const ui::Theme &theme() const { return theme_; }
+    /// Makes `theme` the look from the next drawing call on. Calm mode is the caller's to
+    /// apply: pass ui::theme_for(its Accessibility, its theme). run_launcher() sets a
+    /// registered application's theme when it starts and its own when it returns.
+    void set_theme(const ui::Theme &theme) { theme_ = theme; }
+
     /// The view used by all drawing calls. poll() sets its viewport; the application owns
     /// position and zoom.
     Camera2D camera;
@@ -78,6 +88,7 @@ class Runtime {
     Renderer renderer_;
     FramePacer pacer_;
     FrameReader reader_;
+    ui::Theme theme_{ui::default_theme()};
 };
 
 } // namespace kinetra

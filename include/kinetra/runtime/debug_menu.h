@@ -165,10 +165,13 @@ struct DebugMenu {
         keys_captured_ = false;
     }
 
-    /// Draws the panel in screen space when visible, in `theme`; pass the same entries as to
-    /// update().
-    void draw(Runtime &runtime, std::span<const DebugEntry> entries,
-              const ui::Theme &theme = ui::default_theme()) const {
+    /// Draws the panel in screen space when visible, in ui::overlay_theme(); pass the same
+    /// entries as to update().
+    void draw(Runtime &runtime, std::span<const DebugEntry> entries) const {
+        draw(runtime, entries, ui::overlay_theme(runtime));
+    }
+    /// Draws the panel as draw() above does, in `theme`.
+    void draw(Runtime &runtime, std::span<const DebugEntry> entries, const ui::Theme &theme) const {
         if (!visible)
             return;
         const Vec2 viewport = runtime.camera.viewport;

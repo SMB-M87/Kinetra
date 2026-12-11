@@ -131,8 +131,11 @@ class SettingsOverlay {
     bool update_debug(const Input &input, Vec2 viewport, DebugMenu &menu,
                       std::span<const DebugEntry> entries);
 
-    /// Draws the toolbar while closed, or the panel while open, in screen space, in `theme`.
-    void draw(Runtime &runtime, const ui::Theme &theme = ui::default_theme()) const;
+    /// Draws the toolbar while closed, or the panel while open, in screen space, in
+    /// ui::overlay_theme().
+    void draw(Runtime &runtime) const;
+    /// Draws as draw() above does, in `theme`.
+    void draw(Runtime &runtime, const ui::Theme &theme) const;
     /// Registers with `frame`, for explain mode, what draw() shows for `viewport`: the toolbar's
     /// buttons while closed; while open, the panel, each row (a help section with its lines)
     /// with its own card, and the action buttons, with their ids from `cards`.

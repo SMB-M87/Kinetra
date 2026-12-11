@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <kinetra/runtime/session.h>
+#include <kinetra/view/ui/theme.h>
 #include <memory>
 #include <optional>
 #include <string>
@@ -258,6 +259,10 @@ struct ApplicationRegistration {
     /// Creates the session for a configuration index; may move or zoom the camera it is
     /// given. Must not return null. Exceptions propagate to the caller of start().
     std::function<std::unique_ptr<Session>(Camera2D &, std::size_t)> create;
+    /// The look the application draws in: run_launcher() makes it the Runtime's theme
+    /// (Runtime::set_theme()) when the application starts, and gives the launcher's own back
+    /// when it returns to the menu. Nothing keeps the launcher's look.
+    std::optional<ui::Theme> theme{};
 };
 /// What SessionHost::step() left behind.
 enum class SessionStep {

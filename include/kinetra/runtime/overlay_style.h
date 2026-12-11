@@ -4,7 +4,8 @@
 // draws with them. Kinetra's own overlays draw through the kit with a ui::Theme, so since the
 // style pick ("Calm": rounded corners and a shadow) a panel built from draw_rectangle() and
 // draw_outline() no longer matches a kit panel; build panels with overlay::draw_panel() or
-// ui::draw_frame() instead.
+// ui::draw_frame() instead. The colors and glyphs below are the default theme's constants;
+// the panels and buttons draw in ui::overlay_theme(), so they follow Runtime::set_theme().
 
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/ui/draw.h>
@@ -75,21 +76,22 @@ inline void draw_outline(Runtime &runtime, Vec2 corner, Vec2 size, float thickne
 /// A panel: body, a title bar of `title_height` with `title` at its left and the dimmer
 /// `hint` at its right, and an outline. Positions and sizes are screen pixels; `scale` is
 /// the screen pixels per font pixel of the text, which sits `scale` × 6 from the edges. The
-/// default theme's ui::draw_titled_panel().
+/// ui::draw_titled_panel() in ui::overlay_theme().
 inline void draw_panel(Runtime &runtime, Vec2 corner, Vec2 size, float title_height, std::string_view title,
                        std::string_view hint, float scale) {
-    ui::draw_titled_panel(runtime, ui::default_theme(), {corner, size}, title_height, title, hint, scale);
+    ui::draw_titled_panel(runtime, ui::overlay_theme(runtime), {corner, size}, title_height, title, hint,
+                          scale);
 }
 /// A small button showing `sign`, a character of the bitmap font, centered in a box of
-/// `size` screen pixels; `lit` draws it as the button under the pointer. The default theme's
-/// ui::draw_sign_button().
+/// `size` screen pixels; `lit` draws it as the button under the pointer. ui::draw_sign_button()
+/// in ui::overlay_theme().
 inline void draw_sign_button(Runtime &runtime, Vec2 corner, Vec2 size, char sign, float scale, bool lit) {
-    ui::draw_sign_button(runtime, ui::default_theme(), {corner, size}, glyph(sign), scale, lit);
+    ui::draw_sign_button(runtime, ui::overlay_theme(runtime), {corner, size}, glyph(sign), scale, lit);
 }
 /// A button with centered text and an outline, in a box of `size` screen pixels; `lit` draws
-/// it as the button under the pointer. The default theme's ui::draw_text_button().
+/// it as the button under the pointer. ui::draw_text_button() in ui::overlay_theme().
 inline void draw_text_button(Runtime &runtime, Vec2 corner, Vec2 size, std::string_view text, float scale,
                              bool lit) {
-    ui::draw_text_button(runtime, ui::default_theme(), {corner, size}, text, scale, lit);
+    ui::draw_text_button(runtime, ui::overlay_theme(runtime), {corner, size}, text, scale, lit);
 }
 } // namespace kinetra::overlay

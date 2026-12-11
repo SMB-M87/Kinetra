@@ -38,10 +38,11 @@ class InspectorView {
     Aabb bounds(const InspectorSnapshot &snapshot, Aabb area) const;
     /// Consume the pointer inside the panel and scroll on wheel input.
     InspectorInput update(const Input &input, const InspectorSnapshot &snapshot, Aabb area);
-    /// Draw the snapshot inside an active runtime frame, using the same area as update.
-    /// Draws in `theme`.
-    void draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area,
-              const ui::Theme &theme = ui::default_theme()) const;
+    /// Draw the snapshot inside an active runtime frame, using the same area as update, in
+    /// ui::overlay_theme() (runtime/ui/draw.h).
+    void draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area) const;
+    /// Draws as draw() above does, in `theme`.
+    void draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aabb area, const ui::Theme &theme) const;
     /// Registers with `frame`, for explain mode, what draw() shows for the same snapshot and
     /// area: the panel, its close button and, when the snapshot has one, its LOCKED check, with
     /// their ids from `cards`. Registers nothing when the panel does not fit.
