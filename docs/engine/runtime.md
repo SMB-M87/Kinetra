@@ -121,7 +121,7 @@ flowchart LR
 | `debug_menu` | Ctrl+Shift, in either order |
 | `erase` | Backspace |
 
-The overlays read these through `ui_actions(input)`, the frame's actions with the default bindings and no frame before: the launcher, the UI widgets, the settings panel, the debug menu, `HelpOverlay`, the error and inspector panels, the tour and the hint strip, for their keys, pointer and wheel; `Runtime::poll()` closes on `back`. Two keys stay raw: Enter alone submits a text field or a typed debug value, since Space types or is no digit, and Shift keeps a Ctrl tap from opening the settings. `HelpOverlay::update(input, Key)` and `LauncherBindings::menu_key` other than M still read a key, until the Lab reads actions (step L5 of SMB-M87/Kinetra#219).
+The overlays read these through `ui_actions(input)`, the frame's actions with the default bindings and no frame before: the launcher, the UI widgets, the settings panel, the debug menu, `HelpOverlay`, the error and inspector panels, the tour, the hint strip and explain mode, for their keys, pointer and wheel; `Runtime::poll()` closes on `back`. Two keys stay raw: Enter alone submits a text field or a typed debug value, since Space types or is no digit, and Shift keeps a Ctrl tap from opening the settings. `HelpOverlay::update(input, Key)` and `LauncherBindings::menu_key` other than M still read a key, until the Lab reads actions (step L5 of SMB-M87/Kinetra#219).
 
 **The application's actions.** An application declares its actions as its own enum ending in `count`, sets their bindings in a `Bindings<A>` and reads them each frame; `Runtime::actions()` holds Kinetra's actions with the default bindings (`Actions<NoAction>`), refreshed by every `poll()`.
 
@@ -133,7 +133,7 @@ actions = kinetra::read_actions(runtime.input(), bindings, actions); // previous
 if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) { /* ... */ }
 ```
 
-No overlay reads actions yet: they read `Input` until they move over (SMB-M87/Kinetra#219). `kinetra_actions` ([action_tests.cpp](../../tests/action_tests.cpp)) covers the layer; `kinetra_engine_graphics` checks that `poll()` refreshes `Runtime::actions()` and carries the previous frame over.
+`kinetra_actions` ([action_tests.cpp](../../tests/action_tests.cpp)) covers the layer and `ui_actions()`; the launcher, widget and settings view suites check that each overlay answers its actions and no other key; `kinetra_engine_graphics` checks that `poll()` refreshes `Runtime::actions()` and carries the previous frame over.
 
 ## Sessions and timing
 
