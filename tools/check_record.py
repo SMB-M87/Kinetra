@@ -14,7 +14,7 @@ placeholder ``Effort: counted by the orchestrator at the merge`` passes.
 
 It warns, without failing, for each commit whose ``Co-Authored-By:`` names an agent but which has
 no session trailer (``Claude-Session:`` or another ``*-Session:``), and for agent commits in a
-pull request whose description has no ``Sessions:`` line (docs/github.md#tracing-the-work-of-agents).
+pull request whose ``## Review notes`` have no ``Sessions:`` line (docs/github.md#tracing-the-work-of-agents).
 In GitHub Actions the findings become annotations; with ``$GITHUB_STEP_SUMMARY`` set they also go
 into the run's summary.
 
@@ -48,6 +48,7 @@ COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"^\s{0,3}##[ \t]+(.*?)[ \t#]*$")
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.+)$")
+# Searched in the Review notes only, where the template puts it and the warning says.
 SESSIONS_LINE = re.compile(r"^\s*Sessions:", re.MULTILINE)
 
 
@@ -88,6 +89,22 @@ def sections(body: str) -> dict[str, str]:
         if current is not None:
             current.append(line)
     return {title: "\n".join(lines).strip() for title, lines in found.items()}
+
+
+def unfenced(text: str) -> str:
+    """The text without its fenced code blocks, fences included."""
+    kept: list[str] = []
+    fence: str | None = None
+    for line in text.split("\n"):
+        mark = FENCE.match(line)
+        if fence is None and mark:
+            fence = mark.group(1)
+        elif fence is not None and mark and mark.group(1)[0] == fence[0] \
+                and len(mark.group(1)) >= len(fence):
+            fence = None
+        elif fence is None:
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def body_problems(body: str) -> list[str]:
@@ -136,7 +153,7 @@ def commit_warnings(commits: list[Commit], body: str) -> list[str]:
             subject = commit.message.strip().splitlines()[0] if commit.message.strip() else ""
             warnings.append(f"commit {commit.sha[:10]} ({subject}) has an agent as Co-Authored-By "
                             "but no session trailer such as Claude-Session:")
-    if agents and not SESSIONS_LINE.search(COMMENT.sub("", body)):
+    if agents and not SESSIONS_LINE.search(unfenced(sections(body).get("Review notes", ""))):
         warnings.append("agent commits, but the description has no `Sessions:` line in its Review notes")
     return warnings
 

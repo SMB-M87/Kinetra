@@ -135,6 +135,23 @@ class Trailers(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("`Sessions:`", warnings[0])
 
+    def test_a_sessions_line_outside_the_review_notes_warns(self):
+        message = f"feat(x): y\n\n{AGENT_TRAILERS}\n{SESSION_TRAILER}\n"
+        moved = BODY.replace(SESSIONS, "").replace("Closes #230", f"Closes #230\n\n{SESSIONS}")
+        warnings = cr.commit_warnings([commit(message)], moved)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Review notes", warnings[0])
+
+    def test_a_sessions_line_in_fenced_code_does_not_count(self):
+        message = f"feat(x): y\n\n{AGENT_TRAILERS}\n{SESSION_TRAILER}\n"
+        fenced = BODY.replace(SESSIONS, f"```\n{SESSIONS}\n```")
+        self.assertEqual(len(cr.commit_warnings([commit(message)], fenced)), 1)
+
+    def test_a_sessions_line_in_a_comment_does_not_count(self):
+        message = f"feat(x): y\n\n{AGENT_TRAILERS}\n{SESSION_TRAILER}\n"
+        hidden = BODY.replace(SESSIONS, f"<!-- {SESSIONS} -->")
+        self.assertEqual(len(cr.commit_warnings([commit(message)], hidden)), 1)
+
     def test_other_agents(self):
         for trailer in ("Co-authored-by: Copilot <copilot@github.com>",
                         "Co-Authored-By: Codex <codex@openai.com>"):
