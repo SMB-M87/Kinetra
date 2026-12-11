@@ -292,6 +292,27 @@ TEST_CASE("toggle rows flip their borrowed flags") {
     });
 }
 
+TEST_CASE("the calm mode row flips the application's setting") {
+    kinetra::Accessibility settings;
+    const ToggleRow row = kinetra::calm_mode_row(settings);
+    CHECK(row.label == "CALM MODE");
+    CHECK(row.value == &settings.calm);
+
+    const Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    SettingsOverlay overlay({kinetra::calm_mode_row(settings)});
+    SyntheticInput device;
+    device.move_to({10, 10}).click();
+    REQUIRE(overlay.update(device.next_frame(), camera));
+    device.move_to(overlay.row_point(viewport, 0)).click();
+    overlay.update(device.next_frame(), camera);
+    CHECK(settings.calm);
+    device.click();
+    overlay.update(device.next_frame(), camera);
+    CHECK_FALSE(settings.calm);
+}
+
 TEST_CASE("a row point is on the row's label in the middle of its band") {
     Harness h(4, {1280, 800});
     INFO("the panel is 208 by 161 at a scale of 2, centered");

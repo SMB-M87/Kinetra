@@ -177,6 +177,26 @@ TEST_CASE("the default theme's legend colors are all different") {
             CHECK_FALSE(same(categories[i], categories[j]));
 }
 
+TEST_CASE("calm mode takes the theme's shake, flashes and transitions away and keeps the rest") {
+    constexpr auto plain = kinetra::ui::default_theme();
+    static_assert(plain.motion.shake_scale == 1 && plain.motion.flashes &&
+                  plain.motion.transition_scale == 1);
+    static_assert(kinetra::ui::theme_for(kinetra::Accessibility{}).motion.flashes);
+
+    constexpr auto calm = kinetra::ui::theme_for(kinetra::Accessibility{.calm = true});
+    static_assert(calm.motion.shake_scale == 0 && !calm.motion.flashes && calm.motion.transition_scale == 0);
+    CHECK(same(calm.colors.surface, plain.colors.surface));
+    CHECK(same(calm.colors.categories[0], plain.colors.categories[0]));
+    static_assert(calm.metrics.corner_radius == plain.metrics.corner_radius);
+
+    // An application's own theme keeps its look under calm mode.
+    auto pixel = plain;
+    pixel.metrics.corner_radius = 0;
+    const auto calm_pixel = kinetra::ui::theme_for(kinetra::Accessibility{.calm = true}, pixel);
+    CHECK(calm_pixel.metrics.corner_radius == 0);
+    CHECK_FALSE(calm_pixel.motion.flashes);
+}
+
 TEST_CASE("a card catalog finds a card by its id, the first one when an id repeats") {
     const ui::CardCatalog catalog({
         {"demo.layer.velocity", "Velocity", "Where it goes.", "Its speed.", "Look.", "a.md#layers"},
