@@ -58,7 +58,7 @@ stateDiagram-v2
     direction LR
     [*] --> Menu
     Menu --> Running: selection, factory succeeds
-    Running --> Menu: request() == menu, or menu_key if bound
+    Running --> Menu: request() == menu, or UiAction::menu if bound
     Running --> Menu: request() == configurations, on that application's page
     Running --> Shutdown: request() == exit, window closed, or Escape if close_on_escape()
     Menu --> Shutdown: Exit button, window closed, or Escape if escape_closes_menu
@@ -67,7 +67,7 @@ stateDiagram-v2
 
 *Takeaway:* a session leaves through its own request; the two keys the loop handles itself are configurable.
 
-`LauncherBindings` holds those keys: `menu_key` (M by default; `std::nullopt` leaves returning to the session's own `menu` and `configurations` requests) and `escape_closes_menu` (true by default). During a run, Escape follows `Session::close_on_escape()`. Kinetra-Lab passes `{std::nullopt, false}`, so only its sessions' own requests and the window's close button leave a run.
+`LauncherBindings` holds those switches: `menu_action` (true by default: `UiAction::menu`, M by default, returns to the menu; false leaves returning to the session's own `menu` and `configurations` requests) and `escape_closes_menu` (true by default). During a run, Escape follows `Session::close_on_escape()`. Kinetra-Lab passes `{false, false}`, so only its sessions' own requests and the window's close button leave a run.
 
 An `ApplicationRegistration` may carry a `theme`, the look the application draws in. `run_launcher` makes it the Runtime's theme (`Runtime::set_theme()`) when that application starts, and gives the launcher's own back (the theme the Runtime had when the loop began) when it returns to the menu and when the loop ends, an exception included. It sets the theme on transitions only, so a session may change it while it runs, for calm mode for example. Without a `theme` the application draws in the launcher's. The launcher's menu draws in the theme the Runtime holds (`ui::overlay_theme()`): its rows, preview panel and footer take their colors from it. On the application list, an application's row carries its own color, `LaunchChoice::accent`: a stripe at the row's left, the name, and the lit row's edge. `SessionHost::choices()` fills it from the registration's `theme` (its accent) when the choice names none, so each application reads as itself in the launcher's look ([SMB-M87/Kinetra-Lab#482](https://github.com/SMB-M87/Kinetra-Lab/issues/482)).
 

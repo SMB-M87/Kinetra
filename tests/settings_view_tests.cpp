@@ -868,11 +868,9 @@ TEST_CASE("the help, settings and debug shortcuts are their actions, and no othe
         SyntheticInput device;
         const kinetra::Input input = device.tap(key).next_frame();
         const kinetra::Actions<> actions = kinetra::ui_actions(input);
-        kinetra::HelpOverlay help, by_key;
+        kinetra::HelpOverlay help;
         help.update(input);
-        by_key.update(input, Key::h);
         CHECK_MESSAGE(help.expanded == actions[kinetra::UiAction::help].started, "key ", k);
-        CHECK_MESSAGE(by_key.expanded == help.expanded, "key ", k, ": the key overload agrees");
         Harness h(1, {800, 600});
         h.tap(key);
         CHECK_MESSAGE(h.overlay.visible() == actions[kinetra::UiAction::settings].started, "key ", k);

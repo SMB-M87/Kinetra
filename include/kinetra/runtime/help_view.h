@@ -80,12 +80,6 @@ struct HelpOverlay {
         if (ui_actions(input)[UiAction::help].started)
             expanded = !expanded;
     }
-    /// Toggles `expanded` when `toggle` is pressed this frame. Kept for applications that
-    /// still pass a key; remove in step L5 of SMB-M87/Kinetra#219.
-    void update(const Input &input, Key toggle) {
-        if (input.hit(toggle))
-            expanded = !expanded;
-    }
     /// Draws the help in its current state; see draw_help().
     void draw(Runtime &runtime, std::span<const std::string_view> lines, const HelpStyle &style = {}) const {
         draw_help(runtime, lines, expanded, style);

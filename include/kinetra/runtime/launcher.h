@@ -321,11 +321,10 @@ class SessionHost {
 };
 /// Keys the standard launcher loop handles itself; sessions receive all other input.
 struct LauncherBindings {
-    /// Returns from a running session to the menu. std::nullopt leaves leaving to the
-    /// session's own requests, SessionRequest::menu and SessionRequest::configurations. The
-    /// default, M, is read as UiAction::menu; another key as that key. Becomes a switch on
-    /// UiAction::menu in step L5 of SMB-M87/Kinetra#219, when the Lab reads actions.
-    std::optional<Key> menu_key = Key::m;
+    /// Whether UiAction::menu (M by default) returns from a running session to the menu.
+    /// false leaves leaving to the session's own requests, SessionRequest::menu and
+    /// SessionRequest::configurations.
+    bool menu_action = true;
     /// Whether Escape closes the window while the menu shows. During a run,
     /// Session::close_on_escape() decides instead.
     bool escape_closes_menu = true;

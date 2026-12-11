@@ -365,8 +365,8 @@ int main() {
         return 19;
     if (device.next_frame().clicked)
         return 32;
-    const kinetra::LauncherBindings bindings{std::nullopt, false};
-    if (bindings.menu_key)
+    const kinetra::LauncherBindings bindings{false, false};
+    if (bindings.menu_action)
         return 9;
     // Debug labels need a window to draw; their style is a plain value.
     if (kinetra::DebugLabelStyle{}.stack.step <= 0)

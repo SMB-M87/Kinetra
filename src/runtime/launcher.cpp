@@ -141,14 +141,9 @@ bool ordered(const std::vector<LaunchSection> &sections) {
 
 const std::vector<LaunchEntry> no_entries;
 
-/// Whether the menu key asks to leave the running session this frame. The default key, M, is
-/// UiAction::menu; another key is read as a key until the Lab reads actions (step L5 of
-/// SMB-M87/Kinetra#219 removes LauncherBindings::menu_key).
+/// Whether UiAction::menu asks to leave the running session this frame.
 bool menu_requested(const LauncherBindings &bindings, const Runtime &runtime) {
-    if (!bindings.menu_key)
-        return false;
-    return *bindings.menu_key == Key::m ? runtime.actions()[UiAction::menu].started
-                                        : runtime.input().hit(*bindings.menu_key);
+    return bindings.menu_action && runtime.actions()[UiAction::menu].started;
 }
 } // namespace
 
