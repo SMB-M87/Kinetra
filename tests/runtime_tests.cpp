@@ -1863,6 +1863,47 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("the toolbar draws the time controls after the debug cell, pause turning to play") {
+    Runtime runtime("Kinetra time controls", 640, 480);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    TimeControl time;
+    // The debug mode is off: the DEBUG cell stays empty and the time controls keep their place.
+    SettingsOverlay overlay({}, nullptr, {}, &time);
+    SyntheticInput device;
+    const auto draw = [&] {
+        runtime.begin({0, 0, 0, 1});
+        overlay.draw(runtime);
+        runtime.end();
+    };
+    constexpr float y = SettingsOverlay::toolbar_height / 2;
+    const float pause_left = SettingsOverlay::debug_button_right + SettingsOverlay::toolbar_inset,
+                pause_right = SettingsOverlay::pause_button_right - SettingsOverlay::toolbar_inset;
+    const Aabb pause_icon{{pause_left + 1, y - 6}, {pause_right - 1, y + 6}};
+    draw();
+    CHECK_MESSAGE(presented(runtime, {70, 6}, {0, 0, 0}), "no DEBUG button without the debug mode");
+    CHECK_MESSAGE(presented(runtime, {pause_left + 1, 6}, overlay::button_color), "pause button");
+    CHECK_MESSAGE(presented(runtime, {SettingsOverlay::pause_button_right + 4, 6}, overlay::button_color),
+                  "one-tick button");
+    CHECK_MESSAGE(presented(runtime, {SettingsOverlay::step_button_right + 4, 6}, overlay::button_color),
+                  "slow-motion button");
+    CHECK_MESSAGE(presented(runtime, {SettingsOverlay::time_controls_right + 2, 6}, {0, 0, 0}),
+                  "the row ends at time_controls_right");
+    const int pause_ink = inked(runtime, pause_icon, overlay::text_color);
+    CHECK(pause_ink > 0);
+
+    // A click pauses; the pointer moves off so the button is drawn unlit.
+    REQUIRE(overlay.update(device.move_to({(pause_left + pause_right) / 2, y}).click().next_frame(),
+                           runtime.camera));
+    REQUIRE(time.paused());
+    overlay.update(device.move_to({600, 400}).next_frame(), runtime.camera);
+    draw();
+    const int play_ink = inked(runtime, pause_icon, overlay::text_color);
+    CHECK_MESSAGE(play_ink > 0, "the play icon");
+    CHECK_MESSAGE(play_ink < pause_ink, "play's triangle (16 icon pixels) replaces pause's bars (20)");
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("Kinetra's overlays draw in the runtime's theme") {
     Runtime runtime("Kinetra theme", 640, 480);
     runtime.reader().read_back(true);

@@ -5,6 +5,7 @@
 #include <kinetra/runtime/sound.h>
 #include <kinetra/view/accessibility.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/time_control.h>
 
 #include <cstddef>
 #include <functional>
@@ -60,6 +61,8 @@ struct HelpSection {
 struct SettingsCards {
     /// The panel, and the SETTINGS and DEBUG buttons of the toolbar.
     std::string panel{}, settings_button{}, debug_button{};
+    /// The time controls on the toolbar: pause and play, one tick, and slow motion.
+    std::string pause_button{}, step_button{}, speed_button{};
     /// The buttons of the action row.
     std::string leave{}, resume{}, exit{};
 };
@@ -80,13 +83,12 @@ struct LeaveAction {
 
 /// Modal settings panel that applications fill with their own rows.
 ///
-/// Kinetra owns the title bar, the closed-state toolbar (SETTINGS, and DEBUG while the debug
-/// mode is on), the action row (a LeaveAction, RESUME and EXIT; by default LAUNCHER / RESUME /
-/// EXIT), the layout and the two shortcuts:
-/// Ctrl for this panel and Shift+Ctrl for the debug menu. Applications own the rows. Layout
-/// is in logical panel pixels and is shared by picking and drawing, so what is drawn is
-/// what is clicked. While open, the panel captures all input, including the click that
-/// closes it. Why Kinetra owns the panel:
+/// Kinetra owns the title bar, the closed-state toolbar (SETTINGS, DEBUG while the debug
+/// mode is on, and the time controls of a TimeControl it is given), the action row (a LeaveAction, RESUME and
+/// EXIT; by default LAUNCHER / RESUME / EXIT), the layout and the two shortcuts: Ctrl for this panel and
+/// Shift+Ctrl for the debug menu. Applications own the rows. Layout is in logical panel pixels and is shared
+/// by picking and drawing, so what is drawn is what is clicked. While open, the panel captures all input,
+/// including the click that closes it. Why Kinetra owns the panel:
 /// https://github.com/SMB-M87/Kinetra/wiki/2026-11-18-decision-0013-settings-overlay-in-kinetra.
 class SettingsOverlay {
   public:
@@ -109,23 +111,33 @@ class SettingsOverlay {
     static constexpr float settings_button_right = 64;
     static constexpr float debug_button_right = 112;
     static constexpr float toolbar_inset = 3;
+    /// The right edges of the time controls' cells on the toolbar, after the DEBUG cell, whether
+    /// DEBUG shows or not: pause and play from `debug_button_right`, one tick from
+    /// `pause_button_right` and slow motion from `step_button_right`. `time_controls_right` is
+    /// where the toolbar row ends: an application's own buttons go right of it.
+    static constexpr float pause_button_right = 136;
+    static constexpr float step_button_right = 160;
+    static constexpr float time_controls_right = 200;
 
     /// Takes the rows in display order. `debug_mode`, if given, is borrowed and must outlive
     /// the overlay: the DEBUG toolbar button shows while it is true, and update_debug() sets
     /// it when the debug shortcut is used. `leave` is the first button of the action row.
+    /// `time`, if given, is borrowed and must outlive the overlay: the toolbar shows its time
+    /// controls (runtime/ui/time_controls.h) and update() applies a press on them to it.
     /// Throws std::invalid_argument when a zoom or toggle row follows a help section, when
     /// a toggle row has no flag, when a zoom row has no limits, or when `leave` has an empty
     /// label, a label wider than 68 font pixels, or a request other than `menu` and
     /// `configurations`.
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
-                             LeaveAction leave = {});
+                             LeaveAction leave = {}, TimeControl *time = nullptr);
 
     /// Applies one frame of input. The SETTINGS toolbar button or Ctrl opens and closes the
     /// panel; Ctrl acts when it is released, and not at all when Shift was down while it
     /// was held, because Shift+Ctrl is the debug shortcut, or when the window lost focus
     /// while it was held. Clicks inside the open panel
-    /// apply rows and actions. Returns true while input is captured: when the panel is
-    /// open, or was open at the start of the frame.
+    /// apply rows and actions. While closed, a press on a time control of the toolbar applies
+    /// it to the TimeControl. Returns true while input is captured: when the panel is open, or
+    /// was open at the start of the frame, and on the frame a time control is pressed.
     bool update(const Input &input, Camera2D &camera);
 
     /// Shows, hides and updates the debug menu; call it every frame after update(), with
@@ -145,8 +157,8 @@ class SettingsOverlay {
     /// Draws as draw() above does, in `theme`.
     void draw(Runtime &runtime, const ui::Theme &theme) const;
     /// Registers with `frame`, for explain mode, what draw() shows for `viewport`: the toolbar's
-    /// buttons while closed; while open, the panel, each row (a help section with its lines)
-    /// with its own card, and the action buttons, with their ids from `cards`.
+    /// buttons (the time controls too) while closed; while open, the panel, each row (a help section with its
+    /// lines) with its own card, and the action buttons, with their ids from `cards`.
     void explain(ui::Frame &frame, Vec2 viewport, const SettingsCards &cards = {}) const;
 
     /// Whether the panel is open.
@@ -198,6 +210,7 @@ class SettingsOverlay {
     LeaveAction leave_;
     std::vector<bool> expanded_;
     bool *debug_mode_;
+    TimeControl *time_;
     bool visible_{};
     /// What the last update() returned: the panel captures this frame's input.
     bool modal_{};
