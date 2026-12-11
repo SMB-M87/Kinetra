@@ -293,6 +293,36 @@ TEST_CASE("the wheel scrolls a list within its items and leaves the selection") 
     CHECK(state.scroll == 0);
 }
 
+TEST_CASE("a finger dragged over a list scrolls it by whole rows, and a tap selects a row") {
+    Screen screen;
+    const std::vector<std::string> items(12, "ROW");
+    const float row = theme.metrics.row_height;
+    const ui::Rect rect{{0, 0}, {100, 4 * row}};
+    ui::ListState state{.selected = 0};
+    const auto draw = [&](ui::Frame &frame) { ui::list(frame, rect, items, state, "test.list"); };
+    const Vec2 start{50, 3.5f * row};
+    screen.device.touch_down(1, start);
+    screen.frame(draw);
+    CHECK(state.scroll == 0);
+    screen.device.touch_move(1, start - Vec2{0, 1.5f * row}); // up by a row and a half
+    screen.frame(draw);
+    CHECK(state.scroll == 1);
+    CHECK(state.selected == 0);                              // a drag selects nothing
+    screen.device.touch_move(1, start - Vec2{0, 2.f * row}); // the rest of the second row
+    screen.frame(draw);
+    CHECK(state.scroll == 2);
+    screen.device.touch_move(1, {50, 3.9f * row}); // down by 2.4 rows: stops at the first item
+    screen.frame(draw);
+    CHECK(state.scroll == 0);
+    screen.device.touch_up(1);
+    screen.frame(draw);
+    CHECK(state.selected == 0);
+    screen.device.touch_tap(2, {50, 2.5f * row}); // the third row shown
+    screen.frame(draw);
+    CHECK(state.selected == 2);
+    CHECK(state.focused);
+}
+
 TEST_CASE("every widget registers its rectangle and card in drawing order") {
     SyntheticInput device;
     const Input input = device.next_frame();

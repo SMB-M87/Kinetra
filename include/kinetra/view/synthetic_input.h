@@ -6,15 +6,17 @@
 #include <kinetra/view/input.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string_view>
 
 namespace kinetra {
 
-/// A scripted keyboard, mouse and wheel that produces one Input per frame.
+/// A scripted keyboard, mouse, wheel and touch screen that produces one Input per frame.
 ///
 /// The device keeps what is down. Between two frames the caller changes it (press, release,
-/// tap, press_button, release_button, click, move_to, scroll, type, lose_focus);
+/// tap, press_button, release_button, click, move_to, scroll, type, touch_down, touch_move,
+/// touch_up, touch_tap, lose_focus);
 /// next_frame() then returns that frame's Input. What describes an event, a key or button
 /// going down, the wheel, typed text and a lost focus, is in exactly one frame's Input: the
 /// first next_frame() after it. What describes a state, the held keys and buttons and the
@@ -22,8 +24,8 @@ namespace kinetra {
 /// and never forgotten on a later frame, the two mistakes of an Input filled by hand and
 /// reused.
 ///
-/// A script says only what a keyboard and a mouse can do: a key or button that is down
-/// cannot go down again, and one that is up cannot go up. Such a call throws
+/// A script says only what a keyboard, a mouse and fingers can do: a key, button or finger
+/// that is down cannot go down again, and one that is up cannot go up or move. Such a call throws
 /// std::logic_error and changes nothing, so a forgotten release or a release of the wrong
 /// key shows where it is written. lose_focus() releases everything, so a release after it
 /// throws too. Every function that takes a key throws std::out_of_range for Key::count and
@@ -105,10 +107,39 @@ class SyntheticInput {
         return *this;
     }
 
-    /// The window loses focus: every key and button goes up and the next frame reports
-    /// Input::focus_lost. Edges of presses since the previous frame stay, as in the runtime.
-    /// Never throws: nothing needs to be down.
+    /// Finger `id` touches the screen at `position`, in logical window pixels with Y down:
+    /// started in the next frame, down from then on. Throws std::logic_error if it is down.
+    SyntheticInput &touch_down(std::int64_t id, Vec2 position) {
+        if (!kinetra::touch_down(input_, id, position))
+            throw std::logic_error("SyntheticInput::touch_down: the finger is already down; lift it first");
+        return *this;
+    }
+    /// Finger `id` slides to `position`. Throws std::logic_error if it is not down.
+    SyntheticInput &touch_move(std::int64_t id, Vec2 position) {
+        if (!kinetra::touch_move(input_, id, position))
+            throw std::logic_error("SyntheticInput::touch_move: the finger is not down");
+        return *this;
+    }
+    /// Finger `id` leaves the screen where it is: ended in the next frame. Throws
+    /// std::logic_error if it is not down.
+    SyntheticInput &touch_up(std::int64_t id) {
+        const Finger *finger = finger_down(input_, id);
+        if (!finger)
+            throw std::logic_error("SyntheticInput::touch_up: the finger is not down");
+        kinetra::touch_up(input_, id, finger->position);
+        return *this;
+    }
+    /// Finger `id` touches `position` and leaves within one frame: a tap. Throws
+    /// std::logic_error if it is down.
+    SyntheticInput &touch_tap(std::int64_t id, Vec2 position) {
+        return touch_down(id, position).touch_up(id);
+    }
+    /// The window loses focus: every key, button and finger goes up and the next frame reports
+    /// Input::focus_lost. Edges of presses since the previous frame stay, as in the runtime;
+    /// fingers are cancelled, so they leave without an `ended` frame. Never throws: nothing
+    /// needs to be down.
     SyntheticInput &lose_focus() {
+        input_.fingers.clear();
         input_.held.fill(false);
         input_.mouse_down = input_.right_mouse_down = false;
         input_.focus_lost = true;
@@ -120,6 +151,7 @@ class SyntheticInput {
     /// returns the same state with no edge, no wheel, no text and no lost focus.
     Input next_frame() {
         Input frame = input_;
+        next_touch_frame(input_);
         input_.pressed.fill(false);
         input_.clicked = input_.right_clicked = false;
         input_.wheel = 0;

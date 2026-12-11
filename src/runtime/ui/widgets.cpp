@@ -263,6 +263,15 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
     if (lit && actions.zoom != 0)
         state.scroll =
             std::clamp(state.scroll - std::round(actions.zoom), 0.f, max_scroll(items.size(), shown));
+    // A finger dragged up shows the rows below, as a touch screen's lists do; a part of a row
+    // waits for the rest of the drag.
+    if (lit && actions.pan.y != 0 && row_height(frame) > 0) {
+        state.dragged -= actions.pan.y / row_height(frame);
+        const float rows = std::trunc(state.dragged);
+        state.dragged -= rows;
+        state.scroll = std::clamp(state.scroll + rows, 0.f, max_scroll(items.size(), shown));
+    } else if (!actions.panning)
+        state.dragged = 0;
     if (state.focused && !items.empty()) {
         bool moved = false;
         if (actions[UiAction::down].started && state.selected < last) {

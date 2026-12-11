@@ -1,11 +1,13 @@
 #pragma once
 // Actions: what the user wants this frame, read from the frame's Input through bindings. The
-// device layer (input.h) says which keys and buttons are down; this layer says "confirm",
-// "back" or "move", so a view reads an action and a later device (touch, a gamepad) only
-// adds bindings. Headless: read_actions() is a pure function of one frame's Input, so a
-// SyntheticInput drives every test without a window.
+// device layer (input.h) says which keys, buttons and fingers are down; this layer says
+// "confirm", "back" or "move", so a view reads an action and a later device (a gamepad) only
+// adds bindings. Touch comes in through the gestures of gestures.h: a tap is the pointer
+// pressed, a one-finger drag pans and a pinch zooms. Headless: read_actions() is a pure
+// function of one frame's Input, so a SyntheticInput drives every test without a window.
 
 #include <kinetra/simulation/math.h>
+#include <kinetra/view/gestures.h>
 #include <kinetra/view/input.h>
 
 #include <array>
@@ -37,10 +39,9 @@ enum class UiAction {
 /// The device kind an action came from. `none` until the first event.
 ///
 /// The hint strip's `InputDevice` (view/ui/explain.h) chooses a hint's words, of which there
-/// are two kinds, keys and mouse or touch; a view maps `keyboard` and `mouse` to
-/// `InputDevice::keys_and_mouse`. The touch step of SMB-M87/Kinetra#219 adds `touch` here and
-/// that mapping.
-enum class Device { none, keyboard, mouse };
+/// are two kinds, keys and mouse or touch: ui::hint_device() maps `touch` to
+/// `InputDevice::touch` and the others to `InputDevice::keys_and_mouse`.
+enum class Device { none, keyboard, mouse, touch };
 
 /// An application's own actions: an enum whose last enumerator `count` is the number of
 /// actions. An application without actions of its own uses NoAction.
@@ -81,7 +82,7 @@ struct ButtonState {
 };
 
 /// The pointer: its position in logical window pixels (Y down), and its button as a
-/// ButtonState.
+/// ButtonState. A tap of a finger is the button started and not held, at the tap.
 struct PointState {
     Vec2 position{};
     bool held{}, started{};
@@ -142,19 +143,26 @@ struct Actions {
     /// Movement from Bindings::move, each axis in [-1, 1]; opposite buttons cancel, diagonals
     /// are not normalized.
     Vec2 move{};
-    /// The pointer, and whether Bindings::point holds it down.
+    /// The pointer, and whether Bindings::point holds it down: the mouse, or where a finger
+    /// touches (Gestures::at), started by a tap.
     PointState point{};
-    /// Whether Bindings::pan is held this frame.
+    /// The mouse's position, also while a finger moves the pointer: the previous frame's is
+    /// what a mouse move and a mouse pan are measured from.
+    Vec2 mouse{};
+    /// Whether Bindings::pan is held this frame, or one finger drags.
     bool panning{};
-    /// How far the pointer moved in logical window pixels since the previous frame, while
-    /// Bindings::pan was held in both frames; zero otherwise.
+    /// How far the view is dragged in logical window pixels since the previous frame: the
+    /// mouse's movement while Bindings::pan was held in both frames, plus a one-finger drag's
+    /// movement (Gestures::drag); zero otherwise.
     Vec2 pan{};
-    /// Zoom steps this frame: the wheel's notches, positive away from the user.
+    /// Zoom steps this frame: the wheel's notches, positive away from the user, plus a pinch's
+    /// steps (Gestures::pinch), positive as the fingers spread.
     float zoom{};
-    /// The device of the latest event: a key, typed text, a click, the wheel or a pointer
-    /// move. When both a key and the mouse act in one frame, the keyboard. A pointer move is
-    /// a position that differs from the previous frame's, so the first frame has none, and a
-    /// window moved under a still pointer counts as one.
+    /// The device of the latest event: a key, typed text, a finger, a click, the wheel or a
+    /// mouse move. When several act in one frame, the keyboard first, then touch. A mouse move
+    /// is a position that differs from the previous frame's, so the first frame has none, and
+    /// a window moved under a still pointer counts as one. A finger acts when it goes down,
+    /// goes up or moves; touch never moves the mouse, so a touch is never read as a mouse move.
     Device device{Device::none};
     /// Whether these are the actions of a frame: set by read_actions(), not set in a default
     /// value, which stands for "no frame before".
@@ -209,7 +217,8 @@ inline Vec2 read_direction(const Input &input, const DirectionBinding &binding) 
 }
 
 /// The actions of the frame `input`, through `bindings`. `previous` is the result of the
-/// frame before, for the pan and the last device; the first frame passes nothing.
+/// frame before, for the mouse's pan and the last device; the first frame passes nothing.
+/// Touch needs no frame before: its gestures are read from `input` alone (read_gestures()).
 template <typename A = NoAction>
     requires ActionEnum<A>
 Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous = {}) {
@@ -221,26 +230,34 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
         actions.app[i] = read_button(input, bindings.actions[i]);
     actions.move = read_direction(input, bindings.move);
 
+    const Gestures touch = read_gestures(input);
     const ButtonState point = read_button(input, bindings.point);
-    actions.point = {input.mouse, point.held, point.started};
-    actions.panning = read_button(input, bindings.pan).held;
-    if (actions.panning && previous.panning)
-        actions.pan = input.mouse - previous.point.position;
-    actions.zoom = input.wheel;
+    actions.point = {touch.at.value_or(input.mouse), point.held, point.started || touch.tap.has_value()};
+    actions.mouse = input.mouse;
+    const bool mouse_panning = read_button(input, bindings.pan).held;
+    actions.panning = mouse_panning || touch.dragging;
+    if (mouse_panning && previous.panning)
+        actions.pan = input.mouse - previous.mouse;
+    actions.pan = actions.pan + touch.drag;
+    actions.zoom = input.wheel + touch.pinch;
 
     bool key_event = !input.text.empty();
     for (bool pressed : input.pressed)
         key_event = key_event || pressed;
-    const bool moved = previous.read && (input.mouse.x != previous.point.position.x ||
-                                         input.mouse.y != previous.point.position.y);
+    const bool moved =
+        previous.read && (input.mouse.x != previous.mouse.x || input.mouse.y != previous.mouse.y);
     const bool mouse_event = input.clicked || input.right_clicked || input.wheel != 0 || moved;
-    actions.device = key_event ? Device::keyboard : mouse_event ? Device::mouse : previous.device;
+    actions.device = key_event       ? Device::keyboard
+                     : touch.touched ? Device::touch
+                     : mouse_event   ? Device::mouse
+                                     : previous.device;
     actions.read = true;
     return actions;
 }
 
 /// Kinetra's overlay actions of the frame `input`: read_actions() through the default
-/// Bindings, without the frame before, so `pan` is zero and `device` is the frame's own. The
+/// Bindings, without the frame before, so `pan` is only a finger's drag and `device` is the
+/// frame's own. The
 /// overlays (launcher, widgets, settings, debug menu, help, error and inspector panels, tour,
 /// hint strip and explain mode) read their keys, pointer and wheel through it.
 inline Actions<> ui_actions(const Input &input) {

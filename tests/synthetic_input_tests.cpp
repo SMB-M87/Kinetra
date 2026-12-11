@@ -245,3 +245,48 @@ TEST_CASE("Key::count is no key and changes nothing") {
         CHECK(frame.pressed[index] == (index == static_cast<std::size_t>(Key::w)));
     }
 }
+
+TEST_CASE("a finger is down from its first frame to its last, and a script says only what fingers do") {
+    SyntheticInput device;
+    device.touch_down(4, {10, 20});
+    const Input down = device.next_frame();
+    REQUIRE(down.fingers.size() == 1);
+    CHECK(down.fingers[0].started);
+    CHECK(down.fingers[0].down);
+    CHECK(down.fingers[0].previous.x == 10);
+    device.touch_move(4, {40, 60});
+    const Input moved = device.next_frame();
+    REQUIRE(moved.fingers.size() == 1);
+    CHECK_FALSE(moved.fingers[0].started);
+    CHECK(moved.fingers[0].previous.x == 10);
+    CHECK(moved.fingers[0].position.x == 40);
+    CHECK(moved.fingers[0].farthest == doctest::Approx(50));
+    CHECK_FALSE(moved.clicked); // touch is no mouse
+    CHECK(moved.mouse.x == 0);
+    CHECK_THROWS_AS(device.touch_down(4, {0, 0}), std::logic_error);
+    device.touch_up(4);
+    const Input up = device.next_frame();
+    REQUIRE(up.fingers.size() == 1);
+    CHECK(up.fingers[0].ended);
+    CHECK_FALSE(up.fingers[0].down);
+    CHECK(up.fingers[0].previous.x == 40);
+    CHECK(device.next_frame().fingers.empty());
+    CHECK_THROWS_AS(device.touch_up(4), std::logic_error);
+    CHECK_THROWS_AS(device.touch_move(4, {0, 0}), std::logic_error);
+    device.touch_tap(4, {1, 1}); // an id is free again once its finger left
+    const Input tap = device.next_frame();
+    REQUIRE(tap.fingers.size() == 1);
+    CHECK(tap.fingers[0].started);
+    CHECK(tap.fingers[0].ended);
+}
+
+TEST_CASE("fingers that touch together keep count of each other") {
+    SyntheticInput device;
+    device.touch_down(1, {0, 0});
+    device.next_frame();
+    device.touch_down(2, {5, 5}).touch_up(1);
+    const Input both = device.next_frame();
+    REQUIRE(both.fingers.size() == 2);
+    CHECK(both.fingers[0].company == 1);
+    CHECK(both.fingers[1].company == 1);
+}

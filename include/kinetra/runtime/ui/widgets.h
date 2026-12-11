@@ -62,12 +62,15 @@ struct ListState {
     /// Whether Up and Down move the selection: set by a press on the list, cleared by a press
     /// elsewhere. The caller may set it, for a list that has the keys from the start.
     bool focused{false};
+    /// A finger's drag over the list that has not yet made a whole row, in rows.
+    float dragged{0};
 };
 
 /// A list of `items` over `rect`, one row of the theme's row height each, as many as fit.
 /// A press on a row selects it; Up and Down move the selection while the list is focused, and
 /// scroll so the selected row stays in view; the wheel over the list scrolls it, one row per
-/// notch, never past its first or last item. A selection past the last item is moved to it.
+/// notch, and a finger dragging over it scrolls it by whole rows, never past its first or last
+/// item. A tap selects as a press does. A selection past the last item is moved to it.
 /// Returns true when the selection changed this frame.
 bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState &state,
           std::string_view card);

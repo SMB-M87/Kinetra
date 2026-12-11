@@ -1,12 +1,15 @@
 // Tests for the action layer (include/kinetra/view/actions.h): buttons with their edges over
-// frames, chords, directions, the pointer, pan and zoom, the last device, and the overlay
-// actions on today's keys. Every frame comes from a SyntheticInput. Header-only, so headless.
+// frames, chords, directions, the pointer, pan and zoom, the last device, the overlay
+// actions on today's keys, and touch: taps, drags and pinches (view/gestures.h). Every frame
+// comes from a SyntheticInput. Header-only, so headless.
 #include <kinetra/view/actions.h>
 #include <kinetra/view/synthetic_input.h>
+#include <kinetra/view/ui/explain.h>
 
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -265,4 +268,130 @@ TEST_CASE("the overlays' actions are a frame read through the default bindings")
     CHECK(ui.point.started);
     CHECK(ui.zoom == 2);
     CHECK_MESSAGE(ui.pan == Vec2{}, "no frame before, so no pan");
+}
+
+TEST_CASE("a finger that goes up where it went down is a tap: the pointer pressed there") {
+    Reader<> reader;
+    reader.device.move_to({5, 5});
+    reader.frame();
+    reader.device.touch_down(1, {100, 80});
+    const auto down = reader.frame();
+    CHECK_FALSE(down.point.started); // a press waits: the finger may still drag
+    CHECK_FALSE(down.point.held);
+    CHECK(down.point.position.x == 100); // where the finger is
+    CHECK(down.mouse.x == 5);            // the mouse stays
+    CHECK(down.device == Device::touch);
+    reader.device.touch_move(1, {104, 83}).touch_up(1); // within the slop
+    const auto tap = reader.frame();
+    CHECK(tap.point.started);
+    CHECK_FALSE(tap.point.held);
+    CHECK(tap.point.position.x == 104);
+    CHECK(tap.point.position.y == 83);
+    CHECK(tap.pan.x == 0); // no drag
+    const auto after = reader.frame();
+    CHECK_FALSE(after.point.started);
+    CHECK(after.point.position.x == 5);   // back to the mouse
+    CHECK(after.device == Device::touch); // no event: kept
+}
+
+TEST_CASE("a tap within one frame is a tap, and the overlay actions see it without a frame before") {
+    SyntheticInput device;
+    device.touch_tap(7, {30, 40});
+    const auto ui = kinetra::ui_actions(device.next_frame());
+    CHECK(ui.point.started);
+    CHECK(ui.point.position.x == 30);
+    CHECK(ui.device == Device::touch);
+}
+
+TEST_CASE("one finger past the slop drags: the view pans and no tap follows") {
+    Reader<> reader;
+    reader.device.touch_down(1, {100, 100});
+    reader.frame();
+    reader.device.touch_move(1, {105, 100});
+    const auto within = reader.frame();
+    CHECK_FALSE(within.panning); // within the slop: not yet a drag
+    CHECK(within.pan.x == 0);
+    reader.device.touch_move(1, {130, 90});
+    const auto drag = reader.frame();
+    CHECK(drag.panning);
+    CHECK(drag.pan.x == 25);
+    CHECK(drag.pan.y == -10);
+    const auto still = reader.frame();
+    CHECK(still.panning); // held, not moved
+    CHECK(still.pan.x == 0);
+    reader.device.touch_move(1, {101, 100}).touch_up(1); // back near the start
+    const auto up = reader.frame();
+    CHECK_FALSE(up.point.started); // it dragged: no tap
+    CHECK_FALSE(up.panning);
+    CHECK(kinetra::ui_actions(SyntheticInput{}.touch_down(2, {0, 0}).touch_move(2, {0, 50}).next_frame())
+              .pan.y == 50);
+}
+
+TEST_CASE("two fingers spreading zoom in, closing zoom out, and neither is a tap or a drag") {
+    Reader<> reader;
+    reader.device.touch_down(1, {100, 100}).touch_down(2, {140, 100});
+    const auto start = reader.frame();
+    CHECK(start.zoom == 0);
+    CHECK_FALSE(start.panning);
+    reader.device.touch_move(2, {220, 100}); // 40 apart to 120 apart: two steps of 40
+    const auto spread = reader.frame();
+    CHECK(spread.zoom == doctest::Approx(2));
+    CHECK_FALSE(spread.panning);
+    reader.device.touch_move(1, {160, 100}); // 120 to 60 apart
+    CHECK(reader.frame().zoom == doctest::Approx(-1.5));
+    CHECK(reader.frame().zoom == 0);
+    reader.device.touch_up(1).touch_up(2);
+    CHECK_FALSE(reader.frame().point.started); // both up at once: no tap
+}
+
+TEST_CASE("two fingers at once are no tap, not even the one that stays last") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50}).touch_down(2, {200, 50});
+    reader.frame();
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(2);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_tap(3, {10, 10}); // a new finger alone taps again
+    CHECK(reader.frame().point.started);
+}
+
+TEST_CASE("a finger lost with the focus is no tap, and the fingers are gone") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50});
+    reader.frame();
+    reader.device.lose_focus();
+    const auto lost = reader.frame();
+    CHECK_FALSE(lost.point.started);
+    CHECK_FALSE(lost.panning);
+    CHECK(reader.device.next_frame().fingers.empty());
+    CHECK_THROWS_AS(reader.device.touch_up(1), std::logic_error);
+}
+
+TEST_CASE("touch never reads as a mouse move: the mouse's pan and device keep their own frame before") {
+    Reader<> reader;
+    reader.device.move_to({10, 10});
+    reader.frame();
+    reader.device.touch_tap(1, {300, 300});
+    CHECK(reader.frame().device == Device::touch);
+    // The pointer left the mouse's position for the tap and came back: no mouse move.
+    CHECK(reader.frame().device == Device::touch);
+    reader.device.press_button(MouseButton::right);
+    reader.frame();
+    reader.device.move_to({20, 15});
+    const auto pan = reader.frame();
+    CHECK(pan.pan.x == 10);
+    CHECK(pan.pan.y == 5);
+    CHECK(pan.device == Device::mouse);
+}
+
+TEST_CASE("hint words follow the last device: touch for a finger, keys and mouse otherwise") {
+    using kinetra::ui::InputDevice;
+    CHECK(kinetra::ui::hint_device(Device::none) == InputDevice::keys_and_mouse);
+    CHECK(kinetra::ui::hint_device(Device::keyboard) == InputDevice::keys_and_mouse);
+    CHECK(kinetra::ui::hint_device(Device::mouse) == InputDevice::keys_and_mouse);
+    CHECK(kinetra::ui::hint_device(Device::touch) == InputDevice::touch);
+    const kinetra::ui::Hint hint{"pan", "Drag with the right button", "Drag with a finger", {}};
+    CHECK(kinetra::ui::hint_text(hint, InputDevice::touch) == "Drag with a finger");
+    CHECK(kinetra::ui::hint_text(hint, InputDevice::keys_and_mouse) == "Drag with the right button");
 }

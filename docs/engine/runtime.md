@@ -10,6 +10,7 @@ A `Runtime` is the window: `poll()`, `input()`, `title()`, the frame's `begin()`
 - [Input and drawing](#input-and-drawing)
 - [Scripted input](#scripted-input)
 - [Actions](#actions)
+- [Touch](#touch)
 - [Sessions and timing](#sessions-and-timing)
 - [External consumers](#external-consumers)
 - [Verification and limits](#verification-and-limits)
@@ -69,10 +70,12 @@ Application renderers cull scene content before submitting primitives. `polygon`
 | `move_to(position)` | The pointer there, in logical window pixels | The pointer stays |
 | `scroll(notches)` | The sum of the calls since the previous frame | Zero |
 | `type(text)` | The text since the previous frame, in order; it sets no key | Empty |
-| `lose_focus()` | `focus_lost`, with every key and button released | Not set; nothing held |
+| `touch_down(id, position)`, `touch_move(id, position)`, `touch_up(id)` | A finger in `Input::fingers`: `started` when it went down, `ended` and not `down` when it went up, with where it went down and where it was the frame before | Down until it goes up; gone the frame after |
+| `touch_tap(id, position)` | A finger that went down and up within the frame | Gone |
+| `lose_focus()` | `focus_lost`, with every key and button released and every finger cancelled (no `ended` frame) | Not set; nothing held |
 
 - **Events and state.** An event is in exactly one frame and a state stays until it is changed, so one device used for a whole test cannot report an edge twice or keep a key held that was never pressed.
-- **Only what a keyboard and a mouse can do.** A key or button that is down cannot go down again, and one that is up cannot go up: `press`, `tap`, `press_button` and `click` on something that is down, and `release` and `release_button` on something that is up, throw `std::logic_error` and change nothing. `lose_focus()` releases everything, so a release after it throws too. A forgotten release, or a release of the wrong key, fails where it is written.
+- **Only what a keyboard, a mouse and fingers can do.** A key, button or finger that is down cannot go down again, and one that is up cannot go up (nor a finger move): `press`, `tap`, `press_button` and `click` on something that is down, and `release` and `release_button` on something that is up, throw `std::logic_error` and change nothing. `lose_focus()` releases everything, so a release after it throws too. A forgotten release, or a release of the wrong key, fails where it is written.
 - **One device per sequence.** A new device knows nothing of the frame before it, so a test or a tool keeps one device for the frames that belong together; a test harness holds it as a member.
 - **The same as the window.** `kinetra_engine_graphics` sends one script of keys, both buttons, the wheel, text and a lost focus to the window as SDL events and to a device as calls, and compares the two `Input`s of every frame. The pointer position is outside that comparison: the window reads it from the mouse, which an event cannot place.
 
@@ -103,10 +106,10 @@ flowchart LR
 | --- | --- | --- |
 | Button (`ButtonState`) | `held`, and `started` in the frame one of its bindings goes down, with the edge rules of `Input`; each binding starts it on its own, so Space while Enter is held starts `confirm` again, as today's `hit(enter) \|\| hit(space)` does; focus loss releases it | Key chords and mouse buttons (`ButtonBinding`); any one triggers. A chord of several keys starts when its last key goes down while the others are down |
 | Direction (`Actions::move`) | A `Vec2` in [-1, 1]²: x right minus left, y up minus down (world axes); opposite buttons cancel, diagonals are not normalized | Four buttons (`DirectionBinding`); default WASD or the arrows |
-| Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started` | Default the left mouse button |
-| Pan (`Actions::pan`, `panning`) | The pointer's movement since the previous frame while the pan binding was held in both | Default the right mouse button |
-| Zoom (`Actions::zoom`) | Wheel notches this frame, positive away from the user | The wheel |
-| Device (`Actions::device`) | The device of the latest event (a key, text, a click, the wheel, a pointer move); the keyboard when both act in one frame. The first frame's pointer position is no move; a window moved under a still pointer is one. The hint strip's `InputDevice` (two kinds of words) stays; a view maps `keyboard` and `mouse` to `keys_and_mouse`, and the touch step adds `touch` to both | — |
+| Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started`; where a finger touches, started by a tap. `Actions::mouse` keeps the mouse's own position | Default the left mouse button; a tap |
+| Pan (`Actions::pan`, `panning`) | The mouse's movement since the previous frame while the pan binding was held in both, plus a one-finger drag's movement | Default the right mouse button; one finger |
+| Zoom (`Actions::zoom`) | Wheel notches this frame, positive away from the user, plus a pinch's steps, positive as the fingers spread | The wheel; two fingers |
+| Device (`Actions::device`) | The device of the latest event (a key, text, a finger, a click, the wheel, a mouse move); the keyboard first, then touch, when several act in one frame. The first frame's mouse position is no move; a window moved under a still mouse is one. Touch never moves the mouse, so a tap is never read as a mouse move. `ui::hint_device()` maps `touch` to the hint strip's `InputDevice::touch` and the others to `keys_and_mouse` | — |
 
 **Overlay actions.** Kinetra names the actions its own overlays read, `UiAction`, and binds them to today's keys; an application cannot rebind them:
 
@@ -134,6 +137,22 @@ if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) 
 ```
 
 `kinetra_actions` ([action_tests.cpp](../../tests/action_tests.cpp)) covers the layer and `ui_actions()`; the launcher, widget and settings view suites check that each overlay answers its actions and no other key; `kinetra_engine_graphics` checks that `poll()` refreshes `Runtime::actions()` and carries the previous frame over.
+
+## Touch
+
+`Window::poll()` reads SDL's finger events into `Input::fingers`, in logical window pixels, and turns SDL's mouse events made from touch off, so one tap is not read twice. Each `Finger` carries where it went down, where it was the frame before, how far it ever moved and how many fingers shared the screen with it, so [`kinetra/view/gestures.h`](../../include/kinetra/view/gestures.h) reads the gestures from one frame alone: `read_gestures(input, thresholds)`.
+
+| Gesture | When | In `Actions` |
+| --- | --- | --- |
+| Tap | One finger, alone the whole time, goes up within `tap_slop` (10 logical pixels) of where it went down | `point.started` at the tap, not `held`: a click on its release, so a drag never presses what it starts on |
+| Drag | One finger, alone on the screen, past `tap_slop` | `panning`, and `pan` by its movement since the previous frame |
+| Pinch | Two fingers or more: the first two's distance changes | `zoom`, one step per `pinch_step` (40 logical pixels) of spread |
+
+*Takeaway:* touch adds to the pointer, pan and zoom that the mouse already drives, so a view that reads actions works with a finger without knowing it.
+
+Because the gestures need no frame before, `ui_actions()` sees them too, and Kinetra's player overlays work with a finger: the launcher, the explain cards, the tour, the help panel and the UI kit's buttons take a tap as a click, a finger dragged over a list scrolls it by whole rows, and the toolbar's SETTINGS button opens the settings panel, whose RESUME button closes it. The debug menu and the inspector stay made for the mouse and the keyboard; a tap still clicks there. On-screen sticks and buttons are the next step of SMB-M87/Kinetra#219.
+
+`kinetra_actions` covers the gestures and their actions, `kinetra_synthetic_input` the scripted fingers, `kinetra_ui_widgets` a list dragged and tapped, and `kinetra_engine_graphics` SDL's finger events through `poll()` compared with the same script.
 
 ## Sessions and timing
 

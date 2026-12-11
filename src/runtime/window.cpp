@@ -4,6 +4,7 @@
 #include <glad/glad.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 
@@ -136,6 +137,9 @@ void Window::open(const std::string &title, int width, int height) {
         throw std::runtime_error("Only one Kinetra Runtime may be active");
     if (width <= 0 || height <= 0)
         throw std::invalid_argument("Window dimensions must be positive");
+    // Touch reaches Input::fingers only: a finger that also moved the mouse and pressed its
+    // button would be read twice, as a tap and as a click.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         throw std::runtime_error(SDL_GetError());
     owns_sdl_ = true;
@@ -188,6 +192,13 @@ bool Window::poll() {
     in.right_clicked = false;
     in.focus_lost = false;
     in.text.clear();
+    next_touch_frame(in);
+    int width = 0, height = 0;
+    SDL_GetWindowSize(window_, &width, &height);
+    // SDL gives a finger's position as a fraction of the window; Input wants logical pixels.
+    auto at = [width, height](const SDL_TouchFingerEvent &finger) {
+        return Vec2{finger.x * float(width), finger.y * float(height)};
+    };
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT)
@@ -196,8 +207,20 @@ bool Window::poll() {
             in.held.fill(false);
             in.mouse_down = false;
             in.right_mouse_down = false;
+            in.fingers.clear();
             in.focus_lost = true;
         }
+        if (event.type == SDL_FINGERDOWN)
+            touch_down(in, static_cast<std::int64_t>(event.tfinger.fingerId), at(event.tfinger));
+        if (event.type == SDL_FINGERMOTION)
+            touch_move(in, static_cast<std::int64_t>(event.tfinger.fingerId), at(event.tfinger));
+        if (event.type == SDL_FINGERUP)
+            touch_up(in, static_cast<std::int64_t>(event.tfinger.fingerId), at(event.tfinger));
+        // A platform that still sends mouse events made from touch: the finger events above
+        // already say what the finger did.
+        if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
+            event.button.which == SDL_TOUCH_MOUSEID)
+            continue;
         if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
             if (const auto k = key(event.key.keysym.sym)) {
                 const auto index = static_cast<std::size_t>(*k);
