@@ -1,0 +1,33 @@
+# Checks that a pull request carries a complete record before it merges (SMB-M87/Kinetra#230):
+# the description has its required sections, and agent commits link their session (a warning
+# only). tools/check_record.py does the checking; run it locally before opening a pull request.
+# A workflow of its own, not a job in ci.yml: it also runs when the description is edited, which
+# must not restart the build. It is not part of the required "checks"; merge_pr.py still refuses
+# to merge while it is red. Dependabot's pull requests and those of the lab-pointer and
+# wiki-history workflows pass as skipped. Rules: docs/github.md#tracing-the-work-of-agents.
+name: Record
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: record-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The full history, so the commits between the base and the head can be read.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The description comes from the event payload, never through an expression or a shell.
+      - name: Check the description and the commits
+        run: python3 -B tools/check_record.py --event "$GITHUB_EVENT_PATH"
