@@ -48,9 +48,11 @@ enum class Icon {
     radio_on,
     close,
     help,
+    /// The toolbar's settings button.
+    gear,
 };
 /// Number of Icon values.
-inline constexpr std::size_t icon_count = 8;
+inline constexpr std::size_t icon_count = 9;
 
 /// One icon: seven rows of five pixels, top row first, bit 4 the left column; the layout of
 /// the bitmap font's Glyph (runtime/bitmap_text.h), so either can draw the other.
@@ -191,7 +193,8 @@ constexpr Theme default_theme() {
                     {0, 14, 17, 17, 17, 14, 0},
                     {0, 14, 31, 31, 31, 14, 0},
                     {0, 17, 10, 4, 10, 17, 0},
-                    {14, 17, 1, 2, 4, 0, 4}}};
+                    {14, 17, 1, 2, 4, 0, 4},
+                    {0, 21, 14, 27, 14, 21, 0}}};
     return theme;
 }
 

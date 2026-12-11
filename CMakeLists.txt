@@ -90,6 +90,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/ui/draw.cpp
         src/runtime/ui/explain_mode.cpp
         src/runtime/ui/hints.cpp
+        src/runtime/ui/touch_controls.cpp
         src/runtime/ui/tour.cpp
         src/runtime/ui/widgets.cpp
         src/runtime/window.cpp
@@ -115,6 +116,8 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/ui_explain_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_tour_tests PREFIX kinetra_ui_tour
             SOURCES tests/ui_tour_tests.cpp LIBRARIES Kinetra::Runtime)
+        kinetra_add_doctest(kinetra_ui_touch_controls_tests PREFIX kinetra_ui_touch_controls
+            SOURCES tests/ui_touch_controls_tests.cpp LIBRARIES Kinetra::Runtime)
     endif()
 endif()
 

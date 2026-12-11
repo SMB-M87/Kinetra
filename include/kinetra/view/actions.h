@@ -143,6 +143,10 @@ struct Actions {
     /// Movement from Bindings::move, each axis in [-1, 1]; opposite buttons cancel, diagonals
     /// are not normalized.
     Vec2 move{};
+    /// The direction of the on-screen stick that holds each application action, indexed by `A`
+    /// (ui::TouchControls, runtime/ui/touch_controls.h): each axis in [-1, 1], Y up; zero
+    /// without such a stick and while it does not point. read_actions() leaves it zero.
+    std::array<Vec2, action_count<A>> stick{};
     /// The pointer, and whether Bindings::point holds it down: the mouse, or where a finger
     /// touches (Gestures::at), started by a tap.
     PointState point{};

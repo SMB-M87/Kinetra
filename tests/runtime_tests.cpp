@@ -17,6 +17,7 @@
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/frame_rate.h>
 #include <kinetra/view/synthetic_input.h>
@@ -311,6 +312,41 @@ TEST_CASE("poll() reads SDL's finger events as the fingers a SyntheticInput scri
     CHECK(runtime.actions().device == Device::touch);
     check("nothing");
     CHECK_FALSE(runtime.actions().point.started);
+}
+
+TEST_CASE("poll() keeps the mouse where it was for SDL's mouse motion and wheel made from touch") {
+    Runtime runtime("Kinetra touch mouse test", 320, 240);
+    runtime.poll();
+    SDL_Window *window = SDL_GL_GetCurrentWindow();
+    SDL_WarpMouseInWindow(window, 40, 30);
+    runtime.poll(false);
+    const Vec2 mouse = runtime.input().mouse;
+    REQUIRE(mouse == Vec2{40, 30});
+    // SDL's mouse state moves, as a touch-made motion moves it; only the event's `which` says
+    // that touch made it.
+    SDL_WarpMouseInWindow(window, 200, 150);
+    SDL_FlushEvent(SDL_MOUSEMOTION);
+    SDL_Event motion{};
+    motion.type = SDL_MOUSEMOTION;
+    motion.motion.which = SDL_TOUCH_MOUSEID;
+    motion.motion.x = 200;
+    motion.motion.y = 150;
+    SDL_PushEvent(&motion);
+    SDL_Event wheel{};
+    wheel.type = SDL_MOUSEWHEEL;
+    wheel.wheel.which = SDL_TOUCH_MOUSEID;
+    wheel.wheel.y = 1;
+    wheel.wheel.preciseY = 1.f;
+    SDL_PushEvent(&wheel);
+    runtime.poll(false);
+    CHECK(runtime.input().mouse == mouse);
+    CHECK(runtime.input().wheel == 0);
+    CHECK(runtime.actions().zoom == 0);
+    // The mouse's own motion still moves it, to where SDL has it.
+    motion.motion.which = 0;
+    SDL_PushEvent(&motion);
+    runtime.poll(false);
+    CHECK(runtime.input().mouse == Vec2{200, 150});
 }
 
 TEST_CASE("poll() refreshes Runtime::actions() and carries the previous frame over") {
@@ -727,6 +763,50 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     CHECK_THROWS_AS(runtime.renderer().faded_polygon(inner, outer, {0, 0, 0, 1}), std::invalid_argument);
     runtime.end();
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("on-screen controls draw only while touch is the last device, and the toolbar has a gear") {
+    Runtime runtime("Kinetra touch controls", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    using Rgba = std::array<std::uint8_t, 4>;
+    const auto at = [&](Vec2 point) {
+        const auto &pixels = runtime.reader().frame();
+        return pixels.pixel(int(point.x * float(pixels.width) / runtime.camera.viewport.x),
+                            int(point.y * float(pixels.height) / runtime.camera.viewport.y));
+    };
+    const Rgba background{0, 0, 0, 255};
+    enum class Play { fire, count };
+    ui::TouchControls<Play> controls{{ui::move_stick<Play>(), ui::action_button(Play::fire, "FIRE")}};
+    SyntheticInput device;
+    Actions<Play> actions;
+    const auto draw = [&] {
+        actions = controls.read(device.next_frame(), Bindings<Play>{}, actions, runtime.camera.viewport);
+        runtime.begin({0, 0, 0, 1});
+        controls.draw(runtime, ui::default_theme());
+        runtime.end();
+    };
+    draw();
+    const auto states = controls.states();
+    CHECK(at(states[0].center) == background); // no touch yet: hidden
+    device.touch_tap(1, {160, 60});
+    draw();
+    CHECK(at(states[0].center) != background); // the stick's knob
+    CHECK(at(states[1].center) != background); // the button
+    // Round in a theme with rounded corners: the stick's bounding corner stays empty.
+    CHECK(at(states[0].center - Vec2{states[0].radius - 1, states[0].radius - 1}) == background);
+    device.press(Key::d);
+    draw();
+    CHECK(at(states[0].center) == background); // a key hides them
+
+    // The SETTINGS button draws the gear in front of its word: the gear's middle pixel is set.
+    SettingsOverlay settings({});
+    runtime.begin({0, 0, 0, 1});
+    settings.draw(runtime);
+    runtime.end();
+    const float word = ui::drawn_text_width(runtime, ui::default_theme(), ui::TextRole::body, "SETTINGS");
+    const float left = 3 + (58 - (5 + ui::default_theme().metrics.gap + word)) / 2;
+    CHECK(at({std::round(left) + 2.5f, 12.5f}) != at({std::round(left) + 1.5f, 12.5f}));
 }
 
 TEST_CASE("the UI kit's widgets draw in their theme's roles") {

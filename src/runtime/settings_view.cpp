@@ -270,7 +270,8 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
         const auto button = [&](std::string_view text, float left, float right, bool lit) {
             ui::draw_text_button(runtime, theme, toolbar_rect(left, right), text, 1, lit);
         };
-        button("SETTINGS", 0, settings_button_right, on_toolbar(pointer_, 0, settings_button_right));
+        ui::draw_icon_text_button(runtime, theme, toolbar_rect(0, settings_button_right), ui::Icon::gear,
+                                  "SETTINGS", 1, on_toolbar(pointer_, 0, settings_button_right));
         if (debug_mode_ && *debug_mode_)
             button("DEBUG", settings_button_right, debug_button_right,
                    debug_open_ || on_toolbar(pointer_, settings_button_right, debug_button_right));

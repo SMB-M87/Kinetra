@@ -139,4 +139,16 @@ void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::stri
          rect.top() + (rect.size.y - text_height(theme, TextRole::body) * scale) / 2},
         scale, lit ? theme.colors.bright : theme.colors.text);
 }
+
+void draw_icon_text_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, std::string_view text,
+                           float scale, bool lit) {
+    draw_frame(runtime, rect, control_frame(theme, lit), scale);
+    const float text_left = (5 + theme.metrics.gap) * scale;
+    const float width = text_left + drawn_text_width(runtime, theme, TextRole::body, text) * scale;
+    const Vec2 corner{rect.left() + (rect.size.x - width) / 2,
+                      rect.top() + (rect.size.y - text_height(theme, TextRole::body) * scale) / 2};
+    const Color color = lit ? theme.colors.bright : theme.colors.text;
+    draw_icon(runtime, theme, icon, {corner.x, rect.top() + (rect.size.y - 7 * scale) / 2}, scale, color);
+    draw_text(runtime, theme, TextRole::body, text, {corner.x + text_left, corner.y}, scale, color);
+}
 } // namespace kinetra::ui

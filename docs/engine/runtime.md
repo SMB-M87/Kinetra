@@ -154,6 +154,28 @@ Because the gestures need no frame before, `ui_actions()` sees them too, and Kin
 
 `kinetra_actions` covers the gestures and their actions, `kinetra_synthetic_input` the scripted fingers, `kinetra_ui_widgets` a list dragged and tapped, and `kinetra_engine_graphics` SDL's finger events through `poll()` compared with the same script.
 
+### On-screen controls
+
+A game moved by keys needs controls on the screen for a finger. Kinetra draws them, one set in the theme's style for every application; an application only says which of its actions it shows ([`ui/touch_controls.h`](../../include/kinetra/runtime/ui/touch_controls.h)):
+
+```cpp
+ui::TouchControls<Play> controls{{ui::move_stick<Play>(ui::TouchCorner::bottom_left),
+                                  ui::action_stick(Play::fire, ui::TouchCorner::bottom_right, "FIRE"),
+                                  ui::action_button(Play::jump, "JUMP")}};
+actions = controls.read(runtime.input(), bindings, actions, runtime.camera.viewport); // each frame
+controls.draw(runtime, theme);                                                         // after the scene
+```
+
+| Control | Reads | In `Actions` |
+| --- | --- | --- |
+| `move_stick()` | Where its finger is from the stick's middle: zero within the dead zone (15% of its radius), then up to one at its ring | Added to `move`, each axis clamped to [-1, 1] |
+| `action_stick(action)` | The same direction | `stick[action]`, and the action held while the stick points: an aim stick that fires while held |
+| `action_button(action, label)` | Its finger down | The action `started` when the finger goes down, `held` until it lifts |
+
+The controls show only while touch is the last device (`Actions::device`), so a keyboard and mouse player never sees them and a key press hides them. A finger that goes down on a shown control takes it until it lifts, even when it slides off or a key hides the controls (a stick held still goes on moving), and `read_actions()` never sees that finger: a stick never pans, taps or pinches, and two sticks held by two fingers at once each read their own. The controls sit in the bottom corners, stacked upward, sized by `ui::touch_scale()` for the window; a theme with rounded corners draws them round, a pixel theme square. `kinetra_ui_touch_controls` covers the sticks, the dead zone, two sticks at once, a button and the hiding.
+
+The toolbar's SETTINGS button carries a gear (`ui::Icon::gear`), the way into settings by touch. `Window::poll()` also ignores SDL's mouse motion and wheel made from touch, so a finger never moves the mouse.
+
 ## Sessions and timing
 
 A [Session](../../include/kinetra/runtime/session.h) provides `advance`, `render`, `title`, `request()` and `close_on_escape()`. `run_session(runtime, session, frame_limit)` measures wall-clock elapsed time, polls events, advances, and renders unless the session made a request; any request (`menu`, `configurations` or `exit`) ends the run. Zero frame limit means unlimited; negative limits throw. Hosting several applications, the request table and the launcher loop are in [launcher, sessions and overlays](launcher-overlays.md).
