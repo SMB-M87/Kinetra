@@ -46,6 +46,7 @@ add_library(kinetra_simulation
     src/simulation/roadmap.cpp
     src/simulation/slot_tracking.cpp
     src/simulation/point_index.cpp
+    src/simulation/clusters.cpp
     src/simulation/spatial_grid.cpp
     src/simulation/stall_detector.cpp
     src/simulation/priority_steering.cpp
@@ -147,6 +148,8 @@ if(BUILD_TESTING)
         SOURCES tests/broad_phase_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_point_index_tests PREFIX kinetra_point_index
         SOURCES tests/point_index_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_clusters_tests PREFIX kinetra_clusters
+        SOURCES tests/clusters_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_cell_grid_tests PREFIX kinetra_cell_grid
         SOURCES tests/cell_grid_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_flocking_tests PREFIX kinetra_flocking
