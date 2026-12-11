@@ -161,6 +161,11 @@ TEST_CASE("proximity clusters take a reach below the floor as zero, and one up t
     }
     const auto whole = kinetra::proximity_clusters(points, kinetra::proximity_reach_limit);
     CHECK(whole.clusters.size() == 1);
+    // A reach whose float square overflows still measures the diagonal: 1e20 along both axes is
+    // 1.41e20 apart, beyond a reach of 1e20, and within one of 1.5e20.
+    const std::vector<Vec2> diagonal{{0, 0}, {1e20f, 1e20f}};
+    CHECK(kinetra::proximity_clusters(diagonal, 1e20f).clusters.size() == 2);
+    CHECK(kinetra::proximity_clusters(diagonal, 1.5e20f).clusters.size() == 1);
     CHECK_THROWS_AS(kinetra::proximity_clusters(points, kinetra::proximity_reach_limit * 2),
                     std::invalid_argument);
 }

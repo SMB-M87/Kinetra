@@ -60,8 +60,8 @@ struct MinimapFit {
     Vec2 to_screen(Vec2 point) const;
     /// World point under screen `point`; the inverse of to_screen().
     Vec2 to_world(Vec2 point) const;
-    /// Whether screen `point` lies on the map: inside `inner`, its four edges included, so a
-    /// thing on the world's edge shows.
+    /// Whether screen `point` lies on the map: inside `inner`, its four edges included and a
+    /// hundredth of a pixel beyond them, so a thing on the world's edge shows despite rounding.
     bool shows(Vec2 point) const;
     /// The screen rectangle of world box `box`, not cut to `inner`.
     Rect to_screen(Aabb box) const;

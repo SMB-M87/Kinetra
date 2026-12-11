@@ -64,8 +64,11 @@ Vec2 MinimapFit::to_world(Vec2 point) const {
 }
 
 bool MinimapFit::shows(Vec2 point) const {
-    return point.x >= inner.left() && point.x <= inner.right() && point.y >= inner.top() &&
-           point.y <= inner.bottom();
+    // A hundredth of a pixel of slack: the world's far edge, mapped through its span, can round
+    // an ulp past the map's edge.
+    constexpr float slack = 0.01f;
+    return point.x >= inner.left() - slack && point.x <= inner.right() + slack &&
+           point.y >= inner.top() - slack && point.y <= inner.bottom() + slack;
 }
 
 Rect MinimapFit::to_screen(Aabb box) const {

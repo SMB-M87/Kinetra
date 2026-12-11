@@ -76,10 +76,13 @@ Clusters proximity_clusters(std::span<const Vec2> points, float reach) {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pairs;
     index.pairs_within(reach, pairs);
     Forest forest(points.size());
-    const float reach_squared = reach * reach;
+    // In double: a float square overflows from a reach of about 1.8e19, below
+    // proximity_reach_limit, and would let every pair along the axes through.
+    const double reach_squared = static_cast<double>(reach) * static_cast<double>(reach);
     for (const auto &[a, b] : pairs) {
-        const auto offset = points[a] - points[b];
-        if (dot(offset, offset) <= reach_squared)
+        const double dx = static_cast<double>(points[a].x) - static_cast<double>(points[b].x);
+        const double dy = static_cast<double>(points[a].y) - static_cast<double>(points[b].y);
+        if (dx * dx + dy * dy <= reach_squared)
             forest.join(a, b);
     }
 
