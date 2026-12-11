@@ -20,9 +20,10 @@ using Glyph = std::array<unsigned char, 7>;
 
 /// Returns the bitmap for `c`.
 ///
-/// Covers `A`–`Z`, `0`–`9` and `/ + [ ] : - _ . , * { } ( ) ' " ;`. Lowercase letters use the uppercase
-/// glyph, so lowercase text stays readable without a second alphabet. Every other
-/// character, including space, is blank. Pure and usable without a Runtime.
+/// Covers every printable ASCII character: `A`–`Z`, `0`–`9` and all punctuation, so a hint such as
+/// "Press ? and rest the pointer" or a status line with `|` loses no character. Lowercase letters
+/// use the uppercase glyph, so lowercase text stays readable without a second alphabet. Every
+/// other character, including space, is blank. Pure and usable without a Runtime.
 constexpr Glyph glyph(char c) {
     // Five-bit rows keep menu/help text independent of external font assets.
     constexpr std::array<Glyph, 26> letters{
@@ -87,6 +88,37 @@ constexpr Glyph glyph(char c) {
         return {10, 10, 0, 0, 0, 0, 0};
     case ';':
         return {0, 4, 4, 0, 4, 4, 8};
+    // The rest of printable ASCII, so no text drawn in the pixel style drops a character.
+    case '?':
+        return {14, 17, 1, 2, 4, 0, 4};
+    case '!':
+        return {4, 4, 4, 4, 4, 0, 4};
+    case '|':
+        return {4, 4, 4, 4, 4, 4, 4};
+    case '#':
+        return {10, 10, 31, 10, 31, 10, 10};
+    case '$':
+        return {4, 15, 20, 14, 5, 30, 4};
+    case '%':
+        return {24, 25, 2, 4, 8, 19, 3};
+    case '&':
+        return {12, 18, 20, 8, 21, 18, 13};
+    case '<':
+        return {2, 4, 8, 16, 8, 4, 2};
+    case '>':
+        return {8, 4, 2, 1, 2, 4, 8};
+    case '=':
+        return {0, 0, 31, 0, 31, 0, 0};
+    case '@':
+        return {14, 17, 1, 13, 21, 21, 14};
+    case '\\':
+        return {16, 16, 8, 4, 2, 1, 1};
+    case '^':
+        return {4, 10, 17, 0, 0, 0, 0};
+    case '`':
+        return {8, 8, 4, 0, 0, 0, 0};
+    case '~':
+        return {0, 0, 8, 21, 2, 0, 0};
     default:
         return {};
     }
