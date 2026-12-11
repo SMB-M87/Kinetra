@@ -15,17 +15,17 @@ struct PixelSize {
 };
 
 /// The window of one Runtime: SDL's video subsystem, the window with its icon and title, the
-/// OpenGL 3.3 context, the window's events as an Input, and presenting. Own on the main
-/// thread; only one may exist at a time. The context is current from construction to
-/// destruction, so whatever draws with it is destroyed first.
+/// OpenGL 3.3 core context (ES 3.0 in a KINETRA_GLES3 build), the window's events as an
+/// Input, and presenting. Own on the main thread; only one may exist at a time. The context
+/// is current from construction to destruction, so whatever draws with it is destroyed first.
 class Window {
   public:
     /// Opens a resizable window of `width` x `height` logical pixels with the Kinetra icon
     /// and makes its OpenGL context current, as Runtime's constructor promises. Throws
     /// std::runtime_error when another Window exists, before it checks anything else;
     /// std::invalid_argument for nonpositive dimensions; and std::runtime_error when SDL or
-    /// the context fails, or when the context is older than OpenGL 3.3. Leaves nothing open
-    /// when it throws.
+    /// the context fails, or when the context is older than the one asked for. Leaves nothing
+    /// open when it throws.
     Window(const std::string &title, int width, int height);
     /// Destroys the context and the window, shuts SDL down and allows a new Window.
     ~Window();

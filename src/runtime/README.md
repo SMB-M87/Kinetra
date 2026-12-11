@@ -1,6 +1,6 @@
 # Runtime and launcher
 
-The optional interactive half of Kinetra: an SDL2/OpenGL 3.3 window with input and 2D drawing (`Kinetra::Runtime`), the loops that drive application sessions, the settings overlay, and the generic launcher (`Kinetra::Launcher`). Applications such as those in Kinetra-Lab use it to get a window, a menu and shared overlays without owning any backend code.
+The optional interactive half of Kinetra: an SDL2/OpenGL 3.3 (or OpenGL ES 3.0) window with input and 2D drawing (`Kinetra::Runtime`), the loops that drive application sessions, the settings overlay, and the generic launcher (`Kinetra::Launcher`). Applications such as those in Kinetra-Lab use it to get a window, a menu and shared overlays without owning any backend code.
 
 ## Table of contents
 
@@ -77,14 +77,14 @@ flowchart LR
 | --- | --- |
 | [runtime.cpp](runtime.cpp) | `Runtime`: the order of a frame over the internal parts, and the wiring of its public parts to them |
 | [renderer.cpp](renderer.cpp) | `Renderer`: world to clip coordinates, the triangles of each shape; `RgbaImage` |
-| [window.cpp](window.cpp) | `detail::Window`: SDL, the window with its icon ([window_icon.inc](window_icon.inc)) and title, the OpenGL 3.3 context, events as `Input`, the swap and the swap interval |
+| [window.cpp](window.cpp) | `detail::Window`: SDL, the window with its icon ([window_icon.inc](window_icon.inc)) and title, the OpenGL 3.3 context (ES 3.0 with `KINETRA_GLES3`), events as `Input`, the swap and the swap interval |
 | [batch_renderer.cpp](batch_renderer.cpp) | `detail::BatchRenderer`: shaders, the vertex batch, image textures |
 | [frame_reader.cpp](frame_reader.cpp) | `detail::FrameReader` and the public `FrameReader`: read-back of the drawn frame with the caller's OpenGL state restored |
 | [frame_pacer.cpp](frame_pacer.cpp) | `detail::FramePacer` and the public `FramePacer`: VSync, the frame limiter or nothing, and the frame times |
 | [session.cpp](session.cpp) | `run_session`: the loop for one directly launched session |
 | [settings_view.cpp](settings_view.cpp), [inspector_view.cpp](inspector_view.cpp), [error_view.cpp](error_view.cpp) | `SettingsOverlay`, `InspectorView`, `error_panel` |
 | [launcher.cpp](launcher.cpp) | `LaunchMenu`, `MenuLayout`, `SessionHost`, `run_launcher` (`Kinetra::Launcher`) |
-| [glad.c](../glad.c) | Generated OpenGL 3.3 loader; keep its generated contents ([provenance](../../include/glad/README.md)) |
+| [glad.c](../glad.c) | Generated OpenGL and OpenGL ES loader; keep its generated contents ([provenance](../../include/glad/README.md)) |
 
 The public headers, with their contracts in [runtime](../../docs/engine/runtime.md) and [launcher, sessions and overlays](../../docs/engine/launcher-overlays.md). Headers under `include/kinetra/view/` are header-only and usable headless; the header-only helpers under `include/kinetra/runtime/` need `Kinetra::Runtime` only for their drawing calls (and `draw_heading` also `Kinetra::Simulation`); `launcher.h` needs `Kinetra::Launcher`, the rest `Kinetra::Runtime`.
 
@@ -123,11 +123,14 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 
 **Rendering.** Circles adapt their segment count to their size on screen and fade over a one-pixel edge for antialiasing. Read-back copies the drawn buffer top-down and opaque before the swap, so tests and capture tools read pixels without OpenGL ([limits](../../docs/engine/runtime.md#verification-and-limits)).
 
+**The OpenGL ES 3.0 path.** One build draws through one API, chosen at configure time: OpenGL 3.3 core by default (Linux, Windows), OpenGL ES 3.0 with `KINETRA_GLES3`, the API of WebGL 2 and Android. The option is a private compile definition of `kinetra_runtime`, read in two places: `window.cpp` asks SDL for an ES 3.0 context and loads it with GLAD's ES loader (the bundled GLAD carries both APIs), and `batch_renderer.cpp` puts `#version 300 es` instead of `#version 330 core` in front of every shader. The shader bodies are one source, kept to the overlap of GLSL 3.30 and GLSL ES 3.00, with `precision highp float;` (ES fragment shaders need a float precision; GLSL 3.30 ignores it). Every other call, read-back included, lies in the subset both APIs share. *Why build time:* a browser and Android only ever have ES, and a desktop never needs it, so a switch at run time would only be a second path to keep alive. The web build ([#218](https://github.com/SMB-M87/Kinetra/issues/218)) and the Android runtime ([#127](https://github.com/SMB-M87/Kinetra/issues/127)) set `KINETRA_GLES3` in their toolchain or preset (`if(EMSCRIPTEN) set(KINETRA_GLES3 ON)` before the option, or `-DKINETRA_GLES3=ON`) and supply their own link to the GL library; the code needs nothing more. CI runs the graphics suite on both paths (the `gles3` preset).
+
 ## Invariants and contracts
 
 - One `Runtime` at a time, created, used and destroyed on the main thread. Sessions are destroyed before the Runtime.
 - No header, `runtime/detail/` included, exposes SDL, GLAD or OpenGL types; Runtime does not link Simulation.
 - The window's OpenGL context outlives the renderer and the reader (`Impl` holds the window first).
+- Every OpenGL call and shader line is valid in both OpenGL 3.3 core and OpenGL ES 3.0; only the context request, the loader and the `#version` line differ, behind `KINETRA_GLES3`.
 - A host reads `request()` after every advance and before render; a session never sees a frame after its `menu`, `configurations` or `exit` request.
 - `run_launcher` starts a session only from the menu, after the previous one was destroyed, so two sessions never exist at once (Dotio's world is a singleton); `SessionHost::start` keeps the old session until the factory succeeds, so a throwing factory changes nothing.
 - Overlay positions are in logical panel pixels, scaled by a factor that depends only on the viewport.
@@ -156,6 +159,7 @@ Window-free: `kinetra_launcher`, `kinetra_settings_view`, and the headless view 
 ```sh
 cmake --workflow --preset dev        # window-free suites
 cmake --workflow --preset graphics   # adds the graphics suite (software OpenGL, offscreen SDL)
+cmake --workflow --preset gles3      # the graphics suite on OpenGL ES 3.0 (KINETRA_GLES3)
 ```
 
 The offscreen driver accepts a swap interval, so the pacing case only checks that the limiter stays out of the way there. To see the limiter work, run the suite's executable against a real window on a platform without VSync: `build-graphics/kinetra_engine_runtime_tests -tc="without vsync*"`.

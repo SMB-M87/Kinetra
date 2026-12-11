@@ -153,6 +153,7 @@ Lab keeps its own table, which its [agent guide](https://github.com/SMB-M87/Kine
 | `python3 -B -m unittest discover -s tools/tests` | `linux` | A test of the Python tools fails, such as [wiki_history.py](../tools/README.md#wiki_historypy)'s |
 | `cmake --workflow --preset headless` | `linux` | The simulation library or its tests need SDL2/OpenGL, or a headless test fails |
 | `cmake --workflow --preset ci` | `linux` | A compiler warning, build failure or test failure, including the offscreen graphics cases |
+| `cmake --workflow --preset gles3` | `linux` | A graphics case fails on Mesa's OpenGL ES 3.0, the path of the browser and Android builds (`KINETRA_GLES3`; only `kinetra_engine_runtime_tests` is built) |
 | External consumer with `CONSUMER_GRAPHICS=ON` | `linux`, `windows` | The public headers or targets no longer work for an outside project |
 | `cmake --workflow --preset windows-headless` | `windows` | The simulation library fails to build without warnings, or a headless test fails, with that entry's compiler and C library |
 | `cmake --workflow --preset windows-native` | `windows` | A compiler warning, build failure or test failure on Windows, including the graphics cases on Mesa's software OpenGL |
