@@ -554,7 +554,13 @@ int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applicat
         throw std::invalid_argument("Negative frame limit");
     // The launcher draws in the theme the Runtime has now; a running application in its own,
     // when it registered one. Set on transitions only, so a session may change it while it runs.
-    const ui::Theme launcher_theme = runtime.theme();
+    // The launcher's theme comes back when the loop ends, by an exception too.
+    struct ThemeRestore {
+        Runtime &runtime;
+        const ui::Theme theme;
+        ~ThemeRestore() { runtime.set_theme(theme); }
+    } restore{runtime, runtime.theme()};
+    const ui::Theme &launcher_theme = restore.theme;
     std::vector<std::optional<ui::Theme>> themes;
     themes.reserve(applications.size());
     for (const auto &application : applications)
@@ -616,7 +622,6 @@ int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applicat
         if (++frames == frame_limit)
             break;
     }
-    runtime.set_theme(launcher_theme);
     return frames;
 }
 } // namespace kinetra

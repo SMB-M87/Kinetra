@@ -261,7 +261,8 @@ struct ApplicationRegistration {
     std::function<std::unique_ptr<Session>(Camera2D &, std::size_t)> create;
     /// The look the application draws in: run_launcher() makes it the Runtime's theme
     /// (Runtime::set_theme()) when the application starts, and gives the launcher's own back
-    /// when it returns to the menu. Nothing keeps the launcher's look.
+    /// when it returns to the menu and when run_launcher() ends. std::nullopt (the default) keeps the
+    /// launcher's look.
     std::optional<ui::Theme> theme{};
 };
 /// What SessionHost::step() left behind.
