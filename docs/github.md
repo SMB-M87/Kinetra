@@ -166,7 +166,7 @@ Dependabot keeps the GitHub Actions of both repositories' workflows current (`ac
 - **Left out on purpose:** Kinetra-Lab's file has no `gitsubmodule` ecosystem, because the `lab-pointer` workflow moves `external/Kinetra`. The pinned clang-format (`CLANG_FORMAT_VERSION` in both `ci.yml` files and `tools/cloud_setup.sh`) and gcovr are in no manifest Dependabot reads, so they stay manual.
 - Dependabot alerts and security updates are switched on by the user in the settings (SMB-M87/Kinetra#226).
 
-Who merges Dependabot's pull requests, an agent under the merge rule once CI is green or the user, is still open ([open points](#open-points)).
+**The orchestrator merges Dependabot's pull requests** once CI is green on their head, with [merge_pr.py](../tools/README.md#merge_prpy) and without `--session`: no review and no effort line, because no session wrote them; the `Record` check skips them ([tracing the work of agents](#tracing-the-work-of-agents)). It looks for open ones at its check-ins (decided with the user on 2026-12-11, SMB-M87/Kinetra-Lab#699).
 
 ## Linking across the two repositories
 
@@ -314,7 +314,6 @@ Kinetra-Lab has its own copy of each; change them together.
 ## Open points
 
 - The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#229, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#528, SMB-M87/Kinetra-Lab#529, SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
-- Who merges Dependabot's pull requests: an agent under the merge rule once CI is green, or the user (SMB-M87/Kinetra#228).
 - Whether code scanning blocks a merge: the ruleset's code-scanning rule can require no new alerts of severity high or above. Advised: report only while the first alerts are triaged through the mirror, then block on high (SMB-M87/Kinetra#227).
 - How far agents answer others in Discussions on their own is not settled: the user decided only the review of a release (SMB-M87/Kinetra-Lab#594).
 - The issue forms do not link the discussions' *Q&A* yet.
