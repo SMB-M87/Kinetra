@@ -142,6 +142,11 @@ class Trailers(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("Review notes", warnings[0])
 
+    def test_a_sessions_line_in_fenced_code_does_not_count(self):
+        message = f"feat(x): y\n\n{AGENT_TRAILERS}\n{SESSION_TRAILER}\n"
+        fenced = BODY.replace(SESSIONS, f"```\n{SESSIONS}\n```")
+        self.assertEqual(len(cr.commit_warnings([commit(message)], fenced)), 1)
+
     def test_a_sessions_line_in_a_comment_does_not_count(self):
         message = f"feat(x): y\n\n{AGENT_TRAILERS}\n{SESSION_TRAILER}\n"
         hidden = BODY.replace(SESSIONS, f"<!-- {SESSIONS} -->")
