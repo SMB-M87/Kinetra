@@ -49,6 +49,9 @@ enum class Key {
     backspace,
     count
 };
+/// A mouse button: what a SyntheticInput presses and an action binding names.
+enum class MouseButton { left, right };
+
 /// Input state of one frame, filled by Runtime::poll().
 ///
 /// "Pressed" and "clicked" flags and the wheel describe events since the previous poll;

@@ -11,9 +11,6 @@
 
 namespace kinetra {
 
-/// A mouse button a SyntheticInput can press.
-enum class MouseButton { left, right };
-
 /// A scripted keyboard, mouse and wheel that produces one Input per frame.
 ///
 /// The device keeps what is down. Between two frames the caller changes it (press, release,

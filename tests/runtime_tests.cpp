@@ -250,6 +250,32 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
     }
 }
 
+TEST_CASE("poll() refreshes Runtime::actions() and carries the previous frame over") {
+    Runtime runtime("Kinetra actions test", 320, 240);
+    runtime.poll();
+    CHECK(runtime.actions().device == Device::none); // the pointer's first position is no move
+    press(SDLK_RETURN);
+    runtime.poll(false);
+    CHECK(runtime.actions()[UiAction::confirm].started);
+    CHECK(runtime.actions()[UiAction::confirm].held);
+    CHECK(runtime.actions().device == Device::keyboard);
+    runtime.poll(false);
+    CHECK_FALSE(runtime.actions()[UiAction::confirm].started);
+    CHECK(runtime.actions()[UiAction::confirm].held);
+    CHECK(runtime.actions().device == Device::keyboard); // kept: no event this frame
+    SDL_Event event{};
+    event.type = SDL_MOUSEWHEEL;
+    event.wheel.y = 1;
+    event.wheel.preciseY = 1.f;
+    send(event);
+    runtime.poll(false);
+    CHECK(runtime.actions().zoom == 1);
+    CHECK(runtime.actions().device == Device::mouse);
+    runtime.poll(false);
+    CHECK(runtime.actions().zoom == 0);
+    CHECK(runtime.actions().device == Device::mouse);
+}
+
 TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     Runtime runtime("Kinetra graphics test", 320, 240);
     runtime.reader().read_back(true);

@@ -9,6 +9,7 @@ A `Runtime` is the window: `poll()`, `input()`, `title()`, the frame's `begin()`
 - [Lifecycle](#lifecycle)
 - [Input and drawing](#input-and-drawing)
 - [Scripted input](#scripted-input)
+- [Actions](#actions)
 - [Sessions and timing](#sessions-and-timing)
 - [External consumers](#external-consumers)
 - [Verification and limits](#verification-and-limits)
@@ -83,6 +84,54 @@ overlay.update(keys.release(Key::control).next_frame(), camera); // released: th
 ```
 
 No test in Kinetra makes or fills an `Input` itself ([rules for tests](../testing.md#rules-for-tests)); [`check_test_input.py`](../../tools/README.md#check_test_inputpy) checks that in CI. `kinetra_synthetic_input` ([synthetic_input_tests.cpp](../../tests/synthetic_input_tests.cpp)) covers the device itself.
+
+## Actions
+
+[`kinetra/view/actions.h`](../../include/kinetra/view/actions.h) is the layer over the device: it says what the user wants ("confirm", "back", "move") instead of which key went down, so a view reads an action and a later device, touch or a gamepad, only adds bindings. `Input` stays the device layer, and text entry keeps reading `Input::text`.
+
+```mermaid
+flowchart LR
+    W["Window::poll()<br/>or SyntheticInput"] -->|Input| R["read_actions(input, bindings, previous)"]
+    B["Bindings&lt;A&gt;<br/>the application's"] --> R
+    U["default_ui_bindings()<br/>Kinetra's, fixed"] --> R
+    R -->|"Actions&lt;A&gt;"| V["Overlays and the application"]
+```
+
+*Takeaway:* actions are a pure function of one frame's input, the previous frame's actions and the bindings, so a test drives them with a `SyntheticInput` and no window.
+
+| Kind | What it holds | Bound by |
+| --- | --- | --- |
+| Button (`ButtonState`) | `held`, and `started` in the frame one of its bindings goes down, with the edge rules of `Input`; each binding starts it on its own, so Space while Enter is held starts `confirm` again, as today's `hit(enter) \|\| hit(space)` does; focus loss releases it | Key chords and mouse buttons (`ButtonBinding`); any one triggers. A chord of several keys starts when its last key goes down while the others are down |
+| Direction (`Actions::move`) | A `Vec2` in [-1, 1]²: x right minus left, y up minus down (world axes); opposite buttons cancel, diagonals are not normalized | Four buttons (`DirectionBinding`); default WASD or the arrows |
+| Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started` | Default the left mouse button |
+| Pan (`Actions::pan`, `panning`) | The pointer's movement since the previous frame while the pan binding was held in both | Default the right mouse button |
+| Zoom (`Actions::zoom`) | Wheel notches this frame, positive away from the user | The wheel |
+| Device (`Actions::device`) | The device of the latest event (a key, text, a click, the wheel, a pointer move); the keyboard when both act in one frame. The first frame's pointer position is no move; a window moved under a still pointer is one. The hint strip's `InputDevice` (two kinds of words) stays; a view maps `keyboard` and `mouse` to `keys_and_mouse`, and the touch step adds `touch` to both | — |
+
+**Overlay actions.** Kinetra names the actions its own overlays read, `UiAction`, and binds them to today's keys; an application cannot rebind them:
+
+| `UiAction` | Keys |
+| --- | --- |
+| `confirm` | Enter, Space |
+| `back` | Escape |
+| `up`, `down`, `left`, `right` | The arrows |
+| `menu` | M |
+| `help` | H |
+| `settings` | Ctrl (the panel opens on a tap of it alone; the view keeps that rule) |
+| `debug_menu` | Ctrl+Shift, in either order |
+| `erase` | Backspace |
+
+**The application's actions.** An application declares its actions as its own enum ending in `count`, sets their bindings in a `Bindings<A>` and reads them each frame; `Runtime::actions()` holds Kinetra's actions with the default bindings (`Actions<NoAction>`), refreshed by every `poll()`.
+
+```cpp
+enum class Play { fire, count };
+kinetra::Bindings<Play> bindings;
+bindings[Play::fire] = {{{Key::f}}, {kinetra::MouseButton::left}};
+actions = kinetra::read_actions(runtime.input(), bindings, actions); // previous frame's actions
+if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) { /* ... */ }
+```
+
+No overlay reads actions yet: they read `Input` until they move over (SMB-M87/Kinetra#219). `kinetra_actions` ([action_tests.cpp](../../tests/action_tests.cpp)) covers the layer; `kinetra_engine_graphics` checks that `poll()` refreshes `Runtime::actions()` and carries the previous frame over.
 
 ## Sessions and timing
 

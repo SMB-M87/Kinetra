@@ -4,6 +4,7 @@
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/renderer.h>
+#include <kinetra/view/actions.h>
 #include <kinetra/view/camera.h>
 #include <kinetra/view/input.h>
 #include <kinetra/view/timing.h>
@@ -37,13 +38,18 @@ class Runtime {
     ~Runtime();
     Runtime(const Runtime &) = delete;
     Runtime &operator=(const Runtime &) = delete;
-    /// Processes pending window events into input() and sets `camera.viewport` to the window
-    /// size. Returns false once the window was closed, or this frame when Escape was pressed
+    /// Processes pending window events into input() and actions(), and sets `camera.viewport`
+    /// to the window size. Returns false once the window was closed, or this frame when Escape was pressed
     /// and `close_on_escape` is true.
     /// Disable Escape shutdown when the application supplies its own exit action.
     bool poll(bool close_on_escape = true);
     /// Input of the last poll(); the reference stays valid for the Runtime's lifetime.
     const Input &input() const;
+    /// Kinetra's actions of the last poll() (view/actions.h): the overlay actions, and the
+    /// pointer, movement, pan and zoom with their default bindings. An application with
+    /// actions of its own reads them with read_actions(). The reference stays valid for the
+    /// Runtime's lifetime.
+    const Actions<> &actions() const;
     /// Sets the window title; repeating the current title costs nothing.
     void title(const std::string &text);
     /// Starts a frame: clears to `background` and empties the batch. Throws

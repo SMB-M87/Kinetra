@@ -1,0 +1,242 @@
+#pragma once
+// Actions: what the user wants this frame, read from the frame's Input through bindings. The
+// device layer (input.h) says which keys and buttons are down; this layer says "confirm",
+// "back" or "move", so a view reads an action and a later device (touch, a gamepad) only
+// adds bindings. Headless: read_actions() is a pure function of one frame's Input, so a
+// SyntheticInput drives every test without a window.
+
+#include <kinetra/simulation/math.h>
+#include <kinetra/view/input.h>
+
+#include <array>
+#include <cstddef>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace kinetra {
+
+/// The actions Kinetra's own overlays read (the launcher, the UI widgets, the settings panel,
+/// the debug menu and the help panel). Their bindings are default_ui_bindings(); an
+/// application cannot rebind them. `count` is the number of actions, not an action.
+enum class UiAction {
+    confirm,    ///< Enter or Space: choose the selected item, accept a typed value
+    back,       ///< Escape: close, cancel, leave
+    up,         ///< Up arrow: the item above
+    down,       ///< Down arrow: the item below
+    left,       ///< Left arrow: the caret or value to the left
+    right,      ///< Right arrow: the caret or value to the right
+    menu,       ///< M: back to the launcher's menu
+    help,       ///< H: the help panel
+    settings,   ///< Ctrl: the settings panel opens on a tap of it, alone
+    debug_menu, ///< Ctrl+Shift, in either order: the debug menu
+    erase,      ///< Backspace: erase the character before the caret
+    count
+};
+
+/// The device kind an action came from. `none` until the first event.
+///
+/// The hint strip's `InputDevice` (view/ui/explain.h) chooses a hint's words, of which there
+/// are two kinds, keys and mouse or touch; a view maps `keyboard` and `mouse` to
+/// `InputDevice::keys_and_mouse`. The touch step of SMB-M87/Kinetra#219 adds `touch` here and
+/// that mapping.
+enum class Device { none, keyboard, mouse };
+
+/// An application's own actions: an enum whose last enumerator `count` is the number of
+/// actions. An application without actions of its own uses NoAction.
+template <typename A>
+concept ActionEnum = std::is_enum_v<A> && requires { A::count; } && !std::is_same_v<A, UiAction>;
+
+/// No application actions: Runtime::actions() and an application with only Kinetra's actions.
+enum class NoAction { count };
+
+/// The number of actions of `A`.
+template <typename A> inline constexpr std::size_t action_count = static_cast<std::size_t>(A::count);
+
+/// What triggers one button action: any of its key chords or mouse buttons.
+///
+/// A chord is one or more keys held together: it starts in the frame its last key goes down
+/// while the others are down or go down too, and it is held while all of them are. A chord
+/// of one key is that key. An empty chord never triggers. A chord that names Key::count
+/// makes read_button() throw std::out_of_range, as Input::down() does.
+struct ButtonBinding {
+    std::vector<std::vector<Key>> chords;
+    std::vector<MouseButton> buttons;
+};
+
+/// Four buttons that make a direction: x is right minus left, y is up minus down (world
+/// axes, Y up).
+struct DirectionBinding {
+    ButtonBinding up, down, left, right;
+};
+
+/// A button action in one frame, with the edge rules of Input: `started` in the frame one of
+/// its chords or buttons goes down (a tap within the frame included), `held` while one stays
+/// down. Each binding starts it on its own, so a second binding going down while the first is
+/// held starts it again: Space while Enter is held starts `confirm` twice, as today's readers
+/// of `hit(enter) || hit(space)` do. Losing window focus releases it, as it releases the keys
+/// and buttons.
+struct ButtonState {
+    bool held{}, started{};
+};
+
+/// The pointer: its position in logical window pixels (Y down), and its button as a
+/// ButtonState.
+struct PointState {
+    Vec2 position{};
+    bool held{}, started{};
+};
+
+/// Today's keys of Kinetra's overlays, one binding per UiAction, indexed by it.
+inline std::array<ButtonBinding, action_count<UiAction>> default_ui_bindings() {
+    std::array<ButtonBinding, action_count<UiAction>> ui{};
+    auto bind = [&ui](UiAction action, std::vector<std::vector<Key>> chords) {
+        ui[static_cast<std::size_t>(action)].chords = std::move(chords);
+    };
+    bind(UiAction::confirm, {{Key::enter}, {Key::space}});
+    bind(UiAction::back, {{Key::escape}});
+    bind(UiAction::up, {{Key::up}});
+    bind(UiAction::down, {{Key::down}});
+    bind(UiAction::left, {{Key::left}});
+    bind(UiAction::right, {{Key::right}});
+    bind(UiAction::menu, {{Key::m}});
+    bind(UiAction::help, {{Key::h}});
+    bind(UiAction::settings, {{Key::control}});
+    bind(UiAction::debug_menu, {{Key::control, Key::shift}});
+    bind(UiAction::erase, {{Key::backspace}});
+    return ui;
+}
+
+/// The bindings an application chooses: its own actions, and those Kinetra defines for every
+/// application. Kinetra's overlay actions are not here: they always use
+/// default_ui_bindings().
+template <typename A = NoAction>
+    requires ActionEnum<A>
+struct Bindings {
+    /// The application's actions, indexed by `A`; empty bindings until it sets them.
+    std::array<ButtonBinding, action_count<A>> actions{};
+    /// Movement: WASD or the arrow keys.
+    DirectionBinding move{{{{Key::w}, {Key::up}}, {}},
+                          {{{Key::s}, {Key::down}}, {}},
+                          {{{Key::a}, {Key::left}}, {}},
+                          {{{Key::d}, {Key::right}}, {}}};
+    /// The pointer's button: the left mouse button.
+    ButtonBinding point{{}, {MouseButton::left}};
+    /// Dragging pans: the right mouse button.
+    ButtonBinding pan{{}, {MouseButton::right}};
+
+    /// The binding of `action`, to set or read.
+    ButtonBinding &operator[](A action) { return actions.at(static_cast<std::size_t>(action)); }
+    const ButtonBinding &operator[](A action) const { return actions.at(static_cast<std::size_t>(action)); }
+};
+
+/// The actions of one frame: Kinetra's overlay actions, the application's, and those Kinetra
+/// defines for every application.
+template <typename A = NoAction>
+    requires ActionEnum<A>
+struct Actions {
+    /// Kinetra's overlay actions, indexed by UiAction; prefer operator[].
+    std::array<ButtonState, action_count<UiAction>> ui{};
+    /// The application's actions, indexed by `A`; prefer operator[].
+    std::array<ButtonState, action_count<A>> app{};
+    /// Movement from Bindings::move, each axis in [-1, 1]; opposite buttons cancel, diagonals
+    /// are not normalized.
+    Vec2 move{};
+    /// The pointer, and whether Bindings::point holds it down.
+    PointState point{};
+    /// Whether Bindings::pan is held this frame.
+    bool panning{};
+    /// How far the pointer moved in logical window pixels since the previous frame, while
+    /// Bindings::pan was held in both frames; zero otherwise.
+    Vec2 pan{};
+    /// Zoom steps this frame: the wheel's notches, positive away from the user.
+    float zoom{};
+    /// The device of the latest event: a key, typed text, a click, the wheel or a pointer
+    /// move. When both a key and the mouse act in one frame, the keyboard. A pointer move is
+    /// a position that differs from the previous frame's, so the first frame has none, and a
+    /// window moved under a still pointer counts as one.
+    Device device{Device::none};
+    /// Whether these are the actions of a frame: set by read_actions(), not set in a default
+    /// value, which stands for "no frame before".
+    bool read{};
+
+    /// The state of a Kinetra overlay action.
+    const ButtonState &operator[](UiAction action) const { return ui.at(static_cast<std::size_t>(action)); }
+    /// The state of an application action.
+    const ButtonState &operator[](A action) const { return app.at(static_cast<std::size_t>(action)); }
+};
+
+namespace detail {
+inline bool mouse_held(const Input &input, MouseButton button) {
+    return button == MouseButton::left ? input.mouse_down : input.right_mouse_down;
+}
+inline bool mouse_started(const Input &input, MouseButton button) {
+    return button == MouseButton::left ? input.clicked : input.right_clicked;
+}
+} // namespace detail
+
+/// The state of `binding` in `input`: held if any chord is held or any button is down,
+/// started if any chord starts or any button is clicked.
+inline ButtonState read_button(const Input &input, const ButtonBinding &binding) {
+    ButtonState state;
+    for (const std::vector<Key> &chord : binding.chords) {
+        if (chord.empty())
+            continue;
+        bool all_held = true, all_down = true, any_pressed = false;
+        for (Key key : chord) {
+            all_held = all_held && input.down(key);
+            all_down = all_down && (input.down(key) || input.hit(key));
+            any_pressed = any_pressed || input.hit(key);
+        }
+        state.held = state.held || all_held;
+        state.started = state.started || (all_down && any_pressed);
+    }
+    for (MouseButton button : binding.buttons) {
+        state.held = state.held || detail::mouse_held(input, button);
+        state.started = state.started || detail::mouse_started(input, button);
+    }
+    return state;
+}
+
+/// The direction of `binding` in `input`, from the held buttons: x right minus left, y up
+/// minus down.
+inline Vec2 read_direction(const Input &input, const DirectionBinding &binding) {
+    auto axis = [&input](const ButtonBinding &positive, const ButtonBinding &negative) {
+        return static_cast<float>(read_button(input, positive).held) -
+               static_cast<float>(read_button(input, negative).held);
+    };
+    return {axis(binding.right, binding.left), axis(binding.up, binding.down)};
+}
+
+/// The actions of the frame `input`, through `bindings`. `previous` is the result of the
+/// frame before, for the pan and the last device; the first frame passes nothing.
+template <typename A = NoAction>
+    requires ActionEnum<A>
+Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous = {}) {
+    Actions<A> actions;
+    static const std::array<ButtonBinding, action_count<UiAction>> ui = default_ui_bindings();
+    for (std::size_t i = 0; i < ui.size(); ++i)
+        actions.ui[i] = read_button(input, ui[i]);
+    for (std::size_t i = 0; i < bindings.actions.size(); ++i)
+        actions.app[i] = read_button(input, bindings.actions[i]);
+    actions.move = read_direction(input, bindings.move);
+
+    const ButtonState point = read_button(input, bindings.point);
+    actions.point = {input.mouse, point.held, point.started};
+    actions.panning = read_button(input, bindings.pan).held;
+    if (actions.panning && previous.panning)
+        actions.pan = input.mouse - previous.point.position;
+    actions.zoom = input.wheel;
+
+    bool key_event = !input.text.empty();
+    for (bool pressed : input.pressed)
+        key_event = key_event || pressed;
+    const bool moved = previous.read && (input.mouse.x != previous.point.position.x ||
+                                         input.mouse.y != previous.point.position.y);
+    const bool mouse_event = input.clicked || input.right_clicked || input.wheel != 0 || moved;
+    actions.device = key_event ? Device::keyboard : mouse_event ? Device::mouse : previous.device;
+    actions.read = true;
+    return actions;
+}
+
+} // namespace kinetra
