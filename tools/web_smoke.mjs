@@ -28,11 +28,20 @@ const base = `http://127.0.0.1:${server.address().port}/kinetra_web_smoke.html`;
 
 // What each page must print; the launcher also destroys its session when the loop ends.
 const runs = [
-  { mode: 'session', query: '', expect: ['kinetra-web-smoke: ok session'], audio: true },
+  {
+    mode: 'session',
+    query: '',
+    expect: ['kinetra-web-smoke: ok session', 'kinetra-web-smoke: session asks to exit'],
+    audio: true,
+  },
   {
     mode: 'launcher',
     query: '?arg=--launcher',
-    expect: ['kinetra-web-smoke: ok launcher', 'kinetra-web-smoke: launcher session destroyed'],
+    expect: [
+      'kinetra-web-smoke: ok launcher',
+      'kinetra-web-smoke: launcher asks to exit',
+      'kinetra-web-smoke: launcher session destroyed',
+    ],
   },
 ];
 

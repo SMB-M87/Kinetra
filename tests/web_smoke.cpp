@@ -31,12 +31,19 @@ class SmokeSession final : public Session {
     void advance(double elapsed, const Input &, Camera2D &) override {
         if (elapsed < 0)
             fail("negative frame time");
+        // The frame whose request() ends the loop: the host draws it no more.
+        if (done_ && !exit_seen_) {
+            exit_seen_ = true;
+            std::printf("kinetra-web-smoke: %s asks to exit\n", mode_.c_str());
+        }
     }
     void render(Runtime &runtime) override {
         // Before any gesture, as a game's first sound: the page resumes the browser's
         // suspended AudioContext on the first tap or key (tools/web_smoke.mjs checks it).
         if (frames_ == 0)
             runtime.audio().play(sounds::click());
+        if (done_)
+            fail("drawn after asking to exit");
         runtime.reader().read_back(true);
         runtime.begin(background);
         runtime.end();
@@ -67,6 +74,7 @@ class SmokeSession final : public Session {
     std::string mode_;
     int frames_ = 0;
     bool done_ = false;
+    bool exit_seen_ = false;
 };
 } // namespace
 

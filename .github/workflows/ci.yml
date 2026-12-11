@@ -257,10 +257,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The SDK with its built SDL2 port: saved once per version, after the first build.
+      # The SDK with its built SDL2 port: saved once per version, after the first build,
+      # also when a later step fails.
       - name: Restore the Emscripten SDK
         id: emsdk-cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: emsdk
           key: emsdk-${{ env.EMSDK_VERSION }}-sdl2-v1
@@ -280,6 +281,13 @@ jobs:
         run: |
           source ./emsdk/emsdk_env.sh > /dev/null
           cmake --workflow --preset web
+
+      - name: Save the Emscripten SDK
+        if: ${{ !cancelled() && steps.emsdk-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-sdl2-v1
 
       - name: Browser smoke test (headless Chromium, WebGL 2 on SwiftShader)
         timeout-minutes: 10
