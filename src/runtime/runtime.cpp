@@ -64,7 +64,7 @@ bool Runtime::poll(bool close_on_escape) {
     impl_->actions = read_actions(impl_->window.input(), impl_->bindings, impl_->actions);
     const auto size = impl_->window.size();
     camera.viewport = {float(std::max(size.width, 1)), float(std::max(size.height, 1))};
-    return open && !(close_on_escape && impl_->window.input().hit(Key::escape));
+    return open && !(close_on_escape && impl_->actions[UiAction::back].started);
 }
 
 void Runtime::begin(Color background) {

@@ -615,3 +615,38 @@ TEST_CASE("an object tag keeps its size at any camera zoom and stands above the 
         CHECK(frame.explained().entries() == std::vector<ui::ExplainEntry>{{near, "test.tag"}});
     });
 }
+
+TEST_CASE("a focused list and text field answer their actions, and no other key") {
+    const std::vector<std::string> items{"A", "B", "C", "D", "E"};
+    const ui::Rect list_rect{{10, 10}, {120, 5 * theme.metrics.row_height}};
+    for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
+        const auto key = static_cast<Key>(k);
+        Screen screen;
+        screen.device.tap(key);
+        const Input input = screen.device.next_frame();
+        const kinetra::Actions<> actions = kinetra::ui_actions(input);
+        const auto started = [&](kinetra::UiAction action) { return actions[action].started; };
+
+        ui::ListState list;
+        list.focused = true;
+        list.selected = 2;
+        ui::TextFieldState field{.text = "ab", .caret = 1, .focused = true};
+        ui::TextFieldEvent event{};
+        {
+            ui::Frame frame(input, theme, 1, screen.state);
+            ui::list(frame, list_rect, items, list, "test.list");
+            event = ui::text_field(frame, field_rect, "name", field, "test.field");
+        }
+        const std::size_t selected = started(kinetra::UiAction::down) ? 3
+                                     : started(kinetra::UiAction::up) ? 1
+                                                                      : 2;
+        CHECK_MESSAGE(list.selected == selected, "key ", k);
+        CHECK_MESSAGE((field.text == "b") == started(kinetra::UiAction::erase), "key ", k);
+        const std::size_t caret = started(kinetra::UiAction::erase) || started(kinetra::UiAction::left) ? 0
+                                  : started(kinetra::UiAction::right)                                   ? 2
+                                                                                                        : 1;
+        CHECK_MESSAGE(field.caret == caret, "key ", k);
+        CHECK_MESSAGE((event == ui::TextFieldEvent::cancelled) == started(kinetra::UiAction::back), "key ",
+                      k);
+    }
+}

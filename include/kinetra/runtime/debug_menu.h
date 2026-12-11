@@ -10,6 +10,7 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/frame.h>
+#include <kinetra/view/actions.h>
 #include <kinetra/view/debug_menu.h>
 #include <kinetra/view/input.h>
 #include <optional>
@@ -22,11 +23,9 @@
 namespace kinetra {
 /// Whether this frame's input is the debug shortcut, Shift+Ctrl: true on the frame the
 /// second of the two keys goes down, in either order. A key that is pressed and released
-/// within one frame counts as down for that frame.
+/// within one frame counts as down for that frame. It is UiAction::debug_menu starting.
 inline bool debug_chord(const Input &input) {
-    const bool shift = input.down(Key::shift) || input.hit(Key::shift);
-    const bool control = input.down(Key::control) || input.hit(Key::control);
-    return (input.hit(Key::control) && shift) || (input.hit(Key::shift) && control);
+    return ui_actions(input)[UiAction::debug_menu].started;
 }
 
 /// Shared screen-space debug controls: a panel that draws DebugEntry rows and maps clicks to
@@ -125,8 +124,9 @@ struct DebugMenu {
     /// pointer is over the visible panel, so the caller must ignore that pointer input; see
     /// keys_captured() for the keys.
     bool update(const Input &input, Vec2 viewport, std::span<const DebugEntry> entries) {
-        pointer = input.mouse;
-        const Vec2 point = (input.mouse - origin(viewport)) / scale(viewport);
+        const Actions<> actions = ui_actions(input);
+        pointer = actions.point.position;
+        const Vec2 point = (pointer - origin(viewport)) / scale(viewport);
         const bool captured = visible && point.x >= 0 && point.x <= panel_width && point.y >= 0 &&
                               point.y < height(entries.size());
         const auto row =
@@ -134,7 +134,7 @@ struct DebugMenu {
                 ? std::optional(static_cast<std::size_t>((point.y - heading_height) / row_height))
                 : std::nullopt;
         keys_captured_ = type(input, row, entries);
-        if (input.clicked && row) {
+        if (actions.point.started && row) {
             const auto &entry = entries[*row];
             switch (part_at(entry, point.x)) {
             case RowPart::decrease:
@@ -275,8 +275,9 @@ struct DebugMenu {
     /// whether the keyboard belonged to the menu this frame.
     bool type(const Input &input, std::optional<std::size_t> row, std::span<const DebugEntry> entries) {
         bool used = typing();
+        const Actions<> actions = ui_actions(input);
         const bool on_typed_row = row && *row == typed_row_ && entries[*row].label == typed_label_;
-        if (typing() && (!on_typed_row || !entries[*row].set || input.hit(Key::escape))) {
+        if (typing() && (!on_typed_row || !entries[*row].set || actions[UiAction::back].started)) {
             typed_.clear();
             return used;
         }
@@ -295,9 +296,9 @@ struct DebugMenu {
         }
         if (!typing())
             return used;
-        if (input.hit(Key::backspace)) {
+        if (actions[UiAction::erase].started) {
             typed_.pop_back();
-        } else if (input.hit(Key::enter)) {
+        } else if (input.hit(Key::enter)) { // Enter only: UiAction::confirm takes Space too
             const auto value = std::stoull(typed_);
             typed_.clear();
             entries[*row].set(value);

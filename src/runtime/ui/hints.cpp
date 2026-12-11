@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 
@@ -37,7 +38,7 @@ const Hint *hints(Frame &frame, Rect rect, std::span<const Hint> hints, HintStat
     frame.explain(close, card);
     const WidgetId id = frame.id("close hint", card);
     const bool lit = frame.hovered(close, id);
-    const bool dismissed = lit && frame.input().clicked;
+    const bool dismissed = lit && ui_actions(frame.input()).point.started;
     if (dismissed)
         frame.activate(id);
 

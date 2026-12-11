@@ -239,4 +239,13 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
     return actions;
 }
 
+/// Kinetra's overlay actions of the frame `input`: read_actions() through the default
+/// Bindings, without the frame before, so `pan` is zero and `device` is the frame's own. The
+/// overlays (launcher, widgets, settings, debug menu, help, error and inspector panels, tour)
+/// read their keys, pointer and wheel through it.
+inline Actions<> ui_actions(const Input &input) {
+    static const Bindings<> bindings{};
+    return read_actions(input, bindings);
+}
+
 } // namespace kinetra

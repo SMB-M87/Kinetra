@@ -1,6 +1,7 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 #include <cmath>
@@ -167,34 +168,36 @@ bool SettingsOverlay::expanded(std::size_t index) const {
 }
 
 bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
-    pointer_ = input.mouse;
+    const Actions<> ui = ui_actions(input);
+    pointer_ = ui.point.position;
     const bool was_visible = visible_;
     // Ctrl acts when it is released, so Ctrl followed by Shift is still the debug shortcut
     // and never opens this panel first. A press whose key is not held, as scripted input
-    // sends it, is a complete tap.
+    // sends it, is a complete tap. Shift is no action: it only keeps the tap from counting.
     const bool shift = input.down(Key::shift) || input.hit(Key::shift);
-    if (input.hit(Key::control))
+    if (ui[UiAction::settings].started)
         control_armed_ = !shift;
     else if (shift || input.focus_lost)
         // A window that loses focus releases Ctrl without the user letting go of it, as when
         // a system shortcut that starts with Ctrl takes the focus away.
         control_armed_ = false;
-    const bool tapped = control_armed_ && !input.down(Key::control);
+    const bool tapped = control_armed_ && !ui[UiAction::settings].held;
     if (tapped)
         control_armed_ = false;
-    if (tapped || (!visible_ && input.clicked && on_toolbar(input.mouse, 0, settings_button_right))) {
+    if (tapped ||
+        (!visible_ && ui.point.started && on_toolbar(ui.point.position, 0, settings_button_right))) {
         visible_ = !visible_;
         return modal_ = was_visible || visible_;
     }
     modal_ = was_visible || visible_;
-    if (!visible_ || !input.clicked)
+    if (!visible_ || !ui.point.started)
         return modal_;
     // Positions are taken before this click changes any section, as drawn last frame.
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
     // The inverse of panel_to_screen().
-    const Vec2 point = (input.mouse - camera.viewport / 2) / scale(camera.viewport) + half;
+    const Vec2 point = (ui.point.position - camera.viewport / 2) / scale(camera.viewport) + half;
     if (point.x < 0 || point.x > panel_width)
         return true;
     auto on = [&](const Button &button) { return point.x >= button.left() && point.x < button.right(); };
@@ -246,8 +249,9 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
         return false;
     }
     bool captured = menu.update(input, viewport, entries);
-    if (on_toolbar(input.mouse, settings_button_right, debug_button_right)) {
-        if (input.clicked)
+    const PointState point = ui_actions(input).point;
+    if (on_toolbar(point.position, settings_button_right, debug_button_right)) {
+        if (point.started)
             menu.visible = !menu.visible;
         captured = true;
     }

@@ -839,3 +839,24 @@ TEST_CASE("the help panel registers the rectangle it draws in, collapsed or expa
     REQUIRE(frame.explained().entries().size() == 1);
     CHECK(frame.explained().entries()[0] == ui::ExplainEntry{expanded, "app.help"});
 }
+
+TEST_CASE("the help, settings and debug shortcuts are their actions, and no other key") {
+    for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
+        const auto key = static_cast<Key>(k);
+        SyntheticInput device;
+        const kinetra::Input input = device.tap(key).next_frame();
+        const kinetra::Actions<> actions = kinetra::ui_actions(input);
+        kinetra::HelpOverlay help, by_key;
+        help.update(input);
+        by_key.update(input, Key::h);
+        CHECK_MESSAGE(help.expanded == actions[kinetra::UiAction::help].started, "key ", k);
+        CHECK_MESSAGE(by_key.expanded == help.expanded, "key ", k, ": the key overload agrees");
+        Harness h(1, {800, 600});
+        h.tap(key);
+        CHECK_MESSAGE(h.overlay.visible() == actions[kinetra::UiAction::settings].started, "key ", k);
+    }
+    SyntheticInput chord;
+    const kinetra::Input input = chord.press(Key::control).press(Key::shift).next_frame();
+    CHECK(kinetra::debug_chord(input));
+    CHECK(kinetra::ui_actions(input)[kinetra::UiAction::debug_menu].started);
+}

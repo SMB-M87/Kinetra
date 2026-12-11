@@ -1,6 +1,7 @@
 #include <kinetra/runtime/ui/widgets.h>
 
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 #include <cmath>
@@ -168,7 +169,7 @@ bool button(Frame &frame, Rect rect, std::string_view label, std::string_view ca
     frame.explain(rect, card);
     const WidgetId id = frame.id(label, card);
     const bool lit = frame.hovered(rect, id);
-    const bool pressed = lit && frame.input().clicked;
+    const bool pressed = lit && ui_actions(frame.input()).point.started;
     if (pressed)
         frame.activate(id);
     if (Runtime *runtime = frame.runtime()) {
@@ -185,18 +186,18 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
             std::string_view card) {
     frame.explain(rect, card);
     const WidgetId id = frame.id(label, card);
-    const Input &input = frame.input();
+    const Actions<> actions = ui_actions(frame.input());
     const float before = value;
     const float top = std::max(range.min, range.max);
     const bool lit = frame.hovered(rect, id);
-    if (lit && input.clicked)
+    if (lit && actions.point.started)
         frame.activate(id);
     if (frame.active() == id && rect.size.x > 0) {
-        const float across = std::clamp((input.mouse.x - rect.left()) / rect.size.x, 0.f, 1.f);
+        const float across = std::clamp((actions.point.position.x - rect.left()) / rect.size.x, 0.f, 1.f);
         value = range.min + across * (top - range.min);
-    } else if (lit && input.wheel != 0) {
+    } else if (lit && actions.zoom != 0) {
         const float notch = range.step > 0 ? range.step : (top - range.min) / 20;
-        value += input.wheel * notch;
+        value += actions.zoom * notch;
     }
     value = on_step(value, range);
     if (Runtime *runtime = frame.runtime()) {
@@ -242,7 +243,7 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
           std::string_view card) {
     frame.explain(rect, card);
     const WidgetId id = frame.id("", card);
-    const Input &input = frame.input();
+    const Actions<> actions = ui_actions(frame.input());
     const std::size_t before = state.selected;
     const std::size_t shown = visible_rows(frame, rect);
     const std::size_t last = items.empty() ? 0 : items.size() - 1;
@@ -250,25 +251,25 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
     state.scroll = std::clamp(std::floor(state.scroll), 0.f, max_scroll(items.size(), shown));
 
     const bool lit = frame.hovered(rect, id);
-    if (input.clicked) {
+    if (actions.point.started) {
         state.focused = lit;
         if (lit) {
             frame.activate(id);
             for (std::size_t row = 0; row < items.size(); ++row)
-                if (list_row(frame, rect, state, row).contains(input.mouse))
+                if (list_row(frame, rect, state, row).contains(actions.point.position))
                     state.selected = row;
         }
     }
-    if (lit && input.wheel != 0)
+    if (lit && actions.zoom != 0)
         state.scroll =
-            std::clamp(state.scroll - std::round(input.wheel), 0.f, max_scroll(items.size(), shown));
+            std::clamp(state.scroll - std::round(actions.zoom), 0.f, max_scroll(items.size(), shown));
     if (state.focused && !items.empty()) {
         bool moved = false;
-        if (input.hit(Key::down) && state.selected < last) {
+        if (actions[UiAction::down].started && state.selected < last) {
             ++state.selected;
             moved = true;
         }
-        if (input.hit(Key::up) && state.selected > 0) {
+        if (actions[UiAction::up].started && state.selected > 0) {
             --state.selected;
             moved = true;
         }
@@ -292,7 +293,7 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
             if (at.size.y <= 0)
                 continue;
             const bool selected = row == state.selected;
-            const bool under = lit && at.contains(input.mouse);
+            const bool under = lit && at.contains(actions.point.position);
             if (selected || under)
                 // Inside the list's border, so a band at its first or last row keeps the rounded edge.
                 draw_frame(*runtime, inset(at, border),
@@ -312,6 +313,7 @@ TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFi
     frame.explain(rect, card);
     const WidgetId id = frame.id(hint, card);
     const Input &input = frame.input();
+    const Actions<> actions = ui_actions(input);
     const Theme &theme = frame.theme();
     const float scale = frame.scale();
     const float padding = theme.metrics.padding * scale;
@@ -320,13 +322,13 @@ TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFi
     TextFieldEvent event = TextFieldEvent::none;
 
     const bool lit = frame.hovered(rect, id);
-    if (input.clicked) {
+    if (actions.point.started) {
         state.focused = lit;
         if (lit) {
             frame.activate(id);
             // The caret goes to the boundary nearest the pointer among those shown.
             const auto [first, last] = shown_range(frame, state.text, state.caret, inner);
-            const float x = input.mouse.x - rect.left() - padding;
+            const float x = actions.point.position.x - rect.left() - padding;
             std::size_t best = first;
             float best_distance = std::abs(x);
             for (std::size_t at = first; at < last;) {
@@ -353,20 +355,20 @@ TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFi
             ++count;
             event = TextFieldEvent::changed;
         }
-        if (input.hit(Key::backspace) && state.caret > 0) {
+        if (actions[UiAction::erase].started && state.caret > 0) {
             const std::size_t from = previous_point(state.text, state.caret);
             state.text.erase(from, state.caret - from);
             state.caret = from;
             event = TextFieldEvent::changed;
         }
-        if (input.hit(Key::left))
+        if (actions[UiAction::left].started)
             state.caret = previous_point(state.text, state.caret);
-        if (input.hit(Key::right))
+        if (actions[UiAction::right].started)
             state.caret = next_point(state.text, state.caret);
-        if (input.hit(Key::enter)) {
+        if (input.hit(Key::enter)) { // Enter only: Space types a space
             state.focused = false;
             event = TextFieldEvent::submitted;
-        } else if (input.hit(Key::escape)) {
+        } else if (actions[UiAction::back].started) {
             state.focused = false;
             event = TextFieldEvent::cancelled;
         }
@@ -519,19 +521,19 @@ bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow
             std::string_view card) {
     frame.explain(rect, card);
     const WidgetId id = frame.id(title, card);
-    const Input &input = frame.input();
+    const Actions<> actions = ui_actions(frame.input());
     const Theme &theme = frame.theme();
     const float scale = frame.scale();
     const Rect header{rect.corner, {rect.size.x, std::min(rect.size.y, row_height(frame))}};
     const bool lit = frame.hovered(rect, id);
     bool changed = false;
-    if (lit && input.clicked) {
+    if (lit && actions.point.started) {
         frame.activate(id);
-        if (header.contains(input.mouse)) {
+        if (header.contains(actions.point.position)) {
             state.open = !state.open;
         } else {
             for (std::size_t row = 0; row < rows.size(); ++row)
-                if (legend_row(frame, rect, state, row).contains(input.mouse)) {
+                if (legend_row(frame, rect, state, row).contains(actions.point.position)) {
                     rows[row].on = !rows[row].on;
                     changed = true;
                 }
@@ -560,7 +562,7 @@ bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow
             if (at.size.y <= 0)
                 continue;
             const LegendRow &item = rows[row];
-            if (lit && at.contains(input.mouse))
+            if (lit && at.contains(actions.point.position))
                 draw_frame(*runtime, inset(at, std::max(1.f, theme.metrics.border_width * scale)),
                            {.fill = theme.colors.section, .radius = inner_radius(theme)}, scale);
             const float swatch = text_height(theme, TextRole::body) * scale;
