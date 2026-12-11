@@ -8,7 +8,7 @@ Usage:
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
 conflict and that every check run on that head finished as success, neutral or skipped (at least
-one). With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
+one); a cancelled run does not count when a run of the same name finished well after it. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (docs/github.md#the-effort-line).
 That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361), so it then waits up to
 ``--wait`` seconds (default 120) for that run to finish and checks again. A description that already
@@ -77,12 +77,33 @@ def fill_effort(body: str, line: str, block: str) -> str | None:
     return body[:at] + line + "\n" + block + body[at + len(PLACEHOLDER):]
 
 
+def finished_order(run: dict) -> tuple[str, int]:
+    """Sorts runs of one name by when they finished; the id, which grows, breaks a tie."""
+    return run.get("completed_at") or "", run.get("id") or 0
+
+
+def superseded(run: dict, runs: list[dict]) -> bool:
+    """A cancelled run that a run of the same name finished well after (SMB-M87/Kinetra#380).
+
+    Two events close together each start a record run, and the workflow's concurrency group
+    cancels the older one; the head then lists both, so the cancelled twin does not count."""
+    if run.get("status") != "completed" or run.get("conclusion") != "cancelled":
+        return False
+    return any(other is not run and other.get("name") == run.get("name")
+               and other.get("status") == "completed" and other.get("conclusion") in GOOD
+               and finished_order(other) > finished_order(run) for other in runs)
+
+
 def failed_checks(runs: list[dict]) -> list[str]:
-    """Check runs that are not finished well, as "name: state"; one entry when there are none."""
+    """Check runs that are not finished well, as "name: state"; one entry when there are none.
+
+    A cancelled run does not count when a run of the same name finished well after it."""
     if not runs:
         return ["no check runs on the head"]
     bad = []
     for run in runs:
+        if superseded(run, runs):
+            continue
         if run.get("status") != "completed":
             bad.append(f"{run.get('name')}: {run.get('status')}")
         elif run.get("conclusion") not in GOOD:
