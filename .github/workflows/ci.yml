@@ -537,9 +537,11 @@ jobs:
           cmake --preset dev
           cmake --build --preset dev
 
+      # One test at a time took 20 minutes for Lab's 1295 fast tests (measured 2026-12-11);
+      # the runner has four cores.
       - name: Test Lab (dev-fast preset)
         working-directory: lab
-        run: ctest --preset dev-fast
+        run: ctest --preset dev-fast --parallel "$(nproc)"
 
       - name: Say what a red Lab build means
         if: ${{ failure() && steps.place.outcome == 'success' }}
