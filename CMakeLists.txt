@@ -95,6 +95,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/ui/hints.cpp
         src/runtime/ui/touch_controls.cpp
         src/runtime/ui/tour.cpp
+        src/runtime/ui/minimap.cpp
         src/runtime/ui/widgets.cpp
         src/runtime/window.cpp
         src/glad.c)

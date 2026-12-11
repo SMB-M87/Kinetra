@@ -41,6 +41,7 @@ flowchart TD
     subgraph Geometry
         Math["math.h"] --> Grid["spatial_grid.h"]
         Math --> Points["point_index.h"]
+        Points --> Clusters["clusters.h"]
         Math --> Cells["cell_grid.h"]
     end
     subgraph Bodies
@@ -112,6 +113,7 @@ flowchart TD
 | [math.h](../../include/kinetra/simulation/math.h) | Vectors, segments, bounds, angles and polylines; `sin`, `cos`, `exp`, `atan2`, `asin` that round the same on every C library |
 | [spatial_grid.h](../../include/kinetra/simulation/spatial_grid.h) | Rebuildable AABB index with sorted, unique results |
 | [point_index.h](../../include/kinetra/simulation/point_index.h) | Rebuildable index of points: `SpatialGrid`'s results for points, for less, and every close pair or every point's neighbors in one pass |
+| [clusters.h](../../include/kinetra/simulation/clusters.h) | `proximity_clusters()`: the connected components of points joined within a reach, by union-find over the point index's close pairs; per cluster its count, center and bounds, largest first, and a label per point |
 | [cell_grid.h](../../include/kinetra/simulation/cell_grid.h) | `CellGrid<T>`: a value per square cell over a box, row-major, with the cell of a point, centers, neighbors and slices; `spread()` moves a share of integer amounts to the four neighbors with the sum kept exactly |
 | [physics.h](../../include/kinetra/simulation/physics.h) | Body validation, contacts, impulses, sweeps, `World` with handles and sleep; box moves outside `World` |
 | [geometry.h](../../include/kinetra/simulation/geometry.h) | Convex shapes by support functions, Minkowski sums and rounded forms; distance and closest points (GJK), penetration (EPA) and time of impact of turning bodies (conservative advancement) |
@@ -427,7 +429,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | --- | --- |
 | Geometry and physics | `kinetra_behavior`, `kinetra_polygons`, `kinetra_sweeps`, `kinetra_translation_sweeps`, `kinetra_moving_contacts`, `kinetra_contact_response`, `kinetra_world_handles`, `kinetra_world_sleep` |
 | GJK, EPA and time of impact | `kinetra_geometry`: distance against brute force on polygons, EPA against SAT's depth and normal on 10^5 random overlapping pairs, a thin box turning fast against a wall at eight step sizes, no tunnelling with `RotationalSweep::on` (and tunnelling without it), `on` equal to `off` bit for bit without a turning box or polygon, exact signs against `orient2d`; the scaling suites hold all three and a world with the sweep |
-| Outside `World` | `kinetra_broad_phase`, `kinetra_point_index`, `kinetra_cell_grid`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
+| Outside `World` | `kinetra_broad_phase`, `kinetra_point_index`, `kinetra_clusters`, `kinetra_cell_grid`, `kinetra_box_moves`, `kinetra_box_route`, `kinetra_chunk_cache` |
 | Planning and steering | `kinetra_navigation`, `kinetra_weighted_navigation`, `kinetra_reservations`, `kinetra_route_follower`, `kinetra_path_smoothing`, `kinetra_distance_field`, `kinetra_slot_tracking`, `kinetra_heading_body`, `kinetra_avoidance`, `kinetra_avoidance_shapes`, `kinetra_reciprocal_steering`, `kinetra_flocking` |
 | Guaranteed avoidance | `kinetra_avoidance_guarantee`: braking always admitted, the relaxation never past a hard constraint, a noncooperative body that keeps its velocity, swept bounds and `SweptNeighbors`, a pair that starts too close, the binding neighbor, a column of followers at Demo's slot distance and Demo's follower of tick 202, a hard-only wall, agents moved by `World::step`, power-of-two scaling bit for bit, invalid input, and each `GuaranteeMutation` letting a head-on pair touch. `kinetra_avoidance_guarantee_property` (label `slow`): no pair below the clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons among walls, at four step sizes and four scales, with each `StepDisplacement` |
 | Exact predicates | `kinetra_behavior` (`orient2d` against 128-bit integer arithmetic on near-collinear points, far from the origin and at mixed magnitudes, where float rounding errs), `kinetra_polygons` (convexity within an ulp), `kinetra_avoidance` (the tangent side), `kinetra_navigation`, `kinetra_weighted_navigation`, and the scaling suites with `exact` ([exact predicates](#exact-predicates)) |
