@@ -43,6 +43,8 @@ struct LaunchSection {
     LaunchSectionKind kind{};
     /// The rows of the section's page, as LaunchChoice::entries; empty hides the section.
     std::vector<LaunchEntry> entries{};
+    /// Text of the section row's preview card, as LaunchEntry::text: where the section leads.
+    std::string text{};
 };
 /// One application entry of the launcher menu.
 struct LaunchChoice {
