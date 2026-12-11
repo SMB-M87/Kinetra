@@ -318,12 +318,18 @@ void Window::present() {
     SDL_GL_SwapWindow(window_);
 }
 
-bool Window::wait_for_display(bool wait) {
+bool Window::wait_for_display([[maybe_unused]] bool wait) {
+#ifdef __EMSCRIPTEN__
+    // The browser calls each frame from requestAnimationFrame (detail::run_frames), so the
+    // display paces every frame, and a sleeping limiter would block the page.
+    return true;
+#else
     // Adaptive synchronization avoids halving the presentation rate on a missed refresh.
     if (wait)
         return SDL_GL_SetSwapInterval(-1) == 0 || SDL_GL_SetSwapInterval(1) == 0;
     // A platform that refuses to stop waiting keeps VSync: the limiter would add a wait.
     return SDL_GL_SetSwapInterval(0) != 0;
+#endif
 }
 
 double Window::refresh_interval() const {

@@ -22,6 +22,7 @@ Requirements:
 - **Always:** C++20 (GCC or Clang), CMake 3.16 or newer, and a build tool. CI builds with GCC on Linux and with GCC and Clang on Windows ([Windows](#windows)); a pull request merges only when all three pass. Linux and Windows are the supported platforms; MSVC, macOS and Clang on Linux are not supported.
 - **Presets:** CMake 3.25 or newer and Ninja; ccache speeds up rebuilds.
 - **Runtime:** SDL2 2.0.18 or newer (on Arch: `sdl2-compat`) and OpenGL development files, plus an OpenGL 3.3 context.
+- **Web build (optional):** the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html) at the version CI pins (`EMSDK_VERSION` in [ci.yml](../.github/workflows/ci.yml)), activated with `source emsdk_env.sh`; it brings its own SDL2 port and Node. The browser smoke test needs the `playwright` package and its Chromium.
 
 Install the dependencies for your distribution. CI uses Ubuntu 24.04 LTS as its Linux reference. [Continuous integration](testing.md#continuous-integration)
 
@@ -64,6 +65,7 @@ cmake --workflow --preset dev
 | `graphics` | Release | on | graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
 | `ci` | Release | on | warnings as errors, graphics tests, `SDL_VIDEODRIVER=offscreen`, software Mesa | all, including `graphics` |
 | `gles3` | Release | on | the `ci` settings with `KINETRA_GLES3`; builds only `kinetra_engine_runtime_tests` | `graphics` only, on Mesa's OpenGL ES 3.0 |
+| `web` | Release | on | Emscripten's toolchain from `$EMSDK`, WebGL 2 (so `KINETRA_GLES3`), warnings as errors (on wasm32, where `size_t` has 32 bits) | all except `graphics`, `soak` and `slow`, under Node |
 | `windows-native` | Release | on | the `ci` settings in MSYS2; `GALLIUM_DRIVER=llvmpipe` for the tests | all, including `graphics` |
 | `windows-headless` | Release | off | warnings as errors, in MSYS2 | all |
 
@@ -75,6 +77,7 @@ cmake --workflow --preset dev
 cmake --workflow --preset ci       # CI: everything compiled, warnings as errors
 cmake --workflow --preset gles3    # CI: the graphics tests on OpenGL ES 3.0
 cmake --workflow --preset headless # CI: simulation only, without SDL2/OpenGL
+cmake --workflow --preset web      # CI: WebAssembly, the window-free suites under Node
 cmake --workflow --preset dev      # day-to-day
 ```
 

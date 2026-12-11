@@ -1,12 +1,14 @@
 #include <algorithm>
 #include <chrono>
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/detail/frame_loop.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/ui/theme.h>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -583,80 +585,119 @@ SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &came
         menu.show_configurations(*ran);
     return SessionStep::menu;
 }
-int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
-                 std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings) {
-    if (frame_limit < 0)
-        throw std::invalid_argument("Negative frame limit");
-    // The launcher draws in the theme the Runtime has now; a running application in its own,
-    // when it registered one. Set on transitions only, so a session may change it while it runs.
-    // The launcher's theme comes back when the loop ends, by an exception too.
-    struct ThemeRestore {
-        Runtime &runtime;
-        const ui::Theme theme;
-        ~ThemeRestore() { runtime.set_theme(theme); }
-    } restore{runtime, runtime.theme()};
-    const ui::Theme &launcher_theme = restore.theme;
-    std::vector<std::optional<ui::Theme>> themes;
-    themes.reserve(applications.size());
-    for (const auto &application : applications)
-        themes.push_back(application.theme);
-    SessionHost host(std::move(applications));
-    const auto apply_theme = [&] {
-        const auto selection = host.selection();
-        const std::optional<ui::Theme> *theme = selection ? &themes.at(selection->application) : nullptr;
-        runtime.set_theme(theme && *theme ? **theme : launcher_theme);
-    };
-    LaunchMenu menu(host.choices());
-    if (initial) {
-        host.start(*initial, runtime.camera);
-        apply_theme();
+namespace {
+/// The state of one run_launcher() between frames. On the heap and owned by the frame step,
+/// because a browser calls the step after run_launcher() was left (detail::run_frames).
+class LauncherLoop {
+  public:
+    LauncherLoop(Runtime &runtime, std::vector<ApplicationRegistration> applications,
+                 std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings)
+        : restore_{runtime, runtime.theme()}, themes_(themes_of(applications)),
+          host_(std::move(applications)), menu_(host_.choices()), bindings_(bindings),
+          frame_limit_(frame_limit) {
+        if (initial) {
+            host_.start(*initial, runtime.camera);
+            apply_theme();
+        }
+        previous_ = Clock::now();
     }
-    using Clock = std::chrono::steady_clock;
-    // Titles change only on transitions; the periodic refresh covers a session whose title
-    // changes on its own without asking the window manager every frame.
-    constexpr auto title_refresh = std::chrono::milliseconds(500);
-    auto previous = Clock::now();
-    std::optional<Clock::time_point> last_title; // empty until the first frame sets it
-    int frames = 0;
-    while (runtime.poll(host.session() ? host.session()->close_on_escape() : bindings.escape_closes_menu)) {
+
+    /// One frame: poll, switch, advance, draw. False when the run ends.
+    bool frame(int &frames) {
+        Runtime &runtime = restore_.runtime;
+        if (!runtime.poll(host_.session() ? host_.session()->close_on_escape()
+                                          : bindings_.escape_closes_menu))
+            return false;
         const auto now = Clock::now();
-        const double elapsed = std::chrono::duration<double>(now - previous).count();
-        previous = now;
+        const double elapsed = std::chrono::duration<double>(now - previous_).count();
+        previous_ = now;
         bool switched = false;
-        if (host.session() && menu_requested(bindings, runtime)) {
-            host.return_to_menu();
+        if (host_.session() && menu_requested(bindings_, runtime)) {
+            host_.return_to_menu();
             switched = true;
-        } else if (!host.session()) {
-            if (const auto selection = menu.update(runtime.input(), runtime.camera.viewport)) {
-                host.start(*selection, runtime.camera);
+        } else if (!host_.session()) {
+            if (const auto selection = menu_.update(runtime.input(), runtime.camera.viewport)) {
+                host_.start(*selection, runtime.camera);
                 switched = true;
             }
         }
-        if (menu.exit_requested())
-            break;
+        if (menu_.exit_requested())
+            return false;
         // World construction must not accrue catch-up simulation time.
         if (switched)
-            previous = Clock::now();
-        if (host.session()) {
-            const SessionStep step = host.step(elapsed, runtime.input(), runtime.camera, menu);
+            previous_ = Clock::now();
+        if (host_.session()) {
+            const SessionStep step = host_.step(elapsed, runtime.input(), runtime.camera, menu_);
             if (step == SessionStep::exit)
-                break;
+                return false;
             if (step == SessionStep::menu)
                 switched = true;
         }
         if (switched)
             apply_theme();
-        if (host.session())
-            host.session()->render(runtime);
+        if (host_.session())
+            host_.session()->render(runtime);
         else
-            menu.draw(runtime);
-        if (switched || !last_title || now - *last_title > title_refresh) {
-            runtime.title(host.session() ? host.session()->title() : std::string(launcher_window_title));
-            last_title = now;
+            menu_.draw(runtime);
+        if (switched || !last_title_ || now - *last_title_ > title_refresh) {
+            runtime.title(host_.session() ? host_.session()->title() : std::string(launcher_window_title));
+            last_title_ = now;
         }
-        if (++frames == frame_limit)
-            break;
+        return ++frames != frame_limit_;
     }
-    return frames;
+
+  private:
+    using Clock = std::chrono::steady_clock;
+    /// Titles change only on transitions; the periodic refresh covers a session whose title
+    /// changes on its own without asking the window manager every frame.
+    static constexpr auto title_refresh = std::chrono::milliseconds(500);
+
+    /// Gives the launcher's theme back when the loop ends, by an exception too. The first
+    /// member, so the session (in `host_`) is destroyed before.
+    struct ThemeRestore {
+        Runtime &runtime;
+        const ui::Theme theme;
+        ~ThemeRestore() { runtime.set_theme(theme); }
+    };
+
+    static std::vector<std::optional<ui::Theme>>
+    themes_of(const std::vector<ApplicationRegistration> &applications) {
+        std::vector<std::optional<ui::Theme>> themes;
+        themes.reserve(applications.size());
+        for (const auto &application : applications)
+            themes.push_back(application.theme);
+        return themes;
+    }
+
+    /// The launcher draws in the theme the Runtime had when run_launcher() started; a running
+    /// application in its own, when it registered one. Set on transitions only, so a session
+    /// may change it while it runs.
+    void apply_theme() {
+        const auto selection = host_.selection();
+        const std::optional<ui::Theme> *theme = selection ? &themes_.at(selection->application) : nullptr;
+        restore_.runtime.set_theme(theme && *theme ? **theme : restore_.theme);
+    }
+
+    ThemeRestore restore_;
+    std::vector<std::optional<ui::Theme>> themes_;
+    SessionHost host_;
+    LaunchMenu menu_;
+    LauncherBindings bindings_;
+    int frame_limit_;
+    Clock::time_point previous_{};
+    std::optional<Clock::time_point> last_title_; // empty until the first frame sets it
+};
+} // namespace
+
+int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
+                 std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings) {
+    if (frame_limit < 0)
+        throw std::invalid_argument("Negative frame limit");
+    // Shared, because std::function copies its target. Moved in, so the step is the only
+    // owner: on the web this function is never left, and a copy here would keep the loop
+    // (and its session) alive after the browser ends it.
+    auto loop =
+        std::make_shared<LauncherLoop>(runtime, std::move(applications), initial, frame_limit, bindings);
+    return detail::run_frames([loop = std::move(loop)](int &frames) { return loop->frame(frames); });
 }
 } // namespace kinetra
