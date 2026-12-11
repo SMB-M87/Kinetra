@@ -278,6 +278,13 @@ struct Aabb {
     /// component shrinks the box on that axis, with the same bits as adding its magnitude to
     /// `min` and subtracting it from `max`; shrinking past the center leaves an invalid box.
     constexpr Aabb expanded(Vec2 margin) const { return {min - margin, max + margin}; }
+    /// The smallest box around this box and `other`: the lower of the two `min` and the higher of
+    /// the two `max` on each axis. Both boxes should be valid; the result is then valid and holds
+    /// both, edges included.
+    constexpr Aabb merged(Aabb other) const {
+        return {{std::min(min.x, other.min.x), std::min(min.y, other.min.y)},
+                {std::max(max.x, other.max.x), std::max(max.y, other.max.y)}};
+    }
 };
 
 /// Length of the polyline through `points`: the sum of the distances between neighbors, in
