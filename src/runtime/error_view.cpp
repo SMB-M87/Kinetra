@@ -140,7 +140,7 @@ void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optiona
             (track - thumb) * static_cast<float>(first) / static_cast<float>(panel.last_first());
         overlay::draw_rectangle(runtime,
                                 {panel.bounds.max.x - 4, corner.y + title_height + padding / 2 + offset},
-                                {2, thumb}, overlay::dim_color);
+                                {2, thumb}, ui::overlay_theme(runtime).colors.dim);
     }
 }
 } // namespace kinetra::error_panel

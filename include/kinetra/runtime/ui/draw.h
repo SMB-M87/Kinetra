@@ -14,6 +14,14 @@
 
 namespace kinetra::ui {
 
+/// The theme Kinetra's own overlays draw in: the settings overlay, the debug menu, the
+/// inspector, the help panel, the error view, the launcher and overlay_style.h's panels. The
+/// one place that decides whether they follow the application's look (Runtime::theme()) or
+/// keep Kinetra's own; for now they follow it, so one screen has one look (SMB-M87/Kinetra#220).
+inline const Theme &overlay_theme(const Runtime &runtime) {
+    return runtime.theme();
+}
+
 /// How draw_frame() fills and edges a rectangle. Sizes are panel pixels, which draw_frame()
 /// multiplies by its scale. Transparent colors draw nothing of that part.
 struct FrameStyle {

@@ -3,6 +3,7 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/ui/theme.h>
 #include <stdexcept>
@@ -103,7 +104,7 @@ void draw_preview(Runtime &runtime, const LaunchChoice &choice, Vec2 origin, flo
 void draw_card(Runtime &runtime, std::string_view title, const LaunchEntry &entry, Vec2 origin, float scale) {
     Input input;
     input.mouse = {-1, -1}; // the card only shows; nothing on it answers the pointer
-    const ui::Theme theme = ui::default_theme();
+    const ui::Theme &theme = ui::overlay_theme(runtime);
     ui::FrameState state;
     ui::Frame frame(input, theme, scale, state, &runtime);
     const ui::Rect rect{origin, preview_size * scale};
@@ -551,10 +552,30 @@ int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applicat
                  std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings) {
     if (frame_limit < 0)
         throw std::invalid_argument("Negative frame limit");
+    // The launcher draws in the theme the Runtime has now; a running application in its own,
+    // when it registered one. Set on transitions only, so a session may change it while it runs.
+    // The launcher's theme comes back when the loop ends, by an exception too.
+    struct ThemeRestore {
+        Runtime &runtime;
+        const ui::Theme theme;
+        ~ThemeRestore() { runtime.set_theme(theme); }
+    } restore{runtime, runtime.theme()};
+    const ui::Theme &launcher_theme = restore.theme;
+    std::vector<std::optional<ui::Theme>> themes;
+    themes.reserve(applications.size());
+    for (const auto &application : applications)
+        themes.push_back(application.theme);
     SessionHost host(std::move(applications));
+    const auto apply_theme = [&] {
+        const auto selection = host.selection();
+        const std::optional<ui::Theme> *theme = selection ? &themes.at(selection->application) : nullptr;
+        runtime.set_theme(theme && *theme ? **theme : launcher_theme);
+    };
     LaunchMenu menu(host.choices());
-    if (initial)
+    if (initial) {
         host.start(*initial, runtime.camera);
+        apply_theme();
+    }
     using Clock = std::chrono::steady_clock;
     // Titles change only on transitions; the periodic refresh covers a session whose title
     // changes on its own without asking the window manager every frame.
@@ -588,6 +609,8 @@ int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applicat
             if (step == SessionStep::menu)
                 switched = true;
         }
+        if (switched)
+            apply_theme();
         if (host.session())
             host.session()->render(runtime);
         else

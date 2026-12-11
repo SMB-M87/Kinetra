@@ -127,6 +127,8 @@ struct ScriptedSession final : Session {
     int *rendered{};
     /// Called once, in the advance that raises the request.
     std::function<void()> on_request;
+    /// Called in every render, before the frame is drawn.
+    std::function<void(Runtime &)> on_render;
     ScriptedSession(SessionRequest request, int at, bool escape, int *destroyed_count = nullptr,
                     int *render_count = nullptr)
         : request_at(at), raised(request), escape_closes(escape), destroyed(destroyed_count),
@@ -145,6 +147,8 @@ struct ScriptedSession final : Session {
         ++renders;
         if (rendered)
             ++*rendered;
+        if (on_render)
+            on_render(runtime);
         runtime.begin();
         runtime.end();
     }
@@ -167,16 +171,26 @@ struct ScriptedApplication {
     std::vector<std::size_t> started;
     /// Handed to every session as ScriptedSession::on_request.
     std::function<void()> on_request;
+    /// Handed to every session as ScriptedSession::on_render.
+    std::function<void(Runtime &)> on_render;
+    /// Called by the factory before it creates a session.
+    std::function<void()> on_create;
+    /// The registration's theme.
+    std::optional<ui::Theme> theme;
     std::vector<ApplicationRegistration> registrations() {
         return {{{"SCRIPTED", "TEST", configurations, 0},
                  [this](Camera2D &, std::size_t configuration) -> std::unique_ptr<Session> {
                      ++created;
                      started.push_back(configuration);
+                     if (on_create)
+                         on_create();
                      auto session = std::make_unique<ScriptedSession>(request, request_at, escape_closes,
                                                                       &destroyed, &renders);
                      session->on_request = on_request;
+                     session->on_render = on_render;
                      return session;
-                 }}};
+                 },
+                 theme}};
     }
 };
 } // namespace
@@ -1623,6 +1637,51 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("Kinetra's overlays draw in the runtime's theme") {
+    Runtime runtime("Kinetra theme", 640, 480);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    const auto same = [](Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; };
+    CHECK_MESSAGE(same(runtime.theme().colors.surface, ui::default_theme().colors.surface),
+                  "a new runtime draws in the default theme");
+    CHECK_MESSAGE(same(runtime.theme().colors.accent, ui::default_theme().colors.accent),
+                  "a new runtime draws in the default theme");
+    ui::Theme theme = ui::default_theme();
+    theme.colors.surface = {0.2f, 0.6f, 0.2f, 1};
+    theme.colors.title_bar = {0.6f, 0.2f, 0.2f};
+    theme.colors.button = {0.2f, 0.2f, 0.6f};
+    runtime.set_theme(theme);
+    bool statistics = true, debug = true;
+    SettingsOverlay settings({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug}}, &debug);
+    runtime.begin({0, 0, 0, 1});
+    settings.draw(runtime);
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, {6, 6}, theme.colors.button), "the settings toolbar's button");
+    SyntheticInput device;
+    device.move_to({630, 470});
+    REQUIRE(settings.update(device.tap(Key::control).next_frame(), runtime.camera));
+    runtime.begin({0, 0, 0, 1});
+    settings.draw(runtime);
+    runtime.end();
+    const auto at = [&](float x, float y) { return settings.screen_point(runtime.camera.viewport, {x, y}); };
+    CHECK_MESSAGE(presented(runtime, at(100, 3), theme.colors.title_bar), "the settings panel's title bar");
+    CHECK_MESSAGE(
+        presented(runtime, settings.row_point(runtime.camera.viewport, 0, 150), theme.colors.surface),
+        "the settings panel's body");
+    DebugMenu menu;
+    menu.visible = true;
+    const std::vector<DebugEntry> entries{debug_check("RECOVERY", statistics)};
+    runtime.begin({0, 0, 0, 1});
+    menu.draw(runtime, entries);
+    overlay::draw_text_button(runtime, {500, 400}, {60, 20}, "OK", 1, false);
+    runtime.end();
+    CHECK_MESSAGE(
+        presented(runtime, menu.screen_point(runtime.camera.viewport, {100, 3}), theme.colors.title_bar),
+        "the debug menu's title bar");
+    CHECK_MESSAGE(presented(runtime, {503, 410}, theme.colors.button), "overlay_style.h's button");
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("without vsync the frame limiter spaces frames by the display's refresh interval") {
     Runtime runtime("Kinetra pacing", 320, 200);
     REQUIRE(runtime.poll());
@@ -1720,6 +1779,49 @@ TEST_CASE("run_launcher returns to the menu on a menu request") {
     CHECK(application.created == 1);
     CHECK_MESSAGE(application.destroyed == 1, "the session is destroyed when it asks for the menu");
     CHECK_MESSAGE(application.renders == 1, "the menu, not the session, draws the frame of the request");
+}
+
+TEST_CASE("run_launcher draws a running application in its theme and the menu in its own") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    ui::Theme launcher = ui::default_theme(), own = launcher, changed = launcher;
+    launcher.colors.surface = {0.1f, 0.9f, 0.1f, 1};
+    own.colors.surface = {0.6f, 0.2f, 0.2f, 1};
+    changed.colors.surface = {0.4f, 0.4f, 0.4f, 1};
+    runtime.set_theme(launcher);
+    ScriptedApplication application;
+    application.theme = own;
+    // The surface's red in every frame a session draws, and when the menu starts a session: the
+    // factory runs inside the loop, in the theme the menu had.
+    std::vector<float> drawn, menu;
+    application.on_render = [&](Runtime &drawing) {
+        drawn.push_back(drawing.theme().colors.surface.r);
+        drawing.set_theme(changed);
+    };
+    application.on_create = [&] { menu.push_back(runtime.theme().colors.surface.r); };
+    // The first session draws frames 1 and 2 and asks for the menu in frame 3, which the menu
+    // draws. Enter, pressed then, makes the menu start the second session in frame 4.
+    application.request = SessionRequest::menu;
+    application.request_at = 3;
+    application.on_request = [&] {
+        if (application.created == 1)
+            press(SDLK_RETURN);
+    };
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 4) == 4);
+    REQUIRE_MESSAGE(application.created == 2, "Enter did not start a second session from the menu");
+    const std::vector<float> sessions{own.colors.surface.r, changed.colors.surface.r, own.colors.surface.r};
+    CHECK_MESSAGE(drawn == sessions,
+                  "each session starts in its application's theme, and a theme it sets holds");
+    REQUIRE(menu.size() == 2);
+    CHECK_MESSAGE(menu[1] == launcher.colors.surface.r,
+                  "the menu runs in the launcher's theme, not the one the session left behind");
+    CHECK_MESSAGE(runtime.theme().colors.surface.r == launcher.colors.surface.r,
+                  "the caller gets the launcher's theme back after the loop");
+    application.theme.reset();
+    application.request = SessionRequest::none;
+    drawn.clear();
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 1) == 1);
+    CHECK_MESSAGE(drawn == std::vector<float>(1, launcher.colors.surface.r),
+                  "an application without a theme draws in the launcher's");
 }
 
 TEST_CASE("run_launcher returns to the configuration page on a configurations request") {

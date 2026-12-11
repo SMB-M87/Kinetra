@@ -2,7 +2,7 @@
 
 `Kinetra::Runtime` owns the SDL2/OpenGL backend and direct-session runner. Public headers contain no SDL, GLAD or raw OpenGL types.
 
-A `Runtime` is the window: `poll()`, `input()`, `title()`, the frame's `begin()` and `end()`, and the `camera`. Beside it are its three parts, which it owns and which live as long as it does: `renderer()` draws ([renderer.h](../../include/kinetra/runtime/renderer.h)), `pacer()` spaces the presented frames and times them ([frame_pacer.h](../../include/kinetra/runtime/frame_pacer.h)), and `reader()` reads frames back ([frame_reader.h](../../include/kinetra/runtime/frame_reader.h)); [engine.h](../../include/kinetra/runtime/engine.h) includes all three. A part is reached only through its Runtime and cannot be copied.
+A `Runtime` is the window: `poll()`, `input()`, `title()`, the frame's `begin()` and `end()`, the `camera`, and the `theme()` the application draws its UI in (`set_theme()`; `ui::default_theme()` until set), which Kinetra's overlays follow through `ui::overlay_theme()` ([launcher and overlays](launcher-overlays.md#settings-overlay)). Beside it are its three parts, which it owns and which live as long as it does: `renderer()` draws ([renderer.h](../../include/kinetra/runtime/renderer.h)), `pacer()` spaces the presented frames and times them ([frame_pacer.h](../../include/kinetra/runtime/frame_pacer.h)), and `reader()` reads frames back ([frame_reader.h](../../include/kinetra/runtime/frame_reader.h)); [engine.h](../../include/kinetra/runtime/engine.h) includes all three. A part is reached only through its Runtime and cannot be copied.
 
 ## Table of contents
 

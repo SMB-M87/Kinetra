@@ -255,6 +255,10 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
     return captured;
 }
 
+void SettingsOverlay::draw(Runtime &runtime) const {
+    draw(runtime, ui::overlay_theme(runtime));
+}
+
 void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
     const Camera2D &camera = runtime.camera;
     const auto &colors = theme.colors;
