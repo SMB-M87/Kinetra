@@ -16,6 +16,7 @@
 #include <kinetra/view/inspector.h>
 #include <kinetra/view/modal_pause.h>
 #include <kinetra/view/synthetic_input.h>
+#include <kinetra/view/time_control.h>
 #include <kinetra/view/timing.h>
 #include <kinetra/view/trail.h>
 #include <kinetra/view/zoom_control.h>
@@ -917,6 +918,109 @@ TEST_CASE("without a panel the pause state passes through") {
     kinetra::ModalPause pause;
     CHECK(pause.update(false, true));
     CHECK_FALSE(pause.update(false, false));
+}
+
+TEST_CASE("time control pauses, steps one tick at a time and resumes") {
+    using kinetra::RunMode;
+    kinetra::TimeControl time;
+    CHECK(time.mode() == RunMode::running);
+    time.toggle_pause();
+    CHECK(time.paused());
+    CHECK(time.mode() == RunMode::paused);
+    CHECK(time.mode() == RunMode::paused);
+    time.toggle_pause();
+    CHECK(time.mode() == RunMode::running);
+
+    time.request_step();
+    time.request_step();
+    CHECK_MESSAGE(time.paused(), "a step pauses a running run");
+    CHECK(time.step_pending());
+    CHECK_MESSAGE(time.mode() == RunMode::single_tick, "two requests before a frame queue one tick");
+    CHECK_FALSE(time.step_pending());
+    CHECK_MESSAGE(time.mode() == RunMode::paused, "mode() consumed the tick");
+    time.request_step();
+    CHECK(time.mode() == RunMode::single_tick);
+    CHECK(time.mode() == RunMode::paused);
+
+    time.request_step();
+    time.set_paused(false);
+    CHECK_FALSE(time.step_pending());
+    CHECK_MESSAGE(time.mode() == RunMode::running, "resuming drops a queued tick");
+}
+
+TEST_CASE("time control shares its pause with a modal panel") {
+    using kinetra::RunMode;
+    kinetra::TimeControl time;
+    kinetra::ModalPause modal;
+    time.set_paused(modal.update(true, time.paused()));
+    CHECK(time.mode() == RunMode::paused);
+    time.request_step();
+    time.set_paused(modal.update(true, time.paused()));
+    CHECK_MESSAGE(time.mode() == RunMode::single_tick, "a step behind a panel still runs");
+    time.set_paused(modal.update(false, time.paused()));
+    CHECK_MESSAGE(time.mode() == RunMode::running, "closing the panel restores the running state");
+}
+
+TEST_CASE("time control's speed ladder stops at its ends and cycles back") {
+    kinetra::TimeControl time;
+    CHECK(time.speed() == 1.0);
+    CHECK(time.speed_index() == 0);
+    CHECK(time.speed_label() == "1x");
+    time.faster();
+    CHECK_MESSAGE(time.speed() == 1.0, "never above the base rate");
+    time.slower();
+    CHECK(time.speed() == 0.5);
+    CHECK(time.speed_label() == "1/2x");
+    time.slower();
+    time.slower();
+    CHECK(time.speed() == 0.125);
+    CHECK(time.speed_label() == "1/8x");
+    time.slower();
+    CHECK_MESSAGE(time.speed() == 0.125, "the slowest speed stays");
+    time.faster();
+    CHECK(time.speed() == 0.25);
+    CHECK(time.speed_label() == "1/4x");
+
+    kinetra::TimeControl cycle;
+    std::vector<double> seen;
+    for (int i = 0; i < 5; ++i) {
+        seen.push_back(cycle.speed());
+        cycle.cycle_speed();
+    }
+    CHECK(seen == std::vector<double>{1.0, 0.5, 0.25, 0.125, 1.0});
+    CHECK_MESSAGE(!cycle.paused(), "a speed change leaves the pause alone");
+}
+
+TEST_CASE("time control's rate is the base rate times the speed") {
+    kinetra::TimeControl time;
+    CHECK(time.rate(60.0) == 60.0);
+    time.slower();
+    CHECK(time.rate(60.0) == 30.0);
+    time.cycle_speed();
+    CHECK(time.rate(120.0) == 30.0);
+    time.toggle_pause();
+    CHECK_MESSAGE(time.rate(120.0) == 30.0, "the rate does not depend on the pause");
+}
+
+TEST_CASE("a quarter-speed run shows in four times the frames the ticks of a full-speed run") {
+    constexpr double base = 60.0, frame = 1.0 / 60.0;
+    constexpr int frames = 90;
+    const auto run = [&](int slower_steps, int count) {
+        kinetra::TimeControl time;
+        for (int i = 0; i < slower_steps; ++i)
+            time.slower();
+        kinetra::RunClock clock(base);
+        std::uint64_t ticks = 0;
+        for (int i = 0; i < count; ++i) {
+            clock.follow_rate(time.rate(base));
+            ticks += clock.advance(frame, 8, time.mode());
+        }
+        return ticks;
+    };
+    const auto full = run(0, frames);
+    CHECK(full == std::uint64_t(frames));
+    CHECK(run(2, 4 * frames) == full);
+    CHECK(run(3, 8 * frames) == full);
 }
 
 TEST_CASE("the zoom row collects the steps of its buttons and shows the observed zoom") {
