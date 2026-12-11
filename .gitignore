@@ -69,3 +69,6 @@ Testing/
 
 # The agent map: written at a session start by tools/agent_map.py, never committed (#300)
 docs/agent-map.md
+
+# Python caches
+__pycache__/

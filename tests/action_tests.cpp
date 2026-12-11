@@ -249,3 +249,20 @@ TEST_CASE("an application without bindings of its own gets only Kinetra's action
     CHECK_FALSE(actions[Play::fire].started);
     CHECK(actions.point.started);
 }
+
+TEST_CASE("the overlays' actions are a frame read through the default bindings") {
+    SyntheticInput device;
+    device.move_to({30, 40}).press(Key::down).click().scroll(2);
+    const kinetra::Input input = device.next_frame();
+    const Actions<> ui = kinetra::ui_actions(input);
+    const Actions<> read = kinetra::read_actions(input, Bindings<>{});
+    for (std::size_t a = 0; a < kinetra::action_count<UiAction>; ++a) {
+        CHECK(ui.ui[a].held == read.ui[a].held);
+        CHECK(ui.ui[a].started == read.ui[a].started);
+    }
+    CHECK(ui[UiAction::down].started);
+    CHECK(ui.point.position == Vec2{30, 40});
+    CHECK(ui.point.started);
+    CHECK(ui.zoom == 2);
+    CHECK_MESSAGE(ui.pan == Vec2{}, "no frame before, so no pan");
+}

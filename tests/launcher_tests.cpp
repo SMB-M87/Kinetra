@@ -1089,3 +1089,30 @@ TEST_CASE("the debug menu scale shrinks with a low or narrow window and is at mo
     // Twenty-two rows fit a 540-pixel window below the toolbar.
     CHECK(32 + DebugMenu::height(22) * DebugMenu::scale({960, 540}) <= 540);
 }
+
+TEST_CASE("the menu moves, confirms and goes back on its actions, and on no other key") {
+    for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
+        const auto key = static_cast<Key>(k);
+        LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}, {"SIZED", "", {"SMALL", "LARGE"}, 0}});
+        SyntheticInput device;
+        menu.update(device.tap(Key::down).next_frame(), {800, 600});
+        REQUIRE(menu.selected() == 1);
+        const Input input = device.tap(key).next_frame();
+        const Actions<> actions = ui_actions(input);
+        const bool confirmed = menu.update(input, {800, 600}).has_value();
+        const std::size_t selected = actions[UiAction::down].started ? 2
+                                     : actions[UiAction::up].started ? 0
+                                                                     : 1;
+        CHECK_MESSAGE(menu.selected() == selected, "key ", k);
+        CHECK_MESSAGE(confirmed == actions[UiAction::confirm].started, "key ", k);
+
+        // On the configuration page, the menu action goes back to the applications.
+        LaunchMenu nested({{"SIZED", "", {"SMALL", "LARGE"}, 0}});
+        nested.update(device.tap(Key::enter).next_frame(), {800, 600});
+        REQUIRE(nested.depth() == 1);
+        const Input back = device.tap(key).next_frame();
+        const bool launched = nested.update(back, {800, 600}).has_value();
+        const bool went_back = !launched && nested.depth() == 0;
+        CHECK_MESSAGE(went_back == ui_actions(back)[UiAction::menu].started, "key ", k);
+    }
+}

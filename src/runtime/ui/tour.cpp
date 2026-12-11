@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 #include <limits>
@@ -201,7 +202,7 @@ bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, TourState &
     frame.explain(rect, card);
     const WidgetId id = frame.id("?", card);
     const bool lit = frame.hovered(rect, id);
-    const bool pressed = lit && frame.input().clicked;
+    const bool pressed = lit && ui_actions(frame.input()).point.started;
     if (pressed) {
         frame.activate(id);
         explain.on = !explain.on;

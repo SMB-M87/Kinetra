@@ -9,6 +9,7 @@
 // A Frame without a Runtime draws nothing and still answers input and registers cards, so
 // tests drive widgets with a SyntheticInput and no window.
 
+#include <kinetra/view/actions.h>
 #include <kinetra/view/input.h>
 #include <kinetra/view/ui/explain.h>
 #include <kinetra/view/ui/layout.h>
@@ -49,7 +50,8 @@ class Frame {
     /// when the release of the previous one fell in the same poll.
     Frame(const Input &input, const Theme &theme, float scale, FrameState &state, Runtime *runtime = nullptr)
         : input_(input), theme_(theme), scale_(scale), state_(state), runtime_(runtime) {
-        if (input.clicked || !input.mouse_down)
+        const PointState point = ui_actions(input).point;
+        if (point.started || !point.held)
             state_.active = 0;
     }
     Frame(const Frame &) = delete;
@@ -91,7 +93,8 @@ class Frame {
     /// Whether the pointer lies in `rect`, outside the covered rectangle, and no other widget
     /// holds it: the look under the pointer, and where a press acts.
     bool hovered(Rect rect, WidgetId widget) const {
-        return rect.contains(input_.mouse) && !covered_.contains(input_.mouse) &&
+        const Vec2 pointer = ui_actions(input_).point.position;
+        return rect.contains(pointer) && !covered_.contains(pointer) &&
                (state_.active == 0 || state_.active == widget);
     }
     /// Keeps the widgets called after this from taking the pointer inside `rect`, until the next

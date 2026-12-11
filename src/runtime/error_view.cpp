@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/overlay_style.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 #include <cmath>
@@ -101,14 +102,16 @@ std::size_t visible_lines(std::string_view message, Vec2 viewport, std::optional
 ErrorPanelInput update(const Input &input, std::string_view message, Vec2 viewport,
                        std::optional<Aabb> keep_clear, double first_line) {
     const auto panel = layout(message, viewport, keep_clear);
-    const bool captured = !panel.lines.empty() && contains(panel.bounds, input.mouse);
-    const double wheel = captured && std::isfinite(input.wheel) ? input.wheel : 0;
+    const Actions<> actions = ui_actions(input);
+    const bool captured = !panel.lines.empty() && contains(panel.bounds, actions.point.position);
+    const double wheel = captured && std::isfinite(actions.zoom) ? actions.zoom : 0;
     // A positive wheel scrolls away from the user, toward the message's start.
     // Fractions add up, as in the inspector: a touchpad sends small steps every frame.
     const double start = std::isfinite(first_line) ? first_line : 0.0;
     const double first =
         std::clamp(start - wheel * lines_per_notch, 0.0, static_cast<double>(panel.last_first()));
-    return {captured, captured && input.clicked && contains(panel.close_bounds(), input.mouse),
+    return {captured,
+            captured && actions.point.started && contains(panel.close_bounds(), actions.point.position),
             panel.lines.empty() ? 0.0 : first};
 }
 

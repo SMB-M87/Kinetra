@@ -2,6 +2,7 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/frame.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -74,8 +75,14 @@ inline void explain_help(ui::Frame &frame, Vec2 viewport, std::size_t lines, boo
 struct HelpOverlay {
     /// Whether the full help shows.
     bool expanded{};
-    /// Toggles `expanded` when `toggle` is pressed this frame.
-    void update(const Input &input, Key toggle = Key::h) {
+    /// Toggles `expanded` when UiAction::help (H) starts this frame.
+    void update(const Input &input) {
+        if (ui_actions(input)[UiAction::help].started)
+            expanded = !expanded;
+    }
+    /// Toggles `expanded` when `toggle` is pressed this frame. Kept for applications that
+    /// still pass a key; remove in step L5 of SMB-M87/Kinetra#219.
+    void update(const Input &input, Key toggle) {
         if (input.hit(toggle))
             expanded = !expanded;
     }

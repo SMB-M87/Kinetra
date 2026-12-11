@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 #include <cmath>
@@ -101,12 +102,13 @@ Aabb InspectorView::bounds(const InspectorSnapshot &snapshot, Aabb area) const {
 }
 
 InspectorInput InspectorView::update(const Input &input, const InspectorSnapshot &snapshot, Aabb area) {
-    pointer_ = input.mouse;
+    const Actions<> actions = ui_actions(input);
+    pointer_ = actions.point.position;
     const auto panel = layout(snapshot, area);
     const bool captured = contains(panel.bounds, pointer_);
-    const double wheel = captured && std::isfinite(input.wheel) ? input.wheel : 0;
+    const double wheel = captured && std::isfinite(actions.zoom) ? actions.zoom : 0;
     first_line_ = std::clamp(first_line_ - wheel * scroll_lines_per_notch, 0.0, panel.last_scroll());
-    const bool clicked = captured && input.clicked;
+    const bool clicked = captured && actions.point.started;
     return {captured, clicked && contains(close_bounds(panel), pointer_),
             clicked && snapshot.lock.has_value() && contains(lock_bounds(panel), pointer_)};
 }

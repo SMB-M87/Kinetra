@@ -1,6 +1,7 @@
 #include <kinetra/runtime/ui/explain_mode.h>
 
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/actions.h>
 
 #include <algorithm>
 #include <cmath>
@@ -94,7 +95,7 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
         state.rested = 0;
         return {};
     }
-    const Vec2 pointer = frame.input().mouse;
+    const Vec2 pointer = ui_actions(frame.input()).point.position;
     const ExplainEntry *under = explained_at(frame.explained(), pointer, camera);
     const std::string card_id = under ? under->card : std::string();
     if (card_id != state.resting) {

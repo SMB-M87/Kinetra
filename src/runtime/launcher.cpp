@@ -5,6 +5,7 @@
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/actions.h>
 #include <kinetra/view/ui/theme.h>
 #include <stdexcept>
 #include <string>
@@ -133,6 +134,16 @@ bool ordered(const std::vector<LaunchSection> &sections) {
 }
 
 const std::vector<LaunchEntry> no_entries;
+
+/// Whether the menu key asks to leave the running session this frame. The default key, M, is
+/// UiAction::menu; another key is read as a key until the Lab reads actions (step L5 of
+/// SMB-M87/Kinetra#219 removes LauncherBindings::menu_key).
+bool menu_requested(const LauncherBindings &bindings, const Runtime &runtime) {
+    if (!bindings.menu_key)
+        return false;
+    return *bindings.menu_key == Key::m ? runtime.actions()[UiAction::menu].started
+                                        : runtime.input().hit(*bindings.menu_key);
+}
 } // namespace
 
 std::string_view section_name(LaunchSectionKind kind) {
@@ -360,31 +371,33 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         input.mouse = {-1, -1};
         input.clicked = false;
     }
-    pointer_ = input.mouse;
-    if (depth_ > 0 && input.hit(Key::m)) {
+    const Actions<> actions = ui_actions(input);
+    pointer_ = actions.point.position;
+    if (depth_ > 0 && actions[UiAction::menu].started) {
         --depth_;
         return std::nullopt;
     }
     const auto rows = row_count();
-    if (input.hit(Key::down))
+    const bool down = actions[UiAction::down].started, up = actions[UiAction::up].started;
+    if (down)
         highlight((selected() + 1) % rows);
-    if (input.hit(Key::up))
+    if (up)
         highlight((selected() + rows - 1) % rows);
     const auto menu_layout = layout(viewport);
     const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
     // A resting pointer must not undo keyboard navigation on the next frame.
-    if (pointer_moved && !input.hit(Key::down) && !input.hit(Key::up)) {
+    if (pointer_moved && !down && !up) {
         for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < rows; ++i)
-            if (menu_layout.contains(i, input.mouse)) {
+            if (menu_layout.contains(i, actions.point.position)) {
                 highlight(first + i);
                 break;
             }
     }
-    bool confirm = input.hit(Key::enter) || input.hit(Key::space);
-    if (input.clicked) {
+    bool confirm = actions[UiAction::confirm].started;
+    if (actions.point.started) {
         const auto on = [&](FooterButton button) {
             const auto x = footer_x(button);
-            return x && menu_layout.footer_contains(input.mouse, *x);
+            return x && menu_layout.footer_contains(actions.point.position, *x);
         };
         if (on(FooterButton::exit)) {
             exit_requested_ = true;
@@ -408,7 +421,7 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             return std::nullopt;
         }
         for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < rows; ++i)
-            if (menu_layout.contains(i, input.mouse)) {
+            if (menu_layout.contains(i, actions.point.position)) {
                 highlight(first + i);
                 confirm = true;
                 break;
@@ -588,7 +601,7 @@ int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applicat
         const double elapsed = std::chrono::duration<double>(now - previous).count();
         previous = now;
         bool switched = false;
-        if (host.session() && bindings.menu_key && runtime.input().hit(*bindings.menu_key)) {
+        if (host.session() && menu_requested(bindings, runtime)) {
             host.return_to_menu();
             switched = true;
         } else if (!host.session()) {
