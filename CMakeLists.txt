@@ -111,6 +111,11 @@ if(KINETRA_BUILD_RUNTIME)
     target_include_directories(kinetra_runtime PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL)
+    if(EMSCRIPTEN)
+        # Their link options (-sUSE_SDL=2, WebGL 2) belong on every page that links the
+        # runtime, and a static library passes a private dependency's options on to no one.
+        target_link_libraries(kinetra_runtime INTERFACE SDL2::SDL2 OpenGL::GL)
+    endif()
     if(KINETRA_GLES3)
         target_compile_definitions(kinetra_runtime PRIVATE KINETRA_GLES3)
     endif()

@@ -279,11 +279,7 @@ jobs:
       - name: Build and run the headless suites under Node
         run: |
           source ./emsdk/emsdk_env.sh > /dev/null
-          cmake --workflow --preset web 2>&1 | tee "$RUNNER_TEMP/web-build.log"
-          # Warnings are not errors yet: 32-bit size_t (wasm32) warns where 64-bit does not.
-          count=$(grep -c 'warning:' "$RUNNER_TEMP/web-build.log" || true)
-          echo "::notice title=Web build warnings::$count compiler warnings (wasm32)"
-          grep 'warning:' "$RUNNER_TEMP/web-build.log" | sort -u | head -100 || true
+          cmake --workflow --preset web
 
       - name: Browser smoke test (headless Chromium, WebGL 2 on SwiftShader)
         timeout-minutes: 10
