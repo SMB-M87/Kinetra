@@ -919,6 +919,34 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+namespace {
+/// Whether the current context is OpenGL ES (a KINETRA_GLES3 build) rather than desktop OpenGL.
+bool context_is_es() {
+    const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+    return version && std::string_view(version).starts_with("OpenGL ES");
+}
+} // namespace
+
+TEST_CASE("the Runtime draws through its build's OpenGL API: ES 3.0 with KINETRA_GLES3, 3.3 core otherwise") {
+    Runtime runtime("Kinetra context API", 64, 48);
+    REQUIRE(runtime.poll());
+    GLint major{}, minor{};
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+#ifdef KINETRA_GLES3
+    CHECK_MESSAGE(context_is_es(), "a KINETRA_GLES3 build must draw through OpenGL ES");
+    CHECK(major * 10 + minor >= 30);
+#else
+    CHECK_MESSAGE(!context_is_es(), "a desktop build must draw through desktop OpenGL");
+    CHECK(major * 10 + minor >= 33);
+#endif
+    // The shape shader compiles in the build's GLSL; the other tests draw text and images.
+    runtime.begin({0, 0, 0, 1});
+    runtime.renderer().box({0, 0}, {2, 2}, 0.f, {0, 1, 0, 1});
+    runtime.end();
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("read-back ignores the caller's read state and restores it") {
     // An odd width: at an alignment of 8, OpenGL would pad each 4 * 161-byte row to 648.
     Runtime runtime("Kinetra read-back pack state", 161, 121);
@@ -936,7 +964,9 @@ TEST_CASE("read-back ignores the caller's read state and restores it") {
                                                         {GL_PACK_SKIP_PIXELS, 5}}};
     for (const auto &[name, value] : pack)
         glPixelStorei(name, value);
-    glReadBuffer(GL_FRONT); // The window's read buffer.
+    // The window's read buffer, other than the drawn one; OpenGL ES allows only GL_BACK and GL_NONE.
+    const GLenum window_read_buffer = context_is_es() ? GL_NONE : GL_FRONT;
+    glReadBuffer(window_read_buffer);
     // A framebuffer object bound for reading, with its own read buffer: the read must take the
     // window's frame, and give the object and both read buffers back unchanged.
     GLuint framebuffer{}, color{};
@@ -982,7 +1012,7 @@ TEST_CASE("read-back ignores the caller's read state and restores it") {
     CHECK_MESSAGE(read_buffer == GL_COLOR_ATTACHMENT0, "read-back must leave the object's read buffer");
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glGetIntegerv(GL_READ_BUFFER, &read_buffer);
-    CHECK_MESSAGE(read_buffer == GL_FRONT, "read-back must leave the window's read buffer");
+    CHECK_MESSAGE(GLenum(read_buffer) == window_read_buffer, "read-back must leave the window's read buffer");
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteRenderbuffers(1, &color);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);

@@ -4,14 +4,26 @@
 
 #include <glad/glad.h>
 
+#include <array>
 #include <stdexcept>
 #include <string>
 
 namespace kinetra::detail {
 namespace {
+// The one line in which the shaders differ per build: GLSL 3.30 for OpenGL 3.3 core, GLSL ES
+// 3.00 with KINETRA_GLES3. The bodies keep to the subset both share, and each declares
+// `precision highp float;`, which ES fragment shaders need and GLSL 3.30 accepts and ignores.
+#ifdef KINETRA_GLES3
+constexpr const char *shader_version = "#version 300 es\n";
+#else
+constexpr const char *shader_version = "#version 330 core\n";
+#endif
+
+/// Compiles `source`, a shader body without its `#version` line, for this build's context.
 GLuint shader(GLenum type, const char *source) {
     const GLuint id = glCreateShader(type);
-    glShaderSource(id, 1, &source, nullptr);
+    const std::array<const char *, 2> parts{shader_version, source};
+    glShaderSource(id, static_cast<GLsizei>(parts.size()), parts.data(), nullptr);
     glCompileShader(id);
     GLint success;
     glGetShaderiv(id, GL_COMPILE_STATUS, &success);
@@ -53,9 +65,8 @@ GLuint shader_program(const char *vertex, const char *fragment) {
 #include "font_atlas.inc"
 
 // The glyph shader turns the atlas's distance into coverage: the edge is at 128 / 255, and
-// fwidth() makes the soft band one drawable pixel wide at any scale. Kept to the GLSL subset
-// that GLSL ES 3.00 shares, so a WebGL 2 build needs only another version line.
-constexpr const char *glyph_vertex_shader = R"(#version 330 core
+// fwidth() makes the soft band one drawable pixel wide at any scale.
+constexpr const char *glyph_vertex_shader = R"(precision highp float;
 layout(location=0) in vec2 point;
 layout(location=1) in vec2 texel;
 layout(location=2) in vec4 tint;
@@ -63,7 +74,7 @@ out vec2 uv;
 out vec4 color;
 void main() { gl_Position=vec4(point,0,1); uv=texel; color=tint; }
 )";
-constexpr const char *glyph_fragment_shader = R"(#version 330 core
+constexpr const char *glyph_fragment_shader = R"(precision highp float;
 uniform sampler2D atlas;
 uniform vec4 outline_color;
 uniform float outline_width;
@@ -86,13 +97,13 @@ void main() {
 } // namespace
 
 BatchRenderer::BatchRenderer() {
-    program_ = shader_program(R"(#version 330 core
+    program_ = shader_program(R"(precision highp float;
 layout(location=0) in vec2 point;
 layout(location=1) in vec4 tint;
 out vec4 color;
 void main() { gl_Position=vec4(point,0,1); color=tint; }
 )",
-                              R"(#version 330 core
+                              R"(precision highp float;
 in vec4 color;
 out vec4 pixel;
 void main() { pixel=color; }
@@ -241,7 +252,7 @@ void BatchRenderer::image(const std::shared_ptr<const RgbaImage> &image, std::sp
                           Vec2 first, Vec2 last) {
     if (!image_program_) {
         // A quad from the vertex ID keeps texture coordinates out of the shape batch.
-        image_program_ = shader_program(R"(#version 330 core
+        image_program_ = shader_program(R"(precision highp float;
 uniform vec4 bounds;
 out vec2 uv;
 void main() {
@@ -249,7 +260,7 @@ void main() {
     gl_Position = vec4(mix(bounds.xy, bounds.zw, uv), 0, 1);
 }
 )",
-                                        R"(#version 330 core
+                                        R"(precision highp float;
 uniform sampler2D picture;
 in vec2 uv;
 out vec4 pixel;
