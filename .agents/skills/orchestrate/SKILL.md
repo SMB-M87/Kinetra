@@ -179,6 +179,7 @@ flowchart LR
 *Takeaway:* the agent's review and the user's roast meet in one discussion, and you turn both into issues, priorities and, with the user's yes, sprint changes.
 
 5. **Release `vX.Y.0`** once the user has approved every milestone: the last preview plus the final feedback, with its videos and social media texts, as a draft release. The user publishes it.
+   - **Before the tag, the newcomer test.** A fresh session runs `release-review draft`, which answers Lab's fixed questions about Evo from the release's text, the explain cards and the READMEs alone ([the newcomer test](../release-review/SKILL.md#the-newcomer-test)). Every gap it names is closed by a pull request, or filed as an issue and named in the version's text, before you ask the user for the tag (SMB-M87/Kinetra-Lab#790).
 6. **Make the videos** from the shot list (step 6), in this order:
 
 ```mermaid

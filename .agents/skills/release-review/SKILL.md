@@ -27,6 +27,14 @@ A cloud session runs Linux without a screen; the release's download is a Windows
 
 Measure nothing the text does not claim; a review is not a benchmark.
 
+### The newcomer test
+
+Before every version's tag (`draft`) and for every version (`vX.Y.0`), answer Lab's fixed questions about Evo, in `docs/releases/newcomer-test.md` (SMB-M87/Kinetra-Lab#790). They ask what a viewer sees and what a developer needs, and they are the same for every version, so a gap in the documentation shows however much else changed.
+
+- **Answer from three sources only:** the release's text (for `draft`, `docs/releases/<version>.md` on `main`), the explain cards (the `card` blocks of the READMEs, which Evo shows in explain mode, or the game itself), and the READMEs a newcomer reaches by links from Lab's root `README.md`. No code, no issue, no pull request, no session.
+- **Answer each question in a line or two**, with the place where the answer stood. Check an answer about the screen against what you saw in step 2.
+- **A gap** is a question without an answer in those sources, or with an answer that the game contradicts. Name it as **G1**, **G2** and on, with the question's number; a gap is no bug, so it gets no issue here.
+
 ## 3. Write the review
 
 Fixed headings, so a later session finds each part. Keep it short: a bug or an idea is one entry, not a paragraph.
@@ -53,6 +61,10 @@ An agent wrote this after trying the release: tag <tag> at <commit>, Kinetra <co
 
 ### Ideas
 - **I1** <one line>, because <why>
+
+### Newcomer test
+- **G1** Question <number>: <what was missing or wrong>, looked for in <where>
+- <or "Every question was answered.">
 
 ### The text and the video against the release
 - <where a promise and the release differ, or "They agree.">
@@ -84,4 +96,4 @@ Read the run's log for the link of the comment. If the release has no discussion
 
 ## 6. Hand over (in Dutch)
 
-The verdict, the bugs with their issues, the ideas in a line each, what was not checked, and the link of the review. For `draft`: the whole review, and whether you would advise the tag.
+The verdict, the bugs with their issues, the newcomer test's gaps, the ideas in a line each, what was not checked, and the link of the review. For `draft`: the whole review, and whether you would advise the tag.
