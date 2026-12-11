@@ -4,12 +4,16 @@
 Usage:
   merge_pr.py --repo OWNER/NAME --pr N --sha HEAD_SHA
               [--session ID --written N --read N --usd X [--role worker] [--at TIME]]
-              [--dry-run]
+              [--wait SECONDS] [--dry-run]
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
 conflict and that every check run on that head finished as success, neutral or skipped (at least
 one). With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (docs/github.md#the-effort-line).
+That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361), so it then waits up to
+``--wait`` seconds (default 120) for that run to finish and checks again. A description that already
+carries this session's usage block is left as it is, so after a timeout a later call merges
+once that run is green.
 Then it merges with a merge commit, pinned to HEAD_SHA, and prints one line:
 
   merged OWNER/NAME#N at <merge sha>
@@ -30,10 +34,13 @@ import datetime as dt
 import json
 import subprocess
 import sys
+import time
 from typing import Callable
 
 PLACEHOLDER = "Effort: counted by the orchestrator at the merge"
 GOOD = {"success", "neutral", "skipped"}
+RECORD = "record"
+POLL = 10
 
 Api = Callable[..., object]
 
@@ -95,7 +102,32 @@ def check_runs(api: Api, repo: str, sha: str) -> list[dict]:
         page += 1
 
 
-def merge(args: argparse.Namespace, api: Api = gh_api) -> tuple[bool, str]:
+def record_ids(runs: list[dict]) -> set:
+    return {run.get("id") for run in runs if run.get("name") == RECORD}
+
+
+def wait_for_record(api: Api, repo: str, sha: str, before: set, wait: float,
+                    sleep: Callable[[float], None]) -> list[dict]:
+    """The check runs once the record run started by our own edit has finished.
+
+    GitHub lists the latest run per name, so that run is a record run whose id was not there
+    before the edit. Polls every POLL seconds for at most wait seconds. When no new run shows up,
+    the edit started none and the current runs stand."""
+    waited = 0.0
+    while True:
+        runs = check_runs(api, repo, sha)
+        fresh = [run for run in runs if run.get("name") == RECORD and run.get("id") not in before]
+        if fresh and all(run.get("status") == "completed" for run in fresh):
+            return runs
+        if waited >= wait:
+            return runs
+        step = min(POLL, wait - waited)
+        sleep(step)
+        waited += step
+
+
+def merge(args: argparse.Namespace, api: Api = gh_api,
+          sleep: Callable[[float], None] = time.sleep) -> tuple[bool, str]:
     """Checks and merges; (merged, the one line to print)."""
     name = f"{args.repo}#{args.pr}"
     pull = api("GET", f"repos/{args.repo}/pulls/{args.pr}")
@@ -110,18 +142,25 @@ def merge(args: argparse.Namespace, api: Api = gh_api) -> tuple[bool, str]:
         return False, f"not merged {name}: head is {head[:12]}, not {args.sha[:12]}"
     if pull.get("mergeable_state") == "dirty" or pull.get("mergeable") is False:
         return False, f"not merged {name}: conflict with the base"
-    bad = failed_checks(check_runs(api, args.repo, args.sha))
+    runs = check_runs(api, args.repo, args.sha)
+    bad = failed_checks(runs)
     if bad:
         return False, f"not merged {name}: checks {', '.join(bad)}"
 
-    if args.session:
+    current = pull.get("body") or ""
+    filled = f'"session":"{args.session}"' in current if args.session else False
+    if args.session and not filled:
         at = args.at or dt.datetime.now(dt.timezone.utc)
-        body = fill_effort(pull.get("body") or "", effort_line(args.written, args.read, args.usd, at),
+        body = fill_effort(current, effort_line(args.written, args.read, args.usd, at),
                            usage_block(args.session, args.role, args.written, args.read, args.usd, at))
         if body is None:
             return False, f"not merged {name}: no '{PLACEHOLDER}' in the description"
         if not args.dry_run:
             api("PATCH", f"repos/{args.repo}/pulls/{args.pr}", {"body": body})
+            runs = wait_for_record(api, args.repo, args.sha, record_ids(runs), args.wait, sleep)
+            bad = failed_checks(runs)
+            if bad:
+                return False, f"not merged {name}: after the effort line, checks {', '.join(bad)}"
 
     if args.dry_run:
         return True, f"would merge {name} at head {args.sha[:12]}"
@@ -146,19 +185,24 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--read", type=int, help="input + cache_read + cache_write tokens")
     parser.add_argument("--usd", type=float, help="cost_usd")
     parser.add_argument("--at", type=parse_time, help="UTC time of the get_session call")
+    parser.add_argument("--wait", type=float, default=120.0,
+                        help="seconds to wait for the record run the effort line starts")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if "/" not in args.repo:
         parser.error("--repo must be OWNER/NAME")
+    if args.wait < 0:
+        parser.error("--wait must not be negative")
     if args.session and None in (args.written, args.read, args.usd):
         parser.error("--session needs --written, --read and --usd")
     return args
 
 
-def main(argv: list[str] | None = None, api: Api = gh_api) -> int:
+def main(argv: list[str] | None = None, api: Api = gh_api,
+         sleep: Callable[[float], None] = time.sleep) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        merged, line = merge(args, api)
+        merged, line = merge(args, api, sleep)
     except RuntimeError as error:
         merged, line = False, f"not merged {args.repo}#{args.pr}: {error}"
     print(line)

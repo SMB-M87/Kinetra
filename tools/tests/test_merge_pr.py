@@ -25,21 +25,36 @@ BODY = "## What and why\n\nCloses #1\n\n## Review notes\n\nSessions: [worker](ht
 
 
 class FakeGitHub:
-    def __init__(self, pull: dict | None = None, runs: list[dict] | None = None):
+    def __init__(self, pull: dict | None = None, runs: list[dict] | None = None,
+                 record_after: int | None = None, record_ends: str = "success"):
+        """record_after: the check-run reads after a PATCH until the record run it starts ends;
+        None starts no run."""
         self.pull = {"state": "open", "merged": False, "head": {"sha": SHA}, "mergeable": True,
                      "mergeable_state": "clean", "body": BODY, **(pull or {})}
-        self.runs = [{"name": "checks", "status": "completed", "conclusion": "success"},
-                     {"name": "linux", "status": "completed", "conclusion": "skipped"}] if runs is None else runs
+        self.runs = [{"id": 1, "name": "checks", "status": "completed", "conclusion": "success"},
+                     {"id": 2, "name": "linux", "status": "completed", "conclusion": "skipped"},
+                     {"id": 3, "name": "record", "status": "completed", "conclusion": "success"}] if runs is None else runs
+        self.record_after = record_after
+        self.record_ends = record_ends
+        self.reads_left: int | None = None
         self.calls: list[tuple[str, str, dict | None]] = []
 
     def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
         self.calls.append((method, path, fields))
         if method == "GET" and "/check-runs" in path:
-            return {"check_runs": self.runs}
+            if self.reads_left is not None:
+                if self.reads_left == 0:
+                    self.runs[-1].update(status="completed", conclusion=self.record_ends)
+                self.reads_left -= 1
+            return {"check_runs": [dict(run) for run in self.runs]}
         if method == "GET":
             return self.pull
         if method == "PATCH":
             self.pull["body"] = fields["body"]
+            if self.record_after is not None:
+                self.runs = [run for run in self.runs if run["name"] != "record"]
+                self.runs.append({"id": 99, "name": "record", "status": "in_progress"})
+                self.reads_left = self.record_after
             return self.pull
         if method == "PUT":
             return {"sha": "b" * 40, "merged": True}
@@ -49,10 +64,11 @@ class FakeGitHub:
         return [method for method, _, _ in self.calls if method != "GET"]
 
 
-def run(fake: FakeGitHub, *extra: str) -> tuple[int, str]:
+def run(fake: FakeGitHub, *extra: str, naps: list[float] | None = None) -> tuple[int, str]:
     out = io.StringIO()
+    sleep = (naps if naps is not None else []).append
     with contextlib.redirect_stdout(out):
-        code = mp.main(["--repo", REPO, "--pr", "7", "--sha", SHA, *extra], api=fake)
+        code = mp.main(["--repo", REPO, "--pr", "7", "--sha", SHA, *extra], api=fake, sleep=sleep)
     return code, out.getvalue().strip()
 
 
@@ -81,6 +97,47 @@ class Checks(unittest.TestCase):
         runs = [{"name": "a", "status": "in_progress"}, {"name": "b", "status": "completed", "conclusion": "failure"},
                 {"name": "c", "status": "completed", "conclusion": "neutral"}]
         self.assertEqual(mp.failed_checks(runs), ["a: in_progress", "b: failure"])
+
+
+class RecordAfterTheEdit(unittest.TestCase):
+    """The effort line edits the description, which starts a new record run (#361)."""
+
+    def test_waits_for_the_new_record_run_and_merges(self):
+        fake, naps = FakeGitHub(record_after=2), []
+        self.assertEqual(run(fake, *USAGE, naps=naps), (0, f"merged {REPO}#7 at {'b' * 40}"))
+        self.assertEqual(naps, [mp.POLL, mp.POLL])
+        self.assertEqual(fake.writes(), ["PATCH", "PUT"])
+
+    def test_a_red_new_record_run_is_refused(self):
+        fake = FakeGitHub(record_after=0, record_ends="failure")
+        code, line = run(fake, *USAGE)
+        self.assertEqual((code, line), (1, f"not merged {REPO}#7: after the effort line, checks record: failure"))
+        self.assertEqual(fake.writes(), ["PATCH"])
+
+    def test_the_wait_is_bounded(self):
+        fake, naps = FakeGitHub(record_after=100), []
+        code, line = run(fake, *USAGE, "--wait", "25", naps=naps)
+        self.assertEqual((code, line), (1, f"not merged {REPO}#7: after the effort line, checks record: in_progress"))
+        self.assertEqual(naps, [10, 10, 5])
+
+    def test_no_new_run_waits_out_the_bound_and_merges(self):
+        fake, naps = FakeGitHub(), []
+        self.assertEqual(run(fake, *USAGE, "--wait", "20", naps=naps)[0], 0)
+        self.assertEqual(naps, [10, 10])
+
+    def test_a_second_call_keeps_the_filled_line_and_merges(self):
+        fake = FakeGitHub(record_after=100)
+        self.assertEqual(run(fake, *USAGE, "--wait", "0")[0], 1)
+        fake.runs[-1].update(status="completed", conclusion="success")
+        fake.reads_left, fake.calls = None, []
+        self.assertEqual(run(fake, *USAGE)[0], 0)
+        self.assertEqual(fake.writes(), ["PUT"])
+        self.assertEqual(fake.pull["body"].count("kinetra-usage"), 1)
+
+    def test_a_negative_wait_is_invalid(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            mp.parse_args(["--repo", REPO, "--pr", "7", "--sha", SHA, "--wait", "-1"])
+        self.assertEqual(stop.exception.code, 2)
 
 
 class Merge(unittest.TestCase):
