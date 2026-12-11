@@ -1,0 +1,186 @@
+// Tests for the on-screen controls (include/kinetra/runtime/ui/touch_controls.h): a stick's
+// direction and dead zone, two sticks held by two fingers at once, a button's start and hold,
+// a finger that keeps its control until it lifts, and controls shown only while touch is the
+// last device. Every frame comes from a SyntheticInput; no window.
+#include <kinetra/runtime/ui/touch_controls.h>
+#include <kinetra/view/synthetic_input.h>
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+
+using kinetra::Actions;
+using kinetra::Bindings;
+using kinetra::Device;
+using kinetra::Key;
+using kinetra::SyntheticInput;
+using kinetra::Vec2;
+using kinetra::ui::action_button;
+using kinetra::ui::action_stick;
+using kinetra::ui::move_stick;
+using kinetra::ui::TouchControls;
+using kinetra::ui::TouchCorner;
+
+namespace {
+enum class Play { fire, jump, count };
+
+/// A window 400 logical pixels square: touch_scale() is 1, so a stick's radius is 48 and its
+/// middle 72 pixels from its corner's edges; a button above the bottom-right stick sits at
+/// (350, 240).
+constexpr Vec2 viewport{400, 400};
+constexpr Vec2 left_stick{72, 328}, right_stick{328, 328}, button{350, 240};
+
+/// Frames of one device read through one set of controls, each with the frame before.
+struct Reader {
+    SyntheticInput device;
+    TouchControls<Play> controls{{move_stick<Play>(TouchCorner::bottom_left),
+                                  action_stick(Play::fire, TouchCorner::bottom_right, "FIRE"),
+                                  action_button(Play::jump, "JUMP", TouchCorner::bottom_right)}};
+    Bindings<Play> bindings{};
+    Actions<Play> previous{};
+
+    Actions<Play> frame() {
+        return previous = controls.read(device.next_frame(), bindings, previous, viewport);
+    }
+    /// A tap in the middle of the window: touch becomes the last device, so the controls show.
+    void show() {
+        device.touch_tap(99, {200, 100});
+        frame();
+        REQUIRE(controls.shown());
+    }
+};
+
+bool near(float a, float b) {
+    return std::abs(a - b) < 1e-4f;
+}
+} // namespace
+
+TEST_CASE("the controls sit in their corners, stacked upward") {
+    Reader reader;
+    reader.frame();
+    const auto states = reader.controls.states();
+    REQUIRE(states.size() == 3);
+    CHECK(states[0].center == left_stick);
+    CHECK(states[0].radius == 48);
+    CHECK(states[1].center == right_stick);
+    CHECK(states[2].center == button);
+    CHECK(states[2].radius == 26);
+}
+
+TEST_CASE("controls show only while touch is the last device, and a key hides them") {
+    Reader reader;
+    reader.frame();
+    CHECK_FALSE(reader.controls.shown());
+    // Hidden, a finger on a stick does not take it: the user cannot see it.
+    reader.device.touch_down(1, left_stick);
+    reader.frame();
+    CHECK_FALSE(reader.controls.holds(1));
+    CHECK(reader.controls.shown()); // touch is now the last device
+    reader.device.touch_up(1);
+    reader.frame();
+    reader.device.press(Key::d);
+    const auto keys = reader.frame();
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(keys.move == Vec2{1, 0}); // the keyboard works as without controls
+    CHECK(keys.device == Device::keyboard);
+}
+
+TEST_CASE("a stick reads its finger's deflection, with a dead zone around its middle") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick);
+    auto actions = reader.frame();
+    CHECK(reader.controls.holds(1));
+    CHECK(actions.move == Vec2{});
+    CHECK_FALSE(reader.controls.states()[0].held);
+    reader.device.touch_move(1, left_stick + Vec2{5, 0}); // within the dead zone (7.2 pixels)
+    actions = reader.frame();
+    CHECK(actions.move == Vec2{});
+    CHECK(reader.controls.states()[0].knob == Vec2{5, 0});
+    reader.device.touch_move(1, left_stick + Vec2{0, -24}); // half way up
+    actions = reader.frame();
+    CHECK(near(actions.move.y, (0.5f - 0.15f) / 0.85f));
+    CHECK(near(actions.move.x, 0));
+    reader.device.touch_move(1, left_stick + Vec2{100, 0}); // past the ring: full right
+    actions = reader.frame();
+    CHECK(near(actions.move.x, 1));
+    CHECK(reader.controls.states()[0].knob == Vec2{48, 0});
+    // The finger never pans, taps or moves the pointer.
+    CHECK(actions.pan == Vec2{});
+    CHECK_FALSE(actions.panning);
+    CHECK_FALSE(actions.point.started);
+    CHECK(actions.device == Device::touch);
+    reader.device.touch_up(1);
+    actions = reader.frame();
+    CHECK(actions.move == Vec2{});
+    CHECK_FALSE(actions.point.started); // its lift is no tap
+    CHECK_FALSE(reader.controls.holds(1));
+}
+
+TEST_CASE("two sticks held by two fingers at once: move with one, aim and fire with the other") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick).touch_down(2, right_stick);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{-48, 0}).touch_move(2, right_stick + Vec2{0, 48});
+    auto actions = reader.frame();
+    CHECK(near(actions.move.x, -1));
+    CHECK(near(actions.stick[0].y, -1)); // aims down (Y up)
+    CHECK(actions[Play::fire].held);
+    CHECK(actions[Play::fire].started);
+    CHECK(actions.zoom == 0); // two fingers, no pinch
+    reader.device.touch_move(2, right_stick + Vec2{48, 0});
+    actions = reader.frame();
+    CHECK(actions[Play::fire].held); // fires while held
+    CHECK_FALSE(actions[Play::fire].started);
+    CHECK(near(actions.stick[0].x, 1));
+    CHECK(near(actions.move.x, -1));
+    reader.device.touch_up(2);
+    actions = reader.frame();
+    CHECK_FALSE(actions[Play::fire].held);
+    CHECK(actions.stick[0] == Vec2{});
+    CHECK(near(actions.move.x, -1)); // the other stick holds on
+}
+
+TEST_CASE("a button starts when its finger goes down and holds until it lifts") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, button + Vec2{20, 0}); // within its reach
+    auto actions = reader.frame();
+    CHECK(actions[Play::jump].started);
+    CHECK(actions[Play::jump].held);
+    reader.device.touch_move(1, {200, 200}); // sliding off keeps it
+    actions = reader.frame();
+    CHECK_FALSE(actions[Play::jump].started);
+    CHECK(actions[Play::jump].held);
+    CHECK(actions.pan == Vec2{});
+    reader.device.touch_up(1);
+    actions = reader.frame();
+    CHECK_FALSE(actions[Play::jump].held);
+    reader.device.touch_tap(2, button);
+    actions = reader.frame();
+    CHECK(actions[Play::jump].started);
+    CHECK_FALSE(actions[Play::jump].held);
+}
+
+TEST_CASE("a free finger still pans while a stick is held") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick).touch_down(2, {200, 100});
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{48, 0}).touch_move(2, {240, 100});
+    const auto actions = reader.frame();
+    CHECK(near(actions.move.x, 1));
+    CHECK(actions.pan == Vec2{40, 0});
+}
+
+TEST_CASE("a finger that loses the window's focus frees its control") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick);
+    reader.frame();
+    reader.device.lose_focus();
+    const auto actions = reader.frame();
+    CHECK_FALSE(reader.controls.holds(1));
+    CHECK(actions.move == Vec2{});
+}

@@ -199,6 +199,8 @@ bool Window::poll() {
     auto at = [width, height](const SDL_TouchFingerEvent &finger) {
         return Vec2{finger.x * float(width), finger.y * float(height)};
     };
+    // Whether the mouse moved this frame, by a mouse and by SDL's mouse made from touch.
+    bool mouse_moved = false, touch_moved = false;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT)
@@ -220,6 +222,10 @@ bool Window::poll() {
         // already say what the finger did.
         if ((event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) &&
             event.button.which == SDL_TOUCH_MOUSEID)
+            continue;
+        if (event.type == SDL_MOUSEMOTION)
+            (event.motion.which == SDL_TOUCH_MOUSEID ? touch_moved : mouse_moved) = true;
+        if (event.type == SDL_MOUSEWHEEL && event.wheel.which == SDL_TOUCH_MOUSEID)
             continue;
         if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
             if (const auto k = key(event.key.keysym.sym)) {
@@ -250,9 +256,12 @@ bool Window::poll() {
         if (event.type == SDL_MOUSEWHEEL)
             in.wheel += event.wheel.preciseY * (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f);
     }
-    int x, y;
-    SDL_GetMouseState(&x, &y);
-    in.mouse = {float(x), float(y)};
+    // A pointer that only touch moved stays where the mouse left it: touch never moves the mouse.
+    if (!touch_moved || mouse_moved) {
+        int x, y;
+        SDL_GetMouseState(&x, &y);
+        in.mouse = {float(x), float(y)};
+    }
     return running_;
 }
 
