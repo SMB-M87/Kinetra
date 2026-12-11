@@ -1,6 +1,5 @@
 #include <kinetra/runtime/detail/frame_loop.h>
 
-#include <utility>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -30,11 +29,16 @@ void browser_frame() {
 } // namespace
 
 int run_frames(FrameStep step) {
-    browser_loop() = BrowserLoop{std::move(step), 0};
+    BrowserLoop &loop = browser_loop();
+    // A swap, not a move: std::function may copy a small target when it moves (libc++ does),
+    // and on the web this argument is never destroyed, so a copy left in it would keep what
+    // the step owns alive after the loop ends.
+    loop.step.swap(step);
+    loop.frames = 0;
     // 0 frames per second: requestAnimationFrame paces. `simulate_infinite_loop` leaves this
     // function by a JavaScript exception that keeps `main`'s stack, so it never returns.
     emscripten_set_main_loop(browser_frame, 0, true);
-    return browser_loop().frames; // not reached
+    return loop.frames; // not reached
 }
 #else
 int run_frames(FrameStep step) {
