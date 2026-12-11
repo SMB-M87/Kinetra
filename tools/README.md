@@ -192,7 +192,7 @@ python3 -B -m unittest discover -s tools/tests -p test_usage_ledger.py
 
 ## merge_pr.py
 
-The orchestrator's merge in one step ([orchestrate, step 5](../.agents/skills/orchestrate/SKILL.md#5-merge-alone-or-by-train)), so a merge costs one call and one line of output instead of several. It checks that the pull request is open, that its head is still the given sha, that GitHub reports no conflict and that every check run on that head finished as success, neutral or skipped. With the worker's usage from `get_session`, it replaces the placeholder `Effort: counted by the orchestrator at the merge` with the [effort line](../docs/github.md#the-effort-line) and its usage block. Then it merges with a merge commit pinned to that sha and prints `merged <repo>#<n> at <sha>` or `not merged <repo>#<n>: <reason>`.
+The orchestrator's merge in one step ([orchestrate, step 5](../.agents/skills/orchestrate/SKILL.md#5-merge-alone-or-by-train)), so a merge costs one call and one line of output instead of several. It checks that the pull request is open, that its head is still the given sha, that GitHub reports no conflict and that every check run on that head finished as success, neutral or skipped. With the worker's usage from `get_session`, it replaces the placeholder `Effort: counted by the orchestrator at the merge` with the [effort line](../docs/github.md#the-effort-line) and its usage block. That edit starts a new `record` run on the same head (SMB-M87/Kinetra#361), so it waits up to `--wait` seconds (default 120) for that run and checks again; a description that already carries the session's usage block is not edited again, so after a timeout a later call merges. Then it merges with a merge commit pinned to that sha and prints `merged <repo>#<n> at <sha>` or `not merged <repo>#<n>: <reason>`.
 
 ```sh
 python3 tools/merge_pr.py --repo SMB-M87/Kinetra --pr 290 --sha <head sha> \
@@ -211,7 +211,7 @@ python3 tools/check_record.py --body <description file> --range origin/main..HEA
 python3 tools/check_record.py --event "$GITHUB_EVENT_PATH"                           # in CI
 ```
 
-Dependabot's pull requests and the branches `chore/kinetra-pointer` and `chore/wiki-history` pass as skipped. The check is not among the required `checks`, because [merge_pr.py](#merge_prpy) edits the description (the effort line) right before it merges, which starts a new run; `merge_pr.py` refuses a merge while `record` is red all the same. Exit status 0 complete or skipped, 1 incomplete.
+Dependabot's pull requests and the branches `chore/kinetra-pointer` and `chore/wiki-history` pass as skipped. The check is not among the required `checks`, because [merge_pr.py](#merge_prpy) edits the description (the effort line) right before it merges, which starts a new run; `merge_pr.py` waits for that run and refuses a merge while `record` is red all the same. Exit status 0 complete or skipped, 1 incomplete.
 
 ## wiki_history.py
 
