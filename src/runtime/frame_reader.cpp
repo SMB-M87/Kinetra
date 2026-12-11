@@ -15,7 +15,7 @@ namespace {
 /// writes, and how it packs rows. Sets OpenGL's defaults, with the window's draw buffer as
 /// the read buffer, and restores what the caller had on destruction, so a read neither
 /// depends on nor changes the caller's state. Assumes the window is the draw framebuffer,
-/// as it is for every Runtime drawing call: `GL_DRAW_BUFFER` names the window's buffer only then.
+/// as it is for every Runtime drawing call: `GL_DRAW_BUFFER0` names the window's buffer only then.
 class DefaultReadState {
   public:
     DefaultReadState() {
@@ -29,8 +29,9 @@ class DefaultReadState {
         glGetIntegerv(GL_READ_BUFFER, &read_buffer_);
         // Read the buffer that was drawn: after a swap OpenGL leaves the back buffer
         // undefined, and the front buffer of a composited window need not hold the frame.
+        // `GL_DRAW_BUFFER0`, not `GL_DRAW_BUFFER`: OpenGL ES 3.0 knows only the former.
         GLint draw_buffer{};
-        glGetIntegerv(GL_DRAW_BUFFER, &draw_buffer);
+        glGetIntegerv(GL_DRAW_BUFFER0, &draw_buffer);
         glReadBuffer(static_cast<GLenum>(draw_buffer));
         // With a pack buffer bound, glReadPixels would write into it instead of into memory.
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
