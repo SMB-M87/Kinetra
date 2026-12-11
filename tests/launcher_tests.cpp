@@ -637,6 +637,23 @@ TEST_CASE("session host isolates transitions and releases sessions") {
     CHECK_MESSAGE(!host.selection(), "the menu still reports a running selection");
 }
 
+TEST_CASE("an application's row on the launcher takes its theme's accent unless its choice names one") {
+    const auto create = [](Camera2D &, std::size_t) -> std::unique_ptr<Session> { return nullptr; };
+    ui::Theme themed = ui::default_theme();
+    themed.colors.accent = {0.9f, 0.6f, 0};
+    LaunchChoice named{"NAMED", "", {}, 0};
+    named.accent = Color{0, 0.6f, 0.45f};
+    SessionHost host(
+        {{{"PLAIN", "", {}, 0}, create}, {{"THEMED", "", {}, 0}, create, themed}, {named, create, themed}});
+    const auto choices = host.choices();
+    CHECK_MESSAGE(!choices[0].accent, "an application without a theme has no accent of its own");
+    REQUIRE(choices[1].accent);
+    CHECK_MESSAGE((choices[1].accent->r == 0.9f && choices[1].accent->g == 0.6f && choices[1].accent->b == 0),
+                  "the row's accent is not the theme's");
+    REQUIRE(choices[2].accent);
+    CHECK_MESSAGE(choices[2].accent->b == 0.45f, "the choice's own accent lost to the theme's");
+}
+
 TEST_CASE("a session host's step advances its session and serves each request") {
     int destroyed = 0;
     const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
