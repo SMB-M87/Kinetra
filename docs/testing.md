@@ -170,6 +170,8 @@ The [Lab pointer workflow](../.github/workflows/lab-pointer.yml) synchronizes Ki
 
 The [wiki-history workflow](../.github/workflows/wiki-history.yml) keeps the wiki current after each merge to `main`, also hourly: it publishes the documentation, records each merged pull request as a design page and moves the `docs/wiki/` outbox, with a pull request with auto-merge that removes the moved files. Pull requests that change it run a dry run. [Wiki tools](../tools/README.md#wiki_historypy)
 
+The [record workflow](../.github/workflows/record.yml) checks each pull request's description for its required sections and warns about agent commits without a session trailer, also after the description is edited. It is not part of `CI / checks`. [Record tool](../tools/README.md#check_recordpy)
+
 ## Reporting
 
 Report each check as: command, result (passed / failed / not run), and the reason for anything not run. For graphics runs, also report the backend (desktop, Xvfb, SDL offscreen with software Mesa). Software rendering does not verify desktop feel or performance.
