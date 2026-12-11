@@ -17,6 +17,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [discussion.py](#discussionpy)
 - [usage_ledger.py](#usage_ledgerpy)
 - [merge_pr.py](#merge_prpy)
+- [check_record.py](#check_recordpy)
 - [wiki_history.py](#wiki_historypy)
 - [wiki_design.py](#wiki_designpy)
 - [wiki_publish.py](#wiki_publishpy)
@@ -200,6 +201,17 @@ python3 tools/merge_pr.py --repo SMB-M87/Kinetra-Lab --pr 720 --sha <head sha> -
 ```
 
 It needs `gh` with write access, and checks no review threads: the rest of the [merge rule](../.agents/README.md#git) stays with whoever merges. Exit status 0 when merged, 1 when not.
+
+## check_record.py
+
+The pull request check of the [record](../docs/github.md#tracing-the-work-of-agents) (SMB-M87/Kinetra#230). [record.yml](../.github/workflows/record.yml) runs it on every pull request, also when its description is edited, as the check `Record / record`. It fails when the [description](../docs/workflow.md#the-pull-request-description) lacks *What and why*, *Verification* or *Review notes*, or leaves one empty, and when it has *Problem* without *Decisions* and *Test plan*. Headings inside HTML comments and fenced code do not count, so the unfilled template fails. The effort line is not checked: `Effort: counted by the orchestrator at the merge` passes. It warns, without failing, for each commit whose `Co-Authored-By:` names an agent but which has no session trailer (`Claude-Session:`), and for agent commits under a description without a `Sessions:` line; in CI the warnings are annotations and stand in the run's summary.
+
+```sh
+python3 tools/check_record.py --body <description file> --range origin/main..HEAD   # before opening a pull request
+python3 tools/check_record.py --event "$GITHUB_EVENT_PATH"                           # in CI
+```
+
+Dependabot's pull requests and the branches `chore/kinetra-pointer` and `chore/wiki-history` pass as skipped. The check is not among the required `checks`, because [merge_pr.py](#merge_prpy) edits the description (the effort line) right before it merges, which starts a new run; `merge_pr.py` refuses a merge while `record` is red all the same. Exit status 0 complete or skipped, 1 incomplete.
 
 ## wiki_history.py
 
