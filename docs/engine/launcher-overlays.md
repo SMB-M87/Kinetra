@@ -184,7 +184,7 @@ Header-only helpers for the glue every interactive session needs:
 
 | Behavior | Suite | Needs a window |
 | --- | --- | --- |
-| Menu paging and configuration, sections as rows and the sections refused, the error panel and its capture over the menu, `SessionHost` transitions and the requests its `step()` serves, debug-menu clicks, row points, buttons and scale; the menu answers its actions and no other key | `kinetra_launcher` ([launcher_tests.cpp](../../tests/launcher_tests.cpp)) | No |
+| Menu paging and configuration, sections as rows and the sections refused, the error panel and its capture over the menu, `SessionHost` transitions and the requests its `step()` serves, an application's row accent from its theme, debug-menu clicks, row points, buttons and scale; the menu answers its actions and no other key | `kinetra_launcher` ([launcher_tests.cpp](../../tests/launcher_tests.cpp)) | No |
 | Overlay layout, rows, row points, capture and actions, Ctrl and Shift+Ctrl, showing and hiding the debug menu; help, settings and debug shortcuts as their actions and no other key | `kinetra_settings_view` ([settings_view_tests.cpp](../../tests/settings_view_tests.cpp)) | No |
 | Glyph table, font metrics and UTF-8, HUD lines and error wrapping, zoom stepping, rate counter, frame limiter, debug folds, choice lists and rows, rows through a setter | `kinetra_presentation` ([presentation_tests.cpp](../../tests/presentation_tests.cpp)) | No |
 | Label placement: offset, steps up, margin, the bound on moves, invalid input, on the screen as it is and scaled and moved | `kinetra_label_stack` ([label_stack_tests.cpp](../../tests/label_stack_tests.cpp)) | No |
@@ -194,6 +194,6 @@ Header-only helpers for the glue every interactive session needs:
 | Explain mode: the rest before a card, the top-most element, world objects through the camera, input passing through, placement on screen, and the check for elements without a card | `kinetra_ui_explain` ([ui_explain_tests.cpp](../../tests/ui_explain_tests.cpp)) | No |
 | The tour's steps, buttons, outlines and `on_enter`, its card beside the target (else below it), the `?` button, the cover that keeps the tour's press from controls under its card, and the hint strip | `kinetra_ui_tour` ([ui_tour_tests.cpp](../../tests/ui_tour_tests.cpp)) | No |
 | A layer set's selection, its parts and what it shows, values outside the enum, and the menu rows derived from it | `kinetra_layer_set` ([layer_set_tests.cpp](../../tests/layer_set_tests.cpp)) | No |
-| `run_session` and `run_launcher` requests, menu key and Escape policy; the drawn panels, the error panel and a HUD error among them; the UI kit's frames and widgets; debug labels; bodies and their headings; frame pacing | `kinetra_engine_graphics` ([runtime_tests.cpp](../../tests/runtime_tests.cpp)) | Yes |
+| `run_session` and `run_launcher` requests, menu key and Escape policy; the launcher's menu in the theme and an application's accent stripe; the drawn panels, the error panel and a HUD error among them; the UI kit's frames and widgets; debug labels; bodies and their headings; frame pacing | `kinetra_engine_graphics` ([runtime_tests.cpp](../../tests/runtime_tests.cpp)) | Yes |
 
 The external consumer links the public launcher, session and overlay API. Commands are in [testing](../testing.md).

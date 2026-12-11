@@ -487,9 +487,14 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         const ui::Rect row{layout.row_center(i) - row_half_size * layout.scale,
                            row_half_size * (2 * layout.scale)};
         ui::draw_frame(runtime, row, ui::control_frame(row_theme, lit), layout.scale);
-        if (accent)
-            ui::draw_frame(runtime, {row.corner, {row_stripe_width * layout.scale, row.size.y}},
-                           {.fill = *accent}, layout.scale);
+        if (accent) {
+            // Inside the row's border, its corners following the border's inner curve.
+            const float inset = row_theme.metrics.border_width * layout.scale;
+            ui::draw_frame(runtime,
+                           {row.corner + Vec2{inset, inset},
+                            {row_stripe_width * layout.scale, row.size.y - (2 * inset)}},
+                           {.fill = *accent, .radius = ui::inner_radius(row_theme)}, layout.scale);
+        }
         draw_text(runtime, row_name(first + i), layout.row_center(i) - Vec2{130, 4} * layout.scale,
                   layout.scale, accent ? *accent : (lit ? theme.colors.bright : theme.colors.text));
     }

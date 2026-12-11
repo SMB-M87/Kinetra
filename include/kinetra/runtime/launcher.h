@@ -71,10 +71,10 @@ struct LaunchChoice {
     /// shown. Each kind at most once, in that order. Needs configurations and excludes `entries`;
     /// with no section that has entries, the page is as without sections.
     std::vector<LaunchSection> sections{};
-    /// The application's own color on its row of the main list: a stripe at the row's left and
-    /// its name, so each application reads as itself in the launcher's look. std::nullopt draws
-    /// the row in the launcher's theme alone. SessionHost::choices() takes it from the
-    /// registration's theme (its accent) when it is not set here.
+    /// The application's own color on its row of the main list: a stripe at the row's left, its
+    /// name and the lit row's edge, so each application reads as itself in the launcher's look. std::nullopt
+    /// draws the row in the launcher's theme alone. SessionHost::choices() takes it from the registration's
+    /// theme (its accent) when it is not set here.
     std::optional<Color> accent{};
 };
 /// Application and configuration index picked in the menu.
