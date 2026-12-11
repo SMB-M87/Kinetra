@@ -101,12 +101,12 @@ flowchart LR
 
 | Kind | What it holds | Bound by |
 | --- | --- | --- |
-| Button (`ButtonState`) | `held`, and `started` in the frame it goes down, with the edge rules of `Input`; focus loss releases it | Key chords and mouse buttons (`ButtonBinding`); any one triggers. A chord of several keys starts when its last key goes down while the others are down |
+| Button (`ButtonState`) | `held`, and `started` in the frame one of its bindings goes down, with the edge rules of `Input`; each binding starts it on its own, so Space while Enter is held starts `confirm` again, as today's `hit(enter) \|\| hit(space)` does; focus loss releases it | Key chords and mouse buttons (`ButtonBinding`); any one triggers. A chord of several keys starts when its last key goes down while the others are down |
 | Direction (`Actions::move`) | A `Vec2` in [-1, 1]²: x right minus left, y up minus down (world axes); opposite buttons cancel, diagonals are not normalized | Four buttons (`DirectionBinding`); default WASD or the arrows |
 | Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started` | Default the left mouse button |
 | Pan (`Actions::pan`, `panning`) | The pointer's movement since the previous frame while the pan binding was held in both | Default the right mouse button |
 | Zoom (`Actions::zoom`) | Wheel notches this frame, positive away from the user | The wheel |
-| Device (`Actions::device`) | The device of the latest event (a key, text, a click, the wheel, a pointer move); the keyboard when both act in one frame | — |
+| Device (`Actions::device`) | The device of the latest event (a key, text, a click, the wheel, a pointer move); the keyboard when both act in one frame. The first frame's pointer position is no move; a window moved under a still pointer is one. The hint strip's `InputDevice` (two kinds of words) stays; a view maps `keyboard` and `mouse` to `keys_and_mouse`, and the touch step adds `touch` to both | — |
 
 **Overlay actions.** Kinetra names the actions its own overlays read, `UiAction`, and binds them to today's keys; an application cannot rebind them:
 
@@ -131,7 +131,7 @@ actions = kinetra::read_actions(runtime.input(), bindings, actions); // previous
 if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) { /* ... */ }
 ```
 
-No overlay reads actions yet: they read `Input` until they move over (SMB-M87/Kinetra#219). `kinetra_actions` ([action_tests.cpp](../../tests/action_tests.cpp)) covers the layer.
+No overlay reads actions yet: they read `Input` until they move over (SMB-M87/Kinetra#219). `kinetra_actions` ([action_tests.cpp](../../tests/action_tests.cpp)) covers the layer; `kinetra_engine_graphics` checks that `poll()` refreshes `Runtime::actions()` and carries the previous frame over.
 
 ## Sessions and timing
 

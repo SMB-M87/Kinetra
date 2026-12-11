@@ -35,6 +35,11 @@ enum class UiAction {
 };
 
 /// The device kind an action came from. `none` until the first event.
+///
+/// The hint strip's `InputDevice` (view/ui/explain.h) chooses a hint's words, of which there
+/// are two kinds, keys and mouse or touch; a view maps `keyboard` and `mouse` to
+/// `InputDevice::keys_and_mouse`. The touch step of SMB-M87/Kinetra#219 adds `touch` here and
+/// that mapping.
 enum class Device { none, keyboard, mouse };
 
 /// An application's own actions: an enum whose last enumerator `count` is the number of
@@ -52,7 +57,8 @@ template <typename A> inline constexpr std::size_t action_count = static_cast<st
 ///
 /// A chord is one or more keys held together: it starts in the frame its last key goes down
 /// while the others are down or go down too, and it is held while all of them are. A chord
-/// of one key is that key. An empty chord never triggers.
+/// of one key is that key. An empty chord never triggers. A chord that names Key::count
+/// makes read_button() throw std::out_of_range, as Input::down() does.
 struct ButtonBinding {
     std::vector<std::vector<Key>> chords;
     std::vector<MouseButton> buttons;
@@ -64,9 +70,12 @@ struct DirectionBinding {
     ButtonBinding up, down, left, right;
 };
 
-/// A button action in one frame, with the edge rules of Input: `started` in the frame it goes
-/// down (a tap within the frame included), `held` while it stays down. Losing window focus
-/// releases it, as it releases the keys and buttons.
+/// A button action in one frame, with the edge rules of Input: `started` in the frame one of
+/// its chords or buttons goes down (a tap within the frame included), `held` while one stays
+/// down. Each binding starts it on its own, so a second binding going down while the first is
+/// held starts it again: Space while Enter is held starts `confirm` twice, as today's readers
+/// of `hit(enter) || hit(space)` do. Losing window focus releases it, as it releases the keys
+/// and buttons.
 struct ButtonState {
     bool held{}, started{};
 };
@@ -143,8 +152,13 @@ struct Actions {
     /// Zoom steps this frame: the wheel's notches, positive away from the user.
     float zoom{};
     /// The device of the latest event: a key, typed text, a click, the wheel or a pointer
-    /// move. When both a key and the mouse act in one frame, the keyboard.
+    /// move. When both a key and the mouse act in one frame, the keyboard. A pointer move is
+    /// a position that differs from the previous frame's, so the first frame has none, and a
+    /// window moved under a still pointer counts as one.
     Device device{Device::none};
+    /// Whether these are the actions of a frame: set by read_actions(), not set in a default
+    /// value, which stands for "no frame before".
+    bool read{};
 
     /// The state of a Kinetra overlay action.
     const ButtonState &operator[](UiAction action) const { return ui.at(static_cast<std::size_t>(action)); }
@@ -217,10 +231,11 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
     bool key_event = !input.text.empty();
     for (bool pressed : input.pressed)
         key_event = key_event || pressed;
-    const bool mouse_event = input.clicked || input.right_clicked || input.wheel != 0 ||
-                             input.mouse.x != previous.point.position.x ||
-                             input.mouse.y != previous.point.position.y;
+    const bool moved = previous.read && (input.mouse.x != previous.point.position.x ||
+                                         input.mouse.y != previous.point.position.y);
+    const bool mouse_event = input.clicked || input.right_clicked || input.wheel != 0 || moved;
     actions.device = key_event ? Device::keyboard : mouse_event ? Device::mouse : previous.device;
+    actions.read = true;
     return actions;
 }
 

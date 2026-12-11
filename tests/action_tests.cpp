@@ -193,6 +193,25 @@ TEST_CASE("the device is the one of the latest event") {
     CHECK(reader.frame().device == Device::keyboard); // both: the keyboard
 }
 
+TEST_CASE("the first frame's pointer position is no move") {
+    Reader<> reader;
+    reader.device.move_to({300, 200});
+    CHECK(reader.frame().device == Device::none);
+    CHECK(reader.frame().device == Device::none);
+    reader.device.move_to({301, 200});
+    CHECK(reader.frame().device == Device::mouse);
+}
+
+TEST_CASE("a second binding going down starts a held action again") {
+    Reader<> reader;
+    reader.device.press(Key::enter);
+    CHECK(reader.frame()[UiAction::confirm].started);
+    CHECK_FALSE(reader.frame()[UiAction::confirm].started);
+    reader.device.press(Key::space);
+    CHECK(reader.frame()[UiAction::confirm].started);
+    CHECK(reader.last[UiAction::confirm].held);
+}
+
 TEST_CASE("the overlay actions are today's keys, one for one") {
     const std::vector<std::pair<UiAction, std::vector<Key>>> keys{
         {UiAction::confirm, {Key::enter, Key::space}},
