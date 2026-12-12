@@ -185,7 +185,9 @@ jobs:
       - name: Install pinned clang-format
         timeout-minutes: 5
         run: |
-          python3 -m venv "$RUNNER_TEMP/clang-format"
+          # Its bin/ goes on PATH, so later steps run this venv's python3: with the system's site
+          # packages it still sees python3-yaml, which check_docs.py needs for the issue forms.
+          python3 -m venv --system-site-packages "$RUNNER_TEMP/clang-format"
           "$RUNNER_TEMP/clang-format/bin/python" -m pip install --only-binary=:all: "clang-format==$CLANG_FORMAT_VERSION"
           echo "$RUNNER_TEMP/clang-format/bin" >> "$GITHUB_PATH"
 
