@@ -34,6 +34,7 @@ Fill in the [template](../../../docs/documentation.md#module-readme-template):
 - **Changing this module:** two or three recipes for likely changes, plus pitfalls.
 - **Tests:** coverage and gaps, plus the commands.
 - **Open points:** questions from step 1, suspected bugs, missing tests.
+- **Explain cards:** a module that has them keeps them in its own `docs/cards.md`, one `##` section per part of the screen ([card blocks](../../../docs/documentation.md#card-blocks)), linked from "What you see" or "On screen"; the README itself holds no card blocks.
 
 Fold sub-READMEs that contain only navigation into the module README, and remove them. Update every link that pointed to them; search with `grep -rn "<old path>" --include='*.md'`.
 

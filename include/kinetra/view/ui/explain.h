@@ -78,7 +78,7 @@ class ExplainRegistry {
 
 /// What a card says about one concept, written as a card block in the docs and compiled in by
 /// `tools/make_cards.py` (format: docs/documentation.md, "Card blocks"). `source` is the page
-/// and heading the block stands under, such as `labs/demo/README.md#layers`, so a card links
+/// and heading the block stands under, such as `labs/demo/docs/cards.md#layers`, so a card links
 /// back to its docs.
 struct ExplainCard {
     std::string id;

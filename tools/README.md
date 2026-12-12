@@ -104,8 +104,8 @@ Collects the explain cards from the [card blocks](../docs/documentation.md#card-
 python3 tools/make_cards.py          # regenerate Kinetra's own cards
 python3 tools/make_cards.py --check  # exit 1 when the committed header no longer matches the docs
 # an application: its own pages, header, namespace and function
-python3 external/Kinetra/tools/make_cards.py --root . --out labs/demo/src/demo_cards.h \
-    --namespace demo --function demo_cards labs/demo
+python3 external/Kinetra/tools/make_cards.py --root . --out labs/demo/src/cards.h \
+    --namespace demo --function demo_cards labs/demo/docs/cards.md
 ```
 
 It skips hidden directories, build trees, `external` and `third_party`, and a card block inside an outer fence, which is an example. The header is ASCII (UTF-8 as octal escapes) and the same bytes on every machine, so the web build needs no files at run time. CI runs the check next to the icon's.
