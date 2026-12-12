@@ -2111,6 +2111,46 @@ TEST_CASE("run_launcher returns to the configuration page on a configurations re
     CHECK(application.destroyed == 2);
 }
 
+TEST_CASE("run_launcher plays the click sound when the menu takes a click, through the sound settings") {
+    // Restored at the end, so later cases see the environment the suite started with. The
+    // dummy driver opens on the first play() that can be heard, so available() tells whether
+    // the launcher played one (see the audio case below).
+    const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
+    const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    for (const bool click : {false, true})
+        for (const bool on : {true, false}) {
+            CAPTURE(click);
+            CAPTURE(on);
+            Runtime runtime("Kinetra launcher sound", 320, 240);
+            runtime.audio().apply({.on = on});
+            ScriptedApplication application;
+            runtime.poll();
+            if (click) {
+                const Vec2 row =
+                    LaunchMenu({{"SCRIPTED", "TEST", {}, 0}}).layout(runtime.camera.viewport).row_center(0);
+                SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(row.x),
+                                      static_cast<int>(row.y));
+                SDL_Event event{};
+                event.type = SDL_MOUSEBUTTONDOWN;
+                event.button.button = SDL_BUTTON_LEFT;
+                event.button.state = SDL_PRESSED;
+                event.button.clicks = 1;
+                send(event);
+            }
+            CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
+            CHECK_MESSAGE(application.created == (click ? 1 : 0),
+                          "the click starts the application on its row");
+            CHECK_MESSAGE(
+                runtime.audio().available() == (click && on),
+                "the click sounds with sound on, and nothing plays without a click or with sound off");
+        }
+    if (before)
+        SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
+    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+        SDL_setenv("SDL_AUDIODRIVER", "", 1);
+}
+
 TEST_CASE("run_launcher titles the window after the menu or the running session from the first frame") {
     Runtime runtime("Kinetra launcher", 160, 120);
     const auto title = [] { return std::string(SDL_GetWindowTitle(SDL_GL_GetCurrentWindow())); };

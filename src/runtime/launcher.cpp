@@ -4,6 +4,7 @@
 #include <kinetra/runtime/detail/frame_loop.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/sound.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
@@ -358,6 +359,7 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
     const auto panel =
         error_panel::update(frame, error, viewport, layout(viewport).footer_bounds(), error_first_line_);
     error_closed_ = panel.close;
+    took_click_ = panel.close;
     error_first_line_ = panel.first_line;
     // After show_configurations the pointer is wherever the session left it; it counts as
     // resting there, so it does not hover away the configuration that ran. Movement is the
@@ -398,7 +400,9 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
     if (actions.point.started) {
         const auto on = [&](FooterButton button) {
             const auto x = footer_x(button);
-            return x && menu_layout.footer_contains(actions.point.position, *x);
+            const bool hit = x && menu_layout.footer_contains(actions.point.position, *x);
+            took_click_ = took_click_ || hit;
+            return hit;
         };
         if (on(FooterButton::exit)) {
             exit_requested_ = true;
@@ -424,6 +428,7 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < rows; ++i)
             if (menu_layout.contains(i, actions.point.position)) {
                 highlight(first + i);
+                took_click_ = true;
                 confirm = true;
                 break;
             }
@@ -611,7 +616,12 @@ class LauncherLoop {
             host_.return_to_menu();
             switched = true;
         } else if (!host_.session()) {
-            if (const auto selection = menu_.update(runtime.input(), runtime.camera.viewport)) {
+            const auto selection = menu_.update(runtime.input(), runtime.camera.viewport);
+            // Presentation only, through the run's SoundSettings (Audio::apply()): silent while
+            // sound is off, and the simulation never waits for it.
+            if (menu_.took_click())
+                runtime.audio().play(sounds::click());
+            if (selection) {
                 host_.start(*selection, runtime.camera);
                 switched = true;
             }
