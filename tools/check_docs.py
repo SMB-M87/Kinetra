@@ -8,12 +8,15 @@ not scanned, but links into a checked-out submodule are resolved). Reports links
 whose target file is missing and ``#anchor`` fragments that match no heading,
 using GitHub's heading slug rules. External URLs are not fetched. Then runs the check of
 ``wiki_publish.py``: no two files may get the same wiki page, and every published file
-needs a ``# `` title.
-Exit status: 0 when every link resolves and the wiki check passes, 1 otherwise.
+needs a ``# `` title. Last, every ``*.yml`` and ``*.yaml`` file in ``.github/ISSUE_TEMPLATE``
+must parse as YAML, or GitHub silently stops offering that form. The parse needs PyYAML:
+without it the check is skipped with a note, except under CI (``CI`` set), where it fails.
+Exit status: 0 when every link resolves and the wiki and form checks pass, 1 otherwise.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -108,6 +111,34 @@ def check(root: Path) -> list[str]:
     return problems
 
 
+def form_problems(root: Path) -> list[str]:
+    """Issue forms under .github/ISSUE_TEMPLATE that do not parse as YAML."""
+    forms = sorted(
+        path for pattern in ("*.yml", "*.yaml") for path in (root / ".github" / "ISSUE_TEMPLATE").glob(pattern)
+    )
+    if not forms:
+        return []
+    try:
+        import yaml
+    except ImportError:
+        if os.environ.get("CI"):
+            return ["PyYAML is missing, so the issue forms in .github/ISSUE_TEMPLATE cannot be checked"]
+        print("note: PyYAML is missing; the issue forms were not parsed", file=sys.stderr)
+        return []
+    problems = []
+    for form in forms:
+        try:
+            yaml.safe_load(form.read_text(encoding="utf-8"))
+        except UnicodeDecodeError as error:
+            problems.append(f"{form.relative_to(root)}: not UTF-8: {error.reason}")
+        except yaml.YAMLError as error:
+            mark = getattr(error, "problem_mark", None)
+            line = f":{mark.line + 1}" if mark else ""
+            reason = getattr(error, "problem", None) or str(error).splitlines()[0]
+            problems.append(f"{form.relative_to(root)}{line}: not valid YAML: {reason}")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     top = subprocess.run(
@@ -120,6 +151,7 @@ def main(argv: list[str]) -> int:
     import wiki_publish  # a sibling script; imported here so the link check needs no Git history
 
     problems += wiki_publish.problems(root)
+    problems += form_problems(root)
     for problem in problems:
         print(problem)
     count = len(markdown_files(root))

@@ -147,7 +147,7 @@ Lab keeps its own table, which its [agent guide](https://github.com/SMB-M87/Kine
 | Step | Runs in | Fails when |
 | --- | --- | --- |
 | `clang-format --dry-run --Werror` on first-party sources | `linux` | A file is not formatted |
-| `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken |
+| `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken, or an issue form does not parse |
 | `python3 tools/check_test_input.py` | `linux` | A test under `tests/` assigns a field of an `Input` or constructs one, instead of taking it from a `SyntheticInput` |
 | `python3 tools/make_icon.py --check` | `linux` | An icon file does not match its generator |
 | `python3 -B -m unittest discover -s tools/tests` | `linux` | A test of the Python tools fails, such as [wiki_history.py](../tools/README.md#wiki_historypy)'s |

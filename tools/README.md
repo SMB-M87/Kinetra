@@ -1,6 +1,6 @@
 # Tools
 
-Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. `lab_pointer.sh`, `wiki_history.sh` and `usage_ledger.py` run in CI and talk to GitHub, and `merge_pr.py` talks to it through `gh`; `cloud_setup.sh` prepares a cloud agent session. Each script's docstring or header comment holds its full usage and exit statuses; this page says what each is for and what to watch. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs.
+Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need only Python 3 and Git: no build, no network. One exception: [check_docs.py](#check_docspy) parses the issue forms with PyYAML (`python3-yaml`), which is optional locally and required under CI. `lab_pointer.sh`, `wiki_history.sh` and `usage_ledger.py` run in CI and talk to GitHub, and `merge_pr.py` talks to it through `gh`; `cloud_setup.sh` prepares a cloud agent session. Each script's docstring or header comment holds its full usage and exit statuses; this page says what each is for and what to watch. Their tests are in `tools/tests/`: `python3 -B -m unittest discover -s tools/tests`, which CI runs.
 
 ## Table of contents
 
@@ -31,7 +31,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 
 ## check_docs.py
 
-The **Docs** [verification level](../docs/testing.md#verification-levels). Over every tracked or untracked-but-not-ignored Markdown file it reports relative links to a missing file, `#anchor` fragments that match no heading (GitHub's slug rules, `-1` and `-2` for duplicates included), and what would break the wiki: two files with the same [page name](#wiki_publishpy) or a published file without a `# ` title. Code is skipped, so templates may hold placeholder links; external URLs are not fetched; links into a checked-out submodule are resolved.
+The **Docs** [verification level](../docs/testing.md#verification-levels). Over every tracked or untracked-but-not-ignored Markdown file it reports relative links to a missing file, `#anchor` fragments that match no heading (GitHub's slug rules, `-1` and `-2` for duplicates included), and what would break the wiki: two files with the same [page name](#wiki_publishpy) or a published file without a `# ` title. It also parses every `*.yml` and `*.yaml` issue form in `.github/ISSUE_TEMPLATE`, because GitHub silently drops a form that is not valid YAML (an unquoted `: ` in a value is the usual cause); the parse needs PyYAML, and without it the check is skipped with a note, except under CI, where it fails. Code is skipped, so templates may hold placeholder links; external URLs are not fetched; links into a checked-out submodule are resolved.
 
 ```sh
 python3 tools/check_docs.py                    # in Kinetra
