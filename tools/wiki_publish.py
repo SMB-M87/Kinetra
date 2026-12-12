@@ -69,8 +69,11 @@ class Section:
 # repository: those of wiki_design.py and wiki_history.py, and the generated design indexes.
 SECTIONS = [
     Section("Overview", "overview", False),
-    Section("Modules and tools", "modules", False),
+    Section("Labs", "labs", False),
+    Section("Modules", "modules", False),
+    Section("Tools", "tools", True),
     Section("Architecture and guides", "guides", False),
+    Section("Releases", "releases", True),
     Section("Way of working", "working", False),
     Section("Skills", "skills", True),
     Section("Design documents", history.DESIGN_FOLDER, True),
@@ -110,16 +113,26 @@ def page_name(path: str) -> str | None:
     return name[:1].upper() + name[1:]
 
 
+OVERVIEW_PAGES = {"README.md", "docs/README.md", "CONTRIBUTING.md", "SECURITY.md"}
+
+
 def section_of(path: str) -> Section:
-    if path in ("README.md", "docs/README.md"):
+    """The sidebar section of a published path: a lab, a tool and a release each have their own."""
+    if path in OVERVIEW_PAGES:
         return SECTION["Overview"]
+    if path.startswith("labs/"):
+        return SECTION["Labs"]
+    if path.startswith("tools/"):
+        return SECTION["Tools"]
+    if path.startswith("docs/releases/"):
+        return SECTION["Releases"]
     if path.startswith(".agents/skills/"):
         return SECTION["Skills"]
     if path == ".agents/README.md" or path in WORKFLOW_PAGES:
         return SECTION["Way of working"]
     if path.startswith("docs/"):
         return SECTION["Architecture and guides"]
-    return SECTION["Modules and tools"]
+    return SECTION["Modules"]
 
 
 def title_of(text: str, fallback: str) -> str:
