@@ -80,6 +80,8 @@ Commands and results, failure evidence for new critical tests, checks still pend
 
 ## Review notes
 The author's findings and how they were resolved; remaining limits, merge order.
+### For the next worker
+A worker's pull request only: what cost time, or what the next step must know.
 Sessions: a link to each agent session that wrote, reviewed or answered feedback on it.
 ```
 
