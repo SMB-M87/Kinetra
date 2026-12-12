@@ -12,7 +12,7 @@ returns them as a `kinetra::ui::CardCatalog` (include/kinetra/view/ui/explain.h)
 An application passes its own files and output:
 
     python3 external/Kinetra/tools/make_cards.py --root . --out labs/demo/src/cards.h \\
-        --namespace demo --function demo_cards labs/demo/README.md
+        --namespace demo --function demo_cards labs/demo/docs/cards.md
 
 Standard library only; the output is the same bytes on every machine.
 """

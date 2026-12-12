@@ -104,8 +104,8 @@ Collects the explain cards from the [card blocks](../docs/documentation.md#card-
 python3 tools/make_cards.py          # regenerate Kinetra's own cards
 python3 tools/make_cards.py --check  # exit 1 when the committed header no longer matches the docs
 # an application: its own pages, header, namespace and function
-python3 external/Kinetra/tools/make_cards.py --root . --out labs/demo/src/demo_cards.h \
-    --namespace demo --function demo_cards labs/demo
+python3 external/Kinetra/tools/make_cards.py --root . --out labs/demo/src/cards.h \
+    --namespace demo --function demo_cards labs/demo/docs/cards.md
 ```
 
 It skips hidden directories, build trees, `external` and `third_party`, and a card block inside an outer fence, which is an example. The header is ASCII (UTF-8 as octal escapes) and the same bytes on every machine, so the web build needs no files at run time. CI runs the check next to the icon's.
@@ -273,7 +273,7 @@ Publishes every maintained Markdown file as a wiki page; an edit made in the wik
 
 - **Links.** A link to a published file becomes a link to its page, also into the other repository's wiki; a link to code or a directory becomes a `github.com` URL on `main`.
 - **Pages.** Each page starts with a hidden mark naming its source; a marked page whose source is gone is removed, unmarked pages are history and stay.
-- **Sidebar.** Sections for overview, modules and tools, guides and way of working are open; skills, design documents and history are folded.
+- **Sidebar.** One section per kind of page, by path; which are open and which folded is in [the wiki](../docs/documentation.md#the-wiki).
 - **Check.** `check` fails on two files with one page name, a reserved name (`Design-…`, `_…`) or a published file without a `# ` title; `check_docs.py` runs it.
 
 ```sh

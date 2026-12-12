@@ -31,7 +31,7 @@ Measure nothing the text does not claim; a review is not a benchmark.
 
 Before every version's tag (`draft`) and for every version (`vX.Y.0`), answer Lab's fixed questions about Evo, in `docs/releases/newcomer-test.md` (SMB-M87/Kinetra-Lab#790). They ask what a viewer sees and what a developer needs, and they are the same for every version, so a gap in the documentation shows however much else changed.
 
-- **Answer from three sources only:** the release's text (for `draft`, `docs/releases/<version>.md` on `main`), the explain cards (the `card` blocks of the READMEs, which Evo shows in explain mode, or the game itself), and the READMEs a newcomer reaches by links from Lab's root `README.md`. No code, no issue, no pull request, no session.
+- **Answer from three sources only:** the release's text (for `draft`, `docs/releases/<version>.md` on `main`), the explain cards (the cards pages `labs/<lab>/docs/cards.md`, which Evo shows in explain mode, or the game itself), and the READMEs a newcomer reaches by links from Lab's root `README.md`. No code, no issue, no pull request, no session.
 - **Answer each question in a line or two**, with the place where the answer stood. Check an answer about the screen against what you saw in step 2.
 - **A gap** is a question without an answer in those sources, or with an answer that the game contradicts. Name it as **G1**, **G2** and on, with the question's number; a gap is no bug, so it gets no issue here.
 

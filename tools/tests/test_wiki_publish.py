@@ -96,6 +96,29 @@ class PageNameTest(unittest.TestCase):
         for path, name in cases.items():
             self.assertEqual(wiki_publish.page_name(path), name, path)
 
+    def test_sections_come_from_the_path(self) -> None:
+        cases = {
+            "README.md": "Overview",
+            "docs/README.md": "Overview",
+            "CONTRIBUTING.md": "Overview",
+            "SECURITY.md": "Overview",
+            "labs/README.md": "Labs",
+            "labs/i4sim/docs/cards.md": "Labs",
+            "src/runtime/README.md": "Modules",
+            "include/kinetra/view/README.md": "Modules",
+            "tools/README.md": "Tools",
+            "tools/verify/impact.md": "Tools",
+            "docs/architecture.md": "Architecture and guides",
+            "docs/releases/v0.2.0.md": "Releases",
+            "docs/workflow.md": "Way of working",
+            ".agents/README.md": "Way of working",
+            ".agents/skills/feature/SKILL.md": "Skills",
+        }
+        for path, title in cases.items():
+            self.assertEqual(wiki_publish.section_of(path).title, title, path)
+        folded = {section.title for section in wiki_publish.SECTIONS if section.folded}
+        self.assertEqual(folded, {"Tools", "Releases", "Skills", "Design documents", "History"})
+
     def test_unpublished_files(self) -> None:
         for path in ("AGENTS.md", "docs/wiki/Fixture-out.md", "include/glad/README.md", "src/a.cpp", ".github/x.md"):
             self.assertIsNone(wiki_publish.page_name(path), path)

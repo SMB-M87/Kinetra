@@ -65,7 +65,7 @@ flowchart LR
 | Design documents: the description of each merged pull request, and the design documents and ADRs written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](../tools/README.md#wiki_designpy)) |
 | Other history, such as review lessons and measurement logs | `docs/wiki/<Page>.md` until the merge | The only copy, in `history/` ([mover](../tools/README.md#wiki_historypy)) |
 
-- **Sidebar.** Sections *Overview*, *Modules and tools*, *Architecture and guides* and *Way of working* are open; *Skills*, *Design documents* and *History* are folded. GitHub's own *Pages* list cannot be hidden; use the sidebar.
+- **Sidebar.** Sections *Overview* (with `CONTRIBUTING.md` and `SECURITY.md`), *Labs* (`labs/**`), *Modules*, *Architecture and guides* and *Way of working* are open; *Tools* (`tools/**`), *Releases* (`docs/releases/**`), *Skills*, *Design documents* and *History* are folded. A section without pages is left out, so Kinetra's sidebar shows no *Labs* or *Releases*. GitHub's own *Pages* list cannot be hidden; use the sidebar.
 - **Page names** come from the path ([rule](../tools/README.md#wiki_publishpy)). A new page needs a `# ` title, and its path must give a free name; `check_docs.py` fails otherwise.
 - **Links.** Write relative links between files as always: the publisher turns them into links between pages, also into the other repository's wiki. Links to code and images point at `main` on GitHub.
 
@@ -109,7 +109,7 @@ What is covered and what is not, and the commands to run them.
 Known gaps, questions and planned work.
 ```
 
-Sections without content are left out. A module README that only lists files and links is not finished.
+Sections without content are left out. A module README that only lists files and links is not finished. A module with [explain cards](#card-blocks) keeps them in its own page, `docs/cards.md`, linked from the README's "What you see" or "On screen" section.
 
 ## Skill README template
 
@@ -302,7 +302,7 @@ Every diagram reflects implemented code or the process as it runs, labels its re
 
 ### Card blocks
 
-An explain card is what the UI kit's explain mode shows when the pointer rests on something: what it is, why it behaves so, and what to try. Each card is written once, as a card block in the module README beside the text it explains, and [make_cards.py](../tools/README.md#make_cardspy) compiles every block into the application, so the docs and the screen never say different things.
+An explain card is what the UI kit's explain mode shows when the pointer rests on something: what it is, why it behaves so, and what to try. Each card is written once, as a card block in the module's cards page, `docs/cards.md`, with one `##` section per part of the screen; the module README keeps one sentence on explain mode and a link to that page. [make_cards.py](../tools/README.md#make_cardspy) compiles every block into the application, so the docs and the screen never say different things.
 
 ````markdown
 ```card id=demo.layer.velocity
