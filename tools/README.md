@@ -273,7 +273,7 @@ Publishes every maintained Markdown file as a wiki page; an edit made in the wik
 
 - **Links.** A link to a published file becomes a link to its page, also into the other repository's wiki; a link to code or a directory becomes a `github.com` URL on `main`.
 - **Pages.** Each page starts with a hidden mark naming its source; a marked page whose source is gone is removed, unmarked pages are history and stay.
-- **Sidebar.** Sections for overview, modules and tools, guides and way of working are open; skills, design documents and history are folded.
+- **Sidebar.** One section per kind of page, by path; which are open and which folded is in [the wiki](../docs/documentation.md#the-wiki).
 - **Check.** `check` fails on two files with one page name, a reserved name (`Design-…`, `_…`) or a published file without a `# ` title; `check_docs.py` runs it.
 
 ```sh
