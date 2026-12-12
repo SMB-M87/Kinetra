@@ -459,11 +459,13 @@ TEST_CASE("an error panel over the menu takes the pointer and its close button r
     CHECK_FALSE(covered.update(pointer.click().next_frame(), viewport, error));
     CHECK_MESSAGE(!covered.exit_requested(), "a click on the panel does not reach EXIT below it");
     CHECK_FALSE(covered.error_closed());
+    CHECK_FALSE_MESSAGE(covered.took_click(), "a click on the panel's text is taken by nothing");
 
     const auto close = error_panel::close_bounds(error, viewport, layout.footer_bounds());
     pointer.move_to((close.min + close.max) / 2);
     CHECK_FALSE(covered.update(pointer.click().next_frame(), viewport, error));
     CHECK(covered.error_closed());
+    CHECK(covered.took_click());
     CHECK_FALSE(covered.exit_requested());
 
     covered.update(pointer.tap(Key::down).next_frame(), viewport, error);
@@ -532,6 +534,28 @@ TEST_CASE("menu pages wrap and stay pickable at every viewport") {
             (layout.origin.x > 0 && layout.origin.y > 0 && layout.footer_bounds().max.y < viewport.y),
             "menu does not fit resized viewport");
     }
+}
+
+TEST_CASE("the menu takes a click on a row or a footer button, not one beside them or a key") {
+    const Vec2 viewport{800, 600};
+    LaunchMenu menu({{"PLAIN", "NO CONFIGURATIONS", {}, 0}, {"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
+    SyntheticInput pointer;
+    menu.update(pointer.tap(Key::down).next_frame(), viewport);
+    CHECK_FALSE_MESSAGE(menu.took_click(), "a key is no click");
+    CHECK(menu.selected() == 1);
+    menu.update(pointer.move_to(menu.layout(viewport).row_center(1)).click().next_frame(), viewport);
+    CHECK(menu.took_click());
+    REQUIRE(menu.configuring());
+    menu.update(pointer.next_frame(), viewport);
+    CHECK_FALSE_MESSAGE(menu.took_click(), "it holds for one update()");
+    INFO("between LAUNCHER and EXIT is no button");
+    menu.update(pointer.move_to(menu.layout(viewport).footer_center(150)).click().next_frame(), viewport);
+    CHECK_FALSE(menu.took_click());
+    CHECK(menu.configuring());
+    const auto launcher = menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher));
+    menu.update(pointer.move_to(launcher).click().next_frame(), viewport);
+    CHECK(menu.took_click());
+    CHECK_FALSE(menu.configuring());
 }
 
 TEST_CASE("the configuration page has a LAUNCHER button that returns to the application list") {

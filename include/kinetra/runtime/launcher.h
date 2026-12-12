@@ -176,6 +176,10 @@ class LaunchMenu {
     /// True when the last update() clicked the close button of the error panel; the caller
     /// then removes its message.
     bool error_closed() const { return error_closed_; }
+    /// True when the last update() took a click: on a row, on a footer button or on the error
+    /// panel's close button. A click beside them or on the panel's text, and a key, do not count.
+    /// For the owner's click sound: run_launcher() plays sounds::click() on it.
+    bool took_click() const { return took_click_; }
     /// Where the error panel's scroll stands, in lines from the message's start: the wheel moves
     /// it in fractions, and the panel shows from its whole part. Zero for a new message.
     double error_first_line() const { return error_first_line_; }
@@ -236,7 +240,7 @@ class LaunchMenu {
     std::vector<std::vector<std::size_t>> paths_;
     LauncherButton launcher_;
     std::size_t application_{}, depth_{};
-    bool exit_requested_{}, launcher_requested_{}, error_closed_{};
+    bool exit_requested_{}, launcher_requested_{}, error_closed_{}, took_click_{};
     bool has_previews_{};
     Vec2 pointer_{-1, -1};
     /// The pointer as the window reports it. pointer_ is the menu's view of it, off the window
@@ -338,6 +342,10 @@ struct LauncherBindings {
 /// application configuration. Zero frame limit means unlimited; returns the frames
 /// presented. Throws std::invalid_argument for a negative frame limit; factory exceptions
 /// propagate.
+///
+/// A click the menu takes (LaunchMenu::took_click()) plays sounds::click() on the Runtime's
+/// Audio, so the application's SoundSettings, given to Audio::apply(), decide whether and how
+/// loud it sounds. Clicks inside a running session are the session's own to sound.
 ///
 /// `initial` starts that session immediately instead of showing the menu. The loop also
 /// ends when the window closes or EXIT is clicked in the menu. In a browser (Emscripten) it
