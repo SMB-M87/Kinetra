@@ -61,6 +61,9 @@ sequenceDiagram
 - GCC's `-Wmissing-field-initializers`: give every new member of an aggregate a `{}` initializer. CLANG64 fails on an unused `const`, and flags a file-local `constexpr` alias of a class member as unused.
 - A new Kinetra test target goes into its row of the impact table (`tools/verify/impact.md`), and into the rows of every header it includes; `python3 -m unittest discover -s tools/tests` checks that.
 - clang-tidy on the changed files takes minutes: run it in the background while you do other checks, and rerun it after a merge commit, because a run during a merge reads conflict markers.
+- A test that runs another program needs that program's target built in the same build tree: build it before you read the test's failure as real (`kinetra_capture_release_*` needs `kinetra_evo`, SMB-M87/Kinetra-Lab#859).
+- When a workflow that others call with `workflow_call` gains a job with wider `permissions`, check every caller: a caller must grant at least those permissions, and a pull request's CI never loads the callers, so it stays green while they break (review of SMB-M87/Kinetra-Lab#881).
+- `matrix.include` adds an entry that matches no combination of the matrix as a new entry instead of extending one: when the matrix is built dynamically, derive per-entry values in `env` from `matrix.<key>` (SMB-M87/Kinetra-Lab#882).
 
 ## Determinism and measurements
 
@@ -68,10 +71,12 @@ sequenceDiagram
 - Where a pull request promises identical results, hash the state before and after each commit, and run every fingerprint test.
 - Timings on a cloud machine vary by about 10%: compare against a base build run alternately (best of five), in a release build; the dev build is far too slow for speed tables and long searches.
 - Long measurement batches run as an Actions workflow with artifacts, not in a worker container.
+- CI's own cost is measured from the Actions API: the runs of `ci.yml` with `created>=<date>`, then each run's jobs with `filter=latest`. A week is about 600 calls and ten minutes, so run it in the background; a matrix job's entries are separate jobs, named like `windows (<MSYSTEM>)` (SMB-M87/Kinetra-Lab#882).
 
 ## Across Kinetra and Lab
 
 - In a fresh Lab clone `external/Kinetra` is empty: run `git submodule update --init` first.
+- A session reads the other repository's pull requests and issues only when that repository is attached: `gh api` and `curl` on it are refused otherwise (SMB-M87/Kinetra-Lab#859, #882). The other repository's git history can be read (`external/Kinetra` from Lab, or an anonymous clone), and a merged pull request's description is a design page in its wiki: `git clone --depth 1 https://github.com/SMB-M87/<repo>.wiki.git`, then `find design -name '*-kinetra-lab-<n>-*'` (`*-kinetra-<n>-*` for Kinetra). When neither is enough, ask the orchestrator for the text.
 - A Kinetra change from a Lab session needs push access to Kinetra, which is often refused: report "blocked", and the orchestrator starts a worker in Kinetra.
 - Engine mechanisms go to Kinetra even with one user ([architecture boundaries](../../README.md#architecture-boundaries)).
 - The Kinetra pull request merges first. While an open Lab pull request changes `external/Kinetra`, the `lab-pointer` workflow waits for it, so that Lab pull request records Kinetra main's merge commit itself.

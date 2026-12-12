@@ -310,7 +310,7 @@ flowchart LR
 
 ## Templates and community files
 
-- **Issue forms** in `.github/ISSUE_TEMPLATE/`: *Idea*, *Bug* and *Work item*, each with the labels `roadmap` would give. They are for people in the browser; agents open issues through the API by the `roadmap` skill.
+- **Issue forms** in `.github/ISSUE_TEMPLATE/`: *Idea*, *Bug*, *Work item* and *Worker task*, each with the labels `roadmap` would give. They are for people in the browser; agents open issues through the API by the `roadmap` skill. *Worker task* is the shape of an issue that a worker takes up from a one-line brief: the orchestrator writes its issue in these headings, or shapes an existing issue into them ([the brief](../.agents/skills/orchestrate/brief-template.md#the-brief)).
 - **Pull request template** in `.github/pull_request_template.md`: the [description's template](workflow.md#the-pull-request-description) for a pull request opened in the browser. When the template there changes, change this file with it.
 - **Security policy** in [SECURITY.md](../SECURITY.md): how to report a vulnerability without making it public.
 - **Contributing** in [CONTRIBUTING.md](../CONTRIBUTING.md): the links a newcomer needs, which GitHub shows next to the forms.
