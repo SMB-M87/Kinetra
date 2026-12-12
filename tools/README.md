@@ -31,7 +31,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 
 ## check_docs.py
 
-The **Docs** [verification level](../docs/testing.md#verification-levels). Over every tracked or untracked-but-not-ignored Markdown file it reports relative links to a missing file, `#anchor` fragments that match no heading (GitHub's slug rules, `-1` and `-2` for duplicates included), and what would break the wiki: two files with the same [page name](#wiki_publishpy) or a published file without a `# ` title. Code is skipped, so templates may hold placeholder links; external URLs are not fetched; links into a checked-out submodule are resolved.
+The **Docs** [verification level](../docs/testing.md#verification-levels). Over every tracked or untracked-but-not-ignored Markdown file it reports relative links to a missing file, `#anchor` fragments that match no heading (GitHub's slug rules, `-1` and `-2` for duplicates included), and what would break the wiki: two files with the same [page name](#wiki_publishpy) or a published file without a `# ` title. It also parses every `*.yml` and `*.yaml` issue form in `.github/ISSUE_TEMPLATE`, because GitHub silently drops a form that is not valid YAML (an unquoted `: ` in a value is the usual cause); the parse needs PyYAML, and without it the check is skipped with a note, except under CI, where it fails. Code is skipped, so templates may hold placeholder links; external URLs are not fetched; links into a checked-out submodule are resolved.
 
 ```sh
 python3 tools/check_docs.py                    # in Kinetra
