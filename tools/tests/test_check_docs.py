@@ -48,6 +48,15 @@ class FormProblemsTest(unittest.TestCase):
     def test_quoted_colon_passes(self) -> None:
         self.assertEqual(self.check({"brief.yaml": 'name: Brief\ndescription: "One task: one pull request."\n'}), [])
 
+    def test_non_utf8_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_forms(root, {})
+            (root / ".github" / "ISSUE_TEMPLATE" / "latin.yml").write_bytes(b"name: caf\xe9\n")
+            problems = cd.form_problems(root)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("latin.yml: not UTF-8", problems[0])
+
     def test_other_files_are_ignored(self) -> None:
         self.assertEqual(self.check({"notes.txt": "a: b: c\n"}), [])
 

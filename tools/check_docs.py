@@ -129,6 +129,8 @@ def form_problems(root: Path) -> list[str]:
     for form in forms:
         try:
             yaml.safe_load(form.read_text(encoding="utf-8"))
+        except UnicodeDecodeError as error:
+            problems.append(f"{form.relative_to(root)}: not UTF-8: {error.reason}")
         except yaml.YAMLError as error:
             mark = getattr(error, "problem_mark", None)
             line = f":{mark.line + 1}" if mark else ""

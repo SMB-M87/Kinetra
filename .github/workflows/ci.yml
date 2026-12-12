@@ -124,7 +124,8 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           # The Debian and Ubuntu package set of docs/development.md, which tools/cloud_setup.sh
-          # installs in a cloud session too. Git is for checkout and venv for clang-format.
+          # installs in a cloud session too. Git is for checkout, venv for clang-format
+          # and python3-yaml for check_docs.py's parse of the issue forms.
           packages="build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 git ca-certificates python3-venv python3-yaml"
           # Canonical's mirror inside Azure, where the runners run, serves the same archive.
           # The copy of the image's sources stays outside sources.list.d, where apt would
