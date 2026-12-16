@@ -2,6 +2,8 @@
 
 #include <functional>
 #include <kinetra/runtime/session.h>
+#include <kinetra/runtime/ui/cards.h>
+#include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/theme.h>
 #include <memory>
 #include <optional>
@@ -13,172 +15,158 @@ namespace kinetra {
 /// Window title run_launcher() shows while the menu is open. A running session supplies
 /// its own name through Session::title().
 inline constexpr std::string_view launcher_window_title = "Launcher";
-/// A row of an application's configuration page when the application arranges its
-/// configurations in pages (LaunchChoice::entries). The row does one of three things: it starts
+/// A card of an application's configuration page when the application arranges its
+/// configurations in pages (LaunchChoice::entries). The card does one of three things: it starts
 /// `configuration`, it opens a page of its own `entries`, or it only informs, with `text`.
 struct LaunchEntry {
-    /// Row label. Empty takes the name of `configuration`; required for a row that starts none.
+    /// Card name. Empty takes the name of `configuration`; required for a card that starts none.
     std::string name{};
-    /// Index into LaunchChoice::configurations that the row starts; std::nullopt for a row that
+    /// Index into LaunchChoice::configurations that the card starts; std::nullopt for a card that
     /// opens a page or only informs.
     std::optional<std::size_t> configuration{};
-    /// The rows of the page the row opens, in order; empty for a row that starts or informs.
+    /// The cards of the page the card opens, in order; empty for a card that starts or informs.
     std::vector<LaunchEntry> entries{};
-    /// Text of the row's preview card, the panel beside the page while the row is highlighted,
-    /// under the row's name and wrapped to the card; a line break starts a new line. Required for
-    /// a row that only informs, which confirming leaves highlighted.
+    /// What the card says: wrapped in its overlay, and clipped to two lines as the card's
+    /// summary; a line break starts a new line. Required for a card that only informs, which
+    /// confirming leaves focused.
     std::string text{};
-    /// Picture on the row's preview card, the panel beside the page, below its `text`, fitted into
-    /// what the text leaves of the card. The panel shows on a page when one of its rows has a text
-    /// or a picture.
+    /// The card's still, in its picture slot and its overlay's; null leaves the slot empty.
     std::shared_ptr<const RgbaImage> preview{};
 };
-/// The three sections an application's configuration page can hold, the same in every
-/// application: learn what the engine shows, play with it, build something of your own.
-enum class LaunchSectionKind { learn, play, build };
-/// The row label of `kind` on the configuration page: LEARN, PLAY or BUILD.
-std::string_view section_name(LaunchSectionKind kind);
-/// One section of an application's configuration page (LaunchChoice::sections): a row that
-/// opens a page of `entries`.
-struct LaunchSection {
-    LaunchSectionKind kind{};
-    /// The rows of the section's page, as LaunchChoice::entries; empty hides the section.
-    std::vector<LaunchEntry> entries{};
-    /// Text of the section row's preview card, as LaunchEntry::text: where the section leads.
-    std::string text{};
-};
-/// One application entry of the launcher menu.
+/// One application of the launcher menu: a card on the application list.
 struct LaunchChoice {
-    /// Row label; must not be empty.
+    /// Card name; must not be empty.
     std::string name;
-    /// Text for the main menu's preview panel. Wraps to four lines when previews are enabled.
+    /// What the card says: wrapped in its overlay, and clipped to two lines as its summary.
     std::string description;
-    /// Names of the variants shown on the second menu page; empty skips that page. The
-    /// names mean nothing to the engine: the application factory interprets the index.
+    /// Names of the variants shown on the application's configuration page; empty starts the
+    /// application from its card. The names mean nothing to the engine: the application factory
+    /// interprets the index.
     std::vector<std::string> configurations;
-    /// Index into `configurations` selected first; zero when there are none.
+    /// Index into `configurations` focused first; zero when there are none.
     std::size_t default_configuration{};
-    /// Optional still shown when this application is highlighted. One image enables
-    /// the preview panel for the whole application list.
+    /// The card's still, in its picture slot and its overlay's; null leaves the slot empty.
     std::shared_ptr<const RgbaImage> preview{};
-    /// The rows of the configuration page when the configurations are arranged in pages, such
-    /// as a folder of habitats beside a page that only informs; empty lists `configurations`
-    /// as the page's rows. Needs configurations. A configuration need not have a row: a host
+    /// The cards of the configuration page when the configurations are arranged in pages, such
+    /// as a folder of habitats beside a card that only informs; empty makes a card of each of
+    /// `configurations`. Needs configurations. A configuration need not have a card: a host
     /// can still start it, and show_configurations() then opens the first page.
     std::vector<LaunchEntry> entries{};
-    /// The configuration page as sections: each section with entries is a row, in the order
-    /// LEARN, PLAY, BUILD, that opens a page of its entries; a section without entries is not
-    /// shown. Each kind at most once, in that order. Needs configurations and excludes `entries`;
-    /// with no section that has entries, the page is as without sections.
-    std::vector<LaunchSection> sections{};
-    /// The application's own color on its row of the main list: a stripe at the row's left, its
-    /// name and the lit row's edge, so each application reads as itself in the launcher's look. std::nullopt
-    /// draws the row in the launcher's theme alone. SessionHost::choices() takes it from the registration's
-    /// theme (its accent) when it is not set here.
+    /// The application's own color on its card of the application list and its overlay: the
+    /// name, so each application reads as itself in the launcher's look. std::nullopt draws the
+    /// card in the launcher's theme alone. SessionHost::choices() takes it from the
+    /// registration's theme (its accent) when it is not set here.
     std::optional<Color> accent{};
 };
 /// Application and configuration index picked in the menu.
 struct LaunchSelection {
     std::size_t application{}, configuration{};
 };
-/// Shared logical-pixel geometry for both rendering and picking.
+/// Shared logical-pixel geometry of a LaunchMenu page, for drawing and picking alike: a top bar,
+/// a shelf of up to page_size picture cards (ui::picture_card()) in a grid, the page arrows `<`
+/// and `>` at the shelf's sides and the page dots under it.
 ///
-/// The list is 300 panel pixels wide, with a heading, up to page_size rows of 40 pixels,
-/// and a footer. It is centered with its preview panel when present. Scale is at most 2x.
+/// The grid takes the most columns (four, two or one; three for three cards) whose cards stay at
+/// least 100 panel pixels wide: one row of four in a wide window, two by two in a tall one. The sizes are those of
+/// ui::default_theme() at `scale`, at most 2, so the menu picks without a Runtime.
 struct MenuLayout {
-    /// Top-left corner of the panel in logical window pixels.
-    Vec2 origin;
-    /// Screen pixels per panel pixel.
-    float scale;
-    /// Layout for `rows` rows in a viewport of logical window pixels. Throws
+    /// Cards on a page.
+    static constexpr std::size_t page_size = 4;
+    /// Layout for a page list of `cards` cards in a viewport of logical window pixels. Throws
     /// std::invalid_argument for a nonfinite or nonpositive viewport.
-    explicit MenuLayout(Vec2 viewport, std::size_t rows = 3);
-    /// Center of visible row `index` (0 = top of the page) in window pixels.
-    Vec2 row_center(std::size_t index) const;
-    /// Whether `point` (window pixels) hits visible row `index`.
-    bool contains(std::size_t index, Vec2 point) const;
-    /// Rows per page.
-    static constexpr std::size_t page_size = 6;
-    /// Rows on screen: the row count, at most page_size.
-    std::size_t visible_rows;
-    /// Top-left of the optional preview panel in logical window pixels.
-    std::optional<Vec2> preview_origin;
-    /// Center of the footer button at panel x-coordinate `x`, in window pixels. There is no
-    /// default: a button's place depends on the page (EXIT moves when LAUNCHER shows), so
-    /// callers take `x` from LaunchMenu::footer_x() for the current page.
-    Vec2 footer_center(float x) const;
-    /// Whether `point` (window pixels) hits the footer button at panel x-coordinate `x`:
-    /// within footer_half_width of its center across, 14 panel pixels up or down.
-    bool footer_contains(Vec2 point, float x) const;
-    /// The footer's band in window pixels: the panel's width, and every button's clickable
-    /// height. LaunchMenu keeps its error panel off it when the message fits above it.
-    Aabb footer_bounds() const;
-    /// Half the clickable width of a footer button in panel pixels. Four buttons, 75 apart,
-    /// leave a gap between their zones.
-    static constexpr float footer_half_width = 36;
+    explicit MenuLayout(Vec2 viewport, std::size_t cards = 1);
+    /// Screen pixels per panel pixel: the scale of the cards' text and theme metrics.
+    float scale{};
+    /// The grid of a page: columns across, rows down. columns * rows is at least the cards on a
+    /// page.
+    std::size_t columns{}, rows{};
+    /// How many pages the cards take: at least 1.
+    std::size_t pages{};
+    /// The rectangle of slot `slot` of a page (0 top left, row by row), in window pixels; slots
+    /// past the grid lie past its end.
+    ui::Rect card(std::size_t slot) const;
+    /// The slot of the grid at `point` (window pixels); std::nullopt between and beside the cards.
+    /// A slot past the page's last card is the caller's to ignore.
+    std::optional<std::size_t> slot_at(Vec2 point) const;
+    /// The bar across the top: the launcher button at its left, the page's name in its middle,
+    /// the exit button at its right.
+    ui::Rect top_bar{};
+    /// `< LAUNCHER` and `× EXIT` in the top bar; the menu decides whether LAUNCHER shows.
+    ui::Rect launcher_button{}, exit_button{};
+    /// The page arrows `<` and `>` beside the shelf, shown when there are more pages than one.
+    ui::Rect previous_page{}, next_page{};
+    /// The center of the dot of page `page` under the shelf, in window pixels.
+    Vec2 dot(std::size_t page) const;
 
   private:
-    friend class LaunchMenu;
-    MenuLayout(Vec2 viewport, std::size_t rows, bool with_preview);
+    ui::Rect shelf_{};
+    Vec2 card_size_{};
+    float gap_{};
 };
-/// Which pages of a LaunchMenu show a LAUNCHER button in the footer, and what it does.
+/// Which pages of a LaunchMenu show a LAUNCHER button in the top bar, and what it does.
 enum class LauncherButton {
-    /// Only the configuration page, where a click returns to the application list as M
-    /// does. The launcher's own menu.
+    /// Only the configuration page and the pages below it, where a click returns to the
+    /// application list. The launcher's own menu.
     configuration_page,
     /// Every page, where a click only sets LaunchMenu::launcher_requested(). For a menu that
     /// a session shows inside itself and leaves through its own request, such as a catalog
     /// of resources.
     every_page,
 };
-/// A button of a LaunchMenu's footer.
-enum class FooterButton { previous, launcher, exit, next };
+/// A button of a LaunchMenu's top bar.
+enum class FooterButton { launcher, exit };
 /// Value-owned registration metadata; configuration names have no engine semantics.
 ///
 /// The application list and, for an application with configurations, its configuration page:
-/// the list of its configurations, or the rows of its LaunchChoice::entries, where a row can
-/// open a page of its own and so on. Up/Down, the pointer and Enter/Space or a click select;
-/// M returns a page, to the page above or from the configuration page to the list, and so does
-/// the footer's LAUNCHER button in the default LauncherButton::configuration_page menu: it reads
-/// LAUNCHER on the configuration page and BACK on a page below it. A
-/// LauncherButton::every_page menu only reports it. Each application remembers its last
-/// configuration, and the rows it went through to reach it.
+/// a card for each configuration, or for each of its LaunchChoice::entries, where a card can open
+/// a page of its own and so on. Each page is a shelf of picture cards (MenuLayout), page_size to
+/// a page, with `<` and `>` at its sides when they take more pages than one.
 ///
-/// The footer holds EXIT, LAUNCHER where the LauncherButton puts it, and PREVIOUS and NEXT
-/// when the list has more than one page: leaving on the left, paging on the right. Without
-/// LAUNCHER, EXIT stands alone at panel x 150, or with paging at 50 before PREVIOUS (150) and
-/// NEXT (250); with LAUNCHER at 100
-/// (LAUNCHER) and 200 (EXIT), or with paging at 37.5, 112.5, 187.5 and 262.5 in the order
-/// LAUNCHER, EXIT, PREVIOUS, NEXT. A list of more than one page shows PAGE n/m on the line
-/// under the heading, at its right.
+/// The focus is one card: the arrows, or a controller's pad or stick, move it in two dimensions,
+/// left and right across the page edges and up and down within a page, and Enter, Space or the
+/// controller's A start it. The overlay (ui::card_overlay()) grows over the card under the mouse
+/// or the focus, with the card's text; a click on a card or its overlay starts it. Touch has no
+/// hover: a first tap on a card shows its overlay, and a tap on that overlay starts it. Starting
+/// a card that opens a page shows that page; M returns a page, to the page above or from the
+/// configuration page to the list. Each application remembers its last configuration, and the
+/// cards it went through to reach it.
+///
+/// The top bar holds `< LAUNCHER` at its left where the LauncherButton puts it (the heading in
+/// its place on the launcher's application list), the page's name in the middle and `× EXIT` at
+/// its right.
 class LaunchMenu {
   public:
     /// Throws std::invalid_argument for an empty list, an empty name, a default configuration
     /// out of range, or entries that are not valid: on an application without configurations,
-    /// a row that both starts and opens a page, an empty page, a configuration out of range, or
-    /// a row that neither starts nor opens nor has a text; or sections that are not valid: a kind
-    /// twice or out of order, on an application without configurations or beside entries, or with
-    /// entries that are not valid.
+    /// a card that both starts and opens a page, an empty page, a configuration out of range, or
+    /// a card that neither starts nor opens nor has a text.
     explicit LaunchMenu(std::vector<LaunchChoice> choices, std::string heading = "KINETRA LAUNCHER",
                         LauncherButton launcher = LauncherButton::configuration_page);
     /// Applies one frame of input; `viewport` in logical window pixels. Returns the
-    /// selection when the user confirms a final row, std::nullopt otherwise. A non-empty
+    /// selection when the user starts a card that starts one, std::nullopt otherwise. A non-empty
     /// `error` is the one draw() shows, so pass the same one to both: its panel takes the
     /// pointer first, so the menu below it neither highlights nor clicks, and a click on its
     /// close button sets error_closed(). The wheel over the panel scrolls a message that does
     /// not fit; a new message starts at its first line. Keys still reach the menu, and the panel
     /// appearing or going away does not count as a pointer move.
     std::optional<LaunchSelection> update(const Input &input, Vec2 viewport, std::string_view error = {});
-    /// Highlighted row index within the current page's list.
+    /// The focused card's index within the current page list.
     std::size_t selected() const;
+    /// The card whose overlay shows, an index within the current page list; std::nullopt while
+    /// none does.
+    std::optional<std::size_t> overlay_card() const { return overlay_; }
+    /// The parts of the overlay that shows (overlay_card()) in `viewport`, as draw() draws it;
+    /// std::nullopt while none shows.
+    std::optional<ui::CardOverlayLayout> overlay(Vec2 viewport) const;
     /// True once EXIT was clicked; never reset.
     bool exit_requested() const { return exit_requested_; }
     /// True when the last update() clicked the close button of the error panel; the caller
     /// then removes its message.
     bool error_closed() const { return error_closed_; }
-    /// True when the last update() took a click: on a row, on a footer button or on the error
-    /// panel's close button. A click beside them or on the panel's text, and a key, do not count.
-    /// For the owner's click sound: run_launcher() plays sounds::click() on it.
+    /// True when the last update() took a click or a tap: on a card, an overlay, a page arrow, a
+    /// top-bar button or the error panel's close button. One beside them, on the panel's text,
+    /// and a key do not count. For the owner's click sound: run_launcher() plays sounds::click()
+    /// on it.
     bool took_click() const { return took_click_; }
     /// Where the error panel's scroll stands, in lines from the message's start: the wheel moves
     /// it in fractions, and the panel shows from its whole part. Zero for a new message.
@@ -186,62 +174,69 @@ class LaunchMenu {
     /// True once LAUNCHER was clicked in a LauncherButton::every_page menu; never reset. The
     /// owner leaves the menu for the launcher, as it does for exit_requested().
     bool launcher_requested() const { return launcher_requested_; }
-    /// Panel x-coordinate of `button` on the current page, for MenuLayout::footer_center();
-    /// std::nullopt when the page does not show it.
-    std::optional<float> footer_x(FooterButton button) const;
+    /// Whether the current page shows `button` in its top bar: EXIT always, LAUNCHER where the
+    /// LauncherButton puts it. Its place is MenuLayout::launcher_button or exit_button.
+    bool shows(FooterButton button) const;
     /// Whether a configuration page, or a page below it, is showing.
     bool configuring() const { return depth_ > 0; }
     /// How many pages down the menu shows: 0 for the application list, 1 for the configuration
-    /// page, 2 for a page that a row of it opened, and so on.
+    /// page, 2 for a page that a card of it opened, and so on.
     std::size_t depth() const { return depth_; }
     /// Shows the configuration page of `selection.application` with
-    /// `selection.configuration` selected, as a host does when a session asks for
-    /// SessionRequest::configurations: for an application with entries, the page whose row
-    /// starts it, or the first page when no row does. For an application without
-    /// configurations it shows the application list with that application selected. The next update() takes
-    /// the pointer as resting where it finds it, so a pointer that the session left over another row does not
-    /// replace the selection until it moves. Throws std::out_of_range for an unknown application or
-    /// configuration, and changes nothing then.
+    /// `selection.configuration` focused, as a host does when a session asks for
+    /// SessionRequest::configurations: for an application with entries, the page whose card
+    /// starts it, or the first page when no card does. For an application without
+    /// configurations it shows the application list with that application focused. No overlay
+    /// shows, and the next update() takes the pointer as resting where it finds it, so a pointer
+    /// that the session left over another card does not replace the focus until it moves.
+    /// Throws std::out_of_range for an unknown application or configuration, and changes
+    /// nothing then.
     void show_configurations(LaunchSelection selection);
-    /// Configuration currently chosen for the highlighted application.
+    /// Configuration currently chosen for the focused application.
     std::size_t configuration() const { return configurations_[application_]; }
-    /// Number of rows in the current list.
+    /// Number of cards in the current page list.
     std::size_t row_count() const;
-    /// Label of `row` in the current list; throws std::out_of_range for an invalid row.
+    /// Name of card `row` in the current page list; throws std::out_of_range for an invalid row.
     /// The view stays valid as long as the menu.
     std::string_view row_name(std::size_t row) const;
-    /// Text of `row` in the current list (LaunchEntry::text), empty for a row without one and on
-    /// the application list; throws std::out_of_range for an invalid row. Valid as long as the
-    /// menu.
+    /// Text of card `row` in the current page list: the application's description on the
+    /// application list, the entry's text below it, empty for a card without one. Throws
+    /// std::out_of_range for an invalid row. Valid as long as the menu.
     std::string_view row_text(std::size_t row) const;
-    /// What the page shows under the heading: SELECT CONFIGURATION on the configuration page,
-    /// the name of the row that opened a page below it, and nothing on the application list.
+    /// The still of card `row` in the current page list, null for a card without one. Throws
+    /// std::out_of_range for an invalid row.
+    const std::shared_ptr<const RgbaImage> &row_preview(std::size_t row) const;
+    /// The name of the page in the middle of the top bar: the application's name on its
+    /// configuration page, the name of the card that opened a page below it, and nothing on the
+    /// application list.
     std::string_view page_title() const;
-    /// Description of the highlighted application; valid as long as the menu.
+    /// The page of the shelf that holds the focus, from 0.
+    std::size_t page() const { return selected() / MenuLayout::page_size; }
+    /// Description of the focused application; valid as long as the menu.
     std::string_view description() const;
-    /// Layout of the current page in logical window pixels, shared by drawing and picking.
+    /// Layout of the current page list in logical window pixels, shared by drawing and picking.
     MenuLayout layout(Vec2 viewport) const;
-    /// Draws a whole frame (begin() to end()) showing the menu, and over it a non-empty
-    /// `error` in an error panel (error_panel::draw()) at the bottom, keeping clear of the
-    /// footer when the message fits above it: the HUD error style, as high as the message needs
-    /// up to the whole window and scrolled beyond that, with a close button. Pass the same `error` to
-    /// update(), which gives the panel the pointer and its close button; without it the panel lets clicks
-    /// through.
+    /// Draws a whole frame (begin() to end()) showing the menu in the sizes of ui::default_theme()
+    /// and the colors of the Runtime's theme (ui::overlay_theme()), and over it a non-empty
+    /// `error` in an error panel (error_panel::draw()) at the bottom: the HUD error style, as high
+    /// as the message needs up to the whole window and scrolled beyond that, with a close button.
+    /// Pass the same `error` to update(), which gives the panel the pointer and its close button;
+    /// without it the panel lets clicks through.
     void draw(Runtime &runtime, std::string_view error = {}) const;
 
   private:
     std::vector<LaunchChoice> choices_;
     std::string heading_;
     std::vector<std::size_t> configurations_;
-    /// Per application, the highlighted row of each page from the configuration page down: the
-    /// last is the row highlighted on the deepest page that was open, and the earlier ones the
-    /// rows that opened the pages below. An application without entries has one, the
+    /// Per application, the focused card of each page from the configuration page down: the
+    /// last is the card focused on the deepest page that was open, and the earlier ones the
+    /// cards that opened the pages below. An application without entries has one, the
     /// configuration.
     std::vector<std::vector<std::size_t>> paths_;
     LauncherButton launcher_;
     std::size_t application_{}, depth_{};
+    std::optional<std::size_t> overlay_;
     bool exit_requested_{}, launcher_requested_{}, error_closed_{}, took_click_{};
-    bool has_previews_{};
     Vec2 pointer_{-1, -1};
     /// The pointer as the window reports it. pointer_ is the menu's view of it, off the window
     /// while the error panel holds it, so only this one tells whether the pointer moved.
@@ -252,14 +247,16 @@ class LaunchMenu {
     /// Set by show_configurations: the next update() records the pointer without hovering.
     bool settle_pointer_{};
 
-    /// The rows of the page at `depth_` (at least 1) of the highlighted application: its entries,
-    /// or those of the rows its path opened; empty for an application without entries.
+    /// The cards of the page at `depth_` (at least 1) of the focused application: its entries,
+    /// or those of the cards its path opened; empty for an application without entries.
     const std::vector<LaunchEntry> &page_entries() const;
-    /// Whether a row of the current page has a text or a picture, which shows the preview card.
-    bool page_has_text() const;
-    /// Highlights `row` of the current page: an application row, or a row of a page whose
-    /// deeper path it drops when it is another row; a row that starts remembers its configuration.
+    /// Focuses `row` of the current page list: an application card, or a card of a page whose
+    /// deeper path it drops when it is another card; a card that starts remembers its
+    /// configuration.
     void highlight(std::size_t row);
+    /// Starts the focused card: the selection of a card that starts one, a page down for one that
+    /// opens a page, nothing for one that informs.
+    std::optional<LaunchSelection> start();
 };
 /// An application the launcher can start.
 struct ApplicationRegistration {

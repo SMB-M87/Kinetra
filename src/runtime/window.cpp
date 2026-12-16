@@ -3,6 +3,7 @@
 #include <SDL2/SDL.h>
 #include <glad/glad.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -172,6 +173,9 @@ void Window::open(const std::string &title, int width, int height) {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     if (SDL_Init(SDL_INIT_VIDEO) != 0)
         throw std::runtime_error(SDL_GetError());
+    // Game controllers are optional: without the subsystem the pad_ keys stay up. SDL sends a
+    // device-added event for each controller already connected, which poll() opens.
+    SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
     owns_sdl_ = true;
     window_active = true;
     if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) != 0 ||
@@ -237,6 +241,8 @@ bool Window::poll() {
             running_ = false;
         if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
             in.held.fill(false);
+            pad_held_.fill(false);
+            stick_held_.fill(false);
             in.mouse_down = false;
             in.right_mouse_down = false;
             in.fingers.clear();
@@ -267,6 +273,49 @@ bool Window::poll() {
         }
         if (event.type == SDL_TEXTINPUT)
             in.text += event.text.text;
+        if (event.type == SDL_CONTROLLERDEVICEADDED)
+            SDL_GameControllerOpen(event.cdevice.which);
+        if (event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONUP) {
+            const bool down = event.type == SDL_CONTROLLERBUTTONDOWN;
+            switch (event.cbutton.button) {
+            case SDL_CONTROLLER_BUTTON_A:
+                in.held[static_cast<std::size_t>(Key::pad_a)] = down;
+                if (down)
+                    in.pressed[static_cast<std::size_t>(Key::pad_a)] = true;
+                break;
+            case SDL_CONTROLLER_BUTTON_B:
+                in.held[static_cast<std::size_t>(Key::pad_b)] = down;
+                if (down)
+                    in.pressed[static_cast<std::size_t>(Key::pad_b)] = true;
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_UP:
+                pad_held_[0] = down;
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+                pad_held_[1] = down;
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+                pad_held_[2] = down;
+                break;
+            case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+                pad_held_[3] = down;
+                break;
+            default:
+                break;
+            }
+        }
+        if (event.type == SDL_CONTROLLERAXISMOTION) {
+            // Half way out leans the stick in a direction; SDL's axes run down and right.
+            constexpr int lean = 16384;
+            const int value = event.caxis.value;
+            if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                stick_held_[0] = value < -lean;
+                stick_held_[1] = value > lean;
+            } else if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+                stick_held_[2] = value < -lean;
+                stick_held_[3] = value > lean;
+            }
+        }
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
             in.clicked = true;
             in.mouse_down = true;
@@ -285,6 +334,14 @@ bool Window::poll() {
         // preciseY is also the field that carries an injected step.
         if (event.type == SDL_MOUSEWHEEL)
             in.wheel += event.wheel.preciseY * (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f);
+    }
+    // A direction is held while the pad or the stick holds it, and pressed as it starts.
+    constexpr std::array<Key, 4> directions{Key::pad_up, Key::pad_down, Key::pad_left, Key::pad_right};
+    for (std::size_t i = 0; i < directions.size(); ++i) {
+        const auto index = static_cast<std::size_t>(directions[i]);
+        const bool held = pad_held_[i] || stick_held_[i];
+        in.pressed[index] = in.pressed[index] || (held && !in.held[index]);
+        in.held[index] = held;
     }
     // A pointer that only touch moved stays where the mouse left it: touch never moves the mouse.
     if (!touch_moved || mouse_moved) {

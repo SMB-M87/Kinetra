@@ -1,10 +1,10 @@
 #include <algorithm>
 #include <chrono>
-#include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/detail/frame_loop.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/sound.h>
+#include <kinetra/runtime/ui/cards.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
@@ -16,14 +16,33 @@
 
 namespace kinetra {
 namespace {
-constexpr Vec2 preview_size{270, 214};
-constexpr Vec2 preview_inset{10, 10};
-/// Half the size of a row of the list, and the width of an application's stripe on its row, in
-/// panel pixels.
-constexpr Vec2 row_half_size{140, 16};
-constexpr float row_stripe_width = 3;
-constexpr Vec2 image_slot{250, 140};
-constexpr float panel_gap = 18;
+/// The page's frame in panel pixels: the margin around everything, the top bar's height, a page
+/// arrow's width and height, the gap between cards and around the shelf, the band of the page
+/// dots and their spacing and radius, and the width of a top-bar button.
+constexpr float margin = 12;
+constexpr float bar_height = 24;
+constexpr Vec2 arrow_size{24, 64};
+constexpr float shelf_gap = 12;
+constexpr float dots_height = 16;
+constexpr float dot_spacing = 12;
+constexpr float dot_radius = 3;
+constexpr float button_width = 110;
+/// The narrowest card that takes more columns: below it a page takes fewer, larger cards.
+constexpr float min_card_width = 100;
+
+/// The theme whose sizes the menu lays out and draws in, so it picks without a Runtime.
+const ui::Theme &sizes() {
+    static const ui::Theme theme = ui::default_theme();
+    return theme;
+}
+
+/// A picture card's height `width` screen pixels wide at `scale`, as ui::picture_card() draws it.
+float card_height(float scale, float width) {
+    const Input none;
+    ui::FrameState state;
+    const ui::Frame frame(none, sizes(), scale, state);
+    return ui::picture_card_height(frame, width);
+}
 
 /// Whether `configuration` exists for `choice`: zero for one without configurations.
 bool known_configuration(const LaunchChoice &choice, std::size_t configuration) {
@@ -44,8 +63,8 @@ bool valid_entries(const std::vector<LaunchEntry> &entries, std::size_t count) {
     });
 }
 
-/// Appends to `path` the rows that lead to the row of `entries` that starts `configuration`,
-/// the first in reading order; false, with `path` as it was, when no row starts it.
+/// Appends to `path` the cards that lead to the card of `entries` that starts `configuration`,
+/// the first in reading order; false, with `path` as it was, when no card starts it.
 bool find_path(const std::vector<LaunchEntry> &entries, std::size_t configuration,
                std::vector<std::size_t> &path) {
     for (std::size_t row = 0; row < entries.size(); ++row) {
@@ -58,89 +77,8 @@ bool find_path(const std::vector<LaunchEntry> &entries, std::size_t configuratio
     return false;
 }
 
-/// The panel beside the list, in panel pixels from `origin`, framed as a panel of the theme.
-void draw_panel_box(Runtime &runtime, Vec2 origin, float scale) {
-    ui::draw_frame(runtime, {origin, preview_size * scale}, ui::panel_frame(ui::overlay_theme(runtime)),
-                   scale);
-}
-
-/// Draws up to `lines` lines of `text` from `at` (panel pixels from `origin`), wrapped to the
-/// panel's width.
-void draw_wrapped(Runtime &runtime, std::string_view text, Vec2 origin, Vec2 at, float scale, int lines) {
-    // Keep the panel size fixed as choices change, preferring word boundaries and honoring
-    // explicit line breaks; a line holds one character at least, so drawing moves forward.
-    for (int row = 0; row < lines && !text.empty(); ++row) {
-        const auto line_end = std::min(text.find('\n'), text.size());
-        auto length = fitting_prefix(text.substr(0, line_end), image_slot.x).size();
-        if (length == 0 && line_end > 0)
-            font::next_code_point(text, length);
-        if (length < line_end && text[length] != ' ') {
-            const auto space = text.rfind(' ', length);
-            if (space != 0 && space != std::string_view::npos)
-                length = space;
-        }
-        draw_text(runtime, text.substr(0, length), origin + at * scale, scale,
-                  ui::overlay_theme(runtime).colors.text);
-        text.remove_prefix(length);
-        while (text.starts_with(' '))
-            text.remove_prefix(1);
-        if (text.starts_with('\n'))
-            text.remove_prefix(1);
-        at.y += 11;
-    }
-}
-
-void draw_preview(Runtime &runtime, const LaunchChoice &choice, Vec2 origin, float scale) {
-    draw_panel_box(runtime, origin, scale);
-    Vec2 description_origin = preview_inset;
-    if (choice.preview) {
-        const float units = scale / runtime.camera.pixels_per_unit;
-        const Vec2 pixels{static_cast<float>(choice.preview->width()),
-                          static_cast<float>(choice.preview->height())};
-        const Vec2 size = pixels * std::min(image_slot.x / pixels.x, image_slot.y / pixels.y);
-        runtime.renderer().image(
-            choice.preview,
-            runtime.camera.screen_to_world(origin + (preview_inset + (image_slot - size) / 2) * scale),
-            size * units);
-        description_origin.y += image_slot.y + preview_inset.y;
-    }
-    draw_wrapped(runtime, choice.description, origin, description_origin, scale, 4);
-}
-
-/// The preview card of a page's highlighted row, named `title`: a card with the row's text, and
-/// below it the row's picture, fitted into what the text leaves of the panel.
-void draw_card(Runtime &runtime, std::string_view title, const LaunchEntry &entry, Vec2 origin, float scale) {
-    Input input;
-    input.mouse = {-1, -1}; // the card only shows; nothing on it answers the pointer
-    const ui::Theme &theme = ui::overlay_theme(runtime);
-    ui::FrameState state;
-    ui::Frame frame(input, theme, scale, state, &runtime);
-    const ui::Rect rect{origin, preview_size * scale};
-    ui::card(frame, rect, title, entry.text, {});
-    if (!entry.preview)
-        return;
-    const float top = rect.top() + ui::card_height(frame, rect.size.x, title, entry.text);
-    const Vec2 slot{image_slot.x * scale, rect.bottom() - preview_inset.y * scale - top};
-    if (slot.y <= 0)
-        return;
-    const Vec2 pixels{static_cast<float>(entry.preview->width()),
-                      static_cast<float>(entry.preview->height())};
-    const Vec2 size = pixels * std::min(slot.x / pixels.x, slot.y / pixels.y);
-    const Vec2 corner = Vec2{rect.left() + preview_inset.x * scale, top} + (slot - size) / 2;
-    runtime.renderer().image(entry.preview, runtime.camera.screen_to_world(corner),
-                             size / runtime.camera.pixels_per_unit);
-}
-
-/// Whether `sections` hold each kind at most once, in the order of LaunchSectionKind.
-bool ordered(const std::vector<LaunchSection> &sections) {
-    for (std::size_t i = 0; i < sections.size(); ++i)
-        if (sections[i].kind > LaunchSectionKind::build ||
-            (i > 0 && sections[i].kind <= sections[i - 1].kind))
-            return false;
-    return true;
-}
-
 const std::vector<LaunchEntry> no_entries;
+const std::shared_ptr<const RgbaImage> no_preview;
 
 /// Whether UiAction::menu asks to leave the running session this frame.
 bool menu_requested(const LauncherBindings &bindings, const Runtime &runtime) {
@@ -148,79 +86,79 @@ bool menu_requested(const LauncherBindings &bindings, const Runtime &runtime) {
 }
 } // namespace
 
-std::string_view section_name(LaunchSectionKind kind) {
-    switch (kind) {
-    case LaunchSectionKind::learn:
-        return "LEARN";
-    case LaunchSectionKind::play:
-        return "PLAY";
-    case LaunchSectionKind::build:
-        return "BUILD";
-    }
-    throw std::invalid_argument("Unknown launcher section");
-}
-
-MenuLayout::MenuLayout(Vec2 viewport, std::size_t rows) : MenuLayout(viewport, rows, false) {
-}
-
-MenuLayout::MenuLayout(Vec2 viewport, std::size_t rows, bool with_preview)
-    : visible_rows(std::min(rows, page_size)) {
+MenuLayout::MenuLayout(Vec2 viewport, std::size_t cards) {
     if (!finite(viewport) || viewport.x <= 0 || viewport.y <= 0)
         throw std::invalid_argument("Invalid menu viewport");
-    const Vec2 list{300, 130.f + static_cast<float>(visible_rows * 40)};
-    Vec2 bounds = list;
-    Vec2 list_offset{}, preview_offset{};
-    if (with_preview && viewport.x >= viewport.y) {
-        bounds = {list.x + panel_gap + preview_size.x, std::max(list.y, preview_size.y)};
-        list_offset.y = (bounds.y - list.y) / 2;
-        preview_offset = {list.x + panel_gap, (bounds.y - preview_size.y) / 2};
-    } else if (with_preview) {
-        bounds.y += panel_gap + preview_size.y;
-        preview_offset = {(list.x - preview_size.x) / 2, list.y + panel_gap};
+    scale = std::min({2.f, viewport.x / 480, viewport.y / 360});
+    const float edge = margin * scale;
+    gap_ = shelf_gap * scale;
+    top_bar = {{edge, edge}, {std::max(0.f, viewport.x - 2 * edge), bar_height * scale}};
+    const Vec2 button{std::min(button_width * scale, top_bar.size.x / 2), top_bar.size.y};
+    launcher_button = {top_bar.corner, button};
+    exit_button = {{top_bar.right() - button.x, top_bar.top()}, button};
+    pages = std::max<std::size_t>(1, (cards + page_size - 1) / page_size);
+
+    // The shelf between the arrows, under the bar and over the dots.
+    const float side = edge + arrow_size.x * scale + gap_;
+    const Vec2 room{std::max(0.f, viewport.x - 2 * side),
+                    std::max(0.f, viewport.y - top_bar.bottom() - gap_ - dots_height * scale - edge)};
+    const Vec2 room_corner{side, top_bar.bottom() + gap_};
+    // The grid of the most columns whose cards keep min_card_width, the largest cards when none
+    // does: a card's height grows with its width past the padding, by the picture's 9/16, so the
+    // width a row's height allows follows from it.
+    const std::size_t shown = std::clamp<std::size_t>(cards, 1, page_size);
+    const float padding = 2 * sizes().metrics.padding * scale;
+    const float bare = card_height(scale, padding);
+    float best = -1;
+    for (const std::size_t across : {page_size, std::size_t{3}, std::size_t{2}, std::size_t{1}}) {
+        // Three across only for three cards: four would leave one alone on a second row.
+        if (across > shown || (across == 3 && shown != 3))
+            continue;
+        const std::size_t down = (shown + across - 1) / across;
+        const float by_width = (room.x - static_cast<float>(across - 1) * gap_) / static_cast<float>(across);
+        const float row = (room.y - static_cast<float>(down - 1) * gap_) / static_cast<float>(down);
+        const float by_height = padding + std::max(0.f, row - bare) * 16 / 9;
+        const float width = std::max(0.f, std::min(by_width, by_height));
+        if (width > best) {
+            best = width;
+            columns = across;
+            rows = down;
+        }
+        if (width >= min_card_width * scale)
+            break;
     }
-    scale = std::min({2.f, viewport.x / (bounds.x + 20), viewport.y / (bounds.y + 20)});
-    const Vec2 group_origin = (viewport - bounds * scale) / 2;
-    origin = group_origin + list_offset * scale;
-    if (with_preview)
-        preview_origin = group_origin + preview_offset * scale;
+    card_size_ = {best, card_height(scale, best)};
+    const Vec2 grid{static_cast<float>(columns) * card_size_.x + static_cast<float>(columns - 1) * gap_,
+                    static_cast<float>(rows) * card_size_.y + static_cast<float>(rows - 1) * gap_};
+    shelf_ = {room_corner + (room - grid) / 2, grid};
+    const Vec2 arrow{arrow_size.x * scale, std::min(arrow_size.y * scale, std::max(grid.y, 1.f))};
+    const float arrow_top = shelf_.center().y - arrow.y / 2;
+    previous_page = {{edge, arrow_top}, arrow};
+    next_page = {{viewport.x - edge - arrow.x, arrow_top}, arrow};
 }
-Vec2 MenuLayout::footer_center(float x) const {
-    return origin + Vec2{x, 110.f + static_cast<float>(visible_rows * 40)} * scale;
+ui::Rect MenuLayout::card(std::size_t slot) const {
+    const auto column = static_cast<float>(slot % columns), row = static_cast<float>(slot / columns);
+    return {shelf_.corner + Vec2{column * (card_size_.x + gap_), row * (card_size_.y + gap_)}, card_size_};
 }
-Aabb MenuLayout::footer_bounds() const {
-    const float y = footer_center(0).y; // every footer button sits at the same height
-    return {{origin.x, y - 14 * scale}, {origin.x + 300 * scale, y + 14 * scale}};
+std::optional<std::size_t> MenuLayout::slot_at(Vec2 point) const {
+    for (std::size_t slot = 0; slot < columns * rows; ++slot)
+        if (card(slot).contains(point))
+            return slot;
+    return std::nullopt;
 }
-bool MenuLayout::footer_contains(Vec2 point, float x) const {
-    const auto offset = point - footer_center(x);
-    return std::abs(offset.x) <= footer_half_width * scale && std::abs(offset.y) <= 14 * scale;
-}
-Vec2 MenuLayout::row_center(std::size_t index) const {
-    return origin + Vec2{150, 80.f + static_cast<float>(index * 40)} * scale;
-}
-bool MenuLayout::contains(std::size_t index, Vec2 point) const {
-    const auto offset = point - row_center(index);
-    return std::abs(offset.x) <= 140 * scale && std::abs(offset.y) <= 16 * scale;
+Vec2 MenuLayout::dot(std::size_t page) const {
+    const float offset = static_cast<float>(page) - static_cast<float>(pages - 1) / 2;
+    return {shelf_.center().x + offset * dot_spacing * scale, shelf_.bottom() + dots_height * scale / 2};
 }
 LaunchMenu::LaunchMenu(std::vector<LaunchChoice> choices, std::string heading, LauncherButton launcher)
     : choices_(std::move(choices)), heading_(std::move(heading)), launcher_(launcher) {
     if (choices_.empty())
         throw std::invalid_argument("Launcher requires at least one application");
-    for (auto &choice : choices_) {
+    for (const auto &choice : choices_) {
         if (choice.name.empty() ||
             (choice.configurations.empty() ? choice.default_configuration != 0
                                            : choice.default_configuration >= choice.configurations.size()))
             throw std::invalid_argument("Invalid launcher name or default configuration");
-        if (!choice.sections.empty()) {
-            if (choice.configurations.empty() || !choice.entries.empty() || !ordered(choice.sections))
-                throw std::invalid_argument("Invalid launcher sections for " + choice.name);
-            // A section is a row that opens its page; checked below as any entries are.
-            for (const auto &section : choice.sections)
-                if (!section.entries.empty())
-                    choice.entries.push_back({.name = std::string(section_name(section.kind)),
-                                              .entries = section.entries,
-                                              .text = section.text});
-        }
         if (!choice.entries.empty() &&
             (choice.configurations.empty() || !valid_entries(choice.entries, choice.configurations.size())))
             throw std::invalid_argument("Invalid launcher entries for " + choice.name);
@@ -232,7 +170,6 @@ LaunchMenu::LaunchMenu(std::vector<LaunchChoice> choices, std::string heading, L
         } else if (!find_path(choice.entries, choice.default_configuration, path))
             path.push_back(0);
         paths_.push_back(std::move(path));
-        has_previews_ = has_previews_ || static_cast<bool>(choice.preview);
     }
 }
 const std::vector<LaunchEntry> &LaunchMenu::page_entries() const {
@@ -243,10 +180,6 @@ const std::vector<LaunchEntry> &LaunchMenu::page_entries() const {
     for (std::size_t level = 0; level + 1 < depth_; ++level)
         page = &(*page)[paths_[application_][level]].entries;
     return *page;
-}
-bool LaunchMenu::page_has_text() const {
-    return std::ranges::any_of(page_entries(),
-                               [](const LaunchEntry &entry) { return !entry.text.empty() || entry.preview; });
 }
 void LaunchMenu::highlight(std::size_t row) {
     if (depth_ == 0) {
@@ -285,14 +218,24 @@ std::string_view LaunchMenu::row_name(std::size_t row) const {
 std::string_view LaunchMenu::row_text(std::size_t row) const {
     if (row >= row_count())
         throw std::out_of_range("Unknown menu row");
+    if (depth_ == 0)
+        return choices_[row].description;
     const auto &entries = page_entries();
     return entries.empty() ? std::string_view{} : entries[row].text;
+}
+const std::shared_ptr<const RgbaImage> &LaunchMenu::row_preview(std::size_t row) const {
+    if (row >= row_count())
+        throw std::out_of_range("Unknown menu row");
+    if (depth_ == 0)
+        return choices_[row].preview;
+    const auto &entries = page_entries();
+    return entries.empty() ? no_preview : entries[row].preview;
 }
 std::string_view LaunchMenu::page_title() const {
     if (depth_ == 0)
         return {};
     if (depth_ == 1)
-        return "SELECT CONFIGURATION";
+        return choices_[application_].name;
     const auto *page = &choices_[application_].entries;
     for (std::size_t level = 0; level + 2 < depth_; ++level)
         page = &(*page)[paths_[application_][level]].entries;
@@ -321,34 +264,54 @@ void LaunchMenu::show_configurations(LaunchSelection selection) {
             path.resize(1);
         depth_ = path.size();
     }
+    overlay_.reset();
     settle_pointer_ = true;
 }
-std::optional<float> LaunchMenu::footer_x(FooterButton button) const {
-    const bool launcher = depth_ > 0 || launcher_ == LauncherButton::every_page;
-    const bool paged = row_count() > MenuLayout::page_size;
-    if (!paged && (button == FooterButton::previous || button == FooterButton::next))
-        return std::nullopt;
-    // Leaving on the left, paging on the right: LAUNCHER (or BACK), EXIT, PREVIOUS, NEXT, so the
-    // button that goes up a page never stands between the two that turn one.
-    if (!launcher) {
-        if (button == FooterButton::launcher)
-            return std::nullopt;
-        if (!paged)
-            return 150.f; // EXIT alone, in the middle
-        // The three slots of a 300-pixel footer.
-        return button == FooterButton::exit ? 50.f : button == FooterButton::previous ? 150.f : 250.f;
-    }
-    if (!paged)
-        return button == FooterButton::launcher ? 100.f : 200.f;
-    // Four slots, a quarter of the footer each.
-    const auto slot = button == FooterButton::launcher   ? 0.f
-                      : button == FooterButton::exit     ? 1.f
-                      : button == FooterButton::previous ? 2.f
-                                                         : 3.f;
-    return 37.5f + 75.f * slot;
+bool LaunchMenu::shows(FooterButton button) const {
+    return button == FooterButton::exit || depth_ > 0 || launcher_ == LauncherButton::every_page;
 }
 MenuLayout LaunchMenu::layout(Vec2 viewport) const {
-    return MenuLayout(viewport, row_count(), depth_ == 0 ? has_previews_ : page_has_text());
+    return MenuLayout(viewport, row_count());
+}
+std::optional<ui::CardOverlayLayout> LaunchMenu::overlay(Vec2 viewport) const {
+    if (!overlay_)
+        return std::nullopt;
+    const auto menu_layout = layout(viewport);
+    const Input none;
+    ui::FrameState state;
+    const ui::Frame frame(none, sizes(), menu_layout.scale, state);
+    return ui::card_overlay_layout(frame, menu_layout.card(*overlay_ % MenuLayout::page_size), viewport,
+                                   row_text(*overlay_));
+}
+std::optional<LaunchSelection> LaunchMenu::start() {
+    if (depth_ == 0) {
+        if (choices_[application_].configurations.empty())
+            return LaunchSelection{application_, 0};
+        depth_ = 1;
+        overlay_.reset();
+        return std::nullopt;
+    }
+    const auto &entries = page_entries();
+    if (!entries.empty()) {
+        const auto &entry = entries[selected()];
+        if (!entry.configuration) {
+            // A card that opens a page goes down to it, where the path remembers its card; a card
+            // that only informs keeps the focus and shows its text.
+            if (entry.entries.empty()) {
+                overlay_ = selected();
+                return std::nullopt;
+            }
+            if (paths_[application_].size() == depth_++)
+                paths_[application_].push_back(0);
+            highlight(selected());
+            overlay_.reset();
+            return std::nullopt;
+        }
+        configurations_[application_] = *entry.configuration;
+    }
+    depth_ = 0;
+    overlay_.reset();
+    return LaunchSelection{application_, configuration()};
 }
 std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewport, std::string_view error) {
     // A new message starts at its first line; the wheel scrolls one that does not fit.
@@ -356,8 +319,7 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         error_text_ = error;
         error_first_line_ = 0;
     }
-    const auto panel =
-        error_panel::update(frame, error, viewport, layout(viewport).footer_bounds(), error_first_line_);
+    const auto panel = error_panel::update(frame, error, viewport, std::nullopt, error_first_line_);
     error_closed_ = panel.close;
     took_click_ = panel.close;
     error_first_line_ = panel.first_line;
@@ -368,162 +330,181 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
     settle_pointer_ = false;
     real_pointer_ = frame.mouse;
     // Over the error panel the pointer is the panel's: for the menu it is off the window and
-    // did not click, so no row or button below the panel reacts to it.
+    // did not click, so no card or button below the panel reacts to it.
     Input input = frame;
     if (panel.captured) {
         input.mouse = {-1, -1};
         input.clicked = false;
+        input.fingers.clear();
     }
     const Actions<> actions = ui_actions(input);
     pointer_ = actions.point.position;
     if (depth_ > 0 && actions[UiAction::menu].started) {
         --depth_;
+        overlay_.reset();
         return std::nullopt;
     }
     const auto rows = row_count();
-    const bool down = actions[UiAction::down].started, up = actions[UiAction::up].started;
-    if (down)
-        highlight((selected() + 1) % rows);
-    if (up)
-        highlight((selected() + rows - 1) % rows);
     const auto menu_layout = layout(viewport);
-    const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
-    // A resting pointer must not undo keyboard navigation on the next frame.
-    if (pointer_moved && !down && !up) {
-        for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < rows; ++i)
-            if (menu_layout.contains(i, actions.point.position)) {
-                highlight(first + i);
-                break;
-            }
+    const std::size_t page_size = MenuLayout::page_size, columns = menu_layout.columns;
+    // Left and right step through the list, across the page edges; up and down move a row of the
+    // grid within the page. A move shows the overlay of the card it reaches.
+    bool keyed = false;
+    const auto move_to = [&](std::size_t row) {
+        highlight(row);
+        overlay_ = row;
+        keyed = true;
+    };
+    const std::size_t at = selected();
+    if (actions[UiAction::right].started)
+        move_to((at + 1) % rows);
+    else if (actions[UiAction::left].started)
+        move_to((at + rows - 1) % rows);
+    else if (actions[UiAction::down].started) {
+        if (at % page_size + columns < page_size && at + columns < rows)
+            move_to(at + columns);
+        else
+            move_to(at);
+    } else if (actions[UiAction::up].started)
+        move_to(at % page_size >= columns ? at - columns : at);
+    const std::size_t first = page() * page_size;
+    const auto card_at = [&](Vec2 point) -> std::optional<std::size_t> {
+        const auto slot = menu_layout.slot_at(point);
+        if (slot && *slot < page_size && first + *slot < rows)
+            return first + *slot;
+        return std::nullopt;
+    };
+    const auto on_overlay = [&](Vec2 point) {
+        const auto parts = overlay(viewport);
+        return parts && parts->panel.contains(point);
+    };
+    const bool touch = actions.device == Device::touch;
+    // The mouse shows the overlay of the card under it, and keeps it while over the overlay. A
+    // resting pointer must not undo keyboard navigation on the next frame.
+    if (pointer_moved && !keyed && !touch && !on_overlay(pointer_)) {
+        if (const auto card = card_at(pointer_)) {
+            highlight(*card);
+            overlay_ = *card;
+        } else
+            overlay_.reset();
     }
     bool confirm = actions[UiAction::confirm].started;
     if (actions.point.started) {
-        const auto on = [&](FooterButton button) {
-            const auto x = footer_x(button);
-            const bool hit = x && menu_layout.footer_contains(actions.point.position, *x);
-            took_click_ = took_click_ || hit;
-            return hit;
+        const Vec2 point = actions.point.position;
+        const auto hit = [&](const ui::Rect &rect) {
+            const bool on = rect.contains(point);
+            took_click_ = took_click_ || on;
+            return on;
         };
-        if (on(FooterButton::exit)) {
+        if (hit(menu_layout.exit_button)) {
             exit_requested_ = true;
             return std::nullopt;
         }
-        if (on(FooterButton::launcher)) {
-            // The launcher's own menu goes back a page; a nested menu leaves through its owner.
+        if (shows(FooterButton::launcher) && hit(menu_layout.launcher_button)) {
+            // The launcher's own menu goes back to the list; a nested menu leaves through its owner.
             if (launcher_ == LauncherButton::every_page)
                 launcher_requested_ = true;
             else
-                --depth_;
+                depth_ = 0;
+            overlay_.reset();
             return std::nullopt;
         }
-        if (on(FooterButton::previous)) {
-            highlight(first == 0 ? (rows - 1) / MenuLayout::page_size * MenuLayout::page_size
-                                 : first - MenuLayout::page_size);
+        const std::size_t last = (menu_layout.pages - 1) * page_size;
+        if (menu_layout.pages > 1 && hit(menu_layout.previous_page)) {
+            highlight(first == 0 ? last : first - page_size);
+            overlay_.reset();
             return std::nullopt;
         }
-        if (on(FooterButton::next)) {
-            highlight(first + MenuLayout::page_size < rows ? first + MenuLayout::page_size : 0);
+        if (menu_layout.pages > 1 && hit(menu_layout.next_page)) {
+            highlight(first == last ? 0 : first + page_size);
+            overlay_.reset();
             return std::nullopt;
         }
-        for (std::size_t i = 0; i < menu_layout.visible_rows && first + i < rows; ++i)
-            if (menu_layout.contains(i, actions.point.position)) {
-                highlight(first + i);
-                took_click_ = true;
-                confirm = true;
-                break;
-            }
+        if (on_overlay(point)) {
+            // The overlay is its card, larger: a click or tap on it starts the card.
+            took_click_ = true;
+            highlight(*overlay_);
+            confirm = true;
+        } else if (const auto card = card_at(point)) {
+            // A mouse starts the card it clicks; touch has no hover, so a first tap shows the
+            // overlay, and a tap on that starts it.
+            took_click_ = true;
+            highlight(*card);
+            overlay_ = *card;
+            confirm = confirm || !touch;
+        } else if (touch)
+            overlay_.reset();
     }
     if (!confirm)
         return std::nullopt;
-    if (depth_ == 0) {
-        if (choices_[application_].configurations.empty())
-            return LaunchSelection{application_, 0};
-        depth_ = 1;
-        return std::nullopt;
-    }
-    const auto &entries = page_entries();
-    if (!entries.empty()) {
-        const auto &entry = entries[selected()];
-        if (!entry.configuration) {
-            // A row that opens a page goes down to it, where the path remembers its row; a row
-            // that only informs is already highlighted, which shows its text.
-            if (!entry.entries.empty()) {
-                if (paths_[application_].size() == depth_++)
-                    paths_[application_].push_back(0);
-                highlight(selected());
-            }
-            return std::nullopt;
-        }
-        configurations_[application_] = *entry.configuration;
-    }
-    depth_ = 0;
-    return LaunchSelection{application_, configuration()};
+    return start();
 }
 void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
-    const auto layout = this->layout(runtime.camera.viewport);
-    const ui::Theme &theme = ui::overlay_theme(runtime);
+    const Vec2 viewport = runtime.camera.viewport;
+    const auto layout = this->layout(viewport);
+    const float scale = layout.scale;
+    // The launcher's sizes, so drawing and picking agree, in the colors of the Runtime's theme.
+    ui::Theme look = sizes();
+    look.colors = ui::overlay_theme(runtime).colors;
     runtime.begin();
-    draw_text(runtime, heading_, layout.origin + Vec2{10, 10} * layout.scale, layout.scale * 3,
-              theme.colors.bright);
-    if (depth_ > 0)
-        draw_text(runtime, page_title(), layout.origin + Vec2{10, 44} * layout.scale, layout.scale,
-                  theme.colors.text);
-    const auto first = selected() / MenuLayout::page_size * MenuLayout::page_size;
-    if (row_count() > MenuLayout::page_size) {
-        // Which page shows, right-aligned on the line under the heading.
-        const auto page = "PAGE " + std::to_string(first / MenuLayout::page_size + 1) + "/" +
-                          std::to_string((row_count() - 1) / MenuLayout::page_size + 1);
-        draw_text(runtime, page,
-                  layout.origin + Vec2{290, 44} * layout.scale -
-                      Vec2{drawn_text_width(runtime, page), 0} * layout.scale,
-                  layout.scale, theme.colors.dim);
-    }
-    for (std::size_t i = 0; i < layout.visible_rows && first + i < row_count(); ++i) {
-        const bool lit = first + i == selected();
-        // An application's row on the main list in its own accent: the lit row's edge, a stripe
-        // and the name; every other row in the launcher's theme.
-        const std::optional<Color> accent = depth_ == 0 ? choices_[first + i].accent : std::nullopt;
-        ui::Theme row_theme = theme;
-        if (accent)
-            row_theme.colors.accent = *accent;
-        const ui::Rect row{layout.row_center(i) - row_half_size * layout.scale,
-                           row_half_size * (2 * layout.scale)};
-        ui::draw_frame(runtime, row, ui::control_frame(row_theme, lit), layout.scale);
-        if (accent) {
-            // Inside the row's border, its corners following the border's inner curve.
-            const float inset = row_theme.metrics.border_width * layout.scale;
-            ui::draw_frame(runtime,
-                           {row.corner + Vec2{inset, inset},
-                            {row_stripe_width * layout.scale, row.size.y - (2 * inset)}},
-                           {.fill = *accent, .radius = ui::inner_radius(row_theme)}, layout.scale);
-        }
-        draw_text(runtime, row_name(first + i), layout.row_center(i) - Vec2{130, 4} * layout.scale,
-                  layout.scale, accent ? *accent : (lit ? theme.colors.bright : theme.colors.text));
-    }
-    auto button = [&](std::string_view label, float x) {
-        draw_text(runtime, label,
-                  layout.footer_center(x) - Vec2{drawn_text_width(runtime, label) / 2, 4} * layout.scale,
-                  layout.scale,
-                  layout.footer_contains(pointer_, x) ? theme.colors.accent : theme.colors.text);
+    Input input;
+    input.mouse = pointer_; // the hover look; update() has acted on the input already
+    ui::FrameState state;
+    ui::Frame frame(input, look, scale, state, &runtime);
+    const auto parts = overlay(viewport);
+    // The cards under the overlay do not light under the pointer that is on the overlay.
+    frame.cover(parts ? parts->panel : ui::Rect{});
+
+    const float text_y = layout.top_bar.center().y;
+    if (shows(FooterButton::launcher))
+        ui::draw_text_button(runtime, look, layout.launcher_button, "< LAUNCHER", scale,
+                             layout.launcher_button.contains(pointer_));
+    else
+        ui::draw_text(runtime, look, ui::TextRole::heading, heading_,
+                      {layout.top_bar.left(), text_y - ui::text_height(look, ui::TextRole::heading) * scale / 2},
+                      scale, look.colors.bright);
+    const auto title = page_title();
+    ui::draw_text(runtime, look, ui::TextRole::heading, title,
+                  Vec2{layout.top_bar.center().x -
+                           ui::drawn_text_width(runtime, look, ui::TextRole::heading, title) * scale / 2,
+                       text_y - ui::text_height(look, ui::TextRole::heading) * scale / 2},
+                  scale, look.colors.bright);
+    ui::draw_icon_text_button(runtime, look, layout.exit_button, ui::Icon::close, "EXIT", scale,
+                              layout.exit_button.contains(pointer_));
+
+    const Color plain{0, 0, 0, 0};
+    const auto accent = [&](std::size_t row) {
+        return depth_ == 0 ? choices_[row].accent.value_or(plain) : plain;
     };
-    // Below the configuration page the launcher's own LAUNCHER goes up one page.
-    const auto *launcher =
-        depth_ > 1 && launcher_ == LauncherButton::configuration_page ? "BACK" : "LAUNCHER";
-    for (const auto &[label, which] :
-         {std::pair{"PREVIOUS", FooterButton::previous}, std::pair{launcher, FooterButton::launcher},
-          std::pair{"EXIT", FooterButton::exit}, std::pair{"NEXT", FooterButton::next}})
-        if (const auto x = footer_x(which))
-            button(label, *x);
-    if (layout.preview_origin) {
-        if (depth_ == 0)
-            draw_preview(runtime, choices_[application_], *layout.preview_origin, layout.scale);
-        else
-            draw_card(runtime, row_name(selected()), page_entries()[selected()], *layout.preview_origin,
-                      layout.scale);
+    const std::size_t first = page() * MenuLayout::page_size;
+    for (std::size_t slot = 0; slot < MenuLayout::page_size && first + slot < row_count(); ++slot) {
+        const std::size_t row = first + slot;
+        ui::picture_card(frame, layout.card(slot), row_preview(row), row_name(row), row_text(row), accent(row),
+                         row == selected(), "launcher.card");
+    }
+    if (layout.pages > 1) {
+        ui::draw_text_button(runtime, look, layout.previous_page, "<", scale,
+                             layout.previous_page.contains(pointer_));
+        ui::draw_text_button(runtime, look, layout.next_page, ">", scale, layout.next_page.contains(pointer_));
+        for (std::size_t page = 0; page < layout.pages; ++page) {
+            const float radius = dot_radius * scale;
+            ui::draw_frame(runtime, {layout.dot(page) - Vec2{radius, radius}, Vec2{radius, radius} * 2},
+                           {.fill = page == this->page() ? look.colors.accent : look.colors.dim,
+                            .radius = dot_radius},
+                           scale);
+        }
+    }
+    if (parts) {
+        frame.cover({});
+        const std::size_t row = *overlay_;
+        const auto &entries = page_entries();
+        const bool opens = !entries.empty() && !entries[row].entries.empty();
+        ui::card_overlay(frame, layout.card(row % MenuLayout::page_size), viewport, row_preview(row),
+                         row_name(row), row_text(row), accent(row), opens ? "OPENS ITS PAGE" : "OR PRESS ENTER",
+                         "launcher.overlay");
     }
     // Last, so the panel covers what it overlaps, as update() gives it the pointer there.
-    error_panel::draw(runtime, error, real_pointer_, layout.footer_bounds(),
-                      error == error_text_ ? error_first_line_ : 0);
+    error_panel::draw(runtime, error, real_pointer_, std::nullopt, error == error_text_ ? error_first_line_ : 0);
     runtime.end();
 }
 SessionHost::SessionHost(std::vector<ApplicationRegistration> applications)
