@@ -1,5 +1,6 @@
 #include <kinetra/runtime/ui/explain_mode.h>
 
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
 
@@ -88,14 +89,48 @@ std::string card_body(const ExplainCard &card) {
     return body;
 }
 
-ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                          const Camera2D &camera, double elapsed) {
-    if (!state.on) {
-        state.resting.clear();
-        state.rested = 0;
-        return {};
-    }
-    const Vec2 pointer = ui_actions(frame.input()).point.position;
+ExplainIndicator explain_indicator(Vec2 viewport, Vec2 pointer, float scale, Device device) {
+    ExplainIndicator indicator;
+    const float width = std::max(1.f, std::round(explain_border_width * scale));
+    const float side = std::max(0.f, viewport.y - 2 * width);
+    indicator.border = {Rect{{0, 0}, {viewport.x, width}}, Rect{{0, viewport.y - width}, {viewport.x, width}},
+                        Rect{{0, width}, {width, side}}, Rect{{viewport.x - width, width}, {width, side}}};
+    const bool inside = pointer.x >= 0 && pointer.y >= 0 && pointer.x < viewport.x && pointer.y < viewport.y;
+    if (device == Device::touch || !inside)
+        return indicator;
+    const float size = explain_mark_size * scale;
+    const Vec2 offset = explain_mark_offset * scale;
+    Vec2 corner = pointer + offset;
+    if (corner.x + size > viewport.x)
+        corner.x = pointer.x - offset.x - size;
+    if (corner.y + size > viewport.y)
+        corner.y = pointer.y - offset.y - size;
+    indicator.mark = snapped(Rect{corner, {size, size}});
+    return indicator;
+}
+
+namespace {
+
+/// Draws explain mode's indicator for this frame, on top of what is drawn so far.
+void draw_indicator(Frame &frame, const ExplainIndicator &indicator) {
+    Runtime *runtime = frame.runtime();
+    if (!runtime)
+        return;
+    const Theme &theme = frame.theme();
+    const float scale = frame.scale();
+    for (const Rect &edge : indicator.border)
+        draw_frame(*runtime, edge, FrameStyle{.fill = theme.colors.accent}, scale);
+    if (indicator.mark.size.x <= 0)
+        return;
+    draw_frame(*runtime, indicator.mark, control_frame(theme, true), scale);
+    const Vec2 icon{5 * scale, 7 * scale};
+    draw_icon(*runtime, theme, Icon::help, indicator.mark.center() - icon * 0.5f, scale, theme.colors.bright);
+}
+
+/// The card part of explain_mode(): finds and draws the card under `pointer`, its nearest
+/// corner `card_offset` panel pixels from the pointer.
+ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                       const Camera2D &camera, double elapsed, Vec2 pointer, float card_offset) {
     const ExplainEntry *under = explained_at(frame.explained(), pointer, camera);
     const std::string card_id = under ? under->card : std::string();
     if (card_id != state.resting) {
@@ -110,7 +145,7 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     // Beside the pointer, below and to the right; flipped to the other side where the screen
     // ends, and kept on screen where even that does not fit.
     const std::string body = card_body(*card);
-    const float offset = explain_card_offset * frame.scale();
+    const float offset = card_offset * frame.scale();
     const float width = std::min(explain_card_width * frame.scale(), camera.viewport.x);
     // A card taller than the screen is cut to it; the card widget leaves out the lines that do
     // not fit.
@@ -125,6 +160,47 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     const Rect rect = snapped(Rect{corner, {width, height}});
     ui::card(frame, rect, card->title, body, card->id);
     return {card, rect};
+}
+
+} // namespace
+
+ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
+                          const Camera2D &camera, double elapsed) {
+    static const Bindings<> bindings{};
+    state.actions = read_actions(frame.input(), bindings, state.actions);
+    if (!state.on) {
+        state.resting.clear();
+        state.rested = 0;
+        return {};
+    }
+    const Vec2 pointer = state.actions.point.position;
+    const ExplainIndicator indicator =
+        explain_indicator(camera.viewport, pointer, frame.scale(), state.actions.device);
+    // The card moves by the badge's size, so it never covers the badge (SMB-M87/Kinetra-Lab#938).
+    const float card_offset = explain_card_offset + (indicator.mark.size.x > 0 ? explain_mark_size : 0.f);
+    const ExplainShown shown = show_card(frame, state, catalog, camera, elapsed, pointer, card_offset);
+    draw_indicator(frame, indicator);
+    return shown;
+}
+
+bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card) {
+    frame.explain(rect, card);
+    const WidgetId id = frame.id("?", card);
+    const bool lit = frame.hovered(rect, id);
+    const bool pressed = lit && ui_actions(frame.input()).point.started;
+    if (pressed) {
+        frame.activate(id);
+        explain.on = !explain.on;
+    }
+    if (Runtime *runtime = frame.runtime()) {
+        const Theme &theme = frame.theme();
+        const float scale = frame.scale();
+        draw_frame(*runtime, rect, control_frame(theme, lit || explain.on), scale);
+        const Vec2 icon{5 * scale, 7 * scale};
+        draw_icon(*runtime, theme, Icon::help, rect.center() - icon * 0.5f, scale,
+                  lit || explain.on ? theme.colors.bright : theme.colors.text);
+    }
+    return pressed;
 }
 
 } // namespace kinetra::ui

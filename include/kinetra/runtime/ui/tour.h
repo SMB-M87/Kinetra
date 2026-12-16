@@ -99,6 +99,8 @@ TourAction tour(Frame &frame, std::span<const TourStep> steps, TourState &state,
 /// The `?` button over `rect`: the help icon, lit while the pointer is over it or explain mode
 /// is on. A press turns explain mode over; turning it on also starts `tour` again from its
 /// first step, and turning it off ends the tour. Returns true on the frame of the press.
+/// Goes with the tour (SMB-M87/Kinetra-Lab#938, step 3); new code calls the help_button() of
+/// explain_mode.h, without a tour.
 bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, TourState &tour, std::string_view card);
 
 } // namespace kinetra::ui
