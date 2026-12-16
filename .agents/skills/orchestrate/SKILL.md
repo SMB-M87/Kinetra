@@ -43,7 +43,7 @@ Worker and reviewer chats are read by nobody (decided with the user on 2026-12-1
 **Without an argument**, `/orchestrate` takes the sprint and its sprint log: the sprint is the lowest open version, as the board's *Horizon* defines it ([project_sync.py](../../../tools/README.md#project_syncpy)), so the bare command always means the version in the making. When both repositories have that version open, Kinetra-Lab's milestone leads, since the plan lives there. Its sprint log is the issue titled `vX.Y.Z sprint log`. Ask the user only when no sprint log exists, or when there are two.
 
 1. Read the milestone and its issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> milestone:<version> is:issue is:open'`; the search answers HTTP 422 without `is:issue`, and `is:pull-request` in its place lists the milestone's open pull requests). The sprint's target is a fixed `vX.Y.0` (step 8).
-2. Open or reuse a **sprint issue** as the log, labelled `now` when you open it (without a label the board puts it under "No status"), with a sub-issue per step ([what each part holds](../../../docs/github.md#what-each-part-holds)). Its plan names the **milestones**: coherent pieces that can each be tried as a whole, one preview each. Each milestone gets an epic issue.
+2. Open or reuse a **sprint issue** as the log, labelled `now` when you open it (without a label the board puts it under "No status"), with a sub-issue per step ([what each part holds](../../../docs/github.md#what-each-part-holds)). Its plan names the **milestones**: coherent pieces that can each be tried as a whole; a preview of one is proposed, never published by itself (step 8). Each milestone gets an epic issue.
 3. Plan the order: which issues depend on which, which are independent, which touch the same files (step 5). Write it as the numbered list in the description of **Kinetra-Lab's** milestone: the board's *Order* comes from there ([the board](../../../docs/github.md#the-board)); a Kinetra milestone keeps no list.
 4. Know the [brief template](brief-template.md), the [worker skill](../worker/SKILL.md) and the [pitfalls](pitfalls.md); workers read the skill and the pitfalls themselves, so you do not paste them.
 
@@ -156,24 +156,27 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    M[A milestone is done] --> P["Preview v0.(N-1).x: a public release,<br/>the last official version improved"]
-    P --> R["The user plays and roasts it:<br/>a test script and a form"]
-    R -->|large faults| P
+    M["Work goes on: milestones finish"] --> Q["You propose a preview, in a form"]
+    Q -->|no go yet| M
+    Q -->|"the user says go"| P["Preview v0.(N-1).x: a public release,<br/>the last official version improved"]
+    P --> R["The user plays and roasts it,<br/>when the user has time"]
+    P -.->|"the sprint does not wait"| M
+    R -->|large faults| Q
     R -->|good| F["Feedback becomes issues,<br/>the next goal is re-ranked"]
     F --> M
     F -->|every milestone approved| V["vX.Y.0 = the last preview<br/>+ the final feedback"]
 ```
 
-*Takeaway:* only `vX.Y.0` is official; every milestone is tried by the user as a public preview first, and the version is the last preview plus its feedback.
+*Takeaway:* only `vX.Y.0` is official; a preview is published only when the user says go on your proposal, the sprint never waits for a review, and the version is the last preview plus its feedback.
 
 1. **Number the previews on the previous version.** While v0.3.0 is made they are v0.2.1, v0.2.2 and on, v0.2.11 if that is what it takes. A new sprint gets a new minor number.
-2. **One preview per milestone**, when its epic is done. Ask the user's yes in a form before each tag (step 2). The release says it is not official and lists what changed since the previous preview. A broken preview is rebuilt under the same number.
+2. **The user decides when a preview is published** (set by the user on 2026-12-16, SMB-M87/Kinetra-Lab#699). You may **propose** a preview at any time, for instance when a milestone's epic is done, in a form; you tag only after the user says go on that proposal. A finished milestone is no reason to stop or to wait. **The sprint does not wait for the user's review:** without a go, and while a published preview is unreviewed, carry on with other work. *Why:* two previews (v0.2.2, v0.2.3) went out while the user had no time to review them, and the sprint stood still. The release says it is not official and lists what changed since the previous preview. A broken preview is rebuilt under the same number.
 3. **Ask the limits** in the same form round: the percentage used of the weekly and the 5-hour limit, into the sprint log (step 9).
 4. **Run the review loop** in the preview's discussion, which the release workflow opens:
 
 ```mermaid
 flowchart LR
-    T["Tag, after the user's yes"] --> D[Release and its discussion]
+    T["Tag, after the user's go"] --> D[Release and its discussion]
     D --> A["release-review: a fresh session<br/>tries it and posts its review"]
     D --> U["The user's roast: posted by the user,<br/>or by you in the user's words, marked so"]
     A --> O[You]
@@ -216,7 +219,7 @@ flowchart TD
 *Takeaway:* one line, set by the user on 2026-12-09 (SMB-M87/Kinetra-Lab#699): below 97% of the weekly limit work goes on as usual; at 97% nothing new starts.
 
 - Right after each answer, post the percentages in the sprint log as a `limit` [usage block](../../../docs/github.md#the-usage-ledger); the wiki page *Usage* fits the ratio "% of the week per $" from these points.
-- The percentage question is a form, never prose. Ask it also at every milestone and every preview (step 8), whatever the status.
+- The percentage question is a form, never prose. Ask it also at every preview proposal (step 8), whatever the status.
 - **Before a session stops**, yours or at the hand-over, ask the form once more (week and 5-hour) and post the answer as a `limit` block (set by the user on 2026-12-09). When the session does not show when the 5-hour limit resets, the form also asks that, and the block records it as `"five_hour_reset":"<ISO time>"`.
 - **Finish** means: the worker commits, pushes, writes resume notes in its pull request or plan, and reports "stopped at a safe point".
 - **Hand-over state:** every branch pushed, every pull request with notes, the sprint log updated with a last limit point, workers archived. You update the sprint log before you stop. At the hand-over to a next orchestrator (step 7.4), running workers stay running, your check-ins are cancelled, and the next orchestrator is started by you.

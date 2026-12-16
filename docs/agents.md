@@ -165,12 +165,13 @@ flowchart TD
 
 ## Previews and releases
 
-Only `vX.Y.0` is an official version. While it is made, every milestone of work is first tried as a public **preview**, numbered on the previous version: `v0.2.1`, `v0.2.2` and on while `v0.3.0` is made. Every tag, a preview's too, needs the user's yes in a form, because a tag is public and cannot be undone.
+Only `vX.Y.0` is an official version. While it is made, work is tried as a public **preview**, numbered on the previous version: `v0.2.1`, `v0.2.2` and on while `v0.3.0` is made. The user decides when a preview is published (set by the user on 2026-12-16): the orchestrator may propose one at any time, in a form, and tags only after the user says go, because a tag is public and cannot be undone. The sprint does not wait for the user's review; it carries on with other work.
 
 ```mermaid
 flowchart TD
-    M[A milestone of work is done] --> Y{"The user's yes, in a form"}
-    Y -->|yes| P["Preview tag v0.2.x"]
+    M[Work goes on] --> Y{"A preview proposed, in a form"}
+    Y -->|no go yet| M
+    Y -->|"the user says go"| P["Preview tag v0.2.x"]
     P --> D["Its release and its discussion"]
     D --> A["release-review: an agent's review"]
     D --> R["The user's roast"]
@@ -180,7 +181,7 @@ flowchart TD
     O -->|every milestone approved| V["vX.Y.0: the last preview<br/>plus the final feedback"]
 ```
 
-*Takeaway:* the user tries each piece in public before it counts, and the official version is the last preview plus its feedback.
+*Takeaway:* the user tries the work in public, when the user chooses, before it counts, and the official version is the last preview plus its feedback.
 
 Each pull request with something to film names a shot for the video in its *Release video* section (the others leave the section out); the orchestrator collects them into a shot list, and the videos follow it in a fixed order.
 
