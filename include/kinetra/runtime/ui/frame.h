@@ -99,8 +99,8 @@ class Frame {
     }
     /// Keeps the widgets called after this from taking the pointer inside `rect`, until the next
     /// cover(); an empty `rect` covers nothing. For an overlay drawn late in the frame over the
-    /// widgets, such as the tour's card (TourState::card of runtime/ui/tour.h): cover its place
-    /// of last frame first thing, and the overlay uncovers it before its own controls.
+    /// widgets, such as the cards' panel (runtime/ui/cards.h): cover its place of last frame
+    /// first thing, and the overlay uncovers it before its own controls.
     void cover(Rect rect) { covered_ = rect; }
 
     /// Records that `rect` shows what `card` explains; every widget calls this.

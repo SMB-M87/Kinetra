@@ -4,7 +4,6 @@
 // comes from a SyntheticInput. Header-only, so headless.
 #include <kinetra/view/actions.h>
 #include <kinetra/view/synthetic_input.h>
-#include <kinetra/view/ui/explain.h>
 
 #include <doctest/doctest.h>
 
@@ -383,15 +382,4 @@ TEST_CASE("touch never reads as a mouse move: the mouse's pan and device keep th
     CHECK(pan.pan.x == 10);
     CHECK(pan.pan.y == 5);
     CHECK(pan.device == Device::mouse);
-}
-
-TEST_CASE("hint words follow the last device: touch for a finger, keys and mouse otherwise") {
-    using kinetra::ui::InputDevice;
-    CHECK(kinetra::ui::hint_device(Device::none) == InputDevice::keys_and_mouse);
-    CHECK(kinetra::ui::hint_device(Device::keyboard) == InputDevice::keys_and_mouse);
-    CHECK(kinetra::ui::hint_device(Device::mouse) == InputDevice::keys_and_mouse);
-    CHECK(kinetra::ui::hint_device(Device::touch) == InputDevice::touch);
-    const kinetra::ui::Hint hint{"pan", "Drag with the right button", "Drag with a finger", {}};
-    CHECK(kinetra::ui::hint_text(hint, InputDevice::touch) == "Drag with a finger");
-    CHECK(kinetra::ui::hint_text(hint, InputDevice::keys_and_mouse) == "Drag with the right button");
 }
