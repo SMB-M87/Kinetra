@@ -22,13 +22,6 @@
 
 using namespace kinetra;
 namespace {
-/// Whether `footer_center` can be called without a place, as it could when EXIT was the default.
-template <class Layout>
-concept footer_center_has_default = requires(const Layout &layout) { layout.footer_center(); };
-// A default place missed EXIT without an error on a page that shows LAUNCHER (#126).
-static_assert(!footer_center_has_default<MenuLayout>,
-              "callers take the footer place from LaunchMenu::footer_x");
-
 /// Session that records the input and time of its last advance, and counts destruction.
 struct TestSession : Session {
     int &destroyed;
@@ -48,6 +41,18 @@ struct TestSession : Session {
 };
 } // namespace
 
+namespace {
+/// The center of slot `slot` of the menu's page in `viewport`, where a click picks that card.
+Vec2 card_point(const LaunchMenu &menu, Vec2 viewport, std::size_t slot) {
+    return menu.layout(viewport).card(slot).center();
+}
+/// A one-pixel still, so a card has a picture.
+std::shared_ptr<const RgbaImage> still() {
+    static const std::uint8_t pixel[4]{255, 255, 255, 255};
+    return std::make_shared<const RgbaImage>(1, 1, pixel);
+}
+} // namespace
+
 TEST_CASE("a configurable application asks for its configuration before launching") {
     LaunchMenu menu({{"EXTERNAL", "CUSTOM APP", {"SMALL", "LARGE"}, 1}});
     SyntheticInput keys;
@@ -65,13 +70,14 @@ TEST_CASE("show_configurations opens an application's page with its configuratio
     CHECK(menu.configuring());
     CHECK(menu.description() == "TWO SIZES");
     CHECK(menu.row_name(menu.selected()) == "LARGE");
+    CHECK_FALSE_MESSAGE(menu.overlay_card(), "the page opens without an overlay");
     SyntheticInput device;
     const auto again = menu.update(device.tap(Key::enter).next_frame(), viewport);
     REQUIRE_MESSAGE(again, "Enter on the page did not start the configuration");
     CHECK((again->application == 1 && again->configuration == 1));
-    // A pointer that the session left over another row keeps the selection until it moves.
+    // A pointer that the session left over another card keeps the focus until it moves.
     menu.show_configurations({1, 1});
-    const Vec2 resting = menu.layout(viewport).row_center(0);
+    const Vec2 resting = card_point(menu, viewport, 0);
     CHECK_FALSE(menu.update(device.move_to(resting).next_frame(), viewport));
     CHECK_MESSAGE(menu.row_name(menu.selected()) == "LARGE", "a resting pointer replaced the selection");
     menu.update(device.move_to(resting + Vec2{1, 0}).next_frame(), viewport);
@@ -91,16 +97,22 @@ TEST_CASE("show_configurations opens an application's page with its configuratio
 }
 
 namespace {
-/// A lab with three configurations in pages: a folder of two, a page that only informs, and the
+/// A lab with three configurations in pages: a folder of two, a card that only informs, and the
 /// third on the configuration page itself, as Evo's habitats, schools and open world are.
 LaunchChoice paged_lab() {
-    LaunchChoice lab{"LAB", "PAGES", {"MEADOW", "MAZE", "OPEN", "HIDDEN"}, 1};
-    lab.entries = {
-        {"HABITATS", std::nullopt, {{"", 0}, {"", 1}}},
-        {"SCHOOLS",
-         std::nullopt,
-         {{"FIRST", std::nullopt, {}, "THE FIRST REPORT"}, {"SECOND", std::nullopt, {}, "THE SECOND"}}},
-        {"OPEN WORLD", 2}};
+    LaunchChoice lab{"LAB", "PAGES", {"MEADOW", "MAZE", "OPEN", "HIDDEN"}, 1, still()};
+    lab.entries = {{"HABITATS",
+                    std::nullopt,
+                    {{"", 0, {}, "GRASS", still()}, {"", 1, {}, "WALLS", still()}},
+                    "TWO",
+                    still()},
+                   {"SCHOOLS",
+                    std::nullopt,
+                    {{"FIRST", std::nullopt, {}, "THE FIRST REPORT", still()},
+                     {"SECOND", std::nullopt, {}, "THE SECOND", still()}},
+                    "REPORTS",
+                    still()},
+                   {"OPEN WORLD", 2, {}, "ROAM", still()}};
     return lab;
 }
 } // namespace
@@ -112,56 +124,57 @@ TEST_CASE("entries arrange an application's configurations in pages that open, s
     const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
     CHECK_FALSE(press(Key::enter));
     REQUIRE(menu.depth() == 1);
-    CHECK(menu.page_title() == "SELECT CONFIGURATION");
+    CHECK_MESSAGE(menu.page_title() == "LAB", "the configuration page is named after its application");
     CHECK(menu.row_count() == 3);
-    CHECK_MESSAGE(menu.row_name(menu.selected()) == "HABITATS", "the default's row is not highlighted");
-    CHECK_MESSAGE(menu.row_name(2) == "OPEN WORLD", "a row's own name gave way to its configuration's");
-    CHECK_FALSE_MESSAGE(menu.layout(viewport).preview_origin, "a page without texts shows a panel");
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "HABITATS", "the default's card is not focused");
+    CHECK_MESSAGE(menu.row_name(2) == "OPEN WORLD", "a card's own name gave way to its configuration's");
 
     CHECK_FALSE(press(Key::enter));
     REQUIRE(menu.depth() == 2);
     CHECK(menu.page_title() == "HABITATS");
-    CHECK_MESSAGE(menu.row_name(menu.selected()) == "MAZE", "the default configuration is not highlighted");
-    CHECK_MESSAGE(menu.row_name(0) == "MEADOW", "a row without a name takes its configuration's");
-    CHECK(menu.footer_x(FooterButton::launcher));
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "MAZE", "the default configuration is not focused");
+    CHECK_MESSAGE(menu.row_name(0) == "MEADOW", "a card without a name takes its configuration's");
+    CHECK(menu.shows(FooterButton::launcher));
     CHECK_FALSE(press(Key::m));
     CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 0),
-                  "M goes up one page, to the row that opened it");
+                  "M goes up one page, to the card that opened it");
 
-    press(Key::down);
+    press(Key::right);
     CHECK_FALSE(press(Key::enter));
     REQUIRE(menu.page_title() == "SCHOOLS");
-    REQUIRE_MESSAGE(menu.layout(viewport).preview_origin, "a page with texts shows its panel");
     CHECK(menu.row_text(menu.selected()) == "THE FIRST REPORT");
-    CHECK_FALSE_MESSAGE(press(Key::enter), "a row that only informs started something");
+    CHECK_FALSE_MESSAGE(press(Key::enter), "a card that only informs started something");
     CHECK_MESSAGE((menu.depth() == 2 && menu.selected() == 0),
-                  "confirming a row that informs moved the menu");
-    press(Key::down);
+                  "confirming a card that informs moved the menu");
+    CHECK_MESSAGE(menu.overlay_card() == 0, "confirming a card that informs shows its text");
+    press(Key::right);
     CHECK(menu.row_text(menu.selected()) == "THE SECOND");
     SyntheticInput pointer;
-    pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
+    pointer.move_to(menu.layout(viewport).launcher_button.center());
     CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
-    CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 1), "BACK goes up one page");
+    CHECK_MESSAGE(menu.depth() == 0, "LAUNCHER goes to the application list");
     CHECK_FALSE(menu.launcher_requested());
 
-    press(Key::down);
+    CHECK_FALSE(press(Key::enter));
+    CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 1), "the application forgot its last card");
+    press(Key::right);
     const auto open = press(Key::enter);
-    REQUIRE_MESSAGE(open, "a row on the configuration page did not start");
+    REQUIRE_MESSAGE(open, "a card on the configuration page did not start");
     CHECK((open->application == 0 && open->configuration == 2));
     CHECK(menu.depth() == 0);
     CHECK_FALSE(press(Key::enter));
-    CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 2), "the application forgot its last row");
-    press(Key::up);
-    press(Key::up);
+    CHECK_MESSAGE((menu.depth() == 1 && menu.selected() == 2), "the application forgot its last card");
+    press(Key::left);
+    press(Key::left);
     CHECK_FALSE(press(Key::enter));
-    INFO("the folder was left for another row, so it opens on its first row and starts that one");
+    INFO("the folder was left for another card, so it opens on its first card and starts that one");
     CHECK(menu.selected() == 0);
     const auto meadow = press(Key::enter);
     REQUIRE(meadow);
     CHECK(meadow->configuration == 0);
 }
 
-TEST_CASE("show_configurations opens the page whose row starts the configuration") {
+TEST_CASE("show_configurations opens the page whose card starts the configuration") {
     LaunchMenu menu({{"PLAIN", "", {}, 0}, paged_lab()});
     menu.show_configurations({1, 0});
     CHECK(
@@ -171,9 +184,10 @@ TEST_CASE("show_configurations opens the page whose row starts the configuration
     CHECK((menu.depth() == 1 && menu.row_name(menu.selected()) == "OPEN WORLD"));
     menu.show_configurations({1, 3});
     CHECK_MESSAGE((menu.depth() == 1 && menu.configuration() == 3),
-                  "a configuration without a row opens the configuration page");
+                  "a configuration without a card opens the configuration page");
     CHECK_THROWS_AS(menu.show_configurations({1, 4}), std::out_of_range);
     CHECK_THROWS_AS(menu.row_text(3), std::out_of_range);
+    CHECK_THROWS_AS(menu.row_preview(3), std::out_of_range);
 }
 
 TEST_CASE("entries that a menu cannot show are refused") {
@@ -192,137 +206,135 @@ TEST_CASE("entries that a menu cannot show are refused") {
     CHECK_NOTHROW(LaunchMenu({paged_lab()}));
 }
 
-namespace {
-/// A lab in sections, as Demo is: scenes to learn from, a terrain to play in, and no editor yet.
-LaunchChoice sectioned_lab() {
-    LaunchChoice lab{"LAB", "SECTIONS", {"FLOCK", "CROWD", "TERRAIN"}, 2};
-    lab.sections = {
-        {.kind = LaunchSectionKind::learn, .entries = {{.configuration = 0}, {.configuration = 1}}},
-        {.kind = LaunchSectionKind::play,
-         .entries = {{.configuration = 2, .text = "WALK THE HILLS"}},
-         .text = "ROAM A WORLD"},
-        {.kind = LaunchSectionKind::build, .entries = {}}};
-    return lab;
-}
-} // namespace
-
-TEST_CASE("sections are rows of the configuration page, and an empty one is not shown") {
+TEST_CASE("every page is cards with a picture and a name, and none is a section") {
+    LaunchMenu menu({paged_lab(), {"OTHER", "SECOND LAB", {}, 0, still()}});
     const Vec2 viewport{1280, 800};
-    LaunchMenu menu({sectioned_lab()});
     SyntheticInput keys;
-    const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
-    CHECK_FALSE(press(Key::enter));
-    REQUIRE(menu.depth() == 1);
-    REQUIRE_MESSAGE(menu.row_count() == 2, "the empty BUILD section is shown");
-    CHECK((menu.row_name(0) == "LEARN" && menu.row_name(1) == "PLAY"));
-    CHECK(menu.row_text(1) == "ROAM A WORLD");
-    CHECK(menu.row_text(0).empty());
-    CHECK_MESSAGE(menu.row_name(menu.selected()) == "PLAY", "the default's section is not highlighted");
-
-    CHECK_FALSE(press(Key::up));
-    CHECK_FALSE(press(Key::enter));
-    REQUIRE(menu.depth() == 2);
-    CHECK(menu.page_title() == "LEARN");
-    CHECK((menu.row_name(0) == "FLOCK" && menu.row_name(1) == "CROWD"));
-    CHECK_FALSE(press(Key::m));
-    CHECK_MESSAGE((menu.depth() == 1 && menu.row_name(menu.selected()) == "LEARN"),
-                  "M did not return a page");
-
-    CHECK_FALSE(press(Key::enter));
-    REQUIRE(menu.depth() == 2);
-    SyntheticInput pointer;
-    pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
-    CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
-    CHECK_MESSAGE(menu.depth() == 1, "the footer's BACK did not return a page");
-
-    press(Key::down);
-    CHECK_FALSE(press(Key::enter));
-    REQUIRE(menu.page_title() == "PLAY");
-    CHECK_MESSAGE(menu.layout(viewport).preview_origin, "a row with a text shows no preview card");
-    CHECK(menu.row_text(0) == "WALK THE HILLS");
-    const auto terrain = press(Key::enter);
-    REQUIRE(terrain);
-    CHECK(terrain->configuration == 2);
-
-    menu.show_configurations({0, 1});
-    CHECK((menu.depth() == 2 && menu.page_title() == "LEARN" && menu.row_name(menu.selected()) == "CROWD"));
-}
-
-TEST_CASE("a choice without sections, or with only empty ones, lists its configurations as before") {
-    LaunchChoice plain{"LAB", "", {"SMALL", "LARGE"}, 0};
-    LaunchChoice empty = plain;
-    empty.sections = {{.kind = LaunchSectionKind::build, .entries = {}}};
-    for (const auto &choice : {plain, empty}) {
-        LaunchMenu menu({choice});
-        SyntheticInput keys;
-        CHECK_FALSE(menu.update(keys.tap(Key::enter).next_frame(), {800, 600}));
-        CHECK((menu.depth() == 1 && menu.row_count() == 2 && menu.row_name(1) == "LARGE"));
-        CHECK(menu.page_title() == "SELECT CONFIGURATION");
-    }
-}
-
-TEST_CASE("a row's picture alone shows its preview card") {
-    const std::uint8_t pixel[4]{255, 255, 255, 255};
-    LaunchChoice lab{"LAB", "", {"ONE", "TWO"}, 0};
-    lab.sections = {
-        {.kind = LaunchSectionKind::learn,
-         .entries = {{.configuration = 0, .preview = std::make_shared<const RgbaImage>(1, 1, pixel)},
-                     {.configuration = 1}}}};
-    LaunchMenu menu({lab});
-    menu.show_configurations({0, 0});
-    CHECK(menu.layout({1280, 800}).preview_origin);
-}
-
-TEST_CASE("sections that a menu cannot show are refused") {
-    const auto refused = [](std::vector<LaunchSection> sections,
-                            std::vector<std::string> configurations = {"ONE"}) {
-        LaunchChoice choice{"LAB", "", std::move(configurations), 0};
-        choice.sections = std::move(sections);
-        CHECK_THROWS_AS(LaunchMenu({choice}), std::invalid_argument);
+    const auto every_card = [&] {
+        CAPTURE(menu.depth());
+        const auto layout = menu.layout(viewport);
+        CHECK(layout.columns * layout.rows >= std::min(menu.row_count(), MenuLayout::page_size));
+        for (std::size_t row = 0; row < menu.row_count(); ++row) {
+            CAPTURE(row);
+            CHECK(!menu.row_name(row).empty());
+            CHECK(menu.row_preview(row));
+            for (const std::string_view section : {"LEARN", "PLAY", "BUILD"}) {
+                CHECK(menu.row_name(row) != section);
+                CHECK(menu.page_title() != section);
+            }
+            // The cards of a page do not overlap, and lie under the top bar.
+            if (row < MenuLayout::page_size) {
+                CHECK(layout.card(row).top() > layout.top_bar.bottom());
+                if (row > 0)
+                    CHECK_FALSE(layout.card(row).contains(layout.card(row - 1).center()));
+            }
+        }
     };
-    const std::vector<LaunchEntry> one{{.configuration = 0}};
-    refused({{.kind = LaunchSectionKind::play, .entries = one},
-             {.kind = LaunchSectionKind::learn, .entries = one}});
-    refused({{.kind = LaunchSectionKind::play, .entries = one},
-             {.kind = LaunchSectionKind::play, .entries = {}}});
-    refused({{.kind = LaunchSectionKind::learn, .entries = {{.configuration = 1}}}});
-    refused({{.kind = LaunchSectionKind::learn, .entries = {}}}, {});
-    LaunchChoice both{"LAB", "", {"ONE"}, 0};
-    both.entries = one;
-    both.sections = {{.kind = LaunchSectionKind::learn, .entries = one}};
-    CHECK_THROWS_AS(LaunchMenu({both}), std::invalid_argument);
-    CHECK(section_name(LaunchSectionKind::build) == "BUILD");
+    every_card();
+    CHECK(menu.row_text(1) == "SECOND LAB");
+    menu.update(keys.tap(Key::enter).next_frame(), viewport);
+    every_card();
+    menu.update(keys.tap(Key::enter).next_frame(), viewport);
+    every_card();
+    menu.update(keys.tap(Key::m).next_frame(), viewport);
+    menu.update(keys.tap(Key::right).next_frame(), viewport);
+    menu.update(keys.tap(Key::enter).next_frame(), viewport);
+    REQUIRE(menu.depth() == 2);
+    every_card();
 }
 
-TEST_CASE("preview layout follows selection and only applies to the application list") {
-    const std::uint8_t pixel[]{0, 0, 0, 255};
-    const auto image = std::make_shared<const RgbaImage>(1, 1, pixel);
-    LaunchMenu menu({{"ONE", "FIRST", {}, 0, image}, {"TWO", "SECOND", {"SMALL"}, 0}});
-    const Vec2 wide{1280, 800}, tall{360, 620};
-    const auto landscape = menu.layout(wide);
-    const auto portrait = menu.layout(tall);
-    REQUIRE(landscape.preview_origin);
-    REQUIRE(portrait.preview_origin);
-    CHECK(landscape.preview_origin->x > landscape.row_center(0).x);
-    CHECK(portrait.preview_origin->y > portrait.footer_bounds().max.y);
+TEST_CASE("hover and focus show the overlay over their card") {
+    LaunchMenu menu({{"ONE", "FIRST", {}, 0}, {"TWO", "SECOND", {}, 0}, {"THREE", "THIRD", {}, 0}});
+    const Vec2 viewport{1280, 800};
     SyntheticInput device;
-    device.move_to(landscape.row_center(1));
-    CHECK_FALSE(menu.update(device.next_frame(), wide));
-    CHECK(menu.description() == "SECOND");
-    CHECK(menu.layout(wide).row_center(1).x == landscape.row_center(1).x);
-    menu.update(device.tap(Key::up).next_frame(), wide);
-    CHECK(menu.description() == "FIRST");
-    CHECK_FALSE(menu.update(device.click().next_frame(), wide));
-    CHECK(menu.configuring());
-    CHECK_FALSE(menu.layout(wide).preview_origin);
-    device.move_to(menu.layout(wide).row_center(0));
-    const auto picked = menu.update(device.click().next_frame(), wide);
-    REQUIRE(picked);
-    CHECK(picked->application == 1);
-    CHECK(menu.layout(wide).preview_origin);
-    CHECK_FALSE(LaunchMenu({{"PLAIN", "NO IMAGE", {}, 0}}).layout(wide).preview_origin);
+    menu.update(device.next_frame(), viewport);
+    CHECK_FALSE_MESSAGE(menu.overlay_card(), "an overlay before any input");
+    CHECK_FALSE(menu.overlay(viewport));
+
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    REQUIRE(menu.overlay_card() == 1);
+    CHECK(menu.selected() == 1);
+    const auto parts = menu.overlay(viewport);
+    REQUIRE(parts);
+    CHECK_MESSAGE(parts->panel.contains(card_point(menu, viewport, 1)), "the overlay grows over its card");
+    CHECK(parts->panel.size.x > menu.layout(viewport).card(1).size.x);
+    // Still over the overlay where it covers the next card: the overlay stays.
+    const Vec2 over_next{parts->panel.right() - 2, parts->panel.center().y};
+    REQUIRE(menu.layout(viewport).card(2).contains(over_next));
+    menu.update(device.move_to(over_next).next_frame(), viewport);
+    CHECK_MESSAGE(menu.overlay_card() == 1, "the overlay gave way to the card under it");
+    menu.update(device.move_to({1, 790}).next_frame(), viewport);
+    CHECK_MESSAGE(!menu.overlay_card(), "the overlay stayed when the pointer left the cards");
+    CHECK(menu.selected() == 1);
+
+    menu.update(device.tap(Key::right).next_frame(), viewport);
+    CHECK_MESSAGE((menu.selected() == 2 && menu.overlay_card() == 2), "the focus shows the overlay");
+    menu.update(device.next_frame(), viewport);
+    CHECK_MESSAGE(menu.overlay_card() == 2, "a resting pointer took the overlay from the focus");
+
+    INFO("a click on the overlay starts its card");
+    const auto start = menu.overlay(viewport)->start.center();
+    const auto started = menu.update(device.move_to(start).click().next_frame(), viewport);
+    REQUIRE(started);
+    CHECK(started->application == 2);
+    CHECK(menu.took_click());
 }
 
+TEST_CASE("the arrows and a controller move the focus in two dimensions, Enter and A start") {
+    std::vector<LaunchChoice> choices;
+    for (int i = 0; i < 4; ++i)
+        choices.push_back({"LAB " + std::to_string(i), "", {}, 0});
+    LaunchMenu menu(choices);
+    const Vec2 tall{600, 900};
+    const auto layout = menu.layout(tall);
+    REQUIRE_MESSAGE((layout.columns == 2 && layout.rows == 2), "a tall window holds two by two");
+    CHECK(layout.card(1).left() > layout.card(0).right());
+    CHECK(layout.card(2).top() > layout.card(0).bottom());
+    CHECK(menu.layout({1280, 800}).columns == 4);
+    SyntheticInput device;
+    const auto press = [&](Key key) { return menu.update(device.tap(key).next_frame(), tall); };
+    CHECK_FALSE(press(Key::right));
+    CHECK(menu.selected() == 1);
+    CHECK_FALSE(press(Key::down));
+    CHECK(menu.selected() == 3);
+    CHECK_FALSE(press(Key::pad_left));
+    CHECK(menu.selected() == 2);
+    CHECK_FALSE(press(Key::pad_up));
+    CHECK(menu.selected() == 0);
+    CHECK_FALSE_MESSAGE(press(Key::up), "up from the top row moved the focus");
+    CHECK(menu.selected() == 0);
+    CHECK_FALSE(press(Key::pad_down));
+    CHECK(menu.selected() == 2);
+    CHECK_FALSE(press(Key::pad_right));
+    CHECK(menu.selected() == 3);
+    const auto enter = press(Key::enter);
+    REQUIRE(enter);
+    CHECK(enter->application == 3);
+    const auto space = press(Key::space);
+    REQUIRE(space);
+    const auto a = press(Key::pad_a);
+    REQUIRE_MESSAGE(a, "the controller's A did not start the card");
+    CHECK(a->application == 3);
+    CHECK_FALSE_MESSAGE(menu.took_click(), "a key is no click");
+}
+
+TEST_CASE("touch shows the overlay on a first tap and starts the card on a second") {
+    LaunchMenu menu({{"ONE", "FIRST", {}, 0}, {"TWO", "SECOND", {}, 0}});
+    const Vec2 viewport{1280, 800};
+    SyntheticInput finger;
+    const Vec2 second = card_point(menu, viewport, 1);
+    CHECK_FALSE(menu.update(finger.touch_tap(1, second).next_frame(), viewport));
+    CHECK_MESSAGE((menu.selected() == 1 && menu.overlay_card() == 1), "a first tap shows the overlay");
+    CHECK(menu.took_click());
+    const auto started = menu.update(finger.touch_tap(2, second).next_frame(), viewport);
+    REQUIRE_MESSAGE(started, "a tap on the overlay did not start its card");
+    CHECK(started->application == 1);
+
+    CHECK_FALSE(menu.update(finger.touch_tap(3, card_point(menu, viewport, 0)).next_frame(), viewport));
+    CHECK(menu.overlay_card() == 0);
+    CHECK_FALSE(menu.update(finger.touch_tap(4, {1, 790}).next_frame(), viewport));
+    CHECK_MESSAGE(!menu.overlay_card(), "a tap beside the cards hides the overlay");
+}
 TEST_CASE("the error panel grows with its message up to the whole window") {
     const Vec2 viewport{1280, 720};
     CHECK(error_panel::lines("", viewport).empty());
@@ -433,127 +445,166 @@ TEST_CASE("an error panel over the menu takes the pointer and its close button r
     LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
     const Vec2 viewport{1280, 720};
     const auto layout = menu.layout(viewport);
-    const auto exit = layout.footer_center(*menu.footer_x(FooterButton::exit));
-
-    // At 640 x 480 a short error's panel at the bottom would cover EXIT; it ends above the
-    // footer instead, so EXIT stays clickable.
-    const Vec2 small{640, 480};
-    const std::string_view short_error = "BROKEN.JSON: UNEXPECTED END";
-    // The lowest row of EXIT's clickable area, which a panel at the bottom would cover.
-    const auto small_layout = menu.layout(small);
-    const Vec2 small_exit{small_layout.footer_center(*menu.footer_x(FooterButton::exit)).x,
-                          small_layout.footer_bounds().max.y - 1};
-    REQUIRE(small_layout.footer_contains(small_exit, *menu.footer_x(FooterButton::exit)));
-    REQUIRE(error_panel::bounds(short_error, small).min.y <= small_exit.y);
-    SyntheticInput pointer;
-    menu.update(pointer.move_to(small_exit).click().next_frame(), small, short_error);
-    CHECK_MESSAGE(menu.exit_requested(), "a short error leaves EXIT free");
+    const auto exit = layout.exit_button.center();
 
     LaunchMenu covered({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
-    // Too long for the space above the footer, so its panel covers EXIT.
+    // Long enough to cover the whole window, EXIT in the top bar too.
     std::string error;
     for (int i = 0; i < 600; ++i)
         error += "BROKEN ";
-    const auto panel = error_panel::bounds(error, viewport, layout.footer_bounds());
+    const auto panel = error_panel::bounds(error, viewport);
     REQUIRE(panel.min.y < exit.y);
-    CHECK_FALSE(covered.update(pointer.click().next_frame(), viewport, error));
+    SyntheticInput pointer;
+    CHECK_FALSE(covered.update(pointer.move_to(exit).click().next_frame(), viewport, error));
     CHECK_MESSAGE(!covered.exit_requested(), "a click on the panel does not reach EXIT below it");
     CHECK_FALSE(covered.error_closed());
     CHECK_FALSE_MESSAGE(covered.took_click(), "a click on the panel's text is taken by nothing");
 
-    const auto close = error_panel::close_bounds(error, viewport, layout.footer_bounds());
+    const auto close = error_panel::close_bounds(error, viewport);
     pointer.move_to((close.min + close.max) / 2);
     CHECK_FALSE(covered.update(pointer.click().next_frame(), viewport, error));
     CHECK(covered.error_closed());
     CHECK(covered.took_click());
     CHECK_FALSE(covered.exit_requested());
 
-    covered.update(pointer.tap(Key::down).next_frame(), viewport, error);
+    covered.update(pointer.tap(Key::right).next_frame(), viewport, error);
     CHECK_MESSAGE(covered.selected() == 1, "keys still reach the menu");
     CHECK_FALSE(covered.error_closed());
 
     covered.update(pointer.move_to(exit).click().next_frame(), viewport);
     CHECK_MESSAGE(covered.exit_requested(), "without an error EXIT takes the click");
+
+    INFO("a short error at the bottom leaves the top bar's EXIT free");
+    const std::string_view short_error = "BROKEN.JSON: UNEXPECTED END";
+    REQUIRE(error_panel::bounds(short_error, viewport).min.y > exit.y);
+    menu.update(pointer.move_to(exit + Vec2{1, 0}).click().next_frame(), viewport, short_error);
+    CHECK(menu.exit_requested());
 }
 
 TEST_CASE("the error panel coming or going is no pointer move, so keyboard navigation holds") {
     std::vector<LaunchChoice> rows;
-    for (int i = 0; i < 6; ++i)
-        rows.push_back({"ROW " + std::to_string(i), "", {}, 0});
+    for (int i = 0; i < 4; ++i)
+        rows.push_back({"LAB " + std::to_string(i), "", {}, 0});
     LaunchMenu menu(rows);
     const Vec2 viewport{1280, 720};
-    // A message too long for the space above the footer: its panel covers every row.
+    // A message long enough to cover every card.
     std::string error;
     for (int i = 0; i < 600; ++i)
         error += "BROKEN ";
-    const auto resting = menu.layout(viewport).row_center(3);
+    const auto resting = card_point(menu, viewport, 3);
     SyntheticInput device;
     device.move_to(resting);
-    REQUIRE(error_panel::update(device.next_frame(), error, viewport, menu.layout(viewport).footer_bounds())
-                .captured);
+    REQUIRE(error_panel::update(device.next_frame(), error, viewport).captured);
     menu.update(device.next_frame(), viewport, error);
-    CHECK_MESSAGE(menu.selected() == 0, "the row below the panel is not hovered");
-    menu.update(device.tap(Key::down).next_frame(), viewport, error);
+    CHECK_MESSAGE(menu.selected() == 0, "the card below the panel is not hovered");
+    menu.update(device.tap(Key::right).next_frame(), viewport, error);
     REQUIRE(menu.selected() == 1);
     menu.update(device.next_frame(), viewport);
-    CHECK_MESSAGE(menu.selected() == 1, "the panel going away leaves the keyboard's row");
-    menu.update(device.move_to(resting + Vec2{0, 1}).next_frame(), viewport);
+    CHECK_MESSAGE(menu.selected() == 1, "the panel going away leaves the keyboard's card");
+    // Off the overlay that the focus shows, onto the last card.
+    menu.update(
+        device
+            .move_to(menu.layout(viewport).card(3).corner + Vec2{menu.layout(viewport).card(3).size.x - 2, 2})
+            .next_frame(),
+        viewport);
     CHECK_MESSAGE(menu.selected() == 3, "a real move hovers again");
 }
 
-TEST_CASE("menu pages wrap and stay pickable at every viewport") {
-    for (auto viewport : {Vec2{1280, 800}, Vec2{160, 120}}) {
+TEST_CASE("more cards than fit take pages with < and >, and the focus crosses the page edge") {
+    for (auto viewport : {Vec2{1280, 800}, Vec2{600, 900}, Vec2{160, 120}}) {
         CAPTURE(viewport.x);
         std::vector<LaunchChoice> entries;
-        for (int i = 0; i < 14; ++i)
+        for (int i = 0; i < 10; ++i)
             entries.push_back({"LAB " + std::to_string(i), "", {}, 0});
         LaunchMenu pages(entries);
-        INFO("EXIT on the left, the two page buttons together on the right");
-        CHECK(pages.footer_x(FooterButton::exit) == 50);
-        CHECK(pages.footer_x(FooterButton::previous) == 150);
-        CHECK(pages.footer_x(FooterButton::next) == 250);
-        MenuLayout layout(viewport, entries.size());
+        const MenuLayout layout = pages.layout(viewport);
+        REQUIRE(layout.pages == 3);
         SyntheticInput pointer;
-        pointer.move_to(layout.footer_center(*pages.footer_x(FooterButton::next)));
-        CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.selected() == 6),
-                      "next page launched an application or lost selection");
+        pointer.move_to(layout.next_page.center());
+        CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.selected() == 4),
+                      "> launched an application or lost the focus");
+        CHECK(pages.took_click());
+        CHECK(pages.page() == 1);
         pages.update(pointer.click().next_frame(), viewport);
-        CHECK_MESSAGE(pages.selected() == 12, "partial last page unreachable");
-        pointer.move_to(layout.row_center(1));
+        CHECK_MESSAGE(pages.selected() == 8, "the partial last page unreachable");
+        pointer.move_to(layout.card(1).center());
         auto last = pages.update(pointer.click().next_frame(), viewport);
-        CHECK_MESSAGE((last && last->application == 13), "last page picking failed");
-        pages.update(pointer.tap(Key::down).next_frame(), viewport);
-        CHECK_MESSAGE(pages.selected() == 0, "keyboard wrap failed");
-        pointer.move_to(layout.footer_center(*pages.footer_x(FooterButton::previous)));
+        CHECK_MESSAGE((last && last->application == 9), "picking on the last page failed");
+        pages.update(pointer.tap(Key::right).next_frame(), viewport);
+        CHECK_MESSAGE((pages.selected() == 0 && pages.page() == 0),
+                      "the focus does not wrap to the first page");
+        pages.update(pointer.tap(Key::left).next_frame(), viewport);
+        CHECK_MESSAGE(pages.selected() == 9, "the focus does not wrap back");
+        pages.update(pointer.tap(Key::left).next_frame(), viewport);
+        pages.update(pointer.tap(Key::left).next_frame(), viewport);
+        CHECK(pages.selected() == 7);
+        pages.update(pointer.tap(Key::right).next_frame(), viewport);
+        CHECK_MESSAGE((pages.selected() == 8 && pages.page() == 2), "the focus did not cross the page edge");
+        pages.update(pointer.tap(Key::pad_left).next_frame(), viewport);
+        CHECK_MESSAGE((pages.selected() == 7 && pages.page() == 1), "the stick did not cross back");
+        pointer.move_to(layout.previous_page.center());
         pages.update(pointer.click().next_frame(), viewport);
-        CHECK_MESSAGE(pages.selected() == 12, "previous page wrap failed");
-        pointer.move_to(layout.footer_center(*pages.footer_x(FooterButton::exit)));
+        CHECK(pages.selected() == 0);
+        pages.update(pointer.click().next_frame(), viewport);
+        CHECK_MESSAGE(pages.selected() == 8, "< does not wrap to the last page");
+        pointer.move_to(layout.exit_button.center());
         CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.exit_requested()),
-                      "exit button failed");
-        CHECK_MESSAGE(
-            (layout.origin.x > 0 && layout.origin.y > 0 && layout.footer_bounds().max.y < viewport.y),
-            "menu does not fit resized viewport");
+                      "the exit button failed");
+        CHECK_MESSAGE((layout.top_bar.top() > 0 &&
+                       layout.card(layout.columns * layout.rows - 1).bottom() < layout.dot(0).y &&
+                       layout.dot(0).y < viewport.y && layout.next_page.right() <= viewport.x &&
+                       layout.previous_page.left() >= 0),
+                      "the menu does not fit the window");
+        CHECK(layout.dot(1).x > layout.dot(0).x);
     }
+    CHECK_MESSAGE(LaunchMenu({{"ONE", "", {}, 0}}).layout({1280, 800}).pages == 1, "one page has no arrows");
 }
 
-TEST_CASE("the menu takes a click on a row or a footer button, not one beside them or a key") {
+TEST_CASE("a click on the overlay starts its card, also where it covers a page arrow") {
+    std::vector<LaunchChoice> entries;
+    for (int i = 0; i < 6; ++i)
+        entries.push_back({"LAB " + std::to_string(i), "A LAB", {}, 0});
+    int covering = 0;
+    for (const Vec2 viewport : {Vec2{1280, 720}, Vec2{1280, 800}}) {
+        CAPTURE(viewport.y);
+        LaunchMenu menu(entries);
+        SyntheticInput device;
+        menu.update(device.tap(Key::right).next_frame(), viewport);
+        menu.update(device.tap(Key::left).next_frame(), viewport);
+        REQUIRE(menu.overlay_card() == 0);
+        const auto layout = menu.layout(viewport);
+        const auto panel = menu.overlay(viewport)->panel;
+        // Where the overlay lies over `<`, the overlay takes the click.
+        const Vec2 arrow{layout.previous_page.right() - 2, layout.previous_page.center().y};
+        if (!panel.contains(arrow))
+            continue;
+        ++covering;
+        const auto started = menu.update(device.move_to(arrow).click().next_frame(), viewport);
+        REQUIRE_MESSAGE(started, "the arrow under the overlay took the click");
+        CHECK(started->application == 0);
+        CHECK(menu.page() == 0);
+    }
+    CHECK_MESSAGE(covering > 0, "no window where the overlay covers an arrow: the case tests nothing");
+}
+
+TEST_CASE("the menu takes a click on a card or a button, not one beside them or a key") {
     const Vec2 viewport{800, 600};
     LaunchMenu menu({{"PLAIN", "NO CONFIGURATIONS", {}, 0}, {"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
     SyntheticInput pointer;
-    menu.update(pointer.tap(Key::down).next_frame(), viewport);
+    menu.update(pointer.tap(Key::right).next_frame(), viewport);
     CHECK_FALSE_MESSAGE(menu.took_click(), "a key is no click");
     CHECK(menu.selected() == 1);
-    menu.update(pointer.move_to(menu.layout(viewport).row_center(1)).click().next_frame(), viewport);
+    menu.update(pointer.move_to(card_point(menu, viewport, 1)).click().next_frame(), viewport);
     CHECK(menu.took_click());
     REQUIRE(menu.configuring());
     menu.update(pointer.next_frame(), viewport);
     CHECK_FALSE_MESSAGE(menu.took_click(), "it holds for one update()");
-    INFO("between LAUNCHER and EXIT is no button");
-    menu.update(pointer.move_to(menu.layout(viewport).footer_center(150)).click().next_frame(), viewport);
+    INFO("the top bar between LAUNCHER and EXIT is no button");
+    menu.update(pointer.move_to(menu.layout(viewport).top_bar.center()).click().next_frame(), viewport);
     CHECK_FALSE(menu.took_click());
     CHECK(menu.configuring());
-    const auto launcher = menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher));
-    menu.update(pointer.move_to(launcher).click().next_frame(), viewport);
+    menu.update(pointer.move_to(menu.layout(viewport).launcher_button.center()).click().next_frame(),
+                viewport);
     CHECK(menu.took_click());
     CHECK_FALSE(menu.configuring());
 }
@@ -561,24 +612,21 @@ TEST_CASE("the menu takes a click on a row or a footer button, not one beside th
 TEST_CASE("the configuration page has a LAUNCHER button that returns to the application list") {
     const Vec2 viewport{800, 600};
     LaunchMenu menu({{"PLAIN", "NO CONFIGURATIONS", {}, 0}, {"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
-    CHECK_FALSE(menu.footer_x(FooterButton::launcher));
-    CHECK(menu.footer_x(FooterButton::exit) == 150);
-    menu.show_configurations({1, 1});
-    REQUIRE(menu.footer_x(FooterButton::launcher));
-    CHECK(*menu.footer_x(FooterButton::launcher) == 100);
-    CHECK(menu.footer_x(FooterButton::exit) == 200);
-    CHECK_FALSE(menu.footer_x(FooterButton::previous));
+    CHECK_FALSE_MESSAGE(menu.shows(FooterButton::launcher), "the application list shows the heading there");
+    CHECK(menu.shows(FooterButton::exit));
     SyntheticInput pointer;
-    INFO("the old EXIT position between the two buttons is no button");
-    pointer.move_to(menu.layout(viewport).footer_center(150));
+    pointer.move_to(menu.layout(viewport).launcher_button.center());
     CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
-    CHECK((menu.configuring() && !menu.exit_requested()));
-    pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
+    CHECK_FALSE_MESSAGE(menu.took_click(), "the heading is no button");
+    menu.show_configurations({1, 1});
+    REQUIRE(menu.shows(FooterButton::launcher));
+    const auto layout = menu.layout(viewport);
+    CHECK(layout.launcher_button.right() < layout.exit_button.left());
     CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
     CHECK_MESSAGE((!menu.configuring() && menu.selected() == 1), "LAUNCHER leaves the page for the list");
     CHECK_FALSE_MESSAGE(menu.launcher_requested(), "the launcher's own menu handles LAUNCHER itself");
     menu.show_configurations({1, 0});
-    pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::exit)));
+    pointer.move_to(menu.layout(viewport).exit_button.center());
     CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
     CHECK(menu.exit_requested());
 }
@@ -590,32 +638,20 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
         for (int i = 0; i < 8; ++i)
             entries.push_back({"FLOOR " + std::to_string(i), "", {}, 0});
         LaunchMenu menu(entries, "CATALOG", LauncherButton::every_page);
-        INFO("with paging, four buttons a quarter of the footer apart: leaving left, paging right");
-        CHECK(menu.footer_x(FooterButton::launcher) == 37.5f);
-        CHECK(menu.footer_x(FooterButton::exit) == 112.5f);
-        CHECK(menu.footer_x(FooterButton::previous) == 187.5f);
-        CHECK(menu.footer_x(FooterButton::next) == 262.5f);
+        CHECK(menu.shows(FooterButton::launcher));
         const auto layout = menu.layout(viewport);
-        for (const auto &[left, right] : {std::pair{FooterButton::launcher, FooterButton::exit},
-                                          std::pair{FooterButton::exit, FooterButton::previous},
-                                          std::pair{FooterButton::previous, FooterButton::next}}) {
-            const Vec2 between = layout.footer_center((*menu.footer_x(left) + *menu.footer_x(right)) / 2);
-            CHECK_FALSE(layout.footer_contains(between, *menu.footer_x(left)));
-            CHECK_FALSE(layout.footer_contains(between, *menu.footer_x(right)));
-        }
         SyntheticInput pointer;
-        pointer.move_to(layout.footer_center(*menu.footer_x(FooterButton::next)));
+        pointer.move_to(layout.next_page.center());
         CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
-        CHECK_MESSAGE(menu.selected() == 6, "NEXT moved to its new place");
-        pointer.move_to(layout.footer_center(*menu.footer_x(FooterButton::previous)));
+        CHECK(menu.selected() == 4);
+        pointer.move_to(layout.previous_page.center());
         CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         CHECK(menu.selected() == 0);
-        INFO("on the configuration page, without paging, LAUNCHER and EXIT share the footer");
-        pointer.move_to(layout.row_center(0));
+        pointer.move_to(layout.card(0).center());
         CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         REQUIRE(menu.configuring());
-        CHECK(menu.footer_x(FooterButton::launcher) == 100);
-        pointer.move_to(menu.layout(viewport).footer_center(*menu.footer_x(FooterButton::launcher)));
+        CHECK(menu.shows(FooterButton::launcher));
+        pointer.move_to(menu.layout(viewport).launcher_button.center());
         CHECK_FALSE(menu.update(pointer.click().next_frame(), viewport));
         CHECK_MESSAGE(menu.launcher_requested(), "a nested menu reports LAUNCHER");
         CHECK_MESSAGE(menu.configuring(), "a nested menu leaves the page to its owner");
@@ -623,7 +659,7 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
     }
     LaunchMenu list({{"ONE", "", {}, 0}}, "CATALOG", LauncherButton::every_page);
     SyntheticInput pointer;
-    pointer.move_to(list.layout({800, 600}).footer_center(*list.footer_x(FooterButton::launcher)));
+    pointer.move_to(list.layout({800, 600}).launcher_button.center());
     CHECK_FALSE(list.update(pointer.click().next_frame(), {800, 600}));
     CHECK_MESSAGE(list.launcher_requested(), "LAUNCHER on the list of a nested menu");
 }
@@ -1136,14 +1172,17 @@ TEST_CASE("the menu moves, confirms and goes back on its actions, and on no othe
         const auto key = static_cast<Key>(k);
         LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}, {"SIZED", "", {"SMALL", "LARGE"}, 0}});
         SyntheticInput device;
-        menu.update(device.tap(Key::down).next_frame(), {800, 600});
+        menu.update(device.tap(Key::right).next_frame(), {800, 600});
         REQUIRE(menu.selected() == 1);
+        REQUIRE(menu.layout({800, 600}).columns == 3);
         const Input input = device.tap(key).next_frame();
         const Actions<> actions = ui_actions(input);
         const bool confirmed = menu.update(input, {800, 600}).has_value();
-        const std::size_t selected = actions[UiAction::down].started ? 2
-                                     : actions[UiAction::up].started ? 0
-                                                                     : 1;
+        // Three cards in a row: from the second, right and left step to the neighbours, and
+        // up and down find no card above or below.
+        const std::size_t selected = actions[UiAction::right].started  ? 2
+                                     : actions[UiAction::left].started ? 0
+                                                                       : 1;
         CHECK_MESSAGE(menu.selected() == selected, "key ", k);
         CHECK_MESSAGE(confirmed == actions[UiAction::confirm].started, "key ", k);
 

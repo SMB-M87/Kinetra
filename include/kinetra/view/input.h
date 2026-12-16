@@ -16,6 +16,10 @@ namespace kinetra {
 
 /// Keyboard keys the runtime reports; other keys are ignored. Both Shift and both Ctrl keys
 /// map to `shift` and `control`. `count` is the number of keys, not a key.
+///
+/// The `pad_` keys are a game controller's: its A and B buttons, and its directional pad, which
+/// the left stick also presses while it leans more than half way in a direction. Any connected
+/// controller presses them; they follow the keys' rules for held and pressed.
 enum class Key {
     w,
     a,
@@ -50,6 +54,12 @@ enum class Key {
     six,
     control,
     backspace,
+    pad_a,
+    pad_b,
+    pad_up,
+    pad_down,
+    pad_left,
+    pad_right,
     count
 };
 /// A mouse button: what a SyntheticInput presses and an action binding names.

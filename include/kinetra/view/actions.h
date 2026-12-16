@@ -22,12 +22,12 @@ namespace kinetra {
 /// the debug menu and the help panel). Their bindings are default_ui_bindings(); an
 /// application cannot rebind them. `count` is the number of actions, not an action.
 enum class UiAction {
-    confirm,    ///< Enter or Space: choose the selected item, accept a typed value
-    back,       ///< Escape: close, cancel, leave
-    up,         ///< Up arrow: the item above
-    down,       ///< Down arrow: the item below
-    left,       ///< Left arrow: the caret or value to the left
-    right,      ///< Right arrow: the caret or value to the right
+    confirm,    ///< Enter, Space or a controller's A: choose the selected item, accept a typed value
+    back,       ///< Escape or a controller's B: close, cancel, leave
+    up,         ///< Up arrow, or a controller's pad or stick up: the item above
+    down,       ///< Down arrow, or a controller's pad or stick down: the item below
+    left,       ///< Left arrow, or a controller's pad or stick left: the caret or value to the left
+    right,      ///< Right arrow, or a controller's pad or stick right: the caret or value to the right
     menu,       ///< M: back to the launcher's menu
     help,       ///< H: the help panel
     settings,   ///< Ctrl: the settings panel opens on a tap of it, alone
@@ -94,12 +94,12 @@ inline std::array<ButtonBinding, action_count<UiAction>> default_ui_bindings() {
     auto bind = [&ui](UiAction action, std::vector<std::vector<Key>> chords) {
         ui[static_cast<std::size_t>(action)].chords = std::move(chords);
     };
-    bind(UiAction::confirm, {{Key::enter}, {Key::space}});
-    bind(UiAction::back, {{Key::escape}});
-    bind(UiAction::up, {{Key::up}});
-    bind(UiAction::down, {{Key::down}});
-    bind(UiAction::left, {{Key::left}});
-    bind(UiAction::right, {{Key::right}});
+    bind(UiAction::confirm, {{Key::enter}, {Key::space}, {Key::pad_a}});
+    bind(UiAction::back, {{Key::escape}, {Key::pad_b}});
+    bind(UiAction::up, {{Key::up}, {Key::pad_up}});
+    bind(UiAction::down, {{Key::down}, {Key::pad_down}});
+    bind(UiAction::left, {{Key::left}, {Key::pad_left}});
+    bind(UiAction::right, {{Key::right}, {Key::pad_right}});
     bind(UiAction::menu, {{Key::m}});
     bind(UiAction::help, {{Key::h}});
     bind(UiAction::settings, {{Key::control}});

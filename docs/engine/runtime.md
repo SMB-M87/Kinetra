@@ -91,7 +91,7 @@ No test in Kinetra makes or fills an `Input` itself ([rules for tests](../testin
 
 ## Actions
 
-[`kinetra/view/actions.h`](../../include/kinetra/view/actions.h) is the layer over the device: it says what the user wants ("confirm", "back", "move") instead of which key went down, so a view reads an action and a later device, touch or a gamepad, only adds bindings. `Input` stays the device layer, and text entry keeps reading `Input::text`.
+[`kinetra/view/actions.h`](../../include/kinetra/view/actions.h) is the layer over the device: it says what the user wants ("confirm", "back", "move") instead of which key went down, so a view reads an action and a later device, touch or a gamepad, only adds bindings. `Input` stays the device layer, and text entry keeps reading `Input::text`. A game controller is keys of its own (`Key::pad_a`, `pad_b`, `pad_up`, `pad_down`, `pad_left`, `pad_right`): `Window::poll()` opens every connected controller, its A and B buttons press `pad_a` and `pad_b`, and its directional pad and its left stick, leaning more than half way, hold the four directions. `default_ui_bindings()` binds A to confirm, B to back and the directions to up, down, left and right, so every menu and list that reads those actions answers a controller too; `SyntheticInput` presses them as keys ([Kinetra-Lab#937](https://github.com/SMB-M87/Kinetra-Lab/issues/937)).
 
 ```mermaid
 flowchart LR

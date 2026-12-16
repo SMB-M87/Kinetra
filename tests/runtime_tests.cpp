@@ -16,6 +16,7 @@
 #include <kinetra/runtime/overlay_style.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
+#include <kinetra/runtime/ui/cards.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
@@ -373,6 +374,76 @@ TEST_CASE("poll() refreshes Runtime::actions() and carries the previous frame ov
     runtime.poll(false);
     CHECK(runtime.actions().zoom == 0);
     CHECK(runtime.actions().device == Device::mouse);
+}
+
+TEST_CASE("a game controller's buttons, pad and stick press the pad keys") {
+    Runtime runtime("Kinetra controller", 320, 240);
+    runtime.poll();
+    SDL_Event event{};
+    const auto push_button = [&](Uint8 which, bool down) {
+        event = {};
+        event.type = down ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP;
+        event.cbutton.button = which;
+        send(event);
+    };
+    const auto button = [&](Uint8 which, bool down) {
+        push_button(which, down);
+        return runtime.poll();
+    };
+    const auto axis = [&](Uint8 which, Sint16 value) {
+        event = {};
+        event.type = SDL_CONTROLLERAXISMOTION;
+        event.caxis.axis = which;
+        event.caxis.value = value;
+        send(event);
+        runtime.poll();
+    };
+    button(SDL_CONTROLLER_BUTTON_A, true);
+    CHECK((runtime.input().down(Key::pad_a) && runtime.input().hit(Key::pad_a)));
+    CHECK(runtime.actions()[UiAction::confirm].started);
+    runtime.poll();
+    CHECK_MESSAGE((runtime.input().down(Key::pad_a) && !runtime.input().hit(Key::pad_a)), "A pressed again");
+    button(SDL_CONTROLLER_BUTTON_A, false);
+    CHECK_FALSE(runtime.input().down(Key::pad_a));
+    CHECK_MESSAGE(button(SDL_CONTROLLER_BUTTON_B, true), "B closed the window: it goes back, Escape quits");
+    CHECK(runtime.actions()[UiAction::back].started);
+    button(SDL_CONTROLLER_BUTTON_B, false);
+    // A press and release within one poll is still a press.
+    push_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT, true);
+    push_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT, false);
+    runtime.poll();
+    CHECK((runtime.input().hit(Key::pad_left) && !runtime.input().down(Key::pad_left)));
+
+    button(SDL_CONTROLLER_BUTTON_DPAD_DOWN, true);
+    CHECK((runtime.input().hit(Key::pad_down) && runtime.actions()[UiAction::down].started));
+    // The stick holding the same direction keeps it down without a second press.
+    axis(SDL_CONTROLLER_AXIS_LEFTY, 30000);
+    CHECK((runtime.input().down(Key::pad_down) && !runtime.input().hit(Key::pad_down)));
+    button(SDL_CONTROLLER_BUTTON_DPAD_DOWN, false);
+    CHECK_MESSAGE(runtime.input().down(Key::pad_down), "the stick still holds it");
+    axis(SDL_CONTROLLER_AXIS_LEFTY, 0);
+    CHECK_FALSE(runtime.input().down(Key::pad_down));
+
+    axis(SDL_CONTROLLER_AXIS_LEFTX, 10000);
+    CHECK_FALSE_MESSAGE(runtime.input().down(Key::pad_right), "a small lean pressed a direction");
+    axis(SDL_CONTROLLER_AXIS_LEFTX, 20000);
+    CHECK((runtime.input().hit(Key::pad_right) && runtime.actions()[UiAction::right].started));
+    axis(SDL_CONTROLLER_AXIS_LEFTX, -20000);
+    CHECK((!runtime.input().down(Key::pad_right) && runtime.input().hit(Key::pad_left)));
+    axis(SDL_CONTROLLER_AXIS_LEFTX, 0);
+    CHECK_FALSE(runtime.input().down(Key::pad_left));
+
+    // An unplugged controller lets go of what it held.
+    button(SDL_CONTROLLER_BUTTON_DPAD_UP, true);
+    axis(SDL_CONTROLLER_AXIS_LEFTX, 30000);
+    REQUIRE((runtime.input().down(Key::pad_up) && runtime.input().down(Key::pad_right)));
+    event = {};
+    event.type = SDL_CONTROLLERDEVICEREMOVED;
+    event.cdevice.which = 0;
+    send(event);
+    runtime.poll();
+    CHECK_FALSE_MESSAGE((runtime.input().down(Key::pad_up) || runtime.input().down(Key::pad_right)),
+                        "a removed controller still holds a direction");
 }
 
 TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
@@ -1377,120 +1448,80 @@ TEST_CASE("SDF text draws its outline and shadow, in call order with shapes") {
     CHECK_THROWS_AS(runtime.renderer().glyphs({}, {1, 1, 1}, {{1, 0, 0, 1}, -1}), std::invalid_argument);
 }
 
-TEST_CASE("a section row's preview card draws its picture below its text") {
-    const std::uint8_t red[]{255, 0, 0, 255};
-    LaunchChoice lab{"LAB", "", {"PICTURED", "PLAIN"}, 0};
-    lab.sections = {{.kind = LaunchSectionKind::learn,
-                     .entries = {{.configuration = 0,
-                                  .text = "A SHORT LINE",
-                                  .preview = std::make_shared<const RgbaImage>(1, 1, red)},
-                                 {.configuration = 1, .text = "NO PICTURE"}}}};
-    LaunchMenu menu({lab});
-    menu.show_configurations({0, 0});
-    Runtime runtime("Launcher preview card", 1280, 800);
-    runtime.reader().read_back(true);
+namespace {
+/// The parts of the menu's card in slot `slot`, as LaunchMenu::draw() draws it in `runtime`.
+ui::PictureCardLayout drawn_card(const LaunchMenu &menu, const Runtime &runtime, std::size_t slot) {
     const auto layout = menu.layout(runtime.camera.viewport);
-    REQUIRE(layout.preview_origin);
-    // Low in the card, under the title and one line of text, where the picture is fitted.
-    const auto picture = *layout.preview_origin + Vec2{135, 195} * layout.scale;
-    menu.draw(runtime);
-    menu.draw(runtime);
-    CHECK(presented(runtime, picture, {1, 0, 0}));
-    menu.show_configurations({0, 1});
-    menu.draw(runtime);
-    menu.draw(runtime);
-    CHECK_FALSE_MESSAGE(presented(runtime, picture, {1, 0, 0}), "a row without a picture drew one");
+    const Input none = SyntheticInput().next_frame();
+    ui::FrameState state;
+    const ui::Frame frame(none, ui::default_theme(), layout.scale, state);
+    return ui::picture_card_layout(frame, layout.card(slot));
 }
+} // namespace
 
-TEST_CASE("the menu draws in the Runtime's theme and an application's row in its accent") {
-    Runtime runtime("Launcher accents", 1280, 800);
-    runtime.reader().read_back(true);
-    ui::Theme theme = ui::default_theme();
-    theme.colors.button = {0.2f, 0.6f, 0.2f};
-    theme.colors.band = {0.2f, 0.2f, 0.6f};
-    runtime.set_theme(theme);
-    LaunchChoice accented{"ACCENTED", "", {}, 0};
-    accented.accent = Color{1, 0, 1};
-    LaunchMenu menu({accented, {"PLAIN", "", {}, 0}});
-    const auto layout = menu.layout(runtime.camera.viewport);
-    // Just inside each row's left edge, where the stripe lies: 140 panel pixels is half a row.
-    const auto stripe = [&](std::size_t row) {
-        return layout.row_center(row) - Vec2{137.5f, 0} * layout.scale;
-    };
-    // Halfway to the row's name, clear of the stripe and the text.
-    const auto fill = [&](std::size_t row) { return layout.row_center(row) - Vec2{134, 0} * layout.scale; };
-    menu.draw(runtime);
-    menu.draw(runtime);
-    CHECK_MESSAGE(presented(runtime, stripe(0), {1, 0, 1}), "the accented row has no stripe in its accent");
-    CHECK_MESSAGE(presented(runtime, fill(0), theme.colors.band), "the lit row is not in the theme's band");
-    CHECK_MESSAGE(presented(runtime, stripe(1), theme.colors.button),
-                  "a row without an accent drew a stripe");
-    CHECK_MESSAGE(presented(runtime, fill(1), theme.colors.button),
-                  "an unlit row is not in the theme's button color");
-}
-
-TEST_CASE("the drawn preview and its description follow the highlighted application") {
+TEST_CASE("the menu's cards draw their pictures, and the overlay grows over the focused one") {
     const std::uint8_t red[]{255, 0, 0, 255}, green[]{0, 255, 0, 255};
     LaunchMenu menu({{"FIRST", "FIRST", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)},
-                     {"SECOND", "I AM NEXT", {}, 0, std::make_shared<const RgbaImage>(1, 1, green)}});
-    Runtime runtime("Launcher previews", 1280, 800);
+                     {"SECOND", "I AM NEXT", {}, 0, std::make_shared<const RgbaImage>(1, 1, green)},
+                     {"THIRD", "NO PICTURE", {}, 0}});
+    Runtime runtime("Launcher cards", 1280, 800);
     runtime.reader().read_back(true);
-    const auto layout = menu.layout(runtime.camera.viewport);
-    REQUIRE(layout.preview_origin);
-    const auto image_center = *layout.preview_origin + Vec2{135, 80} * layout.scale;
-    // The caption's first line from its origin: FIRST is shorter than I AM NEXT, so the part of
-    // the line past FIRST holds ink only for the second application.
-    const auto caption = *layout.preview_origin + Vec2{10, 160} * layout.scale;
-    const auto first_caption = text_box(caption, "FIRST", layout.scale);
-    const Aabb past_first{{first_caption.max.x + 2 * layout.scale, caption.y},
-                          text_box(caption, "I AM NEXT", layout.scale).max};
-    const auto caption_shows = [&](std::string_view which) {
-        return which == "FIRST" ? inked(runtime, first_caption, {0.85f, 0.9f, 1}) > 0 &&
-                                      inked(runtime, past_first, {0.85f, 0.9f, 1}) == 0
-                                : inked(runtime, past_first, {0.85f, 0.9f, 1}) > 0;
-    };
     const auto draw = [&] {
         menu.draw(runtime);
         menu.draw(runtime);
     };
     draw();
-    CHECK(presented(runtime, image_center, {1, 0, 0}));
-    CHECK(caption_shows("FIRST"));
+    CHECK(presented(runtime, drawn_card(menu, runtime, 0).picture.center(), {1, 0, 0}));
+    CHECK(presented(runtime, drawn_card(menu, runtime, 1).picture.center(), {0, 1, 0}));
+    CHECK_FALSE_MESSAGE(menu.overlay(runtime.camera.viewport), "an overlay before any input");
     SyntheticInput device;
-    device.move_to(layout.row_center(1));
-    CHECK_FALSE(menu.update(device.next_frame(), runtime.camera.viewport));
+    CHECK_FALSE(menu.update(device.tap(Key::right).next_frame(), runtime.camera.viewport));
     draw();
-    CHECK(presented(runtime, image_center, {0, 1, 0}));
-    CHECK(caption_shows("I AM NEXT"));
-    CHECK_FALSE(menu.update(device.tap(Key::up).next_frame(), runtime.camera.viewport));
-    draw();
-    CHECK(presented(runtime, image_center, {1, 0, 0}));
-    CHECK(caption_shows("FIRST"));
+    const auto overlay = menu.overlay(runtime.camera.viewport);
+    REQUIRE(overlay);
+    CHECK_MESSAGE(presented(runtime, overlay->picture.center(), {0, 1, 0}),
+                  "the overlay shows its card's still");
+    // The overlay is wider than its card, so it covers the first card's picture at its right edge.
+    const Vec2 covered{overlay->panel.left() + 2, overlay->picture.center().y};
+    REQUIRE(drawn_card(menu, runtime, 0).picture.contains(covered));
+    CHECK_FALSE_MESSAGE(presented(runtime, covered, {1, 0, 0}), "the overlay does not cover the card beside");
 }
 
-TEST_CASE("the drawn configuration page shows LAUNCHER beside EXIT") {
-    LaunchMenu menu({{"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
-    Runtime runtime("Launcher footer", 640, 480);
+TEST_CASE("the menu draws an application's name in its accent") {
+    Runtime runtime("Launcher accents", 1280, 800);
     runtime.reader().read_back(true);
-    const auto lit_in_column_zero = [&](std::string_view label, FooterButton button) {
-        // Ink in the label's first letter (L and E have a full left stem), at the drawn
-        // position: centered on the button, four pixels above its center.
-        const auto layout = menu.layout(runtime.camera.viewport);
-        const float x = *menu.footer_x(button);
-        const Vec2 origin = layout.footer_center(x) - Vec2{text_width(label) / 2, 4} * layout.scale;
-        const Aabb first_letter{origin, origin + Vec2{text_width(label.substr(0, 1)) / 2, font::cap_height} *
-                                                     layout.scale};
-        return inked(runtime, first_letter, {0.8f, 0.85f, 1}) > 0;
+    LaunchChoice accented{"ACCENTED", "", {}, 0};
+    accented.accent = Color{1, 0, 1};
+    LaunchMenu menu({accented, {"PLAIN", "", {}, 0}});
+    menu.draw(runtime);
+    menu.draw(runtime);
+    const auto name = [&](std::size_t slot) {
+        const auto rect = drawn_card(menu, runtime, slot).name;
+        return Aabb{rect.corner, rect.corner + rect.size};
+    };
+    CHECK_MESSAGE(inked(runtime, name(0), {1, 0, 1}) > 0, "the accented name is not in its accent");
+    CHECK_MESSAGE(inked(runtime, name(1), {1, 0, 1}) == 0, "a name without an accent drew in one");
+}
+
+TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page") {
+    LaunchMenu menu({{"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
+    Runtime runtime("Launcher top bar", 640, 480);
+    runtime.reader().read_back(true);
+    const ui::Theme theme = ui::default_theme();
+    // Inside a button, clear of its border and of its centered label.
+    const auto button = [&](const ui::Rect &rect) {
+        return presented(runtime, {rect.left() + rect.size.x * 0.06f, rect.center().y}, theme.colors.button);
     };
     menu.draw(runtime);
     menu.draw(runtime);
-    CHECK_MESSAGE(lit_in_column_zero("EXIT", FooterButton::exit), "EXIT on the application list");
+    const auto layout = menu.layout(runtime.camera.viewport);
+    CHECK_MESSAGE(button(layout.exit_button), "EXIT on the application list");
+    CHECK_FALSE_MESSAGE(button(layout.launcher_button), "a LAUNCHER button on the launcher's own list");
     menu.show_configurations({0, 1});
     menu.draw(runtime);
     menu.draw(runtime);
-    CHECK_MESSAGE(lit_in_column_zero("LAUNCHER", FooterButton::launcher),
-                  "LAUNCHER on the configuration page");
-    CHECK_MESSAGE(lit_in_column_zero("EXIT", FooterButton::exit), "EXIT beside it");
+    CHECK_MESSAGE(button(layout.launcher_button), "LAUNCHER on the configuration page");
+    CHECK_MESSAGE(button(layout.exit_button), "EXIT beside it");
 }
 
 TEST_CASE("the error panel draws its title bar, red lines in order and a lit close button") {
@@ -1498,7 +1529,7 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     Runtime runtime("Error panel", 640, 480);
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
-    const auto footer = menu.layout(viewport).footer_bounds();
+    const std::optional<Aabb> footer{};
     // Two lines at 640 pixels: a long run of E, then a short word. The short second line shows
     // which line is drawn where.
     std::string error;
@@ -2127,8 +2158,10 @@ TEST_CASE("run_launcher plays the click sound when the menu takes a click, throu
             ScriptedApplication application;
             runtime.poll();
             if (click) {
-                const Vec2 row =
-                    LaunchMenu({{"SCRIPTED", "TEST", {}, 0}}).layout(runtime.camera.viewport).row_center(0);
+                const Vec2 row = LaunchMenu({{"SCRIPTED", "TEST", {}, 0}})
+                                     .layout(runtime.camera.viewport)
+                                     .card(0)
+                                     .center();
                 SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(row.x),
                                       static_cast<int>(row.y));
                 SDL_Event event{};

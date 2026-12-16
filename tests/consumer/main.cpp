@@ -345,7 +345,7 @@ int main() {
     // Public session and input types remain independent of Lab.
     kinetra::LaunchMenu menu({{"CONSUMER", "External application", {}, 0}}, "CONSUMER",
                              kinetra::LauncherButton::every_page);
-    if (menu.row_count() != 1 || !menu.footer_x(kinetra::FooterButton::launcher))
+    if (menu.row_count() != 1 || !menu.shows(kinetra::FooterButton::launcher))
         return 3;
     // A scripted device gives the input of each frame, without a window.
     kinetra::SyntheticInput device;

@@ -217,12 +217,12 @@ TEST_CASE("a second binding going down starts a held action again") {
 
 TEST_CASE("the overlay actions are today's keys, one for one") {
     const std::vector<std::pair<UiAction, std::vector<Key>>> keys{
-        {UiAction::confirm, {Key::enter, Key::space}},
-        {UiAction::back, {Key::escape}},
-        {UiAction::up, {Key::up}},
-        {UiAction::down, {Key::down}},
-        {UiAction::left, {Key::left}},
-        {UiAction::right, {Key::right}},
+        {UiAction::confirm, {Key::enter, Key::space, Key::pad_a}},
+        {UiAction::back, {Key::escape, Key::pad_b}},
+        {UiAction::up, {Key::up, Key::pad_up}},
+        {UiAction::down, {Key::down, Key::pad_down}},
+        {UiAction::left, {Key::left, Key::pad_left}},
+        {UiAction::right, {Key::right, Key::pad_right}},
         {UiAction::menu, {Key::m}},
         {UiAction::help, {Key::h}},
         {UiAction::settings, {Key::control}},

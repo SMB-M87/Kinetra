@@ -2,9 +2,12 @@
 // Internal to Kinetra::Runtime: the SDL window with its OpenGL context and its input. The
 // header names no SDL or OpenGL type besides the opaque window, so it compiles without them.
 
+#include <array>
+#include <cstdint>
 #include <kinetra/view/input.h>
 
 #include <string>
+#include <vector>
 
 struct SDL_Window;
 
@@ -62,6 +65,17 @@ class Window {
     /// The OpenGL context, an SDL_GLContext.
     void *context_{};
     Input input_;
+    /// One game controller, by SDL's instance id: the pad_ keys (A, B, up, down, left, right, in
+    /// Key's order) its buttons hold, and the directions its left stick holds. Input holds a pad_
+    /// key while any controller does.
+    struct Controller {
+        std::int32_t id{};
+        std::array<bool, 6> buttons{};
+        std::array<bool, 4> stick{};
+    };
+    std::vector<Controller> controllers_;
+    /// The controller with `id`, added when it is not known yet.
+    Controller &controller(std::int32_t id);
     std::string title_;
     bool running_{true}, owns_sdl_{};
 };
