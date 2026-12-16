@@ -101,15 +101,18 @@ namespace {
 /// third on the configuration page itself, as Evo's habitats, schools and open world are.
 LaunchChoice paged_lab() {
     LaunchChoice lab{"LAB", "PAGES", {"MEADOW", "MAZE", "OPEN", "HIDDEN"}, 1, still()};
-    lab.entries = {
-        {"HABITATS", std::nullopt, {{"", 0, {}, "GRASS", still()}, {"", 1, {}, "WALLS", still()}}, "TWO", still()},
-        {"SCHOOLS",
-         std::nullopt,
-         {{"FIRST", std::nullopt, {}, "THE FIRST REPORT", still()},
-          {"SECOND", std::nullopt, {}, "THE SECOND", still()}},
-         "REPORTS",
-         still()},
-        {"OPEN WORLD", 2, {}, "ROAM", still()}};
+    lab.entries = {{"HABITATS",
+                    std::nullopt,
+                    {{"", 0, {}, "GRASS", still()}, {"", 1, {}, "WALLS", still()}},
+                    "TWO",
+                    still()},
+                   {"SCHOOLS",
+                    std::nullopt,
+                    {{"FIRST", std::nullopt, {}, "THE FIRST REPORT", still()},
+                     {"SECOND", std::nullopt, {}, "THE SECOND", still()}},
+                    "REPORTS",
+                    still()},
+                   {"OPEN WORLD", 2, {}, "ROAM", still()}};
     return lab;
 }
 } // namespace
@@ -499,9 +502,11 @@ TEST_CASE("the error panel coming or going is no pointer move, so keyboard navig
     menu.update(device.next_frame(), viewport);
     CHECK_MESSAGE(menu.selected() == 1, "the panel going away leaves the keyboard's card");
     // Off the overlay that the focus shows, onto the last card.
-    menu.update(device.move_to(menu.layout(viewport).card(3).corner + Vec2{menu.layout(viewport).card(3).size.x - 2, 2})
-                    .next_frame(),
-                viewport);
+    menu.update(
+        device
+            .move_to(menu.layout(viewport).card(3).corner + Vec2{menu.layout(viewport).card(3).size.x - 2, 2})
+            .next_frame(),
+        viewport);
     CHECK_MESSAGE(menu.selected() == 3, "a real move hovers again");
 }
 
@@ -526,7 +531,8 @@ TEST_CASE("more cards than fit take pages with < and >, and the focus crosses th
         auto last = pages.update(pointer.click().next_frame(), viewport);
         CHECK_MESSAGE((last && last->application == 9), "picking on the last page failed");
         pages.update(pointer.tap(Key::right).next_frame(), viewport);
-        CHECK_MESSAGE((pages.selected() == 0 && pages.page() == 0), "the focus does not wrap to the first page");
+        CHECK_MESSAGE((pages.selected() == 0 && pages.page() == 0),
+                      "the focus does not wrap to the first page");
         pages.update(pointer.tap(Key::left).next_frame(), viewport);
         CHECK_MESSAGE(pages.selected() == 9, "the focus does not wrap back");
         pages.update(pointer.tap(Key::left).next_frame(), viewport);
@@ -544,8 +550,8 @@ TEST_CASE("more cards than fit take pages with < and >, and the focus crosses th
         pointer.move_to(layout.exit_button.center());
         CHECK_MESSAGE((!pages.update(pointer.click().next_frame(), viewport) && pages.exit_requested()),
                       "the exit button failed");
-        CHECK_MESSAGE((layout.top_bar.top() > 0 && layout.card(layout.columns * layout.rows - 1).bottom() <
-                                                       layout.dot(0).y &&
+        CHECK_MESSAGE((layout.top_bar.top() > 0 &&
+                       layout.card(layout.columns * layout.rows - 1).bottom() < layout.dot(0).y &&
                        layout.dot(0).y < viewport.y && layout.next_page.right() <= viewport.x &&
                        layout.previous_page.left() >= 0),
                       "the menu does not fit the window");
@@ -570,7 +576,8 @@ TEST_CASE("the menu takes a click on a card or a button, not one beside them or 
     menu.update(pointer.move_to(menu.layout(viewport).top_bar.center()).click().next_frame(), viewport);
     CHECK_FALSE(menu.took_click());
     CHECK(menu.configuring());
-    menu.update(pointer.move_to(menu.layout(viewport).launcher_button.center()).click().next_frame(), viewport);
+    menu.update(pointer.move_to(menu.layout(viewport).launcher_button.center()).click().next_frame(),
+                viewport);
     CHECK(menu.took_click());
     CHECK_FALSE(menu.configuring());
 }

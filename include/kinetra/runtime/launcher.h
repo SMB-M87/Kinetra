@@ -67,8 +67,8 @@ struct LaunchSelection {
 /// and `>` at the shelf's sides and the page dots under it.
 ///
 /// The grid takes the most columns (four, two or one; three for three cards) whose cards stay at
-/// least 100 panel pixels wide: one row of four in a wide window, two by two in a tall one. The sizes are those of
-/// ui::default_theme() at `scale`, at most 2, so the menu picks without a Runtime.
+/// least 100 panel pixels wide: one row of four in a wide window, two by two in a tall one. The sizes are
+/// those of ui::default_theme() at `scale`, at most 2, so the menu picks without a Runtime.
 struct MenuLayout {
     /// Cards on a page.
     static constexpr std::size_t page_size = 4;

@@ -460,9 +460,10 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         ui::draw_text_button(runtime, look, layout.launcher_button, "< LAUNCHER", scale,
                              layout.launcher_button.contains(pointer_));
     else
-        ui::draw_text(runtime, look, ui::TextRole::heading, heading_,
-                      {layout.top_bar.left(), text_y - ui::text_height(look, ui::TextRole::heading) * scale / 2},
-                      scale, look.colors.bright);
+        ui::draw_text(
+            runtime, look, ui::TextRole::heading, heading_,
+            {layout.top_bar.left(), text_y - ui::text_height(look, ui::TextRole::heading) * scale / 2}, scale,
+            look.colors.bright);
     const auto title = page_title();
     ui::draw_text(runtime, look, ui::TextRole::heading, title,
                   Vec2{layout.top_bar.center().x -
@@ -479,19 +480,20 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
     const std::size_t first = page() * MenuLayout::page_size;
     for (std::size_t slot = 0; slot < MenuLayout::page_size && first + slot < row_count(); ++slot) {
         const std::size_t row = first + slot;
-        ui::picture_card(frame, layout.card(slot), row_preview(row), row_name(row), row_text(row), accent(row),
-                         row == selected(), "launcher.card");
+        ui::picture_card(frame, layout.card(slot), row_preview(row), row_name(row), row_text(row),
+                         accent(row), row == selected(), "launcher.card");
     }
     if (layout.pages > 1) {
         ui::draw_text_button(runtime, look, layout.previous_page, "<", scale,
                              layout.previous_page.contains(pointer_));
-        ui::draw_text_button(runtime, look, layout.next_page, ">", scale, layout.next_page.contains(pointer_));
+        ui::draw_text_button(runtime, look, layout.next_page, ">", scale,
+                             layout.next_page.contains(pointer_));
         for (std::size_t page = 0; page < layout.pages; ++page) {
             const float radius = dot_radius * scale;
-            ui::draw_frame(runtime, {layout.dot(page) - Vec2{radius, radius}, Vec2{radius, radius} * 2},
-                           {.fill = page == this->page() ? look.colors.accent : look.colors.dim,
-                            .radius = dot_radius},
-                           scale);
+            ui::draw_frame(
+                runtime, {layout.dot(page) - Vec2{radius, radius}, Vec2{radius, radius} * 2},
+                {.fill = page == this->page() ? look.colors.accent : look.colors.dim, .radius = dot_radius},
+                scale);
         }
     }
     if (parts) {
@@ -500,11 +502,12 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         const auto &entries = page_entries();
         const bool opens = !entries.empty() && !entries[row].entries.empty();
         ui::card_overlay(frame, layout.card(row % MenuLayout::page_size), viewport, row_preview(row),
-                         row_name(row), row_text(row), accent(row), opens ? "OPENS ITS PAGE" : "OR PRESS ENTER",
-                         "launcher.overlay");
+                         row_name(row), row_text(row), accent(row),
+                         opens ? "OPENS ITS PAGE" : "OR PRESS ENTER", "launcher.overlay");
     }
     // Last, so the panel covers what it overlaps, as update() gives it the pointer there.
-    error_panel::draw(runtime, error, real_pointer_, std::nullopt, error == error_text_ ? error_first_line_ : 0);
+    error_panel::draw(runtime, error, real_pointer_, std::nullopt,
+                      error == error_text_ ? error_first_line_ : 0);
     runtime.end();
 }
 SessionHost::SessionHost(std::vector<ApplicationRegistration> applications)

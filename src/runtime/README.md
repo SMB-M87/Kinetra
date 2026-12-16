@@ -91,7 +91,7 @@ flowchart LR
 | [session.cpp](session.cpp) | `run_session`: the frame step for one directly launched session |
 | [frame_loop.cpp](frame_loop.cpp) | `detail::run_frames`: calls a host's frame step in a blocking loop, or from the browser's `requestAnimationFrame` under Emscripten ([frame_loop.h](../../include/kinetra/runtime/detail/frame_loop.h)) |
 | [settings_view.cpp](settings_view.cpp), [inspector_view.cpp](inspector_view.cpp), [error_view.cpp](error_view.cpp) | `SettingsOverlay`, `InspectorView`, `error_panel` |
-| [launcher.cpp](launcher.cpp) | `LaunchMenu`, `MenuLayout`, `SessionHost`, `run_launcher` (`Kinetra::Launcher`) |
+| [launcher.cpp](launcher.cpp) | `LaunchMenu` (each page a shelf of picture cards with an overlay, `ui/cards.h`), `MenuLayout` (the cards', arrows' and top bar's rectangles), `SessionHost`, `run_launcher` (`Kinetra::Launcher`) |
 | [glad.c](../glad.c) | Generated OpenGL and OpenGL ES loader; keep its generated contents ([provenance](../../include/glad/README.md)) |
 
 The public headers, with their contracts in [runtime](../../docs/engine/runtime.md) and [launcher, sessions and overlays](../../docs/engine/launcher-overlays.md). Headers under `include/kinetra/view/` are header-only and usable headless; the header-only helpers under `include/kinetra/runtime/` need `Kinetra::Runtime` only for their drawing calls (and `draw_heading` also `Kinetra::Simulation`); `launcher.h` needs `Kinetra::Launcher`, the rest `Kinetra::Runtime`.
@@ -165,7 +165,7 @@ The public headers, with their contracts in [runtime](../../docs/engine/runtime.
 - **Text layout:** measure with `text_width()` (`drawn_text_width()` for text aligned to a right edge or centered, so it follows the bitmap fallback) and cut with `fitting_prefix()` or `hud::wrap()`, never with a character count: the font is proportional.
 - **The HUD or error style:** the constants in `hud_text.h`; cases in `presentation_tests.cpp` and `launcher_tests.cpp`. A new scale or line height moves Lab's statistics, so its captures go stale; they are rendered again when the user asks.
 - **A new host rule** (another request): both `run_session` and `run_launcher`, the [requests table](../../docs/engine/launcher-overlays.md#sessions-and-requests), graphics cases in `runtime_tests.cpp`. A change to `Session` breaks every application: record it in the *Decisions*.
-- **A new key:** `Key` in `view/input.h`, the SDL mapping in `window.cpp`, the key loop in `runtime_tests.cpp`.
+- **A new key:** `Key` in `view/input.h`, the SDL mapping in `window.cpp`, the key loop in `runtime_tests.cpp` (a controller's `pad_` keys: the controller events in `Window::poll()` and their case in `runtime_tests.cpp`).
 - **A new field of `Input`:** fill it in `Window::poll()`, give `SyntheticInput` the call that sets it with the same frame rule, and add it to the window comparison in `runtime_tests.cpp` and to the fields `tools/check_test_input.py` looks for.
 - **Something inside `Runtime`:** change the part that owns it and keep the internal parts apart; what one needs from another passes through `Runtime` or a public part as an argument. A new drawing, pacing or read-back function goes on its public part, not on `Runtime`. The graphics cases, which use only the public API, are the safety net.
 
