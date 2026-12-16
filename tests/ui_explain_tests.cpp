@@ -278,3 +278,85 @@ TEST_CASE("a card's body is what, why and what to try, a blank line apart, the e
     CHECK(ui::card_body(*catalog.find("test.ball")) == "A ball.\n\nIt rolls.\n\nTry: Push it.");
     CHECK(ui::card_body(*catalog.find("test.run")) == "Runs.");
 }
+
+TEST_CASE("the help button turns explain mode over without a tour") {
+    SyntheticInput device;
+    ui::FrameState state{.active = 0};
+    ui::ExplainModeState explain{};
+    const ui::Rect help_rect{{10, 10}, {20, 20}};
+    const auto press = [&] {
+        device.move_to(help_rect.center()).click();
+        const Input input = device.next_frame();
+        ui::Frame frame(input, theme, 1, state);
+        return ui::help_button(frame, help_rect, explain, "test.run");
+    };
+    CHECK(press());
+    CHECK(explain.on);
+    CHECK(press());
+    CHECK_FALSE(explain.on);
+}
+
+TEST_CASE("the indicator borders the viewport and puts the badge beside a mouse pointer") {
+    const Vec2 viewport{800, 600};
+    const ui::ExplainIndicator mouse = ui::explain_indicator(viewport, {100, 200}, 2, kinetra::Device::mouse);
+    // Four edges inside the viewport, 2 panel pixels at scale 2.
+    CHECK(mouse.border[0].corner == Vec2{0, 0});
+    CHECK(mouse.border[0].size == Vec2{800, 4});
+    CHECK(mouse.border[1].corner == Vec2{0, 596});
+    CHECK(mouse.border[2].size == Vec2{4, 592});
+    CHECK(mouse.border[3].corner == Vec2{796, 4});
+    // The badge just below and right of the pointer's tip, at the scale.
+    CHECK(mouse.mark.corner ==
+          Vec2{100 + 2 * ui::explain_mark_offset.x, 200 + 2 * ui::explain_mark_offset.y});
+    CHECK(mouse.mark.size == Vec2{2 * ui::explain_mark_size, 2 * ui::explain_mark_size});
+
+    // At the viewport's far corner the badge flips to the other side of the pointer.
+    const ui::ExplainIndicator corner =
+        ui::explain_indicator(viewport, {795, 595}, 1, kinetra::Device::mouse);
+    CHECK(corner.mark.right() <= 795);
+    CHECK(corner.mark.bottom() <= 595);
+
+    // No badge for a finger, nor for a pointer outside the viewport; the border stays.
+    const ui::ExplainIndicator finger =
+        ui::explain_indicator(viewport, {100, 200}, 1, kinetra::Device::touch);
+    CHECK(finger.mark.size == Vec2{0, 0});
+    CHECK(finger.border[0].size == Vec2{800, 2});
+    CHECK(ui::explain_indicator(viewport, {-1, -1}, 1, kinetra::Device::mouse).mark.size == Vec2{0, 0});
+}
+
+TEST_CASE("explain mode hides the badge after a touch and shows it again after a mouse move") {
+    Screen screen;
+    screen.device.move_to({100, 100});
+    screen.frame();
+    screen.device.move_to({120, 100});
+    screen.frame();
+    CHECK(screen.explain.actions.device == kinetra::Device::mouse);
+    screen.device.touch_tap(1, {300, 300});
+    screen.frame();
+    screen.frame(); // A finger at rest keeps the last device.
+    CHECK(screen.explain.actions.device == kinetra::Device::touch);
+    screen.device.move_to({140, 100});
+    screen.frame();
+    CHECK(screen.explain.actions.device == kinetra::Device::mouse);
+}
+
+TEST_CASE("a card near the pointer stays clear of the badge") {
+    for (const Vec2 pointer : {Vec2{200, 200}, Vec2{790, 590}, Vec2{790, 200}, Vec2{200, 590}}) {
+        Screen screen;
+        screen.draw = [](ui::Frame &frame) {
+            ui::panel(frame, ui::Rect{{0, 0}, {800, 600}}, "", "test.ball");
+        };
+        screen.device.move_to(pointer - Vec2{1, 1});
+        screen.frame();
+        screen.device.move_to(pointer);
+        screen.rest();
+        REQUIRE(screen.shown_id() == "test.ball");
+        const ui::Rect mark =
+            ui::explain_indicator(screen.camera.viewport, pointer, 1, kinetra::Device::mouse).mark;
+        REQUIRE(mark.size.x > 0);
+        const ui::Rect card = screen.shown.rect;
+        const bool apart = card.right() <= mark.left() || mark.right() <= card.left() ||
+                           card.bottom() <= mark.top() || mark.bottom() <= card.top();
+        CHECK(apart);
+    }
+}
