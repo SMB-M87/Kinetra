@@ -380,12 +380,15 @@ TEST_CASE("a game controller's buttons, pad and stick press the pad keys") {
     Runtime runtime("Kinetra controller", 320, 240);
     runtime.poll();
     SDL_Event event{};
-    const auto button = [&](Uint8 which, bool down) {
+    const auto push_button = [&](Uint8 which, bool down) {
         event = {};
         event.type = down ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP;
         event.cbutton.button = which;
         send(event);
-        runtime.poll();
+    };
+    const auto button = [&](Uint8 which, bool down) {
+        push_button(which, down);
+        return runtime.poll();
     };
     const auto axis = [&](Uint8 which, Sint16 value) {
         event = {};
@@ -402,9 +405,14 @@ TEST_CASE("a game controller's buttons, pad and stick press the pad keys") {
     CHECK_MESSAGE((runtime.input().down(Key::pad_a) && !runtime.input().hit(Key::pad_a)), "A pressed again");
     button(SDL_CONTROLLER_BUTTON_A, false);
     CHECK_FALSE(runtime.input().down(Key::pad_a));
-    button(SDL_CONTROLLER_BUTTON_B, true);
+    CHECK_MESSAGE(button(SDL_CONTROLLER_BUTTON_B, true), "B closed the window: it goes back, Escape quits");
     CHECK(runtime.actions()[UiAction::back].started);
     button(SDL_CONTROLLER_BUTTON_B, false);
+    // A press and release within one poll is still a press.
+    push_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT, true);
+    push_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT, false);
+    runtime.poll();
+    CHECK((runtime.input().hit(Key::pad_left) && !runtime.input().down(Key::pad_left)));
 
     button(SDL_CONTROLLER_BUTTON_DPAD_DOWN, true);
     CHECK((runtime.input().hit(Key::pad_down) && runtime.actions()[UiAction::down].started));
@@ -424,6 +432,18 @@ TEST_CASE("a game controller's buttons, pad and stick press the pad keys") {
     CHECK((!runtime.input().down(Key::pad_right) && runtime.input().hit(Key::pad_left)));
     axis(SDL_CONTROLLER_AXIS_LEFTX, 0);
     CHECK_FALSE(runtime.input().down(Key::pad_left));
+
+    // An unplugged controller lets go of what it held.
+    button(SDL_CONTROLLER_BUTTON_DPAD_UP, true);
+    axis(SDL_CONTROLLER_AXIS_LEFTX, 30000);
+    REQUIRE((runtime.input().down(Key::pad_up) && runtime.input().down(Key::pad_right)));
+    event = {};
+    event.type = SDL_CONTROLLERDEVICEREMOVED;
+    event.cdevice.which = 0;
+    send(event);
+    runtime.poll();
+    CHECK_FALSE_MESSAGE((runtime.input().down(Key::pad_up) || runtime.input().down(Key::pad_right)),
+                        "a removed controller still holds a direction");
 }
 
 TEST_CASE("input drawing and resizing reach SDL and OpenGL") {

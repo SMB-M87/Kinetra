@@ -241,8 +241,8 @@ bool Window::poll() {
             running_ = false;
         if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
             in.held.fill(false);
-            pad_held_.fill(false);
-            stick_held_.fill(false);
+            for (Controller &known : controllers_)
+                known = {known.id, {}, {}};
             in.mouse_down = false;
             in.right_mouse_down = false;
             in.fingers.clear();
@@ -273,47 +273,61 @@ bool Window::poll() {
         }
         if (event.type == SDL_TEXTINPUT)
             in.text += event.text.text;
-        if (event.type == SDL_CONTROLLERDEVICEADDED)
-            SDL_GameControllerOpen(event.cdevice.which);
+        if (event.type == SDL_CONTROLLERDEVICEADDED) {
+            // `which` is a device index here; the other controller events carry the instance id.
+            if (SDL_GameController *opened = SDL_GameControllerOpen(event.cdevice.which))
+                controller(SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(opened)));
+        }
+        if (event.type == SDL_CONTROLLERDEVICEREMOVED) {
+            // An unplugged controller holds nothing any more.
+            if (SDL_GameController *removed = SDL_GameControllerFromInstanceID(event.cdevice.which))
+                SDL_GameControllerClose(removed);
+            std::erase_if(controllers_,
+                          [&](const Controller &known) { return known.id == event.cdevice.which; });
+        }
         if (event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONUP) {
-            const bool down = event.type == SDL_CONTROLLERBUTTONDOWN;
+            std::optional<std::size_t> pad; // index into Controller::buttons, in Key's order
             switch (event.cbutton.button) {
             case SDL_CONTROLLER_BUTTON_A:
-                in.held[static_cast<std::size_t>(Key::pad_a)] = down;
-                if (down)
-                    in.pressed[static_cast<std::size_t>(Key::pad_a)] = true;
+                pad = 0;
                 break;
             case SDL_CONTROLLER_BUTTON_B:
-                in.held[static_cast<std::size_t>(Key::pad_b)] = down;
-                if (down)
-                    in.pressed[static_cast<std::size_t>(Key::pad_b)] = true;
+                pad = 1;
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_UP:
-                pad_held_[0] = down;
+                pad = 2;
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
-                pad_held_[1] = down;
+                pad = 3;
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
-                pad_held_[2] = down;
+                pad = 4;
                 break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
-                pad_held_[3] = down;
+                pad = 5;
                 break;
             default:
                 break;
+            }
+            if (pad) {
+                const bool down = event.type == SDL_CONTROLLERBUTTONDOWN;
+                controller(event.cbutton.which).buttons[*pad] = down;
+                // Pressed as the button goes down, so a press and release within one poll counts.
+                if (down)
+                    in.pressed[static_cast<std::size_t>(Key::pad_a) + *pad] = true;
             }
         }
         if (event.type == SDL_CONTROLLERAXISMOTION) {
             // Half way out leans the stick in a direction; SDL's axes run down and right.
             constexpr int lean = 16384;
             const int value = event.caxis.value;
+            auto &stick = controller(event.caxis.which).stick;
             if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-                stick_held_[0] = value < -lean;
-                stick_held_[1] = value > lean;
+                stick[0] = value < -lean;
+                stick[1] = value > lean;
             } else if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
-                stick_held_[2] = value < -lean;
-                stick_held_[3] = value > lean;
+                stick[2] = value < -lean;
+                stick[3] = value > lean;
             }
         }
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
@@ -335,11 +349,12 @@ bool Window::poll() {
         if (event.type == SDL_MOUSEWHEEL)
             in.wheel += event.wheel.preciseY * (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.f : 1.f);
     }
-    // A direction is held while the pad or the stick holds it, and pressed as it starts.
-    constexpr std::array<Key, 4> directions{Key::pad_up, Key::pad_down, Key::pad_left, Key::pad_right};
-    for (std::size_t i = 0; i < directions.size(); ++i) {
-        const auto index = static_cast<std::size_t>(directions[i]);
-        const bool held = pad_held_[i] || stick_held_[i];
+    // A pad_ key is held while any controller's button or stick holds it, and pressed as it starts.
+    for (std::size_t pad = 0; pad < 6; ++pad) {
+        const auto index = static_cast<std::size_t>(Key::pad_a) + pad;
+        bool held = false;
+        for (const Controller &known : controllers_)
+            held = held || known.buttons[pad] || (pad >= 2 && known.stick[pad - 2]);
         in.pressed[index] = in.pressed[index] || (held && !in.held[index]);
         in.held[index] = held;
     }
@@ -350,6 +365,13 @@ bool Window::poll() {
         in.mouse = {float(x), float(y)};
     }
     return running_;
+}
+
+Window::Controller &Window::controller(std::int32_t id) {
+    for (Controller &known : controllers_)
+        if (known.id == id)
+            return known;
+    return controllers_.emplace_back(Controller{id, {}, {}});
 }
 
 void Window::title(const std::string &text) {

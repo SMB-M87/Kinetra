@@ -396,6 +396,13 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             took_click_ = took_click_ || on;
             return on;
         };
+        // The overlay first: it lies over the cards beside its own, the page arrows and, in a
+        // small window, the top bar, and is drawn over them.
+        if (on_overlay(point)) {
+            took_click_ = true;
+            highlight(*overlay_);
+            return start();
+        }
         if (hit(menu_layout.exit_button)) {
             exit_requested_ = true;
             return std::nullopt;
@@ -420,12 +427,7 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             overlay_.reset();
             return std::nullopt;
         }
-        if (on_overlay(point)) {
-            // The overlay is its card, larger: a click or tap on it starts the card.
-            took_click_ = true;
-            highlight(*overlay_);
-            confirm = true;
-        } else if (const auto card = card_at(point)) {
+        if (const auto card = card_at(point)) {
             // A mouse starts the card it clicks; touch has no hover, so a first tap shows the
             // overlay, and a tap on that starts it.
             took_click_ = true;
@@ -455,10 +457,14 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
     // The cards under the overlay do not light under the pointer that is on the overlay.
     frame.cover(parts ? parts->panel : ui::Rect{});
 
+    // A control under the overlay does not light: the pointer there is the overlay's.
+    const auto lit = [&](const ui::Rect &rect) {
+        return rect.contains(pointer_) && !(parts && parts->panel.contains(pointer_));
+    };
     const float text_y = layout.top_bar.center().y;
     if (shows(FooterButton::launcher))
         ui::draw_text_button(runtime, look, layout.launcher_button, "< LAUNCHER", scale,
-                             layout.launcher_button.contains(pointer_));
+                             lit(layout.launcher_button));
     else
         ui::draw_text(
             runtime, look, ui::TextRole::heading, heading_,
@@ -471,7 +477,7 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
                        text_y - ui::text_height(look, ui::TextRole::heading) * scale / 2},
                   scale, look.colors.bright);
     ui::draw_icon_text_button(runtime, look, layout.exit_button, ui::Icon::close, "EXIT", scale,
-                              layout.exit_button.contains(pointer_));
+                              lit(layout.exit_button));
 
     const Color plain{0, 0, 0, 0};
     const auto accent = [&](std::size_t row) {
@@ -484,10 +490,8 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
                          accent(row), row == selected(), "launcher.card");
     }
     if (layout.pages > 1) {
-        ui::draw_text_button(runtime, look, layout.previous_page, "<", scale,
-                             layout.previous_page.contains(pointer_));
-        ui::draw_text_button(runtime, look, layout.next_page, ">", scale,
-                             layout.next_page.contains(pointer_));
+        ui::draw_text_button(runtime, look, layout.previous_page, "<", scale, lit(layout.previous_page));
+        ui::draw_text_button(runtime, look, layout.next_page, ">", scale, lit(layout.next_page));
         for (std::size_t page = 0; page < layout.pages; ++page) {
             const float radius = dot_radius * scale;
             ui::draw_frame(
@@ -500,10 +504,17 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         frame.cover({});
         const std::size_t row = *overlay_;
         const auto &entries = page_entries();
-        const bool opens = !entries.empty() && !entries[row].entries.empty();
+        // What starting the card does: open a page (an application with configurations, or a
+        // card with cards of its own), start, or nothing for a card that only informs.
+        const bool opens = entries.empty() ? depth_ == 0 && !choices_[row].configurations.empty()
+                                           : !entries[row].entries.empty();
+        const bool informs = !entries.empty() && !entries[row].configuration && entries[row].entries.empty();
         ui::card_overlay(frame, layout.card(row % MenuLayout::page_size), viewport, row_preview(row),
                          row_name(row), row_text(row), accent(row),
-                         opens ? "OPENS ITS PAGE" : "OR PRESS ENTER", "launcher.overlay");
+                         informs ? "NOTHING TO START"
+                         : opens ? "OPENS ITS PAGE"
+                                 : "ENTER OR A STARTS",
+                         "launcher.overlay");
     }
     // Last, so the panel covers what it overlaps, as update() gives it the pointer there.
     error_panel::draw(runtime, error, real_pointer_, std::nullopt,

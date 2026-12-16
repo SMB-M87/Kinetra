@@ -560,6 +560,33 @@ TEST_CASE("more cards than fit take pages with < and >, and the focus crosses th
     CHECK_MESSAGE(LaunchMenu({{"ONE", "", {}, 0}}).layout({1280, 800}).pages == 1, "one page has no arrows");
 }
 
+TEST_CASE("a click on the overlay starts its card, also where it covers a page arrow") {
+    std::vector<LaunchChoice> entries;
+    for (int i = 0; i < 6; ++i)
+        entries.push_back({"LAB " + std::to_string(i), "A LAB", {}, 0});
+    int covering = 0;
+    for (const Vec2 viewport : {Vec2{1280, 720}, Vec2{1280, 800}}) {
+        CAPTURE(viewport.y);
+        LaunchMenu menu(entries);
+        SyntheticInput device;
+        menu.update(device.tap(Key::right).next_frame(), viewport);
+        menu.update(device.tap(Key::left).next_frame(), viewport);
+        REQUIRE(menu.overlay_card() == 0);
+        const auto layout = menu.layout(viewport);
+        const auto panel = menu.overlay(viewport)->panel;
+        // Where the overlay lies over `<`, the overlay takes the click.
+        const Vec2 arrow{layout.previous_page.right() - 2, layout.previous_page.center().y};
+        if (!panel.contains(arrow))
+            continue;
+        ++covering;
+        const auto started = menu.update(device.move_to(arrow).click().next_frame(), viewport);
+        REQUIRE_MESSAGE(started, "the arrow under the overlay took the click");
+        CHECK(started->application == 0);
+        CHECK(menu.page() == 0);
+    }
+    CHECK_MESSAGE(covering > 0, "no window where the overlay covers an arrow: the case tests nothing");
+}
+
 TEST_CASE("the menu takes a click on a card or a button, not one beside them or a key") {
     const Vec2 viewport{800, 600};
     LaunchMenu menu({{"PLAIN", "NO CONFIGURATIONS", {}, 0}, {"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
