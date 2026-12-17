@@ -1597,6 +1597,114 @@ TEST_CASE("the overlay shows its card's still until the preview's first frame, t
     CHECK_FALSE(host.preview_session());
 }
 
+TEST_CASE("draw_into refuses a nonfinite rectangle, and an exception from its drawing restores the frame") {
+    Runtime runtime("Draw into failure", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    PaintingSession session;
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    const auto window = runtime.camera;
+    runtime.begin({1, 0, 0, 1});
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_AS(runtime.draw_into({{nan, 0}, {10, 10}}, view, [] {}), std::invalid_argument);
+    CHECK_THROWS_AS(runtime.draw_into({{0, 0}, {std::numeric_limits<float>::infinity(), 10}}, view, [] {}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(runtime.draw_into(rect, view,
+                                      [&] {
+                                          session.render(runtime);
+                                          throw std::runtime_error("drawing failure");
+                                      }),
+                    std::runtime_error);
+    CHECK_MESSAGE((runtime.camera.viewport == window.viewport && runtime.camera.position == window.position),
+                  "the window's camera was not restored after the exception");
+    // The frame goes on unclipped, and another draw_into() is allowed.
+    runtime.renderer().box(runtime.camera.screen_to_world({600, 340}),
+                           Vec2{5, 5} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
+    const ui::Rect second{{400, 20}, {160, 90}};
+    CHECK_NOTHROW(runtime.draw_into(second, view, [&] { session.render(runtime); }));
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, {600, 340}, {1, 1, 1}),
+                  "the frame stayed clipped after a failed draw_into");
+    CHECK_MESSAGE(presented(runtime, second.center(), {0, 0, 1}),
+                  "a draw_into after a failed one drew nothing");
+}
+
+TEST_CASE("draw_into leaves in its camera what the drawing left in the Runtime's") {
+    Runtime runtime("Draw into camera", 640, 360);
+    runtime.poll(false);
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const Vec2 window_position = runtime.camera.position;
+    runtime.begin();
+    runtime.draw_into({{10, 10}, {160, 90}}, view, [&] {
+        runtime.begin();
+        runtime.camera.position = window_position + Vec2{3, 4};
+        runtime.end();
+    });
+    runtime.end();
+    CHECK_MESSAGE((view.position == window_position + Vec2{3, 4}), "the drawing's camera change was lost");
+    CHECK_MESSAGE(runtime.camera.position == window_position, "the drawing moved the window's camera");
+}
+
+namespace {
+/// Session that records the theme's surface color and the frames it renders.
+struct ThemeSession final : Session {
+    int renders{};
+    Color surface{};
+    void advance(double, const Input &, Camera2D &) override {}
+    void render(Runtime &runtime) override {
+        ++renders;
+        surface = runtime.theme().colors.surface;
+        runtime.begin({0, 1, 0, 1});
+        runtime.end();
+    }
+    std::string title() override { return "THEMED"; }
+};
+} // namespace
+
+TEST_CASE("draw_preview draws nothing before the first frame, then in the application's theme") {
+    ThemeSession *themed = nullptr;
+    ui::Theme theme = ui::default_theme();
+    theme.colors.surface = {0.25F, 0.5F, 0.75F, 1};
+    ApplicationRegistration application{{"THEMED", "DRAWS", {}, 0},
+                                        [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                                            auto session = std::make_unique<ThemeSession>();
+                                            themed = session.get();
+                                            return session;
+                                        },
+                                        theme};
+    SessionHost host({application});
+    Runtime runtime("Preview theme", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    const Color menu_surface = runtime.theme().colors.surface;
+    const ui::Rect picture{{100, 50}, {320, 180}};
+    host.preview(LaunchSelection{0, 0}, 0, runtime.camera);
+    REQUIRE(themed);
+    runtime.begin({1, 0, 0, 1});
+    host.draw_preview(runtime, picture);
+    runtime.end();
+    CHECK_MESSAGE(themed->renders == 0, "the preview rendered before its first frame");
+    CHECK_MESSAGE(presented(runtime, picture.center(), {1, 0, 0}),
+                  "draw_preview drew before the first frame");
+
+    host.preview(LaunchSelection{0, 0}, 0.1, runtime.camera);
+    REQUIRE(host.preview_ready());
+    runtime.begin({1, 0, 0, 1});
+    host.draw_preview(runtime, picture);
+    runtime.end();
+    CHECK(themed->renders == 1);
+    CHECK_MESSAGE(
+        (themed->surface.r == theme.colors.surface.r && themed->surface.b == theme.colors.surface.b),
+        "the preview did not draw in its application's theme");
+    CHECK_MESSAGE((runtime.theme().colors.surface.r == menu_surface.r &&
+                   runtime.theme().colors.surface.b == menu_surface.b),
+                  "the menu's theme was not given back");
+    CHECK(presented(runtime, picture.center(), {0, 1, 0}));
+}
+
 TEST_CASE("the menu draws an application's name in its accent") {
     Runtime runtime("Launcher accents", 1280, 800);
     runtime.reader().read_back(true);

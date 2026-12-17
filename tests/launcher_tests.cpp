@@ -871,6 +871,104 @@ TEST_CASE("a configuration that opts out keeps its still, and starting a session
     CHECK_FALSE(host.preview_session());
 }
 
+TEST_CASE("the next card's preview is created only after the last one is gone, also within one application") {
+    int alive = 0;
+    std::vector<int> alive_when_created;
+    SessionHost host(
+        {{{"SIZES", "TWO", {"SMALL", "LARGE"}, 0}, [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+              alive_when_created.push_back(alive);
+              return std::make_unique<PreviewSession>(alive);
+          }}});
+    Camera2D camera;
+    host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    REQUIRE(host.preview_ready());
+    host.preview(LaunchSelection{0, 1}, 0.1, camera);
+    CHECK_MESSAGE((alive_when_created == std::vector<int>{0, 0}),
+                  "two previews lived at once while the next one was created");
+    REQUIRE(host.preview_selection());
+    CHECK_MESSAGE(host.preview_selection()->configuration == 1,
+                  "another configuration of the same application is not a new card");
+    CHECK_FALSE_MESSAGE(host.preview_ready(), "the new card's preview showed a frame before it was advanced");
+    CHECK(alive == 1);
+}
+
+TEST_CASE("a preview factory that throws passes it on and leaves no preview, the last card's either") {
+    int alive = 0;
+    ApplicationRegistration fine{{"FINE", "PREVIEWS", {}, 0},
+                                 [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                                     return std::make_unique<PreviewSession>(alive);
+                                 }};
+    ApplicationRegistration broken{{"BROKEN", "THROWS", {}, 0},
+                                   [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                                       return std::make_unique<PreviewSession>(alive);
+                                   }};
+    broken.preview = [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        throw std::runtime_error("preview failure");
+    };
+    SessionHost host({fine, broken});
+    Camera2D camera;
+    host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    REQUIRE(host.preview_ready());
+    CHECK_THROWS_AS(host.preview(LaunchSelection{1, 0}, 0.1, camera), std::runtime_error);
+    CHECK_MESSAGE(alive == 0, "the last card's preview outlived a failed creation");
+    CHECK_FALSE(host.preview_session());
+    CHECK_FALSE(host.preview_ready());
+    CHECK_FALSE_MESSAGE(host.preview_selection(), "a failed preview is reported as the card's");
+}
+
+TEST_CASE("the preview's viewport is the largest 16:9 window in a tall, a wide and a 16:9 window") {
+    Vec2 seen{};
+    ApplicationRegistration application{
+        {"VIEW", "SEES", {}, 0}, [](Camera2D &, std::size_t) -> std::unique_ptr<Session> { return nullptr; }};
+    application.preview = [&](Camera2D &camera, std::size_t) -> std::unique_ptr<Session> {
+        seen = camera.viewport;
+        return nullptr;
+    };
+    SessionHost host({application});
+    const auto preview_of = [&](Vec2 window) {
+        Camera2D camera;
+        camera.viewport = window;
+        host.preview(std::nullopt, 0, camera);
+        seen = {};
+        host.preview(LaunchSelection{0, 0}, 0, camera);
+        return seen;
+    };
+    const Vec2 tall = preview_of({600, 1000});
+    CHECK(tall.x == doctest::Approx(600));
+    CHECK(tall.y == doctest::Approx(337.5));
+    const Vec2 wide = preview_of({2000, 600});
+    CHECK(wide.x == doctest::Approx(1066.6667));
+    CHECK(wide.y == doctest::Approx(600));
+    const Vec2 exact = preview_of({1920, 1080});
+    CHECK(exact.x == doctest::Approx(1920));
+    CHECK(exact.y == doctest::Approx(1080));
+}
+
+TEST_CASE("back in the menu after a session, a card plays a fresh preview from its first frame") {
+    int alive = 0, made = 0;
+    SessionHost host({{{"AGAIN", "RETURNS", {}, 0}, [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                           ++made;
+                           return std::make_unique<PreviewSession>(alive);
+                       }}});
+    Camera2D camera;
+    host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    host.start({0, 0}, camera);
+    CHECK_FALSE_MESSAGE(host.preview_selection(),
+                        "the preview's card is still reported while a session runs");
+    host.return_to_menu();
+    host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    CHECK_MESSAGE(made == 3, "the menu did not create a new preview for the card");
+    CHECK_FALSE_MESSAGE(host.preview_ready(), "a fresh preview showed a frame before it was advanced");
+    host.preview(LaunchSelection{0, 0}, 0.75, camera);
+    auto *preview = static_cast<PreviewSession *>(host.preview_session());
+    REQUIRE(preview);
+    CHECK_MESSAGE((preview->advances == 1 && preview->elapsed == 0),
+                  "a fresh preview's first advance takes time");
+}
+
 TEST_CASE("an application's row on the launcher takes its theme's accent unless its choice names one") {
     const auto create = [](Camera2D &, std::size_t) -> std::unique_ptr<Session> { return nullptr; };
     ui::Theme themed = ui::default_theme();
