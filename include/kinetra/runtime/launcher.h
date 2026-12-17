@@ -314,7 +314,8 @@ class SessionHost {
     /// Releases the preview, then creates the selected session on a copy of `camera`, and
     /// replaces the current session and camera. Throws std::out_of_range for an unknown application or
     /// configuration, std::runtime_error when the factory returns null, and passes factory exceptions on; in
-    /// all these cases nothing changes.
+    /// all these cases the session, its selection and `camera` stay as they were, but the preview is gone: it
+    /// goes before the factory runs, so it never coexists with a session.
     void start(LaunchSelection selection, Camera2D &camera);
     /// Destroys the current session, if any.
     void return_to_menu();
@@ -337,7 +338,8 @@ class SessionHost {
     /// preview of the last one and creates its own through the registration's
     /// ApplicationRegistration::preview, or `create` without one, on a copy of `camera` whose
     /// viewport is the largest 16:9 rectangle in the window, the shape of the overlay's picture
-    /// slot; that frame it does not advance. The same card advances it, by zero time the first
+    /// slot, and that viewport follows the window as it changes size; that frame it does not
+    /// advance. The same card advances it, by zero time the first
     /// time and by `elapsed` after, always without input; its requests are ignored. std::nullopt
     /// releases it. Throws std::out_of_range for an unknown application or configuration, and
     /// passes factory exceptions on, with no preview left then. No-op while a session runs.

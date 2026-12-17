@@ -593,6 +593,13 @@ void SessionHost::advance(double elapsed, const Input &input, Camera2D &camera) 
     } else
         session_->advance(elapsed, input, camera);
 }
+namespace {
+/// The overlay's picture slot is 16:9: a preview sees the largest such window in `window`.
+Vec2 preview_viewport(Vec2 window) {
+    const float height = std::min(window.y, window.x * 9 / 16);
+    return {height * 16 / 9, height};
+}
+} // namespace
 void SessionHost::release_preview() {
     preview_.reset();
     preview_selection_.reset();
@@ -611,10 +618,8 @@ void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, c
         const auto &entry = applications_.at(card->application);
         if (!known_configuration(entry.choice, card->configuration))
             throw std::out_of_range("Unknown application configuration");
-        // The overlay's picture slot is 16:9: the preview sees the largest such window that fits.
         auto view = camera;
-        const float height = std::min(view.viewport.y, view.viewport.x * 9 / 16);
-        view.viewport = {height * 16 / 9, height};
+        view.viewport = preview_viewport(camera.viewport);
         const auto &create = entry.preview ? entry.preview : entry.create;
         preview_ = create(view, card->configuration);
         preview_selection_ = card;
@@ -623,6 +628,7 @@ void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, c
     }
     if (!preview_)
         return;
+    preview_camera_.viewport = preview_viewport(camera.viewport);
     preview_->advance(preview_frames_ == 0 ? 0 : elapsed, {}, preview_camera_);
     ++preview_frames_;
 }

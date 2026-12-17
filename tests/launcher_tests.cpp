@@ -816,6 +816,12 @@ TEST_CASE("a highlighted card's preview advances without input and is released w
     CHECK(preview->viewport.x == doctest::Approx(1280));
     CHECK(preview->viewport.y == doctest::Approx(720));
     CHECK_MESSAGE(alive == 1, "the exit the preview asks for was served");
+    // The window shrinks: the preview's view follows it on its next advance.
+    camera.viewport = {640, 480};
+    host.preview(menu.overlay_selection(), 0.1, camera);
+    CHECK(preview->viewport.x == doctest::Approx(640));
+    CHECK(preview->viewport.y == doctest::Approx(360));
+    camera.viewport = viewport;
 
     // The focus moves on: the first preview goes before the next one is made.
     frame(device.move_to(card_point(menu, viewport, 1)).next_frame(), 0.1);
