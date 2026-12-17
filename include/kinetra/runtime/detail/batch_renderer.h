@@ -31,6 +31,12 @@ class BatchRenderer {
     /// Starts a frame of `width` x `height` drawable pixels: sets the viewport, clears it to
     /// `background` and empties the batch.
     void begin(int width, int height, Color background);
+    /// Flushes the batch, then draws from here on into the `width` x `height` drawable pixels
+    /// at `x`, `y` (from the bottom left) only: sets the viewport and the scissor to them and
+    /// clears them to `background`.
+    void begin_inset(int x, int y, int width, int height, Color background);
+    /// Flushes the batch, then draws into the whole `width` x `height` frame again, unclipped.
+    void end_inset(int width, int height);
     /// Adds one corner of a triangle to the batch: every three calls make a triangle. With
     /// straight alpha.
     void vertex(Vec2 point, Color color);

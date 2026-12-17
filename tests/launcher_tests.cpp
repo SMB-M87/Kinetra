@@ -560,29 +560,39 @@ TEST_CASE("more cards than fit take pages with < and >, and the focus crosses th
     CHECK_MESSAGE(LaunchMenu({{"ONE", "", {}, 0}}).layout({1280, 800}).pages == 1, "one page has no arrows");
 }
 
-TEST_CASE("a click on the overlay starts its card, also where it covers a page arrow") {
+TEST_CASE("a page arrow takes the click where the overlay of the card beside it covers it") {
     std::vector<LaunchChoice> entries;
     for (int i = 0; i < 6; ++i)
         entries.push_back({"LAB " + std::to_string(i), "A LAB", {}, 0});
     int covering = 0;
-    for (const Vec2 viewport : {Vec2{1280, 720}, Vec2{1280, 800}}) {
+    // 960 x 540 is the window of SMB-M87/Kinetra-Lab#958, where hovering the card beside `<` and
+    // clicking `<` started the card.
+    for (const Vec2 viewport : {Vec2{960, 540}, Vec2{1280, 720}, Vec2{1280, 800}}) {
+        CAPTURE(viewport.x);
         CAPTURE(viewport.y);
-        LaunchMenu menu(entries);
-        SyntheticInput device;
-        menu.update(device.tap(Key::right).next_frame(), viewport);
-        menu.update(device.tap(Key::left).next_frame(), viewport);
-        REQUIRE(menu.overlay_card() == 0);
-        const auto layout = menu.layout(viewport);
-        const auto panel = menu.overlay(viewport)->panel;
-        // Where the overlay lies over `<`, the overlay takes the click.
-        const Vec2 arrow{layout.previous_page.right() - 2, layout.previous_page.center().y};
-        if (!panel.contains(arrow))
-            continue;
-        ++covering;
-        const auto started = menu.update(device.move_to(arrow).click().next_frame(), viewport);
-        REQUIRE_MESSAGE(started, "the arrow under the overlay took the click");
-        CHECK(started->application == 0);
-        CHECK(menu.page() == 0);
+        for (const bool hover : {true, false}) {
+            CAPTURE(hover);
+            LaunchMenu menu(entries);
+            SyntheticInput device;
+            if (hover)
+                menu.update(device.move_to(card_point(menu, viewport, 0)).next_frame(), viewport);
+            else {
+                menu.update(device.tap(Key::right).next_frame(), viewport);
+                menu.update(device.tap(Key::left).next_frame(), viewport);
+            }
+            REQUIRE(menu.overlay_card() == 0);
+            const auto layout = menu.layout(viewport);
+            const auto panel = menu.overlay(viewport)->panel;
+            const Vec2 arrow{layout.previous_page.right() - 2, layout.previous_page.center().y};
+            if (!panel.contains(arrow))
+                continue;
+            ++covering;
+            const auto started = menu.update(device.move_to(arrow).click().next_frame(), viewport);
+            CHECK_FALSE_MESSAGE(started, "the overlay over the arrow took the click and started its card");
+            CHECK(menu.took_click());
+            CHECK_MESSAGE(menu.page() == 1, "the click did not turn the page back to the last one");
+            CHECK_FALSE(menu.overlay_card());
+        }
     }
     CHECK_MESSAGE(covering > 0, "no window where the overlay covers an arrow: the case tests nothing");
 }
@@ -695,6 +705,170 @@ TEST_CASE("session host isolates transitions and releases sessions") {
     host.return_to_menu();
     CHECK_MESSAGE((!host.session() && destroyed == 1), "return did not release session");
     CHECK_MESSAGE(!host.selection(), "the menu still reports a running selection");
+}
+
+namespace {
+/// Session of a preview: counts its advances and records the time, input and viewport of the
+/// last one; asks to exit, which a preview's host ignores.
+struct PreviewSession : Session {
+    int &alive;
+    int advances{};
+    double elapsed{-1};
+    bool clicked{};
+    Vec2 viewport{};
+    explicit PreviewSession(int &count) : alive(count) { ++alive; }
+    ~PreviewSession() override { --alive; }
+    void advance(double dt, const Input &input, Camera2D &camera) override {
+        ++advances;
+        elapsed = dt;
+        clicked = input.clicked || input.wheel != 0;
+        viewport = camera.viewport;
+    }
+    void render(Runtime &) override {}
+    std::string title() override { return "PREVIEW"; }
+    SessionRequest request() const override { return SessionRequest::exit; }
+};
+} // namespace
+
+TEST_CASE("the overlay's selection is the configuration its card starts, none for a page or a note") {
+    LaunchChoice plain{"PLAIN", "NO CONFIGURATIONS", {}, 0};
+    LaunchChoice paged{"PAGED", "ENTRIES", {"A", "B", "C"}, 0};
+    paged.entries = {
+        {"FIRST", 2}, {"FOLDER", std::nullopt, {{"INNER", 1}}}, {"NOTE", std::nullopt, {}, "TEXT"}};
+    LaunchChoice listed{"LISTED", "CONFIGURATIONS", {"X", "Y"}, 0};
+    LaunchMenu menu({plain, paged, listed});
+    const Vec2 viewport{1280, 800};
+    SyntheticInput device;
+    const auto is = [&](std::size_t application, std::size_t configuration) {
+        const auto selection = menu.overlay_selection();
+        return selection && selection->application == application &&
+               selection->configuration == configuration;
+    };
+    CHECK_FALSE(menu.overlay_selection());
+    menu.update(device.move_to(card_point(menu, viewport, 0)).next_frame(), viewport);
+    CHECK(is(0, 0));
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    CHECK_FALSE_MESSAGE(menu.overlay_selection(), "a card that opens its configuration page has no preview");
+    menu.update(device.move_to(card_point(menu, viewport, 2)).click().next_frame(), viewport);
+    REQUIRE(menu.configuring());
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    CHECK(is(2, 1));
+    menu.show_configurations({1, 2});
+    menu.update(device.next_frame(), viewport); // takes the pointer as resting
+    menu.update(device.move_to(card_point(menu, viewport, 0)).next_frame(), viewport);
+    CHECK(is(1, 2));
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    CHECK_FALSE_MESSAGE(menu.overlay_selection(), "a card that opens a page has no preview");
+    menu.update(device.move_to(card_point(menu, viewport, 2)).next_frame(), viewport);
+    CHECK_FALSE_MESSAGE(menu.overlay_selection(), "a card that only informs has no preview");
+}
+
+TEST_CASE("a highlighted card's preview advances without input and is released when the focus leaves") {
+    int alive = 0;
+    std::vector<std::size_t> created;
+    ApplicationRegistration one{{"ONE", "FIRST", {}, 0},
+                                [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                                    created.push_back(10);
+                                    return std::make_unique<PreviewSession>(alive);
+                                }};
+    // Its own factory, as for a preview without tour, hints or sound.
+    one.preview = [&](Camera2D &camera, std::size_t) -> std::unique_ptr<Session> {
+        camera.position.x = 5;
+        created.push_back(0);
+        return std::make_unique<PreviewSession>(alive);
+    };
+    ApplicationRegistration two{{"TWO", "SECOND", {}, 0},
+                                [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                                    created.push_back(1);
+                                    return std::make_unique<PreviewSession>(alive);
+                                }};
+    SessionHost host({one, two});
+    LaunchMenu menu(host.choices());
+    const Vec2 viewport{1280, 800};
+    Camera2D camera;
+    camera.viewport = viewport;
+    SyntheticInput device;
+    const auto frame = [&](const Input &input, double elapsed) {
+        CHECK_FALSE(menu.update(input, viewport));
+        host.preview(menu.overlay_selection(), elapsed, camera);
+    };
+    frame(device.next_frame(), 0.1);
+    CHECK_MESSAGE((!host.preview_session() && created.empty()), "a preview without a highlighted card");
+
+    frame(device.move_to(card_point(menu, viewport, 0)).next_frame(), 0.1);
+    auto *preview = static_cast<PreviewSession *>(host.preview_session());
+    REQUIRE(preview);
+    CHECK_MESSAGE(created == std::vector<std::size_t>{0}, "the preview did not use its own factory");
+    CHECK_FALSE_MESSAGE(host.preview_ready(), "the creating frame shows the still, not a frame");
+    CHECK(preview->advances == 0);
+    CHECK_MESSAGE(camera.position.x == 0, "the preview's factory moved the menu's camera");
+
+    frame(device.scroll(1).next_frame(), 0.25);
+    CHECK(host.preview_session() == preview);
+    CHECK(host.preview_ready());
+    CHECK_MESSAGE((preview->advances == 1 && preview->elapsed == 0), "the first advance takes time");
+    frame(device.next_frame(), 0.25);
+    frame(device.next_frame(), 0.5);
+    CHECK_MESSAGE((preview->advances == 3 && preview->elapsed == 0.5),
+                  "the preview does not follow the menu's frames");
+    CHECK_FALSE_MESSAGE(preview->clicked, "the menu's input reached the preview");
+    // Its viewport is the largest 16:9 window in 1280 x 800, the overlay picture's shape.
+    CHECK(preview->viewport.x == doctest::Approx(1280));
+    CHECK(preview->viewport.y == doctest::Approx(720));
+    CHECK_MESSAGE(alive == 1, "the exit the preview asks for was served");
+
+    // The focus moves on: the first preview goes before the next one is made.
+    frame(device.move_to(card_point(menu, viewport, 1)).next_frame(), 0.1);
+    CHECK(created == std::vector<std::size_t>{0, 1});
+    CHECK(alive == 1);
+    REQUIRE(host.preview_selection());
+    CHECK(host.preview_selection()->application == 1);
+    CHECK_FALSE(host.preview_ready());
+
+    // Off every card the overlay goes, and the preview with it.
+    frame(device.move_to({2, viewport.y - 2}).next_frame(), 0.1);
+    CHECK_FALSE(menu.overlay_card());
+    CHECK_MESSAGE((!host.preview_session() && alive == 0), "the preview outlived its card's focus");
+    CHECK_FALSE(host.preview_selection());
+}
+
+TEST_CASE("a configuration that opts out keeps its still, and starting a session releases the preview") {
+    int alive = 0, made = 0;
+    ApplicationRegistration application{{"WORLDS", "SLOW AND FAST", {"SLOW", "FAST"}, 0},
+                                        [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                                            ++made;
+                                            return std::make_unique<PreviewSession>(alive);
+                                        }};
+    application.preview = [&](Camera2D &, std::size_t configuration) -> std::unique_ptr<Session> {
+        ++made;
+        if (configuration == 0)
+            return nullptr; // takes seconds to build: the still stays
+        return std::make_unique<PreviewSession>(alive);
+    };
+    SessionHost host({application});
+    Camera2D camera;
+    for (int frame = 0; frame < 3; ++frame)
+        host.preview(LaunchSelection{0, 0}, 0.1, camera);
+    CHECK_MESSAGE(made == 1, "an opted-out preview is asked for again every frame");
+    CHECK_FALSE(host.preview_session());
+    CHECK_FALSE(host.preview_ready());
+    REQUIRE(host.preview_selection());
+    CHECK(host.preview_selection()->configuration == 0);
+
+    host.preview(LaunchSelection{0, 1}, 0.1, camera);
+    host.preview(LaunchSelection{0, 1}, 0.1, camera);
+    CHECK(host.preview_ready());
+    CHECK(alive == 1);
+    host.start({0, 1}, camera);
+    CHECK_MESSAGE(alive == 1, "the preview lives beside the session it previewed");
+    CHECK_FALSE(host.preview_session());
+    // While the session runs, no preview is made.
+    host.preview(LaunchSelection{0, 1}, 0.1, camera);
+    CHECK((alive == 1 && made == 3));
+    host.return_to_menu();
+    CHECK_THROWS_AS(host.preview(LaunchSelection{0, 5}, 0.1, camera), std::out_of_range);
+    CHECK_THROWS_AS(host.preview(LaunchSelection{3, 0}, 0.1, camera), std::out_of_range);
+    CHECK_FALSE(host.preview_session());
 }
 
 TEST_CASE("an application's row on the launcher takes its theme's accent unless its choice names one") {

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <kinetra/runtime/detail/frame_loop.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/launcher.h>
@@ -283,6 +284,22 @@ std::optional<ui::CardOverlayLayout> LaunchMenu::overlay(Vec2 viewport) const {
     return ui::card_overlay_layout(frame, menu_layout.card(*overlay_ % MenuLayout::page_size), viewport,
                                    row_text(*overlay_));
 }
+std::optional<LaunchSelection> LaunchMenu::overlay_selection() const {
+    if (!overlay_)
+        return std::nullopt;
+    const std::size_t row = *overlay_;
+    if (depth_ == 0) {
+        if (choices_[row].configurations.empty())
+            return LaunchSelection{row, 0};
+        return std::nullopt;
+    }
+    const auto &entries = page_entries();
+    if (entries.empty())
+        return LaunchSelection{application_, row};
+    if (const auto configuration = entries[row].configuration)
+        return LaunchSelection{application_, *configuration};
+    return std::nullopt;
+}
 std::optional<LaunchSelection> LaunchMenu::start() {
     if (depth_ == 0) {
         if (choices_[application_].configurations.empty())
@@ -396,8 +413,20 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             took_click_ = took_click_ || on;
             return on;
         };
-        // The overlay first: it lies over the cards beside its own, the page arrows and, in a
-        // small window, the top bar, and is drawn over them.
+        // The page arrows first: they lie over the overlay where it reaches them, and are drawn
+        // over it. Then the overlay: it lies over the cards beside its own and, in a small window,
+        // the top bar, and is drawn over them.
+        const std::size_t last = (menu_layout.pages - 1) * page_size;
+        if (menu_layout.pages > 1 && hit(menu_layout.previous_page)) {
+            highlight(first == 0 ? last : first - page_size);
+            overlay_.reset();
+            return std::nullopt;
+        }
+        if (menu_layout.pages > 1 && hit(menu_layout.next_page)) {
+            highlight(first == last ? 0 : first + page_size);
+            overlay_.reset();
+            return std::nullopt;
+        }
         if (on_overlay(point)) {
             took_click_ = true;
             highlight(*overlay_);
@@ -416,17 +445,6 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             overlay_.reset();
             return std::nullopt;
         }
-        const std::size_t last = (menu_layout.pages - 1) * page_size;
-        if (menu_layout.pages > 1 && hit(menu_layout.previous_page)) {
-            highlight(first == 0 ? last : first - page_size);
-            overlay_.reset();
-            return std::nullopt;
-        }
-        if (menu_layout.pages > 1 && hit(menu_layout.next_page)) {
-            highlight(first == last ? 0 : first + page_size);
-            overlay_.reset();
-            return std::nullopt;
-        }
         if (const auto card = card_at(point)) {
             // A mouse starts the card it clicks; touch has no hover, so a first tap shows the
             // overlay, and a tap on that starts it.
@@ -441,7 +459,8 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         return std::nullopt;
     return start();
 }
-void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
+void LaunchMenu::draw(Runtime &runtime, std::string_view error,
+                      const std::function<void(Runtime &, ui::Rect)> &picture) const {
     const Vec2 viewport = runtime.camera.viewport;
     const auto layout = this->layout(viewport);
     const float scale = layout.scale;
@@ -457,10 +476,12 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
     // The cards under the overlay do not light under the pointer that is on the overlay.
     frame.cover(parts ? parts->panel : ui::Rect{});
 
-    // A control under the overlay does not light: the pointer there is the overlay's.
+    // A control under the overlay does not light: the pointer there is the overlay's. The page
+    // arrows lie over it, so they light under the pointer.
     const auto lit = [&](const ui::Rect &rect) {
         return rect.contains(pointer_) && !(parts && parts->panel.contains(pointer_));
     };
+    const auto arrow_lit = [&](const ui::Rect &rect) { return rect.contains(pointer_); };
     const float text_y = layout.top_bar.center().y;
     if (shows(FooterButton::launcher))
         ui::draw_text_button(runtime, look, layout.launcher_button, "< LAUNCHER", scale,
@@ -490,8 +511,6 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
                          accent(row), row == selected(), "launcher.card");
     }
     if (layout.pages > 1) {
-        ui::draw_text_button(runtime, look, layout.previous_page, "<", scale, lit(layout.previous_page));
-        ui::draw_text_button(runtime, look, layout.next_page, ">", scale, lit(layout.next_page));
         for (std::size_t page = 0; page < layout.pages; ++page) {
             const float radius = dot_radius * scale;
             ui::draw_frame(
@@ -509,12 +528,21 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error) const {
         const bool opens = entries.empty() ? depth_ == 0 && !choices_[row].configurations.empty()
                                            : !entries[row].entries.empty();
         const bool informs = !entries.empty() && !entries[row].configuration && entries[row].entries.empty();
-        ui::card_overlay(frame, layout.card(row % MenuLayout::page_size), viewport, row_preview(row),
-                         row_name(row), row_text(row), accent(row),
+        static const std::shared_ptr<const RgbaImage> no_still;
+        ui::card_overlay(frame, layout.card(row % MenuLayout::page_size), viewport,
+                         picture ? no_still : row_preview(row), row_name(row), row_text(row), accent(row),
                          informs ? "NOTHING TO START"
                          : opens ? "OPENS ITS PAGE"
                                  : "ENTER OR A STARTS",
                          "launcher.overlay");
+        if (picture)
+            picture(runtime, parts->picture);
+    }
+    // Over the overlay, as update() gives them the click there.
+    if (layout.pages > 1) {
+        ui::draw_text_button(runtime, look, layout.previous_page, "<", scale,
+                             arrow_lit(layout.previous_page));
+        ui::draw_text_button(runtime, look, layout.next_page, ">", scale, arrow_lit(layout.next_page));
     }
     // Last, so the panel covers what it overlaps, as update() gives it the pointer there.
     error_panel::draw(runtime, error, real_pointer_, std::nullopt,
@@ -541,6 +569,7 @@ void SessionHost::start(LaunchSelection selection, Camera2D &camera) {
     const auto &entry = applications_.at(selection.application);
     if (!known_configuration(entry.choice, selection.configuration))
         throw std::out_of_range("Unknown application configuration");
+    release_preview();
     auto next_camera = camera;
     auto next = entry.create(next_camera, selection.configuration);
     if (!next)
@@ -563,6 +592,54 @@ void SessionHost::advance(double elapsed, const Input &input, Camera2D &camera) 
         fresh_ = false;
     } else
         session_->advance(elapsed, input, camera);
+}
+void SessionHost::release_preview() {
+    preview_.reset();
+    preview_selection_.reset();
+    preview_frames_ = 0;
+}
+void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, const Camera2D &camera) {
+    if (session_)
+        return;
+    const bool same = card && preview_selection_ && card->application == preview_selection_->application &&
+                      card->configuration == preview_selection_->configuration;
+    if (!same) {
+        // The last card's preview goes first, so two previews never coexist.
+        release_preview();
+        if (!card)
+            return;
+        const auto &entry = applications_.at(card->application);
+        if (!known_configuration(entry.choice, card->configuration))
+            throw std::out_of_range("Unknown application configuration");
+        // The overlay's picture slot is 16:9: the preview sees the largest such window that fits.
+        auto view = camera;
+        const float height = std::min(view.viewport.y, view.viewport.x * 9 / 16);
+        view.viewport = {height * 16 / 9, height};
+        const auto &create = entry.preview ? entry.preview : entry.create;
+        preview_ = create(view, card->configuration);
+        preview_selection_ = card;
+        preview_camera_ = view;
+        return;
+    }
+    if (!preview_)
+        return;
+    preview_->advance(preview_frames_ == 0 ? 0 : elapsed, {}, preview_camera_);
+    ++preview_frames_;
+}
+void SessionHost::draw_preview(Runtime &runtime, ui::Rect picture) {
+    if (!preview_ready())
+        return;
+    const auto &theme = applications_[preview_selection_->application].theme;
+    const ui::Theme menu_theme = runtime.theme();
+    if (theme)
+        runtime.set_theme(*theme);
+    try {
+        runtime.draw_into(picture, preview_camera_, [&] { preview_->render(runtime); });
+    } catch (...) {
+        runtime.set_theme(menu_theme);
+        throw;
+    }
+    runtime.set_theme(menu_theme);
 }
 SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &camera, LaunchMenu &menu) {
     if (!session_)
@@ -619,7 +696,8 @@ class LauncherLoop {
             if (selection) {
                 host_.start(*selection, runtime.camera);
                 switched = true;
-            }
+            } else
+                host_.preview(menu_.overlay_selection(), elapsed, runtime.camera);
         }
         if (menu_.exit_requested())
             return false;
@@ -637,6 +715,9 @@ class LauncherLoop {
             apply_theme();
         if (host_.session())
             host_.session()->render(runtime);
+        else if (host_.preview_ready())
+            menu_.draw(runtime, {},
+                       [this](Runtime &target, ui::Rect picture) { host_.draw_preview(target, picture); });
         else
             menu_.draw(runtime);
         if (switched || !last_title_ || now - *last_title_ > title_refresh) {
