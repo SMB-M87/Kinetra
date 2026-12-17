@@ -433,11 +433,12 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
                                  size, hovered > 0);
         } else if (action) {
             const float right = action_button_right(*action);
-            const bool pressed_here = i == focus_ || (on_row && point.x >= action_left && point.x < right);
+            // Lit, as under the pointer: the focus looks like a hover, not a press.
+            const bool lit_button = i == focus_ || (on_row && point.x >= action_left && point.x < right);
             ui::draw_text_button(
                 runtime, theme,
                 {at(action_left, y - band_above + 1), Vec2{right - action_left, row_spacing - 2} * size},
-                action->label, size, pressed_here);
+                action->label, size, lit_button);
             const Vec2 origin_info = info_origin(i);
             for (std::size_t k = 0; k < info_[i].lines.size(); ++k)
                 text(info_[i].lines[k],
