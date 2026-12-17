@@ -169,6 +169,10 @@ struct ScriptedApplication {
     /// Configuration names of the registration; none by default.
     std::vector<std::string> configurations;
     int created{}, destroyed{}, renders{};
+    /// Previews the launcher asked for while the window's pointer rested on the card; the
+    /// registration opts out of them, so `created` counts started sessions only, wherever a
+    /// windowed run leaves the real pointer.
+    int previews{};
     /// The configuration index of every session created, in order.
     std::vector<std::size_t> started;
     /// Handed to every session as ScriptedSession::on_request.
@@ -192,7 +196,11 @@ struct ScriptedApplication {
                      session->on_render = on_render;
                      return session;
                  },
-                 theme}};
+                 theme,
+                 [this](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                     ++previews;
+                     return nullptr;
+                 }}};
     }
 };
 } // namespace
