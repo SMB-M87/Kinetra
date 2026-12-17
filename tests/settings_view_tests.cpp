@@ -541,7 +541,7 @@ TEST_CASE("the debug menu is hidden while the debug mode is off") {
     CHECK_FALSE(h.step(pointer));
     CHECK_FALSE(h.menu.visible);
     INFO("the DEBUG button is not there either");
-    CHECK_FALSE(h.step(pointer.move_to({80, 12}).click()));
+    CHECK_FALSE(h.step(pointer.move_to({110, 12}).click()));
     CHECK_FALSE(h.menu.visible);
 }
 
@@ -595,7 +595,7 @@ TEST_CASE("the debug button opens captures and closes the debug menu") {
     h.viewport = {160, 120};
     h.camera.viewport = h.viewport;
     SyntheticInput &pointer = h.device;
-    CHECK(h.step(pointer.move_to({80, 12}).press_button(kinetra::MouseButton::left)));
+    CHECK(h.step(pointer.move_to({110, 12}).press_button(kinetra::MouseButton::left)));
     CHECK(h.menu.visible);
     CHECK_FALSE(h.layer);
 
@@ -618,9 +618,9 @@ TEST_CASE("the debug button opens captures and closes the debug menu") {
 }
 
 TEST_CASE("the toolbar row holds the debug button and leaves room for the debug menu") {
-    INFO("the debug button test clicks at x 80 on the toolbar row");
-    constexpr Vec2 debug_click{80, 12};
-    CHECK(debug_click.x >= SettingsOverlay::settings_button_right);
+    INFO("the debug button tests click at x 110 on the toolbar row");
+    constexpr Vec2 debug_click{110, 12};
+    CHECK(debug_click.x >= SettingsOverlay::help_button_right);
     CHECK(debug_click.x < SettingsOverlay::debug_button_right);
     CHECK(debug_click.y < SettingsOverlay::toolbar_height);
     CHECK(SettingsOverlay::settings_button_right < SettingsOverlay::debug_button_right);
@@ -881,84 +881,47 @@ TEST_CASE("the help, settings and debug shortcuts are their actions, and no othe
     CHECK(kinetra::ui_actions(input)[kinetra::UiAction::debug_menu].started);
 }
 
-TEST_CASE("the toolbar's time controls follow the debug cell and act on the overlay's TimeControl") {
+TEST_CASE("the toolbar holds SETTINGS, the help cell and DEBUG, and no time controls") {
     namespace ui = kinetra::ui;
-    INFO("the cells run from the debug cell's right edge to time_controls_right, in order");
-    CHECK(SettingsOverlay::debug_button_right < SettingsOverlay::pause_button_right);
-    CHECK(SettingsOverlay::pause_button_right < SettingsOverlay::step_button_right);
-    CHECK(SettingsOverlay::step_button_right < SettingsOverlay::time_controls_right);
+    INFO("the help cell is a square right of SETTINGS, and DEBUG follows it");
+    CHECK(SettingsOverlay::help_button_right - SettingsOverlay::settings_button_right ==
+          SettingsOverlay::toolbar_height);
+    CHECK(SettingsOverlay::help_button_right < SettingsOverlay::debug_button_right);
 
-    kinetra::TimeControl time;
     const Vec2 viewport{1280, 800};
     kinetra::Camera2D camera;
     camera.viewport = viewport;
-    // Without the debug mode on: the cells stay where they are.
-    SettingsOverlay overlay({}, nullptr, {}, &time);
+    bool debug = true;
+    SettingsOverlay overlay({}, &debug);
+    kinetra::DebugMenu menu;
     SyntheticInput device;
     constexpr float y = SettingsOverlay::toolbar_height / 2;
-    const Vec2 pause{(SettingsOverlay::debug_button_right + SettingsOverlay::pause_button_right) / 2, y},
-        step{(SettingsOverlay::pause_button_right + SettingsOverlay::step_button_right) / 2, y},
-        speed{(SettingsOverlay::step_button_right + SettingsOverlay::time_controls_right) / 2, y};
+    const Vec2 help{(SettingsOverlay::settings_button_right + SettingsOverlay::help_button_right) / 2, y},
+        beyond{SettingsOverlay::debug_button_right + 30, y};
 
-    CHECK(overlay.update(device.move_to(pause).click().next_frame(), camera));
-    CHECK(time.paused());
-    CHECK_FALSE(overlay.visible());
-    CHECK_FALSE_MESSAGE(overlay.update(device.next_frame(), camera),
-                        "only the frame of the press is captured");
-    CHECK(overlay.update(device.move_to(pause).click().next_frame(), camera));
-    CHECK_FALSE(time.paused());
-
-    CHECK(overlay.update(device.move_to(step).click().next_frame(), camera));
-    CHECK(time.paused());
-    CHECK(time.mode() == kinetra::RunMode::single_tick);
-    CHECK(time.mode() == kinetra::RunMode::paused);
-
-    for (const double expected : {0.5, 0.25, 0.125, 1.0}) {
-        CHECK(overlay.update(device.move_to(speed).click().next_frame(), camera));
-        CHECK(time.speed() == expected);
+    INFO("a press on the help cell or right of DEBUG is not the overlay's: it neither opens the "
+         "panel nor the debug menu, and is not captured");
+    for (const Vec2 point : {help, beyond}) {
+        const kinetra::Input input = device.move_to(point).click().next_frame();
+        CHECK_FALSE(overlay.update(input, camera));
+        CHECK_FALSE(overlay.update_debug(input, viewport, menu, {}));
+        CHECK_FALSE(overlay.visible());
+        CHECK_FALSE(menu.visible);
     }
 
-    INFO("a finger tap presses a time control as a click does");
-    device.touch_tap(1, pause);
-    CHECK(overlay.update(device.next_frame(), camera));
-    CHECK_FALSE(time.paused());
-
-    INFO("a press beside the cells, or below the row, changes nothing");
-    for (const Vec2 beside : {Vec2{SettingsOverlay::time_controls_right + 1, y},
-                              Vec2{pause.x, SettingsOverlay::toolbar_height + 1}}) {
-        CHECK_FALSE(overlay.update(device.move_to(beside).click().next_frame(), camera));
-        CHECK_FALSE(time.paused());
-        CHECK(time.speed() == 1.0);
-    }
-
-    INFO("while the panel is open, the toolbar is hidden and its cells do nothing");
-    overlay.update(device.move_to({10, 10}).click().next_frame(), camera);
-    REQUIRE(overlay.visible());
-    CHECK(overlay.update(device.move_to(pause).click().next_frame(), camera));
-    CHECK_FALSE(time.paused());
-
-    INFO("an overlay without a TimeControl has no time controls");
-    SettingsOverlay plain({});
-    CHECK_FALSE(plain.update(device.move_to(pause).click().next_frame(), camera));
-
-    INFO("explain mode registers the three buttons after SETTINGS, with their cards");
-    const Vec2 resume = overlay.screen_point(viewport, {SettingsOverlay::resume_x, overlay.actions_y() + 3});
-    overlay.update(device.move_to(resume).click().next_frame(), camera);
-    REQUIRE_FALSE(overlay.visible());
+    INFO("explain mode registers SETTINGS and DEBUG only, DEBUG in its cell beside the help cell");
     const kinetra::SettingsCards cards{.settings_button = "app.settings_button",
-                                       .pause_button = "app.pause",
-                                       .step_button = "app.step",
-                                       .speed_button = "app.speed"};
+                                       .debug_button = "app.debug_button"};
     const ui::Theme theme = ui::default_theme();
     ui::FrameState state;
     const kinetra::Input input = device.next_frame();
     ui::Frame frame(input, theme, 1, state);
     overlay.explain(frame, viewport, cards);
-    CHECK(cards_of(frame) ==
-          std::vector<std::string>{"app.settings_button", "app.pause", "app.step", "app.speed"});
+    CHECK(cards_of(frame) == std::vector<std::string>{"app.settings_button", "app.debug_button"});
     const auto &entries = frame.explained().entries();
-    REQUIRE(entries.size() == 4);
-    CHECK(entries[1].rect.contains(pause));
-    CHECK(entries[2].rect.contains(step));
-    CHECK(entries[3].rect.contains(speed));
+    REQUIRE(entries.size() == 2);
+    CHECK_FALSE(entries[0].rect.contains(help));
+    CHECK_FALSE(entries[1].rect.contains(help));
+    CHECK(entries[1].rect.contains(
+        {(SettingsOverlay::help_button_right + SettingsOverlay::debug_button_right) / 2, y}));
 }

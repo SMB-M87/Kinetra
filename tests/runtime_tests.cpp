@@ -1859,7 +1859,7 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     overlay.draw(runtime);
     runtime.end();
     CHECK_MESSAGE(presented(runtime, {6, 6}, overlay::button_color), "SETTINGS toolbar button");
-    CHECK_MESSAGE(presented(runtime, {70, 6}, overlay::button_color), "DEBUG toolbar button in debug mode");
+    CHECK_MESSAGE(presented(runtime, {94, 6}, overlay::button_color), "DEBUG toolbar button in debug mode");
     SyntheticInput device;
     device.move_to({630, 470});
     REQUIRE(overlay.update(device.tap(Key::control).next_frame(), runtime.camera));
@@ -1894,44 +1894,33 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
-TEST_CASE("the toolbar draws the time controls after the debug cell, pause turning to play") {
-    Runtime runtime("Kinetra time controls", 640, 480);
+TEST_CASE("the toolbar leaves the help cell empty and ends at the DEBUG cell") {
+    Runtime runtime("Kinetra toolbar", 640, 480);
     runtime.reader().read_back(true);
     REQUIRE(runtime.poll());
-    TimeControl time;
-    // The debug mode is off: the DEBUG cell stays empty and the time controls keep their place.
-    SettingsOverlay overlay({}, nullptr, {}, &time);
-    SyntheticInput device;
+    bool debug = false;
+    SettingsOverlay overlay({}, &debug);
     const auto draw = [&] {
         runtime.begin({0, 0, 0, 1});
         overlay.draw(runtime);
         runtime.end();
     };
-    constexpr float y = SettingsOverlay::toolbar_height / 2;
-    const float pause_left = SettingsOverlay::debug_button_right + SettingsOverlay::toolbar_inset,
-                pause_right = SettingsOverlay::pause_button_right - SettingsOverlay::toolbar_inset;
-    const Aabb pause_icon{{pause_left + 1, y - 6}, {pause_right - 1, y + 6}};
+    // Three pixels inside a button, as the SETTINGS check at {6, 6} is.
+    constexpr float inside = SettingsOverlay::toolbar_inset + 3;
+    const Vec2 help{SettingsOverlay::settings_button_right + inside, inside},
+        debug_cell{SettingsOverlay::help_button_right + inside, inside},
+        after{SettingsOverlay::debug_button_right + 2, inside};
     draw();
-    CHECK_MESSAGE(presented(runtime, {70, 6}, {0, 0, 0}), "no DEBUG button without the debug mode");
-    CHECK_MESSAGE(presented(runtime, {pause_left + 1, 6}, overlay::button_color), "pause button");
-    CHECK_MESSAGE(presented(runtime, {SettingsOverlay::pause_button_right + 4, 6}, overlay::button_color),
-                  "one-tick button");
-    CHECK_MESSAGE(presented(runtime, {SettingsOverlay::step_button_right + 4, 6}, overlay::button_color),
-                  "slow-motion button");
-    CHECK_MESSAGE(presented(runtime, {SettingsOverlay::time_controls_right + 2, 6}, {0, 0, 0}),
-                  "the row ends at time_controls_right");
-    const int pause_ink = inked(runtime, pause_icon, overlay::text_color);
-    CHECK(pause_ink > 0);
+    CHECK_MESSAGE(presented(runtime, {6, 6}, overlay::button_color), "SETTINGS");
+    CHECK_MESSAGE(presented(runtime, help, {0, 0, 0}), "the help cell is the application's to fill");
+    CHECK_MESSAGE(presented(runtime, debug_cell, {0, 0, 0}), "no DEBUG button without the debug mode");
+    CHECK_MESSAGE(presented(runtime, after, {0, 0, 0}), "no time controls right of the DEBUG cell");
 
-    // A click pauses; the pointer moves off so the button is drawn unlit.
-    REQUIRE(overlay.update(device.move_to({(pause_left + pause_right) / 2, y}).click().next_frame(),
-                           runtime.camera));
-    REQUIRE(time.paused());
-    overlay.update(device.move_to({600, 400}).next_frame(), runtime.camera);
+    debug = true;
     draw();
-    const int play_ink = inked(runtime, pause_icon, overlay::text_color);
-    CHECK_MESSAGE(play_ink > 0, "the play icon");
-    CHECK_MESSAGE(play_ink < pause_ink, "play's triangle (16 icon pixels) replaces pause's bars (20)");
+    CHECK_MESSAGE(presented(runtime, help, {0, 0, 0}), "the help cell stays empty in debug mode");
+    CHECK_MESSAGE(presented(runtime, debug_cell, overlay::button_color), "DEBUG beside the help cell");
+    CHECK_MESSAGE(presented(runtime, after, {0, 0, 0}), "the row ends at debug_button_right");
     CHECK(glGetError() == GL_NO_ERROR);
 }
 

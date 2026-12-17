@@ -1,11 +1,9 @@
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/draw.h>
-#include <kinetra/runtime/ui/time_controls.h>
 #include <kinetra/view/actions.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
@@ -76,19 +74,6 @@ bool in_band(Vec2 point, float y) {
 bool on_toolbar(Vec2 mouse, float left, float right) {
     return mouse.x >= left && mouse.x < right && mouse.y >= 0 && mouse.y < SettingsOverlay::toolbar_height;
 }
-/// The toolbar cells of the time controls, indexed by ui::TimeButton: their left and right edges.
-constexpr std::array<std::array<float, 2>, ui::time_button_count> time_cells{{
-    {SettingsOverlay::debug_button_right, SettingsOverlay::pause_button_right},
-    {SettingsOverlay::pause_button_right, SettingsOverlay::step_button_right},
-    {SettingsOverlay::step_button_right, SettingsOverlay::time_controls_right},
-}};
-/// The time control whose toolbar cell holds `point`; `none` for none.
-ui::TimeButton time_button_at(Vec2 point) {
-    for (std::size_t i = 0; i < time_cells.size(); ++i)
-        if (on_toolbar(point, time_cells[i][0], time_cells[i][1]))
-            return static_cast<ui::TimeButton>(i);
-    return ui::TimeButton::none;
-}
 bool is_section(const SettingsRow &row) {
     return std::holds_alternative<HelpSection>(row);
 }
@@ -103,10 +88,9 @@ int zoom_button_at(float x) {
 }
 } // namespace
 
-SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode, LeaveAction leave,
-                                 TimeControl *time)
+SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode, LeaveAction leave)
     : rows_(std::move(rows)), leave_(std::move(leave)), expanded_(rows_.size(), false),
-      debug_mode_(debug_mode), time_(time) {
+      debug_mode_(debug_mode) {
     if (leave_.label.empty() || text_width(leave_.label) > leave_label_limit)
         throw std::invalid_argument("Leave button label must be 1 character to 68 font pixels wide");
     if (leave_.request != SessionRequest::menu && leave_.request != SessionRequest::configurations)
@@ -206,14 +190,6 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         return modal_ = was_visible || visible_;
     }
     modal_ = was_visible || visible_;
-    if (!visible_ && time_ && ui.point.started) {
-        // The pointer stays the toolbar's: the press is not also a click in the world.
-        if (const ui::TimeButton pressed = time_button_at(ui.point.position);
-            pressed != ui::TimeButton::none) {
-            ui::apply(pressed, *time_);
-            return true;
-        }
-    }
     if (!visible_ || !ui.point.started)
         return modal_;
     // Positions are taken before this click changes any section, as drawn last frame.
@@ -274,7 +250,7 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
     }
     bool captured = menu.update(input, viewport, entries);
     const PointState point = ui_actions(input).point;
-    if (on_toolbar(point.position, settings_button_right, debug_button_right)) {
+    if (on_toolbar(point.position, help_button_right, debug_button_right)) {
         if (point.started)
             menu.visible = !menu.visible;
         captured = true;
@@ -297,13 +273,8 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
         ui::draw_icon_text_button(runtime, theme, toolbar_rect(0, settings_button_right), ui::Icon::gear,
                                   "SETTINGS", 1, on_toolbar(pointer_, 0, settings_button_right));
         if (debug_mode_ && *debug_mode_)
-            button("DEBUG", settings_button_right, debug_button_right,
-                   debug_open_ || on_toolbar(pointer_, settings_button_right, debug_button_right));
-        if (time_)
-            for (std::size_t i = 0; i < time_cells.size(); ++i)
-                ui::draw_time_button(runtime, theme, toolbar_rect(time_cells[i][0], time_cells[i][1]),
-                                     static_cast<ui::TimeButton>(i), *time_, 1,
-                                     on_toolbar(pointer_, time_cells[i][0], time_cells[i][1]));
+            button("DEBUG", help_button_right, debug_button_right,
+                   debug_open_ || on_toolbar(pointer_, help_button_right, debug_button_right));
         return;
     }
     const auto positions = layout();
@@ -376,12 +347,7 @@ void SettingsOverlay::explain(ui::Frame &frame, Vec2 viewport, const SettingsCar
     if (!visible_) {
         frame.explain(toolbar_rect(0, settings_button_right), cards.settings_button);
         if (debug_mode_ && *debug_mode_)
-            frame.explain(toolbar_rect(settings_button_right, debug_button_right), cards.debug_button);
-        if (time_) {
-            const std::string_view ids[]{cards.pause_button, cards.step_button, cards.speed_button};
-            for (std::size_t i = 0; i < time_cells.size(); ++i)
-                frame.explain(toolbar_rect(time_cells[i][0], time_cells[i][1]), ids[i]);
-        }
+            frame.explain(toolbar_rect(help_button_right, debug_button_right), cards.debug_button);
         return;
     }
     const auto positions = layout();
