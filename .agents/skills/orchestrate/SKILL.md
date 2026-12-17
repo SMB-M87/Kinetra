@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Drive a sprint of Kinetra or Kinetra-Lab as an orchestrator session that starts one worker session per issue or step (one pull request), has each code pull request reviewed by a reviewer session that its worker starts, merges in one step, tracks the course and the usage limits, and learns from each delivery. Use when the user asks to orchestrate a sprint or a version ("/orchestrate v0.4.0", "orkestreer deze sprint", "zet workers in"). Not for a single change, which is the feature skill.
+description: Drive a sprint of Kinetra or Kinetra-Lab as an orchestrator session that starts one worker session per issue or step (one pull request), has each code pull request tested by a tester session and then reviewed by a reviewer session, both started by its worker, merges in one step, tracks the course and the usage limits, and learns from each delivery. Use when the user asks to orchestrate a sprint or a version ("/orchestrate v0.4.0", "orkestreer deze sprint", "zet workers in"). Not for a single change, which is the feature skill.
 argument-hint: "[version, milestone or sprint issue] (optional: the current sprint)"
 ---
 
@@ -21,20 +21,23 @@ flowchart LR
     W2 -->|reports in one line| O
     W1 -->|pull request| G[GitHub]
     W2 -->|pull request| G
-    W1 -->|starts, for a code pull request| R["Reviewer: pr-review"]
+    W1 -->|"starts first, for a code pull request"| T["Tester: tests on the branch"]
+    T -->|"tests pushed sha: findings"| W1
+    W1 -->|"then starts"| R["Reviewer: pr-review"]
     R -->|review| G
     R -->|"approve, or changes: …"| W1
     W1 -->|"CI green on sha, approved"| O
     O -->|merge, sprint log| G
 ```
 
-*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, workers each deliver one pull request, and each worker has its code read by a reviewer it starts itself, so the orchestrator hears only `CI green on <sha>, approved`.
+*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, workers each deliver one pull request, and each worker has its code tested by a tester and then read by a reviewer, both started by itself, so the orchestrator hears only `CI green on <sha>, approved`.
 
 - **Session starter (the user):** decides what step 2 lists.
 - **Orchestrator (you):** plans, delegates, merges, keeps the sprint log. All code and every measurement go to workers; a small change in the other repository gets its own worker, working from an issue. An auto-mode check refuses an orchestrator that pushes its own diff, or that starts a worker only to push it.
-- **Worker:** one issue or one step, one pull request; lives until it merges. It starts the reviewer of its code pull request, and merges a docs-only pull request itself (step 4).
+- **Worker:** one issue or one step, one pull request; lives until it merges. It starts the tester and then the reviewer of its code pull request, and merges a docs-only pull request itself (step 4).
 - **Manager:** a worker for a task of several steps, one pull request each. It writes the plan, starts a fresh step session per step, merges each step and reports `merged #<n>` per step ([worker skill, how you manage](../worker/SKILL.md#how-you-manage)). It runs no sprint: no log, previews, limit forms or release.
-- **Reviewer:** a session the worker starts for its code pull request, with the [pr-review](../pr-review/SKILL.md#reviewer-mode) skill in reviewer mode: it reads the diff, takes CI's result as the build and test evidence, posts its review on the pull request, and sends the worker one line, `approve` or `changes: …`.
+- **Tester:** a session the worker starts for its code pull request once it is open, before the reviewer, with the [tester](../tester/SKILL.md) skill (decided with the user on 2026-12-17, SMB-M87/Kinetra#401): it did not write the code, reads the issue's goals and the public contract, writes critical tests on the worker's branch that it shows can fail, posts its findings on the pull request and sends the worker one line, `tests pushed <sha>: <n> tests, <k> fail: …`. The worker fixes the findings in the code. For now every code pull request gets one; whether only large or risky ones should is still open, to decide on the measured cost of a tester.
+- **Reviewer:** a session the worker starts for its code pull request after the tester's findings are fixed, with the [pr-review](../pr-review/SKILL.md#reviewer-mode) skill in reviewer mode: it reads the diff, takes CI's result as the build and test evidence, posts its review on the pull request, and sends the worker one line, `approve` or `changes: …`.
 
 Worker and reviewer chats are read by nobody (decided with the user on 2026-12-10, SMB-M87/Kinetra#289): no summaries, no narration, no recap at a turn's end. What matters goes in the pull request and in the one-line reports.
 
@@ -92,7 +95,9 @@ stateDiagram-v2
     Planning --> WaitingForGo: reports plan ready, ends its turn
     WaitingForGo --> Building: orchestrator replies go, with points
     Claimed --> Building: small task, no plan needed
-    Building --> InReview: reports PR opened
+    Building --> Testing: reports PR opened, starts the tester
+    Testing --> Building: tester pushes tests, worker fixes findings
+    Building --> InReview: findings fixed, starts the reviewer
     InReview --> Building: reviewer says changes, fixed in new commits
     InReview --> Mergeable: reviewer approves, CI green, the worker reports it
     Building --> Merged: docs-only, CI green, the worker merges
@@ -105,7 +110,7 @@ stateDiagram-v2
 *Takeaway:* a worker reports at five moments (plan ready, PR opened, CI red twice, blocked, merged), and every other step waits for the orchestrator.
 
 1. **Plan go.** For a large redesign the worker opens a plan-first draft pull request, reports "plan ready" and **ends its turn**. Messages reach a session only at the end of its turn, so a worker that works on misses your points and costs a review round. Reply "go" with your points, or the changes.
-2. **The worker starts its own reviewer** (decided with the user on 2026-12-10, SMB-M87/Kinetra#289). After its code pull request opens, the worker starts a reviewer session (`create_session`) as the [worker skill](../worker/SKILL.md#how-you-work) says: SMB-M87/Kinetra-Lab as its source, checked with `get_session`, a prompt with context, and a subagent review after about 10 minutes of silence ([reviewer mode](../pr-review/SKILL.md#reviewer-mode): the diff, CI as the build evidence, the review on the pull request, one line `approve` or `changes: …` to the worker; [pitfalls](pitfalls.md#reviews-and-ui)). The review checks the goals of the issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code; the worker fixes findings in new commits. You start no reviewers and read no diffs: you hear only `CI green on <sha>, approved`.
+2. **The worker starts its own tester, then its own reviewer.** First a tester session with the [tester](../tester/SKILL.md) skill (decided with the user on 2026-12-17, SMB-M87/Kinetra#401): tests from a session that did not write the code, on the worker's branch, with the findings fixed by the worker before the review. Record each tester's cost and what it found in the sprint log, so the open choice (a tester for every code pull request, or only by size or risk) can be decided on numbers. Then the reviewer (decided with the user on 2026-12-10, SMB-M87/Kinetra#289). After its code pull request opens, the worker starts a reviewer session (`create_session`) as the [worker skill](../worker/SKILL.md#how-you-work) says: SMB-M87/Kinetra-Lab as its source, checked with `get_session`, a prompt with context, and a subagent review after about 10 minutes of silence ([reviewer mode](../pr-review/SKILL.md#reviewer-mode): the diff, CI as the build evidence, the review on the pull request, one line `approve` or `changes: …` to the worker; [pitfalls](pitfalls.md#reviews-and-ui)). The review checks the goals of the issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code; the worker fixes findings in new commits. You start no testers or reviewers and read no diffs: you hear only `CI green on <sha>, approved`.
 3. **Docs PRs merge themselves.** A docs-only pull request (CI's `changes` job skips `linux` and `windows`) gets no reviewer: the worker merges it once CI is green and reports `merged #<n>`. When its permission check refuses, it reports `CI green on <sha>, docs-only`, and you merge without a review (step 5).
 4. **Interrupting a worker:** read its usage with `get_session` first, because the counter restarts with the next turn.
 5. **CI red twice:** read the log yourself, then tell the worker what to try, or move the issue back to `next`.

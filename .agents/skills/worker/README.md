@@ -16,7 +16,7 @@ Use `worker` for a session that an orchestrator or a manager starts for one issu
 | Situation | Example request | Result |
 | --- | --- | --- |
 | The orchestrator starts a small docs task | "/worker SMB-M87/Kinetra#297, branch docs/297-worker-skill, small, verify docs, report to session_…" | A pull request that closes the issue, merged by the worker once CI is green, and one line `merged #<n>` |
-| The orchestrator starts a code change with a design choice | "/worker SMB-M87/Kinetra-Lab#700, branch feat/700-x, plan first, verify lab, report to session_…" | "plan ready", then after "go" a pull request reviewed by a reviewer the worker starts, and `CI green on <sha>, approved` |
+| The orchestrator starts a code change with a design choice | "/worker SMB-M87/Kinetra-Lab#700, branch feat/700-x, plan first, verify lab, report to session_…" | "plan ready", then after "go" a pull request tested by a tester and reviewed by a reviewer, both started by the worker, and `CI green on <sha>, approved` |
 | A task has several steps, one pull request each | "/worker SMB-M87/Kinetra#294, branch docs/294-plan, manager, verify code, report to session_…" | A plan pull request, a step session per step, each step merged and reported as `merged #<n>` |
 
 ## When not to use it
@@ -32,18 +32,20 @@ flowchart LR
     W -->|reads| P[pitfalls]
     W -->|runs| F[feature]
     F --> PR[Pull request]
-    W -->|code: starts| R["pr-review,<br/>reviewer mode"]
+    W -->|"code: starts first"| T[tester]
+    T -->|"tests pushed sha: findings"| W
+    W -->|"code: then starts"| R["pr-review,<br/>reviewer mode"]
     R -->|"approve, or changes: …"| W
     W -->|"one line: plan ready, PR opened,<br/>CI green, merged"| O[Orchestrator]
 ```
 
 *Takeaway:* the brief names the task, the skill holds the rules, and everything else goes into the pull request and one-line reports.
 
-- It holds the worker's rule set: report moments, claim and close rules, merging a docs-only pull request itself, starting the reviewer of a code pull request, the effort line and the pull request description.
+- It holds the worker's rule set: report moments, claim and close rules, merging a docs-only pull request itself, starting the tester and then the reviewer of a code pull request, the effort line and the pull request description.
 - It keeps the context small: start from the agent map, read a section by its heading, cap outputs, read no file twice, commit early, end a turn without a recap. A session's cost is its turns times its context.
 - As a manager it writes the plan, starts one step session at a time with a step brief, merges each step and reports per step.
 - It holds the verification blocks the brief names: Kinetra docs, Kinetra code, Kinetra-Lab.
 
 ## Related skills
 
-[orchestrate](../orchestrate/README.md) writes the brief ([its forms](../orchestrate/brief-template.md)); [feature](../feature/README.md) runs the change; [pr-review](../pr-review/README.md) reviews a code pull request in reviewer mode; [verify](../verify/README.md) chooses checks beyond the block.
+[orchestrate](../orchestrate/README.md) writes the brief ([its forms](../orchestrate/brief-template.md)); [feature](../feature/README.md) runs the change; [tester](../tester/README.md) tests a code pull request before its review; [pr-review](../pr-review/README.md) reviews it in reviewer mode; [verify](../verify/README.md) chooses checks beyond the block.
