@@ -2,9 +2,8 @@
 // The buttons that hold a run's time: pause and play, one tick, and slow motion showing its
 // factor. They act on a TimeControl (view/time_control.h), the state an application keeps next
 // to its RunClock; the keys for the same actions are the application's own bindings. The kit
-// widget time_controls() draws them in any rectangle of a Frame; SettingsOverlay
-// (runtime/settings_view.h) draws the same buttons on its toolbar, from the same helpers here,
-// so they look alike wherever they show. A tap presses them as a click does.
+// widget time_controls() draws them in any rectangle of a Frame, from the helpers here, so they
+// look alike wherever they show. A tap presses them as a click does.
 
 #include <kinetra/runtime/ui/frame.h>
 #include <kinetra/view/time_control.h>
@@ -77,8 +76,7 @@ constexpr std::array<Rect, time_button_count> time_button_rects(Rect rect, float
 
 /// Draws `button` over `rect` as it shows for `time`: pause or play by TimeControl::paused(),
 /// the step icon, or TimeControl::speed_label(); in `theme`'s control frame, `lit` the look
-/// under the pointer. Draws nothing for `none`. time_controls() and the settings overlay's
-/// toolbar draw with it.
+/// under the pointer. Draws nothing for `none`. time_controls() draws with it.
 void draw_time_button(Runtime &runtime, const Theme &theme, Rect rect, TimeButton button,
                       const TimeControl &time, float scale, bool lit);
 
