@@ -77,6 +77,57 @@ bool on_toolbar(Vec2 mouse, float left, float right) {
 bool is_section(const SettingsRow &row) {
     return std::holds_alternative<HelpSection>(row);
 }
+/// Width of `text` in font pixels as the overlay may draw it: the wider of the UI font and the
+/// bitmap font that draw_text() falls back to, so wrapped text fits in either.
+float info_width(std::string_view text) {
+    return std::max(text_width(text), bitmap_text_width(text));
+}
+/// `text` in lines at most `width` font pixels wide: broken at spaces, and inside a word only
+/// where one word is wider than a line, as a long file path is.
+std::vector<std::string> wrap(std::string_view text, float width) {
+    std::vector<std::string> lines;
+    std::string line;
+    const auto fits = [&](std::string_view candidate) { return info_width(candidate) <= width; };
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find(' ', start);
+        if (end == std::string_view::npos)
+            end = text.size();
+        std::string_view word = text.substr(start, end - start);
+        start = end + 1;
+        if (word.empty())
+            continue;
+        if (!line.empty() && fits(line + ' ' + std::string(word))) {
+            line += ' ';
+            line += word;
+            continue;
+        }
+        if (!line.empty())
+            lines.push_back(std::move(line));
+        line.clear();
+        // A word wider than a line goes in pieces, at least one character each.
+        while (!fits(word)) {
+            std::size_t count = 1;
+            while (count < word.size() && fits(word.substr(0, count + 1)))
+                ++count;
+            lines.emplace_back(word.substr(0, count));
+            word.remove_prefix(count);
+        }
+        line = word;
+    }
+    if (!line.empty())
+        lines.push_back(std::move(line));
+    return lines;
+}
+/// The right edge of an action row's button, in panel pixels.
+float action_button_right(const ActionRow &row) {
+    return SettingsOverlay::action_left + text_width(row.label) + SettingsOverlay::action_padding;
+}
+// From the button to the text beside it.
+constexpr float info_gap = 6;
+// The informing text ends here, as the rule of the action row does.
+constexpr float info_right = SettingsOverlay::panel_width - SettingsOverlay::action_left;
+
 /// Which zoom button panel x coordinate `x` is on: -1 for out, 1 for in, 0 for neither.
 /// Each zone is its button and half the gap to the other one.
 int zoom_button_at(float x) {
@@ -105,6 +156,20 @@ SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode
             throw std::invalid_argument("Zoom row without limits");
         if (const auto *toggle = std::get_if<ToggleRow>(&row); toggle && !toggle->value)
             throw std::invalid_argument("Toggle row without a flag");
+        Info info;
+        if (const auto *action = std::get_if<ActionRow>(&row)) {
+            if (!action->on_press)
+                throw std::invalid_argument("Action row without on_press");
+            if (action->label.empty() || text_width(action->label) > action_label_limit)
+                throw std::invalid_argument("Action row label must be 1 character to 92 font pixels wide");
+            const float beside = info_right - (action_button_right(*action) + info_gap);
+            if (!action->info.empty() && info_width(action->info) <= beside) {
+                info.lines.push_back(action->info);
+                info.beside = true;
+            } else if (!action->info.empty())
+                info.lines = wrap(action->info, info_right - action_left);
+        }
+        info_.push_back(std::move(info));
     }
 }
 
@@ -130,6 +195,8 @@ std::vector<float> SettingsOverlay::layout() const {
         y += row_spacing;
         if (section && expanded_[i] && !section->lines.empty())
             y += line_spacing * static_cast<float>(section->lines.size()) + lines_gap;
+        if (!info_[i].beside && !info_[i].lines.empty())
+            y += line_spacing * static_cast<float>(info_[i].lines.size()) + lines_gap;
     }
     // One past the last row: where the next row would be.
     positions.push_back(y);
@@ -167,6 +234,55 @@ bool SettingsOverlay::expanded(std::size_t index) const {
     return expanded_.at(index);
 }
 
+const std::vector<std::string> &SettingsOverlay::info_lines(std::size_t index) const {
+    return info_.at(index).lines;
+}
+
+Vec2 SettingsOverlay::info_origin(std::size_t index) const {
+    const float y = row_y(index);
+    if (info_[index].beside)
+        return {action_right(index) + info_gap, y};
+    return {action_left, y + row_spacing};
+}
+
+float SettingsOverlay::action_right(std::size_t index) const {
+    const auto *action = std::get_if<ActionRow>(&rows_.at(index));
+    return action ? action_button_right(*action) : 0;
+}
+
+void SettingsOverlay::apply(std::size_t index, float x, Camera2D &camera) {
+    if (const auto *zoom_row = std::get_if<ZoomRow>(&rows_[index])) {
+        const ZoomLimits limits = zoom_row->limits();
+        if (const int direction = zoom_button_at(x))
+            zoom(camera, static_cast<float>(direction), limits);
+    } else if (const auto *toggle = std::get_if<ToggleRow>(&rows_[index]))
+        *toggle->value = !*toggle->value;
+    else if (const auto *action = std::get_if<ActionRow>(&rows_[index])) {
+        if (x >= action_left && x < action_button_right(*action))
+            action->on_press();
+    } else
+        expanded_[index] = !expanded_[index];
+}
+
+void SettingsOverlay::navigate(const Actions<> &ui, Camera2D &camera) {
+    const std::size_t count = rows_.size();
+    if (count == 0)
+        return;
+    if (ui[UiAction::down].started)
+        focus_ = focus_ == no_focus || focus_ + 1 >= count ? 0 : focus_ + 1;
+    else if (ui[UiAction::up].started)
+        focus_ = focus_ == no_focus || focus_ == 0 ? count - 1 : focus_ - 1;
+    if (focus_ == no_focus)
+        return;
+    if (const auto *zoom_row = std::get_if<ZoomRow>(&rows_[focus_])) {
+        const int direction = ui[UiAction::right].started ? 1 : ui[UiAction::left].started ? -1 : 0;
+        if (direction)
+            zoom(camera, static_cast<float>(direction), zoom_row->limits());
+    } else if (ui[UiAction::confirm].started)
+        // As a click on the label, which for an action row is on its button.
+        apply(focus_, label_x, camera);
+}
+
 bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const Actions<> ui = ui_actions(input);
     pointer_ = ui.point.position;
@@ -187,9 +303,12 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     if (tapped ||
         (!visible_ && ui.point.started && on_toolbar(ui.point.position, 0, settings_button_right))) {
         visible_ = !visible_;
+        focus_ = no_focus;
         return modal_ = was_visible || visible_;
     }
     modal_ = was_visible || visible_;
+    if (visible_)
+        navigate(ui, camera);
     if (!visible_ || !ui.point.started)
         return modal_;
     // Positions are taken before this click changes any section, as drawn last frame.
@@ -216,14 +335,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     for (std::size_t i = 0; i < rows_.size(); ++i) {
         if (!in_band(point, positions[i]))
             continue;
-        if (const auto *zoom_row = std::get_if<ZoomRow>(&rows_[i])) {
-            const ZoomLimits limits = zoom_row->limits();
-            if (const int direction = zoom_button_at(point.x))
-                zoom(camera, static_cast<float>(direction), limits);
-        } else if (const auto *toggle = std::get_if<ToggleRow>(&rows_[i]))
-            *toggle->value = !*toggle->value;
-        else
-            expanded_[i] = !expanded_[i];
+        apply(i, point.x, camera);
         break;
     }
     return true;
@@ -301,8 +413,10 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
         const float y = positions[i];
         const bool on_row = inside && in_band(point, y);
         const bool zoom_row = std::holds_alternative<ZoomRow>(rows_[i]);
-        // A zoom row is two buttons; the others are clickable as a whole.
-        const bool lit = on_row && !zoom_row;
+        const auto *action = std::get_if<ActionRow>(&rows_[i]);
+        // A zoom row is two buttons and an action row one; the others are clickable as a
+        // whole. The row with the keyboard focus is lit whatever it holds.
+        const bool lit = (on_row && !zoom_row && !action) || i == focus_;
         if (lit)
             ui::draw_frame(runtime, {at(1, y - band_above), Vec2{panel_width - 2, row_spacing} * size},
                            {.fill = colors.band}, size);
@@ -317,6 +431,17 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
             ui::draw_sign_button(runtime, theme,
                                  {at(zoom_in_x - stepper_width / 2, y - band_above + 2), button}, glyph('+'),
                                  size, hovered > 0);
+        } else if (action) {
+            const float right = action_button_right(*action);
+            const bool pressed_here = i == focus_ || (on_row && point.x >= action_left && point.x < right);
+            ui::draw_text_button(
+                runtime, theme,
+                {at(action_left, y - band_above + 1), Vec2{right - action_left, row_spacing - 2} * size},
+                action->label, size, pressed_here);
+            const Vec2 origin_info = info_origin(i);
+            for (std::size_t k = 0; k < info_[i].lines.size(); ++k)
+                text(info_[i].lines[k],
+                     at(origin_info.x, origin_info.y + line_spacing * static_cast<float>(k)), colors.dim);
         } else if (const auto *toggle = std::get_if<ToggleRow>(&rows_[i])) {
             const bool on = *toggle->value;
             mark(on ? ui::Icon::check_on : ui::Icon::check_off, at(mark_x, y), on ? colors.on : colors.dim);

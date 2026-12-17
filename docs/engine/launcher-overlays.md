@@ -82,6 +82,11 @@ The window title names what is on screen, nothing more: `launcher_window_title` 
 | `ZoomRow` | ZOOM with a `[-]` and a `[+]` button | Zooms by one `zoom_factor` step (1.1), clamped to the limits the row's function returns at that moment |
 | `ToggleRow` | A check box and the label | Flips the borrowed flag |
 | `HelpSection` | An arrow and the label, and its lines while expanded | Expands or collapses; each section keeps its own state and starts collapsed |
+| `ActionRow` | A button with the label, and its informing text beside it when that fits on one line, or wrapped below it across the panel | The button calls `on_press` once, inside `update()` in the frame of the press; the text only informs |
+
+An `ActionRow` is a row the host fills: EXPORT or IMPORT of the player's data, or DATA FOLDER with where that data lives ([SMB-M87/Kinetra-Lab#937](https://github.com/SMB-M87/Kinetra-Lab/issues/937)). Because `on_press` runs in the frame of the click or key, a web host can open the browser's file picker from it, which a browser allows only during the input that asked for it. Its label is at most `action_label_limit` (92) font pixels wide, about twelve capitals; long text, such as a file path, wraps at spaces and inside a word that is wider than a line. Zoom, toggle and action rows come before the help sections.
+
+The rows also take the keyboard and the gamepad: up and down move a focus over them, from none each time the panel opens, and wrap around; confirm (Enter, Space or A) applies the focused row as a click on its label does, which presses an action row's button; left and right zoom on a focused zoom row. The focused row is lit.
 
 `calm_mode_row(settings)` is the `ToggleRow` of calm mode, CALM MODE over `Accessibility::calm` ([accessibility.h](../../include/kinetra/view/accessibility.h)), the same in every application. The application keeps its `Accessibility` for the whole run, so the choice holds across sessions, and draws with `ui::theme_for(settings)`, which it passes to `Runtime::set_theme()` so that Kinetra's overlays follow it too: under calm mode the theme's `Motion` has no shake, no flashes and transitions that end at once, and screen shake, flashes and transitions read it ([SMB-M87/Kinetra-Lab#501](https://github.com/SMB-M87/Kinetra-Lab/issues/501)).
 

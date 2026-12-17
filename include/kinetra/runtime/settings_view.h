@@ -4,6 +4,7 @@
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/sound.h>
 #include <kinetra/view/accessibility.h>
+#include <kinetra/view/actions.h>
 #include <kinetra/view/camera.h>
 
 #include <cstddef>
@@ -55,6 +56,26 @@ struct HelpSection {
     std::string card{};
 };
 
+/// A labelled button that reports its press, with an optional line of text that only informs,
+/// such as where the application keeps its data. The host fills it: the overlay draws the
+/// button at the row's left and the text beside it when it fits on one line, or wrapped below
+/// it across the panel otherwise; the text is never clickable.
+///
+/// `on_press` is called once per press, inside SettingsOverlay::update() in the frame of the
+/// press: a pointer press on the button, or confirm (Enter, Space or the gamepad's A) while the
+/// row has the keyboard focus. A host whose platform only allows an action inside the input
+/// event that caused it, such as a browser's file picker, acts in that call.
+struct ActionRow {
+    /// Button text in capitals; at most SettingsOverlay::action_label_limit font pixels wide
+    /// (text_width()), about twelve capitals.
+    std::string label;
+    std::function<void()> on_press;
+    /// Text beside or under the button that only informs; empty for none.
+    std::string info{};
+    /// Id of the row's explain card, for its button and its text; empty for none.
+    std::string card{};
+};
+
 /// The explain cards of the settings overlay's own parts, by id; an empty id is a part without
 /// a card. The rows carry their own.
 struct SettingsCards {
@@ -65,7 +86,7 @@ struct SettingsCards {
 };
 
 /// One application-supplied entry of the settings panel, in display order.
-using SettingsRow = std::variant<ZoomRow, ToggleRow, HelpSection>;
+using SettingsRow = std::variant<ZoomRow, ToggleRow, HelpSection, ActionRow>;
 
 /// The first button of the settings panel's action row: its text and the request a click
 /// on it sets. The default leaves for the launcher's application list; an application with
@@ -96,6 +117,9 @@ class SettingsOverlay {
     static constexpr float leave_x = 48, resume_x = 120, exit_x = 176;
     /// Centers of the `[-]` and `[+]` buttons of a zoom row, in panel pixels.
     static constexpr float zoom_out_x = 171, zoom_in_x = 187;
+    /// The button of an action row: its left edge in panel pixels, and the widest label in font
+    /// pixels (text_width()). The button is the label's width plus `action_padding`.
+    static constexpr float action_left = 12, action_label_limit = 92, action_padding = 12;
     /// Where update_debug() places the debug menu: its top-left corner in logical window
     /// pixels, below the toolbar (DebugMenu::screen_origin).
     static constexpr Vec2 debug_menu_origin{8, 32};
@@ -116,8 +140,9 @@ class SettingsOverlay {
     /// Takes the rows in display order. `debug_mode`, if given, is borrowed and must outlive
     /// the overlay: the DEBUG toolbar button shows while it is true, and update_debug() sets
     /// it when the debug shortcut is used. `leave` is the first button of the action row.
-    /// Throws std::invalid_argument when a zoom or toggle row follows a help section, when
-    /// a toggle row has no flag, when a zoom row has no limits, or when `leave` has an empty
+    /// Throws std::invalid_argument when a zoom, toggle or action row follows a help section,
+    /// when a toggle row has no flag, when a zoom row has no limits, when an action row has
+    /// no `on_press`, an empty label or one wider than `action_label_limit`, or when `leave` has an empty
     /// label, a label wider than 68 font pixels, or a request other than `menu` and
     /// `configurations`.
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
@@ -126,8 +151,11 @@ class SettingsOverlay {
     /// Applies one frame of input. The SETTINGS toolbar button or Ctrl opens and closes the
     /// panel; Ctrl acts when it is released, and not at all when Shift was down while it
     /// was held, because Shift+Ctrl is the debug shortcut, or when the window lost focus
-    /// while it was held. Clicks inside the open panel
-    /// apply rows and actions. Returns true while input is captured: when the panel is open,
+    /// while it was held. Clicks inside the open panel apply rows and actions. Up and down
+    /// (the arrows or the gamepad's pad) move the keyboard focus over the rows, from none each
+    /// time the panel opens; confirm applies the focused row as a click on its label does, and
+    /// left and right zoom on a focused zoom row. An action row's `on_press` is called here, in
+    /// the frame of its press. Returns true while input is captured: when the panel is open,
     /// or was open at the start of the frame.
     bool update(const Input &input, Camera2D &camera);
 
@@ -192,6 +220,22 @@ class SettingsOverlay {
     /// logical window pixels: for a click on a part of the row, such as a zoom button at
     /// `zoom_in_x`. Throws std::out_of_range for an invalid index.
     Vec2 row_point(Vec2 viewport, std::size_t index, float x) const;
+    /// The row that has the keyboard focus, or `no_focus`.
+    std::size_t focus() const { return focus_; }
+    static constexpr std::size_t no_focus = static_cast<std::size_t>(-1);
+    /// The lines of action row `index`'s informing text as drawn, wrapped to the panel; empty
+    /// for other rows and for an action row without text.
+    /// Throws std::out_of_range for an invalid index.
+    const std::vector<std::string> &info_lines(std::size_t index) const;
+    /// Where the informing text of action row `index` starts, in panel pixels: the top-left
+    /// corner of its first line, beside the button or below it. Each next line is 12 pixels
+    /// lower. Lines end at most at `panel_width - action_left`.
+    /// Throws std::out_of_range for an invalid index.
+    Vec2 info_origin(std::size_t index) const;
+    /// The right edge of action row `index`'s button in panel pixels; its left edge is
+    /// `action_left`. 0 for other rows. Throws std::out_of_range for an invalid index.
+    float action_right(std::size_t index) const;
+
     /// Whether the help section at row `index` is expanded; false for other rows.
     /// Throws std::out_of_range for an invalid index.
     bool expanded(std::size_t index) const;
@@ -200,6 +244,13 @@ class SettingsOverlay {
     std::vector<SettingsRow> rows_;
     LeaveAction leave_;
     std::vector<bool> expanded_;
+    /// Per row: an action row's informing text wrapped, and whether it stands beside the button.
+    struct Info {
+        std::vector<std::string> lines;
+        bool beside{};
+    };
+    std::vector<Info> info_;
+    std::size_t focus_{no_focus};
     bool *debug_mode_;
     bool visible_{};
     /// What the last update() returned: the panel captures this frame's input.
@@ -213,6 +264,10 @@ class SettingsOverlay {
 
     /// The position of every row, followed by where one more row would be.
     std::vector<float> layout() const;
+    /// Applies a click at panel x coordinate `x` on row `index`.
+    void apply(std::size_t index, float x, Camera2D &camera);
+    /// Moves the keyboard focus and applies confirm, left and right to the focused row.
+    void navigate(const Actions<> &ui, Camera2D &camera);
 };
 
 } // namespace kinetra

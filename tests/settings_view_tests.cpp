@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -924,4 +925,288 @@ TEST_CASE("the toolbar holds SETTINGS, the help cell and DEBUG, and no time cont
     CHECK_FALSE(entries[1].rect.contains(help));
     CHECK(entries[1].rect.contains(
         {(SettingsOverlay::help_button_right + SettingsOverlay::debug_button_right) / 2, y}));
+}
+
+namespace {
+/// A panel of a toggle row and two action rows, the second with a long informing line, and
+/// the presses each action row reported, counted at the moment of the press.
+struct ActionHarness {
+    bool flag = false;
+    int exports = 0, folders = 0;
+    /// The value of `frames` when the last press of EXPORT was reported.
+    int exported_in = -1;
+    int frames = 0;
+    Vec2 viewport;
+    kinetra::Camera2D camera;
+    SettingsOverlay overlay;
+    SyntheticInput device;
+
+    static constexpr std::size_t toggle = 0, export_row = 1, folder_row = 2;
+    static constexpr const char *folder_text =
+        "DATA FOLDER /home/someone/.local/share/kinetra-lab/profiles/default/settings";
+
+    explicit ActionHarness(Vec2 size = {1280, 800})
+        : viewport(size),
+          overlay(
+              {ToggleRow{"FLAG", &flag},
+               kinetra::ActionRow{.label = "EXPORT",
+                                  .on_press =
+                                      [this] {
+                                          ++exports;
+                                          exported_in = frames;
+                                      },
+                                  .info = "SAVES A FILE"},
+               kinetra::ActionRow{.label = "SHOW", .on_press = [this] { ++folders; }, .info = folder_text},
+               HelpSection{"KEYS", {"A", "B"}}}) {
+        camera.viewport = size;
+        camera.pixels_per_unit = 25;
+    }
+    ActionHarness(const ActionHarness &) = delete;
+    ActionHarness &operator=(const ActionHarness &) = delete;
+
+    /// One frame; `frames` counts the frames whose update() has started.
+    bool frame() {
+        ++frames;
+        return overlay.update(device.next_frame(), camera);
+    }
+    bool tap(Key key) {
+        device.tap(key);
+        return frame();
+    }
+    void open() {
+        REQUIRE(tap(Key::control));
+        REQUIRE(overlay.visible());
+    }
+};
+} // namespace
+
+TEST_CASE("an action row reports a pointer press once, in the frame of the click") {
+    for (auto viewport : {Vec2{1280, 800}, Vec2{160, 120}}) {
+        CAPTURE(viewport.x);
+        ActionHarness h(viewport);
+        INFO("closed, the panel's place is not a button");
+        h.device.move_to(h.overlay.row_point(viewport, ActionHarness::export_row)).click();
+        h.frame();
+        CHECK(h.exports == 0);
+        h.open();
+        h.device.move_to(h.overlay.row_point(viewport, ActionHarness::export_row)).click();
+        CHECK(h.frame());
+        CHECK(h.exports == 1);
+        CHECK(h.exported_in == h.frames);
+        CHECK(h.overlay.visible());
+        INFO("no later frame reports it again");
+        h.frame();
+        h.frame();
+        CHECK(h.exports == 1);
+        INFO("a press held down is one press");
+        h.device.press_button(kinetra::MouseButton::left);
+        h.frame();
+        h.frame();
+        h.device.release_button(kinetra::MouseButton::left);
+        h.frame();
+        CHECK(h.exports == 2);
+        INFO("the whole button is the button, from its left edge to its right");
+        const float y = h.overlay.row_y(ActionHarness::export_row) + 3;
+        h.device.move_to(h.overlay.screen_point(viewport, {SettingsOverlay::action_left + 0.5f, y})).click();
+        h.frame();
+        h.device
+            .move_to(h.overlay.screen_point(viewport,
+                                            {h.overlay.action_right(ActionHarness::export_row) - 0.5f, y}))
+            .click();
+        h.frame();
+        CHECK(h.exports == 4);
+        INFO("the informing text is not a button");
+        const Vec2 info = h.overlay.info_origin(ActionHarness::export_row);
+        h.device.move_to(h.overlay.screen_point(viewport, {info.x + 2, y})).click();
+        h.frame();
+        const Vec2 below = h.overlay.info_origin(ActionHarness::folder_row);
+        h.device.move_to(h.overlay.screen_point(viewport, {below.x + 30, below.y + 3})).click();
+        h.frame();
+        CHECK(h.exports == 4);
+        CHECK(h.folders == 0);
+        h.device.move_to(h.overlay.row_point(viewport, ActionHarness::folder_row)).click();
+        h.frame();
+        CHECK(h.folders == 1);
+    }
+}
+
+TEST_CASE("an action row reports a confirm on its focus once, in the frame of the key") {
+    struct Device {
+        Key down, up, confirm;
+    };
+    for (const Device keys : {Device{Key::down, Key::up, Key::enter}, Device{Key::down, Key::up, Key::space},
+                              Device{Key::pad_down, Key::pad_up, Key::pad_a}}) {
+        CAPTURE(static_cast<int>(keys.confirm));
+        ActionHarness h;
+        h.open();
+        CHECK(h.overlay.focus() == SettingsOverlay::no_focus);
+        INFO("confirm without a focus does nothing");
+        h.tap(keys.confirm);
+        CHECK(h.exports == 0);
+        CHECK_FALSE(h.flag);
+        h.tap(keys.down);
+        CHECK(h.overlay.focus() == ActionHarness::toggle);
+        h.tap(keys.down);
+        REQUIRE(h.overlay.focus() == ActionHarness::export_row);
+        CHECK(h.exports == 0);
+        CHECK(h.tap(keys.confirm));
+        CHECK(h.exports == 1);
+        CHECK(h.exported_in == h.frames);
+        h.frame();
+        CHECK(h.exports == 1);
+        INFO("a key held down is one press");
+        h.device.press(keys.confirm);
+        h.frame();
+        h.frame();
+        h.device.release(keys.confirm);
+        h.frame();
+        CHECK(h.exports == 2);
+        INFO("up goes back, and confirm on a toggle row flips it");
+        h.tap(keys.up);
+        h.tap(keys.confirm);
+        CHECK(h.flag);
+        CHECK(h.exports == 2);
+        CHECK(h.folders == 0);
+    }
+}
+
+TEST_CASE("the keyboard focus wraps, starts from none on each opening and works every row") {
+    bool flag = false;
+    kinetra::Camera2D camera;
+    camera.viewport = {1280, 800};
+    camera.pixels_per_unit = 25;
+    int presses = 0;
+    SettingsOverlay overlay({ZoomRow{[] { return ZoomLimits{25, 50}; }}, ToggleRow{"FLAG", &flag},
+                             kinetra::ActionRow{.label = "GO", .on_press = [&] { ++presses; }},
+                             HelpSection{"KEYS", {"A"}}});
+    SyntheticInput device;
+    const auto tap = [&](Key key) { return overlay.update(device.tap(key).next_frame(), camera); };
+    tap(Key::down);
+    CHECK(overlay.focus() == SettingsOverlay::no_focus);
+    REQUIRE(tap(Key::control));
+    tap(Key::up);
+    CHECK(overlay.focus() == 3);
+    tap(Key::enter);
+    CHECK(overlay.expanded(3));
+    tap(Key::down);
+    CHECK(overlay.focus() == 0);
+    tap(Key::right);
+    CHECK(camera.pixels_per_unit > 25);
+    tap(Key::left);
+    CHECK(camera.pixels_per_unit == doctest::Approx(25));
+    tap(Key::enter);
+    CHECK(camera.pixels_per_unit == doctest::Approx(25));
+    CHECK_FALSE(flag);
+    tap(Key::control);
+    REQUIRE_FALSE(overlay.visible());
+    tap(Key::control);
+    CHECK(overlay.focus() == SettingsOverlay::no_focus);
+    CHECK(presses == 0);
+}
+
+TEST_CASE("an action row lays out like a row, and its text wrapped below pushes later rows down") {
+    bool flag = false;
+    const auto noop = [] {};
+    SettingsOverlay plain({ToggleRow{"FLAG", &flag}, ToggleRow{"FLAG", &flag}, ToggleRow{"FLAG", &flag}});
+    SettingsOverlay beside({ToggleRow{"FLAG", &flag}, kinetra::ActionRow{"EXPORT", noop, "SAVES A FILE"},
+                            ToggleRow{"FLAG", &flag}});
+    SettingsOverlay bare(
+        {ToggleRow{"FLAG", &flag}, kinetra::ActionRow{"EXPORT", noop}, ToggleRow{"FLAG", &flag}});
+    for (const SettingsOverlay *overlay : {&beside, &bare}) {
+        CHECK(overlay->row_y(1) == plain.row_y(1));
+        CHECK(overlay->row_y(2) == plain.row_y(2));
+        CHECK(overlay->actions_y() == plain.actions_y());
+    }
+    REQUIRE(beside.info_lines(1).size() == 1);
+    CHECK(beside.info_lines(1)[0] == "SAVES A FILE");
+    CHECK(beside.info_origin(1).x > beside.action_right(1));
+    CHECK(beside.info_origin(1).y == beside.row_y(1));
+    CHECK(bare.info_lines(1).empty());
+    CHECK(beside.info_lines(0).empty());
+    CHECK(beside.action_right(0) == 0);
+    CHECK(beside.action_right(1) ==
+          SettingsOverlay::action_left + kinetra::text_width("EXPORT") + SettingsOverlay::action_padding);
+
+    const std::string long_text = ActionHarness::folder_text;
+    SettingsOverlay below(
+        {ToggleRow{"FLAG", &flag}, kinetra::ActionRow{"SHOW", noop, long_text}, ToggleRow{"FLAG", &flag}});
+    const auto &lines = below.info_lines(1);
+    REQUIRE(lines.size() >= 2);
+    const float pushed = 12 * static_cast<float>(lines.size()) + 4;
+    CHECK(below.row_y(2) == plain.row_y(2) + pushed);
+    CHECK(below.actions_y() == plain.actions_y() + pushed);
+    CHECK(below.half_extent().y == doctest::Approx(plain.half_extent().y + pushed / 2));
+    INFO("the text starts below the button, inside the row, and ends above the next row");
+    CHECK(below.info_origin(1).y >= below.row_y(1) + 13);
+    // The last line's text is 7 pixels tall.
+    CHECK(below.info_origin(1).y + 12 * static_cast<float>(lines.size() - 1) + 7 <= below.row_y(2) - 5);
+}
+
+TEST_CASE("an informing line wraps inside the panel and keeps all its text") {
+    const auto noop = [] {};
+    for (const std::string &text : {std::string(ActionHarness::folder_text),
+                                    std::string("C:\\Users\\someone\\AppData\\Roaming\\KinetraLab\\profiles"),
+                                    std::string(200, 'W'), std::string("A B  C   ") + std::string(60, 'M')}) {
+        CAPTURE(text);
+        SettingsOverlay overlay({kinetra::ActionRow{"DATA FOLDER", noop, text}});
+        const auto &lines = overlay.info_lines(0);
+        REQUIRE_FALSE(lines.empty());
+        const Vec2 origin = overlay.info_origin(0);
+        CHECK(origin.x >= SettingsOverlay::action_left);
+        std::string joined;
+        for (const auto &line : lines) {
+            CAPTURE(line);
+            CHECK_FALSE(line.empty());
+            CHECK(line.front() != ' ');
+            CHECK(line.back() != ' ');
+            const float width = std::max(kinetra::text_width(line), kinetra::bitmap_text_width(line));
+            CHECK(origin.x + width <= SettingsOverlay::panel_width - SettingsOverlay::action_left);
+            for (char c : line)
+                if (c != ' ')
+                    joined += c;
+        }
+        std::string expected;
+        for (char c : text)
+            if (c != ' ')
+                expected += c;
+        CHECK(joined == expected);
+        CHECK(overlay.info_origin(0).y + 12 * static_cast<float>(lines.size()) < overlay.actions_y() - 11);
+    }
+}
+
+TEST_CASE("invalid action rows are rejected") {
+    bool flag = false;
+    const auto noop = [] {};
+    CHECK_THROWS_AS(SettingsOverlay({kinetra::ActionRow{"EXPORT", {}}}), std::invalid_argument);
+    CHECK_THROWS_AS(SettingsOverlay({kinetra::ActionRow{"", noop}}), std::invalid_argument);
+    CHECK_THROWS_AS(SettingsOverlay({kinetra::ActionRow{"WWWWWWWWWWWWWWWWWWWW", noop}}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(SettingsOverlay({HelpSection{"HELP", {}}, kinetra::ActionRow{"EXPORT", noop}}),
+                    std::invalid_argument);
+    CHECK_NOTHROW(SettingsOverlay(
+        {ToggleRow{"FLAG", &flag}, kinetra::ActionRow{"DATA FOLDER", noop}, HelpSection{"HELP", {}}}));
+}
+
+TEST_CASE("an action row registers its button and its text with its card") {
+    namespace ui = kinetra::ui;
+    const Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    SettingsOverlay overlay({kinetra::ActionRow{
+        .label = "SHOW", .on_press = [] {}, .info = ActionHarness::folder_text, .card = "app.data_folder"}});
+    SyntheticInput device;
+    overlay.update(device.tap(Key::control).next_frame(), camera);
+    REQUIRE(overlay.visible());
+    const ui::Theme theme = ui::default_theme();
+    ui::FrameState state;
+    const kinetra::Input input = device.next_frame();
+    ui::Frame frame(input, theme, 1, state);
+    overlay.explain(frame, viewport);
+    const auto &entries = frame.explained().entries();
+    REQUIRE(entries.size() >= 2);
+    CHECK(entries[1].card == "app.data_folder");
+    CHECK(entries[1].rect.contains(overlay.row_point(viewport, 0)));
+    const Vec2 last =
+        overlay.info_origin(0) + Vec2{1, 12 * static_cast<float>(overlay.info_lines(0).size() - 1) + 3};
+    CHECK(entries[1].rect.contains(overlay.screen_point(viewport, last)));
 }
