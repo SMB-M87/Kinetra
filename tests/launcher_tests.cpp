@@ -899,7 +899,7 @@ TEST_CASE("the next card's preview is created only after the last one is gone, a
     CHECK(alive == 1);
 }
 
-TEST_CASE("a preview factory that throws passes it on and leaves no preview, the last card's either") {
+TEST_CASE("a preview factory that throws keeps the still, is not asked again, and leaves no preview") {
     int alive = 0;
     ApplicationRegistration fine{{"FINE", "PREVIEWS", {}, 0},
                                  [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
@@ -909,7 +909,9 @@ TEST_CASE("a preview factory that throws passes it on and leaves no preview, the
                                    [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
                                        return std::make_unique<PreviewSession>(alive);
                                    }};
-    broken.preview = [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+    int asked = 0;
+    broken.preview = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        ++asked;
         throw std::runtime_error("preview failure");
     };
     SessionHost host({fine, broken});
@@ -917,11 +919,15 @@ TEST_CASE("a preview factory that throws passes it on and leaves no preview, the
     host.preview(LaunchSelection{0, 0}, 0.1, camera);
     host.preview(LaunchSelection{0, 0}, 0.1, camera);
     REQUIRE(host.preview_ready());
-    CHECK_THROWS_AS(host.preview(LaunchSelection{1, 0}, 0.1, camera), std::runtime_error);
+    // A hover must not end the launcher: the failure keeps the still, as an opt-out does.
+    CHECK_NOTHROW(host.preview(LaunchSelection{1, 0}, 0.1, camera));
     CHECK_MESSAGE(alive == 0, "the last card's preview outlived a failed creation");
     CHECK_FALSE(host.preview_session());
     CHECK_FALSE(host.preview_ready());
-    CHECK_FALSE_MESSAGE(host.preview_selection(), "a failed preview is reported as the card's");
+    REQUIRE(host.preview_selection());
+    CHECK(host.preview_selection()->application == 1);
+    CHECK_NOTHROW(host.preview(LaunchSelection{1, 0}, 0.1, camera));
+    CHECK_MESSAGE(asked == 1, "a failed preview is asked for again every frame");
 }
 
 TEST_CASE("the preview's viewport is the largest 16:9 window in a tall, a wide and a 16:9 window") {

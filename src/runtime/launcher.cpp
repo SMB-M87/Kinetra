@@ -535,7 +535,8 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
                          : opens ? "OPENS ITS PAGE"
                                  : "ENTER OR A STARTS",
                          "launcher.overlay");
-        if (picture)
+        // In a low window or under a long text the slot can shrink to nothing; then nothing plays.
+        if (picture && parts->picture.size.x > 0 && parts->picture.size.y > 0)
             picture(runtime, parts->picture);
     }
     // Over the overlay, as update() gives them the click there.
@@ -621,8 +622,15 @@ void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, c
         auto view = camera;
         view.viewport = preview_viewport(camera.viewport);
         const auto &create = entry.preview ? entry.preview : entry.create;
-        preview_ = create(view, card->configuration);
+        // A preview is decoration: a factory that fails keeps the card's still, as one that
+        // opts out does, and is not asked again until the focus comes back. Starting the card
+        // shows the failure.
         preview_selection_ = card;
+        try {
+            preview_ = create(view, card->configuration);
+        } catch (const std::exception &) {
+            preview_.reset();
+        }
         preview_camera_ = view;
         return;
     }
@@ -633,7 +641,7 @@ void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, c
     ++preview_frames_;
 }
 void SessionHost::draw_preview(Runtime &runtime, ui::Rect picture) {
-    if (!preview_ready())
+    if (!preview_ready() || !(picture.size.x > 0 && picture.size.y > 0))
         return;
     const auto &theme = applications_[preview_selection_->application].theme;
     const ui::Theme menu_theme = runtime.theme();

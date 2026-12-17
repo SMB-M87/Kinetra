@@ -67,8 +67,9 @@ struct LaunchSelection {
 /// and `>` at the shelf's sides and the page dots under it.
 ///
 /// The grid takes the most columns (four, two or one; three for three cards) whose cards stay at
-/// least 100 panel pixels wide: one row of four in a wide window, two by two in a tall one. The sizes are
-/// those of ui::default_theme() at `scale`, at most 2, so the menu picks without a Runtime.
+/// least 100 panel pixels wide: one row of four in a wide window, two by two in a tall one. The
+/// sizes are those of ui::default_theme() at `scale`, at most 2, so the menu picks without a
+/// Runtime.
 struct MenuLayout {
     /// Cards on a page.
     static constexpr std::size_t page_size = 4;
@@ -124,12 +125,13 @@ enum class FooterButton { launcher, exit };
 ///
 /// The focus is one card: the arrows, or a controller's pad or stick, move it in two dimensions,
 /// left and right across the page edges and up and down within a page, and Enter, Space or the
-/// controller's A start it. The overlay (ui::card_overlay()) grows over the card under the mouse
-/// or the focus, with the card's text; a click on a card or its overlay starts it. The page
-/// arrows lie over the overlay where it reaches them: they take the click there, and draw over it. Touch has
-/// no hover: a first tap on a card shows its overlay, and a tap on that overlay starts it. Starting a card
-/// that opens a page shows that page; M returns a page, to the page above or from the configuration page to
-/// the list. Each application remembers its last configuration, and the cards it went through to reach it.
+/// controller's A start it. The overlay (ui::card_overlay()) grows over the card under the mouse or
+/// the focus, with the card's text; a click on a card or its overlay starts it. The page arrows lie
+/// over the overlay where it reaches them: they take the click there, and draw over it. Touch has
+/// no hover: a first tap on a card shows its overlay, and a tap on that overlay starts it. Starting
+/// a card that opens a page shows that page; M returns a page, to the page above or from the
+/// configuration page to the list. Each application remembers its last configuration, and the cards
+/// it went through to reach it.
 ///
 /// The top bar holds `< LAUNCHER` at its left where the LauncherButton puts it (the heading in
 /// its place on the launcher's application list), the page's name in the middle and `× EXIT` at
@@ -276,16 +278,16 @@ struct ApplicationRegistration {
     /// given. Must not return null. Exceptions propagate to the caller of start().
     std::function<std::unique_ptr<Session>(Camera2D &, std::size_t)> create;
     /// The look the application draws in: run_launcher() makes it the Runtime's theme
-    /// (Runtime::set_theme()) when the application starts, and gives the launcher's own back
-    /// when it returns to the menu and when run_launcher() ends. std::nullopt (the default) keeps the
+    /// (Runtime::set_theme()) when the application starts, and gives the launcher's own back when
+    /// it returns to the menu and when run_launcher() ends. std::nullopt (the default) keeps the
     /// launcher's look.
     std::optional<ui::Theme> theme{};
     /// Creates the session that the launcher's overlay plays while the card of a configuration
     /// is highlighted (SessionHost::preview()), for previews that need their own options, such as
-    /// no tour, hints or sound. It gets no input; its requests and title are ignored. Null keeps
-    /// the card's still for that configuration, as for a world that takes seconds to build.
-    /// Empty (the default) uses `create`. Exceptions propagate to the caller of
-    /// SessionHost::preview().
+    /// no tour, hints or sound. It gets no input; its requests and title are ignored. A factory
+    /// that returns null keeps the card's still for that configuration, as for a world that takes
+    /// seconds to build; one that throws a std::exception keeps it too. An empty function (the
+    /// default) uses `create`.
     std::function<std::unique_ptr<Session>(Camera2D &, std::size_t)> preview{};
 };
 /// What SessionHost::step() left behind.
@@ -311,11 +313,12 @@ class SessionHost {
     explicit SessionHost(std::vector<ApplicationRegistration> applications);
     /// Copies of the registered menu entries, in registration order.
     std::vector<LaunchChoice> choices() const;
-    /// Releases the preview, then creates the selected session on a copy of `camera`, and
-    /// replaces the current session and camera. Throws std::out_of_range for an unknown application or
-    /// configuration, std::runtime_error when the factory returns null, and passes factory exceptions on; in
-    /// all these cases the session, its selection and `camera` stay as they were, but the preview is gone: it
-    /// goes before the factory runs, so it never coexists with a session.
+    /// Releases the preview, then creates the selected session on a copy of `camera`, and replaces
+    /// the current session and camera. Throws std::out_of_range for an unknown application or
+    /// configuration, std::runtime_error when the factory returns null, and passes factory
+    /// exceptions on; in all these cases the session, its selection and `camera` stay as they were,
+    /// but the preview is gone: it goes before the factory runs, so it never coexists with a
+    /// session.
     void start(LaunchSelection selection, Camera2D &camera);
     /// Destroys the current session, if any.
     void return_to_menu();
@@ -339,10 +342,11 @@ class SessionHost {
     /// ApplicationRegistration::preview, or `create` without one, on a copy of `camera` whose
     /// viewport is the largest 16:9 rectangle in the window, the shape of the overlay's picture
     /// slot, and that viewport follows the window as it changes size; that frame it does not
-    /// advance. The same card advances it, by zero time the first
-    /// time and by `elapsed` after, always without input; its requests are ignored. std::nullopt
-    /// releases it. Throws std::out_of_range for an unknown application or configuration, and
-    /// passes factory exceptions on, with no preview left then. No-op while a session runs.
+    /// advance. The same card advances it, by zero time the first time and by `elapsed` after,
+    /// always without input; its requests are ignored. std::nullopt releases it. A factory that
+    /// returns null or throws a std::exception leaves no preview for that card, which keeps its
+    /// still and is not asked again while it stays highlighted. Throws std::out_of_range for an
+    /// unknown application or configuration. No-op while a session runs.
     void preview(std::optional<LaunchSelection> card, double elapsed, const Camera2D &camera);
     /// The preview, null while none plays: no card, a card that opted out, or a session running.
     Session *preview_session() const { return preview_.get(); }
@@ -353,7 +357,8 @@ class SessionHost {
     bool preview_ready() const { return preview_ && preview_frames_ > 0; }
     /// Draws the preview's frame (Session::render()) into `picture` (logical window pixels) of
     /// the frame `runtime` is drawing (Runtime::draw_into()), in its application's theme when it
-    /// registered one; does nothing unless preview_ready(). For LaunchMenu::draw()'s `picture`.
+    /// registered one; does nothing unless preview_ready() and `picture` has an area. For
+    /// LaunchMenu::draw()'s `picture`.
     void draw_preview(Runtime &runtime, ui::Rect picture);
     /// Releases the preview, if any.
     void release_preview();

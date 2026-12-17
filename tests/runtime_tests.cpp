@@ -1705,6 +1705,38 @@ TEST_CASE("draw_preview draws nothing before the first frame, then in the applic
     CHECK(presented(runtime, picture.center(), {0, 1, 0}));
 }
 
+TEST_CASE("a picture slot that a low window collapses plays nothing and throws nothing") {
+    std::string text;
+    for (int word = 0; word < 600; ++word)
+        text += "WORDS ";
+    LaunchChoice choice{"LOW", text, {}, 0};
+    SessionHost host({{choice, [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                           return std::make_unique<PaintingSession>();
+                       }}});
+    LaunchMenu menu(host.choices());
+    Runtime runtime("Launcher low preview", 640, 120);
+    runtime.poll(false);
+    const Vec2 viewport = runtime.camera.viewport;
+    SyntheticInput device;
+    menu.update(device.move_to(menu.layout(viewport).card(0).center()).next_frame(), viewport);
+    host.preview(menu.overlay_selection(), 0, runtime.camera);
+    host.preview(menu.overlay_selection(), 1.0 / 60, runtime.camera);
+    REQUIRE(host.preview_ready());
+    const auto picture = menu.overlay(viewport)->picture;
+    CAPTURE(viewport.x);
+    CAPTURE(viewport.y);
+    REQUIRE_MESSAGE(picture.size.y == 0, "the slot does not collapse here: the case tests nothing");
+    int drawn = 0;
+    CHECK_NOTHROW(menu.draw(runtime, {}, [&](Runtime &target, ui::Rect slot) {
+        ++drawn;
+        host.draw_preview(target, slot);
+    }));
+    CHECK_MESSAGE(drawn == 0, "the menu handed an empty slot to the picture");
+    runtime.begin();
+    CHECK_NOTHROW(host.draw_preview(runtime, picture));
+    runtime.end();
+}
+
 TEST_CASE("the menu draws an application's name in its accent") {
     Runtime runtime("Launcher accents", 1280, 800);
     runtime.reader().read_back(true);
