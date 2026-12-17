@@ -1210,3 +1210,131 @@ TEST_CASE("an action row registers its button and its text with its card") {
         overlay.info_origin(0) + Vec2{1, 12 * static_cast<float>(overlay.info_lines(0).size() - 1) + 3};
     CHECK(entries[1].rect.contains(overlay.screen_point(viewport, last)));
 }
+
+TEST_CASE("a press just outside an action row's button is not a press") {
+    for (auto viewport : {Vec2{1280, 800}, Vec2{160, 120}}) {
+        CAPTURE(viewport.x);
+        ActionHarness h(viewport);
+        h.open();
+        const float y = h.overlay.row_y(ActionHarness::export_row) + 3;
+        const float right = h.overlay.action_right(ActionHarness::export_row);
+        for (const float x : {SettingsOverlay::action_left - 1.0f, right + 0.5f, right + 3.0f}) {
+            CAPTURE(x);
+            h.device.move_to(h.overlay.screen_point(viewport, {x, y})).click();
+            h.frame();
+            CHECK(h.exports == 0);
+        }
+        INFO("and the same press just inside is one");
+        h.device.move_to(h.overlay.screen_point(viewport, {right - 1.0f, y})).click();
+        h.frame();
+        CHECK(h.exports == 1);
+    }
+}
+
+TEST_CASE("an informing line stands beside the button only when it fits there, else below on as few lines") {
+    const auto noop = [] {};
+    const float margin = SettingsOverlay::panel_width - SettingsOverlay::action_left;
+    const auto width = [](const std::string &line) {
+        return std::max(kinetra::text_width(line), kinetra::bitmap_text_width(line));
+    };
+    for (const char *label : {"GO", "DATA FOLDER"}) {
+        CAPTURE(label);
+        bool went_below = false;
+        for (std::size_t n = 1; n <= 40; ++n) {
+            const std::string text(n, 'M');
+            CAPTURE(n);
+            SettingsOverlay overlay({kinetra::ActionRow{label, noop, text}});
+            const auto &lines = overlay.info_lines(0);
+            const Vec2 origin = overlay.info_origin(0);
+            if (origin.y == overlay.row_y(0)) {
+                INFO("beside: one line, right of the button, inside the margin");
+                CHECK_FALSE(went_below);
+                REQUIRE(lines.size() == 1);
+                CHECK(lines[0] == text);
+                CHECK(origin.x > overlay.action_right(0));
+                CHECK(origin.x + width(text) <= margin);
+            } else {
+                INFO("below: from the button's left edge, and one line when the text fits the panel");
+                went_below = true;
+                CHECK(origin.x == SettingsOverlay::action_left);
+                CHECK(origin.y > overlay.row_y(0));
+                if (width(text) <= margin - SettingsOverlay::action_left)
+                    CHECK(lines.size() == 1);
+                for (const auto &line : lines)
+                    CHECK(origin.x + width(line) <= margin);
+            }
+        }
+        CHECK(went_below);
+    }
+}
+
+TEST_CASE("a panel without rows takes the focus keys without a focus and still resumes") {
+    kinetra::Camera2D camera;
+    camera.viewport = {1280, 800};
+    SettingsOverlay overlay({});
+    SyntheticInput device;
+    const auto tap = [&](Key key) { return overlay.update(device.tap(key).next_frame(), camera); };
+    REQUIRE(tap(Key::control));
+    for (Key key :
+         {Key::down, Key::up, Key::pad_down, Key::pad_up, Key::enter, Key::pad_a, Key::left, Key::right}) {
+        CAPTURE(static_cast<int>(key));
+        CHECK(tap(key));
+        CHECK(overlay.focus() == SettingsOverlay::no_focus);
+        CHECK(overlay.visible());
+    }
+    device
+        .move_to(overlay.screen_point(camera.viewport, {SettingsOverlay::resume_x, overlay.actions_y() + 3}))
+        .click();
+    overlay.update(device.next_frame(), camera);
+    CHECK_FALSE(overlay.visible());
+}
+
+TEST_CASE("the gamepad's pad zooms a focused zoom row within its limits") {
+    kinetra::Camera2D camera;
+    camera.viewport = {1280, 800};
+    camera.pixels_per_unit = 25;
+    SettingsOverlay overlay({ZoomRow{[] { return ZoomLimits{20, 30}; }}});
+    SyntheticInput device;
+    const auto tap = [&](Key key) { return overlay.update(device.tap(key).next_frame(), camera); };
+    REQUIRE(tap(Key::control));
+    tap(Key::pad_right);
+    CHECK(camera.pixels_per_unit == doctest::Approx(25));
+    tap(Key::pad_down);
+    REQUIRE(overlay.focus() == 0);
+    tap(Key::pad_right);
+    CHECK(camera.pixels_per_unit == doctest::Approx(25 * 1.1f));
+    for (int i = 0; i < 10; ++i)
+        tap(Key::pad_right);
+    CHECK(camera.pixels_per_unit == doctest::Approx(30));
+    for (int i = 0; i < 20; ++i)
+        tap(Key::pad_left);
+    CHECK(camera.pixels_per_unit == doctest::Approx(20));
+}
+
+TEST_CASE("a focused action row is not pressed while the panel is closed") {
+    ActionHarness h;
+    h.open();
+    h.tap(Key::down);
+    h.tap(Key::down);
+    REQUIRE(h.overlay.focus() == ActionHarness::export_row);
+    h.tap(Key::control);
+    REQUIRE_FALSE(h.overlay.visible());
+    for (Key key : {Key::enter, Key::space, Key::pad_a}) {
+        CAPTURE(static_cast<int>(key));
+        CHECK_FALSE(h.tap(key));
+    }
+    CHECK(h.exports == 0);
+    INFO("closed by RESUME, it opens again without a focus");
+    h.open();
+    CHECK(h.overlay.focus() == SettingsOverlay::no_focus);
+    h.tap(Key::down);
+    h.device
+        .move_to(h.overlay.screen_point(h.viewport, {SettingsOverlay::resume_x, h.overlay.actions_y() + 3}))
+        .click();
+    h.frame();
+    REQUIRE_FALSE(h.overlay.visible());
+    h.open();
+    CHECK(h.overlay.focus() == SettingsOverlay::no_focus);
+    h.tap(Key::enter);
+    CHECK_FALSE(h.flag);
+}
