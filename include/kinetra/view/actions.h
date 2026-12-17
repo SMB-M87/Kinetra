@@ -37,10 +37,6 @@ enum class UiAction {
 };
 
 /// The device kind an action came from. `none` until the first event.
-///
-/// The hint strip's `InputDevice` (view/ui/explain.h) chooses a hint's words, of which there
-/// are two kinds, keys and mouse or touch: ui::hint_device() maps `touch` to
-/// `InputDevice::touch` and the others to `InputDevice::keys_and_mouse`.
 enum class Device { none, keyboard, mouse, touch };
 
 /// An application's own actions: an enum whose last enumerator `count` is the number of
@@ -261,9 +257,8 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
 
 /// Kinetra's overlay actions of the frame `input`: read_actions() through the default
 /// Bindings, without the frame before, so `pan` is only a finger's drag and `device` is the
-/// frame's own. The
-/// overlays (launcher, widgets, settings, debug menu, help, error and inspector panels, tour,
-/// hint strip and explain mode) read their keys, pointer and wheel through it.
+/// frame's own. The overlays (launcher, widgets, settings, debug menu, help, error and
+/// inspector panels and explain mode) read their keys, pointer and wheel through it.
 inline Actions<> ui_actions(const Input &input) {
     static const Bindings<> bindings{};
     return read_actions(input, bindings);
