@@ -1,4 +1,5 @@
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/font.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/actions.h>
@@ -105,13 +106,20 @@ std::vector<std::string> wrap(std::string_view text, float width) {
         if (!line.empty())
             lines.push_back(std::move(line));
         line.clear();
-        // A word wider than a line goes in pieces, at least one character each.
+        // A word wider than a line goes in pieces of whole code points, at least one each, so
+        // a name such as José in a path is never cut inside its UTF-8 sequence.
         while (!fits(word)) {
-            std::size_t count = 1;
-            while (count < word.size() && fits(word.substr(0, count + 1)))
-                ++count;
-            lines.emplace_back(word.substr(0, count));
-            word.remove_prefix(count);
+            std::size_t cut = 0;
+            font::next_code_point(word, cut);
+            while (cut < word.size()) {
+                std::size_t after = cut;
+                font::next_code_point(word, after);
+                if (!fits(word.substr(0, after)))
+                    break;
+                cut = after;
+            }
+            lines.emplace_back(word.substr(0, cut));
+            word.remove_prefix(cut);
         }
         line = word;
     }
@@ -278,8 +286,11 @@ void SettingsOverlay::navigate(const Actions<> &ui, Camera2D &camera) {
         const int direction = ui[UiAction::right].started ? 1 : ui[UiAction::left].started ? -1 : 0;
         if (direction)
             zoom(camera, static_cast<float>(direction), zoom_row->limits());
+    } else if (const auto *action = std::get_if<ActionRow>(&rows_[focus_])) {
+        if (ui[UiAction::confirm].started)
+            action->on_press();
     } else if (ui[UiAction::confirm].started)
-        // As a click on the label, which for an action row is on its button.
+        // As a click on the label.
         apply(focus_, label_x, camera);
 }
 
@@ -307,7 +318,9 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         return modal_ = was_visible || visible_;
     }
     modal_ = was_visible || visible_;
-    if (visible_)
+    // A frame with a click takes the click alone, on the rows as drawn last frame: a confirm in
+    // the same frame could move them, or press the same button a second time.
+    if (visible_ && !ui.point.started)
         navigate(ui, camera);
     if (!visible_ || !ui.point.started)
         return modal_;

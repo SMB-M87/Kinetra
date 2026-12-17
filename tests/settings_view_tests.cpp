@@ -2,6 +2,7 @@
 // rows, the Ctrl and Shift+Ctrl shortcuts, and the debug menu it shows and hides. Every
 // layout case runs with a row set of four help lines and one of three, at a large and a
 // tiny viewport.
+#include <kinetra/runtime/font.h>
 #include <kinetra/runtime/help_view.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/settings_view.h>
@@ -1337,4 +1338,42 @@ TEST_CASE("a focused action row is not pressed while the panel is closed") {
     CHECK(h.overlay.focus() == SettingsOverlay::no_focus);
     h.tap(Key::enter);
     CHECK_FALSE(h.flag);
+}
+
+TEST_CASE("an informing line wraps between code points, never inside one") {
+    const auto noop = [] {};
+    std::string text = "C:\\Users\\";
+    for (int i = 0; i < 12; ++i)
+        text += "Jos\xC3\xA9\xE2\x82\xAC";
+    SettingsOverlay overlay({kinetra::ActionRow{"DATA FOLDER", noop, text}});
+    const auto &lines = overlay.info_lines(0);
+    REQUIRE(lines.size() >= 2);
+    std::string joined;
+    for (const auto &line : lines) {
+        CAPTURE(line);
+        for (std::size_t at = 0; at < line.size();)
+            CHECK(kinetra::font::next_code_point(line, at) != 0xFFFD);
+        joined += line;
+    }
+    CHECK(joined == text);
+}
+
+TEST_CASE("a frame with a pointer press takes the press alone") {
+    ActionHarness h;
+    h.open();
+    h.tap(Key::down);
+    h.tap(Key::down);
+    REQUIRE(h.overlay.focus() == ActionHarness::export_row);
+    INFO("confirm and a click on the same button in one frame press it once");
+    h.device.tap(Key::enter);
+    h.device.move_to(h.overlay.row_point(h.viewport, ActionHarness::export_row)).click();
+    h.frame();
+    CHECK(h.exports == 1);
+    INFO("the keys of that frame do not move the focus");
+    h.device.tap(Key::down);
+    h.device.move_to(h.overlay.row_point(h.viewport, ActionHarness::toggle)).click();
+    h.frame();
+    CHECK(h.flag);
+    CHECK(h.overlay.focus() == ActionHarness::export_row);
+    CHECK(h.exports == 1);
 }

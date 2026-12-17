@@ -64,7 +64,10 @@ struct HelpSection {
 /// `on_press` is called once per press, inside SettingsOverlay::update() in the frame of the
 /// press: a pointer press on the button, or confirm (Enter, Space or the gamepad's A) while the
 /// row has the keyboard focus. A host whose platform only allows an action inside the input
-/// event that caused it, such as a browser's file picker, acts in that call.
+/// event that caused it, such as a browser's file picker, acts in that call. update() reads
+/// nothing of the overlay after the call, but `on_press` must not destroy the overlay or replace
+/// its rows: work that does, such as reloading the player's data into new rows, is deferred
+/// until after update() returns.
 struct ActionRow {
     /// Button text in capitals; at most SettingsOverlay::action_label_limit font pixels wide
     /// (text_width()), about twelve capitals.
@@ -155,7 +158,8 @@ class SettingsOverlay {
     /// (the arrows or the gamepad's pad) move the keyboard focus over the rows, from none each
     /// time the panel opens; confirm applies the focused row as a click on its label does, and
     /// left and right zoom on a focused zoom row. An action row's `on_press` is called here, in
-    /// the frame of its press. Returns true while input is captured: when the panel is open,
+    /// the frame of its press. A frame with a pointer press takes only the press: its keys do
+    /// not move or confirm the focus. Returns true while input is captured: when the panel is open,
     /// or was open at the start of the frame.
     bool update(const Input &input, Camera2D &camera);
 
