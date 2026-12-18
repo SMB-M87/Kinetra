@@ -51,7 +51,7 @@ sequenceDiagram
 - A merge by PUT is usually refused by a worker's permission check: report `CI green on <sha>` (with `, docs-only` for a docs-only pull request) instead of retrying.
 - Branches auto-delete on merge; a worker cannot delete branches, so do not try.
 - Commit trailers keep what the tool adds; do not rewrite history to change them.
-- A pull request that changes a workflow with a dry run (such as `usage.yml`) spends that workflow's API budget on every push: see the API budget in `https://github.com/SMB-M87/Kinetra/wiki/Github` once SMB-M87/Kinetra#273 lands, and do not dispatch a full run of it in the same hour.
+- A pull request that changes a workflow with a dry run (such as `usage.yml`) spends that workflow's API budget on every push: see the API budget in [GitHub in the process](https://github.com/SMB-M87/Kinetra/wiki/Github) once SMB-M87/Kinetra#273 lands, and do not dispatch a full run of it in the same hour.
 
 ## CI and compilers
 

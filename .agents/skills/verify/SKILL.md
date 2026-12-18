@@ -23,7 +23,7 @@ For a changed `external/Kinetra` pointer, inspect `git -C external/Kinetra diff 
 
 | Files | Level |
 | --- | --- |
-| `*.md`, `.agents/**`, `docs/**`, `https://github.com/SMB-M87/Kinetra/wiki/Tools` | Docs |
+| `*.md`, `.agents/**`, `docs/**` | Docs |
 | `tools/verify/impact.md`, Kinetra's impact table | Targeted, without a build: `python3 -B -m unittest discover -s tools/tests -p test_impact_table.py`, which CI's Linux job also runs |
 | `.cpp` or private `.h` within one module, or comment-only edits in code | Targeted (comment-only edits: Docs) |
 | `include/kinetra/**`, any `CMakeLists.txt`, `build.sh`, `.clang-format`, `tools/*.py`, dependency files | Full |
