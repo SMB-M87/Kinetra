@@ -18,6 +18,7 @@
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/cards.h>
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/end_screen.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/frame_rate.h>
@@ -998,6 +999,51 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
     CHECK(shows(bar.corner + Vec2{bar.size.x / 4 - 4, 2}, c.on));
     CHECK(shows(bar.corner + Vec2{bar.size.x / 4 + 4, 2}, c.button));
     CHECK(tag.bottom() < runtime.camera.world_to_screen({0, -3}).y);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("the UI kit's end screen darkens the picture and draws its card, badge and graph") {
+    Runtime runtime("Kinetra UI end screen", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const auto shows = [&](Vec2 point, Color color) {
+        const auto &pixels = runtime.reader().frame();
+        const auto pixel = pixels.pixel(int(point.x * float(pixels.width) / runtime.camera.viewport.x),
+                                        int(point.y * float(pixels.height) / runtime.camera.viewport.y));
+        const float want[]{color.r, color.g, color.b};
+        for (std::size_t i = 0; i < 3; ++i)
+            if (std::abs(float(pixel[i]) - want[i] * 255) > 1.5f)
+                return false;
+        return true;
+    };
+    const ui::Theme theme = ui::default_theme();
+    ui::EndScreen end;
+    end.title = "OVER";
+    end.badge = "NEW";
+    end.sections.emplace_back(ui::EndFigures{{{"TIME", "1:42", "best 1:30", ui::Trend::better}}});
+    end.sections.emplace_back(ui::EndSeries{"HEALTH", {1.f, 0.5f, 0.f}, 0.f, 1.f});
+    end.sections.emplace_back(ui::EndNotes{{"Not counted"}});
+    end.action = "CONTINUE";
+    end.hint = "Space";
+    end.card = "test.end";
+    ui::EndScreenState state;
+    state.advance(1);
+    SyntheticInput device;
+    device.move_to({1, 1});
+    const Input input = device.next_frame();
+    ui::FrameState frame_state;
+    runtime.camera.position = {0, 0};
+    runtime.camera.pixels_per_unit = 20;
+    const ui::Rect area{{0, 0}, runtime.camera.viewport};
+    runtime.begin({1, 1, 1, 1});
+    ui::Frame frame(input, theme, 1, frame_state, &runtime);
+    CHECK_FALSE(ui::end_screen(frame, area, end, state));
+    const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+    runtime.end();
+
+    // Outside the card the white picture is darkened to 45 %; the badge is filled in the accent.
+    CHECK(shows({2, 2}, {0.45f, 0.45f, 0.45f}));
+    CHECK(shows({layout.badge.left() + 2, layout.badge.center().y}, theme.colors.accent));
     CHECK(glGetError() == GL_NO_ERROR);
 }
 

@@ -105,6 +105,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/ui/time_controls.cpp
         src/runtime/ui/minimap.cpp
         src/runtime/ui/cards.cpp
+        src/runtime/ui/end_screen.cpp
         src/runtime/ui/widgets.cpp
         src/runtime/window.cpp
         src/glad.c)
@@ -134,7 +135,7 @@ if(KINETRA_BUILD_RUNTIME)
         kinetra_add_doctest(kinetra_settings_view_tests PREFIX kinetra_settings_view
             SOURCES tests/settings_view_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_widgets_tests PREFIX kinetra_ui_widgets
-            SOURCES tests/ui_widgets_tests.cpp tests/ui_cards_tests.cpp LIBRARIES Kinetra::Runtime)
+            SOURCES tests/ui_widgets_tests.cpp tests/ui_cards_tests.cpp tests/ui_end_screen_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_explain_tests PREFIX kinetra_ui_explain
             SOURCES tests/ui_explain_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_touch_controls_tests PREFIX kinetra_ui_touch_controls
@@ -184,7 +185,7 @@ if(BUILD_TESTING)
     # The glyph table and the camera and timing helpers are header-only and need no
     # runtime; the Simulation target only supplies the include directory here.
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
-        SOURCES tests/presentation_tests.cpp LIBRARIES Kinetra::Simulation)
+        SOURCES tests/presentation_tests.cpp tests/slowdown_tests.cpp LIBRARIES Kinetra::Simulation)
     # The UI kit's layout and theme are headless, like the presentation helpers above.
     kinetra_add_doctest(kinetra_ui_layout_tests PREFIX kinetra_ui_layout
         SOURCES tests/ui_layout_tests.cpp tests/color_vision_tests.cpp LIBRARIES Kinetra::Simulation)
