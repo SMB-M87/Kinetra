@@ -137,7 +137,7 @@ Zoom and toggle rows must come before help sections; the constructor throws `std
 
   | Piece | Role |
   | --- | --- |
-  | `DebugEntry` | One row: `label`, `kind`, `action`, `active`, `value`, `decrease` / `increase`, `set`, `depth`, `swatch`, `rule_above` |
+  | `DebugEntry` | One row: `label`, `kind`, `action`, `active`, `value`, `decrease` / `increase`, `set`, `depth`, `swatch`, `rule_above`, `card` (an explain card several rows may share), `id` (the row's own stable id) |
   | `DebugEntryKind` | `button` (a command), `check` (on or off), `choice` (one value of a list), `group` (a heading that opens rows) |
   | `DebugFolds` | Keeps one section and one list open and makes their heading rows; a list closes with its section. `choices()` appends a whole list: its heading and, while it is open, one `choice` row per value |
   | `DebugChoices<Value>` | What `DebugFolds::choices()` takes: a setting's `label`, its `values`, and the functions `name`, `current` and `choose`; a click on a value passes it to `choose` and closes the list |
@@ -146,6 +146,16 @@ Zoom and toggle rows must come before help sections; the constructor throws `std
   | `DebugSetter<Settings>` | Rows over a settings value that its owner hands out as a copy (`get`) and takes back whole (`set`), such as settings a simulation validates before it applies them. `check(label, &Settings::flag)` flips a member; `number(label, text, decrease, increase)` shows a text of the value and applies the caller's edits, which keep their own limits and steps; `change(edit)` applies any edit the same way, for a choice list's `choose`. A click reads the value, changes the copy and passes it to `set`; what `set` does with a value it rejects is the owner's, and an exception from it reaches the caller. The rows hold copies of `get` and `set`, so the setter may be a temporary of one menu build |
 
   Rows are rebuilt for every update and every draw, because open sections, open lists and current settings decide which rows exist. The functions in a row borrow the object that made it. A row over a borrowed `bool` or `float` writes it directly; a row through a `DebugSetter` lets the owner validate first, which is what Kinetra-Lab's i4sim does with its motion settings.
+- **Row ids.** Every row may carry an `id`, `<lab>.<section>.<name>`: three or more parts of lowercase letters, digits and `_`, joined by dots (`debug_id_valid`). `debug_id_part` makes a part from a label (`RESET PARAMETERS` → `reset_parameters`). An id is unique among the rows of a session: `duplicate_debug_ids` over the rows of every page and section names the repeats, and `find_debug_entry` finds a row by its id. The `card` is not the id: several rows may share one explain card.
+- **Steering through rows.** [`kinetra/view/debug_steer.h`](../../include/kinetra/view/debug_steer.h) lets a program switch a pipeline's systems by name and writes every change made through a row to the [run log](../workbench.md#the-run-log).
+
+  | Piece | Role |
+  | --- | --- |
+  | `SystemSwitch` | One system of a `Pipeline` in an application's table: `label`, `index`, `row` (false for a system a setting already switches) and an optional `name`; `system_name()` is that name or `debug_id_part(label)` |
+  | `add_system_rows`, `systems_section` | The check rows of the SYSTEMS section, one per system with a row, in tick order; with an id prefix (`<lab>.systems`) each row's id is the prefix and the system's name |
+  | `system_index`, `switch_system` | A system by name; `switch_system` switches it on or off, and with a `Log` writes a swap record (`op` `switch`) |
+  | `systems_off`, `systems_off_line`, `enable_systems` | The labels of the systems that are off, the `systems off: …` line of a run's summary, and switching them all on again on a reset |
+  | `log_swaps` | Wraps every row's `action`, `set`, `increase` and `decrease` (headings excepted) so each call that returns writes a `swap` record at the log's tick: `id`, `label`, `op`, `input` (for `set`), and `old` and `new`, the row's value or check state, or for a choice its list's value. Set ids before wrapping, and wrap again whenever the rows are built anew |
 - **Layer sets.** [`kinetra/view/layer_set.h`](../../include/kinetra/view/layer_set.h) keeps which debug layers an application has on as one value, `LayerSet<Layer, Count, Parent>`, over the application's own enum of `Count` layers with the values 0 to `Count` - 1. The application holds one set: its debug menu changes it and its drawing code reads it, so no flag is copied from a panel to a view per frame. Which layers exist, their labels, their colors and which start selected stay the application's; a starting set is a constant, such as `Layers::all_except({Layer::heatmap})`, and a new set has nothing selected, which is what an application draws outside its debug mode.
 
   | Piece | Role |
@@ -204,6 +214,7 @@ Header-only helpers for the glue every interactive session needs:
 | Color vision: the simulation of the three dichromacies, OKLab distances and mixes, the clash check, and the default theme's colors with a meaning passing it | `kinetra_ui_layout` ([color_vision_tests.cpp](../../tests/color_vision_tests.cpp)) | No |
 | Explain mode: the rest before a card, the top-most element, world objects through the camera, input passing through, placement on screen, the check for elements without a card, the `?` button without a tour, the indicator's border and badge, the last device, and the card clear of the badge | `kinetra_ui_explain` ([ui_explain_tests.cpp](../../tests/ui_explain_tests.cpp)) | No |
 | A layer set's selection, its parts and what it shows, values outside the enum, and the menu rows derived from it | `kinetra_layer_set` ([layer_set_tests.cpp](../../tests/layer_set_tests.cpp)) | No |
+| Row ids (form, parts from labels, repeats, lookup), system rows and switching by name, and the swap records of every kind of row at their tick | `kinetra_debug_steer` ([debug_steer_tests.cpp](../../tests/debug_steer_tests.cpp)) | No |
 | `run_session` and `run_launcher` requests, menu key and Escape policy; the launcher's menu in the theme and an application's accent stripe; the drawn panels, the error panel and a HUD error among them; the UI kit's frames and widgets; the toolbar's time controls, pause turning to play; debug labels; bodies and their headings; the renderer's opacity; frame pacing | `kinetra_engine_graphics` ([runtime_tests.cpp](../../tests/runtime_tests.cpp)) | Yes |
 
 The external consumer links the public launcher, session and overlay API. Commands are in [testing](../testing.md).
