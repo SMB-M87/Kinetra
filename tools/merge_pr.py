@@ -3,7 +3,7 @@
 
 Usage:
   merge_pr.py --repo OWNER/NAME --pr N --sha HEAD_SHA
-              [--session ID --written N --read N --usd X [--role worker] [--at TIME]]
+              [--session ID --written N --read N --usd X [--role worker] [--model FAMILY] [--at TIME]]
               [--wait SECONDS] [--dry-run]
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
@@ -63,9 +63,10 @@ def effort_line(written: int, read: int, usd: float, at: dt.datetime) -> str:
             f"{read / 1e6:.1f}M read · ${usd:.2f} at {at:%Y-%m} prices, {at:%H:%M} UTC")
 
 
-def usage_block(session: str, role: str, written: int, read: int, usd: float, at: dt.datetime) -> str:
+def usage_block(session: str, role: str, written: int, read: int, usd: float, at: dt.datetime,
+                model: str | None = None) -> str:
     data = {"kind": "post", "session": session, "role": role, "written": written, "read": read,
-            "usd": usd, "at": at.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            "usd": usd, **({"model": model} if model else {}), "at": at.strftime("%Y-%m-%dT%H:%M:%SZ")}
     return f"<!-- kinetra-usage {json.dumps(data, separators=(',', ':'))} -->"
 
 
@@ -173,7 +174,7 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     if args.session and not filled:
         at = args.at or dt.datetime.now(dt.timezone.utc)
         body = fill_effort(current, effort_line(args.written, args.read, args.usd, at),
-                           usage_block(args.session, args.role, args.written, args.read, args.usd, at))
+                           usage_block(args.session, args.role, args.written, args.read, args.usd, at, args.model))
         if body is None:
             return False, f"not merged {name}: no '{PLACEHOLDER}' in the description"
         if not args.dry_run:
@@ -201,7 +202,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--pr", required=True, type=int)
     parser.add_argument("--sha", required=True, help="the head sha the checks passed on")
     parser.add_argument("--session", help="the worker's session id; fills the effort line")
-    parser.add_argument("--role", default="worker", choices=["worker", "orchestrator"])
+    parser.add_argument("--role", default="worker", choices=["worker", "orchestrator", "tester", "reviewer", "writer"])
+    parser.add_argument("--model", help="the session's model family, e.g. opus (the session's configured_model)")
     parser.add_argument("--written", type=int, help="output_tokens")
     parser.add_argument("--read", type=int, help="input + cache_read + cache_write tokens")
     parser.add_argument("--usd", type=float, help="cost_usd")

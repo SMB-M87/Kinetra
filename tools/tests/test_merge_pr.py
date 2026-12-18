@@ -85,6 +85,12 @@ class EffortLine(unittest.TestCase):
         self.assertEqual(ul.parse_blocks(block)[0]["session"], "session_w")
         self.assertIn('"at":"2026-12-10T21:05:09Z"', block)
 
+    def test_the_model_reads_back_in_the_ledger(self):
+        block = mp.usage_block("session_w", "tester", 1, 2, 0.5, AT, "claude-sonnet-5-5")
+        parsed = ul.parse_blocks(block)[0]
+        self.assertEqual((parsed["role"], parsed["model"]), ("tester", "sonnet"))
+        self.assertNotIn("model", mp.usage_block("session_w", "worker", 1, 2, 0.5, AT))
+
     def test_the_last_placeholder_is_replaced(self):
         body = "quoted: " + mp.PLACEHOLDER + "\nend\n" + mp.PLACEHOLDER + "\n"
         self.assertEqual(mp.fill_effort(body, "L", "B"), "quoted: " + mp.PLACEHOLDER + "\nend\nL\nB\n")
@@ -203,6 +209,18 @@ class Merge(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no 'Effort: counted by the orchestrator at the merge'", line)
         self.assertEqual(fake.writes(), [])
+
+    def test_a_tester_block_with_its_model_is_filled_and_reads_back(self):
+        # Tester view (SMB-M87/Kinetra#430): --role tester --model lands in the description's block.
+        fake = FakeGitHub()
+        self.assertEqual(run(fake, *USAGE, "--role", "tester", "--model", "claude-opus-5[1m]")[0], 0)
+        parsed = ul.parse_blocks(fake.pull["body"])
+        self.assertEqual([(b["role"], b["model"]) for b in parsed], [("tester", "opus")])
+
+    def test_an_unknown_role_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            mp.parse_args(["--repo", REPO, "--pr", "7", "--sha", SHA, "--role", "session"])
+        self.assertEqual(stop.exception.code, 2)
 
     def test_dry_run_writes_nothing(self):
         fake = FakeGitHub()

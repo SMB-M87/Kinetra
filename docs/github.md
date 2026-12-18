@@ -257,9 +257,14 @@ flowchart LR
 <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"2026-12-09T20:55:00Z"} -->
 ```
 
-- `role` is `orchestrator` or `worker`; a tester writes `worker` until the ledger knows a tester role; `at` is the time of the `get_session` call (for a limit, of the form's answer), in UTC.
+- `role` is `orchestrator`, `worker`, `tester`, `reviewer` or `writer` (a session that writes a wiki page or a docs change for another); any other role is filed as `unknown`. `at` is the time of the `get_session` call (for a limit, of the form's answer), in UTC.
+- A post block may add three keys (SMB-M87/Kinetra#430, SMB-M87/Kinetra#447):
+  - `"model":"opus"`: the family of the session's model (`configured_model` of `get_session`); the page splits the spend by it, for the trial of a cheaper model.
+  - `"found":3`: the new findings of a tester or a reviewer in this post, the count in the line it reports to its worker. Unlike the totals it counts this post only, and only points no earlier round counted: a point raised again in a later round counts once, so the per-post counts add up.
+  - `"with":["tester"]`: the roles of subagents whose cost this session's totals include. A subagent's cost cannot be read on its own: the agent tool returns only its total tokens (no split into written and read, no dollars), and a worker's `get_session` shows no usage at all (measured on 2026-12-18). So a tester or reviewer run as a subagent is counted in the session that ran it, and named here.
+- A limit block may leave out `five_hour_pct` when the user has no 5-hour limit; the page then shows a dash.
 - A limit block may add `"five_hour_reset":"<ISO time>"`, when the 5-hour limit resets, if the session does not show it; the orchestrator asks it in the form before a session stops. The ledger reads only the keys it knows, so an added key does no harm.
-- **A worker** cannot see its own usage, so its posts carry no block. Before the merge the orchestrator writes the worker's block into the pull request description, with `role: worker` and the worker's session id.
+- **A worker** cannot see its own usage, so its posts carry no block. Before the merge the orchestrator writes the worker's block into the pull request description, with `role: worker`, the worker's session id and its model (`merge_pr.py --model`). A tester's or a reviewer's session that shows no usage writes no block either; its worker or the orchestrator posts one for it with its role.
 - **A limit point** is posted by the orchestrator in the sprint log right after the user answers the limit form ([orchestrate](../.agents/skills/orchestrate/SKILL.md#9-usage-limits-the-most-important-rule)).
 - **Only a bare comment counts.** A block inside code, like the example above, is ignored. So is a block by anyone but the owner, a member, a collaborator or `github-actions[bot]`.
 
@@ -267,7 +272,7 @@ flowchart LR
 - **What it reads:** issue and pull request texts, comments, review comments, reviews and discussions in both repositories, since its last run. A pull request's dry run reads the last 7 days on top of the published ledger; a full rebuild is only by hand ([API budget](#api-budget)).
 - **What it derives:**
   - a post's own cost, which is the difference from the same session's previous block;
-  - totals per session, per pull request or issue, and per sprint (the issue's milestone, or that of the issue a pull request closes);
+  - totals per session, per role and sprint (with a median per session and the findings), per model family, per pull request or issue (with each role's share), and per sprint (the issue's milestone, or that of the issue a pull request closes);
   - the spend between two limit points.
 - **When it shows the ratio:** "% of the week per $" and "per 100 pages written" appear on the page once 5 limit points exist. Until then the page says there are too few points.
 - **Caveat:** the user's percentage covers all their Claude use, also outside these repositories, so the ratio is an upper bound.
