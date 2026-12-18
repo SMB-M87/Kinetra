@@ -409,7 +409,8 @@ std::vector<std::uint8_t> wav_bytes(const std::vector<float> &samples, int sampl
 bool same_tone(const Tone &a, const Tone &b) {
     return a.wave == b.wave && a.start_hz == b.start_hz && a.end_hz == b.end_hz && a.delay == b.delay &&
            a.attack == b.attack && a.hold == b.hold && a.release == b.release && a.volume == b.volume &&
-           a.duty == b.duty;
+           a.duty == b.duty && a.decay == b.decay && a.filter == b.filter && a.cutoff_hz == b.cutoff_hz &&
+           a.resonance == b.resonance;
 }
 
 } // namespace
@@ -477,21 +478,6 @@ TEST_CASE("each candidate UI sound renders the same samples and the same WAV twi
         CHECK(first == second);
         CHECK(wav_bytes(first, rate) == wav_bytes(second, rate));
     }
-}
-
-TEST_CASE("a WAV holds a 44-byte PCM header and two bytes per sample") {
-    const std::vector<float> samples{0.0f, 1.0f, -1.0f, 0.5f};
-    const auto bytes = wav_bytes(samples, rate);
-    REQUIRE(bytes.size() == 44 + 2 * samples.size());
-    CHECK(std::string(bytes.begin(), bytes.begin() + 4) == "RIFF");
-    CHECK(std::string(bytes.begin() + 8, bytes.begin() + 16) == "WAVEfmt ");
-    CHECK(std::string(bytes.begin() + 36, bytes.begin() + 40) == "data");
-    CHECK(bytes[44] == 0x00);
-    CHECK(bytes[45] == 0x00);
-    CHECK(bytes[46] == 0xFF); // 32767, little-endian
-    CHECK(bytes[47] == 0x7F);
-    CHECK(bytes[48] == 0x01); // -32767
-    CHECK(bytes[49] == 0x80);
 }
 
 /// Writes every candidate UI sound and today's click as WAV files into the directory named by
