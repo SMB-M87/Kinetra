@@ -14,7 +14,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:
+    import yaml
+
+    HAVE_YAML = True
+except ImportError:
+    HAVE_YAML = False
+
 TOOL = Path(__file__).resolve().parents[1] / "project_sync.py"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "project-sync.yml"
 spec = importlib.util.spec_from_file_location("project_sync", TOOL)
 project_sync = importlib.util.module_from_spec(spec)
 sys.modules["project_sync"] = project_sync
@@ -555,6 +563,32 @@ class MainTest(unittest.TestCase):
         with contextlib.redirect_stdout(output), mock.patch.dict(os.environ, {"PROJECT_TOKEN": ""}):
             self.assertEqual(project_sync.main(["--mode", "check"]), 1)
         self.assertIn("PROJECT_TOKEN is not set", output.getvalue())
+
+
+@unittest.skipUnless(HAVE_YAML, "PyYAML is missing")
+class TriggerTest(unittest.TestCase):
+    """What starts the workflow (#435): a round of label changes starts no run of its own."""
+
+    def setUp(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        # YAML 1.1 reads the key `on` as True.
+        self.on = workflow.get("on", workflow.get(True))
+
+    def test_a_label_or_milestone_change_on_an_issue_starts_no_run(self):
+        types = set(self.on["issues"]["types"])
+        self.assertEqual(types & {"labeled", "unlabeled", "milestoned", "demilestoned", "edited", "assigned", "unassigned"}, set())
+
+    def test_an_issue_opened_or_closed_still_starts_a_run(self):
+        self.assertLessEqual({"opened", "closed", "reopened", "transferred", "deleted"}, set(self.on["issues"]["types"]))
+
+    def test_a_session_can_dispatch_the_sync_and_the_hourly_run_stays(self):
+        self.assertEqual(self.on["workflow_dispatch"]["inputs"]["mode"]["default"], "sync")
+        self.assertTrue(self.on["schedule"])
+        self.assertIn("edited", self.on["milestone"]["types"])
+
+    def test_writing_runs_wait_for_each_other_instead_of_being_cancelled(self):
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        self.assertIs(workflow["concurrency"]["cancel-in-progress"], False)
 
 
 if __name__ == "__main__":
