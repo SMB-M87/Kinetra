@@ -58,11 +58,13 @@ class LongPress {
         const double step = std::isfinite(elapsed) && elapsed > 0 ? elapsed : 0;
         lifted_ = false;
         if (fired_finger_) {
-            // The finger that pressed long: its lift is no tap.
+            // The finger that pressed long: its lift is no tap. A finger with its id that went
+            // down this frame is a new touch (the old one was lost unseen), not the long press.
             const auto finger = std::find_if(input.fingers.begin(), input.fingers.end(),
                                              [&](const Finger &each) { return each.id == *fired_finger_; });
-            if (finger == input.fingers.end() || finger->ended) {
-                lifted_ = finger != input.fingers.end();
+            const bool found = finger != input.fingers.end();
+            if (!found || finger->started || finger->ended) {
+                lifted_ = found && finger->ended && !finger->started;
                 fired_finger_.reset();
             }
         }
@@ -72,7 +74,7 @@ class LongPress {
             pressing_.reset();
             return std::nullopt;
         }
-        if (!pressing_ || pressing_->finger != alone->id) {
+        if (!pressing_ || pressing_->finger != alone->id || alone->started) {
             pressing_ = Pressing{alone->id, alone->position, 0};
             held_ = 0;
             if (alone->started)
