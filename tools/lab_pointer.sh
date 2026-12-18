@@ -2,7 +2,7 @@
 # Moves Kinetra-Lab's submodule pointer to Kinetra main: opens Lab's pointer-only pull request,
 # or adds a commit to the one that is open, and turns on auto-merge, so GitHub merges it once
 # Lab's CI passes. .github/workflows/lab-pointer.yml runs it after each push to main, hourly
-# and by hand; the steps it replaces are in https://github.com/SMB-M87/Kinetra/wiki/Workflow#changes-across-kinetra-and-lab.
+# and by hand; the steps it replaces are in https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#changes-across-kinetra-and-lab.
 #
 # Usage: tools/lab_pointer.sh [--dry-run]
 #   --dry-run  read everything and say what it would do, but write nothing.

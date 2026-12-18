@@ -76,7 +76,7 @@ Effort: <this session's numbers, by the effort line's rules>
 <!-- kinetra-usage {…} -->
 ```
 
-Leave a heading with "None." rather than dropping it. The [effort line](https://github.com/SMB-M87/Kinetra/wiki/Github#the-effort-line) says where its numbers come from. Write no `---` and no footer: the posting tool adds its own.
+Leave a heading with "None." rather than dropping it. The [effort line](https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line) says where its numbers come from. Write no `---` and no footer: the posting tool adds its own.
 
 ## 4. File the bugs
 

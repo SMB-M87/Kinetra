@@ -2,7 +2,7 @@
 # tools/usage_ledger.py reads the hidden usage blocks under the effort lines of agent posts in
 # Kinetra and Kinetra-Lab (issues, pull requests, reviews, discussions), adds them to
 # usage/ledger.jsonl in this repository's wiki, and writes the wiki page "Usage" from it. See
-# https://github.com/SMB-M87/Kinetra/wiki/Github#the-usage-ledger and https://github.com/SMB-M87/Kinetra/wiki/Tools#usage_ledgerpy.
+# https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-usage-ledger and https://github.com/SMB-M87/Kinetra/wiki/Tools#usage_ledgerpy.
 #
 # Needs no secret: both repositories are public, so the workflow's own token reads them, and
 # with contents: write it pushes this repository's wiki, as wiki-history does. The data lives
@@ -66,7 +66,7 @@ jobs:
           git -C "$wiki" config user.name 'github-actions[bot]'
           git -C "$wiki" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           # The script prints its calls and the remaining hourly budgets, and stops without failing
-          # at its reserve (https://github.com/SMB-M87/Kinetra/wiki/Github#api-budget).
+          # at its reserve (https://github.com/SMB-M87/Kinetra/wiki/Work-github#api-budget).
           flags=()
           if [ "$REBUILD" = true ]; then flags=(--rebuild); fi
           if [ "$DRY_RUN" = true ]; then flags=(--since "$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"); fi

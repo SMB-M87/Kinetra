@@ -8,7 +8,7 @@ Vendored copy of [doctest](https://github.com/doctest/doctest) **v2.5.3**, a sin
 - [Updating](#updating)
 - [Code scanning](#code-scanning)
 
-[Parent guide](../../README.md) · [Documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home) · [Testing](https://github.com/SMB-M87/Kinetra/wiki/Testing)
+[Parent guide](../../README.md) · [Documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home) · [Testing](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing)
 
 ## Contents
 
