@@ -128,7 +128,7 @@ TEST_CASE("a test that passes leaves nothing") {
 TEST_CASE("an exception leaving the scope writes the ring as it is then, the last trace and the copies") {
     TempFolder temp("throw");
     const fs::path run_log = temp.path / "demo-7-120000.jsonl";
-    std::ofstream(run_log) << "{\"tick\":1}\n";
+    std::ofstream(run_log, std::ios::binary) << "{\"tick\":1}\n";
     kinetra::RingLogSink ring{2};
     try {
         FailureArtifacts evidence(temp.path, "case");
