@@ -2,9 +2,13 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -177,4 +181,196 @@ TEST_CASE("the default object follows KINETRA_ARTIFACTS and the current case") {
             *root /
                 "failure_artifacts_tests.the_default_object_follows_KINETRA_ARTIFACTS_and_the_current_case");
     }
+}
+
+// Cases from the tester session (SMB-M87/Kinetra#455). A case that must fail to show that a
+// failure is seen uses expected_failures(1) rather than should_fail: with exactly one failed
+// check it passes, so every check after the deliberate one still counts.
+
+namespace {
+
+// Sets an environment variable for the length of a scope and puts the old value back after it.
+class ScopedVariable {
+  public:
+    ScopedVariable(const char *name, const char *value) : name_(name) {
+        if (const char *old = std::getenv(name))
+            old_ = std::string(old);
+        set(value);
+    }
+    ~ScopedVariable() { set(old_ ? old_->c_str() : nullptr); }
+    ScopedVariable(const ScopedVariable &) = delete;
+    ScopedVariable &operator=(const ScopedVariable &) = delete;
+
+  private:
+    void set(const char *value) const {
+#ifdef _WIN32
+        _putenv_s(name_, value == nullptr ? "" : value);
+#else
+        if (value == nullptr)
+            unsetenv(name_);
+        else
+            setenv(name_, value, 1);
+#endif
+    }
+    const char *name_;
+    std::optional<std::string> old_;
+};
+
+// Creates and destroys a FailureArtifacts while another exception unwinds the stack.
+struct WritesWhileUnwinding {
+    fs::path root;
+    ~WritesWhileUnwinding() {
+        FailureArtifacts evidence(root, "unwinding");
+        evidence.seed(1);
+    }
+};
+
+} // namespace
+
+TEST_CASE("a failed check writes the ring, seed and last trace as they are at the end of the scope" *
+          doctest::expected_failures(1)) {
+    TempFolder temp("tester_check");
+    kinetra::RingLogSink ring{3};
+    {
+        FailureArtifacts evidence(temp.path, "case");
+        evidence.seed(42);
+        evidence.log(ring);
+        evidence.inspector(snapshot("before"));
+        CHECK_MESSAGE(false, "fails on purpose: the one expected failure");
+        evidence.inspector(snapshot("after"));
+        ring.write(record(9, "after the failure"));
+    }
+    const fs::path folder = temp.path / "case";
+    CHECK(read(folder / "seed.txt") == "42\n");
+    CHECK(read(folder / "log.jsonl") == kinetra::to_json_line(record(9, "after the failure")) + "\n");
+    CHECK(read(folder / "inspector.txt") == "after [locked]\n## Motion\nspeed: 2.5 m/s\nid: 4\n");
+    CHECK(read(folder / "evidence.json") ==
+          "{\"test\":\"case\",\"seed\":42,\"log_records\":1,\"log_dropped\":0,"
+          "\"files\":[\"seed.txt\",\"log.jsonl\",\"inspector.txt\"]}\n");
+}
+
+TEST_CASE("a check that failed in an earlier subcase still makes evidence be written" *
+          doctest::expected_failures(1)) {
+    TempFolder temp("tester_subcase");
+    SUBCASE("the first subcase fails") {
+        CHECK_MESSAGE(false, "fails on purpose: the one expected failure");
+    }
+    SUBCASE("a later subcase passes") {
+        {
+            FailureArtifacts evidence(temp.path, "later");
+            evidence.seed(2);
+        }
+        CHECK(kinetra::testing::failed_checks_in_current_test() == 1);
+        CHECK(fs::exists(temp.path / "later" / "seed.txt"));
+    }
+}
+
+TEST_CASE("a FAIL_CHECK counts as a failed check and makes evidence be written" *
+          doctest::expected_failures(1)) {
+    TempFolder temp("tester_fail_check");
+    {
+        FailureArtifacts evidence(temp.path, "case");
+        evidence.seed(5);
+        FAIL_CHECK("fails on purpose: the one expected failure");
+    }
+    CHECK(kinetra::testing::failed_checks_in_current_test() == 1);
+    CHECK(fs::exists(temp.path / "case" / "seed.txt"));
+}
+
+TEST_CASE("a failed WARN and a caught exception leave nothing") {
+    TempFolder temp("tester_warn");
+    {
+        FailureArtifacts evidence(temp.path, "case");
+        evidence.seed(6);
+        WARN(false);
+        try {
+            throw std::runtime_error("caught inside the scope");
+        } catch (const std::runtime_error &) {
+        }
+    }
+    CHECK(kinetra::testing::failed_checks_in_current_test() == 0);
+    CHECK_FALSE(fs::exists(temp.path / "case"));
+}
+
+TEST_CASE("an object made while another exception unwinds writes nothing when its own scope ends well") {
+    TempFolder temp("tester_unwinding");
+    try {
+        WritesWhileUnwinding guard{temp.path};
+        throw std::runtime_error("unwinds through the guard");
+    } catch (const std::runtime_error &) {
+    }
+    CHECK_FALSE(fs::exists(temp.path / "unwinding"));
+}
+
+TEST_CASE("a write that fails is reported on std::cerr and does not throw" * doctest::expected_failures(1)) {
+    TempFolder temp("tester_cannot_write");
+    const fs::path blocker = temp.path / "a_file";
+    std::ofstream(blocker) << "not a folder";
+    std::ostringstream captured;
+    std::streambuf *const old = std::cerr.rdbuf(captured.rdbuf());
+    {
+        FailureArtifacts evidence(blocker, "case");
+        evidence.seed(8);
+        CHECK_MESSAGE(false, "fails on purpose: the one expected failure");
+    }
+    std::cerr.rdbuf(old);
+    CHECK(captured.str().find((blocker / "case").string()) != std::string::npos);
+    CHECK_FALSE(fs::exists(blocker / "case"));
+}
+
+TEST_CASE("the summary escapes a test name with quotes, a backslash and a line break") {
+    TempFolder temp("tester_escape");
+    FailureEvidence evidence;
+    evidence.test = "say \"hi\" \\ then\nstop";
+    kinetra::testing::write_evidence(temp.path, evidence);
+    CHECK(read(temp.path / "evidence.json") ==
+          "{\"test\":\"say \\\"hi\\\" \\\\ then\\nstop\",\"seed\":null,\"log_records\":0,\"log_dropped\":0,"
+          "\"files\":[]}\n");
+}
+
+TEST_CASE("KINETRA_ARTIFACTS unset or empty gives no root, and set gives its folder") {
+    {
+        const ScopedVariable unset("KINETRA_ARTIFACTS", nullptr);
+        CHECK_FALSE(kinetra::testing::artifacts_root().has_value());
+        CHECK_FALSE(FailureArtifacts().active());
+    }
+    {
+        const ScopedVariable empty("KINETRA_ARTIFACTS", "");
+        CHECK_FALSE(kinetra::testing::artifacts_root().has_value());
+    }
+    const ScopedVariable set("KINETRA_ARTIFACTS", "some/where");
+    REQUIRE(kinetra::testing::artifacts_root().has_value());
+    CHECK(*kinetra::testing::artifacts_root() == fs::path("some/where"));
+}
+
+TEST_CASE("the default object writes into the variable's folder under the file's stem and the case" *
+          doctest::expected_failures(1)) {
+    TempFolder temp("tester_default");
+    const ScopedVariable set("KINETRA_ARTIFACTS", temp.path.string().c_str());
+    {
+        FailureArtifacts evidence;
+        evidence.seed(9);
+        CHECK_MESSAGE(false, "fails on purpose: the one expected failure");
+    }
+    const fs::path folder =
+        temp.path /
+        "failure_artifacts_tests.the_default_object_writes_into_the_variable_s_folder_under_the_file_s_"
+        "stem_and_the_case";
+    CHECK(read(folder / "seed.txt") == "9\n");
+    CHECK(
+        read(folder / "evidence.json")
+            .rfind(
+                "{\"test\":\"the default object writes into the variable's folder under the file's stem and "
+                "the case\",",
+                0) == 0);
+}
+
+TEST_CASE("a folder name makes one underscore of each run of other bytes and keeps the first 120 bytes") {
+    using kinetra::testing::artifact_folder_name;
+    CHECK(artifact_folder_name("dir/sub/my_tests.cpp", "a__b") == "my_tests.a_b");
+    CHECK(artifact_folder_name("x.cpp", "a - b.c") == "x.a_-_b.c");
+    CHECK(artifact_folder_name("x.cpp", "\xC3\xA9 \xC3\xBC!") == "x._");
+    const std::string exactly(118, 'y');
+    CHECK(artifact_folder_name("s.cpp", exactly) == "s." + exactly);
+    CHECK(artifact_folder_name("s.cpp", exactly + "z") == "s." + exactly);
 }
