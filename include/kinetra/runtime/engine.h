@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <kinetra/runtime/audio.h>
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
@@ -9,6 +10,7 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/input.h>
 #include <kinetra/view/timing.h>
+#include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/theme.h>
 #include <memory>
 #include <optional>
@@ -63,6 +65,18 @@ class Runtime {
     /// second frame on, also records the time since the previous end() in
     /// pacer().frame_times(), or the fixed time set by pacer().fix_frame_times().
     void end();
+    /// Draws a whole frame of someone else's, such as a session's Session::render(), into
+    /// `rect` (logical window pixels) of the frame begun here, as a picture inside it. During
+    /// `draw`, `camera` is the Runtime's camera, and its viewport the window the drawing sees:
+    /// it is shrunk or stretched into `rect`. A begin() there flushes what this frame drew so
+    /// far, clears only `rect` to its background and clips every later drawing to `rect`; an
+    /// end() there draws the batch and presents, reads back and times nothing. Afterwards the
+    /// frame goes on over the whole window, and `camera` holds what `draw` left in the
+    /// Runtime's camera. Call between begin() and end(); `draw` must call begin() before it
+    /// draws. Throws std::logic_error when called inside another draw_into(), and
+    /// std::invalid_argument for an empty or nonfinite `rect`; exceptions from `draw` pass on
+    /// after the window's frame is restored.
+    void draw_into(ui::Rect rect, Camera2D &camera, const std::function<void()> &draw);
 
     /// What draws: shapes and images in world coordinates, between begin() and end().
     Renderer &renderer() { return renderer_; }

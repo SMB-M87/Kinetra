@@ -169,6 +169,10 @@ struct ScriptedApplication {
     /// Configuration names of the registration; none by default.
     std::vector<std::string> configurations;
     int created{}, destroyed{}, renders{};
+    /// Previews the launcher asked for while the window's pointer rested on the card; the
+    /// registration opts out of them, so `created` counts started sessions only, wherever a
+    /// windowed run leaves the real pointer.
+    int previews{};
     /// The configuration index of every session created, in order.
     std::vector<std::size_t> started;
     /// Handed to every session as ScriptedSession::on_request.
@@ -192,7 +196,11 @@ struct ScriptedApplication {
                      session->on_render = on_render;
                      return session;
                  },
-                 theme}};
+                 theme,
+                 [this](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                     ++previews;
+                     return nullptr;
+                 }}};
     }
 };
 } // namespace
@@ -1485,6 +1493,248 @@ TEST_CASE("the menu's cards draw their pictures, and the overlay grows over the 
     const Vec2 covered{overlay->panel.left() + 2, overlay->picture.center().y};
     REQUIRE(drawn_card(menu, runtime, 0).picture.contains(covered));
     CHECK_FALSE_MESSAGE(presented(runtime, covered, {1, 0, 0}), "the overlay does not cover the card beside");
+}
+
+namespace {
+/// Session that clears its frame to `background` and draws a blue box of a third of its view
+/// at the camera's center.
+struct PaintingSession final : Session {
+    Color background{0, 1, 0, 1};
+    Vec2 seen{};
+    void advance(double, const Input &, Camera2D &) override {}
+    void render(Runtime &runtime) override {
+        seen = runtime.camera.viewport;
+        runtime.begin(background);
+        const Vec2 half = runtime.camera.viewport / (6 * runtime.camera.pixels_per_unit);
+        runtime.renderer().box(runtime.camera.position, half, 0, {0, 0, 1, 1});
+        runtime.end();
+    }
+    std::string title() override { return "PAINTING"; }
+};
+} // namespace
+
+TEST_CASE("draw_into draws a session's frame into a rectangle and leaves the rest of the frame") {
+    Runtime runtime("Draw into", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    PaintingSession session;
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    const auto window = runtime.camera.viewport;
+    runtime.begin({1, 0, 0, 1});
+    runtime.draw_into(rect, view, [&] { session.render(runtime); });
+    CHECK_MESSAGE((session.seen == Vec2{1280, 720}), "the session did not draw in its own view");
+    CHECK_MESSAGE(runtime.camera.viewport == window, "the window's camera was not restored");
+    // After it the frame draws over the whole window again, unclipped.
+    runtime.renderer().box(runtime.camera.screen_to_world({600, 340}),
+                           Vec2{5, 5} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.center(), {0, 0, 1}),
+                  "the session's box is not at the rectangle's center");
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {0, 1, 0}),
+                  "the session's background missed its rectangle");
+    CHECK_MESSAGE(presented(runtime, {rect.right() - 4, rect.bottom() - 4}, {0, 1, 0}),
+                  "the rectangle is not filled");
+    CHECK_MESSAGE(presented(runtime, rect.corner - Vec2{4, 4}, {1, 0, 0}),
+                  "the session cleared outside its rectangle");
+    CHECK_MESSAGE(presented(runtime, {rect.right() + 4, rect.bottom() + 4}, {1, 0, 0}),
+                  "the session drew outside");
+    CHECK_MESSAGE(presented(runtime, {600, 340}, {1, 1, 1}), "the frame stayed clipped after draw_into");
+    CHECK_THROWS_AS(runtime.draw_into({{0, 0}, {0, 10}}, view, [] {}), std::invalid_argument);
+    runtime.begin();
+    CHECK_THROWS_AS(runtime.draw_into(rect, view, [&] { runtime.draw_into(rect, view, [] {}); }),
+                    std::logic_error);
+    CHECK(runtime.camera.viewport == window);
+    runtime.end();
+}
+
+TEST_CASE("the overlay shows its card's still until the preview's first frame, then plays it") {
+    const std::uint8_t red[]{255, 0, 0, 255};
+    LaunchChoice choice{"PLAYS", "A PREVIEW", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)};
+    PaintingSession *painting = nullptr;
+    SessionHost host({{choice, [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                           auto session = std::make_unique<PaintingSession>();
+                           painting = session.get();
+                           return session;
+                       }}});
+    LaunchMenu menu(host.choices());
+    Runtime runtime("Launcher preview", 1280, 800);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    const Vec2 viewport = runtime.camera.viewport;
+    SyntheticInput device;
+    const auto frame = [&] {
+        menu.update(device.next_frame(), viewport);
+        host.preview(menu.overlay_selection(), 1.0 / 60, runtime.camera);
+        if (host.preview_ready())
+            menu.draw(runtime, {},
+                      [&](Runtime &target, ui::Rect picture) { host.draw_preview(target, picture); });
+        else
+            menu.draw(runtime);
+    };
+    menu.update(device.move_to(menu.layout(viewport).card(0).center()).next_frame(), viewport);
+    host.preview(menu.overlay_selection(), 0, runtime.camera);
+    REQUIRE(host.preview_session());
+    menu.draw(runtime);
+    const auto picture = menu.overlay(viewport)->picture;
+    CHECK_MESSAGE(presented(runtime, picture.center(), {1, 0, 0}),
+                  "the still does not show before the first frame");
+    frame();
+    REQUIRE(host.preview_ready());
+    CHECK_MESSAGE(presented(runtime, picture.center(), {0, 0, 1}),
+                  "the preview's box is not in the picture slot");
+    CHECK_MESSAGE(presented(runtime, picture.corner + Vec2{3, 3}, {0, 1, 0}),
+                  "the preview does not fill the slot");
+    for (const Vec2 beside : {picture.corner - Vec2{0, 3}, picture.corner - Vec2{3, 0}})
+        CHECK_FALSE_MESSAGE((presented(runtime, beside, {0, 1, 0}) || presented(runtime, beside, {0, 0, 1})),
+                            "the preview drew beside its slot, over the overlay's panel");
+    REQUIRE(painting);
+    CHECK(painting->seen.y == doctest::Approx(painting->seen.x * 9 / 16));
+    // The pointer leaves the card: the overlay goes, and the preview with it.
+    menu.update(device.move_to({2, viewport.y - 2}).next_frame(), viewport);
+    host.preview(menu.overlay_selection(), 1.0 / 60, runtime.camera);
+    CHECK_FALSE(host.preview_session());
+}
+
+TEST_CASE("draw_into refuses a nonfinite rectangle, and an exception from its drawing restores the frame") {
+    Runtime runtime("Draw into failure", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    PaintingSession session;
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    const auto window = runtime.camera;
+    runtime.begin({1, 0, 0, 1});
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_AS(runtime.draw_into({{nan, 0}, {10, 10}}, view, [] {}), std::invalid_argument);
+    CHECK_THROWS_AS(runtime.draw_into({{0, 0}, {std::numeric_limits<float>::infinity(), 10}}, view, [] {}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(runtime.draw_into(rect, view,
+                                      [&] {
+                                          session.render(runtime);
+                                          throw std::runtime_error("drawing failure");
+                                      }),
+                    std::runtime_error);
+    CHECK_MESSAGE((runtime.camera.viewport == window.viewport && runtime.camera.position == window.position),
+                  "the window's camera was not restored after the exception");
+    // The frame goes on unclipped, and another draw_into() is allowed.
+    runtime.renderer().box(runtime.camera.screen_to_world({600, 340}),
+                           Vec2{5, 5} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
+    const ui::Rect second{{400, 20}, {160, 90}};
+    CHECK_NOTHROW(runtime.draw_into(second, view, [&] { session.render(runtime); }));
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, {600, 340}, {1, 1, 1}),
+                  "the frame stayed clipped after a failed draw_into");
+    CHECK_MESSAGE(presented(runtime, second.center(), {0, 0, 1}),
+                  "a draw_into after a failed one drew nothing");
+}
+
+TEST_CASE("draw_into leaves in its camera what the drawing left in the Runtime's") {
+    Runtime runtime("Draw into camera", 640, 360);
+    runtime.poll(false);
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const Vec2 window_position = runtime.camera.position;
+    runtime.begin();
+    runtime.draw_into({{10, 10}, {160, 90}}, view, [&] {
+        runtime.begin();
+        runtime.camera.position = window_position + Vec2{3, 4};
+        runtime.end();
+    });
+    runtime.end();
+    CHECK_MESSAGE((view.position == window_position + Vec2{3, 4}), "the drawing's camera change was lost");
+    CHECK_MESSAGE(runtime.camera.position == window_position, "the drawing moved the window's camera");
+}
+
+namespace {
+/// Session that records the theme's surface color and the frames it renders.
+struct ThemeSession final : Session {
+    int renders{};
+    Color surface{};
+    void advance(double, const Input &, Camera2D &) override {}
+    void render(Runtime &runtime) override {
+        ++renders;
+        surface = runtime.theme().colors.surface;
+        runtime.begin({0, 1, 0, 1});
+        runtime.end();
+    }
+    std::string title() override { return "THEMED"; }
+};
+} // namespace
+
+TEST_CASE("draw_preview draws nothing before the first frame, then in the application's theme") {
+    ThemeSession *themed = nullptr;
+    ui::Theme theme = ui::default_theme();
+    theme.colors.surface = {0.25F, 0.5F, 0.75F, 1};
+    ApplicationRegistration application{{"THEMED", "DRAWS", {}, 0},
+                                        [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                                            auto session = std::make_unique<ThemeSession>();
+                                            themed = session.get();
+                                            return session;
+                                        },
+                                        theme};
+    SessionHost host({application});
+    Runtime runtime("Preview theme", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    const Color menu_surface = runtime.theme().colors.surface;
+    const ui::Rect picture{{100, 50}, {320, 180}};
+    host.preview(LaunchSelection{0, 0}, 0, runtime.camera);
+    REQUIRE(themed);
+    runtime.begin({1, 0, 0, 1});
+    host.draw_preview(runtime, picture);
+    runtime.end();
+    CHECK_MESSAGE(themed->renders == 0, "the preview rendered before its first frame");
+    CHECK_MESSAGE(presented(runtime, picture.center(), {1, 0, 0}),
+                  "draw_preview drew before the first frame");
+
+    host.preview(LaunchSelection{0, 0}, 0.1, runtime.camera);
+    REQUIRE(host.preview_ready());
+    runtime.begin({1, 0, 0, 1});
+    host.draw_preview(runtime, picture);
+    runtime.end();
+    CHECK(themed->renders == 1);
+    CHECK_MESSAGE(
+        (themed->surface.r == theme.colors.surface.r && themed->surface.b == theme.colors.surface.b),
+        "the preview did not draw in its application's theme");
+    CHECK_MESSAGE((runtime.theme().colors.surface.r == menu_surface.r &&
+                   runtime.theme().colors.surface.b == menu_surface.b),
+                  "the menu's theme was not given back");
+    CHECK(presented(runtime, picture.center(), {0, 1, 0}));
+}
+
+TEST_CASE("a picture slot that a low window collapses plays nothing and throws nothing") {
+    std::string text;
+    for (int word = 0; word < 600; ++word)
+        text += "WORDS ";
+    LaunchChoice choice{"LOW", text, {}, 0};
+    SessionHost host({{choice, [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                           return std::make_unique<PaintingSession>();
+                       }}});
+    LaunchMenu menu(host.choices());
+    Runtime runtime("Launcher low preview", 640, 120);
+    runtime.poll(false);
+    const Vec2 viewport = runtime.camera.viewport;
+    SyntheticInput device;
+    menu.update(device.move_to(menu.layout(viewport).card(0).center()).next_frame(), viewport);
+    host.preview(menu.overlay_selection(), 0, runtime.camera);
+    host.preview(menu.overlay_selection(), 1.0 / 60, runtime.camera);
+    REQUIRE(host.preview_ready());
+    const auto picture = menu.overlay(viewport)->picture;
+    CAPTURE(viewport.x);
+    CAPTURE(viewport.y);
+    REQUIRE_MESSAGE(picture.size.y == 0, "the slot does not collapse here: the case tests nothing");
+    int drawn = 0;
+    CHECK_NOTHROW(menu.draw(runtime, {}, [&](Runtime &target, ui::Rect slot) {
+        ++drawn;
+        host.draw_preview(target, slot);
+    }));
+    CHECK_MESSAGE(drawn == 0, "the menu handed an empty slot to the picture");
+    runtime.begin();
+    CHECK_NOTHROW(host.draw_preview(runtime, picture));
+    runtime.end();
 }
 
 TEST_CASE("the menu draws an application's name in its accent") {

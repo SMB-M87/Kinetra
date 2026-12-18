@@ -8,7 +8,9 @@
 #include <SDL2/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 namespace kinetra {
@@ -37,6 +39,12 @@ struct Runtime::Impl {
     Audio audio;
     /// The viewport size that begin() set, in drawable pixels: what end() reads back.
     int frame_width{}, frame_height{};
+    /// The drawable pixels of the rectangle that draw_into() draws in, from the bottom left;
+    /// std::nullopt outside draw_into().
+    struct Inset {
+        int x, y, width, height;
+    };
+    std::optional<Inset> inset;
     /// Kinetra's actions of the last poll(), read from the window's input.
     Actions<> actions;
     Bindings<> bindings;
@@ -76,6 +84,12 @@ bool Runtime::poll(bool close_on_escape) {
 
 void Runtime::begin(Color background) {
     camera.validate();
+    if (const auto &inset = impl_->inset) {
+        renderer_.drawable_scale_ =
+            std::min(float(inset->width) / camera.viewport.x, float(inset->height) / camera.viewport.y);
+        impl_->renderer.begin_inset(inset->x, inset->y, inset->width, inset->height, background);
+        return;
+    }
     const auto [w, h] = impl_->window.drawable_size();
     renderer_.drawable_scale_ =
         std::min(float(std::max(w, 1)) / camera.viewport.x, float(std::max(h, 1)) / camera.viewport.y);
@@ -86,10 +100,44 @@ void Runtime::begin(Color background) {
 
 void Runtime::end() {
     impl_->renderer.flush();
+    if (impl_->inset)
+        return;
     if (impl_->reader.enabled())
         impl_->reader.read(impl_->frame_width, impl_->frame_height);
     impl_->window.present();
     impl_->pacer.presented();
+}
+
+void Runtime::draw_into(ui::Rect rect, Camera2D &view, const std::function<void()> &draw) {
+    if (impl_->inset)
+        throw std::logic_error("draw_into() inside draw_into()");
+    if (!finite(rect.corner) || !finite(rect.size) || rect.size.x <= 0 || rect.size.y <= 0)
+        throw std::invalid_argument("draw_into() needs a nonempty finite rectangle");
+    // The window's frame: its drawable pixels per logical pixel, as begin() found them.
+    const float sx = float(impl_->frame_width) / camera.viewport.x;
+    const float sy = float(impl_->frame_height) / camera.viewport.y;
+    const int left = int(std::lround(rect.left() * sx)), right = int(std::lround(rect.right() * sx));
+    const int top = int(std::lround(rect.top() * sy)), bottom = int(std::lround(rect.bottom() * sy));
+    impl_->inset =
+        Impl::Inset{left, impl_->frame_height - bottom, std::max(right - left, 1), std::max(bottom - top, 1)};
+    const Camera2D window = camera;
+    const float scale = renderer_.drawable_scale_;
+    camera = view;
+    // Restores the window's frame on every way out, an exception from `draw` too.
+    struct Restore {
+        Runtime &runtime;
+        Camera2D &view;
+        const Camera2D &window;
+        float scale;
+        ~Restore() {
+            runtime.impl_->renderer.end_inset(runtime.impl_->frame_width, runtime.impl_->frame_height);
+            runtime.impl_->inset.reset();
+            view = runtime.camera;
+            runtime.camera = window;
+            runtime.renderer_.drawable_scale_ = scale;
+        }
+    } restore{*this, view, window, scale};
+    draw();
 }
 
 } // namespace kinetra

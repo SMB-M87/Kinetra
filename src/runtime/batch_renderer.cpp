@@ -141,6 +141,21 @@ void BatchRenderer::begin(int width, int height, Color background) {
     glyph_vertices_.clear();
 }
 
+void BatchRenderer::begin_inset(int x, int y, int width, int height, Color background) {
+    flush();
+    glViewport(x, y, width, height);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(x, y, width, height);
+    glClearColor(background.r, background.g, background.b, background.a);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+void BatchRenderer::end_inset(int width, int height) {
+    flush();
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, width, height);
+}
+
 void BatchRenderer::vertex(Vec2 point, Color color) {
     if (!glyph_vertices_.empty())
         flush_glyphs();
