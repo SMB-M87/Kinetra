@@ -430,7 +430,7 @@ bool draws(std::mt19937 engine, const TwisterWords &batch, const TwisterWords &n
                 return false;
     return true;
 }
-} // namespace
+}
 
 void store_state(StateWriter &out, std::string_view tag, const std::mt19937 &engine) {
     std::mt19937 copy = engine;
