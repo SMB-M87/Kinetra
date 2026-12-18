@@ -22,7 +22,7 @@
           {
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR\"/tools/cloud_setup.sh",
-            "timeout": 900
+            "timeout": 60
           },
           {
             "type": "command",

@@ -52,9 +52,22 @@ if grep -Fxq -- --cloud "$PACKAGE_LOG"; then
     exit 1
 fi
 
+# In a cloud session without --cloud the hook only checks: it names what is missing and how to
+# install it, runs no package manager, and exits 0 (#434).
 export PACKAGE_STATUS=''
 output="$(CLAUDE_CODE_REMOTE=true bash "$setup")"
-[[ "$output" == 'Cloud setup failed: apt-get did not install '* ]]
+[[ "$output" == 'Cloud setup failed: missing build-essential '*"By hand: apt-get update && apt-get install "* ]]
+[[ "$output" == *'tools/cloud_setup.sh --cloud in the environment'* ]]
+[[ ! -e "$APT_LOG" ]]
+
+export CLANG_FORMAT_VERSION=0.0.0
+printf '#!/usr/bin/env bash\necho "$UV_BIN"\n' > "$scratch/uv"
+mkdir -p "$scratch/uv-bin"
+chmod +x "$scratch/uv"
+output="$(PACKAGE_STATUS='install ok installed' UV_BIN="$scratch/uv-bin" CLAUDE_CODE_REMOTE=true bash "$setup")"
+[[ "$output" == 'Cloud setup failed: missing clang-format '*'By hand: uv tool install --force clang-format=='* ]]
+export CLANG_FORMAT_VERSION="$(sed -n 's/^clang_format_version=//p' "$setup")"
+rm "$scratch/uv"
 
 if output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"; then
     echo 'Explicit cloud setup reported success after an apt failure.' >&2
