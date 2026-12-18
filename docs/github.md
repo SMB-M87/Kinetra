@@ -255,7 +255,7 @@ flowchart LR
 
 ```text
 <!-- kinetra-usage {"kind":"post","session":"session_…","role":"orchestrator","written":447131,"read":196935943,"usd":58.86,"at":"2026-12-09T21:03:29Z"} -->
-<!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"2026-12-09T20:55:00Z"} -->
+<!-- kinetra-usage {"kind":"limit","week_pct":93,"at":"2026-12-09T20:55:00Z"} -->
 ```
 
 - `role` is `orchestrator`, `worker`, `tester`, `reviewer` or `writer` (a session that writes a wiki page or a docs change for another); any other role is filed as `unknown`. `at` is the time of the `get_session` call (for a limit, of the form's answer), in UTC.
@@ -263,8 +263,7 @@ flowchart LR
   - `"model":"opus"`: the family of the session's model (`configured_model` of `get_session`); the page splits the spend by it, for the trial of a cheaper model.
   - `"found":3`: the new findings of a tester or a reviewer in this post, the count in the line it reports to its worker. Unlike the totals it counts this post only, and only points no earlier round counted: a point raised again in a later round counts once, so the per-post counts add up.
   - `"with":["tester"]`: the roles of subagents whose cost this session's totals include. A subagent's cost cannot be read on its own: the agent tool returns only its total tokens (no split into written and read, no dollars), and a worker's `get_session` shows no usage at all (measured on 2026-12-18). So a tester or reviewer run as a subagent is counted in the session that ran it, and named here; so is the check subagent of a *Targeted* pull request, which tests and then reviews, as `"with":["tester","reviewer"]` (SMB-M87/Kinetra#431). `merge_pr.py` does not write `with` yet, so until it does the worker's *Review notes* carry the check's line `Check: Targeted, <k> tokens (Agent total), <n> findings`. A manager's step subagents are counted the same way, in the manager's totals: its steps merge without usage numbers, and the cost per merged pull request of its task is its last totals, plus its testers' and reviewers', divided by the steps merged (SMB-M87/Kinetra#432).
-- A limit block may leave out `five_hour_pct` when the user has no 5-hour limit; the page then shows a dash.
-- A limit block may add `"five_hour_reset":"<ISO time>"`, when the 5-hour limit resets, if the session does not show it; the orchestrator asks it in the form before a session stops. The ledger reads only the keys it knows, so an added key does no harm.
+- A limit block leaves out `five_hour_pct`: since 2026-12-18 only the weekly limit is asked (SMB-M87/Kinetra#433), and the page shows a dash. Older blocks keep it, and `five_hour_reset`. The ledger reads only the keys it knows, so an added key does no harm.
 - **A worker** cannot see its own usage, so its posts carry no block. Before the merge the orchestrator writes the worker's block into the pull request description, with `role: worker`, the worker's session id and its model (`merge_pr.py --model`). A tester's or a reviewer's session that shows no usage writes no block either; its worker or the orchestrator posts one for it with its role.
 - **A limit point** is posted by the orchestrator in the sprint log right after the user answers the limit form ([orchestrate](../.agents/skills/orchestrate/SKILL.md#9-usage-limits-the-most-important-rule)).
 - **Only a bare comment counts.** A block inside code, like the example above, is ignored. So is a block by anyone but the owner, a member, a collaborator or `github-actions[bot]`.

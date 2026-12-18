@@ -16,11 +16,11 @@ Use `orchestrate` to run a sprint or a version with one orchestrator session and
 | Situation | Example request | Result |
 | --- | --- | --- |
 | A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request checked by risk level (one check subagent at Targeted, a tester and then a reviewer session at Full), started by its worker, each merged in one step. |
-| The milestone is done, the orchestrator's context is large (230k–300k), or the user asks for a hand-over | “Milestone 1 is klaar” | A handover comment in the sprint log; the orchestrator starts the next orchestrator itself, with the model and effort the user chose, and that one reads only the handover. |
+| An epic is done, the orchestrator's context is large (230k–300k), or the user asks for a hand-over | “Epic 1 is klaar” | A handover comment in the sprint log; the orchestrator starts the next orchestrator itself, with the model and effort the user chose, and that one reads only the handover. |
 | An issue's plan has several steps | “Orkestreer #701” | One manager session that writes the plan, runs each step in a subagent, merges each and reports `merged #<n>` per step; no context grows across steps and no step pays a session's start-up. |
 | Two steps touch the same files | “Orkestreer #651 stap 3 en 4” | Both pull requests ride one merge train on `integration/<concept>` with one CI run, then one merge to `main`. |
 | The weekly limit is close | “Hoeveel kunnen we nog doen?” | A form that asks the percentage used, and a plan that only finishes running work to a mergeable state. |
-| A milestone is done | “Milestone 1 is klaar” | A proposal for a preview (v0.2.1 while v0.3.0 is made) in a form, with the limit percentages; the tag only after the user says go, and the sprint goes on meanwhile; after the tag, the agent's review and the user's roast in its discussion become issues. |
+| An epic is done | “Epic 1 is klaar” | A proposal for a preview (v0.2.1 while v0.3.0 is made) in a form, with the limit percentages; the tag only after the user says go, and the sprint goes on meanwhile; after the tag, the agent's review and the user's roast in its discussion become issues. |
 | Lab needs a small Kinetra change | “Die engine-fix moet ook mee” | An issue in Kinetra and its own worker there; Lab's pull request follows after the Kinetra merge. |
 
 ## When not to use it

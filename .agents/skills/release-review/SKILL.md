@@ -11,7 +11,7 @@ A version, or a preview, is reviewed once, by a session that did not build it: i
 ## 1. Know what was released
 
 - **A preview tag** (`v0.2.x` while `v0.3.0` is made, [the release model](../orchestrate/SKILL.md#8-previews-and-the-release)) is reviewed like a version: in its own discussion. Its text lists what changed since the previous preview; review those changes first, then what a newcomer meets. The user's roast lands in the same discussion; leave it to the orchestrator.
-- `draft` reviews the version's draft release *Video vX.Y.Z* (its tour and shorts, seen only by people with push access) and the text on `main`, before the user sets the tag. The review then goes to the user in the chat and is not posted; the review of the version itself follows its release.
+- `draft` reviews the version's draft release *Video vX.Y.Z* (its version's video and shorts, seen only by people with push access) and the text on `main`, before the user sets the tag. The review then goes to the user in the chat and is not posted; the review of the version itself follows its release.
 - For a tag: `gh api repos/SMB-M87/Kinetra-Lab/releases/tags/<tag>` gives the text, the files and `discussion_url`. Read the text whole: it is what the release promises. Note the tagged commit (`gh api repos/SMB-M87/Kinetra-Lab/commits/<tag> --jq .sha`) and the Kinetra commit it records (`git ls-tree <tag> external/Kinetra`).
 - Do not read the pull requests or the sessions behind the version before step 4. The review is of what a newcomer gets.
 

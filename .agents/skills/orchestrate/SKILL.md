@@ -8,7 +8,7 @@ argument-hint: "[version, milestone or sprint issue] (optional: the current spri
 
 You are the **orchestrator**. You plan, delegate, read review verdicts, merge and keep the log. You write no product code yourself: you describe a task in an issue, and a worker implements it. Talk to the user in Dutch; write issues, pull requests and briefs in English. Keep the chat with the user short (decided with the user on 2026-12-10, SMB-M87/Kinetra#289): only what changed and what they must decide, no recap. Where an answer needs more, it follows [writing to teach](../../../docs/documentation.md#writing-to-teach): text diagrams, because the chat shows Mermaid as source.
 
-**Keep your context lean.** Every tool call reads your whole context again: on 2026-12-09 that was three quarters of the orchestrator's cost, which was 46% of the sprint's (SMB-M87/Kinetra#287). So: short briefs by reference (step 3), verdicts instead of diffs (step 4), a merge in one call (step 5), `get_session` only at a merge, short outputs (`--jq`, `head`), and one orchestrator per milestone (step 7).
+**Keep your context lean.** Every tool call reads your whole context again: on 2026-12-09 that was three quarters of the orchestrator's cost, which was 46% of the sprint's (SMB-M87/Kinetra#287). So: short briefs by reference (step 3), verdicts instead of diffs (step 4), a merge in one call (step 5), `get_session` only at a merge, short outputs (`--jq`, `head`), and one orchestrator per epic (step 7).
 
 ## 0. Roles
 
@@ -49,7 +49,7 @@ Worker and reviewer chats are read by nobody (decided with the user on 2026-12-1
 **Without an argument**, `/orchestrate` takes the sprint and its sprint log: the sprint is the lowest open version, as the board's *Horizon* defines it ([project_sync.py](../../../tools/README.md#project_syncpy)), so the bare command always means the version in the making. When both repositories have that version open, Kinetra-Lab's milestone leads, since the plan lives there. Its sprint log is the issue titled `vX.Y.Z sprint log`. Ask the user only when no sprint log exists, or when there are two.
 
 1. Read the milestone and its issues (`gh api -X GET search/issues -f q='repo:<owner>/<repo> milestone:<version> is:issue is:open'`; the search answers HTTP 422 without `is:issue`, and `is:pull-request` in its place lists the milestone's open pull requests). The sprint's target is a fixed `vX.Y.0` (step 8).
-2. Open or reuse a **sprint issue** as the log, labelled `now` when you open it (without a label the board puts it under "No status"), with a sub-issue per step ([what each part holds](../../../docs/github.md#what-each-part-holds)). Its plan names the **milestones**: coherent pieces that can each be tried as a whole; a preview of one is proposed, never published by itself (step 8). Each milestone gets an epic issue.
+2. Open or reuse a **sprint issue** as the log, labelled `now` when you open it (without a label the board puts it under "No status"), with a sub-issue per step ([what each part holds](../../../docs/github.md#what-each-part-holds)). Its plan names the **epics**: coherent pieces that can each be tried as a whole, each with an epic issue; a preview of one is proposed, never published by itself (step 8).
 3. Plan the order: which issues depend on which, which are independent, which touch the same files (step 5). Write it as the numbered list in the description of **Kinetra-Lab's** milestone: the board's *Order* comes from there ([the board](../../../docs/github.md#the-board)); a Kinetra milestone keeps no list.
 4. Know the [brief template](brief-template.md), the [worker skill](../worker/SKILL.md) and the [pitfalls](pitfalls.md); workers read the skill and the pitfalls themselves, so you do not paste them.
 
@@ -92,7 +92,7 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 3. Start the worker session with it (`create_session` in Claude Code remote sessions), in the repository that holds most of the change, with the `model` and `effort` the user chose for workers (step 7.4). Without such a choice, leave the model unset and set `effort` by [the level](brief-template.md#the-brief): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug.
 4. Note the worker in the sprint log: number, session, issue, start time.
 
-Only start as many **workstreams** as step 9 allows (decided with the user on 2026-12-18, SMB-M87/Kinetra#432): a workstream is a manager, or a worker alone, with at most two worker sessions under it. Testers, reviewers and subagents do not count.
+Only start as many **workstreams** as step 9 allows.
 
 ## 4. Plan, go, review
 
@@ -165,10 +165,12 @@ flowchart LR
    - **At a report or a merge:** the rate-limit status (step 9), progress against the epic, cost and risks. A small deviation you correct and note in the log; a large one is a course change, so ask the user (step 2).
    - **A safety net:** one `send_later` about every 2 hours, which looks only for a worker that went silent (`list_sessions` with `children`, its `status_bucket`). A trial: the retro (step 11) counts how often it found what no report brought, and sets the interval.
 3. Long measurement batches run as an Actions workflow with artifacts, not in a worker container that measures for hours.
-4. **One orchestrator per milestone, and a hand-over as a habit** (set by the user on 2026-12-11, SMB-M87/Kinetra-Lab#699). Hand over at a milestone's end, when your context reaches about **230k–300k tokens**, or whenever the user asks for it. When a merge or a form is in flight, finish it first. Then:
+4. **One orchestrator per epic, and a hand-over as a habit** (set by the user on 2026-12-11, SMB-M87/Kinetra-Lab#699). Hand over at an epic's end, when your context reaches about **230k–300k tokens**, or whenever the user asks for it. When a merge or a form is in flight, finish it first. Then:
    1. Write a **handover** comment in the sprint log: the decisions, the state, the running workers with their session ids, and the rules learned.
    2. **Start the next orchestrator yourself** with `create_session` and a short prompt: "Run the `orchestrate` skill for vX.Y.Z. Read the handover <link> first (only that comment). You take over from <your session id>. Send each running worker one line with your session id. Workers: model <model>, effort <effort>." The **model and effort** of the next orchestrator, and those of its workers, come from the user: set them in the `create_session` call and carry the workers' choice in the prompt. When you do not know them, ask them in the limit form before you stop (step 9).
    3. Cancel your own safety-net reminder, ask the limit form once more (step 9) and stop, as at the hand-over in step 9.
+
+   **The lineage limit:** `get_session` without an id returns `lineage: {depth, limit}`, and a session at its limit cannot create sessions. A chain needs room below it: an orchestrator at depth *d* starts workers at *d*+1, and they start testers and reviewers at *d*+2. So before you start a successor, check that it would still have that room (*d*+3 ≤ limit). If not, hand over to a fresh session started higher up instead of deeper: ask the session that started you (`send_message` to `@parent`) to start it, or, without one, ask the user in the hand-over form. A manager near the limit does the same: it reports `blocked: lineage <depth>/<limit>` and lets the orchestrator start the step sessions.
 
    The new orchestrator reads only the handover, and sends each running worker one line with its own session id.
 5. **Every post you make** on GitHub ends with the [effort line](../../../docs/github.md#the-effort-line) of your own session and, under it, its hidden [usage block](../../../docs/github.md#the-usage-ledger). They end your text: write no `---` and no *Generated by* footer, because the posting tool adds its own.
@@ -177,7 +179,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    M["Work goes on: milestones finish"] --> Q["You propose a preview, in a form"]
+    M["Work goes on: epics finish"] --> Q["You propose a preview, in a form"]
     Q -->|no go yet| M
     Q -->|"the user says go"| P["Preview v0.(N-1).x: a public release,<br/>the last official version improved"]
     P --> R["The user plays and roasts it,<br/>when the user has time"]
@@ -185,15 +187,15 @@ flowchart TD
     R -->|large faults| Q
     R -->|good| F["Feedback becomes issues,<br/>the next goal is re-ranked"]
     F --> M
-    F -->|every milestone approved| V["vX.Y.0 = the last preview<br/>+ the final feedback"]
+    F -->|every epic approved| V["vX.Y.0 = the last preview<br/>+ the final feedback"]
 ```
 
 *Takeaway:* only `vX.Y.0` is official; a preview is published only when the user says go on your proposal, the sprint never waits for a review, and the version is the last preview plus its feedback.
 
 1. **Number the previews on the previous version.** While v0.3.0 is made they are v0.2.1, v0.2.2 and on, v0.2.11 if that is what it takes. A new sprint gets a new minor number.
-2. **The user decides when a preview is published** (set by the user on 2026-12-16, SMB-M87/Kinetra-Lab#699). You may **propose** a preview at any time, for instance when a milestone's epic is done, in a form; you tag only after the user says go on that proposal. A finished milestone is no reason to stop or to wait. **The sprint does not wait for the user's review:** without a go, and while a published preview is unreviewed, carry on with work in other directions; what builds on the preview waits (step 2). *Why:* two previews (v0.2.2, v0.2.3) went out while the user had no time to review them, and the sprint stood still. The release says it is not official and lists what changed since the previous preview. A broken preview is rebuilt under the same number.
+2. **The user decides when a preview is published** (set by the user on 2026-12-16, SMB-M87/Kinetra-Lab#699). You may **propose** a preview at any time, for instance when an epic is done, in a form; you tag only after the user says go on that proposal. A finished epic is no reason to stop or to wait. **The sprint does not wait for the user's review:** without a go, and while a published preview is unreviewed, carry on with work in other directions; what builds on the preview waits (step 2). *Why:* two previews (v0.2.2, v0.2.3) went out while the user had no time to review them, and the sprint stood still. The release says it is not official and lists what changed since the previous preview. A broken preview is rebuilt under the same number.
    - **Asking for the user's judgement without a preview** (decided with the user on 2026-12-18, SMB-M87/Kinetra-Lab#1013): in the form, ask the user to open [smb-m87.github.io/Kinetra-Lab](https://smb-m87.github.io/Kinetra-Lab/), whose root shows the web build of `main`'s newest merge with its commit on the page, and name **at most three things to test** there, each with where to look, so that the feedback is small and aimed. Give the commit the page must show; the page follows a merge about 20 minutes later, once its CI run completed. Meanwhile the direction it judges pauses (step 2).
-3. **Ask the limits** in the same form round: the percentage used of the weekly and the 5-hour limit, into the sprint log (step 9).
+3. **Ask the limit** in the same form round: the percentage used of the weekly limit, into the sprint log (step 9).
 4. **Run the review loop** in the preview's discussion, which the release workflow opens:
 
 ```mermaid
@@ -210,7 +212,7 @@ flowchart LR
 
 *Takeaway:* the agent's review and the user's roast meet in one discussion, and you turn both into issues, priorities and, with the user's yes, sprint changes.
 
-5. **Release `vX.Y.0`** once the user has approved every milestone: the last preview plus the final feedback, with its videos and social media texts, as a draft release. The user publishes it.
+5. **Release `vX.Y.0`** once the user has approved every epic: the last preview plus the final feedback, with its videos and social media texts, as a draft release. The user publishes it.
    - **Before the tag, the newcomer test.** A fresh session runs `release-review draft`, which answers Lab's fixed questions about Evo from the release's text, the explain cards and the READMEs alone ([the newcomer test](../release-review/SKILL.md#the-newcomer-test)). Every gap it names is closed by a pull request, or filed as an issue and named in the version's text, before you ask the user for the tag (SMB-M87/Kinetra-Lab#790).
 6. **Make the videos** from the shot list (step 6), in this order:
 
@@ -232,17 +234,20 @@ Work is always delivered and never cut off halfway, not a worker's and not yours
 
 ```mermaid
 flowchart TD
-    S{Rate limit status} -->|allowed| A[Up to 3 active workers, plan ahead]
-    S -->|"allowed_warning, or unsure"| Q["Ask the session starter in a form:<br/>% used of the 5-hour and the weekly limit"]
+    S{Rate limit status} -->|allowed| A[Up to 3 workstreams, plan ahead]
+    S -->|"allowed_warning, or unsure"| Q["Ask the session starter in a form:<br/>% used of the weekly limit"]
     Q -->|"below 97% of the week"| B["Work goes on,<br/>new workers included"]
     Q -->|"97% of the week"| D["Finish what runs, post the hand-over, stop"]
 ```
 
 *Takeaway:* one line, set by the user on 2026-12-09 (SMB-M87/Kinetra-Lab#699): below 97% of the weekly limit work goes on as usual; at 97% nothing new starts.
 
+- **A workstream** is what the limit counts (decided with the user on 2026-12-18, SMB-M87/Kinetra#432): a manager, or a worker alone, with at most two worker sessions under it. Testers, reviewers and subagents do not count.
+- **Ask only the weekly limit** (decided on 2026-12-18, SMB-M87/Kinetra#433): the 5-hour limit is not asked.
+
 - Right after each answer, post the percentages in the sprint log as a `limit` [usage block](../../../docs/github.md#the-usage-ledger); the wiki page *Usage* fits the ratio "% of the week per $" from these points.
 - The percentage question is a form, never prose. Ask it also at every preview proposal (step 8), whatever the status.
-- **Before a session stops**, yours or at the hand-over, ask the form once more (week and 5-hour) and post the answer as a `limit` block (set by the user on 2026-12-09). When the session does not show when the 5-hour limit resets, the form also asks that, and the block records it as `"five_hour_reset":"<ISO time>"`.
+- **Before a session stops**, yours or at the hand-over, ask the form once more and post the answer as a `limit` block (set by the user on 2026-12-09).
 - **Finish** means: the worker commits, pushes, writes resume notes in its pull request or plan, and reports "stopped at a safe point".
 - **Hand-over state:** every branch pushed, every pull request with notes, the sprint log updated with a last limit point, workers archived. You update the sprint log before you stop. At the hand-over to a next orchestrator (step 7.4), running workers stay running, your safety-net reminder is cancelled, and the next orchestrator is started by you.
 - **Notify at the hand-over:** when the session stops while the user may be away, send one push notification (step 2): one line under 200 characters with what to act on first.

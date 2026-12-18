@@ -82,13 +82,13 @@ flowchart TD
 
 ## A sprint
 
-A sprint makes one version with many workers at once. Its milestone holds the issues; a **sprint issue** is the log, and each **milestone of work** (a piece that can be tried as a whole) has an epic issue ([set up the sprint](../.agents/skills/orchestrate/SKILL.md#1-set-up-the-sprint)).
+A sprint makes one version with many workers at once. Its milestone holds the issues; a **sprint issue** is the log, and each **epic** (a piece that can be tried as a whole) has an epic issue ([set up the sprint](../.agents/skills/orchestrate/SKILL.md#1-set-up-the-sprint)).
 
 ```mermaid
 flowchart LR
     V["Version milestone, such as v0.3.0"] --> S["Sprint issue: the log"]
-    S --> E1["Epic: milestone of work 1"]
-    S --> E2["Epic: milestone of work 2"]
+    S --> E1["Epic 1"]
+    S --> E2["Epic 2"]
     E1 --> I1[Issue] --> W1["Worker: one pull request"]
     E1 --> I2[Issue] --> W2["Worker: one pull request"]
     E2 --> I3[Issue] --> W3["Worker: one pull request"]
@@ -181,7 +181,7 @@ flowchart TD
     A --> O[The orchestrator]
     R --> O
     O -->|"issues, priorities,<br/>course changes with a yes"| M
-    O -->|every milestone approved| V["vX.Y.0: the last preview<br/>plus the final feedback"]
+    O -->|every epic approved| V["vX.Y.0: the last preview<br/>plus the final feedback"]
 ```
 
 *Takeaway:* the user tries the work in public, when the user chooses, before it counts, and the official version is the last preview plus its feedback.
@@ -209,10 +209,9 @@ Work is delivered and never cut off halfway, so the usage limits decide how much
 ```mermaid
 flowchart TD
     S{Rate limit status} -->|allowed| A[Up to three workstreams]
-    S -->|"a warning, or unsure"| Q["A form to the user:<br/>% used of the 5-hour and weekly limit"]
-    Q -->|below 80%| B[Continue, no new large tasks]
-    Q -->|80 to 95%| C["Finish running work,<br/>at most one small new worker"]
-    Q -->|above 95%| D[Hand-over state, then stop]
+    S -->|"a warning, or unsure"| Q["A form to the user:<br/>% used of the weekly limit"]
+    Q -->|"below 97% of the week"| B["Work goes on,<br/>new workers included"]
+    Q -->|"97% of the week"| D["Finish what runs, hand over, stop"]
 ```
 
 *Takeaway:* below the warning the orchestrator plans ahead; from the warning on, the user's percentage decides.
