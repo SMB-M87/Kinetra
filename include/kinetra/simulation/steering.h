@@ -8,6 +8,9 @@
 
 namespace kinetra {
 
+class StateWriter;
+class StateReader;
+
 /// How steer() looks ahead and what its avoidance aims for once an obstacle lies ahead.
 enum class SteerAvoidance {
     /// Looks ahead along the agent's velocity, or along the desired one at or below
@@ -340,6 +343,13 @@ struct SteeringForces {
     /// prediction compares the paths, not the same moments. Empty without a prediction.
     std::optional<Encounter> encounter;
 };
+
+/// Writes every field of `forces` to `out` (state_text.h).
+void store_state(StateWriter &out, const SteeringForces &forces);
+/// Reads what store_state() wrote into `forces`. Throws std::runtime_error for text it did not
+/// write.
+void restore_state(StateReader &in, SteeringForces &forces);
+
 /// Constrain next-step normal velocity near borders while retaining tangential steering.
 /// Uses caller-selected time units with one integration step per call. Overlaps receive
 /// bounded recovery; borders have no passive repulsion at rest outside their surface.

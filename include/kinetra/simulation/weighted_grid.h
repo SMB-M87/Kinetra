@@ -6,6 +6,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// The sight test of WeightedGrid::any_angle_path(): when a leg may run straight past cells.
 struct AnyAngleOptions {
     /// Half extents of the footprint in grid world units, as in WeightedGrid::path(). Zero is
@@ -98,6 +101,13 @@ class WeightedGrid {
                              const std::function<bool(int cell)> &enter = {}, Vec2 half_extents = {}) const;
     /// Merged boundary edges of the free-cell union, including outer boundaries.
     std::vector<Segment> borders() const;
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     /// Best-first expansion shared by path(), search() and any_angle_path(): settles cells

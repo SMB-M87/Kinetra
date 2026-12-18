@@ -12,6 +12,9 @@
 
 namespace kinetra {
 
+class StateWriter;
+class StateReader;
+
 /// A route planner as a RouteFollower calls it: `planner(position, goal)` returns the
 /// waypoints after `position`, the last one where the route ends, or none when it finds no
 /// route. `Navigation::path` and `WeightedGrid::path` behind a lambda are planners; so is an
@@ -254,6 +257,13 @@ class RouteFollower {
         replan_in_ -= dt;
         return steering_point(position, target);
     }
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     /// `point` moved by `offset` in one addition per axis. An axis whose offset is zero keeps
