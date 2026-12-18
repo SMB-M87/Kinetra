@@ -88,7 +88,7 @@ def comments_in(path: str, source: str) -> list[comment_lexer.Comment]:
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, check=True, capture_output=True, text=True).stdout
 
 
 def added_lines(root: Path, base: str) -> dict[str, set[int]]:

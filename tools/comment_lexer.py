@@ -209,7 +209,7 @@ def _lex_hash_lines(source: str, first_line: int, comment_starts) -> list[Commen
     comments: list[Comment] = []
     lines = source.split("\n")
     number = 0
-    quote = ""
+    nesting: list[str] = []
     heredoc: tuple[str, bool] | None = None
     while number < len(lines):
         text = lines[number]
@@ -222,25 +222,47 @@ def _lex_hash_lines(source: str, first_line: int, comment_starts) -> list[Commen
         column = 0
         while column < len(text):
             char = text[column]
-            if quote:
-                if char == "\\" and quote == '"':
-                    column += 2
-                    continue
-                if char == quote:
-                    quote = ""
+            top = nesting[-1] if nesting else ""
+            if top == "'":
+                if char == "'":
+                    nesting.pop()
                 column += 1
                 continue
             if char == "\\":
                 column += 2
                 continue
+            if text.startswith("$(", column):
+                nesting.append("$(")
+                column += 2
+                continue
+            if char == "`":
+                if top == "`":
+                    nesting.pop()
+                else:
+                    nesting.append("`")
+                column += 1
+                continue
+            if top == '"':
+                if char == '"':
+                    nesting.pop()
+                column += 1
+                continue
             if char in "'\"":
-                quote = char
+                nesting.append(char)
+                column += 1
+                continue
+            if char == "(" and top in ("$(", "("):
+                nesting.append("(")
+                column += 1
+                continue
+            if char == ")" and top in ("$(", "("):
+                nesting.pop()
                 column += 1
                 continue
             if char == "#" and comment_starts(text, column):
                 comments.append(Comment(first_line + number, column + 1, text[column:]))
                 break
-            match = _HEREDOC.match(text, column) if char == "<" else None
+            match = _HEREDOC.match(text, column) if char == "<" and not nesting else None
             in_arithmetic = text.count("((", 0, column) > text.count("))", 0, column)
             if match and not text.startswith("<<<", column) and not in_arithmetic:
                 heredoc = (match.group(3), match.group(1) == "-")
@@ -325,7 +347,11 @@ def lex_yaml(source: str) -> Lexed:
             not lines[number].strip() or len(lines[number]) - len(lines[number].lstrip(" ")) > indent
         ):
             number += 1
+        body = "\n".join(lines[start:number])
         if block.group(2) == "run":
-            body = "\n".join(lines[start:number])
             comments.extend(lex_shell(body, start + 1).comments)
+        elif block.group(2) == "script":
+            comments.extend(
+                Comment(comment.line + start, comment.column, comment.text) for comment in lex_javascript(body).comments
+            )
     return Lexed(comments, "")

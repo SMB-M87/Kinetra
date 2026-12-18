@@ -102,6 +102,14 @@ class Languages(unittest.TestCase):
         source = "const a = s.replace(/\\/*/g, x); // a\nconst b = n / 2 / 3; /* b */\n"
         self.assertEqual(lines("tools/a.mjs", source), [1, 2])
 
+    def test_shell_quotes_nest_inside_command_substitution(self) -> None:
+        source = 'echo "$(git log --format="%h #x")" # a\nx=`echo "#y"` # b\necho "$( (cd a) )" # c\n'
+        self.assertEqual(lines("tools/a.sh", source), [1, 2, 3])
+
+    def test_workflow_github_script_block_is_javascript(self) -> None:
+        source = "steps:\n  - uses: actions/github-script@v7\n    with:\n      script: |\n        const a = '#';\n        // b\n"
+        self.assertEqual(lines(".github/workflows/a.yml", source), [6])
+
     def test_cpp(self) -> None:
         self.assertEqual(lines("src/a.cpp", '/// a\nauto s = "//";\n'), [1])
 
@@ -172,6 +180,17 @@ class CommandLine(unittest.TestCase):
         (root / "b.py").write_text("x = 1\n")
         git("add", "a.cpp", "b.py")
         git("commit", "-q", "-m", "topic")
+
+    def test_base_keeps_a_path_with_special_characters(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.repository(root)
+            (root / "é.py").write_text("x = 1  # new\n")
+            subprocess.run(["git", "add", "é.py"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "special"], cwd=root, check=True)
+            status, out = self.run_check(root, "--base", "main")
+        self.assertEqual(status, 1)
+        self.assertIn("é.py:1: # new", out)
 
     def test_whole_tree_names_file_and_line(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
