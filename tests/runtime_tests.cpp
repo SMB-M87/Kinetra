@@ -2626,6 +2626,21 @@ TEST_CASE("run_launcher refreshes an application when its session returns and wh
     CHECK(application.created == 2);
 }
 
+TEST_CASE("run_launcher refreshes an application whose session the menu key returns") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    ScriptedApplication application;
+    application.configurations = {"SMALL", "LARGE"};
+    int refreshes = 0;
+    application.refresh = [&] {
+        ++refreshes;
+        return LaunchChoice{"SCRIPTED", "TEST", {"SMALL"}, 0};
+    };
+    press(SDLK_m);
+    run_launcher(runtime, application.registrations(), LaunchSelection{0, 1}, 2);
+    CHECK_MESSAGE(application.renders == 0, "M did not return to the menu");
+    CHECK_MESSAGE(refreshes == 1, "the menu key's return did not refresh the application");
+}
+
 TEST_CASE("run_launcher plays the click sound when the menu takes a click, through the sound settings") {
     // Restored at the end, so later cases see the environment the suite started with. The
     // dummy driver opens on the first play() that can be heard, so available() tells whether

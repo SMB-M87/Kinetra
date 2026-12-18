@@ -1222,6 +1222,143 @@ TEST_CASE("a refresh releases the preview of its application and keeps another's
     CHECK_THROWS_AS(host.preview(LaunchSelection{0, 1}, 0, camera), std::out_of_range);
 }
 
+TEST_CASE("a running session keeps its selection through a refresh, and its return clamps to what is left") {
+    int destroyed = 0;
+    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<TestSession>(destroyed);
+    };
+    std::vector<std::string> scenes{"A", "B", "C"};
+    ApplicationRegistration lab{{"LAB", "SCENES", scenes, 0}, create};
+    lab.refresh = [&] { return LaunchChoice{"LAB", "SCENES", scenes, 0}; };
+    SessionHost host({lab});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+
+    host.start({0, 2}, camera);
+    auto *running = static_cast<TestSession *>(host.session());
+    scenes = {"A"};
+    host.refresh(0, menu);
+    CHECK_MESSAGE((host.session() == running && destroyed == 0), "a refresh replaced the running session");
+    REQUIRE(host.selection());
+    CHECK_MESSAGE(host.selection()->configuration == 2, "the running session lost its selection");
+
+    running->asked = SessionRequest::configurations;
+    CHECK(host.step(0.25, {}, camera, menu) == SessionStep::menu);
+    REQUIRE(menu.configuring());
+    CHECK(menu.row_count() == 1);
+    CHECK_MESSAGE((menu.selected() == 0 && menu.configuration() == 0),
+                  "the page did not clamp the configuration that ran to the one left");
+}
+
+TEST_CASE("a session whose application has no configurations left returns to its card on the list") {
+    int destroyed = 0;
+    std::vector<std::size_t> started;
+    const auto create = [&](Camera2D &, std::size_t configuration) -> std::unique_ptr<Session> {
+        started.push_back(configuration);
+        return std::make_unique<TestSession>(destroyed);
+    };
+    std::vector<std::string> scenes{"A", "B"};
+    ApplicationRegistration lab{{"LAB", "SCENES", scenes, 0}, create};
+    lab.refresh = [&] { return LaunchChoice{"LAB", "EMPTY", scenes, 0}; };
+    SessionHost host({{{"PLAIN", "NONE", {}, 0}, create}, lab});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput keys;
+    const Vec2 viewport{1280, 800};
+
+    host.start({1, 1}, camera);
+    scenes.clear();
+    static_cast<TestSession *>(host.session())->asked = SessionRequest::configurations;
+    CHECK(host.step(0.25, {}, camera, menu) == SessionStep::menu);
+    CHECK_FALSE_MESSAGE(menu.configuring(), "an application without configurations still shows a page");
+    CHECK(menu.application() == 1);
+    CHECK(menu.selected() == 1);
+    CHECK(menu.description() == "EMPTY");
+    const auto selection = menu.update(keys.tap(Key::enter).next_frame(), viewport);
+    REQUIRE_MESSAGE(selection, "the card does not start the application from the list");
+    CHECK((selection->application == 1 && selection->configuration == 0));
+    host.start(*selection, camera);
+    CHECK(started.back() == 0);
+}
+
+TEST_CASE("replacing one application's choice leaves another's page, focus and overlay alone") {
+    const Vec2 viewport{1280, 800};
+    LaunchMenu menu({{"PAGED", "SHOWN", {"A", "B", "C"}, 0}, {"LAB", "MANY", {"X", "Y", "Z", "W"}, 0}});
+    SyntheticInput keys;
+    const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
+
+    // LAB remembers its last configuration, W; then the menu goes to PAGED's page, on B.
+    menu.show_configurations({1, 3});
+    menu.show_configurations({0, 2});
+    CHECK_FALSE(press(Key::left));
+    REQUIRE(menu.row_name(menu.selected()) == "B");
+    const auto overlay = menu.overlay_card();
+
+    menu.replace_choice(1, {"LAB", "FEWER", {"X", "Y"}, 0});
+    CHECK_MESSAGE((menu.depth() == 1 && menu.application() == 0 && menu.page_title() == "PAGED"),
+                  "another application's page closed");
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "B", "another application's focus moved");
+    CHECK_MESSAGE(menu.overlay_card() == overlay, "another application's overlay changed");
+
+    // On the list, LAB shows its new description and its remembered W clamps to Y.
+    CHECK_FALSE(press(Key::m));
+    REQUIRE_FALSE(menu.configuring());
+    CHECK_FALSE(press(Key::right));
+    REQUIRE(menu.application() == 1);
+    CHECK(menu.description() == "FEWER");
+    CHECK_MESSAGE(menu.configuration() == 1, "the remembered configuration did not clamp to the last");
+    CHECK_FALSE(press(Key::enter));
+    REQUIRE(menu.configuring());
+    CHECK(menu.row_count() == 2);
+    CHECK(menu.row_name(menu.selected()) == "Y");
+}
+
+TEST_CASE("a host's choices are the refreshed ones, with the registration's accent") {
+    const auto create = [](Camera2D &, std::size_t) -> std::unique_ptr<Session> { return nullptr; };
+    ui::Theme themed = ui::default_theme();
+    themed.colors.accent = {0.9f, 0.6f, 0};
+    ApplicationRegistration lab{{"LAB", "SCENES", {"A"}, 0}, create, themed};
+    lab.refresh = [] { return LaunchChoice{"LAB", "MORE", {"A", "B", "C"}, 2}; };
+    SessionHost host({lab});
+    LaunchMenu menu(host.choices());
+    host.refresh(0, menu);
+    const auto choices = host.choices();
+    REQUIRE(choices.size() == 1);
+    CHECK_MESSAGE(choices[0].configurations.size() == 3, "choices() still gives the registration's choice");
+    CHECK(choices[0].description == "MORE");
+    REQUIRE_MESSAGE(choices[0].accent, "the refreshed choice lost the theme's accent");
+    CHECK((choices[0].accent->r == 0.9f && choices[0].accent->g == 0.6f && choices[0].accent->b == 0));
+}
+
+TEST_CASE("a session host's step refreshes only when the session returns to the menu") {
+    int destroyed = 0;
+    int refreshes = 0;
+    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<TestSession>(destroyed);
+    };
+    ApplicationRegistration lab{{"LAB", "SCENES", {"A", "B"}, 0}, create};
+    lab.refresh = [&] {
+        ++refreshes;
+        return LaunchChoice{"LAB", "SCENES", {"A", "B"}, 0};
+    };
+    SessionHost host({lab});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+
+    host.start({0, 1}, camera);
+    for (int frame = 0; frame < 3; ++frame)
+        CHECK(host.step(0.25, {}, camera, menu) == SessionStep::running);
+    CHECK_MESSAGE(refreshes == 0, "a running session's frames called the hook");
+    static_cast<TestSession *>(host.session())->asked = SessionRequest::exit;
+    CHECK(host.step(0.25, {}, camera, menu) == SessionStep::exit);
+    CHECK_MESSAGE(refreshes == 0, "exit is the caller's, yet the hook ran");
+    static_cast<TestSession *>(host.session())->asked = SessionRequest::menu;
+    CHECK(host.step(0.25, {}, camera, menu) == SessionStep::menu);
+    CHECK_MESSAGE(refreshes == 1, "the return to the menu did not call the hook once");
+    CHECK(host.step(0.25, {}, camera, menu) == SessionStep::menu);
+    CHECK_MESSAGE(refreshes == 1, "a step in the menu called the hook");
+}
+
 namespace {
 const Vec2 menu_viewport{1280, 800};
 
