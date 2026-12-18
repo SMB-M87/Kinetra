@@ -1,0 +1,5 @@
+# Theme folders: <folder>: <prefix> <index page> (tools/check_docs.py --wiki, SMB-M87/Kinetra#437).
+engine: Engine Engine
+tools: Tools Tools
+way-of-working: Work Work
+skills: Skill Skills

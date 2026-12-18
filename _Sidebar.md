@@ -1,61 +1,51 @@
 **[Home](Home)** · [Repository](https://github.com/SMB-M87/Kinetra) · [Issues](https://github.com/SMB-M87/Kinetra/issues)
 
-<details open>
-<summary><b>Overview</b> (1)</summary>
+<details>
+<summary><b>Engine</b> (11)</summary>
 
-- [Contributing](Work-contributing)
-
-</details>
-
-<details open>
-<summary><b>Modules</b> (5)</summary>
-
+- [Overview](Engine)
+- [Architecture](Engine-architecture)
+- [Simulation](Engine-simulation)
 - [Control](Engine-control)
 - [Experiment](Engine-experiment)
 - [Runtime and launcher](Engine-runtime-module)
-- [Simulation](Engine-simulation)
-- [Core tests](Tools-tests)
-
-</details>
-
-<details>
-<summary><b>Tools</b> (1)</summary>
-
-- [Tools](Tools)
-
-</details>
-
-<details open>
-<summary><b>Architecture and guides</b> (7)</summary>
-
-- [Architecture](Engine-architecture)
-- [Troubleshooting as an agent](Work-workbench)
-- [Launcher, sessions and overlays](Engine-launcher-overlays)
 - [Math and physics](Engine-math-physics)
 - [Navigation and steering](Engine-navigation)
 - [Runtime and rendering](Engine-runtime)
+- [Launcher, sessions and overlays](Engine-launcher-overlays)
 - [Shared UI in GIFs](Engine-media)
 
 </details>
 
-<details open>
-<summary><b>Way of working</b> (8)</summary>
+<details>
+<summary><b>Way of working</b> (10)</summary>
 
+- [Overview](Work)
+- [Contributing](Work-contributing)
+- [Workflow](Work-workflow)
 - [Agent guide](Work-agent-guide)
 - [How agents work here](Work-agents)
 - [C++ and CMake conventions](Work-conventions)
 - [Development and verification](Work-development)
 - [Documentation guide](Work-documentation)
 - [GitHub in the process](Work-github)
+- [Troubleshooting as an agent](Work-workbench)
+
+</details>
+
+<details>
+<summary><b>Tools</b> (3)</summary>
+
+- [Tools](Tools)
 - [Testing and verification](Tools-testing)
-- [Development workflow](Work-workflow)
+- [Core tests](Tools-tests)
 
 </details>
 
 <details>
 <summary><b>Skills</b> (13)</summary>
 
-- [Agent skills](Skills)
+- [All skills](Skills)
 - [doc-module](Skill-doc-module)
 - [feature](Skill-feature)
 - [grilling](Skill-grilling)

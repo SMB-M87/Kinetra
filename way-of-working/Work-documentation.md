@@ -68,16 +68,18 @@ flowchart LR
 | Design documents: the description of each merged pull request, and the design documents and ADRs written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](Tools#wiki_designpy)) |
 | Other history, such as review lessons and measurement logs | `docs/wiki/<Page>.md` until the merge | The only copy, in `history/` ([mover](Tools#wiki_historypy)) |
 
-- **Sidebar.** Sections *Overview* (with `CONTRIBUTING.md` and `SECURITY.md`), *Labs* (`labs/**`), *Modules*, *Architecture and guides* and *Way of working* are open; *Tools* (`tools/**`), *Releases* (`docs/releases/**`), *Skills*, *Design documents* and *History* are folded. A section without pages is left out, so Kinetra's sidebar shows no *Labs* or *Releases*. GitHub's own *Pages* list cannot be hidden; use the sidebar.
+- **Sidebar.** The `wiki` branch's `_Sidebar.md` holds one section per theme folder (*Engine*, *Way of working*, *Tools*, *Skills*), each opening with the theme's index page and listing its pages by a short label; the publisher adds the pages that come from `main` (a skill's files join its line) and the *Design documents* and *History* sections. A section without pages is left out. GitHub's own *Pages* list cannot be hidden; use the sidebar.
 - **Page names** come from the path ([rule](Tools#wiki_publishpy)). A new page needs a `# ` title, and its path must give a free name; `check_docs.py` fails otherwise.
 - **Links.** Write relative links between files as always: the publisher turns them into links between pages, also into the other repository's wiki. Links to code and images point at `main` on GitHub.
 
 ## Where a page lives and how it changes
 
-Since #436 an explaining page (a guide, a module README, a skill's README, the agent guide) no longer lives on `main`: it is a `<Page>.md` on the `wiki` branch, in the wiki's own layout (one file per page under its wiki name, `_Sidebar.md`, and the one workflow `docs-check.yml`). `main` keeps what a build, a test or a tool reads: `AGENTS.md`, the skills' `SKILL.md` files and what they load, the impact table, the card blocks in `tools/cards/`, the media, the root `README.md` and GitHub's community files.
+Since #436 an explaining page (a guide, a module README, a skill's README, the agent guide) no longer lives on `main`: it is a `<folder>/<Page>.md` on the `wiki` branch, in the wiki's own layout (one file per page under its wiki name, in its theme folder, `_Sidebar.md`, and the one workflow `docs-check.yml`). `main` keeps what a build, a test or a tool reads: `AGENTS.md`, the skills' `SKILL.md` files and what they load, the impact table, the card blocks in `tools/cards/`, the media, the root `README.md` and GitHub's community files.
 
 - **Change a page** by one pull request against `wiki`, never by a commit to `main` or an edit in the wiki. The check `docs-check` (`check_docs.py --wiki` from `main`) must pass: titles, unique page names, wiki links and their anchors, and `blob/main` links to files that exist. After the merge, `wiki-history` mirrors the branch to the wiki.
 - **Links.** Between pages, a wiki link by page name (`[navigation](Engine-navigation#steering)`); from a page to code or media, an absolute `https://github.com/SMB-M87/Kinetra/blob/main/<path>` link; from `main` to a page, `https://github.com/SMB-M87/Kinetra/wiki/<Page>#<anchor>`, which `check_docs.py` checks against `origin/wiki`.
+- **Folders and names.** A page lives in its theme's folder, which `.docs-themes` on the branch lists as `<folder>: <prefix> <index page>`: `engine/` (`Engine-…`, index `Engine`), `tools/` (`Tools-…`, index `Tools`), `way-of-working/` (`Work-…`, index `Work`) and `skills/` (`Skill-…`, index `Skills`); `Home` stays at the root. A wiki's page names are one namespace, so the prefix keeps them unique; the sidebar and the index pages show the short label. `check_docs.py --wiki` fails a page without its folder's prefix, a page in an unlisted folder and a folder without its index. The publisher keeps a page's folder in the wiki.
+- **Rename a page** with a stub under its old name in `moved/`: the old page's headings, each linking to the same heading on the new page, so links from `main`, Lab, issues and pull requests keep working (a wiki has no redirects). The prefix rule skips `moved/`. Then move `main`'s links in a pull request of their own.
 - **Read the pages** as an agent from a worktree, `git fetch origin wiki && git worktree add ../Kinetra-wiki origin/wiki`, or a shallow clone of the wiki, `git clone --depth 1 https://github.com/SMB-M87/Kinetra.wiki.git`. The agent map lists each page by one line.
 - **A code change and its page** go in two pull requests, the page's against `wiki`, each linking the other; the page merges after the code.
 
@@ -239,7 +241,7 @@ Use a schema, flow, sequence or state diagram wherever it explains faster than t
 
 ### Tables for reference
 
-Tables stay where they work best: real reference material such as command-line options, file fields, measured numbers, routing tables like [What goes where](#what-goes-where), and the *Decisions* table of a pull request. Do not use a table to describe a process or a relationship: steps in rows hide the order, the branches and the loops back.
+Tables stay where they work best: real reference material such as command-line options, file fields, measured numbers, routing tables like [What goes where](#what-goes-where), and the *Decisions* table of a pull request. Do not use a table to describe a process or a relationship: steps in rows hide the order, the branches and the loops back. A table is a short lookup inside a page, not the page: `check_docs.py --wiki` fails a wiki page whose table rows are more than half of its non-empty lines (`table-page`) with "draw it or split it". Draw what the rows describe, or move the lookup to a page of its own with prose around it.
 
 ### Teacher tone
 
@@ -311,6 +313,21 @@ Use Mermaid on GitHub pages. Pick the form that explains the local code best:
 | How does an algorithm or a process decide? | `flowchart` |
 
 Every diagram reflects implemented code or the process as it runs, labels its relationships, and is followed or preceded by one sentence that states its takeaway. Keep diagrams focused on the page's subject and link the architecture page for the big picture. No diagrams for trivial functions or one per class. Quote a label that holds parentheses, slashes or `<br/>` (`A["one<br/>two"]`), because GitHub's renderer breaks on them otherwise.
+
+### Diagrams the check holds
+
+`check_docs.py --wiki` parses every Mermaid block of a wiki page with its own parser (SMB-M87/Kinetra#437), so a diagram that fails there fails the `docs-check` gate:
+
+- **Four kinds:** `flowchart` (or `graph`), `sequenceDiagram`, `stateDiagram-v2` and `classDiagram`. Another kind fails with "use one of these four".
+- **Small:** at most 12 nodes in a flowchart, state or class diagram, at most 8 participants in a sequence diagram (`diagram-size`): 12 fit one screen without scrolling. A larger diagram is two questions; split it, or draw the overview and link a page for each part. The limit rests on the 2026-12-18 measurement (6 of 42 flowcharts above it); the v0.3.0 retro looks again.
+- **Connected:** a flowchart node on no edge fails (`loose-node`); a subgraph title does not count. A loose node is a box the reader must place themselves.
+- **What it cannot catch:** Mermaid's full grammar (styles, `classDef`, click handlers and directives are skipped), label text Mermaid's lexer rejects, layout, and a diagram that parses but renders wrong. Look at the page on GitHub after a large change.
+
+A failure that is older than the check is named in `.docs-baseline` on the `wiki` branch, one `<page>: <check>` per line. The list only shrinks: fix the page, then remove its line; a line that no longer fails is reported as stale.
+
+### Screenshots
+
+A screenshot explains faster than a diagram where the reader must recognise something on screen: a panel, an overlay, a menu. Take it with Kinetra-Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-capture) from a named seed, so the next person can take it again, and commit the image on the `wiki` branch beside the page that shows it. Give it a caption sentence that says what to look at; a screenshot without one is decoration.
 
 ### Card blocks
 
