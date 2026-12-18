@@ -25,9 +25,10 @@ struct GestureThresholds {
 /// The gestures of one frame.
 struct Gestures {
     /// Where a tap ended this frame: one finger, alone the whole time it touched, that went up
-    /// without moving past the tap slop.
+    /// without moving past the tap slop. Fingers that took turns within the frame are each
+    /// alone; of two such taps, the last one down.
     std::optional<Vec2> tap;
-    /// Whether one finger, alone on the screen, is dragging: it moved past the tap slop.
+    /// Whether one finger, the only one down, is dragging: it moved past the tap slop.
     bool dragging{};
     /// How far that finger moved since the previous frame; zero without a drag.
     Vec2 drag{};
@@ -53,15 +54,18 @@ inline Gestures read_gestures(const Input &input, const GestureThresholds &thres
         gestures.touched = gestures.touched || finger.started || finger.ended ||
                            finger.position.x != finger.previous.x || finger.position.y != finger.previous.y;
     }
-    if (input.fingers.size() == 1) {
-        const Finger &finger = input.fingers.front();
+    // Fingers that took turns within one frame (one up, then the next down) are each alone.
+    const Finger *alone = nullptr;
+    for (const Finger &finger : input.fingers) {
         const bool still = finger.farthest <= thresholds.tap_slop;
         if (finger.ended && still && finger.company == 0)
             gestures.at = gestures.tap = finger.position;
-        if (finger.down && !still) {
-            gestures.dragging = true;
-            gestures.drag = finger.position - finger.previous;
-        }
+        if (finger.down)
+            alone = down == 1 ? &finger : nullptr;
+    }
+    if (alone && alone->farthest > thresholds.tap_slop) {
+        gestures.dragging = true;
+        gestures.drag = alone->position - alone->previous;
     }
     if (down >= 2 && thresholds.pinch_step > 0) {
         const Finger *first = nullptr, *second = nullptr;

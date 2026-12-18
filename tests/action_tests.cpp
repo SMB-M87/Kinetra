@@ -355,6 +355,39 @@ TEST_CASE("two fingers at once are no tap, not even the one that stays last") {
     CHECK(reader.frame().point.started);
 }
 
+TEST_CASE("thumbs that take turns within one frame each tap: one up, then the other down") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50});
+    reader.frame();
+    reader.device.touch_up(1).touch_down(2, {200, 50});
+    auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{50, 50});
+    CHECK_FALSE(actions.panning);
+    reader.device.touch_up(2);
+    actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 50});
+    // In the other order they met: neither is a tap.
+    reader.device.touch_down(3, {50, 50});
+    reader.frame();
+    reader.device.touch_down(4, {200, 50}).touch_up(3);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(4);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
+TEST_CASE("the finger left down after another lifted drags in that same frame") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50}).touch_down(2, {200, 50});
+    reader.frame();
+    reader.device.touch_up(1).touch_move(2, {240, 50});
+    const auto actions = reader.frame();
+    CHECK(actions.panning);
+    CHECK(actions.pan == Vec2{40, 0});
+    CHECK_FALSE(actions.point.started);
+}
+
 TEST_CASE("a finger lost with the focus is no tap, and the fingers are gone") {
     Reader<> reader;
     reader.device.touch_down(1, {50, 50});

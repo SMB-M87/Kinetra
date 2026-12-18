@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <stdexcept>
 
+using kinetra::Finger;
 using kinetra::Input;
 using kinetra::Key;
 using kinetra::MouseButton;
@@ -278,6 +279,33 @@ TEST_CASE("a finger is down from its first frame to its last, and a script says 
     REQUIRE(tap.fingers.size() == 1);
     CHECK(tap.fingers[0].started);
     CHECK(tap.fingers[0].ended);
+}
+
+TEST_CASE("touch events are numbered in order, so fingers that took turns within a frame never met") {
+    SyntheticInput device;
+    device.touch_down(1, {0, 0});
+    device.next_frame();
+    device.touch_up(1).touch_tap(2, {5, 5}).touch_down(3, {9, 9});
+    const Input frame = device.next_frame();
+    REQUIRE(frame.fingers.size() == 3);
+    const Finger &first = frame.fingers[0], &second = frame.fingers[1], &third = frame.fingers[2];
+    CHECK(first.went_down < first.went_up);
+    CHECK(first.went_up < second.went_down);
+    CHECK(second.went_down < second.went_up);
+    CHECK(third.went_up == 0); // still down
+    CHECK_FALSE(overlapped(first, second));
+    CHECK_FALSE(overlapped(second, third));
+    CHECK_FALSE(overlapped(third, first));
+    CHECK(frame.touch_events == third.went_down);
+}
+
+TEST_CASE("fingers down together overlap, whatever their order") {
+    SyntheticInput device;
+    device.touch_down(1, {0, 0}).touch_down(2, {5, 5}).touch_up(1).touch_up(2);
+    const Input frame = device.next_frame();
+    REQUIRE(frame.fingers.size() == 2);
+    CHECK(overlapped(frame.fingers[0], frame.fingers[1]));
+    CHECK(overlapped(frame.fingers[1], frame.fingers[0]));
 }
 
 TEST_CASE("fingers that touch together keep count of each other") {
