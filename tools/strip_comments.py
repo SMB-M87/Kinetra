@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Remove every comment from own source, the mechanical step of SMB-M87/Kinetra#438.
+
+Usage: python3 tools/strip_comments.py [--raw DIR] [--names FILE] [--root DIR] [PATH ...]
+       python3 tools/strip_comments.py --verify REF [--root DIR]
+
+Removes each comment that tools/check_comments.py reports: a line that held only a comment goes,
+a trailing comment goes with the spaces before it, and a Python docstring goes with its lines
+(a body left empty gets `pass`). Run clang-format on the C++ files afterwards.
+
+--raw DIR writes the removed comments as DIR/<source path>.md, each with its line and the code
+line that follows, for the wiki branch's raw/comments/. --names FILE lists the removed comments
+that name a unit, an ownership rule or a precondition, per file.
+
+--verify REF compares, per file, the code of REF with the code of the working tree, both with
+their comments left out: C++ and JavaScript by their token stream, Python by its syntax tree
+without docstrings, shell, CMake and YAML by their non-empty lines. Exits 1 on a difference.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_comments  # noqa: E402
+import comment_lexer  # noqa: E402
+
+NAMES = re.compile(
+    r"\b(?:must|owns?|owned|owner|non-null|not null|nullptr|in (?:metres|meters|seconds|radians|degrees|pixels)"
+    r"|metres|meters|seconds|radians|degrees|milliseconds|precondition|requires|caller)\b",
+    re.IGNORECASE,
+)
+
+FENCE = {"cpp": "cpp", "python": "python", "shell": "bash", "cmake": "cmake", "javascript": "js", "yaml": "yaml"}
+
+
+def line_starts(source: str) -> list[int]:
+    return [0] + [index + 1 for index, char in enumerate(source) if char == "\n"]
+
+
+def span_of(source: str, starts: list[int], comment: comment_lexer.Comment) -> tuple[int, int]:
+    start = starts[comment.line - 1] + comment.column - 1
+    if source.startswith(comment.text, start):
+        return start, start + len(comment.text)
+    found = source.find(comment.text, starts[comment.line - 1])
+    if found < 0:
+        raise ValueError(f"comment at line {comment.line} not found")
+    return found, found + len(comment.text)
+
+
+def docstring_spans(source: str, starts: list[int]) -> tuple[list[tuple[int, int]], set[int]]:
+    tree = ast.parse(source)
+    shown_as_help = any(isinstance(node, ast.Name) and node.id == "__doc__" for node in ast.walk(tree))
+    spans: list[tuple[int, int]] = []
+    lonely: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body = node.body
+        if not body or not isinstance(body[0], ast.Expr):
+            continue
+        value = body[0].value
+        if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+            continue
+        if isinstance(node, ast.Module) and shown_as_help:
+            continue
+        end_line = value.end_lineno or value.lineno
+        first = starts[value.lineno - 1]
+        last = starts[end_line] - 1 if end_line < len(starts) else len(source)
+        text = source[first:last]
+        segment = ast.get_source_segment(source, value) or ""
+        before, _, after = text.partition(segment)
+        if before.strip() or after.strip():
+            raise ValueError(f"docstring at line {value.lineno} shares its line with code")
+        spans.append((first, last))
+        if len(body) == 1:
+            lonely.add(first)
+    return spans, lonely
+
+
+def remove(source: str, start: int, end: int) -> str:
+    line_start = source.rfind("\n", 0, start) + 1
+    line_end = source.find("\n", end)
+    line_end = len(source) if line_end < 0 else line_end
+    before, after = source[line_start:start], source[end:line_end]
+    if not before.strip() and not after.strip():
+        cut_end = min(line_end + 1, len(source))
+        previous = source[source.rfind("\n", 0, line_start - 1) + 1 : line_start].strip()
+        previous_blank = line_start == 0 or not previous or previous.endswith(("{", ":"))
+        following_end = source.find("\n", cut_end)
+        following = source[cut_end : len(source) if following_end < 0 else following_end]
+        if previous_blank and not following.strip() and cut_end < len(source):
+            cut_end = len(source) if following_end < 0 else following_end + 1
+        elif not previous and line_start > 0 and following.strip().startswith(("}", ")")):
+            line_start = source.rfind("\n", 0, line_start - 1) + 1
+        return source[:line_start] + source[cut_end:]
+    if not after.strip():
+        return source[: line_start + len(before.rstrip())] + source[end:]
+    if not before.strip():
+        return source[:start] + source[end:].lstrip(" \t")
+    return source[: line_start + len(before.rstrip())] + " " + source[end:].lstrip(" \t")
+
+
+def strip(path: str, source: str) -> tuple[str, list[comment_lexer.Comment]]:
+    comments = check_comments.comments_in(path, source)
+    if not comments:
+        return source, []
+    starts = line_starts(source)
+    kind = check_comments.language(path, source.split("\n", 1)[0])
+    spans: list[tuple[int, int]] = []
+    lonely: set[int] = set()
+    for comment in comments:
+        if kind == "python" and not comment.text.startswith("#"):
+            continue
+        spans.append(span_of(source, starts, comment))
+    if kind == "python":
+        docstrings, lonely = docstring_spans(source, starts)
+        spans.extend(docstrings)
+    for start, end in sorted(spans, reverse=True):
+        if start in lonely:
+            indent = source[start : end].split("\n", 1)[0]
+            indent = indent[: len(indent) - len(indent.lstrip())]
+            source = source[:start] + indent + "pass" + source[end:]
+        else:
+            source = remove(source, start, end)
+    if kind == "python":
+        ast.parse(source)
+    return source.lstrip("\n"), comments
+
+
+def next_code(source: str, comments: list[comment_lexer.Comment], comment: comment_lexer.Comment) -> str:
+    covered = set()
+    for other in comments:
+        covered.update(range(other.line, other.line + other.text.count("\n") + 1))
+    lines = source.split("\n")
+    last = comment.line + comment.text.count("\n")
+    rest = lines[last - 1][comment.column - 1 + len(comment.text.split("\n")[-1]) :] if "\n" not in comment.text else ""
+    if rest.strip():
+        return rest.strip()
+    for number in range(last + 1, len(lines) + 1):
+        if lines[number - 1].strip() and number not in covered:
+            return lines[number - 1].strip()
+    return ""
+
+
+def raw_page(path: str, kind: str, source: str, comments: list[comment_lexer.Comment], ref: str) -> str:
+    out = [
+        f"# Comments of {path}",
+        "",
+        f"Raw material, not published: the comments removed from `{path}` at `{ref}` (SMB-M87/Kinetra#438).",
+        "A page issue explains what still matters on a wiki page and then deletes this file.",
+        "",
+    ]
+    for comment in comments:
+        code = next_code(source, comments, comment)
+        out += [f"## Line {comment.line}", "", f"````{FENCE[kind]}", comment.text.rstrip(), "````", ""]
+        if code:
+            out += [f"Before: `{code.replace('`', chr(39))}`", ""]
+    return "\n".join(out)
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+
+
+def normalized(path: str, source: str) -> object:
+    kind = check_comments.language(path, source.split("\n", 1)[0])
+    if kind in ("cpp", "javascript"):
+        return check_comments.LEXERS[kind](source).code.split()
+    if kind == "python":
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            body = getattr(node, "body", None)
+            if not isinstance(body, list) or not body or not isinstance(body[0], ast.Expr):
+                continue
+            value = body[0].value
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                del body[0]
+            if not body:
+                body.append(ast.Pass())
+        return ast.dump(tree)
+    starts = line_starts(source)
+    for comment in sorted(check_comments.LEXERS[kind](source).comments, key=lambda c: (c.line, c.column), reverse=True):
+        start, end = span_of(source, starts, comment)
+        source = source[:start] + "\n" * comment.text.count("\n") + source[end:]
+    return [" ".join(line.split()) for line in source.split("\n") if line.strip()]
+
+
+def verify(root: Path, ref: str) -> int:
+    differ = 0
+    for path in git(root, "ls-files").splitlines():
+        file = root / path
+        if not file.is_file() or file.is_symlink():
+            continue
+        source = file.read_text(encoding="utf-8", errors="replace")
+        if check_comments.language(path, source.split("\n", 1)[0]) is None:
+            continue
+        try:
+            before = git(root, "show", f"{ref}:{path}")
+        except subprocess.CalledProcessError:
+            continue
+        if normalized(path, before) != normalized(path, source):
+            differ += 1
+            print(f"{path}: code differs from {ref}")
+    print(f"{differ} file(s) differ in code from {ref}.")
+    return 1 if differ else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("paths", nargs="*")
+    parser.add_argument("--raw", type=Path)
+    parser.add_argument("--names", type=Path)
+    parser.add_argument("--verify")
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    if args.verify:
+        return verify(root, args.verify)
+    ref = git(root, "rev-parse", "--short", "HEAD").strip()
+    paths = args.paths or git(root, "ls-files").splitlines()
+    names: list[str] = []
+    total = files = 0
+    for path in paths:
+        file = root / path
+        if not file.is_file() or file.is_symlink():
+            continue
+        try:
+            source = file.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        stripped, comments = strip(path, source)
+        if not comments:
+            continue
+        files += 1
+        total += len(comments)
+        file.write_text(stripped, encoding="utf-8")
+        kind = check_comments.language(path, source.split("\n", 1)[0]) or "cpp"
+        if args.raw:
+            page = args.raw / f"{path}.md"
+            page.parent.mkdir(parents=True, exist_ok=True)
+            page.write_text(raw_page(path, kind, source, comments, ref), encoding="utf-8")
+        hits = [c for c in comments if NAMES.search(c.text)]
+        if hits:
+            names.append(f"\n### `{path}`\n")
+            names += [f"- {c.line}: {' '.join(c.text.split())[:200]}" for c in hits]
+    if args.names:
+        args.names.write_text("\n".join(names) + "\n", encoding="utf-8")
+    print(f"Removed {total} comment(s) from {files} file(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
