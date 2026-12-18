@@ -59,6 +59,11 @@ body:
       label: Decided
       description: Decisions already made, each with its date (Decided with the user on <date>).
   - type: input
+    id: seen
+    attributes:
+      label: Seen by the user
+      description: "For a new screen, panel, menu or way of operating: the sketches the user chose from, as <link> on <date>. No worker starts without it (SMB-M87/Kinetra#444). Leave empty for a change to what exists."
+  - type: input
     id: depends
     attributes:
       label: Depends on

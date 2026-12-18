@@ -1,10 +1,9 @@
 # Agent guide
 
-The rules for agents and developers in Kinetra and Kinetra-Lab. This directory holds everything that is for agents: these rules and the [skills](skills/README.md); the root `AGENTS.md` only points here, because agents look for it there. Kinetra-Lab's [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md) adds only what differs there. Explicit user instructions take precedence over both. Each rule holds its reason where the reason is not obvious; use it to decide edge cases.
+The rules for agents and developers in Kinetra and Kinetra-Lab in detail, with their reasons. The binding rules, the word list and which page to read for a task are in the [rule kernel](../AGENTS.md), the only page every session reads; open a section here when the kernel or a task names it. This directory holds everything else for agents: this guide and the [skills](skills/README.md). Kinetra-Lab's [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md) adds only what differs there. Explicit user instructions take precedence. Use a rule's reason to decide edge cases.
 
 ## Table of contents
 
-- [Where to read what](#where-to-read-what)
 - [Identity and scope](#identity-and-scope)
 - [Development cycle](#development-cycle)
 - [Verification by impact](#verification-by-impact)
@@ -12,37 +11,12 @@ The rules for agents and developers in Kinetra and Kinetra-Lab. This directory h
 - [Engineering rules](#engineering-rules)
 - [Architecture boundaries](#architecture-boundaries)
 - [Repository documentation](#repository-documentation)
+- [Where to read what](#where-to-read-what)
 - [Skills](#skills)
 
 [Project overview](../README.md) · [Documentation index](../docs/README.md)
 
 Directory guides: [skills](skills/README.md).
-
-## Where to read what
-
-Read only what the task needs, and only the sections a row names. Most of a session's cost is context read again on every turn, so open fewer and smaller pieces:
-
-- **Start from the agent map**, `docs/agent-map.md`, which the session's start hook writes (else run `python3 tools/agent_map.py`; [tool](../tools/README.md#agent_mappy)): one generated line per document, module, header, tool and skill, so you open the right file first.
-- **Search before opening:** `grep -n '<name>' <path>` (or `git grep -n`) to find the line, then read around it (`sed -n '<from>,<to>p'`).
-- **Read a section by its heading**, not a whole file: `awk '/^## Heading/{p=1;print;next} /^## /{p=0} p' <file>`.
-- **Cap long output:** `head`, `tail`, `--jq` on `gh api`, `--stat` or `--name-only` on `git diff` and `git log`.
-
-| Task | Read |
-| --- | --- |
-| Understand how agents and the user work together, from an idea to a release | [How agents work here](../docs/agents.md) |
-| Start, plan or hand over a change | The `feature` skill, and the [workflow](../docs/workflow.md) section of the step you are at |
-| Build or review a change | The [review checklist](skills/pr-review/checklist.md): mistakes reviews found before |
-| Write C++ or CMake | [Conventions](../docs/conventions.md) |
-| Add tests | [Test kinds](../docs/testing.md#test-kinds) and [rules for tests](../docs/testing.md#rules-for-tests) |
-| Find out what a run did, troubleshoot without print statements | [Troubleshooting as an agent](../docs/workbench.md) |
-| Pick a verification level | [Verification levels](../docs/testing.md#verification-levels) (`verify` skill) |
-| Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
-| Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
-| Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [conventions](../docs/conventions.md#engine-or-application); the why in the pull request's design document in the wiki |
-| Planned work, or record an idea | The issues of both repositories, searched on key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <words>'`), planned by version on [the board](../docs/github.md#the-board); the `roadmap` skill |
-| Link work across both repositories or to a discussion, or trace an agent's work | [GitHub in the process](../docs/github.md) |
-| Use a part of GitHub (milestones, sub-issues, Discussions, the board, a workflow), or find out what a session can reach | [What each part holds](../docs/github.md#what-each-part-holds) and [what a cloud session reaches](../docs/github.md#what-a-cloud-session-reaches) |
-| Why an earlier change was made | Its pull request, or its page under *Design documents* in the wiki, when a link, an issue or the user points at it |
 
 ## Identity and scope
 
@@ -58,7 +32,7 @@ Every change follows the [workflow](../docs/workflow.md); the `feature` skill wa
 - **A plan only for a design choice**: a new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Its problem, decisions and test plan go at the top of the description before the code, in a draft pull request; a change across Kinetra and Lab has one plan, in the pull request with most of the change. A bug fix, a small refactor or a tuning change needs none.
 - Settle open, load-bearing decisions with the user before implementing (`grilling` skill when there are several). Record them in the *Decisions* of the pull request's plan; a decision that sets a rule for later changes also goes into the architecture, the conventions or a contract page.
 - Keep refactoring and behavior changes in separate commits.
-- **Issues are the backlog** (`roadmap` skill): labels `now`, `next`, `later` and `idea`, an area label and `with-kinetra` or `with-lab` for work in both, the milestone of the version that shows it, a parent issue when it is a step of a large item, and the user as assignee when it waits on the user ([planning by version](../docs/github.md#planning-by-version)). The Projects board shows all of it as the plan; an agent changes the issue and reads the board in the last run of `project-sync` ([the board](../docs/github.md#the-board)). **An issue a session picks up is labeled `now` at once**, and the sync started, so that other sessions see it is taken; an issue already `now` belongs to another session ([claiming an issue](../docs/github.md#claiming-an-issue)). Work across both repositories has one issue, where most of it is. A pull request closes its issue; follow-ups and the user's ideas become issues, never files. Discussions hold the conversations on design and the feedback on a version, and a Projects board only shows what the issues hold ([GitHub in the process](../docs/github.md#what-each-part-holds)).
+- **Issues are the backlog** (`roadmap` skill): labels `now`, `next`, `later` and `idea`, an area label and `with-kinetra` or `with-lab` for work in both, the milestone of the version that shows it, a parent issue when it is a step of a large item, and the user as assignee when it waits on the user ([planning by version](../docs/github.md#planning-by-version)); nothing that builds on such an issue starts until the user answered, while other work goes on (SMB-M87/Kinetra#445). The Projects board shows all of it as the plan; an agent changes the issue and reads the board in the last run of `project-sync` ([the board](../docs/github.md#the-board)). **An issue a session picks up is labeled `now` at once**, and the sync started, so that other sessions see it is taken; an issue already `now` belongs to another session ([claiming an issue](../docs/github.md#claiming-an-issue)). Work across both repositories has one issue, where most of it is. A pull request closes its issue; follow-ups and the user's ideas become issues, never files. Discussions hold the conversations on design and the feedback on a version, and a Projects board only shows what the issues hold ([GitHub in the process](../docs/github.md#what-each-part-holds)).
 - **Every part of GitHub that helps to develop, plan, design or record is put to use**, each for what that table says. A change that alters how a part is used changes [GitHub in the process](../docs/github.md) and the skills with it, and measures what a session can reach before a rule depends on it.
 
 ## Verification by impact
@@ -79,7 +53,7 @@ Choose the lowest level that covers the change; commands are in [testing](../doc
 
 - A branch is named `<type>/<topic>` with the conventional-commit types (`feat`, `fix`, `refactor`, `test`, `docs`, `build`, `chore`, `perf`), unless the session names one. Never commit or push to `main`.
 - Commit in small logical steps: `type(scope): imperative summary` in English, with an optional body on why. Stage explicit paths, never `git add -A`, and leave unrelated work alone.
-- Push the branch when it is complete and open a pull request against `main`, or against the branch below it in a [stack](../docs/workflow.md#stacked-pull-requests). Prefer stacks: a goal that splits into steps that can each be reviewed gets one pull request per step, merged bottom-up.
+- Push the branch when it is complete and open a pull request against `main`, or against the branch below it in a [stack](../docs/workflow.md#stacked-pull-requests). **One issue, one pull request** (decided with the user on 2026-12-18, SMB-M87/Kinetra#446): every pull request pays a session, the mandatory reading, CI rounds and a check, so split only where a reviewer could not take it in otherwise, where a part must merge on its own (a safety net before a refactor, a Kinetra change before its Lab use), or where two workers would otherwise wait on each other. Refactoring and behavior changes stay separate commits.
 - Never force-push, rebase published history, tag or change remotes. If SSH is unavailable, push once over HTTPS with the GitHub CLI's credentials: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/<owner>/<repo>.git <branch>`.
 - The author reviews its own change ([workflow](../docs/workflow.md#review)) and handles review feedback with `pr-feedback`; an independent `pr-review` runs on the user's request, or in reviewer mode when a sprint's worker starts it for a code pull request.
 - A review fix carries everything that names what it changes: the live pull request description and, for a change across both repositories, the other repository's pull request.
@@ -125,6 +99,10 @@ Details and examples are in the [conventions](../docs/conventions.md).
 - Diagrams show implemented code and state their takeaway. Pages follow the [page layout](../docs/documentation.md#page-layout), end with **Open points** when gaps exist, and replace outdated text instead of appending to it.
 - Documentation and comments are in English; talk to the user in Dutch.
 - **Write and answer to teach**, visual first: a diagram where it explains faster than a table or prose, the why before the how, Mermaid on GitHub and text diagrams in chat ([writing to teach](../docs/documentation.md#writing-to-teach)).
+
+## Where to read what
+
+Moved into the routing table of [AGENTS.md](../AGENTS.md#read-for-your-task) (SMB-M87/Kinetra#433). This heading stays so that links from Kinetra-Lab keep resolving.
 
 ## Skills
 
