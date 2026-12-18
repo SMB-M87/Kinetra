@@ -102,6 +102,9 @@ class Frame {
     /// widgets, such as the cards' panel (runtime/ui/cards.h): cover its place of last frame
     /// first thing, and the overlay uncovers it before its own controls.
     void cover(Rect rect) { covered_ = rect; }
+    /// Whether `point` lies in the covered rectangle: for a widget that picks by a finger's
+    /// position rather than the pointer, as hovered() does for the pointer.
+    bool covered(Vec2 point) const { return covered_.contains(point); }
 
     /// Records that `rect` shows what `card` explains; every widget calls this.
     void explain(Rect rect, std::string_view card) { explained_.add(rect, card); }
