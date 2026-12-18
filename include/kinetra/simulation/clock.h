@@ -8,6 +8,9 @@
 
 namespace kinetra {
 
+class StateWriter;
+class StateReader;
+
 /// Fixed update clock with a bounded backlog. Long stalls are deliberately dropped
 /// to keep input responsive; interpolation() is the remaining fraction of a tick.
 class FixedClock {
@@ -33,6 +36,13 @@ class FixedClock {
     double step() const { return step_; }
     /// Fraction of the next tick already accumulated, in [0, 1).
     double interpolation() const { return accumulator_ / step_; }
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     double step_, accumulator_{};
@@ -79,6 +89,13 @@ class TickClock {
     }
     /// Fraction of the next tick already accumulated, in [0, 1).
     double interpolation() const { return std::min(owed_, 1.0 - 1e-12); }
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     double rate_{}, owed_{};
@@ -139,6 +156,13 @@ class RunClock {
     /// the fraction of the next tick already accumulated, in [0, 1), when the last advance()
     /// ran, and one otherwise, so a paused or single-stepped frame shows the exact state.
     double interpolation() const { return ran_ ? clock_.interpolation() : 1.0; }
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     TickClock clock_;

@@ -8,6 +8,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// Tuning of ProgressWindows. There are no defaults: they are the caller's rule of what
 /// counts as waiting (i4sim's are 0.1 s and 1 mm).
 struct ProgressWindowSettings {
@@ -76,6 +79,13 @@ class ProgressWindows {
     const ProgressWindowSettings &settings() const { return settings_; }
     /// Ends every observation and resets the counts and the total, as a new instance.
     void clear();
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     /// The window of one agent that is open now.

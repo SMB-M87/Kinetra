@@ -7,6 +7,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// Limits for a make-way request. Step counts and the search limit must be positive.
 struct MakeWaySettings {
     /// Steps before a trip times out and starts checking for a return.
@@ -123,6 +126,13 @@ class MakeWay {
               const MakeWaySettings &settings);
     /// Forget all trips and searches. The caller resets any goal it assigned from them.
     void clear();
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     enum class Phase { outbound, waiting, returning };

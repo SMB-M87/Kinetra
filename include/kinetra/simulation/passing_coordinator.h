@@ -13,6 +13,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// What a mover is to the coordinator in one step: whether it may join or keep a plan, and
 /// what kind of obstacle it is to the plans of others.
 enum class PassingMoverState {
@@ -209,6 +212,13 @@ class PassingCoordinator {
     std::vector<PassingPlanState> plans() const;
     /// Number of active plans.
     std::size_t size() const { return plans_.size(); }
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     /// The footprints of the movers that are not absent in a spatial index.

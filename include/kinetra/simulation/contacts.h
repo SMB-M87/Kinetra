@@ -7,6 +7,9 @@
 
 namespace kinetra {
 
+class StateWriter;
+class StateReader;
+
 /// Two things that touch, by the ids the application gives them (an index into its bodies,
 /// or a border numbered after them). Unordered: a ContactTracker reports every pair with
 /// `first < second`.
@@ -46,6 +49,13 @@ class ContactTracker {
     /// Forgets every contact without reporting it as ended: the next update() reports each of
     /// its pairs as started. For a new run, or when the ids change meaning.
     void clear();
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     std::vector<ContactPair> touching_;

@@ -14,6 +14,9 @@
 
 namespace kinetra {
 
+class StateWriter;
+class StateReader;
+
 /// Collision geometry of a Body: Body::radius, Body::half_extents or Body::vertices.
 enum class Shape { circle, box, polygon };
 /// How a Body responds to integration and contacts.
@@ -50,6 +53,12 @@ struct Body {
     /// to the center of mass. Used only when `shape` is Shape::polygon.
     std::vector<Vec2> vertices;
 };
+
+/// Writes every field of `body` to `out` (state_text.h).
+void store_state(StateWriter &out, const Body &body);
+/// Reads what store_state() wrote into `body`. Throws std::runtime_error for text it did not
+/// write; the body is not validated, as a Body is not.
+void restore_state(StateReader &in, Body &body);
 
 /// Result of a contact test between two bodies, in world coordinates.
 struct Contact {
