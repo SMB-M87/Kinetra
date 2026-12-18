@@ -56,7 +56,7 @@ Which build targets and CTest cases a changed path in Kinetra calls for, by area
 | public headers | `include/kinetra/**` | Full | dev | | | A public header is Full: the rows of its module name its suites; CI's external consumer builds against it |
 | consumer | `tests/consumer/**` | Full | dev | | | The external consumer check, which only CI runs ([consumer](../../tests/README.md#external-consumer)) |
 | build | `CMakeLists.txt` `**/CMakeLists.txt` `cmake/**` `CMakePresets.json` `build.sh` `.clang-format` `.clang-tidy` `resources/**` | Full | dev | | | CMake, presets and formatting: also the rows of the area whose build changed; CI builds everything |
-| third-party | `src/glad.c` `include/glad/**` `include/KHR/**` `third_party/**` | Full | dev | | | Left unchanged ([engineering rules](../../.agents/README.md#engineering-rules)); an update is a dependency change |
+| third-party | `src/glad.c` `include/glad/**` `include/KHR/**` `third_party/**` `tests/doctest_guard_tests.cpp` | Full | dev | | | Left unchanged ([engineering rules](../../.agents/README.md#engineering-rules)); an update is a dependency change |
 | tools | `tools/**` `!tools/**/*.md` | Full | dev | | | `python3 -B -m unittest discover -s tools/tests`, which CI's `linux` job runs, and the tool's own check where its page names one ([tools](../README.md)) |
 | verify | `tools/verify/impact.md` | Targeted | dev | | | This table: `python3 -B -m unittest discover -s tools/tests -p test_impact_table.py`, no build; CI's `linux` job runs it although the page is Markdown |
 | ci | `.github/**` | Full | dev | | | Kinetra's [continuous integration](../../docs/testing.md#continuous-integration) |

@@ -213,6 +213,37 @@ if(BUILD_TESTING)
         COMMAND kinetra_label_stack_tests "--test-case=no case has this name")
     set_tests_properties(kinetra_label_stack:empty_filter_fails
         PROPERTIES WILL_FAIL TRUE LABELS unit)
+    # The guard's other sides, through the runner's command line (SMB-M87/Kinetra-Lab#997):
+    # the failure names its cause, the split CTest makes of a name with ';' fails, a filter
+    # that excludes every case or picks another reporter fails too, and a query such as
+    # --list-test-cases or --count with no matching case still exits 0, so discovery works.
+    # kinetra_doctest_guard_tests holds one case with ';' in its name, discovered the way
+    # kinetra_add_doctest does it, so its split entries must fail end to end.
+    add_executable(kinetra_doctest_guard_tests tests/doctest_guard_tests.cpp)
+    target_link_libraries(kinetra_doctest_guard_tests PRIVATE kinetra_doctest_main)
+    doctest_discover_tests(kinetra_doctest_guard_tests TEST_PREFIX "kinetra_doctest_guard:"
+        PROPERTIES WILL_FAIL TRUE LABELS unit)
+    add_test(NAME kinetra_label_stack:empty_filter_names_the_cause
+        COMMAND kinetra_label_stack_tests "--test-case=no case has this name")
+    set_tests_properties(kinetra_label_stack:empty_filter_names_the_cause PROPERTIES
+        PASS_REGULAR_EXPRESSION "no test case passes the filters"
+        LABELS unit)
+    add_test(NAME kinetra_label_stack:exclude_all_fails
+        COMMAND kinetra_label_stack_tests "--test-case-exclude=*")
+    set_tests_properties(kinetra_label_stack:exclude_all_fails
+        PROPERTIES WILL_FAIL TRUE LABELS unit)
+    add_test(NAME kinetra_label_stack:empty_filter_fails_under_junit
+        COMMAND kinetra_label_stack_tests --reporters=junit "--test-case=no case has this name")
+    set_tests_properties(kinetra_label_stack:empty_filter_fails_under_junit
+        PROPERTIES WILL_FAIL TRUE LABELS unit)
+    add_test(NAME kinetra_label_stack:list_query_with_empty_filter_passes
+        COMMAND kinetra_label_stack_tests --list-test-cases "--test-case=no case has this name")
+    set_tests_properties(kinetra_label_stack:list_query_with_empty_filter_passes
+        PROPERTIES LABELS unit)
+    add_test(NAME kinetra_label_stack:count_query_with_empty_filter_passes
+        COMMAND kinetra_label_stack_tests --count "--test-case=no case has this name")
+    set_tests_properties(kinetra_label_stack:count_query_with_empty_filter_passes
+        PROPERTIES LABELS unit)
     kinetra_add_doctest(kinetra_synthetic_input_tests PREFIX kinetra_synthetic_input
         SOURCES tests/synthetic_input_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_action_tests PREFIX kinetra_actions
