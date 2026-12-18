@@ -1,6 +1,7 @@
 // Window-free tests for the UI kit's headless parts (include/kinetra/view/ui/layout.h, theme.h,
-// explain.h and placement.h): rectangles, rows and columns by width, rounded outlines, the default theme,
-// which is the user's style pick ("Calm", SMB-M87/Kinetra-Lab#745), and the card catalog.
+// explain.h and placement.h): rectangles, rows and columns by width, rounded outlines, the default
+// theme, which is the user's style pick ("Calm", SMB-M87/Kinetra-Lab#745), the card catalog, and
+// the placements of movable elements (SMB-M87/Kinetra-Lab#943).
 #include <kinetra/view/ui/explain.h>
 #include <kinetra/view/ui/kinetra_cards.h>
 #include <kinetra/view/ui/layout.h>
