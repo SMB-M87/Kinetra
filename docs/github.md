@@ -120,8 +120,8 @@ The label `now` is how sessions tell each other what is taken: several agents wo
    gh api -X DELETE repos/<owner>/<repo>/issues/<n>/labels/next
    gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'
    ```
-3. **While you work**, it stays `now`: it has a branch or an open pull request. An issue done in steps over several pull requests stays `now` only while one of them is open; between steps it goes back to `next`.
-4. **When you stop** without a pull request, put the label back to `next`. The merge that closes the issue ends `now` by itself: the board shows it as Done.
+3. **While you work**, it stays `now`: it has a branch or an open pull request. An issue done in steps over several pull requests stays `now` only while one of them is open; between steps it goes back to `next`, and the sync is started.
+4. **When you stop** without a pull request, put the label back to `next` and start the sync. The merge that closes the issue ends `now` by itself: the board shows it as Done.
 
 The board itself cannot be set from a session ([what a session reaches](#what-a-cloud-session-reaches)); the label is the only way, and it is also what the next session reads.
 
