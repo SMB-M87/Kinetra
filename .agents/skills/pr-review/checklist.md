@@ -61,6 +61,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a script reuses an option from CI, check that CI's conditions also hold where the script runs.**
 - **When a CI comment is copied between the repositories, check what it claims against the other repository's jobs.**
 - **When a change says where a CI step runs, search for the step's command and name**, not only the words pages use for it.
+- **When a workflow's trigger names a branch other than the default, check that the workflow file exists on that branch**: `push` and `pull_request` read the file from the pushed or merged commit, while `workflow_dispatch` and `schedule` read only the default branch's.
 
 ## Kinetra and Lab
 
