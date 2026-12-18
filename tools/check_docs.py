@@ -53,7 +53,17 @@ script runs from. Then the content checks, each with a check id (SMB-M87/Kinetra
 A content problem whose page and check id ``.docs-baseline`` names (one ``<page>: <check id>`` per
 line, ``#`` starts a comment; an absent file is an empty baseline) does not fail; an entry that
 matches no problem fails as stale, so the list only shrinks. The link and title checks cannot be
-baselined. Run without ``--wiki``, the checks of the wiki branch leave the content checks out: they
+baselined.
+
+Themes: ``.docs-themes`` at the wiki root lists the theme folders, one ``<folder>: <prefix> <index
+page>`` per line (``#`` starts a comment; a folder may be nested, such as ``labs/evo``). A page
+under a listed folder (the deepest listed folder that holds it) must be named ``<index page>`` or
+start with ``<prefix>-``; a page in a folder that is not listed fails, a listed folder without its
+index page fails, and so does a malformed line, with its line number. Pages at the root, ``_``
+pages and the stubs under ``moved/`` (renamed pages that keep their old address) are exempt.
+Without ``.docs-themes`` the rule is off. It cannot be baselined.
+
+Run without ``--wiki``, the checks of the wiki branch leave the content and theme checks out: they
 are the wiki branch's own gate, and nothing on main changes their outcome.
 Exit status: 0 when every link resolves and the wiki, form and budget checks pass, 1 otherwise.
 """
@@ -95,6 +105,8 @@ DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"
 # The wiki branch's list of known failures of the content checks, which may only shrink (#480, Q4).
 BASELINE = ".docs-baseline"
 BASELINE_CHECKS = ("mermaid-parse", "loose-node", "diagram-size", "table-page")
+THEMES = ".docs-themes"
+MOVED = "moved"
 
 
 def record_page(name: str) -> bool:
@@ -318,7 +330,59 @@ def wiki_problems(wiki: Path, main_root: Path = REPOSITORY, content: bool = True
             elif named[1] and unquote(named[1]).lower() not in anchors(linked):
                 problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
     if content:
+        problems += theme_problems(wiki, pages)
         problems += content_problems(wiki, pages)
+    return problems
+
+
+def read_themes(wiki: Path) -> tuple[dict[str, tuple[str, str]], list[str]]:
+    """The theme folders of ``.docs-themes`` as folder -> (prefix, index page), and its malformed
+    lines. No file gives no themes."""
+    path = wiki / THEMES
+    themes: dict[str, tuple[str, str]] = {}
+    problems = []
+    if not path.is_file():
+        return themes, problems
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        folder, _, rest = (part.strip() for part in line.partition(":"))
+        words = rest.split()
+        folder = folder.strip("/")
+        if not folder or len(words) != 2 or folder.split("/")[0] in ("", MOVED) or ".." in folder.split("/"):
+            problems.append(f"{THEMES}:{number}: '{line}' is not '<folder>: <prefix> <index page>'")
+            continue
+        themes[folder] = (words[0], words[1])
+    return themes, problems
+
+
+def theme_problems(wiki: Path, pages: list[Path]) -> list[str]:
+    """Pages in theme folders without their theme's prefix, pages in unlisted folders and theme
+    folders without their index page, after ``.docs-themes``; off without that file."""
+    if not (wiki / THEMES).is_file():
+        return []
+    themes, problems = read_themes(wiki)
+    present: set[tuple[str, str]] = set()
+    for page in pages:
+        relative = page.relative_to(wiki)
+        folder = relative.parent.as_posix()
+        if folder == "." or relative.parts[0] == MOVED or page.stem.startswith("_"):
+            continue
+        parents = [folder] + [parent.as_posix() for parent in relative.parent.parents if parent != Path(".")]
+        theme = next((parent for parent in parents if parent in themes), None)
+        if theme is None:
+            problems.append(f"{relative}: folder {folder} is no theme; add the folder to {THEMES}")
+            continue
+        prefix, index = themes[theme]
+        if page.stem == index:
+            if folder == theme:
+                present.add((theme, index))
+        elif not page.stem.startswith(prefix + "-"):
+            problems.append(f"{relative}: a page in {theme}/ is named {prefix}-<page> or {index}")
+    for folder, (_, index) in themes.items():
+        if (folder, index) not in present:
+            problems.append(f"{THEMES}: folder {folder} has no index page {folder}/{index}.md")
     return problems
 
 

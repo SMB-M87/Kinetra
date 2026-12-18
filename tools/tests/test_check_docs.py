@@ -1,7 +1,8 @@
 """Tests for checks of tools/check_docs.py: every YAML file in .github/ISSUE_TEMPLATE must
 parse (SMB-M87/Kinetra#389), every file in .agents/budget.txt stays within its size limit
 (SMB-M87/Kinetra#433), the wiki branch's pages and main's links to them hold (#436), and the
-wiki's diagrams parse, stay small and leave no node loose, with no table page and a baseline (#437).
+wiki's diagrams parse, stay small and leave no node loose, with no table page and a baseline, and
+its pages sit in the theme folders of .docs-themes under their theme's prefix (#437).
 
 Run: python3 -B -m unittest discover -s tools/tests -p test_check_docs.py
 """
@@ -641,6 +642,98 @@ class WikiContentTest(unittest.TestCase):
     def test_the_check_on_main_leaves_the_content_checks_out(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = write_pages(Path(directory), {**GOOD_WIKI, "Page.md": mermaid("pie\n")})
+            self.assertEqual(cd.wiki_problems(root, content=False), [])
+
+
+THEMED = {
+    ".docs-themes": "# folder: prefix index\nengine: Engine Engine\nlabs/evo: Evo Evo\n\n",
+    "engine/Engine.md": "# Engine\n",
+    "engine/Engine-runtime.md": "# Runtime\n",
+    "labs/evo/Evo.md": "# Evo\n",
+    "labs/evo/Evo-decisions.md": "# Decisions\n",
+    "moved/Runtime.md": "# Runtime\n\nMoved to [Engine-runtime](Engine-runtime).\n",
+}
+
+
+class WikiThemesTest(unittest.TestCase):
+    """--wiki <dir>: pages sit in the theme folders of .docs-themes and carry their theme's prefix;
+    the root and moved/ are exempt; without the file the rule is off (#437)."""
+
+    def check(self, changes: dict[str, str], drop: tuple[str, ...] = ()) -> list[str]:
+        pages = {name: text for name, text in {**GOOD_WIKI, **THEMED, **changes}.items() if name not in drop}
+        with tempfile.TemporaryDirectory() as directory:
+            return cd.wiki_problems(write_pages(Path(directory), pages))
+
+    def test_pages_with_their_prefix_or_the_index_name_pass(self) -> None:
+        self.assertEqual(self.check({}), [])
+
+    def test_a_page_without_its_prefix_fails(self) -> None:
+        self.assertEqual(
+            self.check({"engine/Navigation.md": "# Navigation\n", "engine/Enginex.md": "# X\n"}),
+            [
+                "engine/Enginex.md: a page in engine/ is named Engine-<page> or Engine",
+                "engine/Navigation.md: a page in engine/ is named Engine-<page> or Engine",
+            ],
+        )
+
+    def test_a_page_in_an_unlisted_folder_fails(self) -> None:
+        self.assertEqual(
+            self.check({"tools/Tools-tests.md": "# Tests\n"}),
+            ["tools/Tools-tests.md: folder tools is no theme; add the folder to .docs-themes"],
+        )
+
+    def test_a_listed_folder_without_its_index_page_fails(self) -> None:
+        self.assertEqual(
+            self.check({}, drop=("labs/evo/Evo.md",)),
+            [".docs-themes: folder labs/evo has no index page labs/evo/Evo.md"],
+        )
+
+    def test_an_index_page_in_a_subfolder_does_not_count(self) -> None:
+        problems = self.check({"engine/deep/Engine.md": "# Engine\n"}, drop=("engine/Engine.md",))
+        self.assertEqual(problems, [".docs-themes: folder engine has no index page engine/Engine.md"])
+
+    def test_a_malformed_line_fails_with_its_number(self) -> None:
+        themes = THEMED[".docs-themes"] + "tools: Tools\nmoved: Moved Moved\n: X Y\n"
+        self.assertEqual(
+            self.check({".docs-themes": themes}),
+            [
+                ".docs-themes:5: 'tools: Tools' is not '<folder>: <prefix> <index page>'",
+                ".docs-themes:6: 'moved: Moved Moved' is not '<folder>: <prefix> <index page>'",
+                ".docs-themes:7: ': X Y' is not '<folder>: <prefix> <index page>'",
+            ],
+        )
+
+    def test_the_deepest_listed_folder_decides(self) -> None:
+        problems = self.check(
+            {"labs/evo/Engine-x.md": "# X\n", "labs/evo/runs/Evo-run.md": "# Run\n", "labs/Lab.md": "# Lab\n"}
+        )
+        self.assertEqual(
+            problems,
+            [
+                "labs/Lab.md: folder labs is no theme; add the folder to .docs-themes",
+                "labs/evo/Engine-x.md: a page in labs/evo/ is named Evo-<page> or Evo",
+            ],
+        )
+
+    def test_moved_stubs_and_root_pages_are_exempt_and_their_links_checked(self) -> None:
+        self.assertEqual(self.check({"moved/deep/Old.md": "# Old\n", "Loose.md": "# Loose\n"}), [])
+        self.assertEqual(
+            self.check({"moved/Old.md": "# Old\n\n[new](Engine-runtime#gone)\n"}),
+            ["moved/Old.md:3: no heading #gone in Engine-runtime"],
+        )
+
+    def test_without_the_file_the_rule_is_off(self) -> None:
+        self.assertEqual(self.check({"tools/Anything.md": "# Anything\n"}, drop=(".docs-themes",)), [])
+
+    def test_the_theme_rule_cannot_be_baselined(self) -> None:
+        pages = {"engine/Navigation.md": "# Navigation\n", ".docs-baseline": "Navigation: themes\n"}
+        problems = self.check(pages)
+        self.assertIn("engine/Navigation.md: a page in engine/ is named Engine-<page> or Engine", problems)
+        self.assertTrue(any(problem.startswith(".docs-baseline:1:") for problem in problems))
+
+    def test_the_check_on_main_leaves_the_theme_rule_out(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pages(Path(directory), {**GOOD_WIKI, **THEMED, "tools/X.md": "# X\n"})
             self.assertEqual(cd.wiki_problems(root, content=False), [])
 
 
