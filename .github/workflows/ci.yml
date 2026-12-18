@@ -97,7 +97,11 @@ jobs:
 
       - name: Documentation links (no build needed)
         if: steps.decide.outputs.skip_build == 'true'
-        run: python3 tools/check_docs.py
+        # The wiki branch's pages: main's wiki URLs must name them, and they must hold against this tree.
+        run: |
+          branch=$(python3 -B tools/wiki_publish.py branch)
+          git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
+          python3 tools/check_docs.py
 
   linux:
     needs: changes
@@ -202,7 +206,11 @@ jobs:
             | xargs clang-format --dry-run --Werror
 
       - name: Documentation links
-        run: python3 tools/check_docs.py
+        # The wiki branch's pages: main's wiki URLs must name them, and they must hold against this tree.
+        run: |
+          branch=$(python3 -B tools/wiki_publish.py branch)
+          git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
+          python3 tools/check_docs.py
 
       - name: Tests take their input from a SyntheticInput
         run: python3 tools/check_test_input.py
@@ -583,7 +591,7 @@ jobs:
           LAB_SHA: ${{ steps.place.outputs.lab_sha }}
           KINETRA_SHA: ${{ steps.place.outputs.kinetra_sha }}
           BASE: ${{ github.event.pull_request.base.sha }}
-          DOCS: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/workflow.md#the-lab-check
+          DOCS: ${{ github.server_url }}/${{ github.repository }}/wiki/Workflow#the-lab-check
           MAIN_RUNS: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/ci.yml?query=branch%3Amain
         run: |
           lab="Lab main"
