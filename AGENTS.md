@@ -33,7 +33,7 @@ Start from `docs/agent-map.md` (else `python3 tools/agent_map.py`). The pages be
 
 | Task | Read |
 | --- | --- |
-| A rule's detail or reason | Its section of the [agent guide](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide) |
+| A rule's detail or reason | Its section of the agent guide |
 | Start, plan or hand over a change | `feature` skill; the [workflow](https://github.com/SMB-M87/Kinetra/wiki/Work-workflow) section of your step |
 | Work, manage or orchestrate in a sprint | `worker` or `orchestrate` skill ([skills](https://github.com/SMB-M87/Kinetra/wiki/Skills)) |
 | Build or review a change | [Review checklist](.agents/skills/pr-review/checklist.md) |

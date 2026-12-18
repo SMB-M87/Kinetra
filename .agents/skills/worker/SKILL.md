@@ -89,7 +89,7 @@ It has four headings: *Paths* (the files that matter), *Commands that work* (bui
 
 ## How you manage
 
-For a task whose plan has several steps, one pull request each (only where the [Git rules](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#git) allow a split), the brief makes you the task's **manager** (`manager`): you own the plan and run each step in a **subagent**, so no context grows across steps and no step pays a session's start-up (decided with the user on 2026-12-18, SMB-M87/Kinetra#432; before, a fresh session per step, SMB-M87/Kinetra#294). A one-PR task keeps one worker.
+For a task whose plan has several steps, one pull request each (only where the Git rules allow a split), the brief makes you the task's **manager** (`manager`): you own the plan and run each step in a **subagent**, so no context grows across steps and no step pays a session's start-up (decided with the user on 2026-12-18, SMB-M87/Kinetra#432; before, a fresh session per step, SMB-M87/Kinetra#294). A one-PR task keeps one worker.
 
 ```mermaid
 flowchart LR
