@@ -158,7 +158,7 @@ output="$(CLAUDE_CODE_REMOTE=true bash "$setup" nlohmann-json3-dev)"
 [[ ! -e "$APT_LOG" && ! -e "$DPKG_LOG" ]]
 
 # The pinned clang-format in uv's directory while PATH finds another first: the hook still puts
-# uv's directory first on PATH for the session, as tools/README.md#cloud_setupsh promises.
+# uv's directory first on PATH for the session, as https://github.com/SMB-M87/Kinetra/wiki/Tools#cloud_setupsh promises.
 mkdir -p "$scratch/uv-pinned"
 mv "$scratch/clang-format" "$scratch/uv-pinned/clang-format"
 printf '#!/usr/bin/env bash\necho "clang-format version 18.1.3"\n' > "$scratch/clang-format"

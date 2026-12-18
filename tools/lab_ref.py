@@ -18,7 +18,7 @@ Prints its notes, then `ref=<Lab ref>`, `pull=<Lab pull request or empty>` and
 and appends the three to $GITHUB_OUTPUT when that is set. Reads the public REST API, with
 $GITHUB_TOKEN when set (for the rate limit). Any API failure falls back to Lab
 `main` with a warning: a resolver that cannot read GitHub must not block a pull request on its
-own, and Lab `main` is the build most changes need. See tools/README.md#lab_refpy.
+own, and Lab `main` is the build most changes need. See https://github.com/SMB-M87/Kinetra/wiki/Tools#lab_refpy.
 """
 
 from __future__ import annotations

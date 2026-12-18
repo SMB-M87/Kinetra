@@ -6,7 +6,7 @@
 # label, its Horizon (Sprint, Next version, Backlog, Released) from the milestone, and its
 # Order in the sprint from the list in the sprint milestone's description. It ends with the board as a table in the log and on the run's summary page: an
 # agent's cloud session cannot open a board and reads its state there. See
-# tools/README.md#project_syncpy and docs/github.md#planning-by-version.
+# https://github.com/SMB-M87/Kinetra/wiki/Tools#project_syncpy and https://github.com/SMB-M87/Kinetra/wiki/Github#planning-by-version.
 #
 # Needs the repository secret PROJECT_TOKEN: a classic personal access token of the board's
 # owner with the scope project and nothing else. The board belongs to an account, which the

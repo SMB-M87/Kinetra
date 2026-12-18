@@ -97,7 +97,11 @@ jobs:
 
       - name: Documentation links (no build needed)
         if: steps.decide.outputs.skip_build == 'true'
-        run: python3 tools/check_docs.py
+        # The wiki branch's pages: main's wiki URLs must name them, and they must hold against this tree.
+        run: |
+          branch=$(python3 -B tools/wiki_publish.py branch)
+          git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
+          python3 tools/check_docs.py
 
   linux:
     needs: changes
@@ -126,7 +130,7 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          # The Debian and Ubuntu package set of docs/development.md, which tools/cloud_setup.sh
+          # The Debian and Ubuntu package set of https://github.com/SMB-M87/Kinetra/wiki/Development, which tools/cloud_setup.sh
           # installs in a cloud session too. Git is for checkout, venv for clang-format
           # and python3-yaml for check_docs.py's parse of the issue forms.
           packages="build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 git ca-certificates python3-venv python3-yaml"
@@ -202,7 +206,11 @@ jobs:
             | xargs clang-format --dry-run --Werror
 
       - name: Documentation links
-        run: python3 tools/check_docs.py
+        # The wiki branch's pages: main's wiki URLs must name them, and they must hold against this tree.
+        run: |
+          branch=$(python3 -B tools/wiki_publish.py branch)
+          git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
+          python3 tools/check_docs.py
 
       - name: Tests take their input from a SyntheticInput
         run: python3 tools/check_test_input.py
@@ -220,7 +228,7 @@ jobs:
         run: python3 tools/make_cards.py --check
 
       # A failed test writes its log ring, seed and inspector trace into $KINETRA_ARTIFACTS/<test>/
-      # (tests/support, docs/workbench.md#evidence-of-a-failed-test); the step after the tests
+      # (tests/support, https://github.com/SMB-M87/Kinetra/wiki/Workbench#evidence-of-a-failed-test); the step after the tests
       # keeps that folder.
       - name: Folder for a failed test's evidence
         run: echo "KINETRA_ARTIFACTS=$GITHUB_WORKSPACE/failure-evidence" >> "$GITHUB_ENV"
@@ -495,7 +503,7 @@ jobs:
   # own token reads Lab, also on a fork's pull request. On a push to main it builds the pair of
   # the merged pull request: the baseline a red run on a pull request is compared with, and the
   # compiler cache that pull requests read. Runs when "linux" does; see
-  # docs/workflow.md#the-lab-check.
+  # https://github.com/SMB-M87/Kinetra/wiki/Workflow#the-lab-check.
   lab:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
@@ -583,7 +591,7 @@ jobs:
           LAB_SHA: ${{ steps.place.outputs.lab_sha }}
           KINETRA_SHA: ${{ steps.place.outputs.kinetra_sha }}
           BASE: ${{ github.event.pull_request.base.sha }}
-          DOCS: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/workflow.md#the-lab-check
+          DOCS: ${{ github.server_url }}/${{ github.repository }}/wiki/Workflow#the-lab-check
           MAIN_RUNS: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/ci.yml?query=branch%3Amain
         run: |
           lab="Lab main"

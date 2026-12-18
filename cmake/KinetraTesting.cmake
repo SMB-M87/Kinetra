@@ -3,7 +3,7 @@
 # Tests use doctest (vendored in third_party/doctest) and are registered with
 # kinetra_add_doctest, which creates one CTest entry per TEST_CASE. kinetra_add_test
 # remains for a program that cannot use doctest.
-# See docs/testing.md for how to write tests.
+# See https://github.com/SMB-M87/Kinetra/wiki/Testing for how to write tests.
 
 include_guard(GLOBAL)
 

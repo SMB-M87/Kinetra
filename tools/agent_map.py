@@ -17,6 +17,9 @@ pull requests never conflict on it (SMB-M87/Kinetra#300).
   declaration named like the file, else of the first type, else of the first declaration.
 - A Python tool: the first line of its docstring; a shell tool: its first comment line.
 - A skill: the first sentence of the ``description`` in its ``SKILL.md``.
+- A wiki page: each ``<Page>.md`` of ``origin/<wiki branch>`` (``DOCS_BRANCH`` in
+  ``wiki_publish.py``), by its first sentence, read with ``git show``; the section is left out
+  when that ref is absent. Read a page with ``git show origin/<branch>:<Page>.md``.
 
 Files come from ``git ls-files`` (tracked only), so scratch files, submodule contents
 and build directories never show. Kinetra-Lab runs the same script for its own map, as
@@ -37,6 +40,11 @@ import sys
 from pathlib import Path
 
 DEFAULT_OUTPUT = "docs/agent-map.md"
+REPOSITORY = Path(__file__).resolve().parents[1]
+# The map's navigation: a file of the mapped repository, else, in this script's own repository,
+# whose explaining pages live in its wiki, that wiki's page.
+NAVIGATION = (("Documentation index", "docs/README.md", "Home"), ("Agent guide", ".agents/README.md", "Agent-guide"))
+WIKI_URL = "https://github.com/SMB-M87/Kinetra/wiki/"
 # Third-party code and other repositories: not ours to map.
 EXCLUDED_DIRS = ("external/", "third_party/", "include/glad/", "include/KHR/", ".github/", "docs/wiki/")
 HEADER_SUFFIXES = (".h", ".hpp")
@@ -299,7 +307,31 @@ def sections(root: Path, output: str) -> dict[str, list[str]]:
         elif path.endswith(TOOL_SUFFIXES) and path.startswith("tools/") and "tests" not in parts:
             text = read(root, path)
             found["Tools"].append(entry(path, python_summary(text) if path.endswith(".py") else shell_summary(text)))
+    found["Wiki pages"] = wiki_pages(root)
     return {title: lines for title, lines in found.items() if lines}
+
+
+def docs_branch() -> str:
+    """The wiki branch's name, from wiki_publish.py beside this script."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.dont_write_bytecode = True
+    from wiki_publish import DOCS_BRANCH
+
+    return DOCS_BRANCH
+
+
+def wiki_pages(root: Path) -> list[str]:
+    """One line per page of ``origin/<wiki branch>``; none when that ref is absent."""
+    ref = f"origin/{docs_branch()}"
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    if git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+        return []
+    names = git("ls-tree", "--name-only", ref).stdout.splitlines()
+    pages = sorted(name for name in names if name.endswith(".md") and not name.startswith("_"))
+    return [entry(name[: -len(".md")], markdown_summary(git("show", f"{ref}:{name}").stdout)) for name in pages]
 
 
 def read(root: Path, path: str) -> str:
@@ -321,11 +353,12 @@ def render(root: Path, output: str) -> str:
     found = sections(root, output)
     script = script_path(root)
     out_dir = (root / output).parent
-    navigation = [
-        f"[{label}]({Path(os.path.relpath(root / target, out_dir)).as_posix()})"
-        for label, target in (("Documentation index", "docs/README.md"), ("Agent guide", ".agents/README.md"))
-        if (root / target).is_file() and target != output
-    ]
+    navigation = []
+    for label, target, page in NAVIGATION:
+        if (root / target).is_file() and target != output:
+            navigation.append(f"[{label}]({Path(os.path.relpath(root / target, out_dir)).as_posix()})")
+        elif root.resolve() == REPOSITORY:
+            navigation.append(f"[{label}]({WIKI_URL}{page})")
     lines = [
         "# Agent map",
         "",
@@ -342,7 +375,11 @@ def render(root: Path, output: str) -> str:
     if navigation:
         lines += [" · ".join(navigation), ""]
     for title, entries in found.items():
-        lines += [f"## {title}", "", *entries, ""]
+        lines += [f"## {title}", ""]
+        if title == "Wiki pages":
+            branch = docs_branch()
+            lines += [f"The explaining pages, on the `{branch}` branch: read one with `git show origin/{branch}:<Page>.md`.", ""]
+        lines += [*entries, ""]
     return "\n".join(lines)
 
 

@@ -10,7 +10,7 @@ Usage:
 An agent's cloud session reads discussions through the REST API but cannot write them: GitHub
 writes discussions only through GraphQL, which a session cannot reach. A workflow can, with
 its own token, and a session may start a workflow. So the `discussion` workflow runs this
-script (docs/github.md#what-a-cloud-session-reaches).
+script (https://github.com/SMB-M87/Kinetra/wiki/Github#what-a-cloud-session-reaches).
 
 ``categories`` lists the categories. ``open`` opens a discussion and ``comment`` replies in
 one: the target is a discussion's number or a release's tag, which finds the discussion that

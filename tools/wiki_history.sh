@@ -2,11 +2,12 @@
 # Keeps this repository's GitHub wiki current. It moves the pages in the docs/wiki/ outbox
 # to the wiki (tools/wiki_history.py move), writes a page for every merged pull request
 # (tools/wiki_design.py record), publishes the documentation and the design indexes
-# (tools/wiki_publish.py publish) and pushes the wiki. Then it opens a pull request from
+# (tools/wiki_publish.py publish, with the pages of the wiki branch when origin has it) and
+# pushes the wiki. Then it opens a pull request from
 # chore/wiki-history that removes the moved files and relinks, and turns on auto-merge, so
 # GitHub merges it once CI passes.
 # .github/workflows/wiki-history.yml runs it in Kinetra and in Kinetra-Lab after each push
-# to main, hourly and by hand.
+# to main or to the wiki branch, hourly and by hand, always from a checkout of main.
 #
 # Usage: wiki_history.sh [--dry-run]   (from the repository root, at the commit to publish)
 #   --dry-run  clone both wikis, say what would move, be recorded and be published, write and
@@ -83,10 +84,26 @@ elif [[ $dry_run == true ]]; then
 else
     exit 1
 fi
+# The explaining pages come from the wiki branch when origin has it; without it, from main.
+docs=()
+docs_branch=$(python3 "$(dirname "$tool")/wiki_publish.py" branch)
+set +e
+git ls-remote --exit-code --heads origin "$docs_branch" > /dev/null
+found=$?
+set -e
+if [[ $found == 0 ]]; then
+    git fetch -q --depth 1 origin "$docs_branch"
+    mkdir "$work/docs"
+    git archive FETCH_HEAD | tar -x -C "$work/docs"
+    docs=(--docs "$work/docs")
+elif [[ $found != 2 ]]; then
+    echo "Could not ask origin for the $docs_branch branch." >&2
+    exit 1
+fi
 # Publishes from this commit, which still holds the files just moved: the publisher skips
 # a page that is history already.
 python3 "$(dirname "$tool")/wiki_publish.py" publish --repo "$repo" --wiki "$work/wiki" \
-    --other "$other" "${flags[@]}" | tee "$work/published"
+    --other "$other" "${docs[@]}" "${flags[@]}" | tee "$work/published"
 
 if [[ $dry_run == true ]]; then
     # The lines are on the log already; the run's summary gets them too.
@@ -131,7 +148,7 @@ body="Removes the pages of \`docs/wiki/\`, which are now pages of the [wiki](htt
 
 $(sed -n 's/^move \(.*\) -> wiki page .*/- `\1`/p' "$work/moved")
 
-Opened by the \`wiki-history\` workflow${run}. GitHub merges it with a merge commit once CI passes; it needs no agent review. See \`tools/README.md#wiki_historypy\`."
+Opened by the \`wiki-history\` workflow${run}. GitHub merges it with a merge commit once CI passes; it needs no agent review. See https://github.com/SMB-M87/Kinetra/wiki/Tools#wiki_historypy."
 
 git switch -q -C "$branch"
 git add -u

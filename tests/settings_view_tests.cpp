@@ -355,8 +355,9 @@ const std::vector<Vec2> fitting_windows{Vec2{640, 480},  Vec2{800, 600},  Vec2{1
 TEST_CASE(
     "every panel up to 440 panel pixels high lies inside every window, not only the tallest Lab panel") {
     // The documented margin: 228 x 440 holds a panel, so a row Lab adds next stays inside the
-    // window while the panel is at most 440 high (docs/engine/launcher-overlays.md).
-    // Rows and lines together step the height by 6, so the tallest panel tested ends within 6 of 440.
+    // window while the panel is at most 440 high
+    // (https://github.com/SMB-M87/Kinetra/wiki/Engine-launcher-overlays). Rows and lines together step the
+    // height by 6, so the tallest panel tested ends within 6 of 440.
     float tallest = 0;
     for (std::size_t toggles = 0; toggles <= 8; ++toggles)
         for (std::size_t lines = 0;; ++lines) {

@@ -100,9 +100,10 @@ class OutputTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
-        (self.root / "docs").mkdir()
-        (self.root / "docs" / "a.md").write_text(VELOCITY, encoding="utf-8")
-        (self.root / "docs" / "b.md").write_text(
+        self.cards = self.root / "tools" / "cards"
+        self.cards.mkdir(parents=True)
+        (self.cards / "a.md").write_text(VELOCITY, encoding="utf-8")
+        (self.cards / "b.md").write_text(
             "## Obstacles\n\n" + block("demo.kind.obstacle", title="Obstacle — wall"), encoding="utf-8"
         )
 
@@ -114,8 +115,8 @@ class OutputTests(unittest.TestCase):
             return make_cards.main(["--root", str(self.root), "--out", "cards.h", *arguments])
 
     def test_a_duplicate_id_across_pages_is_refused(self):
-        (self.root / "docs" / "c.md").write_text(block(), encoding="utf-8")
-        with self.assertRaisesRegex(make_cards.CardError, r"docs/c\.md:1: .*already used at docs/a\.md:5"):
+        (self.cards / "c.md").write_text(block(), encoding="utf-8")
+        with self.assertRaisesRegex(make_cards.CardError, r"tools/cards/c\.md:1: .*already used at tools/cards/a\.md:5"):
             make_cards.collect(self.root, [self.root])
 
     def test_cards_are_sorted_by_id_and_escaped_as_ascii(self):
@@ -136,11 +137,11 @@ class OutputTests(unittest.TestCase):
     def test_check_fails_on_a_stale_or_missing_file(self):
         self.assertEqual(self.run_tool("--check"), 1)
         self.run_tool()
-        (self.root / "docs" / "a.md").write_text(VELOCITY.replace("Velocity", "Speed"), encoding="utf-8")
+        (self.cards / "a.md").write_text(VELOCITY.replace("Velocity", "Speed"), encoding="utf-8")
         self.assertEqual(self.run_tool("--check"), 1)
 
     def test_a_broken_block_fails_the_run_without_writing(self):
-        (self.root / "docs" / "c.md").write_text(block("demo.kind.other", what=None), encoding="utf-8")
+        (self.cards / "c.md").write_text(block("demo.kind.other", what=None), encoding="utf-8")
         self.assertEqual(self.run_tool(), 1)
         self.assertFalse((self.root / "cards.h").exists())
 
@@ -157,6 +158,16 @@ class OutputTests(unittest.TestCase):
             (self.root / name / "x.md").write_text(block("demo.kind.skipped"), encoding="utf-8")
         ids = [card.id for card in make_cards.collect(self.root, [self.root])]
         self.assertEqual(ids, ["demo.kind.obstacle", "demo.layer.velocity"])
+
+
+    def test_by_default_only_the_cards_directory_is_read(self):
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "guide.md").write_text(block("demo.kind.explained"), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.run_tool(), 0)
+        text = (self.root / "cards.h").read_text(encoding="utf-8")
+        self.assertNotIn("demo.kind.explained", text)
+        self.assertIn('"tools/cards/a.md#layers"', text)
 
 
 class RepositoryTests(unittest.TestCase):

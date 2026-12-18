@@ -6,7 +6,7 @@ Usage: python3 tools/check_test_input.py [PATH ...]
 A test gets the ``Input`` of each frame from a ``kinetra::SyntheticInput``
 (``include/kinetra/view/synthetic_input.h``), which reports every edge once. An ``Input``
 filled by hand and reused reports its edge twice, or holds a key that was never pressed
-(rule: ``docs/testing.md``, *Rules for tests*).
+(rule: https://github.com/SMB-M87/Kinetra/wiki/Testing#rules-for-tests).
 
 Searches every ``*.cpp`` and ``*.h`` file under each PATH (default: the ``tests`` directory
 of the repository this script is in) and prints one ``path:line: reason`` per finding:
@@ -76,7 +76,7 @@ def main(arguments: list[str]) -> int:
                 print(f"{path}:{number}: {reason}; get it from a kinetra::SyntheticInput")
                 count += 1
     if count:
-        print(f"check_test_input: {count} finding(s); see docs/testing.md, Rules for tests", file=sys.stderr)
+        print(f"check_test_input: {count} finding(s); see https://github.com/SMB-M87/Kinetra/wiki/Testing, Rules for tests", file=sys.stderr)
         return 1
     print(f"No test makes or fills an Input itself under {', '.join(map(str, roots))}")
     return 0
