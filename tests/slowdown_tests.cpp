@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -93,4 +94,63 @@ TEST_CASE("a slow-down refuses a negative or non-finite length or hold") {
     CHECK_THROWS_AS(Slowdown(1.0, -0.1), std::invalid_argument);
     CHECK_THROWS_AS(Slowdown(std::numeric_limits<double>::infinity(), 0.0), std::invalid_argument);
     CHECK_THROWS_AS(Slowdown(1.0, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+}
+
+// Tester's cases (SMB-M87/Kinetra#418): the slow-down driven frame by frame through its own
+// clock, as an application does, and the edges of a zero length and hold.
+
+TEST_CASE("a slow-down stepped frame by frame lets a third of its length pass, then freezes") {
+    // As step 2b drives it: advance by each frame's real seconds, run the clock at the factor
+    // while not frozen. At 60 frames a second the run covers L / 3 within one frame's worth.
+    for (const double length : {0.5, 1.0, 2.0}) {
+        Slowdown slow(length, 0.3);
+        slow.start();
+        const double dt = 1.0 / 60;
+        double run = 0, real = 0;
+        int frames = 0;
+        while (!slow.frozen() && frames < 10000) {
+            run += slow.rate_factor() * dt;
+            slow.advance(dt);
+            real += dt;
+            ++frames;
+        }
+        CHECK(std::abs(run - length / 3) <= dt);
+        CHECK(real >= length - 1e-9);
+        CHECK(real <= length + dt + 1e-9);
+        CHECK(slow.rate_factor() == 0.0);
+        CHECK_FALSE(slow.done());
+        while (!slow.done() && frames < 20000) {
+            slow.advance(dt);
+            ++frames;
+        }
+        CHECK(slow.elapsed() >= length + 0.3 - 1e-9);
+        CHECK(slow.elapsed() <= length + 0.3 + dt + 1e-9);
+        CHECK(slow.frozen());
+    }
+}
+
+TEST_CASE("a slow-down's factor falls smoothly to zero, with no jump at its length") {
+    const Slowdown slow(1.0, 0.3);
+    CHECK(slow.rate_factor(0.999) < 1e-5);
+    CHECK(slow.rate_factor(0.001) > 0.99);
+    CHECK(slow.rate_factor(0.25) == doctest::Approx(0.5625));
+    CHECK(slow.rate_factor(0.75) == doctest::Approx(0.0625));
+    // run_seconds() is the integral of the factor: its slope is the factor.
+    const double h = 1e-6;
+    for (const double t : {0.1, 0.4, 0.8})
+        CHECK((slow.run_seconds(t + h) - slow.run_seconds(t - h)) / (2 * h) ==
+              doctest::Approx(slow.rate_factor(t)).epsilon(1e-4));
+}
+
+TEST_CASE("a calm slow-down without a hold is frozen and done at its start, not before") {
+    Slowdown calm(0.0, 0.0);
+    CHECK_FALSE(calm.frozen());
+    CHECK_FALSE(calm.done());
+    CHECK(calm.rate_factor() == 1.0);
+    calm.start();
+    CHECK(calm.frozen());
+    CHECK(calm.done());
+    CHECK(calm.rate_factor() == 0.0);
+    calm.advance(std::numeric_limits<double>::infinity());
+    CHECK(calm.elapsed() == 0.0);
 }
