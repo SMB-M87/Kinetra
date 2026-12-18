@@ -1,13 +1,15 @@
 // Tests for the action layer (include/kinetra/view/actions.h): buttons with their edges over
 // frames, chords, directions, the pointer, pan and zoom, the last device, the overlay
-// actions on today's keys, and touch: taps, drags and pinches (view/gestures.h). Every frame
-// comes from a SyntheticInput. Header-only, so headless.
+// actions on today's keys, and touch: taps, drags and pinches (view/gestures.h) and long
+// presses (view/long_press.h). Every frame comes from a SyntheticInput. Header-only, so headless.
 #include <kinetra/view/actions.h>
+#include <kinetra/view/long_press.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -382,4 +384,102 @@ TEST_CASE("touch never reads as a mouse move: the mouse's pan and device keep th
     CHECK(pan.pan.x == 10);
     CHECK(pan.pan.y == 5);
     CHECK(pan.device == Device::mouse);
+}
+
+TEST_CASE("one finger means three things: a tap, a drag or a long press, never two of them (#1053)") {
+    constexpr double frame = 0.1;
+    SyntheticInput input;
+    kinetra::LongPress press;
+
+    SUBCASE("still for the hold time: a long press, once, and its lift is no tap") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        CHECK(press.pressing()->share == 0.f);
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        CHECK(press.pressing()->share == doctest::Approx(0.25));
+        CHECK_FALSE(press.update(input.touch_move(1, {104, 103}).next_frame(), frame));
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        const auto fired = press.update(input.next_frame(), frame);
+        REQUIRE(fired);
+        CHECK(fired->finger == 1);
+        CHECK(fired->at == kinetra::Vec2{104, 103});
+        CHECK_FALSE(press.pressing());
+        CHECK(press.pressed(1));
+        // Held on, it fires no second time.
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(press.update(input.next_frame(), frame));
+        const auto lift = input.touch_up(1).next_frame();
+        CHECK_FALSE(press.update(lift, frame));
+        CHECK(press.lifted());
+        CHECK(kinetra::read_gestures(lift).tap); // the tap a caller drops
+        CHECK_FALSE(press.pressed(1));
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        CHECK_FALSE(press.lifted());
+    }
+
+    SUBCASE("up before the hold time: a tap, and no long press") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        const auto lift = input.touch_up(1).next_frame();
+        CHECK_FALSE(press.update(lift, frame));
+        CHECK_FALSE(press.lifted());
+        CHECK(kinetra::read_gestures(lift).tap);
+    }
+
+    SUBCASE("moved past the slop: a drag, and no long press however long it stays") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        const auto moved = input.touch_move(1, {120, 100}).next_frame();
+        CHECK_FALSE(press.update(moved, frame));
+        CHECK(kinetra::read_gestures(moved).dragging);
+        CHECK_FALSE(press.pressing());
+        // Back where it went down and still: a drag stays a drag.
+        input.touch_move(1, {100, 100});
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(press.update(input.next_frame(), frame));
+        CHECK_FALSE(press.update(input.touch_up(1).next_frame(), frame));
+        CHECK_FALSE(press.lifted());
+    }
+
+    SUBCASE("a second finger ends it: a pinch or a thumb on a button is no long press") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        input.touch_down(2, {300, 100});
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(press.update(input.next_frame(), frame));
+        CHECK_FALSE(press.pressing());
+        // The second lifts; the first, once in company, presses no more.
+        input.touch_up(2);
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(press.update(input.next_frame(), frame));
+    }
+
+    SUBCASE("the frame a finger goes down counts no time, nor does a bad elapsed") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), 10.0));
+        CHECK_FALSE(press.update(input.next_frame(), -1.0));
+        CHECK_FALSE(press.update(input.next_frame(), std::numeric_limits<double>::quiet_NaN()));
+        CHECK_FALSE(press.update(input.next_frame(), std::numeric_limits<double>::infinity()));
+        CHECK(press.pressing()->share == 0.f);
+        CHECK(press.update(input.next_frame(), 0.4));
+    }
+
+    SUBCASE("losing the focus lifts no finger: nothing fires and no lift is reported") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), frame));
+        CHECK(press.update(input.next_frame(), 1.0));
+        CHECK_FALSE(press.update(input.lose_focus().next_frame(), frame));
+        CHECK_FALSE(press.lifted());
+        CHECK_FALSE(press.pressed(1));
+    }
+
+    SUBCASE("a longer hold time waits longer") {
+        kinetra::LongPress slow({.seconds = 1.0});
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(slow.update(input.next_frame(), frame));
+        CHECK_FALSE(slow.update(input.next_frame(), 0.5));
+        CHECK(slow.pressing()->share == doctest::Approx(0.5));
+        CHECK(slow.update(input.next_frame(), 0.5));
+    }
 }
