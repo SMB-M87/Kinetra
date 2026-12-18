@@ -262,6 +262,87 @@ class Roles(unittest.TestCase):
         self.assertIn("$10.00 | $6.00 | $4.00 | — | — | 1 / — |", page)
 
 
+class RolesContract(unittest.TestCase):
+    """Tester cases for SMB-M87/Kinetra#430: what the block's keys promise, the page per role and per
+    pull request, and the blocks from before the change."""
+
+    def costs(self, *posts: tuple[str, int]) -> list[dict]:
+        ledger = ul.Ledger()
+        for i, (body, number) in enumerate(posts):
+            ledger.replace(post(f"https://x/{i}", body, number=number))
+        return ul.post_costs(list(ledger.rows.values()))
+
+    def test_an_old_block_reads_as_before(self):
+        block = ul.parse_blocks(post_block("w", 1.5, 650, "2026-12-18T10:00:00Z"))[0]
+        self.assertEqual(block, {"kind": "post", "session": "w", "role": "worker", "written": 650, "read": 65000,
+                                 "usd": 1.5, "at": "2026-12-18T10:00:00Z"})
+
+    def test_an_invalid_optional_key_keeps_the_block(self):
+        body = role_block("t", "tester", 2.0, "x", model=["opus"], found="many", **{"with": {"tester": 1}})
+        block = ul.parse_blocks(body)[0]
+        self.assertEqual((block["role"], block["usd"]), ("tester", 2.0))
+        self.assertFalse({"model", "found", "with"} & block.keys())
+
+    def test_zero_findings_is_a_count(self):
+        self.assertEqual(ul.parse_blocks(role_block("t", "tester", 1, "x", found=0))[0]["found"], 0)
+
+    def test_the_spellings_of_get_session_give_the_family(self):
+        for name in ("claude-opus-5-5", "claude-opus-5[1m]", "opus", "Opus", " opus[1m] ", "CLAUDE-OPUS-5-5"):
+            self.assertEqual(ul.family(name), "opus", name)
+        self.assertEqual(ul.family("claude-fable-5-2"), "fable")
+        self.assertEqual(ul.family("claude-haiku-5-5"), "haiku")
+
+    def test_findings_add_up_over_a_sessions_posts(self):
+        costs = self.costs((role_block("t", "tester", 1.0, "2026-12-18T10:00:00Z", found=2), 5),
+                           (role_block("t", "tester", 2.0, "2026-12-18T11:00:00Z", found=3), 5))
+        self.assertEqual(ul.per_role(costs)["tester"]["found"], 5)
+        page = self.page((role_block("t", "tester", 1.0, "2026-12-18T10:00:00Z", found=2), 5),
+                         (role_block("t", "tester", 2.0, "2026-12-18T11:00:00Z", found=3), 5))
+        self.assertIn("| — | $2.00 | — | — | 5 / — |", page)
+
+    def page(self, *posts: tuple[str, int]) -> str:
+        ledger = ul.Ledger()
+        for i, (body, number) in enumerate(posts):
+            ledger.replace(post(f"https://x/{i}", body, number=number))
+        return ul.render(ledger)
+
+    def test_a_workers_found_key_is_not_a_finding(self):
+        posts = ((role_block("w", "worker", 3.0, "2026-12-18T10:00:00Z", found=7), 5),)
+        roles = ul.per_role(self.costs(*posts))
+        page = self.page(*posts)
+        self.assertIn("| worker | 1 | 1 | $3.00 | $3.00 | 1 | — | — | 0 |", page)
+        self.assertIn("| $3.00 | — | — | — | — / — |", page)
+        self.assertNotIn("tester", roles)
+
+    def test_the_last_named_model_holds_when_a_later_block_names_none(self):
+        costs = self.costs((role_block("w", "worker", 1.0, "2026-12-18T10:00:00Z", model="sonnet"), 5),
+                           (role_block("w", "worker", 4.0, "2026-12-18T11:00:00Z"), 5))
+        self.assertEqual(ul.per_model(costs), {"sonnet": {"sessions": 1, "usd": 4.0, "median": 4.0}})
+
+    def test_a_subagent_counts_once_per_session_that_ran_it(self):
+        costs = self.costs((role_block("w", "worker", 1.0, "2026-12-18T10:00:00Z", **{"with": ["tester", "tester"]}), 5),
+                           (role_block("w", "worker", 2.0, "2026-12-18T11:00:00Z", **{"with": ["tester"]}), 5))
+        tester = ul.per_role(costs)["tester"]
+        self.assertEqual((tester["sessions"], tester["inside"], tester["usd"], tester["median"]), (0, 1, 0.0, 0.0))
+        self.assertEqual(ul.per_role(costs)["worker"]["usd"], 2.0)
+
+    def test_the_role_shares_of_a_pull_request_add_up_to_its_spend(self):
+        page = self.page((role_block("w", "worker", 4.0, "2026-12-18T10:00:00Z"), 5),
+                         (role_block("t", "tester", 2.0, "2026-12-18T10:10:00Z", found=1), 5),
+                         (role_block("r", "reviewer", 1.0, "2026-12-18T10:20:00Z", found=0), 5),
+                         (role_block("d", "writer", 0.5, "2026-12-18T10:30:00Z"), 5),
+                         (role_block("o", "orchestrator", 0.25, "2026-12-18T10:40:00Z"), 5),
+                         (role_block("u", "session", 0.25, "2026-12-18T10:50:00Z"), 5))
+        self.assertIn("| $8.00 | $4.00 | $2.00 | $1.00 | $1.00 | 1 / 0 |", page)
+
+    def test_the_roles_are_listed_in_their_fixed_order(self):
+        page = self.page(*[(role_block(r, r, 1.0, f"2026-12-18T1{i}:00:00Z"), 5)
+                           for i, r in enumerate(("session", "writer", "reviewer", "tester", "worker", "orchestrator"))])
+        section = page.split("## Per role")[1].split("## Per model")[0]
+        listed = [line.split("|")[1].strip() for line in section.splitlines() if line.startswith("| ") and "---" not in line][1:]
+        self.assertEqual(listed, ["orchestrator", "worker", "tester", "reviewer", "writer", "unknown"])
+
+
 # --- Collecting against a fake GitHub ------------------------------------------------------
 
 

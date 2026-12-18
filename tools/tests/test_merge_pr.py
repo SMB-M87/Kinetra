@@ -210,6 +210,18 @@ class Merge(unittest.TestCase):
         self.assertIn("no 'Effort: counted by the orchestrator at the merge'", line)
         self.assertEqual(fake.writes(), [])
 
+    def test_a_tester_block_with_its_model_is_filled_and_reads_back(self):
+        # Tester view (SMB-M87/Kinetra#430): --role tester --model lands in the description's block.
+        fake = FakeGitHub()
+        self.assertEqual(run(fake, *USAGE, "--role", "tester", "--model", "claude-opus-5[1m]")[0], 0)
+        parsed = ul.parse_blocks(fake.pull["body"])
+        self.assertEqual([(b["role"], b["model"]) for b in parsed], [("tester", "opus")])
+
+    def test_an_unknown_role_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            mp.parse_args(["--repo", REPO, "--pr", "7", "--sha", SHA, "--role", "session"])
+        self.assertEqual(stop.exception.code, 2)
+
     def test_dry_run_writes_nothing(self):
         fake = FakeGitHub()
         self.assertEqual(run(fake, *USAGE, "--dry-run"), (0, f"would merge {REPO}#7 at head {SHA[:12]}"))
