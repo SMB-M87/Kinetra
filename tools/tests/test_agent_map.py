@@ -86,26 +86,13 @@ class Summaries(unittest.TestCase):
 
 
 class Headers(unittest.TestCase):
-    def test_names_are_the_documented_column_zero_declarations(self):
+    def test_names_are_the_column_zero_declarations(self):
         names = [found[0] for found in agent_map.header_declarations(HEADER)]
-        self.assertEqual(names, ["WidgetSettings", "Widget", "make_widget"])
+        self.assertEqual(names, ["WidgetSettings", "Widget", "make_widget", "undocumented"])
 
-    def test_the_first_type_stands_for_the_header(self):
+    def test_the_line_lists_the_names(self):
         line = agent_map.header_line("include/x/gadget.h", HEADER)
-        self.assertIn("— Settings of a Widget. Names:", line)
-        self.assertTrue(line.endswith("Names: WidgetSettings, Widget, make_widget."))
-
-    def test_a_declaration_named_like_the_file_wins(self):
-        line = agent_map.header_line("include/x/widget.h", HEADER)
-        self.assertIn("— A widget that turns. Names:", line)
-
-    def test_a_function_before_the_first_type_does_not_stand_for_the_header(self):
-        text = "/// A helper.\nint helper();\n/// The main type.\nstruct Main {};\n"
-        self.assertIn("— The main type. Names: helper, Main.", agent_map.header_line("x.h", text))
-
-    def test_a_summary_above_the_namespace_describes_the_file(self):
-        text = HEADER.replace("namespace kinetra {", "/// The widget module.\nnamespace kinetra {")
-        self.assertIn("— The widget module. Names:", agent_map.header_line("include/x/widget.h", text))
+        self.assertEqual(line, "- `include/x/gadget.h` — Names: WidgetSettings, Widget, make_widget, undocumented.")
 
     def test_the_declaration_shapes_of_the_repository_give_their_names(self):
         shapes = {
@@ -127,18 +114,18 @@ class Headers(unittest.TestCase):
         }
         for code, name in shapes.items():
             with self.subTest(name=name):
-                declarations = agent_map.header_declarations(f"/// Summary.\n{code}\n/// Next.\nint next();\n")
+                declarations = agent_map.header_declarations(f"{code}\nint next();\n")
                 self.assertEqual([found[0] for found in declarations], [name, "next"])
 
-    def test_a_summary_does_not_run_into_the_next_declaration(self):
-        text = "/// First.\ntemplate <class T> struct A {};\n/// Second.\nstruct B {};\n"
-        self.assertEqual(agent_map.header_declarations(text), [("A", "First.", True), ("B", "Second.", True)])
+    def test_a_declaration_does_not_run_into_the_next(self):
+        text = "template <class T> struct A {};\nstruct B {};\n"
+        self.assertEqual(agent_map.header_declarations(text), [("A", True), ("B", True)])
 
-    def test_a_header_without_summaries_has_no_line(self):
-        self.assertIsNone(agent_map.header_line("include/x/empty.h", "#pragma once\nint x();\n"))
+    def test_a_header_without_declarations_has_no_line(self):
+        self.assertIsNone(agent_map.header_line("include/x/empty.h", "#pragma once\n#include <x>\n"))
 
     def test_many_names_are_capped(self):
-        text = "".join(f"/// F{i}.\nvoid f{i}();\n" for i in range(agent_map.NAME_LIMIT + 3))
+        text = "".join(f"void f{i}();\n" for i in range(agent_map.NAME_LIMIT + 3))
         self.assertTrue(agent_map.header_line("a.h", text).endswith(", +3."))
 
 
@@ -180,7 +167,7 @@ class Repository(unittest.TestCase):
             "- `README.md` — A project.",
             "- `src/core/` — The core module.",
             "- `src/core/decisions.md` — Why the core is so.",
-            "- `include/core/widget.h` — A widget that turns",
+            "- `include/core/widget.h` — Names: WidgetSettings, Widget",
             "- `tools/run.py` — Runs it.",
             "- `.agents/skills/go/` — Go somewhere.",
             "[Documentation index](README.md)",
