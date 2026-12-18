@@ -178,3 +178,16 @@ TEST_CASE("the default object follows KINETRA_ARTIFACTS and the current case") {
                 "failure_artifacts_tests.the_default_object_follows_KINETRA_ARTIFACTS_and_the_current_case");
     }
 }
+
+// THROWAWAY (SMB-M87/Kinetra#423): fails on purpose to prove the artifact in CI. Never merged.
+TEST_CASE("throwaway: a run that fails leaves its evidence") {
+    kinetra::Log log;
+    const auto &ring = log.add_sink<kinetra::RingLogSink>(std::size_t{8});
+    FailureArtifacts evidence;
+    evidence.seed(424242);
+    evidence.log(ring);
+    log.set_time({17, 0});
+    log.write(kinetra::LogLevel::warn, "test.throwaway", "speed above the limit", {{"speed", 3.5}});
+    evidence.inspector(snapshot("Agent 4"));
+    CHECK_MESSAGE(false, "failed on purpose");
+}
