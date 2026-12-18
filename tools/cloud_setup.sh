@@ -49,7 +49,9 @@ if [[ ${#missing[@]} -eq 0 ]]; then
     report+=("packages present")
 elif [[ "$install" != "true" ]]; then
     failures+=("missing ${missing[*]}")
-    advice+=("apt-get update && apt-get install --no-install-recommends ${missing[*]}, or tools/cloud_setup.sh --cloud in the environment's setup script")
+    sudo=""
+    [[ "$(id -u)" -ne 0 ]] && sudo="sudo "
+    advice+=("${sudo}apt-get update && ${sudo}apt-get install -y --no-install-recommends ${missing[*]}, or tools/cloud_setup.sh --cloud in the environment's setup script")
 else
     # dpkg left halfway, by the hook's limit or a VM reclaimed during an install, would make
     # every later install fail until it is configured. When configuring fails too, apt cannot
@@ -156,7 +158,10 @@ join() {
 if [[ ${#failures[@]} -eq 0 ]]; then
     echo "Cloud setup: $(join "${report[@]}")."
 else
-    echo "Cloud setup failed: $(join "${failures[@]}"). Log: $log. By hand: $(join "${advice[@]}")."
+    # The hook installs nothing, so it writes no log to point at.
+    log_note=""
+    [[ "$install" == "true" ]] && log_note=" Log: $log."
+    echo "Cloud setup failed: $(join "${failures[@]}").$log_note By hand: $(join "${advice[@]}")."
     if [[ "$install" == "true" ]]; then
         exit 1
     fi

@@ -65,7 +65,7 @@ export PACKAGE_STATUS=''
 output="$(CLAUDE_CODE_REMOTE=true bash "$setup")"
 [[ "$output" == 'Cloud setup failed: missing build-essential '*"By hand: apt-get update && apt-get install "* ]]
 [[ "$output" == *'tools/cloud_setup.sh --cloud in the environment'* ]]
-[[ ! -e "$APT_LOG" ]]
+[[ ! -e "$APT_LOG" && "$output" != *'Log: '* ]]
 
 export CLANG_FORMAT_VERSION=0.0.0
 printf '#!/usr/bin/env bash\necho "$UV_BIN"\n' > "$scratch/uv"
@@ -136,8 +136,8 @@ printf '#!/usr/bin/env bash\necho 1000\n' > "$scratch/id"
 chmod +x "$scratch/"{uv,sudo,id}
 rm -f "$APT_LOG" "$DPKG_LOG"
 output="$(UV_BIN="$scratch/uv-bin" CLAUDE_CODE_REMOTE=true bash "$setup")"
-[[ "$output" == 'Cloud setup failed: missing build-essential '*'; missing clang-format '"$pinned"'. Log: '* ]]
-[[ "$output" == *'By hand: apt-get update && apt-get install '*'; uv tool install --force clang-format=='* ]]
+[[ "$output" == 'Cloud setup failed: missing build-essential '*'; missing clang-format '"$pinned"'. By hand: '* ]]
+[[ "$output" == *'By hand: sudo apt-get update && sudo apt-get install -y '*'; uv tool install --force clang-format=='* ]]
 [[ ! -e "$APT_LOG" && ! -e "$DPKG_LOG" && ! -e "$SUDO_LOG" ]]
 if grep -q '^tool install' "$UV_LOG"; then
     echo 'The hook ran uv tool install.' >&2
@@ -149,7 +149,7 @@ export CLANG_FORMAT_VERSION="$pinned"
 # Lab's hook passes its own package: the hook names exactly that one when only it is missing.
 export PACKAGE_STATUS='install ok installed'
 output="$(MISSING_PACKAGE=nlohmann-json3-dev CLAUDE_CODE_REMOTE=true bash "$setup" nlohmann-json3-dev)"
-[[ "$output" == 'Cloud setup failed: missing nlohmann-json3-dev. Log: '*'By hand: apt-get update && apt-get install --no-install-recommends nlohmann-json3-dev, or '* ]]
+[[ "$output" == 'Cloud setup failed: missing nlohmann-json3-dev. By hand: apt-get update && apt-get install -y --no-install-recommends nlohmann-json3-dev, or '* ]]
 [[ ! -e "$APT_LOG" ]]
 
 # With everything present the hook reports so, succeeds, and touches no installer.
