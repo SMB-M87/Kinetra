@@ -11,7 +11,7 @@
 # Needs the repository secret PROJECT_TOKEN: a classic personal access token of the board's
 # owner with the scope project and nothing else. The board belongs to an account, which the
 # workflow's own token cannot reach. GitHub turns off the hourly run after 60 days without
-# activity in this repository; a change to an issue or a manual run still works.
+# activity in this repository; an issue event above or a manual run still works.
 name: Project sync
 
 on:
@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 # Runs that write wait for each other. GitHub keeps one waiting run per group, so a burst
-# of label changes ends in one sync that sees them all.
+# of issue events or dispatches ends in one sync that sees them all.
 concurrency:
   group: project-sync-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
