@@ -98,6 +98,10 @@ class Languages(unittest.TestCase):
         source = "const u = 'http://x'; // a\nconst t = `\n// in template\n`; /* b */\n"
         self.assertEqual(lines("tools/a.mjs", source), [1, 4])
 
+    def test_javascript_regex_literal_is_code(self) -> None:
+        source = "const a = s.replace(/\\/*/g, x); // a\nconst b = n / 2 / 3; /* b */\n"
+        self.assertEqual(lines("tools/a.mjs", source), [1, 2])
+
     def test_cpp(self) -> None:
         self.assertEqual(lines("src/a.cpp", '/// a\nauto s = "//";\n'), [1])
 
@@ -115,6 +119,9 @@ class Exceptions(unittest.TestCase):
         python = "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\nimport a  # noqa: E402\nb = 1  # type: ignore[x]\n"
         self.assertEqual(lines("tools/a.py", python), [])
         self.assertEqual(lines("tools/a.sh", "#!/bin/sh\n# shellcheck disable=SC2086\n"), [])
+
+    def test_license_line_in_a_block_comment_stays(self) -> None:
+        self.assertEqual(lines("src/a.cpp", "/* SPDX-License-Identifier: MIT OR Apache-2.0 */\n"), [])
 
     def test_a_directive_with_a_reason_is_a_comment(self) -> None:
         self.assertEqual(lines("src/a.cpp", "int a; // NOLINT: the API wants it\n"), [1])

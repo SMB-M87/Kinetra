@@ -38,7 +38,7 @@ DIRECTIVES = {
     "shell": re.compile(r"^#\s*shellcheck (?:disable|source|shell)=\S+$"),
 }
 SHEBANG = re.compile(r"^#!\S")
-LICENSE = re.compile(r"^(?://|#)\s*SPDX-License-Identifier: \S+$")
+LICENSE = re.compile(r"^(?://|#|/\*)\s*SPDX-License-Identifier: [\w.+-]+(?: (?:AND|OR|WITH) [\w.+-]+)*\s*(?:\*/)?$")
 
 
 def language(path: str, first_line: str) -> str | None:

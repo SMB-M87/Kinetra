@@ -99,6 +99,29 @@ def lex_cpp(source: str) -> Lexed:
     return Lexed(comments, "".join(code))
 
 
+def _starts_regex(code: list[str]) -> bool:
+    before = "".join(code[-40:]).rstrip()
+    return not before or before[-1] in "(,=:[!&|?{};" or before.endswith("return")
+
+
+def _regex_end(source: str, start: int) -> int:
+    index = start + 1
+    in_class = False
+    while index < len(source) and source[index] != "\n":
+        char = source[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "[":
+            in_class = True
+        elif char == "]":
+            in_class = False
+        elif char == "/" and not in_class:
+            return index + 1
+        index += 1
+    return index
+
+
 def lex_javascript(source: str) -> Lexed:
     comments: list[Comment] = []
     code: list[str] = []
@@ -120,6 +143,11 @@ def lex_javascript(source: str) -> Lexed:
                 line += newlines
                 line_start = source.rfind("\n", index, end) + 1
             code.append("\n" * newlines if newlines else " " if block else "")
+            index = end
+            continue
+        if char == "/" and _starts_regex(code):
+            end = _regex_end(source, index)
+            code.append(source[index:end])
             index = end
             continue
         if char in "\"'`":
@@ -147,7 +175,7 @@ def lex_python(source: str) -> Lexed:
     comments: list[Comment] = []
     docstring_lines: set[int] = set()
     tree = ast.parse(source)
-    shown_as_help = "__doc__" in source
+    shown_as_help = any(isinstance(node, ast.Name) and node.id == "__doc__" for node in ast.walk(tree))
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -161,18 +189,15 @@ def lex_python(source: str) -> Lexed:
             continue
         comments.append(Comment(value.lineno, value.col_offset + 1, ast.get_source_segment(source, value) or ""))
         docstring_lines.update(range(value.lineno, (value.end_lineno or value.lineno) + 1))
+    lines = source.splitlines(keepends=True)
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT:
-            comments.append(Comment(token.start[0], token.start[1] + 1, token.string))
+            row, column = token.start
+            comments.append(Comment(row, column + 1, token.string))
+            text = lines[row - 1]
+            lines[row - 1] = text[:column].rstrip() + text[column + len(token.string) :]
     comments.sort(key=lambda comment: (comment.line, comment.column))
-    lines = source.splitlines(keepends=True)
-    kept = []
-    for number, text in enumerate(lines, start=1):
-        kept.append("\n" if number in docstring_lines else text)
-    code = "".join(kept)
-    for comment in comments:
-        if comment.text.startswith("#"):
-            code = code.replace(comment.text, "", 1)
+    code = "".join("\n" if number in docstring_lines else text for number, text in enumerate(lines, start=1))
     return Lexed(comments, code)
 
 
@@ -216,7 +241,8 @@ def _lex_hash_lines(source: str, first_line: int, comment_starts) -> list[Commen
                 comments.append(Comment(first_line + number, column + 1, text[column:]))
                 break
             match = _HEREDOC.match(text, column) if char == "<" else None
-            if match and not text.startswith("<<<", column):
+            in_arithmetic = text.count("((", 0, column) > text.count("))", 0, column)
+            if match and not text.startswith("<<<", column) and not in_arithmetic:
                 heredoc = (match.group(3), match.group(1) == "-")
                 column = match.end()
                 continue
@@ -275,7 +301,7 @@ def lex_cmake(source: str) -> Lexed:
     return Lexed(comments, "")
 
 
-_YAML_BLOCK = re.compile(r"^(\s*)(?:-\s+)?([A-Za-z0-9_-]+):\s*[|>][-+0-9]*\s*(#.*)?$")
+_YAML_BLOCK = re.compile(r"^(\s*(?:-\s+)?)([A-Za-z0-9_-]+):\s*[|>][-+0-9]*\s*(#.*)?$")
 
 
 def _yaml_comment_starts(text: str, column: int) -> bool:
