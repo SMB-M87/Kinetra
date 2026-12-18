@@ -274,7 +274,8 @@ async function touchCheck(browser) {
     // In the bubble phase on the window: after the canvas's own handlers.
     for (const type of ['touchstart', 'touchmove', 'touchend']) {
       window.addEventListener(type, (event) => {
-        seen.events.push({ type, created: event.timeStamp, at: performance.now() });
+        const ids = [...event.changedTouches].map((touch) => touch.identifier);
+        seen.events.push({ type, ids, created: event.timeStamp, at: performance.now() });
         if (type !== 'touchend' && event.cancelable && !event.defaultPrevented) seen.uncancelled.push(type);
       });
     }
@@ -331,18 +332,30 @@ async function touchCheck(browser) {
     const before = lines.length;
     const events = await page.evaluate(() => window.kinetraTouch.events.length);
     await touch(type, points);
+    // Its own event: the first one after the dispatch of the DOM type it makes, so an event of
+    // another type the browser sent meanwhile (a touchmove of a point that stays) is passed over.
+    const domType = { touchStart: 'touchstart', touchMove: 'touchmove', touchEnd: 'touchend', touchCancel: 'touchcancel' }[type];
     let event = null;
-    const arrived = async () => (event = await page.evaluate((from) => window.kinetraTouch.events[from] ?? null, events));
+    const arrived = async () =>
+      (event = await page.evaluate(
+        ([from, wanted]) => window.kinetraTouch.events.slice(from).find((seen) => seen.type === wanted) ?? null,
+        [events, domType],
+      ));
     const deadline = Date.now() + 2000;
     while (!(await arrived()) && Date.now() < deadline) await page.waitForTimeout(10);
     if (!event) {
       problems.push(`${name}: the page got no touch event`);
       return null;
     }
+    // The page prints a frame's time to 0.1 ms and the browser may coarsen its clock by as much:
+    // a frame up to 0.2 ms before the handler's time can still be the one after it.
     const printed = () =>
-      lines.slice(before).find((line) => /^kinetra-web-smoke: touch \d/.test(line) && parse(line).at >= event.at);
+      lines.slice(before).find((line) => /^kinetra-web-smoke: touch \d/.test(line) && parse(line).at >= event.at - 0.2);
     if (!(await until(printed, 2000))) {
-      problems.push(`${name}: no frame read the touch`);
+      const recent = await page.evaluate((from) => window.kinetraTouch.events.slice(from), events);
+      problems.push(`${name}: no frame read the touch; its event ${JSON.stringify(event)}`);
+      for (const seen of recent) problems.push(`  event ${JSON.stringify(seen)}`);
+      for (const line of lines.slice(Math.max(0, before - 2))) problems.push(`  page ${line}`);
       return null;
     }
     const read = parse(printed());
