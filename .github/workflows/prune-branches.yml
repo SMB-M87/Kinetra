@@ -3,7 +3,7 @@
 # and agent sessions cannot delete it (their proxy refuses a branch delete). tools/prune_branches.py
 # deletes a branch only when it is not the default branch and not protected, no open pull request
 # has it as its head or base, it is 0 commits ahead of the default branch, and its head commit is older
-# than 7 days. See https://github.com/SMB-M87/Kinetra/wiki/Github#what-a-cloud-session-reaches and https://github.com/SMB-M87/Kinetra/wiki/Tools#prune_branchespy.
+# than 7 days. See https://github.com/SMB-M87/Kinetra/wiki/Work-github#what-a-cloud-session-reaches and https://github.com/SMB-M87/Kinetra/wiki/Tools#prune_branchespy.
 #
 # Weekly, and by hand with dry_run (true by default for a run by hand). A pull request that
 # changes the workflow or the script runs it as a dry run.

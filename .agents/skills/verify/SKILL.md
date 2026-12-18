@@ -6,7 +6,7 @@ argument-hint: "[docs|targeted|full] (optional override)"
 
 # Verify by impact
 
-Implements the [verification levels](https://github.com/SMB-M87/Kinetra/wiki/Testing#verification-levels). Never run a full build when only documentation changed, and never skip compiling changed code.
+Implements the [verification levels](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#verification-levels). Never run a full build when only documentation changed, and never skip compiling changed code.
 
 ## 1. Collect the change set
 
@@ -36,7 +36,7 @@ Comment-only means the diff of a code file contains only comment lines (`git dif
 
 ## 3. Run
 
-**Copies, at every level.** Run `python3 tools/check_copies.py` (in Lab `python3 external/Kinetra/tools/check_copies.py`), with a `--term` for the old wording, each key word and the name of each part of every rule, procedure or term the change rewords ([rule](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide#repository-documentation)). It lists the CI jobs, CMake options, presets, flags and inline names the diff removes that a page still names, and every place an old wording is left. Judge each hit: change a stale copy in the same change, and say in the report why a hit stays. Then run `git grep --recurse-submodules -n -i '<word>'` (in Lab it also covers `external/Kinetra`) for each key word the change moves, renames or makes stale on its own, and judge those hits the same way: the script reads only Markdown and YAML and finds a phrase only in the word order given. It reads only, so it costs seconds.
+**Copies, at every level.** Run `python3 tools/check_copies.py` (in Lab `python3 external/Kinetra/tools/check_copies.py`), with a `--term` for the old wording, each key word and the name of each part of every rule, procedure or term the change rewords ([rule](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#repository-documentation)). It lists the CI jobs, CMake options, presets, flags and inline names the diff removes that a page still names, and every place an old wording is left. Judge each hit: change a stale copy in the same change, and say in the report why a hit stays. Then run `git grep --recurse-submodules -n -i '<word>'` (in Lab it also covers `external/Kinetra`) for each key word the change moves, renames or makes stale on its own, and judge those hits the same way: the script reads only Markdown and YAML and finds a phrase only in the word order given. It reads only, so it costs seconds.
 
 **Docs.** Run `python3 tools/check_docs.py` (in Kinetra) or `python3 external/Kinetra/tools/check_docs.py` (in Lab). Fix broken links, then stop. No build.
 
@@ -56,7 +56,7 @@ Full is the affected suites locally plus the pull request's gate; no full-suite 
 - Locally, the Targeted checks of every changed area, so the push compiles and its tests pass. For runtime, launcher or presentation changes, the graphics cases of that area are optional quick feedback: `ctest --preset graphics -L graphics -R '<regex>'` after building its targets in the `graphics` preset (offscreen SDL, software Mesa). Run a full preset locally only to reproduce a CI failure.
 - The gate is the pull request's required checks. In Kinetra: format, docs, `headless` and `ci` on Ubuntu 24.04 LTS, the builds and tests on Windows with GCC and with Clang, and the external consumer check. In Lab: the build and the fast tests (`headless` and `ci` without the tests labelled `soak` or `slow`), clang-tidy on the changed C++ files, and the Windows builds with GCC (UCRT64) and with Clang (CLANG64) (since SMB-M87/Kinetra-Lab#1014); the sanitizers, coverage, fuzz and the slow tests run only on `main`, and a failure there is fixed in the next pull request.
 - After pushing, read the pull request's checks (`gh pr checks <number>`). The change is verified when the gate passes; until then report "pushed, CI pending".
-- Measure only where a decision needs the answer. Screenshots and captures only when the user asks ([media rule](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide#repository-documentation)).
+- Measure only where a decision needs the answer. Screenshots and captures only when the user asks ([media rule](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#repository-documentation)).
 - A change that depends on desktop feel, a real GPU driver or performance also needs the user's playtest, which software rendering cannot replace. Report it as open for the user, who plays it after the merge.
 
 ## 4. Report

@@ -1,6 +1,6 @@
 # Verification by impact: Kinetra's table
 
-Which build targets and CTest cases a changed path in Kinetra calls for, by area: the targeted tests of the [verification levels](https://github.com/SMB-M87/Kinetra/wiki/Testing#verification-levels). The `verify` skill and a developer read it; Kinetra-Lab's [verify_impact.py](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/verify/README.md) reads it on a moved `external/Kinetra` pointer and runs these rows in the Kinetra checkout, so it keeps Lab's format.
+Which build targets and CTest cases a changed path in Kinetra calls for, by area: the targeted tests of the [verification levels](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#verification-levels). The `verify` skill and a developer read it; Kinetra-Lab's [verify_impact.py](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/verify/README.md) reads it on a moved `external/Kinetra` pointer and runs these rows in the Kinetra checkout, so it keeps Lab's format.
 
 ## Table of contents
 
@@ -8,7 +8,7 @@ Which build targets and CTest cases a changed path in Kinetra calls for, by area
 - [Reading the table](#reading-the-table)
 - [Changing the table](#changing-the-table)
 
-[Testing](https://github.com/SMB-M87/Kinetra/wiki/Testing) · [Test map](https://github.com/SMB-M87/Kinetra/wiki/Tests#test-map) · [Tools](https://github.com/SMB-M87/Kinetra/wiki/Tools) · [Lab's table](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/verify/impact.md)
+[Testing](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing) · [Test map](https://github.com/SMB-M87/Kinetra/wiki/Tools-tests#test-map) · [Tools](https://github.com/SMB-M87/Kinetra/wiki/Tools) · [Lab's table](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/verify/impact.md)
 
 ## Table
 
@@ -56,17 +56,17 @@ Which build targets and CTest cases a changed path in Kinetra calls for, by area
 | runtime | `include/kinetra/runtime/**` `src/runtime/**` `tests/launcher_tests.cpp` `tests/settings_view_tests.cpp` `tests/runtime_tests.cpp` `tests/sound_tests.cpp` `tests/ui_widgets_tests.cpp` `tests/ui_cards_tests.cpp` `tests/ui_end_screen_tests.cpp` `tests/ui_explain_tests.cpp` `tests/ui_touch_controls_tests.cpp` `tests/ui_grip_tests.cpp` `tests/web_smoke.cpp` | Full | dev | `kinetra_launcher_tests kinetra_settings_view_tests kinetra_presentation_tests kinetra_sound_tests kinetra_ui_widgets_tests kinetra_ui_explain_tests kinetra_ui_touch_controls_tests` | `^kinetra_(launcher\|presentation\|settings_view\|sound\|ui_explain\|ui_touch_controls\|ui_widgets):` | Runtime and launcher: always Full. The window-free suites give quick feedback in `dev`; the graphics suite runs with an OpenGL context; `web_smoke.cpp` builds only with Emscripten, in CI's `web` job |
 | runtime | `include/kinetra/runtime/**` `src/runtime/**` `tests/launcher_tests.cpp` `tests/settings_view_tests.cpp` `tests/runtime_tests.cpp` `tests/ui_widgets_tests.cpp` `tests/ui_cards_tests.cpp` `tests/ui_end_screen_tests.cpp` | Full | graphics | `kinetra_engine_runtime_tests` | `^kinetra_engine_graphics:` | With an OpenGL context: optional quick feedback (`--graphics` in Lab's tool); CI runs it |
 | public headers | `include/kinetra/**` | Full | dev | | | A public header is Full: the rows of its module name its suites; CI's external consumer builds against it |
-| consumer | `tests/consumer/**` | Full | dev | | | The external consumer check, which only CI runs ([consumer](https://github.com/SMB-M87/Kinetra/wiki/Tests#external-consumer)) |
+| consumer | `tests/consumer/**` | Full | dev | | | The external consumer check, which only CI runs ([consumer](https://github.com/SMB-M87/Kinetra/wiki/Tools-tests#external-consumer)) |
 | build | `CMakeLists.txt` `**/CMakeLists.txt` `cmake/**` `CMakePresets.json` `build.sh` `.clang-format` `.clang-tidy` `resources/**` | Full | dev | | | CMake, presets and formatting: also the rows of the area whose build changed; CI builds everything |
-| third-party | `src/glad.c` `include/glad/**` `include/KHR/**` `third_party/**` `tests/doctest_guard_tests.cpp` | Full | dev | | | Left unchanged ([engineering rules](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide#engineering-rules)); an update is a dependency change |
+| third-party | `src/glad.c` `include/glad/**` `include/KHR/**` `third_party/**` `tests/doctest_guard_tests.cpp` | Full | dev | | | Left unchanged ([engineering rules](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#engineering-rules)); an update is a dependency change |
 | tools | `tools/**` `!tools/**/*.md` | Full | dev | | | `python3 -B -m unittest discover -s tools/tests`, which CI's `linux` job runs, and the tool's own check where its page names one ([tools](https://github.com/SMB-M87/Kinetra/wiki/Tools)) |
 | verify | `tools/verify/impact.md` | Targeted | dev | | | This table: `python3 -B -m unittest discover -s tools/tests -p test_impact_table.py`, no build; CI's `linux` job runs it although the page is Markdown |
-| ci | `.github/**` | Full | dev | | | Kinetra's [continuous integration](https://github.com/SMB-M87/Kinetra/wiki/Testing#continuous-integration) |
+| ci | `.github/**` | Full | dev | | | Kinetra's [continuous integration](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#continuous-integration) |
 
 ## Reading the table
 
 - **Paths** are globs in backticks, relative to Kinetra's root. `*` matches within one directory, `**` across directories, and a glob that starts with `!` excludes. A row applies to a path when one of its plain globs matches and none of its exclusions does. Every row that applies counts: its level, and its targets and regex in its preset.
-- **Build-free paths**, Markdown and documentation, take no row: they are the Docs level ([verification levels](https://github.com/SMB-M87/Kinetra/wiki/Testing#verification-levels)).
+- **Build-free paths**, Markdown and documentation, take no row: they are the Docs level ([verification levels](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#verification-levels)).
 - **The level** of a change is the highest of its paths, and rows of more than one area at the Targeted level or above make it Full, as the [verify skill](../../.agents/skills/verify/SKILL.md) says for more than one module. A public header is always Full; its module's row adds the suites to run locally first.
 - **Preset** `dev` rows build and test in `dev`:
 
@@ -76,7 +76,7 @@ Which build targets and CTest cases a changed path in Kinetra calls for, by area
   ```
 
   `graphics` rows build in `graphics` and run with `ctest --preset graphics -L graphics -R '<regex>'`, as optional quick feedback; CI runs them on every update.
-- **The suites of a row** are every suite that exercises one of its files by the include graph: the headers a suite's sources include, the implementation of each, and what that includes in turn. So the core row runs nearly every suite, and a row's regex selects exactly its targets' CTest prefixes ([test map](https://github.com/SMB-M87/Kinetra/wiki/Tests#test-map)).
+- **The suites of a row** are every suite that exercises one of its files by the include graph: the headers a suite's sources include, the implementation of each, and what that includes in turn. So the core row runs nearly every suite, and a row's regex selects exactly its targets' CTest prefixes ([test map](https://github.com/SMB-M87/Kinetra/wiki/Tools-tests#test-map)).
 
 ## Changing the table
 

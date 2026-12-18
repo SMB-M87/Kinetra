@@ -6,9 +6,9 @@ argument-hint: "<module directory>"
 
 # Document a module
 
-Produces documentation that gives insight, following the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Documentation). Every claim must be true for the current code.
+Produces documentation that gives insight, following the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation). Every claim must be true for the current code.
 
-In Kinetra, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/wiki/Simulation` is the page `Simulation`) on the `wiki` branch: write it in a worktree of that branch (`git worktree add ../Kinetra-wiki origin/wiki`) and change it by a pull request against `wiki`, the `///` comments by one against `main` ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Documentation#where-a-page-lives-and-how-it-changes)).
+In Kinetra, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation` is the page `Simulation`) on the `wiki` branch: write it in a worktree of that branch (`git worktree add ../Kinetra-wiki origin/wiki`) and change it by a pull request against `wiki`, the `///` comments by one against `main` ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#where-a-page-lives-and-how-it-changes)).
 
 ## 1. Read before writing
 
@@ -19,7 +19,7 @@ In Kinetra, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/
 
 ## 2. Header summaries
 
-For every public type, function, non-trivial data member and unclear enum, add a `///` summary as described in [code comments](https://github.com/SMB-M87/Kinetra/wiki/Documentation#code-comments). Cover purpose, units and coordinate space, ownership and lifetime, preconditions, invariants and behavior on invalid input.
+For every public type, function, non-trivial data member and unclear enum, add a `///` summary as described in [code comments](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#code-comments). Cover purpose, units and coordinate space, ownership and lifetime, preconditions, invariants and behavior on invalid input.
 
 - Do not change code, only comments. If the code contradicts a sensible contract, note it as an open point (possible bug) instead of documenting the bug as the intent.
 - Keep comments in the `.clang-format` column limit.
@@ -27,7 +27,7 @@ For every public type, function, non-trivial data member and unclear enum, add a
 
 ## 3. Module README
 
-Fill in the [template](https://github.com/SMB-M87/Kinetra/wiki/Documentation#module-readme-template):
+Fill in the [template](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#module-readme-template):
 
 - **Concepts:** domain terms with units, the vocabulary a newcomer needs to read the code.
 - **Structure:** a diagram of the real types, files or targets, plus a file table.
@@ -36,7 +36,7 @@ Fill in the [template](https://github.com/SMB-M87/Kinetra/wiki/Documentation#mod
 - **Changing this module:** two or three recipes for likely changes, plus pitfalls.
 - **Tests:** coverage and gaps, plus the commands.
 - **Open points:** questions from step 1, suspected bugs, missing tests.
-- **Explain cards:** a module that has them keeps them in a cards file of blocks only (Kinetra: `tools/cards/<module>.md`; an application: its own), one `##` section per part of the screen ([card blocks](https://github.com/SMB-M87/Kinetra/wiki/Documentation#card-blocks)), linked from "What you see" or "On screen"; the README itself holds no card blocks.
+- **Explain cards:** a module that has them keeps them in a cards file of blocks only (Kinetra: `tools/cards/<module>.md`; an application: its own), one `##` section per part of the screen ([card blocks](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#card-blocks)), linked from "What you see" or "On screen"; the README itself holds no card blocks.
 
 Fold sub-READMEs that contain only navigation into the module README, and remove them. Update every link that pointed to them; search with `grep -rn "<old path>" --include='*.md'`.
 

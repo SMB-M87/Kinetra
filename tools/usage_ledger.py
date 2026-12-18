@@ -7,7 +7,7 @@ Usage:
   usage_ledger.py render  --ledger FILE --page FILE
 
 Every agent post on GitHub ends with an effort line and, under it, a hidden block
-(https://github.com/SMB-M87/Kinetra/wiki/Github#the-usage-ledger):
+(https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-usage-ledger):
 
   <!-- kinetra-usage {"kind":"post","session":"session_…","role":"worker","written":1,"read":2,"usd":0.5,"at":"…"} -->
   <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->
@@ -606,7 +606,7 @@ def render(ledger: Ledger) -> str:
         "What the agents' work on Kinetra and Kinetra-Lab cost, next to the share of the user's limits it used. "
         "The [usage ledger workflow](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/usage.yml) writes this page "
         "from the hidden usage blocks under every effort line "
-        "([how](https://github.com/SMB-M87/Kinetra/wiki/Github#the-usage-ledger)); an edit here is lost at the next run.",
+        "([how](https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-usage-ledger)); an edit here is lost at the next run.",
         "",
         f"Collected at {ledger.meta.get('collected_at') or 'never'}: {len(costs)} post blocks from "
         f"{len(sessions(costs))} sessions, {len(points)} limit points. "

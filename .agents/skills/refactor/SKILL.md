@@ -13,7 +13,7 @@ Improve structure **without changing behavior**. Refactoring and behavior change
 - With an argument: that file or directory.
 - Without an argument: the branch changes (`git diff --stat main...HEAD`, `git status --short`). Read only the relevant files, never the whole diff at once.
 - If the same files contain uncommitted work from the user, say so before starting.
-- Read the [conventions](https://github.com/SMB-M87/Kinetra/wiki/Conventions) for the topics you touch; the result must meet them.
+- Read the [conventions](https://github.com/SMB-M87/Kinetra/wiki/Work-conventions) for the topics you touch; the result must meet them.
 
 ## 2. Name the smells
 

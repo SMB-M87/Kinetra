@@ -94,7 +94,7 @@ Aabb bounds(const Body &body);
 /// resolve_contact(), sweep_circle(), sweep_translation() and collide_grid() take. The defaults
 /// suit bodies of about a unit. A caller that scales a scene by a power of two scales every
 /// field with it, and then gets every result scaled bit for bit
-/// (https://github.com/SMB-M87/Kinetra/wiki/Simulation, "Power-of-two scaling"). validate(const
+/// (https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation, "Power-of-two scaling"). validate(const
 /// ContactSettings &) states the accepted values.
 struct ContactSettings {
     /// Penetration in world units that a correction leaves: resolve_contact(), collide_grid()

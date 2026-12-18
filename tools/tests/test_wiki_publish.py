@@ -10,6 +10,8 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -423,6 +425,27 @@ class DocsBranchTest(unittest.TestCase):
         # A page at the branch's root still takes its sidebar section's folder.
         self.assertTrue((wiki / "guides/Architecture.md").is_file())
 
+    def test_the_engine_section_of_the_docs_branch_is_published_open_before_tools(self) -> None:
+        # Tester's case (#437): the wiki branch lists Engine first in its sidebar, as it does since #487.
+        (self.docs / "_Sidebar.md").write_text(
+            "**[Home](Home)**\n\n"
+            "<details open>\n<summary><b>Engine</b> (2)</summary>\n\n- [Simulation](Sim)\n- [Navigation and steering](Engine-navigation)\n\n</details>\n\n"
+            "<details>\n<summary><b>Tools</b> (1)</summary>\n\n- [Media](Media)\n\n</details>\n\n"
+            "<details open>\n<summary><b>Way of working</b> (2)</summary>\n\n- [Agent guide](Agent-guide)\n- [Workflow](Workflow)\n\n</details>\n"
+        )
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        sidebar = (wiki / "_Sidebar.md").read_text()
+        titles = wiki_publish.SUMMARY.findall(sidebar)
+        self.assertLess(titles.index("Overview"), titles.index("Engine"))
+        self.assertEqual(titles.index("Engine") + 1, titles.index("Tools"))
+        self.assertLess(titles.index("Tools"), titles.index("Way of working"))
+        self.assertIn("<details open>\n<summary><b>Engine</b> (2)</summary>\n\n- [Simulation](Sim)\n- [Navigation and steering](Engine-navigation)\n", sidebar)
+        # A page at the branch's root under Engine goes to the Engine folder, not the wiki's root.
+        self.assertTrue((wiki / "engine/Sim.md").is_file())
+        self.assertTrue((wiki / "engine/Engine-navigation.md").is_file())
+        self.assertFalse((wiki / "Sim.md").exists())
+        self.assertTrue((wiki / "tools/Media.md").is_file())
+
     def test_branch_prints_the_docs_branch(self) -> None:
         self.assertEqual(self.run_tool("branch").strip(), wiki_publish.DOCS_BRANCH)
 
@@ -465,6 +488,27 @@ class DocsBranchContractTest(unittest.TestCase):
         # CONTRIBUTING.md stays as GitHub's community file, a paragraph and a link; its page is the branch's.
         self.assertEqual(moving, ["CONTRIBUTING.md"])
         self.assertLess(len((root / "CONTRIBUTING.md").read_text(encoding="utf-8")), 1000)
+
+    def test_this_repository_links_no_page_the_wiki_branch_moved(self) -> None:
+        # Tester's case (#437): the 17 pages #487 renamed keep only a stub under moved/ on the wiki
+        # branch; main links their new names, also in a link built from github.repository. A whole-name match, so Engine-runtime is no hit.
+        moved = (
+            "Agent-guide Agents Architecture CONTRIBUTING Control Conventions Development Documentation "
+            "Experiment Github Media Runtime Simulation Testing Tests Workbench Workflow"
+        ).split()
+        link = re.compile(rf"(?:SMB-M87/Kinetra|\{{\{{ github\.repository \}}\}})/wiki/(?:{'|'.join(moved)})(?![\w-])", re.IGNORECASE)
+        root = TOOL.parents[1]
+        files = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True, check=True).stdout.split("\0")
+        found = []
+        for name in filter(None, files):
+            path = root / name
+            if path.is_file() and not path.is_symlink():
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    continue
+                found += [f"{name}: {m.group(0)}" for m in link.finditer(text)]
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":

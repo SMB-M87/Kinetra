@@ -5,7 +5,7 @@ Usage:
   alert_mirror.py --repo OWNER/NAME [--ref refs/heads/main] [--exclude PREFIX ...] [--dry-run]
 
 Agent sessions get 403 on ``code-scanning/alerts``; a workflow's token with
-``security-events: read`` does not (https://github.com/SMB-M87/Kinetra/wiki/Github#code-scanning). Each run reads every open
+``security-events: read`` does not (https://github.com/SMB-M87/Kinetra/wiki/Work-github#code-scanning). Each run reads every open
 alert on the ref and makes the issues match:
 
 - An open alert without an issue gets one: title ``Code scanning: <rule id> in <path>``, a body
@@ -126,7 +126,7 @@ def body_of(alert: dict) -> str:
         "Fix it in a pull request that closes this issue; the alert closes when the fix reaches the branch. "
         "If it is a false positive or will not be fixed, argue that here: dismissing an alert stays with the user, in the Security tab.",
         "",
-        "_Kept by the `alert-mirror` workflow (https://github.com/SMB-M87/Kinetra/wiki/Github#code-scanning): it rewrites this body when the alert moves, so put notes in comments, and closes the issue when the alert is fixed or dismissed._",
+        "_Kept by the `alert-mirror` workflow (https://github.com/SMB-M87/Kinetra/wiki/Work-github#code-scanning): it rewrites this body when the alert moves, so put notes in comments, and closes the issue when the alert is fixed or dismissed._",
         "",
         MARKER.format(number=alert["number"], fingerprint=fingerprint_of(alert)),
     ]
