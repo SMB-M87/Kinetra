@@ -3,11 +3,13 @@
 // actions on today's keys, and touch: taps, drags and pinches (view/gestures.h). Every frame
 // comes from a SyntheticInput. Header-only, so headless.
 #include <kinetra/view/actions.h>
+#include <kinetra/view/long_press.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -473,4 +475,154 @@ TEST_CASE("a press names its finger: the same number while it rests, a new one f
     const auto again = reader.frame().press;
     REQUIRE(again);
     CHECK(again->touch != first->touch);
+}
+
+TEST_CASE("a long press times Actions::press: a tap, a drag or a long press, never two of them (#1053)") {
+    constexpr double frame = 0.1;
+    Reader<> reader;
+    kinetra::LongPress hold;
+    const auto step = [&](double elapsed = 0.1) { return hold.update(reader.frame().press, elapsed); };
+
+    SUBCASE("at rest for 0.4 s: a long press, once, and its lift is released with the tap it reads") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step());
+        CHECK(hold.pressing()->share == 0.f);
+        CHECK_FALSE(step());
+        CHECK(hold.pressing()->share == doctest::Approx(0.25));
+        reader.device.touch_move(1, {104, 103}); // within the slop
+        CHECK_FALSE(step());
+        CHECK_FALSE(step());
+        const auto fired = step();
+        REQUIRE(fired);
+        CHECK(fired->at == Vec2{104, 103});
+        CHECK(hold.pressed() == fired->touch);
+        CHECK_FALSE(hold.pressing());
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(step());
+        reader.device.touch_up(1);
+        CHECK_FALSE(step());
+        CHECK(hold.released());
+        CHECK(reader.last.point.started); // the tap a caller drops
+        CHECK_FALSE(hold.pressed());
+        CHECK_FALSE(step());
+        CHECK_FALSE(hold.released());
+    }
+    SUBCASE("up before the hold time: a tap, and no long press") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step());
+        CHECK_FALSE(step());
+        reader.device.touch_up(1);
+        CHECK_FALSE(step());
+        CHECK_FALSE(hold.released());
+        CHECK(reader.last.point.started);
+    }
+    SUBCASE("past the slop: a drag, and no long press however long it then rests") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step());
+        reader.device.touch_move(1, {120, 100});
+        CHECK_FALSE(step());
+        CHECK(reader.last.panning);
+        reader.device.touch_move(1, {100, 100});
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(step());
+        CHECK_FALSE(hold.pressing());
+    }
+    SUBCASE("a long press that then drags is released, and its finger presses no more") {
+        reader.device.touch_down(1, {100, 100});
+        for (int more = 0; more < 5; ++more)
+            step();
+        REQUIRE(hold.pressed());
+        reader.device.touch_move(1, {130, 100});
+        CHECK_FALSE(step());
+        CHECK(hold.released());
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(step());
+    }
+    SUBCASE("a second free finger ends it: a pinch is no long press") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step());
+        reader.device.touch_down(2, {300, 100});
+        for (int more = 0; more < 10; ++more)
+            CHECK_FALSE(step());
+        CHECK_FALSE(hold.pressing());
+    }
+    SUBCASE("a new finger starts from zero") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step());
+        CHECK_FALSE(step(0.3));
+        reader.device.touch_up(1);
+        CHECK_FALSE(step());
+        reader.device.touch_down(1, {100, 100}); // the same id, a new touch
+        CHECK_FALSE(step());
+        CHECK_FALSE(step(0.3));
+        CHECK(step(0.1));
+    }
+    SUBCASE("the frame a press first shows counts no time, nor does a bad elapsed") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step(10.0));
+        CHECK_FALSE(step(-1.0));
+        CHECK_FALSE(step(std::numeric_limits<double>::quiet_NaN()));
+        CHECK_FALSE(step(std::numeric_limits<double>::infinity()));
+        CHECK(hold.pressing()->share == 0.f);
+        CHECK(step(0.4));
+    }
+    SUBCASE("losing the focus ends the press and releases a long press") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step());
+        CHECK(step(1.0));
+        reader.device.lose_focus();
+        CHECK_FALSE(step());
+        CHECK(hold.released());
+        CHECK_FALSE(reader.last.point.started);
+    }
+    SUBCASE("a longer hold time waits longer, and a bad one is 0.4 s") {
+        kinetra::LongPress slow(1.0);
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(slow.update(reader.frame().press, frame));
+        CHECK_FALSE(slow.update(reader.frame().press, 0.5));
+        CHECK(slow.pressing()->share == doctest::Approx(0.5));
+        CHECK(slow.update(reader.frame().press, 0.5));
+        kinetra::LongPress bad(-1.0);
+        reader.device.touch_up(1);
+        reader.frame();
+        reader.device.touch_down(2, {100, 100});
+        CHECK_FALSE(bad.update(reader.frame().press, frame));
+        CHECK(bad.update(reader.frame().press, 0.4));
+    }
+}
+
+TEST_CASE("a press that ends as another begins in the same frame hands the next touch nothing (#1053)") {
+    Reader<> reader;
+    kinetra::LongPress hold;
+    const auto step = [&](double elapsed) { return hold.update(reader.frame().press, elapsed); };
+
+    SUBCASE("a long press lifts as a new finger lands: released, and the new touch starts from zero") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step(0.1));
+        const auto fired = step(0.4);
+        REQUIRE(fired);
+        reader.device.touch_up(1).touch_down(2, {200, 100}); // one frame: up, then down
+        CHECK_FALSE(step(0.1));
+        CHECK(hold.released());
+        CHECK(reader.last.point.started); // the lift's tap, which the caller drops
+        CHECK_FALSE(hold.pressed());
+        REQUIRE(hold.pressing());
+        CHECK(hold.pressing()->touch != fired->touch);
+        CHECK(hold.pressing()->share == 0.f);
+        CHECK_FALSE(step(0.3));
+        CHECK_FALSE(hold.released());
+        CHECK(step(0.1));
+    }
+    SUBCASE("a press on its way lifts as a new finger lands: the new touch inherits no time") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step(0.1));
+        CHECK_FALSE(step(0.3));
+        reader.device.touch_up(1).touch_down(2, {200, 100});
+        CHECK_FALSE(step(0.1)); // 0.4 s in all for the old touch, none for the new one
+        CHECK_FALSE(hold.released());
+        REQUIRE(hold.pressing());
+        CHECK(hold.pressing()->share == 0.f);
+        CHECK_FALSE(step(0.3));
+        CHECK(step(0.1));
+    }
 }
