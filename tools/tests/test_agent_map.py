@@ -218,6 +218,13 @@ class Repository(unittest.TestCase):
         (pages / "Home.md").write_text("# Documentation\n\nWhere to read what. And more.\n", encoding="utf-8")
         (pages / "Engine-navigation.md").write_text("# Navigation\n\nHow agents steer.\n", encoding="utf-8")
         (pages / "_Sidebar.md").write_text("- [Home](Home)\n", encoding="utf-8")
+        for folder, name, text in (
+            ("engine", "Engine-runtime.md", "# Runtime\n\nThe frame loop.\n"),
+            ("moved", "Runtime.md", "# Runtime\n\nMoved to [Engine-runtime](Engine-runtime).\n"),
+            (".github", "Note.md", "# Note\n\nHidden.\n"),
+        ):
+            (pages / folder).mkdir()
+            (pages / folder / name).write_text(text, encoding="utf-8")
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
         subprocess.run(["git", "init", "-q", str(pages)], check=True)
         subprocess.run([*git, str(pages), "add", "."], check=True)
@@ -227,11 +234,14 @@ class Repository(unittest.TestCase):
         text = (self.root / "docs/agent-map.md").read_text(encoding="utf-8")
         self.assertIn(
             f"## Wiki pages\n\nThe explaining pages, on the `{branch}` branch: read one with "
-            f"`git show origin/{branch}:<Page>.md`.\n\n"
-            "- `Engine-navigation` — How agents steer.\n- `Home` — Where to read what.\n",
+            f"`git show origin/{branch}:<path>.md`.\n\n"
+            "- `Engine-navigation` — How agents steer.\n- `Home` — Where to read what.\n"
+            "- `engine/Engine-runtime` — The frame loop.\n",
             text,
         )
         self.assertNotIn("_Sidebar", text)
+        self.assertNotIn("moved/", text)
+        self.assertNotIn("Hidden", text)
 
     def test_the_map_of_this_repository_renders_and_is_never_committed(self):
         repository = Path(__file__).resolve().parents[2]

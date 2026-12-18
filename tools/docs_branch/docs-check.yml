@@ -1,6 +1,9 @@
 # Checks the pages of the wiki branch, the source of the wiki's explaining pages, on every pull
 # request against it and every push: each page has a title, page names are unique, every wiki
-# link names a page and heading that exist, and every blob/main link names a file on main. Then
+# link names a page and heading that exist, every blob/main link names a file on main, every
+# Mermaid diagram parses, stays small and has no loose node, no page is mostly one table, and each
+# page in a theme folder of .docs-themes carries its theme's name; .docs-baseline lists the known
+# failures of the diagram and table checks, and only shrinks. Then
 # main's own wiki URLs must still name a page and heading among these pages, so a rename here that
 # breaks a link on main fails here. Both checks are main's tools/check_docs.py (--wiki, and main
 # mode with --pages), so the branch holds no code but this workflow.
