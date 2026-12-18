@@ -15,7 +15,7 @@ Use `orchestrate` to run a sprint or a version with one orchestrator session and
 
 | Situation | Example request | Result |
 | --- | --- | --- |
-| A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request tested by a tester session and then reviewed by a reviewer session, both started by its worker, each merged in one step. |
+| A version has a milestone of ten issues | “/orchestrate v0.4.0” | A sprint issue as the log, workers started one per issue in a planned order with a short brief, each code pull request checked by risk level (one check subagent at Targeted, a tester and then a reviewer session at Full), started by its worker, each merged in one step. |
 | The milestone is done, the orchestrator's context is large (230k–300k), or the user asks for a hand-over | “Milestone 1 is klaar” | A handover comment in the sprint log; the orchestrator starts the next orchestrator itself, with the model and effort the user chose, and that one reads only the handover. |
 | An issue's plan has several steps | “Orkestreer #701” | One manager session that writes the plan, runs each step in a subagent, merges each and reports `merged #<n>` per step; no context grows across steps and no step pays a session's start-up. |
 | Two steps touch the same files | “Orkestreer #651 stap 3 en 4” | Both pull requests ride one merge train on `integration/<concept>` with one CI run, then one merge to `main`. |
@@ -34,7 +34,7 @@ sequenceDiagram
     participant U as Session starter
     participant O as Orchestrator
     participant W as Worker
-    participant R as Reviewer
+    participant R as Check or reviewer
     participant G as GitHub
     U->>O: sprint goal and boundaries
     O->>G: claim the issue: now label, project-sync
@@ -43,9 +43,9 @@ sequenceDiagram
     W->>O: plan ready, then ends its turn
     O->>W: go, with points
     W->>G: pull request
-    O->>R: review this code pull request
-    R->>G: review with findings
-    R->>O: approve, or changes in one line
+    W->>R: by risk level: a check subagent (Targeted),<br/>or a tester and a reviewer session (Full)
+    R->>G: tests and findings
+    R->>W: approve, or changes in one line
     W->>G: fixes in new commits, CI green
     W->>O: CI green on the sha
     O->>G: merge_pr.py: effort line, merge
@@ -53,7 +53,7 @@ sequenceDiagram
     O->>U: what to try now, in 2 to 3 lines
 ```
 
-*Takeaway:* the orchestrator never writes or reads the code; it starts, steers and merges, the reviewer reads the code, and a docs-only pull request skips the reviewer and is merged by its worker.
+*Takeaway:* the orchestrator never writes or reads the code; it starts, steers and merges, the check or the reviewer reads the code, and a docs-only pull request skips them and is merged by its worker.
 
 - The orchestrator decides inside the boundaries; look and feel, course changes, irreversible steps outside the repositories and changed defaults go to the user in a form. A push notification goes out when the session waits on the user or a long task finishes while they may be away, never for routine progress.
 - At a hard design choice of look or UX, the worker makes 2–3 mockups (Kinetra screenshots, or an artifact page) and reports "mockups ready"; the orchestrator puts them to the user in a form.
@@ -66,4 +66,4 @@ sequenceDiagram
 
 ## Related skills
 
-Each worker runs [feature](../feature/README.md), with [verify](../verify/README.md), and [pr-feedback](../pr-feedback/README.md) for feedback on GitHub. Each worker starts a tester session that runs [tester](../tester/README.md) on its code pull request, and then a reviewer session that runs [pr-review](../pr-review/README.md). The orchestrator asks the user like [grilling](../grilling/README.md) does, and keeps issues with [roadmap](../roadmap/README.md).
+Each worker runs [feature](../feature/README.md), with [verify](../verify/README.md), and [pr-feedback](../pr-feedback/README.md) for feedback on GitHub. Each worker has its code pull request checked by risk level: at Targeted one subagent runs [tester](../tester/README.md) and then reviews; at Full a tester session runs [tester](../tester/README.md), and then a reviewer session runs [pr-review](../pr-review/README.md). The orchestrator asks the user like [grilling](../grilling/README.md) does, and keeps issues with [roadmap](../roadmap/README.md).

@@ -21,7 +21,9 @@ flowchart LR
     W2 -->|reports in one line| O
     W1 -->|pull request| G[GitHub]
     W2 -->|pull request| G
-    W1 -->|"starts first, for a code pull request"| T["Tester: tests on the branch"]
+    W1 -->|"Targeted: starts one"| C["Check subagent:<br/>tests, then reviews"]
+    C -->|"checked sha: tests; review"| W1
+    W1 -->|"Full: starts first"| T["Tester: tests on the branch"]
     T -->|"tests pushed sha: findings"| W1
     W1 -->|"then starts"| R["Reviewer: pr-review"]
     R -->|review| G
@@ -30,14 +32,15 @@ flowchart LR
     O -->|merge, sprint log| G
 ```
 
-*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, workers each deliver one pull request, and each worker has its code tested by a tester and then read by a reviewer, both started by itself, so the orchestrator hears only `CI green on <sha>, approved`.
+*Takeaway:* the user sets the boundaries, the orchestrator steers inside them, workers each deliver one pull request, and each worker has its code checked by risk level, started by itself: a Targeted pull request by one check subagent that tests and then reviews, a Full one by a tester and then a reviewer session, so the orchestrator hears only `CI green on <sha>, approved`.
 
 - **Session starter (the user):** decides what step 2 lists.
 - **Orchestrator (you):** plans, delegates, merges, keeps the sprint log. All code and every measurement go to workers; a small task rides along in a running worker of its area as an extra commit (decided on 2026-12-18, SMB-M87/Kinetra#432), and gets its own worker, working from an issue, only when no worker of its area or repository runs. An auto-mode check refuses an orchestrator that pushes its own diff, or that starts a worker only to push it.
-- **Worker:** one issue or one step, one pull request; lives until it merges. It starts the tester and then the reviewer of its code pull request, and merges a docs-only pull request itself (step 4).
+- **Worker:** one issue or one step, one pull request; lives until it merges. It has its code pull request checked by risk level (a check subagent at Targeted, a tester and then a reviewer session at Full), and merges a docs-only pull request itself (step 4).
 - **Manager:** a worker for a task of several steps, one pull request each. It writes the plan, runs each step in a subagent in its own worktree, in the manager's container (at most two steps as sessions), merges each step and reports `merged #<n>` per step ([worker skill, how you manage](../worker/SKILL.md#how-you-manage)). It runs no sprint: no log, previews, limit forms or release.
-- **Tester:** a session the worker starts for its code pull request once it is open, before the reviewer, with the [tester](../tester/SKILL.md) skill (decided with the user on 2026-12-17, SMB-M87/Kinetra#401): it did not write the code, reads the issue's goals and the public contract, writes critical tests on the worker's branch that it shows can fail, posts its findings on the pull request and sends the worker one line, `tests pushed <sha>: <n> tests, <k> fail: …`. The worker fixes the findings in the code. Every code pull request gets one (decided with the user on 2026-12-17, SMB-M87/Kinetra#405).
-- **Reviewer:** a session the worker starts for its code pull request after the tester's findings are fixed, with the [pr-review](../pr-review/SKILL.md#reviewer-mode) skill in reviewer mode: it reads the diff, takes CI's result as the build and test evidence, posts its review on the pull request, and sends the worker one line, `approve` or `changes: …`.
+- **Check subagent:** a fresh subagent the worker starts for its *Targeted* code pull request once it is open, with the [check prompt](brief-template.md#the-check-prompt) (decided with the user on 2026-12-18, SMB-M87/Kinetra#431): in the worker's checkout and build tree, it runs the tester skill's [Targeted: test, then review](../tester/SKILL.md#targeted-test-then-review), posts one `**Agent review**` comment, and returns `checked <sha>: <n> tests, <k> fail; review: approve | changes: …`, or `raise to Full: <why>`. Its cost is in the worker's totals.
+- **Tester:** a session the worker starts for its *Full* code pull request once it is open, before the reviewer, with the [tester](../tester/SKILL.md) skill (decided with the user on 2026-12-17, SMB-M87/Kinetra#401): it did not write the code, reads the issue's goals and the public contract, writes critical tests on the worker's branch that it shows can fail, posts its findings on the pull request and sends the worker one line, `tests pushed <sha>: <n> tests, <k> fail: …`. The worker fixes the findings in the code. Every Full code pull request gets one (decided with the user on 2026-12-17, SMB-M87/Kinetra#405; by level since SMB-M87/Kinetra#431).
+- **Reviewer:** a session the worker starts for its Full code pull request after the tester's findings are fixed, with the [pr-review](../pr-review/SKILL.md#reviewer-mode) skill in reviewer mode: it reads the diff, takes CI's result as the build and test evidence, posts its review on the pull request, and sends the worker one line, `approve` or `changes: …`.
 
 Worker and reviewer chats are read by nobody (decided with the user on 2026-12-10, SMB-M87/Kinetra#289): no summaries, no narration, no recap at a turn's end. What matters goes in the pull request and in the one-line reports.
 
@@ -96,7 +99,10 @@ stateDiagram-v2
     Planning --> WaitingForGo: reports plan ready, ends its turn
     WaitingForGo --> Building: orchestrator replies go, with points
     Claimed --> Building: small task, no plan needed
-    Building --> Testing: reports PR opened, starts the tester
+    Building --> Checking: Targeted, reports PR opened, starts the check subagent
+    Checking --> Building: check pushes tests and findings, worker fixes them
+    Building --> Mergeable: Targeted, no blocking point open, CI green
+    Building --> Testing: Full, reports PR opened, starts the tester
     Testing --> Building: tester pushes tests, worker fixes findings
     Building --> InReview: findings fixed, starts the reviewer
     InReview --> Building: reviewer says changes, fixed in new commits
@@ -111,7 +117,11 @@ stateDiagram-v2
 *Takeaway:* a worker reports at five moments (plan ready, PR opened, CI red twice, blocked, merged), and every other step waits for the orchestrator.
 
 1. **Plan go.** For a large redesign the worker opens a plan-first draft pull request, reports "plan ready" and **ends its turn**. Messages reach a session only at the end of its turn, so a worker that works on misses your points and costs a review round. Reply "go" with your points, or the changes.
-2. **The worker starts its own tester, then its own reviewer.** First a tester session with the [tester](../tester/SKILL.md) skill (decided with the user on 2026-12-17, SMB-M87/Kinetra#401): tests from a session that did not write the code, on the worker's branch, with the findings fixed by the worker before the review. Every code pull request gets one (decided with the user on 2026-12-17, SMB-M87/Kinetra#405). Record each tester's cost and what it found in the sprint log, as a figure for the retro. Then the reviewer (decided with the user on 2026-12-10, SMB-M87/Kinetra#289). After its code pull request opens, the worker starts a reviewer session (`create_session`) as the [worker skill](../worker/SKILL.md#how-you-work) says: SMB-M87/Kinetra-Lab as its source, checked with `get_session`, a prompt with context, and a subagent review after about 10 minutes of silence ([reviewer mode](../pr-review/SKILL.md#reviewer-mode): the diff, CI as the build evidence, the review on the pull request, one line `approve` or `changes: …` to the worker; [pitfalls](pitfalls.md#reviews-and-ui)). The review checks the goals of the issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code; the worker fixes findings in new commits. You start no testers or reviewers and read no diffs: you hear only `CI green on <sha>, approved`.
+2. **The worker has its code checked by risk level** (decided with the user on 2026-12-18, SMB-M87/Kinetra#431). The level of the pull request (Lab: the `Level:` line of `tools/verify/verify_impact.py`; Kinetra: the verify skill's step-2 table, without the row for a branch's last verification) stands in its *Verification* as `Risk level: <level> (<source>)`; the worker may raise it, never lower it ([worker skill](../worker/SKILL.md#how-you-work)).
+   - *Targeted:* one fresh check subagent of the worker, with the [check prompt](brief-template.md#the-check-prompt), tests and then reviews in the worker's checkout ([tester skill](../tester/SKILL.md#targeted-test-then-review)). Only a blocking point gets a second check. When it sees a risk the paths do not show, it returns `raise to Full: <why>`.
+   - *Full:* first a tester session with the [tester](../tester/SKILL.md) skill (decided with the user on 2026-12-17, SMB-M87/Kinetra#401 and SMB-M87/Kinetra#405): tests from a session that did not write the code, on the worker's branch, with the findings fixed by the worker before the review. Then the reviewer (decided with the user on 2026-12-10, SMB-M87/Kinetra#289): the worker starts a reviewer session (`create_session`) as the [worker skill](../worker/SKILL.md#how-you-work) says: SMB-M87/Kinetra-Lab as its source, checked with `get_session`, a prompt with context, and a subagent review after about 10 minutes of silence ([reviewer mode](../pr-review/SKILL.md#reviewer-mode): the diff, CI as the build evidence, the review on the pull request, one line `approve` or `changes: …` to the worker; [pitfalls](pitfalls.md#reviews-and-ui)).
+   - *Both:* the check reads the goals of the issue, the [review checklist](../pr-review/checklist.md), and for UI placement the layout in the code; the worker fixes findings in new commits. You start no checks, testers or reviewers and read no diffs: you hear only `CI green on <sha>, approved`.
+   - *The sprint log records each check by kind,* for the first ten pull requests of each kind, as the figure for the retro of v0.3.0: at Targeted the worker's `Check: Targeted, <k> tokens (Agent total), <n> findings` line from *Review notes*; at Full the tester's and the reviewer's cost and findings. Post the first Targeted and the first Full pull request under the new rules as a comment on SMB-M87/Kinetra#431.
 3. **Docs PRs merge themselves.** A docs-only pull request (CI's `changes` job skips `linux` and `windows`) gets no reviewer: the worker merges it once CI is green and reports `merged #<n>`. When its permission check refuses, it reports `CI green on <sha>, docs-only`, and you merge without a review (step 5).
 4. **Interrupting a worker:** read its usage with `get_session` first, because the counter restarts with the next turn.
 5. **CI red twice:** read the log yourself, then tell the worker what to try, or move the issue back to `next`.
