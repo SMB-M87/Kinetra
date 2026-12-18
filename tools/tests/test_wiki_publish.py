@@ -398,6 +398,14 @@ class DocsBranchTest(unittest.TestCase):
         self.assertTrue((wiki / "guides/Architecture.md").read_text().endswith("Edited on the branch.\n"))
         self.assertFalse((wiki / "guides/Media.md").exists())
 
+    def test_a_page_in_a_folder_of_the_docs_branch_is_published(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (self.docs / "guides").mkdir()
+        (self.docs / "Media.md").rename(self.docs / "guides/Media.md")
+        out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        self.assertIn("0 pages written and 0 removed", out)
+        self.assertTrue((wiki / "guides/Media.md").is_file())
+
     def test_branch_prints_the_docs_branch(self) -> None:
         self.assertEqual(self.run_tool("branch").strip(), wiki_publish.DOCS_BRANCH)
 

@@ -450,8 +450,9 @@ class Publisher:
         assert self.docs is not None
         pages = {
             path.stem: path.read_text(encoding="utf-8")
-            for path in sorted(self.docs.glob("*.md"))
+            for path in sorted(self.docs.rglob("*.md"))
             if not path.stem.startswith("_")
+            and not any(part.startswith(".") for part in path.relative_to(self.docs).parts[:-1])
         }
         sidebar = self.docs / "_Sidebar.md"
         return pages, sidebar_sections(sidebar.read_text(encoding="utf-8")) if sidebar.is_file() else {}
