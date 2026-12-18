@@ -96,8 +96,7 @@ jobs:
           echo "skip_build=$skip" >> "$GITHUB_OUTPUT"
 
       - name: No comments in own source
-        if: github.event_name == 'pull_request'
-        run: python3 -B tools/check_comments.py --base HEAD^1
+        run: python3 -B tools/check_comments.py
 
       - name: Documentation links (no build needed)
         if: steps.decide.outputs.skip_build == 'true'
