@@ -148,8 +148,10 @@ def watch_issues(api: Api, repo: str) -> list[int]:
 
 
 def closes(body: str, repo: str, number: int) -> bool:
-    """Whether the description closes the issue with a closing keyword, as GitHub reads it."""
-    ref = rf"(?:{re.escape(repo)})?#{number}(?!\d)"
+    """Whether the description closes the issue with a closing keyword, as GitHub reads it: by
+    ``#N``, ``OWNER/NAME#N`` or the issue's URL."""
+    name = re.escape(repo)
+    ref = rf"(?:(?:{name})?#|https://github\.com/{name}/issues/){number}(?!\d)"
     return re.search(rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+{ref}", body, re.IGNORECASE) is not None
 
 
