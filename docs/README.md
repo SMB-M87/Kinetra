@@ -48,6 +48,7 @@ The detailed behavior of each subsystem: units, limits, edge cases and the reaso
 | How is C++ and CMake written here? | [Conventions](conventions.md) |
 | What do I test, and which checks does a change need? | [Testing](testing.md) |
 | How do I build with presets, set up clangd/clang-tidy, or run graphics or consumer checks? | [Development](development.md) |
+| How do I find out what a run did, from its log? | [Troubleshooting as an agent](workbench.md) |
 | What does CI check on a pull request? | [Testing: continuous integration](testing.md#continuous-integration) |
 | How are READMEs, diagrams and `///` comments written? | [Documentation guide](documentation.md) |
 | What is being changed now, and why? | The open pull requests, and issues labelled `now`; earlier changes under [Design documents](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) in the wiki |
