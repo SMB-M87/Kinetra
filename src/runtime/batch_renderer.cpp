@@ -264,7 +264,7 @@ void BatchRenderer::flush_glyphs() {
 }
 
 void BatchRenderer::image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
-                          Vec2 first, Vec2 last) {
+                          Vec2 first, Vec2 last, float opacity) {
     if (!image_program_) {
         // A quad from the vertex ID keeps texture coordinates out of the shape batch.
         image_program_ = shader_program(R"(precision highp float;
@@ -277,11 +277,13 @@ void main() {
 )",
                                         R"(precision highp float;
 uniform sampler2D picture;
+uniform float opacity;
 in vec2 uv;
 out vec4 pixel;
-void main() { pixel = texture(picture, uv); }
+void main() { pixel = texture(picture, uv) * opacity; }
 )");
         image_bounds_ = glGetUniformLocation(image_program_, "bounds");
+        image_opacity_ = glGetUniformLocation(image_program_, "opacity");
     }
     // Flush first: pending glyphs bind the atlas to the unit the image samples.
     flush();
@@ -289,6 +291,7 @@ void main() { pixel = texture(picture, uv); }
     glUseProgram(image_program_);
     glBindVertexArray(vao_);
     glUniform4f(image_bounds_, first.x, first.y, last.x, last.y);
+    glUniform1f(image_opacity_, opacity);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

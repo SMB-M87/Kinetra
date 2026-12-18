@@ -1,9 +1,11 @@
-// Window-free tests for the UI kit's headless parts (include/kinetra/view/ui/layout.h, theme.h
-// and explain.h): rectangles, rows and columns by width, rounded outlines, the default theme,
-// which is the user's style pick ("Calm", SMB-M87/Kinetra-Lab#745), and the card catalog.
+// Window-free tests for the UI kit's headless parts (include/kinetra/view/ui/layout.h, theme.h,
+// explain.h and placement.h): rectangles, rows and columns by width, rounded outlines, the default
+// theme, which is the user's style pick ("Calm", SMB-M87/Kinetra-Lab#745), the card catalog, and
+// the placements of movable elements (SMB-M87/Kinetra-Lab#943).
 #include <kinetra/view/ui/explain.h>
 #include <kinetra/view/ui/kinetra_cards.h>
 #include <kinetra/view/ui/layout.h>
+#include <kinetra/view/ui/placement.h>
 #include <kinetra/view/ui/theme.h>
 
 #include <doctest/doctest.h>
@@ -217,4 +219,182 @@ TEST_CASE("a card catalog finds a card by its id, the first one when an id repea
 
 TEST_CASE("Kinetra's generated card header compiles and holds no cards yet") {
     CHECK(ui::kinetra_cards().cards().empty());
+}
+
+namespace {
+bool near(Vec2 a, Vec2 b) {
+    return std::abs(a.x - b.x) < 1e-3f && std::abs(a.y - b.y) < 1e-3f;
+}
+bool near(Rect a, Rect b) {
+    return near(a.corner, b.corner) && near(a.size, b.size);
+}
+} // namespace
+
+TEST_CASE("a placement ties an element to one of nine anchors at any window size and scale") {
+    using ui::Anchor;
+    using ui::Placement;
+    const Vec2 size{100, 40};
+    for (const Rect area : {Rect{{0, 0}, {1920, 1080}}, Rect{{10, 20}, {640, 480}}})
+        for (const float scale : {1.f, 2.5f})
+            for (std::size_t i = 0; i < ui::anchor_count; ++i) {
+                const auto anchor = static_cast<Anchor>(i);
+                CAPTURE(i);
+                CAPTURE(scale);
+                const Vec2 fraction = ui::anchor_fraction(anchor);
+                // Inward from the anchor: away from the edges it touches, so nothing clamps.
+                const Vec2 offset{fraction.x < 0.5f   ? 8.f
+                                  : fraction.x > 0.5f ? -8.f
+                                                      : 3.f,
+                                  fraction.y < 0.5f   ? 6.f
+                                  : fraction.y > 0.5f ? -6.f
+                                                      : -2.f};
+                const Placement placement{anchor, offset};
+                const Rect rect = ui::placed(placement, size, area, scale);
+                CHECK(near(ui::anchor_point(anchor, rect), ui::anchor_point(anchor, area) + offset * scale));
+                CHECK(rect.size == size);
+                const Placement back = ui::placement_of(rect, area, scale);
+                CHECK(back.anchor == anchor);
+                CHECK(near(back.offset, offset));
+                CHECK(near(ui::placed(back, size, area, scale), rect));
+            }
+    // The anchors' points in reading order.
+    const Rect area{{0, 0}, {200, 100}};
+    CHECK(ui::anchor_point(Anchor::top_left, area) == Vec2{0, 0});
+    CHECK(ui::anchor_point(Anchor::top, area) == Vec2{100, 0});
+    CHECK(ui::anchor_point(Anchor::right, area) == Vec2{200, 50});
+    CHECK(ui::anchor_point(Anchor::center, area) == Vec2{100, 50});
+    CHECK(ui::anchor_point(Anchor::bottom_right, area) == Vec2{200, 100});
+}
+
+TEST_CASE("a placement against an edge stays against it in a wider window") {
+    const ui::Placement right{ui::Anchor::top_right, {-10, 10}};
+    CHECK(ui::placed(right, {100, 50}, {{0, 0}, {800, 600}}, 1) == Rect{{690, 10}, {100, 50}});
+    CHECK(ui::placed(right, {100, 50}, {{0, 0}, {1600, 600}}, 1) == Rect{{1490, 10}, {100, 50}});
+    CHECK(ui::placed(right, {200, 100}, {{0, 0}, {1600, 600}}, 2) == Rect{{1380, 20}, {200, 100}});
+}
+
+TEST_CASE("a placed element is clamped into its bounds, and stays tied to the whole area") {
+    const Rect area{{0, 0}, {800, 600}};
+    const Vec2 size{100, 50};
+    // Past every edge: pulled back inside.
+    CHECK(ui::placed({ui::Anchor::top_left, {-40, -30}}, size, area, 1) == Rect{{0, 0}, size});
+    CHECK(ui::placed({ui::Anchor::bottom_right, {40, 30}}, size, area, 1) == Rect{{700, 550}, size});
+    CHECK(ui::placed({ui::Anchor::center, {1000, -1000}}, size, area, 1) == Rect{{700, 0}, size});
+    // A band at the top kept free: the element moves below it, its anchor is still the area's.
+    const Rect below_toolbar{{0, 40}, {800, 560}};
+    CHECK(ui::placed({ui::Anchor::top_left, {10, 10}}, size, area, 1, below_toolbar) == Rect{{10, 40}, size});
+    CHECK(ui::placed({ui::Anchor::bottom, {0, 0}}, size, area, 1, below_toolbar) == Rect{{350, 550}, size});
+    // Larger than its bounds: starts at their top-left corner.
+    CHECK(ui::kept_inside({{-50, 300}, {900, 700}}, area) == Rect{{0, 0}, {900, 700}});
+    CHECK(ui::kept_inside({{20, 30}, size}, area) == Rect{{20, 30}, size});
+    CHECK_THROWS_AS(ui::placed({}, size, area, 0), std::invalid_argument);
+    CHECK_THROWS_AS(ui::placed({}, size, area, NAN), std::invalid_argument);
+    CHECK_THROWS_AS(ui::placement_of({}, area, -1), std::invalid_argument);
+}
+
+TEST_CASE("placement_of picks the nearest anchor, the first in reading order on a tie") {
+    using ui::Anchor;
+    const Rect area{{0, 0}, {900, 600}};
+    const Vec2 size{100, 60};
+    const auto anchor_at = [&](Vec2 corner) { return ui::placement_of({corner, size}, area, 1).anchor; };
+    CHECK(anchor_at({10, 10}) == Anchor::top_left);
+    CHECK(anchor_at({400, 5}) == Anchor::top);
+    CHECK(anchor_at({790, 20}) == Anchor::top_right);
+    CHECK(anchor_at({15, 260}) == Anchor::left);
+    CHECK(anchor_at({390, 280}) == Anchor::center);
+    CHECK(anchor_at({795, 275}) == Anchor::right);
+    CHECK(anchor_at({0, 540}) == Anchor::bottom_left);
+    CHECK(anchor_at({410, 530}) == Anchor::bottom);
+    CHECK(anchor_at({800, 540}) == Anchor::bottom_right);
+    // Halfway between top_left and top: both 200 pixels off, so the first wins.
+    CHECK(anchor_at({200, 0}) == Anchor::top_left);
+    // The offset is in panel pixels: screen pixels divided by the scale.
+    const auto at_two = ui::placement_of({{20, 30}, size}, area, 2);
+    CHECK(at_two.anchor == Anchor::top_left);
+    CHECK(at_two.offset == Vec2{10, 15});
+}
+
+TEST_CASE("a drop snaps to the margin and the middle within a distance") {
+    const Rect area{{0, 0}, {1000, 800}};
+    const Vec2 size{100, 50};
+    const auto drop = [&](Vec2 corner) { return ui::snapped_drop({corner, size}, area, 16, 12).corner; };
+    CHECK(drop({20, 25}) == Vec2{16, 16});           // Near edges: onto the margin.
+    CHECK(drop({895, 742}) == Vec2{884, 734});       // Far edges: their far side onto the margin.
+    CHECK(drop({445, 381}) == Vec2{450, 375});       // The center onto the middle.
+    CHECK(drop({16 + 12, 16 + 12}) == Vec2{16, 16}); // Exactly the distance still snaps.
+    CHECK(drop({16 + 13, 300}) == Vec2{29, 300});    // Farther keeps its place.
+    CHECK(drop({200, 16 - 12}) == Vec2{200, 16});    // From outside the margin too.
+    // Each axis on its own: x snaps to the middle while y stays.
+    CHECK(drop({455, 200}) == Vec2{450, 200});
+    // Nearest of two lines in reach: in a narrow area both edges lie close.
+    const Rect narrow{{0, 0}, {140, 800}};
+    CHECK(ui::snapped_drop({{5, 200}, size}, narrow, 0, 12).corner == Vec2{0, 200});
+    CHECK(ui::snapped_drop({{37, 200}, size}, narrow, 0, 12).corner == Vec2{40, 200});
+}
+
+TEST_CASE("any rectangle inside the area comes back from its placement, tied to its nearest anchor") {
+    const Vec2 size{120, 70};
+    for (const Rect area : {Rect{{0, 0}, {800, 600}}, Rect{{30, -20}, {1366, 768}}})
+        for (const float scale : {1.f, 1.5f, 3.f})
+            for (int ix = 0; ix <= 12; ++ix)
+                for (int iy = 0; iy <= 12; ++iy) {
+                    const Rect rect{{area.left() + float(ix) / 12 * (area.size.x - size.x),
+                                     area.top() + float(iy) / 12 * (area.size.y - size.y)},
+                                    size};
+                    CAPTURE(ix);
+                    CAPTURE(iy);
+                    CAPTURE(scale);
+                    const ui::Placement placement = ui::placement_of(rect, area, scale);
+                    CHECK(near(ui::placed(placement, size, area, scale), rect));
+                    // No other anchor's point lies nearer its point on the area.
+                    const float chosen = length(placement.offset * scale);
+                    for (std::size_t i = 0; i < ui::anchor_count; ++i) {
+                        const auto anchor = static_cast<ui::Anchor>(i);
+                        CHECK(length(ui::anchor_point(anchor, rect) - ui::anchor_point(anchor, area)) >=
+                              chosen - 1e-3f);
+                    }
+                }
+}
+
+TEST_CASE("snapping and placing measure from the area's own corner, not the window's origin") {
+    // An area that does not start at the window's origin, such as one right of a side panel.
+    const Rect area{{100, 40}, {600, 400}};
+    const Vec2 size{100, 50};
+    const auto drop = [&](Vec2 corner) { return ui::snapped_drop({corner, size}, area, 8, 12).corner; };
+    CHECK(drop({110, 50}) == Vec2{108, 48});   // Near edges: 8 inside the area's left and top.
+    CHECK(drop({585, 377}) == Vec2{592, 382}); // Far edges: 8 inside its right (700) and bottom (440).
+    CHECK(drop({345, 210}) == Vec2{350, 215}); // The center onto the area's center (400, 240).
+    CHECK(drop({300, 150}) == Vec2{300, 150}); // Nothing in reach: no move.
+    CHECK(ui::placed({}, size, area, 1) == Rect{{100, 40}, size});
+    CHECK(ui::placed({ui::Anchor::bottom_right, {}}, size, area, 1) == Rect{{600, 390}, size});
+    CHECK(ui::placed({ui::Anchor::center, {}}, size, area, 2) == Rect{{350, 215}, size});
+    // Taller than the bounds below a band: it starts at the bounds' top, not the window's.
+    const Rect window{{0, 0}, {800, 600}}, below_band{{0, 40}, {800, 560}};
+    CHECK(ui::placed({ui::Anchor::center, {}}, {300, 700}, window, 1, below_band) ==
+          Rect{{250, 40}, {300, 700}});
+}
+
+TEST_CASE("a drop snapped to the margin keeps that margin in another window at another scale") {
+    // A map dropped 7 pixels short of the right margin at scale 2 (a margin of 8 panel pixels).
+    const Rect window{{0, 0}, {1280, 800}};
+    const float scale = 2;
+    const Vec2 size{200, 150};
+    const Rect dropped = ui::snapped_drop({{1057, 300}, size}, window, 8 * scale, 12);
+    CHECK(dropped == Rect{{1064, 300}, size});
+    const ui::Placement placement = ui::placement_of(dropped, window, scale);
+    CHECK(placement.anchor == ui::Anchor::right);
+    CHECK(placement.offset == Vec2{-8, -12.5f});
+    // A wider window at scale 1: the same element at half the screen size, 8 screen pixels from
+    // the right edge and 12.5 above the middle.
+    CHECK(ui::placed(placement, size / 2, {{0, 0}, {1920, 1080}}, 1) == Rect{{1812, 490}, {100, 75}});
+}
+
+TEST_CASE("a placement refuses every scale that is not positive and finite") {
+    const Rect area{{0, 0}, {800, 600}};
+    for (const float scale : {0.f, -0.f, -2.f, INFINITY, -INFINITY, NAN}) {
+        CAPTURE(scale);
+        CHECK_THROWS_AS(ui::placed({}, {10, 10}, area, scale), std::invalid_argument);
+        CHECK_THROWS_AS(ui::placed({}, {10, 10}, area, scale, area), std::invalid_argument);
+        CHECK_THROWS_AS(ui::placement_of({{0, 0}, {10, 10}}, area, scale), std::invalid_argument);
+    }
 }
