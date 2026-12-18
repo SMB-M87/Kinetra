@@ -102,7 +102,7 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
 
   | View | Layout | Filter | Shows |
   | --- | --- | --- | --- |
-  | *Sprint* | Board, columns by *Status*, sorted by *Order*; the columns Idea and Later hidden, since a sprint issue is shaped (`next` or `now`) | `horizon:Sprint` | The version in the making: what is next, now and done, each column in the order in which an agent picks it up |
+  | *Sprint* | Board, columns by *Status*, sorted by *Order*; the columns Idea and Later hidden, since a sprint issue is shaped (`next` or `now`) | `horizon:Sprint` | The version in the making: what is next, now and done; Now and Next in the order in which an agent picks them up, Done newest closed first |
   | *Backlog* | Table, grouped by *Horizon*, sorted by *Status* | `horizon:"Next version",Backlog` | Everything after the sprint: the next version's issues first, then the backlog |
   | *Release log* | Table, grouped by *Release*, newest first | `has:release` | What each release delivered, previews included |
   | *Waits on the user* | Table | `is:open assignee:SMB-M87` | What waits on the user's answer |
