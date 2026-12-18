@@ -76,7 +76,7 @@ def docstring_spans(source: str, starts: list[int]) -> tuple[list[tuple[int, int
         text = source[first:last]
         segment = ast.get_source_segment(source, value) or ""
         before, _, after = text.partition(segment)
-        if before.strip() or after.strip():
+        if before.strip() or after.strip() and not after.strip().startswith("#"):
             raise ValueError(f"docstring at line {value.lineno} shares its line with code")
         spans.append((first, last))
         if len(body) == 1:
@@ -115,13 +115,15 @@ def strip(path: str, source: str) -> tuple[str, list[comment_lexer.Comment]]:
     kind = check_comments.language(path, source.split("\n", 1)[0])
     spans: list[tuple[int, int]] = []
     lonely: set[int] = set()
+    if kind == "python":
+        spans, lonely = docstring_spans(source, starts)
+    docstrings = list(spans)
     for comment in comments:
         if kind == "python" and not comment.text.startswith("#"):
             continue
-        spans.append(span_of(source, starts, comment))
-    if kind == "python":
-        docstrings, lonely = docstring_spans(source, starts)
-        spans.extend(docstrings)
+        start, end = span_of(source, starts, comment)
+        if not any(first <= start < last for first, last in docstrings):
+            spans.append((start, end))
     for start, end in sorted(spans, reverse=True):
         if start in lonely:
             indent = source[start : end].split("\n", 1)[0]
@@ -135,17 +137,22 @@ def strip(path: str, source: str) -> tuple[str, list[comment_lexer.Comment]]:
 
 
 def next_code(source: str, comments: list[comment_lexer.Comment], comment: comment_lexer.Comment) -> str:
+    lines = source.split("\n")
     covered = set()
     for other in comments:
-        covered.update(range(other.line, other.line + other.text.count("\n") + 1))
-    lines = source.split("\n")
+        text = lines[other.line - 1]
+        if other.column - 1 == len(text) - len(text.lstrip()):
+            covered.update(range(other.line, other.line + other.text.count("\n") + 1))
     last = comment.line + comment.text.count("\n")
     rest = lines[last - 1][comment.column - 1 + len(comment.text.split("\n")[-1]) :] if "\n" not in comment.text else ""
     if rest.strip():
         return rest.strip()
+    cut = {}
+    for other in comments:
+        cut[other.line] = min(cut.get(other.line, other.column), other.column)
     for number in range(last + 1, len(lines) + 1):
         if lines[number - 1].strip() and number not in covered:
-            return lines[number - 1].strip()
+            return lines[number - 1][: cut.get(number, 0) - 1 if number in cut else None].strip()
     return ""
 
 
@@ -176,8 +183,10 @@ def normalized(path: str, source: str) -> object:
     if kind == "python":
         tree = ast.parse(source)
         for node in ast.walk(tree):
-            body = getattr(node, "body", None)
-            if not isinstance(body, list) or not body or not isinstance(body[0], ast.Expr):
+            if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            body = node.body
+            if not body or not isinstance(body[0], ast.Expr):
                 continue
             value = body[0].value
             if isinstance(value, ast.Constant) and isinstance(value.value, str):

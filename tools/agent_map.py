@@ -172,6 +172,9 @@ def declared_name(declaration: str) -> tuple[str, bool] | None:
     return None
 
 
+FORWARD = re.compile(r"^\s*(?:template\s*<.*>\s*)?(?:class|struct|union)\s+\w+\s*$")
+
+
 def header_declarations(text: str) -> list[tuple[str, bool]]:
     found: list[tuple[str, bool]] = []
     lines = text.splitlines()
@@ -185,7 +188,10 @@ def header_declarations(text: str) -> list[tuple[str, bool]]:
         while not re.search(r"[{;]", parts[-1]) and index < len(lines) and len(parts) < 8:
             parts.append(lines[index])
             index += 1
-        declaration = re.split(r"[{;]", " ".join(parts), maxsplit=1)[0]
+        joined = " ".join(parts)
+        declaration = re.split(r"[{;]", joined, maxsplit=1)[0]
+        if FORWARD.match(declaration) and joined[len(declaration) : len(declaration) + 1] == ";":
+            continue
         if named := declared_name(declaration):
             found.append(named)
     return found
@@ -278,6 +284,7 @@ def wiki_pages(root: Path) -> list[str]:
         for name in names
         if name.endswith(".md")
         and not name.rpartition("/")[2].startswith("_")
+        and not name.startswith("raw/")
         and not any(part.startswith(".") or part == "moved" for part in name.split("/")[:-1])
     )
     return [entry(name[: -len(".md")], markdown_summary(git("show", f"{ref}:{name}").stdout)) for name in pages]
