@@ -590,3 +590,39 @@ TEST_CASE("a long press times Actions::press: a tap, a drag or a long press, nev
         CHECK(bad.update(reader.frame().press, 0.4));
     }
 }
+
+TEST_CASE("a press that ends as another begins in the same frame hands the next touch nothing (#1053)") {
+    Reader<> reader;
+    kinetra::LongPress hold;
+    const auto step = [&](double elapsed) { return hold.update(reader.frame().press, elapsed); };
+
+    SUBCASE("a long press lifts as a new finger lands: released, and the new touch starts from zero") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step(0.1));
+        const auto fired = step(0.4);
+        REQUIRE(fired);
+        reader.device.touch_up(1).touch_down(2, {200, 100}); // one frame: up, then down
+        CHECK_FALSE(step(0.1));
+        CHECK(hold.released());
+        CHECK(reader.last.point.started); // the lift's tap, which the caller drops
+        CHECK_FALSE(hold.pressed());
+        REQUIRE(hold.pressing());
+        CHECK(hold.pressing()->touch != fired->touch);
+        CHECK(hold.pressing()->share == 0.f);
+        CHECK_FALSE(step(0.3));
+        CHECK_FALSE(hold.released());
+        CHECK(step(0.1));
+    }
+    SUBCASE("a press on its way lifts as a new finger lands: the new touch inherits no time") {
+        reader.device.touch_down(1, {100, 100});
+        CHECK_FALSE(step(0.1));
+        CHECK_FALSE(step(0.3));
+        reader.device.touch_up(1).touch_down(2, {200, 100});
+        CHECK_FALSE(step(0.1)); // 0.4 s in all for the old touch, none for the new one
+        CHECK_FALSE(hold.released());
+        REQUIRE(hold.pressing());
+        CHECK(hold.pressing()->share == 0.f);
+        CHECK_FALSE(step(0.3));
+        CHECK(step(0.1));
+    }
+}

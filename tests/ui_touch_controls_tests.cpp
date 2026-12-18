@@ -263,6 +263,39 @@ TEST_CASE(
     CHECK(lift.point.started);
 }
 
+TEST_CASE("a hold beside the stick goes on timing while a thumb takes and leaves the stick (#1053)") {
+    Reader reader;
+    reader.show();
+    kinetra::LongPress hold;
+    reader.device.touch_down(2, {200, 100});
+    CHECK_FALSE(hold.update(reader.frame().press, 0.1));
+    reader.device.touch_down(1, left_stick + Vec2{0, -48}); // the thumb lands mid-hold
+    CHECK_FALSE(hold.update(reader.frame().press, 0.1));
+    CHECK_FALSE(hold.update(reader.frame().press, 0.1));
+    reader.device.touch_up(1); // and lifts
+    CHECK_FALSE(hold.update(reader.frame().press, 0.1));
+    CHECK(hold.update(reader.frame().press, 0.1)); // 0.4 s at rest
+}
+
+TEST_CASE("a long press beside the stick that a second free finger joined presses long no more (#1053)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0});
+    reader.frame();
+    kinetra::LongPress hold;
+    reader.device.touch_down(2, {200, 100});
+    CHECK_FALSE(hold.update(reader.frame().press, 0.1));
+    REQUIRE(hold.update(reader.frame().press, 0.4));
+    reader.device.touch_tap(3, {300, 100}); // a second free finger, there and gone in a frame
+    CHECK_FALSE(hold.update(reader.frame().press, 0.1));
+    CHECK(hold.released());
+    int fired = 0;
+    for (int frame = 0; frame < 120; ++frame) // two more seconds at rest
+        fired += hold.update(reader.frame().press, 1.0 / 60) ? 1 : 0;
+    CHECK(fired == 0);
+    CHECK_FALSE(hold.pressing());
+}
+
 TEST_CASE(
     "a drag that leaves a button keeps it, moves no view and taps nothing, and a free finger still taps") {
     Reader reader;
