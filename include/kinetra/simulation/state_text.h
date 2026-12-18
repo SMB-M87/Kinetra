@@ -92,7 +92,9 @@ class StateWriter {
     bool open_{};
 };
 
-/// Reads the lines a StateWriter wrote, checking each tag and each word.
+/// Reads the lines a StateWriter wrote, checking each tag and each word. A restore_state() may
+/// end on an open line; a reader of a whole state calls end_line() once it has read the last
+/// value, so that a word too many there is refused as well.
 class StateReader {
   public:
     explicit StateReader(std::istream &in) : in_(in) {}

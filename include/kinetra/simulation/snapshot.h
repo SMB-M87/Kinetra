@@ -5,7 +5,6 @@
 #include "kinetra/simulation/log.h"
 
 #include <array>
-#include <charconv>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -76,15 +75,6 @@ inline bool snapshot_kind_valid(std::string_view kind) {
     return true;
 }
 
-template <class Number> Number snapshot_number(std::string_view word, int base, std::string_view what) {
-    Number value{};
-    const auto [end, error] = std::from_chars(word.data(), word.data() + word.size(), value, base);
-    if (word.empty() || error != std::errc{} || end != word.data() + word.size())
-        throw std::runtime_error("Snapshot header has an invalid " + std::string(what) + ": " +
-                                 std::string(word));
-    return value;
-}
-
 } // namespace detail
 
 /// Writes `header` as one line, ending in a line break. Throws std::invalid_argument when its
@@ -120,7 +110,7 @@ inline SnapshotHeader read_snapshot_header(std::istream &in, std::string_view ki
     if (count != words.size() || words[0] != "kinetra-snapshot" || words[4] != "tick" ||
         words[6] != "fingerprint")
         throw std::runtime_error("Not a snapshot header: " + line);
-    const auto header_version = detail::snapshot_number<std::uint32_t>(words[1], 10, "header version");
+    const auto header_version = number_of<std::uint32_t>(words[1], "snapshot header version");
     if (header_version != snapshot_header_version)
         throw std::runtime_error("Snapshot header version " + std::to_string(header_version) +
                                  " is not supported, only " + std::to_string(snapshot_header_version));
@@ -128,9 +118,9 @@ inline SnapshotHeader read_snapshot_header(std::istream &in, std::string_view ki
         throw std::runtime_error("Snapshot of " + std::string(words[2]) + ", not of " + std::string(kind));
     if (words[7].size() != 16)
         throw std::runtime_error("Snapshot header has an invalid fingerprint: " + std::string(words[7]));
-    return {std::string(words[2]), detail::snapshot_number<std::uint32_t>(words[3], 10, "version"),
-            detail::snapshot_number<std::uint64_t>(words[5], 10, "tick"),
-            detail::snapshot_number<std::uint64_t>(words[7], 16, "fingerprint")};
+    return {std::string(words[2]), number_of<std::uint32_t>(words[3], "snapshot version"),
+            number_of<std::uint64_t>(words[5], "snapshot tick"),
+            number_of<std::uint64_t>(words[7], "snapshot fingerprint", 16)};
 }
 
 /// Throws std::runtime_error when `restored`'s fingerprint differs from the one `header`

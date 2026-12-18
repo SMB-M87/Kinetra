@@ -439,6 +439,7 @@ The [test map](../../tests/README.md#test-map) says what each suite covers. By a
 | Integration | `kinetra_convergence`: the scheme's two halves, `relaxation_time`, an observed order of about 1 per mechanism, and `steer`'s bounded escape without turning back, out of a corner, out of the clearance between two neighbors, without a dance of two movers, never toward a neighbor that drives away, past a parked neighbor and out of a narrow corridor with walls, out of the way of a neighbor that holds the goal and heads through the agent, and on the same path and in the same time at 200 and 1600 steps per second |
 | Power-of-two scaling | `kinetra_scaling_bodies`, `kinetra_scaling_motion`, and both again with relative rounding guards (`kinetra_scaling_bodies_relative`, `kinetra_scaling_motion_relative`) ([relation and constants](#power-of-two-scaling)) |
 | Tick parts | `kinetra_pipeline`, `kinetra_diagnostic_record`, `kinetra_state_machine`, `kinetra_events` (with `ContactTracker`) |
+| Fingerprints, snapshots and stored state | `kinetra_snapshot`, `kinetra_state` |
 
 ```sh
 cmake --workflow --preset headless                     # build and run every simulation suite
