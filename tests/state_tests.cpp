@@ -9,6 +9,7 @@
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/pipeline.h>
 #include <kinetra/simulation/progress_windows.h>
+#include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/route_follower.h>
 #include <kinetra/simulation/stall_detector.h>
@@ -26,6 +27,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -1167,4 +1169,39 @@ TEST_CASE("a pipeline's switches and an Every's count restored run the same tick
     CHECK(refused("decide -1 0\n"));
     CHECK(refused("decide 1 0 1\n"));
     CHECK_FALSE(refused("decide 2 1\n"));
+}
+
+TEST_CASE("a random engine restored draws as the original") {
+    std::mt19937 original(7);
+    for (int i = 0; i < 1000; ++i)
+        original();
+    std::ostringstream out;
+    {
+        StateWriter writer(out);
+        store_state(writer, "random", original);
+    }
+    std::mt19937 restored(99);
+    {
+        std::istringstream in(out.str());
+        StateReader reader(in);
+        restore_state(reader, "random", restored);
+        reader.end_line();
+    }
+    CHECK(restored == original);
+    for (int i = 0; i < 1000; ++i)
+        REQUIRE(restored() == original());
+    const auto refused = [](const std::string &text) {
+        std::istringstream in(text);
+        StateReader reader(in);
+        std::mt19937 engine(5);
+        const std::mt19937 before = engine;
+        try {
+            restore_state(reader, "random", engine);
+        } catch (const std::runtime_error &) {
+            return engine == before;
+        }
+        return false;
+    };
+    CHECK(refused("random 3 1 2 3\n"));
+    CHECK(refused("random 0\n"));
 }

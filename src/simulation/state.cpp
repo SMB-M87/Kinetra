@@ -11,6 +11,7 @@
 #include <kinetra/simulation/passing_coordinator.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/progress_windows.h>
+#include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/route_follower.h>
 #include <kinetra/simulation/stall_detector.h>
@@ -22,8 +23,11 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace kinetra {
 namespace {
@@ -357,6 +361,29 @@ void restore_state(StateReader &in, Body &body) {
         read.angle >> read.angular_velocity >> read.mass >> read.restitution >> read.friction;
     read.vertices = in.list<Vec2>("body.vertex");
     body = std::move(read);
+}
+
+// A random engine as the numbers of the standard library's text of it.
+void store_state(StateWriter &out, std::string_view tag, const std::mt19937 &engine) {
+    std::ostringstream text;
+    text << engine;
+    std::istringstream numbers(text.str());
+    std::vector<std::uint64_t> words;
+    for (std::uint64_t word{}; numbers >> word;)
+        words.push_back(word);
+    out.list(tag, words);
+}
+void restore_state(StateReader &in, std::string_view tag, std::mt19937 &engine) {
+    std::ostringstream text;
+    for (const auto word : in.list<std::uint64_t>(tag, std::mt19937::state_size + 1))
+        text << word << ' ';
+    std::istringstream numbers(text.str());
+    std::mt19937 read;
+    numbers >> read;
+    std::string rest;
+    if (!numbers || (numbers >> rest))
+        invalid(std::string(tag) + " is not a random engine");
+    engine = read;
 }
 
 // The world: settings, bodies with handles and sleep, the slot table, the free slots and the

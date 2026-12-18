@@ -5,6 +5,7 @@
 #include <cmath>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 
 /// Uniform and normal values from a seeded generator that the caller owns, the same on every
 /// platform.
@@ -70,5 +71,17 @@ namespace kinetra {
             return u * std::sqrt(-2.0 * detail::portable_log(squared_radius) / squared_radius);
     }
 }
+
+class StateWriter;
+class StateReader;
+
+/// Writes `engine` to `out` (state_text.h) as one list under `tag`: the numbers of the standard
+/// library's own text of the engine. That text is the library's: 624 words in libc++, 625
+/// numbers in libstdc++, so a state is read back by the library that wrote it.
+void store_state(StateWriter &out, std::string_view tag, const std::mt19937 &engine);
+/// Reads what store_state() wrote under `tag` into `engine`, which then draws as the stored
+/// engine would. Throws std::runtime_error, leaving `engine` unchanged, for a list this standard
+/// library does not read as an engine.
+void restore_state(StateReader &in, std::string_view tag, std::mt19937 &engine);
 
 } // namespace kinetra
