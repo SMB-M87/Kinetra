@@ -302,6 +302,106 @@ class PublishTest(unittest.TestCase):
         )
 
 
+class DocsBranchTest(unittest.TestCase):
+    """export writes the docs branch; publish --docs mirrors it beside the files that stay on main."""
+
+    def setUp(self) -> None:
+        self.scratch = tempfile.TemporaryDirectory()
+        self.base = Path(self.scratch.name)
+        self.root = repository(self.base / "engine", engine_files())
+        self.docs = self.base / "docs"
+        self.run_tool("export", str(self.docs), "--root", str(self.root), "--repo", ENGINE, "--other", LAB)
+
+    def tearDown(self) -> None:
+        self.scratch.cleanup()
+
+    def run_tool(self, *args: str) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(wiki_publish.main(list(args)), 0)
+        return out.getvalue()
+
+    def wiki(self, name: str, *extra: str) -> Path:
+        wiki = self.base / name
+        wiki.mkdir()
+        (wiki / "Review-lessons.md").write_text("# Review lessons\n")
+        self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--other", LAB, *extra)
+        return wiki
+
+    def test_moves(self) -> None:
+        moved = [page.source for page in wiki_publish.pages_of(self.root) if wiki_publish.moves(page.source)]
+        self.assertEqual(
+            moved,
+            [
+                ".agents/README.md",
+                ".agents/skills/README.md",
+                ".agents/skills/x/README.md",
+                "docs/README.md",
+                "docs/architecture.md",
+                "docs/engine/navigation.md",
+                "docs/media/README.md",
+                "docs/workflow.md",
+                "src/sim/README.md",
+            ],
+        )
+        for path in ("CONTRIBUTING.md", "tests/README.md", "tools/README.md", "src/control/README.md"):
+            self.assertTrue(wiki_publish.moves(path), path)
+        for path in ("README.md", "SECURITY.md", ".agents/skills/x/SKILL.md", "tools/verify/impact.md", "docs/design/2000-01-01-a.md"):
+            self.assertFalse(wiki_publish.moves(path), path)
+
+    def test_export_gives_the_pages_publish_gives_for_the_moved_files(self) -> None:
+        published = {page.name for page in wiki_publish.pages_of(self.root) if wiki_publish.moves(page.source)}
+        exported = {path.stem for path in self.docs.glob("*.md") if not path.stem.startswith("_")}
+        self.assertEqual(exported, published)
+        self.assertTrue((self.docs / "_Sidebar.md").is_file())
+        workflow = (self.docs / ".github/workflows/docs-check.yml").read_text()
+        self.assertEqual(workflow, wiki_publish.DOCS_CHECK_TEMPLATE.read_text())
+        self.assertIn("  docs-check:\n    name: docs-check\n", workflow)
+
+    def test_export_rewrites_links(self) -> None:
+        home = (self.docs / "Home.md").read_text().splitlines()
+        self.assertEqual(home[0], "# Documentation")
+        self.assertIn("[Architecture](Architecture#layers) · [Navigation](Engine-navigation)", home)
+        self.assertIn(
+            f"[Code]({BLOB}/src/sim/a.cpp#L3) · [Headers](https://github.com/{ENGINE}/tree/main/include) · [Module](Sim)", home
+        )
+        self.assertIn(f"[Rules]({BLOB}/AGENTS.md) · [Skill](Skill-x-steps) · [Top](#documentation) · [Web](https://example.com/a.md)", home)
+        self.assertNotIn(MARK, (self.docs / "Home.md").read_text())
+        self.assertEqual((self.docs / "Sim.md").read_text(), "# Simulation\n\n[Back](Home)\n")
+        sidebar = (self.docs / "_Sidebar.md").read_text()
+        self.assertNotIn(MARK, sidebar)
+        self.assertIn("- [x](Skill-x)\n", sidebar)
+        self.assertNotIn("Skill-x-steps", sidebar)
+
+    def test_publish_from_the_docs_branch_keeps_every_page(self) -> None:
+        before = self.wiki("before")
+        after = self.wiki("after", "--docs", str(self.docs))
+        self.assertEqual(sorted(tree(after)), sorted(tree(before)))
+        # A page of the docs branch is copied as it is, under a banner that sends edits there.
+        lines = (after / "guides/Architecture.md").read_text().splitlines()
+        self.assertEqual(lines[0], f"{MARK} {wiki_publish.DOCS_BRANCH}:Architecture.md -->")
+        self.assertIn(f"pull request against `{wiki_publish.DOCS_BRANCH}`", lines[3])
+        self.assertEqual(tree(after)["Home.md"].splitlines()[4:], tree(before)["Home.md"].splitlines()[4:])
+        # The files that stay on main are still published from it; the record pages stay.
+        self.assertIn("Edit it there", (after / "skills/Skill-x-steps.md").read_text())
+        self.assertEqual((after / "history/Review-lessons.md").read_text(), "# Review lessons\n")
+        sidebar = (after / "_Sidebar.md").read_text()
+        self.assertIn("- [x](Skill-x) · [steps](Skill-x-steps) · [checklist](Skill-x-checklist)\n", sidebar)
+        self.assertIn("- [Engine](Project-overview)", sidebar)
+
+    def test_an_edit_on_the_docs_branch_reaches_the_wiki(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (self.docs / "Architecture.md").write_text("# Architecture\n\n## Layers\n\nEdited on the branch.\n")
+        (self.docs / "Media.md").unlink()
+        out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        self.assertIn("1 pages written and 1 removed", out)
+        self.assertTrue((wiki / "guides/Architecture.md").read_text().endswith("Edited on the branch.\n"))
+        self.assertFalse((wiki / "guides/Media.md").exists())
+
+    def test_branch_prints_the_docs_branch(self) -> None:
+        self.assertEqual(self.run_tool("branch").strip(), wiki_publish.DOCS_BRANCH)
+
+
 class CheckTest(unittest.TestCase):
     def test_clashing_names_and_missing_titles(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:

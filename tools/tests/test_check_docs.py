@@ -242,6 +242,23 @@ class WikiProblemsTest(unittest.TestCase):
         problems = self.check({"Home.md": f"# Home\n\n[gone]({link})\n"})
         self.assertEqual(problems, ["Home.md:3: no file tools/gone.py on main"])
 
+    def test_pages_published_from_main_and_record_pages_count(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            main = write_pages(Path(directory) / "main", {"README.md": "# Kinetra\n\n## Build\n", "AGENTS.md": "# Agents\n", "docs/a.md": "# A\n"})
+            subprocess.run(["git", "-C", str(main), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(main), "add", "-A"], check=True)
+            wiki = write_pages(
+                Path(directory) / "wiki",
+                {
+                    **GOOD_WIKI,
+                    "Home.md": "# Home\n\n[o](Project-overview#build) [x](Project-overview#gone) [a](A)\n"
+                    "[d](https://github.com/SMB-M87/Kinetra/wiki/2000-01-01-a-design) [u](https://github.com/SMB-M87/Kinetra/wiki/Usage)\n",
+                },
+            )
+            problems = cd.wiki_problems(wiki, main)
+        # docs/a.md leaves main, so its page must be on the branch.
+        self.assertEqual(problems, ["Home.md:3: no heading #gone in Project-overview", "Home.md:3: no page A"])
+
     def test_main_exits_1_on_a_broken_wiki_and_2_without_a_directory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = write_pages(Path(directory), {**GOOD_WIKI, "Home.md": "# Home\n[x](Gone)\n"})

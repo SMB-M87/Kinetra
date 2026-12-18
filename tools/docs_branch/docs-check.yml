@@ -1,0 +1,38 @@
+# Checks the pages of the docs branch, the source of the wiki's explaining pages, on every pull
+# request against it and every push: each page has a title, page names are unique, every wiki
+# link names a page and heading that exist, and every blob/main link names a file on main. The
+# check is main's tools/check_docs.py --wiki, so the branch holds no code but this workflow.
+#
+# Kept on main as tools/docs_branch/docs-check.yml and written onto the docs branch by
+# tools/wiki_publish.py export; edit it on main. It names no branch: only the docs branch and the
+# branches made from it hold this file. The job's id and name, docs-check, are the status check
+# the branch's ruleset requires.
+name: Docs check
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  docs-check:
+    name: docs-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pages
+        uses: actions/checkout@v7
+        with:
+          path: pages
+          persist-credentials: false
+
+      - name: Check out main's tools and files
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
+
+      - name: Check the pages
+        run: python3 -B main/tools/check_docs.py --wiki pages

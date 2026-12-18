@@ -2,8 +2,10 @@
 """Publish a repository's documentation to its GitHub wiki.
 
 Usage:
-  wiki_publish.py publish --repo OWNER/NAME --wiki DIR [--other OWNER/NAME...] [--root DIR] [--dry-run]
+  wiki_publish.py publish --repo OWNER/NAME --wiki DIR [--docs DIR] [--other OWNER/NAME...] [--root DIR] [--dry-run]
+  wiki_publish.py export OUT_DIR [--repo OWNER/NAME] [--other OWNER/NAME...] [--root DIR]
   wiki_publish.py check [--root DIR]
+  wiki_publish.py branch
 
 The repository stays the source: every page is rewritten from it, so an edit made in the
 wiki is lost at the next run. ``publish`` writes each maintained Markdown file of the
@@ -17,6 +19,16 @@ gone is removed. History pages are not touched: the design documents (from
 ``wiki_design.py`` and from before 2026-12) and the pages ``wiki_history.py`` moved, such as
 the review lessons. For the design documents it writes an index of all of them and one per
 month, ISO week and day; the sidebar lists the history pages and the design indexes.
+
+With ``--docs`` (a checkout of the docs branch, ``DOCS_BRANCH``) the explaining pages come from
+there instead, copied as they are with a banner that sends an edit to a pull request against
+that branch; the files that stay on ``main`` and were pages (a skill's steps and other files,
+the impact table, ``README.md``, ``SECURITY.md``) are still published from the checkout, and the
+sidebar merges the docs branch's ``_Sidebar.md`` with theirs. ``export`` writes the pages of the
+files that leave ``main`` (``moves``) in the docs branch's layout: ``<Page>.md`` under today's
+page names, links between pages as wiki links, links to anything else on ``main`` as
+``blob/main`` URLs, a ``_Sidebar.md`` and the branch's ``docs-check`` workflow from
+``tools/docs_branch/docs-check.yml``. ``branch`` prints the docs branch's name.
 
 ``check`` fails when two files would get the same page name or a published file has no
 ``# `` title; ``check_docs.py`` runs it. Needs Python 3 and Git; no network. Exit status:
@@ -44,6 +56,10 @@ DOCS_BRANCH = "docs"
 # Never published: the agents' entry stub, third-party provenance and the wiki outbox.
 EXCLUDED_FILES = {"AGENTS.md", "CLAUDE.md"}
 EXCLUDED_DIRS = (".github/", "docs/wiki/", "include/glad/", "include/KHR/", "third_party/", "external/Kinetra/")
+# What leaves main for the docs branch besides docs/ (#436); every other file that is a page stays.
+MOVED_FILES = {"CONTRIBUTING.md", "tests/README.md", "tools/README.md", ".agents/README.md", ".agents/skills/README.md"}
+MOVED_PATTERN = re.compile(r"(?:src/[^/]+|\.agents/skills/[^/]+)/README\.md")
+DOCS_CHECK_TEMPLATE = Path(__file__).resolve().parent / "docs_branch" / "docs-check.yml"
 # Files with a name of their own; every other name comes from the path (page_name).
 SPECIAL_NAMES = {
     "docs/README.md": "Home",
@@ -116,6 +132,14 @@ def page_name(path: str) -> str | None:
     return name[:1].upper() + name[1:]
 
 
+def moves(path: str) -> bool:
+    """Whether a published file leaves main for the docs branch: an explaining page, not a file a
+    tool, a test or a skill loader reads, and not a design document (wiki_history.py moves those)."""
+    if page_name(path) is None or path.startswith("docs/design/"):
+        return False
+    return path.startswith("docs/") or path in MOVED_FILES or MOVED_PATTERN.fullmatch(path) is not None
+
+
 OVERVIEW_PAGES = {"README.md", "docs/README.md", "CONTRIBUTING.md", "SECURITY.md"}
 
 
@@ -182,17 +206,51 @@ def problems(root: Path) -> list[str]:
     return found
 
 
+def with_note(body: str, note: str) -> str:
+    """The body with note after its '# ' title, blank lines at the top dropped."""
+    lines = body.splitlines(keepends=True)
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    head = ""
+    if lines and lines[0].startswith("# "):
+        head = lines.pop(0) + "\n"
+        while lines and not lines[0].strip():
+            lines.pop(0)
+    return f"{head}{note}{''.join(lines)}"
+
+
+SUMMARY = re.compile(r"<summary><b>(.+?)</b>")
+
+
+def sidebar_sections(text: str) -> dict[str, list[str]]:
+    """The list items of a sidebar by the title of the section they are in."""
+    found: dict[str, list[str]] = {}
+    current = None
+    for line in text.splitlines():
+        match = SUMMARY.search(line)
+        if match:
+            current = match.group(1)
+            found.setdefault(current, [])
+        elif current is not None and line.startswith("- "):
+            found[current].append(line)
+    return found
+
+
 class Publisher:
     """Rewrites the checkout's Markdown into the pages of one wiki clone."""
 
-    def __init__(self, root: Path, repo: str, wiki: Path, others: list[str]):
+    def __init__(self, root: Path, repo: str, wiki: Path | None, others: list[str], docs: Path | None = None):
         self.root = root
         self.wiki = wiki
-        self.context = history.Context(root, repo, None, {repo: wiki})
+        self.docs = docs
+        self.context = history.Context(root, repo, None, {repo: wiki} if wiki else {})
         for other in others:
             self.context.repository(other)
         self.pages = pages_of(root)
+        # Links resolve against every page, also one that the docs branch now publishes.
         self.by_source = {page.source: page for page in self.pages}
+        if docs is not None:
+            self.pages = [page for page in self.pages if not moves(page.source)]
 
     # Links.
 
@@ -286,7 +344,8 @@ class Publisher:
 
     # Pages.
 
-    def render(self, page: Page) -> str:
+    def content(self, page: Page) -> str:
+        """The page's text with its links rewritten and its front matter's description as a quote."""
         text = (self.root / page.source).read_text(encoding="utf-8")
         front = FRONT_MATTER.match(text)
         intro = ""
@@ -295,21 +354,25 @@ class Publisher:
             description = re.search(r"^description:\s*(.+)$", front.group(1), re.MULTILINE)
             if description:
                 intro = f"> {description.group(1).strip().strip(chr(34))}\n\n"
-        body = self.rewrite(page.source, text)
+        return with_note(self.rewrite(page.source, text), intro)
+
+    def render(self, page: Page) -> str:
         repo = self.context.own.name
         note = (
             f"*Published from [`{page.source}`](https://github.com/{repo}/blob/main/{page.source}). "
             "Edit it there: this page is rewritten after every merge to `main`.*\n\n"
         )
-        lines = body.splitlines(keepends=True)
-        while lines and not lines[0].strip():
-            lines.pop(0)
-        head = ""
-        if lines and lines[0].startswith("# "):
-            head = lines.pop(0) + "\n"
-            while lines and not lines[0].strip():
-                lines.pop(0)
-        return f"{history.PUBLISHED_MARK} {page.source} -->\n{head}{note}{intro}{''.join(lines)}"
+        return f"{history.PUBLISHED_MARK} {page.source} -->\n" + with_note(self.content(page), note)
+
+    def render_docs(self, name: str, text: str) -> str:
+        """A page of the docs branch as it is, under the mark and a banner that says where to edit it."""
+        repo = self.context.own.name
+        note = (
+            f"*Published from [`{name}.md`](https://github.com/{repo}/blob/{DOCS_BRANCH}/{name}.md) on the "
+            f"`{DOCS_BRANCH}` branch. Edit it by a pull request against `{DOCS_BRANCH}`: this page is rewritten "
+            "after every merge there.*\n\n"
+        )
+        return f"{history.PUBLISHED_MARK} {DOCS_BRANCH}:{name}.md -->\n" + with_note(text, note)
 
     def history_pages(self) -> list[tuple[str, str]]:
         """(page, title) of the history pages that are no design document, such as review lessons."""
@@ -322,15 +385,17 @@ class Publisher:
             found.append((path.stem, title_of(path.read_text(encoding="utf-8"), path.stem.replace("-", " "))))
         return found
 
-    def sidebar(self, entries: dict[str, list[str]]) -> str:
+    def sidebar(self, entries: dict[str, list[str]], mark: bool = True) -> str:
         repo = self.context.own.name
-        out = [
-            f"{history.PUBLISHED_MARK} sidebar -->",
+        out = [f"{history.PUBLISHED_MARK} sidebar -->"] if mark else []
+        out += [
             f"**[Home](Home)** · [Repository](https://github.com/{repo}) · [Issues](https://github.com/{repo}/issues)",
             "",
         ]
-        counts = {"Design documents": len(design.designs(self.wiki))}
-        for section in SECTIONS:
+        counts = {"Design documents": len(design.designs(self.wiki))} if self.wiki else {}
+        known = {section.title for section in SECTIONS}
+        extra = [Section(title, "", False) for title in entries if title not in known]
+        for section in SECTIONS + extra:
             items = entries.get(section.title, [])
             if not items:
                 continue
@@ -341,27 +406,67 @@ class Publisher:
             out += ["", "</details>", ""]
         return "\n".join(out)
 
-    def entries(self) -> dict[str, list[str]]:
-        """The sidebar's list items by section title: a directory guide before its pages."""
+    def entries(self, pages: list[Page], docs: dict[str, list[str]] | None = None) -> dict[str, list[str]]:
+        """The sidebar's list items by section title: a directory guide before its pages.
+
+        With docs (the docs branch's sidebar by section), its items come first in each section, and
+        a skill's files from main join the line of its guide there.
+        """
+        docs = docs or {}
         by_section: dict[str, list[Page]] = {}
-        for page in sorted(self.pages, key=lambda p: (posixpath.dirname(p.source), not p.source.endswith("README.md"), p.source)):
+        for page in sorted(pages, key=lambda p: (posixpath.dirname(p.source), not p.source.endswith("README.md"), p.source)):
             if page.name != "Home":
                 by_section.setdefault(page.section.title, []).append(page)
-        entries = {title: [f"- [{page.title}]({page.name})" for page in pages] for title, pages in by_section.items()}
+        entries = {title: list(lines) for title, lines in docs.items()}
+        for title, section_pages in by_section.items():
+            entries.setdefault(title, []).extend(f"- [{page.title}]({page.name})" for page in section_pages)
 
-        # One line per skill: its README, then its steps and other files.
+        # One line per skill: its guide, then its steps and other files.
         skills: dict[str, list[Page]] = {}
         for page in by_section.get("Skills", []):
             skills.setdefault(posixpath.dirname(page.source), []).append(page)
-        entries["Skills"] = [
-            f"- [{pages[0].title}]({pages[0].name})"
-            + "".join(f" · [{p.name[len(pages[0].name) + 1 :]}]({p.name})" for p in pages[1:])
-            for pages in skills.values()
-        ]
+        lines = list(docs.get("Skills", []))
+        for folder, files in skills.items():
+            guide = page_name(posixpath.join(folder, "README.md")) or ""
 
-        entries["Design documents"] = design.sidebar_lines(self.wiki)
-        entries["History"] = [f"- [{title}]({name})" for name, title in self.history_pages()]
+            def links(rest: list[Page], guide: str = guide) -> str:
+                return "".join(f" · [{p.name[len(guide) + 1 :] if p.name.startswith(guide + '-') else p.title}]({p.name})" for p in rest)
+
+            index = next((i for i, line in enumerate(lines) if f"]({guide})" in line), None)
+            if files[0].name != guide and index is not None:
+                lines[index] += links(files)
+            else:
+                lines.append(f"- [{files[0].title}]({files[0].name})" + links(files[1:]))
+        if lines:
+            entries["Skills"] = lines
+
+        if self.wiki is not None:
+            entries["Design documents"] = design.sidebar_lines(self.wiki)
+            entries["History"] = [f"- [{title}]({name})" for name, title in self.history_pages()]
         return entries
+
+    def docs_pages(self) -> tuple[dict[str, str], dict[str, list[str]]]:
+        """The docs branch's pages (name -> text) and its sidebar's items by section title."""
+        assert self.docs is not None
+        pages = {
+            path.stem: path.read_text(encoding="utf-8")
+            for path in sorted(self.docs.glob("*.md"))
+            if not path.stem.startswith("_")
+        }
+        sidebar = self.docs / "_Sidebar.md"
+        return pages, sidebar_sections(sidebar.read_text(encoding="utf-8")) if sidebar.is_file() else {}
+
+    def export(self, out: Path) -> int:
+        """Write the pages of the files that leave main in the docs branch's layout."""
+        pages = [page for page in self.pages if moves(page.source)]
+        files = {out / f"{page.name}.md": self.content(page) for page in pages}
+        files[out / "_Sidebar.md"] = self.sidebar(self.entries(pages), mark=False)
+        files[out / ".github/workflows/docs-check.yml"] = DOCS_CHECK_TEMPLATE.read_text(encoding="utf-8")
+        for path, text in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        print(f"Exported {len(pages)} pages, the sidebar and the docs-check workflow to {out}.")
+        return 0
 
     def publish(self, dry_run: bool) -> int:
         for page in history.arrange(self.wiki, dry_run):
@@ -370,15 +475,27 @@ class Publisher:
         # A current design whose page is history already (moved, its removal not merged yet).
         moved = {path.stem for path in history.wiki_pages(self.wiki) if not history.is_published(path)}
         self.pages = [page for page in self.pages if page.name == "Home" or page.name not in moved]
-        self.by_source = {page.source: page for page in self.pages}
+        self.by_source = {source: page for source, page in self.by_source.items() if page.name == "Home" or page.name not in moved}
 
         files: dict[Path, str] = {}
+        docs_pages, docs_sidebar = self.docs_pages() if self.docs is not None else ({}, {})
+        folders = {
+            target: SECTION[title].folder if title in SECTION else ""
+            for title, lines in docs_sidebar.items()
+            for line in lines
+            for target in re.findall(r"\]\(([^)#\s]+)", line)
+        }
+        for name, text in docs_pages.items():
+            if name == "Home" or name not in moved:
+                folder = "" if name == "Home" or not folders.get(name) else folders[name] + "/"
+                files[self.wiki / f"{folder}{name}.md"] = self.render_docs(name, text)
+        self.pages = [page for page in self.pages if page.name not in docs_pages]
         for page in self.pages:
             folder = "" if page.name == "Home" else page.section.folder + "/"
             files[self.wiki / f"{folder}{page.name}.md"] = self.render(page)
         for path, text in design.index_pages(self.wiki, f"{history.PUBLISHED_MARK} design index -->").items():
             files[self.wiki / path] = text
-        files[self.wiki / "_Sidebar.md"] = self.sidebar(self.entries())
+        files[self.wiki / "_Sidebar.md"] = self.sidebar(self.entries(self.pages, docs_sidebar if self.docs else None))
 
         stale = [path for path in history.wiki_pages(self.wiki) if history.is_published(path) and path not in files]
         changed = [path for path, text in files.items() if not path.is_file() or path.read_text(encoding="utf-8") != text]
@@ -403,11 +520,20 @@ def main(argv: list[str] | None = None) -> int:
     pub.add_argument("--repo", required=True, help="OWNER/NAME of the repository at --root")
     pub.add_argument("--wiki", required=True, type=Path, help="a clone of the repository's wiki")
     pub.add_argument("--other", action="append", default=[], help="OWNER/NAME whose file links become its wiki's")
+    pub.add_argument("--docs", type=Path, default=None, help=f"a checkout of the {DOCS_BRANCH} branch, whose pages are published as they are")
     pub.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
+    export = sub.add_parser("export")
+    export.add_argument("out", type=Path, help="the folder to write the docs branch's files into")
+    export.add_argument("--repo", default="SMB-M87/Kinetra", help="OWNER/NAME of the repository at --root")
+    export.add_argument("--other", action="append", default=None, help="OWNER/NAME whose file links become its wiki's")
     check = sub.add_parser("check")
-    for p in (pub, check):
+    sub.add_parser("branch")
+    for p in (pub, export, check):
         p.add_argument("--root", type=Path, default=None, help="the repository checkout (default: the current one)")
     args = parser.parse_args(argv)
+    if args.command == "branch":
+        print(DOCS_BRANCH)
+        return 0
 
     root = (args.root or Path(history.git(Path.cwd(), "rev-parse", "--show-toplevel").strip())).resolve()
     found = problems(root)
@@ -415,7 +541,10 @@ def main(argv: list[str] | None = None) -> int:
         print(problem, file=sys.stderr)
     if args.command == "check" or found:
         return 1 if found else 0
-    return Publisher(root, args.repo, args.wiki, args.other).publish(args.dry_run)
+    if args.command == "export":
+        others = ["SMB-M87/Kinetra-Lab"] if args.other is None else args.other
+        return Publisher(root, args.repo, None, others).export(args.out.resolve())
+    return Publisher(root, args.repo, args.wiki, args.other, args.docs).publish(args.dry_run)
 
 
 if __name__ == "__main__":

@@ -16,13 +16,15 @@ Last, the size budget: each file that ``.agents/budget.txt`` names (``<path> <li
 per line, ``#`` starts a comment) must exist and stay within its limit, so the reading every
 session must do stays small (SMB-M87/Kinetra#433). Without that file the budget is not checked.
 Last, a link to ``https://github.com/SMB-M87/Kinetra/wiki/<Page>`` must name a page of the
-docs branch (``wiki_publish.DOCS_BRANCH``) when ``origin/<branch>`` exists; without that ref the
-check is skipped.
+docs branch (``wiki_publish.DOCS_BRANCH``), a page published from a file that stays on main, or
+one of the wiki's record pages (``RECORD_PAGES``, ``Design-*`` and dated design documents) when
+``origin/<branch>`` exists; without that ref the check is skipped.
 
 With ``--wiki <dir>`` it checks a checkout of the docs branch instead: ``<Page>.md`` files and
 ``_Sidebar.md`` in the wiki's layout. Every page needs a ``# `` title (``_Sidebar`` and other
 ``_`` pages excepted), page names are unique ignoring case, a wiki link ``[x](Page)`` or
-``[x](Page#anchor)`` names an existing page and heading, and a
+``[x](Page#anchor)`` names a page and heading that exist on the branch or among the pages
+published from main's staying files (a record page's headings are not checked), and a
 ``https://github.com/SMB-M87/Kinetra/blob/main/<path>`` link names a file of the checkout this
 script runs from.
 Exit status: 0 when every link resolves and the wiki, form and budget checks pass, 1 otherwise.
@@ -49,6 +51,27 @@ BLOB_MAIN = GITHUB + "blob/main/"
 WIKI_URL = GITHUB + "wiki"
 # Addresses under /wiki/ that are no page: the wiki's history, page list and new-page form.
 WIKI_SPECIAL = {"_history", "_pages", "_new", "_compare"}
+# The wiki's record pages, which no branch holds: tools write them into the wiki itself (the usage
+# report, pages moved from docs/wiki/, the design indexes and the dated design documents).
+RECORD_PAGES = {"usage", "review-lessons"}
+RECORD_NAME = re.compile(r"(?:design-.+|\d{4}-\d{2}-\d{2}-.+)", re.IGNORECASE)
+
+
+def record_page(name: str) -> bool:
+    return name.lower() in RECORD_PAGES or RECORD_NAME.fullmatch(name) is not None
+
+
+def main_pages(root: Path) -> dict[str, Path]:
+    """The pages published from main's files that stay there (lowercase name -> file); {} outside Git."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.dont_write_bytecode = True
+    import wiki_publish
+
+    try:
+        pages = wiki_publish.pages_of(root)
+    except subprocess.CalledProcessError:
+        return {}
+    return {page.name.lower(): root / page.source for page in pages if not wiki_publish.moves(page.source)}
 
 
 def markdown_files(root: Path) -> list[Path]:
@@ -178,11 +201,12 @@ def wiki_url_problems(root: Path, pages: set[str] | None) -> list[str]:
     """Links from main's Markdown to a wiki page that the docs branch does not hold."""
     if pages is None:
         return []
+    staying = main_pages(root)
     problems = []
     for source in markdown_files(root):
         for number, target in links(source.read_text(encoding="utf-8")):
             named = wiki_page_of(target)
-            if named and named[0].lower() not in pages:
+            if named and named[0].lower() not in pages and named[0].lower() not in staying and not record_page(named[0]):
                 problems.append(f"{source.relative_to(root)}:{number}: no page {named[0]} on the docs branch")
     return problems
 
@@ -209,6 +233,7 @@ def wiki_problems(wiki: Path, main_root: Path = REPOSITORY) -> list[str]:
             )
         else:
             by_name[key] = page
+    staying = main_pages(main_root)
     for page in pages:
         text = page.read_text(encoding="utf-8")
         name = page.relative_to(wiki)
@@ -233,11 +258,13 @@ def wiki_problems(wiki: Path, main_root: Path = REPOSITORY) -> list[str]:
             elif "." in named[0] and (page.parent / named[0]).exists():
                 continue  # a file kept beside the pages, such as an image
             else:
-                linked = by_name.get(named[0].lower())
+                linked = by_name.get(named[0].lower()) or staying.get(named[0].lower())
+            if linked is None and record_page(named[0]):
+                continue  # kept by the wiki itself; its headings cannot be checked here
             if linked is None:
                 problems.append(f"{where}: no page {named[0]}")
             elif named[1] and unquote(named[1]).lower() not in anchors(linked):
-                problems.append(f"{where}: no heading #{named[1]} in {linked.stem}")
+                problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
     return problems
 
 
