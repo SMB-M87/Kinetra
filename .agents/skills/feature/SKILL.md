@@ -25,7 +25,7 @@ This skill carries out the [workflow](https://github.com/SMB-M87/Kinetra/wiki/Wo
 ## 3. Implement and verify
 
 - Before coding, map each goal to the scenarios it affects and the check that proves each ([rules for tests](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#rules-for-tests)); a bug fix starts with a failing test.
-- Work in small commits: `git add <explicit paths>`, `git commit -m "type(scope): summary"`; refactoring and behavior change separate. Write `///` summaries and *why*-comments as you go.
+- Work in small commits: `git add <explicit paths>`, `git commit -m "type(scope): summary"`; refactoring and behavior change separate. Write no comments (`tools/check_comments.py`): names and types carry the code, its wiki page the why.
 - An unrelated bug becomes an issue (`roadmap` skill), not part of this change.
 - Run the `verify` skill on the whole branch diff; a branch with code changes ends at **Full**: the affected suites locally, then the pull request's gate. Each goal needs a check as wide as its wording, and no more.
 - Measure only where a decision needs the answer, and report it in a line or a short table. GIFs, screenshots and captures only when the user asks.
