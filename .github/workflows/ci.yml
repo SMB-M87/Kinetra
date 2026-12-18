@@ -21,8 +21,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the run before it. On main every run has its own group,
+# so each merge commit's run finishes (#394, as Kinetra-Lab#915): with one shared group and no
+# cancelling, a third merge would still replace the second's waiting run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
