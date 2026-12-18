@@ -28,19 +28,19 @@ const ui::CardCatalog catalog({
                     .what = "A ball.",
                     .why = "It rolls.",
                     .try_this = "Push it.",
-                    .source = "tests/README.md#ball"},
+                    .source = "tools/cards/test.md#ball"},
     ui::ExplainCard{.id = "test.panel",
                     .title = "Panel",
                     .what = "A panel.",
                     .why = "",
                     .try_this = "",
-                    .source = "tests/README.md#panel"},
+                    .source = "tools/cards/test.md#panel"},
     ui::ExplainCard{.id = "test.run",
                     .title = "Run",
                     .what = "Runs.",
                     .why = "",
                     .try_this = "",
-                    .source = "tests/README.md#run"},
+                    .source = "tools/cards/test.md#run"},
 });
 
 /// A circle of `radius` world units around `center`.

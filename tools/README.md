@@ -99,7 +99,7 @@ The constants at the top set the bake: the character set (ASCII, Latin-1 and a f
 
 ## make_cards.py
 
-Collects the explain cards from the [card blocks](../docs/documentation.md#card-blocks) in the Markdown pages it is given, checks each one (the id's form, the four fields, their lengths, an id used twice) and writes a header whose function returns them as a `kinetra::ui::CardCatalog` ([explain.h](../include/kinetra/view/ui/explain.h)), sorted by id. Without arguments it searches every page of Kinetra and writes `include/kinetra/view/ui/kinetra_cards.h`, which holds no cards yet.
+Collects the explain cards from the [card blocks](../docs/documentation.md#card-blocks) in the Markdown pages it is given, checks each one (the id's form, the four fields, their lengths, an id used twice) and writes a header whose function returns them as a `kinetra::ui::CardCatalog` ([explain.h](../include/kinetra/view/ui/explain.h)), sorted by id. Without arguments it reads only `tools/cards/*.md`, where Kinetra keeps its blocks as data apart from the pages that explain them, and writes `include/kinetra/view/ui/kinetra_cards.h`, which holds no cards yet.
 
 ```sh
 python3 tools/make_cards.py          # regenerate Kinetra's own cards

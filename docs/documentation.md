@@ -109,7 +109,7 @@ What is covered and what is not, and the commands to run them.
 Known gaps, questions and planned work.
 ```
 
-Sections without content are left out. A module README that only lists files and links is not finished. A module with [explain cards](#card-blocks) keeps them in its own page, `docs/cards.md`, linked from the README's "What you see" or "On screen" section.
+Sections without content are left out. A module README that only lists files and links is not finished. A module with [explain cards](#card-blocks) keeps them in a cards file (Kinetra: `tools/cards/<module>.md`), linked from the README's "What you see" or "On screen" section.
 
 ## Skill README template
 
@@ -302,7 +302,7 @@ Every diagram reflects implemented code or the process as it runs, labels its re
 
 ### Card blocks
 
-An explain card is what the UI kit's explain mode shows when the pointer rests on something: what it is, why it behaves so, and what to try. Each card is written once, as a card block in the module's cards page, `docs/cards.md`, with one `##` section per part of the screen; the module README keeps one sentence on explain mode and a link to that page. [make_cards.py](../tools/README.md#make_cardspy) compiles every block into the application, so the docs and the screen never say different things.
+An explain card is what the UI kit's explain mode shows when the pointer rests on something: what it is, why it behaves so, and what to try. Each card is written once, as a card block in a cards file that holds only blocks, one `##` section per part of the screen: Kinetra's in `tools/cards/<module>.md` on `main`, an application's in its own cards file. The blocks are build input, so they stay beside the code while the page that explains the module, which keeps one sentence on explain mode, lives in the wiki. [make_cards.py](../tools/README.md#make_cardspy) compiles every block into the application, so the cards file and the screen never say different things.
 
 ````markdown
 ```card id=demo.layer.velocity
@@ -322,7 +322,7 @@ GitHub and the wiki show the block as plain text, so it reads as part of the pag
 | `what` | What the reader sees, in one sentence; at most 160 characters |
 | `why` | Why it looks or behaves so: the mechanism, not a repeat of *what*; at most 160 characters |
 | `try` | One thing to do that shows the mechanism at work; at most 160 characters |
-| Source | Not written: the tool records the page and the heading the block stands under, so a card links back to its docs |
+| Source | Not written: the tool records the cards file and the heading the block stands under, such as `tools/cards/view.md#layers`, so a card links back to where it is written |
 
 All four fields are required, each on one line and given once; any other line is an error. Keep to the characters the UI font holds (ASCII, Latin-1 and a few typographic marks, see [make_font.py](../tools/README.md#make_fontpy)): an arrow or `≥` draws as a missing glyph. The [teacher tone](#teacher-tone) holds: say what happens and why, plainly, without filler. A card block shown as an example, like the one above, sits inside a fence of four backticks, which the tool skips.
 
