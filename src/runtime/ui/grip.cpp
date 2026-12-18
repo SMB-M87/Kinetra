@@ -64,8 +64,9 @@ GripDrag grip(Frame &frame, GripState &state, Rect element, const GripArea &area
         // grip active, which it lets go when the button goes up or a new press begins.
         const Finger *finger = state.finger ? finger_named(*state.finger) : nullptr;
         const bool held = state.finger ? finger && finger->down : frame.active() == id;
-        // A finger's last frame still moves the element to where it went up.
-        if (state.finger ? finger != nullptr : held)
+        // The release frame still moves the element to where the finger or the mouse went up,
+        // unless a new press began there, which says nothing of where this drag ended.
+        if (state.finger ? finger != nullptr : held || !point.started)
             state.dragged = dragged_to(frame, state.dragged, finger ? finger->position : point.position,
                                        state.grab, area);
         if (held) {
