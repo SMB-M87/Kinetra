@@ -38,9 +38,12 @@ The **Docs** [verification level](Testing#verification-levels). Over every track
 python3 tools/check_docs.py                    # in Kinetra
 python3 external/Kinetra/tools/check_docs.py   # in Kinetra-Lab
 python3 tools/check_docs.py --wiki ../pages    # a checkout of the wiki branch
+python3 tools/check_docs.py --pages ../pages   # main's wiki URLs against those pages
 ```
 
 It prints one `path:line: problem` per finding and exits 1 when anything is broken, so CI runs the same command.
+
+The two branches check each other. On `main`, every `https://github.com/SMB-M87/Kinetra/wiki/<Page>#heading` link must name a page and a heading of `origin/wiki` (or of the `--pages` directory); CI fetches that ref and fails when it is missing, while a local run without it skips the check with a note. CI on `main` also checks the pages of `origin/wiki` with `--wiki`, so a pull request that removes a file a page links at `blob/main` fails. On the `wiki` branch, *Docs check* runs `--wiki` on the pages and `--pages` on `main`'s links, so a pull request that renames a page `main` links to fails there.
 
 ## check_copies.py
 
