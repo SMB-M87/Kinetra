@@ -17,7 +17,7 @@ pull requests never conflict on it (SMB-M87/Kinetra#300).
   declaration named like the file, else of the first type, else of the first declaration.
 - A Python tool: the first line of its docstring; a shell tool: its first comment line.
 - A skill: the first sentence of the ``description`` in its ``SKILL.md``.
-- A wiki page: each ``<Page>.md`` of ``origin/<docs branch>`` (``DOCS_BRANCH`` in
+- A wiki page: each ``<Page>.md`` of ``origin/<wiki branch>`` (``DOCS_BRANCH`` in
   ``wiki_publish.py``), by its first sentence, read with ``git show``; the section is left out
   when that ref is absent. Read a page with ``git show origin/<branch>:<Page>.md``.
 
@@ -307,7 +307,7 @@ def sections(root: Path, output: str) -> dict[str, list[str]]:
 
 
 def docs_branch() -> str:
-    """The docs branch's name, from wiki_publish.py beside this script."""
+    """The wiki branch's name, from wiki_publish.py beside this script."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.dont_write_bytecode = True
     from wiki_publish import DOCS_BRANCH
@@ -316,7 +316,7 @@ def docs_branch() -> str:
 
 
 def wiki_pages(root: Path) -> list[str]:
-    """One line per page of ``origin/<docs branch>``; none when that ref is absent."""
+    """One line per page of ``origin/<wiki branch>``; none when that ref is absent."""
     ref = f"origin/{docs_branch()}"
 
     def git(*args: str) -> subprocess.CompletedProcess[str]:

@@ -1,4 +1,4 @@
-# Keeps this repository's wiki current. After each push to main or to the docs branch (whose
+# Keeps this repository's wiki current. After each push to main or to the wiki branch (whose
 # pages it publishes as they are), every hour (to catch up after a skipped or failed run) and
 # by hand, tools/wiki_history.sh copies the designs with
 # status implemented or abandoned, and the pages in docs/wiki/, to the wiki, publishes the
@@ -17,8 +17,8 @@ name: Wiki history
 
 on:
   push:
-    # main, and the docs branch (DOCS_BRANCH in tools/wiki_publish.py; a test keeps them equal).
-    branches: [main, docs]
+    # main, and the wiki branch (DOCS_BRANCH in tools/wiki_publish.py; a test keeps them equal).
+    branches: [main, wiki]
   schedule:
     - cron: "43 * * * *"
   workflow_dispatch:
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # A push to the docs branch publishes it with main's tools and files.
+          # A push to the wiki branch publishes it with main's tools and files.
           ref: ${{ github.event_name == 'push' && 'main' || '' }}
           # The script pushes with WIKI_TOKEN; a stored checkout token would be sent as well.
           persist-credentials: false

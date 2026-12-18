@@ -10,7 +10,7 @@ The rule kernel for agents and developers in Kinetra and Kinetra-Lab: the rules 
 - **Verify by impact** (`verify` skill): the lowest level that covers the change; report exact commands; never call a check passed that did not run.
 - **Issues are the backlog** (`roadmap` skill): claim one with `now` at once; ideas and follow-ups become issues, never files. **A version keeps its size:** only the user adds an issue to a sprint.
 - **Code** ([engineering rules](.agents/README.md#engineering-rules), [boundaries](.agents/README.md#architecture-boundaries)): warning-free, deterministic for a seed, no global mutable state; mechanisms in Kinetra, game rules in applications; math and physics headless; own code before a library.
-- **Docs** ([detail](.agents/README.md#repository-documentation)): `///` contracts in headers; one place per concept, and every copy changes with it (`tools/check_copies.py`); captures only when the user asks; never edit the wiki. Explaining pages (guides, module READMEs, the agent guide) live on the `docs` branch and reach the wiki through a pull request against it ([where a page lives](docs/documentation.md#where-a-page-lives-and-how-it-changes)).
+- **Docs** ([detail](.agents/README.md#repository-documentation)): `///` contracts in headers; one place per concept, and every copy changes with it (`tools/check_copies.py`); captures only when the user asks; never edit the wiki. Explaining pages (guides, module READMEs, the agent guide) live on the `wiki` branch and reach the wiki through a pull request against it ([where a page lives](docs/documentation.md#where-a-page-lives-and-how-it-changes)).
 - **Trace:** keep the commit trailers; *Sessions* ends a pull request's review notes; every GitHub post ends with the [effort line](docs/github.md#the-effort-line). No model names in commits, pull requests, code or docs.
 - **Thin chats, rich records:** nobody reads a session's chat, so no recap; what matters goes in the issue, the pull request and the wiki.
 - **Measure before you build** a tool, skill or rule for cost; run a measurement only where a decision needs its answer.
@@ -29,7 +29,7 @@ The rule kernel for agents and developers in Kinetra and Kinetra-Lab: the rules 
 
 ## Read for your task
 
-Start from `docs/agent-map.md` (else `python3 tools/agent_map.py`). The pages below are on the wiki; read them from `git worktree add ../Kinetra-docs origin/docs`. Read a section by its heading, search before opening, cap every output.
+Start from `docs/agent-map.md` (else `python3 tools/agent_map.py`). The pages below are on the wiki; read them from `git worktree add ../Kinetra-wiki origin/wiki`. Read a section by its heading, search before opening, cap every output.
 
 | Task | Read |
 | --- | --- |

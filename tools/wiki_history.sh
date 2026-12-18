@@ -2,12 +2,12 @@
 # Keeps this repository's GitHub wiki current. It moves the pages in the docs/wiki/ outbox
 # to the wiki (tools/wiki_history.py move), writes a page for every merged pull request
 # (tools/wiki_design.py record), publishes the documentation and the design indexes
-# (tools/wiki_publish.py publish, with the pages of the docs branch when origin has it) and
+# (tools/wiki_publish.py publish, with the pages of the wiki branch when origin has it) and
 # pushes the wiki. Then it opens a pull request from
 # chore/wiki-history that removes the moved files and relinks, and turns on auto-merge, so
 # GitHub merges it once CI passes.
 # .github/workflows/wiki-history.yml runs it in Kinetra and in Kinetra-Lab after each push
-# to main or to the docs branch, hourly and by hand, always from a checkout of main.
+# to main or to the wiki branch, hourly and by hand, always from a checkout of main.
 #
 # Usage: wiki_history.sh [--dry-run]   (from the repository root, at the commit to publish)
 #   --dry-run  clone both wikis, say what would move, be recorded and be published, write and
@@ -84,7 +84,7 @@ elif [[ $dry_run == true ]]; then
 else
     exit 1
 fi
-# The explaining pages come from the docs branch when origin has it; without it, from main.
+# The explaining pages come from the wiki branch when origin has it; without it, from main.
 docs=()
 docs_branch=$(python3 "$(dirname "$tool")/wiki_publish.py" branch)
 set +e

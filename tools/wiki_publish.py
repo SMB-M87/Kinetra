@@ -20,15 +20,15 @@ gone is removed. History pages are not touched: the design documents (from
 the review lessons. For the design documents it writes an index of all of them and one per
 month, ISO week and day; the sidebar lists the history pages and the design indexes.
 
-With ``--docs`` (a checkout of the docs branch, ``DOCS_BRANCH``) the explaining pages come from
+With ``--docs`` (a checkout of the wiki branch, ``DOCS_BRANCH``) the explaining pages come from
 there instead, copied as they are with a banner that sends an edit to a pull request against
 that branch; the files that stay on ``main`` and were pages (a skill's steps and other files,
 the impact table, ``README.md``, ``SECURITY.md``) are still published from the checkout, and the
-sidebar merges the docs branch's ``_Sidebar.md`` with theirs. ``export`` writes the pages of the
-files that leave ``main`` (``moves``) in the docs branch's layout: ``<Page>.md`` under today's
+sidebar merges the wiki branch's ``_Sidebar.md`` with theirs. ``export`` writes the pages of the
+files that leave ``main`` (``moves``) in the wiki branch's layout: ``<Page>.md`` under today's
 page names, links between pages as wiki links, links to anything else on ``main`` as
 ``blob/main`` URLs, a ``_Sidebar.md`` and the branch's ``docs-check`` workflow from
-``tools/docs_branch/docs-check.yml``. ``branch`` prints the docs branch's name.
+``tools/docs_branch/docs-check.yml``. ``branch`` prints the wiki branch's name.
 
 ``check`` fails when two files would get the same page name or a published file has no
 ``# `` title; ``check_docs.py`` runs it. Needs Python 3 and Git; no network. Exit status:
@@ -52,11 +52,11 @@ import wiki_history as history  # noqa: E402  (sibling scripts, not a package)
 
 # The branch that holds the explaining pages in the wiki's layout, mirrored to the wiki; the one
 # place its name is written (check_docs.py imports it; workflows name it in one env var).
-DOCS_BRANCH = "docs"
+DOCS_BRANCH = "wiki"
 # Never published: the agents' entry stub, third-party provenance and the wiki outbox.
 EXCLUDED_FILES = {"AGENTS.md", "CLAUDE.md"}
 EXCLUDED_DIRS = (".github/", "docs/wiki/", "include/glad/", "include/KHR/", "third_party/", "external/Kinetra/")
-# What leaves main for the docs branch besides docs/ (#436); every other file that is a page stays.
+# What leaves main for the wiki branch besides docs/ (#436); every other file that is a page stays.
 MOVED_FILES = {"CONTRIBUTING.md", "tests/README.md", "tools/README.md", ".agents/README.md", ".agents/skills/README.md"}
 MOVED_PATTERN = re.compile(r"(?:src/[^/]+|\.agents/skills/[^/]+)/README\.md")
 DOCS_CHECK_TEMPLATE = Path(__file__).resolve().parent / "docs_branch" / "docs-check.yml"
@@ -133,7 +133,7 @@ def page_name(path: str) -> str | None:
 
 
 def moves(path: str) -> bool:
-    """Whether a published file leaves main for the docs branch: an explaining page, not a file a
+    """Whether a published file leaves main for the wiki branch: an explaining page, not a file a
     tool, a test or a skill loader reads, and not a design document (wiki_history.py moves those)."""
     if page_name(path) is None or path.startswith("docs/design/"):
         return False
@@ -247,7 +247,7 @@ class Publisher:
         for other in others:
             self.context.repository(other)
         self.pages = pages_of(root)
-        # Links resolve against every page, also one that the docs branch now publishes.
+        # Links resolve against every page, also one that the wiki branch now publishes.
         self.by_source = {page.source: page for page in self.pages}
         if docs is not None:
             self.pages = [page for page in self.pages if not moves(page.source)]
@@ -365,7 +365,7 @@ class Publisher:
         return f"{history.PUBLISHED_MARK} {page.source} -->\n" + with_note(self.content(page), note)
 
     def render_docs(self, name: str, text: str) -> str:
-        """A page of the docs branch as it is, under the mark and a banner that says where to edit it."""
+        """A page of the wiki branch as it is, under the mark and a banner that says where to edit it."""
         repo = self.context.own.name
         note = (
             f"*Published from [`{name}.md`](https://github.com/{repo}/blob/{DOCS_BRANCH}/{name}.md) on the "
@@ -409,7 +409,7 @@ class Publisher:
     def entries(self, pages: list[Page], docs: dict[str, list[str]] | None = None) -> dict[str, list[str]]:
         """The sidebar's list items by section title: a directory guide before its pages.
 
-        With docs (the docs branch's sidebar by section), its items come first in each section, and
+        With docs (the wiki branch's sidebar by section), its items come first in each section, and
         a skill's files from main join the line of its guide there.
         """
         docs = docs or {}
@@ -446,7 +446,7 @@ class Publisher:
         return entries
 
     def docs_pages(self) -> tuple[dict[str, str], dict[str, list[str]]]:
-        """The docs branch's pages (name -> text) and its sidebar's items by section title."""
+        """The wiki branch's pages (name -> text) and its sidebar's items by section title."""
         assert self.docs is not None
         pages = {
             path.stem: path.read_text(encoding="utf-8")
@@ -457,7 +457,7 @@ class Publisher:
         return pages, sidebar_sections(sidebar.read_text(encoding="utf-8")) if sidebar.is_file() else {}
 
     def export(self, out: Path) -> int:
-        """Write the pages of the files that leave main in the docs branch's layout."""
+        """Write the pages of the files that leave main in the wiki branch's layout."""
         pages = [page for page in self.pages if moves(page.source)]
         files = {out / f"{page.name}.md": self.content(page) for page in pages}
         files[out / "_Sidebar.md"] = self.sidebar(self.entries(pages), mark=False)
@@ -523,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
     pub.add_argument("--docs", type=Path, default=None, help=f"a checkout of the {DOCS_BRANCH} branch, whose pages are published as they are")
     pub.add_argument("--dry-run", action="store_true", help="print what would change, write nothing")
     export = sub.add_parser("export")
-    export.add_argument("out", type=Path, help="the folder to write the docs branch's files into")
+    export.add_argument("out", type=Path, help="the folder to write the wiki branch's files into")
     export.add_argument("--repo", default="SMB-M87/Kinetra", help="OWNER/NAME of the repository at --root")
     export.add_argument("--other", action="append", default=None, help="OWNER/NAME whose file links become its wiki's")
     check = sub.add_parser("check")

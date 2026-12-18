@@ -16,11 +16,11 @@ Last, the size budget: each file that ``.agents/budget.txt`` names (``<path> <li
 per line, ``#`` starts a comment) must exist and stay within its limit, so the reading every
 session must do stays small (SMB-M87/Kinetra#433). Without that file the budget is not checked.
 Last, a link to ``https://github.com/SMB-M87/Kinetra/wiki/<Page>`` must name a page of the
-docs branch (``wiki_publish.DOCS_BRANCH``), a page published from a file that stays on main, or
+wiki branch (``wiki_publish.DOCS_BRANCH``), a page published from a file that stays on main, or
 one of the wiki's record pages (``RECORD_PAGES``, ``Design-*`` and dated design documents) when
 ``origin/<branch>`` exists; without that ref the check is skipped.
 
-With ``--wiki <dir>`` it checks a checkout of the docs branch instead: ``<Page>.md`` files and
+With ``--wiki <dir>`` it checks a checkout of the wiki branch instead: ``<Page>.md`` files and
 ``_Sidebar.md`` in the wiki's layout. Every page needs a ``# `` title (``_Sidebar`` and other
 ``_`` pages excepted), page names are unique ignoring case, a wiki link ``[x](Page)`` or
 ``[x](Page#anchor)`` names a page and heading that exist on the branch or among the pages
@@ -174,7 +174,7 @@ def wiki_page_of(url: str) -> tuple[str, str] | None:
 
 
 def docs_pages(root: Path) -> set[str] | None:
-    """The page names (lowercase) on origin's docs branch, or None when that ref is absent."""
+    """The page names (lowercase) on origin's wiki branch, or None when that ref is absent."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.dont_write_bytecode = True
     from wiki_publish import DOCS_BRANCH
@@ -198,7 +198,7 @@ def docs_pages(root: Path) -> set[str] | None:
 
 
 def wiki_url_problems(root: Path, pages: set[str] | None) -> list[str]:
-    """Links from main's Markdown to a wiki page that the docs branch does not hold."""
+    """Links from main's Markdown to a wiki page that the wiki branch does not hold."""
     if pages is None:
         return []
     staying = main_pages(root)
@@ -207,7 +207,7 @@ def wiki_url_problems(root: Path, pages: set[str] | None) -> list[str]:
         for number, target in links(source.read_text(encoding="utf-8")):
             named = wiki_page_of(target)
             if named and named[0].lower() not in pages and named[0].lower() not in staying and not record_page(named[0]):
-                problems.append(f"{source.relative_to(root)}:{number}: no page {named[0]} on the docs branch")
+                problems.append(f"{source.relative_to(root)}:{number}: no page {named[0]} on the wiki branch")
     return problems
 
 
@@ -221,7 +221,7 @@ def wiki_pages(wiki: Path) -> list[Path]:
 
 
 def wiki_problems(wiki: Path, main_root: Path = REPOSITORY) -> list[str]:
-    """Titles, unique names, wiki links and blob/main links of a checkout of the docs branch."""
+    """Titles, unique names, wiki links and blob/main links of a checkout of the wiki branch."""
     problems: list[str] = []
     pages = wiki_pages(wiki)
     by_name: dict[str, Path] = {}
@@ -328,7 +328,7 @@ def budget_problems(root: Path) -> list[str]:
 def main(argv: list[str]) -> int:
     if len(argv) > 1 and argv[1] == "--wiki":
         if len(argv) != 3 or not Path(argv[2]).is_dir():
-            print("usage: check_docs.py --wiki <dir of the docs branch's pages>", file=sys.stderr)
+            print("usage: check_docs.py --wiki <dir of the wiki branch's pages>", file=sys.stderr)
             return 2
         wiki = Path(argv[2]).resolve()
         problems = wiki_problems(wiki)

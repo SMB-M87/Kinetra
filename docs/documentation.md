@@ -45,12 +45,12 @@ Modules are engine subsystems (simulation, runtime, launcher), Lab applications 
 
 ## The wiki
 
-Each repository's GitHub wiki shows all of its documentation: [Kinetra's](https://github.com/SMB-M87/Kinetra/wiki) and [Kinetra-Lab's](https://github.com/SMB-M87/Kinetra-Lab/wiki). The repository stays the source: `main` and the [`docs` branch](#where-a-page-lives-and-how-it-changes), so a documentation change is reviewed in a pull request and checked by CI; a wiki is a separate Git repository without either.
+Each repository's GitHub wiki shows all of its documentation: [Kinetra's](https://github.com/SMB-M87/Kinetra/wiki) and [Kinetra-Lab's](https://github.com/SMB-M87/Kinetra-Lab/wiki). The repository stays the source: `main` and the [`wiki` branch](#where-a-page-lives-and-how-it-changes), so a documentation change is reviewed in a pull request and checked by CI; a wiki is a separate Git repository without either.
 
 ```mermaid
 flowchart LR
     Files["Markdown in the repository"] -->|pull request, check_docs.py| Main["main"]
-    Pages["Pages on the docs branch"] -->|pull request, docs-check| Docs["docs"]
+    Pages["Pages on the wiki branch"] -->|pull request, docs-check| Docs["wiki"]
     Docs -->|wiki-history workflow| Pub
     Main -->|wiki-history workflow| Pub["wiki_publish.py: current pages, design indexes"]
     Main -->|wiki-history workflow| Rec["wiki_design.py: a page per merged pull request"]
@@ -60,11 +60,11 @@ flowchart LR
     Hist --> Wiki
 ```
 
-*Takeaway:* nothing is written in the wiki by hand; everything there comes from `main` or the `docs` branch.
+*Takeaway:* nothing is written in the wiki by hand; everything there comes from `main` or the `wiki` branch.
 
 | Kind of page | In the repository | In the wiki |
 | --- | --- | --- |
-| Current: guides, module READMEs, skills, agent guide | A page on the `docs` branch; a skill's `SKILL.md`, the checklist and the impact table on `main` | A copy, rewritten after every merge to `main` or `docs` ([publisher](../tools/README.md#wiki_publishpy)) |
+| Current: guides, module READMEs, skills, agent guide | A page on the `wiki` branch; a skill's `SKILL.md`, the checklist and the impact table on `main` | A copy, rewritten after every merge to `main` or `wiki` ([publisher](../tools/README.md#wiki_publishpy)) |
 | Design documents: the description of each merged pull request, and the design documents and ADRs written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](../tools/README.md#wiki_designpy)) |
 | Other history, such as review lessons and measurement logs | `docs/wiki/<Page>.md` until the merge | The only copy, in `history/` ([mover](../tools/README.md#wiki_historypy)) |
 
@@ -74,12 +74,12 @@ flowchart LR
 
 ## Where a page lives and how it changes
 
-Since #436 an explaining page (a guide, a module README, a skill's README, the agent guide) no longer lives on `main`: it is a `<Page>.md` on the `docs` branch, in the wiki's own layout (one file per page under its wiki name, `_Sidebar.md`, and the one workflow `docs-check.yml`). `main` keeps what a build, a test or a tool reads: `AGENTS.md`, the skills' `SKILL.md` files and what they load, the impact table, the card blocks in `tools/cards/`, the media, the root `README.md` and GitHub's community files.
+Since #436 an explaining page (a guide, a module README, a skill's README, the agent guide) no longer lives on `main`: it is a `<Page>.md` on the `wiki` branch, in the wiki's own layout (one file per page under its wiki name, `_Sidebar.md`, and the one workflow `docs-check.yml`). `main` keeps what a build, a test or a tool reads: `AGENTS.md`, the skills' `SKILL.md` files and what they load, the impact table, the card blocks in `tools/cards/`, the media, the root `README.md` and GitHub's community files.
 
-- **Change a page** by one pull request against `docs`, never by a commit to `main` or an edit in the wiki. The check `docs-check` (`check_docs.py --wiki` from `main`) must pass: titles, unique page names, wiki links and their anchors, and `blob/main` links to files that exist. After the merge, `wiki-history` mirrors the branch to the wiki.
-- **Links.** Between pages, a wiki link by page name (`[navigation](Engine-navigation#steering)`); from a page to code or media, an absolute `https://github.com/SMB-M87/Kinetra/blob/main/<path>` link; from `main` to a page, `https://github.com/SMB-M87/Kinetra/wiki/<Page>#<anchor>`, which `check_docs.py` checks against `origin/docs`.
-- **Read the pages** as an agent from a worktree, `git fetch origin docs && git worktree add ../Kinetra-docs origin/docs`, or a shallow clone of the wiki, `git clone --depth 1 https://github.com/SMB-M87/Kinetra.wiki.git`. The agent map lists each page by one line.
-- **A code change and its page** go in two pull requests, the page's against `docs`, each linking the other; the page merges after the code.
+- **Change a page** by one pull request against `wiki`, never by a commit to `main` or an edit in the wiki. The check `docs-check` (`check_docs.py --wiki` from `main`) must pass: titles, unique page names, wiki links and their anchors, and `blob/main` links to files that exist. After the merge, `wiki-history` mirrors the branch to the wiki.
+- **Links.** Between pages, a wiki link by page name (`[navigation](Engine-navigation#steering)`); from a page to code or media, an absolute `https://github.com/SMB-M87/Kinetra/blob/main/<path>` link; from `main` to a page, `https://github.com/SMB-M87/Kinetra/wiki/<Page>#<anchor>`, which `check_docs.py` checks against `origin/wiki`.
+- **Read the pages** as an agent from a worktree, `git fetch origin wiki && git worktree add ../Kinetra-wiki origin/wiki`, or a shallow clone of the wiki, `git clone --depth 1 https://github.com/SMB-M87/Kinetra.wiki.git`. The agent map lists each page by one line.
+- **A code change and its page** go in two pull requests, the page's against `wiki`, each linking the other; the page merges after the code.
 
 ## Module README template
 

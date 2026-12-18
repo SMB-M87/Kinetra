@@ -303,7 +303,7 @@ class PublishTest(unittest.TestCase):
 
 
 class DocsBranchTest(unittest.TestCase):
-    """export writes the docs branch; publish --docs mirrors it beside the files that stay on main."""
+    """export writes the wiki branch; publish --docs mirrors it beside the files that stay on main."""
 
     def setUp(self) -> None:
         self.scratch = tempfile.TemporaryDirectory()
@@ -377,7 +377,7 @@ class DocsBranchTest(unittest.TestCase):
         before = self.wiki("before")
         after = self.wiki("after", "--docs", str(self.docs))
         self.assertEqual(sorted(tree(after)), sorted(tree(before)))
-        # A page of the docs branch is copied as it is, under a banner that sends edits there.
+        # A page of the wiki branch is copied as it is, under a banner that sends edits there.
         lines = (after / "guides/Architecture.md").read_text().splitlines()
         self.assertEqual(lines[0], f"{MARK} {wiki_publish.DOCS_BRANCH}:Architecture.md -->")
         self.assertIn(f"pull request against `{wiki_publish.DOCS_BRANCH}`", lines[3])

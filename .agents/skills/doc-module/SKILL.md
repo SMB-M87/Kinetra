@@ -8,7 +8,7 @@ argument-hint: "<module directory>"
 
 Produces documentation that gives insight, following the [documentation guide](../../../docs/documentation.md). (In Kinetra-Lab, the path is `external/Kinetra/docs/documentation.md`.) Every claim must be true for the current code.
 
-In Kinetra, a module README is a wiki page (`src/simulation/README.md` is the page `Simulation`) on the `docs` branch: write it in a worktree of that branch (`git worktree add ../Kinetra-docs origin/docs`) and change it by a pull request against `docs`, the `///` comments by one against `main` ([where a page lives](../../../docs/documentation.md#where-a-page-lives-and-how-it-changes)).
+In Kinetra, a module README is a wiki page (`src/simulation/README.md` is the page `Simulation`) on the `wiki` branch: write it in a worktree of that branch (`git worktree add ../Kinetra-wiki origin/wiki`) and change it by a pull request against `wiki`, the `///` comments by one against `main` ([where a page lives](../../../docs/documentation.md#where-a-page-lives-and-how-it-changes)).
 
 ## 1. Read before writing
 
@@ -44,5 +44,5 @@ Fold sub-READMEs that contain only navigation into the module README, and remove
 
 1. Check every path, type name, target name and test name you mention against the code (`grep`).
 2. Make sure each Mermaid diagram matches the implementation and has a takeaway sentence.
-3. Run the docs check (`verify` skill, Docs level; comment-only code edits stay at Docs level); for a page on the `docs` branch, `python3 -B <main checkout>/tools/check_docs.py --wiki .` in its worktree.
-4. Commit as `docs(<module>): ...`. If header comments and README are large, use two commits; in Kinetra the page's commit goes in its pull request against `docs`.
+3. Run the docs check (`verify` skill, Docs level; comment-only code edits stay at Docs level); for a page on the `wiki` branch, `python3 -B <main checkout>/tools/check_docs.py --wiki .` in its worktree.
+4. Commit as `docs(<module>): ...`. If header comments and README are large, use two commits; in Kinetra the page's commit goes in its pull request against `wiki`.

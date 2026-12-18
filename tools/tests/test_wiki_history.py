@@ -244,7 +244,7 @@ class WikiHistoryTest(unittest.TestCase):
 
 
 class DocsBranchWorkflowTest(unittest.TestCase):
-    """The wiki-history workflow runs on a push to the docs branch and publishes its pages (#436)."""
+    """The wiki-history workflow runs on a push to the wiki branch and publishes its pages (#436)."""
 
     def test_the_workflow_names_the_docs_branch_of_wiki_publish(self) -> None:
         sys.path.insert(0, str(TOOL.parent))
@@ -256,7 +256,7 @@ class DocsBranchWorkflowTest(unittest.TestCase):
         branches = re.search(r"branches: \[([^\]]*)\]", push)
         self.assertIsNotNone(branches)
         self.assertEqual([b.strip() for b in branches.group(1).split(",")], ["main", wiki_publish.DOCS_BRANCH])
-        # A push to the docs branch still runs main's tools.
+        # A push to the wiki branch still runs main's tools.
         self.assertIn("ref: ${{ github.event_name == 'push' && 'main' || '' }}", workflow)
         script = (root / "tools/wiki_history.sh").read_text(encoding="utf-8")
         self.assertIn('wiki_publish.py" branch', script)

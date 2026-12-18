@@ -1,6 +1,6 @@
 """Tests for checks of tools/check_docs.py: every YAML file in .github/ISSUE_TEMPLATE must
 parse (SMB-M87/Kinetra#389), every file in .agents/budget.txt stays within its size limit
-(SMB-M87/Kinetra#433), and the docs branch's pages and main's links to them hold (#436).
+(SMB-M87/Kinetra#433), and the wiki branch's pages and main's links to them hold (#436).
 
 Run: python3 -B -m unittest discover -s tools/tests -p test_check_docs.py
 """
@@ -205,7 +205,7 @@ GOOD_WIKI = {
 
 
 class WikiProblemsTest(unittest.TestCase):
-    """--wiki <dir>: a checkout of the docs branch in the wiki's layout (#436)."""
+    """--wiki <dir>: a checkout of the wiki branch in the wiki's layout (#436)."""
 
     def check(self, changes: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
@@ -271,7 +271,7 @@ class WikiProblemsTest(unittest.TestCase):
 
 
 class WikiUrlProblemsTest(unittest.TestCase):
-    """On main, a link to https://github.com/SMB-M87/Kinetra/wiki/<Page> names a docs-branch page."""
+    """On main, a link to https://github.com/SMB-M87/Kinetra/wiki/<Page> names a wiki-branch page."""
 
     def git(self, root: Path, *arguments: str) -> None:
         subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True)
@@ -289,7 +289,7 @@ class WikiUrlProblemsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = self.repository(directory, readme)
             problems = cd.wiki_url_problems(root, {"home", "engine-navigation"})
-        self.assertEqual(problems, ["README.md:4: no page Gone on the docs branch"])
+        self.assertEqual(problems, ["README.md:4: no page Gone on the wiki branch"])
 
     def test_without_the_ref_the_check_is_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
