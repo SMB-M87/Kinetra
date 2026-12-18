@@ -745,6 +745,15 @@ class WikiContentEdgeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             return cd.wiki_problems(write_pages(Path(directory), {**GOOD_WIKI, **changes}))
 
+    def test_a_lone_semicolon_line_is_skipped_in_every_kind(self) -> None:
+        for diagram in ("sequenceDiagram\n    A->>B: hi\n    ;", "stateDiagram-v2\n    [*] --> A\n    ;", "classDiagram\n    A <|-- B\n    ;"):
+            page = f"# Page\n\n```mermaid\n{diagram}\n```\n"
+            self.assertEqual(self.check({"Page.md": page}), [], diagram)
+
+    def test_a_header_with_a_semicolon_names_its_kind(self) -> None:
+        page = "# Page\n\n```mermaid\nsequenceDiagram;\n    A->>B: hi\n```\n"
+        self.assertEqual(self.check({"Page.md": page}), [])
+
     def test_statements_separated_by_semicolons_parse(self) -> None:
         # Mermaid allows several statements on one line, split by ';'; GitHub renders this.
         self.assertEqual(self.check({"Page.md": mermaid("flowchart LR\n    A --> B; B --> C\n")}), [])

@@ -97,7 +97,8 @@ WIKI_SPECIAL = {"_history", "_pages", "_new", "_compare"}
 RECORD_PAGES = {"usage", "review-lessons"}
 RECORD_NAME = re.compile(r"(?:design-.+|\d{4}-\d{2}-\d{2}-.+)", re.IGNORECASE)
 # Diagram size limits (decided in SMB-M87/Kinetra#480, Q3): on 2026-12-18 a rough count found 9 of
-# the 42 flowcharts on the wiki branch above 12 nodes (this parser counts 6). The v0.3.0 retro
+# the 42 flowcharts on the wiki branch above 12 nodes (this parser counts 6), and the one class
+# diagram has 18. The v0.3.0 retro
 # looks at the limits again.
 MAX_NODES = 12  # flowchart, state and class diagrams
 MAX_PARTICIPANTS = 8  # sequence diagrams
@@ -628,7 +629,7 @@ def parse_mermaid(lines: list[str], first: int) -> Diagram:
         diagram.errors.append((first, "an empty diagram"))
         return diagram
     number, header = numbered[0]
-    words = header.split()
+    words = header.replace(";", " ").split()
     kind = {"graph": "flowchart", "stateDiagram": "stateDiagram-v2"}.get(words[0], words[0])
     diagram = Diagram(kind)
     if kind not in ("flowchart", "sequenceDiagram", "stateDiagram-v2", "classDiagram"):
@@ -645,6 +646,8 @@ def parse_mermaid(lines: list[str], first: int) -> Diagram:
         body = [(n, part) for n, s in body for part in flow_statements(s)]
     for number, line in body:
         line = line.rstrip(";").strip()
+        if not line:
+            continue  # a statement that is only ';'
         word = line.split()[0].lower()
         parsed = True
         if kind == "flowchart":
