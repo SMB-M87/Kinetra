@@ -179,12 +179,12 @@ class SettingsOverlay {
     /// was held, because Shift+Ctrl is the debug shortcut, or when the window lost focus
     /// while it was held. Clicks inside the open panel apply rows and actions. Up and down
     /// (the arrows or the gamepad's pad) move the keyboard focus over the rows, from none each
-    /// time the panel opens; confirm applies the focused row as a click on its label does (a slider row ignores it), and
-    /// left and right zoom on a focused zoom row and step a focused slider row. A press on a
-    /// slider row's bar drags it until the button is released. An action row's `on_press` is called here, in
-    /// the frame of its press. A frame with a pointer press takes only the press: its keys do
-    /// not move or confirm the focus. Returns true while input is captured: when the panel is open,
-    /// or was open at the start of the frame.
+    /// time the panel opens; confirm applies the focused row as a click on its label does (a
+    /// slider row ignores it), and left and right zoom on a focused zoom row and step a focused
+    /// slider row. A press on a slider row's bar drags it until the button is released. An action
+    /// row's `on_press` is called here, in the frame of its press. A frame with a pointer press
+    /// takes only the press: its keys do not move or confirm the focus. Returns true while input
+    /// is captured: when the panel is open, or was open at the start of the frame.
     bool update(const Input &input, Camera2D &camera);
 
     /// Shows, hides and updates the debug menu; call it every frame after update(), with
