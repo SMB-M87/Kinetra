@@ -23,7 +23,8 @@ namespace kinetra {
 ///
 /// A program steers it as a person does, and further (kinetra/control/interpreter.h): it
 /// queues N single ticks (request_steps), or runs to a tick at the run's rate and pauses there
-/// (run_to); a frame that honours the second passes limit() to the clock and ran() what it ran:
+/// (run_to); every frame passes limit() to the clock and ran() what it ran, or a run_to() never
+/// ends, because mode() says `running` until ran() counts its ticks off:
 /// `const auto ticks = clock.advance(elapsed, time.limit(budget), time.mode()); time.ran(ticks);`.
 class TimeControl {
   public:

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -75,11 +76,16 @@ InspectorRow inspector_row(std::string label, T value, std::string_view unit = {
 inline InspectorRow inspector_row(std::string label, kinetra::Vec2 value, std::string_view unit = {}) {
     return {std::move(label), inspector_vector(value, unit), value};
 }
-/// A row of a whole number as text and as data, a std::int64_t.
+/// A row of a whole number as text and as data: a std::int64_t, or the text itself for an
+/// unsigned number above std::int64_t's range, so the data never contradicts the text.
 template <std::integral T>
     requires(!std::same_as<T, bool>)
 InspectorRow inspector_row(std::string label, T value) {
-    return {std::move(label), std::to_string(value), static_cast<std::int64_t>(value)};
+    auto text = std::to_string(value);
+    if constexpr (std::unsigned_integral<T>)
+        if (value > static_cast<std::make_unsigned_t<std::int64_t>>(std::numeric_limits<std::int64_t>::max()))
+            return {std::move(label), text, std::move(text)};
+    return {std::move(label), std::move(text), static_cast<std::int64_t>(value)};
 }
 /// A row of a truth value: the text `on` or `off`, unless `text` says otherwise, and the value
 /// as data.

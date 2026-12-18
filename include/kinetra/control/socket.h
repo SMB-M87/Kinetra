@@ -19,7 +19,8 @@ class ControlInterpreter;
 ///
 /// Never blocks longer than the wait a call is given: a run polls it once per frame (wait 0),
 /// or, paused and headless, waits on it. A client that leaves frees the socket for the next;
-/// what it sent without a final line break is dropped. Lines end at `\n`; a `\r` before it is
+/// its complete lines are still returned (their answers go nowhere), and what it sent without a
+/// final line break is dropped. Lines end at `\n`; a `\r` before it is
 /// dropped. Not thread-safe. On the web there is no socket: the constructor throws.
 class ControlSocket {
   public:

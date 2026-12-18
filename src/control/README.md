@@ -54,7 +54,7 @@ sequenceDiagram
 
 *Takeaway:* a run calls `serve()` once per frame, after its ticks; `step` waits for its ticks, so the `get` behind it reads the state after them.
 
-A windowed run passes `time.limit(budget)` to its clock and `time.ran(ticks)` after it, so `run-to` runs at the run's rate and stops at its tick; a headless run calls `time.mode()` once per tick it may run. The commands and every key of their answers are in the table of `ControlInterpreter` in `interpreter.h`, the one place they are written down.
+A run passes `time.limit(budget)` to its clock and `time.ran(ticks)` after it, so `run-to` runs at the run's rate and stops at its tick; a headless run does the same with one tick's time per frame. A loop that calls only `time.mode()` never ends a `run-to`: `mode()` says `running` until `ran()` counts its ticks off. The commands and every key of their answers are in the table of `ControlInterpreter` in `interpreter.h`, the one place they are written down.
 
 ## Invariants and contracts
 

@@ -126,8 +126,9 @@ struct ControlSocket::State {
                                  what);
     }
 
-    /// Reads what the client sent so far; drops the client when it left.
-    void read() {
+    /// Reads what the client sent so far; when it left, takes its complete lines into `kept`
+    /// and drops it with the rest.
+    void read(std::vector<std::string> &kept) {
         std::array<char, 4096> chunk{};
         for (;;) {
 #if defined(_WIN32)
@@ -141,6 +142,7 @@ struct ControlSocket::State {
             }
             if (got < 0 && would_block())
                 return;
+            kept = lines();
             drop_client();
             return;
         }
@@ -243,8 +245,10 @@ std::vector<std::string> ControlSocket::receive(std::chrono::milliseconds wait) 
         if (state.client == no_socket)
             return {};
     }
-    state.read();
-    return state.lines();
+    std::vector<std::string> kept;
+    state.read(kept);
+    // A client that sent its lines and left still has them run; their answers go nowhere.
+    return state.client == no_socket ? kept : state.lines();
 }
 
 void ControlSocket::send(std::string_view line) {

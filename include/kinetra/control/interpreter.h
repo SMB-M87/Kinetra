@@ -63,20 +63,21 @@ inline constexpr std::string_view control_category = "control";
 /// Reads command lines and answers each with one JSON line (no line break), the contract of
 /// the agent channel:
 ///
+// clang-format off
 /// | Command | Does | Answer's own keys |
 /// | --- | --- | --- |
 /// | `list` | Lists the rows that have an id | `rows`: one row object each |
 /// | `get <id>` | Reads one row | the row object's keys |
-/// | `set <id> <value>` | A check row: `on` or `off` (runs its action when it differs); a row that takes a
-/// number: a whole number | `old`, then the row object's keys after the change | | `do <id>` | Runs the row's
-/// action, as a click | `id` | | `pause`, `resume` | TimeControl::set_paused | `paused` | | `step <n>` |
-/// Queues n single ticks (TimeControl::request_steps); answered once they ran | `ticks` | | `run-to <tick>` |
-/// Runs to that tick at the rate and pauses (TimeControl::run_to); answered once there | | | `inspect
-/// <object>` | The inspector's details of an object | `object`, `title`, `groups` | | `input <event>` | One
-/// SyntheticInput event: `press`, `release` or `tap` a key (Key's names, such as `space`, `up`, `one`);
-/// `button-down`, `button-up` or `click` `left` or `right`; `move <x> <y>`; `scroll <notches>`; `type
-/// <text>`; `lose-focus` | `event` | | `log-level <level>`, `log-level <category> <level>` | Log::set_level |
-/// `level` | | `quit` | ControlTarget::quit | |
+/// | `set <id> <value>` | A check row: `on` or `off` (runs its action when it differs); a row that takes a number: a whole number | `old`, then the row object's keys after the change |
+/// | `do <id>` | Runs the row's action, as a click | `id` |
+/// | `pause`, `resume` | TimeControl::set_paused | `paused` |
+/// | `step <n>` | Queues n single ticks (TimeControl::request_steps); answered once they ran | `ticks` |
+/// | `run-to <tick>` | Runs to that tick at the rate and pauses (TimeControl::run_to); answered once there | |
+/// | `inspect <object>` | The inspector's details of an object | `object`, `title`, `groups` |
+/// | `input <event>` | One SyntheticInput event: `press`, `release` or `tap` a key (Key's names, such as `space`, `up`, `one`); `button-down`, `button-up` or `click` `left` or `right`; `move <x> <y>`; `scroll <notches>`; `type <text>`; `lose-focus` | `event` |
+/// | `log-level <level>`, `log-level <category> <level>` | Log::set_level | `level` |
+/// | `quit` | ControlTarget::quit | |
+// clang-format on
 ///
 /// Every answer starts `{"ok":true,"tick":<tick>,"command":"<command>"` (`tick` 0 without
 /// ControlTarget::tick); a failed command answers `{"ok":false,"tick":...,"command":...,
@@ -103,11 +104,11 @@ class ControlInterpreter {
             return std::nullopt;
         const auto words = split(line);
         const std::string_view command = words.front();
-        if (waiting_)
-            return failure(command, "a step or run-to is still running");
         std::optional<std::string> answer;
         bool ok = true;
         try {
+            if (waiting_)
+                throw std::runtime_error("a step or run-to is still running");
             answer = run(command, words, line);
         } catch (const std::exception &error) {
             answer = failure(command, error.what());
