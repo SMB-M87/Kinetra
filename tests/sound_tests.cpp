@@ -592,3 +592,166 @@ TEST_CASE("a WAV clamps samples outside [-1, 1] to full scale instead of wrappin
     CHECK(std::int16_t(std::uint16_t(read_le(bytes, 44, 2))) == 32767);
     CHECK(std::int16_t(std::uint16_t(read_le(bytes, 46, 2))) == -32767);
 }
+
+// Tester cases for the exponential release and the filters (SMB-M87/Kinetra#450).
+
+namespace {
+
+/// `seconds` of one tone at full mixer volume and `sample_rate`.
+std::vector<float> render_tone(const Tone &tone, double seconds, int sample_rate = rate) {
+    SoundMixer mixer(sample_rate);
+    mixer.set_volume(1.0f);
+    mixer.play(one(tone));
+    std::vector<float> out(std::size_t(seconds * sample_rate));
+    mixer.mix(out);
+    return out;
+}
+
+/// A held sine at `hz` through `filter` with `cutoff` and `resonance`.
+Tone held_sine(float hz, kinetra::Filter filter, float cutoff, float resonance, float volume = 0.1f) {
+    return Tone{.wave = Waveform::sine,
+                .start_hz = hz,
+                .end_hz = hz,
+                .attack = 0.001f,
+                .hold = 0.5f,
+                .release = 0.001f,
+                .volume = volume,
+                .filter = filter,
+                .cutoff_hz = cutoff,
+                .resonance = resonance};
+}
+
+/// Root mean square of samples [0.25 s, 0.45 s), after a filter has settled.
+double settled_rms(const std::vector<float> &samples, int sample_rate = rate) {
+    const auto from = std::size_t(0.25 * sample_rate), to = std::size_t(0.45 * sample_rate);
+    double sum = 0.0;
+    for (std::size_t i = from; i < to; ++i)
+        sum += double(samples[i]) * double(samples[i]);
+    return std::sqrt(sum / double(to - from));
+}
+
+} // namespace
+
+TEST_CASE("an exponential release starts at the held volume, never rises, and ends with a linear one") {
+    Tone tone{.wave = Waveform::square,
+              .start_hz = 100.0f,
+              .end_hz = 100.0f,
+              .attack = 0.001f,
+              .hold = 0.05f,
+              .release = 0.1f,
+              .volume = 0.6f,
+              .decay = kinetra::Decay::exponential};
+    const auto samples = render_tone(tone, 0.2);
+    const auto release_start = std::size_t(0.051 * rate);
+    // No jump where the hold ends: the release's first sample is still the full volume.
+    CHECK(std::abs(samples[release_start - 1]) == doctest::Approx(0.6).epsilon(1e-6));
+    CHECK(std::abs(samples[release_start]) == doctest::Approx(0.6).epsilon(1e-6));
+    for (std::size_t i = release_start + 1; i < samples.size(); ++i)
+        REQUIRE(std::abs(samples[i]) <= std::abs(samples[i - 1]));
+    tone.decay = kinetra::Decay::linear;
+    CHECK(sounding(samples) == sounding(render_tone(tone, 0.2)));
+}
+
+TEST_CASE("a bandpass keeps its centre at unit gain at any resonance, and a higher one narrows the band") {
+    using kinetra::Filter;
+    const double open = 0.1 / std::sqrt(2.0);
+    double previous_off_centre = open;
+    for (float q : {0.707f, 5.0f, 20.0f}) {
+        CAPTURE(q);
+        CHECK(settled_rms(render_tone(held_sine(1000.0f, Filter::bandpass, 1000.0f, q), 0.5)) ==
+              doctest::Approx(open).epsilon(0.02));
+        const double off_centre =
+            settled_rms(render_tone(held_sine(1500.0f, Filter::bandpass, 1000.0f, q), 0.5));
+        CHECK(off_centre < previous_off_centre);
+        previous_off_centre = off_centre;
+    }
+    // At Q 20 the band is 50 Hz wide: half an octave away is cut by more than 20 dB.
+    CHECK(previous_off_centre < open * 0.1);
+}
+
+TEST_CASE(
+    "a resonant lowpass rings at its cutoff by its resonance, and at 0.707 both slopes are 3 dB down there") {
+    using kinetra::Filter;
+    const double open = 0.1 / std::sqrt(2.0);
+    CHECK(settled_rms(render_tone(held_sine(2000.0f, Filter::lowpass, 2000.0f, 4.0f), 0.5)) ==
+          doctest::Approx(4.0 * open).epsilon(0.02));
+    CHECK(settled_rms(render_tone(held_sine(2000.0f, Filter::lowpass, 2000.0f, 0.707f), 0.5)) ==
+          doctest::Approx(0.707 * open).epsilon(0.02));
+    CHECK(settled_rms(render_tone(held_sine(2000.0f, Filter::highpass, 2000.0f, 0.707f), 0.5)) ==
+          doctest::Approx(0.707 * open).epsilon(0.02));
+}
+
+TEST_CASE("a resonance or cutoff outside its range sounds as the nearest value in range") {
+    using kinetra::Filter;
+    const auto noise = [](float cutoff, float resonance) {
+        return render_tone(Tone{.wave = Waveform::noise,
+                                .start_hz = 20000.0f,
+                                .end_hz = 20000.0f,
+                                .release = 0.05f,
+                                .filter = Filter::bandpass,
+                                .cutoff_hz = cutoff,
+                                .resonance = resonance},
+                           0.06);
+    };
+    CHECK(noise(1000.0f, 100.0f) == noise(1000.0f, 40.0f));
+    CHECK(noise(1000.0f, 0.01f) == noise(1000.0f, 0.5f));
+    CHECK(noise(1e6f, 2.0f) == noise(0.45f * float(rate), 2.0f));
+    CHECK(noise(1.0f, 2.0f) == noise(kinetra::min_tone_hz, 2.0f));
+}
+
+TEST_CASE("a tone without a filter ignores its cutoff and resonance") {
+    const Tone plain{.wave = Waveform::saw, .start_hz = 300.0f, .end_hz = 900.0f, .release = 0.05f};
+    Tone tuned = plain;
+    tuned.cutoff_hz = 60.0f;
+    tuned.resonance = 30.0f;
+    CHECK(render_tone(tuned, 0.06) == render_tone(plain, 0.06));
+}
+
+TEST_CASE("the filter and the exponential release keep their response at another sample rate") {
+    using kinetra::Filter;
+    constexpr int low = 16000;
+    const double open = 0.1 / std::sqrt(2.0);
+    CHECK(settled_rms(render_tone(held_sine(1000.0f, Filter::bandpass, 1000.0f, 5.0f), 0.5, low), low) ==
+          doctest::Approx(open).epsilon(0.02));
+    CHECK(settled_rms(render_tone(held_sine(4000.0f, Filter::lowpass, 1000.0f, 0.707f), 0.5, low), low) <
+          open * 0.1);
+    const auto samples = render_tone(Tone{.wave = Waveform::square,
+                                          .start_hz = 100.0f,
+                                          .end_hz = 100.0f,
+                                          .attack = 0.001f,
+                                          .release = 0.3f,
+                                          .volume = 0.8f,
+                                          .decay = kinetra::Decay::exponential},
+                                     0.4, low);
+    CHECK(std::abs(samples[std::size_t(0.101 * low)]) ==
+          doctest::Approx(0.8 * (0.1 - 0.001) / 0.999).epsilon(0.01));
+}
+
+TEST_CASE("a filtered tone with an exponential release plays the same twice and the same in pieces") {
+    const Tone tone{.wave = Waveform::square,
+                    .start_hz = 400.0f,
+                    .end_hz = 150.0f,
+                    .attack = 0.002f,
+                    .release = 0.08f,
+                    .volume = 0.5f,
+                    .decay = kinetra::Decay::exponential,
+                    .filter = kinetra::Filter::lowpass,
+                    .cutoff_hz = 800.0f,
+                    .resonance = 8.0f};
+    const auto run = [&tone](std::size_t piece) {
+        SoundMixer mixer = loud_mixer();
+        std::vector<float> first(std::size_t(0.1 * rate)), second(first.size());
+        mixer.play(one(tone));
+        for (std::size_t at = 0; at < first.size(); at += piece)
+            mixer.mix(std::span<float>(first).subspan(at, std::min(piece, first.size() - at)));
+        REQUIRE(mixer.playing() == 0);
+        // The second play takes the freed voice: nothing of the first tone's filter carries over.
+        mixer.play(one(tone));
+        mixer.mix(second);
+        CHECK(second == first);
+        return first;
+    };
+    const auto whole = run(std::size_t(0.1 * rate));
+    CHECK(run(1) == whole);
+    CHECK(run(333) == whole);
+}
