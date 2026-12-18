@@ -1,18 +1,21 @@
 # Checks the pages of the wiki branch, the source of the wiki's explaining pages, on every pull
 # request against it and every push: each page has a title, page names are unique, every wiki
-# link names a page and heading that exist, and every blob/main link names a file on main. The
-# check is main's tools/check_docs.py --wiki, so the branch holds no code but this workflow.
+# link names a page and heading that exist, and every blob/main link names a file on main. Then
+# main's own wiki URLs must still name a page and heading among these pages, so a rename here that
+# breaks a link on main fails here. Both checks are main's tools/check_docs.py (--wiki, and main
+# mode with --pages), so the branch holds no code but this workflow.
 #
 # Kept on main as tools/docs_branch/docs-check.yml and written onto the wiki branch by
 # tools/wiki_publish.py export; edit it on main. It names no branch: only the wiki branch and the
 # branches made from it hold this file. The job's id and name, docs-check, are the status check
-# the branch's ruleset requires. workflow_dispatch reruns it by hand, as after main's tools change.
+# the branch's ruleset requires. A manual run cannot be offered, since GitHub starts one only from
+# the default branch's workflows; to run it again, as after main's tools change, re-run the failed
+# jobs of its last run (a re-run uses that run's own workflow file).
 name: Docs check
 
 on:
   pull_request:
   push:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,3 +40,6 @@ jobs:
 
       - name: Check the pages
         run: python3 -B main/tools/check_docs.py --wiki pages
+
+      - name: Check main's links to the pages
+        run: python3 -B main/tools/check_docs.py --pages pages main
