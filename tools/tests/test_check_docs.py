@@ -281,22 +281,27 @@ class WikiUrlProblemsTest(unittest.TestCase):
         self.git(root, "init", "-q")
         return root
 
-    def test_a_link_to_a_missing_page_fails_and_an_existing_one_passes(self) -> None:
+    def test_a_link_to_a_missing_page_or_heading_fails_and_an_existing_one_passes(self) -> None:
         readme = (
             "# Kinetra\n\n[ok](https://github.com/SMB-M87/Kinetra/wiki/engine-navigation#how)\n"
             "[gone](https://github.com/SMB-M87/Kinetra/wiki/Gone)\n[root](https://github.com/SMB-M87/Kinetra/wiki)\n"
+            "[heading](https://github.com/SMB-M87/Kinetra/wiki/Home#nowhere)\n"
         )
         with tempfile.TemporaryDirectory() as directory:
             root = self.repository(directory, readme)
-            problems = cd.wiki_url_problems(root, {"home", "engine-navigation"})
-        self.assertEqual(problems, ["README.md:4: no page Gone on the wiki branch"])
+            wiki = write_pages(
+                Path(directory) / "wiki", {"Home.md": "# Home\n", "Engine-navigation.md": "# E\n\n## How\n"}
+            )
+            problems = cd.wiki_url_problems(root, cd.page_files(wiki))
+        self.assertEqual(
+            problems, ["README.md:4: no page Gone on the wiki branch", "README.md:6: no heading #nowhere in Home"]
+        )
 
     def test_without_the_ref_the_check_is_skipped(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = self.repository(directory, "# K\n[gone](https://github.com/SMB-M87/Kinetra/wiki/Gone)\n")
-            with contextlib.redirect_stderr(io.StringIO()):
-                self.assertIsNone(cd.docs_pages(root))
-                self.assertEqual(cd.wiki_url_problems(root, cd.docs_pages(root)), [])
+            self.assertIsNone(cd.docs_tree(root, Path(directory) / "out"))
+            self.assertEqual(cd.wiki_url_problems(root, None), [])
 
     def test_the_pages_come_from_the_docs_branch_of_origin(self) -> None:
         import wiki_publish
@@ -307,7 +312,10 @@ class WikiUrlProblemsTest(unittest.TestCase):
             self.git(root, "add", "-A")
             self.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "pages")
             self.git(root, "update-ref", f"refs/remotes/origin/{wiki_publish.DOCS_BRANCH}", "HEAD")
-            self.assertEqual(cd.docs_pages(root), {"readme", "home", "engine-navigation"})
+            out = Path(directory) / "out"
+            out.mkdir()
+            wiki = cd.docs_tree(root, out)
+            self.assertEqual(set(cd.page_files(wiki)), {"readme", "home", "engine-navigation"})
 
 
 class WikiContractTest(unittest.TestCase):
@@ -350,7 +358,8 @@ class WikiContractTest(unittest.TestCase):
             root = write_pages(Path(directory), {"README.md": readme})
             subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
             subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
-            problems = cd.wiki_url_problems(root, {"home"})
+            wiki = write_pages(Path(directory) / "wiki", {"Home.md": "# Home\n\n## X\n"})
+            problems = cd.wiki_url_problems(root, cd.page_files(wiki))
         self.assertEqual(problems, ["README.md:8: no page Gone4 on the wiki branch"])
 
     def test_main_runs_the_wiki_url_check_when_the_ref_exists(self) -> None:
@@ -368,6 +377,80 @@ class WikiContractTest(unittest.TestCase):
                 status = cd.main(["check_docs.py", str(root)])
         self.assertEqual(status, 1)
         self.assertIn("README.md:3: no page Gone on the wiki branch", output.getvalue())
+
+
+class WikiBothWaysTest(unittest.TestCase):
+    """Main's check covers the wiki branch's pages and takes them from a directory; CI needs the ref (#473)."""
+
+    def main_repository(self, directory: str, files: dict[str, str]) -> Path:
+        root = write_pages(Path(directory) / "main", files)
+        git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "main"], check=True)
+        return root
+
+    def run_main(self, arguments: list[str], ci: str | None = None, own: Path | None = None) -> tuple[int, str]:
+        output = io.StringIO()
+        environment = {key: value for key, value in os.environ.items() if key != "CI"}
+        if ci is not None:
+            environment["CI"] = ci
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(unittest.mock.patch.dict(os.environ, environment, clear=True))
+            if own is not None:
+                stack.enter_context(unittest.mock.patch.object(cd, "REPOSITORY", own))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            status = cd.main(["check_docs.py", *arguments])
+        return status, output.getvalue()
+
+    def test_pages_from_a_directory_check_main_wiki_urls(self) -> None:
+        readme = "# K\n\n[a](https://github.com/SMB-M87/Kinetra/wiki/Renamed#part)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.main_repository(directory, {"README.md": readme})
+            pages = write_pages(Path(directory) / "pages", {"Renamed.md": "# R\n\n## Part\n"})
+            self.assertEqual(self.run_main(["--pages", str(pages), str(root)])[0], 0)
+            (pages / "Renamed.md").rename(pages / "New-name.md")
+            status, output = self.run_main(["--pages", str(pages), str(root)])
+        self.assertEqual(status, 1)
+        self.assertIn("README.md:3: no page Renamed on the wiki branch", output)
+
+    def test_pages_option_needs_a_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.run_main(["--pages", str(Path(directory) / "missing")])[0], 2)
+
+    def test_a_page_linking_a_file_main_removes_fails_on_main(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.main_repository(directory, {"README.md": "# K\n"})
+            pages = write_pages(
+                Path(directory) / "pages",
+                {"Home.md": "# Home\n\n[x](https://github.com/SMB-M87/Kinetra/blob/main/gone.txt)\n"},
+            )
+            status, output = self.run_main(["--pages", str(pages), str(root)], own=root)
+        self.assertEqual(status, 1)
+        self.assertIn(f"{pages}: Home.md:3: no file gone.txt on main", output)
+
+    def test_without_the_ref_ci_fails_and_a_developer_is_told(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.main_repository(directory, {"README.md": "# K\n"})
+            self.assertEqual(self.run_main([str(root)], own=root)[0], 0)
+            status, output = self.run_main([str(root)], ci="true", own=root)
+            self.assertEqual(status, 1)
+            self.assertIn("so the wiki checks cannot run", output)
+            # Another repository, such as Kinetra-Lab running this script, has no wiki branch to fetch.
+            self.assertEqual(self.run_main([str(root)], ci="true")[0], 0)
+
+    def test_with_the_ref_ci_checks_the_wiki_branch_against_main(self) -> None:
+        import wiki_publish
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = "# Home\n\n[x](https://github.com/SMB-M87/Kinetra/blob/main/gone.txt)\n"
+            root = self.main_repository(directory, {"README.md": "# K\n", "Home.md": home})
+            ref = f"refs/remotes/origin/{wiki_publish.DOCS_BRANCH}"
+            subprocess.run(["git", "-C", str(root), "update-ref", ref, "HEAD"], check=True)
+            status, output = self.run_main([str(root)], ci="true", own=root)
+        self.assertEqual(status, 1)
+        self.assertIn(f"origin/{wiki_publish.DOCS_BRANCH}: Home.md:3: no file gone.txt on main", output)
 
 
 if __name__ == "__main__":

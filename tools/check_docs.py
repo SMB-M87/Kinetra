@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check relative Markdown links and heading anchors in a Git repository.
 
-Usage: python3 tools/check_docs.py [repository-root]
+Usage: python3 tools/check_docs.py [--pages <dir>] [repository-root]
        python3 tools/check_docs.py --wiki <dir>
 
 Scans tracked and untracked-but-not-ignored ``*.md`` files (submodule contents are
@@ -15,10 +15,14 @@ without it the check is skipped with a note, except under CI (``CI`` set), where
 Last, the size budget: each file that ``.agents/budget.txt`` names (``<path> <limit in bytes>``
 per line, ``#`` starts a comment) must exist and stay within its limit, so the reading every
 session must do stays small (SMB-M87/Kinetra#433). Without that file the budget is not checked.
-Last, a link to ``https://github.com/SMB-M87/Kinetra/wiki/<Page>`` must name a page of the
-wiki branch (``wiki_publish.DOCS_BRANCH``), a page published from a file that stays on main, or
-one of the wiki's record pages (``RECORD_PAGES``, ``Design-*`` and dated design documents) when
-``origin/<branch>`` exists; without that ref the check is skipped.
+Last, the wiki branch (``wiki_publish.DOCS_BRANCH``), taken from ``origin/<branch>`` or, with
+``--pages <dir>``, from a checkout of it: a link to ``https://github.com/SMB-M87/Kinetra/wiki/<Page>``
+must name a page of the branch, a page published from a file that stays on main, or one of the
+wiki's record pages (``RECORD_PAGES``, ``Design-*`` and dated design documents), and its
+``#anchor`` a heading of that page (a record page's headings are not checked). When the root is
+this script's own repository, the branch's pages must also pass the ``--wiki`` check against the
+root's files, so a change on main that removes a file a page links fails here. Without the ref
+the wiki checks are skipped with a note, except under CI, where they fail.
 
 With ``--wiki <dir>`` it checks a checkout of the wiki branch instead: ``<Page>.md`` files and
 ``_Sidebar.md`` in the wiki's layout. Every page needs a ``# `` title (``_Sidebar`` and other
@@ -32,10 +36,13 @@ Exit status: 0 when every link resolves and the wiki, form and budget checks pas
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -173,32 +180,37 @@ def wiki_page_of(url: str) -> tuple[str, str] | None:
     return page, fragment
 
 
-def docs_pages(root: Path) -> set[str] | None:
-    """The page names (lowercase) on origin's wiki branch, or None when that ref is absent."""
+def docs_branch() -> str:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.dont_write_bytecode = True
     from wiki_publish import DOCS_BRANCH
 
-    ref = f"origin/{DOCS_BRANCH}"
+    return DOCS_BRANCH
+
+
+def docs_tree(root: Path, into: Path) -> Path | None:
+    """Write origin's wiki branch into `into` and return it, or None when that ref is absent."""
+    ref = f"origin/{docs_branch()}"
     found = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
         capture_output=True,
         text=True,
     )
     if found.returncode != 0:
-        print(f"note: no {ref} ref; links to wiki pages were not checked", file=sys.stderr)
         return None
-    names = subprocess.run(
-        ["git", "-C", str(root), "ls-tree", "-r", "--name-only", ref],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    return {Path(name).stem.lower() for name in names.splitlines() if name.endswith(".md")}
+    archive = subprocess.run(["git", "-C", str(root), "archive", "--format=tar", ref], check=True, capture_output=True)
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+        tar.extractall(into, filter="data")
+    return into
 
 
-def wiki_url_problems(root: Path, pages: set[str] | None) -> list[str]:
-    """Links from main's Markdown to a wiki page that the wiki branch does not hold."""
+def page_files(wiki: Path) -> dict[str, Path]:
+    """The pages of a wiki checkout by lowercase name."""
+    return {path.stem.lower(): path for path in wiki_pages(wiki)}
+
+
+def wiki_url_problems(root: Path, pages: dict[str, Path] | None) -> list[str]:
+    """Links from main's Markdown to a wiki page or heading that the wiki branch does not hold."""
     if pages is None:
         return []
     staying = main_pages(root)
@@ -206,8 +218,14 @@ def wiki_url_problems(root: Path, pages: set[str] | None) -> list[str]:
     for source in markdown_files(root):
         for number, target in links(source.read_text(encoding="utf-8")):
             named = wiki_page_of(target)
-            if named and named[0].lower() not in pages and named[0].lower() not in staying and not record_page(named[0]):
-                problems.append(f"{source.relative_to(root)}:{number}: no page {named[0]} on the wiki branch")
+            if named is None or record_page(named[0]):
+                continue
+            where = f"{source.relative_to(root)}:{number}"
+            linked = pages.get(named[0].lower()) or staying.get(named[0].lower())
+            if linked is None:
+                problems.append(f"{where}: no page {named[0]} on the wiki branch")
+            elif named[1] and unquote(named[1]).lower() not in anchors(linked):
+                problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
     return problems
 
 
@@ -340,7 +358,15 @@ def main(argv: list[str]) -> int:
             return 1
         print(f"All links resolve in {count} wiki pages under {wiki}")
         return 0
-    root = Path(argv[1] if len(argv) > 1 else ".").resolve()
+    arguments = argv[1:]
+    pages_dir = None
+    if arguments[:1] == ["--pages"]:
+        if len(arguments) < 2 or len(arguments) > 3 or not Path(arguments[1]).is_dir():
+            print("usage: check_docs.py --pages <dir of the wiki branch's pages> [repository-root]", file=sys.stderr)
+            return 2
+        pages_dir = Path(arguments[1]).resolve()
+        arguments = arguments[2:]
+    root = Path(arguments[0] if arguments else ".").resolve()
     top = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--show-toplevel"], check=True, capture_output=True, text=True
     ).stdout.strip()
@@ -353,7 +379,22 @@ def main(argv: list[str]) -> int:
     problems += wiki_publish.problems(root)
     problems += form_problems(root)
     problems += budget_problems(root)
-    problems += wiki_url_problems(root, docs_pages(root))
+    with tempfile.TemporaryDirectory() as scratch:
+        wiki = pages_dir or docs_tree(root, Path(scratch))
+        own = root == REPOSITORY.resolve()
+        if wiki is not None:
+            problems += wiki_url_problems(root, page_files(wiki))
+            if own:
+                label = str(pages_dir) if pages_dir else f"origin/{docs_branch()}"
+                problems += [f"{label}: {problem}" for problem in wiki_problems(wiki, root)]
+        elif own and os.environ.get("CI"):
+            branch = docs_branch()
+            problems.append(
+                f"no origin/{branch} ref, so the wiki checks cannot run; "
+                f"fetch it first: git fetch --depth 1 origin {branch}:refs/remotes/origin/{branch}"
+            )
+        else:
+            print(f"note: no origin/{docs_branch()} ref; the wiki checks were skipped", file=sys.stderr)
     for problem in problems:
         print(problem)
     count = len(markdown_files(root))
