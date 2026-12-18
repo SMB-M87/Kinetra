@@ -93,9 +93,13 @@ TEST_CASE("evidence without parts writes only its summary, and a second write re
     TempFolder temp("empty");
     FailureEvidence evidence;
     evidence.seed = 1;
+    evidence.files = {{"note.txt", "x"}};
     kinetra::testing::write_evidence(temp.path, evidence);
     evidence.seed.reset();
+    evidence.files.clear();
     kinetra::testing::write_evidence(temp.path, evidence);
+    CHECK_FALSE(fs::exists(temp.path / "seed.txt"));
+    CHECK_FALSE(fs::exists(temp.path / "note.txt"));
     CHECK(read(temp.path / "evidence.json") ==
           "{\"test\":\"\",\"seed\":null,\"log_records\":0,\"log_dropped\":0,\"files\":[]}\n");
 }
@@ -103,8 +107,9 @@ TEST_CASE("evidence without parts writes only its summary, and a second write re
 TEST_CASE(
     "a file name that is not one plain component, or is reserved, is refused before anything is written") {
     TempFolder temp("names");
-    for (const std::string name : {"", ".", "..", "a/b", "a\\b", "../escape", "evidence.json", "seed.txt",
-                                   "log.jsonl", "inspector.txt"}) {
+    for (const std::string name :
+         {"", ".", "..", "a/b", "a\\b", "../escape", "evidence.json", "seed.txt", "log.jsonl",
+          "inspector.txt", "C:x", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a b"}) {
         FailureEvidence evidence;
         evidence.files = {{"ok.txt", "x"}, {name, "y"}};
         CHECK_THROWS_AS(kinetra::testing::write_evidence(temp.path / "out", evidence), std::invalid_argument);
@@ -252,19 +257,27 @@ TEST_CASE("a failed check writes the ring, seed and last trace as they are at th
           "\"files\":[\"seed.txt\",\"log.jsonl\",\"inspector.txt\"]}\n");
 }
 
-TEST_CASE("a check that failed in an earlier subcase still makes evidence be written" *
+// Changed after the review of #455: a later subcase that passes must not overwrite the
+// evidence of the one that failed, so an object writes only for failures while it lived.
+TEST_CASE("a subcase that passes after one that failed keeps the failed one's evidence" *
           doctest::expected_failures(1)) {
-    TempFolder temp("tester_subcase");
+    // Not a TempFolder: doctest runs the case once per subcase, and the folder must outlive
+    // the first run.
+    const fs::path root = fs::temp_directory_path() / "kinetra_failure_artifacts_tester_subcase";
     SUBCASE("the first subcase fails") {
+        fs::remove_all(root);
+        FailureArtifacts evidence(root, "case");
+        evidence.seed(1);
         CHECK_MESSAGE(false, "fails on purpose: the one expected failure");
     }
     SUBCASE("a later subcase passes") {
         {
-            FailureArtifacts evidence(temp.path, "later");
+            FailureArtifacts evidence(root, "case");
             evidence.seed(2);
         }
         CHECK(kinetra::testing::failed_checks_in_current_test() == 1);
-        CHECK(fs::exists(temp.path / "later" / "seed.txt"));
+        CHECK(read(root / "case" / "seed.txt") == "1\n");
+        fs::remove_all(root);
     }
 }
 
@@ -375,5 +388,12 @@ TEST_CASE("a folder name makes one underscore of each run of other bytes and kee
     CHECK(artifact_folder_name("x.cpp", "\xC3\xA9 \xC3\xBC!") == "x._");
     const std::string exactly(118, 'y');
     CHECK(artifact_folder_name("s.cpp", exactly) == "s." + exactly);
-    CHECK(artifact_folder_name("s.cpp", exactly + "z") == "s." + exactly);
+    // Longer than 120 bytes: the first 111 and a hash of the whole name, so that two names
+    // which share their first 120 bytes get different folders (review of #455).
+    const std::string longer = artifact_folder_name("s.cpp", exactly + "z");
+    CHECK(longer.size() == 120);
+    CHECK(longer.substr(0, 112) == ("s." + exactly).substr(0, 111) + "-");
+    CHECK(longer.find_first_not_of("0123456789abcdef", 112) == std::string::npos);
+    CHECK(artifact_folder_name("s.cpp", exactly + "w") != longer);
+    CHECK(artifact_folder_name("s.cpp", exactly + "z") == longer);
 }

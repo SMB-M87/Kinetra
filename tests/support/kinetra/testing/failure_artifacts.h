@@ -26,7 +26,9 @@ std::optional<std::filesystem::path> artifacts_root();
 
 /// A folder name for a test: `source` (the test's file, of which only the stem is kept) and
 /// `test` (the case name) joined by a dot, every byte outside `A-Z a-z 0-9 - _ .` made `_`, runs
-/// of `_` made one, and cut to 120 bytes so that the path stays short on Windows.
+/// of `_` made one. A name longer than 120 bytes keeps its first 111 and ends in `-` and 8 hex
+/// digits of a hash of the whole name, so the path stays short on Windows and names that share
+/// their start stay apart.
 /// `("tests/log_tests.cpp", "a ring keeps the last records")` gives
 /// `log_tests.a_ring_keeps_the_last_records`.
 std::string artifact_folder_name(std::string_view source, std::string_view test);
@@ -52,18 +54,19 @@ struct FailureEvidence {
     std::vector<std::pair<std::string, std::string>> files{};
 };
 
-/// Writes `evidence` into `folder`, created when missing, replacing files of the same name:
+/// Writes `evidence` into `folder`, emptied first and created when missing:
 /// `evidence.json` (test, seed or null, records kept and dropped, the files written) and each
 /// part's file. Throws std::filesystem::filesystem_error or std::ios_base::failure when a file
-/// cannot be written, and std::invalid_argument for a file name that is not one plain
-/// component (empty, `.`, `..`, or holding `/` or `\`) or the name of a part's own file
-/// (`evidence.json`, `seed.txt`, `log.jsonl`, `inspector.txt`).
+/// cannot be written, and std::invalid_argument, before anything is changed, for a file name
+/// that is empty, `.` or `..`, holds a byte other than `A-Z a-z 0-9 - _ .`, or is the name of a
+/// part's own file (`evidence.json`, `seed.txt`, `log.jsonl`, `inspector.txt`).
 void write_evidence(const std::filesystem::path &folder, const FailureEvidence &evidence);
 
 /// Collects a test's evidence while it runs and writes it when the test fails. Declare it
 /// after the log (or ring) it reads, at the top of a TEST_CASE: it is destroyed first, at the end
-/// of the case, and writes then when any check of the case failed so far (also in an earlier
-/// subcase) or an exception is leaving the case. It never throws; a write that fails is
+/// of the case, and writes then when a check of the case failed while it lived or an exception
+/// is leaving the case. A subcase that passes in a later run of the case therefore leaves the
+/// evidence of one that failed before it. It never throws; a write that fails is
 /// reported on std::cerr.
 ///
 /// ```cpp
@@ -94,7 +97,8 @@ class FailureArtifacts {
     /// A further file to write on failure, by name; a later call with the same name replaces it.
     void file(std::string name, std::string content);
     /// A file on disk to copy in on failure under its own name, such as a run log the test
-    /// wrote. A file that is missing then is skipped; one with a reserved name (write_evidence())
+    /// wrote, each byte outside `A-Z a-z 0-9 - _ .` of the name made `_`. A file that is missing
+    /// then is skipped; one with a reserved name (write_evidence())
     /// makes the write fail, reported on std::cerr.
     void copy(std::filesystem::path source);
 
@@ -109,6 +113,7 @@ class FailureArtifacts {
     const RingLogSink *ring_ = nullptr;
     std::vector<std::filesystem::path> copies_;
     int exceptions_at_start_;
+    int failed_checks_at_start_;
 };
 
 /// How many checks of the current doctest case have failed so far, over all its subcases:

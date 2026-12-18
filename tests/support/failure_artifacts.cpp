@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <exception>
@@ -73,10 +74,17 @@ void write_file(const std::filesystem::path &path, std::string_view content) {
     out.close();
 }
 
+bool plain(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
+           c == '_' || c == '.';
+}
+
+// Only the bytes of a folder name: actions/upload-artifact refuses `: * ? " < > |` and fails the
+// whole upload, and on Windows `C:x` would leave the folder.
 void check_file_name(const std::string &name) {
-    if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos)
-        throw std::invalid_argument("failure evidence file name must be one plain component: \"" + name +
-                                    "\"");
+    if (name.empty() || name == "." || name == ".." || !std::all_of(name.begin(), name.end(), plain))
+        throw std::invalid_argument(
+            "failure evidence file name must be letters, digits, '-', '_' and '.': \"" + name + "\"");
     for (const char *reserved : {"evidence.json", "seed.txt", "log.jsonl", "inspector.txt"}) {
         if (name == reserved)
             throw std::invalid_argument("failure evidence file name is reserved: \"" + name + "\"");
@@ -105,16 +113,27 @@ std::string artifact_folder_name(std::string_view source, std::string_view test)
     std::string out;
     out.reserve(raw.size());
     for (const char c : raw) {
-        const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-                           c == '-' || c == '_' || c == '.';
-        const char kept = plain ? c : '_';
+        const char kept = plain(c) ? c : '_';
         if (kept == '_' && !out.empty() && out.back() == '_')
             continue;
         out += kept;
     }
     constexpr std::size_t limit = 120;
-    if (out.size() > limit)
-        out.resize(limit);
+    if (out.size() > limit) {
+        // Names that share their first bytes stay apart: the cut name ends in a hash (64-bit
+        // FNV-1a) of the whole name.
+        std::uint64_t hash = 14695981039346656037ULL;
+        for (const char c : raw) {
+            hash ^= static_cast<unsigned char>(c);
+            hash *= 1099511628211ULL;
+        }
+        constexpr char digits[] = "0123456789abcdef";
+        std::string suffix = "-";
+        for (int shift = 60; shift >= 32; shift -= 4)
+            suffix += digits[(hash >> shift) & 0xF];
+        out.resize(limit - suffix.size());
+        out += suffix;
+    }
     if (out.empty() || out == "." || out == "..")
         out = "test";
     return out;
@@ -137,6 +156,8 @@ std::string inspector_text(const InspectorSnapshot &snapshot) {
 void write_evidence(const std::filesystem::path &folder, const FailureEvidence &evidence) {
     for (const auto &[name, content] : evidence.files)
         check_file_name(name);
+    // A folder left by an earlier write would keep files the new evidence.json does not list.
+    std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
 
     std::vector<std::string> written;
@@ -191,7 +212,9 @@ int failed_checks_in_current_test() {
     return state.failed_checks.load();
 }
 
-FailureArtifacts::FailureArtifacts() : exceptions_at_start_(std::uncaught_exceptions()) {
+FailureArtifacts::FailureArtifacts()
+    : exceptions_at_start_(std::uncaught_exceptions()),
+      failed_checks_at_start_(failed_checks_in_current_test()) {
     const std::optional<std::filesystem::path> root = artifacts_root();
     CurrentCase &state = current_case();
     const std::scoped_lock lock(state.mutex);
@@ -202,7 +225,8 @@ FailureArtifacts::FailureArtifacts() : exceptions_at_start_(std::uncaught_except
 }
 
 FailureArtifacts::FailureArtifacts(std::filesystem::path root, std::string folder)
-    : folder_(std::move(root) / folder), exceptions_at_start_(std::uncaught_exceptions()) {
+    : folder_(std::move(root) / folder), exceptions_at_start_(std::uncaught_exceptions()),
+      failed_checks_at_start_(failed_checks_in_current_test()) {
     evidence_.test = std::move(folder);
 }
 
@@ -223,8 +247,8 @@ void FailureArtifacts::copy(std::filesystem::path source) {
 FailureArtifacts::~FailureArtifacts() {
     if (!folder_)
         return;
-    const bool failed =
-        failed_checks_in_current_test() > 0 || std::uncaught_exceptions() > exceptions_at_start_;
+    const bool failed = failed_checks_in_current_test() > failed_checks_at_start_ ||
+                        std::uncaught_exceptions() > exceptions_at_start_;
     if (!failed)
         return;
     try {
@@ -237,7 +261,9 @@ FailureArtifacts::~FailureArtifacts() {
             if (!in)
                 continue;
             std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            file(source.filename().string(), std::move(content));
+            std::string name = source.filename().string();
+            std::replace_if(name.begin(), name.end(), [](char c) { return !plain(c); }, '_');
+            file(std::move(name), std::move(content));
         }
         write_evidence(*folder_, evidence_);
         std::cerr << "kinetra: failure evidence written to " << folder_->string() << '\n';
