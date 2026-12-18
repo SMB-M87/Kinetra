@@ -117,7 +117,7 @@ The closed overlay draws its buttons on a toolbar row at the top-left corner of 
 
 | Element | Position |
 | --- | --- |
-| Panel | 208 wide, centered; scale `min(2, viewport.x / 228, viewport.y / 315)`, so expanding a section never rescales it |
+| Panel | 208 wide, centered; scale `min(2, viewport.x / 228, viewport.y / 420)`, so expanding a section never rescales it; 228 x 420 holds Lab's tallest panel, i4sim's with both sections open and MY DATA (407 high) |
 | Title bar | 22 high |
 | Rows | `row_y()` is the top edge of a row's text: the first at 33, then every 18 |
 | Help sections | 4 below where the next row would be; a collapsed section takes 18 |

@@ -182,10 +182,10 @@ SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode
 }
 
 float SettingsOverlay::scale(Vec2 viewport) {
-    // 228 x 315 fits the tallest Lab panel, with both help sections open, and a margin. The
-    // scale never depends on the expanded state, so opening a section does not resize the
-    // panel.
-    return std::min({2.f, viewport.x / 228.f, viewport.y / 315.f});
+    // 228 x 420 fits the tallest Lab panel, i4sim's with both help sections open and MY DATA's
+    // rows (407 high, measured in SMB-M87/Kinetra-Lab#975), and a margin. The scale never
+    // depends on the expanded state, so opening a section does not resize the panel.
+    return std::min({2.f, viewport.x / 228.f, viewport.y / 420.f});
 }
 
 std::vector<float> SettingsOverlay::layout() const {
