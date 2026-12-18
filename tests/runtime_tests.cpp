@@ -2144,6 +2144,44 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("an action row draws its button and its informing text inside the panel") {
+    Runtime runtime("Kinetra action row", 640, 480);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    bool statistics = false;
+    SettingsOverlay overlay(
+        {ToggleRow{"STATISTICS", &statistics}, kinetra::ActionRow{"EXPORT", [] {}, "SAVES A FILE"},
+         kinetra::ActionRow{"SHOW", [] {},
+                            "DATA FOLDER /home/someone/.local/share/kinetra-lab/profiles/default"}});
+    SyntheticInput device;
+    device.move_to({630, 470});
+    REQUIRE(overlay.update(device.tap(Key::control).next_frame(), runtime.camera));
+    runtime.begin({0, 0, 0, 1});
+    overlay.draw(runtime);
+    runtime.end();
+    const Vec2 viewport = runtime.camera.viewport;
+    const auto at = [&](float x, float y) { return overlay.screen_point(viewport, {x, y}); };
+    CHECK_MESSAGE(
+        presented(runtime, at(SettingsOverlay::action_left + 2, overlay.row_y(1) + 3), overlay::button_color),
+        "the button of an action row");
+    for (std::size_t row : {std::size_t{1}, std::size_t{2}}) {
+        CAPTURE(row);
+        const auto &lines = overlay.info_lines(row);
+        REQUIRE_FALSE(lines.empty());
+        const Vec2 origin = overlay.info_origin(row);
+        const float bottom = origin.y + 12 * static_cast<float>(lines.size() - 1) + 7;
+        CHECK_MESSAGE(inked(runtime, {at(origin.x, origin.y), at(SettingsOverlay::panel_width, bottom)},
+                            overlay::dim_color) > 0,
+                      "the informing text");
+        INFO("nothing of it reaches past the panel's margin");
+        CHECK(inked(runtime,
+                    {at(SettingsOverlay::panel_width - SettingsOverlay::action_left + 1, origin.y),
+                     at(SettingsOverlay::panel_width, bottom)},
+                    overlay::dim_color) == 0);
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("the toolbar leaves the help cell empty and ends at the DEBUG cell") {
     Runtime runtime("Kinetra toolbar", 640, 480);
     runtime.reader().read_back(true);
