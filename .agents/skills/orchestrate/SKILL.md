@@ -58,7 +58,7 @@ Worker and reviewer chats are read by nobody (decided with the user on 2026-12-1
 ```mermaid
 flowchart TD
     D{Decision} -->|"look and feel: a new screen<br/>or control is sketched first"| A[Ask the session starter in a form]
-    D -->|"course change: an issue in or out,<br/>a step dropped, a large reordering"| A
+    D -->|"course change: an issue in or out<br/>(a version keeps its size), a step<br/>dropped, a large reordering"| A
     D -->|"irreversible outside the repositories:<br/>tags, releases, publishing"| A
     D -->|"default behaviour that changes<br/>the program for everyone"| A
     D -->|anything else that truly needs them| A
@@ -69,6 +69,8 @@ flowchart TD
 ```
 
 *Takeaway:* five kinds of decision go to the user; the rest you decide, and every decision is recorded where the next reader looks.
+
+**A version keeps its size** (SMB-M87/Kinetra#449): only the user moves an issue into the sprint; for each one moved in, the sprint log says what it pushes out or by how much the version grows. What you or a worker find on the way goes to the next version or the backlog ([planning by version](../../../docs/github.md#planning-by-version)).
 
 Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex), never in prose. Every tag, a preview's too, is such a form: a tag is public and cannot be undone. A session restart can drop a form that is still open: when your session restarts or resumes while a form had no answer, ask it again (set by the user on 2026-12-11, SMB-M87/Kinetra-Lab#699).
 
@@ -263,6 +265,6 @@ flowchart TD
 
 ## 11. Retro
 
-At the sprint's end, post a retro in the sprint issue: per worker the cost in dollars, duration, CI rounds and rework; what the release cost, as "a release costs X dollars and Y% of a week", the figure that plans the next sprint; what worked; what cost too much; new pitfalls; and whether one worker per issue paid off. Bring the lessons into step 10.
+At the sprint's end, post a retro in the sprint issue: per worker the cost in dollars, duration, CI rounds and rework; what the release cost, as "a release costs X dollars and Y% of a week" next to the size the user set for it, the figure that sizes the next version; what worked; what cost too much; new pitfalls; and whether one worker per issue paid off. Bring the lessons into step 10.
 
 Then look again: each rule whose retro is this one is kept, changed or dropped by its measurement, and the [pitfalls](pitfalls.md) and the [review checklist](../pr-review/checklist.md) are pruned: a line a tool now checks, or one no delivery of the sprint needed, goes. Both pages only shrink at a retro.
