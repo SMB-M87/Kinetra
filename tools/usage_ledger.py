@@ -94,11 +94,13 @@ def number(value: object) -> float | None:
 
 
 def family(value: object) -> str | None:
-    """A model's family from its name or id: "claude-opus-5-5" and "opus[1m]" give "opus"."""
+    """A model's family from its name or id: "claude-opus-5-5", "opus[1m]" and a provider's
+    "us.anthropic.claude-opus-5-5-v1:0" give "opus"; a name with no family word gives None."""
     if not isinstance(value, str):
         return None
-    match = re.match(r"(?:claude-)?([a-z]+)", value.strip().lower())
-    return match.group(1) if match else None
+    name = value.strip().lower()
+    match = re.search(r"claude-([a-z]+)", name) or re.match(r"([a-z]+)", name)
+    return match.group(1) if match and match.group(1) != "claude" else None
 
 
 def extras(data: dict) -> dict:
@@ -495,9 +497,10 @@ def median(values: list[float]) -> float:
     return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
 
 
-def per_role(costs: list[dict]) -> dict[str, dict]:
-    """Per role: its sessions, the places they posted on, the spend, the median per session, the
-    findings, and how many sessions of other roles ran it as a subagent (counted in their cost)."""
+def per_role(costs: list[dict], pulls: set[str] | None = None) -> dict[str, dict]:
+    """Per role: its sessions, the places they posted on, how many of those are pull requests (all
+    of them when `pulls` is None), the spend, the median per session, the findings, and how many
+    sessions of other roles ran it as a subagent (counted in their cost)."""
     out: dict[str, dict] = {}
     found = sessions(costs)
     for s in found.values():
@@ -514,6 +517,7 @@ def per_role(costs: list[dict]) -> dict[str, dict]:
             out[role]["inside"] += 1
     for entry in out.values():
         entry["median"] = median(entry.pop("each"))
+        entry["pulls"] = len(entry["where"] if pulls is None else entry["where"] & pulls)
     return out
 
 
@@ -641,7 +645,8 @@ def render(ledger: Ledger) -> str:
     out += ["", "## Per sprint", "", "| Sprint | Spent | Pages written | Read |", "|---|---|---|---|"]
     for name, t in sorted(totals(costs, lambda r: ledger.sprint(r["repo"], r["number"])).items()):
         out.append(f"| {name} | {money(t['usd'])} | {pages_of(t['written'])} | {t['read'] / 1e6:,.1f}M |")
-    roles = per_role(costs)
+    # Every pull request read has an entry in `closes`, also when it closes nothing.
+    roles = per_role(costs, set(ledger.meta["closes"]))
     out += ["", "## Per role", "",
             "A subagent's cost cannot be read on its own: it counts in the session that ran it, "
             "whose block names it in `with` (the column *As a subagent*).", "",
@@ -652,7 +657,7 @@ def render(ledger: Ledger) -> str:
         r = roles[role]
         places = len(r["where"])
         found = f"{r['found']}" if role in FINDERS else "—"
-        each = f"{r['found'] / places:.1f}" if role in FINDERS and places else "—"
+        each = f"{r['found'] / r['pulls']:.1f}" if role in FINDERS and r["pulls"] else "—"
         out.append(f"| {role} | {r['sessions']} | {places} | {money(r['usd'])} | {money(r['median'])} | "
                    f"{pages_of(r['written'])} | {found} | {each} | {r['inside']} |")
     out += ["", "## Per model", "", "| Model | Sessions | Spent | Median per session |", "|---|---|---|---|"]

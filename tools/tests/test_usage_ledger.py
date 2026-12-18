@@ -226,6 +226,7 @@ class Roles(unittest.TestCase):
 
     def ledger(self) -> ul.Ledger:
         ledger = ul.Ledger()
+        ledger.meta["closes"] = {f"{REPO}#2": [], f"{REPO}#3": []}
         posts = [
             (role_block("w1", "worker", 4.0, "2026-12-18T10:00:00Z", model="opus"), 2),
             (role_block("t1", "tester", 2.0, "2026-12-18T10:10:00Z", model="sonnet", found=3), 2),
@@ -291,6 +292,19 @@ class RolesContract(unittest.TestCase):
             self.assertEqual(ul.family(name), "opus", name)
         self.assertEqual(ul.family("claude-fable-5-2"), "fable")
         self.assertEqual(ul.family("claude-haiku-5-5"), "haiku")
+
+    def test_odd_model_ids(self):
+        self.assertEqual(ul.family("us.anthropic.claude-opus-5-5-v1:0"), "opus")
+        self.assertEqual(ul.family("anthropic.claude-sonnet-5-5"), "sonnet")
+        self.assertIsNone(ul.family("claude"))
+        self.assertIsNone(ul.family("claude-"))
+
+    def test_found_per_pull_request_leaves_issues_out(self):
+        ledger = ul.Ledger()
+        ledger.meta["closes"] = {f"{REPO}#5": [f"{REPO}#4"]}
+        ledger.replace(post("https://x/a", role_block("t", "tester", 1.0, "2026-12-18T10:00:00Z", found=4), number=5))
+        ledger.replace(post("https://x/b", role_block("t", "tester", 2.0, "2026-12-18T11:00:00Z", found=0), number=4))
+        self.assertIn("| tester | 1 | 2 | $2.00 | $2.00 | 1 | 4 | 4.0 | 0 |", ul.render(ledger))
 
     def test_findings_add_up_over_a_sessions_posts(self):
         costs = self.costs((role_block("t", "tester", 1.0, "2026-12-18T10:00:00Z", found=2), 5),
