@@ -1,14 +1,3 @@
-# Keeps the usage ledger (SMB-M87/Kinetra#262). Every 6 hours and by hand,
-# tools/usage_ledger.py reads the hidden usage blocks under the effort lines of agent posts in
-# Kinetra and Kinetra-Lab (issues, pull requests, reviews, discussions), adds them to
-# usage/ledger.jsonl in this repository's wiki, and writes the wiki page "Usage" from it. See
-# https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-usage-ledger and https://github.com/SMB-M87/Kinetra/wiki/Tools#usage_ledgerpy.
-#
-# Needs no secret: both repositories are public, so the workflow's own token reads them, and
-# with contents: write it pushes this repository's wiki, as wiki-history does. The data lives
-# in the wiki's Git repository and not on a branch of this one, so no pull request and no CI
-# run is needed to store it. GitHub turns off the scheduled run after 60 days without activity
-# in this repository; a manual run still works.
 name: Usage ledger
 
 on:
@@ -20,9 +9,6 @@ on:
         description: "Read every post again instead of only those since the last run"
         type: boolean
         default: false
-  # A pull request that changes this workflow or its script runs it as a dry run: it reads the
-  # last 7 days on top of the published ledger, writes the page into the run's summary, and
-  # pushes nothing. A full read stays a manual run with "rebuild", so a dry run costs a few calls.
   pull_request:
     paths:
       - .github/workflows/usage.yml
@@ -34,7 +20,6 @@ permissions:
   issues: read
   pull-requests: read
 
-# Runs that write wait for each other, so two of them never push the ledger at once.
 concurrency:
   group: usage-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
@@ -60,13 +45,9 @@ jobs:
           set -euo pipefail
           server=${GITHUB_SERVER_URL:-https://github.com}
           wiki="$RUNNER_TEMP/wiki"
-          # The repository is public, so its wiki clones without a token.
           git clone -q "$server/$REPO.wiki.git" "$wiki"
-          # In the clone's config, so the commit and the rebase of a retry both have an identity.
           git -C "$wiki" config user.name 'github-actions[bot]'
           git -C "$wiki" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # The script prints its calls and the remaining hourly budgets, and stops without failing
-          # at its reserve (https://github.com/SMB-M87/Kinetra/wiki/Work-github#api-budget).
           flags=()
           if [ "$REBUILD" = true ]; then flags=(--rebuild); fi
           if [ "$DRY_RUN" = true ]; then flags=(--since "$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"); fi
@@ -84,7 +65,6 @@ jobs:
             exit 0
           fi
           git -C "$wiki" commit -q -m "Usage ledger: collect at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          # wiki-history pushes the same wiki; on a lost race, rebase onto its push and retry.
           for attempt in 1 2 3; do
             if git -C "$wiki" -c "$auth" push -q origin HEAD; then
               echo "Published the usage ledger: $server/$REPO/wiki/Usage" | tee -a "$GITHUB_STEP_SUMMARY"

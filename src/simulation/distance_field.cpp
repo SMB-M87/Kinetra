@@ -19,10 +19,6 @@ std::size_t slot(int id) {
     return static_cast<std::size_t>(id);
 }
 
-/// The first-order upwind solution at a cell of slowness `f` from its lowest settled neighbor
-/// time `a` along x and `b` along y, either infinite where no neighbor on that axis is settled:
-/// ((T - a) / hx)² + ((T - b) / hy)² = f² where both count and T is at least both, otherwise
-/// the one-sided step from the lower of the two.
 double upwind(double a, double b, double hx, double hy, double f) {
     const double along_x = a + hx * f;
     const double along_y = b + hy * f;
@@ -40,7 +36,7 @@ double upwind(double a, double b, double hx, double hy, double f) {
     const double both = (linear + std::sqrt(discriminant)) / quadratic;
     return both >= std::max(a, b) ? std::min(both, one_sided) : one_sided;
 }
-} // namespace
+}
 
 DistanceField::DistanceField(const WeightedGrid &grid, Vec2 goal, Vec2 half_extents)
     : width_(grid.width()), height_(grid.height()), cell_size_(grid.cell_size()), goal_(goal) {
@@ -60,8 +56,6 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
     time_.assign(cells, unreached);
     slowness_.resize(cells);
     links_.assign(cells, 0);
-    // A cell takes part only when the footprint clears its center; a link only when the
-    // footprint clears the move between the two centers.
     std::vector<bool> open(cells);
     for (int id = 0; id < int(cells); ++id) {
         slowness_[slot(id)] = 1 + double(grid.weight(id));
@@ -81,8 +75,6 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
                 links_[slot(id)] |= up_link;
         }
 
-    // Each usable goal starts its cell at its distance from the center; where goals share a
-    // cell, the least time starts it, the first goal on a tie.
     for (const Vec2 goal : goals) {
         const int first = grid.cell(goal);
         if (first < 0 || !open[slot(first)] || !grid.clear(goal, grid.center(first), half_extents))
@@ -112,7 +104,6 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> trial;
     for (const int first : goal_cells_)
         trial.emplace(time_[slot(first)], first);
-    // The lowest settled time of the side neighbors of `id` along one axis, through clear links.
     const auto lowest = [&](int id, int step) {
         double best = unreached;
         if (joined(id, id - step) && settled[slot(id - step)])
@@ -124,7 +115,6 @@ void DistanceField::march(const WeightedGrid &grid, std::span<const Vec2> goals,
     while (!trial.empty()) {
         const int current = trial.top().second;
         trial.pop();
-        // A cell can be queued several times; its lowest entry settles it.
         if (settled[slot(current)])
             continue;
         settled[slot(current)] = true;
@@ -149,7 +139,6 @@ bool DistanceField::joined(int a, int b) const {
     const int high = std::max(a, b);
     if (high - low == width_)
         return (links_[slot(low)] & up_link) != 0;
-    // Side neighbors in one row; ids one apart across a row's end are not neighbors.
     return high - low == 1 && low % width_ != width_ - 1 && (links_[slot(low)] & right_link) != 0;
 }
 
@@ -170,8 +159,6 @@ double DistanceField::time(int cell) const {
 
 Vec2 DistanceField::descent(int cell) const {
     const double t = time_[slot(cell)];
-    // Along one axis, the upwind difference towards the lower reachable side neighbor, signed
-    // to point at it.
     const auto component = [&](int step, double h) {
         double best = t;
         double sign = 0;
@@ -186,10 +173,6 @@ Vec2 DistanceField::descent(int cell) const {
         return float(sign * (t - best) / h);
     };
     Vec2 d{component(1, cell_size_.x), component(width_, cell_size_.y)};
-    // Both components lead towards the corner cell between the two lower side neighbors; where
-    // that cell is not joined or not lower, as on a ridge between two valleys, only the larger
-    // component stays (x on a tie), so that a descent never points at a cell no lower than its
-    // own.
     if (d.x != 0 && d.y != 0) {
         const int side_x = cell + (d.x > 0 ? 1 : -1);
         const int side_y = cell + (d.y > 0 ? width_ : -width_);
@@ -214,7 +197,6 @@ Vec2 DistanceField::direction(Vec2 position) const {
         return {};
     if (const Vec2 *goal = goal_of(own))
         return normalized(*goal - position);
-    // The four cell centers around the position, and its place between them.
     const float u = position.x / cell_size_.x - 0.5f;
     const float v = position.y / cell_size_.y - 0.5f;
     const int left = int(std::floor(u));
@@ -231,8 +213,6 @@ Vec2 DistanceField::direction(Vec2 position) const {
             if (x < 0 || y < 0 || x >= width_ || y >= height_)
                 continue;
             const int id = y * width_ + x;
-            // Joined to the position's cell by a clear move: itself, a side neighbor, or a
-            // diagonal one through both side neighbors.
             bool counts = id == own;
             if (x != own_x && y != own_y) {
                 const int side_x = own_y * width_ + x;
@@ -249,16 +229,11 @@ Vec2 DistanceField::direction(Vec2 position) const {
             const Vec2 d = goal ? normalized(*goal - position) * float(slowness_[slot(id)]) : descent(id);
             sum += d * weight;
         }
-    // Where the blend would leave towards a cell the position's cell does not join, or
-    // cancels out, the cell's own descent, which points at lower cells it joins, decides.
     const Vec2 kept = keep_out(own, sum);
     return normalized(kept == sum && sum != Vec2{} ? sum : keep_out(own, descent(own)));
 }
 
 Vec2 DistanceField::keep_out(int own, Vec2 d) const {
-    // A component towards a side neighbor the cell does not join goes; of a diagonal towards a
-    // corner cell it does not join, only the larger component stays, so a straight step from
-    // anywhere in the cell enters only cells it joins.
     const int step_x = d.x > 0 ? 1 : -1;
     const int step_y = d.y > 0 ? width_ : -width_;
     if (d.x != 0 && !joined(own, own + step_x))
@@ -274,4 +249,4 @@ Vec2 DistanceField::keep_out(int own, Vec2 d) const {
     }
     return d;
 }
-} // namespace kinetra
+}

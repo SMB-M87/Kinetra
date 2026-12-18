@@ -1,6 +1,3 @@
-// Contract tests for the experiment runner (include/kinetra/experiment/runner.h): the runs of
-// a matrix and their order, results independent of the threads, and errors reported after
-// every thread has stopped.
 #include <kinetra/experiment/runner.h>
 
 #include <doctest/doctest.h>
@@ -20,15 +17,12 @@ using kinetra::ExperimentRun;
 namespace {
 const Experiment experiment{{"b", "a"}, {"floor", "hall"}, {5, 3}};
 
-/// The result of a run: which run it was, and a value that only that run gives.
 struct Outcome {
     ExperimentRun run;
     std::uint32_t value{};
     bool operator==(const Outcome &) const = default;
 };
 
-/// A run whose work grows toward the front of the matrix, so later runs tend to finish first
-/// on several threads; its value depends on the whole run and nothing else.
 Outcome simulate(const ExperimentRun &run, std::size_t total, std::size_t position) {
     std::mt19937 random(run.seed * 7919u + static_cast<std::uint32_t>(run.variant * 31 + run.scenario));
     std::uint32_t value = 0;
@@ -37,7 +31,6 @@ Outcome simulate(const ExperimentRun &run, std::size_t total, std::size_t positi
     return {run, value};
 }
 
-/// An experiment of 3 variants × 4 scenarios × 5 seeds.
 Experiment wide() {
     return {{"v0", "v1", "v2"}, {"s0", "s1", "s2", "s3"}, {11, 12, 13, 14, 15}};
 }
@@ -48,7 +41,7 @@ std::vector<Outcome> run_on(std::span<const ExperimentRun> runs, unsigned jobs) 
         return simulate(run, runs.size(), position);
     });
 }
-} // namespace
+}
 
 TEST_CASE("runs follow variant, scenario and seed in the experiment's order") {
     const auto runs = kinetra::experiment_runs(experiment);
@@ -69,7 +62,6 @@ TEST_CASE("a filter chooses runs by every list it fills") {
     CHECK(kinetra::experiment_runs(experiment, {{"b"}, {}, {}}).size() == 4);
     const auto two = kinetra::experiment_runs(experiment, {{"a", "b"}, {"floor"}, {}});
     REQUIRE(two.size() == 4);
-    // The filter's order does not change the matrix order.
     CHECK(two[0] == ExperimentRun{0, 0, 5});
     CHECK(two[3] == ExperimentRun{1, 0, 3});
 }
@@ -96,7 +88,6 @@ TEST_CASE("results do not depend on the number of threads and keep the matrix or
         CAPTURE(i);
         CHECK(alone[i] == simulate(runs[i], runs.size(), i));
     }
-    // The values tell the runs apart, so a result in the wrong slot shows.
     CHECK(alone[0].value != alone[1].value);
     for (const unsigned jobs : {2u, 3u, 8u, 64u, 200u}) {
         CAPTURE(jobs);
@@ -112,7 +103,6 @@ TEST_CASE("every run runs once, on every thread count") {
         for (std::size_t i = 0; i < calls.size(); ++i)
             CHECK(calls[i].load() == 1);
     }
-    // No run calls nothing.
     kinetra::run_parallel(0, 4, [](std::size_t) { FAIL("no index to run"); });
     CHECK(kinetra::run_experiment(std::span<const ExperimentRun>{}, 4, [](const ExperimentRun &) {
               return 1;
@@ -137,12 +127,9 @@ TEST_CASE("a throwing run is reported after every thread has stopped") {
         } catch (const std::runtime_error &error) {
             reported = true;
             CHECK(std::string(error.what()) == "run 5 failed");
-            // Every run that started had ended when the error left: none is still running.
             CHECK(finished.load() == started.load() - 1);
         }
         CHECK(reported);
-        // Runs stop being taken once one fails: on one thread, none after it. On more, how many
-        // others started meanwhile depends on the scheduler.
         if (jobs == 1)
             CHECK(started.load() == 6);
     }
@@ -155,7 +142,6 @@ TEST_CASE("of several throwing runs the first in order is reported, on every thr
             CHECK_THROWS_WITH(
                 kinetra::run_parallel(64, jobs,
                                       [](std::size_t i) {
-                                          // The later failure comes sooner.
                                           std::mt19937 work(1);
                                           for (std::size_t d = 0; d < (i == 9 ? 200000u : 10u); ++d)
                                               (void)work();

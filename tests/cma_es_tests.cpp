@@ -1,6 +1,3 @@
-// Contract tests for CMA-ES (include/kinetra/experiment/cma_es.h): convergence on the standard
-// test functions within stated budgets, the bounds of the unit cube, the same candidates per
-// seed, the stop conditions in their order, the ranking of equal values and invalid input.
 #include <kinetra/experiment/cma_es.h>
 
 #include <doctest/doctest.h>
@@ -23,13 +20,9 @@ using Function = std::function<double(std::span<const double>)>;
 
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
-/// The target of the convergence cases: a value within 1e-6 of the minimum, which is 0.
 constexpr double target = 1e-6;
-/// Seeds per dimension in the convergence cases.
 constexpr unsigned seeds = 20;
 
-/// The minimum of the sphere and the ellipsoid: off the start at the cube's center and
-/// different per parameter, from 0.2 to 0.8.
 double optimum(std::size_t i, std::size_t n) {
     return 0.2 + 0.6 * static_cast<double>(i) / static_cast<double>(n - 1);
 }
@@ -41,7 +34,6 @@ double sphere(std::span<const double> x) {
     return sum;
 }
 
-/// The ellipsoid with axes scaled from 1 to 1000, a condition number of 10^6.
 double ellipsoid(std::span<const double> x) {
     const double n = static_cast<double>(x.size());
     double sum = 0;
@@ -51,8 +43,6 @@ double ellipsoid(std::span<const double> x) {
     return sum;
 }
 
-/// Rosenbrock's function on [-2, 2]^n, mapped from the cube: its minimum 0 lies at x = 1, a
-/// cube value of 0.75, at the end of a curved valley.
 double rosenbrock(std::span<const double> unit) {
     double sum = 0;
     for (std::size_t i = 0; i + 1 < unit.size(); ++i) {
@@ -62,7 +52,6 @@ double rosenbrock(std::span<const double> unit) {
     return sum;
 }
 
-/// Runs `strategy` on `function` until it stops or its best value reaches `stop_below`.
 void minimize(CmaEs &strategy, const Function &function, double stop_below = -infinity) {
     while (!strategy.stopped() && !(strategy.best_value().value_or(infinity) < stop_below)) {
         std::vector<double> values;
@@ -80,8 +69,6 @@ CmaEsSettings settings(std::size_t dimension, unsigned seed, std::size_t budget 
     return settings;
 }
 
-/// Every seed in every dimension from 2 to 10 reaches the target within `budget_per_dimension`
-/// times n evaluations.
 void check_reaches_target(const Function &function, std::size_t budget_per_dimension) {
     for (std::size_t n = 2; n <= 10; ++n)
         for (unsigned seed = 1; seed <= seeds; ++seed) {
@@ -93,12 +80,11 @@ void check_reaches_target(const Function &function, std::size_t budget_per_dimen
         }
 }
 
-/// The values of the first generation of `settings`, in order.
 std::vector<std::vector<double>> first_generation(const CmaEsSettings &settings) {
     return CmaEs(settings).ask();
 }
 
-} // namespace
+}
 
 TEST_CASE("the sphere reaches 1e-6 within 200 n evaluations in 2 to 10 dimensions") {
     check_reaches_target(sphere, 200);
@@ -109,10 +95,6 @@ TEST_CASE("an ellipsoid of condition 1e6 reaches 1e-6 within 1000 n evaluations 
 }
 
 TEST_CASE("Rosenbrock reaches 1e-6 within 1000 n evaluations, or stops at its local minimum") {
-    // One run of CMA-ES follows Rosenbrock's valley to the global minimum on most seeds, and on
-    // a few settles in the local minimum near x_1 = -1, whose value is between 3.7 and 4 for
-    // n >= 4; a restart with another seed is the remedy, which is the caller's. So every seed
-    // either reaches the target within the budget or stops there on its values, and most reach.
     for (std::size_t n = 2; n <= 10; ++n) {
         unsigned reached = 0;
         for (unsigned seed = 1; seed <= seeds; ++seed) {
@@ -128,7 +110,7 @@ TEST_CASE("Rosenbrock reaches 1e-6 within 1000 n evaluations, or stops at its lo
             CHECK(n >= 4);
             CHECK(strategy.best_value().value_or(infinity) > 3.7);
             CHECK(strategy.best_value().value_or(infinity) < 4);
-            CHECK(strategy.best()[0] < 0.5); // x_1 < 0
+            CHECK(strategy.best()[0] < 0.5);
         }
         INFO("dimension " << n);
         CHECK(reached >= seeds * 4 / 5);
@@ -136,9 +118,6 @@ TEST_CASE("Rosenbrock reaches 1e-6 within 1000 n evaluations, or stops at its lo
 }
 
 TEST_CASE("candidates, mean and best stay in the cube when the spread and the minimum lie far outside") {
-    // A first step of 5 cube sides puts nearly every raw sample outside, and the minimum of
-    // each function lies outside the cube, past the face at 0 or at 1, where the strategy
-    // presses against the face.
     for (const double beyond : {-0.5, 1.5}) {
         CmaEsSettings far = settings(4, 11);
         far.initial_step = 5;
@@ -207,9 +186,6 @@ TEST_CASE("a copy continues the same sequence") {
 }
 
 TEST_CASE("a seed gives the same candidates and mean on every platform") {
-    // The strategy uses only the basic operations, std::sqrt and the portable logarithm and
-    // exponential, so these bits hold on every toolchain that does not fuse multiply-adds
-    // (portable_math.h); a build with -march=haswell and contraction on gives others.
     const auto candidates = first_generation(settings(2, 5489));
     REQUIRE(candidates.size() == 6);
     CHECK(candidates[0][0] == 0x1.26e2b03f4e899p-1);
@@ -217,8 +193,6 @@ TEST_CASE("a seed gives the same candidates and mean on every platform") {
     CHECK(candidates[5][0] == 0x1.696657fa220c6p-1);
     CHECK(candidates[5][1] == 0x1.27b813a5b4d34p-1);
 
-    // After 30 generations on a sphere with its minimum at (0.2, 0.5, 0.8): the mean and the
-    // step size carry every update, the covariance's decomposition and the step-size rule.
     CmaEs strategy(settings(3, 5489));
     for (int generation = 0; generation < 30; ++generation) {
         std::vector<double> values;
@@ -250,9 +224,6 @@ TEST_CASE("the default population grows with the logarithm of the dimension") {
 }
 
 TEST_CASE("equal values keep their order in the generation") {
-    // With every value equal, the better half is the first half of the generation, so the new
-    // mean is the first half's weighted mean, with the tutorial's weights ln((lambda + 1) / 2)
-    // - ln i, normalized.
     CmaEs strategy(settings(2, 3));
     const auto candidates = strategy.ask();
     const std::size_t population = candidates.size(), parents = population / 2;
@@ -283,7 +254,7 @@ TEST_CASE("the strategy stops at its generation and evaluation limits, generatio
     CHECK(by_generations.stopped() == CmaEsStop::generations);
     CHECK(by_generations.generation() == 7);
 
-    CmaEsSettings budget = settings(3, 5, 50); // population 7: 7 generations of 7 fit, an 8th not
+    CmaEsSettings budget = settings(3, 5, 50);
     CmaEs by_evaluations(budget);
     minimize(by_evaluations, sphere);
     CHECK(by_evaluations.stopped() == CmaEsStop::evaluations);
@@ -300,7 +271,7 @@ TEST_CASE("the strategy stops when its spread or its values fall below their tol
     CmaEsSettings spread = settings(3, 5);
     spread.step_tolerance = 1e-4;
     spread.value_tolerance = 0;
-    spread.max_generations = 5000; // fails instead of running on if the stop is lost
+    spread.max_generations = 5000;
     CmaEs by_spread(spread);
     minimize(by_spread, sphere);
     CHECK(by_spread.stopped() == CmaEsStop::step_size);
@@ -318,8 +289,6 @@ TEST_CASE("the strategy stops when its spread or its values fall below their tol
 }
 
 TEST_CASE("a function of one parameter ends in a degenerate covariance, not in a non-finite state") {
-    // Only the first parameter matters, so its axis shrinks while the other drifts: the
-    // covariance's condition grows until the strategy stops on it.
     CmaEsSettings endless = settings(2, 8);
     endless.step_tolerance = 0;
     endless.value_tolerance = 0;
@@ -362,7 +331,7 @@ TEST_CASE("settings out of range are refused") {
     bad = settings(2, 1);
     bad.population = 1;
     refused(bad);
-    bad = settings(2, 1, 5); // below one generation of 6
+    bad = settings(2, 1, 5);
     refused(bad);
     bad = settings(2, 1);
     bad.step_tolerance = -1;

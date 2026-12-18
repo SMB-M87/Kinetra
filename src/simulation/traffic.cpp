@@ -11,7 +11,7 @@ std::vector<std::uint64_t> ordered_ids(std::span<const std::uint64_t> ids) {
         throw std::invalid_argument("Traffic snapshots require unique agent IDs");
     return result;
 }
-} // namespace
+}
 TrafficAdmission TrafficGate::update(std::span<const std::uint64_t> requests,
                                      std::span<const std::uint64_t> occupants) {
     return update(requests, occupants, {});
@@ -49,4 +49,4 @@ void TrafficGate::clear() {
     queue_.clear();
     admitted_.reset();
 }
-} // namespace kinetra
+}

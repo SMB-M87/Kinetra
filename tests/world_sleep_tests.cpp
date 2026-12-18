@@ -1,8 +1,3 @@
-// Contract tests for the sleeping bodies of kinetra::World (physics.h): a sleeping body keeps
-// every field through step() and takes part as a fixed body with zero velocity, bit for bit as
-// an application that fixed and restored its sleeping bodies by hand; a woken body goes on from
-// its state; sleep moves with its body through swap-remove, a new body is awake, clear()
-// forgets sleep and a copy keeps it; handles that name no body throw and change nothing.
 #include <kinetra/simulation/physics.h>
 
 #include <doctest/doctest.h>
@@ -18,7 +13,6 @@
 using namespace kinetra;
 
 namespace {
-/// Whether two floats have the same bits: -0 and +0 differ, as the contract is every bit.
 bool same_bits(float a, float b) {
     return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
 }
@@ -26,16 +20,12 @@ bool same_bits(Vec2 a, Vec2 b) {
     return same_bits(a.x, b.x) && same_bits(a.y, b.y);
 }
 
-/// Whether two bodies have the same motion and the same bits in every field step() reads or
-/// writes.
 bool same_body(const Body &a, const Body &b) {
     return a.motion == b.motion && same_bits(a.position, b.position) && same_bits(a.velocity, b.velocity) &&
            same_bits(a.acceleration, b.acceleration) && same_bits(a.angle, b.angle) &&
            same_bits(a.angular_velocity, b.angular_velocity);
 }
 
-/// Whether two worlds hold the same bodies bit for bit, in the same order, and reported the
-/// same statistics for their last step.
 bool same_world(const World &a, const World &b) {
     if (a.bodies().size() != b.bodies().size() || a.candidate_pairs() != b.candidate_pairs() ||
         a.sweep_budget_exhausted() != b.sweep_budget_exhausted())
@@ -46,7 +36,6 @@ bool same_world(const World &a, const World &b) {
     return true;
 }
 
-/// A fixed axis-aligned box centered at `center`.
 Body fixed_box(Vec2 center, Vec2 half_extents) {
     Body body;
     body.shape = Shape::box;
@@ -56,17 +45,12 @@ Body fixed_box(Vec2 center, Vec2 half_extents) {
     return body;
 }
 
-/// Where a scene stands: every position is `offset + scale * p`, every length and speed is
-/// multiplied by `scale`.
 struct Frame {
     Vec2 offset{};
     float scale{1};
     Vec2 at(Vec2 p) const { return offset + p * scale; }
 };
 
-/// A bin of fixed walls with circles, boxes and polygons inside, dynamic and controlled bodies
-/// interleaved with fixed ones by index, under gravity; the controlled ones accelerate toward
-/// the middle, and the dynamic ones spin. Returns the handles in insertion order.
 std::vector<BodyHandle> crowded_bin(World &world, Frame frame) {
     std::vector<BodyHandle> handles;
     world.gravity = Vec2{0, -10} * frame.scale;
@@ -101,9 +85,6 @@ std::vector<BodyHandle> crowded_bin(World &world, Frame frame) {
     return handles;
 }
 
-/// One step of `world` with the bodies in `sleeping` (indices) kept by hand, as an application
-/// did before the world knew sleep: each is made a fixed body with zero velocity for the step
-/// and gets its whole body back afterwards.
 void step_with_manual_sleep(World &world, const std::vector<std::size_t> &sleeping, float dt) {
     std::vector<std::pair<std::size_t, Body>> saved;
     for (auto i : sleeping) {
@@ -118,9 +99,6 @@ void step_with_manual_sleep(World &world, const std::vector<std::size_t> &sleepi
         world.body(i) = body;
 }
 
-/// Runs the crowded bin twice in `frame`, once with World's sleep and once with sleep kept by
-/// hand, sending a seeded script of the same sleeps, wakes, a removal and an insertion to
-/// both, and checks after every step that both hold the same bits.
 void check_sleep_matches_manual_sleep(Frame frame) {
     World slept(2 * frame.scale), manual(2 * frame.scale);
     const auto handles = crowded_bin(slept, frame);
@@ -130,7 +108,6 @@ void check_sleep_matches_manual_sleep(Frame frame) {
     constexpr float dt = 1.f / 60;
     for (int tick = 0; tick < 240; ++tick) {
         if (tick == 120) {
-            // Swap-remove moves the last body, asleep or not, into the removed one's index.
             slept.remove(handles[5]);
             manual.remove(handles[5]);
         }
@@ -158,7 +135,7 @@ void check_sleep_matches_manual_sleep(Frame frame) {
         REQUIRE(same_world(slept, manual));
     }
 }
-} // namespace
+}
 
 TEST_CASE("a sleeping body keeps every field through steps, and a woken one goes on from it") {
     World world;
@@ -180,7 +157,6 @@ TEST_CASE("a sleeping body keeps every field through steps, and a woken one goes
     world.wake(handle);
     CHECK_FALSE(world.asleep(handle));
     world.step(1.f / 60);
-    // A world that never slept, holding the same body, takes the same step.
     World fresh;
     fresh.gravity = world.gravity;
     fresh.insert(body);
@@ -213,7 +189,7 @@ TEST_CASE("a falling body comes to rest on a sleeping body, which neither falls 
         shelf.shape = Shape::box;
         shelf.half_extents = Vec2{2, 0.25f} * frame.scale;
         shelf.position = frame.at({0, 0});
-        shelf.velocity = Vec2{3, 1} * frame.scale; // Kept, not used, while it sleeps.
+        shelf.velocity = Vec2{3, 1} * frame.scale;
         const auto shelf_handle = world.insert(shelf);
         world.sleep(shelf_handle);
         Body ball;
@@ -225,11 +201,9 @@ TEST_CASE("a falling body comes to rest on a sleeping body, which neither falls 
         CHECK(same_body(world.body(shelf_handle), shelf));
         const Body &rest = world.body(ball_handle);
         const float top = frame.at({0, 0.25f}).y + ball.radius;
-        // Resting within the contact slop, a thousandth of a unit, and a little more.
         CHECK(std::abs(rest.position.y - top) < 0.01f * frame.scale + 0.002f);
         CHECK(length(rest.velocity) < 0.05f * frame.scale);
 
-        // Woken, the shelf falls with the ball on it, starting from the velocity it kept.
         world.wake(shelf_handle);
         world.step(1.f / 60);
         CHECK(world.body(shelf_handle).position.x > shelf.position.x);
@@ -237,10 +211,6 @@ TEST_CASE("a falling body comes to rest on a sleeping body, which neither falls 
 }
 
 TEST_CASE("a sleeping body under a resting body keeps the sign of its zero fields") {
-    // A contact adds zero times a fixed body's inverse mass to its position, velocity and
-    // angular velocity, which can turn -0 into +0: for the first body of a pair, where the zero
-    // is subtracted, when it is -0, and for the second, where it is added, when it is +0. The
-    // sleeper comes first in one world and second in the other.
     for (const bool shelf_first : {true, false}) {
         CAPTURE(shelf_first);
         World world;
@@ -277,7 +247,7 @@ TEST_CASE("a sleeping body that the caller moves is met at its new pose") {
     Body ball;
     ball.position = {6, 2};
     const auto ball_handle = world.insert(ball);
-    world.step(1.f / 60); // The fixed index now holds the shelf at the origin.
+    world.step(1.f / 60);
     world.body(shelf_handle).position = {6, 0};
     for (int i = 0; i < 120; ++i)
         world.step(1.f / 60);
@@ -296,20 +266,17 @@ TEST_CASE("sleep moves with its body through swap-remove, a new body is awake, c
     }
     world.sleep(handles[3]);
     world.sleep(handles[1]);
-    // Body 3 moves into index 0 and stays asleep; body 1 keeps its index and sleep.
     world.remove(handles[0]);
     CHECK(world.index(handles[3]) == 0);
     CHECK(world.asleep(handles[3]));
     CHECK(world.asleep(handles[1]));
     CHECK_FALSE(world.asleep(handles[2]));
 
-    // The removed body's slot goes to the next body, which is awake.
     const auto reused = world.insert(Body{});
     CHECK(reused.slot == handles[0].slot);
     CHECK_FALSE(world.asleep(reused));
     CHECK_FALSE(world.asleep(world.handle(world.add(Body{}))));
 
-    // A removed sleeping body's slot also gives an awake body.
     world.remove(handles[1]);
     const auto after_sleeper = world.insert(Body{});
     CHECK(after_sleeper.slot == handles[1].slot);
@@ -322,7 +289,7 @@ TEST_CASE("sleep moves with its body through swap-remove, a new body is awake, c
     world.clear();
     for (int i = 0; i < 4; ++i)
         CHECK_FALSE(world.asleep(world.insert(Body{})));
-    CHECK(copy.asleep(handles[3])); // The copy is its own world.
+    CHECK(copy.asleep(handles[3]));
 }
 
 TEST_CASE("sleep and wake repeat harmlessly and change no field, also of a fixed body") {
@@ -377,13 +344,12 @@ TEST_CASE("a step that throws leaves every sleeping body as it was") {
     Body broken;
     broken.position = {4, 0};
     const auto other = world.insert(broken);
-    world.body(other).mass = 0; // Invalid: step() rejects it before any change.
+    world.body(other).mass = 0;
     CHECK_THROWS_AS(world.step(1.f / 60), std::invalid_argument);
     CHECK(same_body(world.body(sleeper), body));
     CHECK_THROWS_AS(world.step(1), std::invalid_argument);
     CHECK(same_body(world.body(sleeper), body));
 
-    // An invalid sleeping body throws as an awake one does.
     world.body(other).mass = 1;
     world.body(sleeper).radius = 0;
     CHECK_THROWS_AS(world.step(1.f / 60), std::invalid_argument);

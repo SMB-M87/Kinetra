@@ -12,44 +12,21 @@
 
 namespace kinetra {
 namespace {
-/// The vector index of a node id. Ids are `int` in the navigation grid and are nonnegative
-/// wherever they index its caches.
 std::size_t slot(int id) {
     return static_cast<std::size_t>(id);
 }
 
-// Lengths and tolerances of the planner in grid steps, so that a scene planned in other units,
-// with the resolution and radius scaled alike, gets the same route in those units. At the
-// default resolution of one world unit each is the world-unit value it always was.
-//
-// The obstacle index has a cell of at least `index_steps` grid steps. A query then spans as
-// many cells in a scene of millimeters as in one of meters; a cell fixed in world units would,
-// in millimeters, give a sweep across a modest floor more cells than SpatialGrid accepts.
 constexpr float index_steps = 4;
-// A start inside the clearance envelope departs this far before planning.
 constexpr float departure_steps = 2;
-// A stale A* entry is skipped when its score exceeds the best known one by more than this.
 constexpr float stale_score_steps = 0.0001f;
-// Below this cross product, in squared grid steps, a sweep and a box edge count as parallel.
 constexpr float parallel_cross_steps = 0.000001f;
-// The most index cells the widest query of path() spans along an axis. SpatialGrid rejects a
-// query of more than 100,000 cells and counts up to four more per axis than the area covers:
-// (300 + 4)^2 = 92,416.
 constexpr double widest_query_cells = 300;
 
-/// The cell size of the obstacle index: `index_steps` grid steps, or larger when a sweep across
-/// the whole area, grown by the clearance on both sides (`widest`, in world units), would span
-/// more than `widest_query_cells` cells along an axis. A long, narrow area or a clearance of
-/// many grid steps widens that sweep most.
 float index_cell(float resolution, double widest) {
     const double cell = std::max(double(index_steps) * resolution, widest / widest_query_cells);
     return float(std::min(cell, double(std::numeric_limits<float>::max())));
 }
 
-/// Whether the closed segments from `p` to `q` and from `u` to `v` share a point, decided by
-/// orient2d() alone: each segment's ends lie on both sides of, or on, the other's line, and
-/// segments on one line share a point when their bounds overlap on both axes. With exact signs
-/// there is no parallel case to skip: parallel segments apart have equal nonzero signs.
 bool segments_meet(Vec2 p, Vec2 q, Vec2 u, Vec2 v) {
     const int pq_u = orient2d(p, q, u), pq_v = orient2d(p, q, v);
     const int uv_p = orient2d(u, v, p), uv_q = orient2d(u, v, q);
@@ -62,7 +39,7 @@ bool segments_meet(Vec2 p, Vec2 q, Vec2 u, Vec2 v) {
            std::max(std::min(p.y, q.y), std::min(u.y, v.y)) <=
                std::min(std::max(p.y, q.y), std::max(u.y, v.y));
 }
-} // namespace
+}
 
 Navigation::Navigation(float resolution, float radius, Predicates signs)
     : spacing(resolution), clearance(radius), predicates(signs) {
@@ -81,17 +58,12 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
     const int new_height = int(std::floor((bounds.max.y - bounds.min.y) / spacing)) + 1;
     if (std::int64_t(new_width) * new_height > 262144)
         throw std::invalid_argument("Navigation view exceeds 262144 cells; zoom in");
-    // Validate every body before the first member changes: the caches below are sized by
-    // width and height and filled from geometry, so a throw after assigning those would
-    // leave path() indexing old caches with the new size.
     std::vector<kinetra::Aabb> boxes;
     boxes.reserve(obstacles.size());
     for (const auto &body : obstacles) {
         kinetra::validate(body, predicates);
         boxes.push_back(kinetra::bounds(body));
     }
-    // The index too, which rejects a body that spans too many of its cells. Its cell changes
-    // only how fast a query runs: a query returns exactly the boxes that overlap its area.
     const double widest = std::max(double(bounds.max.x) - bounds.min.x, double(bounds.max.y) - bounds.min.y) +
                           2 * double(clearance);
     kinetra::SpatialGrid next_index(index_cell(spacing, widest));
@@ -104,9 +76,6 @@ void Navigation::rebuild(kinetra::Aabb bounds, const std::vector<kinetra::Body> 
     blocked.assign(slot(width * height), false);
     for (int id = 0; id < int(blocked.size()); ++id)
         blocked[slot(id)] = !clear(point(id), point(id));
-    // Cache swept neighbor links and connected regions once per terrain change.
-    // Occupied clicks can then choose the nearest reachable node without a
-    // full Dijkstra traversal for every member of a commanded crowd.
     links.assign(blocked.size(), 0);
     for (int id = 0; id < int(blocked.size()); ++id) {
         if (blocked[slot(id)])
@@ -158,8 +127,6 @@ std::vector<kinetra::Vec2> Navigation::plan(kinetra::Vec2 start, kinetra::Vec2 g
     if (!inside(start) || !inside(goal))
         return {};
     if (!clear(start, start)) {
-        // Contacts and manual movement can enter the conservative planning
-        // envelope. Depart monotonically from each nearby surface before A*.
         std::vector<std::pair<float, kinetra::Vec2>> candidates;
         for (int direction = 0; direction < 16; ++direction) {
             const auto escape = start + kinetra::rotated({departure_steps * spacing, 0},
@@ -180,7 +147,6 @@ std::vector<kinetra::Vec2> Navigation::plan(kinetra::Vec2 start, kinetra::Vec2 g
     }
     int source = -1;
     float nearest = std::numeric_limits<float>::max();
-    // Connect the actual pose, rather than snapping through an obstacle to a cell.
     const int cx = int(std::round((start.x - area.min.x) / spacing));
     const int cy = int(std::round((start.y - area.min.y) / spacing));
     for (int y = std::max(0, cy - 2); y <= std::min(height - 1, cy + 2); ++y)
@@ -215,8 +181,6 @@ std::vector<kinetra::Vec2> Navigation::plan(kinetra::Vec2 start, kinetra::Vec2 g
     std::vector<float> cost(blocked.size(), std::numeric_limits<float>::max());
     std::vector<int> parent(blocked.size(), -1);
     const auto heuristic = [&](int id) { return kinetra::length(point(id) - goal); };
-    // Theta* counts the leg from `start` to the source, so that a leg straight from `start`,
-    // which a grid point with no parent takes, compares with it; A* leaves it out, as it always has.
     const bool any_angle = search == Search::any_angle;
     cost[slot(source)] = any_angle ? kinetra::length(point(source) - start) : 0;
     open.push({cost[slot(source)] + heuristic(source), source});
@@ -239,8 +203,6 @@ std::vector<kinetra::Vec2> Navigation::plan(kinetra::Vec2 start, kinetra::Vec2 g
             float next_cost = cost[slot(current)] + (dx && dy ? 1.41421356f : 1.f) * spacing;
             int next_parent = current;
             if (any_angle) {
-                // Theta*'s second path: straight from the predecessor of `current`, which is
-                // `start` (-1) for the source and for every point reached straight from it.
                 const int ancestor = parent[slot(current)];
                 const kinetra::Vec2 from = ancestor < 0 ? start : point(ancestor);
                 const float straight =
@@ -264,8 +226,6 @@ std::vector<kinetra::Vec2> Navigation::plan(kinetra::Vec2 start, kinetra::Vec2 g
         raw.push_back(point(id));
     raw.push_back(start);
     std::reverse(raw.begin(), raw.end());
-    // Greedy string pulling removes grid stairs; every shortcut is swept against
-    // the original circle/rotated-box geometry, including diagonal corner cuts.
     std::vector<kinetra::Vec2> route;
     for (std::size_t from = 0; from + 1 < raw.size();) {
         std::size_t to = raw.size() - 1;
@@ -338,7 +298,6 @@ bool Navigation::can_depart(kinetra::Vec2 start, kinetra::Vec2 end) const {
             if (gap <= 0 || kinetra::dot(outward, b - a) <= 0)
                 return false;
         } else {
-            // Reuse the exact sweep for unrelated obstacles.
             if (!clear_body(body, start, end))
                 return false;
         }
@@ -360,8 +319,6 @@ kinetra::Vec2 Navigation::point(int id) const {
 }
 
 namespace {
-// A clear sweep to the end of a straight run covers the interiors of shorter sweeps on that ray.
-// Intermediate endpoints must also be in free cells, even when a point sweep only touches a corner.
 std::size_t straight_prefix_end(Vec2 position, std::span<const Vec2> route, const WeightedGrid &grid,
                                 Predicates predicates) {
     if (route.size() < 3)
@@ -374,7 +331,6 @@ std::size_t straight_prefix_end(Vec2 position, std::span<const Vec2> route, cons
         const double x = double(route[end + 1].x) - position.x;
         const double y = double(route[end + 1].y) - position.y;
         const double next_projection = ray_x * x + ray_y * y;
-        // An angular tolerance could group a waypoint on the other side of an obstacle.
         const bool off_ray = predicates == Predicates::exact
                                  ? orient2d(position, route.front(), route[end + 1]) != 0
                                  : ray_x * y != ray_y * x;
@@ -398,7 +354,6 @@ std::pair<Vec2, std::size_t> visible_route_target(Vec2 position, std::span<const
 
     auto target = route[corner];
     if (corner + 1 < route.size()) {
-        // Spend the budget getting to the corner before looking along the next leg.
         const float remaining = lookahead - distance(position, route[corner]);
         if (remaining > 0) {
             const auto ahead = route[corner] + limited(route[corner + 1] - route[corner], remaining);
@@ -408,7 +363,7 @@ std::pair<Vec2, std::size_t> visible_route_target(Vec2 position, std::span<const
     }
     return {target, corner};
 }
-} // namespace
+}
 
 Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const Navigation &navigation, float lookahead) {
     if (!std::isfinite(lookahead) || lookahead < 0)
@@ -436,4 +391,4 @@ Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const WeightedGrid &g
     return target;
 }
 
-} // namespace kinetra
+}

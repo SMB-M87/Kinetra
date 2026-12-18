@@ -14,18 +14,9 @@
 namespace kinetra {
 namespace {
 
-/// Above this condition number the covariance's smallest axis is lost in the rounding of its
-/// largest, the tutorial's limit for a covariance worth adapting.
 constexpr double max_condition = 1e14;
-/// The widest spread, in cube sides, the strategy samples with. A spread of a few sides already
-/// reflects into nearly uniform samples, so a larger one adds nothing; far below overflow, it
-/// keeps a sample's product of spread, eigenvectors and draw finite.
 constexpr double max_spread = 1e100;
-/// Jacobi stops when the off-diagonal entries' squares sum below this share of the diagonal's,
-/// a relative size of 1e-15: below the rounding of the diagonal itself.
 constexpr double jacobi_off_diagonal_share = 1e-30;
-/// Sweeps at most: cyclic Jacobi converges quadratically, in under ten sweeps for the sizes
-/// here, so the cap only bounds a covariance that has gone wrong.
 constexpr int jacobi_max_sweeps = 64;
 
 void reject(const std::string &message) {
@@ -36,12 +27,9 @@ bool finite(double value) {
     return std::isfinite(value);
 }
 
-/// `value` folded back into [0, 1] at its faces, as light between two mirrors: 1.2 becomes
-/// 0.8, -0.3 becomes 0.3 and 2.5 becomes 0.5. A value inside is returned unchanged.
 double reflect(double value) {
     if (value >= 0.0 && value <= 1.0)
         return value;
-    // std::fmod is exact, so the fold is the same on every platform.
     double folded = std::fmod(value, 2.0);
     if (folded < 0.0)
         folded += 2.0;
@@ -67,15 +55,10 @@ void validate(const CmaEsSettings &settings) {
         reject("the value tolerance must be finite and not negative");
 }
 
-/// The tutorial's default population: 4 + floor(3 ln n).
 std::size_t default_population(std::size_t dimension) {
     return 4 + static_cast<std::size_t>(3.0 * detail::portable_log(static_cast<double>(dimension)));
 }
 
-/// The eigenvectors (columns of the row-major `vectors`) and eigenvalues of the symmetric n by
-/// n `matrix`, by cyclic Jacobi rotations (Golub and Van Loan, *Matrix Computations*, 8.5).
-/// Chosen over a QR method for its few lines and its accuracy on the small, positive definite
-/// matrices here; a pass in a fixed order of pairs keeps it deterministic.
 void jacobi_eigen(std::vector<double> matrix, std::size_t n, std::vector<double> &vectors,
                   std::vector<double> &values) {
     vectors.assign(n * n, 0.0);
@@ -98,10 +81,8 @@ void jacobi_eigen(std::vector<double> matrix, std::size_t n, std::vector<double>
                 const double apq = at(matrix, p, q);
                 if (apq == 0.0)
                     continue;
-                // The rotation that zeroes (p, q): t = tan(theta), the smaller root of
-                // t^2 + 2 tau t - 1 = 0, so the angle stays below 45 degrees.
                 const double tau = (at(matrix, q, q) - at(matrix, p, p)) / (2.0 * apq);
-                constexpr double huge_tau = 1e150; // tau^2 would overflow; t is 1 / (2 tau) there
+                constexpr double huge_tau = 1e150;
                 const double t = std::abs(tau) > huge_tau ? 0.5 / tau
                                                           : (tau >= 0.0 ? 1.0 : -1.0) /
                                                                 (std::abs(tau) + std::sqrt(1.0 + tau * tau));
@@ -129,10 +110,9 @@ void jacobi_eigen(std::vector<double> matrix, std::size_t n, std::vector<double>
         values[i] = at(matrix, i, i);
 }
 
-} // namespace
+}
 
 CmaEs::Strategy CmaEs::make_strategy(std::size_t dimension, std::size_t population) {
-    // Hansen's tutorial, table 1, with positive weights only.
     Strategy strategy;
     const double n = static_cast<double>(dimension);
     strategy.parents = population / 2;
@@ -157,7 +137,6 @@ CmaEs::Strategy CmaEs::make_strategy(std::size_t dimension, std::size_t populati
                                      2.0 * (mu_eff - 2.0 + 1.0 / mu_eff) / ((n + 2.0) * (n + 2.0) + mu_eff));
     strategy.step_damping =
         1.0 + 2.0 * std::max(0.0, std::sqrt((mu_eff - 1.0) / (n + 1.0)) - 1.0) + strategy.step_cumulation;
-    // E||N(0, I)||, the length a step path of random steps has.
     strategy.expected_norm = std::sqrt(n) * (1.0 - 1.0 / (4.0 * n) + 1.0 / (21.0 * n * n));
     return strategy;
 }
@@ -207,7 +186,6 @@ void CmaEs::tell(std::span<const double> values) {
             best_value_ = values[i];
             best_ = candidates_[i];
         }
-    // Equal values keep their order in the generation, so the ranking needs no tie rule.
     std::vector<std::size_t> order(values.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::stable_sort(order.begin(), order.end(),
@@ -223,9 +201,6 @@ void CmaEs::tell(std::span<const double> values) {
 }
 
 void CmaEs::record_values(double lowest, double highest) {
-    // The tutorial's TolFun: the best values of the last 10 + ceil(30 n / lambda) generations
-    // and every value of the current one. Its length lets a slow descent along a valley, whose
-    // best improves only every few generations, still count as progress.
     const std::size_t n = settings_.dimension, population = settings_.population;
     const std::size_t history = 10 + (30 * n + population - 1) / population;
     recent_lowest_.push_back(lowest);
@@ -244,7 +219,6 @@ void CmaEs::sample() {
     candidates_.assign(settings_.population, std::vector<double>(n));
     std::vector<double> scaled(n);
     for (std::vector<double> &candidate : candidates_) {
-        // x = m + sigma B (D z) with z standard normal, then folded into the cube.
         for (std::size_t i = 0; i < n; ++i)
             scaled[i] = scales_[i] * standard_normal(random_);
         for (std::size_t row = 0; row < n; ++row) {
@@ -262,15 +236,12 @@ void CmaEs::update(std::span<const std::size_t> order) {
     const double path_length = adapt_step_path(mean_step);
     const bool path_short = adapt_covariance_path(mean_step, path_length);
     adapt_covariance(order, old_mean, path_short);
-    // Cumulative step-size adaptation: longer than random steps grow sigma, shorter shrink it.
     const Strategy &s = strategy_;
     sigma_ *=
         detail::portable_exp(s.step_cumulation / s.step_damping * (path_length / s.expected_norm - 1.0));
 }
 
 std::vector<double> CmaEs::recombine(std::span<const std::size_t> order) {
-    // The new mean recombines the better half; a weighted mean of points in the cube stays in
-    // it, up to rounding, which the clamp removes.
     const std::size_t n = settings_.dimension;
     std::vector<double> mean_step(n);
     for (std::size_t j = 0; j < n; ++j) {
@@ -285,8 +256,6 @@ std::vector<double> CmaEs::recombine(std::span<const std::size_t> order) {
 }
 
 double CmaEs::adapt_step_path(std::span<const double> mean_step) {
-    // The step path accumulates the mean's steps whitened by C^(-1/2) = B D^(-1) B^T, so its
-    // length compares with that of random steps whatever the covariance.
     const std::size_t n = settings_.dimension;
     const Strategy &s = strategy_;
     std::vector<double> rotated(n, 0.0), whitened(n, 0.0);
@@ -309,8 +278,6 @@ double CmaEs::adapt_step_path(std::span<const double> mean_step) {
 }
 
 bool CmaEs::adapt_covariance_path(std::span<const double> mean_step, double path_length) {
-    // h_sigma stalls the covariance path while the step path is long: a step size that is
-    // still growing would otherwise stretch the covariance along the path too fast.
     const std::size_t n = settings_.dimension;
     const Strategy &s = strategy_;
     const double path_limit = (1.4 + 2.0 / (static_cast<double>(n) + 1.0)) * s.expected_norm;
@@ -324,9 +291,6 @@ bool CmaEs::adapt_covariance_path(std::span<const double> mean_step, double path
 
 void CmaEs::adapt_covariance(std::span<const std::size_t> order, std::span<const double> old_mean,
                              bool path_short) {
-    // C = keep C + c1 p_c p_c^T + c_mu sum w_i y_i y_i^T, with y_i the better half's steps from
-    // the old mean, the reflected points' steps, so the covariance learns where the samples were.
-    // While h_sigma stalls the path, keep makes up for the variance the path did not add.
     const std::size_t n = settings_.dimension;
     const Strategy &s = strategy_;
     const double keep = 1.0 - s.rank_one_rate - s.rank_mu_rate +
@@ -385,4 +349,4 @@ std::optional<CmaEsStop> CmaEs::check_stop() const {
     return std::nullopt;
 }
 
-} // namespace kinetra
+}

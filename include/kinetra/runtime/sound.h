@@ -1,12 +1,4 @@
 #pragma once
-// Procedural sound effects (SMB-M87/Kinetra#223): a sound is described by a few numbers and
-// synthesized while it plays, so no sound files are made, licensed or packaged. This header
-// holds the description, Kinetra's palette of effects and the mixer that turns effects into
-// samples; it has no SDL in it, so it is tested without a sound device. Runtime::audio()
-// (runtime/audio.h) plays the mixer on SDL's audio device. Sound belongs to the presentation:
-// the simulation reports events, the application maps them to effects, and nothing waits for
-// audio.
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,31 +9,12 @@
 
 namespace kinetra {
 
-/// The shape of one tone's oscillator. `noise` is white noise from a generator seeded per
-/// played sound, so the same calls give the same samples.
 enum class Waveform : std::uint8_t { sine, square, triangle, saw, noise };
 
-/// How a tone fades over its `release`. `linear` falls in a straight line to silence, which
-/// suits chiptune blips. `exponential` falls like a struck object rings out: fast at first,
-/// then slower, from the volume to 60 dB below it, offset so it still ends at exact silence.
-/// Struck sounds such as a tick, a knock or a chime need it (SMB-M87/Kinetra#421).
 enum class Decay : std::uint8_t { linear, exponential };
 
-/// A resonant filter on a tone's oscillator: a state-variable filter at `cutoff_hz` with
-/// quality `resonance`. `bandpass` keeps a band around the cutoff at unit gain, which turns a
-/// burst of noise into a tick whose pitch is the cutoff; `lowpass` softens a square, saw or
-/// noise; `highpass` thins one. `none` leaves the oscillator as it is.
 enum class Filter : std::uint8_t { none, lowpass, bandpass, highpass };
 
-/// One synthesized tone: an oscillator whose pitch slides exponentially from `start_hz` to
-/// `end_hz` over the tone's length, shaped by an envelope that rises linearly over `attack`,
-/// stays at `volume` for `hold` and falls to silence over `release`, in the shape `decay` names. Times are in
-/// seconds from the start of the effect; the tone sounds from `delay` to `delay + attack + hold + release`.
-/// Negative or NaN times count as zero and each time is capped at max_sound_seconds;
-/// frequencies, the cutoff included, are clamped to the range the mixer's sample rate can
-/// carry. For `noise`, the frequency sets how often a new random value is drawn, so a lower one
-/// sounds darker. `decay` shapes the release and `filter` colours the oscillator; their
-/// defaults leave a tone as it sounded before they existed.
 struct Tone {
     Waveform wave{Waveform::square};
     float start_hz{440.0f};
@@ -50,55 +23,31 @@ struct Tone {
     float attack{0.005f};
     float hold{0.0f};
     float release{0.1f};
-    /// Peak amplitude of this tone, 0 to 1, before the effect's gain and the master volume.
     float volume{0.5f};
-    /// Fraction of a square wave's period that is high, 0.05 to 0.95; ignored by other shapes.
     float duty{0.5f};
-    /// The shape of the release.
     Decay decay{Decay::linear};
-    /// The filter on the oscillator, its cutoff (or centre) in Hz, and its quality: 0.5 is
-    /// broad, 0.707 is flat for a lowpass, higher rings at the cutoff (clamped to 0.5 to 40).
     Filter filter{Filter::none};
     float cutoff_hz{1000.0f};
     float resonance{0.707f};
 };
 
-/// The most tones one effect layers.
 inline constexpr std::size_t max_tones = 8;
-/// The longest each of a tone's times (delay, attack, hold, release) may be, in seconds.
 inline constexpr float max_sound_seconds = 10.0f;
-/// The lowest frequency a tone plays, in Hz.
 inline constexpr float min_tone_hz = 20.0f;
 
-/// A sound effect: the first `count` of `tones` (at most max_tones), mixed together. A plain
-/// value that an application keeps as a constant; Kinetra's own palette is in `sounds`.
 struct SoundEffect {
     std::array<Tone, max_tones> tones{};
     std::size_t count{};
 };
 
-/// The player's sound settings, which an application keeps for the whole run like its
-/// Accessibility, shows with sound_row() and volume_row() (runtime/settings_view.h) and hands to
-/// Audio::apply() (runtime/audio.h). The defaults were chosen by the user on 2026-12-11.
 struct SoundSettings {
-    /// Whether sound plays at all.
     bool on{true};
-    /// Master volume, 0 (silent) to 1 (full scale), of every sound, the UI's included.
     float volume{0.3f};
-    /// Whether the UI kit's own sounds play (sounds::ui): the click, hover and start
-    /// run_launcher() plays for its menu, and any other sound of the UI. On by default since the
-    /// user chose the felt set by ear on 2026-12-18 (SMB-M87/Kinetra-Lab#946; off from
-    /// SMB-M87/Kinetra#416 until then); an application's own cues (sounds::hit() and the like) do
-    /// not look at it. No settings row shows it; an application that wants no UI sounds clears
-    /// it before Audio::apply().
     bool ui{true};
 };
 
-/// Kinetra's palette of short effects in a chiptune style, for the moments applications
-/// share. Which effect an event plays is the application's choice.
 namespace sounds {
 
-/// A short, quiet blip for a pressed button or a toggled row.
 constexpr SoundEffect click() {
     return {{Tone{.wave = Waveform::square,
                   .start_hz = 1200.0f,
@@ -111,7 +60,6 @@ constexpr SoundEffect click() {
             1};
 }
 
-/// A thud with a burst of noise, for a collision or a blow.
 constexpr SoundEffect hit() {
     return {{Tone{.wave = Waveform::noise,
                   .start_hz = 6000.0f,
@@ -130,7 +78,6 @@ constexpr SoundEffect hit() {
             2};
 }
 
-/// A rising arpeggio of three notes, for something gained, such as a gift picked up.
 constexpr SoundEffect pickup() {
     const auto note = [](float hz, float delay) {
         return Tone{.wave = Waveform::square,
@@ -145,7 +92,6 @@ constexpr SoundEffect pickup() {
     return {{note(660.0f, 0.0f), note(880.0f, 0.06f), note(1320.0f, 0.12f)}, 3};
 }
 
-/// A long falling slide over a rumble of noise, for a death or a game over.
 constexpr SoundEffect death() {
     return {{Tone{.wave = Waveform::square,
                   .start_hz = 440.0f,
@@ -172,7 +118,6 @@ constexpr SoundEffect death() {
             3};
 }
 
-/// Two short beeps, for a danger that comes near, such as a hunter.
 constexpr SoundEffect warning() {
     const auto beep = [](float delay) {
         return Tone{.wave = Waveform::triangle,
@@ -187,19 +132,8 @@ constexpr SoundEffect warning() {
     return {{beep(0.0f), beep(0.18f)}, 2};
 }
 
-/// The UI kit's sounds (SMB-M87/Kinetra-Lab#946): `click` for a pressed button or a toggled
-/// row, `hover` for the pointer or the focus reaching a control (quieter and shorter than the
-/// click), `start` for a session that begins, and `error` for an action that is refused. They
-/// play while SoundSettings::ui is on: run_launcher() plays click, hover and start for its menu.
-/// Every effect is under half a second and peaks at no more than 0.5 at full volume.
-///
-/// The felt set, chosen by ear by the user on 2026-12-18 from three candidates (wood, glass
-/// and felt, SMB-M87/Kinetra#421 and #450): soft and low, the muted tap of a modern touch
-/// interface. A low sine whose pitch drops quickly (a thump) under a little lowpassed noise,
-/// with no ring; it sits under the program's other sounds rather than over them.
 namespace ui {
 
-/// A thump: a sine that falls from `from` to `to` Hz while it dies away over `ring` seconds.
 constexpr Tone thump(float from, float to, float volume, float ring, float delay = 0.0f) {
     return Tone{.wave = Waveform::sine,
                 .start_hz = from,
@@ -229,7 +163,6 @@ constexpr SoundEffect hover() {
 }
 
 constexpr SoundEffect start() {
-    // A rising pop, like a drop of water, that settles on a soft tone a fifth above.
     return {{Tone{.wave = Waveform::sine,
                   .start_hz = 220.0f,
                   .end_hz = 440.0f,
@@ -246,30 +179,18 @@ constexpr SoundEffect error() {
     return {{thump(200.0f, 120.0f, 0.4f, 0.09f), thump(170.0f, 100.0f, 0.4f, 0.12f, 0.14f)}, 2};
 }
 
-} // namespace ui
+}
 
-} // namespace sounds
+}
 
-/// Mixes the effects that play into one mono stream of float samples, synthesizing each
-/// tone as it goes. Its output depends only on the calls made to it: the same play() and
-/// mix() calls give the same samples, and a mix() of a buffer in pieces gives the same samples
-/// as one mix() of the whole. mix() allocates nothing and does bounded work per sample (at
-/// most max_voices × max_tones tones), so it may run in an audio callback. Not thread-safe:
-/// the caller serializes play() and the setters with mix(), as Audio does with SDL's lock.
 class SoundMixer {
   public:
-    /// The most effects that sound at once; play() on a full mixer replaces the oldest.
     static constexpr std::size_t max_voices = 16;
 
-    /// A mixer for `sample_rate` samples per second (clamped to 8000 to 192000), silent, at
-    /// the volume and on/off state of a default SoundSettings.
     explicit SoundMixer(int sample_rate = 48000) : rate_(std::clamp(sample_rate, 8000, 192000)) {}
 
     int sample_rate() const { return rate_; }
 
-    /// Starts `effect` with the next sample that mix() writes, scaled by `gain` (0 to 1; NaN
-    /// counts as 0). An effect without tones, or with only silent ones, still takes a voice
-    /// until its tones would have ended.
     void play(const SoundEffect &effect, float gain = 1.0f) {
         Voice *slot = &voices_[0];
         for (auto &voice : voices_) {
@@ -285,7 +206,6 @@ class SoundMixer {
         voice.active = true;
         voice.serial = ++played_;
         voice.gain = unit(gain);
-        // xorshift32 needs a non-zero state; the golden-ratio multiplier spreads serials apart.
         voice.noise_state = std::uint32_t(voice.serial * 0x9E3779B9u) | 1u;
         voice.count = std::min(effect.count, max_tones);
         for (std::size_t i = 0; i < voice.count; ++i) {
@@ -301,8 +221,6 @@ class SoundMixer {
             state.decay = tone.decay;
             state.filter = tone.filter;
             if (tone.filter != Filter::none) {
-                // The topology-preserving state-variable filter (Zavalishin, "The Art of VA
-                // Filter Design"): stable at any cutoff below Nyquist, coefficients fixed here.
                 const double q =
                     std::isnan(tone.resonance) ? 0.707 : std::clamp(double(tone.resonance), 0.5, 40.0);
                 const double g = std::tan(std::numbers::pi * hz(tone.cutoff_hz) / rate_);
@@ -315,9 +233,7 @@ class SoundMixer {
             const double to = hz(tone.end_hz);
             const std::int64_t length = state.attack + state.hold + state.release;
             state.step = from / rate_;
-            // The exponential slide as one factor per sample: no pow() in the sample loop.
             state.ratio = length > 0 ? std::pow(to / from, 1.0 / double(length)) : 1.0;
-            // The exponential release as one factor per sample, down to -60 dB at its end.
             state.fall = state.release > 0 ? std::pow(fall_floor, 1.0 / double(state.release)) : 1.0;
             voice.end = std::max(voice.end, state.start + length);
         }
@@ -325,8 +241,6 @@ class SoundMixer {
             voice.active = false;
     }
 
-    /// Overwrites `out` with the next `out.size()` samples, each in [-1, 1]. Voices advance
-    /// while muted, so an effect that started before a mute does not resume after it.
     void mix(std::span<float> out) {
         const float master = on_ ? volume_ : 0.0f;
         for (float &sample : out) {
@@ -338,23 +252,18 @@ class SoundMixer {
         }
     }
 
-    /// Sets the master volume, clamped to 0 to 1 (NaN counts as 0).
     void set_volume(float volume) { volume_ = unit(volume); }
     float volume() const { return volume_; }
-    /// Switches all sound on or off; off keeps the voices running silently.
     void set_on(bool on) { on_ = on; }
     bool on() const { return on_; }
-    /// Applies an application's sound settings: set_on() and set_volume().
     void apply(const SoundSettings &settings) {
         set_on(settings.on);
         set_volume(settings.volume);
     }
-    /// How many effects still sound.
     std::size_t playing() const {
         return std::size_t(
             std::count_if(voices_.begin(), voices_.end(), [](const Voice &voice) { return voice.active; }));
     }
-    /// Silences every effect at once.
     void stop() {
         for (auto &voice : voices_)
             voice.active = false;
@@ -363,35 +272,25 @@ class SoundMixer {
   private:
     struct ToneState {
         Waveform wave{};
-        /// Sample of the voice at which the tone starts, and its envelope's parts in samples.
         std::int64_t start{}, attack{}, hold{}, release{};
         float volume{}, duty{};
         Decay decay{};
         Filter filter{};
-        /// The exponential release's factor per sample and its current level, from 1 down to
-        /// fall_floor.
         double fall{1.0}, level{1.0};
-        /// The filter's coefficients and its two integrator states.
         double k{}, a1{}, a2{}, a3{}, ic1{}, ic2{};
-        /// The oscillator's phase in periods, its advance per sample, and that advance's
-        /// factor per sample for the slide.
         double phase{}, step{}, ratio{1.0};
-        /// The value noise holds until its phase wraps.
         float noise{};
     };
     struct Voice {
         std::array<ToneState, max_tones> tones{};
         std::size_t count{};
         float gain{};
-        /// Samples played so far, and the sample after the last tone ends.
         std::int64_t at{}, end{};
         std::uint32_t noise_state{1};
-        /// Order of play(): the smallest active serial is the oldest voice.
         std::uint64_t serial{};
         bool active{};
     };
 
-    /// The exponential release's level at its end: -60 dB.
     static constexpr double fall_floor = 0.001;
 
     static float unit(float value) { return std::isnan(value) ? 0.0f : std::clamp(value, 0.0f, 1.0f); }
@@ -401,8 +300,6 @@ class SoundMixer {
         return std::int64_t(std::lround(double(clamped) * rate_));
     }
 
-    /// A frequency the sample rate carries: below Nyquist with a margin, so a square still
-    /// alternates.
     double hz(float value) const {
         const double top = 0.45 * rate_;
         return std::isnan(value) ? double(min_tone_hz) : std::clamp(double(value), double(min_tone_hz), top);
@@ -488,4 +385,4 @@ class SoundMixer {
     bool on_{SoundSettings{}.on};
 };
 
-} // namespace kinetra
+}

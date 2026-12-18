@@ -5,19 +5,17 @@
 
 namespace kinetra {
 namespace {
-/// The planner's extent: whole cells only, so it plans over exactly rows by columns cells.
 WeightedGrid planner(int rows, int columns, float cell_size) {
     if (rows <= 0 || columns <= 0 || !std::isfinite(cell_size) || cell_size <= 0)
         throw std::invalid_argument(
             "An occupancy raster requires positive dimensions and a finite positive cell size");
     WeightedGrid grid({float(columns) * cell_size, float(rows) * cell_size}, {cell_size, cell_size});
-    // A product that rounds below a whole number of cells would drop the last row or column.
     if (grid.width() != columns || grid.height() != rows)
         throw std::invalid_argument(
             "An occupancy raster's cell size must divide its extent into whole cells");
     return grid;
 }
-} // namespace
+}
 
 OccupancyRaster::OccupancyRaster(int rows, int columns, float cell_size)
     : rows_(rows), columns_(columns), cell_size_(cell_size), navigation_(planner(rows, columns, cell_size)) {
@@ -40,4 +38,4 @@ void OccupancyRaster::fill(int value) {
 CollisionGrid OccupancyRaster::view() const {
     return {cells_, rows_, columns_, cell_size_, {}};
 }
-} // namespace kinetra
+}

@@ -1,7 +1,3 @@
-// Contract tests for strongly_connected_components and WaitForGraph: components against
-// brute-force reachability on seeded random graphs, the reverse topological numbering, a
-// result that depends only on the edge set, deep graphs without recursion, and deadlocks as
-// cycles of waits.
 #include <kinetra/simulation/graph.h>
 
 #include <doctest/doctest.h>
@@ -15,8 +11,6 @@
 using namespace kinetra;
 
 namespace {
-/// Reachability by repeated breadth-first search: `reach[a][b]` when b can be reached from a
-/// along zero or more edges.
 std::vector<std::vector<bool>> brute_reachability(std::size_t n, const std::vector<DirectedEdge> &edges) {
     std::vector<std::vector<std::size_t>> out(n);
     for (const DirectedEdge &e : edges)
@@ -45,8 +39,6 @@ std::vector<DirectedEdge> random_edges(std::mt19937 &random, std::size_t n, std:
     return edges;
 }
 
-/// Every vertex appears once in `vertices`, ascending within each component, and agrees with
-/// `component_of`.
 void check_layout(const StronglyConnectedComponents &scc, std::size_t n) {
     REQUIRE(scc.component_of.size() == n);
     REQUIRE(scc.vertices.size() == n);
@@ -60,7 +52,7 @@ void check_layout(const StronglyConnectedComponents &scc, std::size_t n) {
             CHECK(scc.component_of[v] == c);
     }
 }
-} // namespace
+}
 
 TEST_CASE("components are the classes of mutual reachability on random graphs") {
     std::mt19937 random(20261204);
@@ -150,7 +142,7 @@ TEST_CASE("two agents that wait for each other are one cycle") {
     WaitForGraph graph(4);
     graph.add_wait(2, 1);
     graph.add_wait(1, 2);
-    graph.add_wait(0, 1); // waits on the cycle but is not in it
+    graph.add_wait(0, 1);
     const auto cycles = graph.cycles();
     REQUIRE(cycles.size() == 1);
     CHECK(cycles[0] == std::vector<std::size_t>{1, 2});
@@ -166,7 +158,6 @@ TEST_CASE("a chain of waits that ends at an agent that waits for nobody is no cy
 
 TEST_CASE("cycles are ordered by their smallest member, members ascending") {
     WaitForGraph graph(7);
-    // A three-cycle 6 -> 3 -> 5 -> 6 and a two-cycle 4 <-> 0, linked by a one-way wait.
     graph.add_wait(6, 3);
     graph.add_wait(3, 5);
     graph.add_wait(5, 6);

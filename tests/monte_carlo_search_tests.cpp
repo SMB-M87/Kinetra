@@ -1,7 +1,3 @@
-// Contract tests for MonteCarloSearch: the minimax move on seeded random trees, on a tree
-// where the mean reward misleads and in Nim with enough iterations; the same result and the
-// same generator state per seed; playouts by depth, by the game's own policy and by its own
-// rewards; the budget; and invalid input.
 #include <kinetra/simulation/monte_carlo_search.h>
 
 #include <doctest/doctest.h>
@@ -19,9 +15,6 @@
 using namespace kinetra;
 
 namespace {
-/// A game on an explicit tree of positions: a position is a vertex, a move the vertex it leads
-/// to. A vertex without children has ended with its `value`; others are estimated as
-/// `estimate`. Each side is drawn per vertex, so one side may move several times in a row.
 struct TreeGame {
     struct Vertex {
         std::vector<std::size_t> next;
@@ -45,25 +38,20 @@ struct TreeGame {
     GameValue evaluate(State s) const { return vertices[s].estimate; }
     std::uint64_t hash(State s) const { return s; }
 
-    /// Adds a vertex and returns its index.
     std::size_t add(bool maximizing, GameValue value = 0) {
         vertices.push_back({{}, maximizing, value, 0});
         return vertices.size() - 1;
     }
-    /// Adds a terminal child of `parent` with `value`.
     void leaf(std::size_t parent, GameValue value) {
         const std::size_t child = add(false, value);
         vertices[parent].next.push_back(child);
     }
 };
 
-/// Values from a small range, so many moves tie.
 GameValue small_value(std::mt19937 &random) {
     return static_cast<GameValue>(random() % 11) - 5;
 }
 
-/// A tree of up to `levels` levels below the root, 2 to 4 moves at the root and 1 to 4 below,
-/// some lines ending early.
 TreeGame random_tree(std::mt19937 &random, std::size_t levels) {
     TreeGame game;
     const auto vertex = [&] {
@@ -76,7 +64,7 @@ TreeGame random_tree(std::mt19937 &random, std::size_t levels) {
         std::vector<std::size_t> next;
         for (const std::size_t parent : frontier) {
             if (level > 0 && random() % 6 == 0)
-                continue; // ends here
+                continue;
             const std::size_t children = (level == 0 ? 2 : 1) + random() % (level == 0 ? 3 : 4);
             for (std::size_t c = 0; c < children; ++c) {
                 const std::size_t child = vertex();
@@ -89,7 +77,6 @@ TreeGame random_tree(std::mt19937 &random, std::size_t levels) {
     return game;
 }
 
-/// The exact value of a position, by alpha-beta searched to the end.
 template <class Game> GameValue exact_value(const Game &game, const typename Game::State &state) {
     const AlphaBetaSettings to_the_end{64, std::numeric_limits<std::uint64_t>::max(), 16};
     const auto result = alpha_beta_search(game, state, to_the_end);
@@ -97,8 +84,6 @@ template <class Game> GameValue exact_value(const Game &game, const typename Gam
     return result.value;
 }
 
-/// Whether the move the search chose has the root's minimax value: the minimax move, or one
-/// that ties with it.
 template <class Game>
 bool chose_minimax_move(const Game &game, const typename Game::State &root,
                         const MonteCarloResult<typename Game::Move> &result) {
@@ -107,8 +92,6 @@ bool chose_minimax_move(const Game &game, const typename Game::State &root,
     return exact_value(game, game.apply(root, chosen)) == exact_value(game, root);
 }
 
-/// Nim with three heaps under normal play: who takes the last object wins. The maximizer wins
-/// with +1, the minimizer with -1. A move takes `take` objects from heap `heap`.
 struct Nim {
     struct State {
         std::array<int, 3> heaps{};
@@ -134,7 +117,7 @@ struct Nim {
     std::optional<GameValue> terminal_value(const State &s) const {
         if (s.heaps[0] + s.heaps[1] + s.heaps[2] != 0)
             return std::nullopt;
-        return s.maximizer_to_move ? -1 : 1; // the side to move has nothing left to take
+        return s.maximizer_to_move ? -1 : 1;
     }
     GameValue evaluate(const State &) const { return 0; }
     std::uint64_t hash(const State &s) const {
@@ -143,8 +126,6 @@ struct Nim {
     }
 };
 
-/// A line of positions counting the moves played: one move each, never ending, evaluated as
-/// the count. Moves from an odd count cost a step of depth, from an even count none.
 struct CountingLine {
     using State = int;
     using Move = int;
@@ -159,12 +140,10 @@ struct RoundLine : CountingLine {
     std::size_t depth_cost(State s, Move) const { return s % 2 == 1 ? 1 : 0; }
 };
 
-/// A tree game whose playouts always take the last move, and so never draw.
 struct LastMoveTree : TreeGame {
     std::size_t playout_move(State, const std::vector<Move> &moves) const { return moves.size() - 1; }
 };
 
-/// A tree game with its own rewards: the value's square over 25, so only extremes count.
 struct SquaredRewardTree : TreeGame {
     double reward(GameValue value) const { return static_cast<double>(value * value) / 25.0; }
 };
@@ -190,14 +169,13 @@ MonteCarloSettings with(std::uint64_t iterations, std::size_t playout_depth, Gam
     settings.reward_high = high;
     return settings;
 }
-} // namespace
+}
 
 TEST_CASE("the most visited move is the minimax move on random trees") {
     std::mt19937 trees(7);
     for (int t = 0; t < 120; ++t) {
         CAPTURE(t);
         const TreeGame game = random_tree(trees, 2 + static_cast<std::size_t>(t % 3));
-        // Evaluated where they are added, and played out at random to the end.
         for (const std::size_t playout_depth : {std::size_t{0}, std::size_t{8}}) {
             CAPTURE(playout_depth);
             std::mt19937 random(static_cast<unsigned>(t));
@@ -210,8 +188,6 @@ TEST_CASE("the most visited move is the minimax move on random trees") {
 }
 
 TEST_CASE("the search follows the minimax move where the mean reward misleads") {
-    // A: four replies win 5 for the maximizer, one loses 5. B: both replies give 1. The mean
-    // reward of A's replies is 3, its minimax value -5; B's is 1 either way.
     TreeGame game;
     const std::size_t root = game.add(true);
     const std::size_t a = game.add(false);
@@ -227,7 +203,6 @@ TEST_CASE("the search follows the minimax move where the mean reward misleads") 
     const auto result = monte_carlo_search(game, root, random, with(5000, 0));
     CHECK(result.root_moves[result.best].move == b);
     CHECK(result.root_moves[1].visits > 10 * result.root_moves[0].visits);
-    // Through A the search settled on the minimizer's refutation.
     const auto through_a = monte_carlo_search(game, a, random, with(5000, 0));
     CHECK(game.vertices[through_a.root_moves[through_a.best].move].value == -5);
     CHECK(through_a.reward < 0.05);
@@ -235,7 +210,6 @@ TEST_CASE("the search follows the minimax move where the mean reward misleads") 
 
 TEST_CASE("Nim's winning move is found by random playouts") {
     const Nim nim;
-    // From heaps 1, 2 and 4 the only winning move takes one from the third heap.
     const Nim::State root{{1, 2, 4}, true};
     REQUIRE(exact_value(nim, root) == 1);
     std::mt19937 random(3);
@@ -245,7 +219,6 @@ TEST_CASE("Nim's winning move is found by random playouts") {
     const auto result = monte_carlo_search(nim, root, random, settings);
     CHECK(result.root_moves[result.best].move == Nim::Move{2, 1});
     CHECK(result.root_moves.size() == 7);
-    // The minimizer to move from the same heaps wins with the same move.
     const auto reply = monte_carlo_search(nim, Nim::State{{1, 2, 4}, false}, random, settings);
     CHECK(reply.root_moves[reply.best].move == Nim::Move{2, 1});
     CHECK(reply.reward < 0.5);
@@ -263,11 +236,9 @@ TEST_CASE("one seed gives the same result and leaves the generator in the same s
     const auto b = monte_carlo_search(game, std::size_t{0}, second, settings);
     CHECK(same(a, b));
     CHECK((first == second));
-    // The same object searches the same again, from the same seed.
     std::mt19937 third(42);
     CHECK(same(reused.search(game, 0, third), a));
 
-    // Another seed plays other playouts.
     std::mt19937 other(43);
     CHECK_FALSE(same(monte_carlo_search(game, std::size_t{0}, other, settings), a));
 }
@@ -288,8 +259,6 @@ TEST_CASE("a playout draws one index per move, and none with the game's own poli
     CHECK((random == before));
     CHECK(own.iterations == drawn.iterations);
 
-    // The first iteration's playout takes the last move at each step, from the root's first
-    // child, so its reward is that of the line it reaches.
     std::size_t s = tree.vertices[0].next.front();
     for (int step = 0; step < 2 && !tree.vertices[s].next.empty(); ++step)
         s = tree.vertices[s].next.back();
@@ -301,16 +270,12 @@ TEST_CASE("a playout draws one index per move, and none with the game's own poli
 
 TEST_CASE("a playout plays the steps of depth that depth_cost counts") {
     std::mt19937 random(1);
-    // One iteration: the root's child is at count 1, the playout plays three moves of cost 1.
     const auto plain = monte_carlo_search(CountingLine{}, 0, random, with(1, 3, 0, 100));
     CHECK(plain.root_moves[0].reward == 4.0 / 100.0);
-    // From odd counts a move costs 1, from even ones 0: counts 1 to 5 cost 1, 0, 1, 0, 1.
     const auto rounds = monte_carlo_search(RoundLine{}, 0, random, with(1, 3, 0, 100));
     CHECK(rounds.root_moves[0].reward == 6.0 / 100.0);
-    // Without a playout the new position is evaluated where it stands.
     const auto none = monte_carlo_search(RoundLine{}, 0, random, with(1, 0, 0, 100));
     CHECK(none.root_moves[0].reward == 1.0 / 100.0);
-    // Values beyond the bounds clamp.
     CHECK(monte_carlo_search(CountingLine{}, 0, random, with(1, 3, -10, 2)).root_moves[0].reward == 1.0);
 }
 
@@ -321,7 +286,6 @@ TEST_CASE("a game's own rewards replace the linear map") {
     game.leaf(root, 3);
     std::mt19937 random(1);
     const auto result = monte_carlo_search(game, root, random, with(100, 0));
-    // -5 maps to reward 1 here, so the maximizer prefers it.
     CHECK(result.root_moves[result.best].move == game.vertices[root].next[0]);
     CHECK(result.root_moves[0].reward == 1.0);
     CHECK(result.root_moves[1].reward == doctest::Approx(9.0 / 25.0));
@@ -342,7 +306,6 @@ TEST_CASE("the budget counts iterations, and the tree grows by at most one posit
         CHECK(visits == iterations);
         CHECK(result.root_moves.size() == game.vertices[0].next.size());
     }
-    // One iteration tries the first move only; untried moves have no visits and reward 0.
     std::mt19937 random(2);
     const auto one = monte_carlo_search(game, std::size_t{0}, random, with(1, 0));
     CHECK(one.best == 0);
@@ -357,12 +320,10 @@ TEST_CASE("ties of scores and of visits go to the earliest move in the game's or
     for (int i = 0; i < 3; ++i)
         game.leaf(root, 2);
     std::mt19937 random(1);
-    // Three iterations try each move once; the fourth meets three equal scores.
     const auto four = monte_carlo_search(game, root, random, with(4, 0));
     CHECK(four.root_moves[0].visits == 2);
     CHECK(four.root_moves[1].visits == 1);
     CHECK(four.root_moves[2].visits == 1);
-    // Six iterations visit each move twice: equal visits, the first is played.
     const auto six = monte_carlo_search(game, root, random, with(6, 0));
     CHECK(six.root_moves[2].visits == 2);
     CHECK(six.best == 0);
@@ -401,7 +362,6 @@ TEST_CASE("invalid settings and games are rejected") {
     CHECK_THROWS_AS(MonteCarloSearch<TreeGame>{settings}, std::invalid_argument);
 
     std::mt19937 random(1);
-    // A position that goes on without moves: vertex 1 of a game that says it goes on.
     struct NoMoves : TreeGame {
         std::optional<GameValue> terminal_value(State) const { return std::nullopt; }
     } no_moves;

@@ -50,12 +50,10 @@ VERSION = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 
 class Refused(Exception):
-    """GitHub refused a call."""
+    pass
 
 
 class GitHub:
-    """REST with one token. ``get`` answers None for a 404."""
-
     def __init__(self, token: str) -> None:
         self.token = token
 
@@ -81,7 +79,6 @@ class GitHub:
 
 
 def get_all(github, path: str) -> list:
-    """Every page of a list."""
     items: list = []
     page = 1
     while True:
@@ -134,8 +131,6 @@ def body_of(alert: dict) -> str:
 
 
 def fingerprint_of(alert: dict) -> str:
-    """A short hash of what the body shows of the alert, so a run knows the alert moved without
-    comparing the whole body, which sessions and the user may edit."""
     rule = alert.get("rule", {})
     instance = alert.get("most_recent_instance", {})
     location = instance.get("location", {})
@@ -155,7 +150,6 @@ def marked_fingerprint(issue: dict) -> str | None:
 
 
 def current_milestone(milestones: list[dict]) -> int | None:
-    """The open milestone with the lowest vX.Y.Z title: the version in the making."""
     versions = []
     for milestone in milestones:
         match = VERSION.match(milestone.get("title", ""))
@@ -165,7 +159,6 @@ def current_milestone(milestones: list[dict]) -> int | None:
 
 
 def closing_note(number: int, alert: dict | None) -> tuple[str, str]:
-    """The comment and state_reason for an issue whose alert is no longer open."""
     if alert is None:
         return f"Alert #{number} no longer exists, so this issue closes.", "not_planned"
     state = alert.get("state", "?")
@@ -180,7 +173,6 @@ def closing_note(number: int, alert: dict | None) -> tuple[str, str]:
 
 
 def mirror(github, repo: str, ref: str, exclude: list[str], dry_run: bool, log=print) -> int:
-    """Makes the issues match the alerts. Returns the number of writes (made or, dry, planned)."""
     alerts = []
     for alert in get_all(github, f"repos/{repo}/code-scanning/alerts?state=open&ref={ref}"):
         if any(path_of(alert).startswith(prefix) for prefix in exclude):

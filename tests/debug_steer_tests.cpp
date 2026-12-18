@@ -1,5 +1,3 @@
-// Contract tests for debug-row ids (include/kinetra/view/debug_menu.h) and for the system rows
-// and swap records of include/kinetra/view/debug_steer.h.
 #include <kinetra/simulation/log.h>
 #include <kinetra/simulation/pipeline.h>
 #include <kinetra/view/debug_menu.h>
@@ -22,7 +20,6 @@ template <int Id> struct Counted {
     void run(std::array<int, 3> &runs) { ++runs[Id]; }
 };
 using ThreeSystems = kinetra::Pipeline<std::array<int, 3>, Counted<0>, Counted<1>, Counted<2>>;
-/// The second system has no row: a setting is its switch. The third has a name of its own.
 constexpr std::array<kinetra::SystemSwitch, 3> three_systems{
     {{"FIRST ONE", 0}, {"SECOND", 1, false}, {"THIRD", 2, true, "last"}}};
 
@@ -40,7 +37,7 @@ std::vector<std::string> keys(const kinetra::LogRecord &record) {
     return out;
 }
 
-} // namespace
+}
 
 TEST_CASE("debug ids are three or more lowercase parts joined by dots") {
     CHECK(kinetra::debug_id_valid("dotio.systems.move_enemies"));
@@ -90,7 +87,6 @@ TEST_CASE("find_debug_entry finds a row by id, and none for an empty or unknown 
     CHECK(kinetra::find_debug_entry(rows, "lab.s.b") == &rows[1]);
     CHECK(kinetra::find_debug_entry(rows, "lab.s.c") == nullptr);
     CHECK(kinetra::find_debug_entry(rows, "") == nullptr);
-    // Const rows give a const row, and a span finds the same row as its vector.
     const auto &read_only = rows;
     const kinetra::DebugEntry *found = kinetra::find_debug_entry(read_only, "lab.s.b");
     CHECK(found == &rows[1]);
@@ -117,7 +113,6 @@ TEST_CASE("the systems rows switch a pipeline's systems, named by their table") 
     std::array<int, 3> runs{};
     pipeline.run(runs);
     CHECK(runs == std::array<int, 3>{1, 1, 0});
-    // A system without a row is still named when something switched it off, in tick order.
     pipeline.disable(1);
     const auto off = kinetra::systems_off(pipeline, three_systems);
     CHECK(off == std::vector<std::string_view>{"SECOND", "THIRD"});
@@ -140,7 +135,6 @@ TEST_CASE("a system is found and switched by its name") {
     CHECK(kinetra::system_name(three_systems[2]) == "last");
     CHECK(kinetra::system_index(three_systems, "second") == std::size_t{1});
     CHECK(kinetra::system_index(three_systems, "last") == std::size_t{2});
-    // A system with a name of its own is not found by its label's part.
     CHECK_FALSE(kinetra::system_index(three_systems, "third"));
 
     ThreeSystems pipeline;
@@ -212,7 +206,6 @@ TEST_CASE("set, increase and decrease are logged with the row's value before and
     CHECK(field(records[2], "id")->value == kinetra::LogValue{std::string("lab.sim.ups")});
     CHECK(field(records[2], "input")->value == kinetra::LogValue{std::uint64_t{5000}});
     CHECK(field(records[2], "old")->value == kinetra::LogValue{std::string("60")});
-    // The new value is what the row shows after the call: the rate clamped to its maximum.
     CHECK(field(records[2], "new")->value == kinetra::LogValue{std::string("1000")});
     for (const auto &record : records)
         CHECK(record.time.tick == 4);
@@ -266,8 +259,6 @@ TEST_CASE("rows without functions stay without them when wrapped") {
     CHECK_FALSE(rows[0].increase);
     CHECK_FALSE(rows[0].decrease);
 }
-
-// Tester's cases (#464): edges of the id rules, and log_swaps the way a lab uses it.
 
 TEST_CASE("debug_id_valid refuses the characters just outside each allowed range") {
     CHECK(kinetra::debug_id_valid("a.z.0"));
@@ -350,8 +341,6 @@ TEST_CASE("a wrapped row copied out of its vector still logs its own id, label a
     std::vector<kinetra::DebugEntry> rows{kinetra::debug_check("FLAG", flag)};
     rows[0].id = "lab.s.flag";
     kinetra::log_swaps(rows, log);
-    // A lab gathers the rows of every page into one list: the wrapped row is copied, and the
-    // place it was wrapped in then holds another row.
     std::vector<kinetra::DebugEntry> gathered(rows.begin(), rows.end());
     rows[0] = {.label = "OTHER", .value = [] { return std::string("other"); }, .id = "lab.s.other"};
     gathered[0].action();
@@ -379,7 +368,7 @@ TEST_CASE("a choice row logs a swap with its list's value before and after, its 
         return rows;
     };
     auto rows = build();
-    rows[0].action(); // opens the list: no state of the run changes
+    rows[0].action();
     CHECK(ring.records().empty());
     rows = build();
     REQUIRE(rows.size() == 4);
@@ -389,7 +378,6 @@ TEST_CASE("a choice row logs a swap with its list's value before and after, its 
     REQUIRE(ring.records().size() == 1);
     const auto &record = ring.records().front();
     CHECK(field(record, "label")->value == kinetra::LogValue{std::string("2")});
-    // The setting's value before and after the pick, from the list heading: 0 -> 2.
     CHECK(field(record, "old")->value == kinetra::LogValue{std::string("0")});
     CHECK(field(record, "new")->value == kinetra::LogValue{std::string("2")});
 }
@@ -437,7 +425,6 @@ TEST_CASE("switch_system with a log writes the switch at its tick, and nothing f
     CHECK(field(record, "old")->value == kinetra::LogValue{true});
     CHECK(field(record, "new")->value == kinetra::LogValue{false});
 
-    // Without a prefix the record has an empty id; with the category off, nothing is written.
     CHECK(kinetra::switch_system(pipeline, three_systems, "last", true, log));
     CHECK(field(ring.records().back(), "id")->value == kinetra::LogValue{std::string()});
     log.set_level(kinetra::swap_category, kinetra::LogLevel::warn);

@@ -1,6 +1,3 @@
-// Contract tests for the right-of-way fallback, the push and head-on tests it shares with the
-// stall detector, and the direction in which a head-on holder's neighbor clears its leg. Every case but the
-// invalid-input and clock-end ones runs at two world scales, the second away from the origin.
 #include <kinetra/simulation/right_of_way.h>
 
 #include <doctest/doctest.h>
@@ -15,7 +12,6 @@
 using namespace kinetra;
 
 namespace {
-/// A world frame: `origin` is where the scene's (0, 0) lies, `scale` world units per scene unit.
 struct Frame {
     Vec2 origin;
     float scale;
@@ -24,7 +20,6 @@ struct Frame {
 
 const Frame frames[] = {{{0, 0}, 1}, {{-4000, 2500}, 250}};
 
-/// Tuning for movers of about one scene unit that drive at most 0.1 units per step.
 StallObservation observation(const Frame &frame) {
     const float s = frame.scale;
     return {.threshold_steps = 10,
@@ -57,19 +52,16 @@ StallMover mover(const Frame &frame, Vec2 position, Vec2 target, Vec2 velocity, 
     return m;
 }
 
-/// Mover 0 backs away west from its target, 0.3 east, while mover 1 drives west at it.
 std::vector<StallMover> pushed_pair(const Frame &frame, std::uint64_t no_progress) {
     return {mover(frame, {0, 0}, {0.3f, 0}, {-0.03f, 0}, no_progress),
             mover(frame, {1.2f, 0.2f}, {-5, 0}, {-0.03f, 0}, 0)};
 }
 
-/// Mover 0, bound east, and mover 1, bound west, stand nose to nose, `offset` apart across the
-/// leg, each heading for the place behind the other.
 std::vector<StallMover> head_on_pair(const Frame &frame, std::uint64_t first, std::uint64_t second,
                                      float offset = 0) {
     return {mover(frame, {0, 0}, {5, 0}, {}, first), mover(frame, {1.05f, offset}, {-4, offset}, {}, second)};
 }
-} // namespace
+}
 
 TEST_CASE("a stalled mover pushed back gets the right of way for the window") {
     for (const auto &frame : frames) {
@@ -88,7 +80,6 @@ TEST_CASE("a stalled mover pushed back gets the right of way for the window") {
         CHECK(fallback.granted(0));
         CHECK_FALSE(fallback.granted(1));
 
-        // It keeps the right of way through the window, whatever it does, then loses it.
         movers[0].body.move_to(movers[0].body.body().position, {}, {});
         for (std::uint64_t now = 102; now < 101 + window.window_steps; ++now)
             CHECK(fallback.step(movers, tuning, window, now).empty());
@@ -201,7 +192,6 @@ TEST_CASE("ends stay in mover order when a shorter span leaves holders out") {
         CAPTURE(frame.scale);
         const auto tuning = observation(frame);
         RightOfWay fallback;
-        // Two pushed pairs, far apart: movers 0 and 2 get the right of way.
         auto movers = pushed_pair(frame, tuning.threshold_steps);
         auto second = pushed_pair(frame, tuning.threshold_steps);
         for (auto &m : second) {
@@ -228,8 +218,6 @@ TEST_CASE("a pusher that holds the right of way against the mover gets none in r
         auto movers = pushed_pair(frame, tuning.threshold_steps);
         REQUIRE(fallback.step(movers, tuning, window, 0).size() == 1);
         REQUIRE(fallback.granted(0));
-        // Holding the right of way, mover 0 drives east at its goal; mover 1, bound west, now
-        // backs off east before it: pushed back by mover 0 in turn, and stalled too.
         movers[0].body.move_to(movers[0].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
         movers[1].body.move_to(movers[1].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
         movers[1].no_progress = tuning.threshold_steps;
@@ -244,16 +232,12 @@ TEST_CASE("a mover that a right of way names as its pusher gets none, whoever pu
         CAPTURE(frame.scale);
         const auto tuning = observation(frame);
         RightOfWay fallback;
-        // Mover 1 backs away from its goal before mover 2, which drives west through its place;
-        // mover 0 waits to the north-west.
         std::vector<StallMover> movers{mover(frame, {0, 1.3f}, {0, 5}, {0, 0}, 0),
                                        mover(frame, {0, 0}, {0.3f, 0}, {-0.03f, 0}, tuning.threshold_steps),
                                        mover(frame, {1.2f, 0.2f}, {-5, 0}, {-0.03f, 0}, 0)};
         auto events = fallback.step(movers, tuning, window, 0);
         REQUIRE(events.size() == 1);
         REQUIRE(events[0].neighbor == 2u);
-        // Mover 1 now drives east at its goal, and mover 2 backs off east before it, stalled too.
-        // Mover 0 closes in on mover 2 as well and, lower in mover order, is its first pusher.
         movers[0].body.move_to(movers[0].body.body().position, Vec2{0.03f, -0.03f} * frame.scale, {});
         movers[1].body.move_to(movers[1].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
         movers[2].body.move_to(movers[2].body.body().position, Vec2{0.03f, 0} * frame.scale, {});
@@ -269,8 +253,6 @@ TEST_CASE("a mover whose pusher holds a right of way gets none") {
         CAPTURE(frame.scale);
         const auto tuning = observation(frame);
         RightOfWay fallback;
-        // Mover 0 backs away from its goal before mover 2, which drives west through its place;
-        // mover 1, behind mover 0, has a goal to the east.
         std::vector<StallMover> movers{mover(frame, {0, 0}, {0.3f, 0}, {-0.03f, 0}, tuning.threshold_steps),
                                        mover(frame, {-1.2f, -0.2f}, {5, -0.2f}, {0, 0}, 0),
                                        mover(frame, {1.2f, 0.2f}, {-5, 0}, {-0.03f, 0}, 0)};
@@ -278,8 +260,6 @@ TEST_CASE("a mover whose pusher holds a right of way gets none") {
         REQUIRE(events.size() == 1);
         REQUIRE(events[0].mover == 0);
         REQUIRE(events[0].neighbor == 2u);
-        // Mover 0, still backing west, now pushes mover 1 back from its goal, stalled too. A right
-        // of way for mover 1 would make each a fixed body to the other.
         movers[1].body.move_to(movers[1].body.body().position, Vec2{-0.03f, 0} * frame.scale, {});
         movers[1].no_progress = tuning.threshold_steps;
         REQUIRE(pushing_neighbor(movers, 1, tuning) == 0u);
@@ -296,12 +276,10 @@ TEST_CASE("a new goal ends the right of way at once") {
         RightOfWay fallback;
         auto movers = pushed_pair(frame, tuning.threshold_steps);
         REQUIRE(fallback.step(movers, tuning, window, 0).size() == 1);
-        // The mover stays observed and pushed; only its trip changes.
         movers[0].destination = frame.at({0, 5});
         const auto events = fallback.step(movers, tuning, window, 1);
         REQUIRE(events.size() == 2);
         CHECK(events[0].kind == RightOfWayEvent::Kind::ended);
-        // Still stalled and pushed back on the new trip, it gets a new right of way for it.
         CHECK(events[1].kind == RightOfWayEvent::Kind::granted);
         movers[0].no_progress = 0;
         movers[0].destination = frame.at({0, -5});
@@ -340,8 +318,6 @@ TEST_CASE("invalid input throws before anything changes") {
     const auto tuning = observation(frame);
     RightOfWay fallback;
     const auto movers = pushed_pair(frame, tuning.threshold_steps);
-    // A right of way exists before the invalid calls, and each comes at a step that would end
-    // it, its window passed or its mover busy, so that one ending it before it throws shows.
     REQUIRE(fallback.step(movers, tuning, window, 0).size() == 1);
     const auto end = window.window_steps;
     auto busy = movers;
@@ -357,7 +333,6 @@ TEST_CASE("invalid input throws before anything changes") {
         CHECK(fallback.granted(0));
     }
     CHECK_THROWS_AS(pushing_neighbor(movers, 2, tuning), std::out_of_range);
-    // Nothing changed: the right of way holds until a valid step ends it.
     CHECK(fallback.granted(0));
     const auto events = fallback.step(busy, tuning, window, 1);
     REQUIRE(events.size() == 1);
@@ -381,7 +356,6 @@ TEST_CASE("one of two movers stalled head-on gets the right of way, the first in
         CHECK(events[0].reason == StallReason::opposing_mover);
         REQUIRE(fallback.grant(0));
         CHECK(fallback.grant(0)->reason == StallReason::opposing_mover);
-        // The neighbor it names gets none, however long it stays stalled.
         movers[1].no_progress = 5 * tuning.threshold_steps;
         CHECK(fallback.step(movers, tuning, window, 2).empty());
         CHECK_FALSE(fallback.granted(1));
@@ -401,8 +375,6 @@ TEST_CASE("of a head-on pair the first to reach the threshold gets the right of 
         movers[0].no_progress = tuning.threshold_steps;
         CHECK(fallback.step(movers, tuning, window, 1).empty());
         CHECK_FALSE(fallback.granted(0));
-        // After the window, still head-on, the pair takes turns: the neighbor gets the next one,
-        // whatever the mover order, and the holder gets the one after.
         events = fallback.step(movers, tuning, window, window.window_steps);
         REQUIRE(events.size() == 2);
         CHECK(events[0].kind == RightOfWayEvent::Kind::ended);
@@ -451,7 +423,6 @@ TEST_CASE("a push comes before a head-on neighbor") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         const auto tuning = observation(frame);
-        // Mover 0, pushed back by mover 1, also stands head-on with mover 2 behind it.
         auto movers = pushed_pair(frame, tuning.threshold_steps);
         movers.push_back(mover(frame, {-1.05f, 0}, {4, 0}, {}, 0));
         movers[0].target = movers[0].destination = frame.at({-5, 0});
@@ -485,7 +456,6 @@ TEST_CASE("the head-on test is the stall detector's opposing_mover reason") {
         REQUIRE(diagnosis);
         CHECK(diagnosis->reason == StallReason::opposing_mover);
         CHECK(diagnosis->blocker == 1u);
-        // A neighbor that is not observed opposes nothing.
         movers[1].state = StallMoverState::busy;
         CHECK_FALSE(opposing_neighbor(movers, 0, tuning));
         CHECK_THROWS_AS(opposing_neighbor(movers, 2, tuning), std::out_of_range);
@@ -497,30 +467,24 @@ TEST_CASE("a head-on holder's neighbor clears its leg aside and back until it no
         CAPTURE(frame.scale);
         const auto tuning = observation(frame);
         const float half = std::sqrt(0.5f);
-        // Holder 0 heads east; its neighbor, a little south of the axis, steps south and east.
         auto movers = head_on_pair(frame, 0, 0, 0.1f);
         auto direction = clearing_direction(movers, 0, 1, tuning);
         REQUIRE(direction);
         CHECK(direction->x == doctest::Approx(half));
         CHECK(direction->y == doctest::Approx(half));
-        // North of the axis, it steps north.
         movers = head_on_pair(frame, 0, 0, -0.1f);
         direction = clearing_direction(movers, 0, 1, tuning);
         REQUIRE(direction);
         CHECK(direction->y == doctest::Approx(-half));
-        // On the axis it steps to its right as it faces the holder: across the leg by
-        // perpendicular(), as avoid_collisions() passes.
         movers = head_on_pair(frame, 0, 0);
         direction = clearing_direction(movers, 0, 1, tuning);
         REQUIRE(direction);
         CHECK(direction->x == doctest::Approx(half));
         CHECK(direction->y == doctest::Approx(half));
-        // Holder 1, heading west, sends mover 0 west and to its own side.
         direction = clearing_direction(movers, 1, 0, tuning);
         REQUIRE(direction);
         CHECK(direction->x == doctest::Approx(-half));
         CHECK(direction->y == doctest::Approx(-half));
-        // Once off the leg, or with the holder at its target, it needs to clear nothing.
         CHECK_FALSE(clearing_direction(head_on_pair(frame, 0, 0, 1.2f), 0, 1, tuning));
         movers[0].target = movers[0].body.body().position;
         CHECK_FALSE(clearing_direction(movers, 0, 1, tuning));

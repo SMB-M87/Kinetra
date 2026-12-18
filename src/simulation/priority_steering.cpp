@@ -7,8 +7,6 @@
 
 namespace kinetra {
 namespace {
-/// constrain_borders() for an agent, acceleration and settings it accepts: a valid
-/// unrotated box, a finite acceleration and positive settings. Throws only for borders.
 Vec2 constrain_valid(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
                      const PrioritySteering &s) {
     acceleration = limited(acceleration, s.max_acceleration);
@@ -18,7 +16,6 @@ Vec2 constrain_valid(const Body &a, Vec2 acceleration, std::span<const Segment> 
         if (!finite(edge.start) || !finite(edge.end) ||
             (edge.start.x != edge.end.x && edge.start.y != edge.end.y))
             throw std::invalid_argument("Border steering requires finite axis-aligned segments");
-        // Minkowski expansion includes the rectangular footprint and finite end caps.
         const Vec2 center = (edge.start + edge.end) / 2;
         const Vec2 extent{std::abs(edge.end.x - edge.start.x) / 2 + a.half_extents.x,
                           std::abs(edge.end.y - edge.start.y) / 2 + a.half_extents.y};
@@ -26,18 +23,9 @@ Vec2 constrain_valid(const Body &a, Vec2 acceleration, std::span<const Segment> 
         const Vec2 gap{std::abs(offset.x) - extent.x, std::abs(offset.y) - extent.y};
         bool x_axis = gap.x >= gap.y;
         if (gap.x >= 0 && gap.y >= 0) {
-            // Beside a corner of the expanded segment, the face the body would reach last at
-            // its current velocity is the one it can hit, as in a swept-box test. The larger
-            // gap alone picks the wrong face for a body that slides flush along one wall past
-            // the end of another: with both gaps zero it braked the slide and stuck there.
             const float infinity = std::numeric_limits<float>::infinity();
             const float approach_x = offset.x >= 0 ? -a.velocity.x : a.velocity.x;
             const float approach_y = offset.y >= 0 ? -a.velocity.y : a.velocity.y;
-            // A face reached only after the body could brake from full speed, plus the
-            // lookahead, needs no braking now and decides nothing. Without this horizon a
-            // residual drift picked a face far away: at rest beside the end of a floor, a
-            // 3e-5 drift toward the side 3 units off chose the floor and braked the move
-            // up along the side for good, since the drift itself was too small to move.
             const float horizon = s.max_speed / s.max_acceleration + s.border_lookahead;
             auto reach = [&](float clearance_left, float approach) {
                 const float time = approach > 0 ? clearance_left / approach : infinity;
@@ -51,8 +39,6 @@ Vec2 constrain_valid(const Body &a, Vec2 acceleration, std::span<const Segment> 
         const float d = x_axis ? gap.x : gap.y;
         const float sign = (x_axis ? offset.x : offset.y) >= 0 ? 1.f : -1.f;
         const float velocity = (x_axis ? a.velocity.x : a.velocity.y) * sign;
-        // Brake before contact. At rest a touching parking goal stays valid; only
-        // actual penetration requests an outward velocity, continuously at d=0.
         const float clearance = std::max(0.f, d);
         const float stopping_speed =
             std::sqrt(s.max_acceleration * s.max_acceleration + 2 * s.max_acceleration * clearance) -
@@ -69,8 +55,6 @@ Vec2 constrain_valid(const Body &a, Vec2 acceleration, std::span<const Segment> 
         else
             hi = std::min(hi, -correction);
     }
-    // Opposing constraints can be infeasible in an overlap; choose their midpoint
-    // rather than depending on segment order or summing unbounded reactions.
     auto constrain = [](float value, float lo, float hi) {
         return lo <= hi ? std::clamp(value, lo, hi) : (lo + hi) / 2;
     };
@@ -81,8 +65,6 @@ Vec2 constrain_valid(const Body &a, Vec2 acceleration, std::span<const Segment> 
     const Vec2 required{constrain(0, lower.x, upper.x), constrain(0, lower.y, upper.y)};
     if (length(required) >= s.max_acceleration)
         return limited(required, s.max_acceleration);
-    // Spend the remaining acceleration budget on tangent/goal steering without
-    // scaling away a feasible normal braking constraint.
     const Vec2 extra = constrained - required;
     const float b = dot(required, extra);
     const float c = dot(required, required) - s.max_acceleration * s.max_acceleration;
@@ -94,10 +76,9 @@ void check_acceleration(Vec2 acceleration) {
     if (!finite(acceleration))
         throw std::invalid_argument("Border steering requires an axis-aligned box and finite acceleration");
 }
-} // namespace
+}
 
 namespace {
-/// constrain_borders() after the agent's validation.
 Vec2 constrain_validated(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
                          const PrioritySteering &s) {
     if (a.shape != Shape::box || a.angle != 0)
@@ -117,11 +98,6 @@ const Body &body_of(const ValidBody &body) {
     return body.body();
 }
 
-/// The push out of `other` that priority_steer() adds to its collision force, if `a`
-/// penetrates it. Both are unrotated boxes, so collide() would compute each axis's
-/// overlap as below and find no contact, or one without penetration, unless both are
-/// positive. The same expressions skip it, with its validation of both bodies and its
-/// rotation of their axes, for the many neighbors that do not touch.
 std::optional<Vec2> overlap_push(const Body &a, const Body &other, float push_acceleration, float push_range,
                                  float push_normal_distance) {
     const float overlap_x =
@@ -132,7 +108,6 @@ std::optional<Vec2> overlap_push(const Body &a, const Body &other, float push_ac
         return std::nullopt;
     if (auto contact = collide(a, other); contact && contact->penetration > 0) {
         const Vec2 diff = a.position - other.position;
-        // Times 1, the default, changes no bit of either push.
         return (length(diff) > push_normal_distance
                     ? normalized(diff) * std::max(1.f, push_range / length(diff))
                     : -contact->normal) *
@@ -146,7 +121,6 @@ void check_neighbor(const Body &other) {
         throw std::invalid_argument("Priority steering neighbors must be axis-aligned boxes");
 }
 
-/// priority_steer() after the agent's validation; validates each neighbor when `Validate`.
 template <bool Validate, class Neighbor>
 SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Neighbor> neighbors,
                                  std::span<const Segment> borders, const PrioritySteering &s, bool arrival) {
@@ -160,7 +134,6 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
         throw std::invalid_argument("Priority steering requires an axis-aligned box and bounded prediction");
     SteeringForces result;
     int predicted = 0;
-    // The smallest first step of the agent at which a neighbor's predicted box overlaps.
     int soonest = std::numeric_limits<int>::max();
     for (std::size_t index = 0; index < neighbors.size(); ++index) {
         const Body &other = body_of(neighbors[index]);
@@ -175,22 +148,11 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
                 length(a.half_extents) + length(other.half_extents) +
                     static_cast<float>(2 * s.prediction_steps) * s.prediction_step * s.max_speed)
             continue;
-        // The first pair of steps (i, j), in that order, whose predicted boxes overlap. For a
-        // step i of the mover, the gap to the neighbor's step j is linear in j, so only the
-        // steps j of an interval can overlap: where the exact gap is below the extent plus
-        // `slack`, a generous bound on the rounding of the float expression. Testing that
-        // interval in ascending order with the same expression finds the same first pair as
-        // testing every j, and the same `diff`.
         const int steps = s.prediction_steps;
         const Vec2 extent = (a.half_extents + other.half_extents) * s.safety_multiplier;
-        // Narrows [lo, hi] to the steps j whose exact gap along one axis is below the extent
-        // plus `slack`, rounded outward to whole steps. A bound that is NaN, from a predicted
-        // position that overflowed, narrows nothing: std::max and std::min return `lo` and `hi`.
         auto narrow = [&](float mover, float position, float velocity, float half, double &lo, double &hi) {
             const double rate = double(velocity) * double(s.prediction_step);
             const double gap = double(mover) - double(position);
-            // Relative to the magnitudes involved, about 40 times the float error, plus the
-            // smallest normal float for the absolute error of subnormal results.
             const double slack = 1e-5 * (std::abs(double(mover)) + std::abs(double(position)) +
                                          2 * std::abs(rate) * steps + double(half)) +
                                  double(std::numeric_limits<float>::min());
@@ -206,13 +168,6 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
             lo = std::max(lo, std::floor(first));
             hi = std::min(hi, std::ceil(last));
         };
-        // The steps i of the mover for which narrow() can leave any step j, as a superset: the
-        // mover's predicted position must lie within the neighbor's whole predicted path,
-        // widened by the extent, the largest `slack` of any i, one step of the neighbor for
-        // the outward rounding to whole steps, and a bound on the rounding of the mover's
-        // float position. Every other i is one the loop below would skip, so starting and
-        // ending the loop at these bounds finds the same first pair; most neighbors that pass
-        // the distance test above need no step at all.
         double first_i = 0, last_i = steps;
         auto bound = [&](float mover, float mover_velocity, float position, float velocity, float half) {
             const double rate = double(velocity) * double(s.prediction_step);
@@ -233,13 +188,11 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
             double from = low / mover_rate, to = high / mover_rate;
             if (from > to)
                 std::swap(from, to);
-            // NaN from an overflowed position narrows nothing, as in narrow().
             first_i = std::max(first_i, std::floor(from));
             last_i = std::min(last_i, std::ceil(to));
         };
         bound(a.position.x, a.velocity.x, other.position.x, other.velocity.x, extent.x);
         bound(a.position.y, a.velocity.y, other.position.y, other.velocity.y, extent.y);
-        // Converted only when the range is not empty, so that both bounds lie in [0, steps].
         const bool none = !(first_i <= last_i);
         const int begin = none ? 1 : int(first_i), end = none ? 0 : int(last_i);
         bool found = false;
@@ -248,11 +201,9 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
             double lo = 0, hi = steps;
             narrow(mover.x, other.position.x, other.velocity.x, extent.x, lo, hi);
             narrow(mover.y, other.position.y, other.velocity.y, extent.y, lo, hi);
-            if (lo > hi) // Also keeps a far-off bound from reaching the conversion to int.
+            if (lo > hi)
                 continue;
             for (int j = int(lo); j <= int(hi); ++j) {
-                // `mover` is the same expression the loop over every pair used, so the value
-                // narrowed and the value tested are one.
                 const Vec2 diff =
                     mover - (other.position + other.velocity * (static_cast<float>(j) * s.prediction_step));
                 if (std::abs(diff.x) < extent.x && std::abs(diff.y) < extent.y) {
@@ -280,13 +231,12 @@ SteeringForces steer_by_priority(const Body &a, Vec2 target, std::span<const Nei
                        : length(result.predictive) > 0 ? result.predictive
                                                        : result.seek;
     const Vec2 acceleration = limited(force, s.max_acceleration);
-    // priority_steer() checked the agent and every setting constrain_borders() checks.
     check_acceleration(acceleration);
     result.acceleration = constrain_valid(a, acceleration, borders, s);
     result.border = result.acceleration - acceleration;
     return result;
 }
-} // namespace
+}
 
 Vec2 constrain_borders(const Body &a, Vec2 acceleration, std::span<const Segment> borders,
                        const PrioritySteering &s) {
@@ -327,7 +277,7 @@ Vec2 overlap_recovery(const ValidBody &agent, std::span<const ValidBody> neighbo
     }
     return collision;
 }
-} // namespace kinetra
+}
 
 namespace kinetra {
 Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, float speed, float force,
@@ -341,11 +291,6 @@ Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, 
         settings.min_slow_radius < 0 ||
         (settings.tolerances != ToleranceMode::absolute && settings.tolerances != ToleranceMode::relative))
         throw std::invalid_argument("Invalid tangent steering settings");
-    // A neighbor's center, or the tangent point, within a few roundings of the agent's center
-    // gives no direction. In ToleranceMode::relative the guard is relative to the coordinates
-    // and radii the offsets are computed from: 64 epsilons, the largest power of two within the
-    // absolute default (84 epsilons) in a scene of about a unit; a distance at or below it is
-    // coincident.
     constexpr float degenerate_epsilons = 64;
     const bool relative = settings.tolerances == ToleranceMode::relative;
     const Vec2 desired = normalized(target - a.position);
@@ -383,4 +328,4 @@ Vec2 tangent_steer(const Body &a, Vec2 target, std::span<const Body> neighbors, 
     const float desired_speed = speed * (arrival ? std::min(1.f, distance(a.position, target) / slow) : 1.f);
     return limited((normalized(desired + repulsion) * desired_speed - a.velocity) / response_time, force);
 }
-} // namespace kinetra
+}

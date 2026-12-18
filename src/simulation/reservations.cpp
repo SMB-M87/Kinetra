@@ -13,11 +13,8 @@
 namespace kinetra {
 namespace {
 constexpr double infinity = std::numeric_limits<double>::infinity();
-// A query area of more cells than this scans every reservation instead of the index: the scan
-// returns the same ids, and SpatialGrid rejects areas of too many cells.
 constexpr double max_query_cells = 50000;
 
-/// A point in double, for positions and offsets computed from float inputs.
 struct Point {
     double x, y;
     Point operator+(Point p) const { return {x + p.x, y + p.y}; }
@@ -33,12 +30,9 @@ Vec2 vec(Point p) {
     return {static_cast<float>(p.x), static_cast<float>(p.y)};
 }
 
-/// A segment as a reference position moving at constant velocity over [start, end].
 struct SegmentMotion {
     Point from, velocity;
     double start, end;
-    /// The position at `time`, which lies in [start, end]; a standing motion has zero velocity,
-    /// so a time far past its start adds nothing.
     Point at(double time) const { return from + velocity * (time - start); }
 };
 
@@ -59,7 +53,6 @@ Aabb local_bounds(const ConvexShape &shape) {
     return box.expanded({shape.radius, shape.radius});
 }
 
-/// The bounds of `shape` swept from `from` to `to`, grown by `grow` on every side.
 Aabb swept_bounds(const ConvexShape &shape, Vec2 from, Vec2 to, float grow) {
     const Aabb local = local_bounds(shape);
     const Vec2 low{std::min(from.x, to.x), std::min(from.y, to.y)};
@@ -67,8 +60,6 @@ Aabb swept_bounds(const ConvexShape &shape, Vec2 from, Vec2 to, float grow) {
     return Aabb{low + local.min, high + local.max}.expanded({grow, grow});
 }
 
-/// The distance between `a` moved along every offset from `first` to `second` and `b` at the
-/// origin: the least distance of the two shapes while their relative offset sweeps that segment.
 float swept_distance(const ConvexShape &a, Point first, Point second, const ConvexShape &b,
                      const GeometrySettings &geometry) {
     ConvexShape path;
@@ -78,35 +69,21 @@ float swept_distance(const ConvexShape &a, Point first, Point second, const Conv
     return distance(minkowski_sum(a, path), b, geometry).distance;
 }
 
-/// The least distance of two reserved segments over the time both cover, infinity when they
-/// share no time.
 double pair_distance(const PlanningShape &a, const SegmentMotion &ma, const PlanningShape &b,
                      const SegmentMotion &mb, const GeometrySettings &geometry) {
     const double low = std::max(ma.start, mb.start);
     double high = std::min(ma.end, mb.end);
     if (low > high)
         return infinity;
-    // Only two standing segments share an infinite end, and their offset is then constant.
     if (!std::isfinite(high))
         high = low;
     return swept_distance(a.shape, ma.at(low) - mb.at(low), ma.at(high) - mb.at(high), b.shape, geometry);
 }
 
-/// The departure times at which `a`, leaving `from` at `velocity` for `duration` seconds,
-/// comes closer than `gap` to `b` on `mb`: one open interval, or none.
-///
-/// For a departure `delta` the distance f(delta) is the least distance over the time both
-/// cover. Both offsets are affine in the departure and the time, so f is the distance of a
-/// convex set minimized over a slice of a parallelogram, convex in `delta`: the conflicting
-/// departures form one interval. A golden-section search finds f's least value to within
-/// `tolerance` of its minimizer, where f is at most `slope * tolerance / 2` above its least
-/// value (f changes by at most `slope` per second of departure); bisections then find where f
-/// crosses the raised threshold, each end kept on the side where f stays above it.
 std::optional<TimeInterval> blocked_interval(const PlanningShape &a, Point from, Point velocity,
                                              double duration, const PlanningShape &b, const SegmentMotion &mb,
                                              double gap, double tolerance, const GeometrySettings &geometry) {
     const double s0 = mb.start, s1 = mb.end;
-    // One sweep over every departure first: the parallelogram of every offset either takes.
     const double reach = std::isfinite(s1) ? s1 - s0 : 0;
     const Point base = from - mb.from;
     const std::array<Vec2, 4> corners{vec(base), vec(base + velocity * duration),
@@ -122,7 +99,6 @@ std::optional<TimeInterval> blocked_interval(const PlanningShape &a, Point from,
         const auto offset = [&](double time) { return from + velocity * (time - delta) - mb.at(time); };
         return swept_distance(a.shape, offset(low), offset(high), b.shape, geometry);
     };
-    // Departures with a common time; past `s0` a reservation that stands forever adds nothing.
     const double first = s0 - duration, last = std::isfinite(s1) ? s1 : s0;
 
     constexpr double inverse_golden = 0.6180339887498949;
@@ -150,8 +126,6 @@ std::optional<TimeInterval> blocked_interval(const PlanningShape &a, Point from,
     if (f(middle) >= threshold)
         return std::nullopt;
 
-    // Moves from `outside` (f at or above the threshold) toward `inside` (below it) until they
-    // are within the tolerance, and returns the outside end: a safe departure.
     const auto boundary = [&](double outside, double inside) {
         while (std::abs(inside - outside) > tolerance) {
             const double mid = (outside + inside) / 2;
@@ -159,14 +133,12 @@ std::optional<TimeInterval> blocked_interval(const PlanningShape &a, Point from,
         }
         return outside;
     };
-    // Before `first` and after `last` the two share no time, so every such departure is safe.
     const double begin = f(first) < threshold ? first - tolerance : boundary(first, middle);
     const double end =
         f(last) < threshold ? (std::isfinite(s1) ? last + tolerance : infinity) : boundary(last, middle);
     return TimeInterval{begin, end};
 }
 
-/// Sorts `intervals` and joins those that overlap or touch.
 std::vector<TimeInterval> merged(std::vector<TimeInterval> intervals) {
     std::sort(intervals.begin(), intervals.end(), [](const TimeInterval &x, const TimeInterval &y) {
         return std::tie(x.begin, x.end) < std::tie(y.begin, y.end);
@@ -180,7 +152,7 @@ std::vector<TimeInterval> merged(std::vector<TimeInterval> intervals) {
     }
     return result;
 }
-} // namespace
+}
 
 void validate(const PlanningShape &shape) {
     validate(shape.shape);
@@ -277,7 +249,6 @@ void ReservationTable::clear() {
 void ReservationTable::rebuild() {
     std::vector<Aabb> bounds;
     bounds.reserve(entries_.size());
-    // Cells as large as the largest bounds, so that each lies in at most four of them.
     float cell = 0;
     for (const Entry &entry : entries_) {
         bounds.push_back(entry.bounds);
@@ -381,8 +352,6 @@ std::vector<TimeInterval> ReservationTable::safe_intervals(const PlanningShape &
 }
 
 namespace {
-/// SIPP over one roadmap and one table, with the safe intervals of each node and the blocked
-/// departures of each edge computed when the search first needs them.
 class SafeIntervalSearch {
   public:
     SafeIntervalSearch(const Roadmap &roadmap, const ReservationTable &table, const RouteRequest &request)
@@ -392,15 +361,12 @@ class SafeIntervalSearch {
     std::optional<PlannedRoute> run();
 
   private:
-    /// A state reached: a node, one of its safe intervals, the earliest arrival in it, and how.
     struct Record {
         std::size_t node, interval;
         double arrival;
         std::size_t parent;
         double departure;
     };
-    /// An entry of the open list: lowest estimate first, then the smaller node, then the
-    /// earlier interval, then the earlier record.
     struct Open {
         double estimate;
         std::size_t node, interval, record;
@@ -425,7 +391,6 @@ class SafeIntervalSearch {
     const RouteRequest &request_;
     std::vector<std::optional<std::vector<TimeInterval>>> intervals_;
     std::vector<std::vector<std::optional<std::vector<TimeInterval>>>> blocked_;
-    // The record of the earliest arrival found so far in each interval of each node.
     std::vector<std::vector<std::size_t>> best_;
     std::vector<Record> records_;
     std::priority_queue<Open, std::vector<Open>, std::greater<>> open_;
@@ -463,7 +428,6 @@ void SafeIntervalSearch::reach(std::size_t node, std::size_t interval, double ar
 }
 
 void SafeIntervalSearch::expand(const Record &record, std::size_t index) {
-    // The mover may wait at its node until its interval ends.
     const double latest = intervals(record.node)[record.interval].end;
     const auto neighbors = roadmap_.neighbors(record.node);
     for (std::size_t slot = 0; slot < neighbors.size(); ++slot) {
@@ -475,7 +439,6 @@ void SafeIntervalSearch::expand(const Record &record, std::size_t index) {
             const TimeInterval &target = next_intervals[k];
             double departure = std::max(record.arrival, target.begin - duration);
             const double last = std::min(latest, target.end - duration);
-            // The earliest departure outside every blocked (open) interval.
             for (const TimeInterval &blocked : no_departure)
                 if (blocked.begin < departure && departure < blocked.end)
                     departure = blocked.end;
@@ -522,7 +485,7 @@ std::optional<PlannedRoute> SafeIntervalSearch::run() {
         const Open top = open_.top();
         open_.pop();
         if (best_[top.node][top.interval] != top.record)
-            continue; // a later arrival in an interval reached earlier since
+            continue;
         const Record record = records_[top.record];
         if (record.node == request_.goal && intervals(record.node)[record.interval].end == infinity)
             return route(top.record);
@@ -532,7 +495,7 @@ std::optional<PlannedRoute> SafeIntervalSearch::run() {
     }
     return std::nullopt;
 }
-} // namespace
+}
 
 std::optional<PlannedRoute> plan_route(const Roadmap &roadmap, const ReservationTable &table,
                                        const RouteRequest &request) {
@@ -545,4 +508,4 @@ std::optional<PlannedRoute> plan_route(const Roadmap &roadmap, const Reservation
     validate(request.shape);
     return SafeIntervalSearch(roadmap, table, request).run();
 }
-} // namespace kinetra
+}

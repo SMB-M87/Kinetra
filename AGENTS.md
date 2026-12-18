@@ -10,7 +10,7 @@ The rule kernel for agents and developers in Kinetra and Kinetra-Lab: the rules 
 - **Verify by impact** (`verify` skill): the lowest level that covers the change; report exact commands; never call a check passed that did not run.
 - **Issues are the backlog** (`roadmap` skill): claim one with `now` at once; ideas and follow-ups become issues, never files. **A version keeps its size:** only the user adds an issue to a sprint.
 - **Code** ([engineering rules](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#engineering-rules), [boundaries](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#architecture-boundaries)): warning-free, deterministic for a seed, no global mutable state; mechanisms in Kinetra, game rules in applications; math and physics headless; own code before a library.
-- **Docs** ([detail](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#repository-documentation)): `///` contracts in headers; one place per concept, and every copy changes with it (`tools/check_copies.py`); captures only when the user asks; never edit the wiki. Explaining pages (guides, module READMEs, the agent guide) live on the `wiki` branch and reach the wiki through a pull request against it ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#where-a-page-lives-and-how-it-changes)).
+- **Docs** ([detail](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#repository-documentation)): no code comments (`check_comments.py`); one place per concept, and every copy changes with it (`tools/check_copies.py`); captures only when the user asks; never edit the wiki. Explaining pages (guides, module READMEs, the agent guide) live on the `wiki` branch and reach the wiki through a pull request against it ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#where-a-page-lives-and-how-it-changes)).
 - **Trace:** keep the commit trailers; *Sessions* ends a pull request's review notes; every GitHub post ends with the [effort line](https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line). No model names in commits, pull requests, code or docs.
 - **Thin chats, rich records:** nobody reads a session's chat, so no recap; what matters goes in the issue, the pull request and the wiki.
 - **Measure before you build** a tool, skill or rule for cost; run a measurement only where a decision needs its answer.
@@ -40,7 +40,7 @@ Start from `docs/agent-map.md` (else `python3 tools/agent_map.py`). The pages be
 | C++ or CMake | [Conventions](https://github.com/SMB-M87/Kinetra/wiki/Work-conventions) |
 | Tests, verification levels | [Testing](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing), `verify` skill, [impact table](tools/verify/impact.md) |
 | Find out what a run did | [Troubleshooting as an agent](https://github.com/SMB-M87/Kinetra/wiki/Work-workbench) |
-| `///` comments, a README, a diagram | [Documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation) |
+| A README, a diagram | [Documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation) |
 | A module, or where a capability lives | Its README, through the [documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home) |
 | Dependencies, ownership, boundaries | [Architecture](https://github.com/SMB-M87/Kinetra/wiki/Engine-architecture) |
 | Planned work, or an idea | Issues of both repositories (`roadmap` skill) |

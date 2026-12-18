@@ -18,7 +18,6 @@ namespace fs = std::filesystem;
 using kinetra::testing::FailureArtifacts;
 using kinetra::testing::FailureEvidence;
 
-// A fresh, empty folder under the system's temporary folder, removed again at the end.
 struct TempFolder {
     fs::path path;
     explicit TempFolder(const std::string &name)
@@ -48,7 +47,7 @@ kinetra::InspectorSnapshot snapshot(std::string title) {
     return {std::move(title), {{"Motion", {{"speed", "2.5 m/s"}}}, {"", {{"id", "4"}}}}, true};
 }
 
-} // namespace
+}
 
 TEST_CASE("a folder name keeps the file's stem and the case, with plain characters only") {
     using kinetra::testing::artifact_folder_name;
@@ -162,8 +161,6 @@ TEST_CASE("an exception leaving the scope writes the ring as it is then, the las
     CHECK(read(folder / "evidence.json").find("\"log_records\":2,\"log_dropped\":1") != std::string::npos);
 }
 
-// The case must fail to show that a failed check is seen: expected_failures(1) passes it with
-// exactly that failure, so any check after the scope that fails turns it red.
 TEST_CASE("a failed check is counted once and makes the evidence be written" *
           doctest::expected_failures(1)) {
     TempFolder temp("check");
@@ -191,13 +188,8 @@ TEST_CASE("the default object follows KINETRA_ARTIFACTS and the current case") {
     }
 }
 
-// Cases from the tester session (SMB-M87/Kinetra#455). A case that must fail to show that a
-// failure is seen uses expected_failures(1) rather than should_fail: with exactly one failed
-// check it passes, so every check after the deliberate one still counts.
-
 namespace {
 
-// Sets an environment variable for the length of a scope and puts the old value back after it.
 class ScopedVariable {
   public:
     ScopedVariable(const char *name, const char *value) : name_(name) {
@@ -224,7 +216,6 @@ class ScopedVariable {
     std::optional<std::string> old_;
 };
 
-// Creates and destroys a FailureArtifacts while another exception unwinds the stack.
 struct WritesWhileUnwinding {
     fs::path root;
     ~WritesWhileUnwinding() {
@@ -233,7 +224,7 @@ struct WritesWhileUnwinding {
     }
 };
 
-} // namespace
+}
 
 TEST_CASE("a failed check writes the ring, seed and last trace as they are at the end of the scope" *
           doctest::expected_failures(1)) {
@@ -257,12 +248,8 @@ TEST_CASE("a failed check writes the ring, seed and last trace as they are at th
           "\"files\":[\"seed.txt\",\"log.jsonl\",\"inspector.txt\"]}\n");
 }
 
-// Changed after the review of #455: a later subcase that passes must not overwrite the
-// evidence of the one that failed, so an object writes only for failures while it lived.
 TEST_CASE("a subcase that passes after one that failed keeps the failed one's evidence" *
           doctest::expected_failures(1)) {
-    // Not a TempFolder: doctest runs the case once per subcase, and the folder must outlive
-    // the first run.
     const fs::path root = fs::temp_directory_path() / "kinetra_failure_artifacts_tester_subcase";
     SUBCASE("the first subcase fails") {
         fs::remove_all(root);
@@ -389,8 +376,6 @@ TEST_CASE(
     CHECK(artifact_folder_name("x.cpp", "\xC3\xA9 \xC3\xBC!") == "x._");
     const std::string exactly(118, 'y');
     CHECK(artifact_folder_name("s.cpp", exactly) == "s." + exactly);
-    // Longer than 120 bytes: the first 111 and a hash of the whole name, so that two names
-    // which share their first 120 bytes get different folders (review of #455).
     const std::string longer = artifact_folder_name("s.cpp", exactly + "z");
     CHECK(longer.size() == 120);
     CHECK(longer.substr(0, 112) == ("s." + exactly).substr(0, 111) + "-");
@@ -399,8 +384,6 @@ TEST_CASE(
     CHECK(artifact_folder_name("s.cpp", exactly + "z") == longer);
 }
 
-// From the review of #455: a folder name that is not one plain component would make a failing
-// test clear the evidence root or its parent.
 TEST_CASE("a folder that is not one plain component leaves the object inactive and the root untouched" *
           doctest::expected_failures(1)) {
     TempFolder temp("bad_folder");

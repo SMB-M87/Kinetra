@@ -1,4 +1,3 @@
-// Contract tests for kinetra::StateMachine (include/kinetra/simulation/state_machine.h).
 #include <kinetra/simulation/state_machine.h>
 
 #include <doctest/doctest.h>
@@ -15,19 +14,16 @@ using kinetra::StateMachine;
 using kinetra::StateWithMemory;
 
 namespace {
-/// The owner of the test machines: a log of the hooks, in order.
 struct Owner {
     std::vector<std::string> log;
 };
 
-/// A state with hooks that take the owner, as an application's state does.
 struct Wander {
     int steps{};
     void on_enter(Owner &owner) { owner.log.push_back("enter wander"); }
     void on_exit(Owner &owner) { owner.log.push_back("exit wander"); }
 };
 
-/// A state whose data holds for one visit, built from an argument.
 struct Pursue {
     int cycles{};
     Pursue() = default;
@@ -36,8 +32,6 @@ struct Pursue {
     void on_exit(Owner &owner) { owner.log.push_back("exit pursue"); }
 };
 
-/// A state with data that outlives a visit, as Dotio's recovering enemy keeps the shelter
-/// search that failed, and data that does not.
 struct Recover {
     struct Memory {
         std::optional<int> failed_search;
@@ -49,10 +43,8 @@ struct Recover {
     }
 };
 
-/// A state without hooks or memory.
 struct Idle {};
 
-/// A state whose hooks take nothing.
 struct Quiet {
     static inline int entered = 0;
     static inline int left = 0;
@@ -60,17 +52,14 @@ struct Quiet {
     void on_exit() { ++left; }
 };
 
-/// A state that cannot be built.
 struct Broken {
     Broken() { throw std::runtime_error("cannot build"); }
 };
 
-/// A state whose exit hook throws.
 struct Stuck {
     void on_exit(Owner &) { throw std::runtime_error("cannot leave"); }
 };
 
-/// A state whose enter hook throws.
 struct Fragile {
     void on_enter(Owner &) { throw std::runtime_error("cannot enter"); }
 };
@@ -78,14 +67,11 @@ struct Fragile {
 using Enemy = StateMachine<Wander, Pursue, Recover>;
 
 struct JumpyOwner;
-/// A state whose exit hook changes the state, which a machine refuses; once `machine_free`,
-/// it leaves quietly.
 struct Jumpy {
     bool machine_free{};
     void on_exit(JumpyOwner &owner);
     void on_exit() {}
 };
-/// The owner of a machine that Jumpy's exit hook reaches.
 struct JumpyOwner {
     StateMachine<Jumpy, Idle> *machine{};
 };
@@ -95,13 +81,12 @@ void Jumpy::on_exit(JumpyOwner &owner) {
 }
 using Restless = StateMachine<Jumpy, Idle>;
 
-/// Every hook call of `owner` since the last call, then a clean log.
 std::vector<std::string> take(Owner &owner) {
     auto log = std::move(owner.log);
     owner.log.clear();
     return log;
 }
-} // namespace
+}
 
 static_assert(StateWithMemory<Recover>);
 static_assert(!StateWithMemory<Wander>);
@@ -193,7 +178,6 @@ TEST_CASE("a state's memory outlives its visit while the rest of its data does n
     auto &again = enemy.change<Recover>(owner);
     CHECK(again.memory.failed_search == 12);
     CHECK(again.reloads == 0);
-    // The enter hook already sees the memory it was given.
     CHECK(take(owner).back() == "enter recover 12");
 }
 
@@ -228,7 +212,6 @@ TEST_CASE("memory() reads the current state's memory and sets the next visit's")
     const Enemy &read = enemy;
     CHECK(read.memory<Recover>().failed_search == 6);
 
-    // Clearing it while the state is not current, as on a respawn.
     enemy.change<Wander>(owner);
     enemy.memory<Recover>().failed_search.reset();
     CHECK_FALSE(enemy.change<Recover>(owner).memory.failed_search.has_value());
@@ -242,7 +225,6 @@ TEST_CASE("a change during a visit takes effect at once and keeps the visited st
         if constexpr (std::is_same_v<std::remove_cvref_t<decltype(state)>, Pursue>) {
             enemy.change<Recover>(owner);
             seen.push_back(enemy.is<Recover>() ? "now recover" : "still pursue");
-            // The state this visit runs on is still the one it started on.
             seen.push_back("cycles " + std::to_string(state.cycles));
             enemy.visit([&](auto &inner) {
                 seen.push_back(std::is_same_v<std::remove_cvref_t<decltype(inner)>, Recover>
@@ -266,7 +248,6 @@ TEST_CASE("two changes during one visit leave the last state current") {
     CHECK(enemy.is<Recover>());
     CHECK(take(owner) ==
           std::vector<std::string>{"exit wander", "enter pursue 1", "exit pursue", "enter recover -1"});
-    // The memory went with each change, so the next visit of Recover starts from it.
     enemy.get_if<Recover>()->memory.failed_search = 2;
     enemy.change<Wander>(owner);
     CHECK(enemy.memory<Recover>().failed_search == 2);
@@ -289,7 +270,6 @@ TEST_CASE("a hook that changes the state throws and leaves the change it was par
     JumpyOwner owner{&machine};
     CHECK_THROWS_AS(machine.change<Idle>(owner), std::logic_error);
     CHECK(machine.is<Jumpy>());
-    // The refused change left no change in progress.
     int context = 0;
     machine.get_if<Jumpy>()->machine_free = true;
     machine.change<Idle>(context);
@@ -310,7 +290,6 @@ TEST_CASE("a state whose enter hook throws is current all the same") {
     StateMachine<Idle, Fragile> machine;
     CHECK_THROWS_AS(machine.change<Fragile>(owner), std::runtime_error);
     CHECK(machine.is<Fragile>());
-    // The machine is not left in a change.
     machine.change<Idle>(owner);
     CHECK(machine.is<Idle>());
 }

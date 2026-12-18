@@ -12,9 +12,6 @@ namespace kinetra {
 
 namespace {
 
-/// The union-find forest over the points, by size and with path compression, so a join costs
-/// nearly a constant. Which point a set's root is depends on the order the pairs come in; the
-/// clusters do not, since proximity_clusters() names them by their lowest point.
 class Forest {
   public:
     explicit Forest(std::size_t size) : parent_(size), size_(size, 1) {
@@ -25,7 +22,6 @@ class Forest {
         auto top = point;
         while (parent_[top] != top)
             top = parent_[top];
-        // Path compression: every point on the way now points at the root.
         while (parent_[point] != top)
             point = std::exchange(parent_[point], top);
         return top;
@@ -36,7 +32,6 @@ class Forest {
         b = root(b);
         if (a == b)
             return;
-        // The larger set takes the smaller one in: its paths grow only for the fewer points.
         if (size_[a] < size_[b])
             std::swap(a, b);
         parent_[b] = a;
@@ -48,20 +43,16 @@ class Forest {
     std::vector<std::uint32_t> size_;
 };
 
-/// The point index's cell for `reach`: pairs_within() wants the reach below 0.99 of the cell.
-/// A reach of zero still needs a positive cell; any will do, since only identical points join.
-/// A reach below proximity_reach_floor is zero here (see proximity_clusters()).
 float cell_for(float reach) {
     return reach >= proximity_reach_floor ? reach * 1.25f : 1.f;
 }
 
-} // namespace
+}
 
 Clusters proximity_clusters(std::span<const Vec2> points, float reach) {
     if (!std::isfinite(reach) || reach < 0 || reach > proximity_reach_limit)
         throw std::invalid_argument("proximity_clusters: the reach must be finite, at least zero and at most "
                                     "proximity_reach_limit");
-    // Below the floor the index's cells would be so small that their inverse is no longer finite.
     if (reach < proximity_reach_floor)
         reach = 0;
     if (points.size() >= std::numeric_limits<std::uint32_t>::max())
@@ -70,14 +61,11 @@ Clusters proximity_clusters(std::span<const Vec2> points, float reach) {
     if (points.empty())
         return result;
 
-    // The index lists the pairs close along both axes; the Euclidean reach keeps a part of them.
     PointIndex index(cell_for(reach));
-    index.rebuild(points); // Throws for a nonfinite point.
+    index.rebuild(points);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pairs;
     index.pairs_within(reach, pairs);
     Forest forest(points.size());
-    // In double: a float square overflows from a reach of about 1.8e19, below
-    // proximity_reach_limit, and would let every pair along the axes through.
     const double reach_squared = static_cast<double>(reach) * static_cast<double>(reach);
     for (const auto &[a, b] : pairs) {
         const double dx = static_cast<double>(points[a].x) - static_cast<double>(points[b].x);
@@ -86,8 +74,6 @@ Clusters proximity_clusters(std::span<const Vec2> points, float reach) {
             forest.join(a, b);
     }
 
-    // A cluster per root, in the order of their first points; sums in double, so a large crowd
-    // far from the origin keeps its center.
     const auto count = static_cast<std::uint32_t>(points.size());
     std::vector<std::uint32_t> slot(points.size(), std::numeric_limits<std::uint32_t>::max());
     std::vector<std::pair<double, double>> sums;
@@ -116,8 +102,6 @@ Clusters proximity_clusters(std::span<const Vec2> points, float reach) {
                                       static_cast<float>(sums[at].second / size)};
     }
 
-    // Largest first. The clusters are in the order of their first points already, so a stable
-    // sort by count alone breaks ties by the lowest first point.
     std::vector<std::uint32_t> order(result.clusters.size());
     std::iota(order.begin(), order.end(), 0u);
     std::stable_sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
@@ -136,4 +120,4 @@ Clusters proximity_clusters(std::span<const Vec2> points, float reach) {
     return result;
 }
 
-} // namespace kinetra
+}

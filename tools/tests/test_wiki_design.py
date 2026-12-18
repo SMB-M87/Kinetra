@@ -1,9 +1,3 @@
-"""Tests of tools/wiki_design.py on temporary wiki clones; no network.
-
-Run: python3 -m unittest discover -s tools/tests
-The fixtures are dated 2000, so a relink of this repository never matches them.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -44,10 +38,10 @@ class RecordTest(unittest.TestCase):
         self.wiki.mkdir()
         self.pulls = [
             pull(3, "2000-01-03T10:00:00Z", "fix(sim): Stop at the Junction!"),
-            pull(4, None),  # closed without a merge
+            pull(4, None),
             pull(5, "2000-01-03T11:00:00Z", ref="chore/wiki-history"),
             pull(6, "2000-01-03T12:00:00Z", ref="chore/kinetra-pointer"),
-            pull(7, "1999-12-31T23:00:00Z"),  # before SINCE
+            pull(7, "1999-12-31T23:00:00Z"),
             pull(8, "2000-01-04T09:00:00Z", body=None),
         ]
 

@@ -10,22 +10,16 @@
 
 namespace kinetra::ui {
 namespace {
-/// Height of one row in screen pixels.
 float row_height(const Frame &frame) {
     return frame.theme().metrics.row_height * frame.scale();
 }
 
-/// Width of `text` in `role` as it is drawn, in screen pixels: drawn_text_width() when the frame
-/// draws on a runtime, so text aligned to a right edge or centered follows the bitmap fallback,
-/// and text_width() otherwise.
 float drawn_width(const Frame &frame, TextRole role, std::string_view text) {
     const float width = frame.runtime() ? drawn_text_width(*frame.runtime(), frame.theme(), role, text)
                                         : text_width(frame.theme(), role, text);
     return width * frame.scale();
 }
 
-/// The top-left corner for `text` in `role` centered on `rect` vertically, `left` pixels in from
-/// its left edge, or centered both ways when `centered`.
 Vec2 text_origin(const Frame &frame, Rect rect, TextRole role, std::string_view text, float left,
                  bool centered = false) {
     const float height = text_height(frame.theme(), role) * frame.scale();
@@ -33,16 +27,13 @@ Vec2 text_origin(const Frame &frame, Rect rect, TextRole role, std::string_view 
     return {x, rect.center().y - height / 2};
 }
 
-/// The highest scroll offset of a list of `count` items showing `visible` rows.
 float max_scroll(std::size_t count, std::size_t visible) {
     return count > visible ? static_cast<float>(count - visible) : 0.f;
 }
-/// Whether `byte` continues a UTF-8 code point rather than starting one.
 bool continues(char byte) {
     return (static_cast<unsigned char>(byte) & 0xc0u) == 0x80u;
 }
 
-/// The offset of the code point after the one at `at`, or the end.
 std::size_t next_point(std::string_view text, std::size_t at) {
     if (at >= text.size())
         return text.size();
@@ -52,7 +43,6 @@ std::size_t next_point(std::string_view text, std::size_t at) {
     return at;
 }
 
-/// The offset of the code point before `at`, or zero.
 std::size_t previous_point(std::string_view text, std::size_t at) {
     at = std::min(at, text.size());
     if (at == 0)
@@ -63,7 +53,6 @@ std::size_t previous_point(std::string_view text, std::size_t at) {
     return at;
 }
 
-/// `at` moved back onto the start of a code point of `text`.
 std::size_t on_point(std::string_view text, std::size_t at) {
     at = std::min(at, text.size());
     while (at > 0 && at < text.size() && continues(text[at]))
@@ -71,7 +60,6 @@ std::size_t on_point(std::string_view text, std::size_t at) {
     return at;
 }
 
-/// The number of code points of `text`.
 std::size_t point_count(std::string_view text) {
     std::size_t count = 0;
     for (const char c : text)
@@ -79,7 +67,6 @@ std::size_t point_count(std::string_view text) {
     return count;
 }
 
-/// The well-formed, printable code points of `typed`, each a whole UTF-8 sequence, in order.
 std::vector<std::string_view> typed_points(std::string_view typed) {
     std::vector<std::string_view> points;
     std::size_t at = 0;
@@ -94,7 +81,7 @@ std::vector<std::string_view> typed_points(std::string_view typed) {
         for (std::size_t i = 1; whole && i < length; ++i)
             whole = continues(typed[at + i]);
         if (!whole) {
-            ++at; // A broken byte: skip it and resynchronise on the next one.
+            ++at;
             continue;
         }
         if (length > 1 || (lead >= 0x20u && lead != 0x7fu))
@@ -104,8 +91,6 @@ std::vector<std::string_view> typed_points(std::string_view typed) {
     return points;
 }
 
-/// The byte range [first, last) of `text` a field `width` pixels wide shows with its caret at
-/// `caret`: the longest stretch from the start that keeps the caret in view.
 std::pair<std::size_t, std::size_t> shown_range(const Frame &frame, std::string_view text, std::size_t caret,
                                                 float width) {
     const auto wide = [&](std::size_t from, std::size_t to) {
@@ -119,7 +104,7 @@ std::pair<std::size_t, std::size_t> shown_range(const Frame &frame, std::string_
         last = previous_point(text, last);
     return {first, last};
 }
-} // namespace
+}
 
 float slider_value(float value, SliderRange range) {
     const float top = std::max(range.min, range.max);
@@ -150,7 +135,6 @@ void draw_slider(Runtime &runtime, const Theme &theme, Rect rect, std::string_vi
 std::string slider_text(float value, SliderRange range) {
     int decimals = 2;
     if (range.step > 0) {
-        // The fewest decimals that make the step whole, within a float's precision.
         decimals = 0;
         for (double scaled = range.step; decimals < 6; ++decimals, scaled *= 10)
             if (std::abs(scaled - std::round(scaled)) < 1e-4 * scaled)
@@ -264,8 +248,6 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
     if (lit && actions.zoom != 0)
         state.scroll =
             std::clamp(state.scroll - std::round(actions.zoom), 0.f, max_scroll(items.size(), shown));
-    // A finger dragged up shows the rows below, as a touch screen's lists do; a part of a row
-    // waits for the rest of the drag.
     if (lit && actions.pan.y != 0 && row_height(frame) > 0) {
         state.dragged -= actions.pan.y / row_height(frame);
         const float rows = std::trunc(state.dragged);
@@ -305,7 +287,6 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
             const bool selected = row == state.selected;
             const bool under = lit && at.contains(actions.point.position);
             if (selected || under)
-                // Inside the list's border, so a band at its first or last row keeps the rounded edge.
                 draw_frame(*runtime, inset(at, border),
                            {.fill = selected ? theme.colors.band : theme.colors.section,
                             .radius = inner_radius(theme)},
@@ -336,7 +317,6 @@ TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFi
         state.focused = lit;
         if (lit) {
             frame.activate(id);
-            // The caret goes to the boundary nearest the pointer among those shown.
             const auto [first, last] = shown_range(frame, state.text, state.caret, inner);
             const float x = actions.point.position.x - rect.left() - padding;
             std::size_t best = first;
@@ -354,8 +334,6 @@ TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFi
         }
     }
     if (state.focused && !input.focus_lost) {
-        // Typed text first, then the keys: text and Backspace in one frame are rare, and this
-        // order lets a typed character be taken back within the frame it came in.
         std::size_t count = point_count(state.text);
         for (const std::string_view point : typed_points(input.text)) {
             if (count >= state.max_length)
@@ -375,7 +353,7 @@ TextFieldEvent text_field(Frame &frame, Rect rect, std::string_view hint, TextFi
             state.caret = previous_point(state.text, state.caret);
         if (actions[UiAction::right].started)
             state.caret = next_point(state.text, state.caret);
-        if (input.hit(Key::enter)) { // Enter only: Space types a space
+        if (input.hit(Key::enter)) {
             state.focused = false;
             event = TextFieldEvent::submitted;
         } else if (actions[UiAction::back].started) {
@@ -418,8 +396,6 @@ std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::strin
     while (true) {
         const std::size_t end = std::min(text.find('\n', start), text.size());
         const std::string_view paragraph = text.substr(start, end - start);
-        // The paragraph's leading spaces indent each of its lines, also the wrapped ones, unless
-        // its first letter no longer fits after them. A line of only spaces has no indent.
         std::string_view indent =
             paragraph.substr(0, std::min(paragraph.find_first_not_of(' '), paragraph.size()));
         if (indent.size() == paragraph.size() ||
@@ -447,7 +423,6 @@ std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::strin
                 lines.push_back(std::move(line));
                 line = std::string(indent);
             }
-            // A word wider than a line: cut it into the longest pieces that fit, a code point at least.
             const auto fits_indented = [&](std::string_view piece) {
                 return fits(line + std::string(piece));
             };
@@ -476,17 +451,15 @@ std::vector<std::string> wrap_text(const Theme &theme, TextRole role, std::strin
 }
 
 namespace {
-/// The height of one wrapped line of `role` in screen pixels: the text and a gap below it.
 float line_height(const Frame &frame, TextRole role) {
     return (text_height(frame.theme(), role) + frame.theme().metrics.gap) * frame.scale();
 }
 
-/// The width in panel pixels at scale 1 that a card `width` screen pixels wide wraps its body to.
 float card_wrap_width(const Frame &frame, float width) {
     const float padding = frame.theme().metrics.padding * frame.scale();
     return frame.scale() > 0 ? std::max(0.f, width - 2 * padding) / frame.scale() : 0.f;
 }
-} // namespace
+}
 
 float card_height(const Frame &frame, float width, std::string_view title, std::string_view body) {
     const float padding = frame.theme().metrics.padding * frame.scale();
@@ -600,7 +573,6 @@ bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow
 
 std::string named_bar_text(std::string_view label, float value, std::string_view unit) {
     char number[32];
-    // Rounded to the decimal shown first, so 41.96 shows as 42 and a tiny negative as 0, not -0.
     const float tenths = std::round(value * 10) / 10 + 0.f;
     const bool whole = tenths == std::round(tenths);
     std::snprintf(number, sizeof number, whole ? "%.0f" : "%.1f", static_cast<double>(tenths));
@@ -660,4 +632,4 @@ Rect tag(Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::st
     return rect;
 }
 
-} // namespace kinetra::ui
+}

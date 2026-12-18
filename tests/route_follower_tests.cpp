@@ -1,6 +1,3 @@
-// Contract tests for kinetra::RouteFollower (include/kinetra/simulation/route_follower.h). Every
-// case but the invalid-input ones and those of translate() runs at two world scales, the second
-// away from the origin; translate() moves a trip 32,768 units out on a grid exact there.
 #include <kinetra/simulation/navigation.h>
 #include <kinetra/simulation/route_follower.h>
 
@@ -21,7 +18,6 @@
 using namespace kinetra;
 
 namespace {
-/// A world frame: `origin` is where the scene's (0, 0) lies, `scale` world units per scene unit.
 struct Frame {
     Vec2 origin;
     float scale;
@@ -32,19 +28,16 @@ struct Frame {
         return points;
     }
 };
-// Powers of two, so a scene coordinate maps to a frame coordinate without rounding.
 const Frame frames[]{{{0, 0}, 1}, {{-4096, 2048}, 64}};
 
 const float infinite = std::numeric_limits<float>::infinity();
 const float not_a_number = std::numeric_limits<float>::quiet_NaN();
 
-/// Settings in scene units: replan every 2 time units, arrive within 0.5.
 RouteFollowerSettings settings(const Frame &frame, ReplanGoal goal = ReplanGoal::kept,
                                FailedReplan failed = FailedReplan::drops_route) {
     return {2, 0.5f * frame.scale, goal, failed};
 }
 
-/// A planner that returns what the test sets and records what it was asked.
 struct ScriptedPlanner {
     std::vector<Vec2> route;
     std::vector<std::pair<Vec2, Vec2>> calls;
@@ -56,21 +49,16 @@ struct ScriptedPlanner {
     }
 };
 
-/// A planner that must not be called.
 std::vector<Vec2> no_plan(Vec2, Vec2) {
     FAIL("the planner was called");
     return {};
 }
 
-/// A target policy without sight: the next waypoint, which a mover within `reach` passes.
-/// The last waypoint is passed too, and still steered at in that step.
 struct Reach {
     float reach;
     Vec2 operator()(Vec2 position, std::vector<Vec2> &route) const {
         Vec2 point = route.front();
         if (distance(point, position) < reach) {
-            // Not erase(begin()): GCC 13 at -O3 reports its memmove as out of bounds once it
-            // inlines this into a case whose route has a known size.
             for (std::size_t i = 1; i < route.size(); ++i)
                 route[i - 1] = route[i];
             route.pop_back();
@@ -81,7 +69,6 @@ struct Reach {
     }
 };
 
-/// A target policy that must not be called.
 Vec2 no_target(Vec2, std::vector<Vec2> &) {
     FAIL("the target policy was called");
     return {};
@@ -91,7 +78,6 @@ std::vector<Vec2> copy(std::span<const Vec2> route) {
     return {route.begin(), route.end()};
 }
 
-/// Navigation in `frame` over the scene's [-8, 8]^2, around a 1 by 6 wall at the scene's origin.
 Navigation around_wall(const Frame &frame) {
     Navigation navigation(0.5f * frame.scale, 0.3f * frame.scale);
     Body wall;
@@ -101,7 +87,7 @@ Navigation around_wall(const Frame &frame) {
     navigation.rebuild({frame.at({-8, -8}), frame.at({8, 8})}, {wall});
     return navigation;
 }
-} // namespace
+}
 
 TEST_CASE("a new follower follows nothing") {
     for (const Frame &frame : frames) {
@@ -112,7 +98,6 @@ TEST_CASE("a new follower follows nothing") {
         CHECK(follower.route().empty());
         CHECK_FALSE(follower.replan_due());
         CHECK(follower.settings().replan_interval == 2.f);
-        // Nothing to follow: the mover's own position, and neither callable runs.
         CHECK(follower.advance(frame.at({1, 2}), 1, no_plan, no_target) == frame.at({1, 2}));
         CHECK(follower.advance(frame.at({1, 2}), 1, no_target) == frame.at({1, 2}));
         CHECK_FALSE(follower.replan(frame.at({1, 2}), no_plan));
@@ -126,7 +111,6 @@ TEST_CASE("follow with a planner starts a trip that ends where the route ends") 
     for (const Frame &frame : frames) {
         CAPTURE(frame.scale);
         RouteFollower follower(settings(frame));
-        // The planner replaces the destination, as Navigation does for an occupied one.
         ScriptedPlanner planner{frame.at({{1, 0}, {2, 0}, {3, 1}})};
         CHECK(follower.follow(frame.at({0, 0}), frame.at({3, 0}), planner));
         REQUIRE(planner.calls.size() == 1);
@@ -196,12 +180,10 @@ TEST_CASE("advance counts the replan time down and plans again when it has run o
         follower.follow(frame.at({{1, 0}, {6, 0}}));
         ScriptedPlanner planner{frame.at({{3, 1}, {6, 0}})};
         const Reach reach{0.1f * frame.scale};
-        // 0.75 is exact in binary, so the count reaches the interval's end without rounding.
         CHECK(follower.advance(frame.at({0, 0}), 0.75f, planner, reach) == frame.at({1, 0}));
         CHECK(follower.replan_in() == 1.25f);
         CHECK(follower.advance(frame.at({0, 0}), 0.75f, planner, reach) == frame.at({1, 0}));
         CHECK(planner.calls.empty());
-        // 0.5 - 0.75 is below zero: the plan comes from the position of this step.
         CHECK(follower.advance(frame.at({0.5f, 0}), 0.75f, planner, reach) == frame.at({3, 1}));
         REQUIRE(planner.calls.size() == 1);
         CHECK(planner.calls[0].first == frame.at({0.5f, 0}));
@@ -231,11 +213,9 @@ TEST_CASE("the target policy shortens the route and an empty route targets the m
         const Reach reach{0.25f * frame.scale};
         CHECK(follower.advance(frame.at({0.9f, 0}), 0.1f, no_plan, reach) == frame.at({2, 0}));
         CHECK(follower.route().size() == 1);
-        // The last waypoint is passed and still steered at in that step.
         CHECK(follower.advance(frame.at({1.9f, 0}), 0.1f, no_plan, reach) == frame.at({2, 0}));
         CHECK(follower.route().empty());
         CHECK(follower.following());
-        // Heading for the goal without a route: the policy is not asked.
         CHECK(follower.advance(frame.at({1.9f, 0}), 0.1f, no_plan, no_target) == frame.at({1.9f, 0}));
     }
 }
@@ -269,12 +249,10 @@ TEST_CASE("a failed replan drops or keeps the route, keeps the goal and restarts
             RouteFollower follower(settings(frame, ReplanGoal::route_end, FailedReplan::drops_route));
             follower.follow(frame.at({{1, 0}, {5, 0}}));
             follower.invalidate();
-            // Without a route the mover's own position is the target.
             CHECK(follower.advance(frame.at({0, 0}), 0.5f, none, no_target) == frame.at({0, 0}));
             CHECK(follower.route().empty());
             CHECK(follower.goal() == frame.at({5, 0}));
             CHECK(follower.replan_in() == 2.f);
-            // A later plan brings the route back.
             ScriptedPlanner found{frame.at({{2, 0}, {5, 0}})};
             CHECK(follower.replan(frame.at({0, 0}), found));
             CHECK(follower.route().size() == 2);
@@ -302,7 +280,6 @@ TEST_CASE("invalidate plans at the next advance and replan plans at once") {
         CHECK(planner.calls.size() == 1);
         CHECK_FALSE(follower.replan_due());
 
-        // replan() does not wait for the time.
         CHECK(follower.replan(frame.at({1, 1}), planner));
         REQUIRE(planner.calls.size() == 2);
         CHECK(planner.calls[1].first == frame.at({1, 1}));
@@ -315,12 +292,10 @@ TEST_CASE("advance without a planner counts down and leaves the plan to the call
         RouteFollower follower(settings(frame, ReplanGoal::kept, FailedReplan::keeps_route));
         follower.follow(frame.at({{1, 0}, {5, 0}}));
         const Reach reach{0.1f * frame.scale};
-        // Time in ticks, as a caller that counts steps passes it.
         CHECK(follower.advance(frame.at({0, 0}), 1, reach) == frame.at({1, 0}));
         CHECK_FALSE(follower.replan_due());
         follower.advance(frame.at({0, 0}), 1, reach);
         CHECK(follower.replan_due());
-        // Still due while the caller's own condition does not hold; the route is followed on.
         CHECK(follower.advance(frame.at({0, 0}), 1, reach) == frame.at({1, 0}));
         CHECK(follower.replan_due());
         ScriptedPlanner planner{frame.at({{0, 3}, {5, 0}})};
@@ -352,7 +327,6 @@ TEST_CASE("arrive ends the trip strictly inside the arrival distance") {
         RouteFollower follower(settings(frame));
         follower.follow(frame.at({{1, 0}, {4, 0}}));
         CHECK_FALSE(follower.arrive(frame.at({3, 0})));
-        // At the distance itself the mover has not arrived.
         CHECK_FALSE(follower.arrive(frame.at({3.5f, 0})));
         CHECK(follower.following());
         CHECK(follower.arrive(frame.at({3.75f, 0})));
@@ -383,7 +357,6 @@ TEST_CASE("stop ends the trip and drop_route keeps its goal and time") {
         CHECK(follower.route().empty());
         CHECK(follower.goal() == frame.at({4, 0}));
         CHECK(follower.replan_in() == 1.5f);
-        // The route comes back with the plan the caller asks for.
         follower.invalidate();
         ScriptedPlanner planner{frame.at({{2, 0}, {4, 0}})};
         follower.advance(frame.at({0, 0}), 0.5f, planner, Reach{0.1f * frame.scale});
@@ -457,7 +430,6 @@ TEST_CASE("invalid input and a throwing planner change nothing") {
     CHECK_THROWS_AS(follower.advance({0, 0}, not_a_number, planner, reach), std::invalid_argument);
     CHECK_THROWS_AS(follower.advance({0, 0}, infinite, reach), std::invalid_argument);
     CHECK_THROWS_AS(follower.advance({not_a_number, 0}, 0.5f, reach), std::invalid_argument);
-    // The plan is due in these steps: neither a broken nor a throwing planner counts the time.
     CHECK_THROWS_AS(follower.advance({0, 0}, 1.5f, broken, reach), std::invalid_argument);
     CHECK_THROWS_AS(follower.advance({0, 0}, 1.5f, throwing, reach), std::runtime_error);
     CHECK_THROWS_AS(follower.replan({0, 0}, throwing), std::runtime_error);
@@ -466,17 +438,13 @@ TEST_CASE("invalid input and a throwing planner change nothing") {
     CHECK(unchanged());
 }
 
-// The two followers Demo writes by hand (its player's walk and its agents' travel), each
-// against a RouteFollower with the matching settings, on a real Navigation with
-// route_target() as the policy: the same targets, goals and routes in every tick.
 namespace {
 constexpr float tick_seconds = 1.f / 60;
 
-/// Moves `position` toward `target` at 4 scene units per second, as a stand-in for steering.
 Vec2 moved(Vec2 position, Vec2 target, const Frame &frame) {
     return position + limited(target - position, 4 * frame.scale * tick_seconds);
 }
-} // namespace
+}
 
 TEST_CASE("a follower with arrival after the step matches a walk written by hand") {
     for (const Frame &frame : frames) {
@@ -489,7 +457,6 @@ TEST_CASE("a follower with arrival after the step matches a walk written by hand
         const float interval = 0.5f, arrival = 0.4f * frame.scale;
         const Vec2 start = frame.at({-4, 0}), destination = frame.at({4, 0.25f});
 
-        // By hand: the goal is the first plan's end and stays; a replan may empty the route.
         std::vector<Vec2> path = navigation.path(start, destination);
         REQUIRE(path.size() > 1);
         std::optional<Vec2> goal = path.back();
@@ -522,7 +489,6 @@ TEST_CASE("a follower with arrival after the step matches a walk written by hand
             followed = moved(followed, target, frame);
         }
         CHECK_FALSE(follower.following());
-        // The walk goes around the wall and replans on the way.
         CHECK(ticks > 2 * int(interval / tick_seconds));
         CHECK(distance(followed, destination) < arrival);
     }
@@ -537,12 +503,8 @@ TEST_CASE("a follower with arrival before the step matches travel written by han
             return route_target(from, route, navigation);
         };
         const float interval = 0.5f, arrival = 0.6f * frame.scale;
-        // The goal lies inside the wall, so each plan ends at a free point beside it and the
-        // goal moves there.
         const Vec2 start = frame.at({-4, 2}), commanded = frame.at({0.25f, 0});
 
-        // By hand: the goal is commanded first, planned in the first tick, and follows the
-        // end of every route that a replan finds.
         std::vector<Vec2> route;
         Vec2 goal = commanded;
         float replan_in = 0;
@@ -588,26 +550,18 @@ TEST_CASE("a follower with arrival before the step matches travel written by han
     }
 }
 
-// translate(), for a caller whose origin moved: a floating origin that rebases by whole chunks
-// of 32 units. A trip moved halfway equals a trip in the moved frame from the start.
 namespace {
-/// The rebase of the floating origin cases: 1,024 chunks of 32 east and 3 south.
 const Vec2 rebase{1024 * 32, -3 * 32};
 
-/// A planner that keeps to the frame it is called in: east or west first, then north or
-/// south. It copies coordinates, so it plans the same route in every frame.
 std::vector<Vec2> corner_route(Vec2 position, Vec2 goal) {
     return {{goal.x, position.y}, goal};
 }
 
-/// Moves `position` toward `target` by at most a quarter unit per axis: exact on a quarter
-/// grid, 32,768 units out as near the origin.
 Vec2 quarter_step(Vec2 position, Vec2 target) {
     const auto toward = [](float from, float to) { return from + std::clamp(to - from, -0.25f, 0.25f); };
     return {toward(position.x, target.x), toward(position.y, target.y)};
 }
 
-/// Whether two floats have the same bits, so that −0 differs from +0.
 bool same_bits(float a, float b) {
     return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b);
 }
@@ -618,13 +572,12 @@ bool same_bits(std::span<const Vec2> a, std::span<const Vec2> b) {
     return std::ranges::equal(a, b, [](Vec2 p, Vec2 q) { return same_bits(p, q); });
 }
 
-/// Whether `follower` holds exactly `goal`, `route` and `replan_in`, bit for bit.
 bool holds(const RouteFollower &follower, std::optional<Vec2> goal, std::span<const Vec2> route,
            float replan_in) {
     return follower.goal().has_value() == goal.has_value() && (!goal || same_bits(*follower.goal(), *goal)) &&
            same_bits(follower.route(), route) && same_bits(follower.replan_in(), replan_in);
 }
-} // namespace
+}
 
 TEST_CASE("a trip moved halfway runs as a trip in the moved frame from the start") {
     const RouteFollowerSettings tuning{2, 0.5f, ReplanGoal::kept, FailedReplan::drops_route};
@@ -632,7 +585,6 @@ TEST_CASE("a trip moved halfway runs as a trip in the moved frame from the start
     const Reach reach{0.5f};
     for (const int moved_at : {0, 1, 7, 30, 52}) {
         CAPTURE(moved_at);
-        // The reference starts in the moved frame; the candidate moves there after `moved_at` ticks.
         RouteFollower reference(tuning), candidate(tuning);
         REQUIRE(reference.follow(start + rebase, destination + rebase, corner_route));
         REQUIRE(candidate.follow(start, destination, corner_route));
@@ -662,7 +614,6 @@ TEST_CASE("a trip moved halfway runs as a trip in the moved frame from the start
                 CHECK(same_bits(target + rebase, expected));
             position = quarter_step(position, target);
         }
-        // The trip arrives within the ticks, after at least one replan in the moved frame.
         CHECK(arrived_at > moved_at);
         CHECK_FALSE(candidate.following());
     }
@@ -678,7 +629,6 @@ TEST_CASE("a moved trip replans as a trip in the moved frame from the start") {
         reference.advance(Vec2{-19.5f, 3} + rebase, 0.75f, Reach{0.5f});
         candidate.translate(rebase);
         CHECK(holds(candidate, reference.goal(), reference.route(), reference.replan_in()));
-        // A planner that moves the end, so a route_end goal follows it.
         const auto shifted_end = [](Vec2 position, Vec2 end) {
             return std::vector<Vec2>{{end.x, position.y}, end + Vec2{0.25f, 0}};
         };
@@ -693,13 +643,11 @@ TEST_CASE("a moved trip replans as a trip in the moved frame from the start") {
 
 TEST_CASE("translate moves only what a follower holds") {
     const RouteFollowerSettings tuning{2, 0.5f, ReplanGoal::kept, FailedReplan::drops_route};
-    // A follower that follows nothing has nothing to move.
     RouteFollower idle(tuning);
     idle.translate(rebase);
     CHECK_FALSE(idle.following());
     CHECK_FALSE(idle.goal());
     CHECK(idle.route().empty());
-    // A trip without a route yet moves its goal alone; the replan stays due.
     RouteFollower heading(tuning);
     heading.head_for({-6, -5});
     heading.translate(rebase);
@@ -721,14 +669,12 @@ TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any c
         CHECK_THROWS_AS(follower.translate(offset), std::invalid_argument);
         CHECK(holds(follower, Vec2{3, -0.f}, route, 1.5f));
     }
-    // A rebase along one axis leaves the other alone, its -0 too.
     RouteFollower along_y = follower;
     along_y.translate({0, 32});
     CHECK(holds(along_y, Vec2{3, 32}, std::vector<Vec2>{{-0.f, 33}, {3, 32}}, 1.5f));
     RouteFollower along_x = follower;
     along_x.translate({32, 0});
     CHECK(holds(along_x, Vec2{35, -0.f}, std::vector<Vec2>{{32, 1}, {35, -0.f}}, 1.5f));
-    // An offset that does not land on a float rounds each point once, to the nearest float.
     const Vec2 offset{0.1f, -1e-3f};
     follower.translate(offset);
     std::vector<Vec2> points = copy(follower.route());

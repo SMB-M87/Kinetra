@@ -1,8 +1,3 @@
-"""Tests of tools/agent_map.py on text and on a temporary Git repository; no build.
-
-Run: python3 -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -86,26 +81,17 @@ class Summaries(unittest.TestCase):
 
 
 class Headers(unittest.TestCase):
-    def test_names_are_the_documented_column_zero_declarations(self):
+    def test_a_forward_declaration_is_no_name_of_the_header(self):
+        text = "class Interpreter;\nstruct Settings;\nclass Socket {\n};\nbool serve(Socket &socket, Interpreter &interpreter);\n"
+        self.assertEqual(agent_map.header_line("include/x/socket.h", text), "- `include/x/socket.h` — Names: Socket, serve.")
+
+    def test_names_are_the_column_zero_declarations(self):
         names = [found[0] for found in agent_map.header_declarations(HEADER)]
-        self.assertEqual(names, ["WidgetSettings", "Widget", "make_widget"])
+        self.assertEqual(names, ["WidgetSettings", "Widget", "make_widget", "undocumented"])
 
-    def test_the_first_type_stands_for_the_header(self):
+    def test_the_line_lists_the_names(self):
         line = agent_map.header_line("include/x/gadget.h", HEADER)
-        self.assertIn("— Settings of a Widget. Names:", line)
-        self.assertTrue(line.endswith("Names: WidgetSettings, Widget, make_widget."))
-
-    def test_a_declaration_named_like_the_file_wins(self):
-        line = agent_map.header_line("include/x/widget.h", HEADER)
-        self.assertIn("— A widget that turns. Names:", line)
-
-    def test_a_function_before_the_first_type_does_not_stand_for_the_header(self):
-        text = "/// A helper.\nint helper();\n/// The main type.\nstruct Main {};\n"
-        self.assertIn("— The main type. Names: helper, Main.", agent_map.header_line("x.h", text))
-
-    def test_a_summary_above_the_namespace_describes_the_file(self):
-        text = HEADER.replace("namespace kinetra {", "/// The widget module.\nnamespace kinetra {")
-        self.assertIn("— The widget module. Names:", agent_map.header_line("include/x/widget.h", text))
+        self.assertEqual(line, "- `include/x/gadget.h` — Names: WidgetSettings, Widget, make_widget, undocumented.")
 
     def test_the_declaration_shapes_of_the_repository_give_their_names(self):
         shapes = {
@@ -127,18 +113,18 @@ class Headers(unittest.TestCase):
         }
         for code, name in shapes.items():
             with self.subTest(name=name):
-                declarations = agent_map.header_declarations(f"/// Summary.\n{code}\n/// Next.\nint next();\n")
+                declarations = agent_map.header_declarations(f"{code}\nint next();\n")
                 self.assertEqual([found[0] for found in declarations], [name, "next"])
 
-    def test_a_summary_does_not_run_into_the_next_declaration(self):
-        text = "/// First.\ntemplate <class T> struct A {};\n/// Second.\nstruct B {};\n"
-        self.assertEqual(agent_map.header_declarations(text), [("A", "First.", True), ("B", "Second.", True)])
+    def test_a_declaration_does_not_run_into_the_next(self):
+        text = "template <class T> struct A {};\nstruct B {};\n"
+        self.assertEqual(agent_map.header_declarations(text), [("A", True), ("B", True)])
 
-    def test_a_header_without_summaries_has_no_line(self):
-        self.assertIsNone(agent_map.header_line("include/x/empty.h", "#pragma once\nint x();\n"))
+    def test_a_header_without_declarations_has_no_line(self):
+        self.assertIsNone(agent_map.header_line("include/x/empty.h", "#pragma once\n#include <x>\n"))
 
     def test_many_names_are_capped(self):
-        text = "".join(f"/// F{i}.\nvoid f{i}();\n" for i in range(agent_map.NAME_LIMIT + 3))
+        text = "".join(f"void f{i}();\n" for i in range(agent_map.NAME_LIMIT + 3))
         self.assertTrue(agent_map.header_line("a.h", text).endswith(", +3."))
 
 
@@ -180,7 +166,7 @@ class Repository(unittest.TestCase):
             "- `README.md` — A project.",
             "- `src/core/` — The core module.",
             "- `src/core/decisions.md` — Why the core is so.",
-            "- `include/core/widget.h` — A widget that turns",
+            "- `include/core/widget.h` — Names: WidgetSettings, Widget",
             "- `tools/run.py` — Runs it.",
             "- `.agents/skills/go/` — Go somewhere.",
             "[Documentation index](README.md)",
@@ -201,7 +187,7 @@ class Repository(unittest.TestCase):
         )
 
     def test_check_passes_on_a_fresh_map_and_fails_on_a_stale_one(self):
-        self.assertEqual(self.run_tool("--check"), 1)  # no map yet
+        self.assertEqual(self.run_tool("--check"), 1)
         self.run_tool()
         self.assertEqual(self.run_tool("--check"), 0)
         self.assertEqual(self.run_tool("--check"), 0, "an untracked file does not make the map stale")
@@ -242,6 +228,22 @@ class Repository(unittest.TestCase):
         self.assertNotIn("_Sidebar", text)
         self.assertNotIn("moved/", text)
         self.assertNotIn("Hidden", text)
+
+    def test_the_raw_comments_of_the_docs_branch_are_no_wiki_pages(self):
+        branch = agent_map.docs_branch()
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        pages = Path(scratch.name)
+        (pages / "Home.md").write_text("# Documentation\n\nWhere to read what.\n", encoding="utf-8")
+        (pages / "raw/comments/src").mkdir(parents=True)
+        (pages / "raw/comments/src/a.cpp.md").write_text("# Comments of src/a.cpp\n\nRaw material.\n", encoding="utf-8")
+        (pages / "raw/names.md").write_text("# Names\n\nUnits.\n", encoding="utf-8")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
+        subprocess.run(["git", "init", "-q", str(pages)], check=True)
+        subprocess.run([*git, str(pages), "add", "."], check=True)
+        subprocess.run([*git, str(pages), "commit", "-q", "-m", "pages"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "fetch", "-q", str(pages), f"HEAD:refs/remotes/origin/{branch}"], check=True)
+        self.assertEqual(agent_map.wiki_pages(self.root), ["- `Home` — Where to read what."])
 
     def test_the_map_of_this_repository_renders_and_is_never_committed(self):
         repository = Path(__file__).resolve().parents[2]

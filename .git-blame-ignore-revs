@@ -3,3 +3,6 @@
 
 # chore: apply clang-format to all first-party sources
 b515dc2e5d83fd638153597e8069ad78664a45c4
+
+# chore: remove every comment from own source (#438)
+d263eb626c70a45faa835dd905ae0208d432b7e1

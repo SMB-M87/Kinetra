@@ -31,7 +31,7 @@ bool ControlSocket::accepted() const {
 void ControlSocket::send(std::string_view) {
 }
 
-} // namespace kinetra
+}
 
 #else
 
@@ -71,7 +71,6 @@ bool would_block() {
 }
 bool set_nonblocking(Handle handle) {
     u_long on = 1;
-    // MinGW defines FIONBIO as an unsigned long; ioctlsocket takes a long.
     return ioctlsocket(handle, static_cast<long>(FIONBIO), &on) == 0;
 }
 #else
@@ -95,7 +94,7 @@ constexpr int send_flags = MSG_NOSIGNAL;
 constexpr int send_flags = 0;
 #endif
 
-} // namespace
+}
 
 struct ControlSocket::State {
     Handle listener{no_socket}, client{no_socket};
@@ -131,8 +130,6 @@ struct ControlSocket::State {
                                  what);
     }
 
-    /// Reads what the client sent so far; when it left, takes its complete lines into `kept`
-    /// and drops it with the rest.
     void read(std::vector<std::string> &kept) {
         std::array<char, 4096> chunk{};
         for (;;) {
@@ -166,7 +163,6 @@ struct ControlSocket::State {
             return;
         }
 #if defined(SO_NOSIGPIPE)
-        // Where send() has no MSG_NOSIGNAL (macOS, the BSDs), a client that left would raise SIGPIPE.
         const int on = 1;
         ::setsockopt(handle, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
 #endif
@@ -202,7 +198,6 @@ ControlSocket::ControlSocket(std::uint16_t port) : state_(std::make_unique<State
     if (state.listener == no_socket)
         state.fail("no socket");
 #if !defined(_WIN32)
-    // A run restarted on the same port binds at once, even while the last one's close lingers.
     const int on = 1;
     ::setsockopt(state.listener, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
 #endif
@@ -266,7 +261,6 @@ std::vector<std::string> ControlSocket::receive(std::chrono::milliseconds wait) 
     }
     std::vector<std::string> kept;
     state.read(kept);
-    // A client that sent its lines and left still has them run; their answers go nowhere.
     return state.client == no_socket ? kept : state.lines();
 }
 
@@ -289,7 +283,6 @@ void ControlSocket::send(std::string_view line) {
             continue;
         }
         if (wrote < 0 && would_block()) {
-            // The client reads slower than we write: wait until it can take more.
             fd_set writable;
             FD_ZERO(&writable);
             FD_SET(state.client, &writable);
@@ -306,7 +299,7 @@ void ControlSocket::send(std::string_view line) {
     }
 }
 
-} // namespace kinetra
+}
 
 #endif
 
@@ -323,4 +316,4 @@ bool serve(ControlSocket &socket, ControlInterpreter &interpreter, std::chrono::
     return socket.connected();
 }
 
-} // namespace kinetra
+}

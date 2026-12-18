@@ -1,5 +1,3 @@
-// Contract tests for kinetra::EventLog (include/kinetra/simulation/events.h) and
-// kinetra::ContactTracker (include/kinetra/simulation/contacts.h).
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/events.h>
 
@@ -21,7 +19,6 @@ using kinetra::ContactTracker;
 using kinetra::EventLog;
 
 namespace {
-/// An application's event: what happened in which tick.
 struct Event {
     int tick{};
     std::string what;
@@ -34,9 +31,6 @@ Pairs list(std::span<const ContactPair> pairs) {
     return {pairs.begin(), pairs.end()};
 }
 
-/// The contacts of a tick as i4sim finds them before this tracker: a pair started when a
-/// sorted search of the previous tick's pairs does not find it. The reference the tracker's
-/// started() is compared with.
 struct SortedSearch {
     Pairs previous;
     Pairs started(const Pairs &current) const {
@@ -47,7 +41,7 @@ struct SortedSearch {
         return found;
     }
 };
-} // namespace
+}
 
 TEST_CASE("an event log records from the start, in the order of add") {
     EventLog<Event> log;
@@ -203,8 +197,6 @@ TEST_CASE("an update from the tracker's own touching pairs continues every conta
 }
 
 TEST_CASE("started pairs match i4sim's sorted search over a seeded run, in any input order") {
-    // Movers 0..9 against each other and against borders numbered from 10, as i4sim numbers
-    // them; each tick a random subset of pairs touches.
     constexpr std::size_t movers = 10;
     constexpr std::size_t borders = 6;
     Pairs every;
@@ -241,6 +233,5 @@ TEST_CASE("started pairs match i4sim's sorted search over a seeded run, in any i
         started_total += expected_started.size();
         reference.previous = current;
     }
-    // The run has contacts that start, go on and end.
     CHECK(started_total > 200);
 }

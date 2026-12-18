@@ -1,5 +1,3 @@
-// Contract tests for kinetra::Pipeline, kinetra::Every and kinetra::SystemTimes
-// (include/kinetra/simulation/pipeline.h).
 #include <kinetra/simulation/pipeline.h>
 
 #include <doctest/doctest.h>
@@ -14,46 +12,36 @@ using kinetra::Pipeline;
 using kinetra::SystemTimes;
 
 namespace {
-/// The context of the test ticks: a log of what ran, in order, and what one system tells
-/// the caller.
 struct Tick {
     std::vector<std::string> log;
     bool decided{};
 };
 
-/// Writes its letter to the log, so a case can read the order.
 template <char Letter> struct Mark {
     void run(Tick &tick) { tick.log.push_back(std::string(1, Letter)); }
 };
 
-/// Counts its own runs and writes the count: state that a system keeps between ticks.
 struct Counter {
     int runs{};
     void run(Tick &tick) { tick.log.push_back("count " + std::to_string(++runs)); }
 };
 
-/// Writes to the context that it ran, as a lab's decision system does.
 struct Decide {
     void run(Tick &tick) { tick.decided = true; }
 };
 
-/// Throws on every run.
 struct Fails {
     void run(Tick &) { throw std::runtime_error("system failed"); }
 };
 
-/// A context that no test system accepts.
 struct OtherContext {};
 
-/// A hook that writes its calls to the same log the systems write to, so their order
-/// against the systems is visible.
 struct LogHook {
     Tick *tick;
     void before(std::size_t index) { tick->log.push_back("before " + std::to_string(index)); }
     void after(std::size_t index) { tick->log.push_back("after " + std::to_string(index)); }
 };
 
-/// A LogHook that also has start(), which writes "start" to the same log.
 struct StartingHook {
     Tick *tick;
     void start() { tick->log.push_back("start"); }
@@ -61,7 +49,6 @@ struct StartingHook {
     void after(std::size_t index) { tick->log.push_back("after " + std::to_string(index)); }
 };
 
-/// A clock that a case steps by hand: now() returns the time it was set to.
 struct HandClock {
     using duration = std::chrono::nanoseconds;
     using time_point = std::chrono::time_point<HandClock, duration>;
@@ -69,8 +56,6 @@ struct HandClock {
     time_point now() const { return *time; }
 };
 
-/// A system that moves a HandClock on by its own cost while it runs, as real work takes
-/// time on a real clock.
 template <int Microseconds> struct Costs {
     HandClock::time_point *time;
     void run(Tick &) { *time += std::chrono::microseconds(Microseconds); }
@@ -79,7 +64,6 @@ template <int Microseconds> struct Costs {
 template <int N>
 concept EveryAccepts = requires { typename Every<N, Counter>; };
 
-/// Ticks `count` times and returns, per tick, whether the wrapped system ran.
 template <class Wrapped> std::vector<bool> runs_of(Wrapped &every, int count) {
     std::vector<bool> ran;
     Tick tick;
@@ -89,7 +73,7 @@ template <class Wrapped> std::vector<bool> runs_of(Wrapped &every, int count) {
     }
     return ran;
 }
-} // namespace
+}
 
 static_assert(kinetra::TickSystem<Mark<'a'>, Tick>);
 static_assert(!kinetra::TickSystem<Mark<'a'>, OtherContext>);

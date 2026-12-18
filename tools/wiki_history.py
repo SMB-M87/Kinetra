@@ -38,44 +38,32 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Where design documents lived until 2026-12; links to them are still relinked.
 DESIGN_DIR = "docs/design"
 OUTBOX_DIR = "docs/wiki"
-# The design index that tools/wiki_publish.py generates; an older hand-kept copy is dropped.
 INDEX_PAGE = "Design-documents"
-# Wiki folders of the history pages; tools/wiki_publish.py lists them in the sidebar.
 DESIGN_FOLDER = "design"
 HISTORY_FOLDER = "history"
-# Wiki pages that GitHub or tools/wiki_publish.py keep at the top of the wiki.
 TOP_PAGES = {"Home", "_Sidebar", "_Footer"}
-# The first line of a page that tools/wiki_publish.py wrote; arrange() leaves those alone.
 PUBLISHED_MARK = "<!-- wiki_publish:"
 NAME = r"\d{4}-\d{2}-\d{2}-[A-Za-z0-9_.-]+?"
 PAGE = r"[A-Za-z0-9][A-Za-z0-9_-]*"
-# A path in a repository that becomes a wiki page; group 1 or 2 is the page name.
 MOVABLE = rf"(?:{DESIGN_DIR}/({NAME})|{OUTBOX_DIR}/(?!README\.md)({PAGE}))\.md"
 
-# "Status: implemented · ..." or the older "**Status** Implemented · ...", near the top.
 STATUS = re.compile(r"^(?:Status:|\*\*Status:?\*\*:?)\s*([A-Za-z]+)", re.MULTILINE)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
-# The target of an inline link or image, and of a reference definition.
 LINK_TARGET = re.compile(r"(\]\()(<?)([^)\s>]+)(>?)")
 REFERENCE = re.compile(r"^( {0,3}\[[^\]]+\]:\s*)(<?)(\S+?)(>?)(?=\s|$)")
 BLOB_URL = re.compile(
     rf"https://github\.com/([\w.-]+/[\w.-]+)/(?:blob|tree)/[^/\s)>#]+/({MOVABLE})(#[\w.-]*)?"
 )
-# A path in code or a text file, read from the repository root.
 BARE_PATH = re.compile(rf"(?<![\w/.:-])((?:[\w.-]+/)*{MOVABLE})(#[\w.-]*)?")
-# Cheap test for a file that can hold such a link, also a sibling design's relative one.
 MAYBE_LINK = re.compile(rb"\d{4}-\d{2}-\d{2}-[\w.-]+\.md|wiki/[\w-]+\.md")
 SCHEMES = ("http://", "https://", "mailto:", "ftp://", "#")
 
 
 @dataclass
 class Repository:
-    """A GitHub repository, the commit its links point at, and where its wiki is cloned."""
-
     name: str
     sha: str | None = None
     wiki: Path | None = None
@@ -89,8 +77,6 @@ class Repository:
 
 
 class Context:
-    """The checkout being changed, its submodules, and the repositories whose wikis are known."""
-
     def __init__(self, root: Path, repo: str, sha: str | None, wikis: dict[str, Path]):
         self.root = root
         self.repositories: dict[str, Repository] = {}
@@ -98,7 +84,6 @@ class Context:
             self.repository(name).wiki = path
         self.own = self.repository(repo)
         self.own.sha = sha
-        # Submodule path -> repository; a link into it points at the commit it records.
         self.submodules: dict[str, Repository] = {}
         for path, url in submodule_urls(root).items():
             match = re.search(r"github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
@@ -114,14 +99,12 @@ class Context:
         return self.repositories[key]
 
     def locate(self, path: str) -> tuple[Repository, str]:
-        """The repository and the path in it of a path relative to the root."""
         for sub_path, sub in self.submodules.items():
             if path == sub_path or path.startswith(sub_path + "/"):
                 return sub, path[len(sub_path) + 1 :]
         return self.own, path
 
     def wiki_link(self, repo: Repository, path: str, anchor: str) -> str | None:
-        """The wiki URL for a path of repo that is now a page of its wiki, else None."""
         match = re.fullmatch(MOVABLE, path)
         page = match and (match.group(1) or match.group(2))
         if page and repo.has_page(page):
@@ -130,12 +113,12 @@ class Context:
 
 
 def wiki_pages(wiki: Path) -> list[Path]:
-    """Every page file of a wiki clone, in any folder."""
-    return sorted(p for p in wiki.rglob("*.md") if ".git" not in p.relative_to(wiki).parts)
+    return sorted(
+        p for p in wiki.rglob("*.md") if ".git" not in p.relative_to(wiki).parts and p.relative_to(wiki).parts[0] != "raw"
+    )
 
 
 def page_file(wiki: Path, page: str) -> Path | None:
-    """The file of a wiki page, in whichever folder it is, or None."""
     return next((p for p in wiki_pages(wiki) if p.stem == page), None)
 
 
@@ -145,14 +128,12 @@ def is_published(path: Path) -> bool:
 
 
 def history_folder(page: str) -> str:
-    """The wiki folder of a history page: a design document's day folder, or history/."""
     if re.fullmatch(NAME, page):
         return f"{DESIGN_FOLDER}/{page[:7]}/{page[:10]}"
     return HISTORY_FOLDER
 
 
 def place(wiki: Path, page: str) -> Path:
-    """The file to write a history page to; removes a copy of it in another folder."""
     target = wiki / history_folder(page) / f"{page}.md"
     for other in wiki_pages(wiki):
         if other.stem == page and other != target:
@@ -162,10 +143,6 @@ def place(wiki: Path, page: str) -> Path:
 
 
 def arrange(wiki: Path, dry_run: bool = False) -> list[str]:
-    """Moves history pages that are not in their folder there; returns their names.
-
-    The hand-kept design index of before 2026-12 is removed: the publisher generates it.
-    """
     moved = []
     for path in wiki_pages(wiki):
         if path.parent == wiki and path.stem in TOP_PAGES or is_published(path):
@@ -215,7 +192,6 @@ def split_anchor(target: str) -> tuple[str, str]:
 
 
 def resolve(source: str, target_path: str) -> str | None:
-    """A link's target as a path from the root, or None when it leaves the repository."""
     joined = posixpath.normpath(posixpath.join(posixpath.dirname(source), target_path))
     if joined == ".":
         return ""
@@ -223,8 +199,6 @@ def resolve(source: str, target_path: str) -> str | None:
 
 
 def rewrite_urls(context: Context, text: str) -> str:
-    """github.com blob URLs of pages that a known wiki has become wiki URLs."""
-
     def replace(match: re.Match[str]) -> str:
         repo = context.repositories.get(match.group(1).lower())
         if repo is None:
@@ -235,11 +209,6 @@ def rewrite_urls(context: Context, text: str) -> str:
 
 
 def rewrite_target(context: Context, source: str, target: str, pin: bool) -> str:
-    """A link target of the Markdown file source, rewritten.
-
-    Designs in a known wiki become wiki URLs. With pin, every other relative target
-    becomes a github.com URL at the commit of the repository it lies in.
-    """
     if target.startswith(SCHEMES):
         return rewrite_urls(context, target)
     path, anchor = split_anchor(target)
@@ -259,7 +228,6 @@ def rewrite_target(context: Context, source: str, target: str, pin: bool) -> str
 
 
 def rewrite_markdown(context: Context, source: str, text: str, pin: bool) -> str:
-    """Link targets and URLs in prose; fenced blocks and code spans stay as written."""
     out: list[str] = []
     fence = None
     for line in text.splitlines(keepends=True):
@@ -292,8 +260,6 @@ def rewrite_markdown(context: Context, source: str, text: str, pin: bool) -> str
 
 
 def rewrite_text(context: Context, text: str) -> str:
-    """Paths from the root and URLs in a file that is not Markdown, such as a code comment."""
-
     def replace(match: re.Match[str]) -> str:
         repo, inner = context.locate(match.group(1))
         return context.wiki_link(repo, inner, match.group(4) or "") or match.group(0)
@@ -302,7 +268,6 @@ def rewrite_text(context: Context, text: str) -> str:
 
 
 def text_files(root: Path) -> list[str]:
-    """Tracked regular files; submodules and symbolic links are left out."""
     files = []
     for line in git(root, "ls-files", "-s", "-z").split("\0"):
         if not line:
@@ -314,13 +279,11 @@ def text_files(root: Path) -> list[str]:
 
 
 def relink(context: Context, dry_run: bool, skip: frozenset[str] = frozenset()) -> list[str]:
-    """Rewrite every link to a design in a known wiki; returns the changed paths."""
     changed = []
     for path in text_files(context.root):
         if path in skip:
             continue
         data = (context.root / path).read_bytes()
-        # Any dated Markdown name can be a design, also a sibling's relative link.
         if b"\0" in data or not MAYBE_LINK.search(data):
             continue
         try:
@@ -339,7 +302,6 @@ def relink(context: Context, dry_run: bool, skip: frozenset[str] = frozenset()) 
 
 
 def as_page(context: Context, source: str, text: str) -> str:
-    """A repository Markdown file as a wiki page, with a line naming where it came from."""
     body = rewrite_markdown(context, source, text, pin=True)
     origin = f"https://github.com/{context.own.name}/blob/{context.own.sha}/{source}"
     note = f"*Moved from [`{source}`]({origin}) at commit {context.own.sha[:7]}.*\n"

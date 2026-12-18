@@ -43,20 +43,15 @@ import urllib.request
 from pathlib import Path
 
 API = "https://api.github.com"
-# What a discussion's text may hold, as the agent knows GitHub (an issue's text holds 65,536
-# characters); a longer release text gets a discussion of its short text.
 DISCUSSION_TEXT_LIMIT = 60_000
-# The line `announce` adds to a release's text when it opened the discussion itself.
 RELEASE_LINK_MARK = "**Discussion:**"
 
 
 class Refused(Exception):
-    """GitHub refused a call, or what was asked for does not exist."""
+    pass
 
 
 class GitHub:
-    """REST and GraphQL with one token."""
-
     def __init__(self, token: str) -> None:
         self.token = token
 
@@ -117,14 +112,12 @@ def split_repo(repo: str) -> tuple[str, str]:
 
 
 def categories(github: GitHub, repo: str) -> tuple[str, list[dict]]:
-    """The repository's node ID and its discussion categories."""
     owner, name = split_repo(repo)
     found = github.graphql(CATEGORIES, owner=owner, name=name)["repository"]
     return found["id"], found["discussionCategories"]["nodes"]
 
 
 def category_id(nodes: list[dict], wanted: str) -> str:
-    """The category named `wanted`, by name or slug and in any case; Refused lists the others."""
     for node in nodes:
         if wanted.casefold() in (node["name"].casefold(), node["slug"].casefold()):
             return node["id"]
@@ -133,7 +126,6 @@ def category_id(nodes: list[dict], wanted: str) -> str:
 
 
 def discussion_number(target: str, github: GitHub, repo: str) -> int:
-    """A discussion's number, given as itself or as the tag of the release that links it."""
     if target.isdigit():
         return int(target)
     release = github.rest(f"repos/{repo}/releases/tags/{target}")
@@ -146,7 +138,6 @@ def discussion_number(target: str, github: GitHub, repo: str) -> int:
 
 
 def with_trail(body: str, run_url: str) -> str:
-    """The text as written, and a line that names the run that posted it."""
     body = body.rstrip()
     if run_url:
         body += f"\n\n<sub>Posted through the [discussion workflow]({run_url}).</sub>"
@@ -174,7 +165,6 @@ def comment(github: GitHub, repo: str, target: str, body: str, reply_to: str | N
 
 
 def announce(github: GitHub, repo: str, tag: str, category: str, short_body: str) -> str:
-    """Gives the release of `tag` its discussion and returns the discussion's link."""
     release = github.rest(f"repos/{repo}/releases/tags/{tag}")
     text = release.get("body") or ""
     if release.get("discussion_url"):
@@ -186,7 +176,6 @@ def announce(github: GitHub, repo: str, tag: str, category: str, short_body: str
     if RELEASE_LINK_MARK in text:
         return text[text.index(RELEASE_LINK_MARK):].split("\n", 1)[0].removeprefix(RELEASE_LINK_MARK).strip()
     if len(text) <= DISCUSSION_TEXT_LIMIT:
-        # GitHub opens the discussion with the release's text and links it from the release.
         updated = github.rest(f"repos/{repo}/releases/{release['id']}", {"discussion_category_name": category}, "PATCH")
         if not updated.get("discussion_url"):
             raise Refused(f"the release {tag} names {category!r} but links no discussion")
@@ -198,17 +187,10 @@ def announce(github: GitHub, repo: str, tag: str, category: str, short_body: str
 
 
 def same_text(left: str, right: str) -> bool:
-    """Equal apart from line endings and trailing white space, which GitHub may change."""
     return left.replace("\r\n", "\n").rstrip() == right.replace("\r\n", "\n").rstrip()
 
 
 def follow_release(github: GitHub, repo: str, release: dict) -> None:
-    """Gives the discussion the release links the release's title and text, where they differ.
-
-    GitHub copies a release's title and text into its discussion once, when it opens it; a
-    release made by hand gets its text later, from the release workflow (SMB-M87/Kinetra-Lab#764).
-    A text too long for a discussion, or an empty one, is left as it is.
-    """
     text = release.get("body") or ""
     if len(text) > DISCUSSION_TEXT_LIMIT:
         return
@@ -246,8 +228,6 @@ def run(args: argparse.Namespace, github: GitHub) -> int:
     elif args.action == "comment":
         url = comment(github, args.repo, args.target, with_trail(body, args.run_url), args.reply_to)
     else:
-        # Nothing here may fail a release: an unreadable file or an answer of another shape
-        # warns like a refusal.
         try:
             short = Path(args.short_body_file).read_text(encoding="utf-8")
             url = announce(github, args.repo, args.tag, args.category, short)

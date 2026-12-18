@@ -24,7 +24,6 @@ void draw_time_button(Runtime &runtime, const Theme &theme, Rect rect, TimeButto
 
 TimeButton time_controls(Frame &frame, Rect rect, TimeControl &time, const TimeControlCards &cards) {
     const auto rects = time_button_rects(rect, frame.theme().metrics.gap * frame.scale());
-    // The names only tell the buttons' ids apart; nothing shows them.
     constexpr std::array<std::string_view, time_button_count> names{"PAUSE", "STEP", "SPEED"};
     const std::array<std::string_view, time_button_count> ids{cards.pause, cards.step, cards.speed};
     const bool started = ui_actions(frame.input()).point.started;
@@ -47,4 +46,4 @@ TimeButton time_controls(Frame &frame, Rect rect, TimeControl &time, const TimeC
     return pressed;
 }
 
-} // namespace kinetra::ui
+}

@@ -16,9 +16,6 @@ using kinetra::CellGrid;
 using kinetra::GridCell;
 using kinetra::SpreadShare;
 
-/// A grid of `rows` by `columns` unit cells with amounts below `limit` drawn from `seed`. Only
-/// std::mt19937's raw output is used: it is the same on every compiler, its distributions are
-/// not.
 template <class T> CellGrid<T> random_grid(std::uint32_t seed, int rows, int columns, std::uint64_t limit) {
     CellGrid<T> grid({{0, 0}, {float(columns), float(rows)}}, 1);
     std::mt19937_64 random(seed);
@@ -52,7 +49,7 @@ template <class T> void check_sum_kept(std::uint64_t limit) {
     }
 }
 
-} // namespace
+}
 
 TEST_CASE("A grid covers its box with whole cells") {
     const CellGrid<int> grid({{-2, 1}, {3, 4}}, 2);
@@ -80,7 +77,6 @@ TEST_CASE("A point on a border belongs to the cell after it, and the box is clos
     CHECK(grid.cell_of({0, 1.5f}) == GridCell{0, 1});
     CHECK(grid.cell_of({-0.5f, 3}) == GridCell{1, 0});
     CHECK(grid.cell_of({0, 3}) == GridCell{1, 1});
-    // The maximum edge belongs to the last row and column.
     CHECK(grid.cell_of({4, 5}) == GridCell{1, 2});
     CHECK(grid.cell_of({4, 2}) == GridCell{0, 2});
     CHECK_FALSE(grid.cell_of({4.001f, 2}).has_value());
@@ -88,7 +84,6 @@ TEST_CASE("A point on a border belongs to the cell after it, and the box is clos
     CHECK_FALSE(grid.cell_of({0, 5.5f}).has_value());
     CHECK_FALSE(grid.cell_of({0, 0.5f}).has_value());
     CHECK_THROWS_AS(grid.cell_of({std::numeric_limits<float>::quiet_NaN(), 2}), std::invalid_argument);
-    // A box that is not a whole number of cells: the last column reaches past it.
     const CellGrid<int> partial({{0, 0}, {5, 1}}, 2);
     CHECK(partial.columns() == 3);
     CHECK(partial.cell_of({5, 1}) == GridCell{0, 2});
@@ -127,7 +122,6 @@ TEST_CASE("A spread moves floor(amount * share / 4) to each neighbor") {
     grid.at({1, 1}) = 1000;
     grid.at({0, 0}) = 100;
     kinetra::spread(grid, {1, 2});
-    // The center gives 125 to each of four; the corner 12 to each of two and keeps the rest.
     CHECK(grid.at({1, 1}) == 500);
     CHECK(grid.at({0, 0}) == 76);
     CHECK(grid.at({0, 1}) == 137);
@@ -140,7 +134,6 @@ TEST_CASE("A spread moves floor(amount * share / 4) to each neighbor") {
 
 TEST_CASE("An amount below 4 * denominator / numerator moves nothing") {
     CellGrid<std::int32_t> grid({{0, 0}, {3, 1}}, 1);
-    // A share of 3/10: floor(amount * 3 / 40) is zero below 40/3, so 13 stays and 14 moves 1.
     grid.at({0, 0}) = 13;
     grid.at({0, 2}) = 14;
     kinetra::spread(grid, {3, 10});
@@ -162,7 +155,6 @@ TEST_CASE("A spread does not overflow amount * share") {
     grid.at({0, 0}) = largest;
     kinetra::spread(grid,
                     {std::numeric_limits<std::int32_t>::max() - 1, std::numeric_limits<std::int32_t>::max()});
-    // floor((2^63 - 1) * (2^31 - 2) / (4 * (2^31 - 1))), worked out exactly.
     CHECK(grid.at({0, 1}) == 2'305'843'008139952127);
     CHECK(grid.at({0, 0}) + grid.at({0, 1}) == largest);
     CellGrid<std::int32_t> small({{0, 0}, {2, 1}}, 1);
@@ -178,7 +170,6 @@ TEST_CASE("A spread refuses invalid input before changing anything") {
     const std::vector<std::int32_t> before(grid.values().begin(), grid.values().end());
     CHECK_THROWS_AS(kinetra::spread(grid, {1, 1}), std::invalid_argument);
     CHECK(std::vector<std::int32_t>(grid.values().begin(), grid.values().end()) == before);
-    // The slice without the negative cell spreads.
     CHECK_NOTHROW(kinetra::spread(grid, {1, 1}, kinetra::CellSlice{0, 1}));
     grid.at({1, 1}) = 0;
     CHECK_THROWS_AS(kinetra::spread(grid, {2, 1}), std::invalid_argument);
@@ -238,8 +229,6 @@ TEST_CASE("Every slice in turn keeps the sum of the whole grid") {
 }
 
 TEST_CASE("A spread does not depend on the order of the cells, and gives recorded values") {
-    // Simultaneous within a call: one spread over all equals the sum of each cell's moves
-    // computed from the amounts before.
     auto grid = random_grid<std::int64_t>(11, 5, 6, 10'000);
     const auto before = grid;
     kinetra::spread(grid, {3, 7});
@@ -253,7 +242,6 @@ TEST_CASE("A spread does not depend on the order of the cells, and gives recorde
     }
     CHECK(std::vector<std::int64_t>(grid.values().begin(), grid.values().end()) ==
           std::vector<std::int64_t>(expected.values().begin(), expected.values().end()));
-    // Recorded on GCC, CLANG64 and UCRT64: the same bits on each.
     CHECK(grid.values()[0] == 4958);
     CHECK(grid.values()[7] == 6890);
     CHECK(grid.values()[17] == 8334);

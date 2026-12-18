@@ -1,5 +1,3 @@
-// Contract tests for the stall detector: episodes, their diagnosis and when they end. Every
-// case but the invalid-input one runs at two world scales, the second away from the origin.
 #include <kinetra/simulation/stall_detector.h>
 
 #include <doctest/doctest.h>
@@ -14,7 +12,6 @@
 using namespace kinetra;
 
 namespace {
-/// A world frame: `origin` is where the scene's (0, 0) lies, `scale` world units per scene unit.
 struct Frame {
     Vec2 origin;
     float scale;
@@ -23,7 +20,6 @@ struct Frame {
 
 const Frame frames[] = {{{0, 0}, 1}, {{-4000, 2500}, 250}};
 
-/// Tuning for movers of about one scene unit that drive at most 0.1 units per step.
 StallObservation settings(const Frame &frame) {
     const float s = frame.scale;
     return {.threshold_steps = 10,
@@ -37,8 +33,6 @@ StallObservation settings(const Frame &frame) {
             .ahead_cosine = 0.2f};
 }
 
-/// A mover of half extent 0.5 at `position`, heading for `target`, with `velocity` in scene
-/// units per step.
 StallMover mover(const Frame &frame, Vec2 position, Vec2 target, Vec2 velocity = {},
                  StallMoverState state = StallMoverState::observed) {
     Body body;
@@ -55,8 +49,6 @@ StallMover mover(const Frame &frame, Vec2 position, Vec2 target, Vec2 velocity =
     return m;
 }
 
-/// Observes `movers` for `steps` steps, each a step more without progress for every mover,
-/// and returns the events of all of them.
 std::vector<StallEvent> observe(StallDetector &detector, std::vector<StallMover> &movers,
                                 const StallObservation &tuning, std::uint64_t steps) {
     std::vector<StallEvent> events;
@@ -69,7 +61,7 @@ std::vector<StallEvent> observe(StallDetector &detector, std::vector<StallMover>
     }
     return events;
 }
-} // namespace
+}
 
 TEST_CASE("an episode starts after the threshold and ends when progress resumes") {
     for (const auto &frame : frames) {
@@ -152,7 +144,6 @@ TEST_CASE("two observed movers head-on without headway oppose each other") {
         CAPTURE(frame.scale);
         const auto tuning = settings(frame);
         StallDetector detector;
-        // Sideways motion is no headway: reciprocal avoidance can keep a pair sliding in place.
         std::vector<StallMover> movers{mover(frame, {0, 0}, {5, 0}, {0, 0.02f}),
                                        mover(frame, {1.1f, 0}, {-5, 0}, {0, -0.02f})};
         const auto events = observe(detector, movers, tuning, tuning.threshold_steps);
@@ -202,8 +193,6 @@ TEST_CASE("a mover backing away from a neighbor that drives at it is pushed back
         for (const auto state : {StallMoverState::observed, StallMoverState::busy}) {
             CAPTURE(int(state));
             StallDetector detector;
-            // The neighbor's route runs through the mover's place: both creep west, the mover
-            // away from its target in the east.
             std::vector<StallMover> movers{mover(frame, {0, 0}, {0.3f, 0}, {-0.03f, 0}),
                                            mover(frame, {1.2f, 0.2f}, {-5, 0}, {-0.03f, 0}, state)};
             const auto events = observe(detector, movers, tuning, tuning.threshold_steps);
@@ -258,7 +247,6 @@ TEST_CASE("two reversals of at least the excursion make an episode oscillating")
         const auto tuning = settings(frame);
         StallDetector detector;
         std::vector<StallMover> movers{mover(frame, {0, 0}, {5, 0})};
-        // North, back south past the start, north again: the axis forms, then two reversals.
         const float offsets[] = {0, 0.03f, 0.03f, 0, -0.03f, -0.03f, 0, 0.03f, 0.03f, 0.03f};
         std::vector<StallEvent> events;
         for (const float y : offsets) {
@@ -281,8 +269,6 @@ TEST_CASE("a new goal, a count that does not grow or another state starts a new 
             StallDetector detector;
             std::vector<StallMover> movers{mover(frame, {0, 0}, {5, 0})};
             REQUIRE(observe(detector, movers, tuning, tuning.threshold_steps).size() == 1);
-            // Only the change under test may end the episode: every other variant keeps the
-            // count growing.
             if (change != 1)
                 ++movers[0].no_progress;
             if (change == 0)
@@ -297,8 +283,6 @@ TEST_CASE("a new goal, a count that does not grow or another state starts a new 
             REQUIRE(events.size() == 1);
             CHECK(events[0].kind == StallEvent::Kind::ended);
             CHECK_FALSE(detector.episode(0));
-            // The new observation needs the whole threshold again; a step in which the mover
-            // is still observed is already its first.
             const std::uint64_t first = change <= 1 ? 1 : 0;
             movers[0].state = StallMoverState::observed;
             CHECK(observe(detector, movers, tuning, tuning.threshold_steps - first - 1).empty());
@@ -339,7 +323,6 @@ TEST_CASE("a shorter span ends the episodes it leaves out, and a returning index
         CHECK(events[0].mover == 1);
         CHECK_FALSE(detector.episode(1));
         CHECK(detector.episode(0));
-        // Back with the same goal and a larger count: a new observation, not the old episode.
         movers[0] = shorter[0];
         movers[1].no_progress += 5;
         ++movers[0].no_progress;
@@ -349,8 +332,6 @@ TEST_CASE("a shorter span ends the episodes it leaves out, and a returning index
 }
 
 TEST_CASE("the first observation anchors at the mover even when its goal is the origin") {
-    // A fresh track's goal and anchor are zero: with a goal at the world origin, it must not
-    // anchor there, or a mover creeping toward the goal reads as a reversal.
     const Frame frame{{0, 0}, 1};
     const auto tuning = settings(frame);
     StallDetector detector;
@@ -401,7 +382,6 @@ TEST_CASE("invalid settings or movers throw before anything changes") {
     bad_movers = movers;
     bad_movers[0].state = StallMoverState(7);
     CHECK_THROWS_AS(detector.observe(bad_movers, tuning, 0), std::invalid_argument);
-    // Nothing changed: the next valid step completes the observation.
     ++movers[0].no_progress;
     const auto events = detector.observe(movers, tuning, 1);
     REQUIRE(events.size() == 1);
@@ -409,14 +389,13 @@ TEST_CASE("invalid settings or movers throw before anything changes") {
 }
 
 namespace {
-/// The progress of `movers`, as a caller that has them in full would pass it.
 std::vector<StallProgress> progress_of(const std::vector<StallMover> &movers) {
     std::vector<StallProgress> progress;
     for (const auto &m : movers)
         progress.push_back({m.body.body().position, m.destination, m.no_progress, m.state});
     return progress;
 }
-} // namespace
+}
 
 TEST_CASE("the progress overload asks for the movers only when an episode starts, as the full one decides") {
     for (const auto &frame : frames) {
@@ -435,9 +414,6 @@ TEST_CASE("the progress overload asks for the movers only when an episode starts
                 CAPTURE(step);
                 for (auto &m : movers)
                     ++m.no_progress;
-                // A restart with an onset in the same step under a threshold of one, a new
-                // goal, a mover that comes under another control and back, and one that
-                // gets a count of its own.
                 if (step == 15)
                     movers[0].destination = frame.at({0, 5});
                 if (step == 20)
@@ -471,7 +447,6 @@ TEST_CASE("the progress overload asks for the movers only when an episode starts
                 for (std::size_t i = 0; i < movers.size(); ++i)
                     CHECK(by_progress.episode(i).has_value() == full.episode(i).has_value());
             }
-            // Every mover's episode started at least once, mover 0 against its blocker.
             CHECK(onsets >= 3);
         }
     }
@@ -517,12 +492,10 @@ TEST_CASE("progress, or movers that do not match it, throw before anything chang
         std::runtime_error);
     CHECK_THROWS_AS(detector.observe(progress, tuning, 1, StallMovers{}), std::invalid_argument);
 
-    // Nothing changed: the next valid step completes both observations.
     const auto events = detector.observe(progress, tuning, 1, given(movers));
     REQUIRE(events.size() == 2);
     CHECK(events[0].kind == StallEvent::Kind::started);
     CHECK(events[1].kind == StallEvent::Kind::started);
-    // A step without an onset does not ask for the movers, so it cannot reject them.
     for (auto &m : movers)
         ++m.no_progress;
     CHECK(detector

@@ -1,9 +1,3 @@
-"""Tests of tools/prune_branches.py through main() and its real HTTP layer, with urlopen
-answered in memory; no network. Written by the tester of SMB-M87/Kinetra#451.
-
-Run: python3 -m unittest discover -s tools/tests -p test_prune_branches_http.py
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -36,10 +30,6 @@ class Response(io.BytesIO):
 
 
 class Server:
-    """One repository as GitHub's REST API answers it. ``branches`` maps a name to its ahead
-    count, or None for no common ancestor (the comparison answers 404). Every request is kept
-    as (method, raw path) so tests can see what reached GitHub."""
-
     def __init__(self, repo: str, branches: dict[str, int | None], default: str = "main", pulls: list[dict] = (), fail_compare: int | None = None) -> None:
         self.repo = repo
         self.branches = dict(branches)
@@ -99,8 +89,6 @@ def call(server: Server, *argv: str) -> tuple[int, str, str]:
 
 class ThroughHttp(unittest.TestCase):
     def test_an_open_pull_request_guards_its_head_whatever_the_case_of_the_repo_name(self) -> None:
-        # GitHub names are case-insensitive: --repo smb-m87/kinetra is the same repository as
-        # the pull request's head repo SMB-M87/Kinetra, so its open pull request guards "wip".
         server = Server("smb-m87/kinetra", {"main": 0, "wip": 0}, pulls=[pull("wip", "SMB-M87/Kinetra")])
         code, out, _ = call(server, "--repo", "smb-m87/kinetra")
         self.assertEqual(code, 0)
@@ -131,7 +119,6 @@ class ThroughHttp(unittest.TestCase):
         self.assertTrue(out.rstrip().endswith("acme/Lab: 4 branches, would delete 2"))
 
     def test_the_comparison_is_against_the_repository_default_branch(self) -> None:
-        # The default branch is "trunk": "main" is an ordinary branch 0 ahead of it.
         server = Server("acme/Lab", {"trunk": 0, "main": 0, "work": 1}, default="trunk")
         code, out, _ = call(server, "--repo", "acme/Lab")
         self.assertEqual(code, 0)

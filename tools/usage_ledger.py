@@ -59,32 +59,25 @@ from pathlib import Path
 
 API = "https://api.github.com"
 BLOCK = re.compile(r"<!--\s*kinetra-usage\s+(\{.*?\})\s*-->", re.S)
-# Code shows a block as an example (in the docs, in an issue); only a bare comment counts.
 CODE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)|(`+)(?!`).+?(?<!`)\2(?!`)", re.S | re.M)
 CLOSES = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:([\w.-]+/[\w.-]+))?#(\d+)", re.I)
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
 BOT = "github-actions[bot]"
 TOKENS_PER_PAGE = 650
-# Below this many limit points the page gives no ratio: two points fit any line.
 MIN_POINTS = 5
 NO_SPRINT = "no milestone"
-# Calls left in the hour below which collecting stops, so other workflows on the same token keep room.
 RESERVE = 150
-# The roles a post block may name; any other is filed as "unknown".
 ROLES = ("orchestrator", "worker", "tester", "reviewer", "writer")
-# The roles whose posts report findings.
 FINDERS = ("tester", "reviewer")
 
 
 class Refused(Exception):
-    """GitHub refused a call."""
+    pass
 
 
 class Exhausted(Exception):
-    """The hourly budget of a call's kind is down to the reserve."""
+    pass
 
-
-# --- Parsing -----------------------------------------------------------------------------
 
 
 def number(value: object) -> float | None:
@@ -94,8 +87,6 @@ def number(value: object) -> float | None:
 
 
 def family(value: object) -> str | None:
-    """A model's family from its name or id: "claude-opus-5-5", "opus[1m]" and a provider's
-    "us.anthropic.claude-opus-5-5-v1:0" give "opus"; a name with no family word gives None."""
     if not isinstance(value, str):
         return None
     name = value.strip().lower()
@@ -104,7 +95,6 @@ def family(value: object) -> str | None:
 
 
 def extras(data: dict) -> dict:
-    """The optional keys of a post block that are valid; an invalid one is left out."""
     out: dict = {}
     model = family(data.get("model"))
     if model:
@@ -121,7 +111,6 @@ def extras(data: dict) -> dict:
 
 
 def parse_blocks(text: str | None) -> list[dict]:
-    """The valid usage blocks in a post's text, in order; an invalid block is skipped."""
     blocks = []
     for match in BLOCK.finditer(CODE.sub("", text or "")):
         try:
@@ -151,7 +140,6 @@ def trusted(association: str | None, login: str | None) -> bool:
 
 
 def rows_of(post: dict) -> list[dict]:
-    """The ledger rows of one post: {url, repo, number, body, association, login}."""
     if not trusted(post.get("association"), post.get("login")):
         return []
     return [
@@ -161,11 +149,8 @@ def rows_of(post: dict) -> list[dict]:
 
 
 def closes_of(repo: str, text: str | None) -> list[str]:
-    """The issues a pull request's text closes, as OWNER/NAME#N."""
     return [f"{other or repo}#{n}" for other, n in CLOSES.findall(text or "")]
 
-
-# --- The ledger file ---------------------------------------------------------------------
 
 
 class Ledger:
@@ -195,7 +180,6 @@ class Ledger:
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def replace(self, post: dict) -> int:
-        """Replaces the rows of one post with what it holds now; returns how many it holds."""
         for key in [k for k, r in self.rows.items() if r["url"] == post["url"]]:
             del self.rows[key]
         rows = rows_of(post)
@@ -204,7 +188,6 @@ class Ledger:
         return len(rows)
 
     def sprint(self, repo: str, num: int) -> str:
-        """The milestone of an issue, or of the issue a pull request closes."""
         ref = f"{repo}#{num}"
         milestones = self.meta["milestones"]
         if milestones.get(ref):
@@ -215,15 +198,12 @@ class Ledger:
         return NO_SPRINT
 
 
-# --- Collecting --------------------------------------------------------------------------
-
 
 class GitHub:
     def __init__(self, token: str, reserve: int = RESERVE) -> None:
         self.token = token
         self.reserve = reserve
         self.calls = {"core": 0, "graphql": 0}
-        # Per kind ("core" for REST, "graphql"), what the last answer's headers said.
         self.budget: dict[str, dict] = {}
 
     def _note(self, kind: str, headers) -> None:
@@ -259,12 +239,10 @@ class GitHub:
         return response
 
     def report(self) -> str:
-        """The calls this run made and what remains of each budget."""
         left = "; ".join(f"{k} {b['remaining']}/{b['limit']} left until {b['reset']}" for k, b in sorted(self.budget.items()))
         return f"{self.calls['core']} REST and {self.calls['graphql']} GraphQL calls ({left or 'no budget seen'})"
 
     def pages(self, path: str):
-        """Every item of a paginated REST list, following the Link header."""
         url = f"{API}/{path}"
         while url:
             with self._open(url) as response:
@@ -291,7 +269,6 @@ def number_from(url: str) -> int:
 
 
 def rest_posts(github: GitHub, repo: str, since: str | None, ledger: Ledger):
-    """Issue and pull request bodies, comments and review comments."""
     query = "&since=" + since if since else ""
     for issue in github.pages(f"repos/{repo}/issues?state=all&per_page=100{query}"):
         ref = f"{repo}#{issue['number']}"
@@ -353,10 +330,6 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 
 
 def review_posts(github: GitHub, repo: str, since: str | None):
-    """Pull request reviews, newest pull request update first, down to `since`.
-
-    A review has no time filter of its own; its pull request's update time covers it.
-    """
     owner, name = repo.split("/", 1)
     after = None
     while True:
@@ -379,7 +352,6 @@ def review_posts(github: GitHub, repo: str, since: str | None):
 
 
 def discussion_posts(github: GitHub, repo: str, since: str | None):
-    """Discussions with their comments and replies, newest update first, down to `since`."""
     owner, name = repo.split("/", 1)
     after = None
     while True:
@@ -403,12 +375,6 @@ def now() -> str:
 
 
 def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool, since: str | None = None) -> int:
-    """Reads the posts since `since` (default: the ledger's last run) into the ledger.
-
-    Only a complete run from the ledger's own mark moves `collected_at`. A stop at the budget's
-    reserve or a refused query keeps what was read but not the new time (see the module doc), and
-    a run with `since` leaves the mark alone, so it never skips the gap before `since`.
-    """
     ledger = Ledger() if rebuild else Ledger.load(ledger_path)
     started, mark = now(), None if rebuild else ledger.meta.get("collected_at")
     since = None if rebuild else since or mark
@@ -429,7 +395,6 @@ def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool, 
                     print(f"::warning title={what} not read::{repo}: {error}")
     except Exhausted as error:
         stopped = error
-    # The newest-first lists leave an unread gap inside the window on a stop: keep the old mark.
     ledger.meta["collected_at"] = started if since == mark and not stopped and not refused else mark
     if stopped:
         print(f"::notice title=Stopped at the API reserve::{stopped}. The posts read are kept; "
@@ -441,16 +406,8 @@ def collect(github: GitHub, repos: list[str], ledger_path: Path, rebuild: bool, 
     return 0
 
 
-# --- Deriving ----------------------------------------------------------------------------
-
 
 def post_costs(rows: list[dict]) -> list[dict]:
-    """Each post row with its own cost: the difference from the same session's previous block.
-
-    A session's totals only grow, so its blocks are ordered by their totals, not by `at`; the
-    first block counts from zero. A block repeated in a second post (a worker's block quoted at
-    the merge) costs nothing the second time, and its `found` does not count again.
-    """
     out, last = [], {}
     posts = sorted((r for r in rows if r["kind"] == "post"), key=lambda r: (r["session"], r["usd"], r["written"], r["at"]))
     for row in posts:
@@ -475,8 +432,6 @@ def totals(costs: list[dict], key) -> dict[str, dict]:
 
 
 def sessions(costs: list[dict]) -> dict[str, dict]:
-    """Per session: its role, its last totals, where its blocks were posted, its model (the last
-    one named), the findings of its posts and the roles of the subagents it ran."""
     out: dict[str, dict] = {}
     for row in costs:
         entry = out.setdefault(row["session"], {"role": row["role"], "written": 0.0, "read": 0.0, "usd": 0.0, "where": set(),
@@ -491,7 +446,6 @@ def sessions(costs: list[dict]) -> dict[str, dict]:
 
 
 def place_of(row: dict) -> str:
-    """The issue or pull request a row was posted on, as OWNER/NAME#N."""
     return f"{row['repo']}#{row['number']}"
 
 
@@ -504,12 +458,6 @@ def median(values: list[float]) -> float:
 
 
 def per_role(costs: list[dict], pulls: set[str] | None = None) -> dict[str, dict]:
-    """Per role: its sessions, the places they posted on, how many of those are pull requests (all
-    of them when `pulls` is None), the spend, the median per session, the findings, and how many
-    sessions of other roles ran it as a subagent (counted in their cost).
-
-    A session's spend is the sum of its posts' own costs, so `costs` may be one sprint's rows.
-    """
     found: dict[str, dict] = {}
     for row in costs:
         s = found.setdefault(row["session"], {"role": row["role"], "usd": 0.0, "written": 0.0, "where": set(), "found": 0, "with": set()})
@@ -538,7 +486,6 @@ def per_role(costs: list[dict], pulls: set[str] | None = None) -> dict[str, dict
 
 
 def per_model(costs: list[dict]) -> dict[str, dict]:
-    """Per model family (or "not named"): its sessions, spend and median per session."""
     out: dict[str, dict] = {}
     for s in sessions(costs).values():
         entry = out.setdefault(s["model"] or "not named", {"sessions": 0, "usd": 0.0, "each": []})
@@ -551,10 +498,6 @@ def per_model(costs: list[dict]) -> dict[str, dict]:
 
 
 def windows(rows: list[dict], costs: list[dict]) -> list[dict]:
-    """Per pair of consecutive limit points: the change in week % and the spend between them.
-
-    A window whose week % fell is a weekly reset and does not count.
-    """
     points = sorted((r for r in rows if r["kind"] == "limit"), key=lambda r: r["at"])
     out = []
     for a, b in zip(points, points[1:]):
@@ -567,7 +510,6 @@ def windows(rows: list[dict], costs: list[dict]) -> list[dict]:
 
 
 def ratio(points: int, spans: list[dict]) -> dict | None:
-    """% of the week per dollar and per 100 pages written, or None below MIN_POINTS."""
     valid = [w for w in spans if not w["reset"]]
     week = sum(w["week"] for w in valid)
     usd = sum(w["usd"] for w in valid)
@@ -576,8 +518,6 @@ def ratio(points: int, spans: list[dict]) -> dict | None:
         return None
     return {"per_usd": week / usd, "per_100_pages": week / pages * 100, "windows": len(valid), "usd": usd}
 
-
-# --- Rendering ---------------------------------------------------------------------------
 
 
 def money(usd: float) -> str:
@@ -590,7 +530,6 @@ def pages_of(written: float) -> str:
 
 def link(ref: str) -> str:
     repo, num = ref.split("#")
-    # GitHub redirects an issue link to its pull request.
     return f"[{repo.split('/')[1]}#{num}](https://github.com/{repo}/issues/{num})"
 
 
@@ -661,7 +600,6 @@ def render(ledger: Ledger) -> str:
     out += ["", "## Per sprint", "", "| Sprint | Spent | Pages written | Read |", "|---|---|---|---|"]
     for name, t in sorted(totals(costs, lambda r: ledger.sprint(r["repo"], r["number"])).items()):
         out.append(f"| {name} | {money(t['usd'])} | {pages_of(t['written'])} | {t['read'] / 1e6:,.1f}M |")
-    # Every pull request read has an entry in `closes`, also when it closes nothing.
     pulls = set(ledger.meta["closes"])
     out += ["", "## Per role", "",
             "Per sprint. A subagent's cost cannot be read on its own: it counts in the session that ran it, "
@@ -707,8 +645,6 @@ def render(ledger: Ledger) -> str:
                    f"{finds} | {pages_of(t['written'])} |")
     return "\n".join(out) + "\n"
 
-
-# --- Command line ------------------------------------------------------------------------
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -77,7 +77,7 @@ struct World : MakeWayWorld {
         m.motion = MakeWayMotion::idle;
     }
 };
-} // namespace
+}
 
 TEST_CASE("make way tries the beneficiary's route before asking a blocker to yield") {
     MakeWay make_way;

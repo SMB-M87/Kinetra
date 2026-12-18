@@ -16,12 +16,9 @@ constexpr float min_width = 96;
 constexpr float title_height = 24;
 constexpr float line_height = 13;
 constexpr float padding = 8;
-// Between a row's label column and its value column, in screen pixels.
 constexpr float column_gap = 6;
-// From the check mark to the label LOCKED, in screen pixels.
 constexpr float lock_label_offset = 12;
 constexpr float close_size = 18;
-// The check LOCKED: its mark and label, left of the close button.
 constexpr float lock_width = 54;
 constexpr float lock_gap = 4;
 constexpr std::string_view lock_label = "LOCKED";
@@ -29,12 +26,10 @@ constexpr float scroll_lines_per_notch = 3;
 
 struct Layout {
     Aabb bounds{};
-    // Width of the text between the paddings, in screen pixels (text is drawn at scale 1).
     float text_width{};
     std::size_t lines{}, visible_lines{};
 
     bool fits() const { return text_width > 0; }
-    // A row's label takes the left half less the gap; its value starts at the middle.
     float label_width() const { return std::floor(text_width / 2) - column_gap; }
     float value_x() const { return std::floor(text_width / 2); }
     float value_width() const { return text_width - value_x(); }
@@ -43,13 +38,11 @@ struct Layout {
     Vec2 lock_origin() const { return close_origin() - Vec2{lock_width + lock_gap, 0}; }
 };
 
-// Lines of `text` wrapped to `width` screen pixels; one for empty text, which keeps its row.
 std::size_t wrapped_lines(std::string_view text, float width) {
     return std::max<std::size_t>(1, hud::wrap(text, width).size());
 }
 
 Layout layout(const InspectorSnapshot &snapshot, Aabb area) {
-    // Align inward so the same logical pixels are available to both input and painting.
     area.min = {std::ceil(area.min.x), std::ceil(area.min.y)};
     area.max = {std::floor(area.max.x), std::floor(area.max.y)};
     Layout result;
@@ -90,12 +83,11 @@ Aabb lock_bounds(const Layout &panel) {
 ui::Rect rect(Aabb box) {
     return {box.min, box.max - box.min};
 }
-// Line `line` of `text` wrapped to `width` screen pixels; empty past its last line.
 std::string_view line_text(std::string_view text, std::size_t line, float width) {
     const auto lines = hud::wrap(text, width);
     return line < lines.size() ? lines[line] : std::string_view{};
 }
-} // namespace
+}
 
 Aabb InspectorView::bounds(const InspectorSnapshot &snapshot, Aabb area) const {
     return layout(snapshot, area).bounds;
@@ -132,7 +124,6 @@ void InspectorView::draw(Runtime &runtime, const InspectorSnapshot &snapshot, Aa
     ui::draw_sign_button(runtime, theme, rect(close_bounds(panel)), glyph('X'), 1,
                          contains(close_bounds(panel), pointer_));
     if (snapshot.lock) {
-        // The mark and label sit on the font's 7-pixel cell, centered in the button's height.
         const Vec2 at = panel.lock_origin() + Vec2{2, (close_size - 7) / 2};
         const Vec2 origin{std::round(at.x), std::round(at.y)};
         const bool lit = contains(lock_bounds(panel), pointer_);
@@ -191,4 +182,4 @@ void InspectorView::reset() {
     first_line_ = 0;
     pointer_ = {-1, -1};
 }
-} // namespace kinetra
+}

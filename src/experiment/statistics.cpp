@@ -32,8 +32,6 @@ void require_probabilities(std::span<const double> p_values) {
             throw std::invalid_argument("A p-value must lie in [0, 1]");
 }
 
-/// Sum in input order, so that another implementation that adds in the same order gets the
-/// same bits: the bootstrap's contract depends on it.
 double sum(std::span<const double> values) {
     double total = 0.0;
     for (const double value : values)
@@ -45,7 +43,6 @@ double mean(std::span<const double> values) {
     return sum(values) / static_cast<double>(values.size());
 }
 
-/// Sample standard deviation around `centre`, two-pass; zero for fewer than two values.
 double deviation(std::span<const double> values, double centre) {
     if (values.size() < 2)
         return 0.0;
@@ -55,8 +52,6 @@ double deviation(std::span<const double> values, double centre) {
     return std::sqrt(squares / static_cast<double>(values.size() - 1));
 }
 
-/// Linear interpolation between the two order statistics around position `(n - 1) * q` of
-/// an ascending, nonempty `sorted`: numpy's default quantile.
 double quantile(std::span<const double> sorted, double q) {
     const double position = static_cast<double>(sorted.size() - 1) * q;
     const auto below = static_cast<std::size_t>(position);
@@ -66,7 +61,6 @@ double quantile(std::span<const double> sorted, double q) {
     return sorted[below] + fraction * (sorted[below + 1] - sorted[below]);
 }
 
-/// Indices of `p_values` in ascending order of their value, ties in input order.
 std::vector<std::size_t> ascending_order(std::span<const double> p_values) {
     std::vector<std::size_t> order(p_values.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
@@ -75,8 +69,6 @@ std::vector<std::size_t> ascending_order(std::span<const double> p_values) {
     return order;
 }
 
-/// The statistic of one resample: the mean of the strata's resampled means. The order of
-/// the draws is the contract of stratified_bootstrap().
 double resample(std::span<const std::vector<double>> strata, std::mt19937 &random) {
     double total = 0.0;
     for (const auto &stratum : strata) {
@@ -88,7 +80,7 @@ double resample(std::span<const std::vector<double>> strata, std::mt19937 &rando
     }
     return total / static_cast<double>(strata.size());
 }
-} // namespace
+}
 
 Description describe(std::span<const double> values) {
     if (values.empty())
@@ -163,7 +155,6 @@ PairedSummary summarize_pairs(std::span<const double> baseline, std::span<const 
         candidate_squares += c * c;
     }
     if (paired.size() >= 2 && baseline_squares > 0.0 && candidate_squares > 0.0)
-        // Clamped because rounding can carry a perfect correlation just past 1.
         summary.correlation =
             std::clamp(products / std::sqrt(baseline_squares * candidate_squares), -1.0, 1.0);
     return summary;
@@ -183,7 +174,6 @@ Bootstrap stratified_bootstrap(std::span<const std::vector<double>> strata,
         throw std::invalid_argument("A bootstrap's minimum number of pairs must be at least 1");
     for (const auto &stratum : strata) {
         require_finite(stratum, "Differences");
-        // uniform_index() reaches every index only up to 2^24.
         if (stratum.size() > (std::size_t{1} << 24))
             throw std::invalid_argument("A bootstrap stratum holds at most 2^24 pairs");
     }
@@ -278,4 +268,4 @@ std::vector<double> holm_levels(std::span<const double> p_values, double alpha) 
     return levels;
 }
 
-} // namespace kinetra
+}

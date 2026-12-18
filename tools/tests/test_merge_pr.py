@@ -1,9 +1,3 @@
-"""Tests for tools/merge_pr.py: the effort line, the placeholder, the checks and a merge against a
-fake GitHub; no network.
-
-Run: python3 -B -m unittest discover -s tools/tests -p test_merge_pr.py
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -29,8 +23,6 @@ class FakeGitHub:
     def __init__(self, pull: dict | None = None, runs: list[dict] | None = None,
                  record_after: int | None = None, record_ends: str = "success",
                  issues: list[dict] | None = None, files: list[str] | None = None):
-        """record_after: the check-run reads after a PATCH until the record run it starts ends;
-        None starts no run."""
         self.pull = {"state": "open", "merged": False, "head": {"sha": SHA}, "mergeable": True,
                      "mergeable_state": "clean", "body": BODY, **(pull or {})}
         self.runs = [{"id": 1, "name": "checks", "status": "completed", "conclusion": "success"},
@@ -141,8 +133,6 @@ class Checks(unittest.TestCase):
 
 
 class RecordAfterTheEdit(unittest.TestCase):
-    """The effort line edits the description, which starts a new record run (#361)."""
-
     def test_waits_for_the_new_record_run_and_merges(self):
         fake, naps = FakeGitHub(record_after=2), []
         self.assertEqual(run(fake, *USAGE, naps=naps), (0, f"merged {REPO}#7 at {'b' * 40}"))
@@ -196,8 +186,6 @@ def skipped_builds() -> list[dict]:
 
 
 class RedMain(unittest.TestCase):
-    """A red main stops the next merge until its repair merges (SMB-M87/Kinetra#429)."""
-
     def fake(self, body: str = BODY, runs: list[dict] | None = None, issues: list[dict] | None = None,
              files: list[str] | None = None) -> FakeGitHub:
         return FakeGitHub(pull={"body": body}, runs=[dict(r) for r in (runs or CODE_RUNS)],
@@ -259,8 +247,6 @@ class RedMain(unittest.TestCase):
 
 
 class QueryingGitHub(FakeGitHub):
-    """A fake that answers the issue list as GitHub does: by its state and creator filters."""
-
     def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
         if method == "GET" and "/issues?" in path:
             self.calls.append((method, path, fields))
@@ -274,8 +260,6 @@ class QueryingGitHub(FakeGitHub):
 
 
 class RedMainByContract(unittest.TestCase):
-    """The tester's cases for SMB-M87/Kinetra#429, from the issue and the tool's README."""
-
     def fake(self, body: str = BODY, runs: list[dict] | None = None, issues: list[dict] | None = None,
              files: list[str] | None = None) -> QueryingGitHub:
         return QueryingGitHub(pull={"body": body}, runs=[dict(r) for r in (runs or CODE_RUNS)],
@@ -312,7 +296,6 @@ class RedMainByContract(unittest.TestCase):
         self.assertEqual(run(self.fake(body=body))[0], 0)
 
     def test_the_issue_url_after_a_keyword_is_a_repair(self):
-        # GitHub links a closing keyword followed by the issue's URL as well.
         body = BODY.replace("Closes #1", f"Closes https://github.com/{REPO}/issues/970")
         self.assertEqual(run(self.fake(body=body))[0], 0)
 
@@ -373,7 +356,6 @@ class Merge(unittest.TestCase):
         self.assertEqual(fake.writes(), [])
 
     def test_a_tester_block_with_its_model_is_filled_and_reads_back(self):
-        # Tester view (SMB-M87/Kinetra#430): --role tester --model lands in the description's block.
         fake = FakeGitHub()
         self.assertEqual(run(fake, *USAGE, "--role", "tester", "--model", "claude-opus-5[1m]")[0], 0)
         parsed = ul.parse_blocks(fake.pull["body"])

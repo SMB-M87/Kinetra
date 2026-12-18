@@ -1,6 +1,3 @@
-// Contract tests for step_heading_body: the top speed where thrust meets drag, a coast that
-// slows and never reverses, the turn rate as a bound, a keel that slips less, the turn radius
-// of speed over rate, a turn on the spot within a bounded time, recorded bits and invalid input.
 #include <kinetra/simulation/heading_body.h>
 
 #include <doctest/doctest.h>
@@ -18,21 +15,16 @@ using namespace kinetra;
 namespace {
 constexpr float infinity = std::numeric_limits<float>::infinity();
 
-/// `body` after `steps` steps of `dt` under one command.
 HeadingBody run(HeadingBody body, HeadingCommand command, const HeadingLimits &limits, float dt, int steps) {
     for (int i = 0; i < steps; ++i)
         body = step_heading_body(body, command, limits, dt);
     return body;
 }
 
-/// The path of a body in its steady turn: its speed, and the diameter across X of the circle
-/// it drives.
 struct TurnCircle {
     float speed, diameter;
 };
 
-/// The TurnCircle a body drives while it circles under `command` for `steps` steps after `settle`
-/// steps that bring it to its steady turn.
 TurnCircle circle(HeadingLimits limits, HeadingCommand command, float dt, int settle, int steps) {
     HeadingBody body = run({}, command, limits, dt, settle);
     const float speed = length(body.velocity);
@@ -47,7 +39,6 @@ TurnCircle circle(HeadingLimits limits, HeadingCommand command, float dt, int se
     return {speed, highest - lowest};
 }
 
-/// The sideways speed of a body in its steady turn: the part of its velocity across its heading.
 float slip(HeadingLimits limits, HeadingCommand command, float dt, int steps) {
     const HeadingBody body = run({}, command, limits, dt, steps);
     return std::abs(dot(body.velocity, perpendicular(body.heading)));
@@ -56,17 +47,12 @@ float slip(HeadingLimits limits, HeadingCommand command, float dt, int steps) {
 std::uint32_t bits(float value) {
     return std::bit_cast<std::uint32_t>(value);
 }
-} // namespace
+}
 
 TEST_CASE("Full thrust ends at the thrust over the forward drag") {
-    // A body at the top speed stays there exactly: 1 + 0.5 * 0.25 = 1.125 and (4 + 2 * 0.25) /
-    // 1.125 = 4, all exact in floats.
     const HeadingLimits limits{.forward_drag = 0.5f, .side_drag = 3, .turn_time = 0, .turn_rate = 1};
     const HeadingBody top{.velocity = {4, 0}, .heading = {1, 0}, .angular_velocity = 0};
     CHECK(run(top, {.thrust = 2}, limits, 0.25f, 100).velocity == Vec2{4, 0});
-    // From rest and from above, it ends within 1 + 1 / (k dt) float steps of it, without
-    // overshoot: a step stops changing the speed once its change, k dt times the gap, is under
-    // half a float step, and the step itself rounds.
     const auto within = [](float speed, float expected, float drag_per_step) {
         const float band = std::nextafter(expected, infinity) - expected;
         return std::abs(speed - expected) <= band * (1 + 1 / drag_per_step);
@@ -117,16 +103,13 @@ TEST_CASE("The angular velocity stays within the turn rate and follows the asked
             for (int i = 0; i < 60; ++i) {
                 const HeadingBody next = step_heading_body(body, {.thrust = 1, .turn = turn}, limits, dt);
                 CHECK(std::abs(next.angular_velocity) <= limits.turn_rate);
-                // A weighted mean of the present spin and the clamped ask: never past the ask.
                 const float asked = std::clamp(turn, -limits.turn_rate, limits.turn_rate);
                 CHECK(std::min(body.angular_velocity, asked) <= next.angular_velocity);
                 CHECK(next.angular_velocity <= std::max(body.angular_velocity, asked));
                 body = next;
             }
-    // A body spinning faster than limits that shrank is brought within them in one step.
     const HeadingBody spinning{.velocity = {}, .heading = {0, 1}, .angular_velocity = 9};
     CHECK(step_heading_body(spinning, {.turn = 9}, limits, 0.01f).angular_velocity == 1.5f);
-    // A zero turn time follows the ask at once; time constant T reaches 1 - 1/e of it near T.
     CHECK(step_heading_body({}, {.turn = 0.7f}, {.turn_time = 0, .turn_rate = 2}, 0.1f).angular_velocity ==
           0.7f);
     const HeadingBody lagging = run({}, {.turn = 1}, {.turn_time = 1, .turn_rate = 2}, 0.001f, 1000);
@@ -145,12 +128,10 @@ TEST_CASE("A body with stronger sideways drag slips less in a turn") {
     CHECK(loose > 0);
     CHECK(keeled < loose);
     CHECK(carving < keeled);
-    // In the steady turn the side drag holds what the turn moves across: s k_s = f w.
     CHECK(carving == doctest::Approx(4 * 0.8f / 20).epsilon(0.02));
 }
 
 TEST_CASE("At the same speed and turn rate the turn radius is the speed over the rate") {
-    // A keel keeps the slip small, so the body drives where it points: radius = f / w.
     const float dt = 1.f / 120;
     for (const float rate : {0.5f, 1.5f}) {
         for (const float thrust : {1.f, 3.f}) {
@@ -162,12 +143,10 @@ TEST_CASE("At the same speed and turn rate the turn radius is the speed over the
             const int lap = static_cast<int>(2 * std::numbers::pi_v<float> / rate / dt) + 10;
             const TurnCircle path = circle(limits, command, dt, 4000, lap);
             CHECK(path.diameter / 2 == doctest::Approx(path.speed / rate).epsilon(0.002));
-            // The little slip there is costs speed: the turn moves it from forward to across.
             CHECK(path.speed < thrust / limits.forward_drag);
             CHECK(path.speed == doctest::Approx(thrust / limits.forward_drag).epsilon(0.05));
         }
     }
-    // A faster body at the same rate curves wider, in proportion.
     const HeadingLimits limits{.forward_drag = 0.5f, .side_drag = 200, .turn_time = 0.1f, .turn_rate = 1};
     const TurnCircle slow = circle(limits, {.thrust = 1, .turn = 1}, dt, 4000, 800);
     const TurnCircle fast = circle(limits, {.thrust = 2, .turn = 1}, dt, 4000, 800);
@@ -176,8 +155,6 @@ TEST_CASE("At the same speed and turn rate the turn radius is the speed over the
 }
 
 TEST_CASE("At rest a body reverses its heading within a bounded time") {
-    // The spin approaches the rate as 1 - exp(-t / T), so the turned angle passes
-    // rate (t - T): half a turn by pi / rate + T, with a margin for the step's atan.
     for (const float turn_time : {0.f, 0.25f, 1.f}) {
         for (const float rate : {1.f, 4.f}) {
             CAPTURE(turn_time);
@@ -203,8 +180,6 @@ TEST_CASE("At rest a body reverses its heading within a bounded time") {
 }
 
 TEST_CASE("The same inputs give the same bits") {
-    // Recorded on GCC and Clang (Linux, MSYS2) and held on CI's three compilers: only + - * /
-    // and sqrt enter a step, which IEEE rounds the same everywhere.
     const HeadingLimits limits{
         .forward_drag = 0.35f, .side_drag = 1.7f, .turn_time = 0.4f, .turn_rate = 2.5f};
     HeadingBody body{.velocity = {0.3f, -0.2f}, .heading = {0.6f, 0.8f}, .angular_velocity = 0.1f};

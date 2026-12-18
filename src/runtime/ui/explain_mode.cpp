@@ -13,7 +13,6 @@
 namespace kinetra::ui {
 namespace {
 
-/// Squared distance from `point` to the segment from `a` to `b`.
 float segment_distance_squared(Vec2 point, Vec2 a, Vec2 b) {
     const Vec2 edge = b - a;
     const float length_squared = edge.x * edge.x + edge.y * edge.y;
@@ -25,8 +24,6 @@ float segment_distance_squared(Vec2 point, Vec2 a, Vec2 b) {
     return delta.x * delta.x + delta.y * delta.y;
 }
 
-/// Whether `point` lies in the convex polygon `core` grown by `radius`, edges included, whichever
-/// way its points wind. One point is a circle, two a capsule.
 bool contains(std::span<const Vec2> core, float radius, Vec2 point) {
     if (core.size() >= 3) {
         bool left = true, right = true;
@@ -46,7 +43,7 @@ bool contains(std::span<const Vec2> core, float radius, Vec2 point) {
     return nearest <= radius * radius;
 }
 
-} // namespace
+}
 
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
                     const Camera2D &camera) {
@@ -79,7 +76,7 @@ std::string card_body(const ExplainCard &card) {
         if (text.empty())
             return;
         if (!body.empty())
-            body += "\n\n"; // a blank line between paragraphs
+            body += "\n\n";
         body += text;
     };
     paragraph(card.what);
@@ -111,7 +108,6 @@ ExplainIndicator explain_indicator(Vec2 viewport, Vec2 pointer, float scale, Dev
 
 namespace {
 
-/// Draws explain mode's indicator for this frame, on top of what is drawn so far.
 void draw_indicator(Frame &frame, const ExplainIndicator &indicator) {
     Runtime *runtime = frame.runtime();
     if (!runtime)
@@ -127,8 +123,6 @@ void draw_indicator(Frame &frame, const ExplainIndicator &indicator) {
     draw_icon(*runtime, theme, Icon::help, indicator.mark.center() - icon * 0.5f, scale, theme.colors.bright);
 }
 
-/// The card part of explain_mode(): finds and draws the card under `pointer`, its nearest
-/// corner `card_offset` panel pixels from the pointer.
 ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
                        const Camera2D &camera, double elapsed, Vec2 pointer, float card_offset) {
     const ExplainEntry *under = explained_at(frame.explained(), pointer, camera);
@@ -142,13 +136,9 @@ ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog 
     if (card_id.empty() || !card || state.rested < explain_delay)
         return {};
 
-    // Beside the pointer, below and to the right; flipped to the other side where the screen
-    // ends, and kept on screen where even that does not fit.
     const std::string body = card_body(*card);
     const float offset = card_offset * frame.scale();
     const float width = std::min(explain_card_width * frame.scale(), camera.viewport.x);
-    // A card taller than the screen is cut to it; the card widget leaves out the lines that do
-    // not fit.
     const float height = std::min(card_height(frame, width, card->title, body), camera.viewport.y);
     Vec2 corner = pointer + Vec2{offset, offset};
     if (corner.x + width > camera.viewport.x)
@@ -162,7 +152,7 @@ ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog 
     return {card, rect};
 }
 
-} // namespace
+}
 
 ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
                           const Camera2D &camera, double elapsed) {
@@ -176,7 +166,6 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     const Vec2 pointer = state.actions.point.position;
     const ExplainIndicator indicator =
         explain_indicator(camera.viewport, pointer, frame.scale(), state.actions.device);
-    // The card moves by the badge's size, so it never covers the badge (SMB-M87/Kinetra-Lab#938).
     const float card_offset = explain_card_offset + (indicator.mark.size.x > 0 ? explain_mark_size : 0.f);
     const ExplainShown shown = show_card(frame, state, catalog, camera, elapsed, pointer, card_offset);
     draw_indicator(frame, indicator);
@@ -203,4 +192,4 @@ bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string
     return pressed;
 }
 
-} // namespace kinetra::ui
+}

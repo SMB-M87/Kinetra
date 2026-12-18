@@ -1,9 +1,3 @@
-// The browser smoke test of the web build (tools/web_smoke.mjs runs it in headless Chromium).
-// The Runtime lives on main's stack, as in an application: on the web run_session() and
-// run_launcher() never return, and the browser calls each frame after main was left.
-// The page passes `--launcher` to run through run_launcher() instead of run_session(), and
-// `--touch` for the touch page: on-screen controls whose every change it prints with the time
-// of the frame, so the runner can touch it with two fingers and time each touch.
 #include <kinetra/runtime/audio.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/launcher.h>
@@ -26,8 +20,6 @@ using namespace kinetra;
 constexpr int checked_frame = 3;
 constexpr Color background{0.2f, 0.6f, 0.9f, 1};
 
-/// Clears every frame to `background`, checks one read-back pixel in frame `checked_frame`,
-/// prints the outcome, and asks to exit.
 class SmokeSession final : public Session {
   public:
     explicit SmokeSession(std::string mode) : mode_(std::move(mode)) {}
@@ -36,15 +28,12 @@ class SmokeSession final : public Session {
     void advance(double elapsed, const Input &, Camera2D &) override {
         if (elapsed < 0)
             fail("negative frame time");
-        // The frame whose request() ends the loop: the host draws it no more.
         if (done_ && !exit_seen_) {
             exit_seen_ = true;
             std::printf("kinetra-web-smoke: %s asks to exit\n", mode_.c_str());
         }
     }
     void render(Runtime &runtime) override {
-        // Before any gesture, as a game's first sound: the page resumes the browser's
-        // suspended AudioContext on the first tap or key (tools/web_smoke.mjs checks it).
         if (frames_ == 0)
             runtime.audio().play(sounds::click());
         if (done_)
@@ -56,7 +45,6 @@ class SmokeSession final : public Session {
             return;
         const FramePixels &frame = runtime.reader().frame();
         const auto pixel = frame.pixel(frame.width / 2, frame.height / 2);
-        // 0.2, 0.6 and 0.9 of 255, with one step of rounding either way.
         const auto near = [](int value, int expected) {
             return value >= expected - 1 && value <= expected + 1;
         };
@@ -83,10 +71,6 @@ class SmokeSession final : public Session {
 };
 enum class Tool { place, count };
 
-/// A move stick (bottom left) and a PLACE button (bottom right). Prints where they are once,
-/// then one line for each frame in which touch changed something:
-///   kinetra-web-smoke: touch <ms> fingers <n> move <x> <y> place <0|1> tap <x> <y>|none
-/// with <ms> the frame's time on the page's performance.now() clock.
 class TouchSession final : public Session {
   public:
     void advance(double, const Input &input, Camera2D &camera) override {
@@ -130,7 +114,7 @@ class TouchSession final : public Session {
     std::size_t fingers_ = 0;
     bool ready_ = false;
 };
-} // namespace
+}
 
 int main(int argc, char **argv) {
     const bool launcher = argc > 1 && std::string_view(argv[1]) == "--launcher";
@@ -151,7 +135,6 @@ int main(int argc, char **argv) {
         SmokeSession session("session");
         frames = run_session(runtime, session);
     }
-    // Reached on Linux and Windows only.
     std::printf("kinetra-web-smoke: returned after %d frames\n", frames);
     return 0;
 }

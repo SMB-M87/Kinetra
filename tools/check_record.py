@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""Checks that a pull request carries a complete record before it merges (SMB-M87/Kinetra#230).
-
-Usage:
-  check_record.py --event PATH                     # in CI: the pull_request event payload
-  check_record.py --body FILE [--range A..B]       # locally, before opening or updating a PR
-
-The description is the record of a change and becomes its design page in the wiki
-(https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#the-pull-request-description). It fails the check when a required section is
-missing or empty: ``## What and why``, ``## Verification`` and ``## Review notes``, and with a
-``## Problem`` also ``## Decisions`` and ``## Test plan``. Headings inside HTML comments and fenced
-code do not count, so the template left unfilled fails. The effort line is not checked: the
-placeholder ``Effort: counted by the orchestrator at the merge`` passes.
-
-It warns, without failing, for each commit whose ``Co-Authored-By:`` names an agent but which has
-no session trailer (``Claude-Session:`` or another ``*-Session:``), and for agent commits in a
-pull request whose ``## Review notes`` have no ``Sessions:`` line (https://github.com/SMB-M87/Kinetra/wiki/Work-github#tracing-the-work-of-agents).
-In GitHub Actions the findings become annotations; with ``$GITHUB_STEP_SUMMARY`` set they also go
-into the run's summary.
-
-Pull requests the automation opens pass untouched: Dependabot's, and the branches
-``chore/kinetra-pointer`` (lab-pointer) and ``chore/wiki-history`` (wiki-history).
-
-Exit status: 0 complete (warnings allowed) or skipped, 1 incomplete, 2 invalid arguments.
-"""
 
 from __future__ import annotations
 
@@ -41,14 +17,12 @@ SKIP_HEADS = {
     "chore/kinetra-pointer": "the lab-pointer workflow's pull request",
     "chore/wiki-history": "the wiki-history workflow's pull request",
 }
-# Words in a Co-Authored-By trailer that name an agent rather than a person.
 AGENT_WORDS = ("claude", "anthropic", "copilot", "codex", "openai", "cursor", "devin", "gemini")
 
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"^\s{0,3}##[ \t]+(.*?)[ \t#]*$")
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.+)$")
-# Searched in the Review notes only, where the template puts it and the warning says.
 SESSIONS_LINE = re.compile(r"^\s*Sessions:", re.MULTILINE)
 
 
@@ -66,11 +40,6 @@ class Result:
 
 
 def sections(body: str) -> dict[str, str]:
-    """The level-2 sections of a Markdown body, by heading, with their text stripped.
-
-    HTML comments are removed first and headings inside fenced code are ignored. A repeated
-    heading adds to the same section; a ``###`` heading belongs to the section above it.
-    """
     found: dict[str, list[str]] = {}
     current: list[str] | None = None
     fence: str | None = None
@@ -92,7 +61,6 @@ def sections(body: str) -> dict[str, str]:
 
 
 def unfenced(text: str) -> str:
-    """The text without its fenced code blocks, fences included."""
     kept: list[str] = []
     fence: str | None = None
     for line in text.split("\n"):
@@ -108,7 +76,6 @@ def unfenced(text: str) -> str:
 
 
 def body_problems(body: str) -> list[str]:
-    """What the description lacks, one line per missing or empty section."""
     parts = sections(body)
     wanted = list(REQUIRED)
     if "Problem" in parts:
@@ -124,7 +91,6 @@ def body_problems(body: str) -> list[str]:
 
 
 def trailers(message: str) -> list[tuple[str, str]]:
-    """The trailers of a commit message: the ``Key: value`` lines of its last paragraph."""
     paragraphs = [p for p in re.split(r"\n\s*\n", message.strip()) if p.strip()]
     if len(paragraphs) < 2:
         return []
@@ -159,7 +125,6 @@ def commit_warnings(commits: list[Commit], body: str) -> list[str]:
 
 
 def skip_reason(author: str, head: str) -> str | None:
-    """Why a pull request opened by the automation is not checked; None for any other."""
     if author == "dependabot[bot]" or head.startswith("dependabot/"):
         return "a Dependabot pull request"
     return SKIP_HEADS.get(head)
@@ -173,7 +138,6 @@ def check(body: str, commits: list[Commit], author: str = "", head: str = "") ->
 
 
 def git_commits(revision_range: str) -> list[Commit]:
-    """The commits in a range such as ``origin/main..HEAD``, oldest first."""
     out = subprocess.run(["git", "log", "--reverse", "--format=%H%x00%B%x1e", revision_range],
                          check=True, capture_output=True, text=True).stdout
     commits = []

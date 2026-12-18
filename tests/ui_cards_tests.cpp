@@ -1,6 +1,3 @@
-// Window-free tests for the picture card and its overlay (include/kinetra/runtime/ui/cards.h):
-// their layout at several widths and window sizes, the summary's clipping, and the lit look
-// and presses under a synthetic pointer.
 #include <kinetra/runtime/ui/cards.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/synthetic_input.h>
@@ -23,7 +20,6 @@ constexpr std::string_view story =
     "Robots carry boxes through a warehouse while the planner keeps every aisle free "
     "and the clock runs. Watch them pass each other in the narrow rows.";
 
-/// Whether `inner` lies within `outer`, to a hundredth of a pixel.
 bool within(ui::Rect inner, ui::Rect outer) {
     constexpr float e = 0.01f;
     return inner.left() >= outer.left() - e && inner.top() >= outer.top() - e &&
@@ -41,7 +37,7 @@ struct Screen {
         draw(frame);
     }
 };
-} // namespace
+}
 
 TEST_CASE("a picture card stacks a 16:9 picture, the name and two summary lines inside its height") {
     for (const float scale : {1.f, 2.f}) {
@@ -98,7 +94,7 @@ TEST_CASE(
     screen.frame(draw(false));
     CHECK_FALSE(event.lit);
     CHECK_FALSE(event.pressed);
-    screen.frame(draw(true)); // the focus lights it without the pointer
+    screen.frame(draw(true));
     CHECK(event.lit);
     CHECK_FALSE(event.pressed);
 

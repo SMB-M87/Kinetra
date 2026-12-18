@@ -1,6 +1,3 @@
-// Contract tests for kinetra::avoid_collisions (include/kinetra/simulation/avoidance.h): motion limits,
-// infeasibility, deterministic IDs, time units, rectangular constraints, and seeded crowd
-// scenarios that must arrive without physical overlap.
 #include <kinetra/simulation/avoidance.h>
 
 #include <doctest/doctest.h>
@@ -18,15 +15,12 @@
 using namespace kinetra;
 
 namespace {
-/// Agent shape used by a case: a circle, or an axis-aligned rectangle inside its circle.
 enum class Footprint { circle, rectangle };
 
-/// Resting circular agent at the origin.
 AvoidanceAgent resting_agent() {
     return {0, {}, {}, 0.4f};
 }
 
-/// Limits under which one 0.1 s step from rest reaches exactly 0.1 units/s.
 AvoidanceSettings unit_limits() {
     AvoidanceSettings settings;
     settings.max_speed = 2;
@@ -34,24 +28,19 @@ AvoidanceSettings unit_limits() {
     return settings;
 }
 
-/// Circular agent at the origin moving right at 2 units/s.
 AvoidanceAgent moving_agent() {
     return {0, {}, {2, 0}, 0.4f};
 }
 
-/// Two neighbors whose courses cross the path of moving_agent().
 std::vector<AvoidanceAgent> crossing_neighbors() {
     return {{1, {2, 0.1f}, {-1, 0}, 0.4f}, {2, {1, -1}, {0, 1}, 0.4f}};
 }
 
-/// Avoidance of one encounter, once in seconds and once rescaled to 60 Hz ticks.
 struct TimeUnitResults {
     AvoidanceResult seconds;
     AvoidanceResult ticks;
 };
 
-/// Avoids a head-on encounter in seconds, then again with every time-dependent value
-/// rescaled to 60 Hz ticks, so a consistent conversion must give the same motion.
 TimeUnitResults same_encounter_in_seconds_and_ticks(Footprint footprint) {
     AvoidanceAgent a{0, {}, {2, 0}, 0.4f}, b{1, {3, 0.2f}, {-1, 0}, 0.4f};
     AvoidanceSettings settings;
@@ -70,7 +59,6 @@ TimeUnitResults same_encounter_in_seconds_and_ticks(Footprint footprint) {
     return {seconds, ticks};
 }
 
-/// Whether moving from the origin by `travel` enters the box `center` +- `extent`.
 bool enters_rectangle(Vec2 travel, Vec2 center, Vec2 extent) {
     float enter = 0, leave = 1;
     for (int axis = 0; axis < 2; ++axis) {
@@ -88,7 +76,6 @@ bool enters_rectangle(Vec2 travel, Vec2 center, Vec2 extent) {
     return enter <= leave;
 }
 
-/// Settings that make rectangle constraints, not speed or acceleration, the binding limit.
 AvoidanceSettings rectangle_settings() {
     AvoidanceSettings settings;
     settings.max_speed = 3;
@@ -99,14 +86,12 @@ AvoidanceSettings rectangle_settings() {
     return settings;
 }
 
-/// Two identical resting rectangles at the origin; only `a` cooperates.
 struct OverlappingRectangles {
     AvoidanceAgent a{0, {}, {}, 1, true, {0.6f, 0.15f}};
     AvoidanceAgent b{1, {}, {}, 1, false, {0.6f, 0.15f}};
     AvoidanceSettings settings;
 };
 
-/// The overlapping pair with an acceleration limit of 0.1.
 OverlappingRectangles overlapping_rectangles() {
     OverlappingRectangles pair;
     pair.settings = rectangle_settings();
@@ -114,14 +99,12 @@ OverlappingRectangles overlapping_rectangles() {
     return pair;
 }
 
-/// Agents of a crowd scenario with the goal of each agent at the same index.
 struct Crowd {
     std::vector<AvoidanceAgent> agents;
     std::vector<Vec2> goals;
     Footprint footprint{Footprint::circle};
 };
 
-/// `count` agents evenly spaced on a ring of radius 6, each heading for the opposite point.
 Crowd ring(int count, Footprint footprint) {
     Crowd crowd;
     crowd.footprint = footprint;
@@ -139,7 +122,6 @@ Crowd ring(int count, Footprint footprint) {
     return crowd;
 }
 
-/// One agent crossing the ring through a large parked, noncooperative body at its center.
 Crowd parked_crossing() {
     auto crowd = ring(2, Footprint::circle);
     crowd.agents.resize(1);
@@ -149,7 +131,6 @@ Crowd parked_crossing() {
     return crowd;
 }
 
-/// Limits shared by the crowd scenarios.
 AvoidanceSettings crowd_settings() {
     AvoidanceSettings settings;
     settings.max_speed = 2;
@@ -159,7 +140,6 @@ AvoidanceSettings crowd_settings() {
     return settings;
 }
 
-/// Physical gap between two agents; negative when they overlap.
 float physical_gap(const AvoidanceAgent &a, const AvoidanceAgent &b, Footprint footprint) {
     if (footprint == Footprint::rectangle) {
         const auto delta = a.position - b.position;
@@ -169,9 +149,6 @@ float physical_gap(const AvoidanceAgent &a, const AvoidanceAgent &b, Footprint f
     return length(a.position - b.position) - a.radius - b.radius;
 }
 
-/// Runs the crowd for 1200 ticks at 60 Hz, every cooperative agent avoiding one shared
-/// snapshot per tick. Requires every result to respect the motion limits and returns the
-/// smallest gap seen between any two agents.
 float simulate(Crowd &crowd, const AvoidanceSettings &settings) {
     auto &agents = crowd.agents;
     float minimum_gap = 100;
@@ -201,7 +178,6 @@ float simulate(Crowd &crowd, const AvoidanceSettings &settings) {
     return minimum_gap;
 }
 
-/// Runs `crowd` and checks that no agents overlap and every cooperative agent stops at its goal.
 void check_crowd(Crowd crowd) {
     const float minimum_gap = simulate(crowd, crowd_settings());
     CHECK_MESSAGE(minimum_gap >= -0.001f, "Predictive avoidance allowed physical overlap");
@@ -213,7 +189,7 @@ void check_crowd(Crowd crowd) {
         CHECK(length(crowd.agents[i].velocity) < 0.05f);
     }
 }
-} // namespace
+}
 
 TEST_CASE("free acceleration is bounded by the acceleration limit") {
     const auto result = avoid_collisions(resting_agent(), {2, 0}, {}, 0.1f, unit_limits());
@@ -345,8 +321,6 @@ TEST_CASE("rectangles pass a valid gap inside their circular envelopes") {
 }
 
 TEST_CASE("corrected rectangle velocities never enter the swept Minkowski box") {
-    // Independently check corrected velocities against the swept Minkowski box,
-    // including all cutoff edges, tangent rays and corner projection regions.
     const auto settings = rectangle_settings();
     AvoidanceAgent a{0, {}, {}, 1, true, {0.6f, 0.15f}};
     AvoidanceAgent b{1, {}, {0.3f, -0.7f}, 1, false, {0.2f, 0.7f}};
@@ -386,7 +360,6 @@ TEST_CASE("symmetric overlapping rectangles recover in opposite directions") {
     }
 }
 
-// The limits lie far above the escape velocity, so they do not hide how it follows the horizon.
 TEST_CASE("an overlapping pair comes apart over the overlap horizon, or over one update without one") {
     for (const bool rectangles : {true, false}) {
         CAPTURE(rectangles);
@@ -458,10 +431,6 @@ TEST_CASE("sixteen circular agents cross a ring without overlap and stop at thei
 }
 
 TEST_CASE("first_contact names the neighbor that touches first at the current velocities") {
-    // The agent moves right at 2 units/s. A circle ahead that comes toward it meets its
-    // envelope (0.4 + 0.3 + 0.1 clearance) at (3 - 0.8) / 3 s; a farther one later; a circle
-    // beside the path never; a rectangle pair meets as rectangles. The same scene shifted far
-    // from the origin and at ten times the world units gives the same times.
     for (const auto &[shift, scale] : {std::pair{Vec2{}, 1.f}, std::pair{Vec2{-700, 1200}, 10.f}}) {
         CAPTURE(scale);
         const auto at = [&](Vec2 p) { return p * scale + shift; };
@@ -481,7 +450,6 @@ TEST_CASE("first_contact names the neighbor that touches first at the current ve
         CHECK(first->other.x == doctest::Approx(at({3 - time, 0}).x).epsilon(1e-5));
         CHECK(distance(first->agent, first->other) == doctest::Approx(0.8f * scale).epsilon(1e-4));
 
-        // Rectangles: half extents 0.3 and 0.2 along x, 0.1 clearance, 2.4 apart at 2 units/s.
         const AvoidanceAgent boxed{
             0, at({0, 0}), Vec2{2, 0} * scale, 0.5f * scale, true, Vec2{0.3f, 0.3f} * scale};
         const std::vector<AvoidanceAgent> crate{
@@ -489,7 +457,6 @@ TEST_CASE("first_contact names the neighbor that touches first at the current ve
         const auto rectangles = first_contact(boxed, crate, settings);
         REQUIRE(rectangles);
         CHECK(rectangles->time == doctest::Approx(2.4f / 2).epsilon(1e-5));
-        // The same pair as circles would meet sooner: 0.5 + 0.3 + 0.1 around the offset.
         AvoidanceAgent round = boxed;
         round.half_extents = {};
         const auto circles = first_contact(round, crate, settings);
@@ -503,18 +470,15 @@ TEST_CASE(
     AvoidanceSettings settings;
     settings.horizon = 1;
     const AvoidanceAgent agent{0, {}, {2, 0}, 0.4f};
-    // Overlapping now: zero, at the current positions, even though it moves away.
     const std::vector<AvoidanceAgent> touching{{1, {0.5f, 0}, {5, 0}, 0.3f}};
     const auto now = first_contact(agent, touching, settings);
     REQUIRE(now);
     CHECK(now->time == 0);
     CHECK(now->agent == agent.position);
     CHECK(now->other == touching[0].position);
-    // Ahead but beyond the horizon, moving away, or alongside at the same velocity: none.
     const std::vector<AvoidanceAgent> apart{
         {1, {10, 0}, {}, 0.3f}, {2, {-3, 0}, {-1, 0}, 0.3f}, {3, {0, 1}, {2, 0}, 0.3f}};
     CHECK_FALSE(first_contact(agent, apart, settings));
-    // Neighbors at the same distance: the first in the span.
     const std::vector<AvoidanceAgent> twins{{5, {2, 0.1f}, {}, 0.3f}, {4, {2, -0.1f}, {}, 0.3f}};
     const auto tie = first_contact(agent, twins, settings);
     REQUIRE(tie);
@@ -536,10 +500,6 @@ TEST_CASE("first_contact rejects what avoidance rejects") {
     CHECK_THROWS_AS(first_contact(agent, {}, settings), std::invalid_argument);
 }
 
-// A circle heads straight at a resting noncooperative circle, its velocity parallel to their
-// offset within an ulp. Which tangent of the velocity obstacle it takes is the side of the offset
-// on which its velocity lies: with Predicates::exact the side orient2d() gives, so the new
-// velocity passes on that side, on every candidate; float rounding picks the other side on some.
 TEST_CASE("exact predicates pick the tangent of a pair on the side exact arithmetic gives") {
     AvoidanceSettings settings;
     settings.max_speed = 10;
@@ -580,8 +540,6 @@ TEST_CASE("exact predicates pick the tangent of a pair on the side exact arithme
                     std::invalid_argument);
 }
 
-// Exact predicates change only signs that rounding decides: on an ordinary crossing, away from
-// any tie, they give the default's result bit for bit.
 TEST_CASE("exact predicates leave an avoidance decision away from ties unchanged") {
     AvoidanceSettings settings;
     const auto rounded = avoid_collisions(moving_agent(), {2, 0}, crossing_neighbors(), 0.1f, settings);

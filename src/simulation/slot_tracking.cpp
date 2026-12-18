@@ -10,4 +10,4 @@ Vec2 track_slot(Vec2 position, Vec2 slot, Vec2 slot_velocity, const SlotTracking
         throw std::invalid_argument("Slot tracking requires finite input and nonnegative gain and top speed");
     return limited(slot_velocity + (slot - position) * settings.gain, settings.max_speed);
 }
-} // namespace kinetra
+}

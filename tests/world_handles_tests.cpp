@@ -1,8 +1,3 @@
-// Contract tests for the handles of kinetra::World (physics.h): a handle names its body across
-// removals, swap-remove moves only the last body, a freed slot is reused with its next
-// generation so that old handles name no body, clear(), copies, invalid input, and steps after
-// removals: the broad phase still finds fixed bodies that moved, and a world after removals
-// steps bit for bit as one built in its order.
 #include <kinetra/simulation/physics.h>
 
 #include <doctest/doctest.h>
@@ -16,14 +11,12 @@
 using namespace kinetra;
 
 namespace {
-/// A circle whose x position tags it, so a test can tell bodies apart after they move index.
 Body tagged(float tag) {
     Body body;
     body.position = {tag, 0};
     return body;
 }
 
-/// The tags of the world's bodies, in index order.
 std::vector<float> tags(const World &world) {
     std::vector<float> out;
     for (const auto &body : world.bodies())
@@ -31,7 +24,6 @@ std::vector<float> tags(const World &world) {
     return out;
 }
 
-/// A fixed axis-aligned box centered at `center`.
 Body fixed_box(Vec2 center, Vec2 half_extents) {
     Body body;
     body.shape = Shape::box;
@@ -41,14 +33,12 @@ Body fixed_box(Vec2 center, Vec2 half_extents) {
     return body;
 }
 
-/// Whether two worlds hold bitwise equal bodies in the same order: every field step() changes.
 bool same_state(const World &a, const World &b) {
     if (a.bodies().size() != b.bodies().size())
         return false;
     for (std::size_t i = 0; i < a.bodies().size(); ++i) {
         const auto &x = a.bodies()[i];
         const auto &y = b.bodies()[i];
-        // Exact equality on purpose: the claim is bit for bit (no NaN arises in these scenes).
         if (x.position != y.position || x.velocity != y.velocity || x.angle != y.angle ||
             x.angular_velocity != y.angular_velocity)
             return false;
@@ -56,9 +46,6 @@ bool same_state(const World &a, const World &b) {
     return true;
 }
 
-/// A container of fixed walls and boxes with dynamic circles and boxes falling into it under
-/// gravity, fixed and moving bodies interleaved by index, so that removals move fixed bodies
-/// into moving bodies' indices and back.
 World mixed_scene(std::vector<BodyHandle> &handles) {
     World world(2);
     world.gravity = {0, -10};
@@ -88,7 +75,7 @@ void run(World &world, int steps) {
     for (int i = 0; i < steps; ++i)
         world.step(1.f / 120);
 }
-} // namespace
+}
 
 TEST_CASE("add and insert append alike, and the handle of add's index names the body") {
     World world;
@@ -145,7 +132,6 @@ TEST_CASE("every remaining handle names its own body through any sequence of rem
         live.push_back(world.insert(tagged(float(tag))));
         live_tags.push_back(float(tag));
     }
-    // Remove at random positions, inserting now and then, and check every handle each time.
     for (int round = 0; round < 200 && !live.empty(); ++round) {
         if (round % 3 == 2) {
             const float tag = float(100 + round);
@@ -195,9 +181,6 @@ TEST_CASE("a handle the world never gave names no body, and removing it changes 
         CHECK_THROWS_AS(world.remove(foreign), std::out_of_range);
     }
     CHECK(tags(world) == std::vector<float>{0, 1, 2, 3});
-    // A free slot links to the next free slot through its index: slot 1 links to slot 0, and
-    // index 0 holds a body, of slot 3. A forged handle with slot 1's next generation still
-    // names no body.
     world.remove(handles[0]);
     world.remove(handles[1]);
     REQUIRE(tags(world) == std::vector<float>{3, 2});
@@ -236,13 +219,11 @@ TEST_CASE("clear makes every handle name no body and frees the first body's slot
     std::vector<BodyHandle> handles;
     for (int tag = 0; tag < 3; ++tag)
         handles.push_back(world.insert(tagged(float(tag))));
-    world.remove(handles[1]); // Slot 1 is free before the clear.
+    world.remove(handles[1]);
     world.clear();
     for (const auto handle : handles)
         CHECK_FALSE(world.contains(handle));
     CHECK(world.handles().empty());
-    // Cleared in descending index order: index 0 (slot 0), then index 1 (slot 2), then the slot
-    // freed before.
     CHECK(world.insert(tagged(3)) == BodyHandle{0, 2});
     CHECK(world.insert(tagged(4)) == BodyHandle{2, 2});
     CHECK(world.insert(tagged(5)) == BodyHandle{1, 2});
@@ -270,22 +251,20 @@ TEST_CASE("a copied world keeps its handles, and both replay the same removals a
 TEST_CASE("a fixed body that a removal moved still blocks, and a removed one no longer does") {
     World world(2);
     world.gravity = {0, -10};
-    world.insert(fixed_box({0, -10}, {20, 0.5f})); // index 0: the floor
+    world.insert(fixed_box({0, -10}, {20, 0.5f}));
     Body resting;
     resting.position = {0, 1.5f};
-    const BodyHandle rider = world.insert(resting); // index 1: rests on the platform
+    const BodyHandle rider = world.insert(resting);
     Body other;
     other.position = {8, -9};
-    const BodyHandle bystander = world.insert(other);                    // index 2: rests on the floor
-    const BodyHandle platform = world.insert(fixed_box({0, 0}, {2, 1})); // index 3
-    run(world, 120); // Builds the fixed bodies' index at indices 0 and 3.
+    const BodyHandle bystander = world.insert(other);
+    const BodyHandle platform = world.insert(fixed_box({0, 0}, {2, 1}));
+    run(world, 120);
     const float rest = world.body(rider).position.y;
     REQUIRE(rest > 0.9f);
 
-    world.remove(bystander); // The platform moves from index 3 to index 2.
+    world.remove(bystander);
     REQUIRE(world.index(platform) == 2u);
-    // A body far away takes index 3, so an index that kept the old indices would test it in
-    // the platform's place.
     Body far;
     far.position = {-15, -9};
     world.insert(far);
@@ -294,16 +273,13 @@ TEST_CASE("a fixed body that a removal moved still blocks, and a removed one no 
 
     world.remove(platform);
     run(world, 240);
-    // The platform's bottom was at y = -1; the rider falls past it toward the floor.
     CHECK_MESSAGE(world.body(rider).position.y < -5.f, "the removed platform still holds the rider");
 }
 
 TEST_CASE("a world after removals steps bit for bit as a world built in its order") {
     std::vector<BodyHandle> handles;
     World world = mixed_scene(handles);
-    run(world, 90); // Bodies collide and the fixed bodies' index is built before the removals.
-    // Movers and fixed bodies, so that fixed bodies move into movers' indices and back; then
-    // a body is added into a reused slot.
+    run(world, 90);
     for (std::size_t k : {std::size_t{2}, std::size_t{5}, std::size_t{0}, std::size_t{11}, std::size_t{25}})
         world.remove(handles[k]);
     Body dropped;
@@ -323,7 +299,6 @@ TEST_CASE("a world after removals steps bit for bit as a world built in its orde
 }
 
 TEST_CASE("the same calls give the same order, handles and steps") {
-    // Two worlds driven by the same seeded script of inserts, removals and steps.
     auto scripted = [] {
         std::vector<BodyHandle> handles;
         World world = mixed_scene(handles);

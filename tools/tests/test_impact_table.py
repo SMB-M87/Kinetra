@@ -1,16 +1,3 @@
-"""Checks tools/verify/impact.md, Kinetra's table of targeted tests, against the build and the
-sources; no build, no network.
-
-Kinetra-Lab's tools/verify/verify_impact.py reads the table on a pointer move, so it keeps
-Lab's format: the columns of HEADER, globs in code spans, one CTest regex per row. Here the
-table must also be complete: every suite has a row, every source file has a row, each row's
-regex selects exactly its suites, and a row that applies to a file names every suite that
-exercises it, by the include graph (a suite exercises the headers its sources include, the
-implementation of each such header, and what that implementation includes in turn).
-
-Run: python3 -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import re
@@ -22,17 +9,14 @@ ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / "tools/verify/impact.md"
 HEADER = ["Area", "Paths", "Level", "Preset", "Targets", "CTest regex", "Note"]
 LEVELS = ("Docs", "Targeted", "Full")
-# Kinetra has no fuzz preset; Lab's tool also accepts `fuzz`.
 PRESETS = ("dev", "graphics")
 CODE = re.compile(r"`([^`]*)`")
 SUITE = re.compile(r"kinetra_add_doctest\(([^)]*)\)")
 INCLUDE = re.compile(r'^#include [<"]([^>"]+)[>"]', re.M)
-# Files that need a row: first-party sources and headers, and every file of tests/.
 CODE_FILES = re.compile(r"^(src/(?!glad\.c).*\.(cpp|inc)|include/kinetra/.*\.h|tests/.*\.(cpp|h|txt))$")
 
 
 def glob_regex(glob: str) -> re.Pattern[str]:
-    """Lab's glob: `*` within a directory, `**` across directories, `?` one character."""
     out, i = [], 0
     while i < len(glob):
         if glob.startswith("**/", i):
@@ -80,7 +64,6 @@ def read_rows() -> list[Row]:
 
 
 def read_suites() -> dict[str, tuple[str, list[str], bool]]:
-    """Every doctest suite of CMakeLists.txt: its CTest prefix, sources and graphics label."""
     suites = {}
     for call in SUITE.findall((ROOT / "CMakeLists.txt").read_text(encoding="utf-8")):
         name, *words = call.split()
@@ -102,15 +85,12 @@ def tracked_files() -> list[str]:
 
 
 class IncludeGraph:
-    """Which first-party files each suite exercises, by its includes."""
-
     def __init__(self, files: list[str]):
         self.files = set(files)
         self.implementation = {}
         for cpp in (f for f in files if re.match(r"src/.*\.cpp$", f)):
             header = next(
                 (h for h in self.includes(cpp) if Path(h).stem == Path(cpp).stem),
-                # A file without a header of its name implements the first one it includes.
                 next(iter(self.includes(cpp)), None),
             )
             if header:

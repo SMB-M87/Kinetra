@@ -1,9 +1,3 @@
-// Power-of-two scaling of planning, steering and coordination (Kinetra-Lab #243, design decision
-// D13): a scene with every length and speed times 2^k, time unchanged, must give the result
-// times 2^k bit for bit. Each case runs a short scene at every factor of scaling.h, scaling
-// every length and speed among the settings too, its tolerances included
-// (https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation, "Power-of-two scaling"); a time, a count, a
-// cosine or a share stays.
 #include "scaling.h"
 
 #include <kinetra/simulation/avoidance.h>
@@ -51,7 +45,6 @@ Body circle(Vec2 position, float radius, Motion motion = Motion::fixed, Vec2 vel
     return body;
 }
 
-/// Walls of a small room with a pillar and a wall with a gap, for the planners.
 std::vector<Body> room_obstacles() {
     return {box({4, 2}, {0.5f, 2}), box({4, 8}, {0.5f, 1.5f}), circle({8, 5}, 1), box({11, 3}, {1.5f, 0.5f})};
 }
@@ -73,7 +66,6 @@ Steering steering(float f) {
     return s;
 }
 
-/// A cell blocked at each of these (column, row) of a 16 by 12 grid of 0.75 by 0.5 cells.
 WeightedGrid weighted_grid(float f) {
     WeightedGrid grid(Vec2{12, 6} * f, Vec2{0.75f, 0.5f} * f);
     for (int row = 2; row < 10; ++row)
@@ -87,7 +79,6 @@ WeightedGrid weighted_grid(float f) {
     return grid;
 }
 
-/// Priority steering of boxes in steps, its lengths and speeds times `f`.
 PrioritySteering priority(float f) {
     PrioritySteering s;
     s.max_speed = 0.05f * f;
@@ -105,7 +96,6 @@ PrioritySteering priority(float f) {
     return s;
 }
 
-/// Avoidance limits, clearance and, in ToleranceMode::absolute, tolerances times `f`.
 AvoidanceSettings avoidance(float f, MixedPairs mixed, ToleranceMode tolerances = guards,
                             Predicates predicates = Predicates::filtered) {
     AvoidanceSettings s;
@@ -123,7 +113,6 @@ AvoidanceSettings avoidance(float f, MixedPairs mixed, ToleranceMode tolerances 
     return s;
 }
 
-/// Passing coordination in steps, its lengths and speeds times `f`.
 PassingCoordination coordination(float f) {
     return {.margins = {0.125f * f, 0.25f * f, 0.5f * f},
             .prediction = {0.1f * f, 0.02f * f, 40, 4},
@@ -136,7 +125,6 @@ PassingCoordination coordination(float f) {
             .progress_distance = 0.005f * f};
 }
 
-/// Stall observation, its lengths and speeds times `f`; cosines and counts stay.
 StallObservation observation(float f) {
     return {.threshold_steps = 12,
             .excursion = 0.25f * f,
@@ -149,11 +137,8 @@ StallObservation observation(float f) {
             .ahead_cosine = 0.5f};
 }
 
-} // namespace
+}
 
-// Navigation counts its lengths and tolerances in grid steps, so a resolution and clearance
-// scaled with the scene scale its routes. The walk takes the next waypoint more than half a unit
-// away; route_target() on a Navigation, with its lookahead scaled, has a case of its own below.
 TEST_CASE("an agent plans, follows and steers along a route bit for bit at every scale") {
     struct Walk {
         Body agent;
@@ -168,13 +153,11 @@ TEST_CASE("an agent plans, follows and steers along a route bit for bit at every
         result.path = navigation.path(Vec2{1, 1} * f, Vec2{13, 1} * f);
         RouteFollower follower({1, 0.25f * f, ReplanGoal::kept, FailedReplan::keeps_route});
         const auto planner = [&](Vec2 from, Vec2 to) { return navigation.path(from, to); };
-        // The next waypoint more than 0.5 units away, or the last.
         const auto next_waypoint = [f](Vec2 position, std::vector<Vec2> &route) {
             while (route.size() > 1 && distance(position, route.front()) < 0.5f * f)
                 route.erase(route.begin());
             return route.empty() ? position : route.front();
         };
-        // A start inside the clearance envelope departs before planning.
         result.agent = circle(Vec2{4.875f, 6.25f} * f, 0.4f * f, Motion::dynamic);
         follower.follow(result.agent.position, Vec2{12.5f, 1} * f, planner);
         for (int step = 0; step < 90; ++step) {
@@ -197,8 +180,6 @@ TEST_CASE("an agent plans, follows and steers along a route bit for bit at every
     }
 }
 
-// Exact segment crossings and convexity are signs of exact arithmetic, which a power of two
-// leaves alone: the planner with Predicates::exact plans the scaled route bit for bit.
 TEST_CASE("a route planned with exact predicates scales bit for bit") {
     const auto plan = [](float f) {
         Navigation navigation(0.5f * f, 0.5f * f, Predicates::exact);
@@ -237,12 +218,6 @@ TEST_CASE("steering forces and their encounter scale bit for bit") {
     }
 }
 
-// The bounded escape from every side: a fixed box ahead, a turned box, a moving circle, a box
-// whose widened bounds the agent is inside already, a box beside the way that cuts seek, two boxes
-// within the clearance, a box that blocks the goal and one whose widened bounds hold it. Its
-// shares come from halving [0, 1] against the look ahead, its slides from projections and the
-// reciprocal share from doubling, none of which a constant in world units decides, so it scales
-// bit for bit.
 TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
     const auto bounded = [](float f, float step) {
         Steering s = steering(f);
@@ -260,11 +235,9 @@ TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
                                                 {box({4, 0}, {0.5f, 0.5f})}};
     for (const auto &obstacles : scenes) {
         const auto base = steer_forces(agent, {8, 1.5f}, obstacles, bounded(1, 0.25f));
-        // Every scene is cut: the escape, or seek where the look ahead meets nothing.
         auto whole = bounded(1, 0.25f);
         whole.avoidance = SteerAvoidance::escape;
         REQUIRE(base.acceleration != steer(agent, {8, 1.5f}, obstacles, whole));
-        // The fourth scene starts inside the widened bounds, which the look ahead meets at once.
         if (&obstacles == &scenes[3])
             REQUIRE(base.encounter->time == 0);
         for (const float f : factors()) {
@@ -282,8 +255,6 @@ TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
             }
         }
     }
-    // Between two boxes within the clearance of both, around a box that blocks the goal while the
-    // agent's own look ahead is clear of it, and up to a box whose widened bounds hold the goal.
     struct Scene {
         Body agent;
         Vec2 target;
@@ -311,7 +282,6 @@ TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
             check_scaled(forces.encounter->agent, base.encounter->agent, f);
         }
     }
-    // Two agents head-on, each the other's moving neighbor, integrated until they have passed.
     const auto run = [&](float f) {
         std::array<Body, 2> agents{circle(Vec2{0, 0} * f, 0.5f * f, Motion::controlled),
                                    circle(Vec2{6, 0.25f} * f, 0.5f * f, Motion::controlled)};
@@ -330,7 +300,6 @@ TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
         return agents;
     };
     const auto base = run(1);
-    // They passed each other, off the line between their starts.
     REQUIRE(base[0].position.x > base[1].position.x);
     for (const float f : factors()) {
         CAPTURE(f);
@@ -342,8 +311,6 @@ TEST_CASE("the bounded escape scales bit for bit, alone and integrated") {
     }
 }
 
-// The exact relaxation divides a gap by a time that depends on times alone, so it scales as the
-// linear one does.
 TEST_CASE("steering and an overlap escape with the exact relaxation scale bit for bit") {
     const Body agent = circle({1, 1}, 0.5f, Motion::dynamic, {2, 0.5f});
     const std::vector<Body> obstacles{box({4, 1.25f}, {0.5f, 1})};
@@ -383,8 +350,6 @@ TEST_CASE("steering and an overlap escape with the exact relaxation scale bit fo
     }
 }
 
-// The boxes here never overlap, so the overlap push takes no part (it has a case of its own
-// below); the prediction, seek and borders do.
 TEST_CASE("boxes on a weighted grid route and steer by priority bit for bit at every scale") {
     struct Run {
         std::vector<Vec2> path, around;
@@ -448,8 +413,6 @@ TEST_CASE("boxes on a weighted grid route and steer by priority bit for bit at e
     }
 }
 
-/// Agents on a circle of radius 4 around (6, 6), each headed for the opposite point; every
-/// third a rectangle, turned in the mixed-shape case.
 std::vector<AvoidanceAgent> crowd(float f, MixedPairs mixed) {
     std::vector<AvoidanceAgent> agents;
     for (std::uint64_t i = 0; i < 10; ++i) {
@@ -464,9 +427,7 @@ std::vector<AvoidanceAgent> crowd(float f, MixedPairs mixed) {
     return agents;
 }
 
-// avoid_collisions() takes its velocity and feasibility tolerances scaled with the scene.
 TEST_CASE("one avoidance decision among circles, rectangles and turned shapes scales bit for bit") {
-    // An unturned agent meets the unturned rectangle as a rectangle pair, a turned one as a shape.
     for (const auto &[mixed, angle] :
          {std::pair{MixedPairs::circles, 0.f}, std::pair{MixedPairs::circles, 0.3f},
           std::pair{MixedPairs::shapes, 0.3f}}) {
@@ -482,7 +443,6 @@ TEST_CASE("one avoidance decision among circles, rectangles and turned shapes sc
         settings.max_speed = 8;
         settings.max_acceleration = 64;
         const auto base = avoid_collisions(agent, preferred, neighbors, 0.05f, settings);
-        // Feasible: an infeasible decision bisects from a bound widened by the epsilon.
         REQUIRE(base.feasible);
         REQUIRE(base.velocity != preferred);
         const auto base_contact = first_contact(agent, neighbors, settings);
@@ -634,7 +594,6 @@ TEST_CASE("stall episodes, their causes and waiting windows are the same at ever
     };
     const auto run = [](float f) {
         Run result;
-        // 0 and 1 face each other head-on, 2 stands in 3's way, 4 oscillates in the open.
         std::vector<StallMover> movers{
             {ValidBody(box(Vec2{2, 2} * f, Vec2{0.5f, 0.5f} * f, Motion::controlled)), Vec2{6, 2} * f,
              Vec2{8, 2} * f},
@@ -654,7 +613,6 @@ TEST_CASE("stall episodes, their causes and waiting windows are the same at ever
                 if (mover.state == StallMoverState::observed)
                     ++mover.no_progress;
             }
-            // Mover 4 swings back and forth by 0.75 units every two steps.
             const float swing = (now / 2) % 2 == 0 ? 0.375f : -0.375f;
             const auto &four = movers[4].body.body();
             movers[4].body.move_to(four.position + Vec2{swing, 0} * f, Vec2{swing, 0} * f, {});
@@ -672,7 +630,6 @@ TEST_CASE("stall episodes, their causes and waiting windows are the same at ever
         return result;
     };
     const auto base = run(opaque(1));
-    // Every cause the scene sets up is found: an opposing pair, a standing blocker, an oscillation.
     REQUIRE(base.events.size() == 4);
     CHECK(base.events[0].diagnosis.reason == StallReason::opposing_mover);
     CHECK(base.events[2].diagnosis.reason == StallReason::stationary_blocker);
@@ -696,13 +653,6 @@ TEST_CASE("stall episodes, their causes and waiting windows are the same at ever
     }
 }
 
-// The thresholds of the README's list, each in a constructed scene where it alone decides, and
-// scaled with the scene.
-
-// The candidates on the boundary of the speed and acceleration discs, radial projections and
-// the discs' intersections, are accepted within the velocity tolerance of the disc. Their
-// rounding grows with the scale, so the tolerance must too: unscaled, it alone parts the runs
-// of this crowd, up and down. Exact predicates keep the relation: their signs do not change.
 TEST_CASE("a reciprocal crowd scales with its velocity tolerance bit for bit") {
     for (const auto mixed : {MixedPairs::circles, MixedPairs::shapes})
         for (const auto predicates : {Predicates::filtered, Predicates::exact}) {
@@ -758,11 +708,6 @@ TEST_CASE("a reciprocal crowd scales with its velocity tolerance bit for bit") {
         }
 }
 
-// In ToleranceMode::relative the rounding guards of avoidance follow the solver's speed, so a
-// reciprocal crowd decides the same candidates at every scale and step with them left alone: at
-// millimetre speeds (times 1024, over two thousand units per second) as at a unit, at 200 and at
-// 1600 steps per second. The absolute guards, left alone at those speeds, decide on rounding
-// instead and part the runs.
 TEST_CASE("relative rounding guards decide a reciprocal crowd alike at every scale and step") {
     const auto run = [](float f, float dt, ToleranceMode tolerances) {
         AvoidanceSettings settings = avoidance(1, MixedPairs::circles, tolerances);
@@ -817,9 +762,6 @@ TEST_CASE("relative rounding guards decide a reciprocal crowd alike at every sca
     }
 }
 
-// Four neighbors closing in from every side leave no velocity that satisfies every half-plane.
-// The solver then bisects the least violation from a bound widened by the velocity tolerance
-// and tests each relaxed problem with the same tolerance, at several places.
 TEST_CASE("an infeasible avoidance decision scales with its velocity tolerance bit for bit") {
     const AvoidanceAgent agent{0, {2, 2}, {1, 0.25f}, 0.5f};
     const std::vector<AvoidanceAgent> neighbors{{1, {3, 2}, {-1, 0}, 0.5f},
@@ -847,8 +789,6 @@ TEST_CASE("an infeasible avoidance decision scales with its velocity tolerance b
 }
 
 TEST_CASE("steering skips avoidance below its minimum avoidance speed, scaled, bit for bit") {
-    // Standing still and wanting to stay: steer() looks ahead along the desired velocity, here a
-    // creep of 0.00002 units per second toward a wall just ahead.
     Steering s = steering(1);
     s.max_speed = 0.00002f;
     s.slow_radius = 4;
@@ -873,8 +813,6 @@ TEST_CASE("steering skips avoidance below its minimum avoidance speed, scaled, b
     }
 }
 
-// The push grows within its range of a neighbor's center, and pushes along the contact normal
-// for a neighbor whose center lies within its normal distance, as the second does here.
 TEST_CASE("the overlap push of priority steering scales with its range and normal distance bit for bit") {
     const Body agent = box({1, 1}, {1.5f, 1}, Motion::controlled);
     for (const Vec2 center : {Vec2{3, 1.5f}, Vec2{1.0078125f, 1.00390625f}}) {
@@ -901,9 +839,6 @@ TEST_CASE("the overlap push of priority steering scales with its range and norma
     }
 }
 
-// The push is a gap in world units times a gain per world unit, added to a unit direction; the
-// slowing radius has a floor. With the gain scaled by the inverse and the lengths by the factor,
-// it scales, also for an agent within the floor of its slowing radius.
 TEST_CASE("tangent steering scales with its push gain and lengths bit for bit") {
     const std::vector<Body> neighbor{circle({2.25f, 1.25f}, 0.5f, Motion::dynamic)};
     for (const auto &[agent, target] :
@@ -929,7 +864,6 @@ TEST_CASE("tangent steering scales with its push gain and lengths bit for bit") 
 TEST_CASE("route_target on a Navigation scales with its lookahead bit for bit") {
     const auto target = [](float f) {
         Navigation navigation(0.5f * f, 0.25f * f);
-        // A box hides the route's end from the agent, one unit from the route's corner.
         navigation.rebuild({Vec2{0, 0} * f, Vec2{10, 10} * f},
                            {box(Vec2{3, 1.625f} * f, Vec2{0.5f, 0.3125f} * f)});
         std::vector<Vec2> route{Vec2{1, 1} * f, Vec2{5, 1} * f};

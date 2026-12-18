@@ -1,7 +1,3 @@
-// The store_state() and restore_state() of the simulation's mechanisms (state_text.h). Each
-// writes what changes while running and reads it back, checking every value it can.
-
-// The header this file implements; the mechanisms below declare what it defines for them.
 #include <kinetra/simulation/state_text.h>
 
 #include <kinetra/simulation/clock.h>
@@ -42,7 +38,6 @@ void write_pairs(StateWriter &out, std::string_view tag, const std::vector<Conta
         out.line(tag) << pair.first << pair.second;
 }
 
-// Pairs as ContactTracker::update() leaves them: each with first < second, sorted, unique.
 std::vector<ContactPair> read_pairs(StateReader &in, std::string_view tag) {
     std::vector<ContactPair> pairs(in.count(tag));
     for (auto &pair : pairs) {
@@ -87,10 +82,8 @@ double finite_nonnegative(double value, const char *what) {
     return value;
 }
 
-} // namespace
+}
 
-// Contacts: what the last update() touched, started and ended. The previous tick's pairs are
-// swapped in by the next update(), so they are not part of the state.
 void ContactTracker::store_state(StateWriter &out) const {
     write_pairs(out, "contact.touching", touching_);
     write_pairs(out, "contact.started", started_);
@@ -165,7 +158,6 @@ void MakeWay::restore_state(StateReader &in, std::size_t movers) {
     attempts_ = std::move(attempts);
 }
 
-// Stalls: a track per mover. progress_ is the scratch the overload with movers fills anew.
 void StallDetector::store_state(StateWriter &out) const {
     out.count("stall.tracks", tracks_.size());
     for (const auto &track : tracks_) {
@@ -283,8 +275,6 @@ void TrafficGate::restore_state(StateReader &in) {
     queue_ = std::move(queue);
 }
 
-// The grid: its blocked cells and weights on one line each, as both can change after
-// construction. Its size is the rule it was built with, so it must match.
 void WeightedGrid::store_state(StateWriter &out) const {
     out.line("grid.size") << width_ << height_;
     out.line("grid.blocked");
@@ -363,7 +353,6 @@ void restore_state(StateReader &in, Body &body) {
     body = std::move(read);
 }
 
-// A random engine as the numbers of the standard library's text of it.
 void store_state(StateWriter &out, std::string_view tag, const std::mt19937 &engine) {
     std::ostringstream text;
     text << engine;
@@ -386,8 +375,6 @@ void restore_state(StateReader &in, std::string_view tag, std::mt19937 &engine) 
     engine = read;
 }
 
-// The world: settings, bodies with handles and sleep, the slot table, the free slots and the
-// statistics of the last step. The broad phase is a cache, rebuilt by the next step.
 void World::store_state(StateWriter &out) const {
     out.line("world") << gravity << rotational_sweep << contact_settings.penetration_slop
                       << contact_settings.bounce_speed << contact_settings.coincident_distance
@@ -440,8 +427,6 @@ void World::restore_state(StateReader &in) {
     for (auto &slot : slots)
         in.line("world.slot") >> slot.index >> slot.generation;
     auto free_slots = in.list<std::uint32_t>("world.free");
-    // Every body's handle names a slot that holds it; every other slot is vacant, and the
-    // free slots are distinct vacant slots that are not retired.
     std::vector<bool> used(slots.size());
     for (std::size_t i = 0; i < count; ++i) {
         const auto handle = handles[i];
@@ -475,8 +460,6 @@ void World::restore_state(StateReader &in) {
     sweep_budget_exhausted_ = exhausted;
 }
 
-// The raster: its cells and its count of writes. The planner's blocked cells follow from the
-// cells, as set_cell() keeps them; its weights are never changed through the raster.
 void OccupancyRaster::store_state(StateWriter &out) const {
     out.line("raster") << revision_;
     out.list("raster.cells", cells_);
@@ -511,4 +494,4 @@ void restore_state(StateReader &in, SteeringForces &forces) {
     forces = read;
 }
 
-} // namespace kinetra
+}

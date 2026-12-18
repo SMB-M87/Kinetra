@@ -1,10 +1,3 @@
-// Contract tests for turned rectangles and shaped mixed pairs in kinetra::avoid_collisions and
-// kinetra::first_contact (include/kinetra/simulation/avoidance.h): the axis-aligned results
-// turned with the scene, velocities that stay out of the swept envelope, a circle through a
-// corridor of turned walls, crowds of turned rectangles, the earliest contact, reciprocal ties,
-// the default that keeps mixed pairs circles, and invalid input. Every scene also runs moved far
-// from the origin, turned, and at another scale. Overlap is measured with geometry of its own
-// (a point against a turned box, separating axes), not with the code under test.
 #include <kinetra/simulation/avoidance.h>
 
 #include <doctest/doctest.h>
@@ -24,19 +17,16 @@ using namespace kinetra;
 namespace {
 constexpr float pi = 3.14159265f;
 
-/// A turned box: center, half extents along its own axes, and its angle.
 struct Box {
     Vec2 center;
     Vec2 half;
     float angle;
 };
 
-/// The box of a rectangular agent.
 Box box_of(const AvoidanceAgent &agent) {
     return {agent.position, agent.half_extents, agent.angle};
 }
 
-/// The distance from `point` to the turned `box`; zero inside.
 float distance_to_box(Vec2 point, const Box &box) {
     const Vec2 local = rotated(point - box.center, -box.angle);
     const Vec2 outside{std::max(0.f, std::abs(local.x) - box.half.x),
@@ -44,9 +34,6 @@ float distance_to_box(Vec2 point, const Box &box) {
     return length(outside);
 }
 
-/// The largest gap between `a` and `b` along the four axes of both boxes (separating axes):
-/// positive when they are apart, negative when they overlap, by the overlap along the axis on
-/// which it is smallest.
 float box_gap(const Box &a, const Box &b) {
     float gap = -1e9f;
     for (const float angle : {a.angle, b.angle})
@@ -60,7 +47,6 @@ float box_gap(const Box &a, const Box &b) {
     return gap;
 }
 
-/// The physical gap between two agents by their shapes: circles, boxes or one of each.
 float shape_gap(const AvoidanceAgent &a, const AvoidanceAgent &b) {
     const bool a_box = a.half_extents.x > 0, b_box = b.half_extents.x > 0;
     if (a_box && b_box)
@@ -72,8 +58,6 @@ float shape_gap(const AvoidanceAgent &a, const AvoidanceAgent &b) {
     return length(a.position - b.position) - a.radius - b.radius;
 }
 
-/// A placement of a scene: every position is turned by `angle` about the origin, scaled and
-/// then shifted; every velocity and length is turned and scaled.
 struct Frame {
     Vec2 shift{};
     float angle{};
@@ -81,7 +65,6 @@ struct Frame {
 
     Vec2 place(Vec2 p) const { return rotated(p, angle) * scale + shift; }
     Vec2 move(Vec2 v) const { return rotated(v, angle) * scale; }
-    /// `v` placed by this frame, brought back to the scene's own frame.
     Vec2 back(Vec2 v) const { return rotated(v / scale, -angle); }
     AvoidanceAgent agent(AvoidanceAgent a) const {
         a.position = place(a.position);
@@ -99,27 +82,20 @@ struct Frame {
     }
 };
 
-/// The placements every scene runs in: as built, moved far from the origin, turned, and at a
-/// hundredth and ten times the scale.
 std::vector<Frame> frames() {
     return {{}, {{1000, -500}, 0, 1}, {{}, 0.7f, 1}, {{3, 4}, -2.1f, 0.01f}, {{-40, 25}, 2.5f, 10}};
 }
 
-/// The placements for long runs: as built, and turned, moved and at a hundredth and ten times
-/// the scale at once.
 std::vector<Frame> few_frames() {
     const auto all = frames();
     return {all[0], all[3], all[4]};
 }
 
-/// A rectangular agent; its radius encloses it.
 AvoidanceAgent rectangle(std::uint64_t id, Vec2 position, Vec2 velocity, Vec2 half, float angle,
                          bool cooperative = true) {
-    // A little above the rectangle's own radius, so that it still encloses it once scaled.
     return {id, position, velocity, length(half) * 1.001f, cooperative, half, angle};
 }
 
-/// Settings under which the envelopes, not the limits, decide.
 AvoidanceSettings loose_limits() {
     AvoidanceSettings settings;
     settings.max_speed = 3;
@@ -130,7 +106,6 @@ AvoidanceSettings loose_limits() {
     return settings;
 }
 
-/// A seeded scene of rectangular agents, the agent first.
 std::vector<AvoidanceAgent> random_rectangles(std::mt19937 &random, std::size_t count) {
     std::uniform_real_distribution<float> place(-3, 3), speed(-2, 2), size(0.1f, 0.7f), chance(0, 1);
     std::vector<AvoidanceAgent> agents;
@@ -140,8 +115,6 @@ std::vector<AvoidanceAgent> random_rectangles(std::mt19937 &random, std::size_t 
     return agents;
 }
 
-/// Runs agents toward their goals for `ticks` ticks at 60 Hz, every cooperative agent avoiding
-/// one shared snapshot per tick, and returns the smallest shape gap between any two agents.
 float run_to_goals(std::vector<AvoidanceAgent> &agents, std::span<const Vec2> goals,
                    const AvoidanceSettings &settings, int ticks) {
     float smallest = 1e9f;
@@ -169,9 +142,6 @@ float run_to_goals(std::vector<AvoidanceAgent> &agents, std::span<const Vec2> go
     return smallest;
 }
 
-/// A circle of radius 0.3 before a corridor 1 wide between two walls 8 long, turned by 0.5 rad,
-/// with its goal 2 past the corridor's middle, inside the circles that enclose the walls. The
-/// walls are fixed: noncooperative and at rest.
 struct Corridor {
     std::vector<AvoidanceAgent> agents;
     std::vector<Vec2> goals;
@@ -191,7 +161,6 @@ Corridor corridor(const Frame &frame) {
     return scene;
 }
 
-/// Settings for the corridor and the crowds.
 AvoidanceSettings walking_limits(MixedPairs mixed_pairs) {
     AvoidanceSettings settings;
     settings.max_speed = 2;
@@ -201,12 +170,8 @@ AvoidanceSettings walking_limits(MixedPairs mixed_pairs) {
     settings.mixed_pairs = mixed_pairs;
     return settings;
 }
-/// How the rectangles of a ring turn: all by one angle, or each by its own, so that pairs meet
-/// as octagons.
 enum class Turn { alike, apart };
 
-/// `count` rectangles on a ring of radius 6 head for the opposite points in every long-run
-/// frame; none overlaps another, and each stops at its goal.
 void check_turned_ring(int count, Turn turn) {
     for (const auto &frame : few_frames()) {
         CAPTURE(frame.scale);
@@ -228,14 +193,9 @@ void check_turned_ring(int count, Turn turn) {
         }
     }
 }
-} // namespace
+}
 
 TEST_CASE("turned rectangles avoid as the axis-aligned rectangles turned with them") {
-    // Rectangles that all turn by the same angle meet as turned boxes on the shape path; the
-    // same scene unturned meets on the axis-aligned path. Their planes are the same turned, so
-    // their velocities agree once turned back, for seeded scenes of one to five neighbors,
-    // overlapping or not. Where no velocity is feasible, the bounded relaxation may pick any of
-    // a set of equally good velocities between parallel planes, so only feasibility is compared.
     std::mt19937 random(11);
     int compared = 0, infeasible = 0, overlapping = 0;
     for (int scene = 0; scene < 400; ++scene) {
@@ -267,21 +227,17 @@ TEST_CASE("turned rectangles avoid as the axis-aligned rectangles turned with th
             CHECK(back.y == doctest::Approx(axis.velocity.y).epsilon(0.002));
         }
     }
-    // The scenes reach the branches that matter: infeasible sets and overlapping pairs.
     CHECK(compared > 300);
     CHECK(infeasible > 10);
     CHECK(overlapping > 10);
 }
 
 TEST_CASE("a circle meets a turned box as a shape only with MixedPairs::shapes") {
-    // A long wall turned by 0.4 rad, its center 2 to the side of the circle's path: as a circle
-    // of the wall's radius (about 3) the path is blocked, as the wall itself it is free.
     const AvoidanceAgent wall = rectangle(1, {4, 2}, {}, {3, 0.2f}, 0.4f, false);
     const AvoidanceAgent walker{0, {}, {2, 0}, 0.3f};
     auto settings = loose_limits();
     const Vec2 preferred{2, 0};
     const auto circles = avoid_collisions(walker, preferred, std::span(&wall, 1), 0.1f, settings);
-    // By default the wall is the circle that encloses it, bit for bit as an unshaped circle.
     AvoidanceAgent round = wall;
     round.half_extents = {};
     round.angle = 0;
@@ -295,11 +251,6 @@ TEST_CASE("a circle meets a turned box as a shape only with MixedPairs::shapes")
 }
 
 TEST_CASE("a circle leaves and turns from a rounded corner along its diagonal") {
-    // A fixed square of half size 1 turned by 0.3 rad and a circle of radius 0.5 on the
-    // diagonal of one corner, with 0.05 clearance: the envelope's corner is rounded by 0.55.
-    // Overlapping 0.3 from the corner, the circle escapes along the diagonal by the overlap
-    // within one update. 1 from the corner and heading for it 0.1 units/s faster than reaches
-    // the envelope within the horizon, it turns 0.1 units/s outward along the same diagonal.
     const float turn = 0.3f;
     const Vec2 corner = rotated({1, 1}, turn), diagonal = rotated(Vec2{1, 1} / std::sqrt(2.f), turn);
     for (const auto &frame : frames()) {
@@ -313,7 +264,6 @@ TEST_CASE("a circle leaves and turns from a rounded corner along its diagonal") 
         const Vec2 away = frame.back(escape.velocity);
         CHECK(away.x == doctest::Approx(diagonal.x * 2.5f).epsilon(1e-3));
         CHECK(away.y == doctest::Approx(diagonal.y * 2.5f).epsilon(1e-3));
-        // (1 - 0.55) / 2 units/s reaches the envelope at the end of the horizon.
         const Vec2 toward = diagonal * -((1 - 0.55f) / 2 + 0.1f);
         const auto heading = frame.agent({0, corner + diagonal, toward, 0.5f});
         const auto turned =
@@ -325,9 +275,6 @@ TEST_CASE("a circle leaves and turns from a rounded corner along its diagonal") 
 }
 
 TEST_CASE("velocities chosen against a turned box stay out of its swept envelope") {
-    // A circle or a turned rectangle against a fixed, turned box: whenever the result is
-    // feasible, moving at it for the horizon keeps the clearance to the box, measured by
-    // sampling the path with geometry of its own. Seeded scenes in every frame.
     std::mt19937 random(5);
     std::uniform_real_distribution<float> place(-3, 3), speed(-3, 3), size(0.1f, 1.2f), turn(-pi, pi);
     int checked = 0;
@@ -360,9 +307,6 @@ TEST_CASE("velocities chosen against a turned box stay out of its swept envelope
                 moved.position += result.velocity * (settings.horizon * float(step) / 400);
                 smallest = std::min(smallest, shape_gap(moved, obstacle));
             }
-            // Two boxes keep half the clearance on every side of each, a circle the clearance.
-            // The separating-axis gap of two boxes can be below their distance; it is exact
-            // where a face meets a corner, which is where the envelope is tight.
             const float needed = box_agent ? 0.f : limits.clearance;
             CHECK(smallest >= needed - 0.002f * frame.scale);
         }
@@ -371,9 +315,6 @@ TEST_CASE("velocities chosen against a turned box stay out of its swept envelope
 }
 
 TEST_CASE("a circle passes between turned walls as shapes but not as circles") {
-    // The corridor is 1 wide and the circle 0.6 across: with the walls as their shapes it walks
-    // through without touching them and stops at its goal; with the walls as their enclosing
-    // circles it stays outside.
     for (const auto &frame : frames()) {
         CAPTURE(frame.angle);
         CAPTURE(frame.scale);
@@ -406,10 +347,6 @@ TEST_CASE("eight rectangles turned apart cross a ring without overlap and stop a
 }
 
 TEST_CASE("first_contact meets turned rectangles and shaped mixed pairs where they touch") {
-    // A circle of radius 0.3 moving right at 2 units/s toward a box turned a quarter turn
-    // minus nothing: the box 2 long and 0.4 wide stands upright, so its face is 0.2 from its
-    // center, and the circle meets it at (3 - 0.2 - 0.3 - 0.1) / 2 s. As circles they meet
-    // sooner, at the box's radius. Two boxes turned apart meet where their corners touch.
     for (const auto &frame : frames()) {
         CAPTURE(frame.angle);
         CAPTURE(frame.scale);
@@ -427,23 +364,17 @@ TEST_CASE("first_contact meets turned rectangles and shaped mixed pairs where th
         CHECK(round->time ==
               doctest::Approx((3 - 0.3f - length(Vec2{1, 0.2f}) * 1.001f - 0.1f) / 2).epsilon(1e-4));
 
-        // A unit square turned by 45 degrees reaches 0.7071 along x; an axis-aligned one 0.5;
-        // half the clearance grows each, so its corner meets the face at
-        // (3 - 0.7071 - 0.05 * 1.4142 - 0.5 - 0.05) / 2 s.
         const auto diamond = frame.agent(rectangle(0, {}, {2, 0}, {0.5f, 0.5f}, pi / 4));
         const auto crate = frame.agent(rectangle(1, {3, 0}, {}, {0.5f, 0.5f}, 0));
         const auto boxes = first_contact(diamond, std::span(&crate, 1), settings);
         REQUIRE(boxes);
         CHECK(boxes->time == doctest::Approx((3 - 0.70711f - 0.070711f - 0.55f) / 2).epsilon(1e-4));
-        // Beside the path, the corner passes by.
         const auto aside = frame.agent(rectangle(1, {3, 1.35f}, {}, {0.5f, 0.5f}, 0));
         CHECK_FALSE(first_contact(diamond, std::span(&aside, 1), settings));
     }
 }
 
 TEST_CASE("first_contact of a shaped pair is the first time the shapes touch") {
-    // Against sampled times: before the reported time the shapes keep their clearance, just
-    // after it they do not. Seeded circles and turned rectangles moving against turned boxes.
     std::mt19937 random(23);
     std::uniform_real_distribution<float> place(-3, 3), speed(-3, 3), size(0.1f, 1), turn(-pi, pi);
     int met = 0;
@@ -482,8 +413,6 @@ TEST_CASE("first_contact of a shaped pair is the first time the shapes touch") {
 }
 
 TEST_CASE("reciprocal turned rectangles at one center escape to opposite sides") {
-    // Two equal boxes turned alike at the same center, and two turned apart: the ID-based tie
-    // gives each a different escape, which cooperation then halves.
     for (const float other_angle : {0.3f, 1.1f}) {
         CAPTURE(other_angle);
         const auto a = rectangle(0, {2, 1}, {}, {0.6f, 0.15f}, 0.3f);
@@ -503,7 +432,6 @@ TEST_CASE("turned rectangles and an unknown MixedPairs are validated") {
     CHECK_THROWS_AS(first_contact(agent, std::span(&bad, 1)), std::invalid_argument);
     bad.angle = INFINITY;
     CHECK_THROWS_AS(avoid_collisions(agent, {}, std::span(&bad, 1), 0.1f), std::invalid_argument);
-    // A circle ignores its angle, which must still be finite.
     auto circle = agent;
     circle.angle = 2;
     const AvoidanceAgent other{1, {2, 0}, {}, 0.3f};

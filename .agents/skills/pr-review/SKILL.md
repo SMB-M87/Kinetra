@@ -27,7 +27,7 @@ The names below describe depth, not a product: map them onto whatever the agent 
 
 | The diff touches | Level |
 | --- | --- |
-| Only Markdown, skills and comments | `low`: only clear, high-confidence findings |
+| Only Markdown and skills | `low`: only clear, high-confidence findings |
 | Code inside one module, tests, scripts | `medium`: the usual pass |
 | Code across several modules, runtime, launcher or overlay behavior (also behind private headers), a public `include/kinetra/` header, simulation behavior, timing or threads, CMake, CI, the release, or a Lab pointer to a Kinetra range with engine sources | `high`: thorough, also less certain findings |
 
@@ -87,7 +87,7 @@ Run the agent's code review on the pull request (for example Claude Code's `/cod
 | Every affected scenario has credible coverage, the new critical cases have recorded failure and passing results, and existing tests still protect their contracts | The test diff, the *Test plan*, and the description's *Verification*, including any contract-branch mutation results |
 | The verification level fits the diff by the table in the agent guide, and the description reports the commands; the gate is green on the head | The agent guide's *Verification by impact*, the check runs |
 | Refreshed captures, which only the user asks for, are those the media guides' tables name for the change and no others ([rule](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide#repository-documentation)); a change that depends on desktop feel or performance names the user's playtest | The description, the diff of `docs/media/` |
-| Docs follow the code: module README, contract pages, `///` summaries, diagrams; links resolve | The diff; CI's *Documentation links* step |
+| Docs follow the code: module README, contract pages, diagrams; no comment in own source (CI's `check_comments.py`); links resolve | The diff; CI's *Documentation links* step |
 | The description closes its issue, and follow-ups became issues | The description, the issues |
 | Boundaries and conventions: layers, include layout, `.h`/`.cpp`, naming, no new warnings, refactoring and behavior in separate commits, commit format | The agent guide, conventions |
 | The description has its parts, with *Sessions* at the end of *Review notes* ([trace](https://github.com/SMB-M87/Kinetra/wiki/Work-github#tracing-the-work-of-agents)); a stacked step states its place and merge order; a Lab pointer change links the Kinetra pull request and records a commit on a Kinetra branch | The description, `external/Kinetra` |

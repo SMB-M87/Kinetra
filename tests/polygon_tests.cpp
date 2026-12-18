@@ -1,6 +1,3 @@
-// Contract tests for convex polygon bodies (include/kinetra/simulation/physics.h): validation, bounds,
-// exact and rigid-transform-invariant contacts, inertia, and their use by navigation,
-// steering and a settling world.
 #include <kinetra/simulation/navigation.h>
 #include <kinetra/simulation/steering.h>
 
@@ -14,7 +11,6 @@
 using namespace kinetra;
 
 namespace {
-/// Unit regular polygon with `sides` sides, rotated by 0.37 and placed at (2, -3).
 Body placed_polygon(int sides) {
     auto polygon = regular_polygon(sides, 1);
     polygon.angle = 0.37f;
@@ -22,7 +18,6 @@ Body placed_polygon(int sides) {
     return polygon;
 }
 
-/// Circle of radius 0.1 at `position`.
 Body small_circle(Vec2 position) {
     Body circle;
     circle.position = position;
@@ -30,13 +25,12 @@ Body small_circle(Vec2 position) {
     return circle;
 }
 
-/// A fixed unit triangle at the origin as the only obstacle.
 std::vector<Body> triangle_obstacle() {
     auto triangle = regular_polygon(3, 1);
     triangle.motion = Motion::fixed;
     return {triangle};
 }
-} // namespace
+}
 
 TEST_CASE("polygon bounds contain every transformed vertex") {
     for (int sides : {3, 5, 6, 32}) {
@@ -172,11 +166,6 @@ TEST_CASE("a falling polygon settles on a floor") {
     CHECK(length(world.body(1).velocity) < 0.1f);
 }
 
-// A centrally symmetric hexagon 2^20 units across with one more vertex, and its mirror, put on
-// the line of an edge and moved by up to two floats on each axis: within an ulp of collinear,
-// where the float cross products of validate() can disagree with exact arithmetic. With
-// Predicates::exact the polygon is accepted exactly when orient2d() finds the vertex strictly
-// convex, on every candidate; with the default, rounding decides some of them otherwise.
 TEST_CASE("exact predicates decide the convexity of a vertex within an ulp of an edge's line") {
     constexpr float size = 0x1p20f;
     const Vec2 first{1.f * size, 0.1f * size}, second{0.3f * size, 0.9f * size},

@@ -1,8 +1,3 @@
-"""Tests of tools/prune_branches.py against a GitHub held in memory; no network.
-
-Run: python3 -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -32,11 +27,6 @@ def stamp(days_ago: float) -> str:
 
 
 class FakeGitHub:
-    """Branches, open pull requests and comparisons of one repository, and every delete made.
-
-    ``branches`` maps a name to (ahead, head commit age in days, protected); ahead None means
-    no common ancestor with main, so the comparison answers 404 (None)."""
-
     def __init__(self, branches: dict[str, tuple[int | None, float, bool]], open_heads: list[tuple[str, ...]] = (), page: int | None = None) -> None:
         self.branches = dict(branches)
         self.open_heads = [(h + ("main",))[:3] for h in open_heads]

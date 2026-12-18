@@ -12,56 +12,42 @@
 
 namespace kinetra {
 namespace {
-// Layout in logical panel pixels. A row's position is the top edge of its text; the row is
-// clickable, and lights up, in a band around it.
 constexpr float title_height = 22;
 constexpr float first_row_y = 33;
 constexpr float row_spacing = 18;
 constexpr float band_above = 5;
 constexpr float band_below = row_spacing - band_above;
-// Extra space before the first help section, and between a section's last line and the
-// next row.
 constexpr float section_gap = 4;
 constexpr float line_spacing = 12;
 constexpr float lines_gap = 4;
-// From where the next row would be to the text of the action buttons, with the rule between.
 constexpr float actions_gap = 12;
 constexpr float rule_above_actions = 11;
 constexpr float bottom_margin = 22;
 constexpr float button_height = 18;
-// Columns: the state mark, and the label with the help lines below it.
 constexpr float mark_x = 12;
 constexpr float label_x = 24;
-// The zoom buttons, like the steppers of a debug-menu row.
 constexpr float stepper_width = 14;
 
-/// A button of the action row: clickable and drawn `width` wide around `center`.
 struct Button {
     std::string_view text;
     float center, width;
     constexpr float left() const { return center - width / 2; }
     constexpr float right() const { return center + width / 2; }
 };
-// The leave button's text is the application's; its width fits the longest LeaveAction label.
 constexpr float leave_width = 72;
-// The widest leave label in font pixels: the button inside its border, about ten capitals.
 constexpr float leave_label_limit = leave_width - 4;
 static_assert(text_width("LAUNCHER") <= leave_label_limit, "the default leave label must fit its button");
 constexpr Button resume_button{"RESUME", SettingsOverlay::resume_x, 56};
 constexpr Button exit_button{"EXIT", SettingsOverlay::exit_x, 40};
 
-/// Screen position of `point`, in panel pixels, on a panel of half size `half` centered in
-/// `viewport`: the one mapping that drawing, picking and SettingsOverlay::screen_point() share.
 Vec2 panel_to_screen(Vec2 viewport, Vec2 half, Vec2 point) {
     return viewport / 2 + (point - half) * SettingsOverlay::scale(viewport);
 }
 
-/// The leave button for a label; the label is borrowed for the button's use.
 Button leave_button_for(std::string_view label) {
     return {label, SettingsOverlay::leave_x, leave_width};
 }
 
-/// A toolbar button between `left` and `right`, in logical window pixels.
 ui::Rect toolbar_rect(float left, float right) {
     using Overlay = SettingsOverlay;
     return {
@@ -78,13 +64,9 @@ bool on_toolbar(Vec2 mouse, float left, float right) {
 bool is_section(const SettingsRow &row) {
     return std::holds_alternative<HelpSection>(row);
 }
-/// Width of `text` in font pixels as the overlay may draw it: the wider of the UI font and the
-/// bitmap font that draw_text() falls back to, so wrapped text fits in either.
 float info_width(std::string_view text) {
     return std::max(text_width(text), bitmap_text_width(text));
 }
-/// `text` in lines at most `width` font pixels wide: broken at spaces, and inside a word only
-/// where one word is wider than a line, as a long file path is.
 std::vector<std::string> wrap(std::string_view text, float width) {
     std::vector<std::string> lines;
     std::string line;
@@ -106,8 +88,6 @@ std::vector<std::string> wrap(std::string_view text, float width) {
         if (!line.empty())
             lines.push_back(std::move(line));
         line.clear();
-        // A word wider than a line goes in pieces of whole code points, at least one each, so
-        // a name such as José in a path is never cut inside its UTF-8 sequence.
         while (!fits(word)) {
             std::size_t cut = 0;
             font::next_code_point(word, cut);
@@ -127,16 +107,12 @@ std::vector<std::string> wrap(std::string_view text, float width) {
         lines.push_back(std::move(line));
     return lines;
 }
-/// The right edge of an action row's button, in panel pixels.
 float action_button_right(const ActionRow &row) {
     return SettingsOverlay::action_left + text_width(row.label) + SettingsOverlay::action_padding;
 }
-// From the button to the text beside it.
 constexpr float info_gap = 6;
-// The informing text ends here, as the rule of the action row does.
 constexpr float info_right = SettingsOverlay::panel_width - SettingsOverlay::action_left;
 
-/// The value a press at panel x coordinate `x` gives a slider row over `range`.
 float slider_at(float x, ui::SliderRange range) {
     const float across = std::clamp((x - SettingsOverlay::slider_left) /
                                         (SettingsOverlay::slider_right - SettingsOverlay::slider_left),
@@ -144,13 +120,10 @@ float slider_at(float x, ui::SliderRange range) {
     return ui::slider_value(range.min + across * (std::max(range.min, range.max) - range.min), range);
 }
 
-/// One step of a slider over `range`: its step, or a twentieth of the range without steps.
 float slider_notch(ui::SliderRange range) {
     return range.step > 0 ? range.step : (std::max(range.min, range.max) - range.min) / 20;
 }
 
-/// Which zoom button panel x coordinate `x` is on: -1 for out, 1 for in, 0 for neither.
-/// Each zone is its button and half the gap to the other one.
 int zoom_button_at(float x) {
     const float middle = (SettingsOverlay::zoom_out_x + SettingsOverlay::zoom_in_x) / 2;
     if (x < SettingsOverlay::zoom_out_x - stepper_width / 2 ||
@@ -158,7 +131,7 @@ int zoom_button_at(float x) {
         return 0;
     return x < middle ? -1 : 1;
 }
-} // namespace
+}
 
 SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode, LeaveAction leave)
     : rows_(std::move(rows)), leave_(std::move(leave)), expanded_(rows_.size(), false),
@@ -197,10 +170,6 @@ SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode
 }
 
 float SettingsOverlay::scale(Vec2 viewport) {
-    // 228 x 440 fits the tallest Lab panel, i4sim's with both help sections open, MY DATA's rows
-    // and VOLUME (425 high; 407 when measured in SMB-M87/Kinetra-Lab#975, before the VOLUME row of
-    // SMB-M87/Kinetra#355), and a margin. The scale never depends on the expanded state, so
-    // opening a section does not resize the panel.
     return std::min({2.f, viewport.x / 228.f, viewport.y / 440.f});
 }
 
@@ -222,7 +191,6 @@ std::vector<float> SettingsOverlay::layout() const {
         if (!info_[i].beside && !info_[i].lines.empty())
             y += line_spacing * static_cast<float>(info_[i].lines.size()) + lines_gap;
     }
-    // One past the last row: where the next row would be.
     positions.push_back(y);
     return positions;
 }
@@ -250,7 +218,6 @@ Vec2 SettingsOverlay::row_point(Vec2 viewport, std::size_t index) const {
 }
 
 Vec2 SettingsOverlay::row_point(Vec2 viewport, std::size_t index, float x) const {
-    // The middle of the band, so the point stays on the row whichever way its edges round.
     return screen_point(viewport, {x, row_y(index) + (band_below - band_above) / 2});
 }
 
@@ -316,7 +283,6 @@ void SettingsOverlay::navigate(const Actions<> &ui, Camera2D &camera) {
         if (ui[UiAction::confirm].started)
             action->on_press();
     } else if (ui[UiAction::confirm].started)
-        // As a click on the label.
         apply(focus_, label_x, camera);
 }
 
@@ -324,15 +290,10 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const Actions<> ui = ui_actions(input);
     pointer_ = ui.point.position;
     const bool was_visible = visible_;
-    // Ctrl acts when it is released, so Ctrl followed by Shift is still the debug shortcut
-    // and never opens this panel first. A press whose key is not held, as scripted input
-    // sends it, is a complete tap. Shift is no action: it only keeps the tap from counting.
     const bool shift = input.down(Key::shift) || input.hit(Key::shift);
     if (ui[UiAction::settings].started)
         control_armed_ = !shift;
     else if (shift || input.focus_lost)
-        // A window that loses focus releases Ctrl without the user letting go of it, as when
-        // a system shortcut that starts with Ctrl takes the focus away.
         control_armed_ = false;
     const bool tapped = control_armed_ && !ui[UiAction::settings].held;
     if (tapped)
@@ -346,8 +307,6 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     }
     modal_ = was_visible || visible_;
     if (dragging_ != no_focus) {
-        // A drag ends when the button is released or the panel closes; while it lasts, the
-        // pointer sets the value wherever it is, also beyond the bar.
         if (!visible_ || !ui.point.held || ui.point.started)
             dragging_ = no_focus;
         else {
@@ -358,17 +317,13 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
             return modal_;
         }
     }
-    // A frame with a click takes the click alone, on the rows as drawn last frame: a confirm in
-    // the same frame could move them, or press the same button a second time.
     if (visible_ && !ui.point.started)
         navigate(ui, camera);
     if (!visible_ || !ui.point.started)
         return modal_;
-    // Positions are taken before this click changes any section, as drawn last frame.
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    // The inverse of panel_to_screen().
     const Vec2 point = (ui.point.position - camera.viewport / 2) / scale(camera.viewport) + half;
     if (point.x < 0 || point.x > panel_width)
         return true;
@@ -376,8 +331,6 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     if (in_band(point, actions)) {
         if (on(leave_button_for(leave_.label))) {
             request_ = leave_.request;
-            // The panel closes as the session leaves: a session that serves the request
-            // itself, such as one with its own configuration page, shows that page next.
             visible_ = false;
         } else if (on(resume_button))
             visible_ = false;
@@ -404,7 +357,6 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
         return false;
     }
     if (debug_chord(input)) {
-        // The shortcut is also the way into the debug mode, so it never needs the panel.
         menu.visible = !*debug_mode_ || !menu.visible;
         *debug_mode_ = true;
     }
@@ -447,7 +399,6 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
     const float size = scale(camera.viewport);
     const Vec2 origin = panel_to_screen(camera.viewport, half, {0, 0});
-    // Screen position of a point given in panel pixels, on a whole pixel.
     const auto at = [&](float x, float y) {
         const Vec2 point = panel_to_screen(camera.viewport, half, {x, y});
         return Vec2{std::round(point.x), std::round(point.y)};
@@ -468,8 +419,6 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
         const bool zoom_row = std::holds_alternative<ZoomRow>(rows_[i]);
         const auto *action = std::get_if<ActionRow>(&rows_[i]);
         const auto *slider = std::get_if<SliderRow>(&rows_[i]);
-        // A zoom row is two buttons and an action row one; the others are clickable as a
-        // whole. The row with the keyboard focus is lit whatever it holds.
         const bool lit = (on_row && !zoom_row && !action && !slider) || i == focus_;
         if (lit)
             ui::draw_frame(runtime, {at(1, y - band_above), Vec2{panel_width - 2, row_spacing} * size},
@@ -487,7 +436,6 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
                                  size, hovered > 0);
         } else if (action) {
             const float right = action_button_right(*action);
-            // Lit, as under the pointer: the focus looks like a hover, not a press.
             const bool lit_button = i == focus_ || (on_row && point.x >= action_left && point.x < right);
             ui::draw_text_button(
                 runtime, theme,
@@ -498,8 +446,6 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
                 text(info_[i].lines[k],
                      at(origin_info.x, origin_info.y + line_spacing * static_cast<float>(k)), colors.dim);
         } else if (slider) {
-            // Lit, as the UI kit's slider is, under the pointer or while dragged; the focus
-            // lights the row's band, as for the other rows.
             const bool lit_bar =
                 i == dragging_ || (on_row && point.x >= slider_left && point.x < slider_right);
             ui::draw_slider(runtime, theme,
@@ -543,12 +489,10 @@ void SettingsOverlay::explain(ui::Frame &frame, Vec2 viewport, const SettingsCar
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
     const float size = scale(viewport);
-    // Screen rectangle of a rectangle given in panel pixels.
     const auto rect = [&](float x, float y, float width, float height) {
         return ui::Rect{panel_to_screen(viewport, half, {x, y}), Vec2{width, height} * size};
     };
     frame.explain(rect(0, 0, panel_width, 2 * half.y), cards.panel);
-    // A row reaches down to the next row's band, so a help section's lines belong to it.
     for (std::size_t i = 0; i < rows_.size(); ++i)
         frame.explain(rect(0, positions[i] - band_above, panel_width, positions[i + 1] - positions[i]),
                       std::visit([](const auto &row) -> std::string_view { return row.card; }, rows_[i]));
@@ -559,4 +503,4 @@ void SettingsOverlay::explain(ui::Frame &frame, Vec2 viewport, const SettingsCar
         frame.explain(rect(buttons[i].left(), button_top, buttons[i].width, button_height), ids[i]);
 }
 
-} // namespace kinetra
+}

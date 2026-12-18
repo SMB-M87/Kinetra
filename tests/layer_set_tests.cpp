@@ -1,5 +1,3 @@
-// Contract tests for kinetra::LayerSet and kinetra::add_layer_rows
-// (include/kinetra/view/layer_set.h).
 #include <kinetra/view/layer_set.h>
 
 #include <doctest/doctest.h>
@@ -18,8 +16,6 @@ using kinetra::LayerRow;
 using kinetra::LayerSet;
 
 namespace {
-/// The layers of the test application: two layers without parts, and PATHS and FORCES with
-/// two parts each, in an order that mixes parts and layers as an application's enum does.
 enum class Layer : std::uint8_t {
     grid,
     paths,
@@ -46,20 +42,16 @@ constexpr Layer parent_layer(Layer layer) {
 }
 
 using Layers = LayerSet<Layer, layer_count, parent_layer>;
-/// The same layers without a parent function: no layer has parts.
 using FlatLayers = LayerSet<Layer, layer_count>;
 
 constexpr std::array all_layers{Layer::grid,    Layer::paths,      Layer::forces,       Layer::routes,
                                 Layer::targets, Layer::seek_force, Layer::result_force, Layer::shapes};
 
-/// A value that is no layer of the set: one past the last.
 constexpr Layer beyond = static_cast<Layer>(layer_count);
 
-/// A tree with a part of a part: ROUTES belongs to PATHS, which belongs to GRID.
 constexpr Layer nested_parent(Layer layer) {
     return layer == Layer::routes ? Layer::paths : layer == Layer::paths ? Layer::grid : layer;
 }
-/// A tree whose parent is outside the enum's values.
 constexpr Layer outside_parent(Layer layer) {
     return layer == Layer::routes ? beyond : layer;
 }
@@ -71,8 +63,6 @@ concept FlatLayerSetAccepts = requires { typename LayerSet<L, 2>; };
 
 constexpr kinetra::Color blue{0.3f, 0.7f, 1}, green{0, 1, 0};
 
-/// The menu table of the test application: every layer, each part below its layer. PATHS
-/// and FORCES are drawn in the colors of their parts and have no swatch.
 constexpr std::array<LayerRow<Layer>, layer_count> menu_rows{{
     {"GRID", Layer::grid, blue},
     {"PATHS", Layer::paths},
@@ -84,14 +74,12 @@ constexpr std::array<LayerRow<Layer>, layer_count> menu_rows{{
     {"SHAPES", Layer::shapes},
 }};
 
-/// The rows of `rows` over `layers`, as a section of a debug menu lists them.
 template <class Set, class Rows> std::vector<DebugEntry> entries_of(Set &layers, const Rows &rows) {
     std::vector<DebugEntry> entries;
     kinetra::add_layer_rows(entries, layers, rows);
     return entries;
 }
 
-/// The label of every entry, in order and separated by a space, so a failure prints them.
 std::string labels_of(const std::vector<DebugEntry> &entries) {
     std::string labels;
     for (const auto &entry : entries)
@@ -99,7 +87,6 @@ std::string labels_of(const std::vector<DebugEntry> &entries) {
     return labels;
 }
 
-/// The entry labelled `label`; the case fails when there is none.
 const DebugEntry &entry_named(const std::vector<DebugEntry> &entries, std::string_view label) {
     for (const auto &entry : entries)
         if (entry.label == label)
@@ -108,8 +95,6 @@ const DebugEntry &entry_named(const std::vector<DebugEntry> &entries, std::strin
     return entries.front();
 }
 
-/// The names of the layers of `layers` that are selected, in the enum's order and separated
-/// by a space, so a failure prints them.
 template <class Set> std::string selection_of(const Set &layers) {
     constexpr std::array<const char *, layer_count> names{"grid",    "paths",      "forces",       "routes",
                                                           "targets", "seek_force", "result_force", "shapes"};
@@ -119,7 +104,7 @@ template <class Set> std::string selection_of(const Set &layers) {
             selection += (selection.empty() ? "" : " ") + std::string(names[static_cast<std::size_t>(layer)]);
     return selection;
 }
-} // namespace
+}
 
 static_assert(Layers::size == layer_count);
 static_assert(LayerSetAccepts<Layer, layer_count, parent_layer>);
@@ -127,7 +112,6 @@ static_assert(!LayerSetAccepts<Layer, layer_count, nested_parent>);
 static_assert(!LayerSetAccepts<Layer, layer_count, outside_parent>);
 static_assert(FlatLayerSetAccepts<Layer>);
 static_assert(!FlatLayerSetAccepts<int>);
-// A starting set is a constant of the application.
 static_assert(Layers{Layer::paths, Layer::routes}.shows(Layer::routes));
 static_assert(!Layers::all_except({Layer::paths}).shows(Layer::routes));
 static_assert(Layers::parent(Layer::seek_force) == Layer::forces);
@@ -341,8 +325,6 @@ TEST_CASE("layer rows start at the given depth, with parts one level below it") 
 
 TEST_CASE("a table lists only the rows it holds, in its own order") {
     Layers layers = Layers::all();
-    // An application leaves out a part that does not apply at the moment, and orders its
-    // rows apart from its enum.
     const std::vector<LayerRow<Layer>> rows{
         {"SHAPES", Layer::shapes}, {"RESULT", Layer::result_force}, {"FORCES", Layer::forces}};
     const auto entries = entries_of(layers, rows);

@@ -1,6 +1,3 @@
-// Contract tests for kinetra::TrafficGate (include/kinetra/simulation/traffic.h).
-// This file is the doctest pattern for converting the other suites: one TEST_CASE
-// per behavior, named after the expected outcome.
 #include <kinetra/simulation/traffic.h>
 
 #include <doctest/doctest.h>
@@ -17,26 +14,21 @@ using kinetra::TrafficGate;
 namespace {
 using Ids = std::vector<std::uint64_t>;
 
-/// One update of the shared admission history: requesting IDs and physical occupants.
 struct Step {
     Ids requests;
     Ids occupants;
 };
 
-/// History in which agent 3 is admitted first, newcomers queue behind older requests,
-/// and occupancy and cancellation interact. Cases replay a prefix of it, so each case
-/// checks one step in isolation while starting from the same state as the original sequence.
 const std::array<Step, 7> history{{
-    {{9, 3, 7}, {}},    // simultaneous requests
-    {{1, 7, 9, 3}, {}}, // newcomer 1 arrives
-    {{1, 7, 9}, {3}},   // 3 cancels its request but still occupies the zone
-    {{1, 7, 9}, {}},    // 3 has left
-    {{1, 9}, {}},       // 7 cancels while admitted
-    {{1, 9}, {9, 7}},   // two occupants at once
-    {{1, 9}, {7}},      // 9 has left, 7 remains inside
+    {{9, 3, 7}, {}},
+    {{1, 7, 9, 3}, {}},
+    {{1, 7, 9}, {3}},
+    {{1, 7, 9}, {}},
+    {{1, 9}, {}},
+    {{1, 9}, {9, 7}},
+    {{1, 9}, {7}},
 }};
 
-/// Feeds the first `count` history steps to `gate` and returns the last admission.
 TrafficAdmission replay(TrafficGate &gate, std::size_t count) {
     TrafficAdmission state{};
     for (std::size_t i = 0; i < count; ++i)
@@ -46,7 +38,7 @@ TrafficAdmission replay(TrafficGate &gate, std::size_t count) {
 
 const Ids simultaneous{9, 3, 7};
 const Ids duplicate_one{1, 1};
-} // namespace
+}
 
 TEST_CASE("simultaneous requests are admitted in stable ID order") {
     TrafficGate gate;
@@ -122,11 +114,9 @@ TEST_CASE("an ineligible head lets the next eligible request in without losing i
     CHECK(state.agent == 7u);
     CHECK(state.waiting == 2u);
 
-    // Temporary ineligibility never revokes a grant that may already be approaching.
     state = gate.update(simultaneous, {}, simultaneous);
     CHECK(state.agent == 7u);
 
-    // 7 left; 3 recovered and keeps its original, older ticket.
     const Ids survivors{3, 9};
     CHECK(gate.update(survivors, {}).agent == 3u);
 }

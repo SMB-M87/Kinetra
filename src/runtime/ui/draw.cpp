@@ -11,13 +11,10 @@
 
 namespace kinetra::ui {
 namespace {
-/// Segments per rounded corner for a radius in screen pixels: each about 1.6 pixels of arc,
-/// short enough that the corner reads as a curve, and at most 16.
 int corner_segments(float radius) {
     return std::clamp(static_cast<int>(std::ceil(radius * std::numbers::pi_v<float> / 4)), 1, 16);
 }
 
-/// `points` from screen pixels to the world, where the renderer draws.
 std::vector<Vec2> to_world(const Runtime &runtime, std::vector<Vec2> points) {
     for (auto &point : points)
         point = runtime.camera.screen_to_world(point);
@@ -32,7 +29,6 @@ void draw_shadow(Runtime &runtime, Rect rect, const FrameStyle &style, float rad
         runtime.renderer().polygon(to_world(runtime, rounded_outline(moved, radius, segments)), style.shadow);
         return;
     }
-    // Half the blur inside the edge and half outside, so the shadow's middle is the shape's edge.
     const auto inner = rounded_outline(inset(moved, blur / 2), std::max(0.f, radius - blur / 2), segments);
     const auto outer = rounded_outline(inset(moved, -blur / 2), radius + blur / 2, segments);
     runtime.renderer().faded_polygon(to_world(runtime, inner), to_world(runtime, outer), style.shadow);
@@ -46,8 +42,6 @@ void draw_rounded(Runtime &runtime, Rect rect, const FrameStyle &style, float ra
             runtime.renderer().polygon(outer, style.fill);
         return;
     }
-    // The border is a ring of convex quads between two outlines that pair point by point; the
-    // fill covers only the inside, so a translucent fill does not show the border through it.
     const auto inner =
         to_world(runtime, rounded_outline(inset(rect, border), std::max(0.f, radius - border), segments));
     for (std::size_t i = 0; i < outer.size(); ++i) {
@@ -58,7 +52,7 @@ void draw_rounded(Runtime &runtime, Rect rect, const FrameStyle &style, float ra
     if (style.fill.a > 0)
         runtime.renderer().polygon(inner, style.fill);
 }
-} // namespace
+}
 
 void draw_frame(Runtime &runtime, Rect rect, const FrameStyle &style, float scale) {
     const Rect snapped_rect = snapped(rect);
@@ -74,7 +68,6 @@ void draw_frame(Runtime &runtime, Rect rect, const FrameStyle &style, float scal
         draw_rounded(runtime, snapped_rect, style, radius, border);
         return;
     }
-    // Square corners: the overlays' own pieces, so a panel moved onto the kit keeps its pixels.
     if (style.fill.a > 0)
         overlay::draw_rectangle(runtime, snapped_rect.corner, snapped_rect.size, style.fill);
     if (border > 0)
@@ -90,7 +83,6 @@ void draw_top_rounded(Runtime &runtime, Rect rect, Color color, float radius, fl
     const Rect snapped_rect = snapped(rect);
     if (snapped_rect.size.x <= 0 || snapped_rect.size.y <= 0 || color.a <= 0)
         return;
-    // The rounded outline's top two corners, then the bottom two made square: still convex.
     const int segments = corner_segments(r);
     auto points = rounded_outline(snapped_rect, r, segments);
     points.resize(2 * static_cast<std::size_t>(segments + 1));
@@ -104,7 +96,6 @@ void draw_titled_panel(Runtime &runtime, const Theme &theme, Rect rect, float ti
     FrameStyle body = panel_frame(theme);
     const Color border = std::exchange(body.border, Color{0, 0, 0, 0});
     draw_frame(runtime, rect, body, scale);
-    // The title bar follows the body's rounded top; the outline drawn last covers its edge.
     draw_top_rounded(runtime, {rect.corner, {rect.size.x, title_height}}, theme.colors.title_bar,
                      theme.metrics.corner_radius, scale);
     const float padding = theme.metrics.padding * scale;
@@ -158,4 +149,4 @@ void draw_icon_text_button(Runtime &runtime, const Theme &theme, Rect rect, Icon
     draw_icon(runtime, theme, icon, {corner.x, rect.top() + (rect.size.y - 7 * scale) / 2}, scale, color);
     draw_text(runtime, theme, TextRole::body, text, {corner.x + text_left, corner.y}, scale, color);
 }
-} // namespace kinetra::ui
+}

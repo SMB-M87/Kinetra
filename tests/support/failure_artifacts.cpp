@@ -14,8 +14,6 @@
 namespace kinetra::testing {
 namespace {
 
-// What the listener knows of the case that runs now. Checks may fail on other threads, so the
-// count is atomic and the names sit behind a mutex.
 struct CurrentCase {
     std::atomic<int> failed_checks{0};
     std::mutex mutex;
@@ -28,7 +26,6 @@ CurrentCase &current_case() {
     return state;
 }
 
-// A doctest listener: it reports nothing and only follows the current case and its failures.
 struct FailureListener : doctest::IReporter {
     explicit FailureListener(const doctest::ContextOptions &) {}
 
@@ -56,7 +53,6 @@ struct FailureListener : doctest::IReporter {
         if (data.m_failed && (data.m_at & doctest::assertType::is_warn) == 0)
             ++current_case().failed_checks;
     }
-    // FAIL_CHECK and ADD_FAIL_CHECK arrive here, not in log_assert; MESSAGE and WARN carry is_warn.
     void log_message(const doctest::MessageData &data) override {
         if ((data.m_severity & doctest::assertType::is_warn) == 0)
             ++current_case().failed_checks;
@@ -64,7 +60,6 @@ struct FailureListener : doctest::IReporter {
     void test_case_skipped(const doctest::TestCaseData &) override {}
 };
 
-// The listener registers itself when this file is linked, which FailureArtifacts makes sure of.
 REGISTER_LISTENER("kinetra_failure_artifacts", 1, FailureListener);
 
 void write_file(const std::filesystem::path &path, std::string_view content) {
@@ -79,8 +74,6 @@ bool plain(char c) {
            c == '_' || c == '.';
 }
 
-// Only the bytes of a folder name: actions/upload-artifact refuses `: * ? " < > |` and fails the
-// whole upload, and on Windows `C:x` would leave the folder.
 void check_file_name(const std::string &name) {
     if (name.empty() || name == "." || name == ".." || !std::all_of(name.begin(), name.end(), plain))
         throw std::invalid_argument(
@@ -91,7 +84,7 @@ void check_file_name(const std::string &name) {
     }
 }
 
-} // namespace
+}
 
 std::optional<std::filesystem::path> artifacts_root() {
     const char *value = std::getenv(std::string(artifacts_variable).c_str());
@@ -101,8 +94,6 @@ std::optional<std::filesystem::path> artifacts_root() {
 }
 
 std::string artifact_folder_name(std::string_view source, std::string_view test) {
-    // By hand rather than through std::filesystem, so that a Windows path reads the same on
-    // every platform.
     const std::size_t slash = source.find_last_of("/\\");
     std::string_view name = slash == std::string_view::npos ? source : source.substr(slash + 1);
     const std::size_t dot = name.find_last_of('.');
@@ -120,8 +111,6 @@ std::string artifact_folder_name(std::string_view source, std::string_view test)
     }
     constexpr std::size_t limit = 120;
     if (out.size() > limit) {
-        // Names that share their first bytes stay apart: the cut name ends in a hash (64-bit
-        // FNV-1a) of the whole name.
         std::uint64_t hash = 14695981039346656037ULL;
         for (const char c : raw) {
             hash ^= static_cast<unsigned char>(c);
@@ -157,9 +146,6 @@ void write_evidence(const std::filesystem::path &folder, const FailureEvidence &
     for (const auto &[name, content] : evidence.files)
         check_file_name(name);
     std::filesystem::create_directories(folder);
-    // Files left by an earlier write would sit beside an evidence.json that does not list them.
-    // Only files directly in the folder go, never a folder below it: a folder given by mistake,
-    // such as the evidence root, loses no other test's evidence.
     std::vector<std::filesystem::path> stale;
     for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(folder)) {
         if (entry.is_regular_file())
@@ -290,4 +276,4 @@ FailureArtifacts::~FailureArtifacts() {
     }
 }
 
-} // namespace kinetra::testing
+}
