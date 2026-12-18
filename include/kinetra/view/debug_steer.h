@@ -91,7 +91,8 @@ void add_system_rows(std::vector<DebugEntry> &entries, Pipeline &pipeline,
 }
 
 /// Switches the system named `name` in `systems` on or off in `pipeline`, as a program does
-/// that steers by name; returns false, changing nothing, when no system has that name.
+/// that steers by name; returns false, changing nothing, when no system has that name. Writes
+/// no record: the overload with a Log (below log_swaps()) writes the swap.
 template <SwitchablePipeline Pipeline>
 bool switch_system(Pipeline &pipeline, std::span<const SystemSwitch> systems, std::string_view name,
                    bool on) {
@@ -156,26 +157,44 @@ inline std::optional<LogValue> debug_state(const std::function<std::string()> &v
 ///
 /// - `id`: the row's id, empty when it has none;
 /// - `label`: the row's text;
-/// - `op`: `action`, `set`, `increase` or `decrease`;
+/// - `op`: `action`, `set`, `increase` or `decrease` (`switch` from switch_system());
 /// - `input`: the typed number, for `set` only;
 /// - `old` and `new`: the row's state before and after the call (debug_state()), text for a
-///   row with a value and a truth value for a check or choice; left out for a button.
+///   row with a value and a truth value for a check; left out for a button. A choice row
+///   (DebugFolds::choices()) logs the value of its list heading, the nearest row above it at a
+///   lower depth, so a pick reads `EASY` → `HARD`; without such a heading with a value, its
+///   truth value.
 ///
-/// A call that throws writes nothing, and the exception passes on. While the log would not
-/// write the record (Log::enabled()), the wrapped function is called alone. The rows borrow
-/// `log`, which must outlive them; wrap rows again whenever they are built anew.
+/// The wrapper copies the row's `id`, `label` and state functions when it wraps: set `id`
+/// before calling log_swaps(). A call that throws writes nothing, and the exception passes on.
+/// While the log would not write the record (Log::enabled()), the wrapped function is called
+/// alone. The rows borrow `log`, which must outlive them; wrap rows again whenever they are
+/// built anew.
 inline void log_swaps(std::span<DebugEntry> rows, Log &log, std::string_view category = swap_category) {
-    for (auto &row : rows) {
+    for (std::size_t at = 0; at < rows.size(); ++at) {
+        auto &row = rows[at];
         if (row.kind == DebugEntryKind::group)
             continue;
-        const auto wrap = [&log, &row, category = std::string(category)](auto &function,
-                                                                         std::string_view op) {
+        auto value = row.value;
+        auto active = row.active;
+        auto kind = row.kind;
+        if (kind == DebugEntryKind::choice && !value)
+            for (std::size_t above = at; above-- > 0;)
+                if (rows[above].depth < row.depth) {
+                    if (rows[above].kind == DebugEntryKind::group && rows[above].value) {
+                        value = rows[above].value;
+                        active = {};
+                    }
+                    break;
+                }
+        const auto wrap = [&log, &row, &value, &active, kind,
+                           category = std::string(category)](auto &function, std::string_view op) {
             if (!function)
                 return;
             using Function = std::remove_reference_t<decltype(function)>;
-            const auto record = [&log, category, id = row.id, label = row.label, value = row.value,
-                                 active = row.active, kind = row.kind, op = std::string(op)](
-                                    const std::optional<std::uint64_t> &input, auto &&call) {
+            const auto record = [&log, category, id = row.id, label = row.label, value, active, kind,
+                                 op = std::string(op)](const std::optional<std::uint64_t> &input,
+                                                       auto &&call) {
                 if (!log.enabled(category, LogLevel::info)) {
                     call();
                     return;
@@ -204,6 +223,34 @@ inline void log_swaps(std::span<DebugEntry> rows, Log &log, std::string_view cat
         wrap(row.increase, "increase");
         wrap(row.decrease, "decrease");
     }
+}
+
+/// switch_system(), and a swap record of it in `log` as log_swaps() writes one for a click on
+/// the system's row: `id` is `id_prefix`, a dot and the name (empty without a prefix), `label`
+/// the system's label, `op` `switch`, `old` and `new` whether the system ran before and after.
+/// A name no system has changes nothing, writes nothing and returns false.
+template <SwitchablePipeline Pipeline>
+bool switch_system(Pipeline &pipeline, std::span<const SystemSwitch> systems, std::string_view name, bool on,
+                   Log &log, std::string_view id_prefix = {}, std::string_view category = swap_category) {
+    for (const auto &system : systems) {
+        if (system_name(system) != name)
+            continue;
+        const bool before = pipeline.enabled(system.index);
+        if (on)
+            pipeline.enable(system.index);
+        else
+            pipeline.disable(system.index);
+        if (log.enabled(category, LogLevel::info))
+            log.info(
+                category, "swap",
+                {{"id", id_prefix.empty() ? std::string() : std::string(id_prefix) + "." + std::string(name)},
+                 {"label", system.label},
+                 {"op", "switch"},
+                 {"old", before},
+                 {"new", static_cast<bool>(pipeline.enabled(system.index))}});
+        return true;
+    }
+    return false;
 }
 
 } // namespace kinetra

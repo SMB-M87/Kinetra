@@ -355,7 +355,7 @@ TEST_CASE("a wrapped row copied out of its vector still logs its own id, label a
     CHECK(field(ring.records().front(), "new")->value == kinetra::LogValue{true});
 }
 
-TEST_CASE("a choice row logs a swap, its list heading does not") {
+TEST_CASE("a choice row logs a swap with its list's value before and after, its list heading none") {
     kinetra::Log log(kinetra::LogLevel::info);
     auto &ring = log.add_sink<kinetra::RingLogSink>(8);
     kinetra::DebugFolds folds;
@@ -381,8 +381,61 @@ TEST_CASE("a choice row logs a swap, its list heading does not") {
     REQUIRE(ring.records().size() == 1);
     const auto &record = ring.records().front();
     CHECK(field(record, "label")->value == kinetra::LogValue{std::string("2")});
-    CHECK(field(record, "old")->value == kinetra::LogValue{false});
-    CHECK(field(record, "new")->value == kinetra::LogValue{true});
+    // The setting's value before and after the pick, from the list heading: 0 -> 2.
+    CHECK(field(record, "old")->value == kinetra::LogValue{std::string("0")});
+    CHECK(field(record, "new")->value == kinetra::LogValue{std::string("2")});
+}
+
+TEST_CASE("a choice row without a list heading above it logs its truth value") {
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(4);
+    bool picked = false;
+    std::vector<kinetra::DebugEntry> rows{{.label = "HEADING", .depth = 0},
+                                          {.label = "ONLY",
+                                           .action = [&picked] { picked = true; },
+                                           .kind = kinetra::DebugEntryKind::choice,
+                                           .active = [&picked] { return picked; },
+                                           .depth = 1}};
+    kinetra::log_swaps(rows, log);
+    rows[1].action();
+    REQUIRE(ring.records().size() == 1);
+    CHECK(field(ring.records().front(), "old")->value == kinetra::LogValue{false});
+    CHECK(field(ring.records().front(), "new")->value == kinetra::LogValue{true});
+}
+
+TEST_CASE("switch_system with a log writes the switch at its tick, and nothing for an unknown name") {
+    ThreeSystems pipeline;
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(8);
+    std::array<int, 3> runs{};
+    for (std::uint64_t tick = 0; tick < 6; ++tick) {
+        log.set_time({.tick = tick});
+        if (tick == 4) {
+            CHECK(kinetra::switch_system(pipeline, three_systems, "last", false, log, "lab.systems"));
+            CHECK_FALSE(kinetra::switch_system(pipeline, three_systems, "fourth", false, log, "lab.systems"));
+        }
+        pipeline.run(runs);
+    }
+    CHECK(runs == std::array<int, 3>{6, 6, 4});
+    REQUIRE(ring.records().size() == 1);
+    const auto &record = ring.records().front();
+    CHECK(record.time.tick == 4);
+    CHECK(record.category == kinetra::swap_category);
+    CHECK(record.message == "swap");
+    CHECK(keys(record) == std::vector<std::string>{"id", "label", "op", "old", "new"});
+    CHECK(field(record, "id")->value == kinetra::LogValue{std::string("lab.systems.last")});
+    CHECK(field(record, "label")->value == kinetra::LogValue{std::string("THIRD")});
+    CHECK(field(record, "op")->value == kinetra::LogValue{std::string("switch")});
+    CHECK(field(record, "old")->value == kinetra::LogValue{true});
+    CHECK(field(record, "new")->value == kinetra::LogValue{false});
+
+    // Without a prefix the record has an empty id; with the category off, nothing is written.
+    CHECK(kinetra::switch_system(pipeline, three_systems, "last", true, log));
+    CHECK(field(ring.records().back(), "id")->value == kinetra::LogValue{std::string()});
+    log.set_level(kinetra::swap_category, kinetra::LogLevel::warn);
+    CHECK(kinetra::switch_system(pipeline, three_systems, "second", false, log));
+    CHECK_FALSE(pipeline.enabled(1));
+    CHECK(ring.records().size() == 2);
 }
 
 TEST_CASE("a check row without an active function logs false before and after") {
