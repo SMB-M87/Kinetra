@@ -737,5 +737,80 @@ class WikiThemesTest(unittest.TestCase):
             self.assertEqual(cd.wiki_problems(root, content=False), [])
 
 
+class WikiContentEdgeTest(unittest.TestCase):
+    """--wiki <dir>, tester's cases (#437): the edges of the diagram, table, baseline and theme rules
+    that a reader of the issue expects and a careless parser gets wrong."""
+
+    def check(self, changes: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as directory:
+            return cd.wiki_problems(write_pages(Path(directory), {**GOOD_WIKI, **changes}))
+
+    def test_statements_separated_by_semicolons_parse(self) -> None:
+        # Mermaid allows several statements on one line, split by ';'; GitHub renders this.
+        self.assertEqual(self.check({"Page.md": mermaid("flowchart LR\n    A --> B; B --> C\n")}), [])
+
+    def test_a_loose_node_inside_a_subgraph_fails(self) -> None:
+        body = "flowchart LR\n    subgraph G [Group]\n        X\n    end\n    A --> B\n"
+        self.assertEqual(self.check({"Page.md": mermaid(body)}), ["Page.md:8: node X is on no edge"])
+
+    def test_an_edge_to_a_subgraph_links_its_source(self) -> None:
+        body = "flowchart LR\n    subgraph G\n        X --> Y\n    end\n    A --> G\n"
+        self.assertEqual(self.check({"Page.md": mermaid(body)}), [])
+
+    def test_twelve_class_nodes_pass_and_thirteen_fail(self) -> None:
+        def classes(count: int) -> str:
+            return "classDiagram\n" + "".join(f"    C{i} <|-- C{i + 1}\n" for i in range(count - 1))
+
+        self.assertEqual(self.check({"Page.md": mermaid(classes(12))}), [])
+        self.assertEqual(
+            self.check({"Page.md": mermaid(classes(13))}),
+            ["Page.md:5: classDiagram has 13 nodes, more than 12; split it into smaller diagrams"],
+        )
+
+    def test_eight_sequence_participants_pass_and_nine_fail(self) -> None:
+        def sequence(count: int) -> str:
+            return "sequenceDiagram\n" + "".join(f"    P{i}->>P{i + 1}: m\n" for i in range(count - 1))
+
+        self.assertEqual(self.check({"Page.md": mermaid(sequence(8))}), [])
+        self.assertEqual(
+            self.check({"Page.md": mermaid(sequence(9))}),
+            ["Page.md:5: sequenceDiagram has 9 participants, more than 8; split it into smaller diagrams"],
+        )
+
+    def test_a_mermaid_example_inside_another_fence_is_not_a_diagram(self) -> None:
+        page = "# Page\n\n````markdown\n```mermaid\nflowchart LR\n    A --> B\n    C\n```\n````\n"
+        self.assertEqual(self.check({"Page.md": page}), [])
+
+    def test_an_unclosed_mermaid_fence_is_still_checked(self) -> None:
+        # An unclosed fence runs to the end of the page, and GitHub renders the diagram.
+        page = "# Page\n\n```mermaid\nflowchart LR\n    A --> B\n    C\n"
+        self.assertEqual(self.check({"Page.md": page}), ["Page.md:7: node C is on no edge"])
+
+    def test_a_page_of_exactly_half_table_rows_passes(self) -> None:
+        page = "# Page\n\nText.\n\n| a | b |\n| - | - |\n"
+        self.assertEqual(self.check({"Page.md": page}), [])
+        self.assertEqual(
+            self.check({"Page.md": page + "| c | d |\n"}),
+            ["Page.md: 3 of 5 lines are table rows; draw it or split it"],
+        )
+
+    def test_a_table_without_outer_pipes_counts_as_table_rows(self) -> None:
+        # GitHub renders a table whose rows do not start with '|'.
+        page = "# Page\n\na | b\n--|--\nc | d\ne | f\n"
+        self.assertEqual(self.check({"Page.md": page}), ["Page.md: 4 of 5 lines are table rows; draw it or split it"])
+
+    def test_a_repeated_baseline_entry_fails(self) -> None:
+        # The baseline only shrinks; a repeated line would hide a removal.
+        table = "# Page\n\n| a |\n| - |\n| b |\n"
+        problems = self.check({"Page.md": table, ".docs-baseline": "Page: table-page\nPage: table-page\n"})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith(".docs-baseline:2:"), problems)
+
+    def test_a_repeated_theme_folder_fails(self) -> None:
+        themes = {**THEMED, ".docs-themes": "engine: Engine Engine\nengine: Eng Engine\nlabs/evo: Evo Evo\n"}
+        problems = self.check(themes)
+        self.assertTrue(any(problem.startswith(".docs-themes:2:") for problem in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()
