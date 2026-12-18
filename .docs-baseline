@@ -1,0 +1,13 @@
+# Known failures of the diagram and table checks of tools/check_docs.py --wiki on main, one
+# `<page>: <check id>` per line. The list only shrinks: fix a page, then remove its line
+# (a line that no longer fails is reported). Measured on 2026-12-18 (SMB-M87/Kinetra#437).
+Agents: diagram-size
+Architecture: diagram-size
+Engine-navigation: diagram-size
+Engine-runtime: diagram-size
+Home: table-page
+Runtime: diagram-size
+Simulation: diagram-size
+Simulation: loose-node
+Skills: diagram-size
+Tests: table-page
