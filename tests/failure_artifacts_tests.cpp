@@ -381,7 +381,8 @@ TEST_CASE("the default object writes into the variable's folder under the file's
                 0) == 0);
 }
 
-TEST_CASE("a folder name makes one underscore of each run of other bytes and keeps the first 120 bytes") {
+TEST_CASE(
+    "a folder name makes one underscore of each run of other bytes, and one over 120 bytes ends in a hash") {
     using kinetra::testing::artifact_folder_name;
     CHECK(artifact_folder_name("dir/sub/my_tests.cpp", "a__b") == "my_tests.a_b");
     CHECK(artifact_folder_name("x.cpp", "a - b.c") == "x.a_-_b.c");
@@ -396,4 +397,40 @@ TEST_CASE("a folder name makes one underscore of each run of other bytes and kee
     CHECK(longer.find_first_not_of("0123456789abcdef", 112) == std::string::npos);
     CHECK(artifact_folder_name("s.cpp", exactly + "w") != longer);
     CHECK(artifact_folder_name("s.cpp", exactly + "z") == longer);
+}
+
+// From the review of #455: a folder name that is not one plain component would make a failing
+// test clear the evidence root or its parent.
+TEST_CASE("a folder that is not one plain component leaves the object inactive and the root untouched" *
+          doctest::expected_failures(1)) {
+    TempFolder temp("bad_folder");
+    const fs::path root = temp.path / "root";
+    fs::create_directories(root / "other_test");
+    std::ofstream(root / "sibling.txt", std::ios::binary) << "keep";
+    std::ofstream(root / "other_test" / "seed.txt", std::ios::binary) << "9\n";
+    {
+        const FailureArtifacts empty(root, "");
+        const FailureArtifacts up(root, "..");
+        const FailureArtifacts dot(root, ".");
+        const FailureArtifacts nested(root, "a/b");
+        CHECK_FALSE(empty.active());
+        CHECK_FALSE(up.active());
+        CHECK_FALSE(dot.active());
+        CHECK_FALSE(nested.active());
+        CHECK_MESSAGE(false, "fails on purpose: the one expected failure");
+    }
+    CHECK(read(root / "sibling.txt") == "keep");
+    CHECK(read(root / "other_test" / "seed.txt") == "9\n");
+    CHECK(read(temp.path / "root" / "sibling.txt") == "keep");
+}
+
+TEST_CASE("a write into a folder that holds folders removes only its files") {
+    TempFolder temp("only_files");
+    fs::create_directories(temp.path / "below");
+    std::ofstream(temp.path / "below" / "kept.txt", std::ios::binary) << "x";
+    std::ofstream(temp.path / "stale.txt", std::ios::binary) << "y";
+    kinetra::testing::write_evidence(temp.path, FailureEvidence{});
+    CHECK_FALSE(fs::exists(temp.path / "stale.txt"));
+    CHECK(read(temp.path / "below" / "kept.txt") == "x");
+    CHECK(fs::exists(temp.path / "evidence.json"));
 }

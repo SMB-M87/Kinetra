@@ -54,7 +54,8 @@ struct FailureEvidence {
     std::vector<std::pair<std::string, std::string>> files{};
 };
 
-/// Writes `evidence` into `folder`, emptied first and created when missing:
+/// Writes `evidence` into `folder`, created when missing; the files directly in it are removed
+/// first (not the folders below it, which are left as they are):
 /// `evidence.json` (test, seed or null, records kept and dropped, the files written) and each
 /// part's file. Throws std::filesystem::filesystem_error or std::ios_base::failure when a file
 /// cannot be written, and std::invalid_argument, before anything is changed, for a file name
@@ -81,7 +82,9 @@ class FailureArtifacts {
     /// Writes into `$KINETRA_ARTIFACTS/<artifact_folder_name(file, case)>`, the current doctest
     /// case; inactive when the variable is unset or empty, or outside a test case.
     FailureArtifacts();
-    /// Writes into `root / folder` on failure, whatever the environment says.
+    /// Writes into `root / folder` on failure, whatever the environment says. A `folder` that is
+    /// empty, `.` or `..`, or holds a byte other than `A-Z a-z 0-9 - _ .`, leaves the object
+    /// inactive, reported on std::cerr.
     FailureArtifacts(std::filesystem::path root, std::string folder);
     ~FailureArtifacts();
     FailureArtifacts(const FailureArtifacts &) = delete;

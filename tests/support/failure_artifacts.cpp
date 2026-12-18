@@ -156,9 +156,17 @@ std::string inspector_text(const InspectorSnapshot &snapshot) {
 void write_evidence(const std::filesystem::path &folder, const FailureEvidence &evidence) {
     for (const auto &[name, content] : evidence.files)
         check_file_name(name);
-    // A folder left by an earlier write would keep files the new evidence.json does not list.
-    std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
+    // Files left by an earlier write would sit beside an evidence.json that does not list them.
+    // Only files directly in the folder go, never a folder below it: a folder given by mistake,
+    // such as the evidence root, loses no other test's evidence.
+    std::vector<std::filesystem::path> stale;
+    for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(folder)) {
+        if (entry.is_regular_file())
+            stale.push_back(entry.path());
+    }
+    for (const std::filesystem::path &path : stale)
+        std::filesystem::remove(path);
 
     std::vector<std::string> written;
     if (evidence.seed) {
@@ -225,8 +233,15 @@ FailureArtifacts::FailureArtifacts()
 }
 
 FailureArtifacts::FailureArtifacts(std::filesystem::path root, std::string folder)
-    : folder_(std::move(root) / folder), exceptions_at_start_(std::uncaught_exceptions()),
+    : exceptions_at_start_(std::uncaught_exceptions()),
       failed_checks_at_start_(failed_checks_in_current_test()) {
+    if (folder.empty() || folder == "." || folder == ".." ||
+        !std::all_of(folder.begin(), folder.end(), plain)) {
+        std::cerr << "kinetra: failure evidence folder must be letters, digits, '-', '_' and '.': \""
+                  << folder << "\"; nothing will be written\n";
+        return;
+    }
+    folder_ = std::move(root) / folder;
     evidence_.test = std::move(folder);
 }
 
