@@ -1,6 +1,9 @@
 // The store_state() and restore_state() of the simulation's mechanisms (state_text.h). Each
 // writes what changes while running and reads it back, checking every value it can.
 
+// The header this file implements; the mechanisms below declare what it defines for them.
+#include <kinetra/simulation/state_text.h>
+
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/make_way.h>
@@ -10,7 +13,6 @@
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/route_follower.h>
 #include <kinetra/simulation/stall_detector.h>
-#include <kinetra/simulation/state_text.h>
 #include <kinetra/simulation/steering.h>
 #include <kinetra/simulation/traffic.h>
 #include <kinetra/simulation/weighted_grid.h>

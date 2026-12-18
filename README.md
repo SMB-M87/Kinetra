@@ -27,7 +27,7 @@ Directory guides: [docs](docs/README.md), [media](docs/media/README.md), [tests]
 
 - Headless geometry, collisions, physics, spatial queries, navigation and steering.
 - Optional window, input, camera, colored primitives, RGBA image drawing, text in a distance-field font and direct sessions.
-- Public C++ headers under `include/kinetra/`, grouped by layer in `simulation/`, `experiment/`, `view/` and `runtime/`; CMake targets `Kinetra::Simulation`, `Kinetra::Experiment`, optional `Kinetra::Runtime` and `Kinetra::Launcher`.
+- Public C++ headers under `include/kinetra/`, grouped by layer in `simulation/`, `experiment/`, `control/`, `view/` and `runtime/`; CMake targets `Kinetra::Simulation`, `Kinetra::Experiment`, `Kinetra::Control`, optional `Kinetra::Runtime` and `Kinetra::Launcher`.
 - Optional reusable launcher menu and session host in `<kinetra/runtime/launcher.h>`; application registration and gameplay remain in Lab.
 
 ## Shared UI
@@ -48,6 +48,7 @@ Every Kinetra-Lab application runs in the same shell: the launcher menu and sess
 | --- | --- | --- | --- |
 | Simulation: geometry, physics, spatial queries, navigation, steering, avoidance, passing, stall detection, waiting by displacement, right of way and making way, traffic admission, the fixed clock | `Kinetra::Simulation` | `simulation/`: `math.h`, `physics.h`, `spatial_grid.h`, `collision_grid.h`, `navigation.h`, `weighted_grid.h`, `occupancy_raster.h`, `steering.h`, `avoidance.h`, `passing.h`, `passing_coordinator.h`, `stall_detector.h`, `right_of_way.h`, `traffic.h`, `clock.h` | [Simulation](src/simulation/README.md) |
 | Experiment: a runner of variants × scenarios × seeds on every thread, paired statistics over its runs (bootstrap intervals, effect sizes, equivalence, Holm), and CMA-ES to tune parameters against them | `Kinetra::Experiment` | `experiment/`: `runner.h`, `statistics.h`, `cma_es.h` | [Experiment](src/experiment/README.md) |
+| Control: the agent channel, a command interpreter over a run's debug rows, time, inspector and synthetic input, and a local TCP socket that carries it | `Kinetra::Control` | `control/`: `interpreter.h`, `socket.h` | [Control](src/control/README.md) |
 | View: camera, input, debug-menu rows and frame statistics, usable headless | header-only, with `Kinetra::Simulation` | `view/`: `camera.h`, `input.h`, `debug_menu.h`, `debug_steer.h`, `inspector.h`, `timing.h`, and the UI kit's `ui/theme.h`, `ui/layout.h` and `ui/placement.h` | [Runtime and launcher](src/runtime/README.md) |
 | Runtime: window, drawing, sessions, overlays | `Kinetra::Runtime` (optional) | `runtime/`: `engine.h` with `renderer.h`, `frame_pacer.h` and `frame_reader.h`, `session.h`, `settings_view.h`, `inspector_view.h`, `error_view.h`, and header-only `bitmap_text.h` (text), `font.h`, `hud_text.h`, `overlay_style.h`, `debug_menu.h`, `debug_shapes.h`, `frame_time_graph.h`, `help_view.h`, `ui/draw.h` (the UI kit's frames, icons and text by theme) | [Runtime and launcher](src/runtime/README.md) |
 | Launcher: menu, session host and loop | `Kinetra::Launcher` (optional) | `runtime/launcher.h` | [Runtime and launcher](src/runtime/README.md) |

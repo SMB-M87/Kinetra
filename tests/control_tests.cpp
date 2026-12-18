@@ -1,0 +1,759 @@
+// Contract tests for the agent channel: TimeControl's step N and run to tick N
+// (include/kinetra/view/time_control.h), the inspector's typed value
+// (include/kinetra/view/inspector.h), the command interpreter
+// (include/kinetra/control/interpreter.h) and the local socket (include/kinetra/control/socket.h).
+#include <kinetra/control/interpreter.h>
+#include <kinetra/control/socket.h>
+#include <kinetra/simulation/log.h>
+#include <kinetra/view/debug_menu.h>
+#include <kinetra/view/inspector.h>
+#include <kinetra/view/synthetic_input.h>
+#include <kinetra/view/time_control.h>
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+namespace {
+
+using kinetra::RunMode;
+
+/// A run as small as a lab's: a tick count, a check, a number, a button, an inspector and a
+/// device; one frame runs the ticks TimeControl lets it.
+struct Run {
+    kinetra::TimeControl time;
+    kinetra::SyntheticInput input;
+    kinetra::Log log{kinetra::LogLevel::info};
+    kinetra::RingLogSink *ring = &log.add_sink<kinetra::RingLogSink>(64);
+    std::uint64_t ticks{}, count{3};
+    bool trails{}, quit{};
+    int resets{};
+
+    kinetra::ControlTarget target() {
+        return {
+            .rows =
+                [this] {
+                    std::vector<kinetra::DebugEntry> rows;
+                    rows.push_back({.label = "TRAILS",
+                                    .action = [this] { trails = !trails; },
+                                    .kind = kinetra::DebugEntryKind::check,
+                                    .active = [this] { return trails; },
+                                    .id = "lab.view.trails"});
+                    rows.push_back({.label = "COUNT",
+                                    .value = [this] { return std::to_string(count); },
+                                    .set =
+                                        [this](std::uint64_t value) {
+                                            if (value > 10)
+                                                throw std::invalid_argument("COUNT takes 0 to 10");
+                                            count = value;
+                                        },
+                                    .id = "lab.world.count"});
+                    rows.push_back(
+                        {.label = "RESET", .action = [this] { ++resets; }, .id = "lab.commands.reset"});
+                    rows.push_back({.label = "NO ID", .action = [] {}});
+                    return rows;
+                },
+            .time = &time,
+            .tick = [this] { return ticks; },
+            .inspect = [this](std::string_view object) -> std::optional<kinetra::InspectorSnapshot> {
+                if (object != "agent 1")
+                    return std::nullopt;
+                return kinetra::InspectorSnapshot{
+                    .title = "AGENT 1",
+                    .groups = {{"MOTION",
+                                {kinetra::inspector_row("speed", 1.5, " m/s"),
+                                 kinetra::inspector_row("position", kinetra::Vec2{2.0f, -1.0f}, " m"),
+                                 kinetra::inspector_row("tick", static_cast<std::int64_t>(ticks)),
+                                 kinetra::inspector_row("moving", true),
+                                 {"state", "WANDER"}}}}};
+            },
+            .input = &input,
+            .log = &log,
+            .quit = [this] { quit = true; },
+        };
+    }
+
+    /// One frame: at most `budget` ticks while running.
+    void frame(std::uint64_t budget = 4) {
+        const auto mode = time.mode();
+        const std::uint64_t ran = mode == RunMode::single_tick ? 1
+                                  : mode == RunMode::running   ? time.limit(budget)
+                                                               : 0;
+        ticks += ran;
+        if (mode == RunMode::running)
+            time.ran(ran);
+    }
+};
+
+std::string answer(kinetra::ControlInterpreter &control, std::string_view line) {
+    const auto out = control.execute(line);
+    REQUIRE(out.has_value());
+    return *out;
+}
+
+} // namespace
+
+TEST_CASE("time control queues N single ticks") {
+    kinetra::TimeControl time;
+    time.request_steps(3);
+    CHECK(time.paused());
+    CHECK_FALSE_MESSAGE(time.running_to(), "single ticks are no run to a tick");
+    CHECK(time.steps_pending() == 3);
+    CHECK(time.limit(16) == 16);
+    for (int i = 0; i < 3; ++i)
+        CHECK(time.mode() == RunMode::single_tick);
+    CHECK_FALSE(time.step_pending());
+    CHECK(time.mode() == RunMode::paused);
+    time.request_steps(5);
+    time.request_steps(2);
+    CHECK_MESSAGE(time.steps_pending() == 2, "a request replaces the queue");
+    time.request_steps(0);
+    CHECK_FALSE(time.step_pending());
+    CHECK(time.mode() == RunMode::paused);
+}
+
+TEST_CASE("time control runs to a tick at the rate and pauses there") {
+    kinetra::TimeControl time;
+    time.run_to(10, 25);
+    CHECK(time.paused());
+    CHECK(time.running_to());
+    CHECK(time.steps_pending() == 15);
+    CHECK(time.mode() == RunMode::running);
+    CHECK(time.limit(8) == 8);
+    time.ran(8);
+    CHECK(time.mode() == RunMode::running);
+    CHECK_MESSAGE(time.limit(8) == 7, "the last frame stops at the target");
+    time.ran(7);
+    CHECK_FALSE(time.step_pending());
+    CHECK_FALSE(time.running_to());
+    CHECK(time.mode() == RunMode::paused);
+    CHECK(time.limit(8) == 8);
+
+    time.run_to(25, 25);
+    CHECK_FALSE(time.step_pending());
+    CHECK(time.mode() == RunMode::paused);
+
+    time.run_to(0, 100);
+    time.set_paused(true);
+    CHECK_MESSAGE(time.mode() == RunMode::running, "a pause written each frame lets it run");
+    time.set_paused(false);
+    CHECK_FALSE(time.step_pending());
+    CHECK_MESSAGE(time.limit(8) == 8, "resuming drops the target");
+    time.ran(3);
+    CHECK(time.mode() == RunMode::running);
+}
+
+TEST_CASE("an inspector row carries its value as data beside its text") {
+    const auto speed = kinetra::inspector_row("speed", 1.25f, " m/s");
+    CHECK(speed.value == "1.25 m/s");
+    CHECK(std::get<double>(speed.typed) == 1.25);
+    const auto at = kinetra::inspector_row("at", kinetra::Vec2{1.0f, 2.5f}, " m");
+    CHECK(at.value == "1, 2.5 m");
+    CHECK(std::get<kinetra::Vec2>(at.typed).y == 2.5f);
+    const auto count = kinetra::inspector_row("count", 7u);
+    CHECK(count.value == "7");
+    CHECK(std::get<std::int64_t>(count.typed) == 7);
+    CHECK(kinetra::inspector_row("on", false).value == "off");
+    CHECK(kinetra::inspector_row("on", true, "YES").value == "YES");
+    const kinetra::InspectorRow plain{"state", "WANDER"};
+    CHECK(std::holds_alternative<std::monostate>(plain.typed));
+}
+
+TEST_CASE("the interpreter lists, gets, sets and runs rows by id") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "list") ==
+          R"({"ok":true,"tick":0,"command":"list","rows":[)"
+          R"({"id":"lab.view.trails","label":"TRAILS","kind":"check","active":false,"ops":["do","set"]},)"
+          R"({"id":"lab.world.count","label":"COUNT","kind":"button","value":"3","ops":["set"]},)"
+          R"({"id":"lab.commands.reset","label":"RESET","kind":"button","ops":["do"]}]})");
+    CHECK(
+        answer(control, "get lab.world.count") ==
+        R"({"ok":true,"tick":0,"command":"get","id":"lab.world.count","label":"COUNT","kind":"button","value":"3","ops":["set"]})");
+    CHECK(
+        answer(control, "set lab.world.count 7") ==
+        R"({"ok":true,"tick":0,"command":"set","old":{"id":"lab.world.count","label":"COUNT","kind":"button","value":"3","ops":["set"]},)"
+        R"("id":"lab.world.count","label":"COUNT","kind":"button","value":"7","ops":["set"]})");
+    CHECK(run.count == 7);
+    CHECK(answer(control, "set lab.view.trails on").find(R"("active":true,"ops")") != std::string::npos);
+    CHECK(run.trails);
+    answer(control, "set lab.view.trails on");
+    CHECK_MESSAGE(run.trails, "on stays on");
+    CHECK(answer(control, "do lab.commands.reset") ==
+          R"({"ok":true,"tick":0,"command":"do","id":"lab.commands.reset"})");
+    CHECK(run.resets == 1);
+}
+
+TEST_CASE("the interpreter answers a failed command with its reason and changes nothing") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "get lab.nothing.here") ==
+          R"({"ok":false,"tick":0,"command":"get","error":"no row lab.nothing.here"})");
+    CHECK(answer(control, "set lab.world.count 11") ==
+          R"({"ok":false,"tick":0,"command":"set","error":"COUNT takes 0 to 10"})");
+    CHECK(run.count == 3);
+    CHECK(answer(control, "set lab.world.count x").find("not a number: x") != std::string::npos);
+    CHECK(answer(control, "set lab.view.trails maybe").find("on or off") != std::string::npos);
+    CHECK(answer(control, "set lab.commands.reset 1").find("takes no value") != std::string::npos);
+    CHECK(answer(control, "do lab.world.count").find("has no action") != std::string::npos);
+    CHECK(answer(control, "fly").find(R"("error":"no command fly")") != std::string::npos);
+    CHECK(answer(control, "get").find("usage: get <id>") != std::string::npos);
+    CHECK(answer(control, "step 0").find(R"("ok":false)") != std::string::npos);
+    CHECK_FALSE(control.execute("   "));
+    CHECK_FALSE(control.execute("# a comment"));
+    CHECK_FALSE(control.waiting());
+
+    kinetra::ControlInterpreter bare(kinetra::ControlTarget{});
+    CHECK(answer(bare, "pause") ==
+          R"({"ok":false,"tick":0,"command":"pause","error":"this run has no time control"})");
+    CHECK(answer(bare, "list").find("no rows") != std::string::npos);
+    CHECK(answer(bare, "quit").find("cannot quit") != std::string::npos);
+}
+
+TEST_CASE("the interpreter pauses, steps and runs to a tick, answering once the ticks ran") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "pause") == R"({"ok":true,"tick":0,"command":"pause","paused":true})");
+    run.frame();
+    CHECK(run.ticks == 0);
+    CHECK_FALSE(control.execute("step 3"));
+    CHECK(control.waiting());
+    CHECK(answer(control, "get lab.world.count").find("still running") != std::string::npos);
+    control.submit("get lab.world.count");
+    CHECK(control.drain().empty());
+    run.frame();
+    run.frame();
+    CHECK(control.drain().empty());
+    run.frame();
+    const auto ready = control.drain();
+    REQUIRE(ready.size() == 2);
+    CHECK(ready[0] == R"({"ok":true,"tick":3,"command":"step","ticks":3})");
+    CHECK(ready[1].find(R"("tick":3,"command":"get")") != std::string::npos);
+
+    CHECK_FALSE(control.execute("run-to 13"));
+    run.frame();
+    run.frame();
+    CHECK(control.drain().empty());
+    run.frame();
+    CHECK(run.ticks == 13);
+    CHECK(control.drain() == std::vector<std::string>{R"({"ok":true,"tick":13,"command":"run-to"})"});
+    CHECK(run.time.mode() == RunMode::paused);
+    CHECK(answer(control, "run-to 13") == R"({"ok":true,"tick":13,"command":"run-to"})");
+    CHECK(answer(control, "run-to 2").find("has passed") != std::string::npos);
+    CHECK(answer(control, "resume") == R"({"ok":true,"tick":13,"command":"resume","paused":false})");
+}
+
+TEST_CASE("the interpreter inspects an object with typed values") {
+    Run run;
+    run.ticks = 4;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(
+        answer(control, "inspect agent 1") ==
+        R"({"ok":true,"tick":4,"command":"inspect","object":"agent 1","title":"AGENT 1","groups":[{"heading":"MOTION","rows":[)"
+        R"({"label":"speed","text":"1.5 m/s","value":1.5},)"
+        R"({"label":"position","text":"2, -1 m","value":[2,-1]},)"
+        R"({"label":"tick","text":"4","value":4},)"
+        R"({"label":"moving","text":"on","value":true},)"
+        R"({"label":"state","text":"WANDER","value":null}]}]})");
+    CHECK(answer(control, "inspect agent 2") ==
+          R"({"ok":false,"tick":4,"command":"inspect","error":"no object agent 2"})");
+}
+
+TEST_CASE("the interpreter scripts input, sets log levels, logs commands and quits") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "input tap space") ==
+          R"({"ok":true,"tick":0,"command":"input","event":"tap space"})");
+    answer(control, "input move 10 20.5");
+    answer(control, "input click left");
+    answer(control, "input type hello world");
+    auto frame = run.input.next_frame();
+    CHECK(frame.hit(kinetra::Key::space));
+    CHECK_FALSE(frame.down(kinetra::Key::space));
+    CHECK(frame.mouse.y == doctest::Approx(20.5));
+    CHECK(frame.text == "hello world");
+    answer(control, "input press up");
+    CHECK(answer(control, "input press up").find(R"("ok":false)") != std::string::npos);
+    CHECK(answer(control, "input press nokey").find("no key nokey") != std::string::npos);
+    CHECK(answer(control, "input move 1 x").find("not a number") != std::string::npos);
+    CHECK(answer(control, "input wave").find("no input event wave") != std::string::npos);
+    CHECK(run.input.next_frame().down(kinetra::Key::up));
+
+    CHECK(answer(control, "log-level lab.world debug") ==
+          R"({"ok":true,"tick":0,"command":"log-level","level":"debug"})");
+    CHECK(run.log.level("lab.world.x") == kinetra::LogLevel::debug);
+    answer(control, "log-level warn");
+    CHECK(run.log.level("other") == kinetra::LogLevel::warn);
+    CHECK(answer(control, "log-level loud").find("no level loud") != std::string::npos);
+
+    run.log.set_level(kinetra::LogLevel::info);
+    run.ring->clear();
+    answer(control, "get lab.nothing");
+    REQUIRE(run.ring->records().size() == 1);
+    const auto &record = run.ring->records().front();
+    CHECK(record.category == "control");
+    CHECK(record.message == "command");
+    CHECK(record.fields == std::vector<kinetra::LogField>{{"line", "get lab.nothing"}, {"ok", false}});
+
+    CHECK(answer(control, "quit") == R"({"ok":true,"tick":0,"command":"quit"})");
+    CHECK(run.quit);
+}
+
+TEST_CASE("the interpreter knows every key by name") {
+    for (std::size_t k = 0; k < kinetra::ControlInterpreter::key_names.size(); ++k) {
+        CAPTURE(k);
+        CHECK_FALSE(kinetra::ControlInterpreter::key_names[k].empty());
+    }
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::pad_right)] ==
+          "pad_right");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::backquote)] ==
+          "backquote");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::one)] == "one");
+}
+
+// The socket needs a network stack; on the web ControlSocket throws (the last case).
+#if !defined(__EMSCRIPTEN__)
+
+namespace {
+
+#if defined(_WIN32)
+using Handle = SOCKET;
+using Length = int;
+void close_handle(Handle handle) {
+    closesocket(handle);
+}
+struct Winsock {
+    Winsock() {
+        WSADATA data{};
+        WSAStartup(MAKEWORD(2, 2), &data);
+    }
+    ~Winsock() { WSACleanup(); }
+};
+#else
+using Handle = int;
+using Length = std::size_t;
+void close_handle(Handle handle) {
+    ::close(handle);
+}
+struct Winsock {};
+#endif
+
+/// A blocking client of 127.0.0.1:`port`, as an agent's script would be.
+struct Client {
+    Winsock winsock;
+    Handle handle;
+    std::string buffer;
+
+    explicit Client(std::uint16_t port) : handle(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)) {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(port);
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        REQUIRE(::connect(handle, reinterpret_cast<const sockaddr *>(&address), sizeof address) == 0);
+    }
+    ~Client() { close_handle(handle); }
+    Client(const Client &) = delete;
+    Client &operator=(const Client &) = delete;
+
+    void send(std::string_view text) const {
+        const auto sent = ::send(handle, text.data(), static_cast<Length>(text.size()), 0);
+        REQUIRE(sent > 0);
+        REQUIRE(static_cast<std::size_t>(sent) == text.size());
+    }
+    /// The next line, while `serve` runs the other end.
+    template <typename Serve> std::string line(Serve &&serve) {
+        for (int frame = 0; frame < 200; ++frame) {
+            if (const auto end = buffer.find('\n'); end != std::string::npos) {
+                auto out = buffer.substr(0, end);
+                buffer.erase(0, end + 1);
+                return out;
+            }
+            serve();
+            char chunk[1024];
+            fd_set readable;
+            FD_ZERO(&readable);
+            FD_SET(handle, &readable);
+            timeval timeout{0, 10000};
+            if (::select(static_cast<int>(handle) + 1, &readable, nullptr, nullptr, &timeout) > 0) {
+                const auto got = ::recv(handle, chunk, sizeof chunk, 0);
+                REQUIRE(got > 0);
+                buffer.append(chunk, static_cast<std::size_t>(got));
+            }
+        }
+        FAIL("no answer");
+        return {};
+    }
+};
+
+} // namespace
+
+TEST_CASE("the socket carries the commands and answers of a run on 127.0.0.1") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    REQUIRE(socket.port() != 0);
+    CHECK_FALSE(socket.connected());
+    CHECK(socket.receive().empty());
+
+    const auto serve = [&] {
+        kinetra::serve(socket, control, std::chrono::milliseconds{5});
+        run.frame();
+    };
+    {
+        Client client(socket.port());
+        client.send("pause\r\nset lab.world.count 9\nstep 2\nget lab.world.count\n");
+        CHECK(client.line(serve) == R"({"ok":true,"tick":0,"command":"pause","paused":true})");
+        CHECK(client.line(serve).find(R"("value":"9")") != std::string::npos);
+        CHECK(client.line(serve) == R"({"ok":true,"tick":2,"command":"step","ticks":2})");
+        CHECK(client.line(serve).find(R"("tick":2,"command":"get")") != std::string::npos);
+        CHECK(socket.connected());
+        client.send("inspect agent 1\nlist");
+        CHECK(client.line(serve).find(R"("title":"AGENT 1")") != std::string::npos);
+    }
+    for (int frame = 0; frame < 50 && socket.connected(); ++frame)
+        serve();
+    CHECK_FALSE_MESSAGE(socket.connected(), "a client that leaves frees the socket");
+    CHECK(run.count == 9);
+
+    Client next(socket.port());
+    next.send("quit\n");
+    CHECK(next.line(serve) == R"({"ok":true,"tick":2,"command":"quit"})");
+    CHECK(run.quit);
+}
+
+TEST_CASE("a port in use is refused with a reason") {
+    kinetra::ControlSocket first(0);
+    CHECK_THROWS_AS(kinetra::ControlSocket{first.port()}, std::runtime_error);
+}
+
+#endif // !defined(__EMSCRIPTEN__)
+
+// Tester's cases (SMB-M87/Kinetra#470): the contract's promises a careless channel breaks.
+
+TEST_CASE("a failed step or run-to leaves the run's time as it was") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    for (const auto *line : {"step x", "step -1", "step 1 2", "step", "run-to soon", "run-to 1 2"}) {
+        CAPTURE(line);
+        CHECK(answer(control, line).find(R"("ok":false)") != std::string::npos);
+        CHECK_FALSE(control.waiting());
+        CHECK_FALSE(run.time.paused());
+        CHECK_FALSE(run.time.step_pending());
+    }
+    run.ticks = 5;
+    CHECK(answer(control, "run-to 4").find("has passed") != std::string::npos);
+    CHECK_FALSE_MESSAGE(run.time.paused(), "a run-to to a passed tick changes nothing");
+}
+
+TEST_CASE("a failed set on a check row leaves the check as it was") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    answer(control, "set lab.view.trails maybe");
+    CHECK_FALSE(run.trails);
+    answer(control, "set lab.view.trails off");
+    CHECK_FALSE_MESSAGE(run.trails, "off stays off");
+}
+
+TEST_CASE("a command refused while a step waits is still a command record") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    run.ring->clear();
+    CHECK_FALSE(control.execute("step 2"));
+    answer(control, "get lab.world.count");
+    REQUIRE(run.ring->records().size() == 2);
+    CHECK(run.ring->records().back().fields ==
+          std::vector<kinetra::LogField>{{"line", "get lab.world.count"}, {"ok", false}});
+}
+
+TEST_CASE("a waiting step answers once the run resumes and drops its ticks") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK_FALSE(control.execute("step 5"));
+    run.frame();
+    run.time.set_paused(false); // a person resumes the run
+    const auto ready = control.drain();
+    REQUIRE(ready.size() == 1);
+    CHECK(ready[0].find(R"("tick":1,"command":"step")") != std::string::npos);
+    CHECK_FALSE(control.waiting());
+}
+
+TEST_CASE("queued blank and comment lines get no answer") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    control.submit("");
+    control.submit("  # a note");
+    control.submit("pause");
+    CHECK(control.drain() ==
+          std::vector<std::string>{R"({"ok":true,"tick":0,"command":"pause","paused":true})"});
+}
+
+TEST_CASE("an answer escapes the text it echoes") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, R"(inspect a "b"\c)") ==
+          R"({"ok":false,"tick":0,"command":"inspect","error":"no object a \"b\"\\c"})");
+    CHECK(answer(control, "input type say \"hi\"") ==
+          R"({"ok":true,"tick":0,"command":"input","event":"type say \"hi\""})");
+}
+
+TEST_CASE("an inspector value that is not a finite number answers null") {
+    kinetra::ControlTarget target;
+    target.inspect = [](std::string_view) -> std::optional<kinetra::InspectorSnapshot> {
+        return kinetra::InspectorSnapshot{
+            .title = "X",
+            .groups = {{"G",
+                        {kinetra::inspector_row("nan", std::numeric_limits<double>::quiet_NaN()),
+                         kinetra::inspector_row(
+                             "far", kinetra::Vec2{std::numeric_limits<float>::infinity(), 1.0f})}}}};
+    };
+    kinetra::ControlInterpreter control(std::move(target));
+    const auto out = answer(control, "inspect x");
+    CHECK(out.find(R"("value":null})") != std::string::npos);
+    CHECK(out.find(R"("value":[null,1]})") != std::string::npos);
+}
+
+TEST_CASE("an inspector row's whole number as data agrees with its text") {
+    const auto big = kinetra::inspector_row("ticks", std::numeric_limits<std::uint64_t>::max());
+    CHECK(big.value == "18446744073709551615");
+    if (const auto *whole = std::get_if<std::int64_t>(&big.typed))
+        CHECK_MESSAGE(std::to_string(*whole) == big.value, "the data must not contradict the text");
+    const auto low = kinetra::inspector_row("delta", std::int64_t{-3});
+    CHECK(low.value == "-3");
+    CHECK(std::get<std::int64_t>(low.typed) == -3);
+}
+
+TEST_CASE("input names each key as the Key enumeration does") {
+    using kinetra::Key;
+    const std::vector<std::pair<std::string_view, Key>> keys{{"w", Key::w},
+                                                             {"a", Key::a},
+                                                             {"s", Key::s},
+                                                             {"d", Key::d},
+                                                             {"q", Key::q},
+                                                             {"e", Key::e},
+                                                             {"up", Key::up},
+                                                             {"down", Key::down},
+                                                             {"left", Key::left},
+                                                             {"right", Key::right},
+                                                             {"space", Key::space},
+                                                             {"r", Key::r},
+                                                             {"g", Key::g},
+                                                             {"tab", Key::tab},
+                                                             {"f", Key::f},
+                                                             {"p", Key::p},
+                                                             {"t", Key::t},
+                                                             {"c", Key::c},
+                                                             {"escape", Key::escape},
+                                                             {"h", Key::h},
+                                                             {"enter", Key::enter},
+                                                             {"m", Key::m},
+                                                             {"shift", Key::shift},
+                                                             {"v", Key::v},
+                                                             {"backquote", Key::backquote},
+                                                             {"one", Key::one},
+                                                             {"two", Key::two},
+                                                             {"three", Key::three},
+                                                             {"four", Key::four},
+                                                             {"five", Key::five},
+                                                             {"six", Key::six},
+                                                             {"control", Key::control},
+                                                             {"backspace", Key::backspace},
+                                                             {"pad_a", Key::pad_a},
+                                                             {"pad_b", Key::pad_b},
+                                                             {"pad_up", Key::pad_up},
+                                                             {"pad_down", Key::pad_down},
+                                                             {"pad_left", Key::pad_left},
+                                                             {"pad_right", Key::pad_right}};
+    REQUIRE(keys.size() == static_cast<std::size_t>(Key::count));
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    for (const auto &[name, key] : keys) {
+        CAPTURE(name);
+        CHECK(answer(control, "input tap " + std::string(name)).find(R"("ok":true)") != std::string::npos);
+        const auto frame = run.input.next_frame();
+        CHECK(frame.hit(key));
+    }
+}
+
+#if !defined(__EMSCRIPTEN__)
+
+namespace {
+
+/// Serves `socket` frame by frame until `client` has `count` lines or 200 frames passed.
+std::vector<std::string> lines_after(Client &client, std::size_t count, const std::function<void()> &serve) {
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < count; ++i)
+        out.push_back(client.line(serve));
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("the socket joins a line sent in pieces and answers each line of one send") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    const std::function<void()> serve = [&] {
+        kinetra::serve(socket, control, std::chrono::milliseconds{5});
+    };
+    Client client(socket.port());
+    client.send("pa");
+    for (int frame = 0; frame < 5; ++frame)
+        serve();
+    client.send("use\nresume\n");
+    CHECK(lines_after(client, 2, serve) ==
+          std::vector<std::string>{R"({"ok":true,"tick":0,"command":"pause","paused":true})",
+                                   R"({"ok":true,"tick":0,"command":"resume","paused":false})"});
+}
+
+TEST_CASE("the socket keeps the complete lines of a client that stops sending") {
+    // `printf 'pause\n' | nc -q1 127.0.0.1 <port>`: the client sends, closes its sending side
+    // and reads the answers.
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    const std::function<void()> serve = [&] {
+        kinetra::serve(socket, control, std::chrono::milliseconds{5});
+    };
+    Client client(socket.port());
+    client.send("pause\n");
+#if defined(_WIN32)
+    ::shutdown(client.handle, SD_SEND);
+#else
+    ::shutdown(client.handle, SHUT_WR);
+#endif
+    for (int frame = 0; frame < 20 && !run.time.paused(); ++frame)
+        serve();
+    CHECK_MESSAGE(run.time.paused(), "a complete line arrived before the client stopped sending");
+}
+
+TEST_CASE("the socket serves a second client only once the first leaves") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    const std::function<void()> serve = [&] {
+        kinetra::serve(socket, control, std::chrono::milliseconds{5});
+    };
+    auto first = std::make_unique<Client>(socket.port());
+    first->send("pause\n");
+    CHECK(first->line(serve).find(R"("command":"pause")") != std::string::npos);
+    Client second(socket.port());
+    second.send("resume\n");
+    for (int frame = 0; frame < 10; ++frame)
+        serve();
+    CHECK_MESSAGE(run.time.paused(), "the second client waits while the first is connected");
+    first.reset();
+    CHECK(second.line(serve) == R"({"ok":true,"tick":0,"command":"resume","paused":false})");
+}
+
+TEST_CASE("the socket waits no longer than it is given and survives a client that left") {
+    kinetra::ControlSocket socket(0);
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(socket.receive(std::chrono::milliseconds{50}).empty());
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{2});
+    socket.send("nobody listens");
+    {
+        Client client(socket.port());
+        client.send("x\n");
+        CHECK(socket.receive(std::chrono::milliseconds{500}) == std::vector<std::string>{"x"});
+    }
+    // The client is gone; sending to it must drop the line, not end the process.
+    for (int i = 0; i < 20 && socket.connected(); ++i)
+        socket.send(std::string(4096, 'a'));
+    CHECK(socket.receive(std::chrono::milliseconds{20}).empty());
+    CHECK_FALSE(socket.connected());
+}
+
+TEST_CASE("a new client gets only its own answers, not those a client that left still had coming") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    const std::function<void()> serve_only = [&] {
+        kinetra::serve(socket, control, std::chrono::milliseconds{5});
+    };
+    {
+        Client first(socket.port());
+        first.send("pause\nstep 5\nget lab.world.count\n");
+        CHECK(first.line(serve_only).find(R"("command":"pause")") != std::string::npos);
+        REQUIRE(control.waiting());
+    }
+    for (int frame = 0; frame < 50 && socket.connected(); ++frame)
+        serve_only();
+    REQUIRE_FALSE(socket.connected());
+
+    Client second(socket.port());
+    second.send("get lab.world.count\n");
+    const std::function<void()> serve = [&] {
+        serve_only();
+        run.frame();
+    };
+    const auto answer = second.line(serve);
+    CHECK_MESSAGE(answer.find(R"("tick":5,"command":"get")") != std::string::npos,
+                  "the first line is the new client's own get, after the old step ran: " << answer);
+    CHECK_FALSE(control.waiting());
+}
+
+TEST_CASE("forget drops queued lines and silences a waiting command, which still runs its ticks") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK_FALSE(control.execute("step 3").has_value());
+    control.submit("set lab.world.count 7");
+    control.forget();
+    for (int frame = 0; frame < 3; ++frame)
+        run.frame();
+    CHECK(control.drain().empty());
+    CHECK(run.ticks == 3);
+    CHECK(run.count != 7);
+    CHECK_FALSE(control.waiting());
+    control.submit("get lab.world.count");
+    CHECK(control.drain().size() == 1);
+}
+
+TEST_CASE("a client whose line outgrows the limit is dropped") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    Client client(socket.port());
+    client.send(std::string(kinetra::ControlSocket::max_line_bytes + 1, 'a'));
+    bool seen = false;
+    for (int frame = 0; frame < 100 && !(seen && !socket.connected()); ++frame) {
+        CHECK(socket.receive(std::chrono::milliseconds{5}).empty());
+        seen = seen || socket.connected() || socket.accepted();
+    }
+    CHECK(seen);
+    CHECK_FALSE(socket.connected());
+}
+
+#else
+
+TEST_CASE("on the web there is no socket: the constructor throws") {
+    CHECK_THROWS_AS(kinetra::ControlSocket{0}, std::runtime_error);
+}
+
+#endif // !defined(__EMSCRIPTEN__)
