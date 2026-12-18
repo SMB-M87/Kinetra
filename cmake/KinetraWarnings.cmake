@@ -1,6 +1,6 @@
 # Compiler warning policy shared by Kinetra and Kinetra-Lab.
 #
-# The warning set matches docs/conventions.md: -Wall -Wextra -Wpedantic -Wshadow
+# The warning set matches https://github.com/SMB-M87/Kinetra/wiki/Conventions: -Wall -Wextra -Wpedantic -Wshadow
 # -Wconversion -Wsign-conversion, applied to C++ sources only (generated C such as GLAD is
 # exempt). -Wsign-conversion is named because Clang's -Wconversion includes it and GCC's
 # does not for C++: with it, both compilers report the same conversions.

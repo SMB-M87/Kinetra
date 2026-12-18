@@ -13,12 +13,12 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - [Applications](#applications)
 - [Media and captures](#media-and-captures)
 
-[Skill](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md) · [Agent rules](../../README.md)
+[Skill](SKILL.md) · [Skill guide](https://github.com/SMB-M87/Kinetra/wiki/Skill-pr-review) · [Skills overview](https://github.com/SMB-M87/Kinetra/wiki/Skills) · [Agent rules](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide)
 
 ## Adding a check
 
 - A check is a pattern, a kind of mistake that can recur; a one-off slip is none. The reviewer proposes it, the author adds it (`pr-feedback`): one line, under its topic, in a commit `docs(review): <check>` in the Kinetra pull request of the change, or for a Lab-only change in a docs-only Kinetra pull request of its own.
-- A check that keeps coming back is proposed to the user as a rule; once agreed, it moves to the agent guide (`.agents/README.md`) or the page it belongs to and leaves this list.
+- A check that keeps coming back is proposed to the user as a rule; once agreed, it moves to the [agent guide](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide) or the page it belongs to and leaves this list.
 - Replace a check that turns out wrong; do not add a correction below it.
 
 ## Rules, docs and links
@@ -38,6 +38,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a commit adds or removes test cases, update the case count and description in the module README's test table.**
 - **When a decision session closes an issue, carry every question it listed into a decision or a remaining issue.**
 - **Close an issue when its branch merges**, also when the branch was one step of a larger goal: give the rest its own issue.
+- **When files move off `main`, search the YAML, the scripts and the workflows' `env` values for links to them**: `check_docs.py` reads only Markdown.
 
 ## Verification and plans
 
@@ -60,6 +61,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a script reuses an option from CI, check that CI's conditions also hold where the script runs.**
 - **When a CI comment is copied between the repositories, check what it claims against the other repository's jobs.**
 - **When a change says where a CI step runs, search for the step's command and name**, not only the words pages use for it.
+- **When a workflow's trigger names a branch other than the default, check that the workflow file exists on that branch**: `push` and `pull_request` read the file from the pushed or merged commit, while `workflow_dispatch` and `schedule` read only the default branch's.
 
 ## Kinetra and Lab
 
@@ -103,6 +105,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Turn a test scene that shows a new i4sim policy at work into a showcase scene in the same pull request.**
 - **Test a UI identifier by passing it as command-line input** to the real executable.
 - **Check seeded per-tick diagnostics across frame batching**, and document whether they compare across it.
+- **When a lab's default world changes, keep a smoke or web run on every path the old default covered** (from the review of SMB-M87/Kinetra-Lab#1034).
 
 ## Media and captures
 

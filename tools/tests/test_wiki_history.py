@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -241,6 +242,32 @@ class WikiHistoryTest(unittest.TestCase):
             ],
         )
 
+
+class DocsBranchWorkflowTest(unittest.TestCase):
+    """The wiki-history workflow runs after the wiki branch's Docs check and publishes its pages (#436)."""
+
+    def test_the_workflow_names_the_docs_branch_of_wiki_publish(self) -> None:
+        sys.path.insert(0, str(TOOL.parent))
+        import wiki_publish
+
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/wiki-history.yml").read_text(encoding="utf-8")
+        push = workflow.split("  push:\n", 1)[1].split("\n  workflow_run:", 1)[0]
+        # A push to the wiki branch runs only the workflows on that branch, so push names main alone.
+        self.assertEqual(re.findall(r"branches: \[([^\]]*)\]", push), ["main"])
+        run = workflow.split("  workflow_run:\n", 1)[1].split("\n  schedule:", 1)[0]
+        check = (root / "tools/docs_branch/docs-check.yml").read_text(encoding="utf-8")
+        name = re.search(r"^name: (.+)$", check, re.MULTILINE).group(1)
+        self.assertIn(f"workflows: [{name}]", run)
+        self.assertIn(f"branches: [{wiki_publish.DOCS_BRANCH}]", run)
+        self.assertIn("types: [completed]", run)
+        # Only a passed check of a push publishes, and with main's tools.
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
+        self.assertIn("github.event.workflow_run.event == 'push'", workflow)
+        self.assertIn("ref: ${{ github.event_name == 'workflow_run' && 'main' || '' }}", workflow)
+        script = (root / "tools/wiki_history.sh").read_text(encoding="utf-8")
+        self.assertIn('wiki_publish.py" branch', script)
+        self.assertIn('"${docs[@]}"', script)
 
 if __name__ == "__main__":
     unittest.main()

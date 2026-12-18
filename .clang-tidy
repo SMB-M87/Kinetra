@@ -1,4 +1,4 @@
-# Static analysis for first-party C++ (see docs/development.md#static-analysis).
+# Static analysis for first-party C++ (see https://github.com/SMB-M87/Kinetra/wiki/Development#editor-and-tools).
 # Run on changed files: run-clang-tidy -p build-dev <files>. Not enforced in CI yet.
 Checks: >
   -*,

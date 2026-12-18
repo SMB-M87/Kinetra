@@ -93,8 +93,9 @@ Aabb bounds(const Body &body);
 /// Tolerances and thresholds of contacts in world units, which World::step(), collide(),
 /// resolve_contact(), sweep_circle(), sweep_translation() and collide_grid() take. The defaults
 /// suit bodies of about a unit. A caller that scales a scene by a power of two scales every
-/// field with it, and then gets every result scaled bit for bit (src/simulation/README.md,
-/// "Power-of-two scaling"). validate(const ContactSettings &) states the accepted values.
+/// field with it, and then gets every result scaled bit for bit
+/// (https://github.com/SMB-M87/Kinetra/wiki/Simulation, "Power-of-two scaling"). validate(const
+/// ContactSettings &) states the accepted values.
 struct ContactSettings {
     /// Penetration in world units that a correction leaves: resolve_contact(), collide_grid()
     /// and World::step()'s correction passes push a pair apart only by the depth beyond it, and

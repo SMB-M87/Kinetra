@@ -1,8 +1,9 @@
 // Power-of-two scaling of planning, steering and coordination (Kinetra-Lab #243, design decision
 // D13): a scene with every length and speed times 2^k, time unchanged, must give the result
 // times 2^k bit for bit. Each case runs a short scene at every factor of scaling.h, scaling
-// every length and speed among the settings too, its tolerances included (src/simulation/README.md,
-// "Power-of-two scaling"); a time, a count, a cosine or a share stays.
+// every length and speed among the settings too, its tolerances included
+// (https://github.com/SMB-M87/Kinetra/wiki/Simulation, "Power-of-two scaling"); a time, a count, a cosine or
+// a share stays.
 #include "scaling.h"
 
 #include <kinetra/simulation/avoidance.h>

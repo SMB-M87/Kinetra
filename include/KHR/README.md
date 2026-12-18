@@ -7,7 +7,7 @@ This directory contains the bundled Khronos platform header required by GLAD.
 - [Contents](#contents)
 - [Integration and maintenance](#integration-and-maintenance)
 
-[Project overview](../../README.md) · [Documentation index](../../docs/README.md)
+[Project overview](../../README.md) · [Documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home)
 
 ## Contents
 

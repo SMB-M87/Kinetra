@@ -1,8 +1,8 @@
 # Fonts
 
-The font that Kinetra's text is baked from. `tools/make_font.py` reads it and writes the signed-distance-field atlas and its metric tables (`src/runtime/font_atlas.inc`, `include/kinetra/runtime/detail/font_metrics.inc`); nothing reads the font file at runtime ([tools](../../tools/README.md#make_fontpy)).
+The font that Kinetra's text is baked from. `tools/make_font.py` reads it and writes the signed-distance-field atlas and its metric tables (`src/runtime/font_atlas.inc`, `include/kinetra/runtime/detail/font_metrics.inc`); nothing reads the font file at runtime ([tools](https://github.com/SMB-M87/Kinetra/wiki/Tools#make_fontpy)).
 
-[Project overview](../../README.md#license) · [Runtime](../../src/runtime/README.md)
+[Project overview](../../README.md#license) · [Runtime](https://github.com/SMB-M87/Kinetra/wiki/Runtime)
 
 ## Files
 

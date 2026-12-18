@@ -7,7 +7,7 @@ How to report a vulnerability in Kinetra without making it public.
 - [Report a vulnerability](#report-a-vulnerability)
 - [What is in scope](#what-is-in-scope)
 
-[Project overview](README.md) · [Documentation index](docs/README.md)
+[Project overview](README.md) · [Documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home)
 
 ## Report a vulnerability
 
