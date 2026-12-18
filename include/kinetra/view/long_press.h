@@ -1,112 +1,94 @@
 #pragma once
-// A long press: one finger held still on the screen for a while (SMB-M87/Kinetra-Lab#1053).
-// Gestures (gestures.h) read one frame; a long press needs the time a finger has been down,
-// so LongPress keeps it from frame to frame. Headless: a SyntheticInput and the frames'
-// elapsed seconds drive every test without a window.
+// A long press: one finger held at rest for a while (SMB-M87/Kinetra-Lab#1053). The gestures
+// (gestures.h) say which finger rests, frame by frame, as Gestures::press and Actions::press:
+// one free finger, alone among the free fingers and within the tap slop, beside held on-screen
+// controls too. LongPress adds only the clock: it times one press by its Press::touch and fires
+// once when it has rested long enough. Headless: a SyntheticInput and the frames' elapsed
+// seconds drive every test without a window.
 //
-// With a tap and a one-finger drag (read_actions()), one finger then means three things that
-// never mix: up before the hold time and still, a tap; moved past the slop, a drag; still for
-// the hold time, a long press, whose lift is no tap (lifted()).
+// With a tap and a one-finger drag, one finger then means three things that never mix: up before
+// the hold time, a tap; moved past the slop, a drag; at rest for the hold time, a long press,
+// whose lift is no tap (released()).
 
+#include <kinetra/simulation/math.h>
 #include <kinetra/view/gestures.h>
-#include <kinetra/view/input.h>
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
 
 namespace kinetra {
 
-/// When a finger's touch is a long press.
-struct LongPressThresholds {
-    /// Seconds a finger stays down and still before it presses long.
-    double seconds{0.4};
-    /// A finger that ever moves farther than this from where it went down, in logical pixels,
-    /// is no long press: the tap slop of GestureThresholds, so a drag never presses long.
-    float slop{GestureThresholds{}.tap_slop};
-};
-
-/// A finger pressing toward a long press, for drawing its progress.
+/// A press on its way to a long press, for drawing its progress.
 struct Pressing {
-    /// The finger (Finger::id) and where it is, in logical window pixels (Y down).
-    std::int64_t finger{};
+    /// The press (Press::touch) and where its finger is, in logical window pixels (Y down).
+    std::uint64_t touch{};
     Vec2 at{};
-    /// The share of LongPressThresholds::seconds it has been down, in [0, 1).
+    /// The share of the hold time it has rested, in [0, 1).
     float share{};
 };
 
 /// A long press that fired this frame.
 struct LongPressed {
-    /// The finger (Finger::id) and where it pressed, in logical window pixels (Y down).
-    std::int64_t finger{};
+    /// The press (Press::touch) and where its finger rested, in logical window pixels (Y down).
+    std::uint64_t touch{};
     Vec2 at{};
 };
 
-/// Follows one finger from frame to frame toward a long press. Call update() once a frame with
-/// that frame's Input and the seconds since the frame before.
+/// Times the presses of Actions::press (or Gestures::press) from frame to frame. Call update()
+/// once a frame with that frame's press and the seconds since the frame before.
 class LongPress {
   public:
-    explicit LongPress(LongPressThresholds thresholds = {}) : thresholds_(thresholds) {}
+    /// Seconds a press rests before it presses long: 0.4 by default; a value that is not
+    /// positive and finite is 0.4 too.
+    explicit LongPress(double seconds = 0.4)
+        : seconds_(seconds > 0 && std::isfinite(seconds) ? seconds : 0.4) {}
 
-    /// Reads the frame `input`, `elapsed` seconds after the previous frame (a negative or
+    /// Reads the frame's `press`, `elapsed` seconds after the previous frame (a negative or
     /// non-finite `elapsed` counts as zero). Returns the long press that fires this frame: once
-    /// per touch, in the frame a finger alone on the screen (Finger::company is zero) has been
-    /// down for LongPressThresholds::seconds without ever moving past the slop. The frame a
-    /// finger goes down counts no time. A second finger, a move past the slop or the window
-    /// losing focus (no finger left) ends the press for that touch.
-    std::optional<LongPressed> update(const Input &input, double elapsed) {
+    /// per touch, in the frame its press has rested `seconds` in all. The frame a press first
+    /// shows counts no time, and a press that ends (its finger lifts, drags or gets company)
+    /// starts from zero when another begins.
+    std::optional<LongPressed> update(const std::optional<Press> &press, double elapsed) {
         const double step = std::isfinite(elapsed) && elapsed > 0 ? elapsed : 0;
-        lifted_ = false;
-        if (fired_finger_) {
-            // The finger that pressed long: its lift is no tap. A finger with its id that went
-            // down this frame is a new touch (the old one was lost unseen), not the long press.
-            const auto finger = std::find_if(input.fingers.begin(), input.fingers.end(),
-                                             [&](const Finger &each) { return each.id == *fired_finger_; });
-            const bool found = finger != input.fingers.end();
-            if (!found || finger->started || finger->ended) {
-                lifted_ = found && finger->ended && !finger->started;
-                fired_finger_.reset();
-            }
-        }
-        const Finger *alone = input.fingers.size() == 1 ? &input.fingers.front() : nullptr;
-        if (!alone || !alone->down || alone->ended || alone->company > 0 ||
-            alone->farthest > thresholds_.slop || pressed(alone->id)) {
+        released_ = fired_ && (!press || press->touch != *fired_);
+        if (released_)
+            fired_.reset();
+        if (!press || (fired_ && press->touch == *fired_)) {
             pressing_.reset();
             return std::nullopt;
         }
-        if (!pressing_ || pressing_->finger != alone->id || alone->started) {
-            pressing_ = Pressing{alone->id, alone->position, 0};
+        if (!pressing_ || pressing_->touch != press->touch) {
+            pressing_ = Pressing{press->touch, press->position, 0};
             held_ = 0;
-            if (alone->started)
-                return std::nullopt;
+            return std::nullopt;
         }
         held_ += step;
-        pressing_->at = alone->position;
-        if (held_ >= thresholds_.seconds) {
-            fired_finger_ = alone->id;
+        pressing_->at = press->position;
+        if (held_ >= seconds_) {
+            fired_ = press->touch;
             pressing_.reset();
-            return LongPressed{alone->id, alone->position};
+            return LongPressed{press->touch, press->position};
         }
-        pressing_->share = static_cast<float>(held_ / thresholds_.seconds);
+        pressing_->share = static_cast<float>(held_ / seconds_);
         return std::nullopt;
     }
 
-    /// The finger pressing toward a long press after the last update(); none without one.
+    /// The press on its way to a long press after the last update(); none without one.
     const std::optional<Pressing> &pressing() const { return pressing_; }
-    /// Whether the finger of a long press went up in the last update(): its lift reads as a
-    /// tap in read_gestures() when it stayed still, and so as Actions::point.started in
-    /// read_actions(), so a caller drops that tap (or that finger) from the frame.
-    bool lifted() const { return lifted_; }
-    /// Whether the finger `id` pressed long and is still down.
-    bool pressed(std::int64_t id) const { return fired_finger_ && *fired_finger_ == id; }
+    /// The touch that pressed long, while its press lasts.
+    const std::optional<std::uint64_t> &pressed() const { return fired_; }
+    /// Whether the press of a long press ended in the last update(): its finger lifted, dragged
+    /// or got company. When it lifted, read_gestures() reads a tap there, and so
+    /// Actions::point.started, in this same frame; a caller drops that tap.
+    bool released() const { return released_; }
 
   private:
-    LongPressThresholds thresholds_;
+    double seconds_;
     std::optional<Pressing> pressing_;
     double held_{};
-    std::optional<std::int64_t> fired_finger_;
-    bool lifted_{};
+    std::optional<std::uint64_t> fired_;
+    bool released_{};
 };
 
 } // namespace kinetra

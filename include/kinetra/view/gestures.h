@@ -9,6 +9,7 @@
 #include <kinetra/view/input.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 namespace kinetra {
@@ -22,12 +23,25 @@ struct GestureThresholds {
     float pinch_step{40};
 };
 
+/// A finger at rest that would tap if it lifted now (Gestures::press).
+struct Press {
+    /// Where it is, in logical window pixels.
+    Vec2 position{};
+    /// Its Finger::went_down: the same number from frame to frame while the same finger rests,
+    /// so an application can time a press (a long press) by its own clock.
+    std::uint64_t touch{};
+};
+
 /// The gestures of one frame.
 struct Gestures {
     /// Where a tap ended this frame: one finger, alone the whole time it touched, that went up
-    /// without moving past the tap slop.
+    /// without moving past the tap slop. Fingers that took turns within the frame are each
+    /// alone; of two such taps, the last one down.
     std::optional<Vec2> tap;
-    /// Whether one finger, alone on the screen, is dragging: it moved past the tap slop.
+    /// The one finger down, alone the whole time it touched and not past the tap slop: a tap in
+    /// the making, or a long press if it stays. None while it drags or shares the screen.
+    std::optional<Press> press;
+    /// Whether one finger, the only one down, is dragging: it moved past the tap slop.
     bool dragging{};
     /// How far that finger moved since the previous frame; zero without a drag.
     Vec2 drag{};
@@ -53,15 +67,20 @@ inline Gestures read_gestures(const Input &input, const GestureThresholds &thres
         gestures.touched = gestures.touched || finger.started || finger.ended ||
                            finger.position.x != finger.previous.x || finger.position.y != finger.previous.y;
     }
-    if (input.fingers.size() == 1) {
-        const Finger &finger = input.fingers.front();
+    // Fingers that took turns within one frame (one up, then the next down) are each alone.
+    const Finger *alone = nullptr;
+    for (const Finger &finger : input.fingers) {
         const bool still = finger.farthest <= thresholds.tap_slop;
         if (finger.ended && still && finger.company == 0)
             gestures.at = gestures.tap = finger.position;
-        if (finger.down && !still) {
-            gestures.dragging = true;
-            gestures.drag = finger.position - finger.previous;
-        }
+        if (finger.down)
+            alone = down == 1 ? &finger : nullptr;
+    }
+    if (alone && alone->farthest > thresholds.tap_slop) {
+        gestures.dragging = true;
+        gestures.drag = alone->position - alone->previous;
+    } else if (alone && alone->company == 0) {
+        gestures.press = Press{alone->position, alone->went_down};
     }
     if (down >= 2 && thresholds.pinch_step > 0) {
         const Finger *first = nullptr, *second = nullptr;
