@@ -38,7 +38,7 @@ Before: `body = ("text\n\n_Effort (...): ..., as measured at 21:40 UTC_\n" + pos
 # no usd
 ````
 
-Before: `'<!-- kinetra-usage {"kind":"other","at":"x"} -->',`
+Before: `'<!-- kinetra-usage {"kind":"limit","at":"x"} -->',`
 
 ## Line 66
 

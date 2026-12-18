@@ -9,7 +9,7 @@ A page issue explains what still matters on a wiki page and then deletes this fi
 # no __pycache__ in the checkout
 ````
 
-Before: `SINCE = "2026-12-01T11:00:00Z"`
+Before: `import wiki_history as history`
 
 ## Line 35
 

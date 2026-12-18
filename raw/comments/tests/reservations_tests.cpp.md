@@ -337,7 +337,7 @@ Before: `CHECK(has_edge(2, 6));`
 // The place in the top row links to the cells around it whose moves are clear.
 ````
 
-Before: `CHECK(roadmap.neighbors(9).empty());`
+Before: `CHECK(has_edge(8, 6));`
 
 ## Line 304
 
@@ -345,7 +345,7 @@ Before: `CHECK(roadmap.neighbors(9).empty());`
 // cell 7, its own
 ````
 
-Before: `CHECK(roadmap.neighbors(9).empty());`
+Before: `CHECK(has_edge(8, 4));`
 
 ## Line 305
 
@@ -377,7 +377,7 @@ Before: `WeightedGrid grid({6, 4}, {1, 1});`
 // along the row below the blocked cell
 ````
 
-Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
+Before: `CHECK(has_edge({0.5f, 3.5f}, {2.5f, 2.5f}));`
 
 ## Line 330
 
@@ -385,7 +385,7 @@ Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
 // a knight's move in sight
 ````
 
-Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
+Before: `CHECK(has_edge({0.5f, 3.5f}, {3.5f, 3.5f}));`
 
 ## Line 331
 
@@ -393,7 +393,7 @@ Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
 // exactly the range
 ````
 
-Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
+Before: `CHECK(!has_edge({0.5f, 3.5f}, {3.5f, 2.5f}));`
 
 ## Line 332
 
@@ -401,7 +401,7 @@ Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
 // beyond the range
 ````
 
-Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
+Before: `CHECK(!has_edge({1.5f, 0.5f}, {3.5f, 2.5f}));`
 
 ## Line 333
 
@@ -409,7 +409,7 @@ Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
 // through the blocked cell
 ````
 
-Before: `const Roadmap plain = grid_roadmap(grid, {0.3f, 0.3f}, places);`
+Before: `CHECK(has_edge({5.2f, 3.6f}, {3.5f, 1.5f}));`
 
 ## Line 334
 

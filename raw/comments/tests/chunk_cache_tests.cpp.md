@@ -241,7 +241,7 @@ Before: `CHECK_THROWS_AS(fixture.update({{0.5f, 0.5f}, {0.5f, 0.5f}}, 2), std::i
 // inverted on x
 ````
 
-Before: `world({-beyond, inside.y}, inside),      world({inside.x, -beyond}, inside),`
+Before: `world({inside.x, inside.y + 1}, inside),`
 
 ## Line 207
 

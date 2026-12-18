@@ -537,7 +537,7 @@ Before: `struct CoreDistance {`
 // Between the cores; zero when they touch or overlap.
 ````
 
-Before: `};`
+Before: `D2 normal;`
 
 ## Line 461
 

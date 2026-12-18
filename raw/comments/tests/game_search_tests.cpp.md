@@ -313,7 +313,7 @@ Before: `CHECK(alpha_beta_search(game, board("X   O    ", true), to_depth(9)).va
 // the same object again
 ````
 
-Before: `AlphaBetaSearch<TicTacToe> tic_search(settings);`
+Before: `CHECK(same(first, alpha_beta_search(game, std::size_t{0}, settings)));`
 
 ## Line 386
 

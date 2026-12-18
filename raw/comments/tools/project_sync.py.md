@@ -73,7 +73,7 @@ Before: `item_id: str`
 # "Kinetra-Lab#574"
 ````
 
-Before: `closed: bool = False`
+Before: `status: str | None`
 
 ## Line 92
 
@@ -89,7 +89,7 @@ Before: `closed: bool = False`
 # the name of the option of Horizon, or None
 ````
 
-Before: `@dataclass(frozen=True)`
+Before: `order: int | None = None`
 
 ## Line 95
 
@@ -97,7 +97,7 @@ Before: `@dataclass(frozen=True)`
 # the place in the sprint, or None
 ````
 
-Before: `@dataclass(frozen=True)`
+Before: `release: str | None = None`
 
 ## Line 96
 
@@ -113,7 +113,7 @@ Before: `@dataclass(frozen=True)`
 """One write to the board."""
 ````
 
-Before: `key: str`
+Before: `kind: str`
 
 ## Line 103
 

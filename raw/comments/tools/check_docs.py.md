@@ -108,7 +108,7 @@ Before: `RECORD_PAGES = {"usage", "review-lessons"}`
 # Diagram size limits (decided in SMB-M87/Kinetra#480, Q3): on 2026-12-18 a rough count found 9 of
 ````
 
-Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"`
+Before: `MAX_NODES = 12`
 
 ## Line 100
 
@@ -116,7 +116,7 @@ Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDi
 # the 42 flowcharts on the wiki branch above 12 nodes (this parser counts 6), and the one class
 ````
 
-Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"`
+Before: `MAX_NODES = 12`
 
 ## Line 101
 
@@ -124,7 +124,7 @@ Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDi
 # diagram has 18. The v0.3.0 retro
 ````
 
-Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"`
+Before: `MAX_NODES = 12`
 
 ## Line 102
 
@@ -132,7 +132,7 @@ Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDi
 # looks at the limits again.
 ````
 
-Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"`
+Before: `MAX_NODES = 12`
 
 ## Line 103
 
@@ -140,7 +140,7 @@ Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDi
 # flowchart, state and class diagrams
 ````
 
-Before: `DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"`
+Before: `MAX_PARTICIPANTS = 8`
 
 ## Line 104
 
@@ -188,7 +188,7 @@ Before: `fence = None`
 """GitHub-style anchor for a heading's rendered text."""
 ````
 
-Before: `text = text.replace("'", "")`
+Before: `text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)`
 
 ## Line 159
 
@@ -204,7 +204,7 @@ Before: `text = text.replace("'", "")`
 # inline HTML
 ````
 
-Before: `text = re.sub(r"(?<!\w)_{1,3}(\S(?:.*?\S)?)_{1,3}(?!\w)", r"\1", text)`
+Before: `text = re.sub(r"[*~]{1,3}(\S(?:.*?\S)?)[*~]{1,3}", r"\1", text)`
 
 ## Line 162
 
@@ -513,7 +513,7 @@ Before: `budget = root / BUDGET`
 # no __pycache__ in the checkout
 ````
 
-Before: `problems += wiki_publish.problems(root)`
+Before: `import wiki_publish`
 
 ## Line 921
 

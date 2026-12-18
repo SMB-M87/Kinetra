@@ -65,7 +65,7 @@ Before: `const std::array<Step, 7> history{{`
 // simultaneous requests
 ````
 
-Before: `}};`
+Before: `{{1, 7, 9, 3}, {}},`
 
 ## Line 31
 
@@ -73,7 +73,7 @@ Before: `}};`
 // newcomer 1 arrives
 ````
 
-Before: `}};`
+Before: `{{1, 7, 9}, {3}},`
 
 ## Line 32
 
@@ -81,7 +81,7 @@ Before: `}};`
 // 3 cancels its request but still occupies the zone
 ````
 
-Before: `}};`
+Before: `{{1, 7, 9}, {}},`
 
 ## Line 33
 
@@ -89,7 +89,7 @@ Before: `}};`
 // 3 has left
 ````
 
-Before: `}};`
+Before: `{{1, 9}, {}},`
 
 ## Line 34
 
@@ -97,7 +97,7 @@ Before: `}};`
 // 7 cancels while admitted
 ````
 
-Before: `}};`
+Before: `{{1, 9}, {9, 7}},`
 
 ## Line 35
 
@@ -105,7 +105,7 @@ Before: `}};`
 // two occupants at once
 ````
 
-Before: `}};`
+Before: `{{1, 9}, {7}},`
 
 ## Line 36
 

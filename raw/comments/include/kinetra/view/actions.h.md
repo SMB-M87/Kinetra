@@ -81,7 +81,7 @@ Before: `enum class UiAction {`
 ///< Enter, Space or a controller's A: choose the selected item, accept a typed value
 ````
 
-Before: `count`
+Before: `back,`
 
 ## Line 27
 
@@ -89,7 +89,7 @@ Before: `count`
 ///< Escape or a controller's B: close, cancel, leave
 ````
 
-Before: `count`
+Before: `up,`
 
 ## Line 28
 
@@ -97,7 +97,7 @@ Before: `count`
 ///< Up arrow, or a controller's pad or stick up: the item above
 ````
 
-Before: `count`
+Before: `down,`
 
 ## Line 29
 
@@ -105,7 +105,7 @@ Before: `count`
 ///< Down arrow, or a controller's pad or stick down: the item below
 ````
 
-Before: `count`
+Before: `left,`
 
 ## Line 30
 
@@ -113,7 +113,7 @@ Before: `count`
 ///< Left arrow, or a controller's pad or stick left: the caret or value to the left
 ````
 
-Before: `count`
+Before: `right,`
 
 ## Line 31
 
@@ -121,7 +121,7 @@ Before: `count`
 ///< Right arrow, or a controller's pad or stick right: the caret or value to the right
 ````
 
-Before: `count`
+Before: `menu,`
 
 ## Line 32
 
@@ -129,7 +129,7 @@ Before: `count`
 ///< M: back to the launcher's menu
 ````
 
-Before: `count`
+Before: `help,`
 
 ## Line 33
 
@@ -137,7 +137,7 @@ Before: `count`
 ///< H: the help panel
 ````
 
-Before: `count`
+Before: `settings,`
 
 ## Line 34
 
@@ -145,7 +145,7 @@ Before: `count`
 ///< Ctrl: the settings panel opens on a tap of it, alone
 ````
 
-Before: `count`
+Before: `debug_menu,`
 
 ## Line 35
 
@@ -153,7 +153,7 @@ Before: `count`
 ///< Ctrl+Shift, in either order: the debug menu
 ````
 
-Before: `count`
+Before: `erase,`
 
 ## Line 36
 

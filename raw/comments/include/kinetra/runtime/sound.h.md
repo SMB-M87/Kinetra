@@ -537,7 +537,7 @@ Before: `return {{Tone{.wave = Waveform::sine,`
 // namespace ui
 ````
 
-Before: `class SoundMixer {`
+Before: `}`
 
 ## Line 251
 

@@ -225,7 +225,7 @@ Before: `actions = reader.frame();`
 // the control still holds
 ````
 
-Before: `actions = reader.frame();`
+Before: `reader.device.touch_tap(3, {150, 60});`
 
 ## Line 217
 

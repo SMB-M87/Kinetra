@@ -649,7 +649,7 @@ Before: `struct Reach {`
 // Noncooperative: the displacement of its region's far end.
 ````
 
-Before: `};`
+Before: `double radius;`
 
 ## Line 377
 

@@ -265,7 +265,7 @@ Before: `[[nodiscard]] inline double portable_exp(double value) {`
 // ln of the largest double
 ````
 
-Before: `constexpr double inverse_ln2 = 1.44269504088896338700;`
+Before: `constexpr double underflow = -745.133219101941108420;`
 
 ## Line 69
 

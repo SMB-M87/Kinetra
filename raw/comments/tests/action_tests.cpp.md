@@ -121,7 +121,7 @@ Before: `CHECK_FALSE(down.point.held);`
 // where the finger is
 ````
 
-Before: `CHECK(down.device == Device::touch);`
+Before: `CHECK(down.mouse.x == 5);`
 
 ## Line 283
 
@@ -153,7 +153,7 @@ Before: `const auto after = reader.frame();`
 // back to the mouse
 ````
 
-Before: `}`
+Before: `CHECK(after.device == Device::touch);`
 
 ## Line 295
 
@@ -289,7 +289,7 @@ Before: `CHECK(reader.frame().device == Device::touch);`
 // lifted: a tap, no press
 ````
 
-Before: `const auto again = reader.frame().press;`
+Before: `reader.device.touch_down(1, {50, 50});`
 
 ## Line 474
 

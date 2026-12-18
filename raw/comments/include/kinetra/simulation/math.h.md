@@ -1649,7 +1649,7 @@ Before: `constexpr int orient2d(Vec2 a, Vec2 b, Vec2 c) {`
 // Shewchuk's ccwerrboundA for double: the determinant's rounding error, from the two
 ````
 
-Before: `constexpr double bound = (3 + 16 * epsilon) * epsilon;`
+Before: `constexpr double epsilon = std::numeric_limits<double>::epsilon() / 2;`
 
 ## Line 483
 
@@ -1657,7 +1657,7 @@ Before: `constexpr double bound = (3 + 16 * epsilon) * epsilon;`
 // differences per product, the products and their difference, is within it times the sum.
 ````
 
-Before: `constexpr double bound = (3 + 16 * epsilon) * epsilon;`
+Before: `constexpr double epsilon = std::numeric_limits<double>::epsilon() / 2;`
 
 ## Line 484
 

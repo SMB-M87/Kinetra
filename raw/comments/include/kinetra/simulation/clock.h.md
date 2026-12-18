@@ -321,7 +321,7 @@ Before: `enum class RunMode {`
 ///< The ticks now due at the rate run.
 ````
 
-Before: `};`
+Before: `paused,`
 
 ## Line 107
 
@@ -329,7 +329,7 @@ Before: `};`
 ///< No tick runs and no time passes, so a resume does not replay the pause.
 ````
 
-Before: `};`
+Before: `single_tick,`
 
 ## Line 108
 

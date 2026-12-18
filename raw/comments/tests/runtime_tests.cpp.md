@@ -673,7 +673,7 @@ Before: `device.touch_tap(1, {160, 60});`
 // the stick's knob
 ````
 
-Before: `CHECK(at(states[0].center - Vec2{states[0].radius - 1, states[0].radius - 1}) == background);`
+Before: `CHECK(at(states[1].center) != background);`
 
 ## Line 878
 

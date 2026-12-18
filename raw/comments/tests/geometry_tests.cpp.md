@@ -153,7 +153,7 @@ Before: `const Vec2 offset = epa->point_a - epa->point_b;`
 // A triangle whose edge from a to b runs through the origin, with corners at 2^21, and points
 ````
 
-Before: `const std::vector<Vec2> corners{{-big, -big}, {big, big}, {-big, big}};`
+Before: `constexpr float big = 2097152.f;`
 
 ## Line 222
 
@@ -161,7 +161,7 @@ Before: `const std::vector<Vec2> corners{{-big, -big}, {big, big}, {-big, big}};
 // within a few ulps of that edge near 2^-30: the differences between them and the corners
 ````
 
-Before: `const std::vector<Vec2> corners{{-big, -big}, {big, big}, {-big, big}};`
+Before: `constexpr float big = 2097152.f;`
 
 ## Line 223
 
@@ -169,7 +169,7 @@ Before: `const std::vector<Vec2> corners{{-big, -big}, {big, big}, {-big, big}};
 // need more bits than a double holds, so the double signs see the points on the edge.
 ````
 
-Before: `const std::vector<Vec2> corners{{-big, -big}, {big, big}, {-big, big}};`
+Before: `constexpr float big = 2097152.f;`
 
 ## Line 224
 

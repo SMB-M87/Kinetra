@@ -17,7 +17,7 @@ Before: `SUPERSAMPLING = 4`
 # Colors as linear 0..1 RGB tuples (sRGB values; blending in sRGB is close enough here).
 ````
 
-Before: `FRAME_INSET = 0.035`
+Before: `BACKGROUND_TOP = (0.106, 0.118, 0.294)`
 
 ## Line 37
 
@@ -25,7 +25,7 @@ Before: `FRAME_INSET = 0.035`
 # deep indigo
 ````
 
-Before: `FRAME_INSET = 0.035`
+Before: `BACKGROUND_BOTTOM = (0.035, 0.400, 0.420)`
 
 ## Line 38
 
@@ -33,7 +33,7 @@ Before: `FRAME_INSET = 0.035`
 # teal
 ````
 
-Before: `FRAME_INSET = 0.035`
+Before: `STROKE = (0.945, 0.961, 0.976)`
 
 ## Line 39
 
@@ -41,7 +41,7 @@ Before: `FRAME_INSET = 0.035`
 # near white
 ````
 
-Before: `FRAME_INSET = 0.035`
+Before: `NODE_UPPER = (0.976, 0.600, 0.090)`
 
 ## Line 40
 
@@ -49,7 +49,7 @@ Before: `FRAME_INSET = 0.035`
 # amber
 ````
 
-Before: `FRAME_INSET = 0.035`
+Before: `NODE_LOWER = (0.180, 0.830, 0.900)`
 
 ## Line 41
 

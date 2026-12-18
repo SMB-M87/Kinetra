@@ -233,7 +233,7 @@ Before: `TEST_CASE("raster queries and contacts, box moves and swept boxes scale
 // A 6 by 5 raster with a wall across its middle.
 ````
 
-Before: `0, 0, 0, 0, 0, 0};`
+Before: `const std::vector<int> cells{0, 0, 0, 0, 0, 0,`
 
 ## Line 388
 
@@ -241,7 +241,7 @@ Before: `0, 0, 0, 0, 0, 0};`
 //
 ````
 
-Before: `0, 0, 0, 0, 0, 0};`
+Before: `0, 0, 1, 1, 0, 0,`
 
 ## Line 389
 
@@ -249,7 +249,7 @@ Before: `0, 0, 0, 0, 0, 0};`
 //
 ````
 
-Before: `0, 0, 0, 0, 0, 0};`
+Before: `0, 0, 1, 0, 0, 0,`
 
 ## Line 390
 
@@ -257,7 +257,7 @@ Before: `0, 0, 0, 0, 0, 0};`
 //
 ````
 
-Before: `0, 0, 0, 0, 0, 0};`
+Before: `0, 0, 0, 0, 1, 0,`
 
 ## Line 391
 

@@ -209,7 +209,7 @@ Before: `screen.frame(draw);`
 // a drag selects nothing
 ````
 
-Before: `screen.frame(draw);`
+Before: `screen.device.touch_move(1, start - Vec2{0, 2.f * row});`
 
 ## Line 325
 

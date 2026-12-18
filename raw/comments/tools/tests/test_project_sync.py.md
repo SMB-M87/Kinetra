@@ -164,7 +164,7 @@ Before: `entry[attribute] = entry.get(attribute) if entry.get(attribute) in opti
 # closed #7 comes first in Done, then the listed #9 in Next
 ````
 
-Before: `def setUp(self):`
+Before: `RELEASED = {"Engine#7": "v0.2.0", "Engine#5": "v0.1.0"}`
 
 ## Line 467
 

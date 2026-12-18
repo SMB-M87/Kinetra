@@ -913,7 +913,7 @@ Before: `std::uint32_t table_distance(std::size_t from, std::size_t to) const {`
 // CSR: vertex v's neighbors are [offsets_[v], offsets_[v + 1])
 ````
 
-Before: `std::vector<std::uint8_t> is_exit_;`
+Before: `std::vector<std::size_t> adjacent_;`
 
 ## Line 227
 
@@ -929,7 +929,7 @@ Before: `std::vector<std::uint8_t> is_exit_;`
 // per step: 0 the evader, i + 1 pursuer i
 ````
 
-Before: `std::vector<std::uint16_t> table_;`
+Before: `std::vector<std::uint8_t> closes_;`
 
 ## Line 230
 
@@ -937,7 +937,7 @@ Before: `std::vector<std::uint16_t> table_;`
 // per step: the last move of its round
 ````
 
-Before: `std::vector<std::uint16_t> table_;`
+Before: `std::vector<std::size_t> strides_;`
 
 ## Line 231
 
@@ -945,7 +945,7 @@ Before: `std::vector<std::uint16_t> table_;`
 // per piece: its vertex's place value in an index
 ````
 
-Before: `std::vector<std::uint16_t> table_;`
+Before: `std::optional<std::size_t> state_count_;`
 
 ## Line 232
 

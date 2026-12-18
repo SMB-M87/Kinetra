@@ -201,7 +201,7 @@ Before: `const auto at_two = ui::placement_of({{20, 30}, size}, area, 2);`
 // Near edges: onto the margin.
 ````
 
-Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
+Before: `CHECK(drop({895, 742}) == Vec2{884, 734});`
 
 ## Line 322
 
@@ -209,7 +209,7 @@ Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
 // Far edges: their far side onto the margin.
 ````
 
-Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
+Before: `CHECK(drop({445, 381}) == Vec2{450, 375});`
 
 ## Line 323
 
@@ -217,7 +217,7 @@ Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
 // The center onto the middle.
 ````
 
-Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
+Before: `CHECK(drop({16 + 12, 16 + 12}) == Vec2{16, 16});`
 
 ## Line 324
 
@@ -225,7 +225,7 @@ Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
 // Exactly the distance still snaps.
 ````
 
-Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
+Before: `CHECK(drop({16 + 13, 300}) == Vec2{29, 300});`
 
 ## Line 325
 
@@ -233,7 +233,7 @@ Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
 // Farther keeps its place.
 ````
 
-Before: `CHECK(drop({455, 200}) == Vec2{450, 200});`
+Before: `CHECK(drop({200, 16 - 12}) == Vec2{200, 16});`
 
 ## Line 326
 
@@ -281,7 +281,7 @@ Before: `const Rect area{{100, 40}, {600, 400}};`
 // Near edges: 8 inside the area's left and top.
 ````
 
-Before: `CHECK(ui::placed({}, size, area, 1) == Rect{{100, 40}, size});`
+Before: `CHECK(drop({585, 377}) == Vec2{592, 382});`
 
 ## Line 365
 
@@ -289,7 +289,7 @@ Before: `CHECK(ui::placed({}, size, area, 1) == Rect{{100, 40}, size});`
 // Far edges: 8 inside its right (700) and bottom (440).
 ````
 
-Before: `CHECK(ui::placed({}, size, area, 1) == Rect{{100, 40}, size});`
+Before: `CHECK(drop({345, 210}) == Vec2{350, 215});`
 
 ## Line 366
 
@@ -297,7 +297,7 @@ Before: `CHECK(ui::placed({}, size, area, 1) == Rect{{100, 40}, size});`
 // The center onto the area's center (400, 240).
 ````
 
-Before: `CHECK(ui::placed({}, size, area, 1) == Rect{{100, 40}, size});`
+Before: `CHECK(drop({300, 150}) == Vec2{300, 150});`
 
 ## Line 367
 

@@ -193,7 +193,7 @@ Before: `Body other;`
 // index 2: rests on the floor
 ````
 
-Before: `const float rest = world.body(rider).position.y;`
+Before: `const BodyHandle platform = world.insert(fixed_box({0, 0}, {2, 1}));`
 
 ## Line 280
 
@@ -201,7 +201,7 @@ Before: `const float rest = world.body(rider).position.y;`
 // index 3
 ````
 
-Before: `const float rest = world.body(rider).position.y;`
+Before: `run(world, 120);`
 
 ## Line 281
 

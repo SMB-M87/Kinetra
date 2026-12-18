@@ -297,7 +297,7 @@ Before: `template <RetrogradeGame Game> std::vector<std::uint16_t> retrograde_an
 // the queue's entries; four bytes per state
 ````
 
-Before: `const std::size_t count = game.state_count();`
+Before: `using Count = std::uint16_t;`
 
 ## Line 63
 

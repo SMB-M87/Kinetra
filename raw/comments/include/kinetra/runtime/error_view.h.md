@@ -225,6 +225,8 @@ Before: `void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std
 // namespace error_panel
 ````
 
+Before: `}`
+
 ## Line 57
 
 ````cpp

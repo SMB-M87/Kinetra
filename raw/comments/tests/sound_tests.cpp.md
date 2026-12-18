@@ -193,7 +193,7 @@ Before: `std::vector<std::uint8_t> wav_bytes(const std::vector<float> &samples, 
 // PCM
 ````
 
-Before: `put_le(bytes, std::uint32_t(sample_rate), 4);`
+Before: `put_le(bytes, 1, 2);`
 
 ## Line 393
 
@@ -257,7 +257,7 @@ Before: `TEST_CASE("every UI sound is heard within 5 ms of play(), as feedback t
 // RIFF chunk: the file minus 8 bytes
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 16, 4) == 16);`
 
 ## Line 536
 
@@ -265,7 +265,7 @@ Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
 // fmt chunk size
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 20, 2) == 1);`
 
 ## Line 537
 
@@ -273,7 +273,7 @@ Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
 // PCM
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 22, 2) == 1);`
 
 ## Line 538
 
@@ -281,7 +281,7 @@ Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
 // mono
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 24, 4) == 48000);`
 
 ## Line 539
 
@@ -289,7 +289,7 @@ Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
 // sample rate
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 28, 4) == 48000 * 2);`
 
 ## Line 540
 
@@ -297,7 +297,7 @@ Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
 // bytes per second
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 32, 2) == 2);`
 
 ## Line 541
 
@@ -305,7 +305,7 @@ Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
 // block align
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 34, 2) == 16);`
 
 ## Line 542
 
@@ -313,7 +313,7 @@ Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
 // bits per sample
 ````
 
-Before: `for (std::size_t i = 0; i < samples.size(); ++i) {`
+Before: `CHECK(read_le(bytes, 40, 4) == 2 * n);`
 
 ## Line 543
 
