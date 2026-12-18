@@ -94,7 +94,7 @@ GripDrag grip(Frame &frame, GripState &state, Rect element, const GripArea &area
                 start(point.position, std::nullopt);
         } else if (frame.active() == 0 || frame.active() == id) {
             for (const Finger &finger : input.fingers)
-                if (finger.started && handle.contains(finger.start)) {
+                if (finger.started && handle.contains(finger.start) && !frame.covered(finger.start)) {
                     start(finger.start, finger.id);
                     // A tap within one frame is taken, and moves nothing.
                     state.dragging = finger.down;

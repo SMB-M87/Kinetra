@@ -397,3 +397,39 @@ TEST_CASE("dragging one element's grip leaves another element's grip and place a
     CHECK_FALSE(drags.bars.released);
     check_rect(drags.bars.element, bars_start);
 }
+
+TEST_CASE("a finger on a grip under a covered rectangle starts no drag, as the mouse does not") {
+    SyntheticInput device;
+    ui::FrameState frame_state;
+    ui::GripState grip_state;
+    ui::Rect place = element;
+    const auto step = [&] {
+        const Input input = device.next_frame();
+        ui::Frame frame(input, theme, 1, frame_state);
+        frame.cover({{0, 0}, {400, 400}}); // an overlay's place of last frame, over the grip
+        const ui::GripDrag drag = ui::grip(frame, grip_state, place, grip_area, "test.grip");
+        place = drag.element;
+        return drag;
+    };
+    const ui::Rect grip = [] {
+        SyntheticInput still;
+        const Input input = still.next_frame();
+        ui::FrameState state;
+        const ui::Frame frame(input, theme, 1, state);
+        return ui::grip_rect(frame, element, window);
+    }();
+
+    device.touch_down(1, grip.center());
+    CHECK_FALSE(step().held);
+    device.touch_move(1, {600, 500});
+    const ui::GripDrag drag = step();
+    CHECK_FALSE(drag.held);
+    check_rect(drag.element, element);
+    device.touch_up(1);
+    CHECK_FALSE(step().released);
+
+    device.move_to(grip.center()).press_button(MouseButton::left);
+    CHECK_FALSE(step().held);
+    device.release_button(MouseButton::left);
+    step();
+}
