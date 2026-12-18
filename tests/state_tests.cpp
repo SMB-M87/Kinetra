@@ -79,7 +79,7 @@ TEST_CASE("a state reads back every kind of value bit for bit") {
         writer.count("empty", 0);
     }
     CHECK(out.str().starts_with("values 1 0 18446744073709551615 -7 2 0000000080000000 0000000000000001 "
-                                "000000003fc00000 00000000c0100000\nmaybe 0 1 3\nnumber 2\n"));
+                                "000000003fc00000 00000000c0100000\nmaybe 0 1 3\nnumber 2 "));
     std::istringstream in(out.str());
     StateReader reader(in);
     bool yes{}, no{true};
@@ -936,8 +936,9 @@ TEST_CASE("a state reader refuses a word just outside its kind of value") {
     // A count of exactly `most` is read; one more is refused, and so is a list one short.
     CHECK_FALSE(refused("n 2\n", [](StateReader &r) { r.count("n", 2); }));
     CHECK(refused("n 3\n", [](StateReader &r) { r.count("n", 2); }));
-    CHECK_FALSE(refused("n 2\nn 4\nn 5\n", [](StateReader &r) { r.list<int>("n", 2); }));
-    CHECK(refused("n 2\nn 4\n", [](StateReader &r) { r.list<int>("n"); }));
+    CHECK_FALSE(refused("n 2 4 5\n", [](StateReader &r) { r.list<int>("n", 2); }));
+    CHECK(refused("n 2 4\n", [](StateReader &r) { r.list<int>("n"); }));
+    CHECK(refused("n 2 4 5 6\n", [](StateReader &r) { r.list<int>("n"); }));
     // A tag is the whole first word, not a prefix of it.
     CHECK(refused("stall.tracks 0\n", [](StateReader &r) { r.count("stall"); }));
     CHECK(refused("stall 0\n", [](StateReader &r) { r.count("stall.tracks"); }));

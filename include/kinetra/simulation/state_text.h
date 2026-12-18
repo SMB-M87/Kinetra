@@ -55,11 +55,13 @@ class StateWriter {
             *this << *value;
         return *this;
     }
-    /// Writes `values` as a line `tag` with their count, then one line `tag` per value.
+    /// Writes `values` as one line: `tag`, their count, then each value. On one line, a lost
+    /// value or count cannot pass for another line.
     template <StateValue T> StateWriter &list(std::string_view tag, const std::vector<T> &values) {
         line(tag) << values.size();
         for (const auto &value : values)
-            line(tag) << value;
+            *this << value;
+        end_line();
         return *this;
     }
     /// Writes a line `tag` with the count of the lines that follow it.
@@ -164,7 +166,8 @@ class StateReader {
         std::vector<T> values;
         values.reserve(count);
         for (std::size_t i = 0; i < count; ++i)
-            values.push_back(line(tag).value<T>());
+            values.push_back(value<T>());
+        end_line();
         return values;
     }
     /// Checks that the current line has no value left.
