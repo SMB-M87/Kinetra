@@ -449,14 +449,15 @@ def post_costs(rows: list[dict]) -> list[dict]:
 
     A session's totals only grow, so its blocks are ordered by their totals, not by `at`; the
     first block counts from zero. A block repeated in a second post (a worker's block quoted at
-    the merge) costs nothing the second time.
+    the merge) costs nothing the second time, and its `found` does not count again.
     """
     out, last = [], {}
     posts = sorted((r for r in rows if r["kind"] == "post"), key=lambda r: (r["session"], r["usd"], r["written"], r["at"]))
     for row in posts:
         before = last.get(row["session"], {"written": 0.0, "read": 0.0, "usd": 0.0})
         cost = {k: max(0.0, row[k] - before[k]) for k in ("written", "read", "usd")}
-        out.append({**row, "cost": cost})
+        repeat = row["session"] in last and all(row[k] == before[k] for k in ("written", "read", "usd"))
+        out.append({**row, "cost": cost, **({"found": 0} if repeat and "found" in row else {})})
         last[row["session"]] = row
     return sorted(out, key=lambda r: (r["at"], r["key"]))
 

@@ -304,6 +304,12 @@ class RolesContract(unittest.TestCase):
         self.assertIn("| tester | 1 | 1 | $1.00 | $1.00 | 1 | 2 |", v3)
         self.assertIn("| tester | 1 | 1 | $2.00 | $2.00 | 0 | 1 |", v4.split("## Per model")[0])
 
+    def test_a_quoted_block_does_not_count_its_findings_again(self):
+        block = role_block("r", "reviewer", 1.0, "2026-12-18T10:00:00Z", found=2)
+        later = role_block("r", "reviewer", 1.5, "2026-12-18T11:00:00Z", found=1)
+        costs = self.costs((block, 5), (block.replace("10:00", "10:30"), 5), (later, 5))
+        self.assertEqual(ul.per_role(costs)["reviewer"]["found"], 3)
+
     def test_odd_model_ids(self):
         self.assertEqual(ul.family("us.anthropic.claude-opus-5-5-v1:0"), "opus")
         self.assertEqual(ul.family("anthropic.claude-sonnet-5-5"), "sonnet")
