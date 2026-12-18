@@ -64,6 +64,36 @@ class Languages(unittest.TestCase):
         )
         self.assertEqual(lines(".github/workflows/ci.yml", source), [1, 6, 11])
 
+    def test_shell_left_shift_in_arithmetic_is_not_a_heredoc(self) -> None:
+        source = "x=$(( 1 << shift ))\n# a\nshift\n# b\n"
+        self.assertEqual(lines("tools/a.sh", source), [2, 4])
+
+    def test_shell_heredoc_with_dash_ends_at_a_tab_indented_delimiter(self) -> None:
+        source = "cat <<-EOF # a\n\t# text\n\tEOF\n# b\n"
+        self.assertEqual(lines("tools/a.sh", source), [1, 4])
+
+    def test_cmake_escaped_quote_does_not_end_a_quoted_argument(self) -> None:
+        found = check_comments.comments_in("cmake/a.cmake", 'set(A "a\\"#b") # c\n')
+        self.assertEqual([comment.text for comment in found], ["# c"])
+
+    def test_workflow_key_after_a_run_block_is_yaml_not_shell(self) -> None:
+        source = (
+            "      - run: |\n"
+            "          echo hi\n"
+            "        name: Don't fail\n"
+            "        env:\n"
+            "          X: 1 # a\n"
+        )
+        self.assertEqual(lines(".github/workflows/ci.yml", source), [5])
+
+    def test_workflow_hash_inside_a_value_is_text(self) -> None:
+        source = "url: http://x#y\nname: 'a # b'\n- run: echo a#b # c\n"
+        self.assertEqual(lines(".github/workflows/ci.yml", source), [3])
+
+    def test_python_module_docstring_stays_only_when_shown_as_help(self) -> None:
+        source = '"""Tools of a."""\nimport os\nprint(os.path.__doc__)\n'
+        self.assertEqual(lines("tools/a.py", source), [1])
+
     def test_javascript(self) -> None:
         source = "const u = 'http://x'; // a\nconst t = `\n// in template\n`; /* b */\n"
         self.assertEqual(lines("tools/a.mjs", source), [1, 4])
@@ -89,6 +119,10 @@ class Exceptions(unittest.TestCase):
     def test_a_directive_with_a_reason_is_a_comment(self) -> None:
         self.assertEqual(lines("src/a.cpp", "int a; // NOLINT: the API wants it\n"), [1])
         self.assertEqual(lines("tools/a.py", "import a  # noqa: E402 because of the path\n"), [1])
+
+    def test_shell_directive_stays_in_a_workflow_run_block(self) -> None:
+        source = "- run: |\n    # shellcheck disable=SC2086\n    echo $x\n"
+        self.assertEqual(lines(".github/workflows/ci.yml", source), [])
 
     def test_shebang_only_on_the_first_line(self) -> None:
         self.assertEqual(lines("tools/a.sh", "echo\n#!/bin/sh\n"), [2])
@@ -151,6 +185,18 @@ class CommandLine(unittest.TestCase):
         self.assertNotIn("a.cpp:1:", out)
         self.assertIn("a.cpp:2: // new", out)
         self.assertIn("c.sh:1: # untracked", out)
+
+    def test_base_counts_a_block_comment_whose_inner_line_changed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.repository(root)
+            (root / "d.cpp").write_text("/* a\n   b\n*/\nint d;\n")
+            subprocess.run(["git", "add", "d.cpp"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "d"], cwd=root, check=True)
+            (root / "d.cpp").write_text("/* a\n   c\n*/\nint d;\n")
+            status, out = self.run_check(root, "--base", "HEAD")
+        self.assertEqual(status, 1)
+        self.assertIn("d.cpp:1: /* a", out)
 
     def test_clean_change_passes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

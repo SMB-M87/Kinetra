@@ -48,5 +48,11 @@ class CppLexer(unittest.TestCase):
         self.assertEqual(lexed.code, "int a; \n\n int b;\n")
 
 
+class PythonLexer(unittest.TestCase):
+    def test_code_drops_the_comment_not_the_same_text_in_a_string(self) -> None:
+        lexed = comment_lexer.lex_python('s = "# x"  # x\n')
+        self.assertEqual(lexed.code.rstrip(), 's = "# x"')
+
+
 if __name__ == "__main__":
     unittest.main()
