@@ -1,15 +1,19 @@
 <!doctype html>
-<!-- The page of a Kinetra web build (cmake/KinetraWeb.cmake): one canvas that fills the tab.
-     The application draws everything in it; the status line shows only while loading and
-     after an error. Arguments reach main() from the query: page.html?arg=--seed&arg=7. -->
+<!-- The page of a Kinetra web build (cmake/KinetraWeb.cmake): one canvas that fills the visible
+     part of the tab. The application draws everything in it; the status line shows only while
+     loading and after an error. Arguments reach main() from the query: page.html?arg=--seed&arg=7. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Kinetra</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
-  #canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #101418; }
+  /* On a phone 100vh is the viewport with the browser's bars hidden, so with the bars shown the
+     bottom of the canvas fell outside the window (#474). 100dvh follows the bars; the script
+     below then pins the canvas to the visual viewport where the browser reports one. */
+  #canvas { display: block; position: fixed; left: 0; top: 0; width: 100%; height: 100vh;
+            height: 100dvh; outline: none; touch-action: none; }
   #status { position: fixed; left: 0; right: 0; top: 45%; text-align: center;
             font: 16px system-ui, sans-serif; color: #c8d0d8; pointer-events: none; }
 </style>
@@ -38,6 +42,29 @@
   };
   for (const type of ['pointerdown', 'keydown', 'touchend'])
     window.addEventListener(type, resumeAudio, { capture: true });
+  // The canvas covers exactly the visual viewport: the part of the page on screen, without the
+  // browser's bars or an on-screen keyboard, also when the browser lets the user zoom. SDL sizes
+  // its drawing buffer on the window's resize event, so a change of the visual viewport alone
+  // (bars shown or hidden) sends one too.
+  const viewport = window.visualViewport;
+  if (viewport) {
+    let fitted = '';
+    const fit = () => {
+      const style = Module.canvas.style;
+      style.left = viewport.offsetLeft + 'px';
+      style.top = viewport.offsetTop + 'px';
+      style.width = viewport.width + 'px';
+      style.height = viewport.height + 'px';
+      const size = viewport.width + 'x' + viewport.height;
+      if (size !== fitted) {
+        fitted = size;
+        window.dispatchEvent(new Event('resize'));
+      }
+    };
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    fit();
+  }
   Module.canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     fail('The graphics context was lost; reload the page.');
