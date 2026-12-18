@@ -86,6 +86,19 @@ def engine_files() -> dict[str, str]:
     }
 
 
+class WikiPagesTest(unittest.TestCase):
+    def test_the_raw_comments_are_no_wiki_pages(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            wiki = Path(directory)
+            (wiki / "raw/comments/src").mkdir(parents=True)
+            (wiki / "raw/comments/src/a.cpp.md").write_text("# Comments\n")
+            (wiki / "raw/names.md").write_text("# Names\n")
+            (wiki / "engine").mkdir()
+            (wiki / "engine/raw.md").write_text("# Raw\n")
+            (wiki / "Home.md").write_text("# Home\n")
+            self.assertEqual(wiki_history.wiki_pages(wiki), [wiki / "Home.md", wiki / "engine/raw.md"])
+
+
 class WikiHistoryTest(unittest.TestCase):
     def setUp(self) -> None:
         self.scratch = tempfile.TemporaryDirectory()

@@ -81,6 +81,10 @@ class Summaries(unittest.TestCase):
 
 
 class Headers(unittest.TestCase):
+    def test_a_forward_declaration_is_no_name_of_the_header(self):
+        text = "class Interpreter;\nstruct Settings;\nclass Socket {\n};\nbool serve(Socket &socket, Interpreter &interpreter);\n"
+        self.assertEqual(agent_map.header_line("include/x/socket.h", text), "- `include/x/socket.h` — Names: Socket, serve.")
+
     def test_names_are_the_column_zero_declarations(self):
         names = [found[0] for found in agent_map.header_declarations(HEADER)]
         self.assertEqual(names, ["WidgetSettings", "Widget", "make_widget", "undocumented"])
@@ -224,6 +228,22 @@ class Repository(unittest.TestCase):
         self.assertNotIn("_Sidebar", text)
         self.assertNotIn("moved/", text)
         self.assertNotIn("Hidden", text)
+
+    def test_the_raw_comments_of_the_docs_branch_are_no_wiki_pages(self):
+        branch = agent_map.docs_branch()
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        pages = Path(scratch.name)
+        (pages / "Home.md").write_text("# Documentation\n\nWhere to read what.\n", encoding="utf-8")
+        (pages / "raw/comments/src").mkdir(parents=True)
+        (pages / "raw/comments/src/a.cpp.md").write_text("# Comments of src/a.cpp\n\nRaw material.\n", encoding="utf-8")
+        (pages / "raw/names.md").write_text("# Names\n\nUnits.\n", encoding="utf-8")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
+        subprocess.run(["git", "init", "-q", str(pages)], check=True)
+        subprocess.run([*git, str(pages), "add", "."], check=True)
+        subprocess.run([*git, str(pages), "commit", "-q", "-m", "pages"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "fetch", "-q", str(pages), f"HEAD:refs/remotes/origin/{branch}"], check=True)
+        self.assertEqual(agent_map.wiki_pages(self.root), ["- `Home` — Where to read what."])
 
     def test_the_map_of_this_repository_renders_and_is_never_committed(self):
         repository = Path(__file__).resolve().parents[2]

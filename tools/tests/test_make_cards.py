@@ -14,6 +14,9 @@ make_cards = importlib.util.module_from_spec(spec)
 sys.modules["make_cards"] = make_cards
 spec.loader.exec_module(make_cards)
 
+sys.path.insert(0, str(TOOL.parent))
+import check_comments  # noqa: E402
+
 VELOCITY = """# Demo
 
 ## Layers
@@ -121,6 +124,12 @@ class OutputTests(unittest.TestCase):
         self.assertIn('"Obstacle \\342\\200\\224 wall"', text)
         self.assertIn('"The arrow\'s length is its share of MAX SPEED."', text)
         self.assertTrue(text.isascii())
+
+    def test_the_header_holds_no_comment(self):
+        self.assertEqual(self.run_tool(), 0)
+        text = (self.root / "cards.h").read_text(encoding="utf-8")
+        self.assertEqual(check_comments.comments_in("include/x/cards.h", text), [])
+        self.assertTrue(text.endswith("}\n\n}\n"))
 
     def test_a_rerun_writes_the_same_bytes_and_check_passes(self):
         self.run_tool()

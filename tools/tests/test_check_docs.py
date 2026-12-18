@@ -201,6 +201,10 @@ class WikiProblemsTest(unittest.TestCase):
     def test_a_good_wiki_passes(self) -> None:
         self.assertEqual(self.check({}), [])
 
+    def test_the_raw_comments_are_not_checked_as_pages(self) -> None:
+        raw = "# Comments of src/a.cpp\n\n## Line 1\n\n[x](Gone)\n"
+        self.assertEqual(self.check({"raw/comments/src/a.cpp.md": raw, "raw/names.md": "[y](Missing)\n"}), [])
+
     def test_a_broken_wiki_link_fails(self) -> None:
         problems = self.check({"Home.md": "# Home\n\n[x](Engine-navigaton) [y](Engine-navigation#gone)\n"})
         self.assertEqual(
