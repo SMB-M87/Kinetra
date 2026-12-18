@@ -537,3 +537,408 @@ TEST_CASE("a body and steering forces read back every field") {
     CHECK(read_forces.encounter->neighbor == 3);
     CHECK(read_forces.encounter->other == Vec2{2, 2});
 }
+
+// Tester's contract tests (#426): a restore replaces what a used mechanism held, a stored state
+// cut short anywhere is refused, every field of a Body and of SteeringForces comes back, and the
+// reader refuses words just outside each kind of value.
+
+namespace {
+
+// Whether restoring `text` into a fresh mechanism from `make` throws std::runtime_error or
+// leaves a line unread, which the next mechanism's reader in a snapshot would refuse.
+bool refuses(const std::string &text, auto make) {
+    auto mechanism = make();
+    std::istringstream in(text);
+    StateReader reader(in);
+    try {
+        mechanism.restore_state(reader);
+        reader.end_line();
+    } catch (const std::runtime_error &) {
+        return true;
+    }
+    std::string rest;
+    return static_cast<bool>(std::getline(in, rest));
+}
+
+std::vector<std::string> lines_of(const std::string &text) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);)
+        lines.push_back(line);
+    return lines;
+}
+
+std::string joined(const std::vector<std::string> &lines) {
+    std::string text;
+    for (const auto &line : lines)
+        text += line + '\n';
+    return text;
+}
+
+// A stored state with its end cut off, any one line left out, or the last word of any one
+// line left out is not the state that was stored: each restore must throw.
+void check_every_cut(const std::string &text, auto make) {
+    const auto lines = lines_of(text);
+    REQUIRE_FALSE(refuses(text, make));
+    for (std::size_t kept = 0; kept < lines.size(); ++kept) {
+        CAPTURE(kept);
+        CHECK(refuses(joined({lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(kept)}), make));
+    }
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        CAPTURE(lines[i]);
+        auto without = lines;
+        without.erase(without.begin() + static_cast<std::ptrdiff_t>(i));
+        CHECK(refuses(joined(without), make));
+        auto shorter = lines;
+        shorter[i] = shorter[i].substr(0, shorter[i].rfind(' '));
+        if (shorter[i] != lines[i])
+            CHECK(refuses(joined(shorter), make));
+    }
+}
+
+enum class Small : std::uint8_t { a, b, c };
+
+} // namespace
+
+TEST_CASE("a mechanism restored into one that already ran holds the stored state alone") {
+    SUBCASE("a traffic gate") {
+        using Ids = std::vector<std::uint64_t>;
+        TrafficGate original;
+        original.update(Ids{9, 3, 7}, {});
+        original.update(Ids{1, 7, 9, 3}, {});
+        TrafficGate used;
+        used.update(Ids{4, 5, 6, 8}, {});
+        used.update(Ids{4, 5, 6, 8, 2}, {});
+        restore(used, state_of(original));
+        CHECK(state_of(used) == state_of(original));
+        for (const auto &[present, inside] :
+             std::array<std::pair<Ids, Ids>, 3>{{{{1, 7, 9}, {3}}, {{1, 7, 9}, {}}, {{1, 9}, {9, 7}}}}) {
+            const auto a = original.update(present, inside);
+            const auto b = used.update(present, inside);
+            CHECK(a.agent == b.agent);
+            CHECK(a.waiting == b.waiting);
+        }
+    }
+    SUBCASE("a contact tracker") {
+        ContactTracker original;
+        original.update(std::vector<ContactPair>{{0, 1}, {2, 3}});
+        ContactTracker used;
+        used.update(std::vector<ContactPair>{{4, 5}, {0, 1}, {6, 7}});
+        used.update(std::vector<ContactPair>{{4, 5}, {8, 9}});
+        restore(used, state_of(original));
+        CHECK(state_of(used) == state_of(original));
+        CHECK_FALSE(used.touching(4, 5));
+        const std::vector<ContactPair> next{{2, 3}, {4, 5}};
+        original.update(next);
+        used.update(next);
+        CHECK(std::ranges::equal(used.started(), original.started()));
+        CHECK(std::ranges::equal(used.ended(), original.ended()));
+    }
+    SUBCASE("a stall detector and a right of way") {
+        const auto tuning = stall_tuning();
+        constexpr RightOfWaySettings window{20};
+        auto movers = pushed_pair();
+        StallDetector detector;
+        RightOfWay row;
+        for (std::uint64_t now = 0; now < 15; ++now) {
+            movers[0].no_progress = now;
+            detector.observe(movers, tuning, now);
+            row.step(movers, tuning, window, now);
+        }
+        REQUIRE(row.granted(0));
+        // Used with three movers, one of which stalls at once.
+        auto three = pushed_pair();
+        three.push_back(stall_mover({4, 4}, {6, 4}, {}));
+        StallDetector used_detector;
+        RightOfWay used_row;
+        for (std::uint64_t now = 0; now < 30; ++now) {
+            for (auto &mover : three)
+                mover.no_progress = now;
+            used_detector.observe(three, tuning, now);
+            used_row.step(three, tuning, window, now);
+        }
+        restore(used_detector, state_of(detector));
+        restore(used_row, state_of(row));
+        CHECK(state_of(used_detector) == state_of(detector));
+        CHECK(state_of(used_row) == state_of(row));
+        for (std::uint64_t now = 15; now < 40; ++now) {
+            movers[0].no_progress = now;
+            CHECK(used_detector.observe(movers, tuning, now).size() ==
+                  detector.observe(movers, tuning, now).size());
+            CHECK(used_row.step(movers, tuning, window, now).size() ==
+                  row.step(movers, tuning, window, now).size());
+            CHECK(used_row.granted(0) == row.granted(0));
+        }
+        CHECK(state_of(used_detector) == state_of(detector));
+    }
+    SUBCASE("a route follower") {
+        const RouteFollowerSettings settings{0.5f, 0.1f, ReplanGoal::kept, FailedReplan::keeps_route};
+        const auto planner = [](Vec2 from, Vec2 to) { return std::vector<Vec2>{(from + to) * 0.5f, to}; };
+        const auto target = [](Vec2, std::vector<Vec2> &route) { return route.front(); };
+        RouteFollower original(settings);
+        original.follow({}, {4, 2}, planner);
+        RouteFollower used(settings);
+        used.follow({1, 1}, {-3, 7},
+                    [](Vec2, Vec2 to) { return std::vector<Vec2>{{0, 5}, {-1, 6}, {-2, 7}, to}; });
+        restore(used, state_of(original));
+        CHECK(state_of(used) == state_of(original));
+        CHECK(used.advance({}, 0.1f, planner, target) == original.advance({}, 0.1f, planner, target));
+    }
+    SUBCASE("progress windows") {
+        const ProgressWindowSettings settings{1.0, 0.01f};
+        ProgressWindows original(settings);
+        original.observe(std::vector<ProgressSample>{{{0, 0}, {5, 0}, true}}, 0.5);
+        ProgressWindows used(settings);
+        for (int tick = 0; tick < 300; ++tick)
+            used.observe(std::vector<ProgressSample>{{{0, 0}, {5, 0}, true},
+                                                     {{1, 1}, {5, 5}, true},
+                                                     {{2, 2}, {3, 3}, true}},
+                         tick / 100.0);
+        REQUIRE(used.total_waiting_windows() > 0);
+        restore(used, state_of(original));
+        CHECK(state_of(used) == state_of(original));
+        CHECK(used.total_waiting_windows() == 0);
+    }
+    SUBCASE("a passing coordinator") {
+        const auto tuning = passing_tuning();
+        PassingHost original;
+        original.add({0, 0}, {30, 0});
+        original.add({30, 0}, {0, 0});
+        for (int i = 0; i < 400 && original.coordinator.size() == 0; ++i)
+            original.step(tuning);
+        REQUIRE(original.coordinator.size() == 1);
+        PassingHost used;
+        used.add({0, 10}, {0, 40});
+        used.add({0, 40}, {0, 10});
+        used.add({5, 25}, {9, 25});
+        for (int i = 0; i < 400 && used.coordinator.size() == 0; ++i)
+            used.step(tuning);
+        for (int i = 0; i < 37; ++i)
+            used.step(tuning);
+        REQUIRE(state_of(used.coordinator) != state_of(original.coordinator));
+        restore(used.coordinator, state_of(original.coordinator));
+        CHECK(state_of(used.coordinator) == state_of(original.coordinator));
+        PassingHost copy = original;
+        copy.coordinator = used.coordinator;
+        for (int i = 0; i < 900; ++i) {
+            original.step(tuning);
+            copy.step(tuning);
+        }
+        CHECK(same_events(copy.events, original.events));
+        CHECK(state_of(copy.coordinator) == state_of(original.coordinator));
+    }
+    SUBCASE("a make way") {
+        MakeWay original;
+        MakeWayHost world;
+        original.step(world, 2, 1, true, make_way_settings);
+        REQUIRE(world.events.size() == 1);
+        MakeWay used;
+        MakeWayHost other;
+        for (std::uint64_t now = 1; now < 12; ++now) {
+            other.advance(now);
+            used.step(other, 2, now, true, make_way_settings);
+        }
+        REQUIRE(state_of(used) != state_of(original));
+        restore(used, state_of(original));
+        CHECK(state_of(used) == state_of(original));
+    }
+    SUBCASE("a run clock") {
+        RunClock original(60);
+        original.advance(0.025, 10, RunMode::running);
+        RunClock used(60);
+        used.follow_rate(240);
+        for (int i = 0; i < 9; ++i)
+            used.advance(0.0137, 10, RunMode::running);
+        restore(used, state_of(original));
+        CHECK(state_of(used) == state_of(original));
+        CHECK(used.rate() == original.rate());
+        CHECK(used.advance(0.02, 10, RunMode::running) == original.advance(0.02, 10, RunMode::running));
+    }
+}
+
+TEST_CASE("a stored state cut short or missing a line is refused") {
+    SUBCASE("a traffic gate") {
+        TrafficGate gate;
+        gate.update(std::vector<std::uint64_t>{9, 3, 7}, {});
+        gate.update(std::vector<std::uint64_t>{1, 7, 9, 3}, {});
+        check_every_cut(state_of(gate), [] { return TrafficGate{}; });
+    }
+    SUBCASE("a contact tracker") {
+        ContactTracker tracker;
+        tracker.update(std::vector<ContactPair>{{0, 1}, {2, 3}});
+        tracker.update(std::vector<ContactPair>{{0, 1}, {1, 2}});
+        check_every_cut(state_of(tracker), [] { return ContactTracker{}; });
+    }
+    SUBCASE("a stall detector and a right of way") {
+        const auto tuning = stall_tuning();
+        auto movers = pushed_pair();
+        StallDetector detector;
+        RightOfWay row;
+        for (std::uint64_t now = 0; now < 15; ++now) {
+            movers[0].no_progress = now;
+            detector.observe(movers, tuning, now);
+            row.step(movers, tuning, RightOfWaySettings{20}, now);
+        }
+        check_every_cut(state_of(detector), [] { return StallDetector{}; });
+        check_every_cut(state_of(row), [] { return RightOfWay{}; });
+    }
+    SUBCASE("a route follower") {
+        const RouteFollowerSettings settings{0.5f, 0.1f, ReplanGoal::kept, FailedReplan::keeps_route};
+        RouteFollower follower(settings);
+        follower.follow({}, {4, 2},
+                        [](Vec2 from, Vec2 to) { return std::vector<Vec2>{(from + to) * 0.5f, to}; });
+        check_every_cut(state_of(follower), [&] { return RouteFollower(settings); });
+    }
+    SUBCASE("progress windows") {
+        const ProgressWindowSettings settings{1.0, 0.01f};
+        ProgressWindows windows(settings);
+        for (int tick = 0; tick < 250; ++tick)
+            windows.observe(
+                std::vector<ProgressSample>{{{0, 0}, {5, 0}, true},
+                                            {{0.02f * static_cast<float>(tick), 0}, {5, 0}, true}},
+                tick / 100.0);
+        check_every_cut(state_of(windows), [&] { return ProgressWindows(settings); });
+    }
+    SUBCASE("a passing coordinator mid-plan") {
+        const auto tuning = passing_tuning();
+        PassingHost host;
+        host.add({0, 0}, {30, 0});
+        host.add({30, 0}, {0, 0});
+        for (int i = 0; i < 400 && host.coordinator.size() == 0; ++i)
+            host.step(tuning);
+        REQUIRE(host.coordinator.size() == 1);
+        check_every_cut(state_of(host.coordinator), [] { return PassingCoordinator{}; });
+    }
+    SUBCASE("a make way during a trip") {
+        MakeWay make_way;
+        MakeWayHost world;
+        make_way.step(world, 2, 1, true, make_way_settings);
+        check_every_cut(state_of(make_way), [] { return MakeWay{}; });
+    }
+    SUBCASE("a weighted grid") {
+        WeightedGrid grid({3, 2}, {1, 1});
+        grid.block(grid.cell({1.5f, 0.5f}));
+        check_every_cut(state_of(grid), [] { return WeightedGrid({3, 2}, {1, 1}); });
+    }
+    SUBCASE("the clocks") {
+        RunClock run(60);
+        run.advance(0.025, 10, RunMode::running);
+        check_every_cut(state_of(run), [] { return RunClock(60); });
+        FixedClock fixed;
+        fixed.advance(0.0123);
+        check_every_cut(state_of(fixed), [] { return FixedClock{}; });
+    }
+}
+
+TEST_CASE("a body and steering forces read back each field into its own place") {
+    // Every field differs from every other and from its default, so a swapped or skipped field
+    // shows.
+    Body body;
+    body.shape = Shape::box;
+    body.motion = Motion::fixed;
+    body.position = {1, 2};
+    body.velocity = {3, 4};
+    body.acceleration = {5, 6};
+    body.half_extents = {7, 8};
+    body.radius = 9;
+    body.angle = 10;
+    body.angular_velocity = 11;
+    body.mass = 12;
+    body.restitution = 13;
+    body.friction = -0.0f;
+    body.vertices = {{14, 15}, {16, 17}};
+    SteeringForces forces;
+    forces.border = {1, 2};
+    forces.collision = {3, 4};
+    forces.predictive = {5, 6};
+    forces.seek = {7, 8};
+    forces.acceleration = {9, 10};
+    forces.desired = {11, 12};
+    forces.encounter = Encounter{13, 14, {15, 16}, {17, 18}};
+    std::ostringstream out;
+    {
+        StateWriter writer(out);
+        store_state(writer, body);
+        store_state(writer, forces);
+        store_state(writer, SteeringForces{});
+    }
+    std::istringstream in(out.str());
+    StateReader reader(in);
+    // Read into values that hold something else, which the restore must replace.
+    Body read = regular_polygon(6, 2.0f);
+    SteeringForces read_forces, read_empty = forces;
+    restore_state(reader, read);
+    restore_state(reader, read_forces);
+    restore_state(reader, read_empty);
+    reader.end_line();
+    CHECK(read.shape == Shape::box);
+    CHECK(read.motion == Motion::fixed);
+    CHECK(read.position == Vec2{1, 2});
+    CHECK(read.velocity == Vec2{3, 4});
+    CHECK(read.acceleration == Vec2{5, 6});
+    CHECK(read.half_extents == Vec2{7, 8});
+    CHECK(read.radius == 9);
+    CHECK(read.angle == 10);
+    CHECK(read.angular_velocity == 11);
+    CHECK(read.mass == 12);
+    CHECK(read.restitution == 13);
+    CHECK(std::bit_cast<std::uint32_t>(read.friction) == 0x80000000u);
+    CHECK(read.vertices == std::vector<Vec2>{{14, 15}, {16, 17}});
+    CHECK(read_forces.border == Vec2{1, 2});
+    CHECK(read_forces.collision == Vec2{3, 4});
+    CHECK(read_forces.predictive == Vec2{5, 6});
+    CHECK(read_forces.seek == Vec2{7, 8});
+    CHECK(read_forces.acceleration == Vec2{9, 10});
+    CHECK(read_forces.desired == Vec2{11, 12});
+    REQUIRE(read_forces.encounter);
+    CHECK(read_forces.encounter->neighbor == 13);
+    CHECK(read_forces.encounter->time == 14);
+    CHECK(read_forces.encounter->agent == Vec2{15, 16});
+    CHECK(read_forces.encounter->other == Vec2{17, 18});
+    CHECK_FALSE(read_empty.encounter);
+    CHECK(read_empty.seek == Vec2{});
+}
+
+TEST_CASE("a state reader refuses a word just outside its kind of value") {
+    const auto read = [](const std::string &text, auto get) { return reader_error(text, get); };
+    const auto refused = [&](const std::string &text, auto get) { return !read(text, get).empty(); };
+    // An enumeration on a narrow unsigned type writes and reads back as its number.
+    std::ostringstream out;
+    {
+        StateWriter writer(out);
+        writer.line("a") << Small::c;
+    }
+    CHECK(out.str() == "a 2\n");
+    std::istringstream in(out.str());
+    StateReader reader(in);
+    CHECK(reader.line("a").choice(Small::c) == Small::c);
+    reader.end_line();
+    CHECK(refused("a 3\n", [](StateReader &r) { r.line("a").choice(Small::c); }));
+    CHECK(refused("a 256\n", [](StateReader &r) { r.line("a").value<Small>(); }));
+    CHECK(refused("a -1\n", [](StateReader &r) { r.line("a").value<std::uint32_t>(); }));
+    CHECK(refused("a 4294967296\n", [](StateReader &r) { r.line("a").value<std::uint32_t>(); }));
+    CHECK(refused("a 2147483648\n", [](StateReader &r) { r.line("a").value<std::int32_t>(); }));
+    CHECK(refused("a +1\n", [](StateReader &r) { r.line("a").value<int>(); }));
+    CHECK(refused("a 1.5\n", [](StateReader &r) { r.line("a").value<int>(); }));
+    CHECK(refused("a 01\n", [](StateReader &r) { r.line("a").value<bool>(); }));
+    // A float is 16 hex digits whose top half is zero; a double is exactly 16 digits.
+    CHECK_FALSE(refused("a 000000003f800000\n", [](StateReader &r) { r.line("a").value<float>(); }));
+    CHECK(refused("a 3f800000\n", [](StateReader &r) { r.line("a").value<float>(); }));
+    CHECK(refused("a 000000013f800000\n", [](StateReader &r) { r.line("a").value<float>(); }));
+    CHECK(refused("a 3ff000000000000\n", [](StateReader &r) { r.line("a").value<double>(); }));
+    CHECK(refused("a 03ff0000000000000\n", [](StateReader &r) { r.line("a").value<double>(); }));
+    CHECK(refused("a 3ff000000000000g\n", [](StateReader &r) { r.line("a").value<double>(); }));
+    // An optional that says it holds a value must hold one.
+    CHECK(refused("a 1\n", [](StateReader &r) {
+        std::optional<int> value;
+        r.line("a") >> value;
+    }));
+    // A count of exactly `most` is read; one more is refused, and so is a list one short.
+    CHECK_FALSE(refused("n 2\n", [](StateReader &r) { r.count("n", 2); }));
+    CHECK(refused("n 3\n", [](StateReader &r) { r.count("n", 2); }));
+    CHECK_FALSE(refused("n 2\nn 4\nn 5\n", [](StateReader &r) { r.list<int>("n", 2); }));
+    CHECK(refused("n 2\nn 4\n", [](StateReader &r) { r.list<int>("n"); }));
+    // A tag is the whole first word, not a prefix of it.
+    CHECK(refused("stall.tracks 0\n", [](StateReader &r) { r.count("stall"); }));
+    CHECK(refused("stall 0\n", [](StateReader &r) { r.count("stall.tracks"); }));
+}
