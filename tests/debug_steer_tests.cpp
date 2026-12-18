@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -512,8 +513,8 @@ TEST_CASE("rows built anew each update and wrapped each time log one swap per cl
         rows[1].action();
     }
     REQUIRE(ring.records().size() == 3);
-    for (std::uint64_t tick = 0; tick < 3; ++tick) {
-        CHECK(ring.records()[tick].time.tick == tick);
+    for (std::size_t tick = 0; tick < 3; ++tick) {
+        CHECK(ring.records()[tick].time.tick == std::uint64_t{tick});
         CHECK(field(ring.records()[tick], "old")->value == kinetra::LogValue{tick % 2 == 0});
         CHECK(field(ring.records()[tick], "new")->value == kinetra::LogValue{tick % 2 != 0});
     }
