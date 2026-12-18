@@ -16,6 +16,7 @@
 #include <kinetra/simulation/weighted_grid.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -353,26 +354,116 @@ void restore_state(StateReader &in, Body &body) {
     body = std::move(read);
 }
 
+namespace {
+constexpr std::size_t twister_size = std::mt19937::state_size;
+constexpr std::size_t twister_shift = std::mt19937::shift_size;
+constexpr std::uint32_t twister_upper = 0x80000000U;
+constexpr std::uint32_t twister_lower = 0x7fffffffU;
+constexpr auto twister_matrix = static_cast<std::uint32_t>(std::mt19937::xor_mask);
+using TwisterWords = std::array<std::uint32_t, twister_size>;
+
+std::uint32_t tempered(std::uint32_t word) {
+    word ^= word >> 11U;
+    word ^= (word << 7U) & 0x9d2c5680U;
+    word ^= (word << 15U) & 0xefc60000U;
+    return word ^ (word >> 18U);
+}
+
+std::uint32_t untempered(std::uint32_t output) {
+    output ^= output >> 18U;
+    output ^= (output << 15U) & 0xefc60000U;
+    std::uint32_t word = output;
+    for (int i = 0; i < 5; ++i)
+        word = output ^ ((word << 7U) & 0x9d2c5680U);
+    output = word;
+    for (int i = 0; i < 3; ++i)
+        word = output ^ (word >> 11U);
+    return word;
+}
+
+std::uint32_t twisted(std::uint32_t high, std::uint32_t low) {
+    const std::uint32_t y = (high & twister_upper) | (low & twister_lower);
+    return (y >> 1U) ^ ((y & 1U) != 0 ? twister_matrix : 0U);
+}
+
+TwisterWords next_batch(const TwisterWords &batch) {
+    TwisterWords next{};
+    for (std::size_t k = 0; k < twister_size; ++k) {
+        const std::uint32_t low = k + 1 < twister_size ? batch[k + 1] : next[0];
+        const std::uint32_t far = k + twister_shift < twister_size ? batch[k + twister_shift]
+                                                                   : next[k + twister_shift - twister_size];
+        next[k] = far ^ twisted(batch[k], low);
+    }
+    return next;
+}
+
+TwisterWords previous_batch(const TwisterWords &batch) {
+    TwisterWords old{};
+    const auto take = [&old](std::size_t k, std::uint32_t added) {
+        const bool odd = (added & twister_upper) != 0;
+        const std::uint32_t y = ((odd ? added ^ twister_matrix : added) << 1U) | (odd ? 1U : 0U);
+        old[k] |= y & twister_upper;
+        if (k + 1 < twister_size)
+            old[k + 1] |= y & twister_lower;
+    };
+    for (std::size_t k = twister_size - twister_shift; k < twister_size; ++k)
+        take(k, batch[k] ^ batch[k + twister_shift - twister_size]);
+    for (std::size_t k = 0; k < twister_size - twister_shift; ++k)
+        take(k, batch[k] ^ old[k + twister_shift]);
+    return old;
+}
+
+std::string words_text(const TwisterWords &words) {
+    std::string text;
+    for (const auto word : words) {
+        if (!text.empty())
+            text += ' ';
+        text += std::to_string(word);
+    }
+    return text;
+}
+
+bool draws(std::mt19937 engine, const TwisterWords &batch, const TwisterWords &next) {
+    for (const auto *words : {&batch, &next})
+        for (const auto word : *words)
+            if (engine() != tempered(word))
+                return false;
+    return true;
+}
+} // namespace
+
 void store_state(StateWriter &out, std::string_view tag, const std::mt19937 &engine) {
-    std::ostringstream text;
-    text << engine;
-    std::istringstream numbers(text.str());
-    std::vector<std::uint64_t> words;
-    for (std::uint64_t word{}; numbers >> word;)
-        words.push_back(word);
+    std::mt19937 copy = engine;
+    std::vector<std::uint64_t> words(twister_size);
+    for (auto &word : words)
+        word = untempered(static_cast<std::uint32_t>(copy()));
     out.list(tag, words);
 }
+
 void restore_state(StateReader &in, std::string_view tag, std::mt19937 &engine) {
-    std::ostringstream text;
-    for (const auto word : in.list<std::uint64_t>(tag, std::mt19937::state_size + 1))
-        text << word << ' ';
-    std::istringstream numbers(text.str());
-    std::mt19937 read;
-    numbers >> read;
-    std::string rest;
-    if (!numbers || (numbers >> rest))
+    const auto read = in.list<std::uint64_t>(tag, twister_size);
+    if (read.size() != twister_size)
         invalid(std::string(tag) + " is not a random engine");
-    engine = read;
+    TwisterWords batch{};
+    for (std::size_t k = 0; k < twister_size; ++k) {
+        if (read[k] > std::numeric_limits<std::uint32_t>::max())
+            invalid(std::string(tag) + " is not a random engine");
+        batch[k] = static_cast<std::uint32_t>(read[k]);
+    }
+    const TwisterWords next = next_batch(batch);
+    const std::string current = words_text(batch);
+    const std::string previous = words_text(previous_batch(batch));
+    for (const auto &text :
+         {current, current + " 0", previous, previous + " " + std::to_string(twister_size)}) {
+        std::istringstream numbers(text);
+        std::mt19937 candidate;
+        std::string rest;
+        if ((numbers >> candidate) && !(numbers >> rest) && draws(candidate, batch, next)) {
+            engine = candidate;
+            return;
+        }
+    }
+    invalid(std::string(tag) + " is not a random engine this standard library can hold");
 }
 
 void World::store_state(StateWriter &out) const {

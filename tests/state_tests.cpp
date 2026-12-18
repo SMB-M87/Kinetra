@@ -1135,24 +1135,60 @@ TEST_CASE("a pipeline's switches and an Every's count restored run the same tick
 }
 
 TEST_CASE("a random engine restored draws as the original") {
-    std::mt19937 original(7);
+    for (const int drawn : {0, 1, 623, 624, 625, 1000, 1247, 1248}) {
+        CAPTURE(drawn);
+        std::mt19937 original(7);
+        for (int i = 0; i < drawn; ++i)
+            static_cast<void>(original());
+        std::ostringstream out;
+        {
+            StateWriter writer(out);
+            store_state(writer, "random", original);
+        }
+        std::mt19937 restored(99);
+        {
+            std::istringstream in(out.str());
+            StateReader reader(in);
+            restore_state(reader, "random", restored);
+            reader.end_line();
+        }
+        for (int i = 0; i < 2000; ++i)
+            REQUIRE(restored() == original());
+    }
+}
+
+TEST_CASE("a random engine is stored as the words of its next draws, whatever library holds it") {
+    std::mt19937 engine(7);
     for (int i = 0; i < 1000; ++i)
-        static_cast<void>(original());
+        static_cast<void>(engine());
     std::ostringstream out;
     {
         StateWriter writer(out);
-        store_state(writer, "random", original);
+        store_state(writer, "random", engine);
     }
-    std::mt19937 restored(99);
-    {
-        std::istringstream in(out.str());
-        StateReader reader(in);
-        restore_state(reader, "random", restored);
-        reader.end_line();
-    }
-    CHECK(restored == original);
-    for (int i = 0; i < 1000; ++i)
-        REQUIRE(restored() == original());
+    std::istringstream in(out.str());
+    StateReader reader(in);
+    const auto words = reader.list<std::uint64_t>("random", std::mt19937::state_size);
+    REQUIRE(words.size() == std::mt19937::state_size);
+    const auto tempered = [](std::uint64_t word) {
+        auto y = static_cast<std::uint32_t>(word);
+        y ^= y >> 11U;
+        y ^= (y << 7U) & 0x9d2c5680U;
+        y ^= (y << 15U) & 0xefc60000U;
+        return y ^ (y >> 18U);
+    };
+    std::mt19937 copy = engine;
+    for (const auto word : words)
+        REQUIRE(tempered(word) == copy());
+    CHECK(engine == std::mt19937([] {
+              std::mt19937 again(7);
+              for (int i = 0; i < 1000; ++i)
+                  static_cast<void>(again());
+              return again;
+          }()));
+}
+
+TEST_CASE("a random engine refuses words that are not one") {
     const auto refused = [](const std::string &text) {
         std::istringstream in(text);
         StateReader reader(in);
@@ -1167,4 +1203,12 @@ TEST_CASE("a random engine restored draws as the original") {
     };
     CHECK(refused("random 3 1 2 3\n"));
     CHECK(refused("random 0\n"));
+    std::string too_large = "random 624 4294967296";
+    for (int i = 1; i < 624; ++i)
+        too_large += " 1";
+    CHECK(refused(too_large + "\n"));
+    std::string fits = "random 624";
+    for (int i = 0; i < 624; ++i)
+        fits += " " + std::to_string(i * 7919);
+    CHECK_FALSE(refused(fits + "\n"));
 }
