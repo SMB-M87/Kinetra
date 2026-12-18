@@ -63,8 +63,9 @@ using LogValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::st
 
 /// One named value of a record, such as `{"seed", 42}`. Signed whole numbers are kept as
 /// std::int64_t, unsigned ones as std::uint64_t, floating-point ones as double and anything a
-/// std::string can be built from as text. A `char` is a whole number (its code), not text:
-/// pass `std::string(1, c)` for a character.
+/// std::string can be built from as text, which is UTF-8: the JSON sink passes bytes of 0x80
+/// and above as they are. A `char` is a whole number (its code, negative above 0x7f where
+/// `char` is signed), not text: pass `std::string(1, c)` for a character.
 struct LogField {
     std::string key;
     LogValue value;

@@ -52,8 +52,8 @@ A JSON line holds the keys `tick`, `frame`, `level`, `category`, `message` and `
 {"tick":12,"frame":3,"level":"warn","category":"runtime.pacer","message":"VSync unavailable; pacing frames by the display's refresh rate","fields":{"reason":"...","frames_per_second":60}}
 ```
 
-To find the first trouble of a run, filter by level and category, then read the ticks around it: `grep '"level":"error"' run.jsonl | head -1`, or `jq 'select(.category | startswith("simulation"))'`.
+To find the first trouble of a run, filter by level and category, then read the ticks around it: `grep '"level":"error"' run.jsonl | head -1`, or `jq 'select(.category == "simulation" or (.category | startswith("simulation.")))'`, which covers a category and those below it as the log's own levels do.
 
 ## Cost
 
-Logging that is off costs one comparison: `enabled()` first compares the record's level with the most permissive level any category and any sink accept, and a log without sinks accepts nothing. `write_from()` and `write_events()` build a record only when it will be written, so a record that is expensive to describe costs nothing while its level is off.
+Logging that is off costs a comparison or two: `enabled()` first compares the record's level with the most permissive level any category and any sink accept, and a log without sinks accepts nothing. `write_from()` and `write_events()` build a record only when it will be written, so a record that is expensive to describe costs nothing while its level is off.
