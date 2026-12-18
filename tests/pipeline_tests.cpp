@@ -53,6 +53,14 @@ struct LogHook {
     void after(std::size_t index) { tick->log.push_back("after " + std::to_string(index)); }
 };
 
+/// A LogHook that also has start(), which writes "start" to the same log.
+struct StartingHook {
+    Tick *tick;
+    void start() { tick->log.push_back("start"); }
+    void before(std::size_t index) { tick->log.push_back("before " + std::to_string(index)); }
+    void after(std::size_t index) { tick->log.push_back("after " + std::to_string(index)); }
+};
+
 /// A clock that a case steps by hand: now() returns the time it was set to.
 struct HandClock {
     using duration = std::chrono::nanoseconds;
@@ -177,6 +185,35 @@ TEST_CASE("a hook is called around each system that runs, with its index") {
     LogHook hook{&tick};
     pipeline.run(tick, hook);
     CHECK(tick.log == std::vector<std::string>{"before 0", "a", "after 0", "before 2", "c", "after 2"});
+}
+
+TEST_CASE("a hook's start is called once per run, before the first system") {
+    Pipeline<Tick, Mark<'a'>, Mark<'b'>> pipeline;
+    Tick tick;
+    StartingHook hook{&tick};
+    pipeline.run(tick, hook);
+    pipeline.run(tick, hook);
+    CHECK(tick.log == std::vector<std::string>{"start", "before 0", "a", "after 0", "before 1", "b",
+                                               "after 1", "start", "before 0", "a", "after 0", "before 1",
+                                               "b", "after 1"});
+}
+
+TEST_CASE("a hook's start is called even when every system is off") {
+    Pipeline<Tick, Mark<'a'>, Mark<'b'>> pipeline;
+    pipeline.disable(0);
+    pipeline.disable(1);
+    Tick tick;
+    StartingHook hook{&tick};
+    pipeline.run(tick, hook);
+    CHECK(tick.log == std::vector<std::string>{"start"});
+}
+
+TEST_CASE("a hook's start is called before a system that throws") {
+    Pipeline<Tick, Fails> pipeline;
+    Tick tick;
+    StartingHook hook{&tick};
+    CHECK_THROWS_AS(pipeline.run(tick, hook), std::runtime_error);
+    CHECK(tick.log == std::vector<std::string>{"start", "before 0"});
 }
 
 TEST_CASE("a run with a hook gives the run without one") {

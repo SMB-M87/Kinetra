@@ -7,6 +7,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// Result of one TrafficGate::update().
 struct TrafficAdmission {
     /// The agent allowed into the zone: the single physical occupant, the persisting grant,
@@ -41,6 +44,13 @@ class TrafficGate {
     /// Forgets the queue and the grant, for example when the policy is disabled or
     /// replaced. Does not move anything.
     void clear();
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     std::vector<std::uint64_t> queue_;

@@ -8,6 +8,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// Tuning of a RightOfWay, in steps. There are no defaults.
 struct RightOfWaySettings {
     /// Steps a mover keeps the right of way once it has it. Positive.
@@ -77,6 +80,13 @@ class RightOfWay {
     /// Ends every right of way without events, so a caller that renumbers its movers starts
     /// afresh.
     void clear() { grants_.clear(); }
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     /// A right of way: the step at which it ends, the goal of the trip it was granted for, and

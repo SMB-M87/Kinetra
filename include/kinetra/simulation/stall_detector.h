@@ -9,6 +9,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// What a mover is to the stall detector in one step.
 enum class StallMoverState {
     /// Follows a route of its own, which the caller wants watched: the detector observes it,
@@ -214,6 +217,13 @@ class StallDetector {
     /// Ends every observation without events, so a caller that renumbers its movers starts
     /// afresh.
     void clear() { tracks_.clear(); }
+
+    /// Writes the state that changes while running to `out` (state_text.h); the rules it was
+    /// built with are not part of it.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into an object built with the same rules, after which it
+    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     /// Observes progress and settings that observe() accepted, with the movers in full when

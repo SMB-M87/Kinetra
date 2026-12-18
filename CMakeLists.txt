@@ -54,6 +54,7 @@ add_library(kinetra_simulation
     src/simulation/clusters.cpp
     src/simulation/spatial_grid.cpp
     src/simulation/stall_detector.cpp
+    src/simulation/state.cpp
     src/simulation/priority_steering.cpp
     src/simulation/right_of_way.cpp
     src/simulation/weighted_grid.cpp
@@ -183,6 +184,10 @@ if(BUILD_TESTING)
         SOURCES tests/events_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_log_tests PREFIX kinetra_log
         SOURCES tests/log_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_snapshot_tests PREFIX kinetra_snapshot
+        SOURCES tests/snapshot_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_state_tests PREFIX kinetra_state
+        SOURCES tests/state_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_debug_steer_tests PREFIX kinetra_debug_steer
         SOURCES tests/debug_steer_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_control_tests PREFIX kinetra_control
