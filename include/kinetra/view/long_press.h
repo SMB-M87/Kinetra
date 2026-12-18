@@ -6,13 +6,19 @@
 // once when it has rested long enough. Headless: a SyntheticInput and the frames' elapsed
 // seconds drive every test without a window.
 //
-// With a tap and a one-finger drag, one finger then means three things that never mix: up before
-// the hold time, a tap; moved past the slop, a drag; at rest for the hold time, a long press,
-// whose lift is no tap (released()).
+// With a tap and a one-finger drag, one finger then means three things: up before the hold time,
+// a tap; moved past the slop, a drag; at rest for the hold time, a long press, whose lift is no
+// tap (released()). LongPress keeps only that tap away. The finger that pressed long can still
+// drag or pinch afterwards, and pressed() is cleared in the frame released() turns true. So a
+// caller that wants nothing more from that finger keeps LongPressed::touch itself and drops the
+// finger whose Finger::went_down matches it, as Evo does. "Once per touch" relies on
+// Actions::press never coming back for a touch that has ended, which a new touch number per
+// touch guarantees.
 
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/gestures.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -70,7 +76,8 @@ class LongPress {
             pressing_.reset();
             return LongPressed{press->touch, press->position};
         }
-        pressing_->share = static_cast<float>(held_ / seconds_);
+        // A double just below 1 can round up to 1.0f; the share stays below 1.
+        pressing_->share = std::min(static_cast<float>(held_ / seconds_), std::nextafter(1.0f, 0.0f));
         return std::nullopt;
     }
 
