@@ -606,3 +606,16 @@ TEST_CASE("a touch reusing the id of a cancelled long press is a tap, not a lift
     CHECK_FALSE(press.lifted());
     CHECK(kinetra::read_gestures(lift).tap);
 }
+
+TEST_CASE("a tap within one frame reusing the id of a cancelled long press is a tap, not a lift (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    input.touch_down(1, {100, 100});
+    CHECK_FALSE(press.update(input.next_frame(), 0.1));
+    CHECK(press.update(input.next_frame(), 0.4));
+    const auto tap = input.lose_focus().touch_tap(1, {100, 100}).next_frame();
+    CHECK_FALSE(press.update(tap, 0.1));
+    CHECK_FALSE(press.lifted());
+    CHECK_FALSE(press.pressed(1));
+    CHECK(kinetra::read_gestures(tap).tap);
+}
