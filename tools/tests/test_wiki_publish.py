@@ -398,6 +398,31 @@ class DocsBranchTest(unittest.TestCase):
         self.assertTrue((wiki / "guides/Architecture.md").read_text().endswith("Edited on the branch.\n"))
         self.assertFalse((wiki / "guides/Media.md").exists())
 
+    def test_a_page_in_a_folder_of_the_docs_branch_is_published(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (self.docs / "guides").mkdir()
+        (self.docs / "Media.md").rename(self.docs / "guides/Media.md")
+        out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        # Only the banner changes: it names the page's new path on the branch.
+        self.assertIn("1 pages written and 0 removed", out)
+        self.assertIn(f"{wiki_publish.DOCS_BRANCH}:guides/Media.md", (wiki / "guides/Media.md").read_text())
+
+    def test_a_page_keeps_its_folder_of_the_docs_branch(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (self.docs / "engine").mkdir()
+        (self.docs / "Media.md").rename(self.docs / "engine/Media.md")
+        (self.docs / "moved").mkdir()
+        (self.docs / "moved/Old-media.md").write_text("# Media\n\nMoved to [Media](Media).\n")
+        out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        self.assertIn("2 pages written and 1 removed", out)
+        self.assertFalse((wiki / "guides/Media.md").exists())
+        lines = (wiki / "engine/Media.md").read_text().splitlines()
+        self.assertEqual(lines[0], f"{MARK} {wiki_publish.DOCS_BRANCH}:engine/Media.md -->")
+        self.assertIn(f"/blob/{wiki_publish.DOCS_BRANCH}/engine/Media.md)", lines[3])
+        self.assertTrue((wiki / "moved/Old-media.md").is_file())
+        # A page at the branch's root still takes its sidebar section's folder.
+        self.assertTrue((wiki / "guides/Architecture.md").is_file())
+
     def test_branch_prints_the_docs_branch(self) -> None:
         self.assertEqual(self.run_tool("branch").strip(), wiki_publish.DOCS_BRANCH)
 
