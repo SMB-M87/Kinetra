@@ -40,6 +40,11 @@ import sys
 from pathlib import Path
 
 DEFAULT_OUTPUT = "docs/agent-map.md"
+REPOSITORY = Path(__file__).resolve().parents[1]
+# The map's navigation: a file of the mapped repository, else, in this script's own repository,
+# whose explaining pages live in its wiki, that wiki's page.
+NAVIGATION = (("Documentation index", "docs/README.md", "Home"), ("Agent guide", ".agents/README.md", "Agent-guide"))
+WIKI_URL = "https://github.com/SMB-M87/Kinetra/wiki/"
 # Third-party code and other repositories: not ours to map.
 EXCLUDED_DIRS = ("external/", "third_party/", "include/glad/", "include/KHR/", ".github/", "docs/wiki/")
 HEADER_SUFFIXES = (".h", ".hpp")
@@ -348,11 +353,12 @@ def render(root: Path, output: str) -> str:
     found = sections(root, output)
     script = script_path(root)
     out_dir = (root / output).parent
-    navigation = [
-        f"[{label}]({Path(os.path.relpath(root / target, out_dir)).as_posix()})"
-        for label, target in (("Documentation index", "docs/README.md"), ("Agent guide", ".agents/README.md"))
-        if (root / target).is_file() and target != output
-    ]
+    navigation = []
+    for label, target, page in NAVIGATION:
+        if (root / target).is_file() and target != output:
+            navigation.append(f"[{label}]({Path(os.path.relpath(root / target, out_dir)).as_posix()})")
+        elif root.resolve() == REPOSITORY:
+            navigation.append(f"[{label}]({WIKI_URL}{page})")
     lines = [
         "# Agent map",
         "",

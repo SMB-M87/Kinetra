@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1] / "agent_map.py"
@@ -187,6 +188,17 @@ class Repository(unittest.TestCase):
             self.assertIn(expected, text)
         for absent in ("third_party", "external/", "test_run.py", "Skill guide", "agent-map.md`", "NOTES.md"):
             self.assertNotIn(absent, text)
+
+    def test_in_its_own_repository_the_navigation_names_the_wiki_for_a_moved_file(self):
+        (self.root / "docs/README.md").unlink()
+        with unittest.mock.patch.object(agent_map, "REPOSITORY", self.root.resolve()):
+            self.assertEqual(self.run_tool(), 0)
+        text = (self.root / "docs/agent-map.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "[Documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home) · "
+            "[Agent guide](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide)",
+            text,
+        )
 
     def test_check_passes_on_a_fresh_map_and_fails_on_a_stale_one(self):
         self.assertEqual(self.run_tool("--check"), 1)  # no map yet
