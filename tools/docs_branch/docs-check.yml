@@ -6,12 +6,13 @@
 # Kept on main as tools/docs_branch/docs-check.yml and written onto the docs branch by
 # tools/wiki_publish.py export; edit it on main. It names no branch: only the docs branch and the
 # branches made from it hold this file. The job's id and name, docs-check, are the status check
-# the branch's ruleset requires.
+# the branch's ruleset requires. workflow_dispatch reruns it by hand, as after main's tools change.
 name: Docs check
 
 on:
   pull_request:
   push:
+  workflow_dispatch:
 
 permissions:
   contents: read
