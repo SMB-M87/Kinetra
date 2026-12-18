@@ -434,8 +434,8 @@ struct LauncherBindings {
 ///
 /// A click the menu takes (LaunchMenu::took_click()) plays sounds::click() on the Runtime's
 /// Audio when the application's SoundSettings, given to Audio::apply(), have UI sounds on
-/// (SoundSettings::ui, off by default); they also decide how loud it sounds. Clicks inside a running session
-/// are the session's own to sound.
+/// (SoundSettings::ui, off by default); they also decide how loud it sounds. Clicks inside a
+/// running session are the session's own to sound.
 ///
 /// `initial` starts that session immediately instead of showing the menu. The loop also
 /// ends when the window closes or EXIT is clicked in the menu. In a browser (Emscripten) it
