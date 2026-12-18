@@ -84,7 +84,7 @@ Ask with the interactive form tool (`AskUserQuestion` in Claude Code, `request_u
 
 ## 3. Start a worker
 
-1. **Claim the issue yourself** before the worker starts ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). The brief tells the worker to skip its claim step and to write only `Closes #<its own issue>`.
+1. **Claim the issue yourself** before the worker starts ([claiming](../../../docs/github.md#claiming-an-issue)): label it `now`, take `next` and `later` off, dispatch `project-sync` (`gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`). No label or milestone change starts it by itself (#435): after any round of them, at a release too, dispatch it once, at the end. The brief tells the worker to skip its claim step and to write only `Closes #<its own issue>`.
 2. **Shape the issue** into the headings of the *Worker task* form ([worker-brief.yml](../../../.github/ISSUE_TEMPLATE/worker-brief.yml)): goal, scope, out of scope, done when, size and verification, with what was decided. Write a new issue in them, or add the missing headings to an existing one: the issue carries the task, so the brief need not.
    Write the **short brief** ([the form and an example](brief-template.md#the-brief)): one `/worker` line with repository, issue, branch, small task or plan first, the verification block and your session id, and a second line only for what differs from the [worker skill](../worker/SKILL.md). Write it straight into the `create_session` call; never print a brief in your context before you send it.
    **One issue, one pull request** (SMB-M87/Kinetra#446): an issue is split into steps only where [the Git rules](../../README.md#git) allow a stack. For a task whose plan has such steps, one pull request each, send a **manager brief** instead ([the form](brief-template.md#the-manager-brief)): the manager runs each step in a subagent, so no context grows across steps and no step pays a session's start-up. A one-PR task keeps one worker.
@@ -127,7 +127,7 @@ stateDiagram-v2
    - *The sprint log records each check by kind,* for the first ten pull requests of each kind, as the figure for the retro of v0.3.0: at Targeted the worker's `Check: Targeted, <k> tokens (Agent total), <n> findings` line from *Review notes*; at Full the tester's and the reviewer's cost and findings. Post the first Targeted and the first Full pull request under the new rules as a comment on SMB-M87/Kinetra#431.
 3. **Docs PRs merge themselves.** A docs-only pull request (CI's `changes` job skips `linux` and `windows`) gets no reviewer: the worker merges it once CI is green and reports `merged #<n>`. When its permission check refuses, it reports `CI green on <sha>, docs-only`, and you merge without a review (step 5).
 4. **Interrupting a worker:** read its usage with `get_session` first, because the counter restarts with the next turn.
-5. **CI red twice:** read the log yourself, then tell the worker what to try, or move the issue back to `next`.
+5. **CI red twice:** read the log yourself, then tell the worker what to try, or move the issue back to `next` and dispatch `project-sync`.
 
 ## 5. Merge: alone or by train
 
