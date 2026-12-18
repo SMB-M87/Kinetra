@@ -95,6 +95,10 @@ jobs:
           fi
           echo "skip_build=$skip" >> "$GITHUB_OUTPUT"
 
+      - name: No comments in own source
+        if: github.event_name == 'pull_request'
+        run: python3 -B tools/check_comments.py --base HEAD^1
+
       - name: Documentation links (no build needed)
         if: steps.decide.outputs.skip_build == 'true'
         # The wiki branch's pages: main's wiki URLs must name them, and they must hold against this tree.
