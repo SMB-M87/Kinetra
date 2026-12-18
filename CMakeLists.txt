@@ -219,10 +219,15 @@ if(BUILD_TESTING)
     # --list-test-cases or --count with no matching case still exits 0, so discovery works.
     # kinetra_doctest_guard_tests holds one case with ';' in its name, discovered the way
     # kinetra_add_doctest does it, so its split entries must fail end to end.
-    add_executable(kinetra_doctest_guard_tests tests/doctest_guard_tests.cpp)
-    target_link_libraries(kinetra_doctest_guard_tests PRIVATE kinetra_doctest_main)
-    doctest_discover_tests(kinetra_doctest_guard_tests TEST_PREFIX "kinetra_doctest_guard:"
-        PROPERTIES WILL_FAIL TRUE LABELS unit)
+    # Not under Emscripten: its discovery of the split name writes an add_test that CMake
+    # rejects, which fails every web ctest run; the guard is the same code there, and the
+    # empty-filter cases below run on the web too (SMB-M87/Kinetra#462).
+    if(NOT EMSCRIPTEN)
+        add_executable(kinetra_doctest_guard_tests tests/doctest_guard_tests.cpp)
+        target_link_libraries(kinetra_doctest_guard_tests PRIVATE kinetra_doctest_main)
+        doctest_discover_tests(kinetra_doctest_guard_tests TEST_PREFIX "kinetra_doctest_guard:"
+            PROPERTIES WILL_FAIL TRUE LABELS unit)
+    endif()
     add_test(NAME kinetra_label_stack:empty_filter_names_the_cause
         COMMAND kinetra_label_stack_tests "--test-case=no case has this name")
     set_tests_properties(kinetra_label_stack:empty_filter_names_the_cause PROPERTIES
