@@ -13,6 +13,7 @@ The brief's arguments: the issue, the branch, `small` (no plan: build, verify, o
 ## Table of contents
 
 - [Keep your context small](#keep-your-context-small)
+- [Session, subagent or yourself](#session-subagent-or-yourself)
 - [How you work](#how-you-work)
 - [How you manage](#how-you-manage)
 - [Verification blocks](#verification-blocks)
@@ -29,10 +30,43 @@ A session's cost is its turns times its context: every tool call reads the whole
 - **Do not read a file again** that is already in your context, unless it changed since; after your own edit, trust the edit.
 - **Commit early**, in small commits: a commit is the record, so the chat need not be.
 - **End a turn short:** no summary, no narration, no recap. Nobody reads the chat; what matters goes in the pull request and the one-line reports.
-- Delegate a wide search to a subagent only when its conclusion is all you need; never to rerun a check you could run in one call.
+- Delegate a wide search to a subagent only when its conclusion is all you need; never to rerun a check you could run in one call ([session, subagent or yourself](#session-subagent-or-yourself)).
+
+## Session, subagent or yourself
+
+Every start-up costs: a session pays a container, a setup, a build and the mandatory reading (a form session that asked one question held 81k tokens and cost $0.19), and a subagent starts from an empty context too. So work goes to the cheapest place that keeps your context small (decided with the user on 2026-12-18, SMB-M87/Kinetra#432):
+
+| Who | For | Why |
+| --- | --- | --- |
+| **Yourself** | A task smaller than one start-up: a few tool calls, one section of one file, nothing to isolate | Starting anyone costs more than the task |
+| **A subagent** (`Agent`) | Work inside your pull request that would grow your context: a manager's step, a measurement, a broad search, the writer of a wiki page | It pays for itself only when its reading would otherwise stay in your context; you keep its conclusion |
+| **A session** (`create_session`) | Each pull request the orchestrator delegates (a worker or a manager), each tester and reviewer, and at most two worker sessions under a manager ([how you manage](#how-you-manage)) | Its own context, its own cost in the ledger, and a stall that holds one pull request only |
+
+**Worktrees.** A subagent that writes on another branch gets a worktree you add yourself, so the branch has the name and base the plan sets: `git worktree add ../wt-<issue>-<step> -b <branch> origin/main` (or the stack base), and its prompt names the path. A subagent that writes on your own branch while you wait works in your checkout. Each worktree builds in its own `build-<preset>`, because a CMake build tree is bound to one source directory; the shared ccache makes that build cheap when `CCACHE_BASEDIR` is the directory that holds the checkout and its worktrees. Remove a worktree once its pull request merges (`git worktree remove`).
+
+**The notes file** is what a session and its subagents share, because sessions share no local files. One per issue, inside `.git` so it is never tracked, never trips the stop hook, and is the same file from every worktree:
+
+```bash
+notes="$(git rev-parse --path-format=absolute --git-common-dir)/kinetra-notes/<repo>-<issue>.md"
+```
+
+It has four headings: *Paths* (the files that matter), *Commands that work* (build, test, check), *Tried and failed*, and *Findings*, one dated entry per subagent with its step. A subagent reads it first and appends before it returns; a prompt names the path and never pastes the content. It dies with the container, so a fact that must outlive the session goes to GitHub.
+
+**What goes where.** Write a fact once, in the first place that outlives the one who reads it:
+
+| Place | Holds |
+| --- | --- |
+| The notes file | This container's working facts: paths, commands, dead ends, a subagent's findings |
+| The issue | The task: goal, scope, done when |
+| The pull request | The plan, the decisions, the verification, *For the next worker* |
+| The sprint log | Sessions, cost, limits, the course |
+| [Pitfalls](../orchestrate/pitfalls.md) | A lesson for any work in Kinetra or Kinetra-Lab |
+
+**A small task rides along.** When the orchestrator hands you a small task of your area besides your issue, do it as an extra commit in your pull request and name it in the description; the orchestrator closes its issue at the merge. It costs no start-up.
 
 ## How you work
 
+- **As a step subagent** (a manager's `Agent` call with the [step prompt](../orchestrate/brief-template.md#the-step-prompt)): only build, verify, commit and push the branch in your worktree, and keep the notes file. The manager owns the pull request, its tester and reviewer, the merge and the reports, so the rest of this section is the manager's.
 - **Report** to the session in the brief with `send_message` at: plan ready, PR opened (with number and what to look at), CI red for the second time, blocked, merged. One short line each. Do not ask the user anything; questions go to the orchestrator. A call that waits on a permission prompt is blocked: do not wait, report it.
 - **The issue is claimed** by the orchestrator before you start (`now` label and project-sync), so skip the feature skill's claim step. When stopping without a pull request, set the issue back to `next`. Your pull request says `Closes #<your issue>` and closes no other issue: the orchestrator closes the rest.
 - **Run the issue** with the `feature` skill and the repository's [workflow](../../../docs/workflow.md).
@@ -55,26 +89,30 @@ A session's cost is its turns times its context: every tool call reads the whole
 
 ## How you manage
 
-For a task whose plan has several steps, one pull request each, the brief makes you the task's **manager** (`manager`): you own the plan and start a fresh session for each step, so no session's context grows across steps (decided with the user on 2026-12-10, SMB-M87/Kinetra#294). *Why:* one session that planned, built and went through two review rounds ended at 385k tokens of context and $16.85; a one-PR docs task ended at 112k and $0.87. A one-PR task keeps one worker, because a fresh session costs its start-up reading.
+For a task whose plan has several steps, one pull request each, the brief makes you the task's **manager** (`manager`): you own the plan and run each step in a **subagent**, so no context grows across steps and no step pays a session's start-up (decided with the user on 2026-12-18, SMB-M87/Kinetra#432; before, a fresh session per step, SMB-M87/Kinetra#294). *Why:* one session that planned, built and went through two review rounds ended at 385k tokens of context and $16.85, so steps need contexts of their own; a session per step then paid a container, a setup, a build and the mandatory reading each time, which a subagent in your container does not. A one-PR task keeps one worker.
 
 ```mermaid
 flowchart LR
-    O[Orchestrator] -->|manager brief| M["Manager: the plan,<br/>one issue"]
-    M -->|"step brief:<br/>plan section N"| S1["Step session 1"]
-    M -->|"step brief:<br/>plan section N+1"| S2["Step session 2"]
-    S1 -->|starts| R["Reviewer: pr-review"]
-    S1 -->|"CI green on sha, approved"| M
-    M -->|"merge_pr.py, archive"| G[GitHub]
+    O[Orchestrator] -->|manager brief| M["Manager: the plan,<br/>one issue, one session"]
+    M -->|"step prompt: plan section N,<br/>worktree, notes file"| A1["Step subagent N"]
+    M -->|"at most two, for a step that<br/>needs its own context"| S2["Step session"]
+    N[("notes file<br/>in .git")] <--> M
+    N <--> A1
+    A1 -->|"returns: branch pushed"| M
+    M -->|"opens the PR; code: starts"| T["Tester, then reviewer"]
+    M -->|"merge_pr.py"| G[GitHub]
     M -->|"merged #n, per step"| O
 ```
 
-*Takeaway:* the orchestrator hears one line per step from the manager; the manager hears one line per step from its step session; the plan carries everything else.
+*Takeaway:* the orchestrator hears one line per step from the manager; a step subagent returns once, with its branch pushed; the plan and the notes file carry everything else.
 
 The rules of [How you work](#how-you-work) hold, with these differences:
 
-- **The plan is the handover.** Write it as a plan-first pull request and report "plan ready" to the orchestrator; end your turn and wait for "go". Per step the plan names: files, tests, dependencies on earlier steps, and what the next step must know. A step session reads only its section, so a section stands on its own.
-- **One step session at a time**, unless the plan marks steps independent and they touch different files. Start each with the [step brief](../orchestrate/brief-template.md#the-step-brief) (`create_session`, with `effort` by the [brief template](../orchestrate/brief-template.md#the-brief): `medium` for a code step, `low` or `medium` for docs); never print a brief first. It starts its own tester and then its own reviewer for a code pull request, as in [How you work](#how-you-work).
-- **Merge each step yourself** when its session reports `CI green on <sha>, approved` (or `docs-only`): one `get_session` with the step session's id, then `merge_pr.py` with its usage, as the orchestrator does ([skill, step 5](../orchestrate/SKILL.md#5-merge-alone-or-by-train)). If your permission check refuses, report `CI green on <sha>` to the orchestrator and let it merge. Then archive the step session and report `merged #<n>` to the orchestrator in one line.
+- **The plan is the handover.** Write it as a plan-first pull request and report "plan ready" to the orchestrator; end your turn and wait for "go". Per step the plan names: files, tests, dependencies on earlier steps, and what the next step must know. A step reads only its section, so a section stands on its own.
+- **One step subagent at a time.** Add its worktree on the step's branch, start the notes file once ([session, subagent or yourself](#session-subagent-or-yourself)), and start the subagent (`Agent`, in the foreground) with the [step prompt](../orchestrate/brief-template.md#the-step-prompt); never print the prompt first. It builds, verifies, commits and pushes its branch, appends to the notes file and returns one line. A step smaller than one start-up you do yourself, in its worktree.
+- **You own each step's pull request.** Open it from the step's branch (`Part of #<issue>`; the last step says `Closes #<issue>`), subscribe to it, and fix small CI or review findings yourself in its worktree; for a larger fix start a new subagent, which reads the notes file instead of a summary from you. For a code step, start its tester and then its reviewer sessions as in [How you work](#how-you-work); they report to you.
+- **At most two step sessions**, for a step that needs a context or a stall of its own: a code step whose CI and review rounds would hold you, or two steps the plan marks independent that touch different files. Start one with the [step brief](../orchestrate/brief-template.md#the-step-brief) (`create_session`, `effort` `medium` for a code step, `low` or `medium` for docs); it starts its own tester and reviewer and reports `CI green on <sha>, approved` (or `docs-only`) to you. Testers, reviewers and subagents do not count toward the two.
+- **Merge each step yourself** once CI is green on its head (and the reviewer approved a code step): `merge_pr.py`, with a step session's usage from one `get_session` on its id, as the orchestrator does ([skill, step 5](../orchestrate/SKILL.md#5-merge-alone-or-by-train)); a subagent's step merges without usage numbers, because its cost is in your own totals ([usage ledger](../../../docs/github.md#the-usage-ledger)). If your permission check refuses, report `CI green on <sha>` to the orchestrator and let it merge. Then remove the worktree, archive a step session, and report `merged #<n>` to the orchestrator in one line.
 - **Between steps:** copy the step's "For the next worker" notes into the plan section of the next step, when they matter to it; check open step pull requests for `dirty` after a merge.
 - **Report** to the orchestrator at: plan ready, each `merged #<n>`, blocked, CI red twice in a step, and done. Your own pull request (the plan) merges last, or closes when the plan lives in an issue comment.
 - **Out of scope for a manager:** sprint logs, milestones and previews, limit forms, check-ins, the release and the retro. Those stay with the orchestrator; you ask the user nothing, and when your usage looks high, you report it.
