@@ -84,7 +84,7 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
 
 ### The board
 
-[Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) is a board of the user's account, public and linked to both repositories, where the tab *Projects* leads to it. The [`project-sync`](../.github/workflows/project-sync.yml) workflow in Kinetra keeps it in step: after a change to an issue or a milestone of Kinetra, every hour for the issues of Lab, and when someone starts it.
+[Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) is a board of the user's account, public and linked to both repositories, where the tab *Projects* leads to it. The [`project-sync`](../.github/workflows/project-sync.yml) workflow in Kinetra keeps it in step: when an issue of Kinetra is opened, closed, reopened, moved or deleted, after a change to a milestone, every hour, and when someone starts it. A label or milestone change on an issue starts no run, because those come in bursts (#435): the session that makes them starts the sync once, at the end.
 
 | On the board | Comes from | An agent changes it by |
 | --- | --- | --- |
@@ -96,7 +96,7 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
 | *Milestone*, *Labels*, *Parent issue*, *Sub-issues progress*, *Assignees* | The issue itself: the board shows these fields without help | Changing the issue |
 
 - **Reading it.** Every run of the workflow ends with the board as tables in its log and on its summary page: which versions are the sprint and the next, the count per version and state, who is waited on, and a row per item that is not yet released, with status, horizon, order, version, bundle and area. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then the log of its job (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue or one version, the REST API of the issues is shorter.
-- **Bringing it in step now.** After changing issues of Lab, or to see the result at once, start the workflow: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`. The modes `dry-run` and `check` write nothing.
+- **Bringing it in step now.** After changing labels or milestones, in either repository, start the workflow once, when the round of changes is done: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`. The modes `dry-run` and `check` write nothing.
 - **Nobody sets a status, a horizon or an order on the board by hand**: the next run puts them back to what the label, the milestone and its description say. A milestone, a label, a parent or an assignee that the user changes on the board changes the issue itself, and that counts.
 - **Its views** are made by hand on the board, since no API makes them. They hold no facts of their own, and because they filter on *Horizon*, none changes when a version is released:
 
@@ -114,7 +114,7 @@ Lab is released in versions, each with a text and a video ([Lab's release guide]
 The label `now` is how sessions tell each other what is taken: several agents work on the same sprint, and none of them sees another's branch before it is pushed.
 
 1. **Before you start**, read the issue's labels. `now` means another session has it, unless the issue's branch or pull request is your own: take the next one in the sprint's order, or ask the user.
-2. **When you start**, before the first commit: label it `now`, take `next` or `later` off, and start the sync, so the board shows it in *Now* within a minute instead of within the hour for an issue of Lab:
+2. **When you start**, before the first commit: label it `now`, take `next` or `later` off, and start the sync, so the board shows it in *Now* within about two minutes instead of at the next hourly run:
    ```sh
    gh api -X POST repos/<owner>/<repo>/issues/<n>/labels -f 'labels[]=now'
    gh api -X DELETE repos/<owner>/<repo>/issues/<n>/labels/next
@@ -307,13 +307,13 @@ flowchart LR
 | Workflow | Token and budget | Cost per run | Runs |
 |---|---|---|---|
 | `usage` | `GITHUB_TOKEN`: REST and GraphQL | a full rebuild about 25 REST and 35 GraphQL calls (estimate; it was 814 REST); every 6 hours only the new posts, a few calls; the pull request dry run reads 7 days: 11 REST and 10 GraphQL calls (measured) | every 6 hours, by hand, on a pull request that changes it |
-| `project-sync` | REST on `GITHUB_TOKEN`; GraphQL on `PROJECT_TOKEN`, the user's own | about 15 REST (issue lists per milestone, plus one per issue with sub-issues) and 15 GraphQL, plus one per board field it changes (estimate) | every issue or milestone event, and hourly |
+| `project-sync` | REST on `GITHUB_TOKEN`; GraphQL on `PROJECT_TOKEN`, the user's own | about 15 REST (issue lists per milestone, plus one per issue with sub-issues) and 15 GraphQL, plus one per board field it changes (estimate) | an issue opened, closed, reopened, moved or deleted, a milestone event, a dispatch, and hourly |
 | `wiki-history` | `GITHUB_TOKEN`: REST | 2 to 4 calls (estimate) | every push to `main`, and hourly |
 | `lab-pointer` | `GITHUB_TOKEN` for Kinetra, `LAB_POINTER_TOKEN` for Lab | 2 calls on Kinetra, about 10 on Lab (estimate) | every push to `main`, and hourly |
 | `ci`, job `lab` | `GITHUB_TOKEN`: REST, reading the public Kinetra-Lab | 1 call, plus 1 per Lab pull request that links the change, plus 1 on `main` ([lab_ref.py](../tools/README.md#lab_refpy)) | every code pull request update and push to `main` |
 | `discussion` | `GITHUB_TOKEN`: GraphQL | 2 or 3 calls | by hand |
 
-*Estimate* means read from the script, not measured: only `usage` prints its calls. The busiest hour is a sprint's, when every label change starts `project-sync`.
+*Estimate* means read from the script, not measured: only `usage` prints its calls. The busiest hour was a sprint's, when every label change started `project-sync`; since #435 a round of changes ends in one dispatched run.
 
 ## Templates and community files
 

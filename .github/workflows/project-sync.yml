@@ -1,6 +1,7 @@
 # Keeps the Projects board "Kinetra roadmap" in step with the issues of Kinetra and
-# Kinetra-Lab. After a change to an issue here, every hour (to catch up with Lab's issues
-# and after a skipped or failed run) and by hand, tools/project_sync.py puts every open
+# Kinetra-Lab. When an issue here is opened, closed, reopened, moved or deleted, after a
+# change to a milestone, every hour (to catch up with Lab's issues and after a skipped or
+# failed run) and when a session starts it, tools/project_sync.py puts every open
 # issue of both repositories on the board and sets each item's Status from the issue's
 # label, its Horizon (Sprint, Next version, Backlog, Released) from the milestone, and its
 # Order in the sprint from the list in the sprint milestone's description. It ends with the board as a table in the log and on the run's summary page: an
@@ -14,8 +15,11 @@
 name: Project sync
 
 on:
+  # Not on a label or milestone change: those come in bursts (247 issue events in 30 bursts,
+  # up to 78 in one, and 196 of 300 runs cancelled as a waiting run replaced, measured on
+  # 2026-12-18, #435). The session that relabels dispatches the sync once, at the end.
   issues:
-    types: [opened, closed, reopened, labeled, unlabeled, milestoned, demilestoned, transferred, deleted]
+    types: [opened, closed, reopened, transferred, deleted]
   # A milestone's description holds the sprint's order, and closing one releases a version.
   milestone:
     types: [created, edited, closed, opened, deleted]

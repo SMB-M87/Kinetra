@@ -26,7 +26,7 @@ Each issue also says when it would be shown ([planning by version](../../../docs
 
 Inside the version in the making the order is in its milestone's description (`gh api repos/SMB-M87/Kinetra-Lab/milestones/<number> --jq .description`); where nothing orders two issues, the oldest comes first (`sort=created&direction=asc`). Write the order as list items (`1. #648, ...`): `project-sync` reads the issues they name, in order, into the board's field *Order*, by which the view *Sprint* sorts, and a reference outside a list item takes no place ([the board](../../../docs/github.md#the-board)). Note a proposed order in the hand-over. The last issue of a version is the one that makes it: its text, its video, its tag and its discussion (SMB-M87/Kinetra-Lab#578 for `v0.2.0`).
 
-The board follows an issue of Kinetra within a minute and one of Lab within the hour. To see it at once, or after a round of changes in Lab, start the sync and read its run ([the board](../../../docs/github.md#the-board)).
+The board follows an opened or closed issue of Kinetra within about two minutes; a label or milestone change, and any change in Lab, waits for the hourly run. So a session that changes issues starts the sync **once, at the end** of its round of changes (decided with the user on 2026-12-18, #435), and reads its run ([the board](../../../docs/github.md#the-board)).
 
 ## 0. Find the right place
 
