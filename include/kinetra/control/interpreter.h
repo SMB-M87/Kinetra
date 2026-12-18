@@ -125,6 +125,14 @@ class ControlInterpreter {
     /// Queues `line` for drain().
     void submit(std::string line) { queue_.push_back(std::move(line)); }
 
+    /// Forgets what an earlier caller left: drops the queued lines, and a waiting command still
+    /// waits for its ticks but gives no answer. A socket calls it when a new client connects,
+    /// so the answers of a client that left never reach the next one.
+    void forget() {
+        queue_.clear();
+        silent_ = waiting_;
+    }
+
     /// The answers that are ready, in order: that of a waiting command once its ticks ran, then
     /// those of the queued commands, run one after another until one waits. Call it once per
     /// frame, after the frame's ticks.
@@ -132,7 +140,9 @@ class ControlInterpreter {
         std::vector<std::string> answers;
         if (waiting_ && !(target_.time && target_.time->step_pending())) {
             waiting_ = false;
-            answers.push_back(begin(waiting_command_, true) + waiting_keys_ + '}');
+            if (!silent_)
+                answers.push_back(begin(waiting_command_, true) + waiting_keys_ + '}');
+            silent_ = false;
         }
         while (!waiting_ && !queue_.empty()) {
             auto line = std::move(queue_.front());
@@ -517,7 +527,7 @@ class ControlInterpreter {
     ControlTarget target_;
     std::deque<std::string> queue_{};
     std::string waiting_command_{}, waiting_keys_{};
-    bool waiting_{};
+    bool waiting_{}, silent_{};
 };
 
 } // namespace kinetra

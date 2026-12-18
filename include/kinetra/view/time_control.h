@@ -49,7 +49,8 @@ class TimeControl {
     /// frame still queues one tick.
     void request_step() { request_steps(1); }
     /// Pauses and queues `count` ticks, one for each of the next `count` mode() calls, in
-    /// place of what was queued; 0 empties the queue.
+    /// place of what was queued; 0 empties the queue. So a person's step during an agent's
+    /// `step 5` leaves one tick queued: the agent's answer still says 5, its `tick` the truth.
     void request_steps(std::uint64_t count) {
         paused_ = true;
         queued_ = count;

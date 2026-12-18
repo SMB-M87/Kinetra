@@ -25,6 +25,9 @@ bool ControlSocket::connected() const {
 std::vector<std::string> ControlSocket::receive(std::chrono::milliseconds) {
     return {};
 }
+bool ControlSocket::accepted() const {
+    return false;
+}
 void ControlSocket::send(std::string_view) {
 }
 
@@ -98,6 +101,7 @@ struct ControlSocket::State {
     Handle listener{no_socket}, client{no_socket};
     std::uint16_t port{};
     std::string buffer{};
+    bool accepted{};
 #if defined(_WIN32)
     bool started{};
 #endif
@@ -139,6 +143,10 @@ struct ControlSocket::State {
 #endif
             if (got > 0) {
                 buffer.append(chunk.data(), static_cast<std::size_t>(got));
+                if (buffer.size() > ControlSocket::max_line_bytes && buffer.find('\n') == std::string::npos) {
+                    drop_client();
+                    return;
+                }
                 continue;
             }
             if (got < 0 && would_block())
@@ -150,14 +158,20 @@ struct ControlSocket::State {
     }
 
     void accept() {
-        const Handle accepted = ::accept(listener, nullptr, nullptr);
-        if (accepted == no_socket)
+        const Handle handle = ::accept(listener, nullptr, nullptr);
+        if (handle == no_socket)
             return;
-        if (!set_nonblocking(accepted)) {
-            close_handle(accepted);
+        if (!set_nonblocking(handle)) {
+            close_handle(handle);
             return;
         }
-        client = accepted;
+#if defined(SO_NOSIGPIPE)
+        // Where send() has no MSG_NOSIGNAL (macOS, the BSDs), a client that left would raise SIGPIPE.
+        const int on = 1;
+        ::setsockopt(handle, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
+        client = handle;
+        accepted = true;
     }
 
     std::vector<std::string> lines() {
@@ -219,11 +233,15 @@ std::uint16_t ControlSocket::port() const {
 bool ControlSocket::connected() const {
     return state_ && state_->client != no_socket;
 }
+bool ControlSocket::accepted() const {
+    return state_ && state_->accepted;
+}
 
 std::vector<std::string> ControlSocket::receive(std::chrono::milliseconds wait) {
     if (!state_)
         return {};
     auto &state = *state_;
+    state.accepted = false;
     if (auto ready = state.lines(); !ready.empty())
         return ready;
     const Handle watched = state.client != no_socket ? state.client : state.listener;
@@ -295,7 +313,10 @@ void ControlSocket::send(std::string_view line) {
 namespace kinetra {
 
 bool serve(ControlSocket &socket, ControlInterpreter &interpreter, std::chrono::milliseconds wait) {
-    for (auto &line : socket.receive(interpreter.waiting() ? std::chrono::milliseconds{} : wait))
+    auto lines = socket.receive(interpreter.waiting() ? std::chrono::milliseconds{} : wait);
+    if (socket.accepted())
+        interpreter.forget();
+    for (auto &line : lines)
         interpreter.submit(std::move(line));
     for (const auto &answer : interpreter.drain())
         socket.send(answer);

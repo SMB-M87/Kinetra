@@ -61,7 +61,7 @@ A run passes `time.limit(budget)` to its clock and `time.ran(ticks)` after it, s
 - One answer per command line, in order; a blank or `#` line gets none. A failed command answers `"ok":false` with an `error` and changes nothing.
 - Every answer carries the tick at which it was given: the tick after a waiting command's ticks ran.
 - Deterministic: the interpreter reads no clock, so a command at a tick does the same in a replay. Every command is a `command` record of category `control` in the run's log, with `line` and `ok`; changes made through rows wrapped by `log_swaps` (`view/debug_steer.h`) are `swap` records too.
-- The socket listens on 127.0.0.1 only, serves one client at a time and never blocks longer than the wait it is given. On the web there is none: its constructor throws.
+- The socket listens on 127.0.0.1 only, serves one client at a time and never blocks longer than the wait it is given. A client gets only its own answers: when a new one connects, `serve()` has the interpreter forget what the last one left (`ControlInterpreter::forget`). A line longer than `ControlSocket::max_line_bytes` drops its client. On the web there is none: its constructor throws.
 
 ## Changing this module
 
@@ -70,4 +70,4 @@ A run passes `time.limit(budget)` to its clock and `time.ran(ticks)` after it, s
 
 ## Tests
 
-`tests/control_tests.cpp` (`kinetra_control`): `TimeControl`'s step N and run to tick N, the typed inspector rows, every command's answer and failure, the wait of `step` and `run-to`, and the socket with a client of the test's own on an ephemeral port, a client that leaves, and a port in use.
+`tests/control_tests.cpp` (`kinetra_control`): `TimeControl`'s step N and run to tick N, the typed inspector rows, every command's answer and failure, the wait of `step` and `run-to`, and the socket with a client of the test's own on an ephemeral port, a client that leaves, a new client after one that left with a step still waiting, a line past the limit, and a port in use.

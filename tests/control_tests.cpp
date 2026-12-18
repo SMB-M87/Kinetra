@@ -690,6 +690,66 @@ TEST_CASE("the socket waits no longer than it is given and survives a client tha
     CHECK_FALSE(socket.connected());
 }
 
+TEST_CASE("a new client gets only its own answers, not those a client that left still had coming") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    const std::function<void()> serve_only = [&] {
+        kinetra::serve(socket, control, std::chrono::milliseconds{5});
+    };
+    {
+        Client first(socket.port());
+        first.send("pause\nstep 5\nget lab.world.count\n");
+        CHECK(first.line(serve_only).find(R"("command":"pause")") != std::string::npos);
+        REQUIRE(control.waiting());
+    }
+    for (int frame = 0; frame < 50 && socket.connected(); ++frame)
+        serve_only();
+    REQUIRE_FALSE(socket.connected());
+
+    Client second(socket.port());
+    second.send("get lab.world.count\n");
+    const std::function<void()> serve = [&] {
+        serve_only();
+        run.frame();
+    };
+    const auto answer = second.line(serve);
+    CHECK_MESSAGE(answer.find(R"("tick":5,"command":"get")") != std::string::npos,
+                  "the first line is the new client's own get, after the old step ran: " << answer);
+    CHECK_FALSE(control.waiting());
+}
+
+TEST_CASE("forget drops queued lines and silences a waiting command, which still runs its ticks") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK_FALSE(control.execute("step 3").has_value());
+    control.submit("set lab.world.count 7");
+    control.forget();
+    for (int frame = 0; frame < 3; ++frame)
+        run.frame();
+    CHECK(control.drain().empty());
+    CHECK(run.ticks == 3);
+    CHECK(run.count != 7);
+    CHECK_FALSE(control.waiting());
+    control.submit("get lab.world.count");
+    CHECK(control.drain().size() == 1);
+}
+
+TEST_CASE("a client whose line outgrows the limit is dropped") {
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    kinetra::ControlSocket socket(0);
+    Client client(socket.port());
+    client.send(std::string(kinetra::ControlSocket::max_line_bytes + 1, 'a'));
+    bool seen = false;
+    for (int frame = 0; frame < 100 && !(seen && !socket.connected()); ++frame) {
+        CHECK(socket.receive(std::chrono::milliseconds{5}).empty());
+        seen = seen || socket.connected() || socket.accepted();
+    }
+    CHECK(seen);
+    CHECK_FALSE(socket.connected());
+}
+
 #else
 
 TEST_CASE("on the web there is no socket: the constructor throws") {
