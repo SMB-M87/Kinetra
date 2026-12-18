@@ -1326,7 +1326,7 @@ TEST_CASE("a faded scope fades a glyph's outline, and the bitmap fallback text")
     const Aabb box = text_box(origin, "H", scale);
     const Aabb around{box.min - Vec2{scale, scale}, box.max + Vec2{2 * scale, 2 * scale}};
     // The brightest value of `channel` in the frame within `area`.
-    const auto brightest = [&](Aabb area, int channel) {
+    const auto brightest = [&](Aabb area, std::size_t channel) {
         const auto &frame = runtime.reader().frame();
         const float sx = float(frame.width) / runtime.camera.viewport.x,
                     sy = float(frame.height) / runtime.camera.viewport.y;
