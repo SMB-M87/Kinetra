@@ -13,7 +13,6 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 - [Writing to teach](#writing-to-teach)
 - [Page layout](#page-layout)
 - [Style and maintenance](#style-and-maintenance)
-- [Open points](#open-points)
 
 [Project overview](Project-overview) · [Documentation index](Home) · [Agent rules](Work-agent-guide)
 
@@ -23,8 +22,8 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 | --- | --- |
 | What is this project and how do I start it? | Root `README.md`: introduction, quick start, links |
 | What does this module do, how does it work, how do I change it? | The module README ([template](#module-readme-template)) |
-| What exactly does this function or type promise? | `///` summary in the header |
-| Why is this line or algorithm written this way? | *Why*-comment in the `.cpp` |
+| What exactly does this function or type promise? | Its name and types, then the module page's *Invariants and contracts* |
+| Why is this line or algorithm written this way? | The module page's *How it works* ([no code comments](#code-comments)) |
 | How do modules depend on each other; who owns what? | `docs/architecture.md` |
 | What is the contract of an engine subsystem? | `docs/engine/*.md` |
 | Why was a boundary chosen? | The *Decisions* of the pull request that chose it, a design document in the wiki after the merge; the ADRs written until 2026-12 are design documents there too ([index](https://github.com/SMB-M87/Kinetra/wiki/2026-12-01-decision-index)). A rule that keeps holding is also written into the architecture, the conventions or a contract page |
@@ -164,60 +163,20 @@ Which skills it calls, and which skills call it.
 
 ## Code comments
 
-### Header summaries (`///`)
+There are none: own source holds no comments, in any language (C++, CMake, Python, shell, JavaScript and workflow YAML). The code explains itself; whoever does not understand it falls back on the wiki (decided by the user on 2026-12-18, #428 and #438). A comment held a second truth beside the code, and an agent that trusts it is misled when the two part.
 
-Every public type, function and non-trivial data member gets a `///` summary. The first sentence says what it is or does. The following lines give the contract, as far as it is not obvious from the signature:
+What a comment used to carry goes elsewhere:
 
-- units and coordinate space
-- ownership and lifetime of borrowed objects
-- preconditions and behavior on invalid input (ignored, clamped, or throws)
-- invariants and ordering guarantees
-- thread-safety, when relevant
+| What | Where now |
+| --- | --- |
+| What a type or function is and does | Its name, and the module page's *Concepts* |
+| Units, coordinate space, ownership, preconditions, invalid input | A name or a small type where it fits (`distance_mm`, `NotNull<T>`); otherwise the module page's *Invariants and contracts* |
+| Why an algorithm, a workaround or a tuning value is as it is | The module page's *How it works* |
+| Why a boundary or an approach was chosen | The pull request's *Decisions*, its design page after the merge |
 
-Plain sentences are preferred. Doxygen commands (`@param`, `@return`) are allowed when a function has several non-obvious parameters.
+[`tools/check_comments.py`](https://github.com/SMB-M87/Kinetra/blob/main/tools/check_comments.py) fails a pull request on any comment and names the file and line; CI runs it on the lines a pull request adds, and on the whole tree once the mechanical removal of #438 has merged. Its exceptions, kept in that file only: a bare tool directive (`NOLINT`, `clang-format off/on`, `IWYU pragma`, a shebang, `noqa`, `type: ignore`, a coding line, `shellcheck`) with no reason after it, a license line, and a Python module docstring the program shows as its `--help`. Third-party and generated files are skipped. Config files keep their comments: the issue forms, `dependabot.yml`, `tools/docs_branch/docs-check.yml`, `.gitignore`, `.clang-tidy`, `.clangd`, `.codex/config.toml`, `.agents/budget.txt` and `.git-blame-ignore-revs`.
 
-Before:
-
-```cpp
-struct Mover {
-    bool blocked{}, moving{}, junction_waiting{}, corridor_waiting{};
-    float speed{2};
-    std::vector<Vec2> route;
-};
-std::vector<Vec2> plan_route(Vec2 from, Vec2 to) const;
-```
-
-After:
-
-```cpp
-/// Autonomous transport agent that carries one product at a time between producers.
-/// Owned by Simulation. Positions are in millimeters in factory coordinates.
-struct Mover {
-    /// Lifecycle phase; transitions are shown in the i4sim README state diagram.
-    MoverState state{MoverState::parked};
-    /// Maximum speed in millimeters per tick. Always positive.
-    float max_speed{2};
-    /// Remaining waypoints, ending at the current destination. Empty while parked.
-    std::vector<Vec2> route;
-};
-
-/// Plans a route over the weighted grid from `from` to `to` (both in millimeters).
-/// Returns waypoints excluding `from` and ending at `to`, or an empty route when
-/// `to` is unreachable. Never throws.
-std::vector<Vec2> plan_route(Vec2 from, Vec2 to) const;
-```
-
-### Implementation comments
-
-In `.cpp` files, explain *why*: the reason behind an algorithm, an invariant being preserved, a workaround, or a tuning value. Do not narrate what the code visibly does.
-
-```cpp
-// Brake before the junction, not at it: a mover that enters at full speed cannot
-// stop inside the conflict zone once another mover has been admitted.
-const float braking_distance = speed * speed / max_force;
-```
-
-Larger algorithms get a short block comment above the function that names the approach and the trade-off, and links the README section that explains it in depth.
+The comments removed by #438 are kept as raw material on this branch, at `raw/comments/<source path>.md`, until a module page has taken in what they said.
 
 ## Writing to teach
 
@@ -386,7 +345,3 @@ Directory guides: [child](child/README.md).
 - Replace outdated text; do not append corrections below it.
 - Run `python3 tools/check_docs.py` after every documentation change (in Lab: `python3 external/Kinetra/tools/check_docs.py`).
 - Update docs in the same commit as the behavior they describe.
-
-## Open points
-
-- Doxygen HTML output from the `///` summaries is possible later; the comment style is chosen to be compatible with it.
