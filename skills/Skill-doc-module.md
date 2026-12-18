@@ -1,6 +1,6 @@
 # doc-module
 
-Use `doc-module` when a contributor needs to understand or change one module. It produces a module README grounded in the implementation and contract comments beside the declarations that callers use.
+Use `doc-module` when a contributor needs to understand or change one module. It produces a module README grounded in the implementation, with the contracts of the declarations that callers use; own source holds no comments.
 
 ## Table of contents
 
@@ -16,7 +16,7 @@ Use `doc-module` when a contributor needs to understand or change one module. It
 | Situation | Example request | Result |
 | --- | --- | --- |
 | A newcomer needs to trace one i4sim tick | “/doc-module labs/i4sim — leg de simulatiestap uit.” | A guide that traces the tick through the real types, states the invariants and points to tests. |
-| Callers need the simulation API's units and preconditions | “/doc-module src/simulation — documenteer de publieke contracten.” | A simulation guide and header summaries covering units, inputs and outcomes supported by the implementation. |
+| Callers need the simulation API's units and preconditions | “/doc-module src/simulation — documenteer de publieke contracten.” | A simulation guide whose contracts cover units, inputs and outcomes supported by the implementation. |
 | The launcher guide mostly lists directories | “/doc-module launcher — beschrijf hoe een sessie start.” | A module README explaining application registration and session startup, with links repaired when navigation-only pages are folded in. |
 
 ## When not to use it
@@ -26,9 +26,9 @@ Use the skill README template for a guide to an agent skill. Use `feature` when 
 ## How it works
 
 1. The agent reads the module headers, implementation, tests and existing decisions. When the sources leave a design choice unexplained, the agent asks you or records an open question.
-2. It documents public contracts in the headers and explains the data flow, diagrams, change recipes and test coverage in the module README. A suspected defect becomes an open point.
+2. It documents public contracts in the module README and explains the data flow, diagrams, change recipes and test coverage in the module README. A suspected defect becomes an open point.
 3. It checks names and diagrams against the implementation, runs the Docs check and commits the documentation.
 
 ## Related skills
 
-[Feature](Skill-feature) can call this skill when a change exposes a thin module guide. [Verify](Skill-verify) checks the resulting documentation and comment edits.
+[Feature](Skill-feature) can call this skill when a change exposes a thin module guide. [Verify](Skill-verify) checks the resulting documentation.

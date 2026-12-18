@@ -78,7 +78,7 @@ Names say what something means in the domain, not how it is stored: `remaining_t
 ## Ownership and lifetime
 
 - Owning: values and `std::unique_ptr`. Use `std::shared_ptr` only for genuinely shared lifetime, and document why.
-- Borrowing: references and raw pointers never own. When a borrowed object must outlive a call, the `///` contract names who keeps it alive.
+- Borrowing: references and raw pointers never own. When a borrowed object must outlive a call, the module page's contract names who keeps it alive, or a type shows it.
 - RAII for every resource: GL objects, windows, files.
 - Const-correct interfaces; pass small value types by value and larger ones by `const&`. Use `std::span`/`std::string_view` for read-only sequences.
 
@@ -86,14 +86,14 @@ Names say what something means in the domain, not how it is stored: `remaining_t
 
 - **Explicit state.** More than two related `bool` members that encode one lifecycle become an `enum class` state with documented transitions. `i4sim::Mover` is the motivating example.
 - **Units.** Document the unit and coordinate space of every physical quantity at its declaration (`/// Speed in millimeters per tick.`). Do not mix units in one type without conversion functions.
-- **No magic numbers.** Name tuning values as `constexpr` near their use, with the reason in the comment. Give a repeated expression (for example a braking distance) a function.
+- **No magic numbers.** Name tuning values as `constexpr` near their use, with the reason on the module's page ([no code comments](Work-documentation#code-comments)). Give a repeated expression (for example a braking distance) a function.
 - **Copyable state.** Simulation state is a value: a copy is a second simulation that runs on independently, and i4sim's tests copy a running one to branch off a replay. So no simulation state lives in a coroutine frame, which cannot be copied; a lifecycle that spans ticks is an explicit state (above), which other code can read and a copy carries along. Coroutines are not used elsewhere either: the one clean fit, the timelines of capture scripts, did not outweigh a hand-written generator type under C++20 (decided with the user on 2026-11-29, in Kinetra-Lab's design document *Shared Lab duplication*).
 - **Determinism.** A simulation run is reproducible from its seed. Pass a seeded engine (for example `std::mt19937`) to whatever needs randomness. Never use `std::rand`, `std::random_device` or wall-clock time in simulation logic.
 - **Global mutable state.** Not allowed. Static arrays and singletons become instance members owned by the session or world.
 
 ## Functions and classes
 
-- A function does one thing at one level of abstraction. Signals to split it: commented sections, more than about 60 lines, deep nesting, or a name that needs "and".
+- A function does one thing at one level of abstraction. Signals to split it: sections that need a heading, more than about 60 lines, deep nesting, or a name that needs "and".
 - Replace `bool` parameters with an `enum class` or separate functions; beyond four parameters, introduce a parameter struct.
 - Use a plain aggregate (`struct` with public members) only for data without invariants. As soon as members must stay consistent, make the data private and expose operations.
 - A class that changes for several unrelated reasons (divergent change) is split by reason, for example route planning versus traffic coordination.
@@ -102,7 +102,7 @@ Names say what something means in the domain, not how it is stored: `remaining_t
 ## Errors
 
 - Validate untrusted input (files, CLI, JSON blueprints, public API arguments) at the boundary, and fail with an actionable message.
-- Exceptions report failures that callers cannot prevent. Document the behavior on invalid arguments in the `///` contract (ignored, clamped, or throws).
+- Exceptions report failures that callers cannot prevent. Document the behavior on invalid arguments in the module page's contract (ignored, clamped, or throws).
 - Never swallow exceptions. Catch only where you can add context or recover, for example a session factory failure that returns to the menu.
 
 ## Layers and dependencies
