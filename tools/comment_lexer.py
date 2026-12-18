@@ -97,3 +97,209 @@ def lex_cpp(source: str) -> Lexed:
             line_start = index + literal.rfind("\n") + 1
         index = end
     return Lexed(comments, "".join(code))
+
+
+def lex_javascript(source: str) -> Lexed:
+    comments: list[Comment] = []
+    code: list[str] = []
+    index = 0
+    line = 1
+    line_start = 0
+    while index < len(source):
+        char = source[index]
+        if char == "\n":
+            line += 1
+            line_start = index + 1
+        if source.startswith("//", index) or source.startswith("/*", index):
+            block = source[index + 1] == "*"
+            end = source.find("*/" if block else "\n", index + 2)
+            end = len(source) if end < 0 else end + (2 if block else 0)
+            comments.append(Comment(line, index - line_start + 1, source[index:end]))
+            newlines = source.count("\n", index, end)
+            if newlines:
+                line += newlines
+                line_start = source.rfind("\n", index, end) + 1
+            code.append("\n" * newlines if newlines else " " if block else "")
+            index = end
+            continue
+        if char in "\"'`":
+            end = index + 1
+            while end < len(source) and source[end] != char and (char == "`" or source[end] != "\n"):
+                end += 2 if source[end] == "\\" else 1
+            end = min(end + 1, len(source))
+            literal = source[index:end]
+            if "\n" in literal:
+                line += literal.count("\n")
+                line_start = index + literal.rfind("\n") + 1
+            code.append(literal)
+            index = end
+            continue
+        code.append(char)
+        index += 1
+    return Lexed(comments, "".join(code))
+
+
+def lex_python(source: str) -> Lexed:
+    import ast
+    import io
+    import tokenize
+
+    comments: list[Comment] = []
+    docstring_lines: set[int] = set()
+    tree = ast.parse(source)
+    shown_as_help = "__doc__" in source
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body = node.body
+        if not body or not isinstance(body[0], ast.Expr):
+            continue
+        value = body[0].value
+        if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
+            continue
+        if isinstance(node, ast.Module) and shown_as_help:
+            continue
+        comments.append(Comment(value.lineno, value.col_offset + 1, ast.get_source_segment(source, value) or ""))
+        docstring_lines.update(range(value.lineno, (value.end_lineno or value.lineno) + 1))
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            comments.append(Comment(token.start[0], token.start[1] + 1, token.string))
+    comments.sort(key=lambda comment: (comment.line, comment.column))
+    lines = source.splitlines(keepends=True)
+    kept = []
+    for number, text in enumerate(lines, start=1):
+        kept.append("\n" if number in docstring_lines else text)
+    code = "".join(kept)
+    for comment in comments:
+        if comment.text.startswith("#"):
+            code = code.replace(comment.text, "", 1)
+    return Lexed(comments, code)
+
+
+_SHELL_WORD_BREAK = set(" \t;|&()`")
+_HEREDOC = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+
+
+def _lex_hash_lines(source: str, first_line: int, comment_starts) -> list[Comment]:
+    comments: list[Comment] = []
+    lines = source.split("\n")
+    number = 0
+    quote = ""
+    heredoc: tuple[str, bool] | None = None
+    while number < len(lines):
+        text = lines[number]
+        if heredoc is not None:
+            delimiter, strip_tabs = heredoc
+            if (text.lstrip("\t") if strip_tabs else text) == delimiter:
+                heredoc = None
+            number += 1
+            continue
+        column = 0
+        while column < len(text):
+            char = text[column]
+            if quote:
+                if char == "\\" and quote == '"':
+                    column += 2
+                    continue
+                if char == quote:
+                    quote = ""
+                column += 1
+                continue
+            if char == "\\":
+                column += 2
+                continue
+            if char in "'\"":
+                quote = char
+                column += 1
+                continue
+            if char == "#" and comment_starts(text, column):
+                comments.append(Comment(first_line + number, column + 1, text[column:]))
+                break
+            match = _HEREDOC.match(text, column) if char == "<" else None
+            if match and not text.startswith("<<<", column):
+                heredoc = (match.group(3), match.group(1) == "-")
+                column = match.end()
+                continue
+            column += 1
+        number += 1
+    return comments
+
+
+def _shell_comment_starts(text: str, column: int) -> bool:
+    return column == 0 or text[column - 1] in _SHELL_WORD_BREAK
+
+
+def lex_shell(source: str, first_line: int = 1) -> Lexed:
+    return Lexed(_lex_hash_lines(source, first_line, _shell_comment_starts), "")
+
+
+_CMAKE_BRACKET = re.compile(r"\[(=*)\[")
+
+
+def lex_cmake(source: str) -> Lexed:
+    comments: list[Comment] = []
+    index = 0
+    line = 1
+    line_start = 0
+    while index < len(source):
+        char = source[index]
+        if char == "\n":
+            line += 1
+            line_start = index + 1
+            index += 1
+            continue
+        bracket = _CMAKE_BRACKET.match(source, index + 1 if char == "#" else index)
+        if char == '"':
+            end = index + 1
+            while end < len(source) and source[end] != '"':
+                end += 2 if source[end] == "\\" else 1
+            end += 1
+        elif bracket and (char == "#" or bracket.start() == index):
+            closing = "]" + bracket.group(1) + "]"
+            end = source.find(closing, bracket.end())
+            end = len(source) if end < 0 else end + len(closing)
+            if char == "#":
+                comments.append(Comment(line, index - line_start + 1, source[index:end]))
+        elif char == "#":
+            end = source.find("\n", index)
+            end = len(source) if end < 0 else end
+            comments.append(Comment(line, index - line_start + 1, source[index:end]))
+        else:
+            index += 1
+            continue
+        newlines = source.count("\n", index, end)
+        if newlines:
+            line += newlines
+            line_start = source.rfind("\n", index, end) + 1
+        index = end
+    return Lexed(comments, "")
+
+
+_YAML_BLOCK = re.compile(r"^(\s*)(?:-\s+)?([A-Za-z0-9_-]+):\s*[|>][-+0-9]*\s*(#.*)?$")
+
+
+def _yaml_comment_starts(text: str, column: int) -> bool:
+    return column == 0 or text[column - 1] in " \t"
+
+
+def lex_yaml(source: str) -> Lexed:
+    comments: list[Comment] = []
+    lines = source.split("\n")
+    number = 0
+    while number < len(lines):
+        text = lines[number]
+        comments.extend(_lex_hash_lines(text, number + 1, _yaml_comment_starts))
+        block = _YAML_BLOCK.match(text)
+        number += 1
+        if not block:
+            continue
+        indent = len(block.group(1))
+        start = number
+        while number < len(lines) and (
+            not lines[number].strip() or len(lines[number]) - len(lines[number].lstrip(" ")) > indent
+        ):
+            number += 1
+        if block.group(2) == "run":
+            body = "\n".join(lines[start:number])
+            comments.extend(lex_shell(body, start + 1).comments)
+    return Lexed(comments, "")
