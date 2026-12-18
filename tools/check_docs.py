@@ -353,6 +353,9 @@ def read_themes(wiki: Path) -> tuple[dict[str, tuple[str, str]], list[str]]:
         if not folder or len(words) != 2 or folder.split("/")[0] in ("", MOVED) or ".." in folder.split("/"):
             problems.append(f"{THEMES}:{number}: '{line}' is not '<folder>: <prefix> <index page>'")
             continue
+        if folder in themes:
+            problems.append(f"{THEMES}:{number}: folder {folder} is listed twice; name it on one line")
+            continue
         themes[folder] = (words[0], words[1])
     return themes, problems
 
@@ -405,6 +408,8 @@ def mermaid_blocks(text: str):
             fence, block = None, None
         elif block is not None:
             block[1].append(line)
+    if block is not None:  # an unclosed fence runs to the end of the page
+        yield block
 
 
 class Diagram:
@@ -567,6 +572,27 @@ def skip_spaces(line: str, at: int) -> int:
     return at
 
 
+def flow_statements(line: str) -> list[str]:
+    """Split a flowchart line at each ';' outside quotes, brackets and edge labels."""
+    parts, depth, quote, label, start = [], 0, False, False, 0
+    for at, char in enumerate(line):
+        if char == '"':
+            quote = not quote
+        elif quote:
+            continue
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(depth - 1, 0)
+        elif char == "|" and depth == 0:
+            label = not label
+        elif char == ";" and depth == 0 and not label:
+            parts.append(line[start:at])
+            start = at + 1
+    parts.append(line[start:])
+    return [part.strip() for part in parts if part.strip()]
+
+
 def flowchart_line(diagram: Diagram, line: str, number: int, subgraphs: set[str]) -> bool:
     """Parse one flowchart statement: groups of nodes joined by links."""
     found = flow_group(line, 0)
@@ -614,7 +640,10 @@ def parse_mermaid(lines: list[str], first: int) -> Diagram:
         )
     subgraphs: set[str] = set()
     in_block = False  # inside a class's member block or a multi-line state note
-    for number, line in numbered[1:]:
+    body = numbered[1:]
+    if kind == "flowchart":
+        body = [(n, part) for n, s in body for part in flow_statements(s)]
+    for number, line in body:
         line = line.rstrip(";").strip()
         word = line.split()[0].lower()
         parsed = True
@@ -709,10 +738,44 @@ def diagram_problems(name: str, text: str) -> list[tuple[str, str]]:
     return problems
 
 
+TABLE_DELIMITER = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
+
+
+def table_cells(line: str) -> int:
+    """The number of cells of a table row: its text between unescaped pipes, less outer pipes."""
+    inner = line.strip()
+    inner = inner[1:] if inner.startswith("|") else inner
+    inner = inner[:-1] if inner.endswith("|") and not inner.endswith("\\|") else inner
+    return len(re.split(r"(?<!\\)\|", inner))
+
+
+def table_rows(text: str) -> set[int]:
+    """Line numbers of table rows outside code: lines that start with '|', and GFM tables (a header
+    row, a delimiter row such as ``--- | ---`` with as many cells, and the rows below them)."""
+    lines = list(prose_lines(text))
+    rows = {number for number, line in lines if line.lstrip().startswith("|")}
+    for index in range(1, len(lines)):
+        (above, header), (number, delimiter) = lines[index - 1], lines[index]
+        if (
+            above + 1 != number
+            or "|" not in delimiter
+            or not TABLE_DELIMITER.match(delimiter)
+            or "|" not in header
+            or table_cells(header) != table_cells(delimiter)
+        ):
+            continue
+        rows.update((above, number))
+        for (before, _), (next_number, line) in zip(lines[index:], lines[index + 1 :]):
+            if next_number != before + 1 or not line.strip() or "|" not in line:
+                break
+            rows.add(next_number)
+    return rows
+
+
 def table_problems(name: str, text: str) -> list[tuple[str, str]]:
     """(check id, problem) when more than half of a page's non-empty lines are table rows."""
     filled = sum(1 for line in text.splitlines() if line.strip())
-    rows = sum(1 for _, line in prose_lines(text) if line.lstrip().startswith("|"))
+    rows = len(table_rows(text))
     if rows * 2 > filled:
         return [("table-page", f"{name}: {rows} of {filled} lines are table rows; draw it or split it")]
     return []
@@ -754,6 +817,10 @@ def read_baseline(wiki: Path) -> tuple[dict[tuple[str, str], tuple[int, str]], l
             problems.append(
                 f"{BASELINE}:{number}: '{line}' is not '<page>: <check>' with a check of {', '.join(BASELINE_CHECKS)}"
             )
+            continue
+        if (page.lower(), check_id) in entries:
+            first = entries[(page.lower(), check_id)][0]
+            problems.append(f"{BASELINE}:{number}: '{line}' repeats line {first}; keep one")
             continue
         entries[(page.lower(), check_id)] = (number, f"{page}: {check_id}")
     return entries, problems
