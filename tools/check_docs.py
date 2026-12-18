@@ -11,7 +11,10 @@ using GitHub's heading slug rules. External URLs are not fetched. Then runs the 
 needs a ``# `` title. Last, every ``*.yml`` and ``*.yaml`` file in ``.github/ISSUE_TEMPLATE``
 must parse as YAML, or GitHub silently stops offering that form. The parse needs PyYAML:
 without it the check is skipped with a note, except under CI (``CI`` set), where it fails.
-Exit status: 0 when every link resolves and the wiki and form checks pass, 1 otherwise.
+Last, the size budget: each file that ``.agents/budget.txt`` names (``<path> <limit in bytes>``
+per line, ``#`` starts a comment) must exist and stay within its limit, so the reading every
+session must do stays small (SMB-M87/Kinetra#433). Without that file the budget is not checked.
+Exit status: 0 when every link resolves and the wiki, form and budget checks pass, 1 otherwise.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 EXTERNAL = ("http://", "https://", "mailto:", "ftp://")
+BUDGET = Path(".agents") / "budget.txt"
 
 
 def markdown_files(root: Path) -> list[Path]:
@@ -139,6 +143,35 @@ def form_problems(root: Path) -> list[str]:
     return problems
 
 
+def budget_problems(root: Path) -> list[str]:
+    """Files of the mandatory reading that are missing or past their limit in .agents/budget.txt."""
+    budget = root / BUDGET
+    if not budget.is_file():
+        return []
+    problems = []
+    for number, raw in enumerate(budget.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        where = f"{BUDGET.as_posix()}:{number}"
+        parts = line.split()
+        if len(parts) != 2 or not parts[1].isdigit():
+            problems.append(f"{where}: expected '<path> <limit in bytes>', got '{line}'")
+            continue
+        name, limit = parts[0], int(parts[1])
+        path = root / name
+        if not path.is_file():
+            problems.append(f"{where}: missing file {name}")
+            continue
+        size = path.stat().st_size
+        if size > limit:
+            problems.append(
+                f"{name}: {size} bytes, over its budget of {limit} ({where}); "
+                "move what explains to the page that explains it, or raise the limit with its measurement"
+            )
+    return problems
+
+
 def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     top = subprocess.run(
@@ -152,6 +185,7 @@ def main(argv: list[str]) -> int:
 
     problems += wiki_publish.problems(root)
     problems += form_problems(root)
+    problems += budget_problems(root)
     for problem in problems:
         print(problem)
     count = len(markdown_files(root))

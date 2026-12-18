@@ -1,10 +1,9 @@
 # Agent guide
 
-The rules for agents and developers in Kinetra and Kinetra-Lab. This directory holds everything that is for agents: these rules and the [skills](skills/README.md); the root `AGENTS.md` only points here, because agents look for it there. Kinetra-Lab's [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md) adds only what differs there. Explicit user instructions take precedence over both. Each rule holds its reason where the reason is not obvious; use it to decide edge cases.
+The rules for agents and developers in Kinetra and Kinetra-Lab in detail, with their reasons. The binding rules, the word list and which page to read for a task are in the [rule kernel](../AGENTS.md), the only page every session reads; open a section here when the kernel or a task names it. This directory holds everything else for agents: this guide and the [skills](skills/README.md). Kinetra-Lab's [agent guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md) adds only what differs there. Explicit user instructions take precedence. Use a rule's reason to decide edge cases.
 
 ## Table of contents
 
-- [Where to read what](#where-to-read-what)
 - [Identity and scope](#identity-and-scope)
 - [Development cycle](#development-cycle)
 - [Verification by impact](#verification-by-impact)
@@ -17,32 +16,6 @@ The rules for agents and developers in Kinetra and Kinetra-Lab. This directory h
 [Project overview](../README.md) · [Documentation index](../docs/README.md)
 
 Directory guides: [skills](skills/README.md).
-
-## Where to read what
-
-Read only what the task needs, and only the sections a row names. Most of a session's cost is context read again on every turn, so open fewer and smaller pieces:
-
-- **Start from the agent map**, `docs/agent-map.md`, which the session's start hook writes (else run `python3 tools/agent_map.py`; [tool](../tools/README.md#agent_mappy)): one generated line per document, module, header, tool and skill, so you open the right file first.
-- **Search before opening:** `grep -n '<name>' <path>` (or `git grep -n`) to find the line, then read around it (`sed -n '<from>,<to>p'`).
-- **Read a section by its heading**, not a whole file: `awk '/^## Heading/{p=1;print;next} /^## /{p=0} p' <file>`.
-- **Cap long output:** `head`, `tail`, `--jq` on `gh api`, `--stat` or `--name-only` on `git diff` and `git log`.
-
-| Task | Read |
-| --- | --- |
-| Understand how agents and the user work together, from an idea to a release | [How agents work here](../docs/agents.md) |
-| Start, plan or hand over a change | The `feature` skill, and the [workflow](../docs/workflow.md) section of the step you are at |
-| Build or review a change | The [review checklist](skills/pr-review/checklist.md): mistakes reviews found before |
-| Write C++ or CMake | [Conventions](../docs/conventions.md) |
-| Add tests | [Test kinds](../docs/testing.md#test-kinds) and [rules for tests](../docs/testing.md#rules-for-tests) |
-| Find out what a run did, troubleshoot without print statements | [Troubleshooting as an agent](../docs/workbench.md) |
-| Pick a verification level | [Verification levels](../docs/testing.md#verification-levels) (`verify` skill) |
-| Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
-| Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
-| Dependencies, ownership, why a boundary exists | [Architecture](../docs/architecture.md), [conventions](../docs/conventions.md#engine-or-application); the why in the pull request's design document in the wiki |
-| Planned work, or record an idea | The issues of both repositories, searched on key words (`gh api -X GET search/issues -f q='repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <words>'`), planned by version on [the board](../docs/github.md#the-board); the `roadmap` skill |
-| Link work across both repositories or to a discussion, or trace an agent's work | [GitHub in the process](../docs/github.md) |
-| Use a part of GitHub (milestones, sub-issues, Discussions, the board, a workflow), or find out what a session can reach | [What each part holds](../docs/github.md#what-each-part-holds) and [what a cloud session reaches](../docs/github.md#what-a-cloud-session-reaches) |
-| Why an earlier change was made | Its pull request, or its page under *Design documents* in the wiki, when a link, an issue or the user points at it |
 
 ## Identity and scope
 

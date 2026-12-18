@@ -1,5 +1,6 @@
-"""Tests for the issue-form check of tools/check_docs.py: every YAML file in
-.github/ISSUE_TEMPLATE must parse (SMB-M87/Kinetra#389).
+"""Tests for two checks of tools/check_docs.py: every YAML file in
+.github/ISSUE_TEMPLATE must parse (SMB-M87/Kinetra#389), and every file in
+.agents/budget.txt stays within its size limit (SMB-M87/Kinetra#433).
 
 Run: python3 -B -m unittest discover -s tools/tests -p test_check_docs.py
 """
@@ -86,3 +87,46 @@ class MissingYamlTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BudgetProblemsTest(unittest.TestCase):
+    """The size budget of the mandatory reading in .agents/budget.txt (SMB-M87/Kinetra#433)."""
+
+    def check(self, budget: str | None, files: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            if budget is not None:
+                (root / ".agents").mkdir(exist_ok=True)
+                (root / ".agents" / "budget.txt").write_text(budget, encoding="utf-8")
+            return cd.budget_problems(root)
+
+    def test_without_budget_file_nothing_is_checked(self) -> None:
+        self.assertEqual(self.check(None, {"AGENTS.md": "x" * 9000}), [])
+
+    def test_at_the_limit_passes(self) -> None:
+        self.assertEqual(self.check("AGENTS.md 100\n", {"AGENTS.md": "x" * 100}), [])
+
+    def test_one_byte_over_fails(self) -> None:
+        problems = self.check("# comment\n\nAGENTS.md 100  # the kernel\n", {"AGENTS.md": "x" * 101})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("AGENTS.md: 101 bytes, over its budget of 100 (.agents/budget.txt:3)", problems[0])
+
+    def test_size_counts_bytes_not_characters(self) -> None:
+        self.assertEqual(len(self.check("AGENTS.md 4\n", {"AGENTS.md": "ëë·"})), 1)
+
+    def test_missing_file_fails(self) -> None:
+        problems = self.check("skills/gone.md 10\n", {})
+        self.assertEqual(problems, [".agents/budget.txt:1: missing file skills/gone.md"])
+
+    def test_malformed_line_fails(self) -> None:
+        problems = self.check("AGENTS.md six-kilobytes\nREADME.md\n", {"AGENTS.md": "", "README.md": ""})
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(all("expected '<path> <limit in bytes>'" in p for p in problems))
+
+    def test_repository_budget_holds(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        self.assertTrue((root / cd.BUDGET).is_file(), "Kinetra keeps a budget")
+        self.assertEqual(cd.budget_problems(root), [])

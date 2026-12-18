@@ -262,7 +262,7 @@ flowchart LR
 
 | Question | Page |
 | --- | --- |
-| Which rules hold, and what do I read for my task? | [Agent guide](../.agents/README.md#where-to-read-what) |
+| Which rules hold, and what do I read for my task? | [Rule kernel](../AGENTS.md#read-for-your-task) |
 | Which skill fits my situation? | [Skills overview](../.agents/skills/README.md) |
 | How does one change move to a merge? | [Workflow](workflow.md) |
 | Where does each kind of record live on GitHub? | [GitHub in the process](github.md) |

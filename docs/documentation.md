@@ -35,10 +35,10 @@ How Kinetra and Kinetra-Lab are documented. Documentation exists to give insight
 | How can someone contribute? | Root `CONTRIBUTING.md`, which only points to the pages above |
 | Which skill fits my situation, and what will it do? | The skill's `README.md` ([template](#skill-readme-template)); all skills in the [skills overview](../.agents/skills/README.md) |
 | How do we work? | The [agent guide](../.agents/README.md), [workflow](workflow.md), [conventions](conventions.md), [testing](testing.md) and this page |
-| What must an agent read, and which rules hold? | `.agents/`: the [agent guide](../.agents/README.md) and the skills. The root `AGENTS.md` only points there |
+| What must an agent read, and which rules hold? | The root [`AGENTS.md`](../AGENTS.md), the rule kernel under a size budget; `.agents/` holds the [agent guide](../.agents/README.md) with each rule's detail, and the skills |
 | Where do I read all of this? | The repository's [wiki](#the-wiki), published from these files |
 
-Every row but the last two is a file in the repository, also when people read it in the wiki. The root holds only the project `README.md`, the `AGENTS.md` pointer and the files whose tools look for them there (CMake, clang-format, clang-tidy, clangd, the licence, Git and agent settings, and GitHub's `SECURITY.md` and `CONTRIBUTING.md`).
+Every row but the last two is a file in the repository, also when people read it in the wiki. The root holds only the project `README.md`, the `AGENTS.md` rule kernel and the files whose tools look for them there (CMake, clang-format, clang-tidy, clangd, the licence, Git and agent settings, and GitHub's `SECURITY.md` and `CONTRIBUTING.md`).
 
 Modules are engine subsystems (simulation, runtime, launcher), Lab applications (Demo, Dotio, i4sim), the bundled launcher and test suites. A subdirectory such as `include/`, `src/` or `tests/` gets its own README only when it has something to say beyond its parent, for example a non-obvious file layout or a contract of its own. Third-party directories keep a short provenance README.
 

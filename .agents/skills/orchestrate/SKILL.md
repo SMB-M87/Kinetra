@@ -254,8 +254,12 @@ flowchart TD
 
 *Takeaway:* you improve the workers' lessons and the tools yourself; your own boundaries change only with the user.
 
+- **Lessons become checks** (SMB-M87/Kinetra#433): a lesson a tool can check (`check_docs.py`, `check_record.py`, a test, a CI job) goes into the tool through a worker, and its pitfall or checklist line leaves the prose. Only what no tool can check is written down.
+- **A rule arrives with its measurement and a moment to look again:** a new rule names the number it rests on and the retro that checks it; a rule without either is written as a trial. *Why:* the tester rule of 2026-12-17 changed on 2026-12-18, and each reversal costs a round through the skills.
 - **The hand-over threshold** is a lesson too: at each hand-over, note in the sprint log your context size and the cost per tool call it gave (a `get_session` before and after a few calls). When cost per call grew too much before 230k, or stayed reasonable up to 300k, propose a new threshold for step 7.4.
 
 ## 11. Retro
 
 At the sprint's end, post a retro in the sprint issue: per worker the cost in dollars, duration, CI rounds and rework; what the release cost, as "a release costs X dollars and Y% of a week", the figure that plans the next sprint; what worked; what cost too much; new pitfalls; and whether one worker per issue paid off. Bring the lessons into step 10.
+
+Then look again: each rule whose retro is this one is kept, changed or dropped by its measurement, and the [pitfalls](pitfalls.md) and the [review checklist](../pr-review/checklist.md) are pruned: a line a tool now checks, or one no delivery of the sprint needed, goes. Both pages only shrink at a retro.
