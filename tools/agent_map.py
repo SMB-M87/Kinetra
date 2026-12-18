@@ -45,7 +45,7 @@ DEFAULT_OUTPUT = "docs/agent-map.md"
 REPOSITORY = Path(__file__).resolve().parents[1]
 # The map's navigation: a file of the mapped repository, else, in this script's own repository,
 # whose explaining pages live in its wiki, that wiki's page.
-NAVIGATION = (("Documentation index", "docs/README.md", "Home"), ("Agent guide", ".agents/README.md", "Agent-guide"))
+NAVIGATION = (("Documentation index", "docs/README.md", "Home"), ("Agent guide", ".agents/README.md", "Work-agent-guide"))
 WIKI_URL = "https://github.com/SMB-M87/Kinetra/wiki/"
 # Third-party code and other repositories: not ours to map.
 EXCLUDED_DIRS = ("external/", "third_party/", "include/glad/", "include/KHR/", ".github/", "docs/wiki/")

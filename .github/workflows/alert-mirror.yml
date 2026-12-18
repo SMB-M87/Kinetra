@@ -3,7 +3,7 @@
 # labels area:ci and next and the milestone of the version in the making, and closes it when the
 # alert is fixed or dismissed. It never dismisses an alert: that stays with the user. Alerts in
 # vendored code (third_party/) are left out: not ours to fix. See
-# https://github.com/SMB-M87/Kinetra/wiki/Github#code-scanning and https://github.com/SMB-M87/Kinetra/wiki/Tools#alert_mirrorpy.
+# https://github.com/SMB-M87/Kinetra/wiki/Work-github#code-scanning and https://github.com/SMB-M87/Kinetra/wiki/Tools#alert_mirrorpy.
 #
 # CodeQL runs through GitHub's default setup, a workflow GitHub keeps itself named "CodeQL"
 # (dynamic/github-code-scanning/codeql), so this one starts when a run of it on main completes.

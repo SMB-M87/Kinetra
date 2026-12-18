@@ -5,7 +5,7 @@ Usage:
   project_sync.py [--mode check|dry-run|sync] [--owner LOGIN] [--board TITLE] [--repo OWNER/NAME ...]
 
 The board is a view: an issue's label is its state, its milestone its version and its parent
-issue its bundle (https://github.com/SMB-M87/Kinetra/wiki/Github#planning-by-version). Those are the issue's own fields, which
+issue its bundle (https://github.com/SMB-M87/Kinetra/wiki/Work-github#planning-by-version). Those are the issue's own fields, which
 a board shows by itself. Four fields live on the board alone, and this script sets them:
 
 - *Status*, from the label: ``idea``, ``later``, ``next`` and ``now`` become Idea, Later, Next
@@ -56,7 +56,7 @@ API = "https://api.github.com"
 OWNER = "SMB-M87"
 BOARD = "Kinetra roadmap"
 REPOSITORIES = ("SMB-M87/Kinetra", "SMB-M87/Kinetra-Lab")
-# The repository whose releases are the versions a user can download (https://github.com/SMB-M87/Kinetra/wiki/Github#the-board).
+# The repository whose releases are the versions a user can download (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-board).
 RELEASES = "SMB-M87/Kinetra-Lab"
 STATUS_FIELD = "Status"
 HORIZON_FIELD = "Horizon"
@@ -69,7 +69,7 @@ STATES = (("now", "Now"), ("next", "Next"), ("later", "Later"), ("idea", "Idea")
 DONE = "Done"
 # The options of Status in the order of the board's columns, with GitHub's color names.
 OPTIONS = (("Idea", "GRAY"), ("Later", "BLUE"), ("Next", "YELLOW"), ("Now", "GREEN"), (DONE, "PURPLE"))
-# The options of Horizon: where an issue sits in the plan (https://github.com/SMB-M87/Kinetra/wiki/Github#the-board).
+# The options of Horizon: where an issue sits in the plan (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-board).
 SPRINT, NEXT_VERSION, BACKLOG, RELEASED = "Sprint", "Next version", "Backlog", "Released"
 HORIZON_OPTIONS = ((SPRINT, "GREEN"), (NEXT_VERSION, "YELLOW"), (BACKLOG, "GRAY"), (RELEASED, "PURPLE"))
 FIELD_OPTIONS = {STATUS_FIELD: OPTIONS, HORIZON_FIELD: HORIZON_OPTIONS}

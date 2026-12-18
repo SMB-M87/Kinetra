@@ -1,5 +1,5 @@
 # Dependabot keeps the GitHub Actions of the workflows current (SMB-M87/Kinetra#228).
-# One grouped pull request a week, checked by CI like any other: https://github.com/SMB-M87/Kinetra/wiki/Github#dependabot.
+# One grouped pull request a week, checked by CI like any other: https://github.com/SMB-M87/Kinetra/wiki/Work-github#dependabot.
 version: 2
 updates:
   - package-ecosystem: github-actions

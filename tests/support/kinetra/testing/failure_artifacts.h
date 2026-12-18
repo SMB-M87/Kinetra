@@ -14,7 +14,7 @@
 /// The evidence a failed test leaves behind: its log ring, seed and last inspector trace,
 /// written into `$KINETRA_ARTIFACTS/<test>/` so that a red CI run can be read without running
 /// it again. Linked as `Kinetra::TestArtifacts` by any doctest executable of Kinetra or
-/// Kinetra-Lab; https://github.com/SMB-M87/Kinetra/wiki/Workbench says where CI keeps the folder.
+/// Kinetra-Lab; https://github.com/SMB-M87/Kinetra/wiki/Work-workbench says where CI keeps the folder.
 namespace kinetra::testing {
 
 /// The environment variable that names the folder the evidence goes into. When it is unset

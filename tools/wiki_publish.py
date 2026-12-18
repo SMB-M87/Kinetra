@@ -91,6 +91,7 @@ SECTIONS = [
     Section("Overview", "overview", False),
     Section("Labs", "labs", False),
     Section("Modules", "modules", False),
+    Section("Engine", "engine", False),
     Section("Tools", "tools", True),
     Section("Architecture and guides", "guides", False),
     Section("Releases", "releases", True),

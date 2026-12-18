@@ -4,7 +4,7 @@
 # A workflow of its own, not a job in ci.yml: it also runs when the description is edited, which
 # must not restart the build. It is not part of the required "checks"; merge_pr.py still refuses
 # to merge while it is red. Dependabot's pull requests and those of the lab-pointer and
-# wiki-history workflows pass as skipped. Rules: https://github.com/SMB-M87/Kinetra/wiki/Github#tracing-the-work-of-agents.
+# wiki-history workflows pass as skipped. Rules: https://github.com/SMB-M87/Kinetra/wiki/Work-github#tracing-the-work-of-agents.
 name: Record
 
 on:

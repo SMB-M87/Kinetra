@@ -6,7 +6,7 @@
 #include <vector>
 
 /// The hard constraints of AvoidanceGuarantee::hard, for avoid_collisions(): internal to the
-/// simulation module (https://github.com/SMB-M87/Kinetra/wiki/Simulation, "Guaranteed avoidance").
+/// simulation module (https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation, "Guaranteed avoidance").
 namespace kinetra::detail {
 
 /// How the guarantee models one update and the braking after it: the update `dt`, the braking

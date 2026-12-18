@@ -349,8 +349,8 @@ inline std::vector<Vec2> polyline_within(Vec2 start, std::span<const Vec2> point
 
 /// How a mechanism sizes its rounding guards: the tolerances that only decide whether two
 /// computed values are the same, as opposed to its model thresholds, which are choices about
-/// the simulated world (https://github.com/SMB-M87/Kinetra/wiki/Simulation, "Power-of-two scaling"). Each
-/// settings struct with guards carries one; World::step() takes the one of its ContactSettings.
+/// the simulated world (https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation, "Power-of-two scaling").
+/// Each settings struct with guards carries one; World::step() takes the one of its ContactSettings.
 enum class ToleranceMode {
     /// Each guard is the value of its field in the settings, in world units, which a caller
     /// scales with its scene. The default, and the behavior from before the mode existed.

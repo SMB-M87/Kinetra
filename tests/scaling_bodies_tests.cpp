@@ -2,7 +2,7 @@
 // with every length and speed times 2^k, time unchanged, must give the result times 2^k bit
 // for bit, since floating point multiplies, adds, divides and takes square roots exactly under
 // such a factor. Each case runs at every factor of scaling.h, with ContactSettings scaled too
-// (https://github.com/SMB-M87/Kinetra/wiki/Simulation, "Power-of-two scaling").
+// (https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation, "Power-of-two scaling").
 #include "scaling.h"
 
 #include <kinetra/simulation/broad_phase.h>

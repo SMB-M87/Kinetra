@@ -21,7 +21,7 @@ Reusable C++20 2D simulation library with an optional SDL2/OpenGL 3.3 runtime (O
 
 [Documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home)
 
-Directory guides: [docs](https://github.com/SMB-M87/Kinetra/wiki/Home), [media](https://github.com/SMB-M87/Kinetra/wiki/Media), [tests](https://github.com/SMB-M87/Kinetra/wiki/Tests), [tools](https://github.com/SMB-M87/Kinetra/wiki/Tools).
+Directory guides: [docs](https://github.com/SMB-M87/Kinetra/wiki/Home), [media](https://github.com/SMB-M87/Kinetra/wiki/Engine-media), [tests](https://github.com/SMB-M87/Kinetra/wiki/Tools-tests), [tools](https://github.com/SMB-M87/Kinetra/wiki/Tools).
 
 ## Features
 
@@ -32,7 +32,7 @@ Directory guides: [docs](https://github.com/SMB-M87/Kinetra/wiki/Home), [media](
 
 ## Shared UI
 
-Every Kinetra-Lab application runs in the same shell: the launcher menu and session host of `Kinetra::Launcher`, and the runtime's overlays. The applications supply rows, content and actions; Kinetra lays them out, draws them and captures their input ([contracts](https://github.com/SMB-M87/Kinetra/wiki/Engine-launcher-overlays)). The GIFs show them in Kinetra-Lab's Demo, with the pointer and keys a person would use ([how they are made](https://github.com/SMB-M87/Kinetra/wiki/Media)).
+Every Kinetra-Lab application runs in the same shell: the launcher menu and session host of `Kinetra::Launcher`, and the runtime's overlays. The applications supply rows, content and actions; Kinetra lays them out, draws them and captures their input ([contracts](https://github.com/SMB-M87/Kinetra/wiki/Engine-launcher-overlays)). The GIFs show them in Kinetra-Lab's Demo, with the pointer and keys a person would use ([how they are made](https://github.com/SMB-M87/Kinetra/wiki/Engine-media)).
 
 | Part | In use |
 | --- | --- |
@@ -46,15 +46,15 @@ Every Kinetra-Lab application runs in the same shell: the launcher menu and sess
 
 | Module | CMake target | Public headers in `include/kinetra/<layer>/` | Guide |
 | --- | --- | --- | --- |
-| Simulation: geometry, physics, spatial queries, navigation, steering, avoidance, passing, stall detection, waiting by displacement, right of way and making way, traffic admission, the fixed clock | `Kinetra::Simulation` | `simulation/`: `math.h`, `physics.h`, `spatial_grid.h`, `collision_grid.h`, `navigation.h`, `weighted_grid.h`, `occupancy_raster.h`, `steering.h`, `avoidance.h`, `passing.h`, `passing_coordinator.h`, `stall_detector.h`, `right_of_way.h`, `traffic.h`, `clock.h` | [Simulation](https://github.com/SMB-M87/Kinetra/wiki/Simulation) |
-| Experiment: a runner of variants × scenarios × seeds on every thread, paired statistics over its runs (bootstrap intervals, effect sizes, equivalence, Holm), and CMA-ES to tune parameters against them | `Kinetra::Experiment` | `experiment/`: `runner.h`, `statistics.h`, `cma_es.h` | [Experiment](https://github.com/SMB-M87/Kinetra/wiki/Experiment) |
-| Control: the agent channel, a command interpreter over a run's debug rows, time, inspector and synthetic input, and a local TCP socket that carries it | `Kinetra::Control` | `control/`: `interpreter.h`, `socket.h` | [Control](https://github.com/SMB-M87/Kinetra/wiki/Control) |
-| View: camera, input, debug-menu rows and frame statistics, usable headless | header-only, with `Kinetra::Simulation` | `view/`: `camera.h`, `input.h`, `debug_menu.h`, `debug_steer.h`, `inspector.h`, `timing.h`, and the UI kit's `ui/theme.h`, `ui/layout.h` and `ui/placement.h` | [Runtime and launcher](https://github.com/SMB-M87/Kinetra/wiki/Runtime) |
-| Runtime: window, drawing, sessions, overlays | `Kinetra::Runtime` (optional) | `runtime/`: `engine.h` with `renderer.h`, `frame_pacer.h` and `frame_reader.h`, `session.h`, `settings_view.h`, `inspector_view.h`, `error_view.h`, and header-only `bitmap_text.h` (text), `font.h`, `hud_text.h`, `overlay_style.h`, `debug_menu.h`, `debug_shapes.h`, `frame_time_graph.h`, `help_view.h`, `ui/draw.h` (the UI kit's frames, icons and text by theme) | [Runtime and launcher](https://github.com/SMB-M87/Kinetra/wiki/Runtime) |
-| Launcher: menu, session host and loop | `Kinetra::Launcher` (optional) | `runtime/launcher.h` | [Runtime and launcher](https://github.com/SMB-M87/Kinetra/wiki/Runtime) |
-| Tests and the external consumer | | | [Core tests](https://github.com/SMB-M87/Kinetra/wiki/Tests) |
+| Simulation: geometry, physics, spatial queries, navigation, steering, avoidance, passing, stall detection, waiting by displacement, right of way and making way, traffic admission, the fixed clock | `Kinetra::Simulation` | `simulation/`: `math.h`, `physics.h`, `spatial_grid.h`, `collision_grid.h`, `navigation.h`, `weighted_grid.h`, `occupancy_raster.h`, `steering.h`, `avoidance.h`, `passing.h`, `passing_coordinator.h`, `stall_detector.h`, `right_of_way.h`, `traffic.h`, `clock.h` | [Simulation](https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation) |
+| Experiment: a runner of variants × scenarios × seeds on every thread, paired statistics over its runs (bootstrap intervals, effect sizes, equivalence, Holm), and CMA-ES to tune parameters against them | `Kinetra::Experiment` | `experiment/`: `runner.h`, `statistics.h`, `cma_es.h` | [Experiment](https://github.com/SMB-M87/Kinetra/wiki/Engine-experiment) |
+| Control: the agent channel, a command interpreter over a run's debug rows, time, inspector and synthetic input, and a local TCP socket that carries it | `Kinetra::Control` | `control/`: `interpreter.h`, `socket.h` | [Control](https://github.com/SMB-M87/Kinetra/wiki/Engine-control) |
+| View: camera, input, debug-menu rows and frame statistics, usable headless | header-only, with `Kinetra::Simulation` | `view/`: `camera.h`, `input.h`, `debug_menu.h`, `debug_steer.h`, `inspector.h`, `timing.h`, and the UI kit's `ui/theme.h`, `ui/layout.h` and `ui/placement.h` | [Runtime and launcher](https://github.com/SMB-M87/Kinetra/wiki/Engine-runtime-module) |
+| Runtime: window, drawing, sessions, overlays | `Kinetra::Runtime` (optional) | `runtime/`: `engine.h` with `renderer.h`, `frame_pacer.h` and `frame_reader.h`, `session.h`, `settings_view.h`, `inspector_view.h`, `error_view.h`, and header-only `bitmap_text.h` (text), `font.h`, `hud_text.h`, `overlay_style.h`, `debug_menu.h`, `debug_shapes.h`, `frame_time_graph.h`, `help_view.h`, `ui/draw.h` (the UI kit's frames, icons and text by theme) | [Runtime and launcher](https://github.com/SMB-M87/Kinetra/wiki/Engine-runtime-module) |
+| Launcher: menu, session host and loop | `Kinetra::Launcher` (optional) | `runtime/launcher.h` | [Runtime and launcher](https://github.com/SMB-M87/Kinetra/wiki/Engine-runtime-module) |
+| Tests and the external consumer | | | [Core tests](https://github.com/SMB-M87/Kinetra/wiki/Tools-tests) |
 
-Include headers with their layer, as `<kinetra/simulation/physics.h>`; a headless consumer includes `simulation/`, `experiment/` and `view/` only. The rule for both repositories is in [conventions](https://github.com/SMB-M87/Kinetra/wiki/Conventions#directory-layout). `include/glad/` and `include/KHR/` hold the generated OpenGL loader; they are private to the runtime. The vendored test framework is described in [third_party/doctest](third_party/doctest/README.md).
+Include headers with their layer, as `<kinetra/simulation/physics.h>`; a headless consumer includes `simulation/`, `experiment/` and `view/` only. The rule for both repositories is in [conventions](https://github.com/SMB-M87/Kinetra/wiki/Work-conventions#directory-layout). `include/glad/` and `include/KHR/` hold the generated OpenGL loader; they are private to the runtime. The vendored test framework is described in [third_party/doctest](third_party/doctest/README.md).
 
 ## Quick start
 
@@ -66,7 +66,7 @@ cmake --workflow --preset headless   # simulation only, no SDL2/OpenGL needed
 ```
 
 Without presets: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel && ctest --test-dir build`. Enable `-DKINETRA_BUILD_RUNTIME=ON` for SDL2/OpenGL (development packages required).
-See [development](https://github.com/SMB-M87/Kinetra/wiki/Development) for all presets, editor setup and graphics verification. Run applications from Kinetra-Lab.
+See [development](https://github.com/SMB-M87/Kinetra/wiki/Work-development) for all presets, editor setup and graphics verification. Run applications from Kinetra-Lab.
 
 ## Using Kinetra
 
@@ -93,17 +93,17 @@ Runtime consumers enable `KINETRA_BUILD_RUNTIME` and link `Kinetra::Runtime`. Ki
 
 ## Working with Kinetra-Lab
 
-Kinetra-Lab includes Kinetra as a Git submodule at `external/Kinetra` and records one exact engine commit. An engine change is made, committed and published here first; Lab then moves its pointer to that commit and verifies the applications against it. Application-only changes belong in Lab. Lab's [external dependencies guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/external/README.md) has the steps and commands, including building Lab against an unpublished sibling checkout, and the [workflow](https://github.com/SMB-M87/Kinetra/wiki/Workflow#changes-across-kinetra-and-lab) gives the merge order.
+Kinetra-Lab includes Kinetra as a Git submodule at `external/Kinetra` and records one exact engine commit. An engine change is made, committed and published here first; Lab then moves its pointer to that commit and verifies the applications against it. Application-only changes belong in Lab. Lab's [external dependencies guide](https://github.com/SMB-M87/Kinetra-Lab/blob/main/external/README.md) has the steps and commands, including building Lab against an unpublished sibling checkout, and the [workflow](https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#changes-across-kinetra-and-lab) gives the merge order.
 
 ## Documentation
 
-Read all of it in the [wiki](https://github.com/SMB-M87/Kinetra/wiki): every guide, module README, decision and skill, and a design page for every merged pull request, by section in its sidebar. Planned work is in the [issues](https://github.com/SMB-M87/Kinetra/issues). The pages are published from this repository after each merge to `main`, so a change to them goes through a pull request here. Start with the [documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home) and the [architecture](https://github.com/SMB-M87/Kinetra/wiki/Architecture); each [module guide](#modules) explains its own code. To contribute, read [https://github.com/SMB-M87/Kinetra/wiki/CONTRIBUTING](https://github.com/SMB-M87/Kinetra/wiki/CONTRIBUTING); to report a vulnerability, the [security policy](SECURITY.md).
+Read all of it in the [wiki](https://github.com/SMB-M87/Kinetra/wiki): every guide, module README, decision and skill, and a design page for every merged pull request, by section in its sidebar. Planned work is in the [issues](https://github.com/SMB-M87/Kinetra/issues). The pages are published from this repository after each merge to `main`, so a change to them goes through a pull request here. Start with the [documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home) and the [architecture](https://github.com/SMB-M87/Kinetra/wiki/Engine-architecture); each [module guide](#modules) explains its own code. To contribute, read [https://github.com/SMB-M87/Kinetra/wiki/Work-contributing](https://github.com/SMB-M87/Kinetra/wiki/Work-contributing); to report a vulnerability, the [security policy](SECURITY.md).
 
-Contributors follow the [development workflow](https://github.com/SMB-M87/Kinetra/wiki/Workflow): the implementing session plans the affected scenarios, adds and verifies regression tests, and reviews the final diff. A change with a design choice starts with a plan in its pull request ([template](https://github.com/SMB-M87/Kinetra/wiki/Workflow#the-pull-request-description)). Each change is verified at the [level its impact requires](https://github.com/SMB-M87/Kinetra/wiki/Testing#verification-levels). The [agent guide](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide) records the rules for agents and developers; [conventions](https://github.com/SMB-M87/Kinetra/wiki/Conventions) and the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Documentation) give the details.
+Contributors follow the [development workflow](https://github.com/SMB-M87/Kinetra/wiki/Work-workflow): the implementing session plans the affected scenarios, adds and verifies regression tests, and reviews the final diff. A change with a design choice starts with a plan in its pull request ([template](https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#the-pull-request-description)). Each change is verified at the [level its impact requires](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#verification-levels). The [agent guide](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide) records the rules for agents and developers; [conventions](https://github.com/SMB-M87/Kinetra/wiki/Work-conventions) and the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation) give the details.
 
 ## Platform support
 
-Kinetra is built from source on Linux and on Windows in MSYS2. CI builds and tests it on Ubuntu 24.04 LTS, the Linux reference, and on Windows with GCC (UCRT64) and Clang (CLANG64). See the [dependencies per distribution](https://github.com/SMB-M87/Kinetra/wiki/Development#dependencies-and-options) and [building on Windows](https://github.com/SMB-M87/Kinetra/wiki/Development#windows).
+Kinetra is built from source on Linux and on Windows in MSYS2. CI builds and tests it on Ubuntu 24.04 LTS, the Linux reference, and on Windows with GCC (UCRT64) and Clang (CLANG64). See the [dependencies per distribution](https://github.com/SMB-M87/Kinetra/wiki/Work-development#dependencies-and-options) and [building on Windows](https://github.com/SMB-M87/Kinetra/wiki/Work-development#windows).
 Continuous collision detection covers circles and nonrotating boxes and polygons; rotating boxes and polygons are checked discretely and can tunnel. Navigation does not guarantee arrival in moving crowds.
 Rendering supports standalone RGBA images supplied by the caller. Applications own pose interpolation. Cross-machine bitwise determinism is not promised.
 

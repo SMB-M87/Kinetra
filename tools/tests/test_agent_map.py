@@ -196,7 +196,7 @@ class Repository(unittest.TestCase):
         text = (self.root / "docs/agent-map.md").read_text(encoding="utf-8")
         self.assertIn(
             "[Documentation index](https://github.com/SMB-M87/Kinetra/wiki/Home) · "
-            "[Agent guide](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide)",
+            "[Agent guide](https://github.com/SMB-M87/Kinetra/wiki/Work-agent-guide)",
             text,
         )
 

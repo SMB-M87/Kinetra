@@ -2,7 +2,7 @@
 # (to catch up after a skipped or failed run) and by hand, tools/lab_pointer.sh opens Lab's
 # pointer-only pull request, or adds a commit to the open one, and turns on auto-merge, so
 # GitHub merges it once Lab's CI passes. It waits while another Lab pull request records its
-# own pointer. See https://github.com/SMB-M87/Kinetra/wiki/Workflow#changes-across-kinetra-and-lab.
+# own pointer. See https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#changes-across-kinetra-and-lab.
 #
 # Needs the repository secret LAB_POINTER_TOKEN: a fine-grained token for Kinetra-Lab only,
 # with Contents and Pull requests read and write. The workflow's own token cannot write to
