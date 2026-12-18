@@ -11,7 +11,8 @@ namespace kinetra {
 /// The caller selects the envelope and grid resolution; world content stays external.
 ///
 /// Call rebuild() whenever the obstacles or the planning area change; path() and clear()
-/// read only that snapshot. The full contract is in docs/engine/navigation.md.
+/// read only that snapshot. The full contract is in
+/// https://github.com/SMB-M87/Kinetra/wiki/Engine-navigation.
 class Navigation {
   public:
     /// `resolution`: grid spacing in world units. `radius`: clearance radius of the agent

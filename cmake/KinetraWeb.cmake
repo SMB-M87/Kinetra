@@ -1,4 +1,4 @@
-# The web build, with Emscripten (src/runtime/README.md, "The web build"). Outside
+# The web build, with Emscripten (https://github.com/SMB-M87/Kinetra/wiki/Runtime, "The web build"). Outside
 # Emscripten this module only defines kinetra_web_executable(), which then does nothing,
 # so an application calls it on every platform as it calls kinetra_executable_icon().
 #

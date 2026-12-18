@@ -6,7 +6,7 @@ Usage:
   check_record.py --body FILE [--range A..B]       # locally, before opening or updating a PR
 
 The description is the record of a change and becomes its design page in the wiki
-(docs/workflow.md#the-pull-request-description). It fails the check when a required section is
+(https://github.com/SMB-M87/Kinetra/wiki/Workflow#the-pull-request-description). It fails the check when a required section is
 missing or empty: ``## What and why``, ``## Verification`` and ``## Review notes``, and with a
 ``## Problem`` also ``## Decisions`` and ``## Test plan``. Headings inside HTML comments and fenced
 code do not count, so the template left unfilled fails. The effort line is not checked: the
@@ -14,7 +14,7 @@ placeholder ``Effort: counted by the orchestrator at the merge`` passes.
 
 It warns, without failing, for each commit whose ``Co-Authored-By:`` names an agent but which has
 no session trailer (``Claude-Session:`` or another ``*-Session:``), and for agent commits in a
-pull request whose ``## Review notes`` have no ``Sessions:`` line (docs/github.md#tracing-the-work-of-agents).
+pull request whose ``## Review notes`` have no ``Sessions:`` line (https://github.com/SMB-M87/Kinetra/wiki/Github#tracing-the-work-of-agents).
 In GitHub Actions the findings become annotations; with ``$GITHUB_STEP_SUMMARY`` set they also go
 into the run's summary.
 
@@ -195,7 +195,7 @@ def summary(result: Result) -> str:
     for warning in result.warnings:
         lines.append(f"- :warning: {warning}")
     if result.problems:
-        lines += ["", "Template and rules: docs/workflow.md#the-pull-request-description."]
+        lines += ["", "Template and rules: https://github.com/SMB-M87/Kinetra/wiki/Workflow#the-pull-request-description."]
     return "\n".join(lines + [""])
 
 

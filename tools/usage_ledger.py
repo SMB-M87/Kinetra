@@ -7,7 +7,7 @@ Usage:
   usage_ledger.py render  --ledger FILE --page FILE
 
 Every agent post on GitHub ends with an effort line and, under it, a hidden block
-(docs/github.md#the-usage-ledger):
+(https://github.com/SMB-M87/Kinetra/wiki/Github#the-usage-ledger):
 
   <!-- kinetra-usage {"kind":"post","session":"session_…","role":"worker","written":1,"read":2,"usd":0.5,"at":"…"} -->
   <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->

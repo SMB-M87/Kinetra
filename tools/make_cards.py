@@ -2,7 +2,7 @@
 """Collects the explain cards from the card blocks in the cards files and writes them as C++.
 
 A card block is a fenced block with the info string `card id=<lab>.<kind>.<name>` and one
-`key: value` line per field (format: docs/documentation.md, "Card blocks"). The script finds
+`key: value` line per field (format: https://github.com/SMB-M87/Kinetra/wiki/Documentation, "Card blocks"). The script finds
 every block in the Markdown files it is given, checks each one, and writes a header that
 returns them as a `kinetra::ui::CardCatalog` (include/kinetra/view/ui/explain.h), sorted by id.
 Kinetra keeps its blocks as data in `tools/cards/<module>.md`, under the `##` heading of the

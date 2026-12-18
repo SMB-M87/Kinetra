@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Prepares a cloud session on Ubuntu to build, test and format-check Kinetra as CI
-# does: the Debian and Ubuntu packages of docs/development.md#dependencies-and-options and
+# does: the Debian and Ubuntu packages of https://github.com/SMB-M87/Kinetra/wiki/Development#dependencies-and-options and
 # CI's clang-format version. A cloud environment's setup script runs it with --cloud to
 # install them once per container image; .claude/settings.json runs it as a SessionStart
 # hook, and Kinetra-Lab's tools/cloud_setup.sh with Lab's own package, to check that they
-# are there. See tools/README.md#cloud_setupsh.
+# are there. See https://github.com/SMB-M87/Kinetra/wiki/Tools#cloud_setupsh.
 #
 # Usage: tools/cloud_setup.sh [--cloud] [extra apt package...]
 #   With --cloud: installs only the missing tools and packages, and exits 1 on failure.
@@ -22,7 +22,7 @@ elif [[ "${CLAUDE_CODE_REMOTE:-}" != "true" ]]; then
     exit 0
 fi
 
-# The Debian and Ubuntu package set of docs/development.md, which CI's Ubuntu run installs
+# The Debian and Ubuntu package set of https://github.com/SMB-M87/Kinetra/wiki/Development, which CI's Ubuntu run installs
 # too (with git and ca-certificates, which a cloud session already has). Change all three
 # together.
 packages=(build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev

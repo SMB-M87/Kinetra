@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(Kinetra VERSION 0.1.0 LANGUAGES C CXX)
 
 option(KINETRA_BUILD_RUNTIME "Build SDL2/OpenGL runtime" OFF)
-# A browser has only WebGL 2, which is OpenGL ES 3.0 (src/runtime/README.md).
+# A browser has only WebGL 2, which is OpenGL ES 3.0 (https://github.com/SMB-M87/Kinetra/wiki/Runtime).
 if(EMSCRIPTEN)
     set(KINETRA_GLES3 ON)
 endif()

@@ -47,7 +47,7 @@ class Parsing(unittest.TestCase):
         self.assertEqual(blocks[1]["week_pct"], 92)
 
     def test_compact_end_with_the_tool_footer(self):
-        # The layout of docs/github.md#the-effort-line since 2026-12-09: Sessions, Effort, block; the tool adds its footer.
+        # The layout of https://github.com/SMB-M87/Kinetra/wiki/Github#the-effort-line since 2026-12-09: Sessions, Effort, block; the tool adds its footer.
         body = ("text\n\nSessions: [worker](https://claude.ai/code/s1) · [orchestrator](https://claude.ai/code/s0)\n"
                 "Effort: 10.1k tokens written (≈ 15 pages) · 3.2M read · $1.26 at 2026-12 prices, 23:00 UTC\n"
                 + post_block("s1", 1.26, 10100, "2026-12-09T23:00:00Z") + "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)")

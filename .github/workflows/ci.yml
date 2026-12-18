@@ -126,7 +126,7 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          # The Debian and Ubuntu package set of docs/development.md, which tools/cloud_setup.sh
+          # The Debian and Ubuntu package set of https://github.com/SMB-M87/Kinetra/wiki/Development, which tools/cloud_setup.sh
           # installs in a cloud session too. Git is for checkout, venv for clang-format
           # and python3-yaml for check_docs.py's parse of the issue forms.
           packages="build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 git ca-certificates python3-venv python3-yaml"
@@ -220,7 +220,7 @@ jobs:
         run: python3 tools/make_cards.py --check
 
       # A failed test writes its log ring, seed and inspector trace into $KINETRA_ARTIFACTS/<test>/
-      # (tests/support, docs/workbench.md#evidence-of-a-failed-test); the step after the tests
+      # (tests/support, https://github.com/SMB-M87/Kinetra/wiki/Workbench#evidence-of-a-failed-test); the step after the tests
       # keeps that folder.
       - name: Folder for a failed test's evidence
         run: echo "KINETRA_ARTIFACTS=$GITHUB_WORKSPACE/failure-evidence" >> "$GITHUB_ENV"
@@ -495,7 +495,7 @@ jobs:
   # own token reads Lab, also on a fork's pull request. On a push to main it builds the pair of
   # the merged pull request: the baseline a red run on a pull request is compared with, and the
   # compiler cache that pull requests read. Runs when "linux" does; see
-  # docs/workflow.md#the-lab-check.
+  # https://github.com/SMB-M87/Kinetra/wiki/Workflow#the-lab-check.
   lab:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}

@@ -148,7 +148,7 @@ body="Removes the pages of \`docs/wiki/\`, which are now pages of the [wiki](htt
 
 $(sed -n 's/^move \(.*\) -> wiki page .*/- `\1`/p' "$work/moved")
 
-Opened by the \`wiki-history\` workflow${run}. GitHub merges it with a merge commit once CI passes; it needs no agent review. See \`tools/README.md#wiki_historypy\`."
+Opened by the \`wiki-history\` workflow${run}. GitHub merges it with a merge commit once CI passes; it needs no agent review. See https://github.com/SMB-M87/Kinetra/wiki/Tools#wiki_historypy."
 
 git switch -q -C "$branch"
 git add -u
