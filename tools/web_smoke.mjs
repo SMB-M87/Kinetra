@@ -332,9 +332,9 @@ async function touchCheck(browser) {
     const before = lines.length;
     const events = await page.evaluate(() => window.kinetraTouch.events.length);
     await touch(type, points);
-    // Its own event: the first one after the dispatch of the DOM type it makes, not a stray
-    // event of another point the browser sent meanwhile.
-    const domType = type === 'touchStart' ? 'touchstart' : type === 'touchEnd' ? 'touchend' : 'touchmove';
+    // Its own event: the first one after the dispatch of the DOM type it makes, so an event of
+    // another type the browser sent meanwhile (a touchmove of a point that stays) is passed over.
+    const domType = { touchStart: 'touchstart', touchMove: 'touchmove', touchEnd: 'touchend', touchCancel: 'touchcancel' }[type];
     let event = null;
     const arrived = async () =>
       (event = await page.evaluate(
