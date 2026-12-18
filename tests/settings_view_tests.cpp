@@ -238,6 +238,80 @@ TEST_CASE("the tallest Lab panel fits a laptop window with both help sections op
         }
 }
 
+TEST_CASE("the scale is 2 from a window of 456 x 840 and shrinks below either edge") {
+    // 2 times the 228 x 420 panel pixels scale() assumes.
+    CHECK(SettingsOverlay::scale({456, 840}) == 2);
+    CHECK(SettingsOverlay::scale({3840, 2160}) == 2);
+    CHECK(SettingsOverlay::scale({456, 839}) == 839 / 420.f);
+    CHECK(SettingsOverlay::scale({455, 840}) == 455 / 228.f);
+    CHECK(SettingsOverlay::scale({456, 839}) < 2);
+    CHECK(SettingsOverlay::scale({455, 840}) < 2);
+}
+
+namespace {
+/// Lab's tallest settings panel, opened with both help sections expanded: i4sim's rows as
+/// kinetra_lab::settings_rows builds them, with the desktop's DATA FOLDER, whose long path
+/// wraps under its button. Not copyable: the rows borrow the flags.
+struct TallestLabPanel {
+    bool statistics = false, debug = false, frame_times = false;
+    kinetra::Accessibility accessibility;
+    kinetra::SoundSettings sound;
+    SettingsOverlay overlay;
+
+    TallestLabPanel()
+        : overlay({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
+                   ToggleRow{"FRAME TIMES", &frame_times}, kinetra::calm_mode_row(accessibility),
+                   kinetra::sound_row(sound),
+                   kinetra::ActionRow{.label = "DATA FOLDER",
+                                      .on_press = [] {},
+                                      .info = "/home/someone/.local/share/kinetra-lab/profiles/default/data"},
+                   HelpSection{"SIM CONTROLS", std::vector<std::string>(5, "WASD / ARROWS  MOVE")},
+                   HelpSection{"DEBUG CONTROLS",
+                               {"SHIFT + CTRL  DEBUG MENU", "WHEEL  ZOOM", "SPACE  PAUSE / PLAY",
+                                "T  ONE TICK", "V  SLOW MOTION", "1 - 6  TOGGLE LAYERS",
+                                "1 - 6  TOGGLE LAYERS", "1 - 6  TOGGLE LAYERS"}}},
+                  &debug) {
+        kinetra::Camera2D camera;
+        camera.viewport = {1920, 1080};
+        SyntheticInput device;
+        overlay.update(device.tap(Key::control).next_frame(), camera);
+        for (const std::size_t section : {std::size_t{6}, std::size_t{7}})
+            overlay.update(device.move_to(overlay.row_point(camera.viewport, section)).click().next_frame(),
+                           camera);
+    }
+    TallestLabPanel(const TallestLabPanel &) = delete;
+    TallestLabPanel &operator=(const TallestLabPanel &) = delete;
+};
+} // namespace
+
+TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or large") {
+    const TallestLabPanel lab;
+    REQUIRE(lab.overlay.visible());
+    REQUIRE(lab.overlay.expanded(6));
+    REQUIRE(lab.overlay.expanded(7));
+    const Vec2 size = lab.overlay.half_extent() * 2;
+    INFO("the panel is ", size.x, " x ", size.y);
+    // As tall as Lab measured it (SMB-M87/Kinetra-Lab#975), so the windows below test that height.
+    REQUIRE(size.y >= 397);
+    for (const Vec2 viewport : {Vec2{640, 480}, Vec2{800, 600}, Vec2{1024, 600}, Vec2{1024, 768},
+                                Vec2{1280, 720}, Vec2{1280, 800}, Vec2{1366, 768}, Vec2{1440, 900},
+                                Vec2{1920, 1080}, Vec2{2560, 420}, Vec2{300, 1000}, Vec2{456, 840}}) {
+        CAPTURE(viewport.x);
+        CAPTURE(viewport.y);
+        const Vec2 top_left = lab.overlay.screen_point(viewport, {0, 0});
+        const Vec2 bottom_right = lab.overlay.screen_point(viewport, size);
+        CHECK(top_left.x >= 0);
+        CHECK(top_left.y >= 0);
+        CHECK(bottom_right.x <= viewport.x);
+        CHECK(bottom_right.y <= viewport.y);
+        // The last help line's bottom (8 lines, 12 apart, under the heading's 18) and the action
+        // row's buttons lie inside the window too, not only the panel's rectangle.
+        CHECK(lab.overlay.screen_point(viewport, {0, lab.overlay.row_y(7) + 18 + 12 * 8}).y <= viewport.y);
+        CHECK(lab.overlay.screen_point(viewport, {SettingsOverlay::exit_x, lab.overlay.actions_y() + 12}).y <=
+              viewport.y);
+    }
+}
+
 TEST_CASE("gameplay keys do not open settings") {
     for_each_layout([](Harness &h) {
         SyntheticInput &keys = h.device;
