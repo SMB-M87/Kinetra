@@ -16,9 +16,10 @@ a board shows by itself. Four fields live on the board alone, and this script se
   it, so that no view changes when a version is released.
 - *Order*, from the description of the sprint's milestone: one number per sprint issue, unique
   over the whole sprint, a lower number a higher priority. It starts at 1 in Done and runs on
-  through Now and Next (then any other state); within each, the issues its list items name come
-  first, in the order they are named, then the others, oldest first. Done may reshuffle when the
-  list changes (SMB-M87/Kinetra#302).
+  through Now and Next (then any other state) (SMB-M87/Kinetra#302). Done runs newest closed
+  first, so the latest finished work tops its column (SMB-M87/Kinetra#476); within each other
+  column, the issues its list items name come first, in the order they are named, then the
+  others, oldest first.
 - *Release*, from Kinetra-Lab's releases: for an issue closed as completed, its milestone's
   version when that is published, otherwise the first release published after it closed, a
   preview marked "(preview)". A milestone cannot say this: the
@@ -49,6 +50,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 
 API = "https://api.github.com"
 OWNER = "SMB-M87"
@@ -226,8 +228,10 @@ def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
     """The place of each issue of the sprint, open or closed, from 1 and unique over the sprint.
 
     The places run through the columns of the board in turn: Done first, then Now, Next and any
-    other state (SMB-M87/Kinetra#302). Within a column, the issues the sprint's milestones list
-    come first, in their order, then the others, oldest first.
+    other state (SMB-M87/Kinetra#302). Done runs by closing time, newest first, ties by key, and
+    ignores the list, so the board's one ascending sort on *Order* puts the latest finished work
+    on top (SMB-M87/Kinetra#476). Within any other column, the issues the sprint's milestones
+    list come first, in their order, then the others, oldest first.
 
     The descriptions are read in the order of the repositories in ``issues``; an issue that
     more than one lists keeps its first place. A listed issue outside the sprint takes no place.
@@ -245,10 +249,21 @@ def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
     columns = {DONE: 0, "Now": 1, "Next": 2}
 
     def rank(key: str) -> tuple:
+        column = columns.get(state_of(issues[key]) or "", len(columns))
+        repo, number = key.split("#")[0], int(key.split("#")[1])
+        if column == columns[DONE]:
+            # Newest closed first: a later closing time has fewer later ones, so a lower place.
+            return (column, -closed_seconds(issues[key]), repo, number)
         position = ranked.index(key) if key in ranked else len(ranked)
-        return (columns.get(state_of(issues[key]) or "", len(columns)), position, issues[key].get("created_at") or "", key.split("#")[0], int(key.split("#")[1]))
+        return (column, position, issues[key].get("created_at") or "", repo, number)
 
     return {key: place for place, key in enumerate(sorted(members, key=rank), start=1)}
+
+
+def closed_seconds(issue: dict) -> float:
+    """When an issue closed, in seconds since the epoch; minus infinity without a closing time, so it sorts as the oldest."""
+    closed = issue.get("closed_at")
+    return datetime.fromisoformat(closed.replace("Z", "+00:00")).timestamp() if closed else float("-inf")
 
 
 def waits_on(issue: dict) -> str:

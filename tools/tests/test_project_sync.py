@@ -136,12 +136,45 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#3": 1, "Engine#2": 2, "Engine#4": 3, "Engine#7": 4,
                                                                  "Engine#5": 5, "Engine#1": 6, "Engine#6": 7})
 
-    def test_a_closed_sprint_issue_follows_the_list_when_it_changes(self):
+    def test_done_runs_newest_closed_first_and_the_open_columns_keep_their_order(self):
+        # SMB-M87/Kinetra#476: the latest finished work tops Done under the board's one ascending sort.
+        # The list names closed #2 and #4 first; Done ignores it and goes by closing time, a tie by key.
+        listing = "1. #2\n2. #4\n3. #6\n4. #5"
+        sprint = lambda number, label="next", repo="acme/Engine", **extra: issue(number, label, milestone="v0.3.0", repo=repo,
+                                                                               description=listing if repo == "acme/Engine" else "", **extra)
+        open_issues = {"Engine#5": sprint(5, "now"), "Engine#6": sprint(6), "Engine#7": sprint(7, created="2026-11-01T00:00:00Z"),
+                       "Engine#8": sprint(8, "now")}
+        closed = {"Engine#1": sprint(1, state="closed", closed="2026-12-10T09:00:00Z"),
+                  "Engine#2": sprint(2, state="closed", closed="2026-12-02T09:00:00Z"),
+                  "Engine#3": sprint(3, state="closed", closed="2026-12-18T20:00:00Z"),
+                  "Engine#4": sprint(4, state="closed", closed="2026-12-10T09:00:00Z"),
+                  "Lab#9": sprint(9, repo="acme/Lab", state="closed", closed="2026-12-18T19:59:59Z")}
+        places = project_sync.orders(open_issues | closed, "v0.3.0")
+        self.assertEqual(places, {"Engine#3": 1, "Lab#9": 2, "Engine#1": 3, "Engine#4": 4, "Engine#2": 5,
+                                  "Engine#5": 6, "Engine#8": 7, "Engine#6": 8, "Engine#7": 9})
+        done = sorted(closed, key=places.__getitem__)
+        self.assertEqual([closed[key]["closed_at"] for key in done], sorted((issue["closed_at"] for issue in closed.values()), reverse=True))
+        self.assertEqual(len(set(places.values())), len(places))
+        # Without the closed issues, Now and Next keep their relative order; with them, they only move up by Done's size.
+        without = project_sync.orders(open_issues, "v0.3.0")
+        self.assertEqual({key: places[key] - len(closed) for key in open_issues}, without)
+
+    def test_an_issue_that_closes_goes_to_the_top_of_done(self):
         issues = {"Engine#1": issue(1, "next", milestone="v0.3.0", description="1. #2\n2. #1"), "Engine#2": issue(2, state="closed", milestone="v0.3.0"),
                   "Engine#3": issue(3, state="closed", milestone="v0.3.0")}
-        items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=1), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=1),
-                 "Engine#3": Item("i3", "Engine#3", "Done", True, "Sprint", order=3)}
-        self.assertEqual(project_sync.plan(issues, items), [Action("set", "Engine#1", "3", "Order"), Action("set", "Engine#3", "2", "Order")])
+        items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=3), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=1),
+                 "Engine#3": Item("i3", "Engine#3", "Next", False, "Sprint", order=2)}
+        # #3 closed after #2, so it takes 1 and #2 moves down; Next's #1 keeps 3.
+        self.assertEqual(project_sync.plan(issues, items), [Action("set", "Engine#2", "2", "Order"), Action("set", "Engine#3", "Done", "Status"),
+                                                            Action("set", "Engine#3", "1", "Order")])
+        moved = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=3), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=2),
+                 "Engine#3": Item("i3", "Engine#3", "Done", True, "Sprint", order=1)}
+        self.assertEqual(project_sync.plan(issues, moved), [])
+
+    def test_a_closed_issue_without_a_closing_time_sorts_as_the_oldest(self):
+        issues = {"Engine#1": issue(1, state="closed", milestone="v0.3.0"), "Engine#2": issue(2, state="closed", milestone="v0.3.0")}
+        issues["Engine#1"]["closed_at"] = None
+        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#2": 1, "Engine#1": 2})
 
     def test_without_a_sprint_nothing_has_an_order(self):
         self.assertEqual(project_sync.orders({"Engine#1": issue(1, "next")}, ""), {})
