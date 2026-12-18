@@ -196,6 +196,31 @@ class Repository(unittest.TestCase):
         (self.root / "src/core/README.md").write_text("# Core\n\nChanged.\n", encoding="utf-8")
         self.assertEqual(self.run_tool("--check"), 1)
 
+    def test_the_pages_of_the_docs_branch_get_a_line_each_when_the_ref_exists(self):
+        self.run_tool()
+        self.assertNotIn("## Wiki pages", (self.root / "docs/agent-map.md").read_text(encoding="utf-8"))
+        branch = agent_map.docs_branch()
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        pages = Path(scratch.name)
+        (pages / "Home.md").write_text("# Documentation\n\nWhere to read what. And more.\n", encoding="utf-8")
+        (pages / "Engine-navigation.md").write_text("# Navigation\n\nHow agents steer.\n", encoding="utf-8")
+        (pages / "_Sidebar.md").write_text("- [Home](Home)\n", encoding="utf-8")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
+        subprocess.run(["git", "init", "-q", str(pages)], check=True)
+        subprocess.run([*git, str(pages), "add", "."], check=True)
+        subprocess.run([*git, str(pages), "commit", "-q", "-m", "pages"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "fetch", "-q", str(pages), f"HEAD:refs/remotes/origin/{branch}"], check=True)
+        self.run_tool()
+        text = (self.root / "docs/agent-map.md").read_text(encoding="utf-8")
+        self.assertIn(
+            f"## Wiki pages\n\nThe explaining pages, on the `{branch}` branch: read one with "
+            f"`git show origin/{branch}:<Page>.md`.\n\n"
+            "- `Engine-navigation` — How agents steer.\n- `Home` — Where to read what.\n",
+            text,
+        )
+        self.assertNotIn("_Sidebar", text)
+
     def test_the_map_of_this_repository_renders_and_is_never_committed(self):
         repository = Path(__file__).resolve().parents[2]
         text = agent_map.render(repository, agent_map.DEFAULT_OUTPUT)
