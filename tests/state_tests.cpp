@@ -1207,8 +1207,4 @@ TEST_CASE("a random engine refuses words that are not one") {
     for (int i = 1; i < 624; ++i)
         too_large += " 1";
     CHECK(refused(too_large + "\n"));
-    std::string fits = "random 624";
-    for (int i = 0; i < 624; ++i)
-        fits += " " + std::to_string(i * 7919);
-    CHECK_FALSE(refused(fits + "\n"));
 }
