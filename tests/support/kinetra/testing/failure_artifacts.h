@@ -60,15 +60,14 @@ struct FailureEvidence {
 void write_evidence(const std::filesystem::path &folder, const FailureEvidence &evidence);
 
 /// Collects a test's evidence while it runs and writes it when the test fails. Declare it
-/// after the log ring it reads, at the top of a TEST_CASE: it is destroyed first, at the end
+/// after the log (or ring) it reads, at the top of a TEST_CASE: it is destroyed first, at the end
 /// of the case, and writes then when any check of the case failed so far (also in an earlier
 /// subcase) or an exception is leaving the case. It never throws; a write that fails is
 /// reported on std::cerr.
 ///
 /// ```cpp
-/// kinetra::RingLogSink ring{256};
 /// kinetra::Log log;
-/// log.add_sink(ring);
+/// const auto &ring = log.add_sink<kinetra::RingLogSink>(std::size_t{256});
 /// kinetra::testing::FailureArtifacts evidence;
 /// evidence.seed(seed);
 /// evidence.log(ring);
