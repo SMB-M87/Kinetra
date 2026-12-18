@@ -38,6 +38,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a commit adds or removes test cases, update the case count and description in the module README's test table.**
 - **When a decision session closes an issue, carry every question it listed into a decision or a remaining issue.**
 - **Close an issue when its branch merges**, also when the branch was one step of a larger goal: give the rest its own issue.
+- **When files move off `main`, search the YAML, the scripts and the workflows' `env` values for links to them**: `check_docs.py` reads only Markdown.
 
 ## Verification and plans
 
