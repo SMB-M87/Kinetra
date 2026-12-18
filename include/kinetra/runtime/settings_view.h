@@ -64,10 +64,9 @@ struct HelpSection {
 /// `on_press` is called once per press, inside SettingsOverlay::update() in the frame of the
 /// press: a pointer press on the button, or confirm (Enter, Space or the gamepad's A) while the
 /// row has the keyboard focus. A host whose platform only allows an action inside the input
-/// event that caused it, such as a browser's file picker, acts in that call. update() reads
-/// nothing of the overlay after the call, but `on_press` must not destroy the overlay or replace
-/// its rows: work that does, such as reloading the player's data into new rows, is deferred
-/// until after update() returns.
+/// event that caused it, such as a browser's file picker, acts in that call. `on_press` must
+/// not destroy the overlay or replace its rows: work that does, such as reloading the player's
+/// data into new rows, is deferred until after update() returns.
 struct ActionRow {
     /// Button text in capitals; at most SettingsOverlay::action_label_limit font pixels wide
     /// (text_width()), about twelve capitals.

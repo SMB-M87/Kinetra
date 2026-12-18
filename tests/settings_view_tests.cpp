@@ -174,10 +174,142 @@ TEST_CASE("rows are evenly spaced and help sections follow a gap") {
 }
 
 TEST_CASE("the scale depends only on the viewport") {
-    CHECK(SettingsOverlay::scale({1280, 800}) == 2);
-    CHECK(SettingsOverlay::scale({960, 540}) == 540 / 315.f);
-    CHECK(SettingsOverlay::scale({160, 120}) == 120 / 315.f);
+    CHECK(SettingsOverlay::scale({1280, 1000}) == 2);
+    CHECK(SettingsOverlay::scale({1280, 800}) == 800 / 420.f);
+    CHECK(SettingsOverlay::scale({960, 540}) == 540 / 420.f);
+    CHECK(SettingsOverlay::scale({160, 120}) == 120 / 420.f);
     CHECK(SettingsOverlay::scale({200, 800}) == 200 / 228.f);
+}
+
+TEST_CASE("the tallest Lab panel fits a laptop window with both help sections open") {
+    // i4sim's panel as Kinetra-Lab builds it (kinetra_lab::settings_rows, SMB-M87/Kinetra-Lab#975):
+    // five toggle rows, MY DATA's action rows, five lines of SIM CONTROLS and eight of DEBUG
+    // CONTROLS. The desktop has DATA FOLDER, whose long path wraps under the button (407 high);
+    // the web page has EXPORT and IMPORT (397 high).
+    const std::vector<std::vector<kinetra::ActionRow>> my_data{
+        {{.label = "DATA FOLDER",
+          .on_press = [] {},
+          .info = "/home/someone/.local/share/kinetra-lab/profiles/default/data"}},
+        {{.label = "EXPORT", .on_press = [] {}, .info = "TO A FILE"},
+         {.label = "IMPORT", .on_press = [] {}, .info = "FROM A FILE"}}};
+    for (const auto &data : my_data)
+        for (const Vec2 viewport : {Vec2{1280, 800}, Vec2{1366, 768}}) {
+            CAPTURE(data.front().label);
+            CAPTURE(viewport.y);
+            bool statistics = false, debug = false, frame_times = false;
+            kinetra::Accessibility accessibility;
+            kinetra::SoundSettings sound;
+            std::vector<kinetra::SettingsRow> rows{
+                ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
+                ToggleRow{"FRAME TIMES", &frame_times}, kinetra::calm_mode_row(accessibility),
+                kinetra::sound_row(sound)};
+            rows.insert(rows.end(), data.begin(), data.end());
+            const std::size_t sim = rows.size(), debug_controls = sim + 1;
+            rows.emplace_back(
+                HelpSection{"SIM CONTROLS", std::vector<std::string>(5, "WASD / ARROWS  MOVE")});
+            rows.emplace_back(HelpSection{"DEBUG CONTROLS",
+                                          {"SHIFT + CTRL  DEBUG MENU", "WHEEL  ZOOM", "SPACE  PAUSE / PLAY",
+                                           "T  ONE TICK", "V  SLOW MOTION", "1 - 6  TOGGLE LAYERS",
+                                           "1 - 6  TOGGLE LAYERS", "1 - 6  TOGGLE LAYERS"}});
+            SettingsOverlay overlay(std::move(rows), &debug);
+            kinetra::Camera2D camera;
+            camera.viewport = viewport;
+            SyntheticInput device;
+            overlay.update(device.tap(Key::control).next_frame(), camera);
+            REQUIRE(overlay.visible());
+            for (const std::size_t section : {sim, debug_controls}) {
+                overlay.update(device.move_to(overlay.row_point(viewport, section)).click().next_frame(),
+                               camera);
+                REQUIRE(overlay.expanded(section));
+            }
+            const float height = 2 * overlay.half_extent().y;
+            INFO("the panel is ", height, " high, taller than the 315 the scale once assumed");
+            CHECK(height > 315);
+            CHECK(height <= 410);
+            // Every line lies inside the panel, above the action row, and the panel inside the window.
+            const float last_line = overlay.row_y(debug_controls) + 18 + 12 * 7;
+            CHECK(last_line < overlay.actions_y());
+            const Vec2 top_left = overlay.screen_point(viewport, {0, 0});
+            const Vec2 bottom_right = overlay.screen_point(viewport, overlay.half_extent() * 2);
+            CHECK(top_left.x >= 0);
+            CHECK(top_left.y >= 0);
+            CHECK(bottom_right.x <= viewport.x);
+            CHECK(bottom_right.y <= viewport.y);
+        }
+}
+
+TEST_CASE("the scale is 2 from a window of 456 x 840 and shrinks below either edge") {
+    // 2 times the 228 x 420 panel pixels scale() assumes.
+    CHECK(SettingsOverlay::scale({456, 840}) == 2);
+    CHECK(SettingsOverlay::scale({3840, 2160}) == 2);
+    CHECK(SettingsOverlay::scale({456, 839}) == 839 / 420.f);
+    CHECK(SettingsOverlay::scale({455, 840}) == 455 / 228.f);
+    CHECK(SettingsOverlay::scale({456, 839}) < 2);
+    CHECK(SettingsOverlay::scale({455, 840}) < 2);
+}
+
+namespace {
+/// Lab's tallest settings panel, opened with both help sections expanded: i4sim's rows as
+/// kinetra_lab::settings_rows builds them, with the desktop's DATA FOLDER, whose long path
+/// wraps under its button. Not copyable: the rows borrow the flags.
+struct TallestLabPanel {
+    bool statistics = false, debug = false, frame_times = false;
+    kinetra::Accessibility accessibility;
+    kinetra::SoundSettings sound;
+    SettingsOverlay overlay;
+
+    TallestLabPanel()
+        : overlay({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
+                   ToggleRow{"FRAME TIMES", &frame_times}, kinetra::calm_mode_row(accessibility),
+                   kinetra::sound_row(sound),
+                   kinetra::ActionRow{.label = "DATA FOLDER",
+                                      .on_press = [] {},
+                                      .info = "/home/someone/.local/share/kinetra-lab/profiles/default/data"},
+                   HelpSection{"SIM CONTROLS", std::vector<std::string>(5, "WASD / ARROWS  MOVE")},
+                   HelpSection{"DEBUG CONTROLS",
+                               {"SHIFT + CTRL  DEBUG MENU", "WHEEL  ZOOM", "SPACE  PAUSE / PLAY",
+                                "T  ONE TICK", "V  SLOW MOTION", "1 - 6  TOGGLE LAYERS",
+                                "1 - 6  TOGGLE LAYERS", "1 - 6  TOGGLE LAYERS"}}},
+                  &debug) {
+        kinetra::Camera2D camera;
+        camera.viewport = {1920, 1080};
+        SyntheticInput device;
+        overlay.update(device.tap(Key::control).next_frame(), camera);
+        for (const std::size_t section : {std::size_t{6}, std::size_t{7}})
+            overlay.update(device.move_to(overlay.row_point(camera.viewport, section)).click().next_frame(),
+                           camera);
+    }
+    TallestLabPanel(const TallestLabPanel &) = delete;
+    TallestLabPanel &operator=(const TallestLabPanel &) = delete;
+};
+} // namespace
+
+TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or large") {
+    const TallestLabPanel lab;
+    REQUIRE(lab.overlay.visible());
+    REQUIRE(lab.overlay.expanded(6));
+    REQUIRE(lab.overlay.expanded(7));
+    const Vec2 size = lab.overlay.half_extent() * 2;
+    INFO("the panel is ", size.x, " x ", size.y);
+    // As tall as Lab measured it (SMB-M87/Kinetra-Lab#975), so the windows below test that height.
+    REQUIRE(size.y >= 397);
+    for (const Vec2 viewport : {Vec2{640, 480}, Vec2{800, 600}, Vec2{1024, 600}, Vec2{1024, 768},
+                                Vec2{1280, 720}, Vec2{1280, 800}, Vec2{1366, 768}, Vec2{1440, 900},
+                                Vec2{1920, 1080}, Vec2{2560, 420}, Vec2{300, 1000}, Vec2{456, 840}}) {
+        CAPTURE(viewport.x);
+        CAPTURE(viewport.y);
+        const Vec2 top_left = lab.overlay.screen_point(viewport, {0, 0});
+        const Vec2 bottom_right = lab.overlay.screen_point(viewport, size);
+        CHECK(top_left.x >= 0);
+        CHECK(top_left.y >= 0);
+        CHECK(bottom_right.x <= viewport.x);
+        CHECK(bottom_right.y <= viewport.y);
+        // The last help line's bottom (8 lines, 12 apart, under the heading's 18) and the action
+        // row's buttons lie inside the window too, not only the panel's rectangle.
+        CHECK(lab.overlay.screen_point(viewport, {0, lab.overlay.row_y(7) + 18 + 12 * 8}).y <= viewport.y);
+        CHECK(lab.overlay.screen_point(viewport, {SettingsOverlay::exit_x, lab.overlay.actions_y() + 12}).y <=
+              viewport.y);
+    }
 }
 
 TEST_CASE("gameplay keys do not open settings") {
@@ -338,14 +470,14 @@ TEST_CASE("the sound row switches the application's sound on and off") {
 }
 
 TEST_CASE("a row point is on the row's label in the middle of its band") {
-    Harness h(4, {1280, 800});
+    Harness h(4, {1280, 1000});
     INFO("the panel is 208 by 161 at a scale of 2, centered");
-    CHECK(h.overlay.screen_point(h.viewport, {0, 0}) == Vec2{432, 239});
-    CHECK(h.overlay.screen_point(h.viewport, {208, 161}) == Vec2{848, 561});
+    CHECK(h.overlay.screen_point(h.viewport, {0, 0}) == Vec2{432, 339});
+    CHECK(h.overlay.screen_point(h.viewport, {208, 161}) == Vec2{848, 661});
     INFO("the label starts 24 in, and the band runs from 5 above the row's y to 13 below");
-    CHECK(h.overlay.row_point(h.viewport, statistics_row) == Vec2{432 + 24 * 2, 239 + (51 + 4) * 2});
+    CHECK(h.overlay.row_point(h.viewport, statistics_row) == Vec2{432 + 24 * 2, 339 + (51 + 4) * 2});
     CHECK(h.overlay.row_point(h.viewport, zoom_row, SettingsOverlay::zoom_in_x) ==
-          Vec2{432 + SettingsOverlay::zoom_in_x * 2, 239 + (33 + 4) * 2});
+          Vec2{432 + SettingsOverlay::zoom_in_x * 2, 339 + (33 + 4) * 2});
 }
 
 TEST_CASE("a row point follows its row when a help section opens or closes") {
