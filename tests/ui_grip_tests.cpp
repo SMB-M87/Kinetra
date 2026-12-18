@@ -275,3 +275,125 @@ TEST_CASE("a title-row button is picked by a press on it and takes the press fro
     CHECK_FALSE(pressed.opacity);
     CHECK(pressed.map);
 }
+
+// Cases from the tester session (SMB-M87/Kinetra#419): edges of the contract in grip.h.
+
+TEST_CASE("a grip goes inside its element exactly when the area leaves less than its side on the left") {
+    Screen screen;
+    const float side = theme.metrics.row_height;
+    screen.area.area = {{100, 0}, {700, 600}};
+    screen.place = {{100 + side, 50}, {100, 80}};
+    check_rect(screen.grip(), {{100, 50}, {side, side}}); // just room: left of the element
+    screen.place = {{100 + side - 1, 50}, {100, 80}};
+    check_rect(screen.grip(), {{100 + side - 1, 50}, {side, side}}); // one pixel short: inside
+}
+
+TEST_CASE("a mouse drag dropped while moving lands where the button went up, as a finger's does") {
+    Screen screen;
+    const Vec2 press = screen.grip().center();
+    const Vec2 grab = press - element.corner;
+    screen.device.move_to(press).press_button(MouseButton::left);
+    screen.frame();
+    screen.device.move_to(Vec2{400, 300} + grab);
+    screen.frame();
+    screen.device.move_to(Vec2{420, 310} + grab).release_button(MouseButton::left);
+    const ui::GripDrag drag = screen.frame();
+    CHECK(drag.released);
+    check_rect(drag.element, {{420, 310}, element.size});
+}
+
+TEST_CASE("a second drag starts from the dropped place by its own grab point, without a jump") {
+    Screen screen;
+    screen.device.move_to(screen.grip().center()).press_button(MouseButton::left);
+    screen.frame();
+    screen.device.move_to({300, 150});
+    screen.frame();
+    screen.device.release_button(MouseButton::left);
+    const ui::Rect dropped = screen.frame().element;
+
+    const Vec2 press = screen.grip().corner + Vec2{1, 1};
+    screen.device.move_to(press).press_button(MouseButton::left);
+    ui::GripDrag drag = screen.frame();
+    CHECK(drag.held);
+    check_rect(drag.element, dropped);
+    screen.device.move_to(press + Vec2{87, -23});
+    drag = screen.frame();
+    check_rect(drag.element, {dropped.corner + Vec2{87, -23}, element.size});
+}
+
+TEST_CASE("the grip of an element dropped against the window's left edge moves inside the element") {
+    Screen screen;
+    const float side = theme.metrics.row_height;
+    screen.device.move_to(screen.grip().center()).press_button(MouseButton::left);
+    screen.frame();
+    screen.device.move_to({-400, 300});
+    const ui::GripDrag drag = screen.frame();
+    CHECK(drag.element.corner.x == doctest::Approx(0));
+    check_rect(drag.grip, {{0, drag.element.corner.y}, {side, side}});
+    screen.device.release_button(MouseButton::left);
+    screen.frame();
+}
+
+TEST_CASE("a second finger elsewhere neither moves nor ends the first finger's drag") {
+    Screen screen;
+    const Vec2 press = screen.grip().center();
+    const Vec2 grab = press - element.corner;
+    screen.device.touch_down(1, press);
+    screen.frame();
+    screen.device.touch_move(1, Vec2{500, 120} + grab).touch_down(2, {700, 500});
+    ui::GripDrag drag = screen.frame();
+    CHECK(drag.held);
+    check_rect(drag.element, {{500, 120}, element.size});
+    screen.device.touch_move(2, {50, 50});
+    drag = screen.frame();
+    CHECK(drag.held);
+    check_rect(drag.element, {{500, 120}, element.size});
+    screen.device.touch_up(2);
+    drag = screen.frame();
+    CHECK(drag.held);
+    CHECK_FALSE(drag.released);
+    screen.device.touch_up(1);
+    drag = screen.frame();
+    CHECK(drag.released);
+    check_rect(drag.element, {{500, 120}, element.size});
+}
+
+TEST_CASE("dragging one element's grip leaves another element's grip and place alone") {
+    SyntheticInput device;
+    ui::FrameState frame_state;
+    ui::GripState map_state, bars_state;
+    ui::Rect map = element;
+    const ui::Rect bars_start{{500, 400}, {150, 40}};
+    ui::Rect bars = bars_start;
+    struct Drags {
+        ui::GripDrag map, bars;
+    };
+    const auto step = [&] {
+        const Input input = device.next_frame();
+        ui::Frame frame(input, theme, 1, frame_state);
+        Drags drags{ui::grip(frame, map_state, map, grip_area, "test.map"),
+                    ui::grip(frame, bars_state, bars, grip_area, "test.bars")};
+        map = drags.map.element;
+        bars = drags.bars.element;
+        return drags;
+    };
+    const float side = theme.metrics.row_height;
+    const Vec2 press{200 - side / 2, 200 + side / 2};
+    device.move_to(press).press_button(MouseButton::left);
+    step();
+    // Drag the map's grip right over the bars' grip and beyond.
+    device.move_to({500 - side / 2, 400 + side / 2});
+    Drags drags = step();
+    CHECK(drags.map.held);
+    CHECK_FALSE(drags.bars.held);
+    device.move_to({100, 100});
+    drags = step();
+    CHECK(drags.map.held);
+    CHECK_FALSE(drags.bars.held);
+    check_rect(drags.bars.element, bars_start);
+    device.release_button(MouseButton::left);
+    drags = step();
+    CHECK(drags.map.released);
+    CHECK_FALSE(drags.bars.released);
+    check_rect(drags.bars.element, bars_start);
+}
