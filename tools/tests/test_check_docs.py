@@ -1,6 +1,7 @@
 """Tests for checks of tools/check_docs.py: every YAML file in .github/ISSUE_TEMPLATE must
 parse (SMB-M87/Kinetra#389), every file in .agents/budget.txt stays within its size limit
-(SMB-M87/Kinetra#433), and the wiki branch's pages and main's links to them hold (#436).
+(SMB-M87/Kinetra#433), the wiki branch's pages and main's links to them hold (#436), and the
+wiki's diagrams parse, stay small and leave no node loose, with no table page and a baseline (#437).
 
 Run: python3 -B -m unittest discover -s tools/tests -p test_check_docs.py
 """
@@ -451,6 +452,196 @@ class WikiBothWaysTest(unittest.TestCase):
             status, output = self.run_main([str(root)], ci="true", own=root)
         self.assertEqual(status, 1)
         self.assertIn(f"origin/{wiki_publish.DOCS_BRANCH}: Home.md:3: no file gone.txt on main", output)
+
+# Diagrams from the wiki branch, which GitHub renders (2026-12-18): Workflow, Architecture,
+# Engine-launcher-overlays, Github, Simulation and a cut of Architecture's class diagram.
+RENDERED = {
+    "flowchart": """flowchart LR
+    U[Understand: issue, code, checklist] --> P{design choice?}
+    P -->|yes| Plan[Plan in a draft pull request: problem, decisions, test plan]
+    P -->|no| T[Failing test or test plan]
+    Plan -->|open decisions| G[grilling with the user]
+    G --> Plan
+    Plan --> T
+    T --> I[Implement in small commits]
+    I --> V[Verify by impact]
+    V -->|fails| I
+    V --> R[Author reviews the final diff]
+    R -->|findings| I
+    R --> C[Push, description complete]
+    C --> CI[Required checks]
+    CI -->|fails| I
+    CI -->|green, merge rule met| M[Author merges]
+    M --> W[wiki-history: the description becomes a design page]
+""",
+    "flowchart with subgraphs": """flowchart TD
+    subgraph Launcher["Kinetra::Launcher"]
+        Page -->|OPEN WORLD| Start((start))
+        Valid -->|yes| Check{Start clear?}
+    end
+    Funnel -- "a segment not clear" --> Split["split at the middle waypoint<br/>tighten each half"]
+    Short & Funnel --- Spline["centripetal Catmull-Rom, sampled every spacing"]
+    Exp -.->|header-only random draws| Sim
+    S1 -. "feedback on step 1:<br/>merge up" .-> S2
+""",
+    "sequence": """sequenceDiagram
+    participant Main as run_session
+    participant R as Runtime
+    participant S as Application session
+    participant C as FixedClock
+    Main->>R: poll events and update Input
+    Main->>S: advance(elapsed, input, camera)
+    S->>C: advance(elapsed)
+    loop consumed ticks while unpaused
+        S->>S: application update and physics
+    end
+    alt menu, configurations or exit
+        Main-->>Main: end the run without rendering
+    else none
+        Main->>S: render(runtime)
+    end
+    Note over Main,C: paused: no tick runs
+""",
+    "state": """stateDiagram-v2
+    direction LR
+    [*] --> Menu
+    Menu --> Running: selection, factory succeeds
+    Running --> Menu: request() == menu, or UiAction::menu if bound
+    Running --> Shutdown: request() == exit, window closed, or Escape if close_on_escape()
+    Menu --> Shutdown: Exit button, window closed, or Escape if escape_closes_menu
+    Shutdown --> [*]
+""",
+    "class": """classDiagram
+    class DetailReader["detail::FrameReader"]
+    Runtime "1" *-- "1" Impl : unique_ptr
+    Runtime "1" *-- "1" Renderer : value, renderer()
+    Renderer ..> BatchRenderer : reference
+    Impl "1" *-- "1" Window : value, first member
+    Impl "1" *-- "1" DetailReader : value
+    Window : owns SDL_GLContext
+    Session <|-- ApplicationSession
+    World "1" *-- "0..*" Body : values
+""",
+}
+
+
+def mermaid(body: str) -> str:
+    return f"# Page\n\nText.\n\n```mermaid\n{body}```\n"
+
+
+def flowchart(nodes: int) -> str:
+    return "flowchart LR\n" + "".join(f"    N{i} --> N{i + 1}\n" for i in range(nodes - 1))
+
+
+class WikiContentTest(unittest.TestCase):
+    """--wiki <dir>: Mermaid diagrams parse, stay small and have no loose node; no table page;
+    a baseline excuses known failures and only shrinks (#437)."""
+
+    def check(self, pages: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as directory:
+            return cd.wiki_problems(write_pages(Path(directory), {**GOOD_WIKI, **pages}))
+
+    def test_diagrams_github_renders_pass(self) -> None:
+        for kind, body in RENDERED.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(self.check({"Page.md": mermaid(body)}), [])
+
+    def test_the_parser_reads_every_node_of_each_kind(self) -> None:
+        counts = {}
+        for kind, body in RENDERED.items():
+            diagram = cd.parse_mermaid(body.splitlines(), 1)
+            counts[kind] = (diagram.kind, len(diagram.nodes))
+        self.assertEqual(
+            counts,
+            {
+                "flowchart": ("flowchart", 12),
+                "flowchart with subgraphs": ("flowchart", 12),
+                "sequence": ("sequenceDiagram", 4),
+                "state": ("stateDiagram-v2", 3),
+                "class": ("classDiagram", 10),
+            },
+        )
+
+    def test_another_kind_fails_with_the_four_kinds(self) -> None:
+        problems = self.check({"Page.md": mermaid('pie\n    "a" : 1\n')})
+        self.assertEqual(
+            problems,
+            ["Page.md:6: mermaid: diagram kind pie is not supported; use " + cd.DIAGRAM_KINDS],
+        )
+
+    def test_a_line_the_parser_cannot_read_fails_with_its_page_line(self) -> None:
+        bad = {
+            "flowchart": "flowchart LR\n    A --> B\n    B -->\n",
+            "sequence": "sequenceDiagram\n    A->>B: hello\n    A->>B hello\n",
+            "state": "stateDiagram-v2\n    A --> B\n    A -> B\n",
+            "class": "classDiagram\n    A <|-- B\n    A => B\n",
+        }
+        for kind, body in bad.items():
+            with self.subTest(kind=kind):
+                problems = self.check({"Page.md": mermaid(body)})
+                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems[0].startswith("Page.md:8: mermaid: cannot parse"), problems[0])
+
+    def test_skipped_statements_are_not_validated(self) -> None:
+        body = (
+            "%%{init: {'theme': 'dark'}}%%\nflowchart TD\n    %% a comment\n    A --> B\n"
+            "    style A fill:#f9f\n    classDef warm fill:#fd0\n    class A warm\n"
+            "    linkStyle 0 stroke:#f00\n    click A href \"https://example.com\"\n"
+        )
+        self.assertEqual(self.check({"Page.md": mermaid(body)}), [])
+
+    def test_a_loose_node_fails_but_a_subgraph_or_a_lone_node_does_not(self) -> None:
+        body = "flowchart TD\n    subgraph Group\n        A --> B\n        C[alone]\n    end\n    Group --> A\n"
+        self.assertEqual(self.check({"Page.md": mermaid(body)}), ["Page.md:9: node C is on no edge"])
+        self.assertEqual(self.check({"Page.md": mermaid("flowchart TD\n    A[only]\n")}), [])
+
+    def test_a_flowchart_over_the_limit_fails_and_at_it_passes(self) -> None:
+        self.assertEqual(self.check({"Page.md": mermaid(flowchart(cd.MAX_NODES))}), [])
+        problems = self.check({"Page.md": mermaid(flowchart(cd.MAX_NODES + 1))})
+        self.assertEqual(
+            problems, ["Page.md:5: flowchart has 13 nodes, more than 12; split it into smaller diagrams"]
+        )
+
+    def test_a_sequence_over_the_limit_fails(self) -> None:
+        messages = "".join(f"    P{i}->>P{i + 1}: hello\n" for i in range(cd.MAX_PARTICIPANTS))
+        problems = self.check({"Page.md": mermaid("sequenceDiagram\n" + messages)})
+        self.assertEqual(
+            problems,
+            ["Page.md:5: sequenceDiagram has 9 participants, more than 8; split it into smaller diagrams"],
+        )
+
+    def test_a_table_page_fails_but_the_sidebar_may_be_one(self) -> None:
+        table = "| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+        problems = self.check({"Page.md": "# Page\n\n" + table, "_Sidebar.md": table})
+        self.assertEqual(problems, ["Page.md: 3 of 4 lines are table rows; draw it or split it"])
+        self.assertEqual(self.check({"Page.md": "# Page\n\nOne.\n\nTwo.\n\n" + table}), [])
+        self.assertEqual(self.check({"Page.md": "# Page\n\n```\n" + table + "```\n"}), [])
+
+    def test_a_baselined_failure_passes(self) -> None:
+        table = "| a |\n| --- |\n| 1 |\n"
+        pages = {
+            "Page.md": "# Page\n\n" + table,
+            "Big.md": mermaid(flowchart(13)),
+            ".docs-baseline": "# known failures\nPage: table-page\nbig: diagram-size  # case does not matter\n",
+        }
+        self.assertEqual(self.check(pages), [])
+
+    def test_a_stale_or_malformed_baseline_entry_fails(self) -> None:
+        pages = {".docs-baseline": "Home: table-page\nHome: no-title\nnonsense\n"}
+        checks = "mermaid-parse, loose-node, diagram-size, table-page"
+        self.assertEqual(
+            self.check(pages),
+            [
+                f".docs-baseline:2: 'Home: no-title' is not '<page>: <check>' with a check of {checks}",
+                f".docs-baseline:3: 'nonsense' is not '<page>: <check>' with a check of {checks}",
+                ".docs-baseline:1: Home: table-page no longer fails; remove it from .docs-baseline",
+            ],
+        )
+
+    def test_the_check_on_main_leaves_the_content_checks_out(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pages(Path(directory), {**GOOD_WIKI, "Page.md": mermaid("pie\n")})
+            self.assertEqual(cd.wiki_problems(root, content=False), [])
 
 
 if __name__ == "__main__":
