@@ -812,9 +812,19 @@ class LauncherLoop {
             if (listing && menu_.configuring())
                 host_.refresh(menu_.application(), menu_);
             // Presentation only, through the run's SoundSettings (Audio::apply()): silent while
-            // sound or UI sounds are off, and the simulation never waits for it.
-            if (menu_.took_click() && runtime.audio().settings().ui)
-                runtime.audio().play(sounds::click());
+            // sound or UI sounds are off, and the simulation never waits for it. One UI sound a
+            // frame: a start outranks the click that made it, and a click the overlay it shows.
+            const auto overlay = menu_.overlay_card();
+            const bool hovered = overlay && overlay != overlay_seen_;
+            overlay_seen_ = overlay;
+            if (runtime.audio().settings().ui) {
+                if (selection)
+                    runtime.audio().play(sounds::ui::start());
+                else if (menu_.took_click())
+                    runtime.audio().play(sounds::ui::click());
+                else if (hovered)
+                    runtime.audio().play(sounds::ui::hover());
+            }
             if (selection) {
                 host_.start(*selection, runtime.camera);
                 switched = true;
@@ -888,6 +898,8 @@ class LauncherLoop {
     LauncherBindings bindings_;
     int frame_limit_;
     Clock::time_point previous_{};
+    /// The card whose overlay the menu showed last frame, so that only reaching a new one hovers.
+    std::optional<std::size_t> overlay_seen_{};
     std::optional<Clock::time_point> last_title_; // empty until the first frame sets it
 };
 } // namespace

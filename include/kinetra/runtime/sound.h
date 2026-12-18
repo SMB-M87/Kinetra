@@ -85,12 +85,13 @@ struct SoundSettings {
     bool on{true};
     /// Master volume, 0 (silent) to 1 (full scale).
     float volume{0.3f};
-    /// Whether the UI kit's own sounds play: the click run_launcher() plays for a click its menu
-    /// takes, and any click or hover sound of the UI. Off by default (SMB-M87/Kinetra#416, chosen
-    /// by the user on 2026-12-16) until a set chosen by ear replaces the current click; an
-    /// application's own cues (sounds::hit() and the like) do not look at it. No settings row
-    /// shows it; an application that wants UI sounds sets it before Audio::apply().
-    bool ui{false};
+    /// Whether the UI kit's own sounds play (sounds::ui): the click, hover and start
+    /// run_launcher() plays for its menu, and any other sound of the UI. On by default since the
+    /// user chose the felt set by ear on 2026-12-18 (SMB-M87/Kinetra-Lab#946; off from
+    /// SMB-M87/Kinetra#416 until then); an application's own cues (sounds::hit() and the like) do
+    /// not look at it. No settings row shows it; an application that wants no UI sounds clears
+    /// it before Audio::apply().
+    bool ui{true};
 };
 
 /// Kinetra's palette of short effects in a chiptune style, for the moments applications
@@ -186,118 +187,17 @@ constexpr SoundEffect warning() {
     return {{beep(0.0f), beep(0.18f)}, 2};
 }
 
-/// Three candidate sets of UI sounds (SMB-M87/Kinetra#421, step 2 of SMB-M87/Kinetra-Lab#946),
-/// each with the same four effects: `click` for a pressed button or a toggled row, `hover` for
-/// the pointer entering a control (quieter and shorter than the click), `start` for a session
-/// that begins, and `error` for an action that is refused. The user picks one set by ear; it
-/// then becomes the UI kit's sound and the other two are removed. Until then no event plays
-/// them and SoundSettings::ui stays false. Every effect is under half a second and peaks at no
-/// more than 0.5 at full volume.
+/// The UI kit's sounds (SMB-M87/Kinetra-Lab#946): `click` for a pressed button or a toggled
+/// row, `hover` for the pointer or the focus reaching a control (quieter and shorter than the
+/// click), `start` for a session that begins, and `error` for an action that is refused. They
+/// play while SoundSettings::ui is on: run_launcher() plays click, hover and start for its menu.
+/// Every effect is under half a second and peaks at no more than 0.5 at full volume.
 ///
-/// They follow established UI sound design rather than chiptune: a struck sound is a short
-/// *transient* (a burst of noise through a bandpass filter, a few milliseconds) over a *body*
-/// of a few sine *partials* at the inharmonic ratios of the material, each ringing out with an
-/// exponential decay, the higher ones faster (modal synthesis, as in Perry Cook's STK).
-namespace ui_sets {
-
-/// One partial of a struck body: a sine at `hz` that sounds at once and rings out
-/// exponentially over `ring` seconds, starting `delay` seconds into the effect.
-constexpr Tone partial(float hz, float volume, float ring, float delay = 0.0f) {
-    return Tone{.wave = Waveform::sine,
-                .start_hz = hz,
-                .end_hz = hz,
-                .delay = delay,
-                .attack = 0.001f,
-                .release = ring,
-                .volume = volume,
-                .decay = Decay::exponential};
-}
-
-/// The transient of a strike: white noise through a bandpass filter centred on `hz`, a few
-/// milliseconds long, so it is heard as a tick at that pitch rather than as a hiss.
-constexpr Tone transient(float hz, float volume, float length, float delay = 0.0f) {
-    return Tone{.wave = Waveform::noise,
-                .start_hz = 20000.0f,
-                .end_hz = 20000.0f,
-                .delay = delay,
-                .attack = 0.0005f,
-                .release = length,
-                .volume = volume,
-                .decay = Decay::exponential,
-                .filter = Filter::bandpass,
-                .cutoff_hz = hz,
-                .resonance = 2.0f};
-}
-
-/// Wooden: a woodblock or marimba knock. A short body at the free bar's ratios 1 : 2.76 with
-/// heavy damping, so it thuds rather than rings, over a mid-range tick.
-namespace wood {
-
-constexpr SoundEffect click() {
-    return {
-        {partial(1250.0f, 0.22f, 0.045f), partial(3450.0f, 0.06f, 0.015f), transient(2500.0f, 0.2f, 0.006f)},
-        3};
-}
-
-constexpr SoundEffect hover() {
-    return {{partial(1500.0f, 0.06f, 0.02f), transient(2800.0f, 0.08f, 0.004f)}, 2};
-}
-
-constexpr SoundEffect start() {
-    // Two marimba notes a fifth apart, C5 then G5; a tuned marimba bar's second mode is near
-    // four times the first.
-    return {{partial(523.25f, 0.22f, 0.22f), partial(2093.0f, 0.05f, 0.04f),
-             transient(1500.0f, 0.12f, 0.005f), partial(783.99f, 0.22f, 0.25f, 0.09f),
-             partial(3136.0f, 0.05f, 0.04f, 0.09f), transient(2000.0f, 0.12f, 0.005f, 0.09f)},
-            6};
-}
-
-constexpr SoundEffect error() {
-    // Two low knocks a minor third down, G4 then E4: the fall marks the refusal.
-    return {{partial(392.0f, 0.25f, 0.12f), partial(1082.0f, 0.07f, 0.03f), transient(1200.0f, 0.12f, 0.005f),
-             partial(329.63f, 0.25f, 0.15f, 0.13f), partial(910.0f, 0.07f, 0.03f, 0.13f),
-             transient(1000.0f, 0.12f, 0.005f, 0.13f)},
-            6};
-}
-
-} // namespace wood
-
-/// Glassy: a tapped glass or a small bell. A high body at a wine glass's ratios
-/// 1 : 2.32 : 4.25 that rings longer than it is loud, over a bright tick.
-namespace glass {
-
-constexpr SoundEffect click() {
-    return {{partial(1800.0f, 0.14f, 0.12f), partial(4176.0f, 0.06f, 0.05f), partial(7650.0f, 0.025f, 0.025f),
-             transient(6000.0f, 0.15f, 0.004f)},
-            4};
-}
-
-constexpr SoundEffect hover() {
-    return {{partial(2600.0f, 0.05f, 0.05f), partial(6032.0f, 0.02f, 0.02f)}, 2};
-}
-
-constexpr SoundEffect start() {
-    // Two chimes a fourth apart, G6 then C7.
-    return {{partial(1568.0f, 0.15f, 0.25f), partial(3638.0f, 0.05f, 0.08f), transient(5000.0f, 0.1f, 0.003f),
-             partial(2093.0f, 0.15f, 0.3f, 0.08f), partial(4856.0f, 0.05f, 0.08f, 0.08f),
-             transient(6000.0f, 0.1f, 0.003f, 0.08f)},
-            6};
-}
-
-constexpr SoundEffect error() {
-    // Two taps a semitone down, G6 then F#6, close enough to sound wrong.
-    return {{partial(1568.0f, 0.16f, 0.15f), partial(3638.0f, 0.05f, 0.05f), transient(5000.0f, 0.1f, 0.003f),
-             partial(1480.0f, 0.16f, 0.2f, 0.12f), partial(3434.0f, 0.05f, 0.05f, 0.12f),
-             transient(4800.0f, 0.1f, 0.003f, 0.12f)},
-            6};
-}
-
-} // namespace glass
-
-/// Soft and low: the muted tap of a modern touch interface. A low sine whose pitch drops
-/// quickly (a thump) under a little lowpassed noise, with no ring; it sits under the
-/// program's other sounds rather than over them.
-namespace felt {
+/// The felt set, chosen by ear by the user on 2026-12-18 from three candidates (wood, glass
+/// and felt, SMB-M87/Kinetra#421 and #450): soft and low, the muted tap of a modern touch
+/// interface. A low sine whose pitch drops quickly (a thump) under a little lowpassed noise,
+/// with no ring; it sits under the program's other sounds rather than over them.
+namespace ui {
 
 /// A thump: a sine that falls from `from` to `to` Hz while it dies away over `ring` seconds.
 constexpr Tone thump(float from, float to, float volume, float ring, float delay = 0.0f) {
@@ -346,9 +246,7 @@ constexpr SoundEffect error() {
     return {{thump(200.0f, 120.0f, 0.4f, 0.09f), thump(170.0f, 100.0f, 0.4f, 0.12f, 0.14f)}, 2};
 }
 
-} // namespace felt
-
-} // namespace ui_sets
+} // namespace ui
 
 } // namespace sounds
 

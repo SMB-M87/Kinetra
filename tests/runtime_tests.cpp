@@ -2687,7 +2687,7 @@ TEST_CASE("run_launcher refreshes an application whose session the menu key retu
     CHECK_MESSAGE(refreshes == 1, "the menu key's return did not refresh the application");
 }
 
-TEST_CASE("run_launcher plays the click sound when the menu takes a click, only with UI sounds on") {
+TEST_CASE("run_launcher plays a UI sound when the menu takes a click, only with UI sounds on") {
     // Restored at the end, so later cases see the environment the suite started with. The
     // dummy driver opens on the first play() that can be heard, so available() tells whether
     // the launcher played one (see the audio case below).
@@ -2717,6 +2717,15 @@ TEST_CASE("run_launcher plays the click sound when the menu takes a click, only 
                     event.button.state = SDL_PRESSED;
                     event.button.clicks = 1;
                     send(event);
+                } else {
+                    // Off every card, so the overlay hovers nothing: the system's own pointer can
+                    // rest over the card where the window opens (Windows CI's does).
+                    SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), 1, 1);
+                    SDL_Event event{};
+                    event.type = SDL_MOUSEMOTION;
+                    event.motion.x = 1;
+                    event.motion.y = 1;
+                    send(event);
                 }
                 CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
                 CHECK_MESSAGE(application.created == (click ? 1 : 0),
@@ -2732,8 +2741,108 @@ TEST_CASE("run_launcher plays the click sound when the menu takes a click, only 
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
-TEST_CASE("a fresh start plays no click in the launcher menu, before any sound settings are applied") {
-    // SMB-M87/Kinetra#416, "Done when": a fresh start of an application plays no click. The
+TEST_CASE("run_launcher plays the hover sound when the pointer reaches a card, only with UI sounds on") {
+    // SMB-M87/Kinetra-Lab#946: the overlay growing over a new card is the menu's hover.
+    const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
+    const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    for (const bool ui : {true, false}) {
+        CAPTURE(ui);
+        Runtime runtime("Kinetra launcher hover", 320, 240);
+        runtime.audio().apply({.ui = ui});
+        ScriptedApplication application;
+        runtime.poll();
+        const Vec2 row =
+            LaunchMenu({{"SCRIPTED", "TEST", {}, 0}}).layout(runtime.camera.viewport).card(0).center();
+        SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(row.x), static_cast<int>(row.y));
+        SDL_Event event{};
+        event.type = SDL_MOUSEMOTION;
+        event.motion.x = static_cast<int>(row.x);
+        event.motion.y = static_cast<int>(row.y);
+        send(event);
+        CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
+        CHECK_MESSAGE(application.created == 0, "a pointer over a card starts nothing");
+        CHECK_MESSAGE(runtime.audio().available() == ui,
+                      "the hover sounds with UI sounds on, and not with them off");
+    }
+    if (before)
+        SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
+    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+        SDL_setenv("SDL_AUDIODRIVER", "", 1);
+}
+
+TEST_CASE("run_launcher sounds each kind of menu event on its own, only with UI sounds on") {
+    // SMB-M87/Kinetra#463: a start, a click that starts nothing, and the focus reaching a card
+    // each play a UI sound by themselves. The dummy driver opens on the first play() that can be
+    // heard, so available() tells whether the launcher played one.
+    const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
+    const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    SUBCASE("a click on a card that opens its configuration page") {
+        for (const bool ui : {true, false}) {
+            CAPTURE(ui);
+            Runtime runtime("Kinetra launcher click", 320, 240);
+            runtime.audio().apply({.ui = ui});
+            ScriptedApplication application;
+            application.configurations = {"FIRST", "SECOND"};
+            runtime.poll();
+            const Vec2 row = LaunchMenu({{"SCRIPTED", "TEST", {"FIRST", "SECOND"}, 0}})
+                                 .layout(runtime.camera.viewport)
+                                 .card(0)
+                                 .center();
+            SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(row.x),
+                                  static_cast<int>(row.y));
+            SDL_Event event{};
+            event.type = SDL_MOUSEBUTTONDOWN;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.state = SDL_PRESSED;
+            event.button.clicks = 1;
+            send(event);
+            CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
+            REQUIRE_MESSAGE(application.created == 0,
+                            "a card with configurations opens its page, it starts nothing");
+            CHECK_MESSAGE(runtime.audio().available() == ui,
+                          "a click that starts nothing sounds with UI sounds on, and not with them off");
+        }
+    }
+    SUBCASE("Enter starting the focused card") {
+        for (const bool ui : {true, false}) {
+            CAPTURE(ui);
+            Runtime runtime("Kinetra launcher start key", 320, 240);
+            runtime.audio().apply({.ui = ui});
+            ScriptedApplication application;
+            SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), 0, 0);
+            runtime.poll();
+            press(SDLK_RETURN);
+            CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
+            REQUIRE_MESSAGE(application.created == 1, "Enter starts the focused card");
+            CHECK_MESSAGE(runtime.audio().available() == ui,
+                          "a session started by a key sounds with UI sounds on, and not with them off");
+        }
+    }
+    SUBCASE("an arrow key moving the focus onto a card") {
+        for (const bool ui : {true, false}) {
+            CAPTURE(ui);
+            Runtime runtime("Kinetra launcher focus", 320, 240);
+            runtime.audio().apply({.ui = ui});
+            ScriptedApplication application;
+            SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), 0, 0);
+            runtime.poll();
+            press(SDLK_RIGHT);
+            CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
+            REQUIRE(application.created == 0);
+            CHECK_MESSAGE(runtime.audio().available() == ui,
+                          "the focus reaching a card sounds with UI sounds on, and not with them off");
+        }
+    }
+    if (before)
+        SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
+    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+        SDL_setenv("SDL_AUDIODRIVER", "", 1);
+}
+
+TEST_CASE("a fresh start plays the UI sounds in the launcher menu, before any sound settings are applied") {
+    // SMB-M87/Kinetra-Lab#946: with the felt set chosen, UI sounds are on by default again. The
     // application here never calls Audio::apply(), so the Runtime's own defaults decide.
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
@@ -2741,7 +2850,7 @@ TEST_CASE("a fresh start plays no click in the launcher menu, before any sound s
     {
         Runtime runtime("Kinetra launcher fresh sound", 320, 240);
         CHECK(runtime.audio().settings().on);
-        CHECK_FALSE(runtime.audio().settings().ui);
+        CHECK(runtime.audio().settings().ui);
         ScriptedApplication application;
         runtime.poll();
         const Vec2 row =
@@ -2755,7 +2864,7 @@ TEST_CASE("a fresh start plays no click in the launcher menu, before any sound s
         send(event);
         CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
         REQUIRE_MESSAGE(application.created == 1, "the click starts the application on its row");
-        CHECK_MESSAGE(!runtime.audio().available(), "the menu's click played a sound on a fresh start");
+        CHECK_MESSAGE(runtime.audio().available(), "the menu's start played no sound on a fresh start");
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
@@ -2763,14 +2872,14 @@ TEST_CASE("a fresh start plays no click in the launcher menu, before any sound s
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
-TEST_CASE("an application's own cues play with UI sounds off, on a fresh start and after apply()") {
+TEST_CASE("an application's own cues play with UI sounds off, at the default volume and at another") {
     // SMB-M87/Kinetra#416: game sounds stay as they are; only the UI kit's sounds look at `ui`.
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
-    SUBCASE("a fresh start, no settings applied") {
+    SUBCASE("the default settings with UI sounds off") {
         Runtime runtime("Kinetra cue sound", 320, 240);
-        REQUIRE_FALSE(runtime.audio().settings().ui);
+        runtime.audio().apply({.ui = false});
         runtime.audio().play(sounds::pickup());
         CHECK_MESSAGE(runtime.audio().available(), "a game cue did not play with UI sounds off");
     }
