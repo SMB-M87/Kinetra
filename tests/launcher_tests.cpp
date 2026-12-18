@@ -1039,6 +1039,189 @@ TEST_CASE("a session host's step advances its session and serves each request") 
     CHECK_MESSAGE(menu.row_name(menu.selected()) == "B", "on the configuration that ran");
 }
 
+TEST_CASE("a refreshed application lists the configurations it gives anew when a session returns") {
+    int destroyed = 0;
+    std::vector<std::size_t> started;
+    const auto create = [&](Camera2D &, std::size_t configuration) -> std::unique_ptr<Session> {
+        started.push_back(configuration);
+        return std::make_unique<TestSession>(destroyed);
+    };
+    // The scenes of a data folder: a session saves one, and later one is removed.
+    std::vector<std::string> scenes{"A", "B"};
+    ApplicationRegistration lab{{"LAB", "SCENES", scenes, 0}, create};
+    lab.refresh = [&] { return LaunchChoice{"LAB", "SCENES", scenes, 0}; };
+    SessionHost host({{{"PLAIN", "NONE", {}, 0}, create}, lab});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput keys;
+    const Vec2 viewport{1280, 800};
+    const auto ask = [&](SessionRequest request) {
+        static_cast<TestSession *>(host.session())->asked = request;
+        return host.step(0.25, {}, camera, menu);
+    };
+
+    host.start({1, 1}, camera);
+    scenes.push_back("C");
+    CHECK(ask(SessionRequest::configurations) == SessionStep::menu);
+    REQUIRE(menu.configuring());
+    CHECK_MESSAGE(menu.row_count() == 3, "the saved scene is not listed");
+    CHECK(menu.row_name(2) == "C");
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "B", "the configuration that ran lost the focus");
+    CHECK_FALSE(menu.update(keys.tap(Key::right).next_frame(), viewport));
+    const auto selection = menu.update(keys.tap(Key::enter).next_frame(), viewport);
+    REQUIRE(selection);
+    CHECK(selection->configuration == 2);
+    host.start(*selection, camera);
+    CHECK_MESSAGE(started.back() == 2, "the new configuration did not start");
+
+    scenes = {"A"};
+    CHECK(ask(SessionRequest::configurations) == SessionStep::menu);
+    REQUIRE(menu.configuring());
+    CHECK(menu.row_count() == 1);
+    CHECK_MESSAGE((menu.selected() == 0 && menu.configuration() == 0),
+                  "the focus did not clamp to the last configuration left");
+    CHECK_FALSE(menu.update(keys.tap(Key::right).next_frame(), viewport));
+    const auto only = menu.update(keys.tap(Key::enter).next_frame(), viewport);
+    REQUIRE(only);
+    CHECK(only->configuration == 0);
+
+    host.start({1, 0}, camera);
+    scenes = {"A", "D"};
+    CHECK(ask(SessionRequest::menu) == SessionStep::menu);
+    CHECK_MESSAGE(!menu.configuring(), "a menu request leaves the menu's page alone");
+    host.start({1, 1}, camera);
+    CHECK_MESSAGE(started.back() == 1, "a menu request did not refresh the host's choice");
+    CHECK_THROWS_AS(host.start({1, 2}, camera), std::out_of_range);
+
+    host.return_to_menu();
+    host.refresh(0, menu);
+    CHECK_MESSAGE(menu.row_count() == 2, "an application without refresh changed");
+    CHECK_THROWS_AS(host.refresh(2, menu), std::out_of_range);
+}
+
+TEST_CASE("a refresh that fails or names another application leaves the host and the menu as they were") {
+    int destroyed = 0;
+    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<TestSession>(destroyed);
+    };
+    LaunchChoice next{"LAB", "SCENES", {"A", "B", "C"}, 0};
+    bool fail = false;
+    ApplicationRegistration lab{{"LAB", "SCENES", {"A"}, 0}, create};
+    lab.refresh = [&] {
+        if (fail)
+            throw std::runtime_error("unreadable folder");
+        return next;
+    };
+    SessionHost host({lab});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    const auto unchanged = [&] {
+        menu.show_configurations({0, 0});
+        CHECK(menu.row_count() == 1);
+        CHECK_THROWS_AS(host.start({0, 1}, camera), std::out_of_range);
+    };
+
+    next.name = "OTHER";
+    CHECK_THROWS_AS(host.refresh(0, menu), std::invalid_argument);
+    unchanged();
+    next.name = "LAB";
+    next.default_configuration = 3;
+    CHECK_THROWS_AS(host.refresh(0, menu), std::invalid_argument);
+    unchanged();
+    next.default_configuration = 0;
+    fail = true;
+    CHECK_THROWS_AS(host.refresh(0, menu), std::runtime_error);
+    unchanged();
+    fail = false;
+    host.refresh(0, menu);
+    CHECK(menu.row_count() == 3);
+    host.start({0, 2}, camera);
+    CHECK(host.session());
+}
+
+TEST_CASE("a replaced choice keeps the path that still exists and clamps the rest") {
+    const Vec2 viewport{1280, 800};
+    LaunchMenu menu({{"FIRST", "PLAIN", {}, 0}, paged_lab()});
+    SyntheticInput keys;
+    const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
+    CHECK_THROWS_AS(menu.replace_choice(2, paged_lab()), std::out_of_range);
+
+    // Down to MAZE, the second card of HABITATS.
+    menu.show_configurations({1, 1});
+    REQUIRE(menu.depth() == 2);
+    REQUIRE(menu.row_name(menu.selected()) == "MAZE");
+
+    auto fewer = paged_lab();
+    fewer.entries[0].entries.pop_back();
+    menu.replace_choice(1, fewer);
+    CHECK(menu.depth() == 2);
+    CHECK(menu.page_title() == "HABITATS");
+    CHECK(menu.row_count() == 1);
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "MEADOW", "the focus did not clamp to the card left");
+    CHECK_MESSAGE(menu.configuration() == 0, "the configuration did not follow the focused card");
+    CHECK_FALSE(menu.overlay_card());
+
+    // HABITATS starts OPEN now instead of opening a page: the page below it is gone.
+    auto flat = paged_lab();
+    flat.entries[0] = {"HABITATS", 2, {}, "NONE LEFT", still()};
+    menu.replace_choice(1, flat);
+    CHECK_MESSAGE(menu.depth() == 1, "the page that is gone still shows");
+    CHECK(menu.row_name(menu.selected()) == "HABITATS");
+    CHECK(menu.configuration() == 2);
+    const auto selection = press(Key::enter);
+    REQUIRE(selection);
+    CHECK(selection->configuration == 2);
+
+    // Without entries the configuration keeps its index where it still exists.
+    menu.show_configurations({1, 3});
+    menu.replace_choice(1, {"LAB", "PLAIN", {"ONE", "TWO"}, 0});
+    CHECK(menu.depth() == 1);
+    CHECK(menu.row_count() == 2);
+    CHECK_MESSAGE(menu.row_name(menu.selected()) == "TWO", "the index past the end did not clamp");
+
+    // Without configurations the pages close on the application's card.
+    menu.replace_choice(1, {"LAB", "NOW PLAIN", {}, 0});
+    CHECK_FALSE(menu.configuring());
+    CHECK(menu.application() == 1);
+    CHECK(menu.description() == "NOW PLAIN");
+    const auto direct = press(Key::enter);
+    REQUIRE(direct);
+    CHECK((direct->application == 1 && direct->configuration == 0));
+
+    // Back to pages: the path starts at the card of the configuration.
+    menu.replace_choice(1, paged_lab());
+    CHECK_FALSE(press(Key::enter));
+    CHECK(menu.depth() == 1);
+    CHECK(menu.row_name(menu.selected()) == "HABITATS");
+
+    CHECK_THROWS_AS(menu.replace_choice(1, {"RENAMED", "PLAIN", {"ONE"}, 0}), std::invalid_argument);
+    CHECK_THROWS_AS(menu.replace_choice(1, {"LAB", "PLAIN", {"ONE"}, 1}), std::invalid_argument);
+    CHECK_MESSAGE(menu.row_name(0) == "HABITATS", "a refused choice changed the menu");
+}
+
+TEST_CASE("a refresh releases the preview of its application and keeps another's") {
+    int destroyed = 0;
+    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<TestSession>(destroyed);
+    };
+    ApplicationRegistration lab{{"LAB", "SCENES", {"A", "B"}, 0}, create};
+    lab.refresh = [] { return LaunchChoice{"LAB", "SCENES", {"A"}, 0}; };
+    ApplicationRegistration other = lab;
+    other.choice.name = "OTHER";
+    other.refresh = [] { return LaunchChoice{"OTHER", "SCENES", {"A"}, 0}; };
+    SessionHost host({lab, other});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    host.preview(LaunchSelection{0, 1}, 0, camera);
+    REQUIRE(host.preview_session());
+    host.refresh(1, menu);
+    CHECK_MESSAGE(host.preview_session(), "another application's refresh released the preview");
+    host.refresh(0, menu);
+    CHECK_FALSE(host.preview_session());
+    CHECK_FALSE(host.preview_selection());
+    CHECK_THROWS_AS(host.preview(LaunchSelection{0, 1}, 0, camera), std::out_of_range);
+}
+
 namespace {
 const Vec2 menu_viewport{1280, 800};
 

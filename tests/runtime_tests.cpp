@@ -183,6 +183,8 @@ struct ScriptedApplication {
     std::function<void()> on_create;
     /// The registration's theme.
     std::optional<ui::Theme> theme;
+    /// The registration's refresh hook; none by default.
+    std::function<LaunchChoice()> refresh;
     std::vector<ApplicationRegistration> registrations() {
         return {{{"SCRIPTED", "TEST", configurations, 0},
                  [this](Camera2D &, std::size_t configuration) -> std::unique_ptr<Session> {
@@ -200,7 +202,8 @@ struct ScriptedApplication {
                  [this](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
                      ++previews;
                      return nullptr;
-                 }}};
+                 },
+                 refresh}};
     }
 };
 } // namespace
@@ -2591,6 +2594,36 @@ TEST_CASE("run_launcher returns to the configuration page on a configurations re
     CHECK_MESSAGE(application.started[1] == 1, "the page did not select the configuration that ran");
     CHECK_MESSAGE(application.renders == 2, "the menu, not the session, draws the frame of the request");
     CHECK(application.destroyed == 2);
+}
+
+TEST_CASE("run_launcher refreshes an application when its session returns and when its card opens its page") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    ScriptedApplication application;
+    application.configurations = {"SMALL", "LARGE"};
+    application.request = SessionRequest::configurations;
+    application.request_at = 2;
+    int refreshes = 0;
+    // LARGE is gone by the time its session returns: the page clamps to SMALL.
+    application.refresh = [&] {
+        ++refreshes;
+        return LaunchChoice{"SCRIPTED", "TEST", {"SMALL"}, 0};
+    };
+    application.on_request = [&] {
+        if (application.created == 1)
+            press(SDLK_RETURN);
+    };
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{0, 1}, 3) == 3);
+    CHECK_MESSAGE(refreshes == 1, "the return to the menu did not refresh the application");
+    REQUIRE_MESSAGE(application.created == 2, "Enter did not start a session from the refreshed page");
+    CHECK_MESSAGE(application.started[1] == 0, "the page did not clamp to the configuration left");
+
+    // From the application list, Enter opens the card's configuration page: one refresh, no session.
+    application.request = SessionRequest::none;
+    refreshes = 0;
+    press(SDLK_RETURN);
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
+    CHECK_MESSAGE(refreshes == 1, "opening the configuration page did not refresh the application");
+    CHECK(application.created == 2);
 }
 
 TEST_CASE("run_launcher plays the click sound when the menu takes a click, through the sound settings") {

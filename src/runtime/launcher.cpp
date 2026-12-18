@@ -78,6 +78,77 @@ bool find_path(const std::vector<LaunchEntry> &entries, std::size_t configuratio
     return false;
 }
 
+/// Throws std::invalid_argument for a choice that a LaunchMenu cannot show.
+void check_choice(const LaunchChoice &choice) {
+    if (choice.name.empty() ||
+        (choice.configurations.empty() ? choice.default_configuration != 0
+                                       : choice.default_configuration >= choice.configurations.size()))
+        throw std::invalid_argument("Invalid launcher name or default configuration");
+    if (!choice.entries.empty() &&
+        (choice.configurations.empty() || !valid_entries(choice.entries, choice.configurations.size())))
+        throw std::invalid_argument("Invalid launcher entries for " + choice.name);
+}
+
+/// The cards that lead to `configuration` of `choice`: the configuration itself without entries,
+/// the cards of the first one that starts it with entries, or the first card when none does;
+/// none without configurations.
+std::vector<std::size_t> path_to(const LaunchChoice &choice, std::size_t configuration) {
+    std::vector<std::size_t> path;
+    if (choice.entries.empty()) {
+        if (!choice.configurations.empty())
+            path.push_back(configuration);
+    } else if (!find_path(choice.entries, configuration, path))
+        path.push_back(0);
+    return path;
+}
+
+/// `configuration` when `choice` has it, otherwise its last configuration (zero without any).
+std::size_t clamped_configuration(const LaunchChoice &choice, std::size_t configuration) {
+    const auto count = choice.configurations.size();
+    return count == 0 ? 0 : std::min(configuration, count - 1);
+}
+
+/// The part of `path` that still leads through `entries`: each card is one of its page, and each
+/// but the last opens a page. The first card past its page's end clamps to that page's last card
+/// and ends the path, as does a card that no longer opens a page. Never empty.
+std::vector<std::size_t> clamped_path(const std::vector<LaunchEntry> &entries,
+                                      std::vector<std::size_t> path) {
+    const auto *page = &entries;
+    for (std::size_t level = 0; level < path.size(); ++level) {
+        if (path[level] >= page->size()) {
+            path[level] = page->size() - 1;
+            path.resize(level + 1);
+            break;
+        }
+        if (level + 1 == path.size())
+            break;
+        const auto &below = (*page)[path[level]].entries;
+        if (below.empty()) {
+            path.resize(level + 1);
+            break;
+        }
+        page = &below;
+    }
+    if (path.empty())
+        path.push_back(0);
+    return path;
+}
+
+/// The card of `entries` at the end of `path`.
+const LaunchEntry &card_at(const std::vector<LaunchEntry> &entries, const std::vector<std::size_t> &path) {
+    const auto *page = &entries;
+    for (std::size_t level = 0; level + 1 < path.size(); ++level)
+        page = &(*page)[path[level]].entries;
+    return (*page)[path.back()];
+}
+
+/// `choice` as the menu shows it: with the accent of `theme` when it names none.
+LaunchChoice menu_choice(LaunchChoice choice, const std::optional<ui::Theme> &theme) {
+    if (!choice.accent && theme)
+        choice.accent = theme->colors.accent;
+    return choice;
+}
+
 const std::vector<LaunchEntry> no_entries;
 const std::shared_ptr<const RgbaImage> no_preview;
 
@@ -156,21 +227,38 @@ LaunchMenu::LaunchMenu(std::vector<LaunchChoice> choices, std::string heading, L
     if (choices_.empty())
         throw std::invalid_argument("Launcher requires at least one application");
     for (const auto &choice : choices_) {
-        if (choice.name.empty() ||
-            (choice.configurations.empty() ? choice.default_configuration != 0
-                                           : choice.default_configuration >= choice.configurations.size()))
-            throw std::invalid_argument("Invalid launcher name or default configuration");
-        if (!choice.entries.empty() &&
-            (choice.configurations.empty() || !valid_entries(choice.entries, choice.configurations.size())))
-            throw std::invalid_argument("Invalid launcher entries for " + choice.name);
+        check_choice(choice);
         configurations_.push_back(choice.default_configuration);
-        std::vector<std::size_t> path;
-        if (choice.entries.empty()) {
-            if (!choice.configurations.empty())
-                path.push_back(choice.default_configuration);
-        } else if (!find_path(choice.entries, choice.default_configuration, path))
-            path.push_back(0);
-        paths_.push_back(std::move(path));
+        paths_.push_back(path_to(choice, choice.default_configuration));
+    }
+}
+void LaunchMenu::replace_choice(std::size_t application, LaunchChoice choice) {
+    const auto &old = choices_.at(application);
+    check_choice(choice);
+    if (choice.name != old.name)
+        throw std::invalid_argument("A refreshed launcher choice keeps its name " + old.name);
+    // The configuration and the cards that led to it where they still exist; a path of the other
+    // shape (entries against none) means nothing in the new choice, so it starts anew.
+    std::size_t configuration = clamped_configuration(choice, configurations_[application]);
+    std::vector<std::size_t> path;
+    if (choice.configurations.empty())
+        configuration = 0;
+    else if (choice.entries.empty())
+        path = {configuration};
+    else if (old.entries.empty())
+        path = path_to(choice, configuration);
+    else {
+        path = clamped_path(choice.entries, paths_[application]);
+        if (const auto &card = card_at(choice.entries, path); card.configuration)
+            configuration = *card.configuration;
+    }
+    // Nothing above throws past this point.
+    choices_[application] = std::move(choice);
+    configurations_[application] = configuration;
+    paths_[application] = std::move(path);
+    if (application_ == application && depth_ > 0) {
+        depth_ = std::min(depth_, paths_[application].size());
+        overlay_.reset();
     }
 }
 const std::vector<LaunchEntry> &LaunchMenu::page_entries() const {
@@ -559,12 +647,20 @@ SessionHost::SessionHost(std::vector<ApplicationRegistration> applications)
 }
 std::vector<LaunchChoice> SessionHost::choices() const {
     std::vector<LaunchChoice> result;
-    for (const auto &application : applications_) {
-        result.push_back(application.choice);
-        if (!result.back().accent && application.theme)
-            result.back().accent = application.theme->colors.accent;
-    }
+    for (const auto &application : applications_)
+        result.push_back(menu_choice(application.choice, application.theme));
     return result;
+}
+void SessionHost::refresh(std::size_t application, LaunchMenu &menu) {
+    auto &entry = applications_.at(application);
+    if (!entry.refresh)
+        return;
+    LaunchChoice choice = entry.refresh();
+    // The menu validates first, so a choice it refuses changes neither.
+    menu.replace_choice(application, menu_choice(choice, entry.theme));
+    entry.choice = std::move(choice);
+    if (preview_selection_ && preview_selection_->application == application)
+        release_preview();
 }
 void SessionHost::start(LaunchSelection selection, Camera2D &camera) {
     const auto &entry = applications_.at(selection.application);
@@ -667,8 +763,13 @@ SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &came
     const auto ran = selection_;
     // Destroyed before the menu draws, so a session never coexists with the next one.
     return_to_menu();
-    if (request == SessionRequest::configurations && ran)
-        menu.show_configurations(*ran);
+    if (!ran)
+        return SessionStep::menu;
+    refresh(ran->application, menu);
+    if (request == SessionRequest::configurations)
+        menu.show_configurations(
+            {ran->application,
+             clamped_configuration(applications_[ran->application].choice, ran->configuration)});
     return SessionStep::menu;
 }
 namespace {
@@ -699,10 +800,17 @@ class LauncherLoop {
         previous_ = now;
         bool switched = false;
         if (host_.session() && menu_requested(bindings_, runtime)) {
+            const auto ran = host_.selection();
             host_.return_to_menu();
+            if (ran)
+                host_.refresh(ran->application, menu_);
             switched = true;
         } else if (!host_.session()) {
+            const bool listing = !menu_.configuring();
             const auto selection = menu_.update(runtime.input(), runtime.camera.viewport);
+            // A card that opened its configuration page shows the application's choice anew.
+            if (listing && menu_.configuring())
+                host_.refresh(menu_.application(), menu_);
             // Presentation only, through the run's SoundSettings (Audio::apply()): silent while
             // sound is off, and the simulation never waits for it.
             if (menu_.took_click())
