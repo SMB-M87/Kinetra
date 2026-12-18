@@ -171,8 +171,8 @@ class LaunchMenu {
     bool error_closed() const { return error_closed_; }
     /// True when the last update() took a click or a tap: on a card, an overlay, a page arrow, a
     /// top-bar button or the error panel's close button. One beside them, on the panel's text,
-    /// and a key do not count. For the owner's click sound: run_launcher() plays sounds::click()
-    /// on it while SoundSettings::ui is on.
+    /// and a key do not count. For the owner's click sound: run_launcher() plays
+    /// sounds::ui::click() on it while SoundSettings::ui is on.
     bool took_click() const { return took_click_; }
     /// Where the error panel's scroll stands, in lines from the message's start: the wheel moves
     /// it in fractions, and the panel shows from its whole part. Zero for a new message.
@@ -432,9 +432,12 @@ struct LauncherBindings {
 /// configuration's preview (SessionHost::preview()), stepped with the menu's frames and drawn into
 /// the overlay's picture slot; the card's still shows until its first frame.
 ///
-/// A click the menu takes (LaunchMenu::took_click()) plays sounds::click() on the Runtime's
-/// Audio when the application's SoundSettings, given to Audio::apply(), have UI sounds on
-/// (SoundSettings::ui, off by default); they also decide how loud it sounds. Clicks inside a
+/// The menu plays the UI kit's sounds (sounds::ui) on the Runtime's Audio while the
+/// application's SoundSettings, given to Audio::apply(), have UI sounds on (SoundSettings::ui,
+/// on by default); they also decide how loud it sounds. A card that starts a session plays
+/// sounds::ui::start(), another click the menu takes (LaunchMenu::took_click()) plays
+/// sounds::ui::click(), and an overlay that grows over a new card (the pointer or the focus
+/// reaching it) plays sounds::ui::hover(); one sound a frame, in that order. Clicks inside a
 /// running session are the session's own to sound.
 ///
 /// `initial` starts that session immediately instead of showing the menu. The loop also

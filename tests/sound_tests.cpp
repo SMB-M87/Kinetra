@@ -254,10 +254,10 @@ TEST_CASE("sound off gives zeros, the volume scales linearly and the output stay
     CHECK(peak == 1.0f);
 }
 
-TEST_CASE("UI sounds are off by default, while sound itself is on (SMB-M87/Kinetra#416)") {
+TEST_CASE("UI sounds are on by default, as sound itself is (SMB-M87/Kinetra-Lab#946)") {
     constexpr kinetra::SoundSettings settings{};
     CHECK(settings.on);
-    CHECK_FALSE(settings.ui);
+    CHECK(settings.ui);
 }
 
 TEST_CASE("the default volume and on state are those of SoundSettings, and apply() sets both") {
@@ -346,21 +346,19 @@ TEST_CASE("the palette's effects are short and audible") {
 
 namespace {
 
-namespace sets = kinetra::sounds::ui_sets;
+namespace ui_sounds = kinetra::sounds::ui;
 
 struct NamedEffect {
     const char *name;
     SoundEffect effect;
 };
 
-/// The candidate UI sets of SMB-M87/Kinetra#421, in the order the listening page shows them.
-std::vector<NamedEffect> ui_set_effects() {
-    return {{"wood_click", sets::wood::click()},   {"wood_hover", sets::wood::hover()},
-            {"wood_start", sets::wood::start()},   {"wood_error", sets::wood::error()},
-            {"glass_click", sets::glass::click()}, {"glass_hover", sets::glass::hover()},
-            {"glass_start", sets::glass::start()}, {"glass_error", sets::glass::error()},
-            {"felt_click", sets::felt::click()},   {"felt_hover", sets::felt::hover()},
-            {"felt_start", sets::felt::start()},   {"felt_error", sets::felt::error()}};
+/// The UI kit's sounds, the felt set the user chose by ear (SMB-M87/Kinetra-Lab#946).
+std::vector<NamedEffect> ui_effects() {
+    return {{"ui_click", ui_sounds::click()},
+            {"ui_hover", ui_sounds::hover()},
+            {"ui_start", ui_sounds::start()},
+            {"ui_error", ui_sounds::error()}};
 }
 
 /// Every sample of `effect` at full volume on a fresh mixer, until its last tone ends.
@@ -415,9 +413,9 @@ bool same_tone(const Tone &a, const Tone &b) {
 
 } // namespace
 
-TEST_CASE("each candidate UI sound stays within the tone limits and is not today's click") {
+TEST_CASE("each UI sound stays within the tone limits and is not the palette's click") {
     const Tone click = kinetra::sounds::click().tones[0];
-    for (const auto &[name, effect] : ui_set_effects()) {
+    for (const auto &[name, effect] : ui_effects()) {
         CAPTURE(name);
         REQUIRE(effect.count >= 1);
         REQUIRE(effect.count <= kinetra::max_tones);
@@ -440,8 +438,8 @@ TEST_CASE("each candidate UI sound stays within the tone limits and is not today
     }
 }
 
-TEST_CASE("each candidate UI sound ends within half a second, is audible and peaks at 0.5 at most") {
-    for (const auto &[name, effect] : ui_set_effects()) {
+TEST_CASE("each UI sound ends within half a second, is audible and peaks at 0.5 at most") {
+    for (const auto &[name, effect] : ui_effects()) {
         CAPTURE(name);
         const auto samples = render_effect(effect);
         CHECK(samples.size() <= std::size_t(rate / 2) + 480);
@@ -454,10 +452,10 @@ TEST_CASE("each candidate UI sound ends within half a second, is audible and pea
     }
 }
 
-TEST_CASE("a hover is quieter and shorter than its set's click") {
-    for (const auto &[click, hover] : {std::pair{sets::wood::click(), sets::wood::hover()},
-                                       std::pair{sets::glass::click(), sets::glass::hover()},
-                                       std::pair{sets::felt::click(), sets::felt::hover()}}) {
+TEST_CASE("the UI hover is quieter and shorter than the UI click") {
+    {
+        const SoundEffect click = ui_sounds::click();
+        const SoundEffect hover = ui_sounds::hover();
         const auto click_samples = render_effect(click);
         const auto hover_samples = render_effect(hover);
         float click_peak = 0.0f, hover_peak = 0.0f;
@@ -470,8 +468,8 @@ TEST_CASE("a hover is quieter and shorter than its set's click") {
     }
 }
 
-TEST_CASE("each candidate UI sound renders the same samples and the same WAV twice") {
-    for (const auto &[name, effect] : ui_set_effects()) {
+TEST_CASE("each UI sound renders the same samples and the same WAV twice") {
+    for (const auto &[name, effect] : ui_effects()) {
         CAPTURE(name);
         const auto first = render_effect(effect);
         const auto second = render_effect(effect);
@@ -480,14 +478,14 @@ TEST_CASE("each candidate UI sound renders the same samples and the same WAV twi
     }
 }
 
-/// Writes every candidate UI sound and today's click as WAV files into the directory named by
-/// KINETRA_SOUND_WAV_DIR, for the listening page of SMB-M87/Kinetra#421; does nothing without
-/// it. Run: `KINETRA_SOUND_WAV_DIR=<dir> ./kinetra_sound_tests -tc='*WAV files*'`.
-TEST_CASE("the candidate UI sounds are written as WAV files when KINETRA_SOUND_WAV_DIR is set") {
+/// Writes every UI sound and the palette's click as WAV files into the directory named by
+/// KINETRA_SOUND_WAV_DIR, for a listening page such as SMB-M87/Kinetra#421's; does nothing
+/// without it. Run: `KINETRA_SOUND_WAV_DIR=<dir> ./kinetra_sound_tests -tc='*WAV files*'`.
+TEST_CASE("the UI sounds are written as WAV files when KINETRA_SOUND_WAV_DIR is set") {
     const char *dir = std::getenv("KINETRA_SOUND_WAV_DIR");
     if (dir == nullptr || *dir == '\0')
         return;
-    auto effects = ui_set_effects();
+    auto effects = ui_effects();
     effects.push_back({"reference_click", kinetra::sounds::click()});
     for (const auto &[name, effect] : effects) {
         const auto bytes = wav_bytes(render_effect(effect), rate);
@@ -507,16 +505,10 @@ std::uint32_t read_le(const std::vector<std::uint8_t> &bytes, std::size_t at, in
     return value;
 }
 
-/// Sign changes per second while `samples` sound: a rough measure of how high an effect is.
-double crossings_per_second(const std::vector<float> &samples) {
-    const auto [first, last] = sounding(samples);
-    return double(zero_crossings(samples, first, last)) * rate / double(last - first);
-}
-
 } // namespace
 
-TEST_CASE("every candidate UI sound is heard within 5 ms of play(), as feedback to an action") {
-    for (const auto &[name, effect] : ui_set_effects()) {
+TEST_CASE("every UI sound is heard within 5 ms of play(), as feedback to an action") {
+    for (const auto &[name, effect] : ui_effects()) {
         CAPTURE(name);
         const auto samples = render_effect(effect);
         const auto [first, last] = sounding(samples);
@@ -525,8 +517,8 @@ TEST_CASE("every candidate UI sound is heard within 5 ms of play(), as feedback 
     }
 }
 
-TEST_CASE("the twelve candidate UI sounds are twelve different sounds") {
-    const auto effects = ui_set_effects();
+TEST_CASE("the four UI sounds are four different sounds") {
+    const auto effects = ui_effects();
     for (std::size_t a = 0; a < effects.size(); ++a)
         for (std::size_t b = a + 1; b < effects.size(); ++b) {
             CAPTURE(effects[a].name);
@@ -535,26 +527,8 @@ TEST_CASE("the twelve candidate UI sounds are twelve different sounds") {
         }
 }
 
-TEST_CASE("the glass set sounds higher than the wood set, and the wood set higher than the felt set") {
-    const std::vector<std::vector<SoundEffect>> by_kind{
-        {sets::glass::click(), sets::wood::click(), sets::felt::click()},
-        {sets::glass::hover(), sets::wood::hover(), sets::felt::hover()},
-        {sets::glass::start(), sets::wood::start(), sets::felt::start()},
-        {sets::glass::error(), sets::wood::error(), sets::felt::error()}};
-    for (const auto &kind : by_kind) {
-        const double glass = crossings_per_second(render_effect(kind[0]));
-        const double wood = crossings_per_second(render_effect(kind[1]));
-        const double felt = crossings_per_second(render_effect(kind[2]));
-        CAPTURE(glass);
-        CAPTURE(wood);
-        CAPTURE(felt);
-        CHECK(glass > wood);
-        CHECK(wood > felt);
-    }
-}
-
 TEST_CASE("a WAV's header gives the sizes and format a player reads, and its samples decode back") {
-    const auto samples = render_effect(sets::felt::click());
+    const auto samples = render_effect(ui_sounds::click());
     const auto bytes = wav_bytes(samples, rate);
     const auto n = std::uint32_t(samples.size());
     REQUIRE(bytes.size() == 44 + 2 * std::size_t(n));
