@@ -147,6 +147,7 @@ if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) 
 | Gesture | When | In `Actions` |
 | --- | --- | --- |
 | Tap | One finger, alone the whole time, goes up within `tap_slop` (10 logical pixels) of where it went down; thumbs that take turns within one frame (one up, then the next down) are each alone | `point.started` at the tap, not `held`: a click on its release, so a drag never presses what it starts on |
+| Press | The one finger down, alone the whole time, not past `tap_slop` yet: a tap in the making | `press`: its position and its touch (`Finger::went_down`, the same while it rests), so an application times a long press by its own clock; lifting it still taps |
 | Drag | One finger, the only one down, past `tap_slop` | `panning`, and `pan` by its movement since the previous frame |
 | Pinch | Two fingers or more: the first two's distance changes | `zoom`, one step per `pinch_step` (40 logical pixels) of spread |
 
