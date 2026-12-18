@@ -131,7 +131,9 @@ class Context:
 
 def wiki_pages(wiki: Path) -> list[Path]:
     """Every page file of a wiki clone, in any folder."""
-    return sorted(p for p in wiki.rglob("*.md") if ".git" not in p.relative_to(wiki).parts)
+    return sorted(
+        p for p in wiki.rglob("*.md") if ".git" not in p.relative_to(wiki).parts and p.relative_to(wiki).parts[0] != "raw"
+    )
 
 
 def page_file(wiki: Path, page: str) -> Path | None:

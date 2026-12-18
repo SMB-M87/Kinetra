@@ -281,6 +281,7 @@ def wiki_pages(wiki: Path) -> list[Path]:
         path
         for path in wiki.rglob("*.md")
         if not any(part.startswith(".") for part in path.relative_to(wiki).parts[:-1])
+        and path.relative_to(wiki).parts[0] != "raw"
     )
 
 
