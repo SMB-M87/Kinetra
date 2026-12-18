@@ -1,9 +1,3 @@
-// Contract and scenario tests for kinetra::reciprocal_steer and kinetra::reciprocal_steer_forces
-// (include/kinetra/simulation/steering.h): steer()'s arrival as the preferred velocity of
-// avoid_collisions(). The result equals the two functions called in turn bit for bit, for
-// both PreferredVelocity values; the parts name seek, the preferred velocity and what the
-// agent does alone; agents built on it arrive past each other and a turned wall without
-// touching. Every scene also runs moved far from the origin, turned, and at another scale.
 #include <kinetra/simulation/steering.h>
 
 #include <doctest/doctest.h>
@@ -21,8 +15,6 @@ using namespace kinetra;
 
 namespace {
 
-/// A placement of a scene: every position is turned by `angle` about the origin, scaled and
-/// then shifted; every velocity and length is turned and scaled. Times stay as they are.
 struct Frame {
     Vec2 shift{};
     float angle{};
@@ -56,13 +48,10 @@ struct Frame {
     }
 };
 
-/// The placements every scene runs in: as built, moved far from the origin, turned, and at a
-/// hundredth and ten times the scale.
 std::vector<Frame> frames() {
     return {{}, {{1000, -500}, 0, 1}, {{}, 0.7f, 1}, {{3, 4}, -2.1f, 0.01f}, {{-40, 25}, 2.5f, 10}};
 }
 
-/// Seek tuning in seconds, as an application at 60 updates per second might choose it.
 Steering seek_tuning() {
     Steering steering;
     steering.max_speed = 3;
@@ -73,7 +62,6 @@ Steering seek_tuning() {
     return steering;
 }
 
-/// Avoidance with the seek's limits.
 AvoidanceSettings avoidance_tuning() {
     AvoidanceSettings avoidance;
     avoidance.max_speed = 3;
@@ -97,8 +85,6 @@ bool same_bits(const AvoidanceResult &a, const AvoidanceResult &b) {
            a.feasible == b.feasible && same_bits(a.violation, b.violation);
 }
 
-/// The body that a caller who calls steer() itself passes for `agent`: a circle, or a box
-/// with the agent's half extents and angle, at its position and with its velocity.
 Body body_of(const AvoidanceAgent &agent) {
     Body body;
     body.position = agent.position;
@@ -112,8 +98,6 @@ Body body_of(const AvoidanceAgent &agent) {
     return body;
 }
 
-/// A seeded scene: the agent first, then circles and rectangles at rest or moving,
-/// cooperative or not, some overlapping the agent.
 std::vector<AvoidanceAgent> random_scene(std::mt19937 &random) {
     std::uniform_real_distribution<float> place(-3, 3), speed(-3, 3), size(0.1f, 0.6f), chance(0, 1),
         turn(-3, 3);
@@ -136,16 +120,11 @@ std::vector<AvoidanceAgent> random_scene(std::mt19937 &random) {
     return agents;
 }
 
-/// Two agents swap sides past a fixed turned wall, each steered by reciprocal_steer() toward
-/// the other's start; integrates `steps` updates of `step` seconds. Returns the smallest gap
-/// between the agents and between either agent and the wall, and each agent's last distance
-/// to its target and speed, all in the scene's own units (divided by the frame's scale).
 struct SwapOutcome {
     float agent_gap{1e9f}, wall_gap{1e9f};
     float distance[2]{}, speed[2]{};
 };
 
-/// The distance from `point` to the turned box `wall`; zero inside.
 float distance_to_box(Vec2 point, const AvoidanceAgent &wall) {
     const Vec2 local = rotated(point - wall.position, -wall.angle);
     const Vec2 outside{std::max(0.f, std::abs(local.x) - wall.half_extents.x),
@@ -188,8 +167,6 @@ SwapOutcome swap_past_wall(const Frame &frame, int steps) {
     return outcome;
 }
 
-/// Eight agents on a ring of radius 5 each cross to the opposite point; returns the smallest
-/// gap between any two and the largest last distance to a target, in the scene's own units.
 struct RingOutcome {
     float gap{1e9f}, distance{};
 };
@@ -232,7 +209,7 @@ RingOutcome cross_ring(const Frame &frame, int steps) {
     return outcome;
 }
 
-} // namespace
+}
 
 TEST_CASE("reciprocal_steer is steer then avoid_collisions bit for bit") {
     std::mt19937 random(20261202);
@@ -246,7 +223,6 @@ TEST_CASE("reciprocal_steer is steer then avoid_collisions bit for bit") {
                 placed.push_back(frame.agent(agent));
             const AvoidanceAgent &agent = placed.front();
             const std::span<const AvoidanceAgent> neighbors(placed.data() + 1, placed.size() - 1);
-            // Targets inside the arrival radii as well as far away, and limits that cap seek or not.
             const Vec2 target = frame.place(all.front().position + Vec2{place(random), place(random)} *
                                                                        (chance(random) < 0.3f ? 0.2f : 1.f));
             Steering steering = seek_tuning();
@@ -283,9 +259,6 @@ TEST_CASE("reciprocal_steer is steer then avoid_collisions bit for bit") {
 
 TEST_CASE("the preferred velocity adds seek over the response time or over one update") {
     for (const auto &frame : frames()) {
-        // At rest and far from the target, with an acceleration cap that does not bind: seek is
-        // the desired velocity over the response time, so over the response time the agent
-        // prefers the desired velocity itself, and over one update the share dt / response_time.
         Steering steering = seek_tuning();
         steering.max_acceleration = 1000;
         steering = frame.steering(steering);
@@ -300,10 +273,8 @@ TEST_CASE("the preferred velocity adds seek over the response time or over one u
         CHECK(length(over_response.desired - desired) <= 1e-5f * frame.scale);
         CHECK(length(over_response.preferred - desired) <= 1e-5f * frame.scale);
         CHECK(length(over_update.preferred - desired * (0.05f / 0.25f)) <= 1e-5f * frame.scale);
-        // Response time is the default.
         CHECK(
             same_bits(reciprocal_steer(agent, target, {}, 0.05f, steering, avoidance), over_response.result));
-        // Alone, avoidance accelerates toward the preferred velocity within its own cap.
         CHECK(same_bits(over_response.alone, over_response.result.acceleration));
         CHECK(length(over_response.alone) <= avoidance.max_acceleration * 1.0001f);
     }
@@ -317,7 +288,6 @@ TEST_CASE("a neighbor ahead changes the acceleration from what the agent does al
         const std::vector<AvoidanceAgent> neighbors{frame.agent({1, {2, 0.1f}, {}, 0.4f, false})};
         const auto forces =
             reciprocal_steer_forces(agent, frame.place({10, 0}), neighbors, step, steering, avoidance);
-        // Alone the agent keeps its course; the noncooperative neighbor ahead turns it aside.
         CHECK(length(forces.alone) <= 1e-3f * frame.scale);
         CHECK(length(forces.result.acceleration - forces.alone) > 1.f * frame.scale);
     }

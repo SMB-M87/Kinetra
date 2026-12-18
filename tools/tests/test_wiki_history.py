@@ -1,10 +1,3 @@
-"""Tests of tools/wiki_history.py on temporary repositories; no network.
-
-Run: python3 -m unittest discover -s tools/tests
-The fixtures' dated pages are dated 2000 and the others start with Fixture-, so a relink
-of this repository never matches them.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -20,7 +13,7 @@ from pathlib import Path
 TOOL = Path(__file__).resolve().parents[1] / "wiki_history.py"
 spec = importlib.util.spec_from_file_location("wiki_history", TOOL)
 wiki_history = importlib.util.module_from_spec(spec)
-sys.modules["wiki_history"] = wiki_history  # dataclasses look their module up by name
+sys.modules["wiki_history"] = wiki_history
 spec.loader.exec_module(wiki_history)
 
 ENGINE = "acme/Engine"
@@ -187,7 +180,6 @@ class WikiHistoryTest(unittest.TestCase):
         self.assertEqual((tree(root), tree(self.engine_wiki)), before)
 
     def test_links_through_a_submodule(self) -> None:
-        # The engine's old design is in its wiki; a missing one is not.
         sub_sha = "c" * 40
         root = repository(
             self.base / "lab",
@@ -222,7 +214,6 @@ class WikiHistoryTest(unittest.TestCase):
         self.assertIn("(wiki/2000-01-01-first.md#test-plan)", (root / "docs/notes.md").read_text())
 
     def test_history_moves_into_its_folders(self) -> None:
-        # The layouts before the day folders: pages next to Home, or flat in design/.
         (self.engine_wiki / "2000-01-01-top.md").write_text("# Top\n")
         (self.engine_wiki / "design/2000-01-02-flat.md").write_text("# Flat\n")
         (self.engine_wiki / "design/Design-documents.md").write_text("# Design documents\n\n| old rows |\n")
@@ -244,8 +235,6 @@ class WikiHistoryTest(unittest.TestCase):
 
 
 class DocsBranchWorkflowTest(unittest.TestCase):
-    """The wiki-history workflow runs after the wiki branch's Docs check and publishes its pages (#436)."""
-
     def test_the_workflow_names_the_docs_branch_of_wiki_publish(self) -> None:
         sys.path.insert(0, str(TOOL.parent))
         import wiki_publish
@@ -253,7 +242,6 @@ class DocsBranchWorkflowTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/wiki-history.yml").read_text(encoding="utf-8")
         push = workflow.split("  push:\n", 1)[1].split("\n  workflow_run:", 1)[0]
-        # A push to the wiki branch runs only the workflows on that branch, so push names main alone.
         self.assertEqual(re.findall(r"branches: \[([^\]]*)\]", push), ["main"])
         run = workflow.split("  workflow_run:\n", 1)[1].split("\n  schedule:", 1)[0]
         check = (root / "tools/docs_branch/docs-check.yml").read_text(encoding="utf-8")
@@ -261,7 +249,6 @@ class DocsBranchWorkflowTest(unittest.TestCase):
         self.assertIn(f"workflows: [{name}]", run)
         self.assertIn(f"branches: [{wiki_publish.DOCS_BRANCH}]", run)
         self.assertIn("types: [completed]", run)
-        # Only a passed check of a push publishes, and with main's tools.
         self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
         self.assertIn("github.event.workflow_run.event == 'push'", workflow)
         self.assertIn("ref: ${{ github.event_name == 'workflow_run' && 'main' || '' }}", workflow)

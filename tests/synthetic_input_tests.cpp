@@ -1,6 +1,3 @@
-// Tests for kinetra::SyntheticInput (include/kinetra/view/synthetic_input.h): which frame
-// reports each event, what stays between frames, and that the result is the Input the
-// runtime fills for the same events. Header-only, so headless.
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
@@ -17,19 +14,17 @@ using kinetra::SyntheticInput;
 using kinetra::Vec2;
 
 namespace {
-/// Whether `input` reports no event: no pressed key, no click, no wheel, no text, no lost focus.
 bool no_events(const Input &input) {
     return std::none_of(input.pressed.begin(), input.pressed.end(), [](bool pressed) { return pressed; }) &&
            !input.clicked && !input.right_clicked && input.wheel == 0 && input.text.empty() &&
            !input.focus_lost;
 }
 
-/// Whether `input` has no key and no button down.
 bool nothing_down(const Input &input) {
     return std::none_of(input.held.begin(), input.held.end(), [](bool held) { return held; }) &&
            !input.mouse_down && !input.right_mouse_down;
 }
-} // namespace
+}
 
 TEST_CASE("a new device reports nothing") {
     SyntheticInput device;
@@ -262,7 +257,7 @@ TEST_CASE("a finger is down from its first frame to its last, and a script says 
     CHECK(moved.fingers[0].previous.x == 10);
     CHECK(moved.fingers[0].position.x == 40);
     CHECK(moved.fingers[0].farthest == doctest::Approx(50));
-    CHECK_FALSE(moved.clicked); // touch is no mouse
+    CHECK_FALSE(moved.clicked);
     CHECK(moved.mouse.x == 0);
     CHECK_THROWS_AS(device.touch_down(4, {0, 0}), std::logic_error);
     device.touch_up(4);
@@ -274,7 +269,7 @@ TEST_CASE("a finger is down from its first frame to its last, and a script says 
     CHECK(device.next_frame().fingers.empty());
     CHECK_THROWS_AS(device.touch_up(4), std::logic_error);
     CHECK_THROWS_AS(device.touch_move(4, {0, 0}), std::logic_error);
-    device.touch_tap(4, {1, 1}); // an id is free again once its finger left
+    device.touch_tap(4, {1, 1});
     const Input tap = device.next_frame();
     REQUIRE(tap.fingers.size() == 1);
     CHECK(tap.fingers[0].started);
@@ -292,7 +287,7 @@ TEST_CASE("touch events are numbered in order, so fingers that took turns within
     CHECK(first.went_down < first.went_up);
     CHECK(first.went_up < second.went_down);
     CHECK(second.went_down < second.went_up);
-    CHECK(third.went_up == 0); // still down
+    CHECK(third.went_up == 0);
     CHECK_FALSE(overlapped(first, second));
     CHECK_FALSE(overlapped(second, third));
     CHECK_FALSE(overlapped(third, first));

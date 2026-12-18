@@ -1,6 +1,3 @@
-// Contract tests for moving-pair sweeps and swept world contacts (include/kinetra/simulation/physics.h):
-// relative queries, fast pairs, crossing and overtaking, chronological chains, captured
-// regression geometry and the observable swept-event budget.
 #include <kinetra/simulation/physics.h>
 
 #include <doctest/doctest.h>
@@ -11,7 +8,6 @@
 using namespace kinetra;
 
 namespace {
-/// Elastic, frictionless body: shape 0 is a circle, 1 a box and 2 a triangle.
 Body agent(int shape, Vec2 position, Vec2 velocity) {
     Body body;
     if (shape == 2)
@@ -27,18 +23,14 @@ Body agent(int shape, Vec2 position, Vec2 velocity) {
     return body;
 }
 
-/// Resting circle at x = -2; the pair queries move it to x = 2.
 Body left_circle() {
     return agent(0, {-2, 0}, {});
 }
 
-/// Resting circle at x = 2; the pair queries move it to x = -2.
 Body right_circle() {
     return agent(0, {2, 0}, {});
 }
 
-/// Two fixed elastic walls at x = -1 and x = 1 with a circle fired between them at
-/// 60000 units/s, after one 60 Hz step: far more bounces than the event budget allows.
 World exhausted_corridor() {
     World world;
     Body wall;
@@ -55,7 +47,7 @@ World exhausted_corridor() {
     world.step(1.f / 60);
     return world;
 }
-} // namespace
+}
 
 TEST_CASE("a head-on pair sweep reports the exact impact time and contact") {
     const auto hit = sweep_translation(left_circle(), {2, 0}, right_circle(), {-2, 0});
@@ -186,8 +178,6 @@ TEST_CASE("a contact chain is processed in chronological order regardless of ins
 }
 
 TEST_CASE("a spinning tangent contact keeps making progress within the event budget") {
-    // Captured from the crowded Demo, seed 123, tick 1383. Float contact geometry
-    // gives a positive linear approach but a separating contact-point velocity.
     World world;
     Body circle;
     circle.motion = Motion::controlled;
@@ -217,9 +207,6 @@ TEST_CASE("a spinning tangent contact keeps making progress within the event bud
 }
 
 TEST_CASE("nearly opposing resting contacts do not starve the swept timeline") {
-    // Seed 123, tick 4280: a moving circle touches a sleeping triangular agent
-    // and terrain. Nearly opposing normals converged through thousands of
-    // zero-time events even though the remaining approach was below solver slop.
     World world;
     auto triangle = regular_polygon(3, 0.32f);
     triangle.motion = Motion::fixed;

@@ -1,72 +1,4 @@
 #!/usr/bin/env python3
-"""Check relative Markdown links and heading anchors in a Git repository.
-
-Usage: python3 tools/check_docs.py [--pages <dir>] [repository-root]
-       python3 tools/check_docs.py --wiki <dir>
-
-Scans tracked and untracked-but-not-ignored ``*.md`` files (submodule contents are
-not scanned, but links into a checked-out submodule are resolved). Reports links
-whose target file is missing and ``#anchor`` fragments that match no heading,
-using GitHub's heading slug rules. External URLs are not fetched. Then runs the check of
-``wiki_publish.py``: no two files may get the same wiki page, and every published file
-needs a ``# `` title. Last, every ``*.yml`` and ``*.yaml`` file in ``.github/ISSUE_TEMPLATE``
-must parse as YAML, or GitHub silently stops offering that form. The parse needs PyYAML:
-without it the check is skipped with a note, except under CI (``CI`` set), where it fails.
-Last, the size budget: each file that ``.agents/budget.txt`` names (``<path> <limit in bytes>``
-per line, ``#`` starts a comment) must exist and stay within its limit, so the reading every
-session must do stays small (SMB-M87/Kinetra#433). Without that file the budget is not checked.
-Last, the wiki branch (``wiki_publish.DOCS_BRANCH``), taken from ``origin/<branch>`` or, with
-``--pages <dir>``, from a checkout of it: a link to ``https://github.com/SMB-M87/Kinetra/wiki/<Page>``
-must name a page of the branch, a page published from a file that stays on main, or one of the
-wiki's record pages (``RECORD_PAGES``, ``Design-*`` and dated design documents), and its
-``#anchor`` a heading of that page (a record page's headings are not checked). When the root is
-this script's own repository, the branch's pages must also pass the ``--wiki`` check against the
-root's files, so a change on main that removes a file a page links fails here. Without the ref
-the wiki checks are skipped with a note, except under CI, where they fail.
-
-With ``--wiki <dir>`` it checks a checkout of the wiki branch instead: ``<Page>.md`` files and
-``_Sidebar.md`` in the wiki's layout. Every page needs a ``# `` title (``_Sidebar`` and other
-``_`` pages excepted), page names are unique ignoring case, a wiki link ``[x](Page)`` or
-``[x](Page#anchor)`` names a page and heading that exist on the branch or among the pages
-published from main's staying files (a record page's headings are not checked), and a
-``https://github.com/SMB-M87/Kinetra/blob/main/<path>`` link names a file of the checkout this
-script runs from. Then the content checks, each with a check id (SMB-M87/Kinetra#437):
-
-- ``mermaid-parse``: every ``mermaid`` block is a ``flowchart`` (or ``graph``, with an optional
-  direction), ``sequenceDiagram``, ``stateDiagram-v2`` (or ``stateDiagram``) or ``classDiagram``,
-  and a light line parser per kind reads each line as a statement of that kind: flowchart nodes in
-  any bracket shape, quoted labels, links (``-->``, ``---``, ``-.->``, ``==>``, ``--o``, ``--x``,
-  ``<-->``, ``~~~``) with ``|text|`` or ``-- text -->``, chains and ``&``; sequence participants,
-  actors and messages; states, ``[*]``, transitions, ``state`` declarations and composite blocks;
-  classes, member blocks, member lines and relations with cardinalities and labels. Styling,
-  ``class`` assignments in a flowchart, click handlers, comments, directives, notes, subgraph and
-  block headers are skipped, not validated. A line it cannot read fails with its page line. It
-  cannot catch the rest of Mermaid's grammar, label text Mermaid's lexer rejects, or a diagram
-  that parses but renders wrong.
-- ``loose-node``: a flowchart node on no link fails, unless it is the diagram's only node;
-  subgraph ids are no nodes.
-- ``diagram-size``: more than ``MAX_NODES`` nodes in a flowchart, state or class diagram, or more
-  than ``MAX_PARTICIPANTS`` participants in a sequence diagram, fails: split it.
-- ``table-page``: a page (not an ``_`` page) whose table rows outside code are more than half of
-  its non-empty lines fails: draw it or split it.
-
-A content problem whose page and check id ``.docs-baseline`` names (one ``<page>: <check id>`` per
-line, ``#`` starts a comment; an absent file is an empty baseline) does not fail; an entry that
-matches no problem fails as stale, so the list only shrinks. The link and title checks cannot be
-baselined.
-
-Themes: ``.docs-themes`` at the wiki root lists the theme folders, one ``<folder>: <prefix> <index
-page>`` per line (``#`` starts a comment; a folder may be nested, such as ``labs/evo``). A page
-under a listed folder (the deepest listed folder that holds it) must be named ``<index page>`` or
-start with ``<prefix>-``; a page in a folder that is not listed fails, a listed folder without its
-index page fails, and so does a malformed line, with its line number. Pages at the root, ``_``
-pages and the stubs under ``moved/`` (renamed pages that keep their old address) are exempt.
-Without ``.docs-themes`` the rule is off. It cannot be baselined.
-
-Run without ``--wiki``, the checks of the wiki branch leave the content and theme checks out: they
-are the wiki branch's own gate, and nothing on main changes their outcome.
-Exit status: 0 when every link resolves and the wiki, form and budget checks pass, 1 otherwise.
-"""
 
 from __future__ import annotations
 
@@ -90,20 +22,12 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 GITHUB = "https://github.com/SMB-M87/Kinetra/"
 BLOB_MAIN = GITHUB + "blob/main/"
 WIKI_URL = GITHUB + "wiki"
-# Addresses under /wiki/ that are no page: the wiki's history, page list and new-page form.
 WIKI_SPECIAL = {"_history", "_pages", "_new", "_compare"}
-# The wiki's record pages, which no branch holds: tools write them into the wiki itself (the usage
-# report, pages moved from docs/wiki/, the design indexes and the dated design documents).
 RECORD_PAGES = {"usage", "review-lessons"}
 RECORD_NAME = re.compile(r"(?:design-.+|\d{4}-\d{2}-\d{2}-.+)", re.IGNORECASE)
-# Diagram size limits (decided in SMB-M87/Kinetra#480, Q3): on 2026-12-18 a rough count found 9 of
-# the 42 flowcharts on the wiki branch above 12 nodes (this parser counts 6), and the one class
-# diagram has 18. The v0.3.0 retro
-# looks at the limits again.
-MAX_NODES = 12  # flowchart, state and class diagrams
-MAX_PARTICIPANTS = 8  # sequence diagrams
+MAX_NODES = 12
+MAX_PARTICIPANTS = 8
 DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"
-# The wiki branch's list of known failures of the content checks, which may only shrink (#480, Q4).
 BASELINE = ".docs-baseline"
 BASELINE_CHECKS = ("mermaid-parse", "loose-node", "diagram-size", "table-page")
 THEMES = ".docs-themes"
@@ -115,7 +39,6 @@ def record_page(name: str) -> bool:
 
 
 def main_pages(root: Path) -> dict[str, Path]:
-    """The pages published from main's files that stay there (lowercase name -> file); {} outside Git."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.dont_write_bytecode = True
     import wiki_publish
@@ -128,7 +51,6 @@ def main_pages(root: Path) -> dict[str, Path]:
 
 
 def markdown_files(root: Path) -> list[Path]:
-    """Tracked plus untracked, non-ignored Markdown files below root."""
     output = subprocess.run(
         ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.md"],
         check=True,
@@ -139,7 +61,6 @@ def markdown_files(root: Path) -> list[Path]:
 
 
 def prose_lines(text: str):
-    """Yield (line number, line) outside fenced code blocks, with inline code removed."""
     fence = None
     for number, line in enumerate(text.splitlines(), start=1):
         match = FENCE.match(line)
@@ -155,12 +76,10 @@ def prose_lines(text: str):
 
 
 def slug(heading: str) -> str:
-    """GitHub-style anchor for a heading's rendered text."""
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)  # links -> their text
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
     text = text.replace("`", "")
-    text = re.sub(r"<[^>]+>", "", text)  # inline HTML
-    text = re.sub(r"[*~]{1,3}(\S(?:.*?\S)?)[*~]{1,3}", r"\1", text)  # emphasis markers
-    # An underscore inside a word is no emphasis on GitHub: `check_test_input.py` keeps both.
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"[*~]{1,3}(\S(?:.*?\S)?)[*~]{1,3}", r"\1", text)
     text = re.sub(r"(?<!\w)_{1,3}(\S(?:.*?\S)?)_{1,3}(?!\w)", r"\1", text)
     text = text.strip().lower()
     text = re.sub(r"[^\w\- ]", "", text)
@@ -171,7 +90,6 @@ _anchor_cache: dict[Path, set[str]] = {}
 
 
 def anchors(path: Path) -> set[str]:
-    """All heading anchors of a Markdown file, including GitHub's -1, -2 suffixes."""
     if path not in _anchor_cache:
         seen: dict[str, int] = {}
         result: set[str] = set()
@@ -209,14 +127,12 @@ def check(root: Path) -> list[str]:
 
 
 def links(text: str):
-    """Yield (line number, link target) of every Markdown link outside code."""
     for number, line in prose_lines(text):
         for match in LINK.finditer(line):
             yield number, match.group(1).strip("<>")
 
 
 def wiki_page_of(url: str) -> tuple[str, str] | None:
-    """The page and fragment a wiki URL names; None for the wiki's root or a special address."""
     if not url.startswith(WIKI_URL + "/"):
         return None
     rest, _, fragment = url[len(WIKI_URL) + 1 :].partition("#")
@@ -235,7 +151,6 @@ def docs_branch() -> str:
 
 
 def docs_tree(root: Path, into: Path) -> Path | None:
-    """Write origin's wiki branch into `into` and return it, or None when that ref is absent."""
     ref = f"origin/{docs_branch()}"
     found = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
@@ -251,12 +166,10 @@ def docs_tree(root: Path, into: Path) -> Path | None:
 
 
 def page_files(wiki: Path) -> dict[str, Path]:
-    """The pages of a wiki checkout by lowercase name."""
     return {path.stem.lower(): path for path in wiki_pages(wiki)}
 
 
 def wiki_url_problems(root: Path, pages: dict[str, Path] | None) -> list[str]:
-    """Links from main's Markdown to a wiki page or heading that the wiki branch does not hold."""
     if pages is None:
         return []
     staying = main_pages(root)
@@ -276,7 +189,6 @@ def wiki_url_problems(root: Path, pages: dict[str, Path] | None) -> list[str]:
 
 
 def wiki_pages(wiki: Path) -> list[Path]:
-    """The Markdown pages of a wiki checkout, outside hidden directories such as .git."""
     return sorted(
         path
         for path in wiki.rglob("*.md")
@@ -286,8 +198,6 @@ def wiki_pages(wiki: Path) -> list[Path]:
 
 
 def wiki_problems(wiki: Path, main_root: Path = REPOSITORY, content: bool = True) -> list[str]:
-    """Titles, unique names, wiki links and blob/main links of a checkout of the wiki branch, and
-    with `content` its diagrams and table pages (``content_problems``)."""
     problems: list[str] = []
     pages = wiki_pages(wiki)
     by_name: dict[str, Path] = {}
@@ -322,11 +232,11 @@ def wiki_problems(wiki: Path, main_root: Path = REPOSITORY, content: bool = True
             if not named[0]:
                 linked = page
             elif "." in named[0] and (page.parent / named[0]).exists():
-                continue  # a file kept beside the pages, such as an image
+                continue
             else:
                 linked = by_name.get(named[0].lower()) or staying.get(named[0].lower())
             if linked is None and record_page(named[0]):
-                continue  # kept by the wiki itself; its headings cannot be checked here
+                continue
             if linked is None:
                 problems.append(f"{where}: no page {named[0]}")
             elif named[1] and unquote(named[1]).lower() not in anchors(linked):
@@ -338,8 +248,6 @@ def wiki_problems(wiki: Path, main_root: Path = REPOSITORY, content: bool = True
 
 
 def read_themes(wiki: Path) -> tuple[dict[str, tuple[str, str]], list[str]]:
-    """The theme folders of ``.docs-themes`` as folder -> (prefix, index page), and its malformed
-    lines. No file gives no themes."""
     path = wiki / THEMES
     themes: dict[str, tuple[str, str]] = {}
     problems = []
@@ -363,8 +271,6 @@ def read_themes(wiki: Path) -> tuple[dict[str, tuple[str, str]], list[str]]:
 
 
 def theme_problems(wiki: Path, pages: list[Path]) -> list[str]:
-    """Pages in theme folders without their theme's prefix, pages in unlisted folders and theme
-    folders without their index page, after ``.docs-themes``; off without that file."""
     if not (wiki / THEMES).is_file():
         return []
     themes, problems = read_themes(wiki)
@@ -392,7 +298,6 @@ def theme_problems(wiki: Path, pages: list[Path]) -> list[str]:
 
 
 def mermaid_blocks(text: str):
-    """Yield (line number of the block's first line, lines) of every fenced ``mermaid`` block."""
     fence = None
     block: tuple[int, list[str]] | None = None
     for number, line in enumerate(text.splitlines(), start=1):
@@ -410,14 +315,11 @@ def mermaid_blocks(text: str):
             fence, block = None, None
         elif block is not None:
             block[1].append(line)
-    if block is not None:  # an unclosed fence runs to the end of the page
+    if block is not None:
         yield block
 
 
 class Diagram:
-    """What the light parser takes from one Mermaid block: its kind, its nodes (the first line
-    each appears on), the nodes on an edge, and the lines it could not parse."""
-
     def __init__(self, kind: str) -> None:
         self.kind = kind
         self.nodes: dict[str, int] = {}
@@ -430,7 +332,6 @@ class Diagram:
             self.linked.add(name)
 
 
-# Flowchart node shapes: an opener and the closers it accepts, longest opener first.
 FLOW_SHAPES = (
     ("(((", (")))",)),
     ("([", ("])",)),
@@ -447,7 +348,6 @@ FLOW_SHAPES = (
 )
 FLOW_ID = re.compile(r"\w+")
 FLOW_ARROW = re.compile(r"[<xo]?(?:-{2,}|={2,}|-\.+-)[>xo]?|~~~")
-# A link with its text between the two halves: -- text -->, -. text .->, == text ==>.
 FLOW_TEXT_LINK = {"--": re.compile(r"-{2,}[>xo]?"), "-.": re.compile(r"\.-+[>xo]?"), "==": re.compile(r"={2,}[>xo]?")}
 FLOW_DIRECTIONS = {"TB", "TD", "BT", "RL", "LR"}
 FLOW_SKIP = {"style", "classdef", "class", "linkstyle", "click", "direction", "end", "acctitle", "accdescr"}
@@ -456,7 +356,7 @@ SUBGRAPH = re.compile(r"subgraph\s+(\w+)\s*(?:\[.*\])?\s*$")
 SEQUENCE_SKIP = {
     "note", "loop", "alt", "else", "opt", "par", "and", "rect", "critical", "option", "break", "end",
     "autonumber", "activate", "deactivate", "box", "title", "destroy", "link", "links", "properties", "details",
-}  # fmt: skip
+}
 SEQUENCE_PARTICIPANT = re.compile(r"(?:create\s+)?(?:participant|actor)\s+([^\s:;,]+)(?:\s+as\s+.+)?$")
 SEQUENCE_NAME = r"[^\s:;,<>+\-]+"
 SEQUENCE_MESSAGE = re.compile(
@@ -494,7 +394,6 @@ CLASS_ANNOTATION = re.compile(r"<<[^>]+>>\s*\w+$")
 
 
 def flow_node(line: str, at: int) -> tuple[str, int] | None:
-    """The flowchart node at `at` (an id with an optional shaped label) and the index after it."""
     match = FLOW_ID.match(line, at)
     if match is None:
         return None
@@ -527,7 +426,6 @@ def flow_node(line: str, at: int) -> tuple[str, int] | None:
 
 
 def flow_group(line: str, at: int) -> tuple[list[str], int] | None:
-    """Nodes joined by ``&`` at `at`, and the index after them."""
     names = []
     while True:
         found = flow_node(line, skip_spaces(line, at))
@@ -541,7 +439,6 @@ def flow_group(line: str, at: int) -> tuple[list[str], int] | None:
 
 
 def flow_link(line: str, at: int) -> int | None:
-    """The index after the link at `at` with its optional ``|text|``, or None when none starts there."""
     opener = line[at : at + 2]
     if opener in FLOW_TEXT_LINK and at + 2 < len(line) and line[at + 2] == " ":
         start = skip_spaces(line, at + 2)
@@ -575,7 +472,6 @@ def skip_spaces(line: str, at: int) -> int:
 
 
 def flow_statements(line: str) -> list[str]:
-    """Split a flowchart line at each ';' outside quotes, brackets and edge labels."""
     parts, depth, quote, label, start = [], 0, False, False, 0
     for at, char in enumerate(line):
         if char == '"':
@@ -596,7 +492,6 @@ def flow_statements(line: str) -> list[str]:
 
 
 def flowchart_line(diagram: Diagram, line: str, number: int, subgraphs: set[str]) -> bool:
-    """Parse one flowchart statement: groups of nodes joined by links."""
     found = flow_group(line, 0)
     if found is None:
         return False
@@ -619,10 +514,9 @@ def flowchart_line(diagram: Diagram, line: str, number: int, subgraphs: set[str]
 
 
 def parse_mermaid(lines: list[str], first: int) -> Diagram:
-    """Parse one Mermaid block whose first line is page line `first`; see the module docstring."""
     numbered = [(first + index, line.strip()) for index, line in enumerate(lines)]
     numbered = [(n, s) for n, s in numbered if s and not s.startswith("%%")]
-    if numbered and numbered[0][1] == "---":  # front matter, such as a title
+    if numbered and numbered[0][1] == "---":
         close = next((i for i, (_, s) in enumerate(numbered[1:], 1) if s == "---"), len(numbered) - 1)
         numbered = numbered[close + 1 :]
     if not numbered:
@@ -641,14 +535,14 @@ def parse_mermaid(lines: list[str], first: int) -> Diagram:
             (number, f"cannot parse '{header}': a flowchart's direction is one of TB, TD, BT, RL, LR")
         )
     subgraphs: set[str] = set()
-    in_block = False  # inside a class's member block or a multi-line state note
+    in_block = False
     body = numbered[1:]
     if kind == "flowchart":
         body = [(n, part) for n, s in body for part in flow_statements(s)]
     for number, line in body:
         line = line.rstrip(";").strip()
         if not line:
-            continue  # a statement that is only ';'
+            continue
         word = line.split()[0].lower()
         parsed = True
         if kind == "flowchart":
@@ -720,7 +614,6 @@ def parse_mermaid(lines: list[str], first: int) -> Diagram:
 
 
 def diagram_problems(name: str, text: str) -> list[tuple[str, str]]:
-    """(check id, problem) of the Mermaid blocks of one page: parse, loose nodes and size."""
     problems = []
     for first, lines in mermaid_blocks(text):
         diagram = parse_mermaid(lines, first)
@@ -746,7 +639,6 @@ TABLE_DELIMITER = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 
 
 def table_cells(line: str) -> int:
-    """The number of cells of a table row: its text between unescaped pipes, less outer pipes."""
     inner = line.strip()
     inner = inner[1:] if inner.startswith("|") else inner
     inner = inner[:-1] if inner.endswith("|") and not inner.endswith("\\|") else inner
@@ -754,8 +646,6 @@ def table_cells(line: str) -> int:
 
 
 def table_rows(text: str) -> set[int]:
-    """Line numbers of table rows outside code: lines that start with '|', and GFM tables (a header
-    row, a delimiter row such as ``--- | ---`` with as many cells, and the rows below them)."""
     lines = list(prose_lines(text))
     rows = {number for number, line in lines if line.lstrip().startswith("|")}
     for index in range(1, len(lines)):
@@ -777,7 +667,6 @@ def table_rows(text: str) -> set[int]:
 
 
 def table_problems(name: str, text: str) -> list[tuple[str, str]]:
-    """(check id, problem) when more than half of a page's non-empty lines are table rows."""
     filled = sum(1 for line in text.splitlines() if line.strip())
     rows = len(table_rows(text))
     if rows * 2 > filled:
@@ -786,7 +675,6 @@ def table_problems(name: str, text: str) -> list[tuple[str, str]]:
 
 
 def content_problems(wiki: Path, pages: list[Path]) -> list[str]:
-    """The diagram and table checks of the wiki's pages, less what ``.docs-baseline`` excuses."""
     found: list[tuple[str, str, str]] = []
     for page in pages:
         text = page.read_text(encoding="utf-8")
@@ -806,7 +694,6 @@ def content_problems(wiki: Path, pages: list[Path]) -> list[str]:
 
 
 def read_baseline(wiki: Path) -> tuple[dict[tuple[str, str], tuple[int, str]], list[str]]:
-    """The entries of ``.docs-baseline`` by (lowercase page, check id), and its malformed lines."""
     path = wiki / BASELINE
     entries: dict[tuple[str, str], tuple[int, str]] = {}
     problems = []
@@ -831,7 +718,6 @@ def read_baseline(wiki: Path) -> tuple[dict[tuple[str, str], tuple[int, str]], l
 
 
 def form_problems(root: Path) -> list[str]:
-    """Issue forms under .github/ISSUE_TEMPLATE that do not parse as YAML."""
     forms = sorted(
         path for pattern in ("*.yml", "*.yaml") for path in (root / ".github" / "ISSUE_TEMPLATE").glob(pattern)
     )
@@ -859,7 +745,6 @@ def form_problems(root: Path) -> list[str]:
 
 
 def budget_problems(root: Path) -> list[str]:
-    """Files of the mandatory reading that are missing or past their limit in .agents/budget.txt."""
     budget = root / BUDGET
     if not budget.is_file():
         return []
@@ -917,8 +802,8 @@ def main(argv: list[str]) -> int:
     root = Path(top)
     problems = check(root)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    sys.dont_write_bytecode = True  # no __pycache__ in the checkout
-    import wiki_publish  # a sibling script; imported here so the link check needs no Git history
+    sys.dont_write_bytecode = True
+    import wiki_publish
 
     problems += wiki_publish.problems(root)
     problems += form_problems(root)

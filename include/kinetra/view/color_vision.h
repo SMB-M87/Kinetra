@@ -1,14 +1,4 @@
 #pragma once
-// How a color looks with a color vision deficiency, and whether a set of colors stays apart
-// for everyone (SMB-M87/Kinetra-Lab#501). Applications test every set of colors that carries
-// meaning (enemy states, legend categories, force arrows) with find_clash(), and capture tools
-// pass a frame through simulate() to show a scene as a deficiency sees it.
-//
-// The simulation is Machado, Oliveira and Fernandes (2009), "A Physiologically-based Model for
-// Simulation of Color Vision Deficiency", at severity 1 (dichromacy), applied to linear-light
-// sRGB. Full severity is the hardest case, so a set that passes it also passes the milder,
-// anomalous forms. Distances are Euclidean in Björn Ottosson's OKLab (2020), which is close to
-// perceptually even and needs no reference white.
 
 #include <kinetra/view/input.h>
 
@@ -22,14 +12,11 @@
 
 namespace kinetra {
 
-/// The visions a set of colors is checked for: normal, and the three dichromacies (missing
-/// long-, medium- or short-wavelength cones).
 enum class ColorVision { normal, protan, deutan, tritan };
 
 inline constexpr std::array color_visions{ColorVision::normal, ColorVision::protan, ColorVision::deutan,
                                           ColorVision::tritan};
 
-/// The vision's name in lower case, as tools take it on the command line.
 constexpr std::string_view vision_name(ColorVision vision) {
     switch (vision) {
     case ColorVision::protan:
@@ -44,15 +31,8 @@ constexpr std::string_view vision_name(ColorVision vision) {
     return "normal";
 }
 
-/// The smallest OKLab distance at which two colors count as distinct. Calibrated on the
-/// Okabe-Ito set, the reference for color-blind-safe categories: its seven colors are at
-/// least 0.074 apart under every vision (green and reddish purple for deutans), so a set at
-/// least this far apart is as safe as that reference. For scale: OKLab's lightness runs from 0
-/// (black) to 1 (white), and a just-noticeable difference is about 0.02.
 inline constexpr float distinct_distance = 0.07f;
 
-/// A color in OKLab: lightness `l` in [0, 1], and the opponent axes `a` (green to red) and `b`
-/// (blue to yellow).
 struct Oklab {
     float l{}, a{}, b{};
 };
@@ -61,7 +41,6 @@ namespace detail {
 
 using Matrix3 = std::array<std::array<float, 3>, 3>;
 
-/// Machado et al. (2009), table of severity 1.0, for linear RGB.
 inline constexpr Matrix3 protan_matrix{{{0.152286f, 1.052583f, -0.204868f},
                                         {0.114503f, 0.786281f, 0.099216f},
                                         {-0.003882f, -0.048116f, 1.051998f}}};
@@ -79,9 +58,8 @@ inline std::array<float, 3> times(const Matrix3 &m, const std::array<float, 3> &
     return out;
 }
 
-} // namespace detail
+}
 
-/// An sRGB channel in [0, 1] as linear light, and back (the sRGB transfer function).
 inline float to_linear(float channel) {
     return channel <= 0.04045f ? channel / 12.92f : std::pow((channel + 0.055f) / 1.055f, 2.4f);
 }
@@ -89,8 +67,6 @@ inline float from_linear(float light) {
     return light <= 0.0031308f ? light * 12.92f : 1.055f * std::pow(light, 1 / 2.4f) - 0.055f;
 }
 
-/// How `color` looks with `vision`: unchanged for normal vision, otherwise the simulated color,
-/// each channel clamped to [0, 1]. Alpha is kept.
 inline Color simulate(Color color, ColorVision vision) {
     const detail::Matrix3 *matrix = nullptr;
     switch (vision) {
@@ -111,7 +87,6 @@ inline Color simulate(Color color, ColorVision vision) {
     return {channel(0), channel(1), channel(2), color.a};
 }
 
-/// `color` (sRGB, alpha ignored) in OKLab.
 inline Oklab to_oklab(Color color) {
     const float r = to_linear(color.r), g = to_linear(color.g), b = to_linear(color.b);
     const float l = std::cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
@@ -122,7 +97,6 @@ inline Oklab to_oklab(Color color) {
             0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s};
 }
 
-/// An OKLab color as sRGB, each channel clamped to [0, 1], with alpha `alpha`.
 inline Color from_oklab(Oklab lab, float alpha = 1) {
     const auto cube = [](float x) { return x * x * x; };
     const float l = cube(lab.l + 0.3963377774f * lab.a + 0.2158037573f * lab.b);
@@ -134,16 +108,11 @@ inline Color from_oklab(Oklab lab, float alpha = 1) {
             channel(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s), alpha};
 }
 
-/// How far apart two colors look: the Euclidean distance in OKLab (alpha ignored). Black and
-/// white are 1 apart.
 inline float color_distance(Color first, Color second) {
     const Oklab p = to_oklab(first), q = to_oklab(second);
     return std::hypot(p.l - q.l, p.a - q.a, p.b - q.b);
 }
 
-/// The color `share` of the way from `from` to `to`, mixed in OKLab so that the lightness of a
-/// ramp changes evenly (a heatmap that stays readable for every vision); `share` is clamped to
-/// [0, 1] and alpha is mixed linearly.
 inline Color mix_perceptual(Color from, Color to, float share) {
     const float t = std::clamp(share, 0.f, 1.f);
     const Oklab p = to_oklab(from), q = to_oklab(to);
@@ -151,17 +120,12 @@ inline Color mix_perceptual(Color from, Color to, float share) {
                       from.a + (to.a - from.a) * t);
 }
 
-/// Two colors of a set that look too much alike: their indices (`first` < `second`), the vision
-/// they merge under and their distance there.
 struct ColorClash {
     std::size_t first{}, second{};
     ColorVision vision{ColorVision::normal};
     float distance{};
 };
 
-/// The closest pair of `colors` under any vision of color_visions, if it is nearer than
-/// `min_distance`; nothing when every pair stays apart for everyone. Fewer than two colors
-/// never clash.
 inline std::optional<ColorClash> find_clash(std::span<const Color> colors,
                                             float min_distance = distinct_distance) {
     std::optional<ColorClash> closest;
@@ -176,4 +140,4 @@ inline std::optional<ColorClash> find_clash(std::span<const Color> colors,
     return closest;
 }
 
-} // namespace kinetra
+}

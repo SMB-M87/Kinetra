@@ -1,6 +1,3 @@
-// Contract tests for the stored state of the simulation's mechanisms (state_text.h): the text
-// reads back exactly, bad text is refused, and each mechanism restored into a fresh one with
-// the same rules continues exactly as the original does.
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/make_way.h>
@@ -41,7 +38,6 @@ template <class T> std::string state_of(const T &mechanism) {
     return out.str();
 }
 
-// Restores `text` into `mechanism` and checks that all of it was read.
 template <class T> void restore(T &mechanism, const std::string &text) {
     std::istringstream in(text);
     StateReader reader(in);
@@ -65,7 +61,7 @@ std::string reader_error(const std::string &text, auto read) {
 
 enum class Colour { red, green, blue };
 
-} // namespace
+}
 
 TEST_CASE("a state reads back every kind of value bit for bit") {
     std::ostringstream out;
@@ -159,7 +155,6 @@ PassingCoordination passing_tuning() {
             .progress_distance = 0.005f};
 }
 
-// Movers that drive to their plan target or destination, as passing_coordinator_tests' host.
 struct PassingHost {
     std::vector<PassingMover> movers;
     PassingCoordinator coordinator;
@@ -205,7 +200,7 @@ bool same_events(const std::vector<PassingEvent> &a, const std::vector<PassingEv
     return true;
 }
 
-} // namespace
+}
 
 TEST_CASE("a passing coordinator restored mid-plan crosses and ends as the original") {
     const auto tuning = passing_tuning();
@@ -243,7 +238,6 @@ namespace {
 constexpr Vec2 refuge{10, 2};
 constexpr MakeWaySettings make_way_settings{10, 3, 2, 0.1f};
 
-// A beneficiary 0 blocked by mover 1, which has a refuge, as in make_way_tests.
 struct MakeWayHost : MakeWayWorld {
     std::array<MakeWayMover, 2> movers{{
         {{5, 0}, {20, 0}, {}, MakeWayMotion::moving, false},
@@ -279,8 +273,6 @@ struct MakeWayHost : MakeWayWorld {
     void returned(std::size_t index) override { movers.at(index).yielding = false; }
     void event(MakeWayEvent value) override { events.push_back(value); }
     void advance(std::uint64_t now) {
-        // Each mover arrives a step after it was sent; the beneficiary no longer needs the space
-        // from step 4.
         for (auto &m : movers)
             if (m.motion == MakeWayMotion::moving) {
                 m.position = m.destination;
@@ -290,7 +282,7 @@ struct MakeWayHost : MakeWayWorld {
     }
 };
 
-} // namespace
+}
 
 TEST_CASE("make way restored during a trip ends it and returns home as the original") {
     MakeWay original;
@@ -348,12 +340,11 @@ StallMover stall_mover(Vec2 position, Vec2 target, Vec2 velocity) {
     return m;
 }
 
-// Mover 0 backs away from its target while mover 1 drives at it, as right_of_way_tests' pair.
 std::vector<StallMover> pushed_pair() {
     return {stall_mover({0, 0}, {0.3f, 0}, {-0.03f, 0}), stall_mover({1.2f, 0.2f}, {-5, 0}, {-0.03f, 0})};
 }
 
-} // namespace
+}
 
 TEST_CASE("a stall detector and a right of way restored keep their episodes and grants") {
     const auto tuning = stall_tuning();
@@ -538,14 +529,8 @@ TEST_CASE("a body and steering forces read back every field") {
     CHECK(read_forces.encounter->other == Vec2{2, 2});
 }
 
-// Tester's contract tests (#426): a restore replaces what a used mechanism held, a stored state
-// cut short anywhere is refused, every field of a Body and of SteeringForces comes back, and the
-// reader refuses words just outside each kind of value.
-
 namespace {
 
-// Whether restoring `text` into a fresh mechanism from `make` throws std::runtime_error or
-// leaves a line unread, which the next mechanism's reader in a snapshot would refuse.
 bool refuses(const std::string &text, auto make) {
     auto mechanism = make();
     std::istringstream in(text);
@@ -575,8 +560,6 @@ std::string joined(const std::vector<std::string> &lines) {
     return text;
 }
 
-// A stored state with its end cut off, any one line left out, or the last word of any one
-// line left out is not the state that was stored: each restore must throw.
 void check_every_cut(const std::string &text, auto make) {
     const auto lines = lines_of(text);
     REQUIRE_FALSE(refuses(text, make));
@@ -598,7 +581,7 @@ void check_every_cut(const std::string &text, auto make) {
 
 enum class Small : std::uint8_t { a, b, c };
 
-} // namespace
+}
 
 TEST_CASE("a mechanism restored into one that already ran holds the stored state alone") {
     SUBCASE("a traffic gate") {
@@ -646,7 +629,6 @@ TEST_CASE("a mechanism restored into one that already ran holds the stored state
             row.step(movers, tuning, window, now);
         }
         REQUIRE(row.granted(0));
-        // Used with three movers, one of which stalls at once.
         auto three = pushed_pair();
         three.push_back(stall_mover({4, 4}, {6, 4}, {}));
         StallDetector used_detector;
@@ -831,8 +813,6 @@ TEST_CASE("a stored state cut short or missing a line is refused") {
 }
 
 TEST_CASE("a body and steering forces read back each field into its own place") {
-    // Every field differs from every other and from its default, so a swapped or skipped field
-    // shows.
     Body body;
     body.shape = Shape::box;
     body.motion = Motion::fixed;
@@ -864,7 +844,6 @@ TEST_CASE("a body and steering forces read back each field into its own place") 
     }
     std::istringstream in(out.str());
     StateReader reader(in);
-    // Read into values that hold something else, which the restore must replace.
     Body read = regular_polygon(6, 2.0f);
     SteeringForces read_forces, read_empty = forces;
     restore_state(reader, read);
@@ -902,7 +881,6 @@ TEST_CASE("a body and steering forces read back each field into its own place") 
 TEST_CASE("a state reader refuses a word just outside its kind of value") {
     const auto read = [](const std::string &text, auto get) { return reader_error(text, get); };
     const auto refused = [&](const std::string &text, auto get) { return !read(text, get).empty(); };
-    // An enumeration on a narrow unsigned type writes and reads back as its number.
     std::ostringstream out;
     {
         StateWriter writer(out);
@@ -921,25 +899,21 @@ TEST_CASE("a state reader refuses a word just outside its kind of value") {
     CHECK(refused("a +1\n", [](StateReader &r) { r.line("a").value<int>(); }));
     CHECK(refused("a 1.5\n", [](StateReader &r) { r.line("a").value<int>(); }));
     CHECK(refused("a 01\n", [](StateReader &r) { r.line("a").value<bool>(); }));
-    // A float is 16 hex digits whose top half is zero; a double is exactly 16 digits.
     CHECK_FALSE(refused("a 000000003f800000\n", [](StateReader &r) { r.line("a").value<float>(); }));
     CHECK(refused("a 3f800000\n", [](StateReader &r) { r.line("a").value<float>(); }));
     CHECK(refused("a 000000013f800000\n", [](StateReader &r) { r.line("a").value<float>(); }));
     CHECK(refused("a 3ff000000000000\n", [](StateReader &r) { r.line("a").value<double>(); }));
     CHECK(refused("a 03ff0000000000000\n", [](StateReader &r) { r.line("a").value<double>(); }));
     CHECK(refused("a 3ff000000000000g\n", [](StateReader &r) { r.line("a").value<double>(); }));
-    // An optional that says it holds a value must hold one.
     CHECK(refused("a 1\n", [](StateReader &r) {
         std::optional<int> value;
         r.line("a") >> value;
     }));
-    // A count of exactly `most` is read; one more is refused, and so is a list one short.
     CHECK_FALSE(refused("n 2\n", [](StateReader &r) { r.count("n", 2); }));
     CHECK(refused("n 3\n", [](StateReader &r) { r.count("n", 2); }));
     CHECK_FALSE(refused("n 2 4 5\n", [](StateReader &r) { r.list<int>("n", 2); }));
     CHECK(refused("n 2 4\n", [](StateReader &r) { r.list<int>("n"); }));
     CHECK(refused("n 2 4 5 6\n", [](StateReader &r) { r.list<int>("n"); }));
-    // A tag is the whole first word, not a prefix of it.
     CHECK(refused("stall.tracks 0\n", [](StateReader &r) { r.count("stall"); }));
     CHECK(refused("stall 0\n", [](StateReader &r) { r.count("stall.tracks"); }));
 }

@@ -1,5 +1,3 @@
-// Contract tests for kinetra::DiagnosticRecord, kinetra::DiagnosticChoice and
-// kinetra::RefillDiagnostics (include/kinetra/simulation/diagnostic_record.h).
 #include <kinetra/simulation/diagnostic_record.h>
 
 #include <doctest/doctest.h>
@@ -16,8 +14,6 @@ using kinetra::BodyHandle;
 using kinetra::DiagnosticInputs;
 
 namespace {
-/// What one body's diagnosis took into account: where it was, the velocity it wanted and how
-/// many neighbors it saw.
 struct Aids {
     kinetra::Vec2 position{};
     kinetra::Vec2 wanted{};
@@ -25,7 +21,6 @@ struct Aids {
     friend bool operator==(const Aids &, const Aids &) = default;
 };
 
-/// The parts of one body's result.
 struct Forces {
     kinetra::Vec2 seek{};
     kinetra::Vec2 avoidance{};
@@ -35,28 +30,21 @@ struct Forces {
 using Record = kinetra::DiagnosticRecord<Aids, Forces>;
 using Choice = kinetra::DiagnosticChoice<BodyHandle>;
 
-/// A small simulation of movers in a World that steer toward a target and away from each
-/// other, with a record of their diagnosis, as a lab's tick fills one.
 struct Movers {
     kinetra::World world;
     std::vector<kinetra::Vec2> targets;
     Record record;
-    /// Whether ticks keep what the steering read.
     bool keep{true};
-    /// What the last tick's steering read, per index: the bodies and the targets.
     std::vector<kinetra::Body> kept_bodies;
     std::vector<kinetra::Vec2> kept_targets;
     std::vector<BodyHandle> kept_handles;
     int ticks{};
 };
 
-/// The tick's context, and the frame's.
 struct Frame {
     Movers &movers;
 };
 
-/// Diagnoses the mover at index `index` of the kept inputs: its acceleration, and its forces
-/// and aids as the record chooses.
 kinetra::Vec2 diagnose(Movers &movers, std::size_t index) {
     const auto &body = movers.kept_bodies[index];
     const BodyHandle handle = movers.kept_handles[index];
@@ -78,8 +66,6 @@ kinetra::Vec2 diagnose(Movers &movers, std::size_t index) {
     return seek + avoidance;
 }
 
-/// The tick: reads every mover into the inputs, begins the record, steers every mover and
-/// moves it by 0.1 s.
 struct Steer {
     void run(Frame &frame) {
         auto &movers = frame.movers;
@@ -97,8 +83,6 @@ struct Steer {
     }
 };
 
-/// The replay of the last tick's steering from what it kept: diagnoses every mover that the
-/// choice now diagnoses and moves nothing.
 struct ReplaySteering {
     int runs{};
     Record &record(Frame &frame) { return frame.movers.record; }
@@ -110,7 +94,6 @@ struct ReplaySteering {
     }
 };
 
-/// Five movers in a cross that head through its middle, so that each one sees others.
 Movers crossing_movers() {
     Movers movers;
     movers.world.gravity = {};
@@ -125,9 +108,6 @@ Movers crossing_movers() {
     return movers;
 }
 
-/// Whether `record` holds for each handle exactly what `full`, filled in the same tick under
-/// every force and aid, holds under the choice of `record`: the forces when it records
-/// forces, the aids when it aids the body, nothing otherwise.
 void check_matches(const Record &record, const Record &full, const std::vector<BodyHandle> &handles) {
     for (const auto handle : handles) {
         CAPTURE(handle.slot);
@@ -148,7 +128,6 @@ void check_matches(const Record &record, const Record &full, const std::vector<B
     }
 }
 
-/// Throws on every run, after it recorded the aids of the first body.
 struct FailingReplay {
     Record &record(Frame &frame) { return frame.movers.record; }
     void run(Frame &frame) {
@@ -159,7 +138,6 @@ struct FailingReplay {
     }
 };
 
-/// A hook that writes the systems it saw run.
 struct LogHook {
     std::vector<std::string> log;
     void before(std::size_t index) { log.push_back("before " + std::to_string(index)); }
@@ -168,13 +146,11 @@ struct LogHook {
 
 const std::vector<BodyHandle> three{{0, 1}, {1, 1}, {2, 1}};
 
-/// Whether a record of type `R` offers forces() for key `K`.
 template <class R, class K>
 concept ReadsForces = requires(const R &record, K key) { record.forces(key); };
-/// Whether a record of type `R` offers set_forces() for key `K` and forces `F`.
 template <class R, class K, class F>
 concept WritesForces = requires(R &record, K key, F forces) { record.set_forces(key, forces); };
-} // namespace
+}
 
 TEST_CASE("a diagnostic choice aids the bodies it names and compares only the selection that counts") {
     const BodyHandle a{0, 1}, b{1, 1};
@@ -191,8 +167,6 @@ TEST_CASE("a diagnostic choice aids the bodies it names and compares only the se
     CHECK(choice.aids(b));
     CHECK_FALSE(choice.aided_body());
 
-    // Under none and all the selection does not count; under selected it does, and an empty
-    // one differs from a body.
     CHECK(Choice{false, AidedBodies::all, a} == Choice{false, AidedBodies::all, b});
     CHECK(Choice{false, AidedBodies::none, a} == Choice{});
     CHECK(Choice{false, AidedBodies::selected, a} != Choice{false, AidedBodies::selected, b});
@@ -207,7 +181,6 @@ TEST_CASE("a fill records per body only what the choice names") {
     CHECK_FALSE(record.replayable());
     CHECK(record.aids(three[0]) == nullptr);
 
-    // Forces of every body, the aids of the selected one.
     record.choose({true, AidedBodies::selected, three[1]});
     CHECK_FALSE(record.current());
     record.begin(three, DiagnosticInputs::dropped);
@@ -228,11 +201,9 @@ TEST_CASE("a fill records per body only what the choice names") {
     REQUIRE(record.aids(three[1]) != nullptr);
     CHECK(record.aids(three[1])->neighbors == 2);
     CHECK(record.aids(three[2]) == nullptr);
-    // A body outside the fill, beyond its slots or in a slot it left free, has nothing.
     CHECK(record.forces({7, 1}) == nullptr);
     CHECK(record.aids({7, 1}) == nullptr);
 
-    // Aids only: no body is diagnosed but the selected one.
     record.choose({false, AidedBodies::selected, three[2]});
     record.begin(three, DiagnosticInputs::dropped);
     CHECK_FALSE(record.diagnosed(three[0]));
@@ -240,7 +211,6 @@ TEST_CASE("a fill records per body only what the choice names") {
     CHECK(record.forces(three[0]) == nullptr);
     CHECK(record.aids(three[1]) == nullptr);
 
-    // A new fill starts every entry empty.
     record.choose({true, AidedBodies::all, std::nullopt});
     record.begin(three, DiagnosticInputs::dropped);
     for (const auto body : three) {
@@ -249,7 +219,6 @@ TEST_CASE("a fill records per body only what the choice names") {
         CHECK(record.aids(body) == nullptr);
     }
 
-    // A copy is a second record.
     record.set_forces(three[0], {{1, 1}, {}});
     Record copy = record;
     copy.set_forces(three[0], {{2, 2}, {}});
@@ -265,7 +234,6 @@ TEST_CASE("switching off is current at once, switching on or another selection w
     CHECK(record.current());
     CHECK_FALSE(record.needs_refill());
 
-    // Another selection, no selection, forces on, or every body need a fill.
     record.select(three[1]);
     CHECK_FALSE(record.current());
     CHECK(record.needs_refill());
@@ -279,17 +247,14 @@ TEST_CASE("switching off is current at once, switching on or another selection w
     CHECK(record.current());
     record.record_aids(AidedBodies::all);
     CHECK(record.needs_refill());
-    // What the fill recorded stays until the refill.
     CHECK(record.aids(three[0]) != nullptr);
 
     record.restart();
     CHECK(record.current());
     CHECK(record.filled().aided == AidedBodies::all);
-    // Under all the selection does not count.
     record.select(three[2]);
     CHECK(record.current());
 
-    // Switching forces off drops them at once and is current.
     record.record_forces(true);
     record.restart();
     record.set_forces(three[1], {});
@@ -298,12 +263,10 @@ TEST_CASE("switching off is current at once, switching on or another selection w
     CHECK(record.current());
     CHECK(record.forces(three[1]) == nullptr);
     CHECK(record.aids(three[1]) != nullptr);
-    // So does switching aids off, whatever was selected.
     record.record_aids(AidedBodies::none);
     CHECK(record.current());
     CHECK(record.aids(three[1]) == nullptr);
     CHECK(record.filled() == Choice{});
-    // Switching back on needs a fill again.
     record.record_aids(AidedBodies::selected);
     CHECK(record.needs_refill());
 }
@@ -311,7 +274,6 @@ TEST_CASE("switching off is current at once, switching on or another selection w
 TEST_CASE("a record is filled again only from kept inputs, until the bodies change") {
     Record record;
     record.choose({false, AidedBodies::selected, three[0]});
-    // Not kept: the record stays the fill's, for the old choice, and cannot restart.
     record.begin(three, DiagnosticInputs::dropped);
     record.start_aids(three[0]);
     record.select(three[1]);
@@ -321,7 +283,6 @@ TEST_CASE("a record is filled again only from kept inputs, until the bodies chan
     CHECK_THROWS_AS(record.restart(), std::logic_error);
     CHECK(record.aids(three[0]) != nullptr);
 
-    // Kept: restart begins again for the same bodies, under the choice now.
     record.begin(std::views::all(three) | std::views::take(2), DiagnosticInputs::kept);
     CHECK(record.replayable());
     record.select(three[0]);
@@ -330,19 +291,16 @@ TEST_CASE("a record is filled again only from kept inputs, until the bodies chan
     CHECK(record.current());
     CHECK(record.replayable());
     CHECK_NOTHROW(record.start_aids(three[0]));
-    // The third body was not in the kept fill.
     record.select(three[2]);
     record.restart();
     CHECK_THROWS_AS(record.start_aids(three[2]), std::invalid_argument);
 
-    // A kept fill of no bodies can be filled again too.
     record.begin(std::vector<BodyHandle>{}, DiagnosticInputs::kept);
     record.select(three[1]);
     CHECK(record.needs_refill());
     record.restart();
     CHECK(record.current());
 
-    // forget() drops the entries and the kept bodies; the choice and filled() stay.
     record.begin(three, DiagnosticInputs::kept);
     record.start_aids(three[1]);
     record.forget();
@@ -373,8 +331,6 @@ TEST_CASE("after the bodies change, a handle finds only the body of the last fil
         return live;
     };
     fill();
-    // Removing body 1 and inserting another reuses slot 1 with a later generation; the
-    // last body moves to index 1 and keeps its handle.
     world.remove(handles[1]);
     record.forget();
     CHECK(record.forces(handles[3]) == nullptr);
@@ -391,15 +347,12 @@ TEST_CASE("after the bodies change, a handle finds only the body of the last fil
         CHECK(record.aids(body)->neighbors == int(body.slot));
     }
 
-    // A forged handle and a slot beyond the fill find nothing; so does a stale one after a
-    // refill for another choice.
     CHECK(record.aids({1, 99}) == nullptr);
     CHECK(record.aids({40, 1}) == nullptr);
     record.choose({false, AidedBodies::selected, handles[1]});
     record.restart();
     CHECK_THROWS_AS(record.start_aids(handles[1]), std::invalid_argument);
 
-    // Fewer bodies: the removed ones find nothing.
     world.remove(handles[2]);
     world.remove(handles[3]);
     record.choose({true, AidedBodies::all, std::nullopt});
@@ -422,7 +375,6 @@ TEST_CASE("an index names a body when the application keeps its forces in its ow
     IndexRecord record;
     record.choose({true, AidedBodies::selected, std::size_t{2}});
     record.begin(std::views::iota(std::size_t{0}, std::size_t{4}), DiagnosticInputs::kept);
-    // Forces chosen: every body is diagnosed, though the record holds none of them.
     CHECK(record.diagnosed(0));
     CHECK_FALSE(record.aided(0));
     CHECK(record.aided(2));
@@ -431,7 +383,6 @@ TEST_CASE("an index names a body when the application keeps its forces in its ow
     REQUIRE(record.aids(2) != nullptr);
     CHECK(record.aids(2)->neighbors == 5);
     CHECK(record.aids(4) == nullptr);
-    // The choice of forces is still kept and compared.
     record.record_forces(false);
     CHECK(record.current());
     record.record_forces(true);
@@ -453,7 +404,6 @@ TEST_CASE("a diagnostic record rejects invalid input and changes nothing") {
     CHECK_THROWS_AS(record.record_aids(static_cast<AidedBodies>(7)), std::invalid_argument);
     CHECK_THROWS_AS(record.choose({false, static_cast<AidedBodies>(7), three[1]}), std::invalid_argument);
     CHECK_THROWS_AS(record.begin(three, static_cast<DiagnosticInputs>(7)), std::invalid_argument);
-    // Aids of a body that is not aided or not in the fill, forces of a body outside the fill.
     CHECK_THROWS_AS(record.start_aids(three[1]), std::invalid_argument);
     CHECK_THROWS_AS(record.start_aids({0, 2}), std::invalid_argument);
     CHECK_THROWS_AS(record.set_forces({9, 1}, {}), std::invalid_argument);
@@ -463,7 +413,6 @@ TEST_CASE("a diagnostic record rejects invalid input and changes nothing") {
     CHECK(record.aids(three[0])->neighbors == 1);
     CHECK(record.forces(three[0])->seek.x == 3);
 
-    // Forces of a fill that does not record them.
     record.choose({false, AidedBodies::all, std::nullopt});
     record.restart();
     CHECK_THROWS_AS(record.set_forces(three[0], {}), std::invalid_argument);
@@ -483,7 +432,6 @@ TEST_CASE("a refill while paused gives bit for bit what a tick under the choice 
             refill.run(frame);
             CHECK_FALSE(refill.refilled());
         }
-        // The reference records everything in the same last tick.
         Movers full = paused;
         full.record.choose({true, AidedBodies::all, std::nullopt});
         Frame full_frame{full};
@@ -494,7 +442,6 @@ TEST_CASE("a refill while paused gives bit for bit what a tick under the choice 
         const auto bodies = paused.world.bodies();
         const std::vector<kinetra::Body> before(bodies.begin(), bodies.end());
 
-        // Paused: no tick runs, only the frame's refill, through choices made one by one.
         const std::vector<Choice> choices{
             {false, AidedBodies::selected, handles[0]}, {false, AidedBodies::selected, handles[3]},
             {true, AidedBodies::selected, handles[3]},  {true, AidedBodies::all, std::nullopt},
@@ -517,13 +464,11 @@ TEST_CASE("a refill while paused gives bit for bit what a tick under the choice 
                 CHECK(paused.record.current());
                 check_matches(paused.record, full.record, handles);
             }
-            // A second frame with the same choice refills nothing.
             refill.run(frame);
             CHECK_FALSE(refill.refilled());
         }
         CHECK(refills == (keep ? 7 : 0));
         CHECK(refill.replay().runs == refills);
-        // Nothing moved, and no tick ran.
         CHECK(paused.ticks == 13);
         for (std::size_t i = 0; i < before.size(); ++i) {
             CHECK(paused.world.bodies()[i].position == before[i].position);
@@ -531,7 +476,6 @@ TEST_CASE("a refill while paused gives bit for bit what a tick under the choice 
             CHECK(paused.world.bodies()[i].acceleration == before[i].acceleration);
         }
 
-        // Resumed, the run goes on exactly as the reference, which recorded everything.
         for (int i = 0; i < 5; ++i) {
             tick.run(frame);
             tick.run(full_frame);
@@ -553,7 +497,6 @@ TEST_CASE("a refill that throws leaves the record forgotten") {
     CHECK_FALSE(movers.record.needs_refill());
     for (const auto handle : movers.kept_handles)
         CHECK(movers.record.aids(handle) == nullptr);
-    // The next tick fills it again.
     Steer{}.run(frame);
     CHECK(movers.record.aids(movers.kept_handles[0]) != nullptr);
     CHECK_NOTHROW(refill.run(frame));

@@ -1,6 +1,3 @@
-// Window-free tests for the end screen (include/kinetra/runtime/ui/end_screen.h,
-// SMB-M87/Kinetra-Lab#476, T8): its layout fits the area at a desktop and a phone size, and its
-// action is taken by a fresh press once the lock is over, never during it.
 #include <kinetra/runtime/ui/end_screen.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
@@ -32,7 +29,6 @@ struct Screen {
     }
 };
 
-/// A screen with every kind of section, as a game's round over or a simulation's report fills it.
 ui::EndScreen full_screen() {
     ui::EndScreen screen;
     screen.title = "ROUND OVER";
@@ -68,18 +64,16 @@ void check_fits(Screen &screen, ui::Rect area, const ui::EndScreen &end) {
             CHECK(section.size.y > 0);
             CHECK(section.bottom() <= layout.action.top());
         }
-        // The badge sits on the title row, right of the title.
         CHECK(layout.badge.top() >= layout.title.top() - 0.01f);
         CHECK(layout.badge.bottom() <= layout.title.bottom() + 0.01f);
         CHECK(layout.badge.left() >= layout.title.right());
         CHECK(layout.action.size.x > 0);
         CHECK(layout.action.size.y > 0);
-        // Centered.
         CHECK(layout.card.center().x == doctest::Approx(area.center().x));
         CHECK(layout.card.center().y == doctest::Approx(area.center().y));
     });
 }
-} // namespace
+}
 
 TEST_CASE("the end screen's parts lie inside the area at a desktop and a phone size") {
     const ui::EndScreen end = full_screen();
@@ -145,7 +139,6 @@ TEST_CASE("the end screen's action is taken by a press on it once the lock is ov
     int taken = 0;
     const auto run = [&](ui::Frame &frame) { taken += ui::end_screen(frame, area, end, state) ? 1 : 0; };
 
-    // During the lock: neither a click on the button nor a key takes it.
     screen.device.move_to(action.center()).click();
     screen.frame(run);
     screen.device.tap(Key::space);
@@ -159,7 +152,7 @@ TEST_CASE("the end screen's action is taken by a press on it once the lock is ov
 
     state.advance(0.01);
     CHECK(state.unlocked());
-    screen.frame(run); // Nothing pressed: nothing taken.
+    screen.frame(run);
     CHECK(taken == 0);
     screen.device.move_to(action.center()).click();
     screen.frame(run);
@@ -174,7 +167,6 @@ TEST_CASE("the end screen takes Space, Enter, or a click anywhere, each only as 
     int taken = 0;
     const auto run = [&](ui::Frame &frame) { taken += ui::end_screen(frame, area, end, state) ? 1 : 0; };
 
-    // Keys and the button held from before the screen, through the lock: never taken.
     screen.device.press(Key::space).press(Key::enter).move_to({10, 10}).press_button(MouseButton::left);
     screen.frame(run);
     state.advance(1.0);
@@ -199,7 +191,7 @@ TEST_CASE("the end screen takes Space, Enter, or a click anywhere, each only as 
     }
     screen.frame(run);
     CHECK(taken == 1);
-    screen.frame(run); // Still held: not again.
+    screen.frame(run);
     CHECK(taken == 1);
 }
 
@@ -251,11 +243,7 @@ TEST_CASE("the end screen registers its card") {
     });
 }
 
-// Tester's cases (SMB-M87/Kinetra#418): the keys and pointers the end screen must leave alone,
-// presses that began during the lock, and the card's width, columns and order of parts.
-
 namespace {
-/// A screen past its lock, and how often the action was taken.
 struct Unlocked {
     ui::EndScreen end = full_screen();
     ui::Rect area{{0, 0}, {1280, 720}};
@@ -268,7 +256,7 @@ struct Unlocked {
         screen.frame([&](ui::Frame &frame) { taken += ui::end_screen(frame, area, end, state) ? 1 : 0; });
     }
 };
-} // namespace
+}
 
 TEST_CASE("the end screen leaves Escape and other keys to the caller and takes a controller's A") {
     Unlocked s;
@@ -330,18 +318,15 @@ TEST_CASE("a press that began during the lock and is held past it does not take 
     SUBCASE("the left button on the action") {
         screen.device.move_to(action.center()).press_button(MouseButton::left);
     }
-    screen.frame(run); // Went down in the lock.
+    screen.frame(run);
     state.advance(0.3);
     CHECK(state.unlocked());
     for (int i = 0; i < 5; ++i)
-        screen.frame(run); // Still held after it.
+        screen.frame(run);
     CHECK(taken == 0);
 }
 
 TEST_CASE("a finger put down during the lock and lifted after it does not take the action") {
-    // D8: an input already down when the lock ends counts only when pressed again. A tap is read
-    // when the finger lifts, so a finger that touched during the lock must not count as a tap
-    // once the lock is over; a new tap after it does.
     const ui::EndScreen end = full_screen();
     const ui::Rect area{{0, 0}, {1280, 720}};
     Screen screen;
@@ -424,16 +409,12 @@ TEST_CASE("the end screen stacks its parts top to bottom in their order without 
             }
             CHECK(layout.action.top() >= bottom);
             CHECK(layout.hint.top() >= layout.action.bottom());
-            // The action is centered in the card.
             CHECK(layout.action.center().x == doctest::Approx(layout.card.center().x));
         });
     }
 }
 
 TEST_CASE("an end screen in a tiny area keeps its card, action and hint inside the area") {
-    // The header: the card is "never larger than area", parts that do not fit are clipped away,
-    // "the action always kept". An area only a little taller than the action and its hint still
-    // holds both, at a desktop's scale and at a phone's.
     const ui::EndScreen end = full_screen();
     Screen screen;
     struct Case {
@@ -456,8 +437,6 @@ TEST_CASE("an end screen in a tiny area keeps its card, action and hint inside t
 }
 
 TEST_CASE("a widget called after the end screen under its backdrop takes no click") {
-    // The contract for the caller's widgets under `area`: the end screen holds a press in its
-    // area against the widgets called after it, so a dimmed HUD button does not act on the run.
     const ui::EndScreen end = full_screen();
     const ui::Rect area{{0, 0}, {1280, 720}};
     const ui::Rect hud{{10, 10}, {60, 20}};
@@ -473,7 +452,6 @@ TEST_CASE("a widget called after the end screen under its backdrop takes no clic
     CHECK(taken == 1);
     CHECK(hud_presses == 0);
 
-    // During the lock as well: the press is the screen's, and does nothing.
     ui::EndScreenState locked;
     screen.device.click();
     screen.frame([&](ui::Frame &frame) {

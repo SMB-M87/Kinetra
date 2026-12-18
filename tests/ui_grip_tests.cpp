@@ -1,7 +1,3 @@
-// Window-free tests for the UI kit's grip and title-row buttons
-// (include/kinetra/runtime/ui/grip.h): a Frame without a Runtime draws nothing but answers
-// input, so each case drives a grip with a SyntheticInput, one Frame per frame, as a player
-// moving a HUD element in play would (SMB-M87/Kinetra-Lab#943, T8).
 #include <kinetra/runtime/ui/grip.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
@@ -24,7 +20,6 @@ constexpr ui::Rect window{{0, 0}, {800, 600}};
 constexpr ui::Rect element{{200, 200}, {100, 80}};
 constexpr ui::GripArea grip_area{window, window, 8, 12};
 
-/// A device, the frame state and one grip's state: what an application keeps.
 struct Screen {
     SyntheticInput device;
     ui::FrameState frame_state;
@@ -34,7 +29,6 @@ struct Screen {
     ui::GripArea area = grip_area;
     std::vector<ui::GripDrag> drags;
 
-    /// One frame: the grip of the element at `place`, which follows the drag as a caller's would.
     ui::GripDrag frame() {
         const Input input = device.next_frame();
         ui::Frame frame(input, theme, scale, frame_state);
@@ -43,7 +37,6 @@ struct Screen {
         drags.push_back(drag);
         return drag;
     }
-    /// The grip's rectangle for the element where it is now.
     ui::Rect grip() const {
         SyntheticInput still;
         const Input input = still.next_frame();
@@ -59,7 +52,7 @@ void check_rect(ui::Rect actual, ui::Rect expected) {
     CHECK(actual.size.x == doctest::Approx(expected.size.x));
     CHECK(actual.size.y == doctest::Approx(expected.size.y));
 }
-} // namespace
+}
 
 TEST_CASE("a grip sits left of its element at the row height, or inside it at the window's edge") {
     Screen screen;
@@ -81,7 +74,7 @@ TEST_CASE("a press and drag on the grip move the element, and the release gives 
     ui::GripDrag drag = screen.frame();
     CHECK(drag.held);
     CHECK_FALSE(drag.released);
-    check_rect(drag.element, element); // the press itself moves nothing
+    check_rect(drag.element, element);
 
     screen.device.move_to(Vec2{400, 300} + grab);
     drag = screen.frame();
@@ -132,7 +125,7 @@ TEST_CASE("a dragged element snaps to the margin and the middle within the snap 
 
 TEST_CASE("a drag that leaves the window keeps the element inside its bounds") {
     Screen screen;
-    screen.area.bounds = {{0, 40}, {800, 560}}; // below a toolbar
+    screen.area.bounds = {{0, 40}, {800, 560}};
     const Vec2 press = screen.grip().center();
     screen.device.move_to(press).press_button(MouseButton::left);
     screen.frame();
@@ -194,7 +187,7 @@ TEST_CASE("a finger drags the grip as the mouse does") {
     ui::GripDrag drag = screen.frame();
     CHECK(drag.held);
     check_rect(drag.element, {{500, 120}, element.size});
-    screen.device.touch_move(1, Vec2{520, 130} + grab).touch_up(1); // moved in its last frame
+    screen.device.touch_move(1, Vec2{520, 130} + grab).touch_up(1);
     drag = screen.frame();
     CHECK(drag.released);
     check_rect(drag.element, {{520, 130}, element.size});
@@ -247,7 +240,6 @@ TEST_CASE("a title-row button is picked by a press on it and takes the press fro
         Pressed pressed;
         pressed.minimize = ui::title_button(frame, panel, 0, "-", "test.minimize");
         pressed.opacity = ui::title_button(frame, panel, 1, "70", "test.opacity");
-        // The panel's map under the buttons, called after them.
         pressed.map = ui::button(frame, panel, "", "test.map");
         return pressed;
     };
@@ -276,16 +268,14 @@ TEST_CASE("a title-row button is picked by a press on it and takes the press fro
     CHECK(pressed.map);
 }
 
-// Cases from the tester session (SMB-M87/Kinetra#419): edges of the contract in grip.h.
-
 TEST_CASE("a grip goes inside its element exactly when the area leaves less than its side on the left") {
     Screen screen;
     const float side = theme.metrics.row_height;
     screen.area.area = {{100, 0}, {700, 600}};
     screen.place = {{100 + side, 50}, {100, 80}};
-    check_rect(screen.grip(), {{100, 50}, {side, side}}); // just room: left of the element
+    check_rect(screen.grip(), {{100, 50}, {side, side}});
     screen.place = {{100 + side - 1, 50}, {100, 80}};
-    check_rect(screen.grip(), {{100 + side - 1, 50}, {side, side}}); // one pixel short: inside
+    check_rect(screen.grip(), {{100 + side - 1, 50}, {side, side}});
 }
 
 TEST_CASE("a mouse drag dropped while moving lands where the button went up, as a finger's does") {
@@ -381,7 +371,6 @@ TEST_CASE("dragging one element's grip leaves another element's grip and place a
     const Vec2 press{200 - side / 2, 200 + side / 2};
     device.move_to(press).press_button(MouseButton::left);
     step();
-    // Drag the map's grip right over the bars' grip and beyond.
     device.move_to({500 - side / 2, 400 + side / 2});
     Drags drags = step();
     CHECK(drags.map.held);
@@ -406,7 +395,7 @@ TEST_CASE("a finger on a grip under a covered rectangle starts no drag, as the m
     const auto step = [&] {
         const Input input = device.next_frame();
         ui::Frame frame(input, theme, 1, frame_state);
-        frame.cover({{0, 0}, {400, 400}}); // an overlay's place of last frame, over the grip
+        frame.cover({{0, 0}, {400, 400}});
         const ui::GripDrag drag = ui::grip(frame, grip_state, place, grip_area, "test.grip");
         place = drag.element;
         return drag;

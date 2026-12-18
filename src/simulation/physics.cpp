@@ -11,10 +11,6 @@
 namespace kinetra {
 namespace {
 
-/// Whether every value is finite, as std::isfinite() decides for each, without a branch per
-/// value, so the compiler can test several at once. A value is finite when its magnitude bits
-/// lie below those of infinity. Their difference then has its top bit set, and the bitwise and
-/// of the differences has it exactly when every value is finite.
 template <std::size_t N> bool all_finite(const std::array<float, N> &values) {
     constexpr std::uint32_t magnitude = 0x7fffffffu, infinity = 0x7f800000u, top = 0x80000000u;
     std::uint32_t below_infinity = top;
@@ -23,21 +19,13 @@ template <std::size_t N> bool all_finite(const std::array<float, N> &values) {
     return (below_infinity & top) != 0;
 }
 
-/// Float epsilons of ContactSettings' rounding guards in ToleranceMode::relative, times the
-/// pair's magnitude (contact_magnitude()): each the largest power of two whose guard for a pair
-/// of about a unit stays within the absolute default (8.4 and 84 epsilons there), so such a
-/// pair decides as before.
 constexpr float coincident_epsilons = 8, clip_epsilons = 64;
 
-/// The magnitude a contact's rounding guards are relative to: the largest coordinate of both
-/// centers and the larger bounding_radius() of the pair. Its rounding of positions and extents
-/// is a few epsilons of this.
 float contact_magnitude(const Body &a, const Body &b) {
     return std::max({std::abs(a.position.x), std::abs(a.position.y), std::abs(b.position.x),
                      std::abs(b.position.y), bounding_radius(a), bounding_radius(b)});
 }
 
-/// The coincident distance and clip depth of `settings` for the pair `a`, `b`.
 float coincident_distance(const Body &a, const Body &b, const ContactSettings &settings) {
     return settings.tolerances == ToleranceMode::relative
                ? rounding_guard(coincident_epsilons, contact_magnitude(a, b))
@@ -107,8 +95,6 @@ std::optional<Contact> circle_box(const Body &circle, const Body &box, const Con
         normal = delta / distance;
         penetration = circle.radius - distance;
     } else {
-        // A contained circle must exit via the nearest face. The contact normal is
-        // opposite that exit because correction moves the first body against it.
         const float dx = box.half_extents.x - std::abs(local.x);
         const float dy = box.half_extents.y - std::abs(local.y);
         const Vec2 exit = dx < dy ? Vec2{local.x >= 0 ? 1.f : -1.f, 0} : Vec2{0, local.y >= 0 ? 1.f : -1.f};
@@ -119,8 +105,6 @@ std::optional<Contact> circle_box(const Body &circle, const Body &box, const Con
     return Contact{rotated(normal, box.angle), box.position + rotated(point, box.angle), penetration};
 }
 
-/// SAT gives the minimum translation axis. Clipping the incident face against the
-/// reference face yields a representative contact without arbitrary corner torque.
 std::optional<Contact> boxes(const Body &a, const Body &b, const ContactSettings &settings) {
     const auto aa = axes(a), ba = axes(b);
     const std::array<Vec2, 4> candidates{aa[0], aa[1], ba[0], ba[1]};
@@ -158,7 +142,6 @@ std::optional<Contact> boxes(const Body &a, const Body &b, const ContactSettings
     const Vec2 center = inc.position + inc_normal * inc_extent;
     Vec2 p = center - inc_axes[1 - incident_axis] * inc_side;
     Vec2 q = center + inc_axes[1 - incident_axis] * inc_side;
-    // Clip the incident edge to the reference face's side planes.
     for (float sign : {-1.f, 1.f}) {
         const Vec2 side = tangent * sign;
         const float pd = dot(p - ref.position, side) - side_extent;
@@ -192,7 +175,6 @@ std::vector<Vec2> hull(const Body &body) {
         const auto e = body.half_extents;
         points = {{-e.x, -e.y}, {e.x, -e.y}, {e.x, e.y}, {-e.x, e.y}};
     }
-    // Every point turns by the same angle: one sine and cosine for all of them.
     const Rotation turn{body.angle};
     for (auto &p : points)
         p = body.position + rotated(p, turn);
@@ -228,8 +210,6 @@ std::optional<Contact> circle_polygon(const Body &circle, const Body &polygon) {
     return Contact{normalized(closest - circle.position), closest, circle.radius - nearest};
 }
 
-// SAT selects a reference edge; clip the incident edge to its side planes.
-// Keep the existing representative-point contact contract (no stacking manifold).
 std::optional<Contact> polygon_contact(const Body &a, const Body &b, const ContactSettings &settings,
                                        float tolerance = 0) {
     const auto ap = hull(a), bp = hull(b);
@@ -279,7 +259,6 @@ std::optional<Contact> polygon_contact(const Body &a, const Body &b, const Conta
         if (pd > 0 && qd > 0)
             return Contact{from_a ? normal : -normal, (p + q) / 2, std::max(0.f, -gap)};
         if ((pd > 0) != (qd > 0)) {
-            // Double interpolation avoids spurious torque on centered face impacts.
             const double fraction = pd / (pd - qd);
             const Vec2 intersection{float(double(p.x) + (double(q.x) - p.x) * fraction),
                                     float(double(p.y) + (double(q.y) - p.y) * fraction)};
@@ -323,7 +302,6 @@ void resolve(Body &a, Body &b, const Contact &c, const ContactSettings &settings
     if (speed < 0) {
         const float ca = cross(ra, c.normal), cb = cross(rb, c.normal);
         const float denominator = total + ca * ca * inverse_inertia(a) + cb * cb * inverse_inertia(b);
-        // Suppress low-speed bounce to reduce jitter at resting contacts.
         const float bounce = (a.motion == Motion::controlled || b.motion == Motion::controlled ||
                               speed > -settings.bounce_speed)
                                  ? 0
@@ -345,7 +323,7 @@ void resolve(Body &a, Body &b, const Contact &c, const ContactSettings &settings
     b.position += correction * mb;
 }
 
-} // namespace
+}
 
 void ValidBody::reject_motion() {
     throw std::invalid_argument("A valid body moves only to a finite position, velocity and acceleration");
@@ -358,11 +336,6 @@ void validate(const Body &b) {
 void validate(const Body &b, Predicates predicates) {
     if (predicates != Predicates::filtered && predicates != Predicates::exact)
         throw std::invalid_argument("Body validation requires a known Predicates value");
-    // Steering, contacts and stall detection validate every body they read, several times a
-    // step. So the fields are tested together, without a branch per field: first that every
-    // value is finite, then each bound as a comparison of a value with its lower limit, where
-    // `-restitution < -1` is `restitution > 1`. Once every value is finite, each comparison
-    // decides as it did; with a nonfinite value the body is rejected whatever they give.
     const std::array bounded{b.mass,        b.radius,   b.half_extents.x, b.half_extents.y,
                              b.restitution, b.friction, -b.restitution,   -b.friction};
     constexpr std::array<float, 8> lower{0.0001f, 0.0001f, 0.0001f, 0.0001f, 0, 0, -1, -1};
@@ -529,14 +502,12 @@ void apply_body_impulse(Body &body, Vec2 impulse, Vec2 point) {
 Vec2 integrate_velocity(Vec2 velocity, Vec2 acceleration, float dt, float speed_limit) {
     if (!std::isfinite(dt) || dt < 0 || std::isnan(speed_limit) || speed_limit < 0)
         throw std::invalid_argument("Velocity integration requires a finite nonnegative dt and speed limit");
-    // limited() leaves a velocity under an infinite limit unchanged, so the default caps nothing.
     return limited(velocity + acceleration * dt, speed_limit);
 }
 
 Vec2 world_step_position(Vec2 position, Vec2 velocity, Vec2 acceleration, float seconds) {
     if (!std::isfinite(seconds) || seconds < 0)
         throw std::invalid_argument("A step position requires a finite nonnegative time");
-    // As World::step() integrates a free body: forces first, then the move, in each substep.
     const float substep = seconds / world_step_substeps;
     for (int i = 0; i < world_step_substeps; ++i) {
         velocity += acceleration * substep;
@@ -560,8 +531,6 @@ void integrate(Body &body, float seconds, float damping) {
 std::optional<float> segment_circle(Vec2 start, Vec2 end, Vec2 center, float radius) {
     if (!finite(start) || !finite(end) || !finite(center) || !std::isfinite(radius) || radius < 0)
         throw std::invalid_argument("Segment and circle must be finite with a nonnegative radius");
-    // Double intermediates preserve grazing hits and tiny relative movements.
-    // A speed threshold can discard a real hit when target and projectile co-move.
     const double dx = double(end.x) - start.x, dy = double(end.y) - start.y;
     const double ox = double(start.x) - center.x, oy = double(start.y) - center.y;
     const double c = ox * ox + oy * oy - double(radius) * radius;
@@ -592,8 +561,6 @@ std::optional<SweepContact> sweep_circle(const Body &circle, Vec2 end, const Bod
         const Vec2 normal = normalized(obstacle.position - center);
         return SweepContact{*fraction, {normal, obstacle.position - normal * obstacle.radius, 0}};
     }
-    // The circle-expanded convex hull consists of offset faces and round vertex arcs.
-    // Face hits must project onto the original edge; vertex circles handle corners.
     const auto points = hull(obstacle);
     const Vec2 travel = end - circle.position;
     std::optional<SweepContact> earliest;
@@ -637,7 +604,6 @@ bool swept_box_overlaps(Vec2 start, Vec2 end, Vec2 extent, const Body &other) {
     const double to_y = double(end.y) - other.position.y;
     const double half_x = double(other.half_extents.x) + extent.x;
     const double half_y = double(other.half_extents.y) + extent.y;
-    // Test the box axes in its own frame, where small footprints stay representable.
     if (std::max(from_x, to_x) <= -half_x || std::min(from_x, to_x) >= half_x ||
         std::max(from_y, to_y) <= -half_y || std::min(from_y, to_y) >= half_y)
         return false;
@@ -646,8 +612,6 @@ bool swept_box_overlaps(Vec2 start, Vec2 end, Vec2 extent, const Body &other) {
     if (travel_x == 0 && travel_y == 0)
         return true;
 
-    // The remaining separating axis is perpendicular to the segment. Projecting onto it
-    // keeps the footprint in the comparison even when entry and exit times would round alike.
     const double projection = std::abs(from_x * to_y - from_y * to_x);
     const double reach = half_x * std::abs(travel_y) + half_y * std::abs(travel_x);
     return projection < reach;
@@ -691,17 +655,11 @@ Body circle_body(Vec2 position, float radius, Motion motion) {
 }
 
 namespace {
-/// Where a box's move against an obstacle meets the region its center may not enter.
 struct BoxEntry {
     enum class Kind {
-        /// The move never enters the region, touching its edge at most, or only leaves it.
         clear,
-        /// The box starts inside the region on both axes; `axis` is the one it overlaps least.
         inside,
-        /// The move enters the region at the share `fraction` of it, last on `axis`.
         entering,
-        /// FlushExit::at_touch only: the box starts flush on both axes and approaches on both, so
-        /// it comes no closer on either.
         flush_corner,
     };
     Kind kind = Kind::clear;
@@ -709,7 +667,6 @@ struct BoxEntry {
     float fraction = 1;
 };
 
-/// The x component of `v` for axis 0, its y component otherwise.
 float &component(Vec2 &v, int axis) {
     return axis == 0 ? v.x : v.y;
 }
@@ -717,7 +674,6 @@ float component(const Vec2 &v, int axis) {
     return axis == 0 ? v.x : v.y;
 }
 
-/// Throws as clear_box_move() promises for its arguments.
 template <std::size_t N>
 void check_box_move_input(const std::array<float, N> &values, Vec2 extent, float gap, float flush,
                           FlushExit flush_exit, const char *what) {
@@ -728,10 +684,6 @@ void check_box_move_input(const std::array<float, N> &values, Vec2 extent, float
         throw std::invalid_argument(std::string(what) + " requires a known FlushExit");
 }
 
-/// The flush of the box moves' overloads on two centers, a rounding guard of their coordinates
-/// and the summed extent. The offset between two rounded positions is off by at most an epsilon
-/// of the larger, and the summed extent by half an epsilon of itself: 2 epsilons of the largest
-/// covers both, as i4sim's flush of twice the rounding of a position on its largest floor did.
 float centers_flush(Vec2 first, Vec2 second, Vec2 extent) {
     constexpr float flush_epsilons = 2;
     const float magnitude = std::max({std::abs(first.x), std::abs(first.y), std::abs(second.x),
@@ -739,9 +691,6 @@ float centers_flush(Vec2 first, Vec2 second, Vec2 extent) {
     return rounding_guard(flush_epsilons, magnitude);
 }
 
-/// The region a box's center may not enter, per axis: the gap counts, unless the box is already
-/// closer on that axis, flush or nearly so, when it may only come no closer. A box that overlaps
-/// on one axis, as one beside the obstacle does, keeps the gap on that axis.
 Vec2 box_region(Vec2 offset, Vec2 extent, float gap, float flush) {
     Vec2 limit;
     for (int axis = 0; axis < 2; ++axis) {
@@ -755,26 +704,12 @@ Vec2 box_region(Vec2 offset, Vec2 extent, float gap, float flush) {
     return limit;
 }
 
-/// Where `move` from `offset` meets the region `limit` of box_region(), leaving an axis on which
-/// the box starts flush as `flush_exit` says.
 BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit, FlushExit flush_exit) {
-    // Inside on both axes, as after a contact: no entry point exists, so the box only stops
-    // approaching on the axis it overlaps least, the one it can leave soonest.
     const bool inside_x = std::abs(offset.x) < limit.x, inside_y = std::abs(offset.y) < limit.y;
     if (inside_x && inside_y) {
         const bool x_axis = std::abs(offset.x) - extent.x >= std::abs(offset.y) - extent.y;
         return {BoxEntry::Kind::inside, x_axis ? 0 : 1, 0};
     }
-    // Slab test of the move against the region: the share of the move before it enters, and
-    // the axis on which it enters last. Cutting only that axis lets the box slide along the
-    // other, which a cut of the whole move would stop.
-    //
-    // The box enters an axis's slab at its near edge, `half`, and leaves it at the far edge,
-    // `out`. They differ only on an axis the box starts flush on, a hair inside touching, where
-    // box_region() put the edge where the box is. With FlushExit::moving_away the box leaves that
-    // axis at once when it moves away, however little; with FlushExit::at_touch only at touching,
-    // so the boxes count as overlapping there until then, and the other axis is cut where it
-    // enters. Only that axis has `half` below touching, as the gap is nonnegative.
     const bool at_touch = flush_exit == FlushExit::at_touch;
     float enter = 0, leave = 1;
     int entering = -1;
@@ -790,7 +725,6 @@ BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit, FlushExit fl
                 return {};
             continue;
         }
-        // The same quotients as a symmetric slab's, ordered by the direction of the step.
         const float first = ((step > 0 ? -half : half) - start) / step;
         const float last = ((step > 0 ? out : -out) - start) / step;
         at_once[index] = first == 0;
@@ -802,9 +736,6 @@ BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit, FlushExit fl
     }
     if (enter >= leave || entering < 0)
         return {};
-    // Both axes entered at once, as a box at the edge of its region on both approaches on both: a
-    // tie, which cuts y. A box flush on y then keeps x and ends overlapping on both. With
-    // FlushExit::at_touch the axis it is not flush on is cut, and both when it is flush on both.
     if (at_touch && at_once[0] && at_once[1] && (flush[0] || flush[1])) {
         if (flush[0] && flush[1])
             return {BoxEntry::Kind::flush_corner, 0, 0};
@@ -812,7 +743,7 @@ BoxEntry box_entry(Vec2 offset, Vec2 move, Vec2 extent, Vec2 limit, FlushExit fl
     }
     return {BoxEntry::Kind::entering, entering, enter};
 }
-} // namespace
+}
 
 Vec2 clear_box_move(Vec2 offset, Vec2 move, Vec2 extent, float gap, float flush, FlushExit flush_exit) {
     check_box_move_input(std::array{offset.x, offset.y, move.x, move.y, extent.x, extent.y, gap, flush},
@@ -844,17 +775,12 @@ Vec2 clear_box_move(Vec2 center, Vec2 obstacle, Vec2 move, Vec2 extent, float ga
 }
 
 namespace {
-/// Whether a relative move of `step` on one axis, from `start`, stays out of the slab of half
-/// width `half` over the whole move, as box_entry() decides it for that axis: it never enters, or
-/// enters at a share of 1 or more. Then box_entry() finds the move clear, whatever the other axis.
-/// An axis the pair starts flush on is entered at once or never, so it is cut only to a share of 0
-/// and never reaches this test: under either FlushExit the far edge of a cut axis is `half`.
 bool stays_out(float start, float step, float half) {
     if (step == 0)
         return std::abs(start) >= half;
     return std::min((-half - start) / step, (half - start) / step) >= 1;
 }
-} // namespace
+}
 
 BoxPairMoves box_pair_time_of_impact(Vec2 offset, Vec2 move_a, Vec2 move_b, Vec2 extent, float gap,
                                      float flush, FlushExit flush_exit) {
@@ -869,27 +795,15 @@ BoxPairMoves box_pair_time_of_impact(Vec2 offset, Vec2 move_a, Vec2 move_b, Vec2
     case BoxEntry::Kind::clear:
         break;
     case BoxEntry::Kind::flush_corner:
-        // Flush on both axes and approaching on both: the time of impact is now on both.
         result = {{0, 0}, {0, 0}};
         break;
     case BoxEntry::Kind::inside:
-        // Both stop approaching on the axis they overlap least: the time of impact is now.
         if (component(offset, axis) * component(relative, axis) < 0)
             component(result.a, axis) = component(result.b, axis) = 0;
         break;
     case BoxEntry::Kind::entering: {
-        // Both boxes travel the same share of their own component on the axis of entry, so the
-        // pair stops at the region's edge there at the time of impact, and each keeps the other
-        // component: a box sliding along the other's face keeps sliding. The difference of the
-        // two rounded products can still enter the slab by a rounding; a lower share makes the
-        // result clear by box_entry()'s own test, so passing it back in returns it unchanged.
         const float own_a = component(move_a, axis), own_b = component(move_b, axis);
         const float start = component(offset, axis), half = component(limit, axis);
-        // A share of zero is +0: the slab test can find -0, which would turn the zero
-        // components' signs by the order of the boxes. The share is lowered by a unit in the last
-        // place, then by 2, 4 and so on: where the two components nearly cancel, their rounding
-        // is many units of their difference, and a doubling step reaches a clear share in a few
-        // steps (at most 4 in 1.8 million random cuts) and 0, which is always clear, in about 25.
         float share = entry.fraction == 0 ? 0.f : entry.fraction;
         float lower = share - std::nextafter(share, 0.f);
         while (true) {
@@ -928,7 +842,6 @@ std::optional<SweepContact> detail::sweep_translation_with(const Body &body, Vec
         return SweepContact{0, *contact};
     const Vec2 travel = end - body.position;
     if (obstacle.shape == Shape::circle) {
-        // Hold the convex mover still and sweep the circle in relative coordinates.
         auto hit = sweep_circle(obstacle, obstacle.position - travel, body, settings);
         if (hit) {
             hit->contact.normal = -hit->contact.normal;
@@ -997,9 +910,6 @@ std::optional<SweepContact> sweep_translation(const Body &a, Vec2 end_a, const B
 
 namespace {
 
-// Whether bounds() gives both bodies the same box, by the fields it reads for the shape, so
-// that turning a fixed circle keeps the index. Comparing with == treats -0 and +0 as equal,
-// which changes no overlap test.
 bool same_geometry(const Body &a, const Body &b) {
     if (a.shape != b.shape || a.position != b.position)
         return false;
@@ -1014,7 +924,7 @@ bool same_geometry(const Body &a, const Body &b) {
     return false;
 }
 
-} // namespace
+}
 
 bool World::fixed_index_current() const {
     if (!fixed_index_valid_)
@@ -1038,8 +948,7 @@ void World::index_fixed_bodies() {
             ids.push_back(i);
             boxes.push_back(bounds(bodies_[i]));
         }
-    fixed_grid_.rebuild(boxes); // Throws for a bad box and leaves the index invalid.
-    // Assigning element by element reuses the vertex storage of the previous copies.
+    fixed_grid_.rebuild(boxes);
     fixed_bodies_.resize(ids.size());
     for (std::size_t k = 0; k < ids.size(); ++k) {
         fixed_bodies_[k] = bodies_[ids[k]];
@@ -1057,8 +966,6 @@ void World::candidates(Aabb area, bool with_fixed, std::vector<std::size_t> &out
             out.push_back(moving_ids_[k]);
         return;
     }
-    // Both lists ascend in body index, so merging them gives the sorted, unique list that
-    // one grid over all bodies would return.
     fixed_grid_.query(area, fixed_found_);
     const auto &fixed = fixed_found_;
     const auto &moving = moving_found_;
@@ -1078,8 +985,6 @@ std::size_t World::add(Body body) {
 
 BodyHandle World::insert(Body body) {
     validate(body);
-    // Slots are numbered below `vacant`, which also bounds the number of bodies, so a body's
-    // index fits Slot::index and never equals `vacant`.
     const bool reuse = !free_slots_.empty();
     if (!reuse && slots_.size() >= vacant)
         throw std::length_error("World holds as many body slots as a handle can name");
@@ -1093,7 +998,6 @@ BodyHandle World::insert(Body body) {
         if (!reuse)
             slots_.push_back({appended, handle.generation});
     } catch (...) {
-        // An allocation failed: undo the appends, so the world is as it was.
         asleep_.resize(appended);
         handles_.resize(appended);
         bodies_.pop_back();
@@ -1108,12 +1012,9 @@ BodyHandle World::insert(Body body) {
 
 void World::remove(BodyHandle handle) {
     const std::size_t removed = index(handle);
-    // The only step that can fail, an allocation, comes first, so a failure changes nothing.
     if (reusable(handle.slot))
         free_slots_.push_back(handle.slot);
     const std::size_t last = bodies_.size() - 1;
-    // Swap-remove: the last body takes the removed body's index, so no other body moves and
-    // removal costs the same at every index. Its handle follows it.
     if (removed != last) {
         bodies_[removed] = std::move(bodies_[last]);
         handles_[removed] = handles_[last];
@@ -1127,8 +1028,7 @@ void World::remove(BodyHandle handle) {
 }
 
 void World::clear() {
-    free_slots_.reserve(free_slots_.size() + handles_.size()); // Before any change.
-    // Descending, so that the stack hands out the slot of index 0 first.
+    free_slots_.reserve(free_slots_.size() + handles_.size());
     for (std::size_t i = handles_.size(); i-- > 0;) {
         const auto slot = handles_[i].slot;
         if (reusable(slot))
@@ -1152,8 +1052,6 @@ std::size_t World::index(BodyHandle handle) const {
 }
 
 bool World::reusable(std::uint32_t slot) const {
-    // A slot at the last generation is retired rather than reused: its next generation would
-    // wrap to one that an old handle may still hold.
     return slots_[slot].generation != std::numeric_limits<std::uint32_t>::max();
 }
 
@@ -1170,19 +1068,12 @@ void World::freeze_sleepers() {
         if (!asleep_[i])
             continue;
         auto &b = bodies_[i];
-        // Saved before the body changes, so that thaw_sleepers() after a failed push_back puts
-        // back exactly the bodies that changed.
         frozen_.push_back({i, b.motion, b.position, b.velocity, b.angular_velocity});
-        // As a fixed body, step() neither integrates nor moves it, reads no velocity of it and
-        // gives the others a wall to meet.
         b.motion = Motion::fixed;
     }
 }
 
 void World::thaw_sleepers() noexcept {
-    // step() writes a fixed body's position, velocity and angular velocity, if only by adding
-    // zero times its inverse mass in a contact, which can turn a component of -0 into +0; the
-    // contract is every bit as before, so those are put back with its motion.
     for (const auto &f : frozen_) {
         auto &b = bodies_[f.index];
         b.motion = f.motion;
@@ -1195,39 +1086,21 @@ void World::thaw_sleepers() noexcept {
 
 namespace {
 
-// Discrete correction passes per substep: a correction can create a new contact, which only
-// a later pass finds.
 constexpr int correction_passes = 6;
-// Swept events per substep for each moving body (at least one body counts); the bound that
-// keeps a jammed scene from holding up the step.
 constexpr std::size_t events_per_moving_body = 8;
 
-// The passes of World::step. They are free functions over the bodies and their boxes, so
-// that World's header declares none of them; the broad phase stays with World and reaches a
-// pass as two callables:
-//   index(box_of)                    indexes every body by box_of(body) and writes `boxes`,
-//   candidates(area, with_fixed, out) lists the bodies whose box overlaps `area`, in body
-//                                    index order, which breaks ties between equal events.
-
-// A fixed body never moves, whatever velocity the caller left in it.
 Vec2 linear_velocity(const Body &b) {
     return b.motion == Motion::fixed ? Vec2{} : b.velocity;
 }
 
-// Whether the swept event loop covers the body: translation sweeps assume a constant
-// orientation, which holds for a circle and for anything that does not turn.
 bool sweep_supported(const Body &b) {
     return b.motion == Motion::fixed || b.shape == Shape::circle || b.angular_velocity == 0;
 }
 
-// Whether the body is a box or polygon that turns: the bodies the translation sweep leaves out.
 bool turning(const Body &b) {
     return !sweep_supported(b);
 }
 
-// The box that holds the body along its travel over `seconds`. A turning body swept by its time
-// of impact (RotationalSweep::on) may take any angle on the way, so its box is that of the circle
-// of its bounding radius.
 Aabb swept_bounds(const Body &b, float seconds, RotationalSweep sweep) {
     const float reach = sweep == RotationalSweep::on && turning(b) ? bounding_radius(b) : 0.f;
     auto box = reach > 0 ? Aabb{b.position - Vec2{reach, reach}, b.position + Vec2{reach, reach}} : bounds(b);
@@ -1237,7 +1110,6 @@ Aabb swept_bounds(const Body &b, float seconds, RotationalSweep sweep) {
     return box;
 }
 
-// Force integration: gravity and each body's acceleration act on the velocity for `seconds`.
 void integrate_forces(std::span<Body> bodies, Vec2 gravity, float seconds) {
     for (auto &b : bodies) {
         if (b.motion == Motion::fixed)
@@ -1247,7 +1119,6 @@ void integrate_forces(std::span<Body> bodies, Vec2 gravity, float seconds) {
     }
 }
 
-// Moves every body along its velocity for `seconds`, without looking at contacts.
 void advance(std::span<Body> bodies, float seconds) {
     for (auto &b : bodies) {
         if (b.motion == Motion::fixed)
@@ -1257,17 +1128,6 @@ void advance(std::span<Body> bodies, float seconds) {
     }
 }
 
-// The sweep of a pair with a turning box or polygon over `remaining` seconds, as a fraction of it:
-// time_of_impact() with a quarter of the penetration slop as its touching distance, so a contact
-// it reports is within the slop that the correction passes leave. The contact carries no depth;
-// a pair that overlaps from the start is the correction passes' to push apart.
-//
-// A pair that starts within the touching distance, as after its own event, and does not close
-// at the contact would be passed over for the rest of the step (earliest_swept_event()), while a
-// turning body can still swing another corner into the other. So its sweep starts again from the
-// distance it has, with half of it as the touching distance: the next time it comes that close.
-// The gap that triggers an event halves with each such contact, until the rounding guard of
-// time_of_impact() stops it and the pair is left to the correction passes, as before.
 std::optional<SweepContact> rotational_hit(const Body &a, const Body &b, float remaining,
                                            const ContactSettings &settings) {
     GeometrySettings geometry;
@@ -1286,15 +1146,11 @@ std::optional<SweepContact> rotational_hit(const Body &a, const Body &b, float r
     return SweepContact{std::min(1.f, impact->time / remaining), Contact{impact->normal, impact->point, 0}};
 }
 
-// A swept contact between bodies `first` < `second`, as a fraction of the remaining travel.
 struct SweptEvent {
     SweepContact hit;
     std::size_t first, second;
 };
 
-// The earliest contact that two approaching bodies reach within `remaining` seconds, among
-// the pairs whose swept boxes in `boxes` overlap; none when every body can travel freely.
-// Adds the pairs it tested to `candidate_pairs`; `found` is scratch storage.
 template <typename Candidates>
 std::optional<SweptEvent>
 earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes, float remaining,
@@ -1306,7 +1162,6 @@ earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes, 
         const auto &a = bodies[i];
         if (!rotational && !sweep_supported(a))
             continue;
-        // A fixed body skips the fixed candidates below, so it needs none.
         candidates(boxes[i], a.motion != Motion::fixed, found);
         for (auto j : found) {
             const auto &b = bodies[j];
@@ -1320,10 +1175,6 @@ earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes, 
                                                      b.position + linear_velocity(b) * remaining, settings);
             if (!hit)
                 continue;
-            // Match resolve(): a spinning circle can have a tiny apparent
-            // linear approach while the actual contact point is separating.
-            // Testing a different velocity here can repeat a zero-time event
-            // that resolve() correctly leaves unchanged, starving the frame.
             const float elapsed = remaining * hit->fraction;
             const Vec2 position_a = a.position + linear_velocity(a) * elapsed;
             const Vec2 position_b = b.position + linear_velocity(b) * elapsed;
@@ -1334,16 +1185,10 @@ earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes, 
             const float tolerance =
                 8 * std::numeric_limits<float>::epsilon() * std::max({floor, length(va), length(vb)});
             const float closing = dot(va - vb, hit->contact.normal);
-            // Persistent corner contacts can alternately reintroduce tiny
-            // approach velocities. Let the bounded discrete passes handle
-            // motion within positional slop instead of chasing convergence
-            // through thousands of zero-time CCD events. Scale down for tiny
-            // shapes so the tolerance cannot swallow their full thickness.
             const float resting_slop =
                 std::min(settings.penetration_slop, 0.01f * std::min(inner_radius(a), inner_radius(b)));
             if (hit->fraction == 0 && closing * remaining <= resting_slop)
                 continue;
-            // Stable pair order breaks ties.
             if (closing > tolerance && (!earliest || hit->fraction < earliest->hit.fraction))
                 earliest = SweptEvent{*hit, i, j};
         }
@@ -1351,10 +1196,6 @@ earliest_swept_event(std::span<const Body> bodies, std::span<const Aabb> boxes, 
     return earliest;
 }
 
-// The swept event loop: moves all bodies along one shared timeline of `seconds`. Each event
-// indexes the swept boxes, advances everyone to the earliest contact and resolves that
-// pair's velocities, until the time is used up or `event_budget` events have run. Returns
-// the time left when the budget ran out, and 0 otherwise.
 template <typename Index, typename Candidates>
 float run_swept_events(std::span<Body> bodies, std::span<const Aabb> boxes, float seconds,
                        std::size_t event_budget, const ContactSettings &settings, RotationalSweep sweep,
@@ -1362,7 +1203,6 @@ float run_swept_events(std::span<Body> bodies, std::span<const Aabb> boxes, floa
                        std::size_t &candidate_pairs) {
     float remaining = seconds;
     for (std::size_t event = 0; event < event_budget && remaining > 0; ++event) {
-        // A fixed body's swept box is its plain box: it has no velocity.
         index([&](const Body &b) { return swept_bounds(b, remaining, sweep); });
         const auto earliest = earliest_swept_event(bodies, boxes, remaining, settings, sweep, candidates,
                                                    found, candidate_pairs);
@@ -1378,15 +1218,10 @@ float run_swept_events(std::span<Body> bodies, std::span<const Aabb> boxes, floa
     return remaining;
 }
 
-// One discrete correction pass: resolves every overlap among the pairs whose boxes in
-// `boxes` overlap, in body order, each pair seeing the corrections before it (Gauss-Seidel).
 template <typename Candidates>
 void correct_overlaps(std::span<Body> bodies, std::span<const Aabb> boxes, const ContactSettings &settings,
                       Candidates &candidates, std::vector<std::size_t> &found, std::size_t &candidate_pairs) {
     for (std::size_t i = 0; i < bodies.size(); ++i) {
-        // Only movers initiate queries. Fixed bodies remain indexed, including
-        // those inserted before a mover; moving pairs are still visited once.
-        // Boxes stay those of the pass's start, as one rebuild per pass gave.
         if (bodies[i].motion == Motion::fixed)
             continue;
         candidates(boxes[i], true, found);
@@ -1401,7 +1236,7 @@ void correct_overlaps(std::span<Body> bodies, std::span<const Aabb> boxes, const
     }
 }
 
-} // namespace
+}
 
 void World::step(float dt) {
     if (!std::isfinite(dt) || dt <= 0 || dt > 0.1f || !finite(gravity))
@@ -1411,8 +1246,6 @@ void World::step(float dt) {
         throw std::invalid_argument("World requires a known RotationalSweep value");
     for (const auto &b : bodies_)
         validate(b);
-    // Sleeping bodies are fixed for the step and get their state back however it ends. Before
-    // the fixed index is checked, so that the same sleepers keep the index from step to step.
     struct Thaw {
         World &world;
         explicit Thaw(World &w) : world(w) {}
@@ -1423,10 +1256,6 @@ void World::step(float dt) {
     freeze_sleepers();
     candidate_pairs_ = 0;
     sweep_budget_exhausted_ = false;
-    // The caller may have changed a fixed body since the last step. The index itself is
-    // rebuilt at the first pass, where a bad box throws as it would from one grid.
-    // While the index is valid, boxes_ keeps the fixed boxes it was built from: a pass
-    // writes only the boxes of moving bodies.
     boxes_.resize(bodies_.size());
     if (!fixed_index_current())
         fixed_index_valid_ = false;
@@ -1435,7 +1264,6 @@ void World::step(float dt) {
         if (bodies_[i].motion != Motion::fixed)
             moving_ids_.push_back(i);
     const std::size_t event_budget = events_per_moving_body * std::max<std::size_t>(1, moving_ids_.size());
-    // Fixed boxes are the same in every pass; only the moving bodies are indexed again.
     auto index = [this](auto box_of) {
         if (!fixed_index_valid_)
             index_fixed_bodies();
@@ -1450,14 +1278,12 @@ void World::step(float dt) {
         candidates(area, with_fixed, out);
     };
     std::vector<std::size_t> found;
-    // Each substep has its own force integration, swept event loop and correction passes.
     const float substep = dt / world_step_substeps;
     for (int i = 0; i < world_step_substeps; ++i) {
         integrate_forces(bodies_, gravity, substep);
         if (run_swept_events(bodies_, boxes_, substep, event_budget, contact_settings, rotational_sweep,
                              index, overlapping, found, candidate_pairs_) > 0)
             sweep_budget_exhausted_ = true;
-        // Rebuild after correction passes as correction can create new contacts.
         for (int pass = 0; pass < correction_passes; ++pass) {
             index([](const Body &b) { return bounds(b); });
             correct_overlaps(bodies_, boxes_, contact_settings, overlapping, found, candidate_pairs_);
@@ -1465,4 +1291,4 @@ void World::step(float dt) {
     }
 }
 
-} // namespace kinetra
+}

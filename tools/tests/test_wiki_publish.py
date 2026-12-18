@@ -1,10 +1,3 @@
-"""Tests of tools/wiki_publish.py on temporary repositories and wiki clones; no network.
-
-Run: python3 -m unittest discover -s tools/tests
-As in test_wiki_history.py, fixture designs are dated 2000 and outbox pages start with
-Fixture-, so a relink of this repository never matches them.
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -18,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_wiki_history import repository, tree  # noqa: E402  (shared fixtures)
+from test_wiki_history import repository, tree
 
 TOOL = Path(__file__).resolve().parents[1] / "wiki_publish.py"
 spec = importlib.util.spec_from_file_location("wiki_publish", TOOL)
@@ -132,7 +125,6 @@ class PublishTest(unittest.TestCase):
         self.base = Path(self.scratch.name)
         self.wiki = self.base / "engine.wiki"
         self.wiki.mkdir()
-        # The wiki before its first publication: history next to Home, and an old page.
         (self.wiki / "Home.md").write_text("Welcome\n")
         (self.wiki / "2000-01-01-first.md").write_text("# First\n\nStatus: implemented\n")
         (self.wiki / "design").mkdir()
@@ -189,7 +181,6 @@ class PublishTest(unittest.TestCase):
                 "working/Workflow.md",
             ],
         )
-        # History pages move into their day folder unchanged; the hand-kept index is replaced.
         self.assertEqual((self.wiki / "design/2000-01/2000-01-01/2000-01-01-first.md").read_text(), "# First\n\nStatus: implemented\n")
 
     def test_home_links(self) -> None:
@@ -305,8 +296,6 @@ class PublishTest(unittest.TestCase):
 
 
 class DocsBranchTest(unittest.TestCase):
-    """export writes the wiki branch; publish --docs mirrors it beside the files that stay on main."""
-
     def setUp(self) -> None:
         self.scratch = tempfile.TemporaryDirectory()
         self.base = Path(self.scratch.name)
@@ -379,12 +368,10 @@ class DocsBranchTest(unittest.TestCase):
         before = self.wiki("before")
         after = self.wiki("after", "--docs", str(self.docs))
         self.assertEqual(sorted(tree(after)), sorted(tree(before)))
-        # A page of the wiki branch is copied as it is, under a banner that sends edits there.
         lines = (after / "guides/Architecture.md").read_text().splitlines()
         self.assertEqual(lines[0], f"{MARK} {wiki_publish.DOCS_BRANCH}:Architecture.md -->")
         self.assertIn(f"pull request against `{wiki_publish.DOCS_BRANCH}`", lines[3])
         self.assertEqual(tree(after)["Home.md"].splitlines()[4:], tree(before)["Home.md"].splitlines()[4:])
-        # The files that stay on main are still published from it; the record pages stay.
         self.assertIn("Edit it there", (after / "skills/Skill-x-steps.md").read_text())
         self.assertEqual((after / "history/Review-lessons.md").read_text(), "# Review lessons\n")
         sidebar = (after / "_Sidebar.md").read_text()
@@ -405,7 +392,6 @@ class DocsBranchTest(unittest.TestCase):
         (self.docs / "guides").mkdir()
         (self.docs / "Media.md").rename(self.docs / "guides/Media.md")
         out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
-        # Only the banner changes: it names the page's new path on the branch.
         self.assertIn("1 pages written and 0 removed", out)
         self.assertIn(f"{wiki_publish.DOCS_BRANCH}:guides/Media.md", (wiki / "guides/Media.md").read_text())
 
@@ -422,11 +408,9 @@ class DocsBranchTest(unittest.TestCase):
         self.assertEqual(lines[0], f"{MARK} {wiki_publish.DOCS_BRANCH}:engine/Media.md -->")
         self.assertIn(f"/blob/{wiki_publish.DOCS_BRANCH}/engine/Media.md)", lines[3])
         self.assertTrue((wiki / "moved/Old-media.md").is_file())
-        # A page at the branch's root still takes its sidebar section's folder.
         self.assertTrue((wiki / "guides/Architecture.md").is_file())
 
     def test_the_engine_section_of_the_docs_branch_is_published_open_before_tools(self) -> None:
-        # Tester's case (#437): the wiki branch lists Engine first in its sidebar, as it does since #487.
         (self.docs / "_Sidebar.md").write_text(
             "**[Home](Home)**\n\n"
             "<details open>\n<summary><b>Engine</b> (2)</summary>\n\n- [Simulation](Sim)\n- [Navigation and steering](Engine-navigation)\n\n</details>\n\n"
@@ -440,7 +424,6 @@ class DocsBranchTest(unittest.TestCase):
         self.assertEqual(titles.index("Engine") + 1, titles.index("Tools"))
         self.assertLess(titles.index("Tools"), titles.index("Way of working"))
         self.assertIn("<details open>\n<summary><b>Engine</b> (2)</summary>\n\n- [Simulation](Sim)\n- [Navigation and steering](Engine-navigation)\n", sidebar)
-        # A page at the branch's root under Engine goes to the Engine folder, not the wiki's root.
         self.assertTrue((wiki / "engine/Sim.md").is_file())
         self.assertTrue((wiki / "engine/Engine-navigation.md").is_file())
         self.assertFalse((wiki / "Sim.md").exists())
@@ -470,8 +453,6 @@ class CheckTest(unittest.TestCase):
 
 
 class DocsBranchContractTest(unittest.TestCase):
-    """Tester's cases: the branch export writes passes its own docs check, and main keeps no page that moves (#436)."""
-
     def test_an_exported_branch_passes_the_docs_check(self) -> None:
         import check_docs
 
@@ -485,13 +466,10 @@ class DocsBranchContractTest(unittest.TestCase):
     def test_this_repository_keeps_no_page_that_moves_to_the_wiki_branch(self) -> None:
         root = TOOL.parents[1]
         moving = [page.source for page in wiki_publish.pages_of(root) if wiki_publish.moves(page.source)]
-        # CONTRIBUTING.md stays as GitHub's community file, a paragraph and a link; its page is the branch's.
         self.assertEqual(moving, ["CONTRIBUTING.md"])
         self.assertLess(len((root / "CONTRIBUTING.md").read_text(encoding="utf-8")), 1000)
 
     def test_this_repository_links_no_page_the_wiki_branch_moved(self) -> None:
-        # Tester's case (#437): the 17 pages #487 renamed keep only a stub under moved/ on the wiki
-        # branch; main links their new names, also in a link built from github.repository. A whole-name match, so Engine-runtime is no hit.
         moved = (
             "Agent-guide Agents Architecture CONTRIBUTING Control Conventions Development Documentation "
             "Experiment Github Media Runtime Simulation Testing Tests Workbench Workflow"

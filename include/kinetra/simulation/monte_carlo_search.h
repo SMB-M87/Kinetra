@@ -16,101 +16,54 @@
 #include <utility>
 #include <vector>
 
-/// Monte Carlo tree search (UCT) over a SearchGame, for games whose tree is too wide for
-/// alpha-beta to search deep enough. The search spends a budget of iterations, never a clock,
-/// draws only from a generator the caller owns, and breaks every tie by the game's move order,
-/// so a result depends only on the game, the settings and the generator's state.
 namespace kinetra {
 
-/// A SearchGame with its own playout policy: `playout_move(state, moves)` returns the index in
-/// `moves`, the legal moves of `state` in the game's order, of the move a playout plays there.
-/// It must be deterministic, such as a greedy step with ties by the order. Without it a
-/// playout draws each move uniformly from the search's generator.
 template <class G>
 concept PlayoutGame = SearchGame<G> && requires(const G &game, const typename G::State &state,
                                                 const std::vector<typename G::Move> &moves) {
     { game.playout_move(state, moves) } -> std::convertible_to<std::size_t>;
 };
 
-/// A SearchGame that maps its own values to rewards: `reward(value)` returns the reward in
-/// [0, 1] of a terminal or evaluated value, non-decreasing in the value, 1 being best for the
-/// side that maximizes. Without it the search maps values linearly between the settings'
-/// `reward_low` and `reward_high`.
 template <class G>
 concept RewardGame = SearchGame<G> && requires(const G &game, GameValue value) {
     { game.reward(value) } -> std::convertible_to<double>;
 };
 
-/// The limits and constants of one MonteCarloSearch::search().
 struct MonteCarloSettings {
-    /// Iterations to spend, each one selection, expansion, playout and backup. At least 1.
     std::uint64_t iterations = 5000;
-    /// Steps of depth a playout plays from a new position before it evaluates the position it
-    /// reached: moves, or what the game's `depth_cost` counts, as for AlphaBetaSettings. With 0
-    /// a new position is evaluated where it stands. A playout that reaches the end of the game
-    /// takes its terminal value.
     std::size_t playout_depth = 0;
-    /// The exploration constant c of UCT: a child's score is its mean reward for the side to
-    /// move plus c √(ln N / n), with N the visits of the position and n those of the child.
-    /// Finite and not negative; √2 is the constant of UCB1 for rewards in [0, 1].
     double exploration = 1.4142135623730951;
-    /// The values mapped to rewards 0 and 1 when the game has no `reward`; values in between
-    /// map linearly, values beyond clamp. `reward_low` below `reward_high`, both strictly
-    /// inside `game_value_limit`.
     GameValue reward_low = -1;
     GameValue reward_high = 1;
 };
 
-/// One legal move of the root and what the search learned about it.
 template <class Move> struct MonteCarloMove {
     Move move;
-    /// Iterations that went through the move; 0 when the budget ran out before it was tried.
     std::uint64_t visits{};
-    /// The mean reward of those iterations in [0, 1], 1 being best for the side that
-    /// maximizes, whichever side moves at the root; 0 when `visits` is 0.
     double reward{};
 };
 
-/// What MonteCarloSearch::search() found.
 template <class Move> struct MonteCarloResult {
-    /// Every legal move of the root in the game's order; empty when the root has ended.
     std::vector<MonteCarloMove<Move>> root_moves;
-    /// The index in `root_moves` of the move to play: the most visited, ties to the earliest
-    /// in the game's order. 0 when `root_moves` is empty.
     std::size_t best{};
-    /// The most visited line from the root: the best move, then the most visited reply to it,
-    /// and so on, with ties to the earliest move, as far as the tree reaches. Empty when the
-    /// root has ended.
     std::vector<Move> principal_variation;
-    /// The mean reward of all iterations at the root; the reward of its terminal value when
-    /// the root has ended.
     double reward{};
-    /// Iterations spent: the settings' budget, or 0 when the root has ended.
     std::uint64_t iterations{};
-    /// Positions in the tree, the root included: at most one more than `iterations`.
     std::size_t nodes{};
 };
 
 namespace detail {
-/// The natural logarithm of `count`, at least 1, from IEEE addition, multiplication and
-/// division alone, in a fixed order: `ln(m) + e ln 2` with `count = m 2^e`, m in [√½, √2), and
-/// `ln(m) = 2 atanh((m - 1) / (m + 1))` summed as a series. No C library function is called,
-/// so the value is the same bits on every platform, where `std::log` may differ in the last
-/// bit and so tip a comparison of two scores. Exactly 0 for 1; otherwise within a few units in
-/// the last place of the exact value.
 inline double visit_log(std::uint64_t count) {
     constexpr double ln2 = 0.6931471805599453;
     constexpr double sqrt_half = 0.7071067811865476;
-    // Below 2^53 the conversion is exact; above it, it still rounds the same everywhere.
     int exponent = 0;
-    double mantissa = std::frexp(static_cast<double>(count), &exponent); // in [0.5, 1), exact
+    double mantissa = std::frexp(static_cast<double>(count), &exponent);
     if (mantissa < sqrt_half) {
-        mantissa *= 2; // exact
+        mantissa *= 2;
         --exponent;
     }
-    const double s = (mantissa - 1) / (mantissa + 1); // |s| < 0.172
+    const double s = (mantissa - 1) / (mantissa + 1);
     const double s2 = s * s;
-    // The 16th term is below 2^-80 of the first: past double precision.
     constexpr int terms = 16;
     double power = s;
     double series = 0;
@@ -122,31 +75,8 @@ inline double visit_log(std::uint64_t count) {
     const double log_exponent = static_cast<double>(exponent) * ln2;
     return log_exponent + log_mantissa;
 }
-} // namespace detail
+}
 
-/// Monte Carlo tree search with the UCT rule, reusable for many searches of one game type: the
-/// tree's storage is kept between searches and cleared at the start of each.
-///
-/// Each iteration walks from the root through positions whose moves have all been tried,
-/// taking at each the child with the highest UCT score (see MonteCarloSettings::exploration),
-/// for the side to move there: the mean reward where it maximizes, one minus it where it
-/// minimizes. Sides need not alternate. At the first position with an untried move it tries
-/// the next one in the game's order, adds the position it leads to, plays out from there
-/// (MonteCarloSettings::playout_depth) and adds the playout's reward to every position on the
-/// path. A position that has ended adds its terminal reward instead and is not expanded. As
-/// the iterations grow, the most visited root move tends to the minimax move.
-///
-/// Determinism: ties of scores and of visits go to the earliest move in the game's order;
-/// rewards are summed in iteration order; the scores use only IEEE arithmetic, `std::sqrt`
-/// and detail::visit_log(), which round the same on every C library. The search draws from
-/// `random` exactly one uniform_index() per playout move when the game is no PlayoutGame and
-/// never otherwise, so with one seed the result and the generator's state afterwards are the
-/// same on every platform. `hash` is not used: the tree has no transpositions.
-///
-/// Throws std::invalid_argument for settings out of range, and from search() for a position
-/// without a terminal value that has no moves, a value outside `game_value_limit`, a playout
-/// index out of range and a reward outside [0, 1]. Exceptions from the game pass through. A
-/// copy is independent. Not thread-safe; use one object per thread.
 template <SearchGame Game> class MonteCarloSearch {
   public:
     using State = typename Game::State;
@@ -165,25 +95,18 @@ template <SearchGame Game> class MonteCarloSearch {
 
     const MonteCarloSettings &settings() const { return settings_; }
 
-    /// Searches `root` of `game` with `random` for the playouts; see the class. `game` is only
-    /// read during the call.
     MonteCarloResult<Move> search(const Game &game, const State &root, std::mt19937 &random);
 
   private:
     static constexpr std::size_t no_child = std::numeric_limits<std::size_t>::max();
-    // uniform_index() reaches every index only up to 2^24.
     static constexpr std::size_t max_drawn_moves = std::size_t{1} << 24;
 
-    /// A position of the tree. Its legal moves are `moves_[first_move, first_move +
-    /// move_count)`, and the child each one leads to sits at the same index of `children_`
-    /// once tried; moves are tried in the game's order, so the first `tried` have children.
     struct Node {
         State state;
         std::size_t first_move{};
         std::size_t move_count{};
         std::size_t tried{};
         std::uint64_t visits{};
-        /// Rewards from the maximizing side's view, summed in iteration order.
         double reward_sum{};
         GameValue end_value{};
         bool ended{};
@@ -210,8 +133,6 @@ template <SearchGame Game> class MonteCarloSearch {
     const Game *game_{};
 };
 
-/// One search of `root` with a fresh MonteCarloSearch; see there. A caller that searches often
-/// keeps a MonteCarloSearch, so the tree's storage is allocated once.
 template <SearchGame Game>
 MonteCarloResult<typename Game::Move> monte_carlo_search(const Game &game, const typename Game::State &root,
                                                          std::mt19937 &random,
@@ -241,8 +162,6 @@ MonteCarloResult<typename Game::Move> MonteCarloSearch<Game>::search(const Game 
     return result;
 }
 
-/// One iteration: selection through fully tried positions, expansion of the next untried
-/// move, a playout from the new position and the backup of its reward along the path.
 template <SearchGame Game> void MonteCarloSearch<Game>::iterate(std::mt19937 &random) {
     path_.assign(1, 0);
     std::size_t current = 0;
@@ -255,8 +174,6 @@ template <SearchGame Game> void MonteCarloSearch<Game>::iterate(std::mt19937 &ra
     if (nodes_[current].ended) {
         value = reward(nodes_[current].end_value);
     } else {
-        // add_node() may move the nodes, so the slot is taken before and nothing holds a
-        // reference across it.
         const std::size_t slot = nodes_[current].first_move + nodes_[current].tried;
         State next = game_->apply(nodes_[current].state, moves_[slot]);
         const std::size_t child = add_node(std::move(next));
@@ -271,7 +188,6 @@ template <SearchGame Game> void MonteCarloSearch<Game>::iterate(std::mt19937 &ra
     }
 }
 
-/// Adds a position with its terminal value or its legal moves, and returns its index.
 template <SearchGame Game> std::size_t MonteCarloSearch<Game>::add_node(State state) {
     Node node{std::move(state)};
     if (const std::optional<GameValue> end = game_->terminal_value(node.state)) {
@@ -292,8 +208,6 @@ template <SearchGame Game> std::size_t MonteCarloSearch<Game>::add_node(State st
     return nodes_.size() - 1;
 }
 
-/// The child with the highest UCT score, ties to the earliest move. Every child has a visit:
-/// it was added and backed up in the same iteration.
 template <SearchGame Game> std::size_t MonteCarloSearch<Game>::select(const Node &node) const {
     const double log_visits = detail::visit_log(node.visits);
     std::size_t best = 0;
@@ -313,7 +227,6 @@ template <SearchGame Game> std::size_t MonteCarloSearch<Game>::select(const Node
     return best;
 }
 
-/// The most visited tried move of `node`, ties to the earliest; `node.tried` must be positive.
 template <SearchGame Game> std::size_t MonteCarloSearch<Game>::most_visited(const Node &node) const {
     std::size_t best = 0;
     for (std::size_t i = 1; i < node.tried; ++i)
@@ -322,8 +235,6 @@ template <SearchGame Game> std::size_t MonteCarloSearch<Game>::most_visited(cons
     return best;
 }
 
-/// Plays `playout_depth` steps of depth from `state`, then returns the reward of where it
-/// stands: its terminal value, or its evaluation.
 template <SearchGame Game> double MonteCarloSearch<Game>::playout(State state, std::mt19937 &random) {
     std::size_t remaining = settings_.playout_depth;
     while (remaining > 0) {
@@ -342,7 +253,6 @@ template <SearchGame Game> double MonteCarloSearch<Game>::playout(State state, s
     return reward(game_->evaluate(state));
 }
 
-/// The index in `scratch_`, the moves of `state`, of the move a playout plays.
 template <SearchGame Game>
 std::size_t MonteCarloSearch<Game>::playout_index(const State &state, std::mt19937 &random) const {
     if constexpr (PlayoutGame<Game>) {
@@ -371,7 +281,6 @@ template <SearchGame Game> double MonteCarloSearch<Game>::reward(GameValue value
             return 0;
         if (value >= settings_.reward_high)
             return 1;
-        // Both bounds lie inside ±2^60, so the differences cannot overflow.
         return static_cast<double>(value - settings_.reward_low) /
                static_cast<double>(settings_.reward_high - settings_.reward_low);
     }
@@ -414,4 +323,4 @@ template <SearchGame Game> GameValue MonteCarloSearch<Game>::checked(GameValue v
                                     " is outside game_value_limit");
     return value;
 }
-} // namespace kinetra
+}

@@ -1,8 +1,3 @@
-"""Tests of tools/agent_map.py on text and on a temporary Git repository; no build.
-
-Run: python3 -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -188,7 +183,7 @@ class Repository(unittest.TestCase):
         )
 
     def test_check_passes_on_a_fresh_map_and_fails_on_a_stale_one(self):
-        self.assertEqual(self.run_tool("--check"), 1)  # no map yet
+        self.assertEqual(self.run_tool("--check"), 1)
         self.run_tool()
         self.assertEqual(self.run_tool("--check"), 0)
         self.assertEqual(self.run_tool("--check"), 0, "an untracked file does not make the map stale")

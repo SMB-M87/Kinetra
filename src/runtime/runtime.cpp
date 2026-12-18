@@ -19,8 +19,6 @@
 namespace kinetra {
 namespace {
 
-/// The pacer of a window that was just opened: asks the platform to wait for the display
-/// when presenting, and says so in `log` when it does not.
 detail::FramePacer opening_pacer(detail::Window &window, Log &log) {
     const bool waits = window.wait_for_display(true);
     const double refresh = window.refresh_interval();
@@ -30,30 +28,21 @@ detail::FramePacer opening_pacer(detail::Window &window, Log &log) {
     return {waits, refresh};
 }
 
-} // namespace
+}
 
 struct Runtime::Impl {
-    /// The log of a Runtime that was given none: warnings and errors on stderr. Before the
-    /// window, which logs while it opens.
     std::unique_ptr<Log> own_log;
     Log &log;
-    /// First of the parts, so its OpenGL context outlives the renderer's objects.
     detail::Window window;
     detail::FramePacer pacer;
     detail::BatchRenderer renderer;
     detail::FrameReader reader;
-    /// After the window, so it is destroyed first: its device closes before the window's
-    /// SDL_Quit().
     Audio audio;
-    /// The viewport size that begin() set, in drawable pixels: what end() reads back.
     int frame_width{}, frame_height{};
-    /// The drawable pixels of the rectangle that draw_into() draws in, from the bottom left;
-    /// std::nullopt outside draw_into().
     struct Inset {
         int x, y, width, height;
     };
     std::optional<Inset> inset;
-    /// Kinetra's actions of the last poll(), read from the window's input.
     Actions<> actions;
     Bindings<> bindings;
 
@@ -93,7 +82,6 @@ bool Runtime::poll(bool close_on_escape) {
     impl_->actions = read_actions(impl_->window.input(), impl_->bindings, impl_->actions);
     const auto size = impl_->window.size();
     camera.viewport = {float(std::max(size.width, 1)), float(std::max(size.height, 1))};
-    // Escape alone closes: UiAction::back is a controller's B too, which goes back, not out.
     return open && !(close_on_escape && impl_->window.input().hit(Key::escape));
 }
 
@@ -128,7 +116,6 @@ void Runtime::draw_into(ui::Rect rect, Camera2D &view, const std::function<void(
         throw std::logic_error("draw_into() inside draw_into()");
     if (!finite(rect.corner) || !finite(rect.size) || rect.size.x <= 0 || rect.size.y <= 0)
         throw std::invalid_argument("draw_into() needs a nonempty finite rectangle");
-    // The window's frame: its drawable pixels per logical pixel, as begin() found them.
     const float sx = float(impl_->frame_width) / camera.viewport.x;
     const float sy = float(impl_->frame_height) / camera.viewport.y;
     const int left = int(std::lround(rect.left() * sx)), right = int(std::lround(rect.right() * sx));
@@ -138,7 +125,6 @@ void Runtime::draw_into(ui::Rect rect, Camera2D &view, const std::function<void(
     const Camera2D window = camera;
     const float scale = renderer_.drawable_scale_;
     camera = view;
-    // Restores the window's frame on every way out, an exception from `draw` too.
     struct Restore {
         Runtime &runtime;
         Camera2D &view;
@@ -155,4 +141,4 @@ void Runtime::draw_into(ui::Rect rect, Camera2D &view, const std::function<void(
     draw();
 }
 
-} // namespace kinetra
+}

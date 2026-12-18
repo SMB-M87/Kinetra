@@ -20,11 +20,8 @@ void check_edges(std::size_t vertex_count, std::span<const DirectedEdge> edges) 
     }
 }
 
-/// Adjacency in compressed rows, each row's targets ascending. Two counting sorts, by target
-/// and then stably by source, keep it linear; the ascending rows are what make Tarjan's visit
-/// order, and so the numbering, a function of the edge set alone.
 struct Adjacency {
-    std::vector<std::size_t> row_start; // vertex_count + 1 entries
+    std::vector<std::size_t> row_start;
     std::vector<std::size_t> targets;
 };
 
@@ -50,13 +47,11 @@ Adjacency sorted_adjacency(std::size_t vertex_count, std::span<const DirectedEdg
     return adjacency;
 }
 
-/// One vertex of Tarjan's depth-first search in progress: the explicit stack replaces the
-/// recursion, so a path of 10^6 vertices needs no call stack.
 struct Frame {
     std::size_t vertex;
     std::size_t next_edge;
 };
-} // namespace
+}
 
 std::span<const std::size_t> StronglyConnectedComponents::members(std::size_t component) const {
     if (component >= count())
@@ -73,11 +68,9 @@ StronglyConnectedComponents strongly_connected_components(std::size_t vertex_cou
 
     StronglyConnectedComponents result;
     result.component_of.assign(vertex_count, unvisited);
-    // `order` is the visit index of each vertex, `low` the smallest visit index it reaches
-    // through its subtree and at most one edge back into the open stack.
     std::vector<std::size_t> order(vertex_count, unvisited);
     std::vector<std::size_t> low(vertex_count, 0);
-    std::vector<std::size_t> open; // Tarjan's stack: visited vertices without a component yet
+    std::vector<std::size_t> open;
     std::vector<Frame> frames;
     std::size_t visits = 0;
     std::size_t components = 0;
@@ -96,15 +89,12 @@ StronglyConnectedComponents strongly_connected_components(std::size_t vertex_cou
                 if (order[w] == unvisited) {
                     order[w] = low[w] = visits++;
                     open.push_back(w);
-                    frames.push_back({w, adjacency.row_start[w]}); // invalidates `frame`
+                    frames.push_back({w, adjacency.row_start[w]});
                 } else if (result.component_of[w] == unvisited) {
-                    // w is still open, so on the stack: a cycle back into the current path.
                     low[v] = std::min(low[v], order[w]);
                 }
                 continue;
             }
-            // Every edge of v is done: v roots a component when nothing below it reached
-            // above it. Its members are the open vertices from v up.
             if (low[v] == order[v]) {
                 std::size_t member = unvisited;
                 do {
@@ -122,8 +112,6 @@ StronglyConnectedComponents strongly_connected_components(std::size_t vertex_cou
         }
     }
 
-    // Group the members by a counting sort over ascending vertices, which keeps each
-    // component's members ascending without a comparison sort.
     result.offsets.assign(components + 1, 0);
     for (std::size_t c : result.component_of)
         ++result.offsets[c + 1];
@@ -175,10 +163,9 @@ std::vector<std::vector<std::size_t>> WaitForGraph::cycles() const {
         if (members.size() > 1)
             result.emplace_back(members.begin(), members.end());
     }
-    // Members are ascending, so the first is the smallest; groups are disjoint, so no ties.
     std::sort(
         result.begin(), result.end(),
         [](const std::vector<std::size_t> &a, const std::vector<std::size_t> &b) { return a[0] < b[0]; });
     return result;
 }
-} // namespace kinetra
+}

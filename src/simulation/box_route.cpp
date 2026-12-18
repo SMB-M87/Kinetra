@@ -7,18 +7,11 @@
 
 namespace kinetra {
 namespace {
-/// Whether `v` is finite and nonnegative on both axes.
 bool nonnegative(Vec2 v) {
     return finite(v) && v.x >= 0 && v.y >= 0;
 }
 
-/// shortest_clear_path() without its check of the nodes, for any callable: route_around_boxes()
-/// calls it with its own edge test, whose nodes are already checked, without a std::function
-/// in its inner loop.
 template <class Clear> std::vector<Vec2> shortest_path(std::span<const Vec2> nodes, Clear &&clear) {
-    // Dijkstra on the dense graph: every node is a neighbor of every other, so a linear scan
-    // for the nearest unvisited node costs no more than a heap would. The caller bounds the
-    // count, since each settled node tests an edge to every other.
     if (nodes.size() < 2)
         return {};
     const float infinity = std::numeric_limits<float>::infinity();
@@ -44,8 +37,6 @@ template <class Clear> std::vector<Vec2> shortest_path(std::span<const Vec2> nod
             return path;
         }
         visited[current] = true;
-        // Node 0 is the start, settled first, so no edge leads back into it. The edge test
-        // runs last because it is the costly part: only for an edge that would improve.
         for (std::size_t next = 1; next < nodes.size(); ++next) {
             const float candidate = nearest + distance(nodes[current], nodes[next]);
             if (!visited[next] && candidate < costs[next] && clear(nodes[current], nodes[next])) {
@@ -56,7 +47,7 @@ template <class Clear> std::vector<Vec2> shortest_path(std::span<const Vec2> nod
     }
     return {};
 }
-} // namespace
+}
 
 std::optional<Vec2> fitting_point(const WeightedGrid &grid, Vec2 target, Vec2 half_extents) {
     if (!nonnegative(half_extents))
@@ -67,8 +58,6 @@ std::optional<Vec2> fitting_point(const WeightedGrid &grid, Vec2 target, Vec2 ha
     const Vec2 center = grid.center(cell);
     const Vec2 size = grid.cell_size();
     const auto inner = [](float value, float middle, float side, float half_side) {
-        // A box wider than the cell only fits where the neighbors leave room, and then best
-        // centered in it.
         if (2 * half_side > side)
             return middle;
         return std::clamp(value, middle - side / 2 + half_side, middle + side / 2 - half_side);
@@ -79,8 +68,6 @@ std::optional<Vec2> fitting_point(const WeightedGrid &grid, Vec2 target, Vec2 ha
     for (const float x : xs)
         for (const float y : ys) {
             const Vec2 candidate{x, y};
-            // A clamped coordinate can round onto the next cell's edge; the point must stay in
-            // the target's cell, which is the one the caller asked about.
             if (grid.cell(candidate) == cell && grid.clear(candidate, candidate, half_extents) &&
                 (!best || distance(candidate, target) < distance(*best, target)))
                 best = candidate;
@@ -121,9 +108,6 @@ std::vector<Vec2> route_around_boxes(const WeightedGrid &grid, Vec2 start, std::
     }
     if (!obstructed)
         return {route.begin(), route.end()};
-    // The waypoints keep the route's way through the grid; the corners of the boxes near it let
-    // the box pass tight beside one, where a cell center or a circle around the box would not
-    // fit.
     std::vector<Vec2> nodes{start, route.back()};
     nodes.insert(nodes.end(), route.begin(), route.end());
     const Vec2 cell = grid.cell_size();
@@ -149,4 +133,4 @@ std::vector<Vec2> route_around_boxes(const WeightedGrid &grid, Vec2 start, std::
     }
     return shortest_path(nodes, clear);
 }
-} // namespace kinetra
+}

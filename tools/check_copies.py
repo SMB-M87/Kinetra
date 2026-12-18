@@ -41,13 +41,11 @@ FLAG = re.compile(r"-D([A-Z][A-Z0-9_]{2,})")
 CODE_SPAN = re.compile(r"(?<!`)`([^`\n]{2,80})`(?!`)")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 PLAIN_WORD = re.compile(r"[a-z]+")
-SHOWN = 8  # hits listed per name; the rest are counted
+SHOWN = 8
 
 
 @dataclass
 class Removed:
-    """One removed name: what it is, where it left, and how its copies read."""
-
     kind: str
     name: str
     sources: set[str] = field(default_factory=set)
@@ -55,8 +53,6 @@ class Removed:
 
 
 def git(root: Path, *args: str, check: bool = True) -> str:
-    # errors="replace": an undecodable byte, as in a binary file or a text file that is not
-    # UTF-8, becomes a replacement character instead of stopping the check.
     result = subprocess.run(
         ["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
@@ -84,7 +80,6 @@ def new_text(root: Path, path: str) -> str:
 
 
 def job_ids(text: str) -> set[str]:
-    """Job ids directly under a workflow's top-level ``jobs:`` key."""
     ids, inside = set(), False
     for line in text.splitlines():
         if TOP_LEVEL.match(line):
@@ -97,7 +92,6 @@ def job_ids(text: str) -> set[str]:
 
 
 def code_spans(text: str) -> set[str]:
-    """Inline code spans outside fenced blocks."""
     spans, fence = set(), None
     for line in text.splitlines():
         match = FENCE.match(line)
@@ -135,7 +129,6 @@ def word(name: str) -> list[re.Pattern[str]]:
 
 
 def collect(root: Path, base: str) -> dict[tuple[str, str], Removed]:
-    """Every name some changed file had at the merge base and no longer has."""
     removed: dict[tuple[str, str], Removed] = {}
 
     def add(kind: str, name: str, source: str, patterns: list[re.Pattern[str]]) -> None:
@@ -145,8 +138,6 @@ def collect(root: Path, base: str) -> dict[tuple[str, str], Removed]:
     changed = git(root, "diff", "--name-only", "--no-renames", base).splitlines()
     for path in changed:
         before, after = old_text(root, base, path), new_text(root, path)
-        # A NUL byte marks a binary file, such as a deleted video: its decoded bytes would
-        # only produce chance matches, like a "-D" flag in a run of random characters.
         if not before or "\0" in before:
             continue
         name = Path(path).name

@@ -1,6 +1,3 @@
-// Window-free tests for explain mode (include/kinetra/runtime/ui/explain_mode.h): a Frame
-// without a Runtime draws nothing but registers cards and answers input, so each case drives
-// the widgets, the world objects and explain mode with a SyntheticInput, one Frame per frame.
 #include <kinetra/runtime/ui/explain_mode.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
@@ -43,7 +40,6 @@ const ui::CardCatalog catalog({
                     .source = "tools/cards/test.md#run"},
 });
 
-/// A circle of `radius` world units around `center`.
 ConvexShape circle(Vec2 center, float radius) {
     ConvexShape shape;
     shape.points[0] = center;
@@ -52,25 +48,20 @@ ConvexShape circle(Vec2 center, float radius) {
     return shape;
 }
 
-/// A device, a camera and the state that lasts between frames: what an application keeps.
 struct Screen {
     SyntheticInput device;
     ui::FrameState state{.active = 0};
     ui::ExplainModeState explain{.on = true, .resting = "", .rested = 0};
     Camera2D camera{.position = {0, 0}, .pixels_per_unit = 20, .viewport = {800, 600}};
-    /// The world objects and widgets this screen draws, in drawing order.
     std::function<void(ui::Frame &)> draw = [](ui::Frame &) {};
-    /// What the last frame's explain mode showed.
     ui::ExplainShown shown{};
 
-    /// One frame of `elapsed` seconds with what the device holds.
     void frame(double elapsed = 0.25) {
         const Input input = device.next_frame();
         ui::Frame frame(input, theme, 1, state);
         draw(frame);
         shown = ui::explain_mode(frame, explain, catalog, camera, elapsed);
     }
-    /// Frames until the pointer has rested longer than the delay.
     void rest() {
         for (int i = 0; i < 4; ++i)
             frame();
@@ -80,7 +71,7 @@ struct Screen {
 
 constexpr ui::Rect panel_rect{{100, 100}, {200, 200}};
 constexpr ui::Rect run_rect{{120, 140}, {80, 16}};
-} // namespace
+}
 
 TEST_CASE("a card shows only after the pointer rests on one element for the delay") {
     Screen screen;
@@ -92,15 +83,12 @@ TEST_CASE("a card shows only after the pointer rests on one element for the dela
     CHECK(screen.shown.card == nullptr);
     screen.frame(0.3);
     CHECK(screen.shown_id() == "test.panel");
-    // Beside the pointer, on screen.
     CHECK(screen.shown.rect.left() > panel_rect.center().x);
     CHECK(screen.shown.rect.top() > panel_rect.center().y);
     CHECK(screen.shown.rect.right() <= screen.camera.viewport.x);
-    // Moving within the same element keeps the card.
     screen.device.move_to(panel_rect.center() + Vec2{30, 0});
     screen.frame();
     CHECK(screen.shown_id() == "test.panel");
-    // Off every element: nothing, and the rest starts over on the next element.
     screen.device.move_to({600, 500});
     screen.frame();
     CHECK(screen.shown.card == nullptr);
@@ -112,7 +100,7 @@ TEST_CASE("a card shows only after the pointer rests on one element for the dela
 TEST_CASE("the top-most element under the pointer wins") {
     Screen screen;
     screen.draw = [](ui::Frame &frame) {
-        ui::explain(frame, circle({0, 0}, 50), "test.ball"); // Covers the whole screen.
+        ui::explain(frame, circle({0, 0}, 50), "test.ball");
         ui::panel(frame, panel_rect, "PANEL", "test.panel");
         ui::button(frame, run_rect, "RUN", "test.run");
     };
@@ -136,14 +124,12 @@ TEST_CASE("a world circle is hit where the camera shows it, after a move and a z
     screen.rest();
     CHECK(screen.shown_id() == "test.ball");
 
-    // The camera moves and zooms in: the ball's old screen point now shows empty world.
     const Vec2 old_point = screen.camera.world_to_screen(center);
     screen.camera.position = {12, 3};
     screen.camera.pixels_per_unit = 60;
     screen.device.move_to(old_point);
     screen.rest();
     CHECK(screen.shown.card == nullptr);
-    // Its new screen point, and a point just inside its edge, hit it.
     screen.device.move_to(screen.camera.world_to_screen(center));
     screen.rest();
     CHECK(screen.shown_id() == "test.ball");
@@ -157,7 +143,7 @@ TEST_CASE("a world circle is hit where the camera shows it, after a move and a z
 
 TEST_CASE("a world polygon is hit inside and within its radius, not beyond") {
     ui::ExplainRegistry registry;
-    const std::vector<Vec2> square{{0, 0}, {2, 0}, {2, 2}, {0, 2}}; // Counterclockwise.
+    const std::vector<Vec2> square{{0, 0}, {2, 0}, {2, 2}, {0, 2}};
     registry.add_world(square, 0.5f, "test.box");
     const Camera2D camera{.position = {1, 1}, .pixels_per_unit = 10, .viewport = {100, 100}};
     const auto at = [&](Vec2 world) {
@@ -166,13 +152,13 @@ TEST_CASE("a world polygon is hit inside and within its radius, not beyond") {
     CHECK(at({1, 1}) != nullptr);
     CHECK(at({2.4f, 1}) != nullptr);
     CHECK(at({2.4f, 2.2f}) != nullptr);
-    CHECK(at({2.4f, 2.4f}) == nullptr); // Past the rounded corner.
+    CHECK(at({2.4f, 2.4f}) == nullptr);
     CHECK(at({1, -0.6f}) == nullptr);
 }
 
 TEST_CASE("a clockwise polygon is hit inside as well") {
     ui::ExplainRegistry registry;
-    const std::vector<Vec2> square{{0, 0}, {0, 2}, {2, 2}, {2, 0}}; // Clockwise.
+    const std::vector<Vec2> square{{0, 0}, {0, 2}, {2, 2}, {2, 0}};
     registry.add_world(square, 0, "test.box");
     const Camera2D camera{.position = {1, 1}, .pixels_per_unit = 10, .viewport = {100, 100}};
     CHECK(ui::explained_at(registry, camera.world_to_screen({1, 1}), camera) != nullptr);
@@ -207,7 +193,6 @@ TEST_CASE("input passes through to the widgets and the world while explain mode 
     presses += ui::button(frame, run_rect, "RUN", "test.run") ? 1 : 0;
     ui::explain_mode(frame, screen.explain, catalog, screen.camera, 0.25);
     CHECK(presses == 1);
-    // What the world reads after explain mode is the input as it came.
     CHECK(frame.input().clicked == before.clicked);
     CHECK(frame.input().mouse_down == before.mouse_down);
     CHECK(frame.input().mouse == before.mouse);
@@ -225,7 +210,7 @@ TEST_CASE("off, explain mode shows nothing and forgets where the pointer rested"
     CHECK(screen.explain.resting.empty());
     screen.explain.on = true;
     screen.frame();
-    CHECK(screen.shown.card == nullptr); // The rest starts over.
+    CHECK(screen.shown.card == nullptr);
 }
 
 TEST_CASE("a card near the screen's edge flips to the other side of the pointer") {
@@ -299,24 +284,20 @@ TEST_CASE("the help button turns explain mode over without a tour") {
 TEST_CASE("the indicator borders the viewport and puts the badge beside a mouse pointer") {
     const Vec2 viewport{800, 600};
     const ui::ExplainIndicator mouse = ui::explain_indicator(viewport, {100, 200}, 2, kinetra::Device::mouse);
-    // Four edges inside the viewport, 2 panel pixels at scale 2.
     CHECK(mouse.border[0].corner == Vec2{0, 0});
     CHECK(mouse.border[0].size == Vec2{800, 4});
     CHECK(mouse.border[1].corner == Vec2{0, 596});
     CHECK(mouse.border[2].size == Vec2{4, 592});
     CHECK(mouse.border[3].corner == Vec2{796, 4});
-    // The badge just below and right of the pointer's tip, at the scale.
     CHECK(mouse.mark.corner ==
           Vec2{100 + 2 * ui::explain_mark_offset.x, 200 + 2 * ui::explain_mark_offset.y});
     CHECK(mouse.mark.size == Vec2{2 * ui::explain_mark_size, 2 * ui::explain_mark_size});
 
-    // At the viewport's far corner the badge flips to the other side of the pointer.
     const ui::ExplainIndicator corner =
         ui::explain_indicator(viewport, {795, 595}, 1, kinetra::Device::mouse);
     CHECK(corner.mark.right() <= 795);
     CHECK(corner.mark.bottom() <= 595);
 
-    // No badge for a finger, nor for a pointer outside the viewport; the border stays.
     const ui::ExplainIndicator finger =
         ui::explain_indicator(viewport, {100, 200}, 1, kinetra::Device::touch);
     CHECK(finger.mark.size == Vec2{0, 0});
@@ -333,7 +314,7 @@ TEST_CASE("explain mode hides the badge after a touch and shows it again after a
     CHECK(screen.explain.actions.device == kinetra::Device::mouse);
     screen.device.touch_tap(1, {300, 300});
     screen.frame();
-    screen.frame(); // A finger at rest keeps the last device.
+    screen.frame();
     CHECK(screen.explain.actions.device == kinetra::Device::touch);
     screen.device.move_to({140, 100});
     screen.frame();

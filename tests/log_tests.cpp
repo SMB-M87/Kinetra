@@ -1,4 +1,3 @@
-// Contract tests for kinetra::Log and its sinks (include/kinetra/simulation/log.h).
 #include <kinetra/simulation/events.h>
 #include <kinetra/simulation/log.h>
 
@@ -27,14 +26,13 @@ using kinetra::RingLogSink;
 using kinetra::TextLogSink;
 
 namespace {
-/// A sink that counts the records it was given.
 class CountingSink final : public LogSink {
   public:
     explicit CountingSink(LogLevel level) : LogSink(level) {}
     void write(const LogRecord &) override { ++count; }
     int count = 0;
 };
-} // namespace
+}
 
 TEST_CASE("level names read back as the same level, and nothing else reads as one") {
     for (const auto level :
@@ -85,11 +83,9 @@ TEST_CASE("a category's level covers the categories below it, by the longest pre
     CHECK(log.level("simulation.steering") == LogLevel::debug);
     CHECK(log.level("simulation.pipeline") == LogLevel::error);
     CHECK(log.level("simulation.pipeline.timing") == LogLevel::error);
-    // A prefix covers only whole parts: "simulation" does not cover "simulations".
     CHECK(log.level("simulations") == LogLevel::warn);
     CHECK(log.level("evo") == LogLevel::warn);
 
-    // Setting a category again replaces its level; the default moves only the others.
     log.set_level("simulation", LogLevel::trace);
     log.set_level(LogLevel::off);
     CHECK(log.level("simulation.steering") == LogLevel::trace);
@@ -246,17 +242,13 @@ TEST_CASE("an event log's events become records, built only when written") {
     CHECK(ring.records()[0].message == "contact");
     CHECK(ring.records()[1].category == "i4sim.events");
     CHECK(ring.records()[1].fields == std::vector<LogField>{{"event_tick", 2}});
-    // Only the part not yet written.
     events.add({3, "contact"});
     kinetra::write_events(log, LogLevel::info, "i4sim.events", events.events().subspan(2),
                           [](const Event &event) { return event.what; });
     CHECK(ring.records().size() == 3);
 }
 
-// Tests written by a tester session from the contract in log.h, not from the implementation.
-
 namespace {
-/// A stream buffer that keeps what is written and counts how often the stream flushed it.
 class FlushCountingBuffer final : public std::stringbuf {
   public:
     int flushes = 0;
@@ -268,13 +260,12 @@ class FlushCountingBuffer final : public std::stringbuf {
     }
 };
 
-/// A sink whose write() always throws.
 class ThrowingSink final : public LogSink {
   public:
     ThrowingSink() : LogSink(LogLevel::trace) {}
     void write(const LogRecord &) override { throw std::runtime_error("sink failed"); }
 };
-} // namespace
+}
 
 TEST_CASE("a readable line stays one line when the message, category or a key holds a line break") {
     const LogRecord record{{1, 0}, LogLevel::warn, "lab.topic", "first\nsecond", {{"a\nb", "x\ny"}}};

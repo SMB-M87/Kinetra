@@ -1,7 +1,3 @@
-// Contract tests for the agent channel: TimeControl's step N and run to tick N
-// (include/kinetra/view/time_control.h), the inspector's typed value
-// (include/kinetra/view/inspector.h), the command interpreter
-// (include/kinetra/control/interpreter.h) and the local socket (include/kinetra/control/socket.h).
 #include <kinetra/control/interpreter.h>
 #include <kinetra/control/socket.h>
 #include <kinetra/simulation/log.h>
@@ -45,8 +41,6 @@ namespace {
 
 using kinetra::RunMode;
 
-/// A run as small as a lab's: a tick count, a check, a number, a button, an inspector and a
-/// device; one frame runs the ticks TimeControl lets it.
 struct Run {
     kinetra::TimeControl time;
     kinetra::SyntheticInput input;
@@ -100,7 +94,6 @@ struct Run {
         };
     }
 
-    /// One frame: at most `budget` ticks while running.
     void frame(std::uint64_t budget = 4) {
         const auto mode = time.mode();
         const std::uint64_t ran = mode == RunMode::single_tick ? 1
@@ -118,7 +111,7 @@ std::string answer(kinetra::ControlInterpreter &control, std::string_view line) 
     return *out;
 }
 
-} // namespace
+}
 
 TEST_CASE("time control queues N single ticks") {
     kinetra::TimeControl time;
@@ -338,7 +331,6 @@ TEST_CASE("the interpreter knows every key by name") {
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::one)] == "one");
 }
 
-// The socket needs a network stack; on the web ControlSocket throws (the last case).
 #if !defined(__EMSCRIPTEN__)
 
 namespace {
@@ -365,7 +357,6 @@ void close_handle(Handle handle) {
 struct Winsock {};
 #endif
 
-/// A blocking client of 127.0.0.1:`port`, as an agent's script would be.
 struct Client {
     Winsock winsock;
     Handle handle;
@@ -387,7 +378,6 @@ struct Client {
         REQUIRE(sent > 0);
         REQUIRE(static_cast<std::size_t>(sent) == text.size());
     }
-    /// The next line, while `serve` runs the other end.
     template <typename Serve> std::string line(Serve &&serve) {
         for (int frame = 0; frame < 200; ++frame) {
             if (const auto end = buffer.find('\n'); end != std::string::npos) {
@@ -412,7 +402,7 @@ struct Client {
     }
 };
 
-} // namespace
+}
 
 TEST_CASE("the socket carries the commands and answers of a run on 127.0.0.1") {
     Run run;
@@ -453,9 +443,7 @@ TEST_CASE("a port in use is refused with a reason") {
     CHECK_THROWS_AS(kinetra::ControlSocket{first.port()}, std::runtime_error);
 }
 
-#endif // !defined(__EMSCRIPTEN__)
-
-// Tester's cases (SMB-M87/Kinetra#470): the contract's promises a careless channel breaks.
+#endif
 
 TEST_CASE("a failed step or run-to leaves the run's time as it was") {
     Run run;
@@ -497,7 +485,7 @@ TEST_CASE("a waiting step answers once the run resumes and drops its ticks") {
     kinetra::ControlInterpreter control(run.target());
     CHECK_FALSE(control.execute("step 5"));
     run.frame();
-    run.time.set_paused(false); // a person resumes the run
+    run.time.set_paused(false);
     const auto ready = control.drain();
     REQUIRE(ready.size() == 1);
     CHECK(ready[0].find(R"("tick":1,"command":"step")") != std::string::npos);
@@ -605,7 +593,6 @@ TEST_CASE("input names each key as the Key enumeration does") {
 
 namespace {
 
-/// Serves `socket` frame by frame until `client` has `count` lines or 200 frames passed.
 std::vector<std::string> lines_after(Client &client, std::size_t count, const std::function<void()> &serve) {
     std::vector<std::string> out;
     for (std::size_t i = 0; i < count; ++i)
@@ -613,7 +600,7 @@ std::vector<std::string> lines_after(Client &client, std::size_t count, const st
     return out;
 }
 
-} // namespace
+}
 
 TEST_CASE("the socket joins a line sent in pieces and answers each line of one send") {
     Run run;
@@ -633,8 +620,6 @@ TEST_CASE("the socket joins a line sent in pieces and answers each line of one s
 }
 
 TEST_CASE("the socket keeps the complete lines of a client that stops sending") {
-    // `printf 'pause\n' | nc -q1 127.0.0.1 <port>`: the client sends, closes its sending side
-    // and reads the answers.
     Run run;
     kinetra::ControlInterpreter control(run.target());
     kinetra::ControlSocket socket(0);
@@ -683,7 +668,6 @@ TEST_CASE("the socket waits no longer than it is given and survives a client tha
         client.send("x\n");
         CHECK(socket.receive(std::chrono::milliseconds{500}) == std::vector<std::string>{"x"});
     }
-    // The client is gone; sending to it must drop the line, not end the process.
     for (int i = 0; i < 20 && socket.connected(); ++i)
         socket.send(std::string(4096, 'a'));
     CHECK(socket.receive(std::chrono::milliseconds{20}).empty());
@@ -756,4 +740,4 @@ TEST_CASE("on the web there is no socket: the constructor throws") {
     CHECK_THROWS_AS(kinetra::ControlSocket{0}, std::runtime_error);
 }
 
-#endif // !defined(__EMSCRIPTEN__)
+#endif

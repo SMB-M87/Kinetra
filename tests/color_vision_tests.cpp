@@ -1,6 +1,3 @@
-// Window-free tests for include/kinetra/view/color_vision.h: the simulation of the three
-// dichromacies, OKLab distances and mixes, the clash check (SMB-M87/Kinetra-Lab#501), and that
-// the default theme's colors with a meaning pass it. Part of kinetra_ui_layout_tests.
 #include <kinetra/view/color_vision.h>
 #include <kinetra/view/ui/theme.h>
 
@@ -18,7 +15,7 @@ void check_color(Color actual, Color expected) {
     CHECK(actual.b == doctest::Approx(expected.b).epsilon(0.002));
     CHECK(actual.a == expected.a);
 }
-} // namespace
+}
 
 TEST_CASE("the sRGB transfer function goes there and back") {
     for (const float channel : {0.f, 0.02f, 0.04045f, 0.2f, 0.5f, 0.9f, 1.f})
@@ -38,7 +35,6 @@ TEST_CASE("normal vision changes nothing, and greys stay grey under every vision
 }
 
 TEST_CASE("pure red and green look as Machado et al. (2009) predict at full severity") {
-    // Expected values: the paper's severity-1 matrices on linear sRGB, clamped and encoded again.
     check_color(kinetra::simulate({1, 0, 0}, ColorVision::protan), {0.4266f, 0.3727f, 0});
     check_color(kinetra::simulate({0, 1, 0}, ColorVision::protan), {1, 0.8994f, 0});
     check_color(kinetra::simulate({1, 0, 0}, ColorVision::deutan), {0.6401f, 0.5658f, 0});
@@ -69,8 +65,6 @@ TEST_CASE("a perceptual mix ends at its colors and its lightness rises evenly") 
 }
 
 TEST_CASE("a clash names the closest pair and the vision it merges under") {
-    // Dotio's enemy states before #501: pursue (orange) and recover (green) merge for deutans,
-    // attack and kamikaze for normal, deutan and tritan vision.
     const std::array states{Color{0, 0.5f, 1}, Color{1, 0.65f, 0}, Color{1, 0, 0}, Color{0, 1, 0},
                             Color{1, 0.3f, 0.3f}};
     const auto clash = kinetra::find_clash(states);
@@ -88,7 +82,6 @@ TEST_CASE("a clash names the closest pair and the vision it merges under") {
 }
 
 TEST_CASE("a set that stays apart for everyone has no clash") {
-    // The Okabe-Ito hues without black: the reference distinct_distance is calibrated on.
     const std::array okabe_ito{Color{0.90f, 0.62f, 0},     Color{0.34f, 0.71f, 0.91f}, Color{0, 0.62f, 0.45f},
                                Color{0.94f, 0.89f, 0.26f}, Color{0, 0.45f, 0.70f},     Color{0.84f, 0.37f, 0},
                                Color{0.80f, 0.47f, 0.65f}};
@@ -109,8 +102,6 @@ TEST_CASE("the default theme's colors with a meaning stay apart for every vision
     };
     CHECK(report(kinetra::find_clash(c.categories)));
     CHECK(report(kinetra::find_clash(std::array{c.on, c.warning, c.danger})));
-    // A legend swatch is small, so it stands well clear of the panel it is drawn on: more than
-    // four times distinct_distance (the darkest, Okabe-Ito's blue, is about 0.34 away).
     constexpr float swatch_contrast = 0.3f;
     for (const Color category : c.categories)
         for (const ColorVision vision : kinetra::color_visions)

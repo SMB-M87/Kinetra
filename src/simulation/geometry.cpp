@@ -10,10 +10,6 @@
 namespace kinetra {
 namespace {
 
-// Double vectors for GJK and EPA. Their inputs are float core points, so a difference of two
-// points is exact in double unless their exponents lie far apart, and the dot and cross products
-// of such differences keep 53 bits where float keeps 24: the measured distances and depths are
-// then rounded to float once.
 struct D2 {
     double x, y;
 };
@@ -39,25 +35,14 @@ Vec2 narrow(D2 v) {
     return {float(v.x), float(v.y)};
 }
 
-constexpr double double_epsilon = std::numeric_limits<double>::epsilon() / 2; // 2^-53
+constexpr double double_epsilon = std::numeric_limits<double>::epsilon() / 2;
 
-// The bound of GJK's simplex sizes: a 2D simplex has at most three vertices.
 constexpr std::size_t simplex_size = 3;
-// EPA's polytope grows by one vertex per iteration and holds at most every vertex of the
-// Minkowski difference of two cores, so this many iterations end it for any two shapes.
 constexpr std::size_t polytope_capacity = 2 * ConvexShape::capacity + simplex_size;
-// Conservative advancement stops after this many advances (geometry.h): a loose bound on the
-// closing speed, a thin body turning fast past a corner, converges slowly, and a frame must end.
 constexpr int advancement_limit = 128;
-// The floor of the touching distance, in float epsilons of the pair's magnitude: below it the
-// rounding of the poses decides the distance, so advancement could not reach it.
 constexpr float touching_epsilons = 64;
-// EPA's stopping tolerance, in double epsilons of the difference's magnitude: a support no
-// farther than this beyond the nearest edge adds nothing that float output could show.
 constexpr double expansion_epsilons = 64;
 
-// The core points of a shape, which GJK and EPA name by index: a vertex of the difference is a
-// pair of indices, so they recognise one they already hold.
 struct CoreView {
     std::span<const Vec2> points;
 };
@@ -75,8 +60,6 @@ std::size_t support_index(CoreView core, D2 direction) {
     return best;
 }
 
-// A vertex of the Minkowski difference B - A: the core points it comes from and their difference,
-// which points from A's point toward B's.
 struct Vertex {
     std::size_t ia, ib;
     Vec2 a, b;
@@ -87,17 +70,10 @@ Vertex vertex(CoreView a, CoreView b, std::size_t ia, std::size_t ib) {
     return {ia, ib, a.points[ia], b.points[ib], wide(b.points[ib]) - wide(a.points[ia])};
 }
 
-// Support of B - A in `direction`: B's farthest point along it and A's farthest against it.
 Vertex support_vertex(CoreView a, CoreView b, D2 direction) {
     return vertex(a, b, support_index(a, direction * -1.0), support_index(b, direction));
 }
 
-// The exact sign of cross(w_i, w_j) for w = b - a of float points:
-// cross(b_i, b_j) - cross(b_i, a_j) - cross(a_i, b_j) + cross(a_i, a_j), eight products of floats,
-// each exact in double, summed exactly. Behind a static filter on the double cross of the
-// differences: each component of w is within a double epsilon of its exact value relative to
-// itself, so the products and their difference are within 8 epsilons of the sum of their
-// magnitudes, and a cross beyond that has the exact sign.
 int exact_cross_sign(const Vertex &i, const Vertex &j) {
     const double left = i.w.x * j.w.y, right = i.w.y * j.w.x;
     const double magnitude = std::abs(left) + std::abs(right);
@@ -113,8 +89,6 @@ int exact_cross_sign(const Vertex &i, const Vertex &j) {
     return detail::exact_sum_sign(std::array{bb[0], bb[1], -ba[0], -ba[1], -ab[0], -ab[1], aa[0], aa[1]});
 }
 
-// The exact sign of cross(w2 - w1, w3 - w1) = cross(w1, w2) + cross(w2, w3) + cross(w3, w1): the
-// orientation of the simplex triangle, 24 products of floats summed exactly.
 int exact_triangle_sign(const Vertex &v1, const Vertex &v2, const Vertex &v3) {
     std::array<double, 24> terms{};
     std::size_t k = 0;
@@ -132,30 +106,23 @@ int sign_of(double value) {
     return (value > 0) - (value < 0);
 }
 
-// The orientation signs GJK branches on, filtered or exact as the settings choose.
 struct Signs {
     Predicates predicates;
-    // orient(w_i, w_j, origin), the side of the origin from the directed edge w_i to w_j, which
-    // is the sign of cross(w_i, w_j).
     int edge(const Vertex &i, const Vertex &j) const {
         return predicates == Predicates::exact ? exact_cross_sign(i, j) : sign_of(cross(i.w, j.w));
     }
-    // The orientation of the triangle w1, w2, w3.
     int triangle(const Vertex &v1, const Vertex &v2, const Vertex &v3) const {
         return predicates == Predicates::exact ? exact_triangle_sign(v1, v2, v3)
                                                : sign_of(cross(v2.w - v1.w, v3.w - v1.w));
     }
 };
 
-// GJK's simplex: its vertices and their barycentric weights of the point nearest the origin.
 struct Simplex {
     std::array<Vertex, simplex_size> v;
     std::array<double, simplex_size> u;
     std::size_t count;
 };
 
-// Reduces a segment to the feature nearest the origin (Box2D's Solve2): the dot products of the
-// Voronoi regions pick a vertex or the edge; they measure, so they stay double.
 void solve2(Simplex &s) {
     const D2 w1 = s.v[0].w, w2 = s.v[1].w, e12 = w2 - w1;
     const double d12_2 = -dot(w1, e12);
@@ -177,9 +144,6 @@ void solve2(Simplex &s) {
     s.count = 2;
 }
 
-// Reduces a triangle to the feature nearest the origin (Box2D's Solve3), or keeps it when the
-// origin lies inside. Whether the origin lies beyond an edge is the sign of the triangle's
-// orientation times that of the origin from the edge: those signs come from `signs`.
 void solve3(Simplex &s, const Signs &signs) {
     const D2 w1 = s.v[0].w, w2 = s.v[1].w, w3 = s.v[2].w;
     const D2 e12 = w2 - w1, e13 = w3 - w1, e23 = w3 - w2;
@@ -230,12 +194,9 @@ void solve3(Simplex &s, const Signs &signs) {
         s.count = 2;
         return;
     }
-    // The origin lies inside the triangle, or on it: the cores overlap or touch.
     s.count = 3;
 }
 
-// Where GJK ended: its simplex, the nearest points of both cores and whether the origin lies in
-// the simplex (the cores touch or overlap).
 struct GjkResult {
     Simplex simplex;
     D2 point_a, point_b;
@@ -247,9 +208,6 @@ GjkResult gjk(CoreView a, CoreView b, const Signs &signs) {
     s.v[0] = vertex(a, b, 0, 0);
     s.u[0] = 1;
     s.count = 1;
-    // Each iteration adds a support that was not in the simplex, or stops; the distance to the
-    // simplex shrinks as it does, so it ends within the vertex count of the difference. The bound
-    // only stops a cycle that rounding could cause near a tie.
     const std::size_t limit = 4 * (a.points.size() + b.points.size()) + 8;
     bool contains_origin = false;
     for (std::size_t iteration = 0; iteration < limit; ++iteration) {
@@ -266,18 +224,15 @@ GjkResult gjk(CoreView a, CoreView b, const Signs &signs) {
         if (s.count == 1) {
             direction = s.v[0].w * -1.0;
         } else {
-            // Perpendicular to the edge, toward the origin: the side is orient(w1, w2, origin).
             const D2 edge = s.v[1].w - s.v[0].w;
             const int side = signs.edge(s.v[0], s.v[1]);
             if (side == 0) {
-                // The origin lies on the edge: the cores touch.
                 contains_origin = true;
                 break;
             }
             direction = side > 0 ? D2{-edge.y, edge.x} : D2{edge.y, -edge.x};
         }
         if (direction.x == 0 && direction.y == 0) {
-            // The origin is a vertex of the difference: the cores touch.
             contains_origin = true;
             break;
         }
@@ -286,7 +241,7 @@ GjkResult gjk(CoreView a, CoreView b, const Signs &signs) {
         for (std::size_t i = 0; i < saved.count; ++i)
             repeated = repeated || (saved.v[i].ia == next.ia && saved.v[i].ib == next.ib);
         if (repeated)
-            break; // No progress: the current feature is the nearest.
+            break;
         s.v[s.count] = next;
         ++s.count;
     }
@@ -301,7 +256,6 @@ GjkResult gjk(CoreView a, CoreView b, const Signs &signs) {
     return result;
 }
 
-// The magnitude of a pair's coordinates, for relative tolerances.
 double magnitude_of(CoreView a, CoreView b) {
     double m = 0;
     for (const auto core : {a, b})
@@ -310,15 +264,12 @@ double magnitude_of(CoreView a, CoreView b) {
     return m;
 }
 
-// The depth and outward normal of the origin's nearest edge in the Minkowski difference.
 struct Expansion {
     double depth;
-    D2 normal; // Outward from the difference; the contact normal from A toward B is its negation.
+    D2 normal;
     D2 point_a, point_b;
 };
 
-// A triangle of the difference around the origin, counterclockwise, from GJK's last simplex; or
-// none when the difference is flat, a point or a segment through the origin.
 std::optional<std::array<Vertex, 3>> seed_triangle(CoreView a, CoreView b, const Simplex &s,
                                                    const Signs &signs) {
     std::array<Vertex, 3> t{};
@@ -332,7 +283,6 @@ std::optional<std::array<Vertex, 3>> seed_triangle(CoreView a, CoreView b, const
         return false;
     };
     if (count == 3 && signs.triangle(t[0], t[1], t[2]) == 0) {
-        // A flat triangle: keep its two vertices farthest apart and grow across them.
         std::size_t drop = 0;
         double longest = -1;
         for (std::size_t i = 0; i < 3; ++i) {
@@ -345,8 +295,6 @@ std::optional<std::array<Vertex, 3>> seed_triangle(CoreView a, CoreView b, const
         std::swap(t[drop], t[2]);
         count = 2;
     }
-    // A simplex of one vertex (the origin itself) or two (an edge through the origin) grows by
-    // supports across it until it spans an area.
     if (count == 1) {
         for (const D2 direction : {D2{1, 0}, D2{-1, 0}, D2{0, 1}, D2{0, -1}}) {
             const Vertex next = support_vertex(a, b, direction);
@@ -378,7 +326,6 @@ std::optional<std::array<Vertex, 3>> seed_triangle(CoreView a, CoreView b, const
     return t;
 }
 
-// EPA: grows the polytope toward the origin's nearest boundary edge of the difference.
 std::optional<Expansion> expand(CoreView a, CoreView b, const Simplex &s, const Signs &signs) {
     const auto seed = seed_triangle(a, b, s, signs);
     if (!seed)
@@ -389,8 +336,6 @@ std::optional<Expansion> expand(CoreView a, CoreView b, const Simplex &s, const 
     const double tolerance = expansion_epsilons * double_epsilon * magnitude_of(a, b);
     Expansion best{};
     for (std::size_t iteration = 0; iteration < polytope_capacity; ++iteration) {
-        // The edge nearest the origin; the polytope is counterclockwise, so the outward normal of
-        // edge p -> q is (e.y, -e.x).
         std::size_t nearest = 0;
         double nearest_distance = std::numeric_limits<double>::max();
         D2 nearest_normal{};
@@ -409,7 +354,6 @@ std::optional<Expansion> expand(CoreView a, CoreView b, const Simplex &s, const 
         }
         const Vertex &p = polytope[nearest];
         const Vertex &q = polytope[(nearest + 1) % size];
-        // The origin's projection on the edge, as weights of its ends, gives the witness points.
         const D2 edge = q.w - p.w;
         const double squared = dot(edge, edge);
         const double t = squared > 0 ? std::clamp(-dot(p.w, edge) / squared, 0.0, 1.0) : 0.0;
@@ -422,10 +366,6 @@ std::optional<Expansion> expand(CoreView a, CoreView b, const Simplex &s, const 
         if (repeated || dot(nearest_normal, next.w) - nearest_distance <= tolerance ||
             size == polytope.size())
             break;
-        // The support may lie beyond the edges next to the nearest one too: every edge it sees goes,
-        // as the faces it sees go in 3D, so the polytope stays convex. The edges it sees are those
-        // it lies to the right of, contiguous around the nearest; whether it lies to the right is
-        // the orientation sign, from `signs`.
         auto sees = [&](std::size_t i) {
             return signs.triangle(polytope[i], polytope[(i + 1) % size], next) < 0;
         };
@@ -434,8 +374,6 @@ std::optional<Expansion> expand(CoreView a, CoreView b, const Simplex &s, const 
             first = (first + size - 1) % size;
         for (std::size_t k = 0; k + 2 < size && last != first && sees(last); ++k)
             last = (last + 1) % size;
-        // The new loop: from the end of the last seen edge round to the start of the first, then
-        // the support, counterclockwise as before.
         std::array<Vertex, polytope_capacity> grown{};
         std::size_t grown_size = 0;
         for (std::size_t k = last;; k = (k + 1) % size) {
@@ -454,11 +392,10 @@ Signs signs_of(const GeometrySettings &settings) {
     return Signs{settings.predicates};
 }
 
-// The core distance of two shapes and what else distance() and penetration() need of GJK.
 struct CoreDistance {
     GjkResult gjk;
-    double distance; // Between the cores; zero when they touch or overlap.
-    D2 normal;       // Unit, from A's core toward B's; zero with the distance.
+    double distance;
+    D2 normal;
 };
 
 CoreDistance core_distance(const ConvexShape &a, const ConvexShape &b, const Signs &signs) {
@@ -490,7 +427,6 @@ ConvexShape shape_at(const Body &body, Vec2 position, float angle) {
     const std::array<Vec2, 4> corners{{{-e.x, -e.y}, {e.x, -e.y}, {e.x, e.y}, {-e.x, e.y}}};
     const std::span<const Vec2> local =
         body.shape == Shape::box ? std::span<const Vec2>(corners) : std::span<const Vec2>(body.vertices);
-    // As physics.cpp's hull(): one sine and cosine, every point turned and then placed.
     const Rotation turn{angle};
     for (std::size_t i = 0; i < local.size(); ++i)
         shape.points[i] = position + rotated(local[i], turn);
@@ -498,7 +434,7 @@ ConvexShape shape_at(const Body &body, Vec2 position, float angle) {
     return shape;
 }
 
-} // namespace
+}
 
 void validate(const ConvexShape &shape) {
     if (shape.count == 0 || shape.count > ConvexShape::capacity)
@@ -523,8 +459,6 @@ ConvexShape convex_hull(std::span<const Vec2> points, float radius) {
         if (!finite(p))
             throw std::invalid_argument("A convex hull needs finite points");
     check_finite_radius(radius);
-    // Andrew's monotone chain; orient2d() keeps only strict left turns, so collinear and equal
-    // points drop out exactly.
     std::vector<Vec2> sorted(points.begin(), points.end());
     std::sort(sorted.begin(), sorted.end(),
               [](Vec2 p, Vec2 q) { return p.y < q.y || (p.y == q.y && p.x < q.x); });
@@ -536,8 +470,6 @@ ConvexShape convex_hull(std::span<const Vec2> points, float radius) {
         shape.count = 1;
         return shape;
     }
-    // Sorted by y then x, the chain from the lowest point to the highest turns left on the right
-    // side and back on the left side: one counterclockwise loop.
     std::vector<Vec2> chain;
     chain.reserve(2 * sorted.size());
     for (int pass = 0; pass < 2; ++pass) {
@@ -548,7 +480,7 @@ ConvexShape convex_hull(std::span<const Vec2> points, float radius) {
                 chain.pop_back();
             chain.push_back(p);
         }
-        chain.pop_back(); // The last point starts the other chain.
+        chain.pop_back();
     }
     if (chain.size() > ConvexShape::capacity)
         throw std::invalid_argument("A convex hull has more points than ConvexShape::capacity");
@@ -603,8 +535,6 @@ ShapeDistance distance(const ConvexShape &a, const ConvexShape &b, const Geometr
     validate(settings);
     const auto core = core_distance(a, b, signs_of(settings));
     const double radii = double(a.radius) + b.radius;
-    // Whether the cores meet is GJK's sign decision; a core distance that rounds to zero without it
-    // is a distance of zero between cores that do not meet.
     if (core.gjk.contains_origin)
         return {0, {}, {}, {}, true};
     if (core.distance == 0)
@@ -631,7 +561,6 @@ std::optional<Penetration> penetration(const ConvexShape &a, const ConvexShape &
     if (core.distance > 0) {
         if (core.distance > radii)
             return std::nullopt;
-        // Only the rounded forms overlap: along the cores' separating direction.
         return Penetration{float(radii - core.distance), narrow(core.normal),
                            narrow(core.gjk.point_a + core.normal * a.radius),
                            narrow(core.gjk.point_b - core.normal * b.radius)};
@@ -642,16 +571,11 @@ std::optional<Penetration> penetration(const ConvexShape &a, const ConvexShape &
     double depth = 0;
     D2 point_a = core.gjk.point_a, point_b = core.gjk.point_b;
     if (expansion) {
-        // The difference's nearest boundary lies `depth` along its outward normal: moving B
-        // against that normal by `depth` puts the origin on it, so B leaves A along the negation.
         normal = expansion->normal * -1.0;
         depth = expansion->depth;
         point_a = expansion->point_a;
         point_b = expansion->point_b;
     } else {
-        // The difference is a point or a segment through the origin: the cores meet without
-        // area, so their depth is zero, and the normal is the segment's perpendicular, or
-        // collide()'s {1, 0} for two points.
         D2 extent{};
         for (const auto p : ca.points)
             for (const auto q : cb.points) {
@@ -666,7 +590,6 @@ std::optional<Penetration> penetration(const ConvexShape &a, const ConvexShape &
         point_a = wide(ca.points[core.gjk.simplex.v[0].ia]);
         point_b = wide(cb.points[core.gjk.simplex.v[0].ib]);
     }
-    // The deepest points: each core's witness pushed out by its radius into the other.
     return Penetration{float(depth + radii), narrow(normal), narrow(point_a + normal * a.radius),
                        narrow(point_b - normal * b.radius)};
 }
@@ -677,12 +600,10 @@ std::optional<Penetration> penetration(const Body &a, const Body &b, const Geome
 
 namespace {
 
-// A body's motion over a time of impact: where it is and how it turns at time `t`.
 struct Moving {
     const Body &body;
     Vec2 velocity;
     float angular_velocity;
-    // How far any point of the shape can move by turning, per radian: zero for a circle.
     float reach;
     ConvexShape at(float t) const {
         if (velocity.x == 0 && velocity.y == 0 && angular_velocity == 0)
@@ -697,7 +618,7 @@ Moving moving(const Body &body) {
             body.shape == Shape::circle ? 0.f : bounding_radius(body)};
 }
 
-} // namespace
+}
 
 std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float seconds,
                                            const GeometrySettings &settings) {
@@ -708,7 +629,6 @@ std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float s
         throw std::invalid_argument("A time of impact needs a finite positive time");
     const Signs signs = signs_of(settings);
     const Moving ma = moving(a), mb = moving(b);
-    // The touching distance, at least the rounding of the poses over the whole motion.
     float magnitude = std::max(bounding_radius(a), bounding_radius(b));
     for (const Moving *m : {&ma, &mb})
         for (const Vec2 p : {m->body.position, m->body.position + m->velocity * seconds})
@@ -726,8 +646,6 @@ std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float s
         const double gap = core.distance - radii;
         if (core.distance == 0 || gap <= touching || advance == advancement_limit) {
             if (core.distance == 0 || gap <= 0) {
-                // Overlapping (only at the start, as advancement never closes below half the
-                // touching distance): penetration()'s normal and deepest points.
                 const auto contact = penetration(sa, sb, settings);
                 const Vec2 normal = contact ? contact->normal : Vec2{1, 0};
                 const Vec2 point =
@@ -743,9 +661,6 @@ std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float s
             return std::nullopt;
         double step = (gap - touching / 2) / closing;
         if (t + step > seconds) {
-            // Half the touching distance is out of reach before the end, but the touching
-            // distance itself may not be: advance only as far as the bound keeps the pair beyond
-            // it, and report no contact only when that reaches past the end.
             step = (gap - touching) / closing;
             if (t + step > seconds)
                 return std::nullopt;
@@ -754,4 +669,4 @@ std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float s
     }
 }
 
-} // namespace kinetra
+}

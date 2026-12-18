@@ -33,8 +33,6 @@ from typing import Callable
 
 KINETRA = "SMB-M87/Kinetra"
 LAB = "SMB-M87/Kinetra-Lab"
-# The branch of tools/lab_pointer.sh: its description lists the Kinetra pull requests it brings,
-# but it is a pointer move, not a fix that belongs to one of them.
 POINTER_BRANCH = "chore/kinetra-pointer"
 POINTER_PATH = "external/Kinetra"
 PAGE = 100
@@ -43,7 +41,6 @@ Api = Callable[[str], object]
 
 
 def github_api(path: str) -> object:
-    """One GET on the REST API; the decoded JSON."""
     request = urllib.request.Request(f"https://api.github.com/{path}")
     request.add_header("Accept", "application/vnd.github+json")
     token = os.environ.get("GITHUB_TOKEN")
@@ -54,8 +51,6 @@ def github_api(path: str) -> object:
 
 
 def links(body: str | None, number: int, kinetra: str = KINETRA) -> bool:
-    """Whether a description links Kinetra pull request `number`: `SMB-M87/Kinetra#n`,
-    `Kinetra#n` or its URL. `Kinetra-Lab#n` and `#n` alone are Lab's own numbers."""
     owner, name = kinetra.split("/")
     short = rf"(?<![\w/-])(?:{re.escape(owner)}/)?{re.escape(name)}#{number}(?!\d)"
     url = rf"github\.com/{re.escape(kinetra)}/(?:pull|issues)/{number}(?!\d)"
@@ -63,7 +58,6 @@ def links(body: str | None, number: int, kinetra: str = KINETRA) -> bool:
 
 
 def pages(api: Api, path: str) -> list:
-    """Every item of a listing, page by page: `--paginate` style without gh."""
     items: list = []
     page = 1
     while True:
@@ -77,7 +71,6 @@ def pages(api: Api, path: str) -> list:
 
 
 def kinetra_pr_of(api: Api, sha: str, kinetra: str = KINETRA) -> int | None:
-    """The pull request a commit on main merged, or None for a direct push."""
     pulls = api(f"repos/{kinetra}/commits/{sha}/pulls")
     if not isinstance(pulls, list) or not pulls:
         return None
@@ -86,8 +79,6 @@ def kinetra_pr_of(api: Api, sha: str, kinetra: str = KINETRA) -> int | None:
 
 
 def paired_lab_pulls(api: Api, number: int, kinetra: str = KINETRA, lab: str = LAB) -> list[int]:
-    """Open Lab pull requests from Lab's own branches that link Kinetra pull request `number`
-    and move the pointer, newest first. A fork's pull request is never built: see the top."""
     found = []
     for pull in pages(api, f"repos/{lab}/pulls?state=open"):
         head = pull.get("head") or {}
@@ -103,7 +94,6 @@ def paired_lab_pulls(api: Api, number: int, kinetra: str = KINETRA, lab: str = L
 
 def resolve(api: Api, pr: int | None, commit: str | None, note: Callable[[str], None],
             kinetra: str = KINETRA, lab: str = LAB) -> dict[str, str]:
-    """The Lab ref to build: the newest paired Lab pull request, else Lab main."""
     result = {"ref": "main", "pull": "", "kinetra_pr": ""}
     try:
         if pr is None and commit:
@@ -116,7 +106,7 @@ def resolve(api: Api, pr: int | None, commit: str | None, note: Callable[[str], 
             return result
         result["kinetra_pr"] = str(pr)
         pulls = paired_lab_pulls(api, pr, kinetra, lab)
-    except Exception as error:  # noqa: BLE001 - any read failure falls back to Lab main
+    except Exception as error:
         note(f"::warning title=Lab pull requests not read::{error}; building Lab main.")
         return result
     if not pulls:

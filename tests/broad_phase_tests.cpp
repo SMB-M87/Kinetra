@@ -1,7 +1,3 @@
-// Contract tests for kinetra::BoundsCache, kinetra::OverlapSweep and kinetra::WideQuery
-// (include/kinetra/simulation/broad_phase.h). Each is compared with the plain computation it
-// stands in for: bounds(), a test of every pair, and SpatialGrid::query(). Every case but the
-// ones on odd boxes runs at two world scales, the second away from the origin.
 #include <kinetra/simulation/broad_phase.h>
 #include <kinetra/simulation/random.h>
 
@@ -21,7 +17,6 @@
 
 using namespace kinetra;
 
-// Lists as doctest prints them when a comparison fails: the first entries and the count.
 namespace doctest {
 template <> struct StringMaker<std::vector<OverlapPair>> {
     static String convert(const std::vector<OverlapPair> &pairs) {
@@ -39,15 +34,13 @@ template <> struct StringMaker<std::vector<std::size_t>> {
         return text.c_str();
     }
 };
-} // namespace doctest
+}
 
 namespace {
-/// A world frame: `origin` is where the scene's (0, 0) lies, `scale` world units per scene unit.
 struct Frame {
     Vec2 origin;
     float scale;
     Vec2 at(Vec2 point) const { return origin + point * scale; }
-    /// The box around the scene point `center` with scene half extents `half`.
     Aabb box(Vec2 center, Vec2 half) const { return {at(center - half), at(center + half)}; }
 };
 
@@ -57,7 +50,6 @@ std::uint32_t bits(float value) {
     return std::bit_cast<std::uint32_t>(value);
 }
 
-/// Checks that two boxes hold the same bits, edge by edge, so a failure shows which.
 void check_same_bits(Aabb found, Aabb expected) {
     CHECK(bits(found.min.x) == bits(expected.min.x));
     CHECK(bits(found.min.y) == bits(expected.min.y));
@@ -80,7 +72,6 @@ Pairs list(std::span<const OverlapPair> pairs) {
     return {pairs.begin(), pairs.end()};
 }
 
-/// The reference of OverlapSweep: every pair tested, in ascending order.
 Pairs every_pair(std::span<const Aabb> boxes) {
     Pairs found;
     for (std::size_t i = 0; i < boxes.size(); ++i)
@@ -90,8 +81,6 @@ Pairs every_pair(std::span<const Aabb> boxes) {
     return found;
 }
 
-/// `count` boxes of half a scene unit to two units, scattered over a square of `spread` scene
-/// units, so that a box overlaps a few others.
 std::vector<Aabb> scattered(const Frame &frame, std::mt19937 &random, std::size_t count, float spread) {
     std::vector<Aabb> boxes;
     for (std::size_t i = 0; i < count; ++i) {
@@ -102,7 +91,6 @@ std::vector<Aabb> scattered(const Frame &frame, std::mt19937 &random, std::size_
     return boxes;
 }
 
-/// A hall of fixed boxes: `columns` by `rows` pillars of one scene unit, three units apart.
 std::vector<Aabb> pillars(const Frame &frame, int columns, int rows) {
     std::vector<Aabb> boxes;
     for (int y = 0; y < rows; ++y)
@@ -111,11 +99,10 @@ std::vector<Aabb> pillars(const Frame &frame, int columns, int rows) {
     return boxes;
 }
 
-/// The reference of WideQuery::query(): what the index itself writes.
 std::vector<std::size_t> asked(const SpatialGrid &index, Aabb area) {
     return index.query(area);
 }
-} // namespace
+}
 
 TEST_CASE("cached bounds have the bits of bounds() for every shape") {
     for (const auto &frame : frames) {
@@ -134,7 +121,6 @@ TEST_CASE("cached bounds have the bits of bounds() for every shape") {
                                negative_zero,
                                box_body(frame, {5, -6}, {2, 0.25f}, -2.9f)};
         BoundsCache cache;
-        // Twice: the second call reads what the first remembered.
         for (int call = 0; call < 2; ++call)
             for (std::size_t id = 0; id < std::size(bodies); ++id) {
                 CAPTURE(id);
@@ -149,8 +135,6 @@ TEST_CASE("a rotated box that moves, grows or turns gets new bounds") {
         BoundsCache cache;
         Body body = box_body(frame, {1, 2}, {1.5f, 0.5f}, 0.7f);
         check_same_bits(cache.of(0, body), bounds(body));
-        // Each field on its own: a cache that left one out of its comparison would return the
-        // bounds of the step before.
         body.position = frame.at({1.25f, 2});
         check_same_bits(cache.of(0, body), bounds(body));
         body.position = frame.at({1.25f, 1.5f});
@@ -161,7 +145,6 @@ TEST_CASE("a rotated box that moves, grows or turns gets new bounds") {
         check_same_bits(cache.of(0, body), bounds(body));
         body.angle = 0.9f;
         check_same_bits(cache.of(0, body), bounds(body));
-        // Back to an unrotated box, and to a circle under the same id.
         body.angle = 0;
         check_same_bits(cache.of(0, body), bounds(body));
         body.shape = Shape::circle;
@@ -175,12 +158,10 @@ TEST_CASE("cached bounds are kept per id") {
         BoundsCache cache;
         const Body first = box_body(frame, {0, 0}, {1, 2}, 0.3f);
         const Body second = box_body(frame, {8, -3}, {0.5f, 0.5f}, 1.1f);
-        // An id far beyond the ones asked before, and ids asked in turn.
         check_same_bits(cache.of(40, second), bounds(second));
         check_same_bits(cache.of(0, first), bounds(first));
         check_same_bits(cache.of(40, second), bounds(second));
         check_same_bits(cache.of(0, first), bounds(first));
-        // Another body under a known id replaces what the id held.
         check_same_bits(cache.of(0, second), bounds(second));
         cache.clear();
         check_same_bits(cache.of(40, first), bounds(first));
@@ -205,7 +186,6 @@ TEST_CASE("cached bounds follow bodies that move and stand still over a seeded r
         for (int tick = 0; tick < 60; ++tick) {
             CAPTURE(tick);
             for (std::size_t id = 0; id < bodies.size(); ++id) {
-                // A third of the bodies stands still in a tick, the others move or turn.
                 const int action = uniform_index(random, 6);
                 if (action == 0)
                     bodies[id].position +=
@@ -225,9 +205,6 @@ TEST_CASE("cached bounds follow bodies that move and stand still over a seeded r
 TEST_CASE("an overlap sweep reports the pairs that overlap or touch, ascending") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
-        // Listed right to left, so the sweep's order is the reverse of the indices. Boxes 0 and
-        // 1 overlap, 1 and 2 share an edge, 2 and 3 share a corner, 4 lies apart and 5 overlaps
-        // box 0 on X only.
         const std::vector<Aabb> boxes{
             frame.box({10, 0}, {1, 1}),   frame.box({8.5f, 0.5f}, {1, 1}), frame.box({6.5f, 0}, {1, 1}),
             frame.box({4.5f, 2}, {1, 1}), frame.box({0, 0}, {1, 1}),       frame.box({10, 5}, {1, 1}),
@@ -251,7 +228,6 @@ TEST_CASE("an overlap sweep of no boxes or one box finds no pair") {
 TEST_CASE("an overlap sweep finds every pair among boxes that start at the same edge") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
-        // A column: every box starts at the same X, so all are tested against each other.
         std::vector<Aabb> boxes;
         for (int i = 0; i < 12; ++i)
             boxes.push_back(frame.box({0, 1.5f * float(i)}, {1, 1}));
@@ -275,14 +251,12 @@ TEST_CASE("an overlap sweep matches a test of every pair over boxes that drift")
             CHECK(found == every_pair(boxes));
             CHECK(std::is_sorted(found.begin(), found.end()));
             total += found.size();
-            // Each box moves a little, as bodies do in a tick, so the order shifts by a few places.
             for (auto &box : boxes) {
                 const Vec2 move =
                     Vec2{uniform_signed_unit(random), uniform_signed_unit(random)} * (0.3f * frame.scale);
                 box = {box.min + move, box.max + move};
             }
         }
-        // The scene is dense enough to mean something.
         CHECK(total > 4000);
     }
 }
@@ -292,9 +266,6 @@ TEST_CASE("an overlap sweep matches a test of every pair after the boxes were re
         CAPTURE(frame.scale);
         std::mt19937 random(23);
         OverlapSweep sweep;
-        // A row sorted left to right first, which costs the sweep's order nothing, then its
-        // mirror image, which is as far from that order as boxes get, then scattered sets of
-        // other sizes: the order of an earlier call never shows in a result.
         std::vector<Aabb> row;
         for (int i = 0; i < 120; ++i)
             row.push_back(frame.box({0.75f * float(i), uniform_between(random, -1, 1)}, {0.5f, 0.5f}));
@@ -319,8 +290,6 @@ TEST_CASE("an overlap sweep takes a NaN, an infinite edge or an inverted box as 
     const float inf = std::numeric_limits<float>::infinity();
     const std::vector<Aabb> ordinary{
         {{10, 0}, {11, 1}}, {{10.5f, 0.5f}, {11.5f, 1.5f}}, {{0, 0}, {1, 1}}, {{0.5f, 0.5f}, {3, 3}}};
-    // Each odd box goes between two boxes that overlap each other, where a NaN left edge
-    // would end the sweep of the box before it.
     const std::vector<Aabb> odd{
         {{nan, 0}, {11, 1}},         {{10, nan}, {11, 1}},       {{10, 0}, {nan, 1}},
         {{10, 0}, {11, nan}},        {{-inf, -inf}, {inf, inf}}, {{-inf, 0}, {0.25f, 1}},
@@ -334,15 +303,12 @@ TEST_CASE("an overlap sweep takes a NaN, an infinite edge or an inverted box as 
         OverlapSweep sweep;
         const auto found = list(sweep.pairs(boxes));
         CHECK(found == every_pair(boxes));
-        // The ordinary pairs around the odd box are found whatever it holds.
         CHECK(std::find(found.begin(), found.end(), OverlapPair{0, 2}) != found.end());
         CHECK(std::find(found.begin(), found.end(), OverlapPair{3, 4}) != found.end());
-        // The sweep works on ordinary boxes afterwards, from the order that call left.
         boxes[1] = {{0.75f, 0.75f}, {10.25f, 0.8f}};
         CHECK(list(sweep.pairs(boxes)) == every_pair(boxes));
         CHECK(sweep.pairs(boxes).size() == 5);
     }
-    // A box with a NaN edge overlaps nothing, itself included.
     OverlapSweep sweep;
     const std::vector<Aabb> twins{{{nan, 0}, {1, 1}}, {{nan, 0}, {1, 1}}, {{0, 0}, {1, 1}}};
     CHECK(sweep.pairs(twins).empty());
@@ -351,7 +317,6 @@ TEST_CASE("an overlap sweep takes a NaN, an infinite edge or an inverted box as 
 TEST_CASE("a wide query writes what the index writes, for the first area and those near it") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
-        // Six boxes, which the index tests one by one, and a hall of 400, which it keeps in cells.
         for (const int side : {2, 20}) {
             CAPTURE(side);
             const auto boxes = pillars(frame, side + 1, side);
@@ -360,8 +325,6 @@ TEST_CASE("a wide query writes what the index writes, for the first area and tho
             WideQuery wide;
             std::vector<std::size_t> result{99};
             std::mt19937 random(5);
-            // A body walks through the hall in steps of at most a fifth of the slack, over none,
-            // one or several pillars at a time.
             Vec2 center{1, 1};
             const float slack = 1.5f * frame.scale;
             std::size_t found = 0;
@@ -392,14 +355,11 @@ TEST_CASE("a wide query serves the areas inside its wider area from the ids it k
         std::vector<std::size_t> exact{7};
         const Aabb first = frame.box({12, 12}, half);
         const auto &candidates = wide.candidates(index, first, slack, exact);
-        // The candidates are the kept ids: the boxes of the area grown by the slack, which
-        // hold every box of the area itself. The caller's buffer is left alone.
         CHECK(&candidates == &wide.ids());
         CHECK(wide.ids() == asked(index, first.expanded({slack, slack})));
         CHECK(wide.ids().size() > asked(index, first).size());
         CHECK(exact == std::vector<std::size_t>{7});
         const auto kept = wide.ids();
-        // Inside the wider area, up to its edge on every side, the same ids serve.
         for (const Vec2 offset :
              {Vec2{2, 0}, Vec2{-2, 0}, Vec2{0, 2}, Vec2{0, -2}, Vec2{2, -2}, Vec2{0.5f, 1}}) {
             const Aabb area = frame.box(Vec2{12, 12} + offset, half);
@@ -410,14 +370,12 @@ TEST_CASE("a wide query serves the areas inside its wider area from the ids it k
             wide.query(index, area, slack, result);
             CHECK(result == asked(index, area));
         }
-        // A smaller area inside is covered; one that reaches past an edge is not, on each side.
         CHECK(wide.covers(frame.box({12, 12}, {0.25f, 0.25f})));
         for (const Vec2 offset : {Vec2{2.5f, 0}, Vec2{-2.5f, 0}, Vec2{0, 2.5f}, Vec2{0, -2.5f}}) {
             CAPTURE(offset.x);
             CAPTURE(offset.y);
             CHECK_FALSE(wide.covers(frame.box(Vec2{12, 12} + offset, half)));
         }
-        // Leaving the wider area asks the index again, around the new area.
         const Aabb next = frame.box({15, 12}, half);
         CHECK(&wide.candidates(index, next, slack, exact) == &wide.ids());
         CHECK(wide.ids() == asked(index, next.expanded({slack, slack})));
@@ -449,8 +407,6 @@ TEST_CASE("a wide query asks for the area itself when the index rejects the wide
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         const auto boxes = pillars(frame, 40, 40);
-        // Cells of one scene unit: an area of 300 by 300 cells is within the index's limit of
-        // 100,000 cells for one query, and the same area with a slack of 20 cells is not.
         SpatialGrid index(frame.scale);
         index.rebuild(boxes);
         const Aabb area = frame.box({150, 150}, {150, 150});
@@ -458,7 +414,6 @@ TEST_CASE("a wide query asks for the area itself when the index rejects the wide
         CHECK_NOTHROW(index.query(area));
         CHECK_THROWS_AS(index.query(area.expanded({slack, slack})), std::invalid_argument);
         WideQuery wide;
-        // A kept area from before is dropped: its ids no longer serve.
         std::vector<std::size_t> exact;
         const Aabb small = frame.box({5, 5}, {1, 1});
         wide.candidates(index, small, frame.scale, exact);
@@ -472,7 +427,6 @@ TEST_CASE("a wide query asks for the area itself when the index rejects the wide
         std::vector<std::size_t> result{3};
         wide.query(index, area, slack, result);
         CHECK(result == asked(index, area));
-        // With a slack the index accepts, the same area is kept again.
         wide.query(index, area, frame.scale, result);
         CHECK(result == asked(index, area));
         CHECK(wide.covers(area));
@@ -505,14 +459,11 @@ TEST_CASE("a wide query rejects an invalid slack or area and keeps what it held"
             CHECK_THROWS_AS(wide.candidates(index, area, bad, result), std::invalid_argument);
             unchanged();
         }
-        // An inverted area inside the kept one, which covers() alone would accept, and one
-        // that the slack would turn into a valid wider area.
         const Aabb inside{frame.at({12.5f, 12.5f}), frame.at({11.5f, 11.5f})};
         CHECK(wide.covers(inside));
         const Aabb outside{frame.at({20.5f, 20.5f}), frame.at({19.5f, 19.5f})};
         const Aabb inverted_x{frame.at({12.5f, 11.5f}), frame.at({11.5f, 12.5f})};
         const Aabb inverted_y{frame.at({11.5f, 12.5f}), frame.at({12.5f, 11.5f})};
-        // An area with a NaN or an infinite edge, and one of more cells than the index takes.
         const Aabb with_nan{frame.at({11, 11}), {nan, frame.at({13, 13}).y}};
         const Aabb with_inf{frame.at({11, 11}), {inf, frame.at({13, 13}).y}};
         const Aabb oversized = frame.box({0, 0}, {200, 200});
@@ -539,8 +490,6 @@ TEST_CASE("a cleared wide query asks the index again") {
         std::vector<std::size_t> result;
         wide.query(index, area, slack, result);
         CHECK_FALSE(result.empty());
-        // The index is rebuilt over other boxes, with other ids: the kept ids name the boxes
-        // of the earlier rebuild until the query is cleared.
         std::vector<Aabb> moved;
         for (int i = 0; i < 50; ++i)
             moved.push_back(frame.box({12.5f + 0.01f * float(i), 12.5f}, {0.25f, 0.25f}));
@@ -555,8 +504,6 @@ TEST_CASE("a cleared wide query asks the index again") {
 }
 
 TEST_CASE("the three steps of a broad phase find the bodies that touch and the fixed boxes near each") {
-    // As an application uses them in a tick: bounds of its bodies, the pairs among them, and
-    // per body the fixed boxes within a margin, each against the plain computation.
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         const auto walls = pillars(frame, 12, 12);

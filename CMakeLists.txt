@@ -2,7 +2,6 @@ cmake_minimum_required(VERSION 3.16)
 project(Kinetra VERSION 0.1.0 LANGUAGES C CXX)
 
 option(KINETRA_BUILD_RUNTIME "Build SDL2/OpenGL runtime" OFF)
-# A browser has only WebGL 2, which is OpenGL ES 3.0 (https://github.com/SMB-M87/Kinetra/wiki/Engine-runtime-module).
 if(EMSCRIPTEN)
     set(KINETRA_GLES3 ON)
 endif()
@@ -15,13 +14,10 @@ include(cmake/KinetraWarnings.cmake)
 include(cmake/KinetraIcon.cmake)
 include(cmake/KinetraWeb.cmake)
 
-# Do not change an embedding project's output paths.
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 endif()
 
-# Test support is defined even when this project's tests are off, so Kinetra-Lab
-# can use doctest and the registration helpers through add_subdirectory.
 add_subdirectory(third_party/doctest)
 include(cmake/KinetraTesting.cmake)
 
@@ -66,17 +62,12 @@ target_include_directories(kinetra_simulation PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_target_properties(kinetra_simulation PROPERTIES CXX_EXTENSIONS OFF)
 
-# What a failed test leaves for CI (tests/support): its log ring, seed and inspector trace in
-# $KINETRA_ARTIFACTS/<test>/. Defined even when this project's tests are off, so Kinetra-Lab's
-# suites link it through add_subdirectory; built only when a test links it.
 add_library(kinetra_test_artifacts STATIC EXCLUDE_FROM_ALL tests/support/failure_artifacts.cpp)
 add_library(Kinetra::TestArtifacts ALIAS kinetra_test_artifacts)
 target_include_directories(kinetra_test_artifacts PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
 target_link_libraries(kinetra_test_artifacts PUBLIC Kinetra::Simulation kinetra_doctest)
 set_target_properties(kinetra_test_artifacts PROPERTIES CXX_EXTENSIONS OFF)
 
-# Headless statistics and runner for experiments over seeded runs; it uses only the
-# header-only random draws of the simulation layer, and threads.
 find_package(Threads REQUIRED)
 add_library(kinetra_experiment
     src/experiment/cma_es.cpp
@@ -90,9 +81,6 @@ target_include_directories(kinetra_experiment PUBLIC
 target_link_libraries(kinetra_experiment PRIVATE Threads::Threads)
 set_target_properties(kinetra_experiment PROPERTIES CXX_EXTENSIONS OFF)
 
-# The agent channel (include/kinetra/control): the command interpreter over a run's debug rows,
-# time, inspector and synthetic input (header-only), and the local TCP socket that carries it
-# (the project's own code over POSIX sockets and Winsock). Headless, so every lab links it.
 add_library(kinetra_control src/control/socket.cpp)
 add_library(Kinetra::Control ALIAS kinetra_control)
 target_link_libraries(kinetra_control PUBLIC Kinetra::Simulation)
@@ -102,8 +90,6 @@ endif()
 set_target_properties(kinetra_control PROPERTIES CXX_EXTENSIONS OFF)
 
 if(KINETRA_BUILD_RUNTIME)
-    # 2.0.18 added SDL_MouseWheelEvent::preciseY, which Runtime::poll reads.
-    # On the web, cmake/KinetraWeb.cmake made both targets from Emscripten's ports.
     if(NOT EMSCRIPTEN)
         find_package(SDL2 2.0.18 REQUIRED)
         find_package(OpenGL REQUIRED)
@@ -137,8 +123,6 @@ if(KINETRA_BUILD_RUNTIME)
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL)
     if(EMSCRIPTEN)
-        # Their link options (-sUSE_SDL=2, WebGL 2) belong on every page that links the
-        # runtime, and a static library passes a private dependency's options on to no one.
         target_link_libraries(kinetra_runtime INTERFACE SDL2::SDL2 OpenGL::GL)
     endif()
     if(KINETRA_GLES3)
@@ -149,7 +133,6 @@ if(KINETRA_BUILD_RUNTIME)
     target_compile_features(kinetra_launcher PUBLIC cxx_std_20)
     target_link_libraries(kinetra_launcher PUBLIC Kinetra::Runtime)
     if(BUILD_TESTING)
-        # Window-free: these suites link the runtime libraries but never open a window.
         kinetra_add_doctest(kinetra_launcher_tests PREFIX kinetra_launcher
             SOURCES tests/launcher_tests.cpp LIBRARIES Kinetra::Launcher)
         kinetra_add_doctest(kinetra_sound_tests PREFIX kinetra_sound
@@ -164,7 +147,6 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/ui_touch_controls_tests.cpp LIBRARIES Kinetra::Runtime)
     endif()
     if(EMSCRIPTEN AND BUILD_TESTING)
-        # The browser smoke test: a web page that tools/web_smoke.mjs opens in headless Chromium.
         add_executable(kinetra_web_smoke tests/web_smoke.cpp)
         target_link_libraries(kinetra_web_smoke PRIVATE Kinetra::Launcher)
         kinetra_web_executable(kinetra_web_smoke)
@@ -216,32 +198,18 @@ if(BUILD_TESTING)
         SOURCES tests/box_route_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_chunk_cache_tests PREFIX kinetra_chunk_cache
         SOURCES tests/chunk_cache_tests.cpp LIBRARIES Kinetra::Simulation)
-    # The glyph table and the camera and timing helpers are header-only and need no
-    # runtime; the Simulation target only supplies the include directory here.
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
         SOURCES tests/presentation_tests.cpp tests/slowdown_tests.cpp LIBRARIES Kinetra::Simulation)
-    # The UI kit's layout and theme are headless, like the presentation helpers above.
     kinetra_add_doctest(kinetra_ui_layout_tests PREFIX kinetra_ui_layout
         SOURCES tests/ui_layout_tests.cpp tests/color_vision_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_layer_set_tests PREFIX kinetra_layer_set
         SOURCES tests/layer_set_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_label_stack_tests PREFIX kinetra_label_stack
         SOURCES tests/label_stack_tests.cpp LIBRARIES Kinetra::Simulation)
-    # The shared main() fails a run in which no case passes the filters, so a case whose
-    # name CTest splits at ';' cannot pass without running (SMB-M87/Kinetra-Lab#997).
     add_test(NAME kinetra_label_stack:empty_filter_fails
         COMMAND kinetra_label_stack_tests "--test-case=no case has this name")
     set_tests_properties(kinetra_label_stack:empty_filter_fails
         PROPERTIES WILL_FAIL TRUE LABELS unit)
-    # The guard's other sides, through the runner's command line (SMB-M87/Kinetra-Lab#997):
-    # the failure names its cause, the split CTest makes of a name with ';' fails, a filter
-    # that excludes every case or picks another reporter fails too, and a query such as
-    # --list-test-cases or --count with no matching case still exits 0, so discovery works.
-    # kinetra_doctest_guard_tests holds one case with ';' in its name, discovered the way
-    # kinetra_add_doctest does it, so its split entries must fail end to end.
-    # Not under Emscripten: its discovery of the split name writes an add_test that CMake
-    # rejects, which fails every web ctest run; the guard is the same code there, and the
-    # empty-filter cases below run on the web too (SMB-M87/Kinetra#462).
     if(NOT EMSCRIPTEN)
         add_executable(kinetra_doctest_guard_tests tests/doctest_guard_tests.cpp)
         target_link_libraries(kinetra_doctest_guard_tests PRIVATE kinetra_doctest_main)
@@ -279,7 +247,6 @@ if(BUILD_TESTING)
         SOURCES tests/avoidance_shape_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_avoidance_guarantee_tests PREFIX kinetra_avoidance_guarantee
         SOURCES tests/avoidance_guarantee_tests.cpp LIBRARIES Kinetra::Simulation)
-    # 10^6 randomized updates: about 3 s per case in Release and 30 s in Debug.
     kinetra_add_doctest(kinetra_avoidance_guarantee_property_tests PREFIX kinetra_avoidance_guarantee_property
         SOURCES tests/avoidance_guarantee_property_tests.cpp LIBRARIES Kinetra::Simulation
         LABELS slow TIMEOUT 600)
@@ -337,7 +304,6 @@ if(BUILD_TESTING)
         SOURCES tests/scaling_bodies_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_scaling_motion_tests PREFIX kinetra_scaling_motion
         SOURCES tests/scaling_motion_tests.cpp LIBRARIES Kinetra::Simulation)
-    # The same suites with the rounding guards in ToleranceMode::relative, left unscaled.
     kinetra_add_doctest(kinetra_scaling_bodies_relative_tests PREFIX kinetra_scaling_bodies_relative
         SOURCES tests/scaling_bodies_tests.cpp LIBRARIES Kinetra::Simulation)
     target_compile_definitions(kinetra_scaling_bodies_relative_tests PRIVATE KINETRA_SCALING_RELATIVE_GUARDS)
@@ -363,7 +329,6 @@ if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
     endif()
 endif()
 
-# Applies to the targets above only; vendored third-party targets are exempt.
 if(KINETRA_WARNINGS)
     if(KINETRA_WARNINGS_AS_ERRORS)
         kinetra_directory_warnings(${CMAKE_CURRENT_SOURCE_DIR} AS_ERRORS)

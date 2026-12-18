@@ -1,6 +1,3 @@
-// Contract tests for kinetra::LabelStack (include/kinetra/view/label_stack.h). Every scene runs
-// in two frames: the screen as it is, and one at four times the size moved by (-2048.5,
-// 1024.25), with the style scaled alike. The values are dyadic, so both frames are exact.
 #include <kinetra/view/label_stack.h>
 
 #include <doctest/doctest.h>
@@ -15,7 +12,6 @@ using kinetra::LabelStackStyle;
 using kinetra::Vec2;
 
 namespace {
-/// A screen at `scale` times the size, moved by `shift`.
 struct Frame {
     float scale;
     Vec2 shift;
@@ -28,7 +24,6 @@ struct Frame {
 };
 constexpr std::array frames{Frame{1, {0, 0}}, Frame{4, {-2048.5f, 1024.25f}}};
 
-/// The size of a two-character label in i4sim: six pixels per character, seven high.
 constexpr Vec2 text{12, 7};
 
 bool same(Vec2 a, Vec2 b) {
@@ -37,7 +32,7 @@ bool same(Vec2 a, Vec2 b) {
 bool same(const Aabb &a, const Aabb &b) {
     return same(a.min, b.min) && same(a.max, b.max);
 }
-} // namespace
+}
 
 TEST_CASE("a first label stands centered above its anchor at the style's offset") {
     for (const auto &frame : frames) {
@@ -68,8 +63,6 @@ TEST_CASE("a label moves past every earlier label in its way, not only the first
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         LabelStack stack(frame.style());
-        // The second label lands just above the first; the third collides with the first and,
-        // one step up, with the second.
         stack.place(frame.point({100, 200}), frame.size(text));
         CHECK(same(stack.place(frame.point({100, 186}), frame.size(text)), frame.point({94, 170})));
         CHECK(same(stack.place(frame.point({100, 200}), frame.size(text)), frame.point({94, 156})));
@@ -80,8 +73,7 @@ TEST_CASE("labels apart stay where the style puts them, and touching counts as o
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         LabelStack stack(frame.style());
-        stack.place(frame.point({100, 200}), frame.size(text)); // box from x 91 to 109
-        // A second box from x 109 touches the first and moves; one from 109.25 stays.
+        stack.place(frame.point({100, 200}), frame.size(text));
         CHECK(same(stack.place(frame.point({118, 200}), frame.size(text)), frame.point({112, 170})));
         CHECK(same(stack.place(frame.point({118.25f, 214}), frame.size(text)), frame.point({112.25f, 198})));
         LabelStack apart(frame.style());
@@ -93,7 +85,6 @@ TEST_CASE("labels apart stay where the style puts them, and touching counts as o
 TEST_CASE("the margin decides how close two labels may stand") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
-        // Text boxes from x 94 to 106 and from 108 to 120: two pixels apart.
         LabelStack wide(frame.style());
         wide.place(frame.point({100, 200}), frame.size(text));
         CHECK_MESSAGE(same(wide.place(frame.point({114, 200}), frame.size(text)), frame.point({108, 170})),
@@ -112,12 +103,10 @@ TEST_CASE("a label moves up at most once more than there are earlier labels") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         LabelStack stack(frame.style());
-        // A tall earlier label covers everything two steps can reach.
         stack.place(frame.point({100, 100}), frame.size({30, 200}));
         const Vec2 label = stack.place(frame.point({100, 200}), frame.size(text));
         CHECK_MESSAGE(same(label, frame.point({94, 156})), "two steps with one earlier label, then it stays");
         CHECK_MESSAGE(stack.placed()[1].overlaps(stack.placed()[0]), "and it still overlaps");
-        // With a short earlier label, the same first step clears it.
         LabelStack short_label(frame.style());
         short_label.place(frame.point({100, 100}), frame.size({30, 1}));
         CHECK(same(short_label.place(frame.point({100, 100}), frame.size(text)), frame.point({94, 70})));

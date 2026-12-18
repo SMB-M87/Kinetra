@@ -1,7 +1,3 @@
-// Contract tests for the paired statistics (include/kinetra/experiment/statistics.h).
-// The expected values come from tests/statistics_reference.py, which computes them outside
-// Kinetra: numpy for the descriptive statistics, and its own Mersenne Twister and quantile for
-// the bootstrap. Its data sets are written out here in the same order.
 #include <kinetra/experiment/statistics.h>
 
 #include <doctest/doctest.h>
@@ -26,13 +22,10 @@ const std::vector<double> noise{1.5, -2.0, 0.25, -0.75, 3.0, -1.0, 0.5, -2.5, 1.
 
 constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
 
-/// Reference values are printed with 17 significant digits; the computation follows the same
-/// order of operations, so only the last bit may differ between standard libraries.
 doctest::Approx exact(double value) {
     return doctest::Approx(value).epsilon(1e-12);
 }
 
-/// What the reference script prints for one bootstrap.
 struct Expected {
     double estimate;
     Interval interval_95, interval_90;
@@ -55,7 +48,7 @@ void check_bootstrap(const Bootstrap &bootstrap, const Expected &expected) {
     CHECK(at_90->high == exact(expected.interval_90.high));
     CHECK(kinetra::bootstrap_p_value(bootstrap) == exact(expected.p_value));
 }
-} // namespace
+}
 
 TEST_CASE("a description gives numpy's mean, sample deviation and median") {
     const auto description = kinetra::describe(baseline);
@@ -65,7 +58,6 @@ TEST_CASE("a description gives numpy's mean, sample deviation and median") {
     CHECK(description.median == exact(810.5));
     CHECK(description.minimum == 781);
     CHECK(description.maximum == 845);
-    // An odd count takes the middle value.
     CHECK(kinetra::describe(zero_heavy).median == 0.0);
     CHECK(kinetra::describe(std::vector<double>{3, 1, 2}).median == 2.0);
 }
@@ -201,7 +193,6 @@ TEST_CASE("strata resample apart and weigh the same whatever their size") {
                                 0.9490384615384615,
                                 8.85576923076923});
     CHECK(bootstrap.pairs == 23);
-    // The mean of all 23 differences would weigh the larger floor by its 13 pairs.
     std::vector<double> pooled(small_floor);
     pooled.insert(pooled.end(), large_floor.begin(), large_floor.end());
     CHECK(kinetra::describe(pooled).mean != exact(*bootstrap.estimate));
@@ -245,7 +236,6 @@ TEST_CASE("too few pairs give an estimate but no interval") {
     CHECK(few.resampled.empty());
     CHECK_FALSE(kinetra::percentile_interval(few).has_value());
     CHECK_FALSE(kinetra::bootstrap_p_value(few).has_value());
-    // One stratum short of the minimum is enough to give no interval for the whole.
     const std::vector<std::vector<double>> strata{large_floor, nine};
     CHECK(kinetra::stratified_bootstrap(strata, {}).resampled.empty());
 
@@ -332,7 +322,6 @@ TEST_CASE("Holm's levels stop at the first hypothesis kept and agree with the ad
                                             0.016666666666666666};
     for (std::size_t i = 0; i < tied_expected.size(); ++i)
         CHECK(tied[i] == exact(tied_expected[i]));
-    // A hypothesis is rejected at its level exactly when its adjusted p-value is at most alpha.
     const auto adjusted = kinetra::holm_adjusted(p);
     for (std::size_t i = 0; i < p.size(); ++i)
         CHECK((p[i] <= levels[i]) == (adjusted[i] <= 0.05));

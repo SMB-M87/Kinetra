@@ -1,14 +1,3 @@
-"""Tests of the concurrency group of .github/workflows/ci.yml (SMB-M87/Kinetra#394).
-
-Every run on main must finish: two runs on main never share a group, so neither cancels the
-other. Runs of one pull request do share a group, so a newer push cancels the run before it,
-and they never share one with a run on main or of another pull request. The tests evaluate the
-workflow's own ``concurrency.group`` expression with a small evaluator of GitHub's expression
-language, so they hold for any expression that keeps that behaviour.
-
-Run: python3 -B -m unittest discover -s tools/tests -p test_ci_concurrency.py
-"""
-
 from __future__ import annotations
 
 import re
@@ -55,16 +44,12 @@ def text_of(value) -> str:
 
 
 def equal(left, right) -> bool:
-    # GitHub compares strings case-insensitively, and other values after coercing to number.
     if isinstance(left, str) and isinstance(right, str):
         return left.lower() == right.lower()
     return left == right
 
 
 class Expression:
-    """A recursive-descent evaluator of the subset of GitHub's expressions that a
-    concurrency group uses: literals, context lookups, !, ==, !=, &&, ||, () and format()."""
-
     def __init__(self, text: str, context: dict) -> None:
         self.items = tokens(text)
         self.at = 0
@@ -155,7 +140,6 @@ class Expression:
 
 
 def render(template: str, context: dict) -> str:
-    """Renders a value with ${{ }} parts the way the runner does."""
     return re.sub(
         r"\$\{\{(.*?)\}\}", lambda m: text_of(Expression(m.group(1), context).value()), template
     )
@@ -221,14 +205,11 @@ class CiConcurrencyTest(unittest.TestCase):
     def test_a_pull_request_never_cancels_a_run_on_main(self) -> None:
         main = self.group(push_to_main("4001"))
         for run_id in ("4001", "4002"):
-            # Also a pull request whose branch is called main, from a fork.
             for branch in ("feature/x", "main"):
                 with self.subTest(run_id=run_id, branch=branch):
                     self.assertNotEqual(self.group(pull_request(9, run_id, branch)), main)
 
     def test_the_group_names_the_workflow(self) -> None:
-        # Groups are shared across the repository's workflows: another workflow's group must not
-        # collide with CI's.
         for context in (push_to_main("5001"), pull_request(7, "5002")):
             with self.subTest(event=context["github"]["event_name"]):
                 group = self.group(context)
@@ -236,9 +217,6 @@ class CiConcurrencyTest(unittest.TestCase):
                 self.assertNotIn("${{", group)
 
     def test_the_triggers_are_those_the_group_was_designed_for(self) -> None:
-        # The pull request says the tidy base of a manual run is not needed because ci.yml has no
-        # workflow_dispatch and no clang-tidy job (#394). A trigger added later must revisit the
-        # concurrency group and that base, so this test names it.
         triggers = self.workflow.get("on", self.workflow.get(True))
         self.assertEqual(set(triggers), {"pull_request", "push"})
         self.assertEqual(triggers["push"]["branches"], ["main"])

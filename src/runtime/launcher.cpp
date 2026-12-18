@@ -17,9 +17,6 @@
 
 namespace kinetra {
 namespace {
-/// The page's frame in panel pixels: the margin around everything, the top bar's height, a page
-/// arrow's width and height, the gap between cards and around the shelf, the band of the page
-/// dots and their spacing and radius, and the width of a top-bar button.
 constexpr float margin = 12;
 constexpr float bar_height = 24;
 constexpr Vec2 arrow_size{24, 64};
@@ -28,16 +25,13 @@ constexpr float dots_height = 16;
 constexpr float dot_spacing = 12;
 constexpr float dot_radius = 3;
 constexpr float button_width = 110;
-/// The narrowest card that takes more columns: below it a page takes fewer, larger cards.
 constexpr float min_card_width = 100;
 
-/// The theme whose sizes the menu lays out and draws in, so it picks without a Runtime.
 const ui::Theme &sizes() {
     static const ui::Theme theme = ui::default_theme();
     return theme;
 }
 
-/// A picture card's height `width` screen pixels wide at `scale`, as ui::picture_card() draws it.
 float card_height(float scale, float width) {
     const Input none;
     ui::FrameState state;
@@ -45,13 +39,11 @@ float card_height(float scale, float width) {
     return ui::picture_card_height(frame, width);
 }
 
-/// Whether `configuration` exists for `choice`: zero for one without configurations.
 bool known_configuration(const LaunchChoice &choice, std::size_t configuration) {
     const auto count = choice.configurations.size();
     return count == 0 ? configuration == 0 : configuration < count;
 }
 
-/// Whether `entries` and the pages below them are valid for a choice of `count` configurations.
 bool valid_entries(const std::vector<LaunchEntry> &entries, std::size_t count) {
     if (entries.empty())
         return false;
@@ -64,8 +56,6 @@ bool valid_entries(const std::vector<LaunchEntry> &entries, std::size_t count) {
     });
 }
 
-/// Appends to `path` the cards that lead to the card of `entries` that starts `configuration`,
-/// the first in reading order; false, with `path` as it was, when no card starts it.
 bool find_path(const std::vector<LaunchEntry> &entries, std::size_t configuration,
                std::vector<std::size_t> &path) {
     for (std::size_t row = 0; row < entries.size(); ++row) {
@@ -78,7 +68,6 @@ bool find_path(const std::vector<LaunchEntry> &entries, std::size_t configuratio
     return false;
 }
 
-/// Throws std::invalid_argument for a choice that a LaunchMenu cannot show.
 void check_choice(const LaunchChoice &choice) {
     if (choice.name.empty() ||
         (choice.configurations.empty() ? choice.default_configuration != 0
@@ -89,9 +78,6 @@ void check_choice(const LaunchChoice &choice) {
         throw std::invalid_argument("Invalid launcher entries for " + choice.name);
 }
 
-/// The cards that lead to `configuration` of `choice`: the configuration itself without entries,
-/// the cards of the first one that starts it with entries, or the first card when none does;
-/// none without configurations.
 std::vector<std::size_t> path_to(const LaunchChoice &choice, std::size_t configuration) {
     std::vector<std::size_t> path;
     if (choice.entries.empty()) {
@@ -102,15 +88,11 @@ std::vector<std::size_t> path_to(const LaunchChoice &choice, std::size_t configu
     return path;
 }
 
-/// `configuration` when `choice` has it, otherwise its last configuration (zero without any).
 std::size_t clamped_configuration(const LaunchChoice &choice, std::size_t configuration) {
     const auto count = choice.configurations.size();
     return count == 0 ? 0 : std::min(configuration, count - 1);
 }
 
-/// The part of `path` that still leads through `entries`: each card is one of its page, and each
-/// but the last opens a page. The first card past its page's end clamps to that page's last card
-/// and ends the path, as does a card that no longer opens a page. Never empty.
 std::vector<std::size_t> clamped_path(const std::vector<LaunchEntry> &entries,
                                       std::vector<std::size_t> path) {
     const auto *page = &entries;
@@ -134,7 +116,6 @@ std::vector<std::size_t> clamped_path(const std::vector<LaunchEntry> &entries,
     return path;
 }
 
-/// The card of `entries` at the end of `path`.
 const LaunchEntry &card_at(const std::vector<LaunchEntry> &entries, const std::vector<std::size_t> &path) {
     const auto *page = &entries;
     for (std::size_t level = 0; level + 1 < path.size(); ++level)
@@ -142,7 +123,6 @@ const LaunchEntry &card_at(const std::vector<LaunchEntry> &entries, const std::v
     return (*page)[path.back()];
 }
 
-/// `choice` as the menu shows it: with the accent of `theme` when it names none.
 LaunchChoice menu_choice(LaunchChoice choice, const std::optional<ui::Theme> &theme) {
     if (!choice.accent && theme)
         choice.accent = theme->colors.accent;
@@ -152,11 +132,10 @@ LaunchChoice menu_choice(LaunchChoice choice, const std::optional<ui::Theme> &th
 const std::vector<LaunchEntry> no_entries;
 const std::shared_ptr<const RgbaImage> no_preview;
 
-/// Whether UiAction::menu asks to leave the running session this frame.
 bool menu_requested(const LauncherBindings &bindings, const Runtime &runtime) {
     return bindings.menu_action && runtime.actions()[UiAction::menu].started;
 }
-} // namespace
+}
 
 MenuLayout::MenuLayout(Vec2 viewport, std::size_t cards) {
     if (!finite(viewport) || viewport.x <= 0 || viewport.y <= 0)
@@ -170,20 +149,15 @@ MenuLayout::MenuLayout(Vec2 viewport, std::size_t cards) {
     exit_button = {{top_bar.right() - button.x, top_bar.top()}, button};
     pages = std::max<std::size_t>(1, (cards + page_size - 1) / page_size);
 
-    // The shelf between the arrows, under the bar and over the dots.
     const float side = edge + arrow_size.x * scale + gap_;
     const Vec2 room{std::max(0.f, viewport.x - 2 * side),
                     std::max(0.f, viewport.y - top_bar.bottom() - gap_ - dots_height * scale - edge)};
     const Vec2 room_corner{side, top_bar.bottom() + gap_};
-    // The grid of the most columns whose cards keep min_card_width, the largest cards when none
-    // does: a card's height grows with its width past the padding, by the picture's 9/16, so the
-    // width a row's height allows follows from it.
     const std::size_t shown = std::clamp<std::size_t>(cards, 1, page_size);
     const float padding = 2 * sizes().metrics.padding * scale;
     const float bare = card_height(scale, padding);
     float best = -1;
     for (const std::size_t across : {page_size, std::size_t{3}, std::size_t{2}, std::size_t{1}}) {
-        // Three across only for three cards: four would leave one alone on a second row.
         if (across > shown || (across == 3 && shown != 3))
             continue;
         const std::size_t down = (shown + across - 1) / across;
@@ -237,8 +211,6 @@ void LaunchMenu::replace_choice(std::size_t application, LaunchChoice choice) {
     check_choice(choice);
     if (choice.name != old.name)
         throw std::invalid_argument("A refreshed launcher choice keeps its name " + old.name);
-    // The configuration and the cards that led to it where they still exist; a path of the other
-    // shape (entries against none) means nothing in the new choice, so it starts anew.
     std::size_t configuration = clamped_configuration(choice, configurations_[application]);
     std::vector<std::size_t> path;
     if (choice.configurations.empty())
@@ -252,7 +224,6 @@ void LaunchMenu::replace_choice(std::size_t application, LaunchChoice choice) {
         if (const auto &card = card_at(choice.entries, path); card.configuration)
             configuration = *card.configuration;
     }
-    // Nothing above throws past this point.
     choices_[application] = std::move(choice);
     configurations_[application] = configuration;
     paths_[application] = std::move(path);
@@ -400,8 +371,6 @@ std::optional<LaunchSelection> LaunchMenu::start() {
     if (!entries.empty()) {
         const auto &entry = entries[selected()];
         if (!entry.configuration) {
-            // A card that opens a page goes down to it, where the path remembers its card; a card
-            // that only informs keeps the focus and shows its text.
             if (entry.entries.empty()) {
                 overlay_ = selected();
                 return std::nullopt;
@@ -419,7 +388,6 @@ std::optional<LaunchSelection> LaunchMenu::start() {
     return LaunchSelection{application_, configuration()};
 }
 std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewport, std::string_view error) {
-    // A new message starts at its first line; the wheel scrolls one that does not fit.
     if (error != error_text_) {
         error_text_ = error;
         error_first_line_ = 0;
@@ -428,14 +396,9 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
     error_closed_ = panel.close;
     took_click_ = panel.close;
     error_first_line_ = panel.first_line;
-    // After show_configurations the pointer is wherever the session left it; it counts as
-    // resting there, so it does not hover away the configuration that ran. Movement is the
-    // real pointer's: the panel coming or going moves nothing.
     const bool pointer_moved = !settle_pointer_ && frame.mouse != real_pointer_;
     settle_pointer_ = false;
     real_pointer_ = frame.mouse;
-    // Over the error panel the pointer is the panel's: for the menu it is off the window and
-    // did not click, so no card or button below the panel reacts to it.
     Input input = frame;
     if (panel.captured) {
         input.mouse = {-1, -1};
@@ -452,8 +415,6 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
     const auto rows = row_count();
     const auto menu_layout = layout(viewport);
     const std::size_t page_size = MenuLayout::page_size, columns = menu_layout.columns;
-    // Left and right step through the list, across the page edges; up and down move a row of the
-    // grid within the page. A move shows the overlay of the card it reaches.
     bool keyed = false;
     const auto move_to = [&](std::size_t row) {
         highlight(row);
@@ -484,8 +445,6 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         return parts && parts->panel.contains(point);
     };
     const bool touch = actions.device == Device::touch;
-    // The mouse shows the overlay of the card under it, and keeps it while over the overlay. A
-    // resting pointer must not undo keyboard navigation on the next frame.
     if (pointer_moved && !keyed && !touch && !on_overlay(pointer_)) {
         if (const auto card = card_at(pointer_)) {
             highlight(*card);
@@ -501,9 +460,6 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             took_click_ = took_click_ || on;
             return on;
         };
-        // The page arrows first: they lie over the overlay where it reaches them, and are drawn
-        // over it. Then the overlay: it lies over the cards beside its own and, in a small window,
-        // the top bar, and is drawn over them.
         const std::size_t last = (menu_layout.pages - 1) * page_size;
         if (menu_layout.pages > 1 && hit(menu_layout.previous_page)) {
             highlight(first == 0 ? last : first - page_size);
@@ -525,7 +481,6 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             return std::nullopt;
         }
         if (shows(FooterButton::launcher) && hit(menu_layout.launcher_button)) {
-            // The launcher's own menu goes back to the list; a nested menu leaves through its owner.
             if (launcher_ == LauncherButton::every_page)
                 launcher_requested_ = true;
             else
@@ -534,8 +489,6 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
             return std::nullopt;
         }
         if (const auto card = card_at(point)) {
-            // A mouse starts the card it clicks; touch has no hover, so a first tap shows the
-            // overlay, and a tap on that starts it.
             took_click_ = true;
             highlight(*card);
             overlay_ = *card;
@@ -552,20 +505,16 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
     const Vec2 viewport = runtime.camera.viewport;
     const auto layout = this->layout(viewport);
     const float scale = layout.scale;
-    // The launcher's sizes, so drawing and picking agree, in the colors of the Runtime's theme.
     ui::Theme look = sizes();
     look.colors = ui::overlay_theme(runtime).colors;
     runtime.begin();
     Input input;
-    input.mouse = pointer_; // the hover look; update() has acted on the input already
+    input.mouse = pointer_;
     ui::FrameState state;
     ui::Frame frame(input, look, scale, state, &runtime);
     const auto parts = overlay(viewport);
-    // The cards under the overlay do not light under the pointer that is on the overlay.
     frame.cover(parts ? parts->panel : ui::Rect{});
 
-    // A control under the overlay does not light: the pointer there is the overlay's. The page
-    // arrows lie over it, so they light under the pointer.
     const auto lit = [&](const ui::Rect &rect) {
         return rect.contains(pointer_) && !(parts && parts->panel.contains(pointer_));
     };
@@ -611,8 +560,6 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
         frame.cover({});
         const std::size_t row = *overlay_;
         const auto &entries = page_entries();
-        // What starting the card does: open a page (an application with configurations, or a
-        // card with cards of its own), start, or nothing for a card that only informs.
         const bool opens = entries.empty() ? depth_ == 0 && !choices_[row].configurations.empty()
                                            : !entries[row].entries.empty();
         const bool informs = !entries.empty() && !entries[row].configuration && entries[row].entries.empty();
@@ -623,17 +570,14 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
                          : opens ? "OPENS ITS PAGE"
                                  : "ENTER OR A STARTS",
                          "launcher.overlay");
-        // In a low window or under a long text the slot can shrink to nothing; then nothing plays.
         if (picture && parts->picture.size.x > 0 && parts->picture.size.y > 0)
             picture(runtime, parts->picture);
     }
-    // Over the overlay, as update() gives them the click there.
     if (layout.pages > 1) {
         ui::draw_text_button(runtime, look, layout.previous_page, "<", scale,
                              arrow_lit(layout.previous_page));
         ui::draw_text_button(runtime, look, layout.next_page, ">", scale, arrow_lit(layout.next_page));
     }
-    // Last, so the panel covers what it overlaps, as update() gives it the pointer there.
     error_panel::draw(runtime, error, real_pointer_, std::nullopt,
                       error == error_text_ ? error_first_line_ : 0);
     runtime.end();
@@ -656,7 +600,6 @@ void SessionHost::refresh(std::size_t application, LaunchMenu &menu) {
     if (!entry.refresh)
         return;
     LaunchChoice choice = entry.refresh();
-    // The menu validates first, so a choice it refuses changes neither.
     menu.replace_choice(application, menu_choice(choice, entry.theme));
     entry.choice = std::move(choice);
     if (preview_selection_ && preview_selection_->application == application)
@@ -691,12 +634,11 @@ void SessionHost::advance(double elapsed, const Input &input, Camera2D &camera) 
         session_->advance(elapsed, input, camera);
 }
 namespace {
-/// The overlay's picture slot is 16:9: a preview sees the largest such window in `window`.
 Vec2 preview_viewport(Vec2 window) {
     const float height = std::min(window.y, window.x * 9 / 16);
     return {height * 16 / 9, height};
 }
-} // namespace
+}
 void SessionHost::release_preview() {
     preview_.reset();
     preview_selection_.reset();
@@ -708,7 +650,6 @@ void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, c
     const bool same = card && preview_selection_ && card->application == preview_selection_->application &&
                       card->configuration == preview_selection_->configuration;
     if (!same) {
-        // The last card's preview goes first, so two previews never coexist.
         release_preview();
         if (!card)
             return;
@@ -718,9 +659,6 @@ void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, c
         auto view = camera;
         view.viewport = preview_viewport(camera.viewport);
         const auto &create = entry.preview ? entry.preview : entry.create;
-        // A preview is decoration: a factory that fails keeps the card's still, as one that
-        // opts out does, and is not asked again until the focus comes back. Starting the card
-        // shows the failure.
         preview_selection_ = card;
         try {
             preview_ = create(view, card->configuration);
@@ -761,7 +699,6 @@ SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &came
     if (request != SessionRequest::menu && request != SessionRequest::configurations)
         return SessionStep::running;
     const auto ran = selection_;
-    // Destroyed before the menu draws, so a session never coexists with the next one.
     return_to_menu();
     if (!ran)
         return SessionStep::menu;
@@ -773,8 +710,6 @@ SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &came
     return SessionStep::menu;
 }
 namespace {
-/// The state of one run_launcher() between frames. On the heap and owned by the frame step,
-/// because a browser calls the step after run_launcher() was left (detail::run_frames).
 class LauncherLoop {
   public:
     LauncherLoop(Runtime &runtime, std::vector<ApplicationRegistration> applications,
@@ -789,7 +724,6 @@ class LauncherLoop {
         previous_ = Clock::now();
     }
 
-    /// One frame: poll, switch, advance, draw. False when the run ends.
     bool frame(int &frames) {
         Runtime &runtime = restore_.runtime;
         if (!runtime.poll(host_.session() ? host_.session()->close_on_escape()
@@ -808,12 +742,8 @@ class LauncherLoop {
         } else if (!host_.session()) {
             const bool listing = !menu_.configuring();
             const auto selection = menu_.update(runtime.input(), runtime.camera.viewport);
-            // A card that opened its configuration page shows the application's choice anew.
             if (listing && menu_.configuring())
                 host_.refresh(menu_.application(), menu_);
-            // Presentation only, through the run's SoundSettings (Audio::apply()): silent while
-            // sound or UI sounds are off, and the simulation never waits for it. One UI sound a
-            // frame: a start outranks the click that made it, and a click the overlay it shows.
             const auto overlay = menu_.overlay_card();
             const bool hovered = overlay && overlay != overlay_seen_;
             overlay_seen_ = overlay;
@@ -833,7 +763,6 @@ class LauncherLoop {
         }
         if (menu_.exit_requested())
             return false;
-        // World construction must not accrue catch-up simulation time.
         if (switched)
             previous_ = Clock::now();
         if (host_.session()) {
@@ -861,12 +790,8 @@ class LauncherLoop {
 
   private:
     using Clock = std::chrono::steady_clock;
-    /// Titles change only on transitions; the periodic refresh covers a session whose title
-    /// changes on its own without asking the window manager every frame.
     static constexpr auto title_refresh = std::chrono::milliseconds(500);
 
-    /// Gives the launcher's theme back when the loop ends, by an exception too. The first
-    /// member, so the session (in `host_`) is destroyed before.
     struct ThemeRestore {
         Runtime &runtime;
         const ui::Theme theme;
@@ -882,9 +807,6 @@ class LauncherLoop {
         return themes;
     }
 
-    /// The launcher draws in the theme the Runtime had when run_launcher() started; a running
-    /// application in its own, when it registered one. Set on transitions only, so a session
-    /// may change it while it runs.
     void apply_theme() {
         const auto selection = host_.selection();
         const std::optional<ui::Theme> *theme = selection ? &themes_.at(selection->application) : nullptr;
@@ -898,21 +820,17 @@ class LauncherLoop {
     LauncherBindings bindings_;
     int frame_limit_;
     Clock::time_point previous_{};
-    /// The card whose overlay the menu showed last frame, so that only reaching a new one hovers.
     std::optional<std::size_t> overlay_seen_{};
-    std::optional<Clock::time_point> last_title_; // empty until the first frame sets it
+    std::optional<Clock::time_point> last_title_;
 };
-} // namespace
+}
 
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings) {
     if (frame_limit < 0)
         throw std::invalid_argument("Negative frame limit");
-    // Shared, because std::function copies its target. Moved in, so the step is the only
-    // owner: on the web this function is never left, and a copy here would keep the loop
-    // (and its session) alive after the browser ends it.
     auto loop =
         std::make_shared<LauncherLoop>(runtime, std::move(applications), initial, frame_limit, bindings);
     return detail::run_frames([loop = std::move(loop)](int &frames) { return loop->frame(frames); });
 }
-} // namespace kinetra
+}

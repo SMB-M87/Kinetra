@@ -1,6 +1,3 @@
-// Window-free tests for kinetra::SoundMixer and the palette (include/kinetra/runtime/sound.h):
-// timing, envelope, pitch, volume, voices, determinism and invalid input, with no device.
-
 #include <kinetra/runtime/sound.h>
 
 #include <doctest/doctest.h>
@@ -26,7 +23,6 @@ namespace {
 
 constexpr int rate = 48000;
 
-/// `seconds` of the mixer's output at full volume, unless the test set another.
 std::vector<float> render(SoundMixer &mixer, double seconds) {
     std::vector<float> out(std::size_t(seconds * rate));
     mixer.mix(out);
@@ -43,7 +39,6 @@ SoundEffect one(const Tone &tone) {
     return {{tone}, 1};
 }
 
-/// Index of the first and one past the last non-zero sample; {0, 0} for silence.
 std::pair<std::size_t, std::size_t> sounding(const std::vector<float> &samples) {
     std::size_t first = samples.size(), last = 0;
     for (std::size_t i = 0; i < samples.size(); ++i)
@@ -54,7 +49,6 @@ std::pair<std::size_t, std::size_t> sounding(const std::vector<float> &samples) 
     return first < last ? std::pair{first, last} : std::pair<std::size_t, std::size_t>{0, 0};
 }
 
-/// Sign changes of a sine in samples [from, to).
 int zero_crossings(const std::vector<float> &samples, std::size_t from, std::size_t to) {
     int count = 0;
     for (std::size_t i = from + 1; i < to; ++i)
@@ -63,7 +57,7 @@ int zero_crossings(const std::vector<float> &samples, std::size_t from, std::siz
     return count;
 }
 
-} // namespace
+}
 
 TEST_CASE("a tone sounds from its delay to the end of its release and is silent around it") {
     SoundMixer mixer = loud_mixer();
@@ -77,7 +71,6 @@ TEST_CASE("a tone sounds from its delay to the end of its release and is silent 
                         .volume = 0.5f}));
     const auto samples = render(mixer, 0.5);
     const auto [first, last] = sounding(samples);
-    // The attack starts from zero, so the first sound is one sample after the delay.
     CHECK(first == std::size_t(0.1 * rate) + 1);
     CHECK(last == std::size_t(0.2 * rate));
     CHECK(mixer.playing() == 0);
@@ -85,7 +78,6 @@ TEST_CASE("a tone sounds from its delay to the end of its release and is silent 
 
 TEST_CASE("the envelope rises over the attack, holds the volume and falls over the release") {
     SoundMixer mixer = loud_mixer();
-    // A square at full duty-cycle amplitude: |sample| is the envelope times the volume.
     mixer.play(one(Tone{.wave = Waveform::square,
                         .start_hz = 100.0f,
                         .end_hz = 100.0f,
@@ -104,7 +96,6 @@ TEST_CASE("the envelope rises over the attack, holds the volume and falls over t
 
 TEST_CASE("an exponential release falls fast, then slowly, and ends in exact silence") {
     SoundMixer mixer = loud_mixer();
-    // A square at 100 Hz: |sample| is the envelope times the volume.
     mixer.play(one(Tone{.wave = Waveform::square,
                         .start_hz = 100.0f,
                         .end_hz = 100.0f,
@@ -114,12 +105,9 @@ TEST_CASE("an exponential release falls fast, then slowly, and ends in exact sil
                         .decay = kinetra::Decay::exponential}));
     const auto samples = render(mixer, 0.4);
     const auto at = [&](double seconds) { return double(std::abs(samples[std::size_t(seconds * rate)])); };
-    // -60 dB over 0.3 s: -20 dB after 0.1 s and -40 dB after 0.2 s, less the small offset that
-    // lands the end on zero.
     const double start = 0.001;
     CHECK(at(start + 0.1) == doctest::Approx(0.8 * (0.1 - 0.001) / 0.999).epsilon(0.01));
     CHECK(at(start + 0.2) == doctest::Approx(0.8 * (0.01 - 0.001) / 0.999).epsilon(0.02));
-    // A linear release would still be at two thirds of the volume after a third of it.
     CHECK(at(start + 0.1) < 0.8 / 3.0);
     CHECK(sounding(samples).second <= std::size_t((0.301) * rate));
     CHECK(mixer.playing() == 0);
@@ -129,7 +117,6 @@ TEST_CASE("an exponential release falls fast, then slowly, and ends in exact sil
 
 namespace {
 
-/// Root mean square of a held sine at `hz` through `filter`, after the filter settles.
 double filtered_rms(kinetra::Filter filter, float hz, float cutoff) {
     SoundMixer mixer = loud_mixer();
     mixer.play(one(Tone{.wave = Waveform::sine,
@@ -150,20 +137,17 @@ double filtered_rms(kinetra::Filter filter, float hz, float cutoff) {
     return std::sqrt(sum / double(to - from));
 }
 
-} // namespace
+}
 
 TEST_CASE("a filter passes what its kind keeps and cuts the rest") {
     using kinetra::Filter;
-    const double open = 0.5 / std::sqrt(2.0); // the RMS of an unfiltered sine at volume 0.5
+    const double open = 0.5 / std::sqrt(2.0);
     CHECK(filtered_rms(Filter::none, 2000.0f, 200.0f) == doctest::Approx(open).epsilon(0.01));
-    // A bandpass keeps its centre at unit gain and cuts a decade away by about 20 dB or more.
     CHECK(filtered_rms(Filter::bandpass, 1000.0f, 1000.0f) == doctest::Approx(open).epsilon(0.02));
     CHECK(filtered_rms(Filter::bandpass, 100.0f, 1000.0f) < open * 0.15);
     CHECK(filtered_rms(Filter::bandpass, 10000.0f, 1000.0f) < open * 0.15);
-    // A lowpass keeps what is far below its cutoff and cuts what is far above it (12 dB an octave).
     CHECK(filtered_rms(Filter::lowpass, 100.0f, 2000.0f) == doctest::Approx(open).epsilon(0.02));
     CHECK(filtered_rms(Filter::lowpass, 8000.0f, 1000.0f) < open * 0.05);
-    // A highpass the other way round.
     CHECK(filtered_rms(Filter::highpass, 8000.0f, 500.0f) == doctest::Approx(open).epsilon(0.02));
     CHECK(filtered_rms(Filter::highpass, 100.0f, 2000.0f) < open * 0.05);
 }
@@ -222,7 +206,6 @@ TEST_CASE("a sine at f Hz crosses zero about 2f times a second, and a slide ends
                         .hold = 1.0f,
                         .release = 0.0f}));
     const auto sweep = render(slide, 1.0);
-    // In the first and last tenth of a second the pitch is near its start and end value.
     const double start_hz = zero_crossings(sweep, 0, rate / 10) * 10.0 / 2.0;
     const double end_hz = zero_crossings(sweep, rate - rate / 10, rate) * 10.0 / 2.0;
     CHECK(start_hz == doctest::Approx(200.0 * std::pow(4.0, 0.05)).epsilon(0.05));
@@ -324,7 +307,6 @@ TEST_CASE("invalid input gives no NaN and no crash") {
         REQUIRE_FALSE(std::isnan(sample));
         REQUIRE(std::abs(sample) <= 1.0f);
     }
-    // Only the infinite hold still sounds: it is capped at max_sound_seconds, so it ends too.
     CHECK(mixer.playing() == 1);
 }
 
@@ -353,7 +335,6 @@ struct NamedEffect {
     SoundEffect effect;
 };
 
-/// The UI kit's sounds, the felt set the user chose by ear (SMB-M87/Kinetra-Lab#946).
 std::vector<NamedEffect> ui_effects() {
     return {{"ui_click", ui_sounds::click()},
             {"ui_hover", ui_sounds::hover()},
@@ -361,7 +342,6 @@ std::vector<NamedEffect> ui_effects() {
             {"ui_error", ui_sounds::error()}};
 }
 
-/// Every sample of `effect` at full volume on a fresh mixer, until its last tone ends.
 std::vector<float> render_effect(const SoundEffect &effect) {
     SoundMixer mixer = loud_mixer();
     mixer.play(effect);
@@ -379,7 +359,6 @@ void put_le(std::vector<std::uint8_t> &bytes, std::uint32_t value, int size) {
         bytes.push_back(std::uint8_t((value >> (8 * i)) & 0xFFu));
 }
 
-/// A mono 16-bit PCM WAV file of `samples` (each in [-1, 1]) at `sample_rate`.
 std::vector<std::uint8_t> wav_bytes(const std::vector<float> &samples, int sample_rate) {
     const auto data_size = std::uint32_t(samples.size() * 2);
     std::vector<std::uint8_t> bytes;
@@ -389,8 +368,8 @@ std::vector<std::uint8_t> wav_bytes(const std::vector<float> &samples, int sampl
     tag("WAVE");
     tag("fmt ");
     put_le(bytes, 16, 4);
-    put_le(bytes, 1, 2); // PCM
-    put_le(bytes, 1, 2); // mono
+    put_le(bytes, 1, 2);
+    put_le(bytes, 1, 2);
     put_le(bytes, std::uint32_t(sample_rate), 4);
     put_le(bytes, std::uint32_t(sample_rate) * 2, 4);
     put_le(bytes, 2, 2);
@@ -411,7 +390,7 @@ bool same_tone(const Tone &a, const Tone &b) {
            a.resonance == b.resonance;
 }
 
-} // namespace
+}
 
 TEST_CASE("each UI sound stays within the tone limits and is not the palette's click") {
     const Tone click = kinetra::sounds::click().tones[0];
@@ -478,9 +457,6 @@ TEST_CASE("each UI sound renders the same samples and the same WAV twice") {
     }
 }
 
-/// Writes every UI sound and the palette's click as WAV files into the directory named by
-/// KINETRA_SOUND_WAV_DIR, for a listening page such as SMB-M87/Kinetra#421's; does nothing
-/// without it. Run: `KINETRA_SOUND_WAV_DIR=<dir> ./kinetra_sound_tests -tc='*WAV files*'`.
 TEST_CASE("the UI sounds are written as WAV files when KINETRA_SOUND_WAV_DIR is set") {
     const char *dir = std::getenv("KINETRA_SOUND_WAV_DIR");
     if (dir == nullptr || *dir == '\0')
@@ -497,7 +473,6 @@ TEST_CASE("the UI sounds are written as WAV files when KINETRA_SOUND_WAV_DIR is 
 
 namespace {
 
-/// Little-endian unsigned integer of `size` bytes at `at` in `bytes`.
 std::uint32_t read_le(const std::vector<std::uint8_t> &bytes, std::size_t at, int size) {
     std::uint32_t value = 0;
     for (int i = 0; i < size; ++i)
@@ -505,7 +480,7 @@ std::uint32_t read_le(const std::vector<std::uint8_t> &bytes, std::size_t at, in
     return value;
 }
 
-} // namespace
+}
 
 TEST_CASE("every UI sound is heard within 5 ms of play(), as feedback to an action") {
     for (const auto &[name, effect] : ui_effects()) {
@@ -532,15 +507,15 @@ TEST_CASE("a WAV's header gives the sizes and format a player reads, and its sam
     const auto bytes = wav_bytes(samples, rate);
     const auto n = std::uint32_t(samples.size());
     REQUIRE(bytes.size() == 44 + 2 * std::size_t(n));
-    CHECK(read_le(bytes, 4, 4) == 36 + 2 * n); // RIFF chunk: the file minus 8 bytes
-    CHECK(read_le(bytes, 16, 4) == 16);        // fmt chunk size
-    CHECK(read_le(bytes, 20, 2) == 1);         // PCM
-    CHECK(read_le(bytes, 22, 2) == 1);         // mono
-    CHECK(read_le(bytes, 24, 4) == 48000);     // sample rate
-    CHECK(read_le(bytes, 28, 4) == 48000 * 2); // bytes per second
-    CHECK(read_le(bytes, 32, 2) == 2);         // block align
-    CHECK(read_le(bytes, 34, 2) == 16);        // bits per sample
-    CHECK(read_le(bytes, 40, 4) == 2 * n);     // data chunk
+    CHECK(read_le(bytes, 4, 4) == 36 + 2 * n);
+    CHECK(read_le(bytes, 16, 4) == 16);
+    CHECK(read_le(bytes, 20, 2) == 1);
+    CHECK(read_le(bytes, 22, 2) == 1);
+    CHECK(read_le(bytes, 24, 4) == 48000);
+    CHECK(read_le(bytes, 28, 4) == 48000 * 2);
+    CHECK(read_le(bytes, 32, 2) == 2);
+    CHECK(read_le(bytes, 34, 2) == 16);
+    CHECK(read_le(bytes, 40, 4) == 2 * n);
     for (std::size_t i = 0; i < samples.size(); ++i) {
         const auto value = std::int16_t(std::uint16_t(read_le(bytes, 44 + 2 * i, 2)));
         REQUIRE(std::abs(double(value) / 32767.0 - double(samples[i])) <= 0.5 / 32767.0 + 1e-7);
@@ -553,11 +528,8 @@ TEST_CASE("a WAV clamps samples outside [-1, 1] to full scale instead of wrappin
     CHECK(std::int16_t(std::uint16_t(read_le(bytes, 46, 2))) == -32767);
 }
 
-// Tester cases for the exponential release and the filters (SMB-M87/Kinetra#450).
-
 namespace {
 
-/// `seconds` of one tone at full mixer volume and `sample_rate`.
 std::vector<float> render_tone(const Tone &tone, double seconds, int sample_rate = rate) {
     SoundMixer mixer(sample_rate);
     mixer.set_volume(1.0f);
@@ -567,7 +539,6 @@ std::vector<float> render_tone(const Tone &tone, double seconds, int sample_rate
     return out;
 }
 
-/// A held sine at `hz` through `filter` with `cutoff` and `resonance`.
 Tone held_sine(float hz, kinetra::Filter filter, float cutoff, float resonance, float volume = 0.1f) {
     return Tone{.wave = Waveform::sine,
                 .start_hz = hz,
@@ -581,7 +552,6 @@ Tone held_sine(float hz, kinetra::Filter filter, float cutoff, float resonance, 
                 .resonance = resonance};
 }
 
-/// Root mean square of samples [0.25 s, 0.45 s), after a filter has settled.
 double settled_rms(const std::vector<float> &samples, int sample_rate = rate) {
     const auto from = std::size_t(0.25 * sample_rate), to = std::size_t(0.45 * sample_rate);
     double sum = 0.0;
@@ -590,7 +560,7 @@ double settled_rms(const std::vector<float> &samples, int sample_rate = rate) {
     return std::sqrt(sum / double(to - from));
 }
 
-} // namespace
+}
 
 TEST_CASE("an exponential release starts at the held volume, never rises, and ends with a linear one") {
     Tone tone{.wave = Waveform::square,
@@ -603,7 +573,6 @@ TEST_CASE("an exponential release starts at the held volume, never rises, and en
               .decay = kinetra::Decay::exponential};
     const auto samples = render_tone(tone, 0.2);
     const auto release_start = std::size_t(0.051 * rate);
-    // No jump where the hold ends: the release's first sample is still the full volume.
     CHECK(std::abs(samples[release_start - 1]) == doctest::Approx(0.6).epsilon(1e-6));
     CHECK(std::abs(samples[release_start]) == doctest::Approx(0.6).epsilon(1e-6));
     for (std::size_t i = release_start + 1; i < samples.size(); ++i)
@@ -625,7 +594,6 @@ TEST_CASE("a bandpass keeps its centre at unit gain at any resonance, and a high
         CHECK(off_centre < previous_off_centre);
         previous_off_centre = off_centre;
     }
-    // At Q 20 the band is 50 Hz wide: half an octave away is cut by more than 20 dB.
     CHECK(previous_off_centre < open * 0.1);
 }
 
@@ -705,7 +673,6 @@ TEST_CASE("a filtered tone with an exponential release plays the same twice and 
         for (std::size_t at = 0; at < first.size(); at += piece)
             mixer.mix(std::span<float>(first).subspan(at, std::min(piece, first.size() - at)));
         REQUIRE(mixer.playing() == 0);
-        // The second play takes the freed voice: nothing of the first tone's filter carries over.
         mixer.play(one(tone));
         mixer.mix(second);
         CHECK(second == first);

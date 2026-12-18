@@ -1,8 +1,3 @@
-"""Tests of tools/make_cards.py on small pages in a temporary directory; no network.
-
-Run: python3 -B -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import contextlib

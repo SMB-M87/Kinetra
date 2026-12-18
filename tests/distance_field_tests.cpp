@@ -1,7 +1,3 @@
-// Contract tests for DistanceField: travel times against Dijkstra on the eight-neighbor grid
-// within the first-order error and exact along the axes, the same reachable cells, a point
-// source against the straight-line distance, descent along direction() reaching the goal from
-// every reachable cell of seeded random grids, the footprint, determinism and invalid input.
 #include <kinetra/simulation/distance_field.h>
 
 #include <doctest/doctest.h>
@@ -24,10 +20,6 @@ using namespace kinetra;
 namespace {
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
-/// Dijkstra from the goal's cell over the eight-neighbor moves of WeightedGrid::path() (a
-/// diagonal only past two free side cells), or the four side moves only when `diagonals` is
-/// false, each costing its length times one plus the weight of the cell it reaches, so that it
-/// prices the cells as the field does.
 std::vector<double> dijkstra(const WeightedGrid &grid, int goal, bool diagonals = true) {
     const int w = grid.width();
     const int h = grid.height();
@@ -66,8 +58,6 @@ std::vector<double> dijkstra(const WeightedGrid &grid, int goal, bool diagonals 
     return cost;
 }
 
-/// A grid of `w` by `h` cells of `size` with a share `blocked` of its cells blocked and
-/// weights up to `max_weight`, seeded.
 WeightedGrid random_grid(int w, int h, Vec2 size, double blocked, float max_weight, unsigned seed) {
     WeightedGrid grid({float(w) * size.x, float(h) * size.y}, size);
     std::mt19937 random(seed);
@@ -81,8 +71,6 @@ WeightedGrid random_grid(int w, int h, Vec2 size, double blocked, float max_weig
     return grid;
 }
 
-/// Follows direction() from `start` in steps of `step` for at most `steps` steps; returns
-/// whether it came within `step` of the goal without entering a blocked cell.
 bool descends(const DistanceField &field, const WeightedGrid &grid, Vec2 start, float step, int steps) {
     Vec2 p = start;
     for (int i = 0; i < steps; ++i) {
@@ -97,7 +85,7 @@ bool descends(const DistanceField &field, const WeightedGrid &grid, Vec2 start, 
     }
     return distance(p, field.goal()) <= step;
 }
-} // namespace
+}
 
 TEST_CASE("Travel times are exact along the axes through the goal") {
     for (const Vec2 size : {Vec2{1, 1}, Vec2{0.5f, 2}}) {
@@ -116,10 +104,6 @@ TEST_CASE("Travel times are exact along the axes through the goal") {
 }
 
 TEST_CASE("A point source is within the first-order error of the straight-line distance") {
-    // Without obstacles or weights the exact travel time is the distance to the goal; the
-    // first-order scheme's error from a point source grows with the logarithm of the distance
-    // in cells. Dijkstra on eight neighbors is off by up to 8 % (the octile metric) at any
-    // range.
     const WeightedGrid grid({101, 101}, {1, 1});
     const int goal = 50 * 101 + 50;
     const DistanceField field(grid, grid.center(goal));
@@ -140,8 +124,6 @@ TEST_CASE("A point source is within the first-order error of the straight-line d
 TEST_CASE("Travel times on random grids are within the first-order error of Dijkstra's") {
     for (unsigned seed = 1; seed <= 40; ++seed) {
         const Vec2 size = seed % 2 == 0 ? Vec2{1, 1} : Vec2{0.75f, 1.25f};
-        // Every third grid has equal weights, where the eikonal equation and Dijkstra's moves
-        // price a route alike; elsewhere a diagonal move skips the weights of its side cells.
         const bool uniform = seed % 3 == 0;
         const WeightedGrid grid = random_grid(30, 24, size, 0.25, uniform ? 0.0f : 2.0f, seed);
         int goal = int(seed * 7919) % (30 * 24);
@@ -154,13 +136,9 @@ TEST_CASE("Travel times on random grids are within the first-order error of Dijk
         double difference = 0;
         int counted = 0;
         for (int id = 0; id < 30 * 24; ++id) {
-            // Fast marching joins side neighbors only, and Dijkstra's diagonals need both side
-            // cells free, so both reach the same cells.
             REQUIRE(field.reachable(id) == (reference[std::size_t(id)] != infinity));
             if (!field.reachable(id))
                 continue;
-            // Never above the route of side moves, and never below what the eight-neighbor
-            // route overestimates (8 % on the octile metric) but for one cell at the goal.
             const double t = field.time(id);
             const double d = reference[std::size_t(id)];
             CHECK(t <= sides[std::size_t(id)]);
@@ -170,8 +148,6 @@ TEST_CASE("Travel times on random grids are within the first-order error of Dijk
                 ++counted;
             }
         }
-        // With equal weights, a few percent apart on the whole: the octile metric's own error
-        // and the first-order scheme's where obstacles force it along the axes.
         INFO("seed " << seed);
         CHECK(difference / std::max(counted, 1) < 0.05);
     }
@@ -184,7 +160,6 @@ TEST_CASE("Descent along the field reaches the goal on random grids") {
         int goal_cell = int(seed * 104729) % (24 * 20);
         while (grid.blocked(goal_cell))
             goal_cell = (goal_cell + 1) % (24 * 20);
-        // The goal anywhere in its cell, not only at the center.
         const Vec2 goal = grid.center(goal_cell) + Vec2{0.3f * size.x, -0.2f * size.y};
         const DistanceField field(grid, goal);
         const float step = 0.1f * std::min(size.x, size.y);
@@ -216,8 +191,6 @@ TEST_CASE("The field is deterministic") {
 }
 
 TEST_CASE("A footprint reaches only cells it clears") {
-    // A wall across the grid with a gap of one cell: a point passes, a footprint wider than
-    // the gap does not.
     WeightedGrid grid({9, 9}, {1, 1});
     for (int x = 0; x < 9; ++x)
         if (x != 4)
@@ -268,8 +241,6 @@ TEST_CASE("Invalid half extents throw") {
 }
 
 namespace {
-/// Follows direction() from `start` in steps of `step`, as descends() does, and returns
-/// whether it came within `step` of one of `goals` without entering a blocked cell.
 bool descends_to_any(const DistanceField &field, const WeightedGrid &grid, std::span<const Vec2> goals,
                      Vec2 start, float step, int steps) {
     const auto nearest = [&](Vec2 p) {
@@ -292,7 +263,6 @@ bool descends_to_any(const DistanceField &field, const WeightedGrid &grid, std::
     return nearest(p) <= step;
 }
 
-/// `count` goals in free cells of `grid`, anywhere in their cells, drawn from `seed`.
 std::vector<Vec2> free_goals(const WeightedGrid &grid, int count, unsigned seed) {
     std::mt19937 random(seed);
     std::uniform_int_distribution<int> cell(0, grid.width() * grid.height() - 1);
@@ -306,7 +276,7 @@ std::vector<Vec2> free_goals(const WeightedGrid &grid, int count, unsigned seed)
     }
     return goals;
 }
-} // namespace
+}
 
 TEST_CASE("One goal in a list marches as the constructor of one goal, bit for bit") {
     for (unsigned seed = 1; seed <= 10; ++seed) {
@@ -339,8 +309,6 @@ TEST_CASE("Several goals give at most the least of their fields, within a step o
         std::vector<DistanceField> alone;
         for (const Vec2 goal : goals)
             alone.emplace_back(grid, goal);
-        // A cell between two basins may take one neighbor from each in its upwind step, which
-        // lowers its time below either field's by less than one cell's step times its slowness.
         const double step = std::max(size.x, size.y) * 2.5;
         for (int id = 0; id < 24 * 20; ++id) {
             INFO("seed " << seed << ", cell " << id);
@@ -353,7 +321,6 @@ TEST_CASE("Several goals give at most the least of their fields, within a step o
             CHECK(field.time(id) <= least + 1e-9 * least);
             CHECK(field.time(id) >= least - step);
         }
-        // Each goal's own cell starts at the least of the goals' times there.
         for (const Vec2 goal : goals) {
             const int id = grid.cell(goal);
             double least = infinity;
@@ -397,8 +364,6 @@ TEST_CASE("Goals sharing a cell start it at the nearest, and unusable goals are 
     grid.block(55);
     const std::vector<Vec2> goals{{3.9f, 3.9f}, {3.45f, 3.55f}, {5.5f, 5.5f}, {-4, 2}};
     const DistanceField field(grid, std::span<const Vec2>(goals));
-    // Cell 33 starts at the second goal, nearer its center; the blocked and outside goals add
-    // nothing.
     CHECK(field.time(33) == doctest::Approx(std::hypot(0.05, 0.05)));
     CHECK(field.direction({3.2f, 3.2f}) == normalized(Vec2{3.45f, 3.55f} - Vec2{3.2f, 3.2f}));
     CHECK_FALSE(field.reachable(55));

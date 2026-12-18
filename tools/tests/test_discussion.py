@@ -1,8 +1,3 @@
-"""Tests of tools/discussion.py against a GitHub held in memory; no network.
-
-Run: python3 -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -26,8 +21,6 @@ CATEGORIES = [
 
 
 class FakeGitHub:
-    """Releases and discussions of one repository, and every call made."""
-
     def __init__(self, releases: dict[str, dict] | None = None, refuse_patch: bool = False) -> None:
         self.releases = releases or {}
         self.discussions: dict[int, dict] = {7: {"id": "D_7", "url": "https://github.com/acme/Lab/discussions/7"}}
@@ -164,7 +157,6 @@ class Announce(unittest.TestCase):
         self.assertFalse(self.updates(github))
 
     def test_a_release_made_by_hand_gives_its_discussion_the_later_title_and_text(self):
-        # GitHub opened the discussion with the release's first title and an empty text.
         github = self.linked("v0.2.0: Merge pull request #748", "")
         status, out = self.announce(github)
         self.assertEqual(status, 0)
@@ -172,7 +164,6 @@ class Announce(unittest.TestCase):
         self.assertEqual(github.discussions[3]["title"], "Kinetra-Lab v0.2.0")
         self.assertEqual(github.discussions[3]["body"], "What is new.")
         self.assertEqual(len(github.discussions), 2)
-        # Run again, as the second release workflow does: nothing more changes.
         before = len(self.updates(github))
         self.assertEqual(self.announce(github)[0], 0)
         self.assertEqual(len(self.updates(github)), before)
@@ -202,7 +193,6 @@ class Announce(unittest.TestCase):
         self.assertIn("releases/tag/v0.2.0", opened["body"])
         self.assertEqual(opened["title"], "Kinetra-Lab v0.2.0")
         self.assertTrue(github.releases["v0.2.0"]["body"].endswith("**Discussion:** https://github.com/acme/Lab/discussions/8"))
-        # Run again, as the second release workflow does: nothing more is opened.
         before = len(github.discussions)
         self.assertEqual(self.announce(github)[0], 0)
         self.assertEqual(len(github.discussions), before)

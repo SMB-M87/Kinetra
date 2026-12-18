@@ -1,8 +1,3 @@
-"""Tests of tools/project_sync.py against a board and repositories held in memory; no network.
-
-Run: python3 -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -92,7 +87,7 @@ class HorizonTest(unittest.TestCase):
     def test_an_issue_is_placed_by_its_milestone(self):
         horizon = lambda value: project_sync.horizon_of(value, "v0.3.0", "v0.4.0")
         self.assertEqual(horizon(issue(1, "next", milestone="Kinetra-Lab v0.3.0")), "Sprint")
-        self.assertEqual(horizon(issue(1, "next", state="closed", milestone="v0.3.0")), "Sprint")  # done in the sprint
+        self.assertEqual(horizon(issue(1, "next", state="closed", milestone="v0.3.0")), "Sprint")
         self.assertEqual(horizon(issue(1, "next", milestone="v0.4.0")), "Next version")
         self.assertEqual(horizon(issue(1, "idea")), "Backlog")
         self.assertEqual(horizon(issue(1, "later", milestone="after v0.11.0")), "Backlog")
@@ -129,7 +124,6 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Lab#4": 1, "Engine#3": 2, "Engine#8": 3, "Engine#2": 4})
 
     def test_one_numbering_runs_from_done_through_now_and_next(self):
-        # SMB-M87/Kinetra#302: no number twice in the sprint, Done first, then Now, then Next.
         sprint = lambda number, label="next", **extra: issue(number, label, milestone="v0.3.0", description="1. #6\n2. #5\n3. #4\n4. #3", **extra)
         issues = {"Engine#1": sprint(1), "Engine#2": sprint(2, state="closed"), "Engine#3": sprint(3, state="closed"),
                   "Engine#4": sprint(4, "now"), "Engine#5": sprint(5), "Engine#6": sprint(6, "later"), "Engine#7": sprint(7, "now")}
@@ -137,8 +131,6 @@ class OrderTest(unittest.TestCase):
                                                                  "Engine#5": 5, "Engine#1": 6, "Engine#6": 7})
 
     def test_done_runs_newest_closed_first_and_the_open_columns_keep_their_order(self):
-        # SMB-M87/Kinetra#476: the latest finished work tops Done under the board's one ascending sort.
-        # The list names closed #2 and #4 first; Done ignores it and goes by closing time, a tie by key.
         listing = "1. #2\n2. #4\n3. #6\n4. #5"
         sprint = lambda number, label="next", repo="acme/Engine", **extra: issue(number, label, milestone="v0.3.0", repo=repo,
                                                                                description=listing if repo == "acme/Engine" else "", **extra)
@@ -155,7 +147,6 @@ class OrderTest(unittest.TestCase):
         done = sorted(closed, key=places.__getitem__)
         self.assertEqual([closed[key]["closed_at"] for key in done], sorted((issue["closed_at"] for issue in closed.values()), reverse=True))
         self.assertEqual(len(set(places.values())), len(places))
-        # Without the closed issues, Now and Next keep their relative order; with them, they only move up by Done's size.
         without = project_sync.orders(open_issues, "v0.3.0")
         self.assertEqual({key: places[key] - len(closed) for key in open_issues}, without)
 
@@ -164,7 +155,6 @@ class OrderTest(unittest.TestCase):
                   "Engine#3": issue(3, state="closed", milestone="v0.3.0")}
         items = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=3), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=1),
                  "Engine#3": Item("i3", "Engine#3", "Next", False, "Sprint", order=2)}
-        # #3 closed after #2, so it takes 1 and #2 moves down; Next's #1 keeps 3.
         self.assertEqual(project_sync.plan(issues, items), [Action("set", "Engine#2", "2", "Order"), Action("set", "Engine#3", "Done", "Status"),
                                                             Action("set", "Engine#3", "1", "Order")])
         moved = {"Engine#1": Item("i1", "Engine#1", "Next", horizon="Sprint", order=3), "Engine#2": Item("i2", "Engine#2", "Done", True, "Sprint", order=2),
@@ -177,8 +167,6 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#2": 1, "Engine#1": 2})
 
     def test_an_open_issue_with_an_old_closing_time_keeps_its_place_in_its_column(self):
-        # SMB-M87/Kinetra#476: Done is the closed issues, not every issue that carries a closing time.
-        # A reopened issue still in step with the list ranks by the list in Now, not by when it once closed.
         listing = "1. #2\n2. #1"
         issues = {"Engine#1": issue(1, "now", milestone="v0.3.0", description=listing, closed="2026-12-18T12:00:00Z"),
                   "Engine#2": issue(2, "now", milestone="v0.3.0", description=listing),
@@ -186,7 +174,6 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#3": 1, "Engine#2": 2, "Engine#1": 3})
 
     def test_a_tie_in_closing_time_goes_by_repository_then_by_number_as_a_number(self):
-        # Issues closed in the same second (one pull request closing several) keep a fixed order: by key, #9 before #10.
         same = "2026-12-12T08:00:00Z"
         closed = lambda number, repo="acme/Engine", at=same: issue(number, state="closed", milestone="v0.3.0", repo=repo, closed=at)
         issues = {"Engine#10": closed(10), "Lab#2": closed(2, "acme/Lab"), "Engine#9": closed(9), "Engine#11": closed(11, at="2026-12-12T08:00:01Z")}
@@ -304,7 +291,6 @@ class TableTest(unittest.TestCase):
         self.assertEqual(rows[3], "| No version | 0 | 0 | 0 | 0 | 0 | 1 |")
 
 
-# Lab's releases as the REST API lists them, newest first, with a draft that has no time yet.
 RELEASES = [{"tag_name": "untagged-1", "draft": True, "prerelease": False, "published_at": None},
             {"tag_name": "v0.2.1", "draft": False, "prerelease": True, "published_at": "2026-12-08T10:00:00Z"},
             {"tag_name": "v0.2.0", "draft": False, "prerelease": False, "published_at": "2026-12-05T10:00:00Z"},
@@ -323,12 +309,10 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(project_sync.release_of(issue(1, state="closed", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.1 (preview)")
 
     def test_a_published_milestone_wins_over_the_closing_time(self):
-        # Kinetra-Lab#578: milestone v0.2.0, closed after v0.2.0 was published.
         self.assertEqual(project_sync.release_of(issue(578, state="closed", milestone="v0.2.0", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.0")
         self.assertEqual(project_sync.release_of(issue(2, state="closed", milestone="Kinetra-Lab v0.2.0", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.0")
 
     def test_a_preview_era_issue_gets_the_first_release_after_it_closed(self):
-        # Milestone v0.3.0 has no release yet; v0.2.1 is a preview published while it is open.
         self.assertEqual(project_sync.release_of(issue(1, state="closed", milestone="v0.3.0", closed="2026-12-06T00:00:00Z"), self.released), "v0.2.1 (preview)")
         self.assertIsNone(project_sync.release_of(issue(1, state="closed", milestone="v0.3.0", closed="2026-12-09T00:00:00Z"), self.released))
         self.assertIsNone(project_sync.release_of(issue(1, state="closed", reason="not_planned", milestone="v0.2.0", closed="2026-12-06T00:00:00Z"), self.released))
@@ -362,19 +346,16 @@ class ReleaseTest(unittest.TestCase):
 
 
 class Board:
-    """A board and two repositories in memory, with the calls project_sync makes."""
-
     def __init__(self, options: tuple[str, ...], issues: dict[str, list[dict]], items: list[dict], horizon: tuple[str, ...] | None = None,
                  order: bool = True) -> None:
-        # Options by field id: F1 is Status, F2 is Horizon when the board has it.
         self.fields = {"F1": ("Status", {name: f"o-{name}" for name in options})}
         if horizon is not None:
             self.fields["F2"] = ("Horizon", {name: f"h-{name}" for name in horizon})
-        self.order_field = "F3" if order else None  # the number field Order
+        self.order_field = "F3" if order else None
         self.releases = RELEASES
-        self.extra: list[dict] = []  # more fields, as the board describes them
+        self.extra: list[dict] = []
         self.issues = issues
-        self.items = items  # {"id", "repo", "number", "closed", "status", "horizon"}
+        self.items = items
         self.writes: list[tuple] = []
 
     @property
@@ -428,7 +409,7 @@ class Board:
             options = {option["name"]: option.get("id", f"n-{option['name']}") for option in variables["options"]}
             self.fields[variables["field"]] = (name, options)
             attribute = name.lower()
-            for entry in self.items:  # an item whose option is gone loses its value
+            for entry in self.items:
                 entry[attribute] = entry.get(attribute) if entry.get(attribute) in options else None
             return {"updateProjectV2Field": {"projectV2Field": {"options": [{"id": value, "name": option} for option, value in options.items()]}}}
         if query == project_sync.ADD:
@@ -463,8 +444,8 @@ class RunTest(unittest.TestCase):
     HORIZONS = ("Sprint", "Next version", "Backlog", "Released")
     STEP = {"Engine#8": "Later", "Engine#2": "Done", "Engine#7": "Done", "Engine#9": "Next", "Engine#5": "Done", "Lab#3": "Idea"}
     PLACED = {"Engine#8": "Backlog", "Engine#2": None, "Engine#7": "Sprint", "Engine#9": "Sprint", "Engine#5": "Released", "Lab#3": "Next version"}
-    ORDERED = {"Engine#7": 1.0, "Engine#9": 2.0}  # closed #7 comes first in Done, then the listed #9 in Next
-    RELEASED = {"Engine#7": "v0.2.0", "Engine#5": "v0.1.0"}  # both closed on 2026-12-04; #5 in the published v0.1.0
+    ORDERED = {"Engine#7": 1.0, "Engine#9": 2.0}
+    RELEASED = {"Engine#7": "v0.2.0", "Engine#5": "v0.1.0"}
 
     def setUp(self):
         patcher = mock.patch.object(project_sync, "PAUSE_SECONDS", 0)
@@ -509,7 +490,7 @@ class RunTest(unittest.TestCase):
                      "Would create the field Release with the options v0.2.1 (preview), v0.2.0, v0.1.0.", "- set the release of Engine#7 to v0.2.0",
                      "## Release log", "- v0.2.0: Engine#7", "- v0.1.0: Engine#5", "- set the release of Engine#5 to v0.1.0"):
             self.assertIn(line, text)
-        self.assertNotIn("Engine#6", text)  # a pull request is no item
+        self.assertNotIn("Engine#6", text)
 
     def test_sync_brings_the_board_in_step_and_a_second_run_writes_nothing(self):
         board = self.board()
@@ -531,8 +512,6 @@ class RunTest(unittest.TestCase):
         self.assertEqual(board.writes, [])
 
     def test_sync_numbers_done_newest_closed_first_on_the_board_and_in_its_table(self):
-        # SMB-M87/Kinetra#476's check after the merge reads the run's board table: the newest closed sprint item has the
-        # lowest Order in Done, whatever the list says, and the open item follows Done. A second sync writes nothing.
         listing = "1. #1\n2. #2\n3. #3\n4. #4"
         sprint = lambda number, **extra: issue(number, milestone="v0.3.0", description=listing, **extra)
         issues = {"acme/Engine": [issue(4, "now", milestone="v0.3.0", description=listing),
@@ -546,7 +525,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(board.orders(), {"Engine#2": 1.0, "Engine#3": 2.0, "Engine#1": 3.0, "Engine#4": 4.0})
         rows = [text.index(f"| Engine#{number} | {state} | Sprint | {place} | v0.3.0 |") for number, state, place in
                 ((2, "Done", 1), (3, "Done", 2), (1, "Done", 3), (4, "Now", 4))]
-        self.assertLess(rows[0], rows[1])  # Done's rows run newest closed first
+        self.assertLess(rows[0], rows[1])
         self.assertLess(rows[1], rows[2])
         board.writes.clear()
         self.assertEqual(self.run_mode(board, "sync")[0], 0)
@@ -586,7 +565,7 @@ class RunTest(unittest.TestCase):
     def test_sync_sets_the_options_first_when_one_is_missing(self):
         board = self.board(options=("Todo", "In Progress", "Done"))
         board.items[1]["status"] = "Done"
-        board.releases = []  # no field Release is made, so the options come first
+        board.releases = []
         status, text = self.run_mode(board, "sync")
         self.assertEqual(status, 0)
         self.assertEqual(board.writes[0][0], project_sync.SET_OPTIONS)
@@ -622,7 +601,7 @@ class RunTest(unittest.TestCase):
 
     def test_a_board_that_is_not_there_stops_the_run(self):
         board = self.board()
-        status, text = self.run_mode(board, "sync", title="Old")  # the closed board does not count
+        status, text = self.run_mode(board, "sync", title="Old")
         self.assertEqual(status, 1)
         self.assertEqual(board.writes, [])
         self.assertIn("::error title=Board not found::", text)
@@ -638,11 +617,8 @@ class MainTest(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_YAML, "PyYAML is missing")
 class TriggerTest(unittest.TestCase):
-    """What starts the workflow (#435): a round of label changes starts no run of its own."""
-
     def setUp(self):
         workflow = yaml.safe_load(WORKFLOW.read_text())
-        # YAML 1.1 reads the key `on` as True.
         self.on = workflow.get("on", workflow.get(True))
 
     def test_a_label_or_milestone_change_on_an_issue_starts_no_run(self):

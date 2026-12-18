@@ -1,7 +1,3 @@
-// Window-free tests for kinetra::SettingsOverlay (include/kinetra/runtime/settings_view.h): layout,
-// rows, the Ctrl and Shift+Ctrl shortcuts, and the debug menu it shows and hides. Every
-// layout case runs with a row set of four help lines and one of three, at a large and a
-// tiny viewport.
 #include <kinetra/runtime/font.h>
 #include <kinetra/runtime/help_view.h>
 #include <kinetra/runtime/inspector_view.h>
@@ -37,13 +33,9 @@ using kinetra::ZoomRow;
 
 namespace {
 constexpr std::size_t zoom_row = 0, statistics_row = 1, debug_row = 2, sim_row = 3, debug_controls_row = 4;
-/// A panel x coordinate on the label of every row, and one beside the zoom buttons.
 constexpr float label_x = 60;
-/// Distance from a row's position, the top of its text, to a point well inside its band.
 constexpr float into_row = 3;
 
-/// One overlay with its camera and the flags its rows borrow, for one layout.
-/// Not copyable: the overlay holds pointers to the flags.
 struct Harness {
     bool statistics = false;
     bool debug = false;
@@ -65,49 +57,37 @@ struct Harness {
     Harness(const Harness &) = delete;
     Harness &operator=(const Harness &) = delete;
 
-    /// The harness's keyboard and mouse: one device for the whole case, so every frame follows
-    /// from the one before it.
     SyntheticInput device;
 
-    /// One frame with what the device holds and what happened since the previous frame.
     bool frame() { return overlay.update(device.next_frame(), camera); }
 
-    /// frame(), written after the changes to the device that lead to it: `changed` is the
-    /// harness's device, as the calls on it return it.
     bool step(SyntheticInput &changed) {
         REQUIRE(&changed == &device);
         return frame();
     }
 
-    /// Clicks at a position in the panel's own layout coordinates (centered modal).
     bool click(float x, float y) { return click_screen(overlay.screen_point(viewport, {x, y})); }
 
-    /// Clicks row `index` where its row point is: on its label.
     bool click_row(std::size_t index) { return click_screen(overlay.row_point(viewport, index)); }
 
-    /// Clicks row `index` at panel x coordinate `x`.
     bool click_row(std::size_t index, float x) { return click_screen(overlay.row_point(viewport, index, x)); }
 
-    /// Clicks screen position `point`.
     bool click_screen(Vec2 point) {
         device.move_to(point).click();
         return frame();
     }
 
-    /// A key that goes down and up within one frame, as scripted input sends it.
     bool tap(Key key) {
         device.tap(key);
         return frame();
     }
 
-    /// Opens the panel through the SETTINGS toolbar button in the top-left corner.
     bool open_with_button() {
         device.move_to({10, 10}).click();
         return frame();
     }
 };
 
-/// Runs `check` once per layout, with the layout recorded for failure messages.
 void for_each_layout(const std::function<void(Harness &)> &check, const LeaveAction &leave = {}) {
     for (std::size_t lines : {std::size_t{4}, std::size_t{3}})
         for (auto viewport : {Vec2{1280, 800}, Vec2{160, 120}}) {
@@ -118,7 +98,6 @@ void for_each_layout(const std::function<void(Harness &)> &check, const LeaveAct
         }
 }
 
-/// An overlay with a debug flag and a debug menu of one check row, for the shortcut cases.
 struct DebugHarness {
     bool debug = false;
     bool layer = false;
@@ -132,33 +111,26 @@ struct DebugHarness {
     DebugHarness(const DebugHarness &) = delete;
     DebugHarness &operator=(const DebugHarness &) = delete;
 
-    /// One frame as a session runs it: the panel first, then the debug menu. Returns whether
-    /// the debug menu or its button captured the pointer.
     bool frame() {
         const kinetra::Input input = device.next_frame();
         overlay.update(input, camera);
         return overlay.update_debug(input, viewport, menu, entries);
     }
 
-    /// frame(), written after the changes to the device that lead to it: `changed` is the
-    /// harness's device, as the calls on it return it.
     bool step(SyntheticInput &changed) {
         REQUIRE(&changed == &device);
         return frame();
     }
 
-    /// The harness's keyboard and mouse: one device for the whole case.
     SyntheticInput device;
 
-    /// The point of debug menu row `row` where update_debug() puts the menu, also before the
-    /// first frame placed it.
     Vec2 menu_row(std::size_t row) const {
         DebugMenu placed;
         placed.screen_origin = SettingsOverlay::debug_menu_origin;
         return placed.row_point(viewport, row);
     }
 };
-} // namespace
+}
 
 TEST_CASE("rows are evenly spaced and help sections follow a gap") {
     for_each_layout([](Harness &h) {
@@ -184,10 +156,6 @@ TEST_CASE("the scale depends only on the viewport") {
 }
 
 TEST_CASE("the tallest Lab panel fits a laptop window with both help sections open") {
-    // i4sim's panel as Kinetra-Lab builds it (kinetra_lab::settings_rows, SMB-M87/Kinetra-Lab#975):
-    // five toggle rows, VOLUME, MY DATA's action rows, five lines of SIM CONTROLS and eight of
-    // DEBUG CONTROLS. The desktop has DATA FOLDER, whose long path wraps under the button (425
-    // high); the web page has EXPORT and IMPORT (415 high).
     const std::vector<std::vector<kinetra::ActionRow>> my_data{
         {{.label = "DATA FOLDER",
           .on_press = [] {},
@@ -230,7 +198,6 @@ TEST_CASE("the tallest Lab panel fits a laptop window with both help sections op
             INFO("the panel is ", height, " high, taller than the 315 the scale once assumed");
             CHECK(height > 315);
             CHECK(height <= 430);
-            // Every line lies inside the panel, above the action row, and the panel inside the window.
             const float last_line = overlay.row_y(debug_controls) + 18 + 12 * 7;
             CHECK(last_line < overlay.actions_y());
             const Vec2 top_left = overlay.screen_point(viewport, {0, 0});
@@ -243,7 +210,6 @@ TEST_CASE("the tallest Lab panel fits a laptop window with both help sections op
 }
 
 TEST_CASE("the scale is 2 from a window of 456 x 880 and shrinks below either edge") {
-    // 2 times the 228 x 440 panel pixels scale() assumes.
     CHECK(SettingsOverlay::scale({456, 880}) == 2);
     CHECK(SettingsOverlay::scale({3840, 2160}) == 2);
     CHECK(SettingsOverlay::scale({456, 879}) == 879 / 440.f);
@@ -253,9 +219,6 @@ TEST_CASE("the scale is 2 from a window of 456 x 880 and shrinks below either ed
 }
 
 namespace {
-/// Lab's tallest settings panel, opened with both help sections expanded: i4sim's rows as
-/// kinetra_lab::settings_rows builds them, VOLUME included, with the desktop's DATA FOLDER, whose long path
-/// wraps under its button. Not copyable: the rows borrow the flags.
 struct TallestLabPanel {
     bool statistics = false, debug = false, frame_times = false;
     kinetra::Accessibility accessibility;
@@ -286,7 +249,7 @@ struct TallestLabPanel {
     TallestLabPanel(const TallestLabPanel &) = delete;
     TallestLabPanel &operator=(const TallestLabPanel &) = delete;
 };
-} // namespace
+}
 
 TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or large") {
     const TallestLabPanel lab;
@@ -295,8 +258,6 @@ TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or larg
     REQUIRE(lab.overlay.expanded(8));
     const Vec2 size = lab.overlay.half_extent() * 2;
     INFO("the panel is ", size.x, " x ", size.y);
-    // As tall as Lab's tallest panel with VOLUME (SMB-M87/Kinetra#355), so the windows below test that
-    // height.
     REQUIRE(size.y >= 425);
     for (const Vec2 viewport : {Vec2{640, 480}, Vec2{800, 600}, Vec2{1024, 600}, Vec2{1024, 768},
                                 Vec2{1280, 720}, Vec2{1280, 800}, Vec2{1366, 768}, Vec2{1440, 900},
@@ -309,8 +270,6 @@ TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or larg
         CHECK(top_left.y >= 0);
         CHECK(bottom_right.x <= viewport.x);
         CHECK(bottom_right.y <= viewport.y);
-        // The last help line's bottom (8 lines, 12 apart, under the heading's 18) and the action
-        // row's buttons lie inside the window too, not only the panel's rectangle.
         CHECK(lab.overlay.screen_point(viewport, {0, lab.overlay.row_y(8) + 18 + 12 * 8}).y <= viewport.y);
         CHECK(lab.overlay.screen_point(viewport, {SettingsOverlay::exit_x, lab.overlay.actions_y() + 12}).y <=
               viewport.y);
@@ -318,9 +277,6 @@ TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or larg
 }
 
 namespace {
-/// A panel of `toggles` toggle rows (at most eight) and one help section of `lines` lines, opened
-/// in a 1920 x 1080 window with the section expanded: its height steps by 18 panel pixels per
-/// row and 12 per line. Not copyable: the rows borrow the flags.
 struct GrowingPanel {
     std::array<bool, 8> flags{};
     SettingsOverlay overlay;
@@ -346,18 +302,13 @@ struct GrowingPanel {
     GrowingPanel &operator=(const GrowingPanel &) = delete;
 };
 
-/// Windows whose height sets the scale, whose width sets it, and where neither does.
 const std::vector<Vec2> fitting_windows{Vec2{640, 480},  Vec2{800, 600},  Vec2{1280, 720}, Vec2{1280, 800},
                                         Vec2{1366, 768}, Vec2{2560, 440}, Vec2{3000, 441}, Vec2{300, 1000},
                                         Vec2{456, 880},  Vec2{160, 120}};
-} // namespace
+}
 
 TEST_CASE(
     "every panel up to 440 panel pixels high lies inside every window, not only the tallest Lab panel") {
-    // The documented margin: 228 x 440 holds a panel, so a row Lab adds next stays inside the
-    // window while the panel is at most 440 high
-    // (https://github.com/SMB-M87/Kinetra/wiki/Engine-launcher-overlays). Rows and lines together step the
-    // height by 6, so the tallest panel tested ends within 6 of 440.
     float tallest = 0;
     for (std::size_t toggles = 0; toggles <= 8; ++toggles)
         for (std::size_t lines = 0;; ++lines) {
@@ -401,8 +352,6 @@ TEST_CASE("the panel stays centered in the window, collapsed and with its sectio
 }
 
 TEST_CASE("opening a help section makes the panel taller on screen at the same scale") {
-    // The scale depends only on the window: a 1280 x 720 window, whose height sets it, draws
-    // the panel as wide and its rows as far apart with the section open as with it closed.
     const Vec2 viewport{1280, 720};
     const GrowingPanel open(8, 8);
     std::array<bool, 8> flags{};
@@ -448,7 +397,6 @@ TEST_CASE("help sections expand and collapse independently and push later rows d
     for_each_layout([](Harness &h) {
         REQUIRE(h.open_with_button());
         const auto collapsed = h.overlay.half_extent();
-        // Every line takes 12 pixels, and 4 more separate the last one from the next row.
         const float lines_height = 12.f * static_cast<float>(h.sim_lines) + 4;
 
         h.click_row(sim_row);
@@ -582,7 +530,6 @@ TEST_CASE("the sound row switches the application's sound on and off") {
 }
 
 namespace {
-/// The settings panel with the sound and volume rows over `settings`, open, at 1280 x 800.
 struct VolumePanel {
     kinetra::SoundSettings &settings;
     Vec2 viewport{1280, 800};
@@ -597,7 +544,6 @@ struct VolumePanel {
         device.move_to({10, 10}).click();
         REQUIRE(overlay.update(device.next_frame(), camera));
     }
-    /// The screen point on the volume bar at `share` of its width.
     Vec2 on_bar(float share) const {
         return overlay.row_point(viewport, volume,
                                  SettingsOverlay::slider_left +
@@ -605,7 +551,7 @@ struct VolumePanel {
     }
     void frame() { overlay.update(device.next_frame(), camera); }
 };
-} // namespace
+}
 
 TEST_CASE("the volume row is a 0 to 1 slider over SoundSettings::volume, 0.3 by default") {
     kinetra::SoundSettings settings;
@@ -841,8 +787,6 @@ TEST_CASE("a row point follows its row when a help section opens or closes") {
         const Vec2 debug_controls = h.overlay.row_point(h.viewport, debug_controls_row);
         h.click_row(sim_row);
         REQUIRE(h.overlay.expanded(sim_row));
-        // The panel grows by the lines at its top and its bottom, so a row above the lines rises
-        // by half of them and a row below sinks by half.
         const float moved =
             (12.f * static_cast<float>(h.sim_lines) + 4) / 2 * SettingsOverlay::scale(h.viewport);
         CHECK(h.overlay.row_point(h.viewport, statistics_row).y == doctest::Approx(statistics.y - moved));
@@ -945,7 +889,6 @@ TEST_CASE("ctrl that a focus loss released does not open settings") {
     for_each_layout([](Harness &h) {
         SyntheticInput &keys = h.device;
         h.step(keys.press(Key::control));
-        // The runtime releases every key when the window loses focus, and so does the device.
         CHECK_FALSE(h.step(keys.lose_focus()));
         CHECK_FALSE(h.step(keys));
         CHECK_FALSE(h.overlay.visible());
@@ -957,19 +900,16 @@ TEST_CASE("ctrl that a focus loss released does not open settings") {
 TEST_CASE("ctrl with shift never opens settings in either order") {
     for_each_layout([](Harness &h) {
         SyntheticInput &keys = h.device;
-        // Shift first.
         h.step(keys.press(Key::shift));
         h.step(keys.press(Key::control));
         h.step(keys.release(Key::control));
         h.step(keys.release(Key::shift));
         CHECK_FALSE(h.overlay.visible());
-        // Ctrl first, then Shift joins while Ctrl is still down.
         h.step(keys.press(Key::control));
         h.step(keys.press(Key::shift));
         h.step(keys.release(Key::control));
         h.step(keys.release(Key::shift));
         CHECK_FALSE(h.overlay.visible());
-        // Both in one frame.
         h.step(keys.press(Key::shift).press(Key::control));
         h.step(keys.release(Key::shift).release(Key::control));
         CHECK_FALSE(h.overlay.visible());
@@ -1169,14 +1109,13 @@ TEST_CASE("inspector layout wraps long values and snaps its input bounds inward"
 }
 
 namespace {
-/// The cards one frame registered, in drawing order.
 std::vector<std::string> cards_of(const kinetra::ui::Frame &frame) {
     std::vector<std::string> cards;
     for (const auto &entry : frame.explained().entries())
         cards.push_back(entry.card);
     return cards;
 }
-} // namespace
+}
 
 TEST_CASE("the settings overlay registers its toolbar, rows and buttons with their cards") {
     namespace ui = kinetra::ui;
@@ -1417,12 +1356,9 @@ TEST_CASE("the toolbar holds SETTINGS, the help cell and DEBUG, and no time cont
 }
 
 namespace {
-/// A panel of a toggle row and two action rows, the second with a long informing line, and
-/// the presses each action row reported, counted at the moment of the press.
 struct ActionHarness {
     bool flag = false;
     int exports = 0, folders = 0;
-    /// The value of `frames` when the last press of EXPORT was reported.
     int exported_in = -1;
     int frames = 0;
     Vec2 viewport;
@@ -1453,7 +1389,6 @@ struct ActionHarness {
     ActionHarness(const ActionHarness &) = delete;
     ActionHarness &operator=(const ActionHarness &) = delete;
 
-    /// One frame; `frames` counts the frames whose update() has started.
     bool frame() {
         ++frames;
         return overlay.update(device.next_frame(), camera);
@@ -1467,7 +1402,7 @@ struct ActionHarness {
         REQUIRE(overlay.visible());
     }
 };
-} // namespace
+}
 
 TEST_CASE("an action row reports a pointer press once, in the frame of the click") {
     for (auto viewport : {Vec2{1280, 800}, Vec2{160, 120}}) {
@@ -1627,7 +1562,6 @@ TEST_CASE("an action row lays out like a row, and its text wrapped below pushes 
     CHECK(below.half_extent().y == doctest::Approx(plain.half_extent().y + pushed / 2));
     INFO("the text starts below the button, inside the row, and ends above the next row");
     CHECK(below.info_origin(1).y >= below.row_y(1) + 13);
-    // The last line's text is 7 pixels tall.
     CHECK(below.info_origin(1).y + 12 * static_cast<float>(lines.size() - 1) + 7 <= below.row_y(2) - 5);
 }
 

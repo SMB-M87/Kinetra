@@ -1,9 +1,3 @@
-"""Tests for tools/lab_ref.py: which Kinetra-Lab commit CI's `lab` job builds, against a fake
-GitHub; no network.
-
-Run: python3 -B -m unittest discover -s tools/tests -p test_lab_ref.py
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -27,8 +21,6 @@ def pull(number: int, body: str, ref: str = "feature/x", repo: str = LAB) -> dic
 
 
 class FakeGitHub:
-    """Answers the GETs lab_ref.py makes; records them."""
-
     def __init__(self, pulls: list[dict], files: dict[int, list[str]] | None = None,
                  merged: dict[str, list[dict]] | None = None, fail: str | None = None):
         self.pulls = pulls
@@ -100,7 +92,6 @@ class ResolveTest(unittest.TestCase):
         for repo in ("someone/Kinetra-Lab", None):
             fork = pull(842, "Kinetra#369", repo=repo)
             sha = "e" * 40
-            # The push to main resolves Kinetra#369, so the --commit case reaches the fork filter.
             api = FakeGitHub([fork], {842: [lr.POINTER_PATH]},
                              merged={sha: [{"number": 369, "merge_commit_sha": sha}]})
             self.assertEqual(run(api, pr=369)[0]["ref"], "main", repo)

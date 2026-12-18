@@ -21,8 +21,6 @@ cat > "$scratch/clang-format" <<'EOF'
 #!/usr/bin/env bash
 printf 'clang-format version %s\n' "$CLANG_FORMAT_VERSION"
 EOF
-# apt-get logs its subcommand; update prints APT_UPDATE_OUTPUT. Each step exits with its
-# status variable, failing by default.
 export APT_LOG="$scratch/apt" APT_UPDATE_STATUS=1 APT_UPDATE_OUTPUT='' APT_INSTALL_STATUS=1
 cat > "$scratch/apt-get" <<'EOF'
 #!/usr/bin/env bash
@@ -33,8 +31,6 @@ if [[ "$1" == update ]]; then
 fi
 exit "$APT_INSTALL_STATUS"
 EOF
-# dpkg --audit prints DPKG_AUDIT, a half-configured package when set; --configure -a exits
-# with DPKG_CONFIGURE_STATUS and is logged in DPKG_LOG.
 export DPKG_AUDIT='' DPKG_CONFIGURE_STATUS=0 DPKG_LOG="$scratch/dpkg-calls"
 cat > "$scratch/dpkg" <<'EOF'
 #!/usr/bin/env bash
@@ -59,8 +55,6 @@ if grep -Fxq -- --cloud "$PACKAGE_LOG"; then
     exit 1
 fi
 
-# In a cloud session without --cloud the hook only checks: it names what is missing and how to
-# install it, runs no package manager, and exits 0 (#434).
 export PACKAGE_STATUS=''
 output="$(CLAUDE_CODE_REMOTE=true bash "$setup")"
 [[ "$output" == 'Cloud setup failed: missing build-essential '*"By hand: apt-get update && apt-get install "* ]]
@@ -82,8 +76,6 @@ if output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"; then
 fi
 [[ "$output" == 'Cloud setup failed: apt-get did not install '* ]]
 
-# A third-party source that apt-get update refuses (exit 100) does not stop the install,
-# which decides; the line names the update's status (Kinetra-Lab #254).
 export APT_UPDATE_STATUS=100 APT_INSTALL_STATUS=0
 export APT_UPDATE_OUTPUT="E: The repository 'https://download.docker.com/linux/ubuntu noble InRelease' is not signed."
 rm -f "$APT_LOG"
@@ -98,14 +90,11 @@ if output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"; then
 fi
 [[ "$output" == 'Cloud setup failed: apt-get did not install '*'; apt-get update exited 100. Log: '* ]]
 
-# An index that does not download stops nothing either, with apt-get update's exit 0.
 export APT_UPDATE_STATUS=0 APT_INSTALL_STATUS=0
 export APT_UPDATE_OUTPUT='W: Some index files failed to download. They have been ignored, or old ones used instead.'
 output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"
 [[ "$output" == 'Cloud setup: installed '*'; an apt index did not download; clang-format '* ]]
 
-# A half-configured dpkg is configured first; when that fails, the line names dpkg, not apt,
-# and apt is not run.
 export APT_UPDATE_OUTPUT='' DPKG_AUDIT='The following packages are only half configured'
 output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"
 [[ "$output" == 'Cloud setup: installed '*'; clang-format '* ]]
@@ -119,9 +108,6 @@ fi
 [[ "$output" == 'Cloud setup failed: dpkg --configure -a failed, so apt-get did not install '*'By hand: dpkg --configure -a && '* ]]
 [[ ! -e "$APT_LOG" ]]
 
-# The hook installs nothing in any state, with root or without (#434): a half-configured dpkg
-# is not configured, sudo is not run, uv installs nothing, and the line names everything that
-# is missing with its command.
 export DPKG_CONFIGURE_STATUS=0 APT_UPDATE_STATUS=0 APT_INSTALL_STATUS=0 PACKAGE_STATUS=''
 pinned="$(sed -n 's/^clang_format_version=//p' "$setup")"
 export CLANG_FORMAT_VERSION=0.0.0 UV_LOG="$scratch/uv-calls" SUDO_LOG="$scratch/sudo-calls"
@@ -146,19 +132,15 @@ fi
 printf '#!/usr/bin/env bash\necho 0\n' > "$scratch/id"
 export CLANG_FORMAT_VERSION="$pinned"
 
-# Lab's hook passes its own package: the hook names exactly that one when only it is missing.
 export PACKAGE_STATUS='install ok installed'
 output="$(MISSING_PACKAGE=nlohmann-json3-dev CLAUDE_CODE_REMOTE=true bash "$setup" nlohmann-json3-dev)"
 [[ "$output" == 'Cloud setup failed: missing nlohmann-json3-dev. By hand: apt-get update && apt-get install -y --no-install-recommends nlohmann-json3-dev, or '* ]]
 [[ ! -e "$APT_LOG" ]]
 
-# With everything present the hook reports so, succeeds, and touches no installer.
 output="$(CLAUDE_CODE_REMOTE=true bash "$setup" nlohmann-json3-dev)"
 [[ "$output" == "Cloud setup: packages present; clang-format $CLANG_FORMAT_VERSION present." ]]
 [[ ! -e "$APT_LOG" && ! -e "$DPKG_LOG" ]]
 
-# The pinned clang-format in uv's directory while PATH finds another first: the hook still puts
-# uv's directory first on PATH for the session, as https://github.com/SMB-M87/Kinetra/wiki/Tools#cloud_setupsh promises.
 mkdir -p "$scratch/uv-pinned"
 mv "$scratch/clang-format" "$scratch/uv-pinned/clang-format"
 printf '#!/usr/bin/env bash\necho "clang-format version 18.1.3"\n' > "$scratch/clang-format"

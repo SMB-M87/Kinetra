@@ -40,12 +40,10 @@ PAGE = 100
 
 
 class Refused(Exception):
-    """GitHub refused a call."""
+    pass
 
 
 class GitHub:
-    """REST with one token. ``get`` answers None for a 404."""
-
     def __init__(self, token: str) -> None:
         self.token = token
 
@@ -74,7 +72,6 @@ class GitHub:
 
 
 def get_all(github, path: str) -> list:
-    """Every page of a list."""
     items: list = []
     page = 1
     while True:
@@ -87,7 +84,6 @@ def get_all(github, path: str) -> list:
 
 
 def quote(branch: str) -> str:
-    """A branch name as one path segment; ``/`` in it is kept, as the refs routes expect."""
     return urllib.parse.quote(branch, safe="/")
 
 
@@ -96,9 +92,6 @@ def parse_time(text: str) -> datetime:
 
 
 def verdict(branch: dict, default: str, guards: dict[str, str], compare: dict | None, now: datetime, min_age: timedelta) -> tuple[bool, str]:
-    """Whether to delete one branch, and why. ``compare`` is GitHub's answer to
-    ``compare/<default>...<branch>``, or None when there is no common ancestor. ``guards`` maps
-    the branches an open pull request uses to the reason they are kept."""
     name = branch["name"]
     if name == default:
         return False, "the default branch"
@@ -122,17 +115,12 @@ def verdict(branch: dict, default: str, guards: dict[str, str], compare: dict | 
 
 
 def prune(github, repo: str, dry_run: bool, min_age: timedelta, now: datetime | None = None, log=print) -> list[str]:
-    """Deletes (or in a dry run names) the empty branches; answers their names."""
     now = now or datetime.now(timezone.utc)
     info = github.get(f"repos/{repo}")
     if info is None:
         raise Refused(f"repos/{repo} answered 404")
     default = info["default_branch"]
     pulls = get_all(github, f"repos/{repo}/pulls?state=open")
-    # A pull request from a fork has a head of the same name in another repository: only this
-    # repository's own heads guard a branch. GitHub keeps the owner's and name's case, which
-    # --repo need not match. A base is always in this repository: a stacked pull request's base
-    # is a branch that a merge must still find.
     guards: dict[str, str] = {}
     for pull in pulls:
         base = (pull.get("base") or {}).get("ref")

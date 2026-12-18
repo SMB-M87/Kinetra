@@ -1,6 +1,3 @@
-// Contract tests for track_slot: the law itself, the cap at the top speed, convergence onto a
-// slot moving along a circle and onto one that stops, the offset closing at the gain's rate,
-// determinism and invalid input.
 #include <kinetra/simulation/slot_tracking.h>
 
 #include <doctest/doctest.h>
@@ -13,7 +10,6 @@
 using namespace kinetra;
 
 namespace {
-/// A slot on a circle of `radius` about `center`, turning at `rate` radians per second.
 struct CircleSlot {
     Vec2 center;
     float radius;
@@ -21,7 +17,7 @@ struct CircleSlot {
     Vec2 position(float t) const { return center + unit_vector(rate * t) * radius; }
     Vec2 velocity(float t) const { return perpendicular(unit_vector(rate * t)) * (radius * rate); }
 };
-} // namespace
+}
 
 TEST_CASE("Velocity is the slot's plus the gain times the offset") {
     const Vec2 v = track_slot({1, 2}, {3, 1}, {0.5f, 0.25f}, {.gain = 2, .max_speed = 100});
@@ -37,8 +33,6 @@ TEST_CASE("Velocity is capped at the top speed") {
 }
 
 TEST_CASE("An agent converges onto a slot moving along a circle") {
-    // The slot moves at 2 units per second, the agent's top speed is 3; it starts 10 units
-    // away and must close the offset, then hold the slot within the explicit step's error.
     const CircleSlot slot{{0, 0}, 4, 0.5f};
     const SlotTracking settings{.gain = 3, .max_speed = 3};
     const float dt = 1.0f / 60;
@@ -52,8 +46,6 @@ TEST_CASE("An agent converges onto a slot moving along a circle") {
         if (i > 60 * 20)
             worst_late = std::max(worst_late, distance(agent, slot.position(t + dt)));
     }
-    // The steady lag of a first-order tracker with an explicit step: about the slot's
-    // acceleration times dt over the gain, a few thousandths here.
     CHECK(worst_late < 0.01f);
 }
 
@@ -67,7 +59,6 @@ TEST_CASE("The offset from a slot of steady velocity closes at the gain's rate")
         agent += track_slot(agent, slot, slot_velocity, settings) * dt;
         slot += slot_velocity * dt;
     }
-    // After one second the offset of length sqrt(2) has shrunk by exp(-2).
     CHECK(distance(agent, slot) == doctest::Approx(std::sqrt(2.0) * std::exp(-2.0)).epsilon(0.01));
 }
 

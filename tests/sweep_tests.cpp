@@ -1,6 +1,3 @@
-// Contract tests for circle sweeps (include/kinetra/simulation/physics.h): impact timing against walls,
-// circles and polygons, corners, initial overlap, rigid transforms, thin-wall world impacts,
-// remaining travel and the bounded repeated-bounce budget.
 #include <kinetra/simulation/physics.h>
 
 #include <doctest/doctest.h>
@@ -11,7 +8,6 @@
 using namespace kinetra;
 
 namespace {
-/// Fixed, elastic, frictionless wall at the origin, 0.1 wide and 4 high.
 Body wall() {
     Body body;
     body.shape = Shape::box;
@@ -22,7 +18,6 @@ Body wall() {
     return body;
 }
 
-/// Circle of radius 0.1 at x = -2, the mover of the query cases.
 Body probe() {
     Body circle;
     circle.radius = 0.1f;
@@ -30,7 +25,6 @@ Body probe() {
     return circle;
 }
 
-/// A circle of radius 0.1 fired at wall() from x = -2 at 600 units/s, after one step of `dt`.
 World thin_wall_impact(Motion motion, float dt) {
     World world;
     world.add(wall());
@@ -46,8 +40,6 @@ World thin_wall_impact(Motion motion, float dt) {
     return world;
 }
 
-/// Walls at x = -1 and x = 1 with an elastic circle at the origin moving right at
-/// 600 units/s, not yet stepped.
 World corridor() {
     World world;
     auto left = wall(), right = wall();
@@ -63,7 +55,7 @@ World corridor() {
     world.add(ball);
     return world;
 }
-} // namespace
+}
 
 TEST_CASE("a circle sweep hits a thin wall at the exact time and contact") {
     const auto hit = sweep_circle(probe(), {2, 0}, wall());
@@ -196,7 +188,6 @@ TEST_CASE("repeated circle impacts stay inside a corridor without losing speed")
 }
 
 TEST_CASE("an exhausted impact budget still keeps the body inside the corridor") {
-    // Very many bounces exhaust the bounded impact budget: keep the body inside.
     auto world = corridor();
     world.step(1.f / 60);
     world.body(2).velocity = {60000, 0};

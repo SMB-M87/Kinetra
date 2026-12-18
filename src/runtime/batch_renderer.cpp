@@ -10,16 +10,12 @@
 
 namespace kinetra::detail {
 namespace {
-// The one line in which the shaders differ per build: GLSL 3.30 for OpenGL 3.3 core, GLSL ES
-// 3.00 with KINETRA_GLES3. The bodies keep to the subset both share, and each declares
-// `precision highp float;`, which ES fragment shaders need and GLSL 3.30 accepts and ignores.
 #ifdef KINETRA_GLES3
 constexpr const char *shader_version = "#version 300 es\n";
 #else
 constexpr const char *shader_version = "#version 330 core\n";
 #endif
 
-/// Compiles `source`, a shader body without its `#version` line, for this build's context.
 GLuint shader(GLenum type, const char *source) {
     const GLuint id = glCreateShader(type);
     const std::array<const char *, 2> parts{shader_version, source};
@@ -64,8 +60,6 @@ GLuint shader_program(const char *vertex, const char *fragment) {
 
 #include "font_atlas.inc"
 
-// The glyph shader turns the atlas's distance into coverage: the edge is at 128 / 255, and
-// fwidth() makes the soft band one drawable pixel wide at any scale.
 constexpr const char *glyph_vertex_shader = R"(precision highp float;
 layout(location=0) in vec2 point;
 layout(location=1) in vec2 texel;
@@ -94,7 +88,7 @@ void main() {
     pixel = vec4(mix(outline_color.rgb, color.rgb, fill), outer * mix(outline_color.a, color.a, fill));
 }
 )";
-} // namespace
+}
 
 BatchRenderer::BatchRenderer() {
     program_ = shader_program(R"(precision highp float;
@@ -187,7 +181,6 @@ bool BatchRenderer::glyphs_ready() {
     try {
         glyph_program_ = shader_program(glyph_vertex_shader, glyph_fragment_shader);
     } catch (const std::runtime_error &) {
-        // The caller falls back to the bitmap font; the error text has no reader here.
         glyphs_failed_ = true;
         return false;
     }
@@ -205,10 +198,8 @@ bool BatchRenderer::glyphs_ready() {
     glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(GlyphVertex),
                           reinterpret_cast<void *>(4 * sizeof(float)));
     glEnableVertexAttribArray(2);
-    glBindVertexArray(vao_); // Leave the shape batch's vertex array bound, as before.
+    glBindVertexArray(vao_);
 
-    // An error left pending by an earlier call is not the upload's; read it off first, so the
-    // check after the upload sees only its own.
     while (glGetError() != GL_NO_ERROR) {
     }
     glActiveTexture(GL_TEXTURE0);
@@ -218,7 +209,7 @@ bool BatchRenderer::glyphs_ready() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // Rows of one byte per texel have no padding.
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, font_atlas_width, font_atlas_height, 0, GL_RED, GL_UNSIGNED_BYTE,
                  font_atlas_pixels);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -250,7 +241,6 @@ void BatchRenderer::flush_glyphs() {
         return;
     glUseProgram(glyph_program_);
     glUniform4f(outline_color_, outline_.r, outline_.g, outline_.b, outline_.a);
-    // The shader compares stored distances: one atlas pixel is 127 / spread steps of 1 / 255.
     glUniform1f(outline_width_, outline_pixels_ * 127.f / static_cast<float>(font_spread) / 255.f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_);
@@ -266,7 +256,6 @@ void BatchRenderer::flush_glyphs() {
 void BatchRenderer::image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
                           Vec2 first, Vec2 last, float opacity) {
     if (!image_program_) {
-        // A quad from the vertex ID keeps texture coordinates out of the shape batch.
         image_program_ = shader_program(R"(precision highp float;
 uniform vec4 bounds;
 out vec2 uv;
@@ -285,7 +274,6 @@ void main() { pixel = texture(picture, uv) * opacity; }
         image_bounds_ = glGetUniformLocation(image_program_, "bounds");
         image_opacity_ = glGetUniformLocation(image_program_, "opacity");
     }
-    // Flush first: pending glyphs bind the atlas to the unit the image samples.
     flush();
     bind_image_texture(image, pixels);
     glUseProgram(image_program_);
@@ -299,13 +287,11 @@ void main() { pixel = texture(picture, uv) * opacity; }
 
 void BatchRenderer::bind_image_texture(const std::shared_ptr<const RgbaImage> &image,
                                        std::span<const std::uint8_t> pixels) {
-    glActiveTexture(GL_TEXTURE0); // The shader's sampler uses the default unit, zero.
+    glActiveTexture(GL_TEXTURE0);
     if (uploaded_image_.lock() == image) {
         glBindTexture(GL_TEXTURE_2D, texture_);
         return;
     }
-    // Report a pending error before mutating the texture so it cannot be mistaken for
-    // an upload failure after the cached pixels have already changed.
     if (const auto error = glGetError(); error != GL_NO_ERROR)
         throw std::runtime_error("OpenGL error before RGBA image upload (" + std::to_string(error) + ")");
     GLint max_size;
@@ -328,4 +314,4 @@ void BatchRenderer::bind_image_texture(const std::shared_ptr<const RgbaImage> &i
         throw std::runtime_error("OpenGL could not upload the RGBA image (" + std::to_string(error) + ")");
     uploaded_image_ = image;
 }
-} // namespace kinetra::detail
+}

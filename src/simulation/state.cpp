@@ -1,7 +1,3 @@
-// The store_state() and restore_state() of the simulation's mechanisms (state_text.h). Each
-// writes what changes while running and reads it back, checking every value it can.
-
-// The header this file implements; the mechanisms below declare what it defines for them.
 #include <kinetra/simulation/state_text.h>
 
 #include <kinetra/simulation/clock.h>
@@ -35,7 +31,6 @@ void write_pairs(StateWriter &out, std::string_view tag, const std::vector<Conta
         out.line(tag) << pair.first << pair.second;
 }
 
-// Pairs as ContactTracker::update() leaves them: each with first < second, sorted, unique.
 std::vector<ContactPair> read_pairs(StateReader &in, std::string_view tag) {
     std::vector<ContactPair> pairs(in.count(tag));
     for (auto &pair : pairs) {
@@ -80,10 +75,8 @@ double finite_nonnegative(double value, const char *what) {
     return value;
 }
 
-} // namespace
+}
 
-// Contacts: what the last update() touched, started and ended. The previous tick's pairs are
-// swapped in by the next update(), so they are not part of the state.
 void ContactTracker::store_state(StateWriter &out) const {
     write_pairs(out, "contact.touching", touching_);
     write_pairs(out, "contact.started", started_);
@@ -156,7 +149,6 @@ void MakeWay::restore_state(StateReader &in) {
     attempts_ = std::move(attempts);
 }
 
-// Stalls: a track per mover. progress_ is the scratch the overload with movers fills anew.
 void StallDetector::store_state(StateWriter &out) const {
     out.count("stall.tracks", tracks_.size());
     for (const auto &track : tracks_) {
@@ -274,8 +266,6 @@ void TrafficGate::restore_state(StateReader &in) {
     queue_ = std::move(queue);
 }
 
-// The grid: its blocked cells and weights on one line each, as both can change after
-// construction. Its size is the rule it was built with, so it must match.
 void WeightedGrid::store_state(StateWriter &out) const {
     out.line("grid.size") << width_ << height_;
     out.line("grid.blocked");
@@ -373,4 +363,4 @@ void restore_state(StateReader &in, SteeringForces &forces) {
     forces = read;
 }
 
-} // namespace kinetra
+}

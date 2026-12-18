@@ -12,14 +12,8 @@
 namespace kinetra {
 namespace {
 
-/// More cells than one segment of a game's route crosses; a grid this fine for its route is a
-/// caller's error, reported before the walk allocates the corridor.
 constexpr std::int64_t max_corridor_cells = std::int64_t{1} << 20;
-/// Two crossings of a segment with a column and a row edge closer than this fraction of a
-/// cell pass the corner between them: a grid route's diagonal step goes through a corner
-/// exactly, and rounding must not decide which side cell the corridor takes.
 constexpr float corner_tolerance = 1.f / 1024;
-/// At most this many samples per span of a curve, however small the spacing against it.
 constexpr int max_span_samples = 1024;
 
 void require_finite(Vec2 point) {
@@ -45,8 +39,6 @@ Vec2 center_of(GridCell cell, CorridorGrid grid) {
             grid.origin.y + (float(cell.row) + 0.5f) * grid.cell.y};
 }
 
-/// The corridor under construction: cells in order, and where each one stands, so a cell
-/// reached again cuts the loop since its first visit.
 class Corridor {
   public:
     void push(GridCell cell) {
@@ -71,9 +63,6 @@ class Corridor {
     std::unordered_map<std::uint64_t, std::size_t> index_;
 };
 
-/// The parameter along `a` to `b` (0 at `a`, 1 at `b`) where the segment crosses the edge
-/// of cell index `index` it heads for, by `step`, on one axis; infinite without motion on
-/// that axis. Computed from the index each time, so no error accumulates along a long walk.
 float crossing(float a, float delta, int index, int step, float origin, float cell) {
     if (step == 0)
         return std::numeric_limits<float>::infinity();
@@ -81,8 +70,6 @@ float crossing(float a, float delta, int index, int step, float origin, float ce
     return (edge - a) / delta;
 }
 
-/// Walks the cells from the cell of `a` to that of `b` along the segment (Amanatides and
-/// Woo), pushing each cell after the first onto `corridor`.
 void walk(Vec2 a, Vec2 b, CorridorGrid grid, const ClearTest &clear, Corridor &corridor) {
     GridCell current = cell_of(a, grid);
     const GridCell end = cell_of(b, grid);
@@ -93,18 +80,14 @@ void walk(Vec2 a, Vec2 b, CorridorGrid grid, const ClearTest &clear, Corridor &c
     const Vec2 delta = b - a;
     const int step_x = delta.x > 0 ? 1 : (delta.x < 0 ? -1 : 0);
     const int step_y = delta.y > 0 ? 1 : (delta.y < 0 ? -1 : 0);
-    // A tie is measured in cells crossed, so it does not depend on the segment's length.
     const float tie = corner_tolerance * std::min(step_x ? grid.cell.x / std::abs(delta.x) : 1.f,
                                                   step_y ? grid.cell.y / std::abs(delta.y) : 1.f);
-    // Every step moves one index towards the end cell, so the walk ends there.
     while (!(current == end)) {
         const float next_x = crossing(a.x, delta.x, current.column, step_x, grid.origin.x, grid.cell.x);
         const float next_y = crossing(a.y, delta.y, current.row, step_y, grid.origin.y, grid.cell.y);
         const bool column_done = current.column == end.column;
         const bool row_done = current.row == end.row;
         if (!column_done && !row_done && std::abs(next_x - next_y) <= tie) {
-            // Through a corner: one side cell keeps the corridor connected by edges. The
-            // column's neighbor unless the clearance test rejects the way through it.
             const GridCell side_x{current.row, current.column + step_x};
             const GridCell side_y{current.row + step_y, current.column};
             const GridCell diagonal{current.row + step_y, current.column + step_x};
@@ -122,7 +105,6 @@ void walk(Vec2 a, Vec2 b, CorridorGrid grid, const ClearTest &clear, Corridor &c
     }
 }
 
-/// The corridor and portals of `points`, then the funnel's corners after the first point.
 std::vector<Vec2> taut_corners(std::span<const Vec2> points, const PathSmoothingSettings &settings,
                                const ClearTest &clear) {
     const std::vector<GridCell> cells = corridor_cells(points, settings.grid, clear);
@@ -130,9 +112,6 @@ std::vector<Vec2> taut_corners(std::span<const Vec2> points, const PathSmoothing
     return funnel(points.front(), points.back(), portals);
 }
 
-/// Appends the taut path from points[0] to points.back() to `out`, the corners after the
-/// first point. A taut path with a segment `clear` rejects is split at its middle point and
-/// each half is tightened alone, down to single segments of the route, which stay as they are.
 void append_taut(std::span<const Vec2> points, const PathSmoothingSettings &settings, const ClearTest &clear,
                  std::vector<Vec2> &out, int &fallbacks) {
     if (points.size() <= 2) {
@@ -159,14 +138,10 @@ void append_taut(std::span<const Vec2> points, const PathSmoothingSettings &sett
     append_taut(points.subspan(middle), settings, clear, out, fallbacks);
 }
 
-/// Linear blend of `a` at parameter `ta` and `b` at `tb`, evaluated at `t`. The weights are
-/// ratios of parameters, so they do not change when the points are scaled.
 Vec2 blend(Vec2 a, Vec2 b, float ta, float tb, float t) {
     return a * ((tb - t) / (tb - ta)) + b * ((t - ta) / (tb - ta));
 }
 
-/// Whether the centripetal spline from p1 to p2 is the straight segment: each neighbor that
-/// is not a mirrored end lies on the line, before p1 or after p2.
 bool straight(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, bool first, bool last) {
     const Vec2 chord = p2 - p1;
     const bool before = first || (cross(p1 - p0, chord) == 0 && dot(p1 - p0, chord) > 0);
@@ -174,9 +149,6 @@ bool straight(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, bool first, bool last) {
     return before && after;
 }
 
-/// Appends the samples of the centripetal Catmull-Rom spline through `corners` after the
-/// first corner. A span whose sampled segments `clear` does not all accept is the straight
-/// segment between its corners instead.
 void append_spline(std::span<const Vec2> corners, float spacing, const ClearTest &clear,
                    std::vector<Vec2> &out, int &fallbacks) {
     std::vector<Vec2> samples;
@@ -186,12 +158,8 @@ void append_spline(std::span<const Vec2> corners, float spacing, const ClearTest
         const Vec2 p2 = corners[k + 1];
         const bool first = k == 0;
         const bool last = k + 1 == spans;
-        // Mirrored end points, so the curve leaves the start and reaches the goal along its
-        // chord.
         const Vec2 p0 = first ? p1 + (p1 - p2) : corners[k - 1];
         const Vec2 p3 = last ? p2 + (p2 - p1) : corners[k + 2];
-        // Knot intervals are the square roots of the chords (α = ½), measured in spacings so
-        // the parameters do not change when the route is scaled.
         const float t0 = 0;
         const float t1 = t0 + std::sqrt(distance(p0, p1) / spacing);
         const float t2 = t1 + std::sqrt(distance(p1, p2) / spacing);
@@ -205,7 +173,6 @@ void append_spline(std::span<const Vec2> corners, float spacing, const ClearTest
         samples.clear();
         for (int i = 1; i < count; ++i) {
             const float t = t1 + (t2 - t1) * (float(i) / float(count));
-            // Barry and Goldman's pyramid for a nonuniform Catmull-Rom spline.
             const Vec2 a1 = blend(p0, p1, t0, t1, t);
             const Vec2 a2 = blend(p1, p2, t1, t2, t);
             const Vec2 a3 = blend(p2, p3, t2, t3, t);
@@ -232,12 +199,9 @@ void append_spline(std::span<const Vec2> corners, float spacing, const ClearTest
     }
 }
 
-/// `start` followed by `rest`, without consecutive equal points: a spline needs distinct
-/// corners.
 std::vector<Vec2> distinct_corners(Vec2 start, std::span<const Vec2> rest) {
     std::vector<Vec2> corners{start};
     for (const Vec2 point : rest) {
-        // An equal point replaces the one before, so the last corner keeps the route's bits.
         if (point == corners.back())
             corners.back() = point;
         else
@@ -246,23 +210,15 @@ std::vector<Vec2> distinct_corners(Vec2 start, std::span<const Vec2> rest) {
     return corners;
 }
 
-/// A corner of a corner method: the points of its cut, from the cut point on the leg before
-/// the corner to the cut point on the leg after it, both included; none for a corner that
-/// stays, and whether it stays because the cut does not fit (a sharp corner).
 struct CornerCut {
     std::vector<Vec2> points;
     bool sharp = false;
 };
 
-/// Where a corner method may put the cut point of `corner` on the leg to `next`: the leg's
-/// middle between two corners, or the leg's far end when that is the start or the goal.
-/// `whole` is whether the leg ends at the start or goal.
 Vec2 cut_bound(Vec2 corner, Vec2 next, bool whole) {
     return whole ? next : (corner + next) * 0.5f;
 }
 
-/// Chaikin's corner cutting of the corner `corner` between the cut points `a` and `b`:
-/// `rounds` rounds at a quarter and three quarters of each segment, the ends kept.
 CornerCut chaikin_cut(Vec2 a, Vec2 corner, Vec2 b, int rounds) {
     std::vector<Vec2> polygon{a, corner, b};
     std::vector<Vec2> next;
@@ -271,8 +227,6 @@ CornerCut chaikin_cut(Vec2 a, Vec2 corner, Vec2 b, int rounds) {
         next.push_back(polygon.front());
         const std::size_t segments = polygon.size() - 1;
         for (std::size_t i = 0; i < segments; ++i) {
-            // The first segment keeps its start and the last its end, so a cut next to either
-            // would be a point on a straight line.
             if (i > 0)
                 next.push_back(polygon[i] * 0.75f + polygon[i + 1] * 0.25f);
             if (i + 1 < segments)
@@ -284,10 +238,6 @@ CornerCut chaikin_cut(Vec2 a, Vec2 corner, Vec2 b, int rounds) {
     return {std::move(polygon)};
 }
 
-/// A circular arc of `radius` tangent to the legs from `before` to `corner` and from `corner`
-/// to `after`, sampled at most every `spacing` along it, from tangent point to tangent point;
-/// sharp when its tangent points lie beyond `limit_in` or `limit_out` from the corner or
-/// the corner turns back on itself.
 CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float limit_out, float radius,
                      float spacing) {
     const Vec2 in = corner - before;
@@ -296,7 +246,6 @@ CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float
     const Vec2 w = out / length(out);
     const float sine = cross(u, w);
     const float cosine = dot(u, w);
-    // tan(θ / 2) of the turn θ, from its sine and cosine; a U-turn has none.
     const float half_turn_tangent = std::abs(sine) / (1 + cosine);
     const float reach = radius * half_turn_tangent;
     if (!(1 + cosine > 0) || !std::isfinite(reach) || !(reach <= limit_in) || !(reach <= limit_out))
@@ -305,7 +254,6 @@ CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float
     const Vec2 b = corner + w * reach;
     const float turn = std::atan2(std::abs(sine), cosine);
     const float sign = sine > 0 ? 1.f : -1.f;
-    // Toward the inside of the turn: left of the leg in for a left turn.
     const Vec2 inside = perpendicular(u) * sign;
     const Vec2 center = a + inside * radius;
     const Vec2 arm = a - center;
@@ -313,7 +261,6 @@ CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float
     CornerCut cut;
     cut.points.push_back(a);
     for (int i = 1; i < count; ++i) {
-        // Each sample turns the arm from the first tangent point anew, so no error accumulates.
         const float angle = sign * turn * (float(i) / float(count));
         const float c = std::cos(angle);
         const float s = std::sin(angle);
@@ -323,12 +270,6 @@ CornerCut fillet_cut(Vec2 before, Vec2 corner, Vec2 after, float limit_in, float
     return cut;
 }
 
-/// Appends the path through `corners` (the first one the start) with each interior corner
-/// cut by `cut_at(k)`, after the start. A cut is tested from the path's last point through
-/// its points (and on to the goal for the last corner); one that fails keeps its corner, as
-/// does a sharp one. Before a kept corner is appended, the segment into it must be a whole
-/// leg between two corners or one `clear` accepts; else the cut before it is undone and its
-/// corner kept, in turn.
 template <class CutAt>
 void append_corner_cuts(std::span<const Vec2> corners, CutAt cut_at, const ClearTest &clear,
                         std::vector<Vec2> &out, int &fallbacks, int &sharp_corners) {
@@ -339,12 +280,10 @@ void append_corner_cuts(std::span<const Vec2> corners, CutAt cut_at, const Clear
         std::size_t at_corner;
     };
     std::vector<Piece> pieces;
-    // The path ends at corner `at_corner` while `on_corner`, else at the end of the last cut.
     bool on_corner = true;
     std::size_t at_corner = 0;
     const auto end_point = [&] { return out.empty() ? corners.front() : out.back(); };
     const auto append = [&](Vec2 point) {
-        // An equal point replaces the one before, so a corner keeps its bits.
         if (!out.empty() && out.back() == point)
             out.back() = point;
         else if (!(out.empty() && point == corners.front()))
@@ -361,8 +300,6 @@ void append_corner_cuts(std::span<const Vec2> corners, CutAt cut_at, const Clear
                 pending.pop_back();
                 continue;
             }
-            // The path ends at the cut of the corner before `target`: undo it and keep that
-            // corner first.
             const Piece piece = pieces.back();
             pieces.pop_back();
             out.resize(piece.begin);
@@ -406,7 +343,7 @@ void append_corner_cuts(std::span<const Vec2> corners, CutAt cut_at, const Clear
     keep(last);
 }
 
-} // namespace
+}
 
 void validate(const PathSmoothingSettings &settings) {
     switch (settings.method) {
@@ -519,13 +456,11 @@ std::vector<Portal> corridor_portals(std::span<const GridCell> cells, CorridorGr
             const float x = grid.origin.x + float(from.column + (columns > 0 ? 1 : 0)) * grid.cell.x;
             const float low = grid.origin.y + float(from.row) * grid.cell.y + margin * grid.cell.y;
             const float high = grid.origin.y + float(from.row + 1) * grid.cell.y - margin * grid.cell.y;
-            // Travelling along +X, +Y is to the left.
             portals.push_back(columns > 0 ? Portal{{x, high}, {x, low}} : Portal{{x, low}, {x, high}});
         } else {
             const float y = grid.origin.y + float(from.row + (rows > 0 ? 1 : 0)) * grid.cell.y;
             const float low = grid.origin.x + float(from.column) * grid.cell.x + margin * grid.cell.x;
             const float high = grid.origin.x + float(from.column + 1) * grid.cell.x - margin * grid.cell.x;
-            // Travelling along +Y, -X is to the left.
             portals.push_back(rows > 0 ? Portal{{low, y}, {high, y}} : Portal{{high, y}, {low, y}});
         }
     }
@@ -533,7 +468,6 @@ std::vector<Portal> corridor_portals(std::span<const GridCell> cells, CorridorGr
 }
 
 std::vector<Vec2> funnel(Vec2 start, Vec2 goal, std::span<const Portal> portals) {
-    // The start and the goal are portals of one point at either end of the sequence.
     const std::size_t count = portals.size() + 2;
     const auto portal = [&](std::size_t i) {
         if (i == 0)
@@ -551,14 +485,11 @@ std::vector<Vec2> funnel(Vec2 start, Vec2 goal, std::span<const Portal> portals)
     std::size_t apex_index = 0, left_index = 0, right_index = 0;
     for (std::size_t i = 1; i < count; ++i) {
         const auto [next_left, next_right] = portal(i);
-        // The right side tightens when its new end lies counterclockwise of it.
         if (cross(right - apex, next_right - apex) >= 0) {
             if (apex == right || cross(left - apex, next_right - apex) < 0) {
                 right = next_right;
                 right_index = i;
             } else {
-                // The right side crossed the left: the left end is a corner, and the scan
-                // restarts from it.
                 apex = left;
                 apex_index = left_index;
                 add(apex);
@@ -568,7 +499,6 @@ std::vector<Vec2> funnel(Vec2 start, Vec2 goal, std::span<const Portal> portals)
                 continue;
             }
         }
-        // The left side tightens when its new end lies clockwise of it.
         if (cross(left - apex, next_left - apex) <= 0) {
             if (apex == left || cross(right - apex, next_left - apex) > 0) {
                 left = next_left;
@@ -585,7 +515,6 @@ std::vector<Vec2> funnel(Vec2 start, Vec2 goal, std::span<const Portal> portals)
         }
     }
     add(goal);
-    // A corner exactly on the line through its neighbors, heading on, bends nothing.
     std::vector<Vec2> bends;
     Vec2 previous = start;
     for (std::size_t i = 0; i < corners.size(); ++i) {
@@ -633,7 +562,6 @@ SmoothedPath smooth_path(Vec2 start, std::span<const Vec2> route, const ClearTes
                                               ? distinct_corners(start, shortcut(start, route, clear))
                                               : distinct_corners(start, taut());
         if (corners.size() < 2) {
-            // Every waypoint is the start itself: the route's last one is the path.
             result.waypoints.push_back(route.back());
             break;
         }
@@ -667,4 +595,4 @@ SmoothedPath smooth_path(Vec2 start, std::span<const Vec2> route, const ClearTes
     return result;
 }
 
-} // namespace kinetra
+}

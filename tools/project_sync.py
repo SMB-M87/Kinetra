@@ -56,53 +56,43 @@ API = "https://api.github.com"
 OWNER = "SMB-M87"
 BOARD = "Kinetra roadmap"
 REPOSITORIES = ("SMB-M87/Kinetra", "SMB-M87/Kinetra-Lab")
-# The repository whose releases are the versions a user can download (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-board).
 RELEASES = "SMB-M87/Kinetra-Lab"
 STATUS_FIELD = "Status"
 HORIZON_FIELD = "Horizon"
 ORDER_FIELD = "Order"
 RELEASE_FIELD = "Release"
 PREVIEW = " (preview)"
-# The label that is an issue's state, and the option of Status that shows it. When an issue
-# carries two of them, the one furthest along wins.
 STATES = (("now", "Now"), ("next", "Next"), ("later", "Later"), ("idea", "Idea"))
 DONE = "Done"
-# The options of Status in the order of the board's columns, with GitHub's color names.
 OPTIONS = (("Idea", "GRAY"), ("Later", "BLUE"), ("Next", "YELLOW"), ("Now", "GREEN"), (DONE, "PURPLE"))
-# The options of Horizon: where an issue sits in the plan (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-board).
 SPRINT, NEXT_VERSION, BACKLOG, RELEASED = "Sprint", "Next version", "Backlog", "Released"
 HORIZON_OPTIONS = ((SPRINT, "GREEN"), (NEXT_VERSION, "YELLOW"), (BACKLOG, "GRAY"), (RELEASED, "PURPLE"))
 FIELD_OPTIONS = {STATUS_FIELD: OPTIONS, HORIZON_FIELD: HORIZON_OPTIONS}
 TITLE_WIDTH = 72
-# A pause between writes and the tries of one call: GitHub slows a client that writes in a burst.
 PAUSE_SECONDS = 0.3
 TRIES = 4
 
 
 class Refused(Exception):
-    """GitHub answered with an error; the message says which call and why."""
+    pass
 
 
 @dataclass(frozen=True)
 class Item:
-    """An issue as the board holds it."""
-
     item_id: str
-    key: str  # "Kinetra-Lab#574"
-    status: str | None  # the name of the option of Status, or None
+    key: str
+    status: str | None
     closed: bool = False
-    horizon: str | None = None  # the name of the option of Horizon, or None
-    order: int | None = None  # the place in the sprint, or None
-    release: str | None = None  # the name of the option of Release, or None
+    horizon: str | None = None
+    order: int | None = None
+    release: str | None = None
 
 
 @dataclass(frozen=True)
 class Action:
-    """One write to the board."""
-
-    kind: str  # "add", "set" or "clear"
+    kind: str
     key: str
-    value: str | None = None  # the option to set, or for Order the number; for "add", the Status
+    value: str | None = None
     field: str = STATUS_FIELD
 
     def line(self) -> str:
@@ -117,12 +107,10 @@ class Action:
 
 
 def key_of(repo: str, number: int) -> str:
-    """The short reference of an issue: the repository's name and the number."""
     return f"{repo.split('/')[-1]}#{number}"
 
 
 def state_of(issue: dict) -> str | None:
-    """The option of Status an issue calls for, or None when no label names a state."""
     if issue.get("state") == "closed":
         return DONE
     labels = {label["name"] for label in issue.get("labels", [])}
@@ -133,13 +121,11 @@ def state_of(issue: dict) -> str | None:
 
 
 def version_of(issue: dict) -> str:
-    """The version an issue is planned for: its milestone, without the prefix *Kinetra-Lab* that Kinetra's milestones had until 2026-12-07, or ""."""
     title = (issue.get("milestone") or {}).get("title", "")
     return title.removeprefix("Kinetra-Lab ").strip()
 
 
 def version_key(version: str) -> tuple:
-    """Sorts v0.2.0 before v0.10.0, a milestone such as *after v0.11.0* behind the versions, and no version last."""
     numbers = [int(part) for part in re.findall(r"\d+", version)]
     if not numbers:
         return (2, [])
@@ -147,17 +133,14 @@ def version_key(version: str) -> tuple:
 
 
 def is_version(version: str) -> bool:
-    """Whether a milestone names a version, such as v0.3.0, and not a horizon such as *after v0.11.0*."""
     return version_key(version)[0] == 0
 
 
 def released_versions(issues: dict[str, dict]) -> set[str]:
-    """The versions with a closed milestone: released, even where the other repository's milestone of it is still open."""
     return {version_of(issue) for issue in issues.values() if (issue.get("milestone") or {}).get("state") == "closed" and is_version(version_of(issue))}
 
 
 def horizons(issues: dict[str, dict]) -> tuple[str, str]:
-    """The version in the making and the one after it: the two lowest unreleased versions with an open milestone, or ""."""
     released = released_versions(issues)
     versions = sorted({version_of(issue) for issue in issues.values()
                        if issue.get("milestone") and issue["milestone"].get("state", "open") == "open" and is_version(version_of(issue))} - released, key=version_key)
@@ -165,7 +148,6 @@ def horizons(issues: dict[str, dict]) -> tuple[str, str]:
 
 
 def horizon_of(issue: dict, sprint: str, next_version: str, released: set[str] | frozenset[str] = frozenset()) -> str | None:
-    """The option of Horizon an issue calls for, or None for a closed issue outside the plan."""
     version = version_of(issue)
     if version and version == sprint:
         return SPRINT
@@ -180,13 +162,11 @@ def horizon_of(issue: dict, sprint: str, next_version: str, released: set[str] |
 
 
 def published(releases: list[dict]) -> list[tuple[str, str]]:
-    """The published releases as (time, name), oldest first: the tag, with "(preview)" after a prerelease's. A draft is no release."""
     return sorted((release["published_at"], release["tag_name"] + (PREVIEW if release.get("prerelease") else ""))
                   for release in releases if release.get("published_at") and not release.get("draft"))
 
 
 def release_of(issue: dict, releases: list[tuple[str, str]]) -> str | None:
-    """The release of an issue closed as completed: its milestone's version when that is published, else the first release published after it closed; None when open, not planned, or not yet released."""
     closed = issue.get("closed_at")
     if issue.get("state") != "closed" or issue.get("state_reason") != "completed" or not closed:
         return None
@@ -197,23 +177,15 @@ def release_of(issue: dict, releases: list[tuple[str, str]]) -> str | None:
 
 
 def release_options(names) -> tuple[tuple[str, str], ...]:
-    """The options of Release, newest first by version: an official release purple, a preview gray."""
     newest_first = sorted(set(names), key=lambda name: ([int(part) for part in re.findall(r"\d+", name)], not name.endswith(PREVIEW)), reverse=True)
     return tuple((name, "GRAY" if name.endswith(PREVIEW) else "PURPLE") for name in newest_first)
 
 
-# A list item in a milestone's description: "1. ...", "1) ...", "- ..." or "* ...".
 LIST_ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*])\s")
-# A reference to an issue: "#648" in the milestone's own repository, or "SMB-M87/Kinetra#217".
 REFERENCE = re.compile(r"(?<![\w/#])(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
 
 
 def listed(repo: str, description: str) -> list[str]:
-    """The issues the list items of a milestone's description name, by key, in the order they are named.
-
-    Only list items count, so that a paragraph that mentions an issue, such as one that
-    moved to another version, takes no place in the order.
-    """
     keys: list[str] = []
     for line in (description or "").splitlines():
         if LIST_ITEM.match(line):
@@ -225,17 +197,6 @@ def listed(repo: str, description: str) -> list[str]:
 
 
 def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
-    """The place of each issue of the sprint, open or closed, from 1 and unique over the sprint.
-
-    The places run through the columns of the board in turn: Done first, then Now, Next and any
-    other state (SMB-M87/Kinetra#302). Done runs by closing time, newest first, ties by key, and
-    ignores the list, so the board's one ascending sort on *Order* puts the latest finished work
-    on top (SMB-M87/Kinetra#476). Within any other column, the issues the sprint's milestones
-    list come first, in their order, then the others, oldest first.
-
-    The descriptions are read in the order of the repositories in ``issues``; an issue that
-    more than one lists keeps its first place. A listed issue outside the sprint takes no place.
-    """
     members = {key for key, issue in issues.items() if sprint and version_of(issue) == sprint}
     ranked: list[str] = []
     seen_repos: list[str] = []
@@ -252,7 +213,6 @@ def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
         column = columns.get(state_of(issues[key]) or "", len(columns))
         repo, number = key.split("#")[0], int(key.split("#")[1])
         if column == columns[DONE]:
-            # Newest closed first: a later closing time has fewer later ones, so a lower place.
             return (column, -closed_seconds(issues[key]), repo, number)
         position = ranked.index(key) if key in ranked else len(ranked)
         return (column, position, issues[key].get("created_at") or "", repo, number)
@@ -261,25 +221,15 @@ def orders(issues: dict[str, dict], sprint: str) -> dict[str, int]:
 
 
 def closed_seconds(issue: dict) -> float:
-    """When an issue closed, in seconds since the epoch; minus infinity without a closing time, so it sorts as the oldest."""
     closed = issue.get("closed_at")
     return datetime.fromisoformat(closed.replace("Z", "+00:00")).timestamp() if closed else float("-inf")
 
 
 def waits_on(issue: dict) -> str:
-    """Whom an open issue waits on: its assignees, since an agent's work has none."""
     return ", ".join(sorted(person["login"] for person in issue.get("assignees") or [])) if issue.get("state") != "closed" else ""
 
 
 def plan(issues: dict[str, dict], items: dict[str, Item], releases: list[tuple[str, str]] | None = None) -> list[Action]:
-    """The writes that bring the board in step: issues by key, and the board's items by key.
-
-    An issue of ``issues`` that is not on the board is added. An item whose Status differs
-    from the issue's label gets the label's, and one whose Horizon differs from the issue's
-    milestone gets the milestone's; likewise Order, from the sprint's order, and Release, from
-    ``releases`` (``published``) when they are given. An item whose issue closed and is no longer
-    in ``issues`` becomes Done and loses its Horizon, Order and Release. Any other item is left alone.
-    """
     sprint, next_version = horizons(issues)
     released = released_versions(issues)
     places = orders(issues, sprint)
@@ -327,12 +277,10 @@ def plan(issues: dict[str, dict], items: dict[str, Item], releases: list[tuple[s
 
 
 def missing_options(options: dict[str, str], wanted: tuple[tuple[str, str], ...] = OPTIONS) -> list[str]:
-    """The options of a field (Status by default) the board lacks, by name."""
     return [name for name, _color in wanted if name not in options]
 
 
 def table(issues: dict[str, dict], items: dict[str, Item], parents: dict[str, str]) -> list[str]:
-    """The board as Markdown: one row per item that is an issue and not yet released, by version, state, order and number."""
     order = {name: index for index, name in enumerate(("Now", "Next", "Later", "Idea", "", DONE))}
 
     def sort_key(key: str):
@@ -352,7 +300,6 @@ def table(issues: dict[str, dict], items: dict[str, Item], parents: dict[str, st
 
 
 def release_log(issues: dict[str, dict], releases: list[tuple[str, str]]) -> list[str]:
-    """Per release, newest first, the issues it delivered: what the view *Release log* shows."""
     per_release: dict[str, list[str]] = {}
     for key, issue in issues.items():
         release = release_of(issue, releases)
@@ -363,7 +310,6 @@ def release_log(issues: dict[str, dict], releases: list[tuple[str, str]]) -> lis
 
 
 def waiting(issues: dict[str, dict]) -> list[str]:
-    """Per person, the open issues that wait on them."""
     per_person: dict[str, list[str]] = {}
     for key, issue in issues.items():
         for person in filter(None, waits_on(issue).split(", ")):
@@ -372,7 +318,6 @@ def waiting(issues: dict[str, dict]) -> list[str]:
 
 
 def counts(issues: dict[str, dict], items: dict[str, Item]) -> list[str]:
-    """Per version, how many items the board holds in each state."""
     names = [name for name, _color in OPTIONS] + [""]
     per_version: dict[str, dict[str, int]] = {}
     for key, item in items.items():
@@ -386,8 +331,6 @@ def counts(issues: dict[str, dict], items: dict[str, Item]) -> list[str]:
 
 
 class GitHub:
-    """The two ways this script talks to GitHub: REST to read issues, GraphQL for the board."""
-
     def __init__(self, project_token: str, issue_token: str) -> None:
         self.project_token = project_token
         self.issue_token = issue_token
@@ -413,7 +356,6 @@ class GitHub:
         raise Refused(f"{url.removeprefix(API)} kept answering with a rate limit")
 
     def rest(self, path: str) -> list[dict]:
-        """Every page of a REST list."""
         found, page = [], 1
         while True:
             batch = self._send(f"{API}/{path}{'&' if '?' in path else '?'}per_page=100&page={page}", self.issue_token, None)
@@ -423,7 +365,6 @@ class GitHub:
             page += 1
 
     def graphql(self, query: str, **variables: object) -> dict:
-        """One GraphQL call with the board's token; GitHub's errors become Refused."""
         answer = self._send(f"{API}/graphql", self.project_token, {"query": query, "variables": variables})
         if answer.get("errors"):
             raise Refused("; ".join(error.get("message", "?") for error in answer["errors"]))
@@ -467,8 +408,6 @@ query($board: ID!, $after: String) {
   } } }
 }"""
 
-# What the schema offers for changing a field's options; check prints it, so that a change
-# on GitHub's side shows in a log before it breaks a sync.
 SCHEMA = """
 {
   field: __type(name: "UpdateProjectV2FieldInput") { inputFields { name } }
@@ -518,12 +457,6 @@ mutation($board: ID!, $item: ID!, $field: ID!) {
 
 
 def read_issues(github: GitHub, repositories: list[str]) -> tuple[dict[str, dict], dict[str, str]]:
-    """The issues the board should hold, by key, and each sub-issue's parent, by key.
-
-    Open issues, and closed ones with a milestone, so that a version in the making shows what
-    it already delivered and a released one what it held. Pull requests are left out: an
-    issue's card shows the pull request that is linked to it.
-    """
     issues: dict[str, dict] = {}
     parents: dict[str, str] = {}
     for repo in repositories:
@@ -543,7 +476,6 @@ def read_issues(github: GitHub, repositories: list[str]) -> tuple[dict[str, dict
 
 
 def read_items(github: GitHub, board: str) -> dict[str, Item]:
-    """The board's items that are issues, by key."""
     items: dict[str, Item] = {}
     after = None
     while True:
@@ -562,7 +494,6 @@ def read_items(github: GitHub, board: str) -> dict[str, Item]:
 
 
 def say(lines: list[str] | str) -> None:
-    """Writes to the log, and to the run's summary page when GitHub gives one."""
     text = lines if isinstance(lines, str) else "\n".join(lines)
     print(text, flush=True)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -617,7 +548,6 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
 
     issues, parents = read_issues(github, repositories)
     releases = published(github.rest(f"repos/{RELEASES}/releases"))
-    # Every release is an option, and an option the board already has stays, so that no item loses its value.
     field_options = FIELD_OPTIONS | {RELEASE_FIELD: release_options([name for _time, name in releases] + list(options.get(RELEASE_FIELD, {})))}
     items = read_items(github, board["id"])
     sprint, next_version = horizons(issues)
@@ -651,7 +581,7 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
             say(f"Created the number field {ORDER_FIELD}.")
         if release_field is not None:
             field_ids[RELEASE_FIELD] = release_field["id"]
-        elif releases:  # GitHub makes no single-select field without an option
+        elif releases:
             wanted = [{"name": name, "color": color, "description": ""} for name, color in field_options[RELEASE_FIELD]]
             created = github.graphql(CREATE_FIELD, board=board["id"], name=RELEASE_FIELD, options=wanted)["createProjectV2Field"]["projectV2Field"]
             field_ids[RELEASE_FIELD] = created["id"]
@@ -660,7 +590,6 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
         changed = False
         for name, missing in lacking.items():
             if missing and name in options and missing_options(options[name], field_options[name]):
-                # An option that stays is sent with its id, so that the items in it keep their value.
                 wanted = [{"name": option, "color": color, "description": ""} | ({"id": options[name][option]} if option in options[name] else {})
                           for option, color in field_options[name]]
                 updated = github.graphql(SET_OPTIONS, field=field_ids[name], options=wanted)["updateProjectV2Field"]["projectV2Field"]
@@ -668,7 +597,6 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
                 say(f"Set the options of {name} to " + ", ".join(options[name]) + ".")
                 changed = True
         if changed:
-            # What the change did to the items' fields is read from the board, not assumed.
             items = read_items(github, board["id"])
             actions = plan(issues, items, releases)
         added: dict[str, str] = {}

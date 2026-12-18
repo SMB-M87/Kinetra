@@ -9,9 +9,6 @@ namespace kinetra {
 namespace {
 constexpr std::size_t no_node = std::numeric_limits<std::size_t>::max();
 
-/// Joins every two nodes of `nodes_in_cell` at most `range` apart whose straight move is clear.
-/// Each node looks only at the cells a range away, so the work grows with the nodes in range,
-/// not with all pairs; the result is the same set of edges whatever the order.
 void link_in_sight(const WeightedGrid &grid, Vec2 half_extents, float range,
                    const std::vector<std::vector<std::size_t>> &nodes_in_cell, Roadmap &roadmap) {
     const int width = grid.width(), height = grid.height();
@@ -32,7 +29,7 @@ void link_in_sight(const WeightedGrid &grid, Vec2 half_extents, float range,
                                 roadmap.add_edge(a, b);
                         }
 }
-} // namespace
+}
 
 std::size_t Roadmap::add_node(Vec2 position) {
     if (!finite(position))
@@ -101,7 +98,6 @@ Roadmap grid_roadmap(const WeightedGrid &grid, Vec2 half_extents, std::span<cons
             grid.clear(roadmap.position(a), roadmap.position(b), half_extents))
             roadmap.add_edge(a, b);
     };
-    // Each cell links forward to four of its eight neighbors; the other four link to it.
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x) {
             const std::size_t node = node_at(x, y);
@@ -112,7 +108,6 @@ Roadmap grid_roadmap(const WeightedGrid &grid, Vec2 half_extents, std::span<cons
             link(node, node_at(x, y + 1));
             link(node, node_at(x + 1, y + 1));
         }
-    // The nodes that may take edges, by the cell they lie in, for the lines of sight below.
     std::vector<std::vector<std::size_t>> nodes_in_cell(node_of_cell.size());
     for (std::size_t cell = 0; cell < node_of_cell.size(); ++cell)
         if (node_of_cell[cell] != no_node)
@@ -132,4 +127,4 @@ Roadmap grid_roadmap(const WeightedGrid &grid, Vec2 half_extents, std::span<cons
         link_in_sight(grid, half_extents, sight_range, nodes_in_cell, roadmap);
     return roadmap;
 }
-} // namespace kinetra
+}

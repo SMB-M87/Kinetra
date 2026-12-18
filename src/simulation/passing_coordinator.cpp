@@ -9,17 +9,9 @@
 
 namespace kinetra {
 namespace {
-/// Cells of the spatial grid across the formation range around a mover: few enough that a
-/// formation query visits a bounded number of cells, many enough that it does not return
-/// every mover of a dense crowd.
 constexpr float cells_per_formation_range = 8;
-/// Most cells a query may cover before the index scans its boxes one by one instead. Far
-/// below SpatialGrid's own limit, so a query never throws, and still cheap per query.
 constexpr float largest_grid_query = 4096;
-/// Largest cell coordinate the grid is used for: SpatialGrid rejects more than ±10^9, and a
-/// stored box or query beyond this scans instead.
 constexpr float largest_grid_coordinate = 1e8f;
-/// Tolerance on the length of a heading, which must be one or zero.
 constexpr float heading_tolerance = 1e-3f;
 
 bool nonnegative(float value) {
@@ -44,9 +36,6 @@ void validate(const PassingCoordination &settings) {
                                     "prediction interval");
 }
 
-/// How far ahead plans are formed: the horizon in steps, at least long enough for two lane
-/// changes before the movers meet, and the distance around a mover within which an oncoming
-/// one can conflict within it. `largest` is the length of the largest half extents.
 struct FormationReach {
     float horizon, range;
 };
@@ -59,17 +48,14 @@ FormationReach formation_reach(const PassingCoordination &settings, float larges
     return {horizon, 2 * prediction.speed * horizon + 2 * largest};
 }
 
-/// `point` moved by `offset` in one addition per axis. An axis whose offset is zero keeps its
-/// bits: -0 + 0 is +0, and a rebase along one axis must not change the other.
 Vec2 moved(Vec2 point, Vec2 offset) {
     return {offset.x == 0 ? point.x : point.x + offset.x, offset.y == 0 ? point.y : point.y + offset.y};
 }
 
-/// Target of one participant in its current phase, ignoring a wait.
 Vec2 lane_target(const PassingLane &lane, bool crossing) {
     return crossing ? lane.exit : lane.entry;
 }
-} // namespace
+}
 
 std::vector<PassingEvent> PassingCoordinator::step(std::span<const PassingMover> movers,
                                                    const PassingCoordination &settings,
@@ -101,11 +87,6 @@ std::vector<PassingEvent> PassingCoordinator::step(std::span<const PassingMover>
         largest_half = {std::max(largest_half.x, box.half_extents.x),
                         std::max(largest_half.y, box.half_extents.y)};
     }
-    // A cell near the largest footprint, or a fraction of the formation range when that is
-    // longer, keeps the formation queries to a few cells for any scale and tuning: a range
-    // set by slow braking (speed²/acceleration) would otherwise span more cells than the grid
-    // allows. Guard and lane queries follow a plan's legs, which a participant far from its
-    // lanes makes arbitrarily long; Neighbors::query scans those.
     const float cell =
         std::max(2 * std::max(largest_half.x, largest_half.y),
                  formation_reach(settings, length(largest_half)).range / cells_per_formation_range);
@@ -118,7 +99,6 @@ std::vector<PassingEvent> PassingCoordinator::step(std::span<const PassingMover>
 
     std::vector<PassingEvent> events;
     advance(footprints, movers, settings, index, largest_half, events);
-    // An absent mover's index may get a new occupant, which must not inherit a retry delay.
     for (std::size_t id = 0; id < movers.size(); ++id)
         if (movers[id].state == PassingMoverState::absent)
             retry_[id] = 0;
@@ -138,7 +118,6 @@ std::vector<std::size_t> PassingCoordinator::Neighbors::query(Aabb area) const {
     std::vector<std::size_t> found;
     if (use_grid && within_grid(area) && columns * rows <= largest_grid_query) {
         found = grid.query(area);
-        // The grid returns sorted positions, and ids is ascending, so the result stays sorted.
         for (auto &position : found)
             position = ids[position];
         return found;
@@ -157,8 +136,6 @@ std::vector<PassingEvent> PassingCoordinator::cancel(std::size_t mover) {
         else
             ++i;
     }
-    // A caller cancels when a new occupant takes the index, which must not wait for its
-    // predecessor's retry delay.
     if (mover < retry_.size())
         retry_[mover] = step_;
     return events;
@@ -168,7 +145,6 @@ std::vector<PassingEvent> PassingCoordinator::clear() {
     std::vector<PassingEvent> events;
     while (!plans_.empty())
         end(0, PassingOutcome::cancelled, 0, events);
-    // The caller renumbers its movers after clear(), so no delay may stay with an index.
     std::fill(retry_.begin(), retry_.end(), std::uint64_t{0});
     return events;
 }
@@ -178,9 +154,6 @@ void PassingCoordinator::translate(Vec2 offset) {
         throw std::invalid_argument("Passing coordinator requires a finite offset");
     if (offset.x == 0 && offset.y == 0)
         return;
-    // Every point moves by one addition per axis, so it rounds at most once. Only points move:
-    // the counters, retry delays and ids count steps and name indices, which no origin
-    // changes, and the one distance a plan keeps, best_remaining, is a difference of points.
     for (auto &plan : plans_) {
         for (auto &lane : plan.lanes) {
             lane.entry = moved(lane.entry, offset);
@@ -215,9 +188,6 @@ void PassingCoordinator::end(std::size_t index, PassingOutcome outcome, std::uin
                              std::vector<PassingEvent> &events) {
     const auto &plan = plans_[index];
     events.push_back({PassingEventKind::ended, plan.id, plan.movers, plan.lanes, outcome});
-    // After a failed plan the movers wait before they try again, so they do not thrash.
-    // After a completed or cancelled one they may pass the next oncoming mover at once:
-    // waiting only lets it come too close for a plan.
     const bool failed = outcome != PassingOutcome::completed && outcome != PassingOutcome::cancelled;
     for (auto id : plan.movers)
         if (id < retry_.size())
@@ -228,12 +198,10 @@ void PassingCoordinator::end(std::size_t index, PassingOutcome outcome, std::uin
 void PassingCoordinator::advance(std::span<const Body> footprints, std::span<const PassingMover> movers,
                                  const PassingCoordination &settings, const Neighbors &index,
                                  Vec2 largest_half, std::vector<PassingEvent> &events) {
-    // A neighbor ahead matters while its footprint can reach a remaining leg within the horizon.
     const float margin =
         2 * length(largest_half) + settings.prediction.speed * float(settings.prediction.horizon);
     for (std::size_t i = 0; i < plans_.size();) {
         auto &plan = plans_[i];
-        // The first reason found ends the plan.
         std::optional<PassingOutcome> outcome;
         bool arrived = true;
         for (std::size_t side = 0; side < 2 && !outcome; ++side) {
@@ -303,7 +271,6 @@ std::optional<PassingOutcome> PassingCoordinator::guard(Plan &plan, std::span<co
             if (other == plan.movers[0] || other == plan.movers[1])
                 continue;
             const bool stationary = movers[other].state == PassingMoverState::standing;
-            // A stationary mover is an obstruction regardless of passing priority.
             if (!stationary && !yields_to(plan, other))
                 continue;
             const auto obstruction = lane_guard.inspect(footprints[other], stationary);
@@ -317,8 +284,6 @@ std::optional<PassingOutcome> PassingCoordinator::guard(Plan &plan, std::span<co
             if (!plan.waiting[side]) {
                 plan.waiting[side] = true;
                 plan.waiting_since[side] = step_;
-                // Within the braking distance the lane ahead reserves, so the stop needs no
-                // more than the acceleration limit and the participant does not overshoot.
                 plan.hold[side] = lane_guard.braking_target();
             }
         } else if (plan.waiting[side] && step_ - plan.intruded_at[side] >= settings.resume_steps) {
@@ -339,7 +304,6 @@ void PassingCoordinator::form(std::span<const Body> footprints, std::span<const 
             claimed[id] = true;
     const auto &prediction = settings.prediction;
     const float largest = length(largest_half);
-    // Look far enough ahead to fit two lane changes before the movers meet.
     const auto [horizon, range] = formation_reach(settings, largest);
     std::vector<PassingApproach> approaches;
     approaches.reserve(movers.size());
@@ -355,8 +319,6 @@ void PassingCoordinator::form(std::span<const Body> footprints, std::span<const 
         if (!eligible(a))
             continue;
         const auto position = footprints[a].position;
-        // Oncoming movers whose closest approach, at full speed, would bring them into contact,
-        // nearest in time first.
         std::vector<std::pair<float, std::size_t>> candidates;
         for (auto b : index.query({position - Vec2{range, range}, position + Vec2{range, range}})) {
             if (b <= a || !eligible(b))
@@ -395,8 +357,6 @@ void PassingCoordinator::form(std::span<const Body> footprints, std::span<const 
 bool PassingCoordinator::reserve(Plan &plan, std::span<const Body> footprints,
                                  const PassingCoordination &settings, const PassingLaneCheck &lanes_clear,
                                  const Neighbors &index) const {
-    // Each participant's two legs must stay clear of the caller's world, of third movers and
-    // of the space other plans reserved; the swept areas are recorded in `plan.space`.
     for (std::size_t side = 0; side < 2; ++side) {
         const auto id = plan.movers[side];
         const auto half = footprints[id].half_extents + settings.clearance;
@@ -419,4 +379,4 @@ bool PassingCoordinator::reserve(Plan &plan, std::span<const Body> footprints,
     }
     return true;
 }
-} // namespace kinetra
+}

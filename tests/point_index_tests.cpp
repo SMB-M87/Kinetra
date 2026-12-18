@@ -15,9 +15,6 @@
 
 namespace {
 
-/// A crowd on a raster of eighths, so that a translation by whole units and a scale by a power
-/// of two move every coordinate exactly; with points on top of each other, on cell edges and,
-/// if asked, one far away, which makes the index take larger cells.
 std::vector<kinetra::Vec2> scattered(std::uint32_t seed, std::size_t count, float half, bool outlier) {
     std::mt19937 random(seed);
     const auto eighth = [&] { return std::round(kinetra::uniform_between(random, -half, half) * 8) / 8; };
@@ -39,7 +36,6 @@ std::vector<kinetra::Vec2> moved(const std::vector<kinetra::Vec2> &points, kinet
     return result;
 }
 
-/// Areas on the same raster, from a point to a fifth of the crowd's width.
 std::vector<kinetra::Aabb> areas(std::uint32_t seed, int count) {
     std::mt19937 random(seed);
     std::vector<kinetra::Aabb> result;
@@ -71,7 +67,7 @@ std::vector<std::vector<std::uint32_t>> neighbor_lists(const kinetra::PointIndex
     return lists;
 }
 
-} // namespace
+}
 
 TEST_CASE("a point index finds what a spatial grid finds for the same points, in the same order") {
     for (const bool outlier : {false, true}) {
@@ -84,7 +80,6 @@ TEST_CASE("a point index finds what a spatial grid finds for the same points, in
             index.query(area, found);
             CHECK(found == grid_query(points, area));
         }
-        // An edge counts, and an area beyond every point finds nobody.
         index.query({{4, -8}, {4, -8}}, found);
         CHECK(found == grid_query(points, {{4, -8}, {4, -8}}));
         index.query({{1e5f, 1e5f}, {2e5f, 2e5f}}, found);
@@ -105,7 +100,6 @@ TEST_CASE("a point index answers the same under translation and another scale of
          {std::pair{kinetra::Vec2{1024, -3072}, 1.f}, std::pair{kinetra::Vec2{}, 4.f},
           std::pair{kinetra::Vec2{-512, 256}, 0.25f}}) {
         const auto changed = moved(points, by, scale);
-        // With its cell scaled alike, and with its cell as it was: cells change only the work.
         for (const float cell : {4 * scale, 4.f}) {
             kinetra::PointIndex other(cell);
             other.rebuild(changed);
@@ -158,7 +152,6 @@ TEST_CASE("a point index refuses what it cannot index or answer") {
     index.rebuild(points);
     const std::vector<kinetra::Vec2> broken{{0, 0}, {std::numeric_limits<float>::quiet_NaN(), 1}};
     CHECK_THROWS_AS(index.rebuild(broken), std::invalid_argument);
-    // The index before the refused rebuild still answers.
     std::vector<std::size_t> found;
     index.query({{-1, -1}, {2, 2}}, found);
     CHECK(found == std::vector<std::size_t>{0, 1});

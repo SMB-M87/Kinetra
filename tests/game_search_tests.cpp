@@ -1,7 +1,3 @@
-// Contract tests for AlphaBetaSearch and ZobristKeys: values, best moves and lines equal to
-// plain minimax on seeded random trees and on random graphs with transpositions and rounds,
-// the known values of Nim and tic-tac-toe, the same result twice, a node budget that stops at
-// the last complete depth, and invalid input.
 #include <kinetra/simulation/game_search.h>
 
 #include <doctest/doctest.h>
@@ -22,14 +18,10 @@ using namespace kinetra;
 namespace {
 constexpr std::uint64_t unlimited = std::numeric_limits<std::uint64_t>::max();
 
-/// A game on an explicit graph of positions: a position is a vertex, a move the vertex it
-/// leads to. A vertex without successors has ended with its `value`; others are estimated as
-/// `estimate`. Each side is drawn per vertex, so one side may move several times in a row.
-/// Vertices only lead to higher vertices, so every line ends.
 struct GraphGame {
     struct Vertex {
         std::vector<std::size_t> next;
-        std::vector<std::size_t> costs; // depth cost of each move, aligned with `next`
+        std::vector<std::size_t> costs;
         bool maximizing{};
         GameValue value{};
         GameValue estimate{};
@@ -52,7 +44,6 @@ struct GraphGame {
     std::uint64_t hash(State s) const { return keys[s]; }
 };
 
-/// The same graph where moves cost 0 or 1 steps of depth, as rounds of several moves do.
 struct RoundGraphGame : GraphGame {
     std::size_t depth_cost(State s, Move m) const {
         const auto &v = vertices[s];
@@ -60,7 +51,6 @@ struct RoundGraphGame : GraphGame {
     }
 };
 
-/// Values from a small range, so many moves tie.
 GameValue small_value(std::mt19937 &random) {
     return static_cast<GameValue>(random() % 11) - 5;
 }
@@ -73,8 +63,6 @@ GraphGame::Vertex random_vertex(std::mt19937 &random) {
     return v;
 }
 
-/// A tree of up to `levels` levels below the root, 1 to 4 moves per position, some ending
-/// early: no position is reached twice.
 GraphGame random_tree(std::mt19937 &random, std::size_t levels) {
     GraphGame game;
     game.vertices.push_back(random_vertex(random));
@@ -83,7 +71,7 @@ GraphGame random_tree(std::mt19937 &random, std::size_t levels) {
         std::vector<std::size_t> next;
         for (std::size_t parent : frontier) {
             if (level > 0 && random() % 6 == 0)
-                continue; // ends here
+                continue;
             const std::size_t children = 1 + random() % 4;
             for (std::size_t c = 0; c < children; ++c) {
                 game.vertices[parent].next.push_back(game.vertices.size());
@@ -98,8 +86,6 @@ GraphGame random_tree(std::mt19937 &random, std::size_t levels) {
     return game;
 }
 
-/// A graph on `n` vertices where each leads to up to four higher ones: many positions are
-/// reached along several lines of different lengths. Moves cost 1, or 0 with `rounds`.
 RoundGraphGame random_dag(std::mt19937 &random, std::size_t n, bool rounds) {
     RoundGraphGame game;
     for (std::size_t i = 0; i < n; ++i)
@@ -132,7 +118,6 @@ std::size_t reference_cost(const Game &game, const typename Game::State &s, cons
         return 1;
 }
 
-/// Plain minimax to `depth`, keeping the first best move in the game's order.
 template <class Game>
 Line<typename Game::Move> minimax(const Game &game, const typename Game::State &state, std::size_t depth) {
     if (const auto end = game.terminal_value(state))
@@ -166,8 +151,6 @@ template <class Move> bool same(const AlphaBetaResult<Move> &a, const AlphaBetaR
            a.solved == b.solved && a.nodes == b.nodes;
 }
 
-/// Nim with three heaps under normal play: who takes the last object wins. The maximizer wins
-/// with +1, the minimizer with -1. A move takes `take` objects from heap `heap`.
 struct Nim {
     struct State {
         std::array<int, 3> heaps{};
@@ -178,7 +161,7 @@ struct Nim {
         int take;
         bool operator==(const Move &) const = default;
     };
-    static constexpr std::size_t heap_sizes = 9; // a heap holds 0 to 8 objects
+    static constexpr std::size_t heap_sizes = 9;
     ZobristKeys keys{3 * heap_sizes + 1};
 
     bool maximizing(const State &s) const { return s.maximizer_to_move; }
@@ -195,7 +178,7 @@ struct Nim {
     std::optional<GameValue> terminal_value(const State &s) const {
         if (s.heaps[0] + s.heaps[1] + s.heaps[2] != 0)
             return std::nullopt;
-        return s.maximizer_to_move ? -1 : 1; // the side to move has nothing left to take
+        return s.maximizer_to_move ? -1 : 1;
     }
     GameValue evaluate(const State &) const { return 0; }
     std::uint64_t hash(const State &s) const {
@@ -206,8 +189,6 @@ struct Nim {
     }
 };
 
-/// Tic-tac-toe: X maximizes, a win is worth +1 to X and -1 to O, a draw 0. Cells 0 to 8 row
-/// by row; a move is the cell taken.
 struct TicTacToe {
     struct State {
         std::array<char, 9> cells{' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
@@ -256,7 +237,7 @@ TicTacToe::State board(const char *cells, bool x_to_move) {
     s.x_to_move = x_to_move;
     return s;
 }
-} // namespace
+}
 
 TEST_CASE("alpha-beta equals plain minimax in value and line on random trees") {
     std::mt19937 random(20261205);
@@ -286,8 +267,6 @@ TEST_CASE("alpha-beta equals plain minimax with transpositions and rounds") {
             CHECK(result.value == expected.value);
             CHECK(result.principal_variation == expected.moves);
 
-            // A table of two entries keeps replacing results: the value and the move stay,
-            // the line may end early but never leaves the best line.
             const auto crowded = alpha_beta_search(game, std::size_t{0}, to_depth(depth, 1));
             CHECK(crowded.value == expected.value);
             REQUIRE_FALSE(crowded.principal_variation.empty());
@@ -300,9 +279,8 @@ TEST_CASE("alpha-beta equals plain minimax with transpositions and rounds") {
 }
 
 TEST_CASE("depth counts what depth_cost counts") {
-    // Rounds of two moves: the first costs nothing, the second closes the round.
     struct Rounds {
-        using State = int; // moves made
+        using State = int;
         using Move = int;
         bool maximizing(State s) const { return s % 2 == 0; }
         void moves(State, std::vector<Move> &out) const { out.insert(out.end(), {0, 1}); }
@@ -336,11 +314,9 @@ TEST_CASE("Nim's values follow the exclusive or of its heaps") {
                 else
                     CHECK(result.value == ((a ^ b ^ c) != 0 ? 1 : -1));
             }
-    // From heaps 1, 2 and 4 the only winning move takes one from the third heap.
     const auto win = alpha_beta_search(nim, Nim::State{{1, 2, 4}, true}, to_depth(64));
     REQUIRE_FALSE(win.principal_variation.empty());
     CHECK(win.principal_variation.front() == Nim::Move{2, 1});
-    // The minimizer to move in a won position for it.
     CHECK(alpha_beta_search(nim, Nim::State{{1, 2, 4}, false}, to_depth(64)).value == -1);
 }
 
@@ -349,28 +325,20 @@ TEST_CASE("tic-tac-toe is a draw, and its known wins are found") {
     const auto empty = alpha_beta_search(game, TicTacToe::State{}, to_depth(9));
     CHECK(empty.value == 0);
     CHECK(empty.solved);
-    // Plain minimax visits all 549,946 positions of the game tree; pruning and the table cut
-    // that to some nine thousand over all nine iterations.
     CHECK(empty.nodes < 20000);
-    // Every first move draws, so the tie goes to the first cell.
     REQUIRE_FALSE(empty.principal_variation.empty());
     CHECK(empty.principal_variation.front() == 0);
 
-    // X wins at once by completing the top row.
     const auto at_once = alpha_beta_search(game, board("XX OO    ", true), to_depth(9));
     CHECK(at_once.value == 1);
     REQUIRE_FALSE(at_once.principal_variation.empty());
     CHECK(at_once.principal_variation.front() == 2);
-    // Against opposite corners O must take an edge to draw; the first edge in order is cell 1.
     const auto edge = alpha_beta_search(game, board("X   O   X", false), to_depth(9));
     CHECK(edge.value == 0);
     REQUIRE_FALSE(edge.principal_variation.empty());
     CHECK(edge.principal_variation.front() == 1);
-    // A corner there loses for O.
     CHECK(alpha_beta_search(game, board("X O O   X", true), to_depth(9)).value == 1);
-    // A corner answered on an adjacent edge loses for O.
     CHECK(alpha_beta_search(game, board("XO       ", true), to_depth(9)).value == 1);
-    // A corner answered in the center draws.
     CHECK(alpha_beta_search(game, board("X   O    ", true), to_depth(9)).value == 0);
 }
 
@@ -382,8 +350,8 @@ TEST_CASE("the same search gives the same result twice") {
         const AlphaBetaSettings settings{12, budget, 6};
         AlphaBetaSearch<RoundGraphGame> search(settings);
         const auto first = search.search(game, 0);
-        CHECK(same(first, search.search(game, 0)));                            // the same object again
-        CHECK(same(first, alpha_beta_search(game, std::size_t{0}, settings))); // a fresh one
+        CHECK(same(first, search.search(game, 0)));
+        CHECK(same(first, alpha_beta_search(game, std::size_t{0}, settings)));
         AlphaBetaSearch<TicTacToe> tic_search(settings);
         const auto tic_first = tic_search.search(tic, TicTacToe::State{});
         CHECK(same(tic_first, tic_search.search(tic, TicTacToe::State{})));
@@ -396,7 +364,6 @@ TEST_CASE("a node budget stops at the last complete depth") {
     int checked = 0;
     for (int trial = 0; trial < 40; ++trial) {
         const GraphGame game = random_tree(random, 7);
-        // Nodes of every depth from unlimited searches that stop there.
         std::vector<AlphaBetaResult<std::size_t>> to;
         for (std::size_t depth = 1; depth <= 7; ++depth) {
             to.push_back(alpha_beta_search(game, std::size_t{0}, to_depth(depth)));
@@ -405,7 +372,6 @@ TEST_CASE("a node budget stops at the last complete depth") {
         }
         for (std::size_t d = 1; d < to.size(); ++d) {
             const auto &complete = to[d - 1];
-            // A budget that covers depth d exactly, and one a node short of depth d + 1.
             for (const std::uint64_t budget : {complete.nodes, to[d].nodes - 1}) {
                 const auto result = alpha_beta_search(game, std::size_t{0}, AlphaBetaSettings{7, budget, 16});
                 CHECK(result.depth == d);
@@ -415,7 +381,6 @@ TEST_CASE("a node budget stops at the last complete depth") {
                 ++checked;
             }
         }
-        // No budget at all still completes the first depth.
         const auto least = alpha_beta_search(game, std::size_t{0}, AlphaBetaSettings{7, 0, 16});
         CHECK(least.depth == 1);
         CHECK(least.value == to[0].value);
@@ -443,7 +408,6 @@ TEST_CASE("invalid settings and games are rejected") {
     stuck.vertices[0].next = {1};
     stuck.vertices[0].costs = {1};
     stuck.keys = ZobristKeys(2);
-    // Vertex 1 has no moves; once it claims to go on, the search cannot continue.
     struct GoesOn : GraphGame {
         std::optional<GameValue> terminal_value(State) const { return std::nullopt; }
     };
@@ -467,8 +431,6 @@ TEST_CASE("Zobrist keys are fixed by their seed") {
     for (std::size_t i = 0; i < fewer.size(); ++i)
         CHECK(fewer[i] == keys[i]);
     CHECK(ZobristKeys(1, 1)[0] != keys[0]);
-    // std::mt19937_64's sequence is fixed by the standard: its 10000th draw from the default
-    // seed is 9981545732273789042.
     const ZobristKeys standard(10000, std::mt19937_64::default_seed);
     CHECK(standard[9999] == 9981545732273789042ULL);
     CHECK_THROWS_AS(keys[4096], std::out_of_range);

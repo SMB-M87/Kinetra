@@ -47,21 +47,15 @@ PLACEHOLDER = "Effort: counted by the orchestrator at the merge"
 GOOD = {"success", "neutral", "skipped"}
 RECORD = "record"
 POLL = 10
-# The titles of the issue that the watch of main opens in Kinetra-Lab (tools/ci/windows_watch.py);
-# the older one stays until no open issue carries it.
 WATCH_TITLES = ("CI red on main", "Windows red on main")
-# The bot that GITHUB_TOKEN writes as, URL-encoded for the query.
 BOT = "github-actions%5Bbot%5D"
-# The engine's pointer in Kinetra-Lab: a pull request that changes only it builds nothing new.
 POINTER = "external/Kinetra"
-# The build jobs that CI's changes job skips for a docs-only pull request.
 BUILDS = ("linux", "windows")
 
 Api = Callable[..., object]
 
 
 def gh_api(method: str, path: str, fields: dict | None = None) -> object:
-    """One REST call through gh; the JSON answer, or None for an empty one."""
     cmd = ["gh", "api", "-X", method, path]
     for key, value in (fields or {}).items():
         cmd += ["-f", f"{key}={value}"]
@@ -73,7 +67,6 @@ def gh_api(method: str, path: str, fields: dict | None = None) -> object:
 
 
 def effort_line(written: int, read: int, usd: float, at: dt.datetime) -> str:
-    """The effort line of https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line, without "this post"."""
     return (f"Effort: {written / 1000:.1f}k tokens written (≈ {round(written / 650)} pages) · "
             f"{read / 1e6:.1f}M read · ${usd:.2f} at {at:%Y-%m} prices, {at:%H:%M} UTC")
 
@@ -86,7 +79,6 @@ def usage_block(session: str, role: str, written: int, read: int, usd: float, at
 
 
 def fill_effort(body: str, line: str, block: str) -> str | None:
-    """The body with its last placeholder replaced by line and block; None without a placeholder."""
     at = body.rfind(PLACEHOLDER)
     if at < 0:
         return None
@@ -94,15 +86,10 @@ def fill_effort(body: str, line: str, block: str) -> str | None:
 
 
 def finished_order(run: dict) -> tuple[str, int]:
-    """Sorts runs of one name by when they finished; the id, which grows, breaks a tie."""
     return run.get("completed_at") or "", run.get("id") or 0
 
 
 def superseded(run: dict, runs: list[dict]) -> bool:
-    """A cancelled run that a run of the same name finished well after (SMB-M87/Kinetra#380).
-
-    Two events close together each start a record run, and the workflow's concurrency group
-    cancels the older one; the head then lists both, so the cancelled twin does not count."""
     if run.get("status") != "completed" or run.get("conclusion") != "cancelled":
         return False
     return any(other is not run and other.get("name") == run.get("name")
@@ -111,9 +98,6 @@ def superseded(run: dict, runs: list[dict]) -> bool:
 
 
 def failed_checks(runs: list[dict]) -> list[str]:
-    """Check runs that are not finished well, as "name: state"; one entry when there are none.
-
-    A cancelled run does not count when a run of the same name finished well after it."""
     if not runs:
         return ["no check runs on the head"]
     bad = []
@@ -140,7 +124,6 @@ def check_runs(api: Api, repo: str, sha: str) -> list[dict]:
 
 
 def watch_issues(api: Api, repo: str) -> list[int]:
-    """The open issues of the watch of a red main, by number."""
     issues = api("GET", f"repos/{repo}/issues?state=open&creator={BOT}&per_page=100")
     return sorted(int(issue["number"]) for issue in issues or []
                   if isinstance(issue, dict) and issue.get("title") in WATCH_TITLES
@@ -148,8 +131,6 @@ def watch_issues(api: Api, repo: str) -> list[int]:
 
 
 def closes(body: str, repo: str, number: int) -> bool:
-    """Whether the description closes the issue with a closing keyword, as GitHub reads it: by
-    ``#N``, ``OWNER/NAME#N`` or the issue's URL."""
     name = re.escape(repo)
     ref = rf"(?:(?:{name})?#|https://github\.com/{name}/issues/){number}(?!\d)"
     return re.search(rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+{ref}", body, re.IGNORECASE) is not None
@@ -160,7 +141,6 @@ def is_build(name: str) -> bool:
 
 
 def docs_only(runs: list[dict]) -> bool:
-    """CI's changes job passed and skipped every build job: the pull request changes no code."""
     builds = [run for run in runs if is_build(str(run.get("name", "")))]
     return (any(run.get("name") == "changes" and run.get("conclusion") == "success" for run in runs)
             and bool(builds) and all(run.get("conclusion") == "skipped" for run in builds))
@@ -179,7 +159,6 @@ def changed_files(api: Api, repo: str, pr: int) -> list[str]:
 
 
 def red_main(api: Api, repo: str, pr: int, body: str, runs: list[dict]) -> str | None:
-    """Why main's red state blocks this merge; None when it does not."""
     open_ = watch_issues(api, repo)
     if not open_ or any(closes(body, repo, number) for number in open_):
         return None
@@ -197,11 +176,6 @@ def record_ids(runs: list[dict]) -> set:
 
 def wait_for_record(api: Api, repo: str, sha: str, before: set, wait: float,
                     sleep: Callable[[float], None]) -> list[dict]:
-    """The check runs once the record run started by our own edit has finished.
-
-    GitHub lists the latest run per name, so that run is a record run whose id was not there
-    before the edit. Polls every POLL seconds for at most wait seconds. When no new run shows up,
-    the edit started none and the current runs stand."""
     waited = 0.0
     while True:
         runs = check_runs(api, repo, sha)
@@ -217,7 +191,6 @@ def wait_for_record(api: Api, repo: str, sha: str, before: set, wait: float,
 
 def merge(args: argparse.Namespace, api: Api = gh_api,
           sleep: Callable[[float], None] = time.sleep) -> tuple[bool, str]:
-    """Checks and merges; (merged, the one line to print)."""
     name = f"{args.repo}#{args.pr}"
     pull = api("GET", f"repos/{args.repo}/pulls/{args.pr}")
     if not isinstance(pull, dict):

@@ -1,6 +1,3 @@
-// Graphics tests for the SDL2/OpenGL runtime and the session and launcher loops. They
-// open real windows, so they run only with KINETRA_TEST_GRAPHICS. Only one Runtime may
-// exist at a time; each case owns its own and closes it before the next case starts.
 #include <SDL2/SDL.h>
 #include <glad/glad.h>
 #include <kinetra/runtime/bitmap_text.h>
@@ -45,10 +42,6 @@ void send(SDL_Event event) {
     if (SDL_PushEvent(&event) < 0)
         throw std::runtime_error(SDL_GetError());
 }
-/// Whether pushing an SDL2 text event crashes this SDL. On Windows, MSYS2's sdl2-compat 2.32.74,
-/// which runs SDL2 programs on SDL3, crashed inside SDL3's SDL_PushEvent on one (CI's Windows
-/// job, 2026-11-30). sdl2-compat reports patch 50 or later; SDL2's own releases end at 2.32.10.
-/// Text typed there arrives as SDL3's own events, which a test cannot push this way.
 bool pushed_text_crashes([[maybe_unused]] const SDL_version &linked) {
 #ifdef _WIN32
     return linked.major == 2 && linked.patch >= 50;
@@ -63,8 +56,6 @@ void press(SDL_Keycode code) {
     send(event);
 }
 
-/// One thing a keyboard, a mouse or the window does, sent both ways: to SDL as the event the
-/// window reads, and to a SyntheticInput as the call a script makes.
 struct DeviceAction {
     std::function<void()> to_window;
     std::function<void(SyntheticInput &)> to_device;
@@ -90,7 +81,6 @@ DeviceAction button_action(Uint8 sdl_button, MouseButton button, bool down) {
         },
         [=](SyntheticInput &device) { down ? device.press_button(button) : device.release_button(button); }};
 }
-/// Whole notches only: a fractional step cannot be pushed through sdl2-compat.
 DeviceAction wheel_action(int notches) {
     return {[=] {
                 SDL_Event event{};
@@ -120,7 +110,6 @@ DeviceAction focus_loss_action() {
             [](SyntheticInput &device) { device.lose_focus(); }};
 }
 
-/// Session that records its calls and raises `request` from advance number `request_at` on.
 struct ScriptedSession final : Session {
     int advances{}, renders{};
     int request_at{0};
@@ -128,9 +117,7 @@ struct ScriptedSession final : Session {
     bool escape_closes{true};
     int *destroyed{};
     int *rendered{};
-    /// Called once, in the advance that raises the request.
     std::function<void()> on_request;
-    /// Called in every render, before the frame is drawn.
     std::function<void(Runtime &)> on_render;
     ScriptedSession(SessionRequest request, int at, bool escape, int *destroyed_count = nullptr,
                     int *render_count = nullptr)
@@ -162,29 +149,18 @@ struct ScriptedSession final : Session {
     bool close_on_escape() const override { return escape_closes; }
 };
 
-/// Launcher registration whose factory hands out one ScriptedSession and records it.
 struct ScriptedApplication {
     SessionRequest request{SessionRequest::none};
     int request_at{0};
     bool escape_closes{true};
-    /// Configuration names of the registration; none by default.
     std::vector<std::string> configurations;
     int created{}, destroyed{}, renders{};
-    /// Previews the launcher asked for while the window's pointer rested on the card; the
-    /// registration opts out of them, so `created` counts started sessions only, wherever a
-    /// windowed run leaves the real pointer.
     int previews{};
-    /// The configuration index of every session created, in order.
     std::vector<std::size_t> started;
-    /// Handed to every session as ScriptedSession::on_request.
     std::function<void()> on_request;
-    /// Handed to every session as ScriptedSession::on_render.
     std::function<void(Runtime &)> on_render;
-    /// Called by the factory before it creates a session.
     std::function<void()> on_create;
-    /// The registration's theme.
     std::optional<ui::Theme> theme;
-    /// The registration's refresh hook; none by default.
     std::function<LaunchChoice()> refresh;
     std::vector<ApplicationRegistration> registrations() {
         return {{{"SCRIPTED", "TEST", configurations, 0},
@@ -207,7 +183,7 @@ struct ScriptedApplication {
                  refresh}};
     }
 };
-} // namespace
+}
 
 TEST_CASE("a SyntheticInput gives the Input the window fills for the same events") {
     Runtime runtime("Kinetra graphics test", 320, 240);
@@ -222,8 +198,6 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
     };
     const auto key = key_action;
     const auto button = button_action;
-    // Every frame: what happens before its poll. An empty frame shows what stays and what
-    // is reported once; a press and a release in one frame are a tap or a click.
     const std::vector<std::vector<DeviceAction>> frames{
         {key(SDLK_w, Key::w, true)},
         {},
@@ -250,7 +224,6 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         }
         runtime.poll();
         const Input &window = runtime.input();
-        // The window reads the pointer from the mouse itself, which no event can place here.
         const Input scripted = device.move_to(window.mouse).next_frame();
         CHECK(scripted.held == window.held);
         CHECK(scripted.pressed == window.pressed);
@@ -265,7 +238,6 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
 }
 
 namespace {
-/// Pushes a finger event at logical pixel `position` of a window `size` wide and high.
 void finger(Uint32 type, SDL_FingerID id, Vec2 position, Vec2 size) {
     SDL_Event event{};
     event.type = type;
@@ -274,12 +246,12 @@ void finger(Uint32 type, SDL_FingerID id, Vec2 position, Vec2 size) {
     event.tfinger.y = position.y / size.y;
     send(event);
 }
-} // namespace
+}
 
 TEST_CASE("poll() reads SDL's finger events as the fingers a SyntheticInput scripts") {
     Runtime runtime("Kinetra touch test", 320, 240);
     runtime.poll();
-    const Vec2 size = runtime.camera.viewport; // the window's logical size
+    const Vec2 size = runtime.camera.viewport;
     SyntheticInput device;
     auto check = [&](std::string_view step) {
         CAPTURE(step);
@@ -299,7 +271,6 @@ TEST_CASE("poll() reads SDL's finger events as the fingers a SyntheticInput scri
             CHECK(got.ended == want.ended);
             CHECK(got.company == want.company);
         }
-        // Touch neither clicks nor moves the mouse's button: one tap is read once.
         CHECK_FALSE(window.clicked);
         CHECK_FALSE(window.mouse_down);
     };
@@ -335,8 +306,6 @@ TEST_CASE("poll() keeps the mouse where it was for SDL's mouse motion and wheel 
     runtime.poll(false);
     const Vec2 mouse = runtime.input().mouse;
     REQUIRE(mouse == Vec2{40, 30});
-    // SDL's mouse state moves, as a touch-made motion moves it; only the event's `which` says
-    // that touch made it.
     SDL_WarpMouseInWindow(window, 200, 150);
     SDL_FlushEvent(SDL_MOUSEMOTION);
     SDL_Event motion{};
@@ -355,7 +324,6 @@ TEST_CASE("poll() keeps the mouse where it was for SDL's mouse motion and wheel 
     CHECK(runtime.input().mouse == mouse);
     CHECK(runtime.input().wheel == 0);
     CHECK(runtime.actions().zoom == 0);
-    // The mouse's own motion still moves it, to where SDL has it.
     motion.motion.which = 0;
     SDL_PushEvent(&motion);
     runtime.poll(false);
@@ -365,7 +333,7 @@ TEST_CASE("poll() keeps the mouse where it was for SDL's mouse motion and wheel 
 TEST_CASE("poll() refreshes Runtime::actions() and carries the previous frame over") {
     Runtime runtime("Kinetra actions test", 320, 240);
     runtime.poll();
-    CHECK(runtime.actions().device == Device::none); // the pointer's first position is no move
+    CHECK(runtime.actions().device == Device::none);
     press(SDLK_RETURN);
     runtime.poll(false);
     CHECK(runtime.actions()[UiAction::confirm].started);
@@ -374,7 +342,7 @@ TEST_CASE("poll() refreshes Runtime::actions() and carries the previous frame ov
     runtime.poll(false);
     CHECK_FALSE(runtime.actions()[UiAction::confirm].started);
     CHECK(runtime.actions()[UiAction::confirm].held);
-    CHECK(runtime.actions().device == Device::keyboard); // kept: no event this frame
+    CHECK(runtime.actions().device == Device::keyboard);
     SDL_Event event{};
     event.type = SDL_MOUSEWHEEL;
     event.wheel.y = 1;
@@ -420,7 +388,6 @@ TEST_CASE("a game controller's buttons, pad and stick press the pad keys") {
     CHECK_MESSAGE(button(SDL_CONTROLLER_BUTTON_B, true), "B closed the window: it goes back, Escape quits");
     CHECK(runtime.actions()[UiAction::back].started);
     button(SDL_CONTROLLER_BUTTON_B, false);
-    // A press and release within one poll is still a press.
     push_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT, true);
     push_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT, false);
     runtime.poll();
@@ -428,7 +395,6 @@ TEST_CASE("a game controller's buttons, pad and stick press the pad keys") {
 
     button(SDL_CONTROLLER_BUTTON_DPAD_DOWN, true);
     CHECK((runtime.input().hit(Key::pad_down) && runtime.actions()[UiAction::down].started));
-    // The stick holding the same direction keeps it down without a second press.
     axis(SDL_CONTROLLER_AXIS_LEFTY, 30000);
     CHECK((runtime.input().down(Key::pad_down) && !runtime.input().hit(Key::pad_down)));
     button(SDL_CONTROLLER_BUTTON_DPAD_DOWN, false);
@@ -445,7 +411,6 @@ TEST_CASE("a game controller's buttons, pad and stick press the pad keys") {
     axis(SDL_CONTROLLER_AXIS_LEFTX, 0);
     CHECK_FALSE(runtime.input().down(Key::pad_left));
 
-    // An unplugged controller lets go of what it held.
     button(SDL_CONTROLLER_BUTTON_DPAD_UP, true);
     axis(SDL_CONTROLLER_AXIS_LEFTX, 30000);
     REQUIRE((runtime.input().down(Key::pad_up) && runtime.input().down(Key::pad_right)));
@@ -508,7 +473,6 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         runtime.poll();
         REQUIRE_MESSAGE(!runtime.input().down(key), "Sandbox key release lost");
     }
-    // Text events add up within a frame, and the next poll starts empty.
     SDL_version linked{};
     SDL_GetVersion(&linked);
     if (pushed_text_crashes(linked)) {
@@ -535,10 +499,6 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     send(event);
     runtime.poll();
     REQUIRE_MESSAGE(!runtime.input().down(Key::a), "Focus loss retained key");
-    // Fill the mouse events as SDL fills real ones, with whole notches in `y` and the exact
-    // delta in `preciseY`. sdl2-compat (Arch, WSL2) returns a pushed wheel event with `y`
-    // replaced by its `mouseY` (0 here) and `preciseY` set from `y`, so this check fails
-    // there when poll() reads `y`. A fractional step cannot be pushed through sdl2-compat.
     event = {};
     event.type = SDL_MOUSEWHEEL;
     event.wheel.y = 2;
@@ -577,7 +537,6 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     runtime.renderer().circle({4, 0}, 1, {1, 0, 0, 1});
     runtime.renderer().line({-4, -1}, {-4, 1}, 0.1f, {0, 0, 1, 1});
     runtime.end();
-    // The pixel just above the window's center, as OpenGL's bottom-up row 120 was.
     auto pixels = runtime.reader().frame().pixel(160, 119);
     REQUIRE_MESSAGE((pixels[1] > 200 && pixels[0] < 20 && pixels[2] < 20), "Rendered center pixel missing");
     REQUIRE_MESSAGE(glGetError() == GL_NO_ERROR, "OpenGL reported an error");
@@ -587,14 +546,9 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     runtime.end();
     pixels = runtime.reader().frame().pixel(160, 119);
     REQUIRE_MESSAGE((pixels[1] > 200 && pixels[0] < 20), "Filled polygon missing from rendered batch");
-    // An arrow scales with the world: at 5 and at 50 pixels per unit the same arrow, 20 and 2
-    // units long for a reference as long, lies on the same 100 pixels from the window's
-    // center (160, 120), so the same pixels show it.
     for (const float zoom : {5.f, 50.f}) {
         runtime.camera.pixels_per_unit = zoom;
         const float reference = 100 / zoom;
-        // A velocity: a shaft 4 pixels wide and a filled head about 15 pixels long and 12 wide,
-        // from the tip at (260, 120).
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {reference, 0}, reference, {0, 1, 0}, velocity_arrow);
         runtime.end();
@@ -608,7 +562,6 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
                         "A velocity arrow's head is as long as a force's");
         REQUIRE_MESSAGE(runtime.reader().frame().pixel(270, 119)[1] < 50,
                         "A velocity arrow reaches past its tip");
-        // A force: a shaft 6 pixels wide and a filled head, 24 pixels long and 20 wide.
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {reference, 0}, reference, {0, 1, 0}, force_arrow);
         runtime.end();
@@ -618,20 +571,17 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
                         "A force arrow's head is not filled");
         REQUIRE_MESSAGE(runtime.reader().frame().pixel(270, 119)[1] < 50,
                         "A force arrow reaches past its tip");
-        // A tenth of the value is a tenth of the arrow: nothing is stretched to a shortest length.
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {reference / 10, 0}, reference, {0, 1, 0}, force_arrow);
         runtime.end();
         REQUIRE_MESSAGE(runtime.reader().frame().pixel(164, 119)[1] > 100, "A short force arrow vanished");
         REQUIRE_MESSAGE(runtime.reader().frame().pixel(175, 119)[1] < 50,
                         "A short force arrow was stretched");
-        // No value, no arrow.
         runtime.begin({0, 0, 0, 1});
         draw_debug_arrow(runtime, {}, {}, reference, {0, 1, 0}, result_arrow);
         runtime.end();
         REQUIRE_MESSAGE(runtime.reader().frame().pixel(160, 119)[1] < 50, "A zero vector drew an arrow");
     }
-    // Far zoomed out a shaft would be a fifth of a pixel wide: it is drawn one pixel wide.
     runtime.camera.pixels_per_unit = 1;
     runtime.begin({0, 0, 0, 1});
     draw_debug_arrow(runtime, {}, {100, 0}, 5, {0, 1, 0}, velocity_arrow);
@@ -639,13 +589,10 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     REQUIRE_MESSAGE(
         runtime.reader().frame().pixel(210, 119)[1] + runtime.reader().frame().pixel(210, 120)[1] > 200,
         "A shaft thinner than a pixel vanished");
-    // Read a full circle back to verify both coverage and a fractional-alpha edge.
     runtime.camera.pixels_per_unit = 50;
     runtime.begin({0, 0, 0, 1});
     runtime.renderer().circle({}, 1.73f, {0, 1, 0, 1});
     runtime.end();
-    // Rows from the top; the circle is symmetric about the window's center, so the distances
-    // below are the same as with OpenGL's bottom-up rows.
     const auto &image = runtime.reader().frame().rgba;
     REQUIRE(image.size() == std::size_t(320 * 240 * 4));
     int softened = 0;
@@ -664,8 +611,6 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
     SDL_Window *window = SDL_GL_GetCurrentWindow();
     REQUIRE_MESSAGE((window && (SDL_GetWindowFlags(window) & SDL_WINDOW_RESIZABLE)),
                     "Window must support resizing");
-    // Resize the real window in both directions; synthetic events alone
-    // would not exercise the logical size and drawable size queries.
     for (const auto size : {Vec2{640, 360}, Vec2{200, 150}}) {
         SDL_SetWindowSize(window, int(size.x), int(size.y));
         runtime.poll();
@@ -687,9 +632,6 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
         const auto &frame = runtime.reader().frame();
         REQUIRE_MESSAGE((frame.width == width && frame.height == height),
                         "Read-back frame did not follow drawable resize");
-        // The pixel just above and left of the center. SDL's offscreen driver keeps the
-        // surface of the window's first size, so the frame beyond 320 x 240 is undefined there,
-        // and the center of the 640 x 360 window lies just outside it.
         pixels = frame.pixel(width / 2 - 1, height / 2 - 1);
         REQUIRE_MESSAGE((pixels[1] > 200 && pixels[0] < 20 && pixels[2] < 20),
                         "Rendered center pixel missing after resize");
@@ -707,11 +649,9 @@ TEST_CASE("read-back frames hold the drawn pixels from the top left until switch
     CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error);
     runtime.begin({0, 0, 0, 1});
     runtime.end();
-    CHECK_THROWS_AS(runtime.reader().frame(),
-                    std::logic_error); // Frames before read_back(true) are not kept.
+    CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error);
     runtime.reader().read_back(true);
-    CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error); // Switched on, but no end() since.
-    // A red box in the top-left quarter and a translucent one in the bottom-right, on blue.
+    CHECK_THROWS_AS(runtime.reader().frame(), std::logic_error);
     const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(point); };
     const auto units = runtime.camera.pixels_per_unit;
     runtime.begin({0, 0, 1, 1});
@@ -740,12 +680,11 @@ TEST_CASE("read-back frames hold the drawn pixels from the top left until switch
     CHECK_THROWS_AS(frame.pixel(-1, 0), std::out_of_range);
     CHECK_THROWS_AS(frame.pixel(0, height), std::out_of_range);
     CHECK_THROWS_AS(frame.pixel(width, 0), std::out_of_range);
-    // The next read-back frame replaces the stored one in place.
     runtime.begin({0, 1, 0, 1});
     runtime.end();
     CHECK(&runtime.reader().frame() == &frame);
     CHECK((at({40, 30}) == Rgba{0, 255, 0, 255}));
-    runtime.reader().read_back(true); // Already on: the frame stays.
+    runtime.reader().read_back(true);
     CHECK_NOTHROW(runtime.reader().frame());
     CHECK((at({40, 30}) == Rgba{0, 255, 0, 255}));
     runtime.reader().read_back(false);
@@ -767,8 +706,6 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     const ui::Rect panel{{40, 30}, {120, 80}};
     constexpr float scale = 1.5f;
 
-    // A square, shadowless panel frame draws exactly what the overlays' own pieces draw: the
-    // default theme (style "Calm") with its corners squared and its shadow taken away.
     auto square = ui::default_theme();
     square.metrics.corner_radius = 0;
     square.metrics.shadow = {0, 0, 0, 0};
@@ -782,7 +719,6 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     runtime.end();
     CHECK_MESSAGE(frame().rgba == before, "a square frame changed pixels the overlays drew");
 
-    // A rounded corner leaves the rectangle's corner pixel to the background.
     const ui::FrameStyle rounded{.fill = {1, 0, 0, 1}, .radius = 20};
     runtime.begin({0, 0, 1, 1});
     ui::draw_frame(runtime, panel, rounded, 1);
@@ -791,7 +727,6 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     CHECK((at({100, 31}) == Rgba{255, 0, 0, 255}));
     CHECK((at(panel.center()) == Rgba{255, 0, 0, 255}));
 
-    // A border rings the fill on every side, also round a rounded corner.
     const ui::FrameStyle bordered{
         .fill = {1, 0, 0, 1}, .border = {0, 1, 0, 1}, .border_width = 3, .radius = 12};
     runtime.begin({0, 0, 1, 1});
@@ -801,7 +736,6 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     CHECK((at({41, 70}) == Rgba{0, 255, 0, 255}));
     CHECK((at({100, 40}) == Rgba{255, 0, 0, 255}));
 
-    // A hard shadow shows below the panel; a blurred one fades out across its edge.
     ui::FrameStyle shadowed{.fill = {1, 0, 0, 1}, .shadow = {0, 0, 0, 1}, .shadow_offset = {0, 10}};
     runtime.begin({0, 0, 1, 1});
     ui::draw_frame(runtime, panel, shadowed, 1);
@@ -812,27 +746,20 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     runtime.begin({0, 0, 1, 1});
     ui::draw_frame(runtime, panel, shadowed, 1);
     runtime.end();
-    const auto edge = at({100, 120}); // The shadow's edge: half way through its fade.
+    const auto edge = at({100, 120});
     CHECK(edge[2] > 60);
     CHECK(edge[2] < 200);
     CHECK(at({100, 112})[2] < edge[2]);
     CHECK((at({100, 132}) == Rgba{0, 0, 255, 255}));
-    // A titled panel's title bar follows the body's rounded top: at scale 2 the corner pixel
-    // outside the arc is not title-bar colored (a square bar would stick out past the outline).
     runtime.begin({0, 0, 1, 1});
     ui::draw_titled_panel(runtime, ui::default_theme(), panel, 20, "", "", 2);
     runtime.end();
     CHECK(at(panel.corner) != at({panel.center().x, panel.top() + 10}));
-    // An icon draws its set pixels in the given color at its scale: check_on is a filled 5x5
-    // square in rows 1 to 5, so at scale 2 from (60, 60) the pixel (65, 65) is set and (65, 61) not.
     runtime.begin({0, 0, 1, 1});
     ui::draw_icon(runtime, ui::default_theme(), ui::Icon::check_on, {60, 60}, 2, {0, 1, 0, 1});
     runtime.end();
     CHECK((at({65, 65}) == Rgba{0, 255, 0, 255}));
     CHECK((at({65, 61}) == Rgba{0, 0, 255, 255}));
-    // Text by role in a pixel theme is the bitmap font: the top-left pixel of "E" at scale 2
-    // (title size 2 at scale 1) is set, the pixel right of its 10-pixel row is not, in the role's color
-    // unless one is given.
     auto pixel_theme = ui::default_theme();
     pixel_theme.font = ui::FontStyle::pixel;
     runtime.begin({0, 0, 1, 1});
@@ -840,7 +767,6 @@ TEST_CASE("the UI kit's frames keep the overlays' square pixels, round corners a
     runtime.end();
     CHECK((at({101, 61}) == Rgba{255, 0, 0, 255}));
     CHECK((at({111, 61}) == Rgba{0, 0, 255, 255}));
-    // A faded polygon needs pairs of points: a band edge without its outer point is refused.
     runtime.begin({0, 0, 1, 1});
     const Vec2 inner[]{{0, 0}, {1, 0}, {0, 1}}, outer[]{{-1, -1}, {2, -1}};
     CHECK_THROWS_AS(runtime.renderer().faded_polygon(inner, outer, {0, 0, 0, 1}), std::invalid_argument);
@@ -871,18 +797,16 @@ TEST_CASE("on-screen controls draw only while touch is the last device, and the 
     };
     draw();
     const auto states = controls.states();
-    CHECK(at(states[0].center) == background); // no touch yet: hidden
+    CHECK(at(states[0].center) == background);
     device.touch_tap(1, {160, 60});
     draw();
-    CHECK(at(states[0].center) != background); // the stick's knob
-    CHECK(at(states[1].center) != background); // the button
-    // Round in a theme with rounded corners: the stick's bounding corner stays empty.
+    CHECK(at(states[0].center) != background);
+    CHECK(at(states[1].center) != background);
     CHECK(at(states[0].center - Vec2{states[0].radius - 1, states[0].radius - 1}) == background);
     device.press(Key::d);
     draw();
-    CHECK(at(states[0].center) == background); // a key hides them
+    CHECK(at(states[0].center) == background);
 
-    // The SETTINGS button draws the gear in front of its word: the gear's middle pixel is set.
     SettingsOverlay settings({});
     runtime.begin({0, 0, 0, 1});
     settings.draw(runtime);
@@ -902,7 +826,6 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
         return pixels.pixel(int(point.x * float(pixels.width) / runtime.camera.viewport.x),
                             int(point.y * float(pixels.height) / runtime.camera.viewport.y));
     };
-    // Within one step of a byte: the conversion of a channel may round either way.
     const auto shows = [&](Vec2 point, Color color) {
         const Rgba pixel = at(point);
         const float want[]{color.r, color.g, color.b};
@@ -931,21 +854,16 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     ui::list(frame, rows, items, state, "test.list");
     runtime.end();
 
-    // The surface is slightly see-through: over the black background it shows darkened.
     const Color surface{c.surface.r * c.surface.a, c.surface.g * c.surface.a, c.surface.b * c.surface.a};
     CHECK(shows(outer.corner + Vec2{150, 200}, surface));
-    // The title bar keeps inside the rounded border: the pixel just inside the corner is not it.
     CHECK_FALSE(shows(outer.corner + Vec2{1, 1}, c.title_bar));
     CHECK(shows(outer.corner + Vec2{290, 6}, c.title_bar));
     CHECK(shows(run.corner + Vec2{3, 3}, c.button));
-    // The theme rounds its corners, so the edges are checked half way along the top.
     CHECK(shows(run.corner + Vec2{run.size.x / 2, 0}, c.border));
     CHECK(shows(lit.corner + Vec2{3, 3}, c.band));
     CHECK(shows(lit.corner + Vec2{lit.size.x / 2, 0}, c.accent));
-    // The slider is filled with the accent up to its value, half way, and not beyond.
     CHECK(shows(speed.corner + Vec2{speed.size.x / 2 - 4, 2}, c.accent));
     CHECK(shows(speed.corner + Vec2{speed.size.x / 2 + 4, 2}, c.button));
-    // The selected row is banded; the others keep the list's own fill.
     CHECK(shows(ui::list_row(frame, rows, state, 1).corner + Vec2{190, 3}, c.band));
     CHECK(shows(ui::list_row(frame, rows, state, 2).corner + Vec2{190, 3}, c.button));
     CHECK(glGetError() == GL_NO_ERROR);
@@ -988,11 +906,9 @@ TEST_CASE("the UI kit's text field, card, legend, bar and tag draw in their them
     const ui::Rect tag = ui::tag(frame, runtime.camera, {0, -4}, 1, "SEEKING", c.warning, "test.tag");
     runtime.end();
 
-    // A text field with the keys is lit: the accent edges it.
     CHECK(shows(field.corner + Vec2{field.size.x / 2, 0}, c.accent));
     const Color surface{c.surface.r * c.surface.a, c.surface.g * c.surface.a, c.surface.b * c.surface.a};
     CHECK(shows(card.corner + Vec2{130, 70}, surface));
-    // The legend's first row shows its swatch; the bar is filled a quarter of the way.
     const ui::Rect row = ui::legend_row(frame, legend, legend_state, 0);
     const float swatch = ui::text_height(theme, ui::TextRole::body);
     CHECK(shows(row.corner + Vec2{theme.metrics.padding + swatch / 2, row.size.y / 2}, c.categories[2]));
@@ -1041,19 +957,17 @@ TEST_CASE("the UI kit's end screen darkens the picture and draws its card, badge
     const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
     runtime.end();
 
-    // Outside the card the white picture is darkened to 45 %; the badge is filled in the accent.
     CHECK(shows({2, 2}, {0.45f, 0.45f, 0.45f}));
     CHECK(shows({layout.badge.left() + 2, layout.badge.center().y}, theme.colors.accent));
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
 namespace {
-/// Whether the current context is OpenGL ES (a KINETRA_GLES3 build) rather than desktop OpenGL.
 bool context_is_es() {
     const auto *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     return version && std::string_view(version).starts_with("OpenGL ES");
 }
-} // namespace
+}
 
 TEST_CASE("the Runtime draws through its build's OpenGL API: ES 3.0 with KINETRA_GLES3, 3.3 core otherwise") {
     Runtime runtime("Kinetra context API", 64, 48);
@@ -1068,7 +982,6 @@ TEST_CASE("the Runtime draws through its build's OpenGL API: ES 3.0 with KINETRA
     CHECK_MESSAGE(!context_is_es(), "a desktop build must draw through desktop OpenGL");
     CHECK(major * 10 + minor >= 33);
 #endif
-    // The shape shader compiles in the build's GLSL; the other tests draw text and images.
     runtime.begin({0, 0, 0, 1});
     runtime.renderer().box({0, 0}, {2, 2}, 0.f, {0, 1, 0, 1});
     runtime.end();
@@ -1076,12 +989,9 @@ TEST_CASE("the Runtime draws through its build's OpenGL API: ES 3.0 with KINETRA
 }
 
 TEST_CASE("read-back ignores the caller's read state and restores it") {
-    // An odd width: at an alignment of 8, OpenGL would pad each 4 * 161-byte row to 648.
     Runtime runtime("Kinetra read-back pack state", 161, 121);
     REQUIRE(runtime.poll());
     runtime.reader().read_back(true);
-    // State a caller may leave behind. Each piece alone would make glReadPixels overrun its
-    // destination, shift the rows, or write into the pack buffer instead of the frame.
     GLuint pack_buffer{};
     glGenBuffers(1, &pack_buffer);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_buffer);
@@ -1092,11 +1002,8 @@ TEST_CASE("read-back ignores the caller's read state and restores it") {
                                                         {GL_PACK_SKIP_PIXELS, 5}}};
     for (const auto &[name, value] : pack)
         glPixelStorei(name, value);
-    // The window's read buffer, other than the drawn one; OpenGL ES allows only GL_BACK and GL_NONE.
     const GLenum window_read_buffer = context_is_es() ? GL_NONE : GL_FRONT;
     glReadBuffer(window_read_buffer);
-    // A framebuffer object bound for reading, with its own read buffer: the read must take the
-    // window's frame, and give the object and both read buffers back unchanged.
     GLuint framebuffer{}, color{};
     glGenRenderbuffers(1, &color);
     glBindRenderbuffer(GL_RENDERBUFFER, color);
@@ -1106,7 +1013,6 @@ TEST_CASE("read-back ignores the caller's read state and restores it") {
     glFramebufferRenderbuffer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     REQUIRE(glGetError() == GL_NO_ERROR);
-    // A red box at the top-left corner, on blue: a shifted read would move it.
     const auto units = runtime.camera.pixels_per_unit;
     runtime.begin({0, 0, 1, 1});
     runtime.renderer().box(runtime.camera.screen_to_world({10, 10}), Vec2{10, 10} / units, 0, {1, 0, 0, 1});
@@ -1158,14 +1064,12 @@ TEST_CASE("presented frames are timed and the frame-time graph draws them") {
     }
     REQUIRE_MESSAGE(runtime.pacer().frame_times().size() == 2, "The first frame has no predecessor to time");
     CHECK(runtime.pacer().frame_times().worst() >= 0);
-    // A fixed history makes the bars predictable: every frame within one 60 Hz refresh.
     FrameTimes times;
     for (std::size_t i = 0; i < FrameTimes::capacity; ++i)
         times.record(0.010);
     runtime.begin({0, 0, 0, 1});
     draw_frame_times(runtime, times);
     runtime.end();
-    // Read the bar area's bottom row, just above the bars' base, from the presented frame.
     const Vec2 origin = FrameTimeGraph::origin(runtime.camera.viewport);
     const int row = int(std::ceil(origin.y + FrameTimeGraph::height - 2)) - 1;
     int green = 0;
@@ -1186,7 +1090,6 @@ TEST_CASE("a fixed frame time replaces the measured one until it is cleared") {
                     std::invalid_argument);
     CHECK_THROWS_AS(runtime.pacer().fix_frame_times(std::numeric_limits<double>::quiet_NaN()),
                     std::invalid_argument);
-    // Longer than any empty frame takes, so a measured frame cannot be mistaken for it.
     constexpr double fixed = 1;
     runtime.pacer().fix_frame_times(fixed);
     for (int frame = 0; frame < 4; ++frame) {
@@ -1205,8 +1108,6 @@ TEST_CASE("a fixed frame time replaces the measured one until it is cleared") {
 }
 
 namespace {
-/// Whether the frame the last end() read back shows `expected` at logical screen pixel
-/// `point` (Y down), within rounding. The case must have called reader().read_back(true).
 bool presented(const Runtime &runtime, Vec2 point, Color expected) {
     const auto &frame = runtime.reader().frame();
     const auto pixel = frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
@@ -1217,9 +1118,6 @@ bool presented(const Runtime &runtime, Vec2 point, Color expected) {
     return near(pixel[0], expected.r) && near(pixel[1], expected.g) && near(pixel[2], expected.b);
 }
 
-/// The pixels of the frame in `box` (logical pixels) within `tolerance` of `color` on every
-/// channel. Text is antialiased, so its tests look for ink in the area a glyph covers instead
-/// of at one pixel.
 int inked(const Runtime &runtime, Aabb box, Color color, float tolerance = 48) {
     const auto &frame = runtime.reader().frame();
     const float sx = float(frame.width) / runtime.camera.viewport.x,
@@ -1238,12 +1136,10 @@ int inked(const Runtime &runtime, Aabb box, Color color, float tolerance = 48) {
     return count;
 }
 
-/// The box of the text that draw_text() draws from `origin` at `scale`: from the origin, as
-/// wide as text_width(), and the capitals' height.
 Aabb text_box(Vec2 origin, std::string_view text, float scale) {
     return {origin, origin + Vec2{text_width(text), font::cap_height} * scale};
 }
-} // namespace
+}
 
 TEST_CASE("RGBA images keep their row order and blend between ordinary shapes") {
     const std::uint8_t pixels[]{255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 0};
@@ -1262,7 +1158,7 @@ TEST_CASE("RGBA images keep their row order and blend between ordinary shapes") 
     runtime.end();
     CHECK(presented(runtime, {90, 50}, {1, 0, 0}));
     CHECK(presented(runtime, {90, 190}, {0, 1, 0}));
-    CHECK(presented(runtime, {160, 190}, {0, 0.5f, 0.5f})); // Filter the opaque/transparent boundary.
+    CHECK(presented(runtime, {160, 190}, {0, 0.5f, 0.5f}));
     CHECK(presented(runtime, {230, 190}, {0, 0, 1}));
     CHECK(presented(runtime, {230, 50}, {1, 0.5f, 0.5f}));
 }
@@ -1277,7 +1173,6 @@ TEST_CASE("the renderer's opacity fades shapes, glyphs and images, and nested sc
     constexpr float scale = 6;
     const Vec2 origin{200, 140};
     const Aabb glyph = text_box(origin, "H", scale);
-    // The brightest red of the frame in `box`: the ink of a glyph at its strongest.
     const auto brightest = [&](Aabb box) {
         const auto &frame = runtime.reader().frame();
         const float sx = float(frame.width) / runtime.camera.viewport.x,
@@ -1321,7 +1216,6 @@ TEST_CASE("the renderer's opacity fades shapes, glyphs and images, and nested sc
     CHECK(presented(runtime, {120, 35}, {0.25f, 0.25f, 0.25f}));
     CHECK(presented(runtime, {180, 40}, {0.25f, 0.25f, 0.25f}));
     CHECK(std::abs(brightest(glyph) - full_glyph / 4) <= 4);
-    // Clamped to 0 to 1, and a nonfinite factor refused without changing the opacity.
     {
         const ScopedOpacity more(runtime.renderer(), 3);
         CHECK(runtime.renderer().opacity() == 1);
@@ -1338,7 +1232,7 @@ TEST_CASE("a faded element lets what lies under it show through, whichever primi
     const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(point); };
     const auto units = runtime.camera.pixels_per_unit;
     const std::uint8_t white[]{255, 255, 255, 255};
-    const std::uint8_t half_red[]{255, 0, 0, 128}; // Straight alpha: red at half coverage.
+    const std::uint8_t half_red[]{255, 0, 0, 128};
     const auto opaque = std::make_shared<const RgbaImage>(1, 1, white);
     const auto half = std::make_shared<const RgbaImage>(1, 1, half_red);
     const Vec2 inner[]{world({20, 100}), world({60, 100}), world({60, 140}), world({20, 140})};
@@ -1352,15 +1246,12 @@ TEST_CASE("a faded element lets what lies under it show through, whichever primi
             runtime.renderer().circle(world({160, 40}), 20 / units, {1, 1, 1});
             runtime.renderer().line(world({200, 40}), world({260, 40}), 20 / units, {1, 1, 1});
             runtime.renderer().faded_polygon(inner, outer, {1, 1, 1});
-            // A refused factor inside a scope leaves the scope's opacity.
             CHECK_THROWS_AS(ScopedOpacity(runtime.renderer(), INFINITY), std::invalid_argument);
             CHECK(runtime.renderer().opacity() == 0.5f);
         }
         runtime.end();
     }
-    // Half of the white over half of the blue.
     CHECK(presented(runtime, {40, 40}, {0.5f, 0.5f, 1}));
-    // The half-covering red at half opacity: a quarter red over three quarters of the blue.
     CHECK(presented(runtime, {100, 40}, {0.25f, 0, 0.75f}));
     CHECK(presented(runtime, {160, 40}, {0.5f, 0.5f, 1}));
     CHECK(presented(runtime, {230, 40}, {0.5f, 0.5f, 1}));
@@ -1374,7 +1265,6 @@ TEST_CASE("a faded scope fades a glyph's outline, and the bitmap fallback text")
     const Vec2 origin{20, 20};
     const Aabb box = text_box(origin, "H", scale);
     const Aabb around{box.min - Vec2{scale, scale}, box.max + Vec2{2 * scale, 2 * scale}};
-    // The brightest value of `channel` in the frame within `area`.
     const auto brightest = [&](Aabb area, std::size_t channel) {
         const auto &frame = runtime.reader().frame();
         const float sx = float(frame.width) / runtime.camera.viewport.x,
@@ -1385,7 +1275,6 @@ TEST_CASE("a faded scope fades a glyph's outline, and the bitmap fallback text")
                 most = std::max(most, int(frame.pixel(x, y)[channel]));
         return most;
     };
-    // Blue ink in a red outline, so the red channel holds the outline alone.
     const auto draw = [&](float opacity) {
         for (int frame = 0; frame < 2; ++frame) {
             runtime.begin({0, 0, 0, 1});
@@ -1429,7 +1318,6 @@ TEST_CASE("a UI kit panel drawn in a faded scope fades its surface") {
             runtime.end();
         }
     };
-    // Over black, a color of alpha a at opacity o shows as its channels times a times o.
     const auto over_black = [](Color color, float opacity) {
         const float k = color.a * opacity;
         return Color{color.r * k, color.g * k, color.b * k};
@@ -1444,8 +1332,6 @@ TEST_CASE("a UI kit panel drawn in a faded scope fades its surface") {
 TEST_CASE("a body draws its shape at its pose, and its heading over it") {
     Runtime runtime("Bodies", 320, 240);
     runtime.reader().read_back(true);
-    // The scene in world units at four pixels each, then translated and 250 times larger: the
-    // same pixels either way.
     struct Frame {
         Vec2 origin;
         float scale;
@@ -1464,13 +1350,13 @@ TEST_CASE("a body draws its shape at its pose, and its heading over it") {
         box.shape = Shape::box;
         box.position = at({0, 10});
         box.half_extents = Vec2{8, 3} * frame.scale;
-        box.angle = 1.5707963f; // Upright: 3 wide and 8 high on each side.
+        box.angle = 1.5707963f;
         Body triangle;
         triangle.shape = Shape::polygon;
         triangle.position = at({20, 10});
         triangle.vertices = {Vec2{6, 0} * frame.scale, Vec2{-3, 5.25f} * frame.scale,
                              Vec2{-3, -5.25f} * frame.scale};
-        triangle.angle = 3.14159265f; // Its tip points to -X, at x = 14.
+        triangle.angle = 3.14159265f;
         const auto shown = [&](Vec2 point, Color color) {
             return presented(runtime, runtime.camera.world_to_screen(at(point)), color);
         };
@@ -1493,7 +1379,6 @@ TEST_CASE("a body draws its shape at its pose, and its heading over it") {
             CHECK_MESSAGE(shown({16, 11}, polygon_color), "the triangle, turned to its tip");
             CHECK_MESSAGE(shown({25, 10}, background), "and not where it points unturned");
             CHECK_MESSAGE(shown({22, 13}, polygon_color), "and up to its base");
-            // The headings run from each center to its extent along the turned X axis.
             CHECK_MESSAGE(shown({-16, 10}, headings ? heading : circle_color), "the circle's heading");
             CHECK_MESSAGE(shown({-15, 11}, circle_color), "half a unit wide on each side");
             CHECK_MESSAGE(shown({-13, 10}, background), "and no longer than the radius");
@@ -1522,7 +1407,7 @@ TEST_CASE("a pending OpenGL error leaves the previous image usable") {
     runtime.renderer().image(first, corner, size);
     runtime.end();
     runtime.begin();
-    glEnable(GL_TEXTURE_2D); // This fixed-function state is invalid in the core profile.
+    glEnable(GL_TEXTURE_2D);
     CHECK_THROWS_AS(runtime.renderer().image(second, corner, size), std::runtime_error);
     runtime.renderer().image(first, corner, size);
     runtime.end();
@@ -1534,8 +1419,6 @@ TEST_CASE("a pending OpenGL error leaves the previous image usable") {
 }
 
 namespace {
-/// Brightness 0 to 255 of the red channel along drawable row `y` from drawable column `from`
-/// to `to`.
 std::vector<int> scanline(const Runtime &runtime, int y, int from, int to) {
     std::vector<int> row;
     for (int x = from; x < to; ++x)
@@ -1543,14 +1426,13 @@ std::vector<int> scanline(const Runtime &runtime, int y, int from, int to) {
     return row;
 }
 
-/// The runs of `row` brighter than half.
 int ink_runs(const std::vector<int> &row) {
     int runs = 0;
     for (std::size_t i = 0; i < row.size(); ++i)
         runs += row[i] > 127 && (i == 0 || row[i - 1] <= 127);
     return runs;
 }
-} // namespace
+}
 
 TEST_CASE("a forced text fallback draws and measures in the bitmap font, and lifts again") {
     Runtime runtime("Text fallback", 320, 160);
@@ -1560,8 +1442,6 @@ TEST_CASE("a forced text fallback draws and measures in the bitmap font, and lif
     CHECK_FALSE(runtime.renderer().text_available());
     constexpr std::string_view text = "Wide value";
     CHECK(drawn_text_width(runtime, text) == bitmap_text_width(text));
-    // Right-aligned to x = 300 by drawn_text_width(): the bitmap text ends there, and starts
-    // where its own width says.
     constexpr float scale = 2, right = 300;
     const Vec2 origin{right - drawn_text_width(runtime, text) * scale, 40};
     for (int frame = 0; frame < 2; ++frame) {
@@ -1586,7 +1466,6 @@ TEST_CASE("the SDF font draws stems, counters and accents") {
     Runtime runtime("SDF text", 320, 160);
     runtime.reader().read_back(true);
     REQUIRE(runtime.renderer().text_available());
-    // With the distance field available, text is measured as the UI font draws it.
     CHECK(drawn_text_width(runtime, "Wide value") == text_width("Wide value"));
     CHECK(drawn_text_width(runtime, "Wide value") != bitmap_text_width("Wide value"));
     constexpr float scale = 4;
@@ -1600,14 +1479,12 @@ TEST_CASE("the SDF font draws stems, counters and accents") {
     const float to_drawable = float(frame.width) / runtime.camera.viewport.x;
     const auto drawable = [&](float logical) { return int(logical * to_drawable); };
     const float h = text_width("H") * scale;
-    // A row through the upper half of the capital, above the H's bar: two stems.
     const auto upper = scanline(runtime, drawable(origin.y + 0.25f * font::cap_height * scale),
                                 drawable(origin.x), drawable(origin.x + h));
     CHECK_MESSAGE(ink_runs(upper) == 2, "the two stems of H");
     CHECK_MESSAGE(*std::max_element(upper.begin(), upper.end()) >= 240, "a stem is solid white");
     const auto middle = upper[upper.size() / 2];
     CHECK_MESSAGE(middle <= 15, "between the stems is black: ", middle);
-    // The acute accent stands above the x-height, over the e.
     const Aabb accent{origin + Vec2{h, -0.2f * font::cap_height * scale},
                       origin + Vec2{text_width("H\xC3\xA9") * scale, 0.3f * font::cap_height * scale}};
     CHECK_MESSAGE(inked(runtime, accent, {1, 1, 1}) > 0, "the accent of the e");
@@ -1633,7 +1510,6 @@ TEST_CASE("SDF text keeps a sharp edge at every scale") {
         const auto row =
             scanline(runtime, int((origin.y + 0.25f * font::cap_height * scale) * to_drawable),
                      int(origin.x * to_drawable), int((origin.x + text_width("H") * scale) * to_drawable));
-        // Pixels that are neither background nor stem: the antialiased edges of the two stems.
         const auto soft =
             std::count_if(row.begin(), row.end(), [](int value) { return value > 30 && value < 225; });
         CHECK_MESSAGE(soft <= 2 * 3, "four edges of about one pixel each, not a blur");
@@ -1680,7 +1556,6 @@ TEST_CASE("SDF text draws its outline and shadow, in call order with shapes") {
 }
 
 namespace {
-/// The parts of the menu's card in slot `slot`, as LaunchMenu::draw() draws it in `runtime`.
 ui::PictureCardLayout drawn_card(const LaunchMenu &menu, const Runtime &runtime, std::size_t slot) {
     const auto layout = menu.layout(runtime.camera.viewport);
     const Input none = SyntheticInput().next_frame();
@@ -1688,7 +1563,7 @@ ui::PictureCardLayout drawn_card(const LaunchMenu &menu, const Runtime &runtime,
     const ui::Frame frame(none, ui::default_theme(), layout.scale, state);
     return ui::picture_card_layout(frame, layout.card(slot));
 }
-} // namespace
+}
 
 TEST_CASE("the menu's cards draw their pictures, and the overlay grows over the focused one") {
     const std::uint8_t red[]{255, 0, 0, 255}, green[]{0, 255, 0, 255};
@@ -1712,15 +1587,12 @@ TEST_CASE("the menu's cards draw their pictures, and the overlay grows over the 
     REQUIRE(overlay);
     CHECK_MESSAGE(presented(runtime, overlay->picture.center(), {0, 1, 0}),
                   "the overlay shows its card's still");
-    // The overlay is wider than its card, so it covers the first card's picture at its right edge.
     const Vec2 covered{overlay->panel.left() + 2, overlay->picture.center().y};
     REQUIRE(drawn_card(menu, runtime, 0).picture.contains(covered));
     CHECK_FALSE_MESSAGE(presented(runtime, covered, {1, 0, 0}), "the overlay does not cover the card beside");
 }
 
 namespace {
-/// Session that clears its frame to `background` and draws a blue box of a third of its view
-/// at the camera's center.
 struct PaintingSession final : Session {
     Color background{0, 1, 0, 1};
     Vec2 seen{};
@@ -1734,7 +1606,7 @@ struct PaintingSession final : Session {
     }
     std::string title() override { return "PAINTING"; }
 };
-} // namespace
+}
 
 TEST_CASE("draw_into draws a session's frame into a rectangle and leaves the rest of the frame") {
     Runtime runtime("Draw into", 640, 360);
@@ -1749,7 +1621,6 @@ TEST_CASE("draw_into draws a session's frame into a rectangle and leaves the res
     runtime.draw_into(rect, view, [&] { session.render(runtime); });
     CHECK_MESSAGE((session.seen == Vec2{1280, 720}), "the session did not draw in its own view");
     CHECK_MESSAGE(runtime.camera.viewport == window, "the window's camera was not restored");
-    // After it the frame draws over the whole window again, unclipped.
     runtime.renderer().box(runtime.camera.screen_to_world({600, 340}),
                            Vec2{5, 5} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
     runtime.end();
@@ -1814,7 +1685,6 @@ TEST_CASE("the overlay shows its card's still until the preview's first frame, t
                             "the preview drew beside its slot, over the overlay's panel");
     REQUIRE(painting);
     CHECK(painting->seen.y == doctest::Approx(painting->seen.x * 9 / 16));
-    // The pointer leaves the card: the overlay goes, and the preview with it.
     menu.update(device.move_to({2, viewport.y - 2}).next_frame(), viewport);
     host.preview(menu.overlay_selection(), 1.0 / 60, runtime.camera);
     CHECK_FALSE(host.preview_session());
@@ -1842,7 +1712,6 @@ TEST_CASE("draw_into refuses a nonfinite rectangle, and an exception from its dr
                     std::runtime_error);
     CHECK_MESSAGE((runtime.camera.viewport == window.viewport && runtime.camera.position == window.position),
                   "the window's camera was not restored after the exception");
-    // The frame goes on unclipped, and another draw_into() is allowed.
     runtime.renderer().box(runtime.camera.screen_to_world({600, 340}),
                            Vec2{5, 5} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
     const ui::Rect second{{400, 20}, {160, 90}};
@@ -1872,7 +1741,6 @@ TEST_CASE("draw_into leaves in its camera what the drawing left in the Runtime's
 }
 
 namespace {
-/// Session that records the theme's surface color and the frames it renders.
 struct ThemeSession final : Session {
     int renders{};
     Color surface{};
@@ -1885,7 +1753,7 @@ struct ThemeSession final : Session {
     }
     std::string title() override { return "THEMED"; }
 };
-} // namespace
+}
 
 TEST_CASE("draw_preview draws nothing before the first frame, then in the application's theme") {
     ThemeSession *themed = nullptr;
@@ -1981,7 +1849,6 @@ TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page"
     Runtime runtime("Launcher top bar", 640, 480);
     runtime.reader().read_back(true);
     const ui::Theme theme = ui::default_theme();
-    // Inside a button, clear of its border and of its centered label.
     const auto button = [&](const ui::Rect &rect) {
         return presented(runtime, {rect.left() + rect.size.x * 0.06f, rect.center().y}, theme.colors.button);
     };
@@ -2003,8 +1870,6 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
     const std::optional<Aabb> footer{};
-    // Two lines at 640 pixels: a long run of E, then a short word. The short second line shows
-    // which line is drawn where.
     std::string error;
     for (std::size_t count = 20; error_panel::lines(error, viewport, footer).size() != 2; ++count)
         error = std::string(count, 'E') + " 12EE";
@@ -2013,12 +1878,10 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     REQUIRE(lines[1] == "12EE");
     const auto panel = error_panel::bounds(error, viewport, footer);
     const auto close = error_panel::close_bounds(error, viewport, footer);
-    // The text box of line `i`, as error_panel::draw places it.
     const auto line_box = [&](int i, std::string_view text) {
         const float top = 24 + 4 + float(i) * hud::line_height + (hud::line_height - 7 * hud::text_scale) / 2;
         return text_box(overlay::snapped(panel.min + Vec2{8, top}), text, hud::text_scale);
     };
-    // The part of each line's band past the short second line's end.
     const auto past_second = [&](int i) {
         auto box = line_box(i, lines[0]);
         box.min.x = line_box(1, lines[1]).max.x + 4;
@@ -2050,7 +1913,6 @@ TEST_CASE("a HUD error puts its first line on the higher HUD line") {
     Runtime runtime("HUD error", 640, 480);
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
-    // Two lines at 640 pixels: a long run of E, then a short word.
     std::string message;
     for (std::size_t count = 20; hud::error_lines(message, hud::line_width(viewport.x), 4).size() != 2;
          ++count)
@@ -2081,8 +1943,6 @@ TEST_CASE("debug labels stack above their points, each over a box with a leader 
     runtime.reader().read_back(true);
     runtime.camera.position = {0, 0};
     runtime.camera.pixels_per_unit = 2;
-    // The point maps to the whole screen pixel (180, 140); a leader two pixels wide covers the
-    // pixels on both sides of x = 180.
     const Vec2 at{10, -10};
     const DebugLabelStyle style{.leader_width = 2};
     for (int frame = 0; frame < 2; ++frame) {
@@ -2093,8 +1953,6 @@ TEST_CASE("debug labels stack above their points, each over a box with a leader 
         runtime.end();
         REQUIRE(labels.stack().placed().size() == 2);
     }
-    // The first label's text is centered on x = 180 with its top at 124, the second one step of
-    // 14 higher.
     const float width = text_width("EE");
     const Vec2 first{180 - width / 2, 124}, second = first - Vec2{0, 14}, pixel{0.5f, 0.5f};
     CHECK_MESSAGE(inked(runtime, text_box(first, "EE", 1), style.text) > 0, "the first label's text");
@@ -2139,9 +1997,6 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     SyntheticInput device;
     device.move_to({box.min.x - 1, box.min.y + 10});
     CHECK_FALSE(view.update(device.scroll(-10).next_frame(), snapshot, area).captured);
-    // The area of the first character of line `line` in the label column (0) or the value
-    // column (1), as the inspector lays them out: text at scale 1 from (8, 28), lines 13 apart,
-    // values from the middle of the text area.
     const auto cell = [](Aabb panel, int line, int column) {
         const float value_x = std::floor((panel.max.x - panel.min.x - 16) / 2);
         const Vec2 origin = panel.min + Vec2{8 + float(column) * value_x, 28 + 13 * float(line)};
@@ -2162,7 +2017,6 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     device.move_to({box.max.x - 10, box.max.y - 1});
     CHECK(view.update(device.scroll(-1).next_frame(), snapshot, area).captured);
     draw();
-    // The first visible line here is a continuation of the long value, without its label.
     CHECK(blank(cell(box, 0, 0)));
     CHECK(inked(runtime, cell(box, 0, 1), overlay::value_color) > 0);
     CHECK(view.update(device.scroll(-100).next_frame(), snapshot, area).captured);
@@ -2174,7 +2028,6 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     runtime.begin({0, 0, 0});
     view.draw(runtime, snapshot, resized);
     runtime.end();
-    // Four rows now fit. They start with a continuation and still end at LAST.
     CHECK(blank(cell(larger, 0, 0)));
     CHECK(inked(runtime, cell(larger, 0, 1), overlay::value_color) > 0);
     CHECK(inked(runtime, cell(larger, 3, 0), overlay::text_color) > 0);
@@ -2198,8 +2051,6 @@ TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a cl
     const Aabb area{{240, 8}, {632, 200}};
     InspectorSnapshot snapshot{"AGENT 4", {{"STATE", {{"SPEED", "1.5 U/S"}}}}};
     const auto box = view.bounds(snapshot, area);
-    // The check sits left of the close button: its mark's first column, rows 1 to 5, is lit
-    // in both states. The mark is placed on whole pixels around the title bar's middle.
     const Vec2 lock{box.max.x - 3 - 18 - 4 - 54, box.min.y + 3};
     const Vec2 mark = overlay::snapped(lock + Vec2{2, (18 - 7) / 2.f}) + Vec2{0.5f, 3.5f};
     const auto draw = [&] {
@@ -2209,14 +2060,12 @@ TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a cl
     };
     SyntheticInput pointer;
     pointer.move_to(lock + Vec2{20, 9});
-    // Without a lock: no mark, and a click there is only a click on the title bar.
     draw();
     CHECK(presented(runtime, mark, overlay::title_color));
     auto result = view.update(pointer.click().next_frame(), snapshot, area);
     CHECK(result.captured);
     CHECK_FALSE(result.toggle_lock);
     CHECK_FALSE(result.close);
-    // Off, then on: the mark in its color, and a click toggles without closing.
     snapshot.lock = false;
     draw();
     CHECK(presented(runtime, mark, overlay::dim_color));
@@ -2227,7 +2076,6 @@ TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a cl
     snapshot.lock = true;
     draw();
     CHECK(presented(runtime, mark, overlay::on_color));
-    // The close button still closes and toggles nothing.
     pointer.move_to({box.max.x - 12, box.min.y + 12});
     result = view.update(pointer.click().next_frame(), snapshot, area);
     CHECK(result.close);
@@ -2261,7 +2109,6 @@ TEST_CASE("the debug menu and inspector stay interactive with the graph below th
     const Vec2 graph_text = graph + Vec2{0, FrameTimeGraph::height + 4} * graph_scale;
     CHECK(inked(runtime, {graph_text, graph_text + Vec2{8, font::cap_height} * graph_scale}, {1, 1, 1}) > 0);
 
-    // One frame's input reaches both panels, as in a session.
     SyntheticInput pointer;
     pointer.move_to(menu.row_point(runtime.camera.viewport, 0));
     Input click = pointer.click().next_frame();
@@ -2289,7 +2136,6 @@ TEST_CASE("the debug menu draws its panel, section band, marks and swatch") {
     runtime.begin({0, 0, 0, 1});
     menu.draw(runtime, entries);
     runtime.end();
-    // A point of the panel, given in panel pixels.
     const auto at = [&](float x, float y) { return menu.screen_point(runtime.camera.viewport, {x, y}); };
     CHECK_MESSAGE(presented(runtime, at(100, 3), overlay::title_color), "title bar");
     CHECK_MESSAGE(presented(runtime, menu.row_point(runtime.camera.viewport, 0, 120), overlay::section_color),
@@ -2311,7 +2157,6 @@ TEST_CASE("the debug menu draws its panel, section band, marks and swatch") {
                   "swatch at the right margin");
     CHECK_MESSAGE(presented(runtime, at(DebugMenu::panel_width + 6, 40), {0, 0, 0}),
                   "nothing beside the panel");
-    // The row under the pointer lights up when a click would do something.
     menu.pointer = menu.row_point(runtime.camera.viewport, 3, 120);
     runtime.begin({0, 0, 0, 1});
     menu.draw(runtime, entries);
@@ -2350,12 +2195,10 @@ TEST_CASE("the settings panel and its toolbar draw in the shared style") {
                             overlay::button_color),
                   "RESUME button");
     CHECK_MESSAGE(presented(runtime, {6, 6}, {0, 0, 0}), "the toolbar is hidden while the panel is open");
-    // The leave button centers its label: a wider label starts left of where LAUNCHER does.
     const float launcher_left = SettingsOverlay::leave_x - text_width("LAUNCHER") / 2;
     const Aabb left_of_launcher{at(launcher_left - 3, overlay.actions_y()),
                                 at(launcher_left - 1, overlay.actions_y() + 7)};
     CHECK_MESSAGE(inked(runtime, left_of_launcher, overlay::text_color) == 0, "LAUNCHER by default");
-    // A label of wide letters, 66 font pixels against LAUNCHER's 54.
     SettingsOverlay difficulty({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
                                 HelpSection{"CONTROLS", {"WASD  MOVE"}}},
                                &debug, {"WWWWWW", SessionRequest::configurations});
@@ -2416,7 +2259,6 @@ TEST_CASE("the toolbar leaves the help cell empty and ends at the DEBUG cell") {
         overlay.draw(runtime);
         runtime.end();
     };
-    // Three pixels inside a button, as the SETTINGS check at {6, 6} is.
     constexpr float inside = SettingsOverlay::toolbar_inset + 3;
     const Vec2 help{SettingsOverlay::settings_button_right + inside, inside},
         debug_cell{SettingsOverlay::help_button_right + inside, inside},
@@ -2495,8 +2337,6 @@ TEST_CASE("without vsync the frame limiter spaces frames by the display's refres
         runtime.begin({0, 0, 0, 1});
         runtime.end();
     }
-    // The first timed frame may start the limiter's series; every later one waits for its
-    // deadline, so the frames cannot average less than one interval.
     CHECK(runtime.pacer().frame_times().size() == frames - 1);
     CHECK(runtime.pacer().frame_times().average() >= runtime.pacer().frame_interval() * 0.9);
     runtime.pacer().limit_frames(false);
@@ -2588,16 +2428,12 @@ TEST_CASE("run_launcher draws a running application in its theme and the menu in
     runtime.set_theme(launcher);
     ScriptedApplication application;
     application.theme = own;
-    // The surface's red in every frame a session draws, and when the menu starts a session: the
-    // factory runs inside the loop, in the theme the menu had.
     std::vector<float> drawn, menu;
     application.on_render = [&](Runtime &drawing) {
         drawn.push_back(drawing.theme().colors.surface.r);
         drawing.set_theme(changed);
     };
     application.on_create = [&] { menu.push_back(runtime.theme().colors.surface.r); };
-    // The first session draws frames 1 and 2 and asks for the menu in frame 3, which the menu
-    // draws. Enter, pressed then, makes the menu start the second session in frame 4.
     application.request = SessionRequest::menu;
     application.request_at = 3;
     application.on_request = [&] {
@@ -2628,9 +2464,6 @@ TEST_CASE("run_launcher returns to the configuration page on a configurations re
     application.configurations = {"SMALL", "LARGE"};
     application.request = SessionRequest::configurations;
     application.request_at = 2;
-    // The first session draws frame 1 and asks for its page in frame 2, which the menu
-    // draws. Enter, pressed then, reaches the menu in frame 3 and starts the configuration
-    // the page selected, whose session draws that frame.
     application.on_request = [&] {
         if (application.created == 1)
             press(SDLK_RETURN);
@@ -2649,7 +2482,6 @@ TEST_CASE("run_launcher refreshes an application when its session returns and wh
     application.request = SessionRequest::configurations;
     application.request_at = 2;
     int refreshes = 0;
-    // LARGE is gone by the time its session returns: the page clamps to SMALL.
     application.refresh = [&] {
         ++refreshes;
         return LaunchChoice{"SCRIPTED", "TEST", {"SMALL"}, 0};
@@ -2663,7 +2495,6 @@ TEST_CASE("run_launcher refreshes an application when its session returns and wh
     REQUIRE_MESSAGE(application.created == 2, "Enter did not start a session from the refreshed page");
     CHECK_MESSAGE(application.started[1] == 0, "the page did not clamp to the configuration left");
 
-    // From the application list, Enter opens the card's configuration page: one refresh, no session.
     application.request = SessionRequest::none;
     refreshes = 0;
     press(SDLK_RETURN);
@@ -2688,9 +2519,6 @@ TEST_CASE("run_launcher refreshes an application whose session the menu key retu
 }
 
 TEST_CASE("run_launcher plays a UI sound when the menu takes a click, only with UI sounds on") {
-    // Restored at the end, so later cases see the environment the suite started with. The
-    // dummy driver opens on the first play() that can be heard, so available() tells whether
-    // the launcher played one (see the audio case below).
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -2718,8 +2546,6 @@ TEST_CASE("run_launcher plays a UI sound when the menu takes a click, only with 
                     event.button.clicks = 1;
                     send(event);
                 } else {
-                    // Off every card, so the overlay hovers nothing: the system's own pointer can
-                    // rest over the card where the window opens (Windows CI's does).
                     SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), 1, 1);
                     SDL_Event event{};
                     event.type = SDL_MOUSEMOTION;
@@ -2737,12 +2563,11 @@ TEST_CASE("run_launcher plays a UI sound when the menu takes a click, only with 
             }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
-    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+    else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
 TEST_CASE("run_launcher plays the hover sound when the pointer reaches a card, only with UI sounds on") {
-    // SMB-M87/Kinetra-Lab#946: the overlay growing over a new card is the menu's hover.
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -2767,14 +2592,11 @@ TEST_CASE("run_launcher plays the hover sound when the pointer reaches a card, o
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
-    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+    else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
 TEST_CASE("run_launcher sounds each kind of menu event on its own, only with UI sounds on") {
-    // SMB-M87/Kinetra#463: a start, a click that starts nothing, and the focus reaching a card
-    // each play a UI sound by themselves. The dummy driver opens on the first play() that can be
-    // heard, so available() tells whether the launcher played one.
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -2837,13 +2659,11 @@ TEST_CASE("run_launcher sounds each kind of menu event on its own, only with UI 
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
-    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+    else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
 TEST_CASE("a fresh start plays the UI sounds in the launcher menu, before any sound settings are applied") {
-    // SMB-M87/Kinetra-Lab#946: with the felt set chosen, UI sounds are on by default again. The
-    // application here never calls Audio::apply(), so the Runtime's own defaults decide.
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -2868,12 +2688,11 @@ TEST_CASE("a fresh start plays the UI sounds in the launcher menu, before any so
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
-    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+    else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
 TEST_CASE("an application's own cues play with UI sounds off, at the default volume and at another") {
-    // SMB-M87/Kinetra#416: game sounds stay as they are; only the UI kit's sounds look at `ui`.
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -2892,7 +2711,7 @@ TEST_CASE("an application's own cues play with UI sounds off, at the default vol
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
-    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+    else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
@@ -2973,10 +2792,8 @@ TEST_CASE("escape follows the session during a run and the bindings in the menu"
 }
 
 TEST_CASE("audio opens on the first play(), and stays silent without a device or with sound off") {
-    // Restored at the end, so later cases see the environment the suite started with.
     const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
     const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
-    // SDL reads SDL_AUDIODRIVER when the audio subsystem starts, which is at the first play().
     SUBCASE("SDL's dummy driver opens on the first play()") {
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
         Runtime runtime("Kinetra audio test", 320, 240);
@@ -3010,6 +2827,6 @@ TEST_CASE("audio opens on the first play(), and stays silent without a device or
     }
     if (before)
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
-    else // SDL2 has no unsetenv; SDL reads an empty driver name as none given.
+    else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }

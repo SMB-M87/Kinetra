@@ -9,36 +9,29 @@
 
 namespace kinetra::ui {
 namespace {
-/// Lines of summary a picture card shows.
 constexpr std::size_t summary_lines = 2;
-/// The label of the overlay's button.
 constexpr std::string_view start_label = "START";
 
 float row_height(const Frame &frame) {
     return frame.theme().metrics.row_height * frame.scale();
 }
 
-/// The height of one line of `role` in screen pixels: the text and a gap below it.
 float line_height(const Frame &frame, TextRole role) {
     return (text_height(frame.theme(), role) + frame.theme().metrics.gap) * frame.scale();
 }
 
-/// `width` screen pixels in panel pixels at scale 1, never below zero.
 float panel_width(const Frame &frame, float width) {
     return frame.scale() > 0 ? std::max(0.f, width) / frame.scale() : 0.f;
 }
 
-/// The top-left corner for one line of `role` centered vertically on `rect`, at its left edge.
 Vec2 line_origin(const Frame &frame, Rect rect, TextRole role) {
     return {rect.left(), rect.center().y - text_height(frame.theme(), role) * frame.scale() / 2};
 }
 
-/// The name's color: `accent` when given, else the heading role's own.
 Color name_color(const Theme &theme, Color accent) {
     return accent.a > 0 ? accent : theme.style(TextRole::heading).color;
 }
 
-/// Draws `lines` in `role` and `color` from the top of `rect`, leaving out those that do not fit.
 void draw_lines(Frame &frame, Rect rect, TextRole role, const std::vector<std::string> &lines, Color color) {
     Runtime &runtime = *frame.runtime();
     const float height = text_height(frame.theme(), role) * frame.scale();
@@ -51,7 +44,6 @@ void draw_lines(Frame &frame, Rect rect, TextRole role, const std::vector<std::s
     }
 }
 
-/// Fills `slot` dark and opaque and draws `picture` in it, as large as fits, centered.
 void draw_picture(Frame &frame, Rect slot, const std::shared_ptr<const RgbaImage> &picture) {
     Runtime &runtime = *frame.runtime();
     Color backing = frame.theme().colors.title_bar;
@@ -66,8 +58,6 @@ void draw_picture(Frame &frame, Rect slot, const std::shared_ptr<const RgbaImage
                              size / runtime.camera.pixels_per_unit);
 }
 
-/// The frame of a card: the panel's, with the accent border of a lit control while `lit`, and an
-/// opaque fill when `opaque`.
 FrameStyle card_frame(const Theme &theme, bool lit, bool opaque) {
     FrameStyle style = panel_frame(theme);
     if (lit) {
@@ -78,7 +68,7 @@ FrameStyle card_frame(const Theme &theme, bool lit, bool opaque) {
         style.fill.a = 1;
     return style;
 }
-} // namespace
+}
 
 float picture_card_height(const Frame &frame, float width) {
     const Metrics &m = frame.theme().metrics;
@@ -116,7 +106,6 @@ std::vector<std::string> clipped_lines(const Theme &theme, TextRole role, std::s
     };
     trim();
     while (!last.empty() && text_width(theme, role, last + std::string(ellipsis)) > width) {
-        // Drop one code point: its continuation bytes, then its lead byte.
         while (!last.empty() && (static_cast<unsigned char>(last.back()) & 0xc0u) == 0x80u)
             last.pop_back();
         if (!last.empty())
@@ -169,7 +158,6 @@ CardOverlayLayout card_overlay_layout(const Frame &frame, Rect anchor, Vec2 view
     const float text_height = static_cast<float>(lines.size()) * line_height(frame, TextRole::body);
     const float title_row = std::max(row, line_height(frame, TextRole::title));
     const float fixed = 2 * padding + gap + title_row + gap + text_height + row;
-    // The picture gives way first where the window is too low for all of it.
     const float picture = std::clamp(room.y - fixed, 0.f, inner * 9 / 16);
     const float height = std::min(fixed + picture, room.y);
 
@@ -197,7 +185,6 @@ bool card_overlay(Frame &frame, Rect anchor, Vec2 viewport, const std::shared_pt
                   std::string_view name, std::string_view text, Color accent, std::string_view hint,
                   std::string_view card) {
     const CardOverlayLayout layout = card_overlay_layout(frame, anchor, viewport, text);
-    // The overlay is on top: what the caller covered for the cards does not cover its button.
     frame.cover({});
     frame.explain(layout.panel, card);
     if (Runtime *runtime = frame.runtime()) {
@@ -220,4 +207,4 @@ bool card_overlay(Frame &frame, Rect anchor, Vec2 viewport, const std::shared_pt
     return button(frame, layout.start, start_label, card);
 }
 
-} // namespace kinetra::ui
+}

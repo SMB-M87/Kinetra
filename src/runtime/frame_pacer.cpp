@@ -9,19 +9,15 @@
 
 namespace kinetra::detail {
 namespace {
-/// How long before a frame deadline the limiter stops sleeping and polls the clock instead.
-/// A sleep ends up to a scheduler tick late; the last stretch is waited out with yields,
-/// which costs far less than busy-waiting the whole interval.
 constexpr auto limiter_poll_margin = std::chrono::microseconds(1500);
 
-/// Blocks until `deadline` on the steady clock.
 void wait_until(std::chrono::steady_clock::time_point deadline) {
     if (deadline - std::chrono::steady_clock::now() > limiter_poll_margin)
         std::this_thread::sleep_until(deadline - limiter_poll_margin);
     while (std::chrono::steady_clock::now() < deadline)
         std::this_thread::yield();
 }
-} // namespace
+}
 
 FramePacer::FramePacer(bool waits_for_display, double refresh_interval)
     : waits_for_display_(waits_for_display), limiter_(refresh_interval), refresh_(refresh_interval) {
@@ -42,8 +38,6 @@ void FramePacer::presented() {
         wait_until(epoch_ +
                    std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(until)));
     }
-    // Measured after the swap and the limiter return, so a blocking VSync, a stalled
-    // compositor and the limiter's wait all count.
     const auto now = Clock::now();
     if (presented_)
         frame_times_.record(
@@ -57,7 +51,6 @@ void FramePacer::display_answered(bool waits_for_display) {
 }
 
 void FramePacer::limit_frames(bool limited) {
-    // A series that was interrupted must not judge the first frame after it as late.
     if (limited && !limit_frames_)
         limiter_.reset();
     limit_frames_ = limited;
@@ -78,12 +71,9 @@ void FramePacer::fix_frame_times(std::optional<double> seconds) {
         throw std::invalid_argument("A fixed frame time must be finite and nonnegative");
     fixed_frame_time_ = seconds;
 }
-} // namespace kinetra::detail
+}
 
 namespace kinetra {
-// The public face of the pacer (Runtime::pacer()): passes each call to the internal pacer,
-// and asks the window for VSync.
-
 FramePacing FramePacer::pacing() const {
     return pacer_.pacing();
 }
@@ -118,4 +108,4 @@ const FrameTimes &FramePacer::frame_times() const {
 void FramePacer::fix_frame_times(std::optional<double> seconds) {
     pacer_.fix_frame_times(seconds);
 }
-} // namespace kinetra
+}

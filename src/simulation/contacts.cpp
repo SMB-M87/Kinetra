@@ -12,18 +12,15 @@ ContactPair ordered(ContactPair pair) {
         std::swap(pair.first, pair.second);
     return pair;
 }
-} // namespace
+}
 
 void ContactTracker::update(std::span<const ContactPair> touching) {
     for (const ContactPair &pair : touching)
         if (pair.first == pair.second)
             throw std::invalid_argument("kinetra::ContactTracker::update: a pair names one id twice");
-    // The swap keeps both buffers' storage for the next tick.
     std::swap(previous_, touching_);
     touching_.clear();
     std::transform(touching.begin(), touching.end(), std::back_inserter(touching_), ordered);
-    // Callers that find their pairs in ascending order, as a sweep over sorted ids does, pass
-    // them sorted already; the check costs one pass and spares them the sort.
     if (!std::is_sorted(touching_.begin(), touching_.end()))
         std::sort(touching_.begin(), touching_.end());
     touching_.erase(std::unique(touching_.begin(), touching_.end()), touching_.end());
@@ -44,4 +41,4 @@ void ContactTracker::clear() {
     started_.clear();
     ended_.clear();
 }
-} // namespace kinetra
+}

@@ -1,6 +1,3 @@
-// Contract tests for convex translation sweeps (include/kinetra/simulation/physics.h): every convex
-// mover against walls, circles and polygons, timing, orientation, misses, thin-wall world
-// impacts, repeated impacts and the free rotational integration sweeps must not change.
 #include <kinetra/simulation/physics.h>
 
 #include <doctest/doctest.h>
@@ -12,10 +9,8 @@
 using namespace kinetra;
 
 namespace {
-/// Number of mover() variants.
 constexpr int mover_variants = 4;
 
-/// Fixed, elastic, frictionless wall at the origin, 0.1 wide and 6 high.
 Body wall() {
     Body body;
     body.shape = Shape::box;
@@ -26,8 +21,6 @@ Body wall() {
     return body;
 }
 
-/// Elastic, frictionless mover at x = -2: variant 0 is a circle, 1 a box, 2 a triangle
-/// and 3 a hexagon.
 Body mover(int variant) {
     Body body;
     if (variant >= 2)
@@ -42,13 +35,12 @@ Body mover(int variant) {
     return body;
 }
 
-/// A wall of 0.4 by 0.4 at the origin, for the miss cases.
 Body small_wall() {
     auto small = wall();
     small.half_extents = {0.2f, 0.2f};
     return small;
 }
-} // namespace
+}
 
 TEST_CASE("every convex mover hits a thin wall at the exact time and contact") {
     for (int variant = 0; variant < mover_variants; ++variant) {

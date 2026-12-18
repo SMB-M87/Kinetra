@@ -1,7 +1,3 @@
-// Window-free tests for the launcher library (include/kinetra/runtime/launcher.h): menu paging
-// and configuration, the error panel over the menu (error_view.h), SessionHost transitions, and
-// debug-menu actions, stepper buttons and typed numbers. The loops that need a window are
-// covered by runtime_tests.cpp.
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/hud_text.h>
@@ -22,7 +18,6 @@
 
 using namespace kinetra;
 namespace {
-/// Session that records the input and time of its last advance, and counts destruction.
 struct TestSession : Session {
     int &destroyed;
     double elapsed{-1};
@@ -35,23 +30,20 @@ struct TestSession : Session {
     }
     void render(Runtime &) override {}
     std::string title() override { return "TEST"; }
-    /// What the session asks of its host after an advance.
     SessionRequest asked{SessionRequest::none};
     SessionRequest request() const override { return asked; }
 };
-} // namespace
+}
 
 namespace {
-/// The center of slot `slot` of the menu's page in `viewport`, where a click picks that card.
 Vec2 card_point(const LaunchMenu &menu, Vec2 viewport, std::size_t slot) {
     return menu.layout(viewport).card(slot).center();
 }
-/// A one-pixel still, so a card has a picture.
 std::shared_ptr<const RgbaImage> still() {
     static const std::uint8_t pixel[4]{255, 255, 255, 255};
     return std::make_shared<const RgbaImage>(1, 1, pixel);
 }
-} // namespace
+}
 
 TEST_CASE("a configurable application asks for its configuration before launching") {
     LaunchMenu menu({{"EXTERNAL", "CUSTOM APP", {"SMALL", "LARGE"}, 1}});
@@ -75,7 +67,6 @@ TEST_CASE("show_configurations opens an application's page with its configuratio
     const auto again = menu.update(device.tap(Key::enter).next_frame(), viewport);
     REQUIRE_MESSAGE(again, "Enter on the page did not start the configuration");
     CHECK((again->application == 1 && again->configuration == 1));
-    // A pointer that the session left over another card keeps the focus until it moves.
     menu.show_configurations({1, 1});
     const Vec2 resting = card_point(menu, viewport, 0);
     CHECK_FALSE(menu.update(device.move_to(resting).next_frame(), viewport));
@@ -97,8 +88,6 @@ TEST_CASE("show_configurations opens an application's page with its configuratio
 }
 
 namespace {
-/// A lab with three configurations in pages: a folder of two, a card that only informs, and the
-/// third on the configuration page itself, as Evo's habitats, schools and open world are.
 LaunchChoice paged_lab() {
     LaunchChoice lab{"LAB", "PAGES", {"MEADOW", "MAZE", "OPEN", "HIDDEN"}, 1, still()};
     lab.entries = {{"HABITATS",
@@ -115,7 +104,7 @@ LaunchChoice paged_lab() {
                    {"OPEN WORLD", 2, {}, "ROAM", still()}};
     return lab;
 }
-} // namespace
+}
 
 TEST_CASE("entries arrange an application's configurations in pages that open, start or inform") {
     const Vec2 viewport{1280, 800};
@@ -222,7 +211,6 @@ TEST_CASE("every page is cards with a picture and a name, and none is a section"
                 CHECK(menu.row_name(row) != section);
                 CHECK(menu.page_title() != section);
             }
-            // The cards of a page do not overlap, and lie under the top bar.
             if (row < MenuLayout::page_size) {
                 CHECK(layout.card(row).top() > layout.top_bar.bottom());
                 if (row > 0)
@@ -258,7 +246,6 @@ TEST_CASE("hover and focus show the overlay over their card") {
     REQUIRE(parts);
     CHECK_MESSAGE(parts->panel.contains(card_point(menu, viewport, 1)), "the overlay grows over its card");
     CHECK(parts->panel.size.x > menu.layout(viewport).card(1).size.x);
-    // Still over the overlay where it covers the next card: the overlay stays.
     const Vec2 over_next{parts->panel.right() - 2, parts->panel.center().y};
     REQUIRE(menu.layout(viewport).card(2).contains(over_next));
     menu.update(device.move_to(over_next).next_frame(), viewport);
@@ -376,7 +363,6 @@ TEST_CASE("the error panel grows with its message up to the whole window") {
 
 TEST_CASE("the wheel scrolls an error longer than a small window to its end") {
     const Vec2 viewport{320, 240};
-    // A long path before the reason, as the blueprint loader writes it.
     std::string message;
     for (int i = 0; i < 12; ++i)
         message += "/A-RATHER-LONG-DIRECTORY";
@@ -410,7 +396,6 @@ TEST_CASE("the wheel scrolls an error longer than a small window to its end") {
     menu.update(on_panel.next_frame(), viewport, "ANOTHER ERROR");
     CHECK_MESSAGE(menu.error_first_line() == 0, "a new message starts at its first line");
 
-    // A touchpad sends fractions of a notch every frame; they add up to whole lines.
     double first = 0;
     SyntheticInput touch;
     touch.move_to((panel.min + panel.max) / 2);
@@ -448,7 +433,6 @@ TEST_CASE("an error panel over the menu takes the pointer and its close button r
     const auto exit = layout.exit_button.center();
 
     LaunchMenu covered({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
-    // Long enough to cover the whole window, EXIT in the top bar too.
     std::string error;
     for (int i = 0; i < 600; ++i)
         error += "BROKEN ";
@@ -487,7 +471,6 @@ TEST_CASE("the error panel coming or going is no pointer move, so keyboard navig
         rows.push_back({"LAB " + std::to_string(i), "", {}, 0});
     LaunchMenu menu(rows);
     const Vec2 viewport{1280, 720};
-    // A message long enough to cover every card.
     std::string error;
     for (int i = 0; i < 600; ++i)
         error += "BROKEN ";
@@ -501,7 +484,6 @@ TEST_CASE("the error panel coming or going is no pointer move, so keyboard navig
     REQUIRE(menu.selected() == 1);
     menu.update(device.next_frame(), viewport);
     CHECK_MESSAGE(menu.selected() == 1, "the panel going away leaves the keyboard's card");
-    // Off the overlay that the focus shows, onto the last card.
     menu.update(
         device
             .move_to(menu.layout(viewport).card(3).corner + Vec2{menu.layout(viewport).card(3).size.x - 2, 2})
@@ -565,8 +547,6 @@ TEST_CASE("a page arrow takes the click where the overlay of the card beside it 
     for (int i = 0; i < 6; ++i)
         entries.push_back({"LAB " + std::to_string(i), "A LAB", {}, 0});
     int covering = 0;
-    // 960 x 540 is the window of SMB-M87/Kinetra-Lab#958, where hovering the card beside `<` and
-    // clicking `<` started the card.
     for (const Vec2 viewport : {Vec2{960, 540}, Vec2{1280, 720}, Vec2{1280, 800}}) {
         CAPTURE(viewport.x);
         CAPTURE(viewport.y);
@@ -708,8 +688,6 @@ TEST_CASE("session host isolates transitions and releases sessions") {
 }
 
 namespace {
-/// Session of a preview: counts its advances and records the time, input and viewport of the
-/// last one; asks to exit, which a preview's host ignores.
 struct PreviewSession : Session {
     int &alive;
     int advances{};
@@ -728,7 +706,7 @@ struct PreviewSession : Session {
     std::string title() override { return "PREVIEW"; }
     SessionRequest request() const override { return SessionRequest::exit; }
 };
-} // namespace
+}
 
 TEST_CASE("the overlay's selection is the configuration its card starts, none for a page or a note") {
     LaunchChoice plain{"PLAIN", "NO CONFIGURATIONS", {}, 0};
@@ -754,7 +732,7 @@ TEST_CASE("the overlay's selection is the configuration its card starts, none fo
     menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
     CHECK(is(2, 1));
     menu.show_configurations({1, 2});
-    menu.update(device.next_frame(), viewport); // takes the pointer as resting
+    menu.update(device.next_frame(), viewport);
     menu.update(device.move_to(card_point(menu, viewport, 0)).next_frame(), viewport);
     CHECK(is(1, 2));
     menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
@@ -771,7 +749,6 @@ TEST_CASE("a highlighted card's preview advances without input and is released w
                                     created.push_back(10);
                                     return std::make_unique<PreviewSession>(alive);
                                 }};
-    // Its own factory, as for a preview without tour, hints or sound.
     one.preview = [&](Camera2D &camera, std::size_t) -> std::unique_ptr<Session> {
         camera.position.x = 5;
         created.push_back(0);
@@ -812,18 +789,15 @@ TEST_CASE("a highlighted card's preview advances without input and is released w
     CHECK_MESSAGE((preview->advances == 3 && preview->elapsed == 0.5),
                   "the preview does not follow the menu's frames");
     CHECK_FALSE_MESSAGE(preview->clicked, "the menu's input reached the preview");
-    // Its viewport is the largest 16:9 window in 1280 x 800, the overlay picture's shape.
     CHECK(preview->viewport.x == doctest::Approx(1280));
     CHECK(preview->viewport.y == doctest::Approx(720));
     CHECK_MESSAGE(alive == 1, "the exit the preview asks for was served");
-    // The window shrinks: the preview's view follows it on its next advance.
     camera.viewport = {640, 480};
     host.preview(menu.overlay_selection(), 0.1, camera);
     CHECK(preview->viewport.x == doctest::Approx(640));
     CHECK(preview->viewport.y == doctest::Approx(360));
     camera.viewport = viewport;
 
-    // The focus moves on: the first preview goes before the next one is made.
     frame(device.move_to(card_point(menu, viewport, 1)).next_frame(), 0.1);
     CHECK(created == std::vector<std::size_t>{0, 1});
     CHECK(alive == 1);
@@ -831,7 +805,6 @@ TEST_CASE("a highlighted card's preview advances without input and is released w
     CHECK(host.preview_selection()->application == 1);
     CHECK_FALSE(host.preview_ready());
 
-    // Off every card the overlay goes, and the preview with it.
     frame(device.move_to({2, viewport.y - 2}).next_frame(), 0.1);
     CHECK_FALSE(menu.overlay_card());
     CHECK_MESSAGE((!host.preview_session() && alive == 0), "the preview outlived its card's focus");
@@ -848,7 +821,7 @@ TEST_CASE("a configuration that opts out keeps its still, and starting a session
     application.preview = [&](Camera2D &, std::size_t configuration) -> std::unique_ptr<Session> {
         ++made;
         if (configuration == 0)
-            return nullptr; // takes seconds to build: the still stays
+            return nullptr;
         return std::make_unique<PreviewSession>(alive);
     };
     SessionHost host({application});
@@ -868,7 +841,6 @@ TEST_CASE("a configuration that opts out keeps its still, and starting a session
     host.start({0, 1}, camera);
     CHECK_MESSAGE(alive == 1, "the preview lives beside the session it previewed");
     CHECK_FALSE(host.preview_session());
-    // While the session runs, no preview is made.
     host.preview(LaunchSelection{0, 1}, 0.1, camera);
     CHECK((alive == 1 && made == 3));
     host.return_to_menu();
@@ -919,7 +891,6 @@ TEST_CASE("a preview factory that throws keeps the still, is not asked again, an
     host.preview(LaunchSelection{0, 0}, 0.1, camera);
     host.preview(LaunchSelection{0, 0}, 0.1, camera);
     REQUIRE(host.preview_ready());
-    // A hover must not end the launcher: the failure keeps the still, as an opt-out does.
     CHECK_NOTHROW(host.preview(LaunchSelection{1, 0}, 0.1, camera));
     CHECK_MESSAGE(alive == 0, "the last card's preview outlived a failed creation");
     CHECK_FALSE(host.preview_session());
@@ -1008,7 +979,6 @@ TEST_CASE("a session host's step advances its session and serves each request") 
     LaunchMenu menu(host.choices());
     Camera2D camera;
     SyntheticInput pointer;
-    // A click in every frame, so each step shows whether the session got the frame's input.
     const auto click = [&] { return pointer.click().next_frame(); };
     const auto running = [&] { return static_cast<TestSession *>(host.session()); };
 
@@ -1046,7 +1016,6 @@ TEST_CASE("a refreshed application lists the configurations it gives anew when a
         started.push_back(configuration);
         return std::make_unique<TestSession>(destroyed);
     };
-    // The scenes of a data folder: a session saves one, and later one is removed.
     std::vector<std::string> scenes{"A", "B"};
     ApplicationRegistration lab{{"LAB", "SCENES", scenes, 0}, create};
     lab.refresh = [&] { return LaunchChoice{"LAB", "SCENES", scenes, 0}; };
@@ -1146,7 +1115,6 @@ TEST_CASE("a replaced choice keeps the path that still exists and clamps the res
     const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
     CHECK_THROWS_AS(menu.replace_choice(2, paged_lab()), std::out_of_range);
 
-    // Down to MAZE, the second card of HABITATS.
     menu.show_configurations({1, 1});
     REQUIRE(menu.depth() == 2);
     REQUIRE(menu.row_name(menu.selected()) == "MAZE");
@@ -1161,7 +1129,6 @@ TEST_CASE("a replaced choice keeps the path that still exists and clamps the res
     CHECK_MESSAGE(menu.configuration() == 0, "the configuration did not follow the focused card");
     CHECK_FALSE(menu.overlay_card());
 
-    // HABITATS starts OPEN now instead of opening a page: the page below it is gone.
     auto flat = paged_lab();
     flat.entries[0] = {"HABITATS", 2, {}, "NONE LEFT", still()};
     menu.replace_choice(1, flat);
@@ -1172,14 +1139,12 @@ TEST_CASE("a replaced choice keeps the path that still exists and clamps the res
     REQUIRE(selection);
     CHECK(selection->configuration == 2);
 
-    // Without entries the configuration keeps its index where it still exists.
     menu.show_configurations({1, 3});
     menu.replace_choice(1, {"LAB", "PLAIN", {"ONE", "TWO"}, 0});
     CHECK(menu.depth() == 1);
     CHECK(menu.row_count() == 2);
     CHECK_MESSAGE(menu.row_name(menu.selected()) == "TWO", "the index past the end did not clamp");
 
-    // Without configurations the pages close on the application's card.
     menu.replace_choice(1, {"LAB", "NOW PLAIN", {}, 0});
     CHECK_FALSE(menu.configuring());
     CHECK(menu.application() == 1);
@@ -1188,7 +1153,6 @@ TEST_CASE("a replaced choice keeps the path that still exists and clamps the res
     REQUIRE(direct);
     CHECK((direct->application == 1 && direct->configuration == 0));
 
-    // Back to pages: the path starts at the card of the configuration.
     menu.replace_choice(1, paged_lab());
     CHECK_FALSE(press(Key::enter));
     CHECK(menu.depth() == 1);
@@ -1287,7 +1251,6 @@ TEST_CASE("replacing one application's choice leaves another's page, focus and o
     SyntheticInput keys;
     const auto press = [&](Key key) { return menu.update(keys.tap(key).next_frame(), viewport); };
 
-    // LAB remembers its last configuration, W; then the menu goes to PAGED's page, on B.
     menu.show_configurations({1, 3});
     menu.show_configurations({0, 2});
     CHECK_FALSE(press(Key::left));
@@ -1300,7 +1263,6 @@ TEST_CASE("replacing one application's choice leaves another's page, focus and o
     CHECK_MESSAGE(menu.row_name(menu.selected()) == "B", "another application's focus moved");
     CHECK_MESSAGE(menu.overlay_card() == overlay, "another application's overlay changed");
 
-    // On the list, LAB shows its new description and its remembered W clamps to Y.
     CHECK_FALSE(press(Key::m));
     REQUIRE_FALSE(menu.configuring());
     CHECK_FALSE(press(Key::right));
@@ -1362,25 +1324,19 @@ TEST_CASE("a session host's step refreshes only when the session returns to the 
 namespace {
 const Vec2 menu_viewport{1280, 800};
 
-/// A menu that shows, with the entries it is tested with.
 struct Menu {
     DebugMenu debug;
     std::vector<DebugEntry> entries;
-    /// The mouse of the case: one device, so each click follows from the frame before it.
     SyntheticInput device;
     explicit Menu(std::vector<DebugEntry> rows) : entries(std::move(rows)) { debug.visible = true; }
-    /// Clicks panel position `point`, in panel pixels from the menu's top-left corner in a
-    /// 1280 × 800 viewport; returns whether the menu captured it.
     bool click_at(Vec2 point) { return click_screen(debug.screen_point(menu_viewport, point)); }
-    /// Clicks row `row` at panel x coordinate `x`; returns whether the menu captured it.
     bool click(float x, std::size_t row = 0) { return click_screen(debug.row_point(menu_viewport, row, x)); }
-    /// Clicks screen position `point`; returns whether the menu captured it.
     bool click_screen(Vec2 point) {
         device.move_to(point).click();
         return debug.update(device.next_frame(), menu_viewport, entries);
     }
 };
-} // namespace
+}
 
 TEST_CASE("a debug menu action runs and captures the click") {
     int actions = 0;
@@ -1492,7 +1448,6 @@ TEST_CASE("a debug menu stepper runs the button under the click") {
     menu.click(decrease_middle);
     CHECK(value == -1);
     CHECK_MESSAGE(actions == 0, "a button click does not also run the row");
-    // The gap between the buttons is split between them, and the [+] zone runs to the edge.
     const float gap_left = DebugMenu::decrease_left + DebugMenu::stepper_width;
     menu.click(DebugMenu::increase_left - 0.5f);
     CHECK(value == 0);
@@ -1512,7 +1467,6 @@ TEST_CASE("a click beside the stepper buttons still runs the row") {
     menu.click(DebugMenu::label_left(1));
     CHECK(enabled);
     CHECK(steps == 0);
-    // Without a [-] button its zone is part of the row.
     menu.click(DebugMenu::decrease_left + 1);
     CHECK_FALSE(enabled);
     CHECK(steps == 0);
@@ -1535,8 +1489,6 @@ TEST_CASE("a row without an action captures the click and does nothing") {
 }
 
 namespace {
-/// A menu with a row that takes a typed number, `typed`, below a row without one, and the
-/// numbers it received.
 struct TypingMenu {
     DebugMenu debug;
     SyntheticInput device;
@@ -1549,8 +1501,6 @@ struct TypingMenu {
                     .value = [] { return std::string("200"); },
                     .set = [this](std::uint64_t value) { set.push_back(value); }}};
     }
-    /// One frame with the pointer on `row`, typing `text` and pressing `keys`; returns
-    /// whether the menu took the keyboard.
     bool frame(std::size_t row, std::string_view text, std::initializer_list<Key> keys = {}) {
         device.move_to(debug.row_point(menu_viewport, row));
         device.type(text);
@@ -1559,13 +1509,12 @@ struct TypingMenu {
         debug.update(device.next_frame(), menu_viewport, entries);
         return debug.keys_captured();
     }
-    /// One frame with the pointer outside the menu and no keys.
     bool away() {
         debug.update(device.move_to({1, 1}).next_frame(), menu_viewport, entries);
         return debug.keys_captured();
     }
 };
-} // namespace
+}
 
 TEST_CASE("digits typed over a row with set apply on Enter") {
     TypingMenu menu;
@@ -1623,7 +1572,6 @@ TEST_CASE("a typed number is discarded by Escape, by leaving the row and by hidi
 TEST_CASE("a typed number belongs to its row, not to the index the row had") {
     TypingMenu menu;
     menu.frame(1, "5");
-    // An opened section moved another row under the pointer.
     menu.entries.insert(menu.entries.begin() + 1,
                         {.label = "OTHER", .set = [&](std::uint64_t) { FAIL("the wrong row was set"); }});
     menu.frame(1, "", {Key::enter});
@@ -1708,8 +1656,6 @@ TEST_CASE("the FPS row cycles its modes and sets the limit from a button or a ty
 }
 
 namespace {
-/// The calls of a Runtime's FramePacer, recorded, for FrameRateSetting::apply without a
-/// window.
 struct RecordedPacer {
     FramePacing current{FramePacing::vsync};
     bool vsync_available{true};
@@ -1732,7 +1678,7 @@ struct RecordedPacer {
         return current == FramePacing::vsync;
     }
 };
-} // namespace
+}
 
 TEST_CASE("the FPS setting adopts the runtime's pacing, then passes each change on once") {
     RecordedPacer pacer;
@@ -1767,7 +1713,6 @@ TEST_CASE("the debug menu scale shrinks with a low or narrow window and is at mo
     CHECK(DebugMenu::scale({3840, 2160}) == 1.5f);
     CHECK(DebugMenu::scale({960, 540}) == doctest::Approx(540 / 420.f));
     CHECK(DebugMenu::scale({240, 800}) == doctest::Approx(240 / 300.f));
-    // Twenty-two rows fit a 540-pixel window below the toolbar.
     CHECK(32 + DebugMenu::height(22) * DebugMenu::scale({960, 540}) <= 540);
 }
 
@@ -1782,15 +1727,12 @@ TEST_CASE("the menu moves, confirms and goes back on its actions, and on no othe
         const Input input = device.tap(key).next_frame();
         const Actions<> actions = ui_actions(input);
         const bool confirmed = menu.update(input, {800, 600}).has_value();
-        // Three cards in a row: from the second, right and left step to the neighbours, and
-        // up and down find no card above or below.
         const std::size_t selected = actions[UiAction::right].started  ? 2
                                      : actions[UiAction::left].started ? 0
                                                                        : 1;
         CHECK_MESSAGE(menu.selected() == selected, "key ", k);
         CHECK_MESSAGE(confirmed == actions[UiAction::confirm].started, "key ", k);
 
-        // On the configuration page, the menu action goes back to the applications.
         LaunchMenu nested({{"SIZED", "", {"SMALL", "LARGE"}, 0}});
         nested.update(device.tap(Key::enter).next_frame(), {800, 600});
         REQUIRE(nested.depth() == 1);

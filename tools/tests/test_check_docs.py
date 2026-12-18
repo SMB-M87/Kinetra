@@ -1,12 +1,3 @@
-"""Tests for checks of tools/check_docs.py: every YAML file in .github/ISSUE_TEMPLATE must
-parse (SMB-M87/Kinetra#389), every file in .agents/budget.txt stays within its size limit
-(SMB-M87/Kinetra#433), the wiki branch's pages and main's links to them hold (#436), and the
-wiki's diagrams parse, stay small and leave no node loose, with no table page and a baseline, and
-its pages sit in the theme folders of .docs-themes under their theme's prefix (#437).
-
-Run: python3 -B -m unittest discover -s tools/tests -p test_check_docs.py
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -91,8 +82,6 @@ class MissingYamlTest(unittest.TestCase):
 
 
 class BudgetProblemsTest(unittest.TestCase):
-    """The size budget of the mandatory reading in .agents/budget.txt (SMB-M87/Kinetra#433)."""
-
     def check(self, budget: str | None, files: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -134,8 +123,6 @@ class BudgetProblemsTest(unittest.TestCase):
 
 
 class BudgetEdgesTest(unittest.TestCase):
-    """Edges of the budget check that a caller sees: odd input, several problems, and main's exit status."""
-
     def root_with(self, directory: str, budget: str, files: dict[str, str]) -> Path:
         root = Path(directory)
         for name, text in files.items():
@@ -146,7 +133,6 @@ class BudgetEdgesTest(unittest.TestCase):
         return root
 
     def test_a_limit_that_is_no_number_is_reported_not_raised(self) -> None:
-        # "²" passes str.isdigit() but int() refuses it: the check must report the line, not crash.
         with tempfile.TemporaryDirectory() as directory:
             root = self.root_with(directory, "AGENTS.md \u00b2\n", {"AGENTS.md": "x"})
             problems = cd.budget_problems(root)
@@ -207,8 +193,6 @@ GOOD_WIKI = {
 
 
 class WikiProblemsTest(unittest.TestCase):
-    """--wiki <dir>: a checkout of the wiki branch in the wiki's layout (#436)."""
-
     def check(self, changes: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
             root = write_pages(Path(directory), {**GOOD_WIKI, **changes})
@@ -258,7 +242,6 @@ class WikiProblemsTest(unittest.TestCase):
                 },
             )
             problems = cd.wiki_problems(wiki, main)
-        # docs/a.md leaves main, so its page must be on the branch.
         self.assertEqual(problems, ["Home.md:3: no heading #gone in Project-overview", "Home.md:3: no page A"])
 
     def test_main_exits_1_on_a_broken_wiki_and_2_without_a_directory(self) -> None:
@@ -273,8 +256,6 @@ class WikiProblemsTest(unittest.TestCase):
 
 
 class WikiUrlProblemsTest(unittest.TestCase):
-    """On main, a link to https://github.com/SMB-M87/Kinetra/wiki/<Page> names a wiki-branch page."""
-
     def git(self, root: Path, *arguments: str) -> None:
         subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True)
 
@@ -321,8 +302,6 @@ class WikiUrlProblemsTest(unittest.TestCase):
 
 
 class WikiContractTest(unittest.TestCase):
-    """Tester's cases for the --wiki check and main's wiki URLs, from the contract in check_docs.py (#436)."""
-
     def check(self, changes: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
             root = write_pages(Path(directory), {**GOOD_WIKI, **changes})
@@ -382,8 +361,6 @@ class WikiContractTest(unittest.TestCase):
 
 
 class WikiBothWaysTest(unittest.TestCase):
-    """Main's check covers the wiki branch's pages and takes them from a directory; CI needs the ref (#473)."""
-
     def main_repository(self, directory: str, files: dict[str, str]) -> Path:
         root = write_pages(Path(directory) / "main", files)
         git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
@@ -439,7 +416,6 @@ class WikiBothWaysTest(unittest.TestCase):
             status, output = self.run_main([str(root)], ci="true", own=root)
             self.assertEqual(status, 1)
             self.assertIn("so the wiki checks cannot run", output)
-            # Another repository, such as Kinetra-Lab running this script, has no wiki branch to fetch.
             self.assertEqual(self.run_main([str(root)], ci="true")[0], 0)
 
     def test_with_the_ref_ci_checks_the_wiki_branch_against_main(self) -> None:
@@ -454,8 +430,6 @@ class WikiBothWaysTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn(f"origin/{wiki_publish.DOCS_BRANCH}: Home.md:3: no file gone.txt on main", output)
 
-# Diagrams from the wiki branch, which GitHub renders (2026-12-18): Workflow, Architecture,
-# Engine-launcher-overlays, Github, Simulation and a cut of Architecture's class diagram.
 RENDERED = {
     "flowchart": """flowchart LR
     U[Understand: issue, code, checklist] --> P{design choice?}
@@ -535,9 +509,6 @@ def flowchart(nodes: int) -> str:
 
 
 class WikiContentTest(unittest.TestCase):
-    """--wiki <dir>: Mermaid diagrams parse, stay small and have no loose node; no table page;
-    a baseline excuses known failures and only shrinks (#437)."""
-
     def check(self, pages: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
             return cd.wiki_problems(write_pages(Path(directory), {**GOOD_WIKI, **pages}))
@@ -656,9 +627,6 @@ THEMED = {
 
 
 class WikiThemesTest(unittest.TestCase):
-    """--wiki <dir>: pages sit in the theme folders of .docs-themes and carry their theme's prefix;
-    the root and moved/ are exempt; without the file the rule is off (#437)."""
-
     def check(self, changes: dict[str, str], drop: tuple[str, ...] = ()) -> list[str]:
         pages = {name: text for name, text in {**GOOD_WIKI, **THEMED, **changes}.items() if name not in drop}
         with tempfile.TemporaryDirectory() as directory:
@@ -738,9 +706,6 @@ class WikiThemesTest(unittest.TestCase):
 
 
 class WikiContentEdgeTest(unittest.TestCase):
-    """--wiki <dir>, tester's cases (#437): the edges of the diagram, table, baseline and theme rules
-    that a reader of the issue expects and a careless parser gets wrong."""
-
     def check(self, changes: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
             return cd.wiki_problems(write_pages(Path(directory), {**GOOD_WIKI, **changes}))
@@ -755,7 +720,6 @@ class WikiContentEdgeTest(unittest.TestCase):
         self.assertEqual(self.check({"Page.md": page}), [])
 
     def test_statements_separated_by_semicolons_parse(self) -> None:
-        # Mermaid allows several statements on one line, split by ';'; GitHub renders this.
         self.assertEqual(self.check({"Page.md": mermaid("flowchart LR\n    A --> B; B --> C\n")}), [])
 
     def test_a_loose_node_inside_a_subgraph_fails(self) -> None:
@@ -791,7 +755,6 @@ class WikiContentEdgeTest(unittest.TestCase):
         self.assertEqual(self.check({"Page.md": page}), [])
 
     def test_an_unclosed_mermaid_fence_is_still_checked(self) -> None:
-        # An unclosed fence runs to the end of the page, and GitHub renders the diagram.
         page = "# Page\n\n```mermaid\nflowchart LR\n    A --> B\n    C\n"
         self.assertEqual(self.check({"Page.md": page}), ["Page.md:6: node C is on no edge"])
 
@@ -804,12 +767,10 @@ class WikiContentEdgeTest(unittest.TestCase):
         )
 
     def test_a_table_without_outer_pipes_counts_as_table_rows(self) -> None:
-        # GitHub renders a table whose rows do not start with '|'.
         page = "# Page\n\na | b\n--|--\nc | d\ne | f\n"
         self.assertEqual(self.check({"Page.md": page}), ["Page.md: 4 of 5 lines are table rows; draw it or split it"])
 
     def test_a_repeated_baseline_entry_fails(self) -> None:
-        # The baseline only shrinks; a repeated line would hide a removal.
         table = "# Page\n\n| a |\n| - |\n| b |\n"
         problems = self.check({"Page.md": table, ".docs-baseline": "Page: table-page\nPage: table-page\n"})
         self.assertEqual(len(problems), 1, problems)
