@@ -1,13 +1,16 @@
 // Contract tests for kinetra::Fingerprint (include/kinetra/simulation/fingerprint.h) and the
 // snapshot contract, its header, the fingerprinting hook and the fault dump
 // (include/kinetra/simulation/snapshot.h).
+#include <kinetra/simulation/exact_text.h>
 #include <kinetra/simulation/fingerprint.h>
 #include <kinetra/simulation/pipeline.h>
 #include <kinetra/simulation/snapshot.h>
 
 #include <doctest/doctest.h>
 
+#include <bit>
 #include <cstdint>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -287,4 +290,42 @@ TEST_CASE("write_fault leaves the ring, the error and the state that restores") 
                                "\n");
     std::istringstream in(snapshot.str());
     CHECK(Walk::restored(in).fingerprint() == walk.fingerprint());
+}
+
+TEST_CASE("Exact text reads back to the same bits") {
+    for (const float value : {0.0f, -0.0f, 1.5f, -3.25e-30f, std::numeric_limits<float>::infinity(),
+                              std::numeric_limits<float>::denorm_min()}) {
+        CAPTURE(value);
+        const auto text = kinetra::float_text(value);
+        CHECK(text.size() == 16);
+        CHECK(std::bit_cast<std::uint32_t>(kinetra::float_of(text, "value")) ==
+              std::bit_cast<std::uint32_t>(value));
+    }
+    for (const double value : {0.0, -0.0, 0.1, -1e300, std::numeric_limits<double>::quiet_NaN()}) {
+        const auto text = kinetra::double_text(value);
+        CHECK(std::bit_cast<std::uint64_t>(kinetra::double_of(text, "value")) ==
+              std::bit_cast<std::uint64_t>(value));
+    }
+    CHECK(kinetra::hex_text(0x1fu) == "000000000000001f");
+    CHECK(kinetra::point_text({1, -2}) == kinetra::float_text(1) + " " + kinetra::float_text(-2));
+    CHECK(kinetra::number_of<int>("-42", "number") == -42);
+    CHECK(kinetra::number_of<std::uint64_t>("ff", "number", 16) == 255u);
+    CHECK(kinetra::flag_of("1"));
+    CHECK_FALSE(kinetra::flag_of("0"));
+    CHECK(kinetra::flag_text(true) == " 1");
+    CHECK(kinetra::flag_text(false) == " 0");
+}
+
+TEST_CASE("Exact text refuses what it did not write, naming what was read") {
+    CHECK_THROWS_WITH_AS(kinetra::number_of<int>("", "count"), doctest::Contains("count"),
+                         std::runtime_error);
+    CHECK_THROWS_AS(kinetra::number_of<int>("12x", "count"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::number_of<std::uint8_t>("256", "count"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::number_of<unsigned>("-1", "count"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::float_of("3f800000", "x"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::float_of("000000013f800000", "x"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::float_of("000000003f80000g", "x"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::double_of("3ff", "x"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::flag_of("2"), std::runtime_error);
+    CHECK_THROWS_AS(kinetra::flag_of(""), std::runtime_error);
 }

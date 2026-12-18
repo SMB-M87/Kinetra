@@ -1,5 +1,6 @@
 #pragma once
 
+#include "kinetra/simulation/exact_text.h"
 #include "kinetra/simulation/fingerprint.h"
 #include "kinetra/simulation/log.h"
 
@@ -83,12 +84,8 @@ template <class Number> Number snapshot_number(std::string_view word, int base, 
 inline void write_snapshot_header(std::ostream &out, const SnapshotHeader &header) {
     if (!detail::snapshot_kind_valid(header.kind))
         throw std::invalid_argument("Snapshot kind must be a word of a-z 0-9 _ - .: " + header.kind);
-    std::array<char, 16> hex{};
-    std::uint64_t rest = header.fingerprint;
-    for (std::size_t i = hex.size(); i-- > 0; rest >>= 4)
-        hex[i] = "0123456789abcdef"[rest & 0xfu];
     out << "kinetra-snapshot " << snapshot_header_version << ' ' << header.kind << ' ' << header.version
-        << " tick " << header.tick << " fingerprint " << std::string_view(hex.data(), hex.size()) << '\n';
+        << " tick " << header.tick << " fingerprint " << hex_text(header.fingerprint) << '\n';
 }
 
 /// Reads the header line write_snapshot_header() wrote and leaves `in` at the line after it.
