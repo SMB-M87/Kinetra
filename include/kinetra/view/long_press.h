@@ -8,6 +8,7 @@
 // never mix: up before the hold time and still, a tap; moved past the slop, a drag; still for
 // the hold time, a long press, whose lift is no tap (lifted()).
 
+#include <kinetra/view/gestures.h>
 #include <kinetra/view/input.h>
 
 #include <algorithm>
@@ -23,7 +24,7 @@ struct LongPressThresholds {
     double seconds{0.4};
     /// A finger that ever moves farther than this from where it went down, in logical pixels,
     /// is no long press: the tap slop of GestureThresholds, so a drag never presses long.
-    float slop{10};
+    float slop{GestureThresholds{}.tap_slop};
 };
 
 /// A finger pressing toward a long press, for drawing its progress.
@@ -94,7 +95,8 @@ class LongPress {
     /// The finger pressing toward a long press after the last update(); none without one.
     const std::optional<Pressing> &pressing() const { return pressing_; }
     /// Whether the finger of a long press went up in the last update(): its lift reads as a
-    /// tap in read_gestures() when it stayed still, so a caller drops that tap.
+    /// tap in read_gestures() when it stayed still, and so as Actions::point.started in
+    /// read_actions(), so a caller drops that tap (or that finger) from the frame.
     bool lifted() const { return lifted_; }
     /// Whether the finger `id` pressed long and is still down.
     bool pressed(std::int64_t id) const { return fired_finger_ && *fired_finger_ == id; }
