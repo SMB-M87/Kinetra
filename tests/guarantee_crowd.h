@@ -1,8 +1,3 @@
-// Helpers of the guaranteed avoidance tests (avoidance_guarantee_tests.cpp and
-// avoidance_guarantee_property_tests.cpp): an agent's envelope in world coordinates, the gap
-// between two envelopes measured with geometry of its own (segments and separating axes, not the
-// code under test), the settings of the suites, and random crowds of circles, boxes, turned boxes
-// and polygons in an arena of walls.
 #pragma once
 
 #include <kinetra/simulation/avoidance.h>
@@ -18,13 +13,11 @@
 namespace guarantee_testing {
 using namespace kinetra;
 
-/// An agent's envelope in world coordinates: the hull of `points` grown by `radius`.
 struct Envelope {
     std::vector<Vec2> points;
     float radius{};
 };
 
-/// The envelope of `agent`: its circle, turned rectangle or turned polygon.
 inline Envelope envelope_of(const AvoidanceAgent &agent) {
     const Rotation turn{agent.angle};
     Envelope result;
@@ -42,7 +35,6 @@ inline Envelope envelope_of(const AvoidanceAgent &agent) {
     return result;
 }
 
-/// The distance from `p` to the segment from `a` to `b`, in double.
 inline double segment_distance(Vec2 p, Vec2 a, Vec2 b) {
     const double ex = double(b.x) - a.x, ey = double(b.y) - a.y;
     const double px = double(p.x) - a.x, py = double(p.y) - a.y;
@@ -51,12 +43,10 @@ inline double segment_distance(Vec2 p, Vec2 a, Vec2 b) {
     return std::hypot(px - t * ex, py - t * ey);
 }
 
-/// Whether the polygon `inner` (three points or more, counterclockwise) and `other` overlap
-/// along none of `inner`'s edge normals: a separating axis test from one side.
 inline bool separated_by_edges(const std::vector<Vec2> &inner, const std::vector<Vec2> &other) {
     for (std::size_t i = 0; i < inner.size(); ++i) {
         const Vec2 a = inner[i], b = inner[(i + 1) % inner.size()];
-        const double nx = double(b.y) - a.y, ny = double(a.x) - b.x; // Outward for counterclockwise.
+        const double nx = double(b.y) - a.y, ny = double(a.x) - b.x;
         bool all_outside = true;
         for (const Vec2 q : other)
             all_outside = all_outside && (double(q.x) - a.x) * nx + (double(q.y) - a.y) * ny > 0;
@@ -66,7 +56,6 @@ inline bool separated_by_edges(const std::vector<Vec2> &inner, const std::vector
     return false;
 }
 
-/// The gap between two envelopes: positive when apart, zero or less when they touch or overlap.
 inline double gap(const Envelope &a, const Envelope &b) {
     const bool a_polygon = a.points.size() >= 3, b_polygon = b.points.size() >= 3;
     const bool apart = (a_polygon && separated_by_edges(a.points, b.points)) ||
@@ -83,8 +72,6 @@ inline double gap(const Envelope &a, const Envelope &b) {
     return nearest - a.radius - b.radius;
 }
 
-/// The settings of the suites at `scale`: relative rounding guards, so that one setting holds at
-/// every scale, rectangles met as their shapes, and the guarantee on.
 inline AvoidanceSettings guaranteed_settings(float scale) {
     AvoidanceSettings settings;
     settings.max_speed = 2 * scale;
@@ -96,7 +83,6 @@ inline AvoidanceSettings guaranteed_settings(float scale) {
     return settings;
 }
 
-/// A regular convex polygon of `count` vertices within `radius`, turned by `phase`.
 inline std::vector<Vec2> regular_polygon(std::size_t count, float radius, float phase) {
     std::vector<Vec2> vertices;
     for (std::size_t i = 0; i < count; ++i)
@@ -104,17 +90,13 @@ inline std::vector<Vec2> regular_polygon(std::size_t count, float radius, float 
     return vertices;
 }
 
-/// A crowd of cooperating agents and the walls around and inside its arena, with the goals the
-/// agents seek; walls are noncooperative agents at rest. Polygons live in `shapes`.
 struct Crowd {
-    std::vector<AvoidanceAgent> bodies; // Agents first, then walls.
+    std::vector<AvoidanceAgent> bodies;
     std::size_t agents{};
     std::vector<Vec2> goals;
     std::vector<std::vector<Vec2>> shapes;
 };
 
-/// A random crowd of `count` agents in a square arena of side `side` (scaled by `scale`), every
-/// pair at least twice the clearance apart, at rest.
 inline Crowd random_crowd(std::mt19937 &random, std::size_t count, float side, float scale, float clearance) {
     Crowd crowd;
     crowd.shapes.reserve(count);
@@ -122,7 +104,6 @@ inline Crowd random_crowd(std::mt19937 &random, std::size_t count, float side, f
     auto in_arena = [&] {
         return Vec2{(1 + unit(random) * (side - 2)) * scale, (1 + unit(random) * (side - 2)) * scale};
     };
-    // Walls: the four sides, and two turned pillars.
     const float s = side * scale, t = 0.25f * scale;
     std::uint64_t wall_id = 1000;
     auto wall = [&](Vec2 center, Vec2 half, float angle) {
@@ -178,7 +159,6 @@ inline Crowd random_crowd(std::mt19937 &random, std::size_t count, float side, f
     return crowd;
 }
 
-/// The least gap of any pair of `bodies` that includes an agent (the first `agents`).
 inline double least_gap(const std::vector<AvoidanceAgent> &bodies, std::size_t agents) {
     std::vector<Envelope> envelopes;
     for (const auto &body : bodies)
@@ -186,7 +166,6 @@ inline double least_gap(const std::vector<AvoidanceAgent> &bodies, std::size_t a
     double least = std::numeric_limits<double>::max();
     for (std::size_t i = 0; i < agents; ++i)
         for (std::size_t j = i + 1; j < bodies.size(); ++j) {
-            // Enclosing circles farther apart than the least gap so far cannot give a lesser one.
             const double centers = length(bodies[j].position - bodies[i].position);
             if (centers - bodies[i].radius - bodies[j].radius < least)
                 least = std::min(least, gap(envelopes[i], envelopes[j]));
@@ -194,4 +173,4 @@ inline double least_gap(const std::vector<AvoidanceAgent> &bodies, std::size_t a
     return least;
 }
 
-} // namespace guarantee_testing
+}

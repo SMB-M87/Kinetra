@@ -13,13 +13,12 @@ void validate_grid(const CollisionGrid &grid) {
         throw std::invalid_argument("Collision grid requires positive dimensions and matching occupancy");
 }
 
-} // namespace
+}
 
 void collide_grid(Body &body, const CollisionGrid &grid, const ContactSettings &settings) {
     validate_grid(grid);
     validate(body);
     validate(settings);
-    // Query only overlapping cells, then let the engine calculate contacts and response.
     for (int pass = 0; pass < 8; ++pass) {
         const auto area = bounds(body);
         const int first_row = std::max(0, int(std::floor((area.min.y - grid.origin.y) / grid.cell_size)));
@@ -92,4 +91,4 @@ std::optional<float> segment_grid(Vec2 start, Vec2 end, const CollisionGrid &gri
     }
     return 0;
 }
-} // namespace kinetra
+}

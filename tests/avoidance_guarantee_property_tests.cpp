@@ -1,11 +1,3 @@
-// The property suite of AvoidanceGuarantee::hard in kinetra::avoid_collisions
-// (include/kinetra/simulation/avoidance.h), with kinetra::SweptNeighbors (broad_phase.h) choosing
-// the neighbors: no pair of cooperating agents, nor an agent and a wall, comes within the
-// clearance in 10^6 randomized updates of crowds of circles, boxes, turned boxes and polygons, at
-// four step sizes and four power-of-two scales, while the crowds keep moving; once with each
-// StepDisplacement, the second moving the agents as World::step() does
-// (kinetra::world_step_position in physics.h). Labelled `slow`: about 2 s per case in
-// Release, 20 s in Debug.
 #include "guarantee_crowd.h"
 
 #include <kinetra/simulation/broad_phase.h>
@@ -23,18 +15,12 @@ using namespace kinetra;
 using namespace guarantee_testing;
 
 namespace {
-/// What a run of the property suite found.
 struct RunReport {
     std::size_t updates{}, below_clearance{}, unguarded{};
-    /// The distance the agents travelled over the distance they would at full speed throughout.
     double travel_share{};
     double least_gap_in_clearances{std::numeric_limits<double>::max()};
 };
 
-/// Runs `steps` updates of a random crowd of `count` agents at step `dt` and `scale`. Each agent
-/// seeks its goal, gets a new one on arrival, and gets as neighbors every body SweptNeighbors
-/// pairs it with and every body within its ORCA range; positions move as `displacement` says,
-/// by the result's velocity or as World::step() moves a body under the result's acceleration.
 RunReport run_crowd(std::uint32_t seed, std::size_t count, int steps, float dt, float scale,
                     StepDisplacement displacement) {
     std::mt19937 random(seed);
@@ -93,9 +79,6 @@ RunReport run_crowd(std::uint32_t seed, std::size_t count, int steps, float dt, 
     return report;
 }
 
-/// Runs the crowds of one step size at the four scales: a quarter of the 10^6 updates, 62,500
-/// agent updates per scale (20 agents for 3,125 steps). One case per step size and displacement,
-/// so that CTest runs them in parallel.
 void check_step_size(float dt, std::uint32_t seed,
                      StepDisplacement displacement = StepDisplacement::end_velocity) {
     constexpr std::size_t agents = 20;
@@ -109,13 +92,12 @@ void check_step_size(float dt, std::uint32_t seed,
         CHECK(report.below_clearance == 0);
         CHECK(report.unguarded == 0);
         CHECK(report.least_gap_in_clearances >= 1);
-        // The crowd moves rather than standing still to stay apart.
         CHECK(report.travel_share > 0.1);
         updates += report.updates;
     }
     CHECK(updates == 250000);
 }
-} // namespace
+}
 
 TEST_CASE("No pair comes within the clearance at a step of 1/20: 250,000 updates at four scales") {
     check_step_size(1 / 20.f, 245);

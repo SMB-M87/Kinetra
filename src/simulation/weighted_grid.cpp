@@ -9,20 +9,14 @@
 
 namespace kinetra {
 namespace {
-/// The vector index of a cell id. Ids are `int` in the public API; a negative one becomes an
-/// index past every vector's end, which `at()` rejects as before.
 std::size_t slot(int id) {
     return static_cast<std::size_t>(id);
 }
-/// A leg in sight is taken over moves that cost as much, within this share of their cost, so
-/// that a straight run of cells leaves no waypoint at each center on the way although rounding
-/// makes the leg and the moves differ in their last bits.
 constexpr double shortcut_tie = 1e-9;
-/// The shortcut of A*: none, so every cell is reached from the cell it neighbors.
 double no_shortcut(int, int) {
     return std::numeric_limits<double>::infinity();
 }
-} // namespace
+}
 
 WeightedGrid::WeightedGrid(Vec2 dimension, Vec2 size) : cell_size_(size) {
     if (!finite(dimension) || !finite(size) || size.x <= 0 || size.y <= 0 || dimension.x < size.x ||
@@ -67,8 +61,6 @@ template <typename Hit> bool WeightedGrid::touches(Vec2 start, Vec2 goal, Vec2 e
     const Vec2 low{std::min(start.x, goal.x) - extent.x, std::min(start.y, goal.y) - extent.y};
     const Vec2 high{std::max(start.x, goal.x) + extent.x, std::max(start.y, goal.y) + extent.y};
     const Vec2 travel = goal - start;
-    // The cells the box covers. A cell is tested against the sweep only once `hit` takes it:
-    // the sweep test is the more expensive of the two.
     const int first_x = std::max(0, int(low.x / cell_size_.x));
     const int last_x = std::min(width_ - 1, int(high.x / cell_size_.x));
     const int first_y = std::max(0, int(low.y / cell_size_.y));
@@ -115,8 +107,6 @@ bool WeightedGrid::clear(Vec2 start, Vec2 goal, Vec2 extent) const {
     if (low.x < 0 || low.y < 0 || high.x > static_cast<float>(width_) * cell_size_.x ||
         high.y > static_cast<float>(height_) * cell_size_.y || blocked(cell(start)) || blocked(cell(goal)))
         return false;
-    // All cells the box covers lie within the grid, so each is read without the range check
-    // of blocked().
     return !touches(start, goal, extent, [this](int id) { return blocked_[slot(id)] != 0; });
 }
 template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut>
@@ -132,7 +122,6 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
     while (!open.empty()) {
         const int current = open.top().second;
         open.pop();
-        // A cell can be queued several times; only its cheapest entry settles it.
         if (closed[slot(current)])
             continue;
         if (accept(current)) {
@@ -147,7 +136,6 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
         }
         closed[slot(current)] = true;
         const int x = current % width_, y = current / width_;
-        // Each point once per cell: point() of a cell divides by the width.
         const Vec2 from = point(current);
         for (int dy = -1; dy <= 1; ++dy)
             for (int dx = -1; dx <= 1; ++dx) {
@@ -163,7 +151,6 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                 const double step = distance(from, to);
                 double candidate = cost[slot(current)] + step * (1.0 + weights_[slot(next)]);
                 int parent = current;
-                // Theta*'s second path: straight from the predecessor, past `current`.
                 if (const int ancestor = previous[slot(current)]; ancestor >= 0) {
                     const double straight = cost[slot(ancestor)] + shortcut(ancestor, next);
                     if (straight <= candidate * (1 + shortcut_tie)) {
@@ -210,9 +197,6 @@ std::vector<Vec2> WeightedGrid::any_angle_path(Vec2 start, Vec2 goal, const AnyA
     const auto heuristic = [&](int id) { return double(distance(point(id), goal)); };
     const Vec2 grown = extent + Vec2{options.clearance, options.clearance};
     const bool weighted = std::any_of(weights_.begin(), weights_.end(), [](float w) { return w != 0; });
-    // The weight along a leg: each cell's weight times the share of the line in it. The line is
-    // cut where it crosses a column or row border, and each piece is weighed by the cell that
-    // holds its middle, so a line along a border counts the cell on one side.
     const auto mean_weight = [&](Vec2 from, Vec2 to) {
         if (!weighted)
             return 0.0;
@@ -241,8 +225,6 @@ std::vector<Vec2> WeightedGrid::any_angle_path(Vec2 start, Vec2 goal, const AnyA
         return sum;
     };
     const auto shortcut = [&](int from_cell, int to_cell) {
-        // A leg to a neighboring cell is a move of path(), which the expansion of `from_cell`
-        // has offered already, with path()'s cost and its rule for blocked side cells.
         if (std::abs(from_cell % width_ - to_cell % width_) <= 1 &&
             std::abs(from_cell / width_ - to_cell / width_) <= 1)
             return std::numeric_limits<double>::infinity();
@@ -264,14 +246,11 @@ std::vector<Vec2> WeightedGrid::search(Vec2 start, const std::function<bool(int)
     if (!finite(start) || !clear(start, start, extent))
         return {};
     const int first = cell(start);
-    // Without a goal there is no distance to estimate: the expansion is Dijkstra's, which
-    // settles cells in nondecreasing route cost, the order the contract promises `accept`.
     const auto point = [&](int id) { return id == first ? start : center(id); };
     const auto heuristic = [](int) { return 0.0; };
     const auto admitted = [&](int id) { return !enter || enter(id); };
     if (accept(first))
         return clear(start, center(first), extent) ? std::vector<Vec2>{center(first)} : std::vector<Vec2>{};
-    // The start cell was offered above; offering it again would break "once each".
     return expand(
         first, extent, point, heuristic, [&](int id) { return id != first && accept(id); }, admitted,
         no_shortcut);
@@ -294,8 +273,6 @@ std::vector<Segment> WeightedGrid::borders() const {
             if (y + 1 == height_ || blocked(id + width_))
                 result.push_back({{a.x, b.y}, b});
         }
-    // Raster seams are not physical corners. Merge collinear touching segments so
-    // end-cap steering and contact correction see only actual wall endpoints.
     auto vertical = [](const Segment &s) { return s.start.x == s.end.x; };
     std::sort(result.begin(), result.end(), [&](const Segment &a, const Segment &b) {
         if (vertical(a) != vertical(b))
@@ -319,4 +296,4 @@ std::vector<Segment> WeightedGrid::borders() const {
     }
     return merged;
 }
-} // namespace kinetra
+}

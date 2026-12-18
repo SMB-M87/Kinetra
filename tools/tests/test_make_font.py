@@ -1,8 +1,3 @@
-"""Tests of tools/make_font.py on the committed font; no network.
-
-Run: python3 -B -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -52,9 +47,6 @@ class ReaderTests(unittest.TestCase):
         self.assertLess(pairs.get((glyph("A"), glyph("V")), 0), 0, "AV is kerned tighter")
 
     def test_a_later_class_subtable_kerns_pairs_the_first_one_lacks(self):
-        # Y has a pair set in the first subtable of Nunito's kern lookup, but Yo and YA come
-        # from the class subtable after it; a reader that stops at the first covering subtable
-        # misses them.
         glyph = lambda c: self.font.cmap[ord(c)]
         pairs = self.font.kerning({glyph("Y"), glyph("o"), glyph("A")})
         self.assertLess(pairs.get((glyph("Y"), glyph("o")), 0), -make_font.KERNING_MINIMUM)
@@ -69,13 +61,11 @@ class ReaderTests(unittest.TestCase):
 
 class DistanceFieldTests(unittest.TestCase):
     def field_of_square(self):
-        # A 10 x 10 pixel square from (0, 0) to (10, 10), counterclockwise.
         corners = [(0, 0), (10, 0), (10, 10), (0, 10)]
         lines = [(corners[i], corners[(i + 1) % 4]) for i in range(4)]
         return make_font.distance_field(lines, -5, 15, 20, 20)
 
     def value(self, field, x, y):
-        """The field's value at the texel whose center is (x + 0.5, y - 0.5)."""
         return field[(15 - y) * 20 + (x + 5)]
 
     def test_sign_inside_and_outside(self):
@@ -86,7 +76,6 @@ class DistanceFieldTests(unittest.TestCase):
     def test_distance_to_a_straight_edge_is_exact(self):
         field = self.field_of_square()
         step = 127 / make_font.SPREAD
-        # Texel centers half a pixel inside and outside the left edge, x = 0.
         self.assertEqual(self.value(field, 0, 6), math.floor(128 + 0.5 * step + 0.5))
         self.assertEqual(self.value(field, -1, 6), math.floor(128 - 0.5 * step + 0.5))
 
@@ -95,7 +84,6 @@ class DistanceFieldTests(unittest.TestCase):
         lines = make_font.segments([contour], 1.0)
         self.assertGreater(len(lines), 4)
         self.assertEqual(lines[0][0], (0.0, 0.0))
-        # The curve's middle at t = 0.5 is (50, 50); some line ends on it.
         self.assertIn((50.0, 50.0), [end for _, end in lines])
 
 

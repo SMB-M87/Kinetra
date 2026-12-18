@@ -1,29 +1,13 @@
-# Checks pull requests, and main after each merge, on Ubuntu 24.04 LTS using the
-# distribution's GCC, CMake and SDL2, and on Windows with MSYS2, once with GCC (UCRT64) and
-# once with Clang (CLANG64).
-# Formatting uses a pinned clang-format from PyPI. Update CLANG_FORMAT_VERSION in both
-# CI workflows and clang_format_version in Kinetra's tools/cloud_setup.sh together.
-# Package installation uses the Azure mirror with a bounded fallback to the image's sources.
-# Keep the workflow name "CI" and required status job "checks" stable.
-# The "lab" job builds Kinetra-Lab against each change; the separate Lab pointer workflow
-# follows main after a merge.
-# ccache keeps compiled objects between runs. Every run restores the newest cache of main, and
-# only a run on main saves one: GitHub shows a pull request's cache to that pull request only,
-# and caches of pull requests would push main's out of the repository's 10 GB.
 name: CI
 
 on:
   pull_request:
-  # Fills the compiler cache that pull requests read, and checks the merge commit.
   push:
     branches: [main]
 
 permissions:
   contents: read
 
-# A newer push to a pull request cancels the run before it. On main every run has its own group,
-# so each merge commit's run finishes (#394, as Kinetra-Lab#915): with one shared group and no
-# cancelling, a third merge would still replace the second's waiting run.
 concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
@@ -32,10 +16,6 @@ env:
   CLANG_FORMAT_VERSION: "23.1.5"
 
 jobs:
-  # Decides whether a pull request can change the build or the tests: not when it changes
-  # only Markdown, docs/ or .agents/. Then "linux" and "windows" are skipped, only the docs
-  # check runs here, and "checks" follows its result. A missing merge base or failed decision
-  # sends the pull request through "linux" and "windows", including the documentation check.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -44,32 +24,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The decision needs commits and trees, not the contents of old files.
           fetch-depth: 0
           filter: blob:none
 
       - name: Decide whether build and tests are needed
         id: decide
         env:
-          # On a push to main: the commit before the push and the pushed one.
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          # An early exit leaves skip_build empty, which the jobs below read as a full run.
           git cat-file -e "$HEAD" 2>/dev/null || git fetch -q origin "$HEAD" || true
           if ! mb=$(git merge-base "$BASE" "$HEAD" 2>/dev/null); then
             echo "::warning title=No merge base::Could not find the merge base of $BASE and $HEAD; the full CI runs."
             exit 0
           fi
-          # --no-renames: a rename lists its old and its new path, so a source moved into
-          # docs/ or renamed to .md still counts as a source change.
           files=$(git diff --no-renames --name-only "$mb" "$HEAD")
           printf 'Changed in this pull request:\n%s\n' "${files:-(nothing)}"
-          # Status 0: some line needs a build; 1: none does; anything else is doubt. The
-          # self-check below and the decision call the same function, so the self-check also
-          # tests the command that decides. Here-strings, so no SIGPIPE can read as "none".
           docs='(\.md$|^docs/|^\.agents/|^$)'
-          # Markdown that a test reads: the impact table, which test_impact_table.py checks.
           read_anyway='^tools/verify/impact\.md$'
           needs_build() {
             local status=0
@@ -77,15 +48,12 @@ jobs:
             [ "$status" -eq 1 ] || return "$status"
             grep -q -E -e "$read_anyway" <<< "$1"
           }
-          # This run uses the pull request's own copy of the filter. A broken pattern or
-          # decision must not skip builds, so it first has to keep every one of these paths.
           for path in CMakeLists.txt cmake/x.cmake include/kinetra/x.h src/x.cpp tests/x.cpp .github/workflows/ci.yml tools/x.py tools/verify/impact.md; do
             if ! needs_build "$path"; then
               echo "::warning title=Filter check failed::The docs filter would skip $path; the full CI runs."
               exit 0
             fi
           done
-          # Skip only when no line needs a build (status 1): the decision fails closed.
           skip=false
           status=0
           needs_build "$files" || status=$?
@@ -96,12 +64,10 @@ jobs:
           echo "skip_build=$skip" >> "$GITHUB_OUTPUT"
 
       - name: No comments in own source
-        if: github.event_name == 'pull_request'
-        run: python3 -B tools/check_comments.py --base HEAD^1
+        run: python3 -B tools/check_comments.py
 
       - name: Documentation links (no build needed)
         if: steps.decide.outputs.skip_build == 'true'
-        # The wiki branch's pages: main's wiki URLs must name them, and they must hold against this tree.
         run: |
           branch=$(python3 -B tools/wiki_publish.py branch)
           git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
@@ -111,14 +77,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     runs-on: ubuntu-24.04
-    # A run takes about two minutes; the limit leaves room for an install step that runs
-    # out its 15 minutes and for a slow runner.
     timeout-minutes: 45
     container: ubuntu:24.04
     env:
-      # CMake takes the launcher from these on the first configure of each build directory, so
-      # every preset compiles through ccache. A compiler is recognized by its content, since a
-      # fresh install can give it another time stamp.
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_COMPILERCHECK: content
@@ -128,39 +89,19 @@ jobs:
         shell: bash
     steps:
       - name: Install Ubuntu's packages
-        # About half a minute from the mirror. archive.ubuntu.com, the image's source, once
-        # served a run so slowly that this step was still downloading after an hour.
         timeout-minutes: 15
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          # The Debian and Ubuntu package set of https://github.com/SMB-M87/Kinetra/wiki/Work-development, which tools/cloud_setup.sh
-          # installs in a cloud session too. Git is for checkout, venv for clang-format
-          # and python3-yaml for check_docs.py's parse of the issue forms.
           packages="build-essential cmake ninja-build ccache libsdl2-dev libgl-dev libegl-dev libgl1-mesa-dri libegl-mesa0 git ca-certificates python3-venv python3-yaml"
-          # Canonical's mirror inside Azure, where the runners run, serves the same archive.
-          # The copy of the image's sources stays outside sources.list.d, where apt would
-          # report its extension.
           sources=/etc/apt/sources.list.d/ubuntu.sources
           cp "$sources" /etc/apt/ubuntu.sources.image
           sed -i -E 's#^URIs: http://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: http://azure.archive.ubuntu.com/ubuntu/#' "$sources"
           grep '^URIs:' "$sources"
-          # The pattern matches the URIs of today's image; one it misses, say a later image's
-          # https://, would otherwise go unnoticed.
           if grep -q -v -x 'URIs: http://azure\.archive\.ubuntu\.com/ubuntu/' <<< "$(grep '^URIs:' "$sources")"; then
             echo "::warning title=Ubuntu mirror not used::A URI of the image's ubuntu.sources does not match this step's pattern, so this run installs from that source instead of the Azure mirror."
           fi
           apt_install() { apt-get install -y --no-install-recommends $packages; }
-          # The mirror gets 90 seconds of the step's 15 minutes to deliver the indexes and the
-          # packages, which took about ten seconds in the runs measured on 2026-11-26; a stalled
-          # download then costs a run two minutes, not five and a half. A mirror that does not
-          # answer, or stalls a download, would otherwise spend the 15 minutes on apt's timeouts
-          # and retries, and the fallback would never start. timeout bounds only the update and
-          # --download-only, which run no dpkg; the install from the downloaded packages has no
-          # budget, because a killed apt-get install can leave dpkg half-configured. timeout
-          # runs a program, not a shell function: hence bash -c and the exported list. apt-get
-          # update succeeds when an index fails to download; Error-Mode=any makes the mirror's
-          # update fail then, so a run never installs from a partial package list.
           export packages
           if ! { timeout -k 10 90 bash -c 'apt-get update -o APT::Update::Error-Mode=any && apt-get install -y --no-install-recommends --download-only $packages' && apt_install; }; then
             echo "::warning title=Ubuntu mirror not used::The Azure mirror of the Ubuntu archive failed or did not deliver the indexes and packages within 90 seconds, so this run installs from the image's own sources."
@@ -171,8 +112,6 @@ jobs:
 
       - name: Tool versions
         run: |
-          # sed reads all of its input: with head, the writer can die of SIGPIPE, and the
-          # step shell's pipefail turns that into a failure (exit code 141).
           command -v gcc cmake ctest ninja
           gcc --version | sed -n 1p; cmake --version | sed -n 1p; ninja --version; ldd --version | sed -n 1p
 
@@ -188,7 +127,6 @@ jobs:
           key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-linux-
 
-      # The container's path of the workspace, which the github.workspace context does not give.
       - name: Point ccache at the cache
         run: |
           echo "CCACHE_DIR=$GITHUB_WORKSPACE/.cache/ccache" >> "$GITHUB_ENV"
@@ -197,8 +135,6 @@ jobs:
       - name: Install pinned clang-format
         timeout-minutes: 5
         run: |
-          # Its bin/ goes on PATH, so later steps run this venv's python3: with the system's site
-          # packages it still sees python3-yaml, which check_docs.py needs for the issue forms.
           python3 -m venv --system-site-packages "$RUNNER_TEMP/clang-format"
           "$RUNNER_TEMP/clang-format/bin/python" -m pip install --only-binary=:all: "clang-format==$CLANG_FORMAT_VERSION"
           echo "$RUNNER_TEMP/clang-format/bin" >> "$GITHUB_PATH"
@@ -210,7 +146,6 @@ jobs:
             | xargs clang-format --dry-run --Werror
 
       - name: Documentation links
-        # The wiki branch's pages: main's wiki URLs must name them, and they must hold against this tree.
         run: |
           branch=$(python3 -B tools/wiki_publish.py branch)
           git fetch -q --depth 1 origin "$branch:refs/remotes/origin/$branch"
@@ -231,9 +166,6 @@ jobs:
       - name: Explain cards match the card blocks in the docs
         run: python3 tools/make_cards.py --check
 
-      # A failed test writes its log ring, seed and inspector trace into $KINETRA_ARTIFACTS/<test>/
-      # (tests/support, https://github.com/SMB-M87/Kinetra/wiki/Work-workbench#evidence-of-a-failed-test); the step after the tests
-      # keeps that folder.
       - name: Folder for a failed test's evidence
         run: echo "KINETRA_ARTIFACTS=$GITHUB_WORKSPACE/failure-evidence" >> "$GITHUB_ENV"
 
@@ -243,7 +175,6 @@ jobs:
       - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
         run: cmake --workflow --preset ci
 
-      # The browser's and Android's API: only the graphics tests, on Mesa's OpenGL ES 3.0.
       - name: Graphics tests on OpenGL ES 3.0 (KINETRA_GLES3)
         run: cmake --workflow --preset gles3
 
@@ -273,16 +204,12 @@ jobs:
           path: .cache/ccache
           key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The web build (#218): the runtime and the headless suites compiled to WebAssembly with
-  # Emscripten, the suites run under Node, and the browser smoke test (tests/web_smoke.cpp)
-  # in headless Chromium. Runs when the linux and windows jobs do.
   web:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      # One pinned version: a new one changes code generation and the download size.
       EMSDK_VERSION: 7.0.3
       PLAYWRIGHT_VERSION: 1.55.0
     defaults:
@@ -291,8 +218,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The SDK with its built SDL2 port: saved once per version, after the first build,
-      # also when a later step fails.
       - name: Restore the Emscripten SDK
         id: emsdk-cache
         uses: actions/cache/restore@v6
@@ -357,19 +282,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Builds and tests what can differ on Windows, once per MSYS2 toolchain: UCRT64 (GCC,
-  # libstdc++) and CLANG64 (Clang, libc++). The ci settings (warnings as errors, every suite,
-  # the graphics cases on Mesa's software OpenGL), the headless build and the external
-  # consumer. Format, links and the icon do not depend on the platform and run in "linux".
   windows:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     name: windows (${{ matrix.msystem }})
     runs-on: windows-latest
-    # A run takes about five minutes.
     timeout-minutes: 45
     strategy:
-      # One toolchain's failure must not cancel the other's run, which may show another fault.
       fail-fast: false
       matrix:
         include:
@@ -384,10 +303,8 @@ jobs:
             cc: clang
             cxx: clang++
     env:
-      # CMake takes the compilers from CC and CXX on the first configure of a build directory.
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
-      # Every preset compiles through ccache, as in "linux".
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_COMPILERCHECK: content
@@ -402,9 +319,6 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      # About a minute. It updates MSYS2 and installs from MSYS2's mirrors, which can stall
-      # like any download. Package names carry the environment's prefix, so each entry
-      # installs its own toolchain's builds; Mesa supplies the software OpenGL.
       - uses: msys2/setup-msys2@v2
         timeout-minutes: 15
         with:
@@ -425,7 +339,6 @@ jobs:
           key: ccache-windows-${{ matrix.msystem }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-windows-${{ matrix.msystem }}-
 
-      # ccache is a native Windows program here: it takes a Windows path, written with slashes.
       - name: Point ccache at the cache
         run: |
           dir="$(cygpath -m "$GITHUB_WORKSPACE")/.cache/ccache"
@@ -439,14 +352,11 @@ jobs:
           pacman -Q ${{ matrix.prefix }}-SDL2 ${{ matrix.prefix }}-mesa
           pacman -Ql ${{ matrix.prefix }}-mesa | grep -i -E '\.dll$'
 
-      # Windows loads opengl32.dll from the executable's directory before System32, whose
-      # own has no OpenGL 3.3. Every test executable is written to the build directory.
       - name: Mesa's software OpenGL beside the test executables
         run: |
           mkdir -p build-windows-native
           cp "$MINGW_PREFIX/bin/opengl32.dll" build-windows-native/
 
-      # As in "linux"; a Windows path, since the suites are native programs.
       - name: Folder for a failed test's evidence
         run: echo "KINETRA_ARTIFACTS=$(cygpath -m "$GITHUB_WORKSPACE")/failure-evidence" >> "$GITHUB_ENV"
 
@@ -456,9 +366,6 @@ jobs:
       - name: Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)
         run: cmake --workflow --preset windows-native
 
-      # The same graphics case without Mesa's opengl32.dll beside it gets Windows' own OpenGL
-      # 1.1. It must fail with the runtime's error, not pass (which would mean the cases above
-      # did not need Mesa) and not crash.
       - name: Without OpenGL 3.3 the runtime reports it
         run: |
           mkdir -p no-mesa
@@ -496,23 +403,10 @@ jobs:
           path: .cache/ccache
           key: ccache-windows-${{ matrix.msystem }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # Builds Kinetra-Lab against this change (SMB-M87/Kinetra#369), so a Kinetra change that
-  # breaks Lab's build fails here, before it merges, and not in Lab's pointer pull request after
-  # it. It builds every Lab target, the tests included, but runs no tests: Lab's fast tests take
-  # 17 to 20 minutes on this runner (measured 2026-12-11), the build 24 seconds with a warm cache,
-  # so a behaviour break is still caught only by the pointer pull request.
-  # tools/lab_ref.py picks the Lab commit: the open Lab pull request from a branch of Kinetra-Lab
-  # itself (never a fork's, since main's run saves the cache every pull request restores) that
-  # links this pull request and moves external/Kinetra, else Lab main. Both repositories are public, so the workflow's
-  # own token reads Lab, also on a fork's pull request. On a push to main it builds the pair of
-  # the merged pull request: the baseline a red run on a pull request is compared with, and the
-  # compiler cache that pull requests read. Runs when "linux" does; see
-  # https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#the-lab-check.
   lab:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_build != 'true') }}
     runs-on: ubuntu-24.04
-    # A cold build takes about three and a half minutes.
     timeout-minutes: 20
     permissions:
       contents: read
@@ -528,9 +422,6 @@ jobs:
         shell: bash
     steps:
       - name: Install Ubuntu's packages
-        # The runner image already reads Ubuntu's archive from the Azure mirror. The package
-        # set of the "linux" job, without what the image has, plus what Lab adds (its JSON
-        # reader). A package Lab starts to need goes here too; its configure error names it.
         timeout-minutes: 15
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -569,7 +460,6 @@ jobs:
         run: |
           echo "kinetra_sha=$(git -C kinetra rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "lab_sha=$(git -C lab rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          # Lab's other submodules, if any; external/Kinetra is this checkout.
           git -C lab -c submodule.external/Kinetra.update=none submodule update --init --recursive
           rm -rf lab/external/Kinetra
           mv kinetra lab/external/Kinetra
@@ -621,14 +511,8 @@ jobs:
           path: .cache/ccache-lab
           key: ccache-lab-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The required status. It passes when "linux", every "windows" entry, "web" and "lab"
-  # passed, or when "changes" decided that a docs-only pull request needs no build and ran the
-  # docs check itself. Any other outcome, a failed or cancelled run of one of them included,
-  # fails it. GitHub reports a matrix job as failed when any of its entries failed.
   checks:
     needs: [changes, linux, windows, web, lab]
-    # always(), not !cancelled(): a skipped required job counts as passed, so on a
-    # cancelled run this job must still run and fail.
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -30,7 +30,7 @@ float length_of(Vec2 v) {
     return kinetra::length(v);
 }
 
-} // namespace
+}
 
 TEST_CASE("Flocking without mates in range is zero") {
     const auto settings = settings_of(1.5f, 1, 1);
@@ -39,7 +39,6 @@ TEST_CASE("Flocking without mates in range is zero") {
     CHECK(none.separation == Vec2{});
     CHECK(none.alignment == Vec2{});
     CHECK(none.cohesion == Vec2{});
-    // Outside `radius`, and at the boid's own position: ignored, not divided by.
     const std::vector<FlockMate> ignored{{{6.01f, 0}, {1, 1}}, {{0, -4.5f}, {-1, 0}}, {{0, 0}, {3, 3}}};
     const FlockForces far = kinetra::flock_forces({0, 0}, {0.5f, 0}, ignored, settings);
     CHECK(far.acceleration == Vec2{});
@@ -58,16 +57,12 @@ TEST_CASE("Separation steers away from close mates at top speed") {
     const auto settings = settings_of(1, 0, 0);
     const std::vector<FlockMate> mates{{{1, 0}, {}}, {{3, 0}, {}}};
     const FlockForces forces = kinetra::flock_forces({0, 0}, {}, mates, settings);
-    // Only the mate within `separation_radius` pushes: desired (−2, 0) from rest.
     CHECK(forces.separation == Vec2{-2, 0});
     CHECK(forces.acceleration == Vec2{-2, 0});
-    // A nearer mate weighs more: 1/1 against 1/2 on opposite sides.
     const std::vector<FlockMate> sides{{{1, 0}, {}}, {{-2, 0}, {}}};
     CHECK(kinetra::flock_forces({0, 0}, {}, sides, settings).separation == Vec2{-2, 0});
-    // Equal pushes from both sides cancel: no direction, no force.
     const std::vector<FlockMate> even{{{1, 0}, {}}, {{-1, 0}, {}}};
     CHECK(kinetra::flock_forces({0, 0}, {1, 0}, even, settings).separation == Vec2{});
-    // Zero separation radius turns it off.
     auto off = settings;
     off.separation_radius = 0;
     CHECK(kinetra::flock_forces({0, 0}, {}, mates, off).separation == Vec2{});
@@ -92,7 +87,6 @@ TEST_CASE("Alignment to mates whose mean velocity is zero is zero, not a brake")
 TEST_CASE("Cohesion arrives at the mates' centroid, slowing over the radius") {
     const auto settings = settings_of(0, 0, 1);
     const std::vector<FlockMate> mates{{{2, 0}, {}}, {{2, 2}, {}}};
-    // Centroid (2, 1): desired (2, 1) · 2 / 4 = (1, 0.5), minus velocity (0, 0.5).
     const FlockForces forces = kinetra::flock_forces({0, 0}, {0, 0.5f}, mates, settings);
     CHECK(forces.cohesion == Vec2{1, 0});
     CHECK(forces.acceleration == Vec2{1, 0});
@@ -188,14 +182,10 @@ TEST_CASE("Containment is zero in the middle and points inward near each edge") 
     CHECK(kinetra::contain({9.5f, 5}, {0, 1}, box, 1, 2, 100) == Vec2{-2, 0});
     CHECK(kinetra::contain({5, 0.5f}, {1, 0}, box, 1, 2, 100) == Vec2{0, 2});
     CHECK(kinetra::contain({5, 9.5f}, {1, 0}, box, 1, 2, 100) == Vec2{0, -2});
-    // Outside the box, the same push back; moving outward needs more.
     CHECK(kinetra::contain({-3, 5}, {-1, 0}, box, 1, 2, 100) == Vec2{3, 0});
-    // A corner pushes on both axes.
     CHECK(kinetra::contain({0.5f, 9.5f}, {}, box, 1, 2, 100) == Vec2{2, -2});
-    // Never brakes a body that already moves inward at top speed or faster.
     CHECK(kinetra::contain({0.5f, 5}, {3, 0}, box, 1, 2, 100) == Vec2{});
     CHECK(kinetra::contain({0.5f, 5}, {1, 0}, box, 1, 2, 100) == Vec2{1, 0});
-    // Capped as a whole.
     CHECK(length_of(kinetra::contain({0.5f, 0.5f}, {-4, -4}, box, 1, 2, 1)) == doctest::Approx(1));
 }
 

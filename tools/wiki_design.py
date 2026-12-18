@@ -31,12 +31,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.dont_write_bytecode = True  # no __pycache__ in the checkout
-import wiki_history as history  # noqa: E402  (a sibling script, not a package)
+sys.dont_write_bytecode = True
+import wiki_history as history  # noqa: E402
 
-# Pull requests merged before this had a design document in the repository instead.
 SINCE = "2026-12-01T11:00:00Z"
-# Branches of the pull requests that workflows open; their description is no plan.
 BOT_BRANCHES = {"chore/wiki-history", "chore/kinetra-pointer"}
 INDEX_PAGE = history.INDEX_PAGE
 PR_LINE = re.compile(r"^\*Pull request \[[\w.-]+/[\w.-]+#(\d+)\]\((https://github\.com/[^)]+)\)", re.MULTILINE)
@@ -44,12 +42,10 @@ PR_LINE = re.compile(r"^\*Pull request \[[\w.-]+/[\w.-]+#(\d+)\]\((https://githu
 
 @dataclass(frozen=True)
 class Design:
-    """A design document page of the wiki: a design document of before 2026-12 or a pull request."""
-
     name: str
     title: str
     status: str
-    pull: str  # "#123" with its URL as a link, or ""
+    pull: str
 
     @property
     def day(self) -> dt.date:
@@ -83,7 +79,6 @@ def pull_page(repo: str, pull: dict) -> str:
 
 
 def record(repo: str, wiki: Path, pulls: list[dict], since: str, dry_run: bool) -> list[str]:
-    """Writes a page for each merged pull request without one; returns the new page names."""
     have = {path.stem for path in history.wiki_pages(wiki)}
     repo_key = repo.split("/")[1].lower()
     written = []
@@ -103,7 +98,6 @@ def record(repo: str, wiki: Path, pulls: list[dict], since: str, dry_run: bool) 
 
 
 def designs(wiki: Path) -> list[Design]:
-    """Every design document page of the wiki, newest first."""
     found = []
     for path in history.wiki_pages(wiki):
         if not re.fullmatch(history.NAME, path.stem) or history.is_published(path):
@@ -151,7 +145,6 @@ def group(items: list[Design], key) -> dict[str, list[Design]]:
 
 
 def index_pages(wiki: Path, mark: str) -> dict[str, str]:
-    """The index pages, by path in the wiki; each starts with the line ``mark``."""
     all_designs = designs(wiki)
     days = group(all_designs, lambda d: str(d.day))
     weeks = group(all_designs, lambda d: week_of(d.day))
@@ -207,7 +200,6 @@ def index_pages(wiki: Path, mark: str) -> dict[str, str]:
 
 
 def sidebar_lines(wiki: Path) -> list[str]:
-    """The sidebar's design lines: the index, then each month, newest first."""
     months = group(designs(wiki), lambda d: str(d.day)[:7])
     if not months:
         return []

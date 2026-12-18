@@ -1,8 +1,3 @@
-// Power-of-two scaling of geometry and bodies (Kinetra-Lab #243, design decision D13): a scene
-// with every length and speed times 2^k, time unchanged, must give the result times 2^k bit
-// for bit, since floating point multiplies, adds, divides and takes square roots exactly under
-// such a factor. Each case runs at every factor of scaling.h, with ContactSettings scaled too
-// (https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation, "Power-of-two scaling").
 #include "scaling.h"
 
 #include <kinetra/simulation/broad_phase.h>
@@ -51,7 +46,6 @@ Body polygon(Vec2 position, int sides, float radius, float angle = 0, Vec2 veloc
     return body;
 }
 
-/// Overlapping pairs of every shape combination, rotated, away from the origin.
 std::vector<std::pair<Body, Body>> overlapping_pairs() {
     return {
         {circle({1.5f, 2}, 0.75f), circle({2.5f, 2.25f}, 0.5f)},
@@ -63,7 +57,7 @@ std::vector<std::pair<Body, Body>> overlapping_pairs() {
     };
 }
 
-} // namespace
+}
 
 TEST_CASE("vector geometry scales by a power of two bit for bit") {
     const float one = opaque(1);
@@ -84,7 +78,6 @@ TEST_CASE("vector geometry scales by a power of two bit for bit") {
         check_scaled(polyline_length(scaled_polyline), polyline_length(polyline), f);
         check_scaled(polyline_within(p * f, scaled_polyline, 4.5f * f), polyline_within(p, polyline, 4.5f),
                      f);
-        // A speed tolerance is a squared speed: it scales by the factor squared.
         const auto time = intercept_time(a * f, b * f, 6 * f, 0.001f * f * f);
         const auto base_time = intercept_time(a, b, 6, 0.001f);
         REQUIRE(time.has_value() == base_time.has_value());
@@ -141,9 +134,6 @@ TEST_CASE("translation sweeps of every mover scale bit for bit") {
         }
 }
 
-// The tolerances of collide() where they decide: circles whose centers lie within the
-// coincident distance, and a box resting on another with a slight tilt, so that one corner of
-// the incident face lies within the clip depth above the reference face.
 TEST_CASE("contacts scale with their coincident distance and clip depth bit for bit") {
     const std::vector<std::pair<Body, Body>> pairs{
         {circle({1, 1}, 0.5f), circle({1.0000005f, 1.0000005f}, 0.25f)},
@@ -160,7 +150,6 @@ TEST_CASE("contacts scale with their coincident distance and clip depth bit for 
     }
 }
 
-// resolve_contact() takes its penetration slop and bounce speed scaled with the scene.
 TEST_CASE("an impulse at a swept contact scales bit for bit") {
     auto spinning = box({0, 0}, {0.5f, 0.25f}, 0.2f, {16, 2});
     spinning.motion = Motion::dynamic;
@@ -188,9 +177,6 @@ TEST_CASE("an impulse at a swept contact scales bit for bit") {
     }
 }
 
-/// Bodies that meet within the first steps, each pair once, closing at several units per
-/// second, and part again: two circles, a circle and a fixed polygon, a box and a frictionless
-/// fixed wall it meets face on. The scene lies 16 units from the origin; see the case.
 std::vector<Body> world_scene() {
     std::vector<Body> bodies;
     auto add = [&](Body body, Motion motion, float friction = 0.2f) {
@@ -209,8 +195,6 @@ std::vector<Body> world_scene() {
     return bodies;
 }
 
-// World::step() takes its contact settings scaled with the scene. Its broad phase's cell, 4 units by default,
-// is a length too: the world takes it scaled, or a body spanning more than 100,000 cells would throw.
 TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
     World base;
     base.gravity = {0, -2};
@@ -240,9 +224,6 @@ TEST_CASE("a world of meeting bodies steps bit for bit at every scale") {
     }
 }
 
-// GJK, EPA and conservative advancement compute in double from the float corners, with relative
-// tolerances, so a scaled pair takes the same branches and gives its lengths scaled, in both
-// Predicates modes (exact signs do not change under a power of two).
 TEST_CASE("distance, penetration and time of impact scale bit for bit") {
     for (const auto predicates : {Predicates::filtered, Predicates::exact}) {
         GeometrySettings settings;
@@ -289,9 +270,6 @@ TEST_CASE("distance, penetration and time of impact scale bit for bit") {
     }
 }
 
-// World::step()'s rotational sweep takes its touching distance from the penetration slop, a model
-// threshold scaled with the scene: turning sticks and a polygon against a wall, swept by their
-// times of impact, step bit for bit alike at every scale.
 TEST_CASE("a world with the rotational sweep steps bit for bit at every scale") {
     std::vector<Body> scene;
     auto add = [&](Body body, Motion motion, float spin) {
@@ -330,13 +308,10 @@ TEST_CASE("a world with the rotational sweep steps bit for bit at every scale") 
             }
         }
     }
-    // The sticks stayed on their side of the wall.
     CHECK(base.body(1).position.x < 16);
     CHECK(base.body(2).position.x < 16);
 }
 
-// A spatial grid returns exactly the boxes that overlap a query, so its cell size changes how
-// fast it answers, not what: scaled with the scene or kept, the indices are the same.
 TEST_CASE("broad phases return the same pairs and indices at every scale") {
     std::vector<Aabb> boxes;
     for (int i = 0; i < 60; ++i) {
@@ -360,7 +335,6 @@ TEST_CASE("broad phases return the same pairs and indices at every scale") {
         for (const auto &b : boxes)
             scaled_boxes.push_back({b.min * f, b.max * f});
         const Aabb scaled_area{area.min * f, area.max * f};
-        // A cell kept at 2 units is tried only where the boxes span few enough of its cells.
         for (const float cell : {2 * f, f <= 8 ? 2.f : 2 * f}) {
             SpatialGrid grid(cell);
             grid.rebuild(scaled_boxes);
@@ -382,20 +356,14 @@ TEST_CASE("broad phases return the same pairs and indices at every scale") {
     }
 }
 
-// collide_grid() takes its contact settings scaled with the scene, as World::step() does.
 TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for bit") {
-    // A 6 by 5 raster with a wall across its middle.
-    const std::vector<int> cells{0, 0, 0, 0, 0, 0, //
-                                 0, 0, 1, 1, 0, 0, //
-                                 0, 0, 1, 0, 0, 0, //
-                                 0, 0, 0, 0, 1, 0, //
-                                 0, 0, 0, 0, 0, 0};
+    const std::vector<int> cells{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1,
+                                 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0};
     const CollisionGrid base_grid{cells, 5, 6, 1.5f, {-2, -1}};
     const auto base_hit = segment_grid({-1.5f, 0.25f}, {6, 4.5f}, base_grid);
     REQUIRE(base_hit);
     const auto obstacle = box({4, 1}, {1, 0.5f});
     const std::vector<Vec2> path{{1, 0}, {3, 2.25f}, {6, 2}};
-    // A circle a fifth of a unit into the wall's lowest cells, from below.
     auto pushed = circle({2.375f, 0.3f}, 0.5f, {0.25f, 1});
     auto base_pushed = pushed;
     collide_grid(base_pushed, base_grid, contact_settings());
@@ -410,8 +378,6 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
         check_scaled(scaled_pushed, base_pushed, f);
         CHECK(grid_cell(Vec2{2.3f, 3.1f} * f, grid.cell_size, grid.origin) ==
               grid_cell({2.3f, 3.1f}, base_grid.cell_size, base_grid.origin));
-        // i4sim's gap and flush are lengths: they scale with the scene. The overload on both
-        // centers derives its flush from them and scales without one.
         for (const Vec2 offset : {Vec2{-2.5f, 0.25f}, Vec2{1.25f, 1.25f}, Vec2{0.5f, -2}}) {
             check_scaled(
                 clear_box_move(offset * f, Vec2{3, 0.5f} * f, Vec2{0.75f, 0.5f} * f, 0.05f * f, 0.01f * f),
@@ -420,7 +386,6 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
             check_scaled(clear_box_move(center * f, Vec2{3, 1} * f, Vec2{3, 0.5f} * f, Vec2{0.75f, 0.5f} * f,
                                         0.05f * f),
                          clear_box_move(center, {3, 1}, {3, 0.5f}, {0.75f, 0.5f}, 0.05f), f);
-            // The pair's time of impact likewise: head-on, glancing and sliding moves of both.
             for (const auto &[move_a, move_b] :
                  {std::pair{Vec2{3, 0.5f}, Vec2{-1, 0}}, std::pair{Vec2{1.5f, 2}, Vec2{-0.5f, -1.25f}},
                   std::pair{Vec2{0.25f, 2}, Vec2{-0.125f, -1}}}) {
@@ -438,8 +403,6 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
                 check_scaled(centers.b, base_centers.b, f);
             }
         }
-        // FlushExit::at_touch: from within the gap on x and flush on y, and flush on both, moving
-        // away on y by less than the depth, standing on it, or approaching on both.
         for (const Vec2 offset : {Vec2{-0.78125f, 0.4921875f}, Vec2{-0.7421875f, 0.4921875f}}) {
             for (const Vec2 move : {Vec2{3, 0.001953125f}, Vec2{3, 0}, Vec2{0.5f, -0.25f}}) {
                 check_scaled(clear_box_move(offset * f, move * f, Vec2{0.75f, 0.5f} * f, 0.05f * f, 0.01f * f,
@@ -475,9 +438,6 @@ TEST_CASE("raster queries and contacts, box moves and swept boxes scale bit for 
               swept_path_overlaps({-1, 0}, path, {0.5f, 0.25f}, obstacle));
     }
 }
-
-// The thresholds of the README's list, each in a constructed scene where it alone decides, and
-// scaled with the scene.
 
 TEST_CASE("an overlap correction scales with its penetration slop bit for bit") {
     auto first = circle({1, 1}, 0.5f), second = circle({1.75f, 1}, 0.5f);

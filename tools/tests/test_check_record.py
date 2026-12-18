@@ -1,9 +1,3 @@
-"""Tests for tools/check_record.py: the required sections, the session trailers, the skipped
-automation pull requests and the run's summary; no network, no git.
-
-Run: python3 -B -m unittest discover -s tools/tests -p test_check_record.py
-"""
-
 from __future__ import annotations
 
 import contextlib
@@ -47,7 +41,6 @@ def commit(message: str, sha: str = "a" * 40) -> cr.Commit:
 
 
 def without(body: str, title: str) -> str:
-    """The body with one section, heading and text, removed."""
     parts = body.split("## ")
     return "## ".join(p for p in parts if not p.startswith(title + "\n"))
 

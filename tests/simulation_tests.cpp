@@ -1,6 +1,3 @@
-// Contract tests for the core simulation: collision geometry, world stepping and contact
-// response (physics.h), spatial and collision grids, steering, the clocks and camera, seeded
-// uniform values, invalid input, and a 400-body stability run.
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/collision_grid.h>
 #include <kinetra/simulation/random.h>
@@ -28,12 +25,10 @@
 using namespace kinetra;
 
 namespace {
-/// Whether `actual` lies within `tolerance` of `expected`, inclusive.
 bool near(float actual, float expected, float tolerance = 0.001f) {
     return std::abs(actual - expected) <= tolerance;
 }
 
-/// Circle at `p` with `radius`.
 Body circle(Vec2 p, float radius = 0.5f) {
     Body b;
     b.position = p;
@@ -41,7 +36,6 @@ Body circle(Vec2 p, float radius = 0.5f) {
     return b;
 }
 
-/// Box at `p` with half extents `size`, rotated by `angle` radians.
 Body box(Vec2 p, Vec2 size, float angle = 0) {
     Body b;
     b.shape = Shape::box;
@@ -51,7 +45,6 @@ Body box(Vec2 p, Vec2 size, float angle = 0) {
     return b;
 }
 
-/// 400 boxes from a fixed seed, centered in [-40, 40]^2 with half extents in [0.01, 5].
 std::vector<Aabb> random_boxes() {
     std::mt19937 rng(17);
     std::uniform_real_distribution<float> coordinate(-40, 40), size(0.01f, 5);
@@ -63,19 +56,11 @@ std::vector<Aabb> random_boxes() {
     return boxes;
 }
 
-/// Fingerprint of a mixed world over 360 steps: fixed walls, boxes and polygons interleaved by
-/// index with moving circles, boxes and polygons in a container, set out symmetrically so
-/// that equal-time events occur. Hashes every body's position, velocity and angles and
-/// candidate_pairs(). Nothing in it calls `sin` or `cos` away from angle zero, where every C
-/// library gives exact results: boxes and polygons stay unrotated (fixed or controlled, which
-/// receives no torque) and polygons have explicit vertices; only circles spin. The value then
-/// holds wherever float arithmetic is IEEE without contraction into fused multiply-adds.
 std::uint64_t mixed_world_fingerprint() {
     World world(2);
     world.gravity = {0, -10};
     std::mt19937 rng(29);
     std::uniform_real_distribution<float> unit(-1, 1);
-    // Symmetric outlines, so their area centroid is the origin.
     auto polygon = [](std::vector<Vec2> vertices) {
         Body body;
         body.shape = Shape::polygon;
@@ -116,8 +101,6 @@ std::uint64_t mixed_world_fingerprint() {
         mover.velocity = {float(i % 2 ? 2 : -2), unit(rng)};
         world.add(mover);
     }
-    // A container added last, so that movers resting on it and on each other meet a fixed
-    // body with a higher index than their moving neighbors.
     for (const auto &[position, extent] :
          {std::pair{Vec2{0, -7}, Vec2{10, 0.5f}}, std::pair{Vec2{-10, 0}, Vec2{0.5f, 8}},
           std::pair{Vec2{10, 0}, Vec2{0.5f, 8}}}) {
@@ -148,7 +131,6 @@ std::uint64_t mixed_world_fingerprint() {
     return hash;
 }
 
-/// Angular velocity of a box mover with `motion` after one step into a fixed box off its center.
 float spin_after_off_center_hit(Motion motion) {
     World world;
     Body obstacle = box({0, 0}, {0.5f, 0.5f});
@@ -163,7 +145,6 @@ float spin_after_off_center_hit(Motion motion) {
     return world.body(id).angular_velocity;
 }
 
-/// A frictionless controlled circle driving into a resting dynamic circle.
 struct PushingPair {
     World world;
     std::size_t pusher{}, pushed{};
@@ -181,20 +162,17 @@ PushingPair pushing_pair() {
     return pair;
 }
 
-/// Steps `world` 120 times at 120 Hz.
 void run_one_second(World &world) {
     for (int i = 0; i < 120; ++i)
         world.step(1.f / 120);
 }
 
-/// A 4 by 2 box at the origin moving right at speed 1.
 Body long_mover() {
     Body agent = box({0, 0}, {2, 1});
     agent.velocity = {1, 0};
     return agent;
 }
 
-/// Steering with no clearance margin, a 10-unit lookahead and rectangular clearance on.
 Steering lane_settings() {
     Steering settings;
     settings.clearance = 0;
@@ -203,7 +181,6 @@ Steering lane_settings() {
     return settings;
 }
 
-/// Camera at (4, -3) with a 1920 by 1080 viewport and 32 pixels per unit.
 Camera2D hd_camera() {
     Camera2D camera;
     camera.position = {4, -3};
@@ -212,15 +189,12 @@ Camera2D hd_camera() {
     return camera;
 }
 
-/// Row-major 3 by 3 occupancy with only the center cell solid.
 constexpr std::array<int, 9> center_cell{0, 0, 0, 0, 1, 0, 0, 0, 0};
 
-/// 3 by 3 grid of 2-unit cells from (-3, -3): the solid cell spans [-1, 1]^2.
 CollisionGrid center_cell_grid() {
     return {center_cell, 3, 3, 2, {-3, -3}};
 }
 
-/// A controlled circle of radius 0.5 driven into the solid cell of center_cell_grid().
 Body grid_actor() {
     Body actor;
     actor.motion = Motion::controlled;
@@ -231,7 +205,6 @@ Body grid_actor() {
     return actor;
 }
 
-/// grid_actor() relaunched into a light crate, after their contact is resolved.
 struct Push {
     Body actor, crate;
 };
@@ -249,19 +222,12 @@ Push pushed_crate() {
     return push;
 }
 
-/// `value`, read back through a volatile so the compiler cannot fold a call on it at compile
-/// time: folding rounds correctly whatever the C library does, so a test on constant
-/// arguments would check the compiler instead of the library.
 float at_run_time(float value) {
     volatile float copy = value;
     return float{copy};
 }
-} // namespace
+}
 
-// The inputs are cases where glibc before 2.41 rounds atan2f and asinf to the wrong neighbor
-// of the exact result (found on Ubuntu 24.04, glibc 2.39). The expected values are the
-// correctly rounded floats, which glibc 2.41 and later also return. The inputs pass through
-// at_run_time() so the C library computes them.
 TEST_CASE("atan2 and asin return the correctly rounded float on every C library") {
     CHECK(kinetra::atan2(at_run_time(0x1.05ebb8p+5f), at_run_time(-0x1.ed77fp+3f)) == 0x1.0167eap+1f);
     CHECK(kinetra::atan2(at_run_time(-0x1.5adep+4f), at_run_time(0x1.5483ap+6f)) == -0x1.feb26ap-3f);
@@ -286,10 +252,6 @@ TEST_CASE("atan2 and asin keep the standard quadrants and special values") {
     CHECK(std::isnan(run_asin(1.5f)));
 }
 
-// For each function, the first input is one where glibc 2.39 rounds the float function to the
-// wrong neighbor of the exact result, and the second one where Windows' C runtime does (found
-// in the Windows job of Kinetra-Lab's CI on 2026-11-30). The expected values are the correctly
-// rounded floats.
 TEST_CASE("sin, cos and exp return the correctly rounded float on every C library") {
     CHECK(kinetra::sin(at_run_time(0x1.00d5b8p-1f)) == 0x1.ec657ap-2f);
     CHECK(kinetra::sin(at_run_time(0x1.0a403p-10f)) == 0x1.0a402ep-10f);
@@ -312,16 +274,12 @@ TEST_CASE("sin, cos and exp keep the standard special values") {
     CHECK(std::isnan(run_cos(-infinity)));
     CHECK(std::isnan(run_exp(std::nanf(""))));
     CHECK(run_exp(-infinity) == 0.f);
-    // Past the largest float the result is infinite, as with expf.
     CHECK(run_exp(88.f) == 0x1.f1056ep+126f);
     CHECK(run_exp(89.f) == infinity);
-    // An angle of many turns keeps the float's own precision.
     CHECK(run_sin(0x1.921fb6p+20f) == 0x1.7758b6p-5f);
     CHECK(run_cos(0x1.921fb6p+20f) == 0x1.ff7658p-1f);
 }
 
-// A quarter turn would be exact only with an exact pi/2; the float nearest to it leaves a
-// cosine of -4.37e-8, and the same on every C library.
 TEST_CASE("rotated turns a vector with the correctly rounded sine and cosine") {
     const Vec2 turned = rotated({1, 0}, at_run_time(0x1.00d5b8p-1f));
     CHECK(turned.x == 0x1.c0ebe2p-1f);
@@ -331,30 +289,21 @@ TEST_CASE("rotated turns a vector with the correctly rounded sine and cosine") {
     CHECK(quarter.y == 2.f);
 }
 
-// Kinetra-Lab's Dotio aims its arrows with this angle; the recorded game pins its bits there.
 TEST_CASE(
     "the lead angle meets a moving target and leads by a quarter turn when the projectile is too slow") {
-    // A target crossing the line of fire at right angles at half the projectile's speed: the
-    // projectile meets it at 30 degrees off that line.
     CHECK(lead_angle(5, 10, std::numbers::pi_v<float> / 2) ==
           doctest::Approx(std::numbers::pi / 6).epsilon(1e-6));
     CHECK(lead_angle(5, 10, -std::numbers::pi_v<float> / 2) ==
           doctest::Approx(-std::numbers::pi / 6).epsilon(1e-6));
-    // Moving along the line, or standing still, needs no lead.
     CHECK(lead_angle(5, 10, 0) == 0);
     CHECK(lead_angle(0, 10, 1) == 0);
-    // Too slow to meet it: the sine is clamped, a quarter turn either way.
     CHECK(lead_angle(20, 10, std::numbers::pi_v<float> / 2) == kinetra::asin(1));
     CHECK(lead_angle(20, 10, -std::numbers::pi_v<float> / 2) == kinetra::asin(-1));
-    // The formula as written, bit for bit: Kinetra's sin and asin, the product before the division.
     const float angle = at_run_time(0.7f), target = at_run_time(3.3f), projectile = at_run_time(9.1f);
     CHECK(lead_angle(target, projectile, angle) == kinetra::asin(kinetra::sin(angle) * target / projectile));
 }
 
 namespace {
-/// Kinetra-Lab's capture tool solved the intercept time with this copy (`lead_offset` in
-/// `tools/capture/src/dotio_player.cpp`, tolerance 1e-4) before intercept_time() replaced
-/// it; the test below pins the engine to its bits.
 float lab_intercept_time(Vec2 offset, Vec2 velocity, float bolt_speed) {
     const float a = velocity.x * velocity.x + velocity.y * velocity.y - bolt_speed * bolt_speed;
     const float b = 2 * (offset.x * velocity.x + offset.y * velocity.y);
@@ -370,12 +319,10 @@ float lab_intercept_time(Vec2 offset, Vec2 velocity, float bolt_speed) {
     }
     return time;
 }
-} // namespace
+}
 
-// Kinetra-Lab's capture tool leads Dotio's enemies with this time; its captures pin the bits.
 TEST_CASE("the intercept time is when a projectile meets a moving target, and empty when it cannot") {
     constexpr float projectile = 6, tolerance = 1e-4f;
-    // Where both are at that time: the projectile's distance equals the target's.
     auto meets = [&](Vec2 offset, Vec2 velocity, float time) {
         return length(offset + velocity * time) == doctest::Approx(projectile * time).epsilon(1e-5);
     };
@@ -388,11 +335,9 @@ TEST_CASE("the intercept time is when a projectile meets a moving target, and em
         const auto time = intercept_time({300, 0}, {0, 2}, projectile, tolerance);
         REQUIRE(time.has_value());
         CHECK(meets({300, 0}, {0, 2}, *time));
-        // Later than at rest: the target moves away from the line of fire.
         CHECK(*time > 300 / projectile);
     }
     SUBCASE("a faster target that comes closer is met at the earlier of two times") {
-        // Approaching at 8 against a projectile of 6: both roots lie ahead, 300/14 and 300/2.
         const auto time = intercept_time({300, 0}, {-8, 0}, projectile, tolerance);
         REQUIRE(time.has_value());
         CHECK(*time == doctest::Approx(300.0 / 14));
@@ -409,16 +354,12 @@ TEST_CASE("the intercept time is when a projectile meets a moving target, and em
         CHECK_FALSE(intercept_time({300, 0}, {0, projectile}, projectile, tolerance).has_value());
     }
     SUBCASE("within the tolerance the speeds count as equal; a negative tolerance never does") {
-        // |v|² − s² is 0.01 here: inside a tolerance of 0.1 the equation is solved as linear,
-        // outside it by the quadratic formula; both meet the target, at slightly other times.
         const float speed = std::sqrt(projectile * projectile + 0.01f);
         const auto linear = intercept_time({300, 0}, {-speed, 0}, projectile, 0.1f);
         const auto quadratic = intercept_time({300, 0}, {-speed, 0}, projectile, -1);
         REQUIRE(linear.has_value());
         REQUIRE(quadratic.has_value());
         CHECK(*linear == -300.f * 300.f / (2 * (300.f * -speed)));
-        // The quadratic formula loses digits to cancellation this close to equal speeds,
-        // which is why the linear path exists; it still lands near the same time.
         CHECK(*linear != *quadratic);
         CHECK(*quadratic == doctest::Approx(*linear).epsilon(1e-2));
     }
@@ -433,8 +374,6 @@ TEST_CASE("the intercept time is when a projectile meets a moving target, and em
         CHECK_FALSE(intercept_time({300, 0}, {}, nan, tolerance).has_value());
     }
     SUBCASE("shooter and target moved together, or every unit scaled, keep the time") {
-        // The offset of two translated positions is the same offset where the translation
-        // is exact; a power of two scales every product exactly, the tolerance with its square.
         const Vec2 shooter{12.5f, -3.25f}, target{312.5f, 36.75f}, velocity{-1.5f, 2.25f};
         const auto time = intercept_time(target - shooter, velocity, projectile, tolerance);
         REQUIRE(time.has_value());
@@ -447,7 +386,6 @@ TEST_CASE("the intercept time is when a projectile meets a moving target, and em
         }
     }
     SUBCASE("bit for bit the copy it replaced, on the capture tool's inputs") {
-        // Dotio's view in legacy pixels, enemies up to 8 px per tick, bolts of 6 to 14.
         std::mt19937 random{2026};
         int met = 0;
         for (int i = 0; i < 20000; ++i) {
@@ -464,21 +402,17 @@ TEST_CASE("the intercept time is when a projectile meets a moving target, and em
                 CHECK_FALSE(time.has_value());
             }
         }
-        // Both outcomes occur, so the comparison covers both.
         CHECK(met > 1000);
         CHECK(met < 20000);
-        // And the equal-speed path, which random speeds almost never take.
         CHECK(intercept_time({300, 40}, {-6, 0}, 6, tolerance) == lab_intercept_time({300, 40}, {-6, 0}, 6));
     }
 }
 
-// Kinetra-Lab's Dotio finds a raster cell this way; its recorded game pins the arithmetic.
 TEST_CASE(
     "a position maps to the cell that contains it, edges to the cell after them, and back to its center") {
     CHECK(grid_cell({250, 120}, 100) == GridCell{1, 2});
     CHECK(grid_cell({200, 100}, 100) == GridCell{1, 2});
     CHECK(grid_cell({199.99f, 99.99f}, 100) == GridCell{0, 1});
-    // Outside any grid, below the origin, floor and not truncation.
     CHECK(grid_cell({-0.5f, -150}, 100) == GridCell{-2, -1});
     CHECK(grid_cell({15, 25}, 10, {10, 20}) == GridCell{0, 0});
     CHECK(grid_cell({5, 25}, 10, {10, 20}) == GridCell{0, -1});
@@ -486,7 +420,6 @@ TEST_CASE(
     CHECK(grid_cell_center({-1, 0}, 10, {10, 20}) == Vec2{15, 15});
     for (const GridCell cell : {GridCell{0, 0}, GridCell{7, 3}, GridCell{-4, 12}})
         CHECK(grid_cell(grid_cell_center(cell, 100, {-30, 40}), 100, {-30, 40}) == cell);
-    // The arithmetic written out: (position - origin) / cell_size, floored in float.
     const Vec2 position{at_run_time(1234.567f), at_run_time(89.01f)};
     CHECK(grid_cell(position, 100) ==
           GridCell{int(std::floor(position.y / 100.f)), int(std::floor(position.x / 100.f))});
@@ -506,8 +439,6 @@ TEST_CASE(
     CHECK_THROWS_AS(grid_cell_center({0, 0}, -1), std::invalid_argument);
 }
 
-// A zero angle takes no call in Rotation; the C library's cosine and sine of it, taken here at
-// run time, must give the same bits, the sign of a zero included.
 TEST_CASE("a kept rotation turns vectors as the sine and cosine of its angle do, bit for bit") {
     for (const float angle : {0.f, -0.f, 0x1.00d5b8p-1f, -2.5f, 7.f}) {
         CAPTURE(angle);
@@ -530,10 +461,6 @@ TEST_CASE("a kept rotation turns vectors as the sine and cosine of its angle do,
     }
 }
 
-// The moves are those of an approach that slows near its goal: under half the spacing of a
-// float at the position, so each one alone rounds away. They pass through at_run_time() so
-// that the compiler cannot add them up beforehand. The second scale moves every value to
-// another range of floats.
 TEST_CASE("advance adds up moves that are each too small to change the position") {
     for (const float scale : {1.f, 1024.f}) {
         CAPTURE(scale);
@@ -554,7 +481,6 @@ TEST_CASE("advance adds up moves that are each too small to change the position"
         const double exact_y = double(start.y) + moves * double(move.y);
         CHECK(std::abs(double(position.x) - exact_x) <= double(spacing));
         CHECK(std::abs(double(position.y) - exact_y) <= double(spacing));
-        // Position and carry together hold the sum far more finely than the position alone.
         CHECK(std::abs(double(position.x) + double(carry.x) - exact_x) <= double(spacing) / 1000);
         CHECK(std::abs(double(position.y) + double(carry.y) - exact_y) <= double(spacing) / 1000);
     }
@@ -580,22 +506,17 @@ TEST_CASE("vectors are equal exactly when both components compare equal") {
     CHECK_FALSE(not_a_number == not_a_number);
 }
 
-// The applications wrapped angles with std::remainder and the literals 6.283185307f and
-// 6.28318530718f before wrapped_angle() existed; both are the float of 2 pi, so their recorded
-// runs keep their bits.
 TEST_CASE("a wrapped angle lies in [-pi, pi] and differs from the angle by whole turns exactly") {
     constexpr float pi = std::numbers::pi_v<float>;
     static_assert(2 * pi == 6.283185307f && 2 * pi == 6.28318530718f);
     CHECK(wrapped_angle(at_run_time(0.5f)) == 0.5f);
     CHECK(wrapped_angle(at_run_time(-3)) == -3.f);
-    // Past pi an angle comes back from the other end, which a plain fmod would not do.
     CHECK(wrapped_angle(at_run_time(4)) == doctest::Approx(4 - 2 * pi));
     CHECK(wrapped_angle(at_run_time(-4)) == doctest::Approx(2 * pi - 4));
     for (const float angle : {1000.f, -1000.f, 12.5f, -0.001f, 6.3f, 123456.7f}) {
         CAPTURE(angle);
         const float wrapped = wrapped_angle(at_run_time(angle));
         CHECK(std::abs(wrapped) <= pi);
-        // Exact: the angle less a whole number of float turns, with no rounding of its own.
         const double turns = std::round((double(angle) - double(wrapped)) / double(2 * pi));
         CHECK(double(wrapped) == double(angle) - turns * double(2 * pi));
         CHECK(wrapped == std::remainder(angle, 6.283185307f));
@@ -611,7 +532,6 @@ TEST_CASE("the unit vector of an angle is its cosine and sine, bit for bit") {
         CHECK(unit == Vec2{kinetra::cos(angle), kinetra::sin(angle)});
         CHECK(length(unit) == doctest::Approx(1.f));
     }
-    // A quarter turn counterclockwise from +X points up.
     CHECK(unit_vector(at_run_time(pi / 2)).y == 1.f);
     CHECK(std::abs(unit_vector(at_run_time(pi / 2)).x) < 1e-6f);
 }
@@ -623,8 +543,6 @@ TEST_CASE("flip_y mirrors a point in the X axis and undoes itself") {
     CHECK(flip_y(flip_y(point)) == point);
 }
 
-// Under translation and at another scale of world units: the helpers are exact halvings,
-// sums and differences, so the expected values hold exactly for powers of two.
 TEST_CASE("two boxes merge into the smallest box around both, in either order") {
     static_assert(Aabb{{0, 0}, {1, 1}}.merged({{2, -1}, {3, 0.5f}}).min == Vec2{0, -1});
     for (const float scale : {1.f, 1024.f})
@@ -638,7 +556,6 @@ TEST_CASE("two boxes merge into the smallest box around both, in either order") 
             CHECK(both.max == Vec2{6, 5} * scale + offset);
             CHECK(b.merged(a).min == both.min);
             CHECK(b.merged(a).max == both.max);
-            // A box inside another merges to the outer one; a box with itself to itself.
             const Aabb inner = a.expanded(Vec2{-1, -1} * scale);
             CHECK(a.merged(inner).min == a.min);
             CHECK(a.merged(inner).max == a.max);
@@ -665,14 +582,11 @@ TEST_CASE("a box gives its center, half extents and a box moved out or in by a m
             CHECK(shrunk.half_extents() == box.half_extents() - margin);
             CHECK(shrunk.center() == box.center());
         }
-    // A negative margin gives the bits of adding its magnitude to `min` and taking it from
-    // `max`, as i4sim's exit pockets did, also where the sum rounds.
     const Vec2 depth{at_run_time(0.01f), at_run_time(0.01f)};
     const Aabb pocket{{at_run_time(4321.7f), at_run_time(-17.3f)}, {at_run_time(4400.1f), at_run_time(9.9f)}};
     const Aabb inner = pocket.expanded(-depth);
     CHECK(inner.min == pocket.min + depth);
     CHECK(inner.max == pocket.max - depth);
-    // A box Body over the box covers exactly that box.
     Body body;
     body.shape = Shape::box;
     body.position = pocket.center();
@@ -689,7 +603,6 @@ TEST_CASE("a polyline's or a loop's length adds the distances between neighbors 
             const std::vector<Vec2> points{Vec2{0, 0} * scale + offset, Vec2{3, 4} * scale + offset,
                                            Vec2{3, 10} * scale + offset, Vec2{0, 6} * scale + offset};
             CHECK(polyline_length(points) == 16 * scale);
-            // From a start: the leg to the first point counts as well.
             CHECK(polyline_length(points[0], std::span{points}.subspan(1)) == 16 * scale);
             CHECK(polyline_length(Vec2{-3, -4} * scale + offset, points) == 21 * scale);
         }
@@ -699,8 +612,6 @@ TEST_CASE("a polyline's or a loop's length adds the distances between neighbors 
     CHECK(loop_length(std::vector<Vec2>{{5, 5}}) == 0);
     CHECK(polyline_length(std::vector<Vec2>{{5, 5}}) == 0);
     CHECK(polyline_length({5, 5}, {}) == 0);
-    // Where the sum rounds, it keeps the order of the legs: the same bits as the loops of the
-    // applications that it replaces.
     const std::vector<Vec2> route{
         {at_run_time(0.1f), 0.7f}, {1.3f, at_run_time(-2.9f)}, {7.7f, 3.3f}, {0.2f, 0.1f}};
     float by_hand = 0;
@@ -711,7 +622,6 @@ TEST_CASE("a polyline's or a loop's length adds the distances between neighbors 
         from = point;
     }
     CHECK(polyline_length(start, route) == by_hand);
-    // A loop on which the closing leg added first gives another float than added last.
     const std::vector<Vec2> loop{
         {at_run_time(-5.1f), -1.4f}, {-8.5f, at_run_time(-5)}, {-1.1f, -0.1f}, {-4.8f, -4.8f}};
     float loop_by_hand = 0;
@@ -730,7 +640,6 @@ TEST_CASE("the inner radius of a body is the largest centered circle inside its 
     CHECK(inner_radius(box) == 0.5f);
     box.half_extents = {0.25f, 3};
     CHECK(inner_radius(box) == 0.25f);
-    // The nearest edge decides, not the first or the last.
     for (const float scale : {1.f, 1024.f}) {
         CAPTURE(scale);
         Body polygon;
@@ -740,7 +649,6 @@ TEST_CASE("the inner radius of a body is the largest centered circle inside its 
         CHECK(inner_radius(polygon) == doctest::Approx(1 * scale));
         std::rotate(polygon.vertices.begin(), polygon.vertices.begin() + 1, polygon.vertices.end());
         CHECK(inner_radius(polygon) == doctest::Approx(1 * scale));
-        // The body's place in the world does not move its local shape.
         polygon.position = Vec2{-4096, 8192};
         polygon.angle = 1;
         CHECK(inner_radius(polygon) == doctest::Approx(1 * scale));
@@ -818,8 +726,6 @@ TEST_CASE("rebuilding a spatial grid without boxes drops stale objects") {
 }
 
 TEST_CASE("a spatial grid rebuilt over moving boxes matches an exhaustive search") {
-    // Rebuilds keep the storage of cells in use; boxes that leave and return must still be found,
-    // in the dense cells of a compact set and in the hashed cells that one far box forces.
     for (const bool scattered : {false, true}) {
         auto boxes = random_boxes();
         if (scattered)
@@ -846,8 +752,6 @@ TEST_CASE("a spatial grid rebuilt over moving boxes matches an exhaustive search
 }
 
 TEST_CASE("a spatial grid gives the same results over a compact and a scattered set") {
-    // A compact set fills a dense array of cells; one far box makes the grid fall back to its
-    // hash map. Both must match an exhaustive search, also through the caller's buffer.
     auto compact = random_boxes();
     auto scattered = compact;
     scattered.push_back({{1000000, -1}, {1000001, 1}});
@@ -873,8 +777,6 @@ TEST_CASE("a spatial grid gives the same results over a compact and a scattered 
 }
 
 TEST_CASE("one spatial grid switches between its dense and hashed cells") {
-    // State left from one storage must not leak into the other, and a rejected rebuild keeps
-    // the dense index it had.
     const auto compact = random_boxes();
     const auto scattered = [&] {
         auto boxes = compact;
@@ -903,10 +805,6 @@ TEST_CASE("one spatial grid switches between its dense and hashed cells") {
 }
 
 TEST_CASE("a spatial grid finds boxes that touch on a cell edge") {
-    // Cells come from a product with the reciprocal of the cell size, which can put a
-    // coordinate on a cell edge one cell lower than a division would. Boxes and points on the
-    // edges of cell sizes whose reciprocal is not exact must still meet every query that
-    // touches them.
     for (const float size : {0.1f, 0.3f, 3.f, 7.7f}) {
         CAPTURE(size);
         std::vector<Aabb> boxes;
@@ -928,9 +826,6 @@ TEST_CASE("a spatial grid finds boxes that touch on a cell edge") {
 }
 
 TEST_CASE("a spatial grid gives the same indices over few boxes and over many") {
-    // A grid of at most 32 boxes keeps no cells, and a query whose cells could hold most boxes
-    // tests every box instead of visiting the cells. One grid rebuilt over 3, 32, 33 and 400
-    // boxes and back, with small, large and empty areas, takes every way.
     const auto many = random_boxes();
     const std::vector<Aabb> few(many.begin(), many.begin() + 3);
     const std::vector<Aabb> most(many.begin(), many.begin() + 32);
@@ -954,9 +849,6 @@ TEST_CASE("a spatial grid gives the same indices over few boxes and over many") 
 }
 
 TEST_CASE("a spatial grid of few boxes rejects the boxes a grid of many rejects") {
-    // A grid of at most 32 boxes checks a box against the limits of cells() without computing
-    // its cells, and lets cells() decide near a limit. Boxes on either side of each limit,
-    // within one cell of it, are rejected by both grids alike, and leave the index as it was.
     const auto many = random_boxes();
     const std::vector<Aabb> few(many.begin(), many.begin() + 3);
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -1013,7 +905,6 @@ TEST_CASE("a spatial grid of few boxes rejects the boxes a grid of many rejects"
 }
 
 TEST_CASE("a spatial grid of few boxes finds nothing outside them") {
-    // Without cells it has no extent to clip a query to, and tests its boxes against any area.
     SpatialGrid grid(2);
     grid.rebuild(std::vector<Aabb>{{{-3, -3}, {-1, -1}}, {{4, 4}, {6, 6}}});
     CHECK(grid.query({{100, 100}, {101, 101}}).empty());
@@ -1024,7 +915,6 @@ TEST_CASE("a spatial grid of few boxes finds nothing outside them") {
 }
 
 TEST_CASE("a spatial query is checked against its limits on whole cells") {
-    // At most 100,000 cells per area and cell coordinates within ±10^9.
     SpatialGrid grid(1);
     grid.rebuild(random_boxes());
     CHECK_NOTHROW(grid.query({{0, 0}, {99999.5f, 0.5f}}));
@@ -1050,14 +940,12 @@ TEST_CASE("a spatial grid hands out the boxes of its last rebuild, by index") {
         return std::equal(held.begin(), held.end(), given.begin(), given.end(),
                           [](Aabb a, Aabb b) { return a.min == b.min && a.max == b.max; });
     };
-    // Over many boxes, which the grid keeps in cells, and over few, which it does not.
     const auto many = random_boxes();
     grid.rebuild(many);
     CHECK(same(grid.bounds(), many));
     const std::vector<Aabb> few(many.begin() + 4, many.begin() + 7);
     grid.rebuild(few);
     CHECK(same(grid.bounds(), few));
-    // A rejected rebuild leaves the index, and so its boxes, as they were.
     auto inverted = few;
     inverted.push_back({{1, 0}, {0, 1}});
     CHECK_THROWS_AS(grid.rebuild(inverted), std::invalid_argument);
@@ -1202,9 +1090,6 @@ TEST_CASE("an obstacle ahead changes the steering direction") {
     CHECK(avoided.x < 0);
 }
 
-// The agent drifts up while its target lies to the right, behind an obstacle: along its
-// velocity nothing lies ahead, along the velocity it wants the obstacle does. `step` is the
-// caller's time unit in seconds, so the second pass is the same scene at a step of an eighth.
 TEST_CASE("steering looks ahead along its velocity only above the travel speed") {
     const std::array<Body, 1> obstacles{box({3, 0}, {0.5f, 0.5f})};
     for (const float step : {1.f, 0.125f}) {
@@ -1236,7 +1121,6 @@ TEST_CASE("the default travel speed of steering is 0.2 units per time unit") {
 }
 
 TEST_CASE("integrated steering passes a single obstacle without colliding") {
-    // Integrated avoidance must pass a single obstacle without relying on collision correction.
     const Steering settings;
     Body agent = circle({-5, 0}, 0.3f);
     const Vec2 target{5, 0};
@@ -1251,8 +1135,6 @@ TEST_CASE("integrated steering passes a single obstacle without colliding") {
 }
 
 TEST_CASE("rectangular clearance allows a physically clear passage") {
-    // A long rectangular mover can pass a box beside its path even when
-    // its circumscribed circle would report a blocked corridor.
     const std::array<Body, 1> beside{box({4, 2.5f}, {1, 1})};
     const auto clear = steer(long_mover(), {10, 0}, beside, lane_settings());
     CHECK(std::abs(clear.y) < 0.00001f);
@@ -1281,7 +1163,6 @@ TEST_CASE("rotated boxes keep conservative clearance") {
 }
 
 TEST_CASE("separation pushes a resting agent away with bounded acceleration") {
-    // At rest, personal space still pushes away; it vanishes beyond the radius.
     const Body agent = circle({0, 0}, 0.2f);
     const std::array<Body, 1> neighbor{circle({0, 1}, 0.2f)};
     Steering settings;
@@ -1308,8 +1189,6 @@ TEST_CASE("a negative separation radius is rejected") {
 }
 
 TEST_CASE("steer_forces names the part of steer() that decides its acceleration") {
-    // Seek alone, seek with separation, and avoidance that replaces both: the result equals
-    // steer() bit for bit, and each part is the one steer() applied.
     Body agent = circle({0, 0}, 0.2f);
     Steering settings;
     settings.separation_radius = 2;
@@ -1332,7 +1211,6 @@ TEST_CASE("steer_forces names the part of steer() that decides its acceleration"
     CHECK(seeking.avoidance == Vec2{});
     CHECK(seeking.acceleration == seeking.seek);
 
-    // A neighbor behind and to the side, outside the swept path: separation pushes away.
     const std::array<Body, 1> beside{circle({-0.5f, 1}, 0.2f)};
     const auto separating = same(beside, {10, 0});
     CHECK(separating.separation.y < 0);
@@ -1340,7 +1218,6 @@ TEST_CASE("steer_forces names the part of steer() that decides its acceleration"
     CHECK(separating.acceleration ==
           limited(separating.seek + separating.separation, settings.max_acceleration));
 
-    // An obstacle straight ahead: avoidance replaces the other two.
     agent.velocity = {3, 0};
     const std::array<Body, 1> ahead{box({2, 0}, {0.4f, 1}, 0.3f)};
     settings.separation_radius = 0;
@@ -1351,12 +1228,6 @@ TEST_CASE("steer_forces names the part of steer() that decides its acceleration"
 }
 
 TEST_CASE("steer_forces names the obstacle of its nearest hit and where both meet it") {
-    // A fixed box straight ahead, a moving circle ahead that comes toward the agent, and a
-    // circle beside the path. The circle's hit is nearer: with the relative velocity of 4
-    // units per second its expanded bounds (0.3 + 0.2 + 0.3 clearance) meet the agent at
-    // (3 - 0.8) / 4 = 0.55 s, the box's (0.4 + 0.5) at (3 - 0.9) / 3 = 0.7 s. The same scene
-    // shifted far from the origin and at ten times the world units names the same obstacle,
-    // at the same time, at positions that shift and scale with it.
     for (const auto &[shift, scale] : {std::pair{Vec2{}, 1.f}, std::pair{Vec2{1000, -500}, 10.f}}) {
         CAPTURE(scale);
         const auto at = [&](Vec2 p) { return p * scale + shift; };
@@ -1364,7 +1235,7 @@ TEST_CASE("steer_forces names the obstacle of its nearest hit and where both mee
         agent.velocity = Vec2{3, 0} * scale;
         Body fixed = box(at({3, 0}), Vec2{0.4f, 1} * scale);
         fixed.motion = Motion::fixed;
-        fixed.velocity = Vec2{-50, 0} * scale; // Ignored: a fixed body does not move.
+        fixed.velocity = Vec2{-50, 0} * scale;
         Body oncoming = circle(at({3, 0.1f}), 0.3f * scale);
         oncoming.velocity = Vec2{-1, 0} * scale;
         const Body beside = circle(at({0, 3}), 0.3f * scale);
@@ -1385,14 +1256,12 @@ TEST_CASE("steer_forces names the obstacle of its nearest hit and where both mee
         CHECK(forces.encounter->agent.y == doctest::Approx(agent_then.y).epsilon(1e-5));
         CHECK(forces.encounter->other.x == doctest::Approx(oncoming_then.x).epsilon(1e-5));
         CHECK(forces.encounter->other.y == doctest::Approx(oncoming_then.y).epsilon(1e-5));
-        // Without the oncoming circle, the fixed box: it stands where it is.
         const std::array<Body, 2> standing{beside, fixed};
         const auto box_hit = steer_forces(agent, at({20, 0}), standing, settings);
         REQUIRE(box_hit.encounter);
         CHECK(box_hit.encounter->neighbor == 1);
         CHECK(box_hit.encounter->time == doctest::Approx(0.7f).epsilon(1e-4));
         CHECK(box_hit.encounter->other == fixed.position);
-        // Far from the target the agent wants its top speed toward it.
         CHECK(forces.desired.x == doctest::Approx(settings.max_speed));
         CHECK(forces.desired.y == 0);
     }
@@ -1402,18 +1271,14 @@ TEST_CASE("steer_forces names no encounter without a hit, the first on a tie, an
     Body agent = circle({0, 0}, 0.2f);
     agent.velocity = {3, 0};
     const Steering settings;
-    // Nothing ahead: no encounter, and the acceleration is still steer()'s.
     const std::array<Body, 1> behind{circle({-3, 0}, 0.3f)};
     const auto clear = steer_forces(agent, {20, 0}, behind, settings);
     CHECK_FALSE(clear.encounter);
     CHECK(clear.acceleration == steer(agent, {20, 0}, behind, settings));
-    // Two obstacles at the same place: the first in the span.
     const std::array<Body, 2> twins{circle({2, 0}, 0.3f), circle({2, 0}, 0.3f)};
     const auto tie = steer_forces(agent, {20, 0}, twins, settings);
     REQUIRE(tie.encounter);
     CHECK(tie.encounter->neighbor == 0);
-    // Halfway through the slowing radius the wanted speed is half of the top speed, and
-    // within the stop radius it is zero.
     const auto slowing = steer_forces(
         agent, {settings.stop_radius + (settings.slow_radius - settings.stop_radius) / 2, 0}, {}, settings);
     CHECK(slowing.desired.x == doctest::Approx(settings.max_speed / 2));
@@ -1431,12 +1296,10 @@ TEST_CASE("steering avoids by an escape velocity by default and validates its av
     bounded.avoidance = SteerAvoidance::bounded_escape;
     bounded.step = 0.25f;
     CHECK(steer(agent, {10, 0}, obstacles, escape) != steer(agent, {10, 0}, obstacles, bounded));
-    // Both overloads and steer_forces() agree bit for bit under the bounded escape too.
     const std::array<ValidBody, 1> valid{ValidBody(ahead)};
     const Vec2 cut = steer(agent, {10, 0}, obstacles, bounded);
     CHECK(cut == steer(ValidBody(agent), {10, 0}, valid, bounded));
     CHECK(cut == steer_forces(agent, {10, 0}, obstacles, bounded).acceleration);
-    // It needs the update it cuts.
     Steering stepless = bounded;
     stepless.step = 0;
     CHECK_THROWS_AS(steer(agent, {10, 0}, obstacles, stepless), std::invalid_argument);
@@ -1446,14 +1309,11 @@ TEST_CASE("steering avoids by an escape velocity by default and validates its av
 }
 
 namespace {
-/// The velocity `agent` has after one update of `settings.step` with `acceleration`.
 Vec2 after_update(const Body &agent, Vec2 acceleration, const Steering &settings) {
     return integrate_velocity(agent.velocity, acceleration, settings.step, settings.max_speed);
 }
-} // namespace
+}
 
-// The agent heads along x at a fixed box ahead; one update of the escape would carry its velocity
-// far past the edge of its look ahead.
 TEST_CASE("a bounded escape cuts the escape where the update just clears the look ahead") {
     Body agent = circle({0, 0});
     agent.velocity = {3, 0.25f};
@@ -1467,14 +1327,10 @@ TEST_CASE("a bounded escape cuts the escape where the update just clears the loo
     const auto cut = steer_forces(agent, {10, 0}, obstacles, bounded);
     REQUIRE(cut.encounter);
     CHECK(cut.acceleration == cut.avoidance);
-    // The part away from the face the look ahead meets is cut to a share; the part along it,
-    // along the edge of the look ahead there, is kept.
     const float share = cut.avoidance.x / whole.avoidance.x;
     CHECK(share > 0.05f);
     CHECK(share < 0.95f);
     CHECK(cut.avoidance.y == doctest::Approx(whole.avoidance.y));
-    // After the update the look ahead misses the box. The share alone takes the velocity just out
-    // of the look ahead: a hair less of it meets the box.
     Body next = agent;
     next.velocity = after_update(agent, cut.acceleration, bounded);
     CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
@@ -1482,13 +1338,10 @@ TEST_CASE("a bounded escape cuts the escape where the update just clears the loo
     CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
     next.velocity = after_update(agent, whole.avoidance * (share * 0.999f), bounded);
     CHECK(steer_forces(next, {10, 0}, obstacles, escape).encounter);
-    // The whole escape carries the velocity past the edge: the look ahead misses by far.
     next.velocity = after_update(agent, whole.acceleration * 0.5f, bounded);
     CHECK_FALSE(steer_forces(next, {10, 0}, obstacles, escape).encounter);
 }
 
-// The agent moves up past a fixed box to its right and seeks a target to the lower right that the
-// box does not block: seek alone would turn its velocity into the box's look ahead in one update.
 TEST_CASE("a bounded escape cuts seek where the update would turn into an obstacle's look ahead") {
     Body agent = circle({0, 0});
     agent.velocity = {0, 2};
@@ -1504,8 +1357,6 @@ TEST_CASE("a bounded escape cuts seek where the update would turn into an obstac
     REQUIRE_FALSE(whole.encounter);
     REQUIRE_FALSE(cut.encounter);
     CHECK(whole.acceleration == whole.seek);
-    // Seek toward the box is cut at the edge of its look ahead; along the edge, down past the
-    // box, it is kept.
     const float share = cut.acceleration.x / whole.acceleration.x;
     CHECK(share > 0.05f);
     CHECK(share < 0.95f);
@@ -1517,12 +1368,9 @@ TEST_CASE("a bounded escape cuts seek where the update would turn into an obstac
     CHECK_FALSE(steer_forces(next, target, obstacles, escape).encounter);
     next.velocity = after_update(agent, {cut.acceleration.x * 1.001f, cut.acceleration.y}, bounded);
     CHECK(steer_forces(next, target, obstacles, escape).encounter);
-    // Without an obstacle in reach seek is whole.
     CHECK(steer(agent, target, {}, bounded) == whole.seek);
 }
 
-// The agent moves up past a fixed box to its right whose far side holds the target: its own look
-// ahead is clear, the way to the goal is not.
 TEST_CASE("a bounded escape goes around an obstacle that blocks the goal along the side it moves") {
     Body agent = circle({0, 0});
     Body obstacle = box({3, 0.5f}, {0.5f, 0.5f});
@@ -1532,26 +1380,20 @@ TEST_CASE("a bounded escape goes around an obstacle that blocks the goal along t
     bounded.step = 0.25f;
     bounded.avoidance = SteerAvoidance::bounded_escape;
     const Vec2 target{10, 0.5f};
-    // Far from the end of the face it speeds up along it, at the cap, where seek alone would
-    // stop at the edge of the look ahead.
     agent.velocity = {0, 1};
     const auto passing = steer_forces(agent, target, obstacles, bounded);
     REQUIRE(passing.encounter);
     CHECK(passing.acceleration.x == doctest::Approx(0));
     CHECK(passing.acceleration.y == doctest::Approx(bounded.max_acceleration));
-    // Within one look ahead of the end of the face it holds its speed along it.
     agent.velocity = {0, 2};
     const auto holding = steer_forces(agent, target, obstacles, bounded);
     REQUIRE(holding.encounter);
     CHECK(holding.acceleration == Vec2{});
-    // The escape answers the look ahead along the agent's velocity alone.
     Steering escape = bounded;
     escape.avoidance = SteerAvoidance::escape;
     CHECK_FALSE(steer_forces(agent, target, obstacles, escape).encounter);
 }
 
-// The target lies within the widened bounds of a fixed box ahead, which the agent heads into:
-// there is no way around to it.
 TEST_CASE("a bounded escape stops at the edge of an obstacle whose widened bounds hold the goal") {
     Body agent = circle({0, 0});
     agent.velocity = {3, 0.25f};
@@ -1564,17 +1406,11 @@ TEST_CASE("a bounded escape stops at the edge of an obstacle whose widened bound
     const Vec2 target{3.2f, 0.25f};
     const auto forces = steer_forces(agent, target, obstacles, bounded);
     REQUIRE(forces.encounter);
-    // It brakes to a stand: against its velocity, with no part across it, which would carry it
-    // along the face.
     CHECK(forces.acceleration.x < 0);
     CHECK(forces.acceleration.x * agent.velocity.y - forces.acceleration.y * agent.velocity.x ==
           doctest::Approx(0));
 }
 
-// The same box, the target now a waypoint on the way (Steering::final_target false): the agent
-// heads for the point a stop radius past the edge nearest it, (2.55, 0.25), instead of standing,
-// and comes to rest there, also from beside the box, never within the clearance. The escape does
-// not read the setting.
 TEST_CASE("a bounded escape heads past the edge for a waypoint within an obstacle's widened bounds") {
     CHECK(Steering{}.final_target);
     Body agent = circle({0, 0});
@@ -1589,12 +1425,9 @@ TEST_CASE("a bounded escape heads past the edge for a waypoint within an obstacl
     waypoint.final_target = false;
     const Vec2 target{3.2f, 0.25f};
     const auto forces = steer_forces(agent, target, obstacles, waypoint);
-    // Widened by the agent's radius of 0.5 and the clearance of 0.3, the bounds end at x = 2.7.
     CHECK(forces.desired.y / forces.desired.x == doctest::Approx(0.25f / 2.55f));
     CHECK(forces.desired.x > 0);
     CHECK(forces.acceleration != steer(agent, target, obstacles, bounded));
-    // Standing 0.5 short of the bounds, it sets off for that point where the trip's end there
-    // holds it.
     Body there = agent;
     there.position = {2.2f, 0.25f};
     there.velocity = {};
@@ -1621,13 +1454,10 @@ TEST_CASE("a bounded escape heads past the edge for a waypoint within an obstacl
 }
 
 namespace {
-/// Whether two vectors are the same bits.
 bool same_bits(Vec2 x, Vec2 y) {
     return std::bit_cast<std::array<float, 2>>(x) == std::bit_cast<std::array<float, 2>>(y);
 }
 
-/// steer_forces() for `agent` with `obstacles`, and their goals where `goals` holds one each, taken
-/// in the order `order`, the indices into both.
 SteerForces forces_in_order(const Body &agent, Vec2 target, const std::vector<Body> &obstacles,
                             const std::vector<Vec2> &goals, const std::vector<std::size_t> &order,
                             const Steering &settings) {
@@ -1639,14 +1469,11 @@ SteerForces forces_in_order(const Body &agent, Vec2 target, const std::vector<Bo
             permuted_goals.push_back(goals[i]);
     }
     SteerForces forces = steer_forces(agent, target, permuted, settings, {}, permuted_goals);
-    // Named by the index in the order given: map it back to the obstacle.
     if (forces.encounter)
         forces.encounter->neighbor = order[forces.encounter->neighbor];
     return forces;
 }
 
-/// Whether two results of forces_in_order() are the same bits, the encounter naming the same
-/// obstacle at the same time and points.
 bool same_forces(const SteerForces &x, const SteerForces &y) {
     if (x.encounter.has_value() != y.encounter.has_value())
         return false;
@@ -1659,13 +1486,8 @@ bool same_forces(const SteerForces &x, const SteerForces &y) {
     return same_bits(x.acceleration, y.acceleration) && same_bits(x.desired, y.desired) &&
            same_bits(x.seek, y.seek) && same_bits(x.avoidance, y.avoidance);
 }
-} // namespace
+}
 
-// A waypoint within the widened bounds of two boxes, the second north of the first and a little
-// east: past the nearest face of either, the point lies within the other, and moved out of them
-// one after the other, in their order, it ended at another point as the order changed. Of the faces of both,
-// the point clear of both with the shortest move is taken, (2.55, 1), past the west face of the first,
-// whatever their order, bit for bit.
 TEST_CASE("a bounded escape moves a waypoint within two obstacles' bounds alike in either order") {
     Body agent = circle({0, 0});
     agent.velocity = {3, 0.25f};
@@ -1680,11 +1502,8 @@ TEST_CASE("a bounded escape moves a waypoint within two obstacles' bounds alike 
     const SteerForces forward = forces_in_order(agent, target, obstacles, {}, {0, 1}, waypoint);
     const SteerForces reverse = forces_in_order(agent, target, obstacles, {}, {1, 0}, waypoint);
     CHECK(same_forces(forward, reverse));
-    // Widened by the agent's radius of 0.5 and the clearance of 0.3, the bounds of the south box end
-    // at x = 2.7; those of the north one begin at x = 2.9 and y = 0.9.
     CHECK(forward.desired.x > 0);
     CHECK(forward.desired.y / forward.desired.x == doctest::Approx(1 / 2.55f));
-    // Steered there, it comes to rest at that point, clear of both, in either order.
     waypoint.step = 0.05f;
     for (const bool reversed : {false, true}) {
         CAPTURE(reversed);
@@ -1699,11 +1518,6 @@ TEST_CASE("a bounded escape moves a waypoint within two obstacles' bounds alike 
     }
 }
 
-// Every order of the same obstacles steers the same, bit for bit, under the bounded escape, for a
-// waypoint on the way and for the trip's end: crowded scenes of three movers of i4sim's size around
-// the agent, fixed or moving, with and without their goals, the target within one of them or
-// anywhere. Moved out of one obstacle after another, the waypoint, the slide along the faces, the
-// cut at the edge of each look ahead and the first of equal hits all followed the order given.
 TEST_CASE("a bounded escape steers alike for every order of the obstacles") {
     std::mt19937 random{198};
     std::uniform_real_distribution<float> place(-250, 250), speed(-2, 2), chance(0, 1);
@@ -1724,7 +1538,6 @@ TEST_CASE("a bounded escape steers alike for every order of the obstacles") {
     int encounters = 0;
     for (int scene = 0; scene < 2000; ++scene) {
         CAPTURE(scene);
-        // A waypoint on the way and the trip's end, half the scenes each.
         settings.final_target = scene % 2 == 0;
         Body agent = box({0, 0}, {77.5f, 77.5f});
         agent.motion = Motion::controlled;
@@ -1751,12 +1564,10 @@ TEST_CASE("a bounded escape steers alike for every order of the obstacles") {
             CHECK(same_forces(forces_in_order(agent, target, obstacles, goals, order, settings), first));
         }
     }
-    // Most scenes meet an obstacle, which the escape answers.
     CHECK(encounters > 1000);
 }
 
 TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mirrored") {
-    // The scene is a point reflection, so the accelerations are too.
     Body left = circle({-2, 0}), right = circle({2, 0});
     left.velocity = {3, 0};
     right.velocity = {-3, 0};
@@ -1769,7 +1580,6 @@ TEST_CASE("a bounded escape lets two movers head-on pass on their own sides, mir
     CHECK(a.y != 0);
 }
 
-// A mover in a corridor too narrow to pass a fixed box ahead: walls close both sides.
 TEST_CASE("steer reads walls only under the bounded escape and validates them") {
     Body agent = box({0, 0}, {0.5f, 0.5f});
     agent.velocity = {2, 0};
@@ -1780,9 +1590,7 @@ TEST_CASE("steer reads walls only under the bounded escape and validates them") 
     Steering escape, bounded;
     bounded.avoidance = SteerAvoidance::bounded_escape;
     bounded.step = 0.25f;
-    // The escape ignores them, bit for bit.
     CHECK(steer(agent, {10, 0}, obstacles, escape, walls) == steer(agent, {10, 0}, obstacles, escape));
-    // The bounded escape, with every side closed by a wall, backs off straight away from the box.
     const Vec2 cut = steer(agent, {10, 0}, obstacles, bounded, walls);
     CHECK(cut != steer(agent, {10, 0}, obstacles, bounded));
     CHECK(cut.x < 0);
@@ -1795,8 +1603,6 @@ TEST_CASE("steer reads walls only under the bounded escape and validates them") 
     CHECK_THROWS_AS(steer_forces(agent, {10, 0}, obstacles, escape, broken), std::invalid_argument);
 }
 
-// Two movers head-on, each with every side closed by the walls: the one at the smaller position
-// backs off and the other keeps to its goal, whichever steers first and in a mirrored scene.
 TEST_CASE("a bounded escape lets the mover at the smaller position give way where every side is closed") {
     const std::array<Segment, 2> walls{{{{-5, -0.6f}, {5, -0.6f}}, {{-5, 0.6f}, {5, 0.6f}}}};
     Body left = box({-1.2f, 0}, {0.5f, 0.5f}), right = box({1.2f, 0}, {0.5f, 0.5f});
@@ -1807,12 +1613,9 @@ TEST_CASE("a bounded escape lets the mover at the smaller position give way wher
     settings.step = 0.25f;
     const Vec2 to_left = steer(left, {10, 0}, std::array<Body, 1>{right}, settings, walls);
     const Vec2 to_right = steer(right, {-10, 0}, std::array<Body, 1>{left}, settings, walls);
-    // The left one backs off at the cap; the right one only stops closing in faster than the left
-    // one backs off, and does not back off itself.
     CHECK(to_left.x == doctest::Approx(-settings.max_acceleration));
     CHECK(to_right.x > to_left.x);
     CHECK(to_right.x < settings.max_acceleration);
-    // Both moved along y: the order along x decides as before.
     Body low = left, high = right;
     low.position.y = high.position.y = 0.05f;
     CHECK(steer(low, {10, 0.05f}, std::array<Body, 1>{high}, settings, walls).x ==
@@ -1862,15 +1665,11 @@ TEST_CASE("a running run clock counts the ticks its tick clock would") {
 
 TEST_CASE("a paused run clock runs no tick and lets no time pass") {
     RunClock run(100);
-    // 0.016 s at 100 ticks per second: one tick, and 0.6 of the next.
     CHECK(run.advance(0.016, 16, RunMode::running) == 1);
     CHECK(run.interpolation() == doctest::Approx(0.6));
-    // A long pause in frames of any length runs nothing.
     for (const double elapsed : {0.5, 0.007, 3.0})
         CHECK(run.advance(elapsed, 16, RunMode::paused) == 0);
     CHECK_MESSAGE(run.interpolation() == 1, "a paused frame shows the exact state");
-    // The run continues where it stopped: 0.6 of a tick is owed, and 0.003 s more is not
-    // enough for the next one, which a clock that ran through the pause could not say.
     CHECK_MESSAGE(run.advance(0.003, 16, RunMode::running) == 0, "the pause was not replayed");
     CHECK(run.interpolation() == doctest::Approx(0.9));
     CHECK(run.advance(0.002, 16, RunMode::running) == 1);
@@ -1946,7 +1745,6 @@ TEST_CASE("a duration in seconds lasts its nearest whole number of ticks, at lea
     CHECK_MESSAGE(ticks_in(0.012, 100) == 1, "1.2 ticks round down");
     CHECK_MESSAGE(ticks_in(0.05, 1) == 1, "no rule shrinks to zero ticks");
     CHECK(ticks_in(0, 120) == 1);
-    // A rate that comes from a float step, as an application with a fixed step passes it.
     const float step = 1.f / 120;
     CHECK(ticks_in(4, 1.0 / step) == 480);
 }
@@ -1963,12 +1761,9 @@ TEST_CASE("a duration too long to count, or none at all, still gives a count") {
 }
 
 TEST_CASE("a uniform value is built from the raw bits of one draw") {
-    // The C++ standard fixes the sequence of a default-seeded std::mt19937: its first value
-    // is 3499211612. The value below is that draw's top 24 bits over 2^24, on every platform.
     std::mt19937 random, reference;
     CHECK(uniform_unit(random) == static_cast<float>(3499211612u >> 8) / 16777216.f);
     reference.discard(1);
-    // Compared outside the assertion: doctest would print both generators' whole state.
     const bool one_draw = random == reference;
     CHECK_MESSAGE(one_draw, "one value takes exactly one draw");
 
@@ -2025,9 +1820,6 @@ TEST_CASE("an index range without an index is refused before a draw") {
 }
 
 TEST_CASE("a normal value takes two draws per attempt and gives the same bits on every platform") {
-    // The default seed's first two draws lie inside the unit circle: one attempt. The values
-    // use only the basic operations, std::sqrt and the portable logarithm, so they hold on
-    // every toolchain that does not fuse multiply-adds.
     std::mt19937 random, reference;
     CHECK(standard_normal(random) == 0x1.033c96fb60ea5p-2);
     reference.discard(2);
@@ -2037,7 +1829,6 @@ TEST_CASE("a normal value takes two draws per attempt and gives the same bits on
     CHECK(standard_normal(random) == 0x1.fc1263395cf27p-1);
     CHECK(standard_normal(random) == -0x1.d2415bba0ba8p-1);
 
-    // Seed 1's first two draws lie outside the circle: a second attempt, two draws more.
     std::mt19937 rejected(1), rejected_reference(1);
     CHECK(standard_normal(rejected) == 0x1.3f9f4fa59d5b5p-3);
     rejected_reference.discard(4);
@@ -2046,7 +1837,6 @@ TEST_CASE("a normal value takes two draws per attempt and gives the same bits on
 }
 
 TEST_CASE("normal values have the standard normal's mean, spread and tails") {
-    // Over 200000 values each bound lies more than four standard errors from the true value.
     std::mt19937 random(2026);
     constexpr int count = 200000;
     double sum = 0, squares = 0, fourth_powers = 0, largest = 0;
@@ -2070,16 +1860,14 @@ TEST_CASE("normal values have the standard normal's mean, spread and tails") {
 }
 
 namespace {
-/// The distance of two finite doubles of one sign in units in the last place.
 std::int64_t ulps_apart(double a, double b) {
     const auto bits_a = std::bit_cast<std::int64_t>(a), bits_b = std::bit_cast<std::int64_t>(b);
     return bits_a > bits_b ? bits_a - bits_b : bits_b - bits_a;
 }
-} // namespace
+}
 
 TEST_CASE(
     "the portable logarithm and exponential lie within two units in the last place of the C library's") {
-    // Read through a volatile, so the sweep runs at run time and the C library computes it.
     volatile double start = 1e-300;
     std::int64_t worst_log = 0, worst_exp = 0;
     for (double value = start; value < 1e300; value *= 1.0137) {
@@ -2216,8 +2004,6 @@ TEST_CASE("invalid bodies are rejected when added to a world") {
 }
 
 TEST_CASE("bodies are rejected exactly as by a check of each field in turn") {
-    // validate() tests the fields together, without a branch per field; it must accept and
-    // reject the bodies that a check of each field in turn accepts and rejects.
     auto checked_in_turn = [](const Body &b) {
         return (b.shape == Shape::circle || b.shape == Shape::box || b.shape == Shape::polygon) &&
                (b.motion == Motion::fixed || b.motion == Motion::controlled || b.motion == Motion::dynamic) &&
@@ -2350,18 +2136,10 @@ TEST_CASE("a long grazing projectile hits a tangent circle") {
 }
 
 TEST_CASE("a mixed world steps as it did with one grid over all bodies") {
-    // The value was recorded with the broad phase before fixed bodies had an index of their
-    // own (Kinetra 73adc66). The pairs' order decides ties between equal-time events and the
-    // order of the correction passes, so a wrong merge of the two indexes changes it.
     CHECK(mixed_world_fingerprint() == 0xdf591163af8d40a4ull);
 }
 
 TEST_CASE("a fixed body changed between steps acts as in a new world") {
-    // World indexes fixed bodies once and must notice every change a caller makes through
-    // body() or add(). A new world with the same bodies has never built an index. Each
-    // change makes the wall, or a new fixed body, reach the leading mover earlier than the
-    // old wall would, or makes the trailing mover, which comes first in index order and so
-    // starts the query, meet the leading one after it turned fixed.
     struct Change {
         const char *name;
         void (*apply)(World &);
@@ -2417,7 +2195,6 @@ TEST_CASE("a fixed body changed between steps acts as in a new world") {
 }
 
 TEST_CASE("fixed and moving contacts do not depend on insertion order") {
-    // Insertion order must not drop moving/fixed pairs when fixed queries are skipped.
     for (bool fixed_first : {false, true}) {
         CAPTURE(fixed_first);
         World world;
@@ -2521,12 +2298,8 @@ TEST_CASE("a fixed body ignores impulses") {
 }
 
 namespace {
-/// A signed integer of 128 bits, wide enough for the exact orientation below.
 __extension__ typedef __int128 Wide;
 
-/// The sign of cross(`b` - `a`, `c` - `a`) in integer arithmetic: every coordinate times 2^`shift`
-/// must be an integer below 2^60 in magnitude, so differences and products stay exact in 128
-/// bits. The reference orient2d() is checked against, independent of its expansions.
 int integer_orientation(Vec2 a, Vec2 b, Vec2 c, int shift) {
     const auto whole = [shift](float value) {
         const double scaled = std::ldexp(double(value), shift);
@@ -2539,13 +2312,11 @@ int integer_orientation(Vec2 a, Vec2 b, Vec2 c, int shift) {
     return (determinant > 0) - (determinant < 0);
 }
 
-/// The sign of cross(`b` - `a`, `c` - `a`) as float arithmetic rounds it.
 int float_orientation(Vec2 a, Vec2 b, Vec2 c) {
     const float value = cross(b - a, c - a);
     return (value > 0) - (value < 0);
 }
 
-/// `value` moved by `steps` floats, up for a positive count and down for a negative one.
 float ulps(float value, int steps) {
     for (; steps > 0; --steps)
         value = std::nextafter(value, std::numeric_limits<float>::infinity());
@@ -2553,11 +2324,8 @@ float ulps(float value, int steps) {
         value = std::nextafter(value, -std::numeric_limits<float>::infinity());
     return value;
 }
-} // namespace
+}
 
-// Shewchuk's example: a point near (0.5, 0.5) against a line through (12, 12) and (24, 24), on a
-// grid of float steps. Float arithmetic misjudges part of the grid; orient2d() decides all of it
-// as the integer reference does.
 TEST_CASE("orient2d decides Shewchuk's near-collinear grid as exact arithmetic does") {
     const Vec2 b{12, 12}, c{24, 24};
     int float_wrong = 0;
@@ -2572,14 +2340,9 @@ TEST_CASE("orient2d decides Shewchuk's near-collinear grid as exact arithmetic d
             REQUIRE(orient2d(b, a, c) == -exact);
             float_wrong += float_orientation(a, b, c) != exact;
         }
-    // The cases are adversarial: rounding decides a share of them wrong.
     CHECK(float_wrong > 0);
 }
 
-// Collinear within an ulp: the third point is rounded onto the line through the first two and
-// then moved by up to two floats on each axis, far from the origin (around 2^20, where a float
-// step is an eighth) and with one point near the origin and two far from it (2^-8 against 2^20).
-// orient2d() agrees with the integer reference on every case, also scaled by powers of two.
 TEST_CASE("orient2d decides points collinear within an ulp as exact arithmetic does, at every magnitude") {
     std::mt19937 generator(245);
     struct Range {
@@ -2607,7 +2370,6 @@ TEST_CASE("orient2d decides points collinear within an ulp as exact arithmetic d
         }
         CHECK(float_wrong > 0);
     }
-    // Exactly collinear far from the origin, where a float step is an eighth.
     const Vec2 a{1048576.125f, 1048576.5f};
     CHECK(orient2d(a, a + Vec2{3, 5}, a + Vec2{6, 10}) == 0);
     CHECK(orient2d(a, a + Vec2{3, 5}, a + Vec2{6, 10.125f}) == 1);
@@ -2619,8 +2381,6 @@ TEST_CASE("orient2d gives the sign of the cross product where rounding cannot de
     CHECK(orient2d({0, 0}, {1, 1}, {2, 2}) == 0);
     CHECK(orient2d({1, 1}, {1, 1}, {5, -3}) == 0);
     CHECK(orient2d({-3, 2}, {-3, 2}, {-3, 2}) == 0);
-    // Products far apart in magnitude: the largest float coordinates against the smallest
-    // subnormal step, which a float product loses.
     const float big = std::numeric_limits<float>::max(), tiny = std::numeric_limits<float>::denorm_min();
     CHECK(orient2d({0, 0}, {big, big}, {big, ulps(big, -1)}) == -1);
     CHECK(orient2d({0, 0}, {tiny, 0}, {0, tiny}) == 1);
@@ -2629,8 +2389,6 @@ TEST_CASE("orient2d gives the sign of the cross product where rounding cannot de
     static_assert(orient2d({0, 0}, {1, 0}, {0, 1}) == 1);
 }
 
-// The exact sum behind orient2d() and the exact half-plane test of avoidance: terms that cancel
-// in double arithmetic keep the sign of what rounding drops.
 TEST_CASE("the exact sum of doubles keeps the sign that rounding drops") {
     CHECK(detail::exact_sum_sign(std::array{0x1p53, 1.0, -0x1p53}) == 1);
     CHECK(detail::exact_sum_sign(std::array{0x1p53, -1.0, -0x1p53}) == -1);

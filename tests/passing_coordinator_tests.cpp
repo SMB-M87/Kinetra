@@ -1,6 +1,3 @@
-// Contract tests for the passing coordinator: plan formation, the plan lifecycle, waits and
-// the outcomes. Every lifecycle case runs at two world scales, the second away from the origin;
-// the cases of translate() run on a grid that stays exact in the frame they move to.
 #include <kinetra/simulation/passing_coordinator.h>
 
 #include <doctest/doctest.h>
@@ -22,14 +19,12 @@
 using namespace kinetra;
 
 namespace {
-/// A world frame: `origin` is where the scene's (0, 0) lies, `scale` world units per scene unit.
 struct Frame {
     Vec2 origin;
     float scale;
     Vec2 at(Vec2 point) const { return origin + point * scale; }
 };
 
-/// Tuning for movers of about one scene unit that drive at most 0.1 units per step.
 PassingCoordination settings(const Frame &frame) {
     const float s = frame.scale;
     return {.margins = {0.1f * s, 0.2f * s, 0.4f * s},
@@ -52,8 +47,6 @@ Body box(Vec2 position, Vec2 half_extents) {
     return body;
 }
 
-/// A minimal host: each mover drives toward its plan target or its destination at bounded
-/// speed and acceleration, and stops there. Movers without a trip stand still.
 struct Host {
     explicit Host(Frame world) : frame(world), tuning(settings(world)) {}
     Frame frame;
@@ -62,7 +55,6 @@ struct Host {
     PassingCoordinator coordinator;
     std::vector<PassingEvent> events;
     PassingLaneCheck lanes = {};
-    /// Least gap seen between the footprints of two movers, in scene units.
     float closest = 1e9f;
 
     std::size_t add(Vec2 from, Vec2 to, Vec2 half = {0.5f, 0.5f}) {
@@ -94,7 +86,6 @@ struct Host {
             const auto target = coordinator.target(i);
             const Vec2 goal = target ? target->point : movers[i].destination;
             const Vec2 offset = goal - body.position;
-            // Arrive: the speed that still stops at the goal under the acceleration limit.
             const float wanted = std::min(speed, std::sqrt(2 * acceleration * length(offset)));
             const Vec2 change = normalized(offset) * wanted - body.velocity;
             body.velocity += length(change) > acceleration ? normalized(change) * acceleration : change;
@@ -104,7 +95,6 @@ struct Host {
         }
         for (std::size_t a = 0; a < movers.size(); ++a)
             for (std::size_t b = a + 1; b < movers.size(); ++b) {
-                // The gap between the bounds, which is what the coordinator keeps apart.
                 const auto p = bounds(movers[a].body), q = bounds(movers[b].body);
                 const Vec2 gap = {std::max(p.min.x - q.max.x, q.min.x - p.max.x),
                                   std::max(p.min.y - q.max.y, q.min.y - p.max.y)};
@@ -112,7 +102,6 @@ struct Host {
             }
     }
 
-    /// Steps until `plans` plans are active; the movers start too far apart for a plan.
     void form(std::size_t plans = 1) {
         for (int i = 0; i < 400 && coordinator.size() < plans; ++i)
             step();
@@ -134,7 +123,7 @@ struct Host {
 };
 
 const Frame frames[]{{{0, 0}, 1}, {{2500, -1200}, 1000}};
-} // namespace
+}
 
 TEST_CASE("a head-on pair agrees on lanes, crosses and completes without contact") {
     for (const auto &frame : frames) {
@@ -152,7 +141,6 @@ TEST_CASE("a head-on pair agrees on lanes, crosses and completes without contact
         CHECK(formed.plan == 1);
         CHECK(formed.movers[0] == east);
         CHECK(formed.movers[1] == west);
-        // The lanes lie on opposite sides of the shared line.
         CHECK((formed.lanes[0].exit.y - frame.origin.y) * (formed.lanes[1].exit.y - frame.origin.y) < 0);
         for (const auto &mover : host.movers)
             CHECK(distance(mover.body.position, mover.destination) < host.tuning.arrival_distance);
@@ -178,7 +166,6 @@ TEST_CASE("the world check decides between candidate sides") {
         Host host(frame);
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
-        // Only lanes that keep the first mover north of the line are clear.
         host.lanes = [&](std::size_t mover, Vec2 from, Vec2 to, Vec2) {
             return mover != 0 || (from.y >= frame.origin.y && to.y > frame.origin.y);
         };
@@ -197,7 +184,6 @@ TEST_CASE("a mover standing on a lane ends the plan as obstructed and delays the
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
         host.form();
-        // A mover appears on the first participant's exit and stays there.
         const auto lane = host.events.front().lanes[0];
         const auto parked = host.add({0, 0}, {0, 0}, {0.3f, 0.3f});
         host.movers[parked].body.position = lane.exit;
@@ -206,7 +192,6 @@ TEST_CASE("a mover standing on a lane ends the plan as obstructed and delays the
         host.step();
         CHECK(host.ended(PassingOutcome::obstructed) == 1);
         CHECK(host.coordinator.size() == 0);
-        // The pair may not form again before the retry delay.
         host.run(int(host.tuning.retry_steps) - 1);
         CHECK(host.count(PassingEventKind::formed) == 1);
     }
@@ -219,7 +204,6 @@ TEST_CASE("a participant waits for crossing traffic with priority and resumes on
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
         host.form();
-        // A third mover in no plan crosses the first participant's lane from the south.
         const auto lane = host.events.front().lanes[0];
         const Vec2 crossing_at = lerp(lane.entry, lane.exit, 0.4f);
         const auto crosser = host.add({0, 0}, {0, 0}, {0.3f, 0.3f});
@@ -262,7 +246,6 @@ TEST_CASE("a plan whose participants make no headway ends after the timeout") {
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
         host.form();
-        // The participants stand where the plan formed, as if something held them.
         const auto movers = host.movers;
         for (std::uint64_t i = 0; i <= host.tuning.timeout_steps && host.coordinator.size() == 1; ++i) {
             const auto events = host.coordinator.step(movers, host.tuning, {});
@@ -272,9 +255,6 @@ TEST_CASE("a plan whose participants make no headway ends after the timeout") {
     }
 }
 
-// Both participants creep toward their targets: together a fifth of the progress distance per
-// hundred steps, so the timeout of 200 steps passes without progress. Against a progress
-// distance a thousandth as large, the same creep is progress in every step.
 TEST_CASE("only an approach of more than the progress distance resets the progress timeout") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
@@ -309,8 +289,6 @@ TEST_CASE("a wait that outlasts the timeout ends the plan as obstructed") {
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
         host.form();
-        // A mover in no plan creeps sideways through the first participant's lane ahead and
-        // stays there: crossing traffic with priority that never leaves.
         const auto lane = host.events.front().lanes[0];
         const Vec2 spot = lerp(lane.entry, lane.exit, 0.3f);
         const auto creeper = host.add({0, 0}, {0, 0}, {0.3f, 0.3f});
@@ -360,7 +338,6 @@ TEST_CASE("cancel and clear end plans for the caller") {
         REQUIRE(cancelled.size() == 1);
         CHECK(cancelled.front().plan == 2);
         CHECK(cancelled.front().outcome == PassingOutcome::cancelled);
-        // A cancelled pair may form again in the next step.
         host.step();
         CHECK(host.coordinator.size() == 2);
         const auto cleared = host.coordinator.clear();
@@ -376,8 +353,6 @@ TEST_CASE("an absent mover is no obstacle and ends its plan") {
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
         host.form();
-        // An empty slot of a pool whose old body stands on the first participant's exit,
-        // where a standing mover would end the plan as obstructed.
         const auto slot = host.add({0, 0}, {0, 0}, {0.3f, 0.3f});
         host.movers[slot].body.position = host.movers[slot].destination = host.events.front().lanes[0].exit;
         host.movers[slot].state = PassingMoverState::absent;
@@ -425,8 +400,6 @@ TEST_CASE("slow braking next to a high speed keeps every query within the grid")
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         Host host(frame);
-        // Braking from full speed takes 10,000 steps, so the formation range spans about
-        // 2,000 scene units: far more than a grid of cells near the footprint size allows.
         host.tuning.prediction.acceleration = 0.00002f * frame.scale;
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
@@ -448,9 +421,6 @@ TEST_CASE("a plan waits for a participant of an older plan, and an older plan ig
             host.form(2);
             const auto plans = host.coordinator.plans();
             REQUIRE(plans[0].id < plans[1].id);
-            // A participant of one plan strays into the lane ahead of the first participant of
-            // the other plan, creeping sideways. Plans are guarded oldest first, so in this one
-            // step the older plan's guard sees the younger participant still in its plan.
             const auto crossing = older_crosses ? plans[0] : plans[1];
             const auto watched = older_crosses ? plans[1] : plans[0];
             auto &body = host.movers[crossing.movers[0]].body;
@@ -460,8 +430,6 @@ TEST_CASE("a plan waits for a participant of an older plan, and an older plan ig
             const auto target = host.coordinator.target(watched.movers[0]);
             REQUIRE(target);
             CHECK(target->waiting == older_crosses);
-            // The younger plan yields to the older one, whichever of them strayed: when its own
-            // participant strayed into older traffic, it ends as obstructed.
             CHECK(std::ranges::none_of(events, [&](const PassingEvent &event) {
                 return event.kind == PassingEventKind::ended && event.plan == plans[0].id;
             }));
@@ -476,7 +444,6 @@ TEST_CASE("a participant far from its lanes and a long exit offset keep every qu
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
         host.form();
-        // The caller moved a participant far away without cancelling its plan.
         host.movers[0].body.position = frame.at({-600, 600});
         CHECK_NOTHROW(host.step());
         Host offset(frame);
@@ -495,12 +462,9 @@ TEST_CASE("clear and an absent mover drop retry delays, so a new mover on the in
         host.add({0, 0}, {30, 0});
         host.add({30, 0}, {0, 0});
         host.form();
-        // A participant turns busy: the plan fails and both indices get a retry delay.
         host.movers[1].state = PassingMoverState::busy;
         host.step();
         REQUIRE(host.ended(PassingOutcome::unavailable) == 1);
-        // The caller renumbers: clear(), then a new head-on pair on the same indices, close
-        // enough to conflict within the formation horizon at once.
         host.coordinator.clear();
         host.movers[0].body = box(frame.at({0, 20}), Vec2{0.5f, 0.5f} * frame.scale);
         host.movers[0].destination = frame.at({30, 20});
@@ -510,7 +474,6 @@ TEST_CASE("clear and an absent mover drop retry delays, so a new mover on the in
         host.step();
         CHECK(host.coordinator.size() == 1);
 
-        // A pool slot: the second participant's slot empties for one step, then refills.
         host.movers[1].state = PassingMoverState::busy;
         host.step();
         host.movers[1].state = PassingMoverState::absent;
@@ -521,8 +484,6 @@ TEST_CASE("clear and an absent mover drop retry delays, so a new mover on the in
         host.movers[0].body.velocity = {};
         host.movers[1].body = box(frame.at({8, 40}), Vec2{0.5f, 0.5f} * frame.scale);
         host.movers[1].destination = frame.at({-22, 40});
-        // Index 0 keeps its delay from the failed plan; index 1 starts afresh, so only
-        // cancelling index 0 too lets the pair plan at once.
         host.coordinator.cancel(0);
         host.step();
         CHECK(host.coordinator.size() == 1);
@@ -555,22 +516,12 @@ TEST_CASE("invalid settings and movers throw before any plan changes") {
     CHECK(host.coordinator.size() == 1);
 }
 
-// translate(), for a caller whose origin moved: a floating origin that rebases by whole chunks
-// of 32 units. A coordinator moved after k steps runs on bit for bit as one that ran in the
-// moved frame from the start, for k in every phase of a plan.
 namespace {
-/// The rebase of the floating origin cases: 1,024 chunks of 32 east and 3 south.
 const Vec2 rebase{1024 * 32, -3 * 32};
 
-/// The grid of the exact host, in world units. Its scenes lie at x in [-32, 0], which the
-/// rebase takes to [32736, 32768), where floats step by 1/512: every position, every sum of
-/// two and every lane and braking point is a float in both frames, so the coordinator computes
-/// the same points in both, up to the rebase.
 constexpr float grid = 1.f / 512;
-/// Speed and acceleration limits of the exact host, in grid units per step.
 constexpr int top_speed = 64, acceleration = 8;
 
-/// The tuning of the exact host: every length a multiple of the grid.
 PassingCoordination exact_tuning() {
     return {.margins = {0.125f, 0.25f, 0.5f},
             .prediction = {top_speed * grid, acceleration * grid, 40, 4},
@@ -583,14 +534,12 @@ PassingCoordination exact_tuning() {
             .progress_distance = 1.f / 128};
 }
 
-/// A distance in grid units; it must be a whole number of them.
 int units(float length) {
     const float count = length / grid;
     REQUIRE(count == std::round(count));
     return int(count);
 }
 
-/// The distance in grid units a mover covers while it brakes from `speed` to a stop.
 int braking(int speed) {
     int covered = 0;
     for (; speed > 0; speed -= acceleration)
@@ -598,8 +547,6 @@ int braking(int speed) {
     return covered;
 }
 
-/// The next velocity along one axis, in grid units, for a mover `offset` units from its target
-/// that moves at `velocity` and at most at `limit`: the fastest that still stops on the target.
 int approach(int offset, int velocity, int limit) {
     int wanted = 0;
     for (int speed = limit; speed > 0; --speed)
@@ -610,16 +557,11 @@ int approach(int offset, int velocity, int limit) {
     return std::clamp(wanted, velocity - acceleration, velocity + acceleration);
 }
 
-/// A host whose movers stay on the grid: each drives toward its plan target or destination
-/// along one axis at a time, from a stop along y first, and stops on it exactly. Velocities
-/// and braking distances are whole grid units and their directions exact, so no point the
-/// coordinator computes from them rounds differently in the two frames.
 struct ExactHost {
     PassingCoordination tuning = exact_tuning();
     std::vector<PassingMover> movers;
     std::vector<int> limits;
     PassingCoordinator coordinator;
-    /// A mover that leaves, turning absent, once a plan ended as obstructed.
     std::optional<std::size_t> leaves;
 
     void add(Vec2 from, Vec2 to, int limit = top_speed, Vec2 half = {0.5f, 0.5f}) {
@@ -675,8 +617,6 @@ bool same_bits(const PassingLanes &a, const PassingLanes &b) {
            same_bits(a[1].entry, b[1].entry) && same_bits(a[1].exit, b[1].exit);
 }
 
-/// What a caller sees of a coordinator after a step: its events, each mover's target and the
-/// plans. Equal only when every float has the same bits.
 struct Observed {
     std::vector<PassingEvent> events;
     std::vector<std::optional<PassingTarget>> targets;
@@ -710,45 +650,32 @@ struct Observed {
     }
 };
 
-/// A scene of the exact host in the frame where its (0, 0) lies at `origin`.
 using Scene = void (*)(ExactHost &host, Vec2 origin);
 
-/// Two movers head-on: a plan forms, both reach their entries, cross and complete.
 void head_on(ExactHost &host, Vec2 origin) {
     host.add(origin + Vec2{-31, 0}, origin + Vec2{-1, 0});
     host.add(origin + Vec2{-1, 0}, origin + Vec2{-31, 0});
 }
 
-/// The pair head-on, and a third mover that crosses the lanes from the south at full speed:
-/// a participant waits for it at its braking point, resumes, and the plan completes.
 void crossed(ExactHost &host, Vec2 origin) {
     head_on(host, origin);
     host.add(origin + Vec2{-15, -12}, origin + Vec2{-15, 12}, top_speed, {0.25f, 0.25f});
 }
 
-/// The pair head-on, and a third mover that creeps north through the lanes at four grid units
-/// per step: the wait outlasts the timeout, the plan ends as obstructed and its pair waits out
-/// the retry delay.
 void crept(ExactHost &host, Vec2 origin) {
     head_on(host, origin);
     host.add(origin + Vec2{-15, -2.25f}, origin + Vec2{-15, 12}, 4, {0.25f, 0.25f});
-    // It leaves after the plan ended, so that only the retry delay keeps the pair apart.
     host.leaves = 2;
 }
 
-/// Two pairs head-on on parallel lines 2.3125 units apart, the second at half speed: its plan
-/// forms while the first is active. Its first lanes would clear the first pair's footprints
-/// but touch the space the first plan reserved, so it takes its second.
 void parallel(ExactHost &host, Vec2 origin) {
     head_on(host, origin);
     host.add(origin + Vec2{-31, 2.3125f}, origin + Vec2{-1, 2.3125f}, top_speed / 2);
     host.add(origin + Vec2{-1, 2.3125f}, origin + Vec2{-31, 2.3125f}, top_speed / 2);
 }
 
-/// A phase of a scene's plans in which the caller moves the origin.
 enum class Phase { before, approach, waiting, crossing, retry };
 
-/// Whether `coordinator` is in `phase`.
 bool in_phase(const PassingCoordinator &coordinator, std::size_t movers, Phase phase) {
     const auto plans = coordinator.plans();
     switch (phase) {
@@ -768,9 +695,6 @@ bool in_phase(const PassingCoordinator &coordinator, std::size_t movers, Phase p
     return false;
 }
 
-/// The number of steps after which a run of `scene` is in each phase of its first plan that
-/// it reaches: before the plan forms, approaching, waiting at a braking point, crossing, and
-/// just after it ended as obstructed, while the retry delay runs.
 std::vector<std::pair<Phase, int>> phases(Scene scene, int steps) {
     ExactHost host;
     scene(host, {});
@@ -788,8 +712,6 @@ std::vector<std::pair<Phase, int>> phases(Scene scene, int steps) {
             waiting = step;
     }
     REQUIRE(formed);
-    // After step s, s + 1 steps have run: the plan formed in step s approaches then, and a wait
-    // or crossing that started in step s still runs a step later.
     std::vector<std::pair<Phase, int>> moved_at{{Phase::before, *formed / 2}, {Phase::approach, *formed + 1}};
     for (const auto &[phase, step] :
          {std::pair{Phase::waiting, waiting}, {Phase::crossing, crossing}, {Phase::retry, obstructed}})
@@ -797,7 +719,7 @@ std::vector<std::pair<Phase, int>> phases(Scene scene, int steps) {
             moved_at.emplace_back(phase, *step + 2);
     return moved_at;
 }
-} // namespace
+}
 
 TEST_CASE("a coordinator moved in any phase of a plan runs on as one in the moved frame") {
     struct Case {
@@ -814,7 +736,6 @@ TEST_CASE("a coordinator moved in any phase of a plan runs on as one in the move
           Case{"parallel", parallel, 600, {before, approach, waiting, crossing}}}) {
         CAPTURE(name);
         const auto moved_at = phases(scene, steps);
-        // Every phase the scene is built for occurs in it.
         std::vector<Phase> found;
         for (const auto &entry : moved_at)
             found.push_back(entry.first);
@@ -834,7 +755,6 @@ TEST_CASE("a coordinator moved in any phase of a plan runs on as one in the move
             REQUIRE(in_phase(candidate.coordinator, candidate.movers.size(), phase));
             candidate.coordinator.translate(rebase);
             candidate.move(rebase);
-            // Right after the move, and after every later step.
             if (k > 0) {
                 auto state = expected[std::size_t(k - 1)];
                 state.events.clear();
@@ -850,8 +770,6 @@ TEST_CASE("a coordinator moved in any phase of a plan runs on as one in the move
 }
 
 TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any change") {
-    // A plan whose second lane lies on the line of travel, at y = -0: movers at y = -0, and a
-    // world check that clears the second mover's legs only on that line.
     ExactHost host;
     head_on(host, {});
     for (auto &mover : host.movers)
@@ -879,7 +797,6 @@ TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any c
         host.coordinator.translate(zero);
         CHECK(unchanged(before));
     }
-    // A zero offset changes nothing later either.
     PassingCoordinator untouched = before;
     for (int step = 0; step < 20; ++step) {
         const auto moved = host.coordinator.step(host.movers, host.tuning, on_line);
@@ -890,7 +807,6 @@ TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any c
         CHECK(unchanged(untouched));
     }
 
-    // A rebase along x leaves every y alone, the -0 too, and moves every x exactly.
     PassingCoordinator along_x = host.coordinator;
     along_x.translate({32, 0});
     const auto before_lanes = host.coordinator.plans()[0].lanes, after_lanes = along_x.plans()[0].lanes;
@@ -912,7 +828,6 @@ TEST_CASE("a zero offset keeps every bit and a nonfinite one throws before any c
 TEST_CASE("an offset that is not exact rounds each point once, to the nearest float") {
     ExactHost host;
     crossed(host, {});
-    // Into the wait, so that a braking point is a target too.
     for (int step = 0; step < 400 && !in_phase(host.coordinator, host.movers.size(), Phase::waiting); ++step)
         host.step();
     REQUIRE(in_phase(host.coordinator, host.movers.size(), Phase::waiting));

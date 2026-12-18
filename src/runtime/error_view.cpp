@@ -11,20 +11,15 @@
 
 namespace kinetra::error_panel {
 namespace {
-// The title bar, close button and scroll bar match the inspector's, so the two panels read
-// as one kind.
 constexpr float title_height = 24;
 constexpr float padding = 8;
 constexpr float close_size = 18;
 constexpr std::string_view title = "ERROR";
-// The narrowest text area a message is shown in, in screen pixels: a few characters.
 constexpr float min_text_width = 24 * hud::text_scale;
-// One wheel notch moves one line: an error has few lines, each worth reading.
 constexpr double lines_per_notch = 1;
 
 struct Layout {
     Aabb bounds{};
-    // Every line of the message; the panel shows `visible` of them at a time.
     std::vector<std::string> lines;
     std::size_t visible{};
 
@@ -46,7 +41,6 @@ Layout layout(std::string_view message, Vec2 viewport, std::optional<Aabb> keep_
     Layout result;
     const Vec2 bottom_center{std::round(viewport.x / 2), std::round(viewport.y - hud::margin)};
     result.bounds = {bottom_center, bottom_center};
-    // Whole pixels, so input and painting agree on every edge.
     const float width = std::floor(viewport.x - 2 * hud::margin);
     const float window_bottom = std::round(viewport.y - hud::margin);
     const auto lines_between = [](float top, float bottom) {
@@ -63,9 +57,6 @@ Layout layout(std::string_view message, Vec2 viewport, std::optional<Aabb> keep_
         return Aabb{{hud::margin, bottom - height_of(lines)}, {hud::margin + width, bottom}};
     };
     float bottom = window_bottom;
-    // The panel leaves `keep_clear` free when it can: at the window's bottom if it misses the
-    // region there, else directly above it if the whole message fits; only a longer message
-    // covers it, since the panel then needs the window's height.
     if (keep_clear && overlaps(box(window_bottom, wrapped.size()), *keep_clear)) {
         const float above = std::floor(keep_clear->min.y - hud::margin);
         if (lines_between(hud::margin, above) >= static_cast<float>(wrapped.size()))
@@ -81,7 +72,7 @@ Layout layout(std::string_view message, Vec2 viewport, std::optional<Aabb> keep_
 bool contains(Aabb box, Vec2 point) {
     return box.min.x <= point.x && point.x < box.max.x && box.min.y <= point.y && point.y < box.max.y;
 }
-} // namespace
+}
 
 Aabb bounds(std::string_view message, Vec2 viewport, std::optional<Aabb> keep_clear) {
     return layout(message, viewport, keep_clear).bounds;
@@ -105,8 +96,6 @@ ErrorPanelInput update(const Input &input, std::string_view message, Vec2 viewpo
     const Actions<> actions = ui_actions(input);
     const bool captured = !panel.lines.empty() && contains(panel.bounds, actions.point.position);
     const double wheel = captured && std::isfinite(actions.zoom) ? actions.zoom : 0;
-    // A positive wheel scrolls away from the user, toward the message's start.
-    // Fractions add up, as in the inspector: a touchpad sends small steps every frame.
     const double start = std::isfinite(first_line) ? first_line : 0.0;
     const double first =
         std::clamp(start - wheel * lines_per_notch, 0.0, static_cast<double>(panel.last_first()));
@@ -127,7 +116,6 @@ void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optiona
                               contains(panel.close_bounds(), pointer));
     const auto first = static_cast<std::size_t>(
         std::clamp(std::floor(first_line), 0.0, static_cast<double>(panel.last_first())));
-    // Each line is centered in its HUD line height, as on the HUD.
     const float inset = (hud::line_height - 7 * hud::text_scale) / 2;
     for (std::size_t i = 0; i < panel.visible; ++i) {
         const float top = title_height + padding / 2 + static_cast<float>(i) * hud::line_height + inset;
@@ -135,7 +123,6 @@ void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optiona
                   hud::text_scale, hud::error_color);
     }
     if (panel.visible < panel.lines.size()) {
-        // The inspector's scroll bar: a thin thumb whose length and place show the window.
         const float track = size.y - title_height - padding;
         const float thumb =
             std::max(3.f, track * static_cast<float>(panel.visible) / static_cast<float>(panel.lines.size()));
@@ -146,4 +133,4 @@ void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optiona
                                 {2, thumb}, ui::overlay_theme(runtime).colors.dim);
     }
 }
-} // namespace kinetra::error_panel
+}

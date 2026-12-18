@@ -22,8 +22,6 @@ struct Disc {
 double dot_precise(Vec2 a, Vec2 b) {
     return double(a.x) * b.x + double(a.y) * b.y;
 }
-// A share along an edge within which first_hit() still counts a path through the edge's end:
-// unitless, so it is not one of AvoidanceSettings' tolerances in velocity units.
 constexpr double edge_share_tolerance = 0.000001;
 
 using detail::validate_agent;
@@ -36,8 +34,6 @@ bool inside(Vec2 point, const Disc &disc, double tolerance) {
     return dot_precise(offset, offset) <= radius * radius;
 }
 
-// The nearest point in a two-disc intersection is either a valid radial projection
-// or a circle-circle intersection. This also handles zero acceleration and overspeed.
 Vec2 nearest_in_discs(Vec2 preferred, const Disc &speed, const Disc &reachable, double tolerance) {
     std::optional<Vec2> best;
     double cost = std::numeric_limits<double>::max();
@@ -68,26 +64,14 @@ Vec2 nearest_in_discs(Vec2 preferred, const Disc &speed, const Disc &reachable, 
         consider(base + perpendicular(direction) * float(height));
         consider(base - perpendicular(direction) * float(height));
     }
-    // The caller expands the speed disc to include current velocity, so it is
-    // always a valid fallback despite roundoff in nearly tangent intersections.
     return best.value_or(reachable.center);
 }
 
-// Whether `candidate` lies on the allowed side of `plane` relaxed by `relaxation`, within
-// `tolerance`: n . candidate >= minimum - relaxation - tolerance. With Predicates::filtered as
-// the doubles round it; with Predicates::exact as real arithmetic decides it for those doubles:
-// the rounded comparison where it is farther from zero than its rounding error can reach, else
-// the exact sum of its five terms (each product of floats is exact in double).
 bool allowed(const Plane &plane, Vec2 candidate, double relaxation, double tolerance, Predicates predicates) {
     const double product = dot_precise(plane.normal, candidate);
     const double boundary = plane.minimum - relaxation, threshold = boundary - tolerance;
     if (predicates == Predicates::filtered)
         return product >= threshold;
-    // Each of the four roundings that give the margin errs by at most half a double epsilon u
-    // of its own result: the sum of the products, the boundary, the threshold and the margin.
-    // The product is at most |threshold| + |margin| and the boundary |threshold| + tolerance,
-    // to first order, so the error stays below u (3 |threshold| + 2 |margin| + tolerance), and a
-    // margin beyond 4 u (|threshold| + tolerance) has the sign of the exact one.
     const double margin = product - threshold;
     const double error = 2 * std::numeric_limits<double>::epsilon() * (std::abs(threshold) + tolerance);
     if (margin > error)
@@ -98,9 +82,6 @@ bool allowed(const Plane &plane, Vec2 candidate, double relaxation, double toler
     return detail::exact_sum_sign(std::array{x, y, -plane.minimum, relaxation, tolerance}) >= 0;
 }
 
-// The velocity nearest `preferred` within both discs and every plane, each plane from index
-// `fixed` on moved back by `relaxation` (the first `fixed` never), or nothing when none lies
-// within them. Projects onto each violated plane in turn, as Van den Berg's incremental program.
 std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const Disc &speed,
                           const Disc &reachable, double relaxation, double tolerance, double line_tolerance,
                           Predicates predicates, std::size_t fixed = 0) {
@@ -126,9 +107,6 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
             upper = std::min(upper, middle + half);
         }
         for (std::size_t j = 0; j < i; ++j) {
-            // The rate's sign needs no exact predicate: each product of floats is exact in
-            // double, so their sum rounds once and keeps its exact sign, as orient2d() of the
-            // origin and both normals gives it. Its parallel test is a tolerance, not a sign.
             const double rate = dot_precise(planes[j].normal, tangent);
             const double required = planes[j].minimum - relaxed(j) - dot_precise(planes[j].normal, origin);
             if (std::abs(rate) < 0.00000001) {
@@ -148,16 +126,11 @@ std::optional<Vec2> solve(std::span<const Plane> planes, Vec2 preferred, const D
     return result;
 }
 
-/// The time an overlapping pair divides its overlap by for its escape velocity: the time
-/// constant, the caller's or one update, itself when linear, or its exact relaxation over `dt`.
 float overlap_horizon(float dt, const AvoidanceSettings &settings) {
     return relaxation_time(settings.overlap_horizon > 0 ? settings.overlap_horizon : dt, dt,
                            settings.relaxation);
 }
 
-// For fixed axis-aligned rectangles the Minkowski obstacle is another rectangle.
-// Its finite-horizon velocity obstacle consists of origin-facing cutoff edges
-// and the two tangent rays. Project onto that boundary, never onto internal rays.
 Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
                            const AvoidanceSettings &settings) {
     const Vec2 position = b.position - a.position;
@@ -173,7 +146,6 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
     std::array<bool, 4> visible{};
     for (std::size_t i = 0; i < corners.size(); ++i)
         visible[i] = dot_precise(outward[i], corners[i]) < 0;
-    // Slab test of the relative travel segment against the Minkowski box.
     double enter = 0, leave = 1;
     for (int axis = 0; axis < 2; ++axis) {
         const double velocity = axis == 0 ? relative.x : relative.y;
@@ -191,10 +163,7 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
                                     : enter <= leave;
     Vec2 boundary{}, normal{};
     double best = std::numeric_limits<double>::max();
-    // Squared distances within the square of the velocity tolerance are equal.
     const double tie_cost = settings.velocity_tolerance * settings.velocity_tolerance;
-    // Equal-distance escape faces must choose opposite sides for reciprocal
-    // calls, including coincident centers and thin boxes overlapping sideways.
     const Vec2 tie_direction = (length(position) > 0 ? -normalized(position) : Vec2{}) +
                                (a.id < b.id ? Vec2{-1, -0.5f} : Vec2{1, 0.5f}) * 0.0001f;
     auto consider = [&](Vec2 point, Vec2 outward_normal) {
@@ -232,8 +201,6 @@ Plane rectangle_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, flo
     return {normal, dot_precise(normal, shared)};
 }
 
-/// A point or direction in double precision, for the shape geometry below, which subtracts
-/// and squares values that would lose their low bits in float.
 struct Point {
     double x{}, y{};
 };
@@ -252,7 +219,6 @@ double dot(Point a, Point b) {
 double cross(Point a, Point b) {
     return a.x * b.y - a.y * b.x;
 }
-/// `a` turned a quarter counterclockwise, as kinetra::perpendicular().
 Point perpendicular(Point a) {
     return {-a.y, a.x};
 }
@@ -266,23 +232,14 @@ Vec2 vec(Point p) {
     return {float(p.x), float(p.y)};
 }
 
-/// A convex polygon with its corners rounded by `radius`: the set of points within `radius` of
-/// the polygon. The envelope of a pair as seen from its first agent, centered on the origin and
-/// symmetric about it. At most eight corners: the Minkowski sum of two rectangles.
 struct RoundedPolygon {
-    /// Distinct corners of a convex polygon in counterclockwise order; `count` of them.
     std::array<Point, 8> corners{};
-    /// The outward unit normal of each edge, from its corner to the next.
     std::array<Point, 8> normals{};
     std::size_t count{};
-    /// Nonnegative rounding radius.
     double radius{};
 };
 
-/// The corners of the rectangle `half` grown by `grow` on every side and turned by `angle`,
-/// counterclockwise, around the origin.
 std::array<Point, 4> rectangle_corners(Vec2 half, float angle, double grow) {
-    // Rotation's cosine and sine round alike on every C library, as std::cos would not.
     const Rotation turn{angle};
     const Point along{turn.cosine, turn.sine}, across = perpendicular(along);
     const double x = half.x + grow, y = half.y + grow;
@@ -290,17 +247,14 @@ std::array<Point, 4> rectangle_corners(Vec2 half, float angle, double grow) {
         {along * x - across * y, along * x + across * y, along * -x + across * y, along * -x - across * y}};
 }
 
-/// Fills in the edge normals of `shape` from its corners.
 RoundedPolygon with_normals(RoundedPolygon shape) {
     for (std::size_t i = 0; i < shape.count; ++i) {
         const Point edge = shape.corners[(i + 1) % shape.count] - shape.corners[i];
-        // Counterclockwise corners keep the inside on the left; the right is outward.
         shape.normals[i] = Point{edge.y, -edge.x} * (1 / length(edge));
     }
     return shape;
 }
 
-/// The index of the lowest corner of `corners`, the leftmost of two.
 std::size_t lowest(const std::array<Point, 4> &corners) {
     std::size_t index = 0;
     for (std::size_t i = 1; i < corners.size(); ++i)
@@ -310,11 +264,6 @@ std::size_t lowest(const std::array<Point, 4> &corners) {
     return index;
 }
 
-/// The Minkowski sum of two counterclockwise rectangles: their edges merged in the order of
-/// their directions, from the sum of both lowest corners; a pair of parallel edges is taken at
-/// once. An octagon for rectangles turned apart, a rectangle for two turned alike, where a
-/// rounding can leave a corner on the line of its neighbors: harmless below, since every edge
-/// keeps a length and a direction.
 RoundedPolygon minkowski_sum(const std::array<Point, 4> &first, const std::array<Point, 4> &second) {
     RoundedPolygon shape;
     std::size_t i = lowest(first), j = lowest(second), taken_first = 0, taken_second = 0;
@@ -322,7 +271,6 @@ RoundedPolygon minkowski_sum(const std::array<Point, 4> &first, const std::array
         shape.corners[shape.count++] = first[i] + second[j];
         const Point along_first = first[(i + 1) % 4] - first[i],
                     along_second = second[(j + 1) % 4] - second[j];
-        // Positive: the second edge turns counterclockwise from the first, which comes first.
         const double turn = cross(along_first, along_second);
         const bool take_first = taken_second == second.size() || (taken_first < first.size() && turn >= 0);
         const bool take_second = taken_first == first.size() || (taken_second < second.size() && turn <= 0);
@@ -338,10 +286,6 @@ RoundedPolygon minkowski_sum(const std::array<Point, 4> &first, const std::array
     return with_normals(shape);
 }
 
-/// The envelope that `b` is to `a` when one of them is a turned rectangle, or a circle and a
-/// rectangle meet as shapes: the Minkowski sum of both shapes, each grown by half the clearance
-/// for two rectangles (as the axis-aligned path does), or the rectangle rounded by the circle's
-/// radius and the clearance.
 RoundedPolygon pair_shape(const AvoidanceAgent &a, const AvoidanceAgent &b, float clearance) {
     const bool a_rectangle = a.half_extents.x > 0, b_rectangle = b.half_extents.x > 0;
     if (a_rectangle && b_rectangle)
@@ -357,8 +301,6 @@ RoundedPolygon pair_shape(const AvoidanceAgent &a, const AvoidanceAgent &b, floa
     return with_normals(shape);
 }
 
-/// The distance from `p` to the polygon of `shape` translated by `center`, without its rounding:
-/// zero inside.
 double polygon_distance(Point p, const RoundedPolygon &shape, Point center) {
     bool outside = false;
     double nearest = std::numeric_limits<double>::max();
@@ -372,15 +314,10 @@ double polygon_distance(Point p, const RoundedPolygon &shape, Point center) {
     return outside ? nearest : 0;
 }
 
-/// The first time in [0, `limit`] at which `from` + `velocity` t lies in `shape` translated by
-/// `center`, or nothing. A start inside meets at zero.
 std::optional<double> first_hit(Point from, Point velocity, const RoundedPolygon &shape, Point center,
                                 double limit) {
     if (polygon_distance(from, shape, center) <= shape.radius)
         return 0.0;
-    // Starting outside, the path first meets the boundary, which lies on the edges moved out by
-    // the radius and the circles around the corners; both lie inside the shape, so the earliest
-    // meeting with any of them is the first.
     double first = std::numeric_limits<double>::max();
     for (std::size_t i = 0; i < shape.count; ++i) {
         const Point corner = center + shape.corners[i];
@@ -391,12 +328,10 @@ std::optional<double> first_hit(Point from, Point velocity, const RoundedPolygon
         if (approach < 0) {
             const double time = dot(start - from, normal) / approach;
             const double along = dot(from + velocity * time - start, edge) / dot(edge, edge);
-            // A path through a corner of an unrounded polygon meets both edges at their ends.
             if (time >= 0 && along >= -edge_share_tolerance && along <= 1 + edge_share_tolerance)
                 first = std::min(first, time);
         }
         if (shape.radius > 0) {
-            // The smaller root of |from - corner + velocity t| = radius.
             const Point offset = from - corner;
             const double square = dot(velocity, velocity), half_b = dot(offset, velocity);
             const double c = dot(offset, offset) - shape.radius * shape.radius;
@@ -410,23 +345,14 @@ std::optional<double> first_hit(Point from, Point velocity, const RoundedPolygon
     return first;
 }
 
-/// The boundary point of a velocity obstacle nearest to a relative velocity among the candidates
-/// offered, with the outward normal of the ORCA plane there, as rectangle_constraint() chooses
-/// them.
 class NearestBoundary {
   public:
-    /// `velocity` is the relative velocity, `inside` whether it lies in the obstacle, and
-    /// `tie_direction` breaks equal distances, and squared distances within `tie_cost`, the
-    /// square of the velocity tolerance, are equal.
     NearestBoundary(Point velocity, bool inside, Point tie_direction, double tie_cost)
         : velocity_(velocity), inside_(inside), tie_direction_(tie_direction), tie_cost_(tie_cost) {}
 
-    /// Offers `candidate` on the boundary, where the boundary's outward normal is `outward`.
     void consider(Point candidate, Point outward) {
         const Point delta = candidate - velocity_;
         const double cost = dot(delta, delta);
-        // Away from the velocity, or toward it from inside; the boundary's own normal when the
-        // velocity lies on it.
         const Point normal = cost > tie_cost_ ? delta * ((inside_ ? 1 : -1) / std::sqrt(cost)) : outward;
         if (cost < cost_ - tie_cost_ || (std::abs(cost - cost_) <= tie_cost_ &&
                                          dot(normal, tie_direction_) > dot(normal_, tie_direction_))) {
@@ -447,11 +373,6 @@ class NearestBoundary {
     double cost_{std::numeric_limits<double>::max()};
 };
 
-/// The points where the two rays from the origin that touch `shape`, with its corners at
-/// `corners` and its rounding `radius`, meet it, counterclockwise first: the outermost tangent
-/// points of the circles around the corners (the corners themselves without rounding). The
-/// origin lies outside the shape, so the shape lies on one side of a line through it and a cross
-/// product orders the directions.
 std::array<Point, 2> touching_points(const std::array<Point, 8> &corners, std::size_t count, double radius) {
     std::array<Point, 2> touching{};
     for (std::size_t i = 0; i < count; ++i) {
@@ -469,13 +390,6 @@ std::array<Point, 2> touching_points(const std::array<Point, 8> &corners, std::s
     return touching;
 }
 
-/// The ORCA plane of `a` against `b` when they meet as `shape`, a rounded convex polygon: the
-/// nearest boundary of the truncated velocity obstacle, as rectangle_constraint() finds it for
-/// an axis-aligned box. The obstacle is the shape at the relative position scaled by one over
-/// the horizon, joined by the two rays from the origin that touch it. The near side of the
-/// scaled shape (its edges and rounded corners that face the origin) and those rays are the
-/// boundary; an overlapping pair escapes through any side of the shape scaled by the overlap
-/// horizon, as the other paths do.
 Plane shape_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, const RoundedPolygon &shape,
                        float dt, const AvoidanceSettings &settings) {
     const Vec2 position = b.position - a.position;
@@ -487,13 +401,8 @@ Plane shape_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, const R
     std::array<Point, 8> corners{};
     for (std::size_t i = 0; i < shape.count; ++i)
         corners[i] = (center + shape.corners[i]) * scale;
-    // Inside: some time within the horizon at which the relative velocity reaches the shape.
-    // An overlapping pair asks for the time of the overlap horizon itself.
     const bool inside = overlapping ? polygon_distance(velocity * horizon, shape, center) <= shape.radius
                                     : first_hit({}, velocity, shape, center, horizon).has_value();
-    // Equal-distance escapes must choose opposite sides for reciprocal calls, as in
-    // rectangle_constraint(); the shape is symmetric, so the other agent sees every candidate
-    // negated.
     const Point tie_direction = (length(center) > 0 ? center * (-1 / length(center)) : Point{}) +
                                 (a.id < b.id ? Point{-1, -0.5} : Point{1, 0.5}) * 0.0001;
     NearestBoundary nearest(velocity, inside, tie_direction,
@@ -501,7 +410,6 @@ Plane shape_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, const R
     for (std::size_t i = 0; i < shape.count; ++i) {
         const Point normal_before = shape.normals[(i + shape.count - 1) % shape.count];
         const Point edge_out = shape.normals[i];
-        // Edge i moved out by the radius; it faces the origin as a whole or not at all.
         const Point from = corners[i] + edge_out * radius,
                     to = corners[(i + 1) % shape.count] + edge_out * radius;
         if (overlapping || dot(edge_out, from) < 0) {
@@ -509,10 +417,6 @@ Plane shape_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, const R
             const double along = std::clamp(dot(velocity - from, edge) / dot(edge, edge), 0.0, 1.0);
             nearest.consider(from + edge * along, edge_out);
         }
-        // The rounded corner i spans the normals from the edge before to the edge after. Its
-        // point nearest the velocity is the one in the velocity's direction; where that lies
-        // outside the corner or on its far side, the nearest point is an end, which an edge or
-        // a ray already offers.
         const Point offset = velocity - corners[i];
         const double distance = length(offset);
         if (radius > 0 && distance > 0) {
@@ -537,8 +441,6 @@ Plane shape_constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, const R
     return {unit, dot_precise(unit, shared)};
 }
 
-/// How a pair meets: as circles, as axis-aligned rectangles (the path from before rectangles
-/// could turn, kept bit for bit), or as a rounded polygon.
 enum class Envelope { circles, axis_rectangles, shape };
 Envelope envelope(const AvoidanceAgent &a, const AvoidanceAgent &b, MixedPairs mixed_pairs) {
     const bool a_rectangle = a.half_extents.x > 0, b_rectangle = b.half_extents.x > 0;
@@ -554,9 +456,6 @@ void validate_mixed_pairs(MixedPairs mixed_pairs) {
         throw std::invalid_argument("Avoidance requires a known MixedPairs value");
 }
 
-// Construct the nearest boundary of the truncated relative-velocity obstacle:
-// its cutoff circle or one of the two tangent rays. The separating plane shares
-// the required correction between cooperating agents (Van den Berg et al., ORCA).
 Plane constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
                  const AvoidanceSettings &settings) {
     switch (envelope(a, b, settings.mixed_pairs)) {
@@ -595,23 +494,11 @@ Plane constraint(const AvoidanceAgent &a, const AvoidanceAgent &b, float dt,
         throw std::invalid_argument("Avoidance geometry exceeds numerical range");
     return {normal, dot_precise(normal, boundary)};
 }
-} // namespace
+}
 
 namespace {
-/// Float epsilons of AvoidanceSettings' rounding guards in ToleranceMode::relative, times the
-/// solver's speed (or its square for the disc line). The disc line's and feasibility's are the
-/// largest power of two whose guard at the default `max_speed` of 4 stays within the absolute
-/// default (0.52 and 21 epsilons there), so a scene of about a unit decides as before. The
-/// velocity tolerance's is 4, about the absolute default at i4sim's default step (2 mm per step,
-/// 4.2 epsilons there; 2.1 at `max_speed` 4): it does not only decide ties but widens the
-/// discs, the half-plane test and the start of the infeasible bisection, so the solver's result
-/// depends on its size, and at 2 epsilons i4sim's Reciprocal made 18 % more cuts than with the
-/// absolute default (Kinetra-Lab #394). The contract cases need at least half an epsilon for
-/// the velocity and feasibility tolerances and none for the disc line.
 constexpr float velocity_epsilons = 4, disc_line_epsilons = 0.5f, feasibility_epsilons = 16;
 
-/// `settings` with its rounding guards sized for this call: unchanged in
-/// ToleranceMode::absolute, relative to the solver's speed in ToleranceMode::relative.
 AvoidanceSettings resolved(const AvoidanceSettings &settings, const AvoidanceAgent &agent, Vec2 preferred,
                            float dt) {
     if (settings.tolerances == ToleranceMode::absolute)
@@ -624,11 +511,9 @@ AvoidanceSettings resolved(const AvoidanceSettings &settings, const AvoidanceAge
     result.feasibility_tolerance = rounding_guard(feasibility_epsilons, speed);
     return result;
 }
-} // namespace
+}
 
 namespace {
-/// Throws std::invalid_argument for what avoid_collisions() rejects in its arguments other than
-/// the neighbors, and returns the settings with their rounding guards resolved.
 AvoidanceSettings checked_settings(const AvoidanceAgent &agent, Vec2 preferred, float dt,
                                    const AvoidanceSettings &given) {
     validate_agent(agent);
@@ -659,8 +544,6 @@ AvoidanceSettings checked_settings(const AvoidanceAgent &agent, Vec2 preferred, 
     return resolved(given, agent, preferred, dt);
 }
 
-/// The ORCA planes of `agent` against `neighbors`, in the order of their ids, and the preferred
-/// velocity turned by the passing preference where a neighbor lies ahead.
 struct SoftConstraints {
     std::vector<Plane> planes;
     Vec2 preferred;
@@ -678,8 +561,6 @@ SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
         ordered.push_back(&neighbor);
         if (neighbor.hard_only)
             continue;
-        // A passing convention must start before a perfectly symmetric crowd
-        // reaches a packed standstill, where local velocity planes can lock it.
         const Vec2 offset = neighbor.position - agent.position;
         const double range = double(agent.radius) + neighbor.radius + settings.clearance +
                              (settings.max_speed + std::max(settings.max_speed, length(neighbor.velocity))) *
@@ -709,16 +590,11 @@ SoftConstraints soft_constraints(const AvoidanceAgent &agent, Vec2 preferred,
     return result;
 }
 
-/// The result of moving from `agent`'s velocity toward `solution` within the acceleration cap,
-/// with its largest violation of `planes`.
 AvoidanceResult finished(const AvoidanceAgent &agent, Vec2 solution, std::span<const Plane> planes, float dt,
                          const AvoidanceSettings &settings) {
     AvoidanceResult result;
     const double ax = (double(solution.x) - agent.velocity.x) / dt;
     const double ay = (double(solution.y) - agent.velocity.y) / dt;
-    // Not std::hypot, whose last bit differs between C libraries, since this length is compared
-    // against a limit. Each part is a difference of floats over a float, so its square neither
-    // overflows nor underflows.
     const double magnitude = std::sqrt(ax * ax + ay * ay);
     const double scale = magnitude > settings.max_acceleration ? settings.max_acceleration / magnitude : 1;
     result.acceleration = {float(ax * scale), float(ay * scale)};
@@ -732,7 +608,6 @@ AvoidanceResult finished(const AvoidanceAgent &agent, Vec2 solution, std::span<c
     return result;
 }
 
-/// The velocity problem of one call: the discs, the preferred velocity and the solver's guards.
 struct Problem {
     Disc speed, reachable;
     Vec2 preferred;
@@ -740,16 +615,11 @@ struct Problem {
     Predicates predicates;
 };
 
-/// The velocity nearest the preferred one within the discs and `planes`, or where none lies
-/// within them, the one that minimizes the largest violation of the planes from index `fixed`
-/// on, never relaxing the first `fixed` nor the discs: a bisection over the relaxation, from
-/// `fallback`, which satisfies the first `fixed` planes.
 Vec2 solved(std::span<const Plane> planes, std::size_t fixed, Vec2 fallback, const Problem &problem) {
     auto solution = solve(planes, problem.preferred, problem.speed, problem.reachable, 0, problem.tolerance,
                           problem.line_tolerance, problem.predicates, fixed);
     if (solution)
         return *solution;
-    // Minimize the largest half-plane violation without relaxing physical limits.
     double lower = 0, upper = 0;
     for (std::size_t i = fixed; i < planes.size(); ++i)
         upper = std::max(upper, planes[i].minimum - dot_precise(planes[i].normal, fallback));
@@ -768,8 +638,6 @@ Vec2 solved(std::span<const Plane> planes, std::size_t fixed, Vec2 fallback, con
     return *solution;
 }
 
-/// The velocity that brakes `velocity` toward a stop at `braking` over `dt`: its speed less
-/// `braking × dt` along it, or zero.
 Vec2 braking_target(Vec2 velocity, float dt, double braking) {
     const double speed = std::sqrt(dot_precise(velocity, velocity));
     if (speed <= braking * dt)
@@ -777,16 +645,12 @@ Vec2 braking_target(Vec2 velocity, float dt, double braking) {
     return velocity * float((speed - braking * dt) / speed);
 }
 
-/// A plane for the velocity solver that stands in for `hard`: detail::hard_plane_bound(), which
-/// is no exact image of the constraint, as the constraint is no half-plane. The result is checked
-/// against the constraint itself after.
 Plane hard_plane(const detail::HardConstraint &hard, Vec2 current, Vec2 stop, double fastest,
                  const detail::StepModel &model) {
     const double limit = detail::hard_plane_bound(hard, current, stop, fastest, model);
     return {{float(-hard.normal_x), float(-hard.normal_y)}, -limit};
 }
 
-/// Whether `result` satisfies every hard constraint of `agent`.
 bool within(std::span<const detail::HardConstraint> hard, const AvoidanceAgent &agent,
             const AvoidanceResult &result, const detail::StepModel &model) {
     return std::all_of(hard.begin(), hard.end(), [&](const auto &constraint) {
@@ -794,19 +658,12 @@ bool within(std::span<const detail::HardConstraint> hard, const AvoidanceAgent &
     });
 }
 
-/// The result nearest `solution` along the line from the braking result `stop` whose own
-/// float velocity satisfies every hard constraint: `solution`'s result where it does, else the
-/// farthest point a bisection finds, else the braking result.
 AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 stop,
                             std::span<const detail::HardConstraint> hard, std::span<const Plane> soft,
                             float dt, const AvoidanceSettings &settings, const detail::StepModel &model) {
     AvoidanceResult result = finished(agent, solution, soft, dt, settings);
     if (within(hard, agent, result, model))
         return result;
-    // The hard planes stand in for the constraints only near the braking velocity: keep the
-    // farthest point toward the solution that satisfies the constraints themselves, as the
-    // result's own float velocity does. Braking satisfies them, so the braking result is the
-    // fallback.
     result = finished(agent, stop, soft, dt, settings);
     double lower = 0, upper = 1;
     for (int iteration = 0; iteration < 24; ++iteration) {
@@ -823,11 +680,6 @@ AvoidanceResult within_hard(const AvoidanceAgent &agent, Vec2 solution, Vec2 sto
     return result;
 }
 
-/// avoid_collisions() with AvoidanceGuarantee::hard: the hard constraints' planes come first and
-/// are never relaxed; the minimax relaxation relaxes the ORCA planes only, from the braking
-/// velocity, which satisfies every hard constraint; and the result is checked against the hard
-/// constraints themselves, falling back along the line toward the braking result where it
-/// violates one. Braking satisfies them all, so the fallback always ends within them.
 AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
                            std::span<const AvoidanceAgent> neighbors, float dt, AvoidanceSettings settings) {
     settings.predicates = Predicates::exact;
@@ -835,7 +687,6 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
     const auto soft = soft_constraints(agent, preferred, neighbors, dt, settings);
     auto hard = detail::hard_constraints(agent, neighbors, dt, settings);
     if (settings.mutation == GuaranteeMutation::drop_hard_constraint && !hard.empty())
-        // A mutant for the gates' check: the tightest constraint left out, the first on a tie.
         hard.erase(std::min_element(hard.begin(), hard.end(),
                                     [](const auto &a, const auto &b) { return a.margin < b.margin; }));
     const Problem problem{{{}, std::max(settings.max_speed, length(agent.velocity))},
@@ -852,8 +703,6 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         planes.push_back(hard_plane(constraint, agent.velocity, stop, fastest, model));
     planes.insert(planes.end(), soft.planes.begin(), soft.planes.end());
     if (settings.mutation == GuaranteeMutation::minimax_relaxation) {
-        // A mutant for the gates' check: AvoidanceGuarantee::off's solve over every plane, the
-        // hard ones relaxed as the ORCA planes are, and no check against the constraints.
         AvoidanceResult result =
             finished(agent, solved(planes, 0, agent.velocity, problem), planes, dt, settings);
         for (const auto &constraint : hard)
@@ -862,8 +711,6 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
     }
     const Vec2 solution = solved(planes, hard.size(), stop, problem);
     AvoidanceResult result = within_hard(agent, solution, stop, hard, soft.planes, dt, settings, model);
-    // The hard constraint that holds the result back: its own slack over `dt`, or its plane's,
-    // in velocity units, the least within the velocity tolerance.
     double least = settings.velocity_tolerance;
     for (std::size_t i = 0; i < hard.size(); ++i) {
         result.unguarded += hard[i].guaranteed ? 0u : 1u;
@@ -877,7 +724,7 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
     }
     return result;
 }
-} // namespace
+}
 
 AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
                                  std::span<const AvoidanceAgent> neighbors, float dt,
@@ -896,19 +743,14 @@ AvoidanceResult avoid_collisions(const AvoidanceAgent &agent, Vec2 preferred,
 }
 
 namespace {
-/// The first time in [0, horizon] at which `a` and `b`, moving at their velocities, touch
-/// with `clearance` between them, or nothing.
 std::optional<double> contact_time(const AvoidanceAgent &a, const AvoidanceAgent &b, float horizon,
                                    float clearance, MixedPairs mixed_pairs) {
     const Vec2 position = b.position - a.position;
     const Vec2 velocity = b.velocity - a.velocity;
     const auto kind = envelope(a, b, mixed_pairs);
     if (kind == Envelope::shape)
-        // The shape is symmetric, so `b` meets it around `a` when `a` meets it around `b`.
         return first_hit(point(position), point(velocity), pair_shape(a, b, clearance), {}, horizon);
     if (kind == Envelope::axis_rectangles) {
-        // Two rectangles: the times at which the center offset lies within the summed half
-        // extents along each axis, intersected.
         const Vec2 extent = a.half_extents + b.half_extents + Vec2{clearance, clearance};
         double enter = 0, exit = horizon;
         for (const auto [offset, rate, half] :
@@ -929,14 +771,12 @@ std::optional<double> contact_time(const AvoidanceAgent &a, const AvoidanceAgent
             return std::nullopt;
         return enter;
     }
-    // Circles: the smaller root of |position + velocity t| = radius.
     const double radius = double(a.radius) + b.radius + clearance;
     const double c = dot_precise(position, position) - radius * radius;
     if (c <= 0)
         return 0.0;
     const double square = dot_precise(velocity, velocity), half_b = dot_precise(position, velocity);
     const double discriminant = half_b * half_b - square * c;
-    // Moving apart or alongside, or a closest approach outside the envelope.
     if (half_b >= 0 || square == 0 || discriminant < 0)
         return std::nullopt;
     const double time = (-half_b - std::sqrt(discriminant)) / square;
@@ -944,7 +784,7 @@ std::optional<double> contact_time(const AvoidanceAgent &a, const AvoidanceAgent
         return std::nullopt;
     return time;
 }
-} // namespace
+}
 
 std::optional<Encounter> first_contact(const AvoidanceAgent &agent, std::span<const AvoidanceAgent> neighbors,
                                        const AvoidanceSettings &settings) {
@@ -972,4 +812,4 @@ std::optional<Encounter> first_contact(const AvoidanceAgent &agent, std::span<co
     }
     return first;
 }
-} // namespace kinetra
+}

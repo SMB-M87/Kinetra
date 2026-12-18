@@ -10,24 +10,8 @@
 #include <stdexcept>
 #include <vector>
 
-// The hard constraints of AvoidanceGuarantee::hard.
-//
-// Braking is modelled as the caller's own update repeated: each update takes `b dt` off the
-// speed, or the rest of it, and moves by StepModel's displacement. A body's *braking trajectory*
-// is where that puts it after each update from now on; its *braking region* is its envelope swept
-// along the whole of it. Braking in this update keeps the body on its braking trajectory exactly,
-// so a constraint that measures how far a velocity leads that trajectory, or leaves that region,
-// always admits braking.
-//
-// A cooperative pair brakes together: their braking trajectories, taken at the same updates, are
-// split by a line along their separating direction, and each keeps its lead on its own trajectory
-// within half the gap beyond the clearance. A follower behind a leader as fast as itself then
-// needs about its own motion over two updates beyond the clearance, not its stopping distance.
-// Against a noncooperative body, which may keep its velocity, each braking region stays on its
-// side of a split between the two regions, as before.
 namespace kinetra::detail {
 namespace {
-/// A point or direction in double; left uninitialized by default, as Local holds many.
 struct D2 {
     double x, y;
 };
@@ -49,25 +33,16 @@ double norm(D2 a) {
 D2 wide(Vec2 v) {
     return {v.x, v.y};
 }
-/// The unit direction of `v`, or zero.
 D2 heading(D2 v) {
     const double size = norm(v);
     return size > 0 ? v * (1 / size) : D2{0, 0};
 }
 
-/// Float epsilons of the rounding guard of a body, times its coordinates, size and reach: the
-/// caller's float update and the float corners of the shapes round by a few epsilons of those,
-/// and the guard keeps a pair that much beyond the clearance.
 constexpr float guard_epsilons = 32;
-/// Polygon vertices an agent may have, as Body allows.
 constexpr std::size_t max_polygon_vertices = 32;
-/// GJK iterations on a pair's braking trajectories, and the relative progress below which it
-/// stops: the direction only sets how wide the room is, the room is measured along it exactly.
 constexpr int trajectory_iterations = 48;
 constexpr double trajectory_progress = 1e-12;
 
-/// An agent's envelope around its center, turned by its angle: the convex hull of `points`
-/// grown by `radius`.
 struct Local {
     std::array<D2, max_polygon_vertices> points;
     std::size_t count{};
@@ -91,7 +66,6 @@ Local local_core(const AvoidanceAgent &agent) {
     core.radius = agent.radius;
     return core;
 }
-/// The core point of `core` farthest along `direction`.
 D2 support_point(const Local &core, D2 direction) {
     std::size_t best = 0;
     for (std::size_t i = 1; i < core.count; ++i)
@@ -99,21 +73,14 @@ D2 support_point(const Local &core, D2 direction) {
             best = i;
     return core.points[best];
 }
-/// The farthest extent of `core` along the unit `direction`.
 double support(const Local &core, D2 direction) {
     return dot(support_point(core, direction), direction) + core.radius;
 }
-/// The stopping displacement of a body at `velocity` braking continuously at `braking`:
-/// `v |v| / (2 b)`, which holds the model's.
 D2 stopping(Vec2 velocity, double braking) {
     const D2 v = wide(velocity);
     return v * (norm(v) / (2 * braking));
 }
 
-/// How far a body braking from `speed` has come along its velocity after `j` updates of the
-/// model: `c1 j + c2 j²` over its `steps` full updates, then `stopped`, its stopping distance.
-/// A full update takes `b dt` off the speed and moves by `(s − share b dt) dt`; the last takes
-/// the rest `r` and moves by `(1 − share) r dt`.
 struct Profile {
     double c1, c2, steps, stopped;
     double at(double j) const { return j <= 0 ? 0 : j <= steps ? (c1 + c2 * j) * j : stopped; }
@@ -126,19 +93,14 @@ Profile profile(double speed, const StepModel &model) {
     return result;
 }
 
-/// A braking profile weighted by `weight` and delayed by `shift` updates.
 struct Term {
     Profile profile;
     double weight, shift;
     double at(double k) const { return weight * profile.at(k - shift); }
 };
-/// The extreme of `base + Σ terms` over the updates k ≥ `from`, and an update where it is taken.
 struct Extreme {
     double value, k;
 };
-/// The least, or with `greatest` the largest, value of `base + Σ terms(k)` over the integers
-/// k ≥ `from`. Between the updates where a term stops, the sum is a quadratic in k: its extreme
-/// lies at an end of the span or at the integers beside its vertex, so a few values decide it.
 template <std::size_t count>
 Extreme extreme(double base, const std::array<Term, count> &terms, double from, bool greatest) {
     const auto value = [&](double k) {
@@ -153,7 +115,6 @@ Extreme extreme(double base, const std::array<Term, count> &terms, double from, 
         if (greatest ? v > best.value : v < best.value)
             best = {v, k};
     };
-    // The updates where a term stops changing, ascending.
     std::array<double, count> stops;
     for (std::size_t i = 0; i < count; ++i)
         stops[i] = std::max(from, terms[i].shift + terms[i].profile.steps + 1);
@@ -167,7 +128,6 @@ Extreme extreme(double base, const std::array<Term, count> &terms, double from, 
         }
         consider(start);
         consider(end);
-        // The quadratic's coefficients over the span: from the terms still braking there.
         double a1 = 0, a2 = 0;
         for (const auto &term : terms)
             if (start - term.shift <= term.profile.steps) {
@@ -186,10 +146,6 @@ Extreme extreme(double base, const std::array<Term, count> &terms, double from, 
     return best;
 }
 
-/// A body as the split and the bounds see it, computed once per call: its envelope, its velocity's
-/// direction and braking profile, its braking region's sweep from its center (its stopping
-/// displacement, or for a noncooperative body its own motion over the update and then its
-/// stopping displacement), its rounding guard, and its guarantee_bounds().
 struct Prepared {
     const AvoidanceAgent *agent;
     Local core;
@@ -200,14 +156,11 @@ struct Prepared {
     Aabb box;
 };
 
-/// The rounding guard of a body whose motion reaches `reach` from its center.
 double guard(const AvoidanceAgent &agent, double reach) {
     return double(guard_epsilons) * std::numeric_limits<float>::epsilon() *
            (norm(wide(agent.position)) + agent.radius + reach);
 }
 
-/// A body's region for the split: its envelope swept from its center `offset` (in the pair's
-/// frame) along `sweep`, as a ConvexShape for GJK.
 ConvexShape swept_shape(const Local &core, D2 offset, D2 sweep) {
     ConvexShape shape;
     for (std::size_t i = 0; i < core.count; ++i) {
@@ -221,10 +174,6 @@ ConvexShape swept_shape(const Local &core, D2 offset, D2 sweep) {
     shape.radius = float(core.radius);
     return shape;
 }
-/// The unit direction from the first region toward the second: GJK's separating direction,
-/// EPA's where the cores overlap, else the centers', else the x axis. Any unit direction gives
-/// a sound split, since the split measures both regions along it exactly; GJK's gives the
-/// widest.
 D2 split_direction(const ConvexShape &first, const ConvexShape &second, D2 offset) {
     const GeometrySettings exact{Predicates::exact};
     const auto apart = distance(first, second, exact);
@@ -239,28 +188,21 @@ D2 split_direction(const ConvexShape &first, const ConvexShape &second, D2 offse
     return size > 0 ? direction * (1 / size) : D2{1, 0};
 }
 
-/// The second body's center relative to the first's, in double, exact for floats.
 D2 offset_of(const Prepared &first, const Prepared &second) {
     const Vec2 from = first.agent->position, to = second.agent->position;
     return {double(to.x) - from.x, double(to.y) - from.y};
 }
 
-/// A pair's split: the direction from the first body toward the second, the room each may take
-/// toward the other along it, and whether the pair is within the guarantee.
 struct Split {
     D2 normal;
     double room;
     bool guaranteed;
 };
-/// The room a split of `gap` leaves, of which a side takes `share`: the gap beyond the clearance,
-/// the update's dip and both guards, or none.
 double room(double gap, double share, const Prepared &first, const Prepared &second, double clearance,
             const StepModel &model) {
     return share * std::max(0.0, gap - clearance - model.dip - 2 * (first.guard + second.guard));
 }
 
-/// The split of the first body's braking region against the second's; `shared` halves the
-/// room, else the first takes it all.
 Split region_split(const Prepared &first, const Prepared &second, double clearance, const StepModel &model,
                    bool shared) {
     const D2 offset = offset_of(first, second);
@@ -273,8 +215,6 @@ Split region_split(const Prepared &first, const Prepared &second, double clearan
     return {n, room(gap, shared ? 0.5 : 1, first, second, clearance, model), gap >= clearance + model.dip};
 }
 
-/// Where two cooperative bodies stand relative to each other while both brake: the second
-/// body's center less the first's after each update, `offset + d₂ F₂(k) − d₁ F₁(k)`.
 struct Relative {
     D2 offset, first_direction, second_direction;
     Profile first, second;
@@ -282,29 +222,22 @@ struct Relative {
         return {Term{second, dot(direction, second_direction), 0},
                 Term{first, -dot(direction, first_direction), 0}};
     }
-    /// The extreme over the updates of the relative position along `along`.
     Extreme along(D2 direction, bool greatest) const {
         return extreme(dot(direction, offset), terms(direction), 0, greatest);
     }
     D2 at(double k) const { return offset + second_direction * second.at(k) - first_direction * first.at(k); }
 };
 
-/// The point of the segment `a b` nearest the origin, and in `t` where it lies along the segment.
 D2 nearest_on_segment(D2 a, D2 b, double &t) {
     const D2 edge = b - a;
     const double square = dot(edge, edge);
     t = square > 0 ? std::clamp(-dot(a, edge) / square, 0.0, 1.0) : 0.0;
     return a + edge * t;
 }
-/// GJK on the support of a convex set in the plane: the point of the set nearest the origin, or
-/// nothing where the set holds the origin; in double, with `support(d)` the set's farthest point
-/// along `d` and `start` a point of it.
 template <typename Support> std::optional<D2> nearest_to_origin(Support support, D2 start) {
-    // The simplex: the points of the set whose hull holds the nearest point found so far.
     std::array<D2, 3> simplex{start, start, start};
     std::size_t size = 1;
     D2 v = start;
-    // Reduces the simplex to the segment `p q`'s points that span its point nearest the origin.
     const auto keep_nearest = [&](D2 p, D2 q, double &best) {
         double t = 0;
         const D2 point = nearest_on_segment(p, q, t);
@@ -321,7 +254,6 @@ template <typename Support> std::optional<D2> nearest_to_origin(Support support,
         if (square <= 0)
             return std::nullopt;
         const D2 w = support(v * -1);
-        // dot(v, w) / |v| bounds the distance from below; stop once it meets |v|.
         if (square - dot(v, w) <= trajectory_progress * square)
             break;
         if (size == 1) {
@@ -329,7 +261,6 @@ template <typename Support> std::optional<D2> nearest_to_origin(Support support,
             keep_nearest(simplex[0], w, best);
             continue;
         }
-        // A triangle: the origin inside it, or its nearest point on one of its edges.
         const D2 a = simplex[0], b = simplex[1], c = w;
         const auto side = [](D2 p, D2 q) { return (q.x - p.x) * -p.y - (q.y - p.y) * -p.x; };
         const double ab = side(a, b), bc = side(b, c), ca = side(c, a);
@@ -343,18 +274,10 @@ template <typename Support> std::optional<D2> nearest_to_origin(Support support,
     return v;
 }
 
-/// The split of two cooperative bodies, by their braking trajectories: the direction along which
-/// the hull of their relative positions at every update lies farthest from where their envelopes
-/// meet (GJK on that hull and the Minkowski difference of their envelopes), and the least gap
-/// along it over the updates, exact for the model. *Why the hull:* if any direction keeps every
-/// update's gap at least the clearance, GJK's does, so a pair kept apart along last update's
-/// direction is found within the guarantee again.
 Split trajectory_split(const Prepared &first, const Prepared &second, double clearance,
                        const StepModel &model) {
     const Relative relative{offset_of(first, second), first.direction, second.direction, first.braking,
                             second.braking};
-    // The farthest point along `d` of the hull of the relative positions, grown by the second
-    // envelope and less the first: the set of offsets where the envelopes would meet, mirrored.
     const auto farthest = [&](D2 d) {
         return relative.at(relative.along(d, true).k) + support_point(second.core, d) -
                support_point(first.core, d * -1);
@@ -369,12 +292,9 @@ Split trajectory_split(const Prepared &first, const Prepared &second, double cle
     return {n, room(gap, 0.5, first, second, clearance, model), gap >= clearance + model.dip};
 }
 
-/// How far a body may reach over the update, from its center: for a cooperative agent along
-/// any velocity it can reach and then its stopping distance at that speed; for a
-/// noncooperative one, its own velocity over `dt` and its stopping displacement.
 struct Reach {
-    D2 sweep;      // Noncooperative: the displacement of its region's far end.
-    double radius; // Cooperative: the radius of every center it can reach.
+    D2 sweep;
+    double radius;
 };
 Reach reach(const AvoidanceAgent &agent, float dt, const AvoidanceSettings &settings, double braking) {
     const double speed = norm(wide(agent.velocity));
@@ -385,7 +305,6 @@ Reach reach(const AvoidanceAgent &agent, float dt, const AvoidanceSettings &sett
     return {{0, 0}, fastest * dt + fastest * fastest / (2 * braking)};
 }
 
-/// The bounds of a body with envelope `core` and reach `motion`, as guarantee_bounds() says.
 Aabb bounds_of(const AvoidanceAgent &agent, const Local &core, const Reach &motion, double clearance,
                const StepModel &model) {
     D2 low{std::numeric_limits<double>::max(), std::numeric_limits<double>::max()};
@@ -395,15 +314,12 @@ Aabb bounds_of(const AvoidanceAgent &agent, const Local &core, const Reach &moti
         high = {std::max(high.x, core.points[i].x), std::max(high.y, core.points[i].y)};
     }
     const double extent = motion.radius + norm(motion.sweep);
-    // Half the clearance and the dip, and twice the guard: two bounds that do not meet leave the
-    // pair apart by at least the clearance, the dip and both guards, as the split keeps them.
     const double grow = core.radius + motion.radius + (clearance + model.dip) / 2 + 2 * guard(agent, extent);
     const double x = agent.position.x, y = agent.position.y;
     const double min_x = x + low.x + std::min(0.0, motion.sweep.x) - grow;
     const double max_x = x + high.x + std::max(0.0, motion.sweep.x) + grow;
     const double min_y = y + low.y + std::min(0.0, motion.sweep.y) - grow;
     const double max_y = y + high.y + std::max(0.0, motion.sweep.y) + grow;
-    // Rounded outward, so the float box holds the double one.
     const auto down = [](double v) {
         const float f = float(v);
         return double(f) > v ? std::nextafter(f, -std::numeric_limits<float>::infinity()) : f;
@@ -418,8 +334,6 @@ Aabb bounds_of(const AvoidanceAgent &agent, const Local &core, const Reach &moti
     return box;
 }
 
-/// Bounds that hold guarantee_bounds() of `agent`, from the circle of its radius, which holds
-/// its envelope: cheaper, as they need no sine or cosine, so a far neighbor costs little.
 Aabb enclosing_bounds(const AvoidanceAgent &agent, float dt, const AvoidanceSettings &settings,
                       const StepModel &model) {
     Local circle;
@@ -441,18 +355,13 @@ Prepared prepare(const AvoidanceAgent &agent, float dt, const AvoidanceSettings 
     return body;
 }
 
-/// How far the caller's own float update moves an agent at `position` from `current` to `next`
-/// under `acceleration`, in double: `position + next × dt`, or World::step()'s substeps, as a
-/// free body meets them. *Why the float update and not the model's:* a pair the split holds at
-/// no room must not close by the update's rounding, which, repeated at every update, would
-/// carry it below the clearance where an agent drifts slower than its coordinates resolve.
 D2 realized(Vec2 position, Vec2 current, Vec2 next, Vec2 acceleration, const StepModel &model) {
     const Vec2 moved = model.displacement == StepDisplacement::world_step
                            ? world_step_position(position, current, acceleration, model.step)
                            : position + next * model.step;
     return {double(moved.x) - position.x, double(moved.y) - position.y};
 }
-} // namespace
+}
 
 double braking_deceleration(const AvoidanceSettings &settings) {
     const float braking =
@@ -467,11 +376,7 @@ double braking_deceleration(const AvoidanceSettings &settings) {
 StepModel step_model(const AvoidanceSettings &settings, float dt) {
     StepModel model{dt, braking_deceleration(settings), 1, 0, dt, settings.displacement};
     if (settings.displacement == StepDisplacement::world_step) {
-        // Semi-implicit Euler over n substeps moves by v dt + a dt² (n + 1) / (2 n).
         model.share = double(world_step_substeps + 1) / (2 * world_step_substeps);
-        // Within the update the pair's relative velocity along a direction changes by at most
-        // 2 a dt; where it turns from closing to opening, the gap dips below both ends by at
-        // most a quarter of that times dt.
         model.dip = double(settings.max_acceleration) * dt * dt / 4;
     } else if (settings.displacement != StepDisplacement::end_velocity) {
         throw std::invalid_argument("Guaranteed avoidance requires a known StepDisplacement");
@@ -487,7 +392,6 @@ std::vector<HardConstraint> hard_constraints(const AvoidanceAgent &agent,
                                              std::span<const AvoidanceAgent> neighbors, float dt,
                                              const AvoidanceSettings &settings) {
     const StepModel model = step_model(settings, dt);
-    // The agent avoids, so it reaches as a cooperative agent does, whatever its own flag says.
     AvoidanceAgent acting = agent;
     acting.cooperative = true;
     const Prepared actor = prepare(acting, dt, settings, model);
@@ -505,7 +409,6 @@ std::vector<HardConstraint> hard_constraints(const AvoidanceAgent &agent,
                               s.guaranteed, false});
             continue;
         }
-        // Both sides compute the split from the body with the lower id, so they agree bit for bit.
         const bool first = agent.id < neighbor.id;
         const auto s = first ? trajectory_split(actor, other, settings.clearance, model)
                              : trajectory_split(other, actor, settings.clearance, model);
@@ -525,8 +428,6 @@ double hard_slack(const HardConstraint &constraint, const AvoidanceAgent &agent,
     const double along_next = dot(n, heading(next));
     if (!constraint.trajectory)
         return constraint.margin - std::max(moved, moved + along_next * after.stopped);
-    // The lead on the braking trajectory from `current` after each update k ≥ 1: the update, then
-    // braking from `velocity`, less braking from `current` all along.
     const std::array terms{Term{after, along_next, 1},
                            Term{profile(norm(now), model), -dot(n, heading(now)), 0}};
     return constraint.margin - extreme(moved, terms, 1, true).value;
@@ -536,12 +437,9 @@ double hard_plane_bound(const HardConstraint &constraint, Vec2 current, Vec2 sto
                         const StepModel &model) {
     const D2 n{constraint.normal_x, constraint.normal_y};
     const D2 now = wide(current);
-    // The bound on the last update: the motion and the stopping distance after it, against the
-    // margin, which for a trajectory is the lead on the stopping distance from `current`.
     double margin = constraint.margin;
     if (constraint.trajectory)
         margin += dot(n, heading(now)) * profile(norm(now), model).stopped;
-    // n · ((1 − share) v + share v') dt + n · v' |v'| / (2 b) <= margin, with |v'| taken as `speed`.
     const double left = margin - (1 - model.share) * model.dt * dot(n, now);
     const double along_stop = dot(n, wide(stop));
     double speed = fastest;
@@ -579,7 +477,7 @@ Aabb bounds(const AvoidanceAgent &agent, float dt, const AvoidanceSettings &sett
             const StepModel &model) {
     return prepare(agent, dt, settings, model).box;
 }
-} // namespace kinetra::detail
+}
 
 namespace kinetra {
 Aabb guarantee_bounds(const AvoidanceAgent &agent, float dt, const AvoidanceSettings &settings) {
@@ -591,4 +489,4 @@ Aabb guarantee_bounds(const AvoidanceAgent &agent, float dt, const AvoidanceSett
     detail::validate_agent(agent);
     return detail::bounds(agent, dt, settings, detail::step_model(settings, dt));
 }
-} // namespace kinetra
+}

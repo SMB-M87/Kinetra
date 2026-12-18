@@ -1,6 +1,3 @@
-// Window-free tests for the UI kit's widgets (include/kinetra/runtime/ui/frame.h and
-// widgets.h): a Frame without a Runtime draws nothing but answers input and registers cards,
-// so each case drives the widgets with a SyntheticInput, one Frame per frame.
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/minimap.h>
 #include <kinetra/runtime/ui/time_controls.h>
@@ -25,13 +22,11 @@ namespace ui = kinetra::ui;
 namespace {
 const ui::Theme theme = ui::default_theme();
 
-/// A device and the state that lasts between frames: what an application keeps.
 struct Screen {
     SyntheticInput device;
     ui::FrameState state;
     float scale = 1;
 
-    /// One frame with what the device holds: `draw` calls the widgets on the frame.
     template <typename Draw> void frame(Draw draw) {
         const Input input = device.next_frame();
         ui::Frame frame(input, theme, scale, state);
@@ -40,7 +35,7 @@ struct Screen {
 };
 
 constexpr ui::Rect run_rect{{20, 20}, {80, 16}};
-} // namespace
+}
 
 TEST_CASE("a click on a button returns true on that frame only, a click beside it never") {
     Screen screen;
@@ -52,17 +47,14 @@ TEST_CASE("a click on a button returns true on that frame only, a click beside i
     screen.device.move_to(run_rect.center()).press_button(MouseButton::left);
     screen.frame(run);
     CHECK(presses == 1);
-    // Held down for more frames, and then released: no second press.
     screen.frame(run);
     screen.device.release_button(MouseButton::left);
     screen.frame(run);
     CHECK(presses == 1);
-    // A quick click within one frame counts too.
     screen.device.click();
     screen.frame(run);
     CHECK(presses == 2);
 
-    // Just past the right edge and the bottom edge: the neighbor's pixels.
     for (const Vec2 beside :
          {Vec2{run_rect.right(), run_rect.center().y}, Vec2{run_rect.center().x, run_rect.bottom()},
           Vec2{run_rect.left() - 1, run_rect.top()}}) {
@@ -114,22 +106,18 @@ TEST_CASE("a slider follows a drag, clamps to its range and stays on its steps")
         changed = ui::slider(frame, rect, "SPEED", value, range, "test.speed");
     };
 
-    // A press a third of the way across: 3.33 lands on the step 3.5.
     screen.device.move_to({rect.left() + rect.size.x / 3, rect.center().y}).press_button(MouseButton::left);
     screen.frame(draw);
     CHECK(changed);
     CHECK(value == 3.5f);
-    // Dragged beyond either end, also off the bar's rows: clamped.
     screen.device.move_to({rect.right() + 150, rect.bottom() + 40});
     screen.frame(draw);
     CHECK(value == 10);
     screen.device.move_to({rect.left() - 80, rect.top() - 30});
     screen.frame(draw);
     CHECK(value == 0);
-    // No change, no report.
     screen.frame(draw);
     CHECK_FALSE(changed);
-    // Released: moving the pointer no longer moves it.
     screen.device.release_button(MouseButton::left);
     screen.frame(draw);
     screen.device.move_to(rect.center());
@@ -137,14 +125,12 @@ TEST_CASE("a slider follows a drag, clamps to its range and stays on its steps")
     CHECK(value == 0);
     CHECK_FALSE(changed);
 
-    // The wheel: one step per notch, clamped.
     screen.device.scroll(3);
     screen.frame(draw);
     CHECK(value == 1.5f);
     screen.device.scroll(-10);
     screen.frame(draw);
     CHECK(value == 0);
-    // A value off its steps is put on one even without input.
     value = 7.3f;
     screen.device.move_to({0, 0});
     screen.frame(draw);
@@ -180,7 +166,6 @@ TEST_CASE("a press in the poll that released a slider goes to the widget under i
     };
     screen.device.move_to(bar.center()).press_button(MouseButton::left);
     screen.frame(draw);
-    // Release and the next press over the button reach one frame: clicked and still down.
     screen.device.release_button(MouseButton::left).move_to(below.center()).press_button(MouseButton::left);
     screen.frame(draw);
     CHECK(pressed);
@@ -212,7 +197,6 @@ TEST_CASE("a list selects by click and by keys, and keeps the selection in view"
     std::vector<std::string> items;
     for (int i = 0; i < 20; ++i)
         items.push_back("ITEM " + std::to_string(i));
-    // Five rows of the theme's row height, and part of a sixth that is not shown.
     const ui::Rect rect{{10, 10}, {120, 5 * theme.metrics.row_height + 9}};
     ui::ListState state;
     bool changed = false;
@@ -228,7 +212,6 @@ TEST_CASE("a list selects by click and by keys, and keeps the selection in view"
     CHECK(shown == 5);
     CHECK_FALSE(state.focused);
 
-    // Keys do nothing until the list is clicked.
     screen.device.tap(Key::down);
     screen.frame(draw);
     CHECK(state.selected == 0);
@@ -240,7 +223,6 @@ TEST_CASE("a list selects by click and by keys, and keeps the selection in view"
     CHECK(state.selected == 3);
     CHECK(state.focused);
 
-    // Down past the last row shown scrolls one row at a time.
     for (int i = 0; i < 4; ++i) {
         screen.device.tap(Key::down);
         screen.frame(draw);
@@ -251,14 +233,12 @@ TEST_CASE("a list selects by click and by keys, and keeps the selection in view"
     screen.frame(draw);
     CHECK(row_rect.size.y > 0);
     CHECK(row_rect.bottom() <= rect.bottom());
-    // Up past the first row shown scrolls back.
     for (int i = 0; i < 5; ++i) {
         screen.device.tap(Key::up);
         screen.frame(draw);
     }
     CHECK(state.selected == 2);
     CHECK(state.scroll == 2);
-    // Up at the first item and Down at the last stay there.
     for (int i = 0; i < 30; ++i) {
         screen.device.tap(Key::down);
         screen.frame(draw);
@@ -266,7 +246,6 @@ TEST_CASE("a list selects by click and by keys, and keeps the selection in view"
     CHECK(state.selected == 19);
     CHECK(state.scroll == 15);
 
-    // A click elsewhere takes the keys away.
     screen.device.move_to({300, 300}).click();
     screen.frame(draw);
     screen.device.tap(Key::up);
@@ -294,12 +273,10 @@ TEST_CASE("the wheel scrolls a list within its items and leaves the selection") 
     screen.frame(draw);
     CHECK(state.scroll == 0);
     CHECK(state.selected == 1);
-    // Beside the list the wheel is someone else's.
     screen.device.move_to({200, 10}).scroll(-3);
     screen.frame(draw);
     CHECK(state.scroll == 0);
 
-    // A shorter list moves a selection and a scroll past its end back onto it.
     const std::vector<std::string> few(3, "ROW");
     state = {.selected = 9, .scroll = 6};
     screen.frame([&](ui::Frame &frame) { CHECK(ui::list(frame, rect, few, state, "test.list")); });
@@ -318,20 +295,20 @@ TEST_CASE("a finger dragged over a list scrolls it by whole rows, and a tap sele
     screen.device.touch_down(1, start);
     screen.frame(draw);
     CHECK(state.scroll == 0);
-    screen.device.touch_move(1, start - Vec2{0, 1.5f * row}); // up by a row and a half
+    screen.device.touch_move(1, start - Vec2{0, 1.5f * row});
     screen.frame(draw);
     CHECK(state.scroll == 1);
-    CHECK(state.selected == 0);                              // a drag selects nothing
-    screen.device.touch_move(1, start - Vec2{0, 2.f * row}); // the rest of the second row
+    CHECK(state.selected == 0);
+    screen.device.touch_move(1, start - Vec2{0, 2.f * row});
     screen.frame(draw);
     CHECK(state.scroll == 2);
-    screen.device.touch_move(1, {50, 3.9f * row}); // down by 2.4 rows: stops at the first item
+    screen.device.touch_move(1, {50, 3.9f * row});
     screen.frame(draw);
     CHECK(state.scroll == 0);
     screen.device.touch_up(1);
     screen.frame(draw);
     CHECK(state.selected == 0);
-    screen.device.touch_tap(2, {50, 2.5f * row}); // the third row shown
+    screen.device.touch_tap(2, {50, 2.5f * row});
     screen.frame(draw);
     CHECK(state.selected == 2);
     CHECK(state.focused);
@@ -355,15 +332,12 @@ TEST_CASE("every widget registers its rectangle and card in drawing order") {
     const std::vector<ui::ExplainEntry> expected{
         {outer, "test.panel"}, {parts[0], "test.run"}, {parts[1], ""}, {parts[2], "test.list"}};
     CHECK(frame.explained().entries() == expected);
-    // The panel's content lies below its title row and inside its padding, at scale 2.
     const float padding = theme.metrics.padding * 2, title = theme.metrics.row_height * 2;
     CHECK(inside == ui::Rect{{padding, title + padding}, {300 - 2 * padding, 200 - title - 2 * padding}});
-    // Without a title there is no title row.
     CHECK(ui::panel(frame, outer, "", "test.panel") == ui::inset(outer, padding));
 }
 
 namespace {
-/// Whether `text` is whole, well-formed UTF-8: no code point split or broken.
 bool whole_utf8(std::string_view text) {
     std::size_t at = 0;
     while (at < text.size()) {
@@ -384,7 +358,7 @@ bool whole_utf8(std::string_view text) {
 }
 
 constexpr ui::Rect field_rect{{20, 60}, {200, 16}};
-} // namespace
+}
 
 TEST_CASE("a text field takes keys after a press on it and edits by whole code points") {
     Screen screen;
@@ -394,7 +368,6 @@ TEST_CASE("a text field takes keys after a press on it and edits by whole code p
         event = ui::text_field(frame, field_rect, "name", state, "test.field");
     };
 
-    // Without the keys, typing does nothing.
     screen.device.type("x");
     screen.frame(draw);
     CHECK(state.text.empty());
@@ -403,13 +376,12 @@ TEST_CASE("a text field takes keys after a press on it and edits by whole code p
     screen.device.move_to(field_rect.center()).click();
     screen.frame(draw);
     CHECK(state.focused);
-    screen.device.type("h\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80"); // h, é, €, 😀
+    screen.device.type("h\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80");
     screen.frame(draw);
     CHECK(event == ui::TextFieldEvent::changed);
     CHECK(state.text == "h\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80");
     CHECK(state.caret == state.text.size());
 
-    // Backspace takes the four bytes of the emoji, then the three of the euro sign.
     screen.device.tap(Key::backspace);
     screen.frame(draw);
     CHECK(state.text == "h\xc3\xa9\xe2\x82\xac");
@@ -417,7 +389,6 @@ TEST_CASE("a text field takes keys after a press on it and edits by whole code p
     screen.frame(draw);
     CHECK(state.text == "h\xc3\xa9");
 
-    // Left steps over the two bytes of é; typing goes in before it.
     screen.device.tap(Key::left);
     screen.frame(draw);
     CHECK(state.caret == 1);
@@ -428,13 +399,11 @@ TEST_CASE("a text field takes keys after a press on it and edits by whole code p
     screen.frame(draw);
     CHECK(state.caret == state.text.size());
 
-    // Broken bytes and control characters are dropped.
     screen.device.type("\xff\xc3\t!");
     screen.frame(draw);
     CHECK(state.text == "ha\xc3\xa9!");
     CHECK(whole_utf8(state.text));
 
-    // A press elsewhere lets go of the keys.
     screen.device.move_to({5, 5}).click();
     screen.frame(draw);
     CHECK_FALSE(state.focused);
@@ -455,11 +424,10 @@ TEST_CASE("a text field caps its length in code points and never splits one") {
         CHECK(whole_utf8(state.text));
     }
     CHECK(state.text == "\xc3\xa9\xf0\x9f\x98\x80\xc3\xa9\xf0\x9f\x98\x80\xc3\xa9");
-    // A caret set inside a code point is moved onto its start.
     state.caret = 1;
     screen.device.type("x");
     screen.frame(draw);
-    CHECK(state.text.size() == 14); // Full: nothing went in.
+    CHECK(state.text.size() == 14);
     CHECK(state.caret == 0);
     screen.device.tap(Key::backspace);
     screen.frame(draw);
@@ -513,7 +481,6 @@ TEST_CASE("a card wraps its text by width at spaces, and inside a word only when
     }
     CHECK(joined == text);
 
-    // A word wider than a line is cut, at whole code points only.
     const std::string word = "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9";
     const auto pieces = ui::wrap_text(theme, ui::TextRole::body, word, 12);
     CHECK(pieces.size() > 1);
@@ -525,11 +492,9 @@ TEST_CASE("a card wraps its text by width at spaces, and inside a word only when
     }
     CHECK(rejoined == word);
 
-    // Newlines keep their lines; an empty text has none.
     CHECK(ui::wrap_text(theme, ui::TextRole::body, "a\n\nb", 100) == std::vector<std::string>{"a", "", "b"});
     CHECK(ui::wrap_text(theme, ui::TextRole::body, "", 100).empty());
 
-    // A line's leading spaces indent it and every line it wraps into.
     const auto indented = ui::wrap_text(theme, ui::TextRole::body, "Keys:\n  " + text, width);
     REQUIRE(indented.size() > 2);
     CHECK(indented[0] == "Keys:");
@@ -541,7 +506,6 @@ TEST_CASE("a card wraps its text by width at spaces, and inside a word only when
         unindented += (unindented.empty() ? "" : " ") + indented[i].substr(2);
     }
     CHECK(unindented == text);
-    // A word cut into pieces keeps the indent on each piece.
     const auto cut = ui::wrap_text(theme, ui::TextRole::body, "  " + word, 24);
     REQUIRE(cut.size() > 1);
     std::string recut;
@@ -553,10 +517,8 @@ TEST_CASE("a card wraps its text by width at spaces, and inside a word only when
         recut += piece.substr(2);
     }
     CHECK(recut == word);
-    // A line of only spaces stays an empty line.
     CHECK(ui::wrap_text(theme, ui::TextRole::body, "a\n   \nb", 100) ==
           std::vector<std::string>{"a", "", "b"});
-    // An indent that leaves no room for the first letter is dropped, also for a wide letter.
     CHECK(ui::wrap_text(theme, ui::TextRole::body, "            ab", 12).front().front() != ' ');
     ui::Theme pixel = theme;
     pixel.font = ui::FontStyle::pixel;
@@ -564,7 +526,6 @@ TEST_CASE("a card wraps its text by width at spaces, and inside a word only when
     for (const auto &line : ui::wrap_text(pixel, ui::TextRole::body, "  " + wide_letter, 20))
         CHECK(ui::text_width(pixel, ui::TextRole::body, line) <= 20);
 
-    // A narrower card needs more height, and registers its rectangle.
     Screen screen;
     screen.frame([&](ui::Frame &frame) {
         CHECK(ui::card_height(frame, 100, "Velocity", text) > ui::card_height(frame, 400, "Velocity", text));
@@ -604,14 +565,12 @@ TEST_CASE("a legend folds by its title, turns rows over and says why a row draws
                              "test.velocity"},
                             {second, "test.routes"}});
 
-    // A press on a row turns it over.
     screen.device.move_to(second.center()).click();
     screen.frame(draw);
     CHECK(changed);
     CHECK_FALSE(rows[1].on);
     CHECK(rows[0].on);
 
-    // A press on the title folds it: no rows are shown or registered, and none can be pressed.
     screen.device.move_to({rect.left() + 50, rect.top() + 5}).click();
     screen.frame(draw);
     CHECK_FALSE(state.open);
@@ -650,7 +609,6 @@ TEST_CASE("an object tag keeps its size at any camera zoom and stands above the 
         camera.pixels_per_unit = 500;
         const ui::Rect near = ui::tag(frame, camera, point, 1, "SEEKING", theme.colors.on, "test.tag");
         CHECK(near.size == far.size);
-        // Readable: the small role's text at the frame's scale, with room around it.
         CHECK(near.size.y > ui::text_height(theme, ui::TextRole::small) * 2);
         CHECK(near.size.x > ui::text_width(theme, ui::TextRole::small, "SEEKING") * 2);
         const Vec2 at = camera.world_to_screen(point);
@@ -697,21 +655,18 @@ TEST_CASE("a focused list and text field answer their actions, and no other key"
 
 namespace {
 constexpr ui::Rect map_rect{{400, 100}, {200, 100}};
-/// A world twice as wide as high on a map twice as wide as high, less the map's edge.
 constexpr kinetra::Aabb map_world{{-100, -20}, {100, 80}};
-} // namespace
+}
 
 TEST_CASE("a minimap fits its world with the aspect kept, centered, and maps back") {
     Screen screen;
     screen.frame([&](ui::Frame &frame) {
-        // A wide world on a square map: the width sets the scale, the height is centered.
         constexpr ui::Rect square{{0, 0}, {120, 120}};
         const auto fit = ui::minimap_fit(frame, square, map_world);
         CHECK(fit.inner.size.x < square.size.x);
         CHECK(fit.pixels_per_unit == doctest::Approx(fit.inner.size.x / 200));
         CHECK(fit.to_screen(map_world.center()).x == doctest::Approx(square.center().x));
         CHECK(fit.to_screen(map_world.center()).y == doctest::Approx(square.center().y));
-        // Y up in the world is up on the map: the world's top edge has the smaller screen y.
         CHECK(fit.to_screen(Vec2{0, 80}).y < fit.to_screen(Vec2{0, -20}).y);
         CHECK(fit.to_screen(Vec2{-100, 0}).x == doctest::Approx(fit.inner.left()));
         for (const Vec2 point : {Vec2{-100, -20}, Vec2{37, 12.5f}, Vec2{100, 80}}) {
@@ -722,7 +677,6 @@ TEST_CASE("a minimap fits its world with the aspect kept, centered, and maps bac
         const auto box = fit.to_screen(kinetra::Aabb{{0, 0}, {10, 20}});
         CHECK(box.size.x == doctest::Approx(10 * fit.pixels_per_unit));
         CHECK(box.top() == doctest::Approx(fit.to_screen(Vec2{0, 20}).y));
-        // A world of one point, or of a line, still maps, and onto the map's center.
         const auto point = ui::minimap_fit(frame, square, {{5, 5}, {5, 5}});
         CHECK(point.pixels_per_unit == 1);
         CHECK(point.to_screen(Vec2{5, 5}).x == doctest::Approx(square.center().x));
@@ -734,7 +688,6 @@ TEST_CASE("a minimap fits its world with the aspect kept, centered, and maps bac
 TEST_CASE("a minimap shows a thing on every edge of its world, and nothing beyond") {
     Screen screen;
     screen.frame([&](ui::Frame &frame) {
-        // The world's height fills the map: its top and bottom edges land on the map's own.
         const auto fit = ui::minimap_fit(frame, map_rect, map_world);
         for (const Vec2 edge : {Vec2{-100, 30}, Vec2{100, 30}, Vec2{0, -20}, Vec2{0, 80}, Vec2{100, -20}}) {
             CAPTURE(edge.x);
@@ -744,7 +697,6 @@ TEST_CASE("a minimap shows a thing on every edge of its world, and nothing beyon
         CHECK(fit.to_screen(Vec2{0, -20}).y == doctest::Approx(fit.inner.bottom()));
         CHECK_FALSE(fit.shows(fit.to_screen(Vec2{0, 81})));
         CHECK_FALSE(fit.shows(fit.to_screen(Vec2{0, -21})));
-        // A map with no room left on an axis the world spans still maps at a positive scale.
         const auto flat = ui::minimap_fit(frame, {{0, 0}, {4, 100}}, map_world);
         CHECK(flat.pixels_per_unit > 0);
         CHECK(flat.pixels_per_unit < 1e-3f);
@@ -780,13 +732,11 @@ TEST_CASE("a press on a minimap returns its world point, a drag keeps returning 
     REQUIRE(target);
     CHECK(target->x == doctest::Approx(50));
     CHECK(target->y == doctest::Approx(30));
-    // Dragged beyond the map: the world's edge.
     screen.device.move_to({map_rect.right() + 300, map_rect.top() - 200});
     screen.frame(draw);
     REQUIRE(target);
     CHECK(target->x == doctest::Approx(100));
     CHECK(target->y == doctest::Approx(80));
-    // Released: nothing more.
     screen.device.release_button(MouseButton::left);
     screen.frame(draw);
     CHECK_FALSE(target);
@@ -841,7 +791,6 @@ TEST_CASE("time controls apply a click or a tap to the TimeControl, once per pre
     CHECK(pressed == ui::TimeButton::pause);
     CHECK(time.paused());
     CHECK(explained == std::vector<std::string>{"test.pause", "test.step", "test.speed"});
-    // Held down: no second press.
     screen.frame(controls);
     CHECK(pressed == ui::TimeButton::none);
     CHECK(time.paused());

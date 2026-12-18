@@ -1,6 +1,3 @@
-// Contract tests for kinetra::Fingerprint (include/kinetra/simulation/fingerprint.h) and the
-// snapshot contract, its header, the fingerprinting hook and the fault dump
-// (include/kinetra/simulation/snapshot.h).
 #include <kinetra/simulation/exact_text.h>
 #include <kinetra/simulation/fingerprint.h>
 #include <kinetra/simulation/pipeline.h>
@@ -22,7 +19,6 @@ using kinetra::SnapshotHeader;
 
 namespace {
 
-/// A small state that keeps the contract: a seeded walk of a point.
 class Walk {
   public:
     explicit Walk(std::uint32_t seed) : seed_(seed), state_(seed) {}
@@ -73,7 +69,6 @@ static_assert(kinetra::Snapshot<Walk>);
 static_assert(kinetra::Fingerprinted<Walk>);
 static_assert(!kinetra::Snapshot<Fingerprint>);
 
-/// A state that cannot move, restored behind a pointer.
 struct Pinned {
     Pinned() = default;
     Pinned(const Pinned &) = delete;
@@ -83,7 +78,6 @@ struct Pinned {
     static std::unique_ptr<Pinned> restored(std::istream &) { return std::make_unique<Pinned>(); }
 };
 static_assert(kinetra::Snapshot<Pinned>);
-/// One whose restored() gives something else is no snapshot.
 struct Elsewhere {
     std::uint64_t fingerprint() const { return 0; }
     void store(std::ostream &) const {}
@@ -91,7 +85,6 @@ struct Elsewhere {
 };
 static_assert(!kinetra::Snapshot<Elsewhere>);
 
-/// The context and systems of a pipeline over a Walk.
 struct Context {
     Walk &walk;
 };
@@ -102,12 +95,11 @@ struct Nothing {
     void run(Context &) {}
 };
 
-} // namespace
+}
 
 TEST_CASE("Fingerprint is FNV-1a over eight little-endian bytes per value") {
     Fingerprint empty;
     CHECK(empty.value() == 0xcbf29ce484222325u);
-    // FNV-1a of the eight bytes 01 00 00 00 00 00 00 00, computed by hand from the definition.
     std::uint64_t expected = 0xcbf29ce484222325u;
     for (int byte = 0; byte < 8; ++byte) {
         expected ^= byte == 0 ? 1u : 0u;
@@ -232,7 +224,6 @@ TEST_CASE("check_restored refuses a state that differs from the stored one") {
         walk.store(out);
         text = out.str();
     }
-    // The state's own line changed after the header: the fingerprint no longer matches.
     text.replace(text.find('\n') + 1, 1, "2");
     std::istringstream in(text);
     CHECK_THROWS_AS(Walk::restored(in), std::runtime_error);
@@ -349,16 +340,11 @@ TEST_CASE("Exact text refuses what it did not write, naming what was read") {
     CHECK_THROWS_AS(kinetra::flag_of(""), std::runtime_error);
 }
 
-// Tests written by the tester session of SMB-M87/Kinetra#472, from the contract in the
-// headers' summaries and issue #426, not from the implementation.
-
 namespace {
 
-/// Settings an application keeps outside the state, passed to restored().
 struct Settings {
     int scale{};
 };
-/// A state that needs Settings to restore.
 struct Scaled {
     std::uint64_t fingerprint() const { return 0; }
     void store(std::ostream &) const {}
@@ -366,20 +352,17 @@ struct Scaled {
 };
 static_assert(kinetra::Snapshot<Scaled, Settings>);
 static_assert(!kinetra::Snapshot<Scaled>);
-/// A state whose store() changes it keeps no contract: a store must leave the run as it was.
 struct StoresMutably {
     std::uint64_t fingerprint() const { return 0; }
     void store(std::ostream &) {}
     static StoresMutably restored(std::istream &) { return {}; }
 };
 static_assert(!kinetra::Snapshot<StoresMutably>);
-/// A fingerprint of fewer than 64 bits is no Fingerprinted.
 struct NarrowHash {
     std::uint32_t fingerprint() const { return 0; }
 };
 static_assert(!kinetra::Fingerprinted<NarrowHash>);
 
-/// A state whose store() writes part of itself and then throws.
 struct BreaksOnStore {
     void store(std::ostream &out) const {
         out << "partial";
@@ -387,11 +370,9 @@ struct BreaksOnStore {
     }
 };
 
-} // namespace
+}
 
 TEST_CASE("Fingerprint matches FNV-1a values computed outside the engine") {
-    // Computed with Python's struct.pack('<Q') and the FNV-1a 64 definition, so a change of
-    // byte order, prime, offset basis or of how a type widens shows here.
     Fingerprint wide;
     wide.add(std::uint64_t{0x0123456789abcdefu});
     CHECK(wide.value() == 0x37eb3f3347761c55u);
@@ -525,7 +506,6 @@ TEST_CASE("write_fault writes the log before a store that throws, and lets the t
 }
 
 TEST_CASE("Exact text keeps quiet NaN payloads and signs bit for bit") {
-    // Quiet NaNs only: WebAssembly may quiet a signaling NaN that passes through a value.
     for (const std::uint32_t bits : {0x7fc00abcu, 0xffc00000u, 0xff800000u, 0x80000001u}) {
         CAPTURE(bits);
         const auto text = kinetra::float_text(std::bit_cast<float>(bits));

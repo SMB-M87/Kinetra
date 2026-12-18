@@ -1,8 +1,3 @@
-"""Tests of tools/check_test_input.py on text and on temporary files; no build.
-
-Run: python3 -m unittest discover -s tools/tests
-"""
-
 from __future__ import annotations
 
 import contextlib

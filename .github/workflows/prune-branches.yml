@@ -1,12 +1,3 @@
-# Prunes branches that hold no commits of their own (SMB-M87/Kinetra#443). A branch disappears
-# when its pull request merges; one pushed without commits and never given a pull request stays,
-# and agent sessions cannot delete it (their proxy refuses a branch delete). tools/prune_branches.py
-# deletes a branch only when it is not the default branch and not protected, no open pull request
-# has it as its head or base, it is 0 commits ahead of the default branch, and its head commit is older
-# than 7 days. See https://github.com/SMB-M87/Kinetra/wiki/Work-github#what-a-cloud-session-reaches and https://github.com/SMB-M87/Kinetra/wiki/Tools#prune_branchespy.
-#
-# Weekly, and by hand with dry_run (true by default for a run by hand). A pull request that
-# changes the workflow or the script runs it as a dry run.
 name: Prune branches
 
 on:
@@ -23,8 +14,6 @@ on:
       - .github/workflows/prune-branches.yml
       - tools/prune_branches.py
 
-# contents: write deletes a branch; pull-requests: read lists the open pull requests whose heads
-# are kept.
 permissions:
   contents: write
   pull-requests: read

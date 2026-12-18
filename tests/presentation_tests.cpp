@@ -1,7 +1,3 @@
-// Window-free tests for the header-only presentation helpers: the bitmap glyph table
-// (bitmap_text.h), the HUD lines and error wrapping (hud_text.h), camera zoom stepping (camera.h), the rate
-// counter, frame times and frame limiter (timing.h), angle interpolation (math.h), debug-menu rows
-// (debug_menu.h), rows that write through a setter (DebugSetter) and debug arrows (debug_arrow.h).
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/frame_time_graph.h>
@@ -82,8 +78,6 @@ TEST_CASE("existing glyphs keep their pixels") {
 }
 
 TEST_CASE("Dotio's explain hint keeps its question mark") {
-    // Kinetra-Lab#845: Dotio draws in the pixel style, and "Press ? and rest the pointer on
-    // anything" lost its "?".
     CHECK(glyph('?') == Glyph{14, 17, 1, 2, 4, 0, 4});
 }
 
@@ -116,7 +110,6 @@ TEST_CASE("lowercase letters draw with the uppercase glyph") {
 }
 
 TEST_CASE("a parser diagnostic's punctuation has glyphs") {
-    // nlohmann's message for a blueprint cut off after "{ \"name\": ".
     const std::string_view diagnostic = "[json.exception.parse_error.101] parse error at line 1, column 11: "
                                         "syntax error while parsing value - "
                                         "unexpected end of input; expected '[', '{', or a literal";
@@ -173,7 +166,6 @@ TEST_CASE("invalid zoom limits are rejected") {
 TEST_CASE("the rate counter publishes once per window") {
     kinetra::RateCounter frames(0.5);
     CHECK(frames.rate() == 0);
-    // Binary fractions keep the window arithmetic exact.
     for (int i = 0; i < 3; ++i) {
         frames.count();
         frames.advance(0.125);
@@ -229,7 +221,6 @@ TEST_CASE("frame times reject invalid durations") {
 
 TEST_CASE("angle interpolation takes the shorter way around") {
     CHECK(kinetra::lerp_angle(0, 1, 0.25f) == doctest::Approx(0.25f));
-    // From just below pi to just above -pi is a small step across pi, not a full turn back.
     const float halfway = kinetra::lerp_angle(3.1f, -3.1f, 0.5f);
     CHECK(std::abs(std::remainder(halfway - 3.14159265f, 6.28318531f)) < 1e-4f);
     CHECK(kinetra::lerp_angle(0.5f, 0.5f + 6.28318531f, 0.5f) == doctest::Approx(0.5f));
@@ -250,7 +241,6 @@ TEST_CASE("text width is proportional, kerned and usable at compile time") {
     CHECK_MESSAGE(text_width("AV") < text_width("A") + text_width("V"), "a kerned pair sits closer");
     CHECK(text_width("ab") == doctest::Approx(text_width("a") + text_width("b")));
     static_assert(kinetra::text_width("DEBUG") > 0);
-    // A capital is font::cap_height font pixels tall, so its advance is of the same order.
     CHECK(text_width("H") > 0.6f * kinetra::font::cap_height);
     CHECK(text_width("H") < 1.4f * kinetra::font::cap_height);
 }
@@ -300,15 +290,12 @@ TEST_CASE("HUD lines count up from the bottom of the viewport") {
 
 TEST_CASE("the HUD line width lies between the margins and is never negative") {
     namespace hud = kinetra::hud;
-    // Ten pixels of margin on each side at scale 1.5.
     CHECK(hud::line_width(1280) == doctest::Approx(840));
     CHECK(hud::line_width(20) == 0);
     CHECK(hud::line_width(-5) == 0);
 }
 
 namespace {
-// The checks every wrap must pass: no line wider than `width`, and the lines are the words of
-// `text` in order.
 void check_wrap(std::string_view text, float width) {
     const auto lines = kinetra::hud::wrap(text, width);
     std::string joined, words;
@@ -324,7 +311,7 @@ void check_wrap(std::string_view text, float width) {
     std::erase(joined, ' ');
     CHECK(joined == words);
 }
-} // namespace
+}
 
 TEST_CASE("error text wraps at spaces and cuts words longer than a line") {
     using kinetra::text_width;
@@ -593,16 +580,12 @@ TEST_CASE("a debug count row steps by one within its limits") {
 }
 
 namespace {
-/// Settings that an owner hands out as a copy and validates before it applies them, as a
-/// simulation's motion settings: a speed above zero, and a horizon in whole steps.
 struct Motion {
     bool recovery{true};
     bool safety_stop{};
     double speed{2};
     int horizon_steps{4};
 };
-/// The owner of a Motion: it counts what it was given and rejects a speed that is not above
-/// zero, keeping the old value and a message, as an application shows one.
 struct MotionOwner {
     Motion motion;
     int applied{};
@@ -621,13 +604,12 @@ struct MotionOwner {
                     }};
     }
 };
-} // namespace
+}
 
 TEST_CASE("a setter's check row reads its member through get and writes the whole value through set") {
     MotionOwner owner;
     std::vector<kinetra::DebugEntry> rows;
     {
-        // The rows outlive the setter they were made from.
         const auto setter = owner.setter();
         rows.push_back(setter.check("RECOVERY", &Motion::recovery));
         rows.push_back(setter.check("SAFETY STOP", &Motion::safety_stop, 2));
@@ -657,7 +639,6 @@ TEST_CASE("a setter's number row shows its text and applies its own edits throug
     auto speed = setter.number(
         "SPEED", [](const Motion &m) { return std::to_string(m.speed); }, [](Motion &m) { m.speed -= 2; },
         [](Motion &m) { m.speed *= 1.25; }, 2);
-    // An edit with a rule of its own: whole steps, at least one.
     auto horizon = setter.number(
         "HORIZON", [](const Motion &m) { return std::to_string(m.horizon_steps); },
         [](Motion &m) { m.horizon_steps = std::max(1, m.horizon_steps - 1); },
@@ -755,7 +736,6 @@ TEST_CASE("invalid debug number steps are rejected") {
 
 TEST_CASE("an arrow is as long as its vector, with strokes that are shares of its reference") {
     using kinetra::Vec2;
-    // A force of 5 units for a reference of 2: longer than twice its head, so at full size.
     const float reference = 2, ppu = 20;
     const Vec2 direction{0.6f, 0.8f};
     const auto force = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::force_arrow);
@@ -765,14 +745,10 @@ TEST_CASE("an arrow is as long as its vector, with strokes that are shares of it
     CHECK(force->length() == doctest::Approx(5.f));
     CHECK(force->width == doctest::Approx(0.06f * reference));
     CHECK(force->filled_head);
-    // The filled head: 0.26 of the reference along each side at 0.4 rad, and the shaft stops
-    // at its base, so the shaft's end never pokes out of the tip.
     const float side = 0.26f * reference;
     CHECK(kinetra::length(force->shaft_end - (force->tip - direction * (side * std::cos(0.4f)))) < 1e-5f);
     CHECK(kinetra::length(force->left - (force->tip - kinetra::rotated(direction, -0.4f) * side)) < 1e-5f);
     CHECK(kinetra::length(force->right - (force->tip - kinetra::rotated(direction, 0.4f) * side)) < 1e-5f);
-    // A velocity: a thinner shaft and a shorter filled head, 0.16 of the reference along each
-    // side at 0.4 rad, which the shaft stops at.
     const auto velocity = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::velocity_arrow);
     REQUIRE(velocity);
     CHECK(velocity->tip == Vec2{4, 5});
@@ -782,13 +758,11 @@ TEST_CASE("an arrow is as long as its vector, with strokes that are shares of it
     CHECK(velocity->width == doctest::Approx(0.04f * reference));
     CHECK(velocity->width < force->width);
     CHECK(kinetra::length(velocity->tip - velocity->left) < kinetra::length(force->tip - force->left));
-    // The result of the forces is a force that stands out: wider, with a larger head.
     const auto result = kinetra::debug_arrow({1, 1}, {3, 4}, reference, ppu, kinetra::result_arrow);
     REQUIRE(result);
     CHECK(result->filled_head);
     CHECK(result->width > force->width);
     CHECK(kinetra::length(result->tip - result->left) > kinetra::length(force->tip - force->left));
-    // No shortest length: a small value is a small arrow, and none is no arrow.
     for (const auto &style : {kinetra::velocity_arrow, kinetra::force_arrow, kinetra::result_arrow}) {
         CHECK(kinetra::debug_arrow({}, {0.01f, 0}, reference, ppu, style)->length() ==
               doctest::Approx(0.01f));
@@ -799,7 +773,6 @@ TEST_CASE("an arrow is as long as its vector, with strokes that are shares of it
 
 TEST_CASE("an arrow scales with the world, so it is the same at every zoom") {
     using kinetra::Vec2;
-    // A reference of 10 units keeps every shaft wider than a pixel from 5 pixels per unit on.
     for (const auto &style : {kinetra::velocity_arrow, kinetra::force_arrow, kinetra::result_arrow}) {
         const auto far = kinetra::debug_arrow({-3, 2}, {6, 8}, 10, 5, style);
         const auto near = kinetra::debug_arrow({-3, 2}, {6, 8}, 10, 500, style);
@@ -809,8 +782,6 @@ TEST_CASE("an arrow scales with the world, so it is the same at every zoom") {
         CHECK(far->left == near->left);
         CHECK(far->right == near->right);
         CHECK(far->width == near->width);
-        // Zoomed out until the shaft would be thinner than a pixel, it is one pixel wide,
-        // which a renderer still draws; the arrow's length and head stay as they are.
         const auto distant = kinetra::debug_arrow({-3, 2}, {6, 8}, 10, 0.5f, style);
         REQUIRE(distant);
         CHECK(distant->width == doctest::Approx(2.f));
@@ -818,8 +789,6 @@ TEST_CASE("an arrow scales with the world, so it is the same at every zoom") {
         CHECK(distant->left == near->left);
         CHECK(distant->right == near->right);
     }
-    // The same arrow in other units and at another place: ten times the vector and the
-    // reference is ten times the arrow.
     const auto small = kinetra::debug_arrow({}, {0.3f, 0.4f}, 1.5f, 400, kinetra::force_arrow);
     const auto large = kinetra::debug_arrow({1000, -2000}, {3, 4}, 15, 40, kinetra::force_arrow);
     REQUIRE((small && large));
@@ -833,20 +802,16 @@ TEST_CASE("an arrow scales with the world, so it is the same at every zoom") {
 
 TEST_CASE("an arrow shorter than twice its head is the whole arrow scaled down") {
     const float reference = 2, ppu = 2000;
-    // The force head is 0.26 * 2 * cos(0.4) = 0.479 long, so an arrow under 0.958 shrinks.
     const float full_head = 0.26f * reference * std::cos(0.4f);
     const auto full = kinetra::debug_arrow({}, {2 * full_head, 0}, reference, ppu, kinetra::force_arrow);
     const auto half = kinetra::debug_arrow({}, {full_head, 0}, reference, ppu, kinetra::force_arrow);
     REQUIRE((full && half));
-    // At exactly twice the head it is still at full size.
     CHECK(full->width == doctest::Approx(0.06f * reference));
     CHECK(full->shaft_end.x == doctest::Approx(full_head));
-    // Half as long: half the head, half the width, and the head still takes half the arrow.
     CHECK(half->tip.x == doctest::Approx(full_head));
     CHECK(half->shaft_end.x == doctest::Approx(full_head / 2));
     CHECK(half->width == doctest::Approx(0.03f * reference));
     CHECK((half->left.y - half->right.y) == doctest::Approx((full->left.y - full->right.y) / 2));
-    // The head of a velocity shrinks the same way and never starts behind the arrow.
     const auto slow = kinetra::debug_arrow({}, {0.05f, 0}, reference, ppu, kinetra::velocity_arrow);
     REQUIRE(slow);
     CHECK(slow->right.x == doctest::Approx(0.025f));
@@ -858,14 +823,11 @@ TEST_CASE("an arrow shorter than twice its head is the whole arrow scaled down")
 TEST_CASE("arrow_vector draws a value as its share of the limit") {
     using kinetra::Vec2;
     const float reference = 1.5f;
-    // At the limit one reference long, at half of it half as long, along the value.
     CHECK(kinetra::length(kinetra::arrow_vector({0, 4}, 4, reference)) == doctest::Approx(reference));
     CHECK(kinetra::length(kinetra::arrow_vector({1.2f, -1.6f}, 4, reference)) ==
           doctest::Approx(reference / 2));
     CHECK(kinetra::arrow_vector({-2, 0}, 4, reference).x == doctest::Approx(-0.75f));
-    // A value above the limit is not clipped: the excess shows.
     CHECK(kinetra::length(kinetra::arrow_vector({6, 0}, 4, reference)) == doctest::Approx(1.5f * reference));
-    // Without a positive limit there is no share, and nothing to draw.
     CHECK(kinetra::arrow_vector({6, 0}, 0, reference) == Vec2{});
     CHECK(kinetra::arrow_vector({6, 0}, -1, reference) == Vec2{});
     CHECK_FALSE(kinetra::debug_arrow({}, kinetra::arrow_vector({6, 0}, 0, reference), reference, 20,
@@ -1132,7 +1094,6 @@ TEST_CASE("timed ticks run a frame's ticks once and tell the budget what they co
     CHECK(budget.ticks(1) == 8);
     const auto ran = kinetra::timed_ticks(budget, [&] {
         ++runs;
-        // Long enough for any clock to see, so the recorded cost is not zero.
         const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
         while (std::chrono::steady_clock::now() < until) {
         }
@@ -1140,7 +1101,6 @@ TEST_CASE("timed ticks run a frame's ticks once and tell the budget what they co
     });
     CHECK(ran == 4);
     CHECK(runs == 1);
-    // Four ticks took at least two milliseconds: at least half a millisecond each.
     CHECK(budget.cost() >= 0.0005);
     CHECK_MESSAGE(budget.ticks(0.01) <= 20, "the next frame's ticks follow the measured cost");
 
@@ -1156,14 +1116,12 @@ TEST_CASE("a polyline within a circle ends where it first leaves the circle") {
     REQUIRE(points.size() == 3);
     CHECK(points[0] == Vec2{0, 0});
     CHECK(points[1] == Vec2{0.25f, 0});
-    // On the circle of radius 1: x stays 0.25, y = sqrt(1 - 0.25^2).
     CHECK(points[2].x == doctest::Approx(0.25f));
     CHECK(points[2].y == doctest::Approx(std::sqrt(1 - 0.0625f)));
 }
 
 TEST_CASE("a polyline within a circle is the same away from the origin and at another scale") {
     using kinetra::Vec2;
-    // The case above, moved by (4000, -2500) and scaled by 1000: a floor in millimeters.
     const Vec2 start{4000, -2500};
     const std::vector<Vec2> route{start + Vec2{250, 0}, start + Vec2{250, 3000}, start + Vec2{5000, 3000}};
     const auto points = kinetra::polyline_within(start, route, 1000);
@@ -1222,7 +1180,6 @@ TEST_CASE("the inspector takes the space beside the debug menu and above the app
                   "the inspector starts right of the menu");
     CHECK(beside.min.x == kinetra::inspector_left(menu, viewport));
 
-    // A low window: the application's strip and the graph decide the bottom, not the middle.
     const Vec2 low{1280, 300};
     menu.visible = false;
     const auto strip = kinetra::inspector_area(menu, low, false, 200);
@@ -1248,7 +1205,6 @@ TEST_CASE("a length in pixels becomes a world length at the camera's zoom") {
 TEST_CASE("a pan step covers the same pixels at every zoom and caps a long frame") {
     kinetra::Camera2D camera;
     camera.pixels_per_unit = 20;
-    // 400 pixels per second for a 60th of a second, in world units at 20 pixels per unit.
     CHECK(kinetra::pan_step(camera, 1.0 / 60, 400) == static_cast<float>(1.0 / 60) * 400 / 20);
     const float near = kinetra::pan_step(camera, 0.05, 400);
     camera.pixels_per_unit = 40;
@@ -1263,23 +1219,18 @@ TEST_CASE("a pan step covers the same pixels at every zoom and caps a long frame
 TEST_CASE("a trail keeps the points of its last seconds and starts again when time goes back") {
     kinetra::Trail trail(1);
     CHECK(trail.seconds() == 1);
-    // Eight points a second, at times that are exact in binary.
     for (int step = 0; step <= 24; ++step)
         trail.add(step * 0.125, {float(step), 0});
-    // At 3 s the points from 2 s on remain: nine of them, oldest first.
     REQUIRE(trail.points().size() == 9);
     CHECK(trail.points().front() == kinetra::Vec2{16, 0});
     CHECK(trail.points().back() == kinetra::Vec2{24, 0});
     CHECK(trail.times().front() == 2.0);
-    // The same time again replaces the newest point: a paused clock keeps one point.
     trail.add(3.0, {31, 1});
     CHECK(trail.points().size() == 9);
     CHECK(trail.points().back() == kinetra::Vec2{31, 1});
-    // A time before the newest, as after a restart, starts a new trail.
     trail.add(0.5, {-1, -1});
     REQUIRE(trail.points().size() == 1);
     CHECK(trail.points().front() == kinetra::Vec2{-1, -1});
-    // Invalid input changes nothing.
     CHECK_THROWS_AS(trail.add(std::numeric_limits<double>::infinity(), {}), std::invalid_argument);
     CHECK_THROWS_AS(trail.add(1, {std::numeric_limits<float>::quiet_NaN(), 0}), std::invalid_argument);
     CHECK(trail.points().size() == 1);
@@ -1305,7 +1256,6 @@ TEST_CASE("the UI kit measures text by its theme's font and the role's size") {
     static_assert(kinetra::ui::text_width(pixel, TextRole::body, text) == kinetra::bitmap_text_width(text));
     static_assert(kinetra::ui::text_width(pixel, TextRole::title, text) ==
                   2 * kinetra::bitmap_text_width(text));
-    // The two fonts differ for this text, so a branch that measured with the wrong one fails.
     static_assert(kinetra::text_width(text) != kinetra::bitmap_text_width(text));
     static_assert(kinetra::ui::text_height(theme, TextRole::body) == kinetra::font::cap_height);
     static_assert(kinetra::ui::text_height(theme, TextRole::title) == 2 * kinetra::font::cap_height);

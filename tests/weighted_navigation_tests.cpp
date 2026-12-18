@@ -1,4 +1,3 @@
-// Contract tests for rectangular navigation, the occupancy raster, priority steering and predictive passing.
 #include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing.h>
 #include <kinetra/simulation/steering.h>
@@ -20,20 +19,16 @@
 using namespace kinetra;
 
 namespace {
-/// Five by three grid of 10 by 10 cells, numbered row by row.
 WeightedGrid corridor_grid() {
     return WeightedGrid({50, 30}, {10, 10});
 }
 
-/// Weights for corridor_grid() that make the middle cell 7 expensive.
 std::vector<float> congestion() {
     std::vector<float> weights(15);
     weights[7] = 100;
     return weights;
 }
 
-/// corridor_grid() with congestion() weights and cells 1 and 5 blocked, so the corner
-/// between cells 0 and 6 is closed.
 WeightedGrid blocked_corridor() {
     auto grid = corridor_grid();
     grid.weights(congestion());
@@ -42,17 +37,14 @@ WeightedGrid blocked_corridor() {
     return grid;
 }
 
-/// Five by five grid of 10 by 10 cells with the center cell 12 blocked.
 WeightedGrid footprint_grid() {
     WeightedGrid grid({50, 50}, {10, 10});
     grid.block(12);
     return grid;
 }
 
-/// Half extents of the parking footprint planned through footprint_grid().
 constexpr Vec2 footprint{2, 2};
 
-/// A 10 by 10 box at (20, 20) moving right at speed 2.
 Body cruiser() {
     Body body;
     body.shape = Shape::box;
@@ -62,7 +54,6 @@ Body cruiser() {
     return body;
 }
 
-/// Priority steering tuning for these test footprints and steps.
 PrioritySteering steering_settings(float arrival_radius = 10) {
     return {.max_speed = 2,
             .max_acceleration = 0.6f,
@@ -75,7 +66,6 @@ PrioritySteering steering_settings(float arrival_radius = 10) {
             .safety_multiplier = 1.025f};
 }
 
-/// cruiser() placed at `position` with `velocity`.
 Body cruiser_at(Vec2 position, Vec2 velocity) {
     auto body = cruiser();
     body.position = position;
@@ -83,10 +73,7 @@ Body cruiser_at(Vec2 position, Vec2 velocity) {
     return body;
 }
 
-/// Vertical wall along x = 0.
 constexpr Segment wall{{0, -100}, {0, 100}};
-/// priority_steer's predictive term computed as before it searched an interval of steps:
-/// every pair of steps (i, j) in order, the first overlapping one per neighbor.
 Vec2 brute_force_predictive(const Body &a, std::span<const Body> neighbors, const PrioritySteering &s,
                             std::optional<Encounter> *encounter = nullptr) {
     Vec2 sum{};
@@ -109,7 +96,6 @@ Vec2 brute_force_predictive(const Body &a, std::span<const Body> neighbors, cons
                     sum += normalized(diff);
                     ++predicted;
                     found = true;
-                    // The soonest step of the agent names the neighbor; the first on a tie.
                     if (encounter && (!*encounter || float(i) * s.prediction_step < (*encounter)->time))
                         *encounter = Encounter{
                             index, float(i) * s.prediction_step,
@@ -125,7 +111,7 @@ void check_passing_point(Vec2 actual, Vec2 expected) {
     CHECK(actual.x == expected.x);
     CHECK(actual.y == expected.y);
 }
-} // namespace
+}
 
 TEST_CASE("a weighted grid keeps the cell size it was built with") {
     const WeightedGrid grid({50, 31}, {10, 0.1f});
@@ -155,7 +141,6 @@ TEST_CASE("a start outside the grid yields no path") {
 }
 
 TEST_CASE("a search ends at the center of the accepted cell nearest by route cost") {
-    // From cell 0, cell 10 (two rows down) costs 20 and cell 4 (four columns across) 40.
     const auto grid = corridor_grid();
     const auto route = grid.search({5, 5}, [](int cell) { return cell == 4 || cell == 10; });
     REQUIRE_FALSE(route.empty());
@@ -176,7 +161,6 @@ TEST_CASE("a search offers every reachable cell once in nondecreasing route cost
               .empty());
     REQUIRE(offered.size() == 15u);
     CHECK(offered.front() == 0);
-    // An open grid: the route cost of a cell is its octile distance from cell 0, in cells.
     const auto cost = [](int cell) {
         const int x = cell % 5, y = cell / 5;
         return 10.f * (float(std::max(x, y)) + (std::sqrt(2.f) - 1) * float(std::min(x, y)));
@@ -189,7 +173,6 @@ TEST_CASE("a search offers every reachable cell once in nondecreasing route cost
 }
 
 TEST_CASE("a search counts accepted cells in route order, as a counting predicate expects") {
-    // Accept the third cell of the bottom row that the search reaches: cell 12.
     const auto grid = corridor_grid();
     int seen = 0;
     const auto route = grid.search({5, 25}, [&](int cell) { return cell >= 10 && ++seen == 3; });
@@ -199,7 +182,6 @@ TEST_CASE("a search counts accepted cells in route order, as a counting predicat
 
 TEST_CASE("a search enters only admitted cells and fails when none leads to an accepted one") {
     const auto grid = corridor_grid();
-    // Column 2 is closed to the route, so cell 4 cannot be reached from cell 0.
     const auto outside_column_2 = [](int cell) { return cell % 5 != 2; };
     CHECK(grid.search({5, 5}, [](int cell) { return cell == 4; }, outside_column_2).empty());
     const auto route = grid.search({5, 5}, [](int cell) { return cell == 11; }, outside_column_2);
@@ -232,7 +214,6 @@ TEST_CASE("a search from a blocked or outside start is empty and negative extent
 }
 
 namespace {
-/// Length of `route` from `start`.
 double route_length(Vec2 start, const std::vector<Vec2> &route) {
     double total = 0;
     for (Vec2 point : route) {
@@ -242,15 +223,12 @@ double route_length(Vec2 start, const std::vector<Vec2> &route) {
     return total;
 }
 
-/// Whether `a` and `b` lie in the same or neighboring cells of `grid`.
 bool neighboring(const WeightedGrid &grid, Vec2 a, Vec2 b) {
     const int p = grid.cell(a), q = grid.cell(b);
     return std::abs(p % grid.width() - q % grid.width()) <= 1 &&
            std::abs(p / grid.width() - q / grid.width()) <= 1;
 }
 
-/// A random grid of 24 by 16 cells of 10 by 8, about a quarter of them blocked, from `seed`,
-/// with random weights up to 3 when `weighted`, and a free start and goal off the cell centers.
 struct RandomScene {
     WeightedGrid grid{{240, 128}, {10, 8}};
     Vec2 start, goal;
@@ -279,7 +257,7 @@ RandomScene random_scene(unsigned seed, bool weighted) {
     scene.goal = free_point();
     return scene;
 }
-} // namespace
+}
 
 TEST_CASE("an any-angle route crosses open floor in one straight leg where A* follows the grid") {
     const WeightedGrid grid({100, 100}, {10, 10});
@@ -316,13 +294,11 @@ TEST_CASE("an any-angle route is no longer than A*'s, every leg is clear and it 
                 Vec2 from = scene.start;
                 for (Vec2 to : route) {
                     CHECK(scene.grid.clear(from, to, half_extents));
-                    // A leg past a cell is in sight, which the grown footprint clears.
                     if (!neighboring(scene.grid, from, to))
                         CHECK(scene.grid.clear(from, to, grown));
                     from = to;
                 }
             }
-    // The comparison is not vacuous: most routes are strictly shorter.
     CHECK(shorter * 2 > routes);
 }
 
@@ -332,7 +308,6 @@ TEST_CASE("an any-angle route whose legs are all grid moves is A*'s route, with 
             CAPTURE(seed);
             CAPTURE(weighted);
             const auto scene = random_scene(seed, weighted);
-            // Forbidding every cell leaves no leg in sight, only the moves of path().
             const AnyAngleOptions options{{1, 1}, 0, [](int, Vec2, Vec2) { return true; }};
             CHECK(scene.grid.any_angle_path(scene.start, scene.goal, options) ==
                   scene.grid.path(scene.start, scene.goal, {1, 1}));
@@ -343,8 +318,6 @@ TEST_CASE("a leg in sight overlaps no cell the caller forbids") {
     for (unsigned seed = 1; seed <= 100; ++seed) {
         CAPTURE(seed);
         const auto scene = random_scene(seed, true);
-        // Forbid a random tenth of the free cells; the same grid with them blocked as well tells
-        // whether a leg's footprint overlaps one.
         std::mt19937 random(seed + 1000);
         std::uniform_real_distribution<float> unit(0.f, 1.f);
         std::vector<bool> forbidden(static_cast<std::size_t>(scene.grid.width() * scene.grid.height()));
@@ -373,12 +346,9 @@ TEST_CASE("a leg in sight overlaps no cell the caller forbids") {
 
 TEST_CASE("the forbidden cells are asked about with the leg they would veto") {
     const WeightedGrid grid({100, 30}, {10, 10});
-    // The goal lies in cell 15, in the middle row. A leg may pass that cell only where it ends
-    // at the goal: the one leg straight across from the start does.
     const Vec2 start{5, 15}, goal{55, 15};
     const AnyAngleOptions ending{{}, 0, [&](int cell, Vec2, Vec2 to) { return cell == 15 && to != goal; }};
     CHECK(grid.any_angle_path(start, goal, ending) == std::vector<Vec2>{goal});
-    // Never past cell 15: the route reaches it by a move of path(), from the next cell's center.
     const AnyAngleOptions never{{}, 0, [](int cell, Vec2, Vec2) { return cell == 15; }};
     CHECK(grid.any_angle_path(start, goal, never) == std::vector<Vec2>{grid.center(14), goal});
 }
@@ -480,7 +450,6 @@ TEST_CASE("a raster route target stops at the first obstruction after a straight
     CHECK(distance(route_target(position, route, grid, {}), before_turn) == 0);
     REQUIRE(route.size() == 3);
     CHECK(distance(route[1], after_turn) == 0);
-    // The straight run is found by exact orientation as by the double cross product.
     CHECK(route_target(position, exact_route, grid, {.predicates = Predicates::exact}) == before_turn);
     CHECK(exact_route == route);
     CHECK_THROWS_AS(route_target(position, exact_route, grid, {.predicates = Predicates(7)}),
@@ -640,12 +609,8 @@ TEST_CASE("a corner approach brakes on both axes") {
 }
 
 TEST_CASE("a body sliding along a wall passes the convex corner where the wall ends") {
-    // A step: the floor y = 0 ends at x = 0, where the wall drops away along x = 0. The box
-    // rides flush on the floor (its bottom at y = 0) toward a goal below the step, so its
-    // corner meets the end of the drop exactly; that touch must not block the slide.
     const Segment step[] = {{{-100, 0}, {0, 0}}, {{0, 0}, {0, 100}}};
     const auto settings = steering_settings();
-    // One unit before the corner, close enough that a wall ahead would brake.
     const auto near = constrain_borders(cruiser_at({-6, -5}, {2, 0}), {.2f, .2f}, step, settings);
     CHECK_MESSAGE(near.x == doctest::Approx(.2f), "The end of the drop braked the slide");
     CHECK_MESSAGE(near.y <= 0, "The slide pushed into the floor");
@@ -663,11 +628,6 @@ TEST_CASE("a body sliding along a wall passes the convex corner where the wall e
 }
 
 TEST_CASE("a body at rest beside the end of a wall moves along the other wall's face") {
-    // A blocked cell's corner: its floor (y = corner.y) ends at x = corner.x, where its side
-    // rises. The box rests 0.3 units right of the side with its top flush with the floor, the
-    // place i4sim's mover 18 stopped in, drifting 3e-5 per step toward the side. Near x = 800
-    // a float cannot move by 3e-5, so the drift never closes the gap and nothing else frees
-    // the body: moving up along the side is clear and must not be braked.
     const auto settings = steering_settings();
     for (const Vec2 corner : {Vec2{0, 0}, Vec2{720, 1680}}) {
         CAPTURE(corner.x);
@@ -679,10 +639,6 @@ TEST_CASE("a body at rest beside the end of a wall moves along the other wall's 
 }
 
 TEST_CASE("only a face reached within the stopping horizon decides beside the end of a wall") {
-    // The horizon is max_speed / max_acceleration + border_lookahead: 2 / 0.6 + 2 = 5.33
-    // steps. Drifting 0.06 per step toward the side reaches it in 5 steps, so the floor's
-    // face, which the body would slide along, still constrains it; at 0.05 per step the side
-    // is 6 steps away, the nearer floor decides nothing, and the larger gap picks the side.
     const Segment floor[] = {{{-100, 0}, {0, 0}}};
     const auto settings = steering_settings();
     const auto within = constrain_borders(cruiser_at({5.3f, 5}, {-.06f, 0}), {0, -.6f}, floor, settings);
@@ -717,7 +673,6 @@ TEST_CASE("tangent steering stays finite and within its acceleration limit") {
                   "Tangent arrival acceleration exceeded limit");
 }
 
-// The acceleration limit of 10 lies above every gap here, so the cap does not hide the division.
 TEST_CASE("tangent steering closes the gap to its wanted velocity within the response time") {
     const Body agent = cruiser_at({20, 20}, {});
     const Vec2 whole = tangent_steer(agent, {100, 20}, {}, 2, 10, 8, false);
@@ -743,9 +698,6 @@ TEST_CASE("priority steering closes the gap to its wanted velocity within the re
     CHECK_THROWS_AS(priority_steer(agent, {100, 20}, {}, {}, settings), std::invalid_argument);
 }
 
-// One agent at a step and at an eighth of it: speeds an eighth, accelerations a sixty-fourth
-// and the response time eight steps. Seek, the predictive force and the collision force are
-// then the same accelerations, a sixty-fourth in the finer step's units.
 TEST_CASE("priority steering at a finer step gives the same forces in that step's units") {
     const Body ahead[]{cruiser_at({14, 0}, {-1, 0})}, over[]{cruiser_at({4, 3}, {})};
     for (const Vec2 velocity : {Vec2{1, 0}, Vec2{1.8f, 0.1f}}) {
@@ -772,7 +724,6 @@ TEST_CASE("priority steering at a finer step gives the same forces in that step'
             const auto fine_neighbors = slowed(neighbors);
             const auto a = priority_steer(mover, {100, 0}, neighbors, {}, coarse);
             const auto b = priority_steer(fine_mover, {100, 0}, fine_neighbors, {}, fine);
-            // Each scene has the force it is here for; the overlapping neighbor is predicted too.
             CHECK((length(a.predictive) > 0) == !neighbors.empty());
             CHECK((length(a.collision) > 0) == (neighbors.data() == over));
             CHECK(length(a.seek - b.seek * 64) < 1e-4f);
@@ -786,7 +737,6 @@ TEST_CASE("priority steering at a finer step gives the same forces in that step'
 TEST_CASE("priority steering scales its pushes by the push acceleration") {
     auto settings = steering_settings();
     const Body mover = cruiser_at({0, 0}, {1, 0});
-    // One neighbor on a collision course, and one that overlaps with its center 5 units off.
     const Body ahead[]{cruiser_at({14, 0}, {-1, 0})}, over[]{cruiser_at({4, 3}, {})};
     const Vec2 predictive = priority_steer(mover, {100, 0}, ahead, {}, settings).predictive;
     const Vec2 collision = priority_steer(mover, {100, 0}, over, {}, settings).collision;
@@ -832,9 +782,6 @@ TEST_CASE("priority steering accepts the longest prediction and rejects a longer
 }
 
 TEST_CASE("priority steering keeps a step that only rounding puts inside the extent") {
-    // A neighbor creeps along y below the float spacing at y = 10,002, so every float gap rounds
-    // to -2, inside the extent of 2.00001, while the exact gap leaves it after ten steps. The
-    // loop over every pair finds (0, 19); without the slack the search would skip i = 0.
     auto settings = steering_settings(70);
     settings.prediction_steps = 32;
     settings.safety_multiplier = 1;
@@ -851,11 +798,6 @@ TEST_CASE("priority steering keeps a step that only rounding puts inside the ext
 }
 
 TEST_CASE("priority steering keeps a mover step that only rounding puts inside the extent") {
-    // The mover creeps along y below the float spacing at y = 10,000, so every predicted y
-    // rounds to 10,000 and every float gap to -2, inside the extent of 2.00001, while the exact
-    // gap leaves it after ten steps. Along x the boxes first overlap at step 21. The loop over
-    // every pair finds (21, 0); the bound on the mover's steps keeps step 21 only through its
-    // slack for rounding.
     auto settings = steering_settings(70);
     settings.prediction_steps = 32;
     settings.safety_multiplier = 1;
@@ -872,14 +814,6 @@ TEST_CASE("priority steering keeps a mover step that only rounding puts inside t
 }
 
 TEST_CASE("priority steering predicts the same first overlap as testing every pair of steps") {
-    // Random scenes at Lab's scales: unit boxes, and i4sim's millimeters with a horizon of 32
-    // steps; whole-number positions and speeds make exact ties between steps more likely.
-    // Further scales use a fractional step, a non-default safety margin, negative and large
-    // coordinates, and the long horizons of a fine step: i4sim's 0.16 seconds at 1600 steps
-    // per second (256 steps) and the longest prediction, with fewer scenes, since the
-    // reference tests every pair of steps. The reference is compiled in this file, so both
-    // copies of the expression must round alike: this holds without contraction into fused
-    // multiply-adds, as on the targets CI builds.
     std::mt19937 rng(41);
     struct Scale {
         float base, position, extent, speed, step, safety;
@@ -914,7 +848,6 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
             body.position = {scale.base + value(position), scale.base + value(position)};
             body.half_extents = {std::max(1.f, value(extent)), std::max(1.f, value(extent))};
             body.velocity = {value(speed), value(speed)};
-            // Some neighbors stand still or creep along one axis.
             if (rng() % 4 == 0)
                 body.velocity = {};
             else if (rng() % 4 == 0)
@@ -929,7 +862,6 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
             std::vector<Body> neighbors;
             for (int k = 0; k < 6; ++k) {
                 Body other = box();
-                // Keep them apart at the start, so the predictive term decides.
                 if (collide(mover, other))
                     continue;
                 neighbors.push_back(other);
@@ -942,7 +874,6 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
                 ++overlaps;
             INFO("actual (", actual.x, ", ", actual.y, "), expected (", expected.x, ", ", expected.y, ")");
             CHECK(actual == expected);
-            // The same neighbor named, at the same step, at the same positions.
             REQUIRE(forces.encounter.has_value() == expected_encounter.has_value());
             if (expected_encounter) {
                 CHECK(forces.encounter->neighbor == expected_encounter->neighbor);
@@ -951,7 +882,6 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
                 CHECK(forces.encounter->other == expected_encounter->other);
             }
         }
-        // Enough scenes predict an overlap for the comparison to mean something.
         CHECK(overlaps >= 5);
     }
 }
@@ -959,25 +889,19 @@ TEST_CASE("priority steering predicts the same first overlap as testing every pa
 TEST_CASE(
     "priority steering wants the arrival toward its target and names no encounter without a prediction") {
     const auto settings = steering_settings(10);
-    const Body mover = cruiser(); // At (20, 20), moving right at 2.
-    // Far from the target: the top speed toward it; seek closes the gap to that velocity.
+    const Body mover = cruiser();
     const auto far = priority_steer(mover, {20, 80}, {}, {}, settings);
     CHECK(far.desired.x == 0);
     CHECK(far.desired.y == doctest::Approx(settings.max_speed));
     CHECK(far.seek == limited(far.desired - mover.velocity, settings.max_acceleration));
     CHECK_FALSE(far.encounter);
-    // Within the arrival radius, in proportion to the distance; without arrival, the top speed.
     CHECK(priority_steer(mover, {25, 20}, {}, {}, settings).desired.x == doctest::Approx(1));
     CHECK(priority_steer(mover, {25, 20}, {}, {}, settings, false).desired.x == doctest::Approx(2));
-    // A neighbor that stands far to the side is predicted to meet nothing.
     const std::array<Body, 1> aside{cruiser_at({20, 60}, {})};
     CHECK_FALSE(priority_steer(mover, {80, 20}, aside, {}, settings).encounter);
 }
 
 TEST_CASE("priority steering pushes away from the same neighbors as collide() finds penetrating") {
-    // priority_steer tests each axis's overlap before it calls collide(); the reference calls
-    // collide() for every neighbor. Whole-number scenes put many boxes exactly edge to edge,
-    // where the overlap is zero and neither counts the neighbor.
     std::mt19937 rng(7);
     for (const bool whole : {false, true}) {
         std::uniform_real_distribution<float> position(0, 30), extent(1, 6), speed(-2, 2);
@@ -1030,7 +954,6 @@ TEST_CASE("a valid body is one that validate() accepts, and stays valid when cop
     const Body polygon = regular_polygon(5, 3);
     ValidBody valid{polygon};
     CHECK(valid.body().vertices == polygon.vertices);
-    // A move copies, so the source keeps its vertices and stays a valid body.
     const ValidBody moved = std::move(valid);
     CHECK(moved.body().vertices == polygon.vertices);
     CHECK(valid.body().vertices == polygon.vertices);
@@ -1056,7 +979,6 @@ TEST_CASE("a default valid body is the default body, and move_to changes only it
     CHECK(moved.mass == before.mass);
     CHECK(moved.angle == before.angle);
     CHECK_NOTHROW(validate(valid));
-    // A nonfinite component is rejected, whichever of the three it is in, and the body stays.
     const float nan = std::numeric_limits<float>::quiet_NaN(),
                 infinity = std::numeric_limits<float>::infinity();
     CHECK_THROWS_AS(valid.move_to({nan, 0}, {}, {}), std::invalid_argument);
@@ -1068,8 +990,6 @@ TEST_CASE("a default valid body is the default body, and move_to changes only it
 }
 
 TEST_CASE("steering valid bodies gives what steering the bodies gives") {
-    // Random boxes, some of them touching or overlapping, with whole-number scenes that put
-    // many exactly edge to edge, near a vertical and a horizontal wall.
     std::mt19937 rng(23);
     const Segment walls[]{{{0, -100}, {0, 100}}, {{-100, 0}, {100, 0}}};
     Steering recovery;
@@ -1128,7 +1048,6 @@ TEST_CASE("steering valid bodies gives what steering the bodies gives") {
         }
     }
     CHECK(colliding >= 100);
-    // The same exceptions for what the bodies do not decide.
     const ValidBody agent{cruiser()};
     auto settings = steering_settings();
     settings.max_speed = 0;
@@ -1171,7 +1090,6 @@ TEST_CASE("overlap recovery is priority steering's collision force") {
                 neighbors.push_back(box());
                 valid.emplace_back(neighbors.back());
             }
-            // A neighbor at the agent's own position takes the contact normal instead.
             if (scene % 50 == 0) {
                 neighbors.back().position = agent.position;
                 valid.back() = ValidBody{neighbors.back()};
@@ -1199,7 +1117,7 @@ TEST_CASE("passing predicts an opposing conflict within the horizon") {
     PassingApproach west{{40, 0}, {3, 2}, {-1, 0}, {-20, 0}};
     CHECK(passing_conflict_time(east, west, 2, 10, 1) == 10);
     CHECK_FALSE(passing_conflict_time(east, west, 2, 9, 1));
-    west.position.y = 6; // Touching the extended footprint alone leaves room.
+    west.position.y = 6;
     CHECK_FALSE(passing_conflict_time(east, west, 2, 10, 1));
     west.position.y = 0;
     west.heading = east.heading;
@@ -1299,8 +1217,6 @@ TEST_CASE("an occupancy raster's planner and collision view follow every write")
     CHECK(raster.revision() == 0);
     CHECK_FALSE(raster.navigation().path({5, 15}, {45, 15}).empty());
 
-    // A wall across the middle column: the planner blocks it, the view reports it solid and
-    // a segment across it stops at its edge.
     for (int row = 0; row < 3; ++row)
         raster.set_cell(row, 2, 1);
     CHECK(raster.revision() == 3);
@@ -1317,7 +1233,6 @@ TEST_CASE("an occupancy raster's planner and collision view follow every write")
     REQUIRE(hit);
     CHECK(*hit == doctest::Approx(15.0 / 40.0));
 
-    // Freeing one cell opens a route through it; any nonzero value is a wall.
     raster.set_cell(0, 2, 0);
     CHECK_FALSE(raster.navigation().blocked(2));
     CHECK_FALSE(raster.navigation().path({5, 15}, {45, 15}).empty());
@@ -1336,13 +1251,10 @@ TEST_CASE("an occupancy raster rejects cells outside it and sizes it cannot plan
     CHECK_THROWS_AS(raster.set_cell(2, 0, 1), std::out_of_range);
     CHECK_THROWS_AS(raster.set_cell(0, -1, 1), std::out_of_range);
     CHECK_THROWS_AS((void)raster.cell(0, 2), std::out_of_range);
-    // A rejected write changes nothing.
     CHECK(raster.revision() == 0);
     CHECK_THROWS_AS(OccupancyRaster(0, 3, 1), std::invalid_argument);
     CHECK_THROWS_AS(OccupancyRaster(3, 3, 0), std::invalid_argument);
     CHECK_THROWS_AS(OccupancyRaster(3, 3, std::numeric_limits<float>::infinity()), std::invalid_argument);
-    // 15 cells of 0.3 cover 4.5, and 4.5 / 0.3 is 14.99... in float: a planner over that
-    // extent would drop a column.
     CHECK_THROWS_AS(OccupancyRaster(1, 15, 0.3f), std::invalid_argument);
     CHECK_NOTHROW(OccupancyRaster(1, 14, 0.3f));
 }

@@ -43,11 +43,8 @@ from pathlib import Path
 
 DEFAULT_OUTPUT = "docs/agent-map.md"
 REPOSITORY = Path(__file__).resolve().parents[1]
-# The map's navigation: a file of the mapped repository, else, in this script's own repository,
-# whose explaining pages live in its wiki, that wiki's page.
 NAVIGATION = (("Documentation index", "docs/README.md", "Home"), ("Agent guide", ".agents/README.md", "Work-agent-guide"))
 WIKI_URL = "https://github.com/SMB-M87/Kinetra/wiki/"
-# Third-party code and other repositories: not ours to map.
 EXCLUDED_DIRS = ("external/", "third_party/", "include/glad/", "include/KHR/", ".github/", "docs/wiki/")
 HEADER_SUFFIXES = (".h", ".hpp")
 TOOL_SUFFIXES = (".py", ".sh")
@@ -63,11 +60,6 @@ NOT_NAMES = {"if", "for", "while", "return", "sizeof", "decltype", "static_asser
 
 
 def repository_files(root: Path) -> list[str]:
-    """Tracked files below root, as sorted POSIX paths.
-
-    Only tracked files, so a scratch file never reaches the map and fails CI's ``--check``; a new
-    file shows once it is added (``git add``). ``-z`` keeps non-ASCII paths unquoted.
-    """
     output = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z", "--cached"],
         check=True,
@@ -82,7 +74,6 @@ def excluded(path: str) -> bool:
 
 
 def shorten(text: str) -> str:
-    """One line of plain text: links unwrapped, the first sentence, at most SUMMARY_LIMIT."""
     text = MARKDOWN_LINK.sub(r"\1", " ".join(text.split()))
     text = SENTENCE_END.split(text, maxsplit=1)[0]
     if len(text) > SUMMARY_LIMIT:
@@ -91,15 +82,13 @@ def shorten(text: str) -> str:
 
 
 def navigation_line(line: str) -> bool:
-    """Whether a line holds nothing but links (a navigation line or a directory-guide line)."""
     rest = MARKDOWN_LINK.sub("", line)
     return rest != line and (not rest.strip(" ·,.") or rest.startswith("Directory guide"))
 
 
 def markdown_summary(text: str) -> str:
-    """The first sentence of the first paragraph below the ``# `` title, or an empty string."""
     lines = text.splitlines()
-    if lines and lines[0].strip() == "---":  # front matter
+    if lines and lines[0].strip() == "---":
         end = next((i for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
         lines = lines[end + 1 :]
     paragraph: list[str] = []
@@ -122,7 +111,6 @@ def markdown_summary(text: str) -> str:
 
 
 def skip_balanced(text: str, start: int, opening: str, closing: str) -> int:
-    """The index just past the bracket that closes the one at ``start``, or len(text)."""
     depth = 0
     for index in range(start, len(text)):
         if text[index] == opening:
@@ -135,14 +123,13 @@ def skip_balanced(text: str, start: int, opening: str, closing: str) -> int:
 
 
 def strip_heads(text: str) -> str:
-    """The declaration without its leading ``template <...>`` heads and ``requires`` clauses."""
     while True:
         text = text.lstrip()
         if match := re.match(r"template\s*<", text):
             text = text[skip_balanced(text, match.end() - 1, "<", ">") :]
         elif match := re.match(r"requires\b\s*", text):
             text = text[match.end() :]
-            while True:  # one constraint after another, joined by && or ||
+            while True:
                 if text.startswith("("):
                     text = text[skip_balanced(text, 0, "(", ")") :]
                 elif constraint := re.match(r"[\w:]+\s*", text):
@@ -158,10 +145,6 @@ def strip_heads(text: str) -> str:
 
 
 def strip_template_arguments(text: str) -> str:
-    """The text without template argument lists, so ``std::array<T, n.size()> x`` reads as ``x``.
-
-    Only a ``<`` right after a name opens a list; innermost lists go first, so nested ones go too.
-    """
     while True:
         stripped = re.sub(r"(?<=\w)\s*<[^<>]*>", "", text)
         if stripped == text:
@@ -170,11 +153,6 @@ def strip_template_arguments(text: str) -> str:
 
 
 def declared_name(declaration: str) -> tuple[str, bool] | None:
-    """(name, whether it is a type) of a C++ declaration, or None for an operator or none.
-
-    ``declaration`` runs from its first line up to the first ``{`` or ``;``, template heads
-    and ``requires`` clauses included.
-    """
     line = strip_heads(re.sub(r"\[\[[^\]]*\]\]", "", " ".join(declaration.split())))
     if match := ALIAS.match(line):
         return match.group(1), True
@@ -186,78 +164,51 @@ def declared_name(declaration: str) -> tuple[str, bool] | None:
     paren, equals = line.find("("), line.find("=")
     if equals >= 0 and (paren < 0 or equals < paren):
         if match := re.search(r"(\w+)\s*(?:\[[^\]]*\]\s*)?$", line[:equals]):
-            return match.group(1), False  # a constant: the name before `=`, not a call after it
+            return match.group(1), False
     if match := FUNCTION.search(line):
         return (None if match.group(1) in NOT_NAMES else (match.group(1), False))
     if match := re.search(r"(\w+)\s*(?:\[[^\]]*\]\s*)?$", line):
-        return match.group(1), False  # a variable cut at its `{` initializer or its `;`
+        return match.group(1), False
     return None
 
 
-def header_declarations(text: str) -> list[tuple[str, str, bool]]:
-    """(name, summary, is a type) of each column-0 declaration with a ``///`` summary, in order.
+FORWARD = re.compile(r"^\s*(?:template\s*<.*>\s*)?(?:class|struct|union)\s+\w+\s*$")
 
-    A summary above the first ``namespace`` line, before any declaration, describes the whole
-    file: its name is empty. A declaration may span lines (a template head, a ``requires``
-    clause, a return type on its own line): its lines are joined up to the first ``{`` or ``;``.
-    """
-    found: list[tuple[str, str, bool]] = []
+
+def header_declarations(text: str) -> list[tuple[str, bool]]:
+    found: list[tuple[str, bool]] = []
     lines = text.splitlines()
-    comment: list[str] = []
     index = 0
     while index < len(lines):
         line = lines[index]
         index += 1
-        if line.startswith("///"):
-            comment.append(line[3:].strip())
-            continue
-        if not comment:
-            continue
-        if not line.strip() or line.startswith("//"):
-            continue  # a blank line or a plain comment between the summary and its line
-        summary = " ".join(part for part in comment if part)
-        comment = []
-        if line.startswith("namespace"):
-            if not found:
-                found.append(("", summary, False))
-            continue
-        if line[0].isspace():
+        if not line.strip() or line[0].isspace() or line.startswith(("#", "/", "*", "}", ")", "namespace")):
             continue
         parts = [line]
         while not re.search(r"[{;]", parts[-1]) and index < len(lines) and len(parts) < 8:
-            if lines[index].startswith("///"):
-                break
             parts.append(lines[index])
             index += 1
-        declaration = re.split(r"[{;]", " ".join(parts), maxsplit=1)[0]
+        joined = " ".join(parts)
+        declaration = re.split(r"[{;]", joined, maxsplit=1)[0]
+        if FORWARD.match(declaration) and joined[len(declaration) : len(declaration) + 1] == ";":
+            continue
         if named := declared_name(declaration):
-            found.append((named[0], summary, named[1]))
+            found.append(named)
     return found
 
 
 def header_line(path: str, text: str) -> str | None:
-    """The map line of a header, or None when it has no documented declaration."""
-    declarations = header_declarations(text)
-    if not declarations:
-        return None
     names: list[str] = []
-    for name, _, _ in declarations:
-        if name and name not in names:
+    for name, _ in header_declarations(text):
+        if name not in names:
             names.append(name)
-    stem = Path(path).stem.replace("_", "").lower()
-    # The file's own summary, else the one of the declaration named like the file, else the
-    # first type's, else the first one's: a header usually opens with its main type.
-    main = next((summary for name, summary, _ in declarations if not name), None)
-    main = main or next((summary for name, summary, _ in declarations if name.lower() == stem), None)
-    main = main or next((summary for _, summary, is_type in declarations if is_type), declarations[0][1])
     if not names:
-        return f"- `{path}` — {shorten(main)}"
+        return None
     shown = ", ".join(names[:NAME_LIMIT]) + (f", +{len(names) - NAME_LIMIT}" if len(names) > NAME_LIMIT else "")
-    return f"- `{path}` — {shorten(main)} Names: {shown}."
+    return f"- `{path}` — Names: {shown}."
 
 
 def python_summary(text: str) -> str:
-    """The first sentence of the module docstring's first paragraph."""
     try:
         docstring = ast.get_docstring(ast.parse(text)) or ""
     except SyntaxError:
@@ -266,7 +217,6 @@ def python_summary(text: str) -> str:
 
 
 def shell_summary(text: str) -> str:
-    """The first sentence of the first comment block below the shebang."""
     paragraph: list[str] = []
     for line in text.splitlines()[1:]:
         stripped = line.strip()
@@ -287,7 +237,6 @@ def entry(path: str, summary: str) -> str:
 
 
 def sections(root: Path, output: str) -> dict[str, list[str]]:
-    """The map's lines by section title, each section sorted by path."""
     found: dict[str, list[str]] = {"Documents": [], "Modules": [], "Headers": [], "Tools": [], "Skills": []}
     for path in repository_files(root):
         if excluded(path) or path == output:
@@ -297,10 +246,10 @@ def sections(root: Path, output: str) -> dict[str, list[str]]:
         if name == "SKILL.md" and ".agents" in parts:
             found["Skills"].append(entry(str(Path(path).parent.as_posix()) + "/", skill_summary(read(root, path))))
         elif path.endswith(".md") and ".agents" in parts and "skills" in parts and parts[-2] != "skills":
-            continue  # a skill's own pages: its SKILL.md and README stand for them
+            continue
         elif name == "README.md" and len(parts) > 1 and not path.startswith(("docs/", ".agents/")):
             found["Modules"].append(entry(Path(path).parent.as_posix() + "/", markdown_summary(read(root, path))))
-        elif path.endswith(".md"):  # a top-level, docs/ or .agents/ page, or a module's own page
+        elif path.endswith(".md"):
             if name not in ("CHANGELOG.md", "LICENSE.md"):
                 found["Documents"].append(entry(path, markdown_summary(read(root, path))))
         elif path.endswith(HEADER_SUFFIXES):
@@ -314,7 +263,6 @@ def sections(root: Path, output: str) -> dict[str, list[str]]:
 
 
 def docs_branch() -> str:
-    """The wiki branch's name, from wiki_publish.py beside this script."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.dont_write_bytecode = True
     from wiki_publish import DOCS_BRANCH
@@ -323,7 +271,6 @@ def docs_branch() -> str:
 
 
 def wiki_pages(root: Path) -> list[str]:
-    """One line per page of ``origin/<wiki branch>``; none when that ref is absent."""
     ref = f"origin/{docs_branch()}"
 
     def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -337,6 +284,7 @@ def wiki_pages(root: Path) -> list[str]:
         for name in names
         if name.endswith(".md")
         and not name.rpartition("/")[2].startswith("_")
+        and not name.startswith("raw/")
         and not any(part.startswith(".") or part == "moved" for part in name.split("/")[:-1])
     )
     return [entry(name[: -len(".md")], markdown_summary(git("show", f"{ref}:{name}").stdout)) for name in pages]
@@ -351,13 +299,11 @@ def slug(title: str) -> str:
 
 
 def script_path(root: Path) -> str:
-    """This script's path from root: ``tools/agent_map.py``, or in Lab ``external/Kinetra/...``."""
     relative = Path(os.path.relpath(Path(__file__).resolve(), root)).as_posix()
     return "tools/agent_map.py" if relative.startswith("..") else relative
 
 
 def render(root: Path, output: str) -> str:
-    """The whole map as Markdown."""
     found = sections(root, output)
     script = script_path(root)
     out_dir = (root / output).parent
@@ -371,7 +317,7 @@ def render(root: Path, output: str) -> str:
         "# Agent map",
         "",
         "One line per document, module, header, tool and skill: where to look before opening anything. "
-        f"Generated by `{script}` from the README first lines, the headers' `///` summaries, "
+        f"Generated by `{script}` from the README first lines, the headers' declared names, "
         "the tools' docstrings and the skills' descriptions; do not edit it by hand, rerun the script. "
         "Read a section by its heading, not a whole file.",
         "",

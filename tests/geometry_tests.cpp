@@ -1,6 +1,3 @@
-// Contract tests for the geometry core (include/kinetra/simulation/geometry.h): support functions,
-// GJK's distance against brute force, EPA's penetration against SAT's, time of impact by
-// conservative advancement, World::step's rotational sweep, and exact signs in GJK.
 #include <kinetra/simulation/geometry.h>
 #include <kinetra/simulation/random.h>
 
@@ -19,8 +16,6 @@ namespace {
 
 constexpr float float_epsilon = std::numeric_limits<float>::epsilon();
 
-/// A random convex polygon of 3 to 12 sides: a regular polygon stretched along its axes, which
-/// keeps it strictly convex, counterclockwise and centered on its centroid.
 Body random_polygon(std::mt19937 &random, float size) {
     const int sides = 3 + uniform_index(random, 10);
     const float sx = size * uniform_between(random, 0.3f, 1.f),
@@ -31,7 +26,6 @@ Body random_polygon(std::mt19937 &random, float size) {
     return body;
 }
 
-/// A random circle, box or polygon of about `size` near the origin, turned at random.
 Body random_body(std::mt19937 &random, float size, float spread) {
     Body body;
     switch (uniform_index(random, 3)) {
@@ -53,14 +47,11 @@ Body random_body(std::mt19937 &random, float size, float spread) {
     return body;
 }
 
-/// The overlap of two shapes along unit `normal` (from a toward b): how far b must move along it
-/// to separate them, from their supports.
 double overlap_along(const ConvexShape &a, const ConvexShape &b, Vec2 normal) {
     const Vec2 front = support(a, normal), back = support(b, -normal);
     return double(front.x - back.x) * normal.x + double(front.y - back.y) * normal.y;
 }
 
-/// Least distance from `p` to the segment from `a` to `b`, in double.
 double segment_distance(Vec2 p, Vec2 a, Vec2 b) {
     const double ex = double(b.x) - a.x, ey = double(b.y) - a.y;
     const double px = double(p.x) - a.x, py = double(p.y) - a.y;
@@ -69,8 +60,6 @@ double segment_distance(Vec2 p, Vec2 a, Vec2 b) {
     return std::hypot(px - t * ex, py - t * ey);
 }
 
-/// Brute-force distance of two separated convex polygons: the least distance from a vertex of one
-/// to an edge of the other.
 double brute_distance(std::span<const Vec2> a, std::span<const Vec2> b) {
     double best = std::numeric_limits<double>::max();
     for (int pass = 0; pass < 2; ++pass) {
@@ -89,7 +78,7 @@ GeometrySettings with(Predicates predicates) {
     return settings;
 }
 
-} // namespace
+}
 
 TEST_CASE("support functions give the farthest point of every shape") {
     Body circle = circle_body({1, 2}, 0.5f, Motion::dynamic);
@@ -106,7 +95,6 @@ TEST_CASE("support functions give the farthest point of every shape") {
     const Body triangle = regular_polygon(3, 1);
     CHECK(support(triangle, {1, 0}) == triangle.vertices[0]);
 
-    // Minkowski sums and rounded forms: supports add.
     const auto a = convex_shape(box), b = convex_shape(triangle);
     const auto sum = minkowski_sum(a, rounded(b, 0.25f));
     std::mt19937 random(7);
@@ -168,7 +156,6 @@ TEST_CASE("GJK's distance equals brute force on polygons") {
             worst = std::max(worst, std::abs(result.distance - brute));
             CHECK(std::abs(result.distance - brute) <= tolerance);
             CHECK(!result.overlap);
-            // The closest points lie that far apart, along the normal.
             CHECK(std::abs(length(result.point_b - result.point_a) - result.distance) <= tolerance);
             CHECK(dot(result.point_b - result.point_a, result.normal) >= 0);
         }
@@ -188,7 +175,6 @@ TEST_CASE("GJK and EPA equal SAT's depth and normal within rounding on 10^5 rand
         const auto sa = convex_shape(a), sb = convex_shape(b);
         const auto predicates = pairs % 2 == 0 ? Predicates::filtered : Predicates::exact;
         const auto epa = penetration(sa, sb, with(predicates));
-        // A pair within rounding of touching may go either way; beyond it both agree.
         const double tolerance = 64 * double(float_epsilon) * 4;
         if (!sat || sat->penetration <= tolerance) {
             if (epa)
@@ -203,14 +189,11 @@ TEST_CASE("GJK and EPA equal SAT's depth and normal within rounding on 10^5 rand
         CHECK(std::abs(length(epa->normal) - 1) <= 4 * float_epsilon);
         const double normal_error = length(epa->normal - sat->normal);
         if (normal_error > 64 * float_epsilon) {
-            // Two axes overlap within rounding of each other: EPA's normal must then separate the
-            // pair by SAT's depth too.
             ++ties;
             CHECK(std::abs(overlap_along(sa, sb, epa->normal) - sat->penetration) <= tolerance);
         } else {
             worst_normal = std::max(worst_normal, normal_error);
         }
-        // The deepest points lie `depth` apart along the normal.
         const Vec2 offset = epa->point_a - epa->point_b;
         CHECK(std::abs(dot(offset, epa->normal) - epa->depth) <= tolerance);
     }
@@ -218,10 +201,7 @@ TEST_CASE("GJK and EPA equal SAT's depth and normal within rounding on 10^5 rand
 }
 
 TEST_CASE("with exact predicates GJK decides a point against a polygon as orient2d decides it") {
-    // A triangle whose edge from a to b runs through the origin, with corners at 2^21, and points
-    // within a few ulps of that edge near 2^-30: the differences between them and the corners
-    // need more bits than a double holds, so the double signs see the points on the edge.
-    constexpr float big = 2097152.f; // 2^21
+    constexpr float big = 2097152.f;
     const std::vector<Vec2> corners{{-big, -big}, {big, big}, {-big, big}};
     const auto triangle = convex_hull(corners);
     int decided = 0, filtered_wrong = 0;
@@ -249,8 +229,6 @@ TEST_CASE("with exact predicates GJK decides a point against a polygon as orient
 }
 
 TEST_CASE("time of impact reports a pair that comes within the touching distance only near the end") {
-    // Two circles 1 apart close at 1 unit per second with a touching distance of 0.5: within it
-    // from t = 0.5, but half of it only at t = 0.75, past the end at 0.6.
     Body a;
     a.radius = 0.5f;
     Body b = a;
@@ -262,16 +240,14 @@ TEST_CASE("time of impact reports a pair that comes within the touching distance
     REQUIRE(hit.has_value());
     CHECK(hit->time == doctest::Approx(0.5f));
     CHECK(hit->distance <= 0.5f);
-    CHECK(!time_of_impact(a, b, 0.49f, settings).has_value()); // never within it before then
+    CHECK(!time_of_impact(a, b, 0.49f, settings).has_value());
 
-    // Two boxes passing at an angle (found by the reservation tests): sampled, they come within
-    // 0.186 of each other, below the touching distance of 0.204, over 8.7 ms.
     Body first = box_body({-1.66419f, -1.37942f}, {0.161203f, 0.133498f}, Motion::dynamic);
     first.velocity = Vec2{2.515094f, 2.47874f} / 1.99886f;
     Body second = box_body({-1.24119f, -0.724805f}, {0.19491f, 0.333431f}, Motion::dynamic);
     second.velocity = Vec2{0.65821f, -1.760725f} / 1.03387f;
     const float seconds = 0.0087f;
-    second.position -= second.velocity * seconds; // so that it ends at its position above
+    second.position -= second.velocity * seconds;
     float least = std::numeric_limits<float>::max();
     for (int i = 0; i <= 1000; ++i) {
         const float t = seconds * float(i) / 1000;
@@ -293,12 +269,9 @@ TEST_CASE("time of impact sweeps a turning box and never reports a contact late"
     const Body wall = box_body({0, 0}, {0.01f, 5}, Motion::fixed);
     const auto hit = time_of_impact(stick, wall, 1);
     REQUIRE(hit.has_value());
-    // Between the time its end could first reach the wall, turned flat, and the time its center
-    // would, at 10 units per second.
     CHECK(hit->time >= 0.098f);
     CHECK(hit->time <= 0.198f);
     CHECK(hit->distance <= GeometrySettings{}.touching_distance);
-    // Not late: just before the reported time the bodies are apart, by GJK and by SAT.
     for (float t = 0; t < hit->time; t += hit->time / 64) {
         Body moved = stick;
         moved.position += stick.velocity * t;
@@ -311,7 +284,6 @@ TEST_CASE("time of impact sweeps a turning box and never reports a contact late"
     CHECK(distance(at, wall).distance <= GeometrySettings{}.touching_distance);
     CHECK(hit->normal.x > 0.99f);
 
-    // Moving apart, or out of reach within the time, gives none; touching at the start gives zero.
     Body away = stick;
     away.velocity = {-10, 0};
     away.angular_velocity = 0;
@@ -321,7 +293,6 @@ TEST_CASE("time of impact sweeps a turning box and never reports a contact late"
     const auto now = time_of_impact(touching, wall, 1);
     REQUIRE(now.has_value());
     CHECK(now->time == 0);
-    // A fixed body stands still whatever its velocities.
     Body still = wall;
     still.velocity = {-100, 0};
     CHECK(!time_of_impact(away, still, 1).has_value());
@@ -362,15 +333,12 @@ TEST_CASE("a thin box turning fast does not tunnel through a wall at any step wi
             }
         }
     }
-    // Without the sweep the same scenes tunnel: the test has teeth.
     MESSAGE("tunnelled without the rotational sweep: " << tunnelled_without);
     CHECK(tunnelled_without > 0);
 }
 
 TEST_CASE("the rotational sweep changes nothing without a turning box or polygon, and is off by default") {
     CHECK(World{}.rotational_sweep == RotationalSweep::off);
-    // Dynamic circles that spin, and boxes and polygons that are controlled or fixed and so never
-    // turn: every pair keeps its translation sweep, and both modes step bit for bit alike.
     std::mt19937 random(3);
     std::vector<Body> bodies;
     for (int i = 0; i < 32; ++i) {

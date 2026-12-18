@@ -30,28 +30,24 @@ INC_PATH = ROOT / "src" / "runtime" / "window_icon.inc"
 
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 WINDOW_SIZE = 64
-# Samples per pixel along each axis; 4x4 keeps edges smooth at 16 px.
 SUPERSAMPLING = 4
 
-# Colors as linear 0..1 RGB tuples (sRGB values; blending in sRGB is close enough here).
-BACKGROUND_TOP = (0.106, 0.118, 0.294)  # deep indigo
-BACKGROUND_BOTTOM = (0.035, 0.400, 0.420)  # teal
-STROKE = (0.945, 0.961, 0.976)  # near white
-NODE_UPPER = (0.976, 0.600, 0.090)  # amber
-NODE_LOWER = (0.180, 0.830, 0.900)  # cyan
+BACKGROUND_TOP = (0.106, 0.118, 0.294)
+BACKGROUND_BOTTOM = (0.035, 0.400, 0.420)
+STROKE = (0.945, 0.961, 0.976)
+NODE_UPPER = (0.976, 0.600, 0.090)
+NODE_LOWER = (0.180, 0.830, 0.900)
 
-# Shapes in unit coordinates, y downwards, matching image rows.
 FRAME_INSET = 0.035
 FRAME_RADIUS = 0.21
-BAR = ((0.31, 0.24), (0.31, 0.76), 0.060)  # (from, to, half width)
+BAR = ((0.31, 0.24), (0.31, 0.76), 0.060)
 UPPER_ARM = ((0.35, 0.53), (0.67, 0.29), 0.052)
 LOWER_ARM = ((0.42, 0.47), (0.67, 0.72), 0.052)
-UPPER_NODE = ((0.695, 0.275), 0.088)  # (center, radius)
+UPPER_NODE = ((0.695, 0.275), 0.088)
 LOWER_NODE = ((0.695, 0.735), 0.088)
 
 
 def rounded_square(x, y):
-    """Signed distance to the rounded frame; negative inside."""
     half = 0.5 - FRAME_INSET
     qx = abs(x - 0.5) - (half - FRAME_RADIUS)
     qy = abs(y - 0.5) - (half - FRAME_RADIUS)
@@ -60,7 +56,6 @@ def rounded_square(x, y):
 
 
 def capsule(x, y, shape):
-    """Signed distance to a line segment with round caps."""
     (ax, ay), (bx, by), half_width = shape
     px, py, dx, dy = x - ax, y - ay, bx - ax, by - ay
     t = max(0.0, min(1.0, (px * dx + py * dy) / (dx * dx + dy * dy)))
@@ -73,12 +68,10 @@ def disc(x, y, shape):
 
 
 def sample(x, y):
-    """Straight RGBA color of the icon at unit point (x, y)."""
     if rounded_square(x, y) > 0:
         return (0.0, 0.0, 0.0, 0.0)
     t = y
     color = tuple(a + (b - a) * t for a, b in zip(BACKGROUND_TOP, BACKGROUND_BOTTOM))
-    # Painter's order: the K first, then the nodes on top of the arm ends.
     if min(capsule(x, y, BAR), capsule(x, y, UPPER_ARM), capsule(x, y, LOWER_ARM)) <= 0:
         color = STROKE
     if disc(x, y, UPPER_NODE) <= 0:
@@ -89,7 +82,6 @@ def sample(x, y):
 
 
 def render(size):
-    """Returns size*size*4 RGBA bytes, rows top to bottom, straight (not premultiplied) alpha."""
     pixels = bytearray()
     n = SUPERSAMPLING
     for row in range(size):
@@ -105,7 +97,6 @@ def render(size):
             if a == 0:
                 pixels += b"\0\0\0\0"
                 continue
-            # Average premultiplied samples, then un-premultiply for straight alpha.
             pixels += bytes((round(r / a * 255), round(g / a * 255), round(b / a * 255), round(a / (n * n) * 255)))
     return bytes(pixels)
 
@@ -116,12 +107,11 @@ def encode_png(size, rgba):
 
     stride = size * 4
     raw = b"".join(b"\0" + rgba[row * stride : (row + 1) * stride] for row in range(size))
-    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)  # 8-bit RGBA
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
 
 def decode_png(data):
-    """Decodes a PNG written by encode_png (RGBA, filter type 0 only) to (size, rgba)."""
     position, idat, size = 8, b"", 0
     while position < len(data):
         (length,) = struct.unpack(">I", data[position : position + 4])
@@ -138,19 +128,17 @@ def decode_png(data):
 
 
 def encode_ico(images):
-    """images: list of (size, png bytes). PNG entries are valid in .ico since Windows Vista."""
     header = struct.pack("<HHH", 0, 1, len(images))
     offset = 6 + 16 * len(images)
     directory, payload = b"", b""
     for size, png in images:
-        dimension = 0 if size >= 256 else size  # 0 means 256 in the .ico directory
+        dimension = 0 if size >= 256 else size
         directory += struct.pack("<BBBBHHII", dimension, dimension, 0, 0, 1, 32, len(png), offset + len(payload))
         payload += png
     return header + directory + payload
 
 
 def decode_ico(data):
-    """Returns {size: rgba} for an .ico written by encode_ico."""
     (count,) = struct.unpack("<H", data[4:6])
     images = {}
     for index in range(count):

@@ -5,12 +5,8 @@
 
 namespace kinetra {
 namespace {
-/// A time within this many windows of a boundary counts as on it. `tick / rate` rounds to the
-/// nearest double, and dividing it by the window can land a hair below a whole number (0.3 /
-/// 0.1 is 2.9999999999999996), which would move the boundary to the next tick. Far below one
-/// tick at any rate a simulation runs, and far above the rounding of a run of 10^6 windows.
 constexpr double boundary_tolerance = 1e-9;
-} // namespace
+}
 
 ProgressWindows::ProgressWindows(const ProgressWindowSettings &settings) : settings_(settings) {
     if (!std::isfinite(settings.window) || settings.window <= 0)
@@ -29,8 +25,6 @@ void ProgressWindows::observe(std::span<const ProgressSample> agents, double now
             throw std::invalid_argument("An agent's position and destination must be finite");
 
     const std::int64_t window = window_of(now);
-    // The first observation opens a window only at its start; before that, every agent's
-    // window was already open when its observation began.
     const bool boundary = window_ ? window != *window_ : at_start(now, window);
     for (std::size_t i = 0; i < agents.size(); ++i) {
         const auto &sample = agents[i];
@@ -79,8 +73,6 @@ bool ProgressWindows::keeps_conditions(const Track &track, const ProgressSample 
 }
 
 void ProgressWindows::roll(Track &track, const ProgressSample &sample) {
-    // The close reads only the position: the motion up to it happened under the window's
-    // conditions, and what the agent expects from now on belongs to the next window.
     if (track.holds && distance(sample.position, track.start) <= settings_.distance) {
         ++track.waiting;
         ++track.current;
@@ -92,4 +84,4 @@ void ProgressWindows::roll(Track &track, const ProgressSample &sample) {
     track.destination = sample.destination;
     track.holds = sample.expects_progress;
 }
-} // namespace kinetra
+}

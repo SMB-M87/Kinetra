@@ -12,29 +12,24 @@
 
 namespace kinetra::ui {
 namespace {
-/// Screen pixels of one line of text in `role`, with the gap below it.
 float line_height(const Frame &frame, TextRole role) {
     return (text_height(frame.theme(), role) + frame.theme().metrics.gap) * frame.scale();
 }
 
-/// Width of `text` in `role` in screen pixels, as it is drawn.
 float drawn_width(const Frame &frame, TextRole role, std::string_view text) {
     const float width = frame.runtime() ? drawn_text_width(*frame.runtime(), frame.theme(), role, text)
                                         : text_width(frame.theme(), role, text);
     return width * frame.scale();
 }
 
-/// The card's padding in screen pixels: twice a panel's, as the card is a screen of its own.
 float card_padding(const Frame &frame) {
     return 2 * frame.theme().metrics.padding * frame.scale();
 }
 
-/// The space between the card's parts in screen pixels.
 float part_gap(const Frame &frame) {
     return 2 * frame.theme().metrics.gap * frame.scale();
 }
 
-/// `width` screen pixels as panel pixels at scale 1, the width wrap_text() takes.
 float wrap_width(const Frame &frame, float width) {
     return frame.scale() > 0 ? std::max(0.f, width) / frame.scale() : 0.f;
 }
@@ -43,12 +38,10 @@ std::vector<std::string> wrapped(const Frame &frame, TextRole role, std::string_
     return wrap_text(frame.theme(), role, text, wrap_width(frame, width));
 }
 
-/// Height of a graph's plot area: four rows.
 float plot_height(const Frame &frame) {
     return 4 * frame.theme().metrics.row_height * frame.scale();
 }
 
-/// Rows and the height of one row of a figure section with `columns` columns.
 struct FigureGrid {
     std::size_t columns{1}, rows{0};
     float cell_height{0};
@@ -103,7 +96,6 @@ Vec2 action_size(const Frame &frame, std::string_view action) {
     return {width, theme.metrics.row_height * scale + theme.metrics.padding * scale};
 }
 
-/// Text lines from the top of `rect`, as many as fit.
 void draw_lines(Frame &frame, Rect rect, TextRole role, const std::vector<std::string> &lines, Color color) {
     Runtime &runtime = *frame.runtime();
     const float line = line_height(frame, role);
@@ -179,7 +171,7 @@ void draw_series(Frame &frame, Rect rect, const EndSeries &series) {
     for (std::size_t i = 1; i < series.samples.size(); ++i)
         runtime.renderer().line(at(i - 1), at(i), width, theme.colors.value);
 }
-} // namespace
+}
 
 void EndScreenState::advance(double real_seconds) {
     if (std::isfinite(real_seconds) && real_seconds > 0)
@@ -228,7 +220,6 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
 
     const float left = layout.card.left() + padding;
     float y = layout.card.top() + padding;
-    // A badge keeps the title's right end: a long title stops short of it.
     const float title_width = screen.badge.empty() ? inner_width : std::max(0.f, inner_width - badge.x - gap);
     layout.title = {{left, y},
                     {title_width, std::min(title_height, std::max(0.f, layout.card.bottom() - y))}};
@@ -236,9 +227,6 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
         layout.badge = {{left + inner_width - badge.x, y + (title_height - badge.y) / 2}, badge};
     y += title_height;
 
-    // The action and its hint keep the bottom of the card; the parts above stop where they would
-    // run into it. In a card too short for them, the hint and the padding go first, and the
-    // action shrinks to the card as the last resort: it is always there to take.
     float action_top = layout.card.bottom() - padding - bottom_height;
     bool hint_shown = !screen.hint.empty();
     Vec2 action_box{std::min(action.x, card_width), action.y};
@@ -338,8 +326,6 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
     } else
         pressed = button(frame, layout.action, screen.action, screen.card);
 
-    // A finger that touched during the lock is no fresh press when it lifts after it: its tap is
-    // the pointer's press of this frame, so the press is dropped, the button's too.
     std::vector<std::int64_t> &locked = state.locked_fingers;
     bool locked_tap = false;
     for (const Finger &finger : frame.input().fingers) {
@@ -348,7 +334,7 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
             if (known == locked.end())
                 locked.push_back(finger.id);
         } else if (known != locked.end() && finger.started)
-            locked.erase(known); // A new finger with an id seen before.
+            locked.erase(known);
         else if (known != locked.end() && finger.ended)
             locked_tap = true;
     }
@@ -361,8 +347,8 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
     const WidgetId backdrop = frame.id("end screen", screen.card);
     const bool clicked = actions.point.started && frame.hovered(area, backdrop);
     if (clicked)
-        frame.activate(backdrop); // Widgets called after it, under the backdrop, get no press.
+        frame.activate(backdrop);
     return state.unlocked() && (((pressed || clicked) && !locked_tap) || actions[UiAction::confirm].started);
 }
 
-} // namespace kinetra::ui
+}

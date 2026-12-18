@@ -38,23 +38,13 @@ FONT_PATH = ROOT / "resources" / "fonts" / "Nunito-SemiBold.ttf"
 METRICS_PATH = ROOT / "include" / "kinetra" / "runtime" / "detail" / "font_metrics.inc"
 ATLAS_PATH = ROOT / "src" / "runtime" / "font_atlas.inc"
 
-# Atlas pixels per em: the size the distance field is sampled at. Text stays sharp up to
-# about 2.5 times this size.
 EM_PIXELS = 32
-# Distance in atlas pixels at which the field saturates: the widest outline and the softest
-# edge the shader can draw.
 SPREAD = 4
-# Width of the atlas in pixels; its height follows from the packing.
 ATLAS_WIDTH = 512
-# Empty atlas pixels between glyphs, so linear filtering never reads a neighbour.
 GAP = 1
-# Largest distance in atlas pixels between a quadratic curve and the lines that replace it.
 FLATNESS = 0.01
-# Smallest kerning adjustment kept, in font units: 2 % of an em is under a pixel even in a
-# 32 px title, and dropping the smaller ones keeps about 2,600 of the font's 6,550 pairs.
 KERNING_MINIMUM = 20
 
-# Printable ASCII, Latin-1 Supplement and the typographic marks the UI uses.
 CHARACTERS = sorted(
     set(range(0x20, 0x7F))
     | set(range(0xA0, 0x100))
@@ -63,12 +53,10 @@ CHARACTERS = sorted(
 
 
 class FontError(ValueError):
-    """The font file is malformed or uses a feature the reader does not support."""
+    pass
 
 
 class Reader:
-    """Big-endian reads at absolute offsets of one byte string."""
-
     def __init__(self, data):
         self.data = data
 
@@ -89,8 +77,6 @@ class Reader:
 
 
 class Font:
-    """The parts of a static TrueType font the baker needs, read on construction."""
-
     def __init__(self, data):
         self.read = Reader(data)
         if self.read.u32(0) not in (0x00010000, 0x74727565):
@@ -119,10 +105,7 @@ class Font:
     def table(self, tag):
         return self.tables[tag][0]
 
-    # cmap -----------------------------------------------------------------------------
-
     def read_cmap(self):
-        """Code point -> glyph index, from the best Unicode subtable (format 12, else 4)."""
         cmap = self.table("cmap")
         best = None
         for index in range(self.read.u16(cmap + 2)):
@@ -168,14 +151,11 @@ class Font:
         return mapping
 
     def read_cap_height(self):
-        """The cap height from OS/2 (version 2 and later), else the top of 'H'."""
         if "OS/2" in self.tables:
             os2 = self.table("OS/2")
             if self.read.u16(os2) >= 2:
                 return self.read.i16(os2 + 88)
         return self.bounds(self.cmap[ord("H")])[3]
-
-    # glyphs ---------------------------------------------------------------------------
 
     def advance(self, glyph):
         hmtx = self.table("hmtx")
@@ -183,7 +163,6 @@ class Font:
         return self.read.u16(hmtx + 4 * index)
 
     def glyph_offset(self, glyph):
-        """(offset, length) of the glyph's data in glyf; length 0 for an empty glyph."""
         if not 0 <= glyph < self.glyph_count:
             raise FontError(f"glyph index {glyph} out of range")
         loca = self.table("loca")
@@ -200,7 +179,6 @@ class Font:
         return self.read.unpack(offset + 2, "hhhh")
 
     def contours(self, glyph, depth=0):
-        """The glyph's closed contours, each a list of (x, y, on_curve) in font units."""
         if depth > 8:
             raise FontError("composite glyphs nest too deeply")
         offset, length = self.glyph_offset(glyph)
@@ -215,7 +193,7 @@ class Font:
         ends = [self.read.u16(offset + 10 + 2 * index) for index in range(count)]
         points = ends[-1] + 1 if ends else 0
         at = offset + 10 + 2 * count
-        at += 2 + self.read.u16(at)  # skip the hinting instructions
+        at += 2 + self.read.u16(at)
         flags = []
         while len(flags) < points:
             flag = self.read.unpack(at, "B")[0]
@@ -275,14 +253,7 @@ class Font:
             if not flags & 0x0020:
                 return contours
 
-    # GPOS kerning ---------------------------------------------------------------------
-
     def kerning(self, glyphs):
-        """{(left, right): adjustment in font units} for pairs of `glyphs` (a set of glyph
-        indices), from the GPOS 'kern' feature. Lookups add up; within one lookup the first
-        subtable that matches a pair decides, as in OpenType. The lookups of every script and
-        language system's 'kern' feature are taken together, which suits a font whose scripts
-        share them (Nunito has one); script-specific kerning would add up here."""
         if "GPOS" not in self.tables:
             return {}
         gpos = self.table("GPOS")
@@ -300,9 +271,6 @@ class Font:
             lookup = lookups + self.read.u16(lookups + 2 + 2 * lookup_index)
             subtables = self.pair_subtables(lookup)
             for left in ordered:
-                # A pair is decided by the first subtable that matches it: format 1 only for
-                # the right glyphs in its pair set, so a later class subtable still kerns the
-                # others.
                 decided = set()
                 for subtable in subtables:
                     found = self.pair_adjustments(subtable, left, ordered)
@@ -319,7 +287,7 @@ class Font:
         result = []
         for index in range(self.read.u16(lookup + 4)):
             subtable = lookup + self.read.u16(lookup + 6 + 2 * index)
-            if kind == 9:  # extension: the real lookup type and a 32-bit offset
+            if kind == 9:
                 if self.read.u16(subtable + 2) != 2:
                     continue
                 subtable += self.read.u32(subtable + 4)
@@ -333,7 +301,6 @@ class Font:
         return 2 * bin(value_format).count("1")
 
     def x_advance(self, at, value_format):
-        """The XAdvance field of a value record at `at`, or zero when it has none."""
         if not value_format & 0x0004:
             return 0
         return self.read.i16(at + 2 * bin(value_format & 0x0003).count("1"))
@@ -369,8 +336,6 @@ class Font:
         return 0
 
     def pair_adjustments(self, subtable, left, rights):
-        """{right: x advance} of `left` before each of `rights`, or None when the subtable
-        does not cover `left`."""
         kind, coverage, format1, format2 = self.read.unpack(subtable, "HHHH")
         covered = self.coverage_index(subtable + coverage, left)
         if covered is None:
@@ -397,18 +362,13 @@ class Font:
         return result
 
 
-# Outlines and distance fields ---------------------------------------------------------
-
 
 def segments(contours, scale):
-    """The contours as straight segments ((x0, y0), (x1, y1)) in atlas pixels, y up, with
-    every quadratic curve replaced by lines no farther than FLATNESS from it."""
     lines = []
     for contour in contours:
         points = [(x * scale, y * scale, on) for x, y, on in contour]
         if len(points) < 2:
             continue
-        # Start on an on-curve point; between two off-curve points lies an implied one.
         start = next((i for i, point in enumerate(points) if point[2]), None)
         if start is None:
             first, second = points[0], points[1]
@@ -446,13 +406,10 @@ def segments(contours, scale):
 
 
 def distance_field(lines, left, top, width, height):
-    """Bytes of a width x height field, rows from the top, whose texel (column, row) has its
-    center at (left + column + 0.5, top - row - 0.5) in atlas pixels, y up."""
     field = bytearray(width * height)
     reach = SPREAD
     for row in range(height):
         y = top - row - 0.5
-        # The ray to +x from every texel of this row crosses these edges.
         crossings = []
         near = []
         for (x0, y0), (x1, y1) in lines:
@@ -483,7 +440,6 @@ def distance_field(lines, left, top, width, height):
 
 
 def bake(font):
-    """The glyph records, kerning pairs and atlas of `font` (see the module docstring)."""
     scale = EM_PIXELS / font.units_per_em
     glyphs = []
     for code in CHARACTERS:
@@ -522,8 +478,6 @@ def bake(font):
 
 
 def pack(glyphs):
-    """Places every glyph with a field on shelves, tallest first; sets its x and y and returns
-    the atlas height, a multiple of four."""
     order = sorted((g for g in glyphs if g["width"]), key=lambda g: (-g["height"], g["code"]))
     x = y = shelf = GAP
     for record in order:
@@ -541,8 +495,6 @@ def pack(glyphs):
     height = y + shelf + GAP
     return (height + 3) // 4 * 4
 
-
-# Output -------------------------------------------------------------------------------
 
 
 def metrics_include(font, glyphs, kerning, atlas_height):
@@ -594,7 +546,6 @@ def atlas_include(atlas, atlas_height):
 
 
 def generate(font_path=FONT_PATH):
-    """The text of the metrics and the atlas include for the font at `font_path`."""
     font = Font(Path(font_path).read_bytes())
     glyphs, kerning, atlas_height, atlas = bake(font)
     return metrics_include(font, glyphs, kerning, atlas_height), atlas_include(atlas, atlas_height)

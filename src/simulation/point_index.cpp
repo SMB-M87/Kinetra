@@ -8,7 +8,6 @@
 
 namespace kinetra {
 namespace {
-/// Cells per point at most, and at least this many cells for few points.
 constexpr double cell_limit_share = 16;
 constexpr double cell_limit_floor = 1024;
 
@@ -16,7 +15,7 @@ void validate_cell(float cell) {
     if (!std::isfinite(cell) || cell <= 0)
         throw std::invalid_argument("Point index cell size must be finite and positive");
 }
-} // namespace
+}
 
 PointIndex::PointIndex(float cell) : cell_(cell) {
     validate_cell(cell);
@@ -28,8 +27,6 @@ void PointIndex::set_cell(float cell) {
 }
 
 int PointIndex::column_of(float x) const {
-    // The cell of a coordinate rises with it, so a point inside a box lies in a cell between
-    // those of the box's corners, clamped or not.
     const float cell = std::floor((x - origin_.x) * inverse_);
     return static_cast<int>(std::clamp(cell, 0.f, static_cast<float>(columns_ - 1)));
 }
@@ -60,7 +57,6 @@ void PointIndex::rebuild(std::span<const Vec2> points) {
     const double width = static_cast<double>(high.x) - low.x, height = static_cast<double>(high.y) - low.y;
     const double limit = std::max(cell_limit_floor, cell_limit_share * static_cast<double>(points.size()));
     double size = cell_;
-    // Larger cells, a quarter larger at a time, keep their count within the limit.
     while ((width / size + 1) * (height / size + 1) > limit)
         size *= 1.25;
     inverse_ = static_cast<float>(1 / size);
@@ -77,8 +73,6 @@ void PointIndex::rebuild(std::span<const Vec2> points) {
     }
     for (std::size_t cell = 1; cell <= cells; ++cell)
         starts_[cell] += starts_[cell - 1];
-    // Filled in index order, so each cell holds its points ascending; starts_ moves along
-    // and is put back afterwards.
     for (std::size_t index = 0; index < points.size(); ++index)
         entries_[starts_[cells_of_[index]]++] = {points[index], static_cast<std::uint32_t>(index)};
     std::copy_backward(starts_.begin(), starts_.end() - 1, starts_.end());
@@ -112,8 +106,6 @@ void PointIndex::query(Aabb area, std::vector<std::size_t> &found) const {
     }
     if (found.size() < 2 || (first_column == last_column && first_row == last_row))
         return;
-    // Ascending: through a bit per index between the lowest and the highest found, when those
-    // words are few next to the matches, and by sorting otherwise.
     const std::size_t first_word = lowest / 64, words = highest / 64 - first_word + 1;
     if (words > 4 * found.size()) {
         std::sort(found.begin(), found.end());
@@ -130,8 +122,6 @@ void PointIndex::query(Aabb area, std::vector<std::size_t> &found) const {
 
 void PointIndex::pairs_within(float reach,
                               std::vector<std::pair<std::uint32_t, std::uint32_t>> &pairs) const {
-    // A margin below the cell keeps two points within `reach` in cells next to each other
-    // after the rounding of their cells' products.
     if (!(reach >= 0 && reach < cell_ * 0.99f))
         throw std::invalid_argument("A reach for pairs must stay below the cell of the index");
     pairs.clear();
@@ -140,9 +130,6 @@ void PointIndex::pairs_within(float reach,
         if ((dx < 0 ? -dx : dx) <= reach && (dy < 0 ? -dy : dy) <= reach)
             pairs.emplace_back(std::min(one.index, other.index), std::max(one.index, other.index));
     };
-    // Each pair once: within a cell, and from a cell to the one after it in its row and to
-    // the three next to it in the row after. Only the cells that hold points are visited,
-    // found in turn from the points themselves.
     const std::size_t columns = static_cast<std::size_t>(columns_), rows = static_cast<std::size_t>(rows_);
     for (std::size_t begin = 0; begin < entries_.size();) {
         const std::size_t cell = cells_of_[entries_[begin].index], end = starts_[cell + 1];
@@ -170,7 +157,6 @@ void PointIndex::neighbors_within(float reach, std::vector<std::uint32_t> &start
                                   std::vector<std::uint32_t> &near) const {
     pairs_within(reach, pairs_);
     const std::size_t count = entries_.size();
-    // Sorted by the higher index, then, keeping that order, by the lower one: by both.
     sorted_.resize(pairs_.size());
     const auto by = [&](const auto &from, auto &to, auto key) {
         counts_.assign(count + 1, 0);
@@ -183,8 +169,6 @@ void PointIndex::neighbors_within(float reach, std::vector<std::uint32_t> &start
     };
     by(pairs_, sorted_, [](const auto &pair) { return pair.second; });
     by(sorted_, pairs_, [](const auto &pair) { return pair.first; });
-    // Taken in that order, a point receives its lower neighbors first, ascending, and then
-    // its higher ones, ascending.
     starts.assign(count + 1, 0);
     for (const auto &[low, high] : pairs_) {
         ++starts[low + 1];
@@ -201,4 +185,4 @@ void PointIndex::neighbors_within(float reach, std::vector<std::uint32_t> &start
     starts[0] = 0;
 }
 
-} // namespace kinetra
+}

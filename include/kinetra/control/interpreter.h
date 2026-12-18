@@ -1,8 +1,4 @@
 #pragma once
-// The agent channel's commands: a program drives a run without pixels through the rows of its
-// debug menu, its TimeControl, its inspector and a SyntheticInput. One command per line in,
-// one JSON line per answer out. Headless; kinetra/control/socket.h carries the same lines over
-// a local TCP socket.
 
 #include <kinetra/simulation/log.h>
 #include <kinetra/view/debug_menu.h>
@@ -33,71 +29,24 @@
 
 namespace kinetra {
 
-/// What a ControlInterpreter steers, borrowed from the application that runs. Each part is
-/// optional: a command whose part is missing answers with an error, so a run offers what it
-/// has. The functions and pointers must stay valid while the interpreter lives.
 struct ControlTarget {
-    /// The rows a program may address by id (DebugEntry::id), built anew for every command,
-    /// as a menu builds its rows for every update; rows without an id are not listed.
     std::function<std::vector<DebugEntry>()> rows{};
-    /// The run's time: `pause`, `resume`, `step` and `run-to` go through it.
     TimeControl *time{};
-    /// The run's current tick, which every answer carries.
     std::function<std::uint64_t()> tick{};
-    /// The inspector's details of the object that `inspect` names, in the application's own
-    /// syntax for an object (the same as its `--inspect` flag), or std::nullopt for no such
-    /// object at this tick. May throw std::invalid_argument for a name it cannot read.
     std::function<std::optional<InspectorSnapshot>(std::string_view)> inspect{};
-    /// The device whose events `input` scripts; the application reads its next_frame().
     SyntheticInput *input{};
-    /// The run's log: `log-level` sets its levels, and every command is written to it as a
-    /// `command` record of category `control`.
     Log *log{};
-    /// Ends the run, for `quit`.
     std::function<void()> quit{};
 };
 
-/// The category of a command's log record.
 inline constexpr std::string_view control_category = "control";
 
-/// Reads command lines and answers each with one JSON line (no line break), the contract of
-/// the agent channel:
-///
 // clang-format off
-/// | Command | Does | Answer's own keys |
-/// | --- | --- | --- |
-/// | `list` | Lists the rows that have an id | `rows`: one row object each |
-/// | `get <id>` | Reads one row | the row object's keys |
-/// | `set <id> <value>` | A check row: `on` or `off` (runs its action when it differs); a row that takes a number: a whole number | `old`, then the row object's keys after the change |
-/// | `do <id>` | Runs the row's action, as a click | `id` |
-/// | `pause`, `resume` | TimeControl::set_paused | `paused` |
-/// | `step <n>` | Queues n single ticks (TimeControl::request_steps); answered once they ran | `ticks` |
-/// | `run-to <tick>` | Runs to that tick at the rate and pauses (TimeControl::run_to); answered once there | |
-/// | `inspect <object>` | The inspector's details of an object | `object`, `title`, `groups` |
-/// | `input <event>` | One SyntheticInput event: `press`, `release` or `tap` a key (Key's names, such as `space`, `up`, `one`); `button-down`, `button-up` or `click` `left` or `right`; `move <x> <y>`; `scroll <notches>`; `type <text>`; `lose-focus` | `event` |
-/// | `log-level <level>`, `log-level <category> <level>` | Log::set_level | `level` |
-/// | `quit` | ControlTarget::quit | |
 // clang-format on
-///
-/// Every answer starts `{"ok":true,"tick":<tick>,"command":"<command>"` (`tick` 0 without
-/// ControlTarget::tick); a failed command answers `{"ok":false,"tick":...,"command":...,
-/// "error":"<why>"}` and changes nothing. A row object is `{"id","label","kind"` (`button`,
-/// `check`, `choice` or `group`), `"active"` (not for a button), `"value"` (when the row
-/// shows one) and `"ops"`: which of `do` and `set` it takes`}`. An inspector group is
-/// `{"heading","rows":[{"label","text","value"}]}`, where `value` is the row's typed value as
-/// JSON: a number, true or false, `[x,y]`, a string, or null when it has only its text. A blank
-/// line, or one starting with `#`, is no command and gets no answer.
-///
-/// A command runs at once, between two ticks; only `step` and `run-to` wait for ticks, and
-/// while one waits the commands behind it wait too (submit() and drain()), so a `get` after a
-/// `step` reads the state after the step. Deterministic: a command reads no clock.
 class ControlInterpreter {
   public:
     explicit ControlInterpreter(ControlTarget target) : target_(std::move(target)) {}
 
-    /// Runs `line` now and returns its answer, or std::nullopt for a blank or `#` line, and for
-    /// a `step` or `run-to` whose ticks have still to run: waiting() is then true and drain()
-    /// gives the answer once they ran. While waiting() a new command is refused with an error.
     std::optional<std::string> execute(std::string_view line) {
         line = trim(line);
         if (line.empty() || line.front() == '#')
@@ -119,23 +68,15 @@ class ControlInterpreter {
         return answer;
     }
 
-    /// Whether a `step` or `run-to` waits for its ticks.
     bool waiting() const { return waiting_; }
 
-    /// Queues `line` for drain().
     void submit(std::string line) { queue_.push_back(std::move(line)); }
 
-    /// Forgets what an earlier caller left: drops the queued lines, and a waiting command still
-    /// waits for its ticks but gives no answer. A socket calls it when a new client connects,
-    /// so the answers of a client that left never reach the next one.
     void forget() {
         queue_.clear();
         silent_ = waiting_;
     }
 
-    /// The answers that are ready, in order: that of a waiting command once its ticks ran, then
-    /// those of the queued commands, run one after another until one waits. Call it once per
-    /// frame, after the frame's ticks.
     std::vector<std::string> drain() {
         std::vector<std::string> answers;
         if (waiting_ && !(target_.time && target_.time->step_pending())) {
@@ -153,7 +94,6 @@ class ControlInterpreter {
         return answers;
     }
 
-    /// The names of the keys that `input` takes, in Key's order: `names[k]` is Key `k`'s.
     static constexpr std::array<std::string_view, static_cast<std::size_t>(Key::count)> key_names{
         "w",         "a",     "s",      "d",      "q",        "e",        "up",       "down",
         "left",      "right", "space",  "r",      "g",        "tab",      "f",        "p",
@@ -179,7 +119,6 @@ class ControlInterpreter {
         }
         return words;
     }
-    /// The text after the first `skip` words of `line`, trimmed.
     static std::string_view rest(std::string_view line, std::size_t skip) {
         for (std::size_t i = 0; i < skip; ++i) {
             line = trim(line);
@@ -201,7 +140,6 @@ class ControlInterpreter {
         return value;
     }
 
-    /// `text` as a finite float, in the C locale's decimal form.
     static float coordinate(std::string_view text) {
         const std::string copy(text);
         char *end = nullptr;
@@ -243,7 +181,6 @@ class ControlInterpreter {
         }
         return "button";
     }
-    /// The keys of a row object, each after a comma.
     static void row_keys(std::string &out, const DebugEntry &row) {
         key(out, "id");
         detail::append_json_string(out, row.id);
@@ -406,8 +343,6 @@ class ControlInterpreter {
         return out;
     }
 
-    /// The answer of a command that waits for ticks, now when none are queued, else from
-    /// drain() once they ran, with the tick of that moment.
     std::optional<std::string> wait(std::string_view command, std::string keys) {
         if (!time().step_pending())
             return begin(command, true) + keys + '}';
@@ -530,4 +465,4 @@ class ControlInterpreter {
     bool waiting_{}, silent_{};
 };
 
-} // namespace kinetra
+}

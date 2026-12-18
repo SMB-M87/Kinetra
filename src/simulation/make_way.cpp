@@ -32,7 +32,7 @@ std::vector<Vec2> nearest_refuge(const MakeWayWorld &world, std::size_t blocker,
     }
     return best;
 }
-} // namespace
+}
 
 void MakeWay::finish(MakeWayWorld &world, Trip &trip, std::size_t blocker, MakeWayEnd outcome) {
     if (!trip.outcome) {
@@ -93,8 +93,6 @@ void MakeWay::advance_trip(MakeWayWorld &world, std::size_t index, std::size_t c
         finish(world, trip, index, MakeWayEnd::obstructed);
         trip.route_invalidated = true;
     }
-    // An expired or invalidated request cannot keep home reserved for the
-    // beneficiary forever. The route planner still checks its current footprint.
     const bool can_return = !protects || cancelled || trip.route_invalidated || now >= trip.deadline ||
                             trip.outcome == MakeWayEnd::cancelled;
     if ((trip.phase == Phase::waiting || (moving && trip.phase == Phase::outbound)) && trip.outcome &&
@@ -184,4 +182,4 @@ void MakeWay::clear() {
     trips_.clear();
     attempts_.clear();
 }
-} // namespace kinetra
+}

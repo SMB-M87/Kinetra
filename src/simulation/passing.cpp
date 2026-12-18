@@ -6,9 +6,7 @@
 
 namespace kinetra {
 namespace {
-/// Headings at or below this cosine count as oncoming.
 constexpr float oncoming_cosine = -0.8f;
-/// A neighbor traveling against the lane faster than this share of the speed limit blocks it.
 constexpr float oncoming_speed_fraction = 0.25f;
 
 float support(Vec2 extent, Vec2 direction) {
@@ -18,7 +16,7 @@ float support(Vec2 extent, Vec2 direction) {
 float braking_distance(float speed, float acceleration) {
     return speed * speed / acceleration;
 }
-} // namespace
+}
 
 std::optional<float> passing_conflict_time(const PassingApproach &first, const PassingApproach &second,
                                            float speed, float horizon, float gap) {
@@ -48,7 +46,6 @@ passing_lane_candidates(const PassingApproach &first, const PassingApproach &sec
         return candidates;
     const float separation = dot(second.position - first.position, axis);
     const float along = support(first.half_extents, axis) + support(second.half_extents, axis);
-    // The lane changes stay longitudinally separated even if one participant arrives first.
     if (separation < 2 * along + margins.formation_room)
         return candidates;
 
@@ -68,7 +65,6 @@ passing_lane_candidates(const PassingApproach &first, const PassingApproach &sec
                                        lateral * (lane + shift)};
             };
             const PassingLanes lanes{lane_for(first, 1), lane_for(second, -1)};
-            // Leave room after the exit to resume the original trip.
             if (dot(first.destination - lanes[0].exit, axis) >= margins.gap &&
                 dot(second.destination - lanes[1].exit, -axis) >= margins.gap)
                 candidates[index] = lanes;
@@ -95,7 +91,6 @@ PassingLaneGuard::PassingLaneGuard(const Body &participant, PassingLane lane, Pa
         legs_[0] = {position_, lane.exit};
         leg_count_ = 1;
     }
-    // Include enough room to stop before a predicted conflict.
     float reach = prediction.speed * float(prediction.horizon) +
                   braking_distance(prediction.speed, prediction.acceleration);
     for (std::size_t i = 0; i < leg_count_; ++i) {
@@ -123,7 +118,6 @@ Aabb PassingLaneGuard::query_bounds(float margin) const {
 }
 
 PassingObstruction PassingLaneGuard::inspect(const Body &neighbor, bool stationary) const {
-    // The first leg often runs sideways. Judge traffic along the lane's entry-to-exit axis.
     if (dot(neighbor.position - position_, axis_) <= 0)
         return PassingObstruction::clear;
     const auto occupies = [&](std::span<const Segment> legs, const Body &body) {
@@ -150,4 +144,4 @@ PassingObstruction PassingLaneGuard::inspect(const Body &neighbor, bool stationa
 Vec2 PassingLaneGuard::braking_target() const {
     return position_ + normalized(velocity_) * braking_distance(length(velocity_), prediction_.acceleration);
 }
-} // namespace kinetra
+}

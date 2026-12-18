@@ -1,7 +1,3 @@
-// Contact response of whole bodies in World::step: head-on elastic contacts at two tick
-// rates, contact geometry under a rigid transform, off-center impacts, thin walls and
-// resting contact, moved from Kinetra-Lab's Demo tests, which exercised only the engine; and
-// the contact settings.
 #include <kinetra/simulation/collision_grid.h>
 #include <kinetra/simulation/physics.h>
 
@@ -16,8 +12,6 @@
 namespace {
 using namespace kinetra;
 
-/// Collides two equal elastic bodies head-on at `speed` for `duration` seconds in
-/// steps of `dt`, then checks reversal, momentum, energy and separation.
 void check_head_on(float dt, float speed = 2, float duration = 2) {
     CAPTURE(dt);
     CAPTURE(speed);
@@ -44,7 +38,7 @@ void check_head_on(float dt, float speed = 2, float duration = 2) {
     CHECK_MESSAGE(left.position.x < right.position.x, "Bodies passed through one another");
 }
 
-} // namespace
+}
 
 TEST_CASE("slow elastic head-on contacts reverse and conserve momentum and energy") {
     check_head_on(1.f / 60);
@@ -102,7 +96,6 @@ TEST_CASE("an off-center impact rotates the box and conserves linear and angular
     const Vec2 momentum = box.velocity * box.mass + ball.velocity * ball.mass;
     const float angular_momentum =
         cross(box.position, box.velocity * box.mass) + cross(ball.position, ball.velocity * ball.mass);
-    // Suppress position correction to isolate the impulse's conservation laws.
     auto impulse_contact = *contact;
     impulse_contact.penetration = 0;
     resolve_contact(box, ball, impulse_contact);
@@ -118,7 +111,6 @@ TEST_CASE("an off-center impact rotates the box and conserves linear and angular
     CHECK_MESSAGE(std::abs(after - angular_momentum) < 0.0001f, "Contact lost angular momentum");
 }
 
-// Regression for the previously observed thin-wall tunneling.
 TEST_CASE("fast convex bodies do not tunnel through a thin wall") {
     for (int variant = 0; variant < 4; ++variant) {
         CAPTURE(variant);
@@ -185,12 +177,10 @@ TEST_CASE("contact settings set the penetration slop and the bounce speed, and i
         resolve_contact(a, b, contact, settings);
         return std::pair{a, b};
     };
-    // By default a pair closing at 1 unit per second bounces, and the correction leaves 0.001.
     const auto [a, b] = resolved({});
     CHECK(a.velocity.x == doctest::Approx(0));
     CHECK(b.velocity.x == doctest::Approx(1));
     CHECK(b.position.x - a.position.x == doctest::Approx(0.75f + (0.25f - 0.001f) * 0.6f));
-    // Below a bounce speed of 2 it only stops closing, and a slop of 0.1 leaves 0.1.
     const auto [slow_a, slow_b] = resolved({.penetration_slop = 0.1f, .bounce_speed = 2});
     CHECK(slow_a.velocity.x == doctest::Approx(0.5f));
     CHECK(slow_b.velocity.x == doctest::Approx(0.5f));

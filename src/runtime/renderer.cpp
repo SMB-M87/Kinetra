@@ -15,7 +15,6 @@ namespace kinetra {
 
 RgbaImage::RgbaImage(int width, int height, std::span<const std::uint8_t> pixels)
     : width_(width), height_(height) {
-    // Divide the byte count before comparing dimensions so their product cannot overflow.
     constexpr std::size_t channels = 4;
     if (width <= 0 || height <= 0 || pixels.size() % channels != 0)
         throw std::invalid_argument("Invalid RGBA image dimensions or pixel count");
@@ -24,7 +23,6 @@ RgbaImage::RgbaImage(int width, int height, std::span<const std::uint8_t> pixels
     if (pixel_count % w != 0 || pixel_count / w != static_cast<std::size_t>(height))
         throw std::invalid_argument("Invalid RGBA image dimensions or pixel count");
     pixels_.assign(pixels.begin(), pixels.end());
-    // Filter premultiplied colors so transparent texels contribute no RGB at an edge.
     constexpr int opaque = 255;
     for (std::size_t start = 0; start < pixels_.size(); start += channels) {
         const auto alpha = pixels_[start + channels - 1];
@@ -40,12 +38,11 @@ void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color color) {
 }
 
 namespace {
-/// `color` with its alpha multiplied by `opacity`.
 Color faded(Color color, float opacity) {
     color.a *= opacity;
     return color;
 }
-} // namespace
+}
 
 ScopedOpacity::ScopedOpacity(Renderer &renderer, float factor)
     : renderer_(renderer), previous_(renderer.opacity_) {
@@ -73,7 +70,6 @@ Vec2 Renderer::clip_point(Vec2 world) const {
 void Renderer::circle(Vec2 center, float radius, Color color) {
     const float scale = camera_.pixels_per_unit * drawable_scale_;
     const float pixel_radius = radius * scale;
-    // Bound the polygon's radial error to roughly a quarter drawable pixel.
     const int segments = int(
         std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)), 24.f, 256.f));
     const float inner = std::max(0.f, radius - 0.5f / scale);
@@ -111,9 +107,7 @@ void Renderer::faded_polygon(std::span<const Vec2> inner, std::span<const Vec2> 
     for (auto vertex : outer)
         if (!finite(vertex))
             throw std::invalid_argument("Polygon drawing requires finite vertices");
-    polygon(inner, color); // Checks `inner` before it draws anything.
-    // Each edge's band is two triangles, opaque on the inner edge and transparent on the
-    // outer one; blending then fades it, with no texture and no extra shader.
+    polygon(inner, color);
     const Color clear{color.r, color.g, color.b, 0};
     for (std::size_t i = 0; i < inner.size(); ++i) {
         const std::size_t next = (i + 1) % inner.size();
@@ -180,4 +174,4 @@ void Renderer::glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutlin
     }
 }
 
-} // namespace kinetra
+}
