@@ -42,6 +42,7 @@ The log only observes: no decision of the simulation reads it, so a run gives th
 | --- | --- | --- |
 | `runtime.window` | `Runtime` | What the window does without, such as its icon (`warn`) |
 | `runtime.pacer` | `Runtime` | VSync unavailable, and the rate frames are paced at instead (`warn`) |
+| `debug.swap` | `log_swaps`, `switch_system` with a `Log` ([debug_steer.h](../include/kinetra/view/debug_steer.h)) | One record per change made through a debug row or a system by name (`info`, message `swap`): `id`, `label`, `op` (`action`, `set`, `increase`, `decrease`, `switch`), `input` for `set`, and `old` and `new` (left out for a button) |
 
 A `Runtime` given no log writes these warnings to stderr itself. Applications add their own categories under their name (`<lab>.<topic>`).
 

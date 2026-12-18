@@ -7,15 +7,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -133,9 +136,14 @@ inline std::vector<std::string> duplicate_debug_ids(std::span<const DebugEntry> 
     return duplicates;
 }
 
-/// The row of `rows` whose id is `id`, or nullptr when none is (also for an empty `id`). The
-/// pointer is valid while `rows` is not changed.
-inline DebugEntry *find_debug_entry(std::span<DebugEntry> rows, std::string_view id) {
+/// The row of `rows`, a contiguous range of DebugEntry such as a vector or a span, whose id is
+/// `id`, or nullptr when none is (also for an empty `id`): a `const DebugEntry *` for const
+/// rows. The pointer is valid while `rows` is not changed; a temporary vector is refused, so the
+/// pointer never outlives its rows.
+template <std::ranges::contiguous_range Rows>
+    requires std::same_as<std::ranges::range_value_t<Rows>, DebugEntry> &&
+             (std::is_lvalue_reference_v<Rows> || std::ranges::borrowed_range<Rows>)
+auto find_debug_entry(Rows &&rows, std::string_view id) -> decltype(std::ranges::data(rows)) {
     if (id.empty())
         return nullptr;
     for (auto &row : rows)

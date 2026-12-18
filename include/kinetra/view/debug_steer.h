@@ -228,7 +228,8 @@ inline void log_swaps(std::span<DebugEntry> rows, Log &log, std::string_view cat
 /// switch_system(), and a swap record of it in `log` as log_swaps() writes one for a click on
 /// the system's row: `id` is `id_prefix`, a dot and the name (empty without a prefix), `label`
 /// the system's label, `op` `switch`, `old` and `new` whether the system ran before and after.
-/// A name no system has changes nothing, writes nothing and returns false.
+/// A name no system has changes nothing, writes nothing and returns false. A system without a
+/// row (`row` false) gets the same id, though no row carries it.
 template <SwitchablePipeline Pipeline>
 bool switch_system(Pipeline &pipeline, std::span<const SystemSwitch> systems, std::string_view name, bool on,
                    Log &log, std::string_view id_prefix = {}, std::string_view category = swap_category) {

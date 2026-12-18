@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -89,6 +90,12 @@ TEST_CASE("find_debug_entry finds a row by id, and none for an empty or unknown 
     CHECK(kinetra::find_debug_entry(rows, "lab.s.b") == &rows[1]);
     CHECK(kinetra::find_debug_entry(rows, "lab.s.c") == nullptr);
     CHECK(kinetra::find_debug_entry(rows, "") == nullptr);
+    // Const rows give a const row, and a span finds the same row as its vector.
+    const auto &read_only = rows;
+    const kinetra::DebugEntry *found = kinetra::find_debug_entry(read_only, "lab.s.b");
+    CHECK(found == &rows[1]);
+    CHECK(kinetra::find_debug_entry(std::span<kinetra::DebugEntry>(rows), "lab.s.b") == &rows[1]);
+    CHECK(kinetra::find_debug_entry(std::span<const kinetra::DebugEntry>(rows), "NO ID") == nullptr);
 }
 
 TEST_CASE("the systems rows switch a pipeline's systems, named by their table") {
