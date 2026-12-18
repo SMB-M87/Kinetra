@@ -632,3 +632,19 @@ jobs:
             exit 0
           fi
           test "$LINUX" = success && test "$WINDOWS" = success && test "$WEB" = success && test "$LAB" = success
+
+  # THROWAWAY (#423): downloads the uploaded artifact in a fresh job and prints it, since the
+  # worker's container cannot reach the artifact store.
+  read-evidence:
+    needs: linux
+    if: ${{ always() && needs.linux.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: failure-evidence-linux
+          path: evidence
+      - name: Print the evidence
+        run: |
+          find evidence -type f | sort
+          for f in $(find evidence -type f | sort); do echo "== $f"; cat "$f"; done
