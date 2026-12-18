@@ -8,7 +8,12 @@ Usage:
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
 conflict and that every check run on that head finished as success, neutral or skipped (at least
-one); a cancelled run does not count when a run of the same name finished well after it. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
+one); a cancelled run does not count when a run of the same name finished well after it.
+It refuses while the watch's issue of a red ``main`` is open in the repository (SMB-M87/Kinetra#429):
+an open issue by github-actions[bot] titled one of WATCH_TITLES. Three pull requests still merge:
+the repair, whose description closes that issue; a docs-only one, where CI's ``changes`` job
+passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, which changes only
+POINTER. Neither of the last two can make ``main`` redder. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (docs/github.md#the-effort-line).
 That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361), so it then waits up to
 ``--wait`` seconds (default 120) for that run to finish and checks again. A description that already
@@ -32,6 +37,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 import time
@@ -41,6 +47,15 @@ PLACEHOLDER = "Effort: counted by the orchestrator at the merge"
 GOOD = {"success", "neutral", "skipped"}
 RECORD = "record"
 POLL = 10
+# The titles of the issue that the watch of main opens in Kinetra-Lab (tools/ci/windows_watch.py);
+# the older one stays until no open issue carries it.
+WATCH_TITLES = ("CI red on main", "Windows red on main")
+# The bot that GITHUB_TOKEN writes as, URL-encoded for the query.
+BOT = "github-actions%5Bbot%5D"
+# The engine's pointer in Kinetra-Lab: a pull request that changes only it builds nothing new.
+POINTER = "external/Kinetra"
+# The build jobs that CI's changes job skips for a docs-only pull request.
+BUILDS = ("linux", "windows")
 
 Api = Callable[..., object]
 
@@ -124,6 +139,56 @@ def check_runs(api: Api, repo: str, sha: str) -> list[dict]:
         page += 1
 
 
+def watch_issues(api: Api, repo: str) -> list[int]:
+    """The open issues of the watch of a red main, by number."""
+    issues = api("GET", f"repos/{repo}/issues?state=open&creator={BOT}&per_page=100")
+    return sorted(int(issue["number"]) for issue in issues or []
+                  if isinstance(issue, dict) and issue.get("title") in WATCH_TITLES
+                  and "pull_request" not in issue)
+
+
+def closes(body: str, repo: str, number: int) -> bool:
+    """Whether the description closes the issue with a closing keyword, as GitHub reads it."""
+    ref = rf"(?:{re.escape(repo)})?#{number}(?!\d)"
+    return re.search(rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+{ref}", body, re.IGNORECASE) is not None
+
+
+def is_build(name: str) -> bool:
+    return any(name == job or name.startswith(job + " (") for job in BUILDS)
+
+
+def docs_only(runs: list[dict]) -> bool:
+    """CI's changes job passed and skipped every build job: the pull request changes no code."""
+    builds = [run for run in runs if is_build(str(run.get("name", "")))]
+    return (any(run.get("name") == "changes" and run.get("conclusion") == "success" for run in runs)
+            and bool(builds) and all(run.get("conclusion") == "skipped" for run in builds))
+
+
+def changed_files(api: Api, repo: str, pr: int) -> list[str]:
+    files: list[str] = []
+    page = 1
+    while True:
+        batch = api("GET", f"repos/{repo}/pulls/{pr}/files?per_page=100&page={page}")
+        batch = batch if isinstance(batch, list) else []
+        files += [str(entry.get("filename", "")) for entry in batch]
+        if len(batch) < 100:
+            return files
+        page += 1
+
+
+def red_main(api: Api, repo: str, pr: int, body: str, runs: list[dict]) -> str | None:
+    """Why main's red state blocks this merge; None when it does not."""
+    open_ = watch_issues(api, repo)
+    if not open_ or any(closes(body, repo, number) for number in open_):
+        return None
+    if docs_only(runs):
+        return None
+    files = changed_files(api, repo, pr)
+    if files and all(name == POINTER for name in files):
+        return None
+    return f"main is red, #{open_[0]} is open; merge its repair first"
+
+
 def record_ids(runs: list[dict]) -> set:
     return {run.get("id") for run in runs if run.get("name") == RECORD}
 
@@ -168,8 +233,11 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     bad = failed_checks(runs)
     if bad:
         return False, f"not merged {name}: checks {', '.join(bad)}"
-
     current = pull.get("body") or ""
+    blocked = red_main(api, args.repo, args.pr, current, runs)
+    if blocked:
+        return False, f"not merged {name}: {blocked}"
+
     filled = f'"session":"{args.session}"' in current if args.session else False
     if args.session and not filled:
         at = args.at or dt.datetime.now(dt.timezone.utc)

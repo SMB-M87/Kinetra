@@ -26,7 +26,8 @@ BODY = "## What and why\n\nCloses #1\n\n## Review notes\n\nSessions: [worker](ht
 
 class FakeGitHub:
     def __init__(self, pull: dict | None = None, runs: list[dict] | None = None,
-                 record_after: int | None = None, record_ends: str = "success"):
+                 record_after: int | None = None, record_ends: str = "success",
+                 issues: list[dict] | None = None, files: list[str] | None = None):
         """record_after: the check-run reads after a PATCH until the record run it starts ends;
         None starts no run."""
         self.pull = {"state": "open", "merged": False, "head": {"sha": SHA}, "mergeable": True,
@@ -34,6 +35,8 @@ class FakeGitHub:
         self.runs = [{"id": 1, "name": "checks", "status": "completed", "conclusion": "success"},
                      {"id": 2, "name": "linux", "status": "completed", "conclusion": "skipped"},
                      {"id": 3, "name": "record", "status": "completed", "conclusion": "success"}] if runs is None else runs
+        self.issues = issues or []
+        self.files = ["src/a.cpp"] if files is None else files
         self.record_after = record_after
         self.record_ends = record_ends
         self.reads_left: int | None = None
@@ -47,6 +50,11 @@ class FakeGitHub:
                     self.runs[-1].update(status="completed", conclusion=self.record_ends)
                 self.reads_left -= 1
             return {"check_runs": [dict(run) for run in self.runs]}
+        if method == "GET" and "/issues?" in path:
+            return [dict(issue) for issue in self.issues]
+        if method == "GET" and "/files?" in path:
+            page = int(path.rsplit("page=", 1)[1])
+            return [{"filename": name} for name in self.files[(page - 1) * 100:page * 100]]
         if method == "GET":
             return self.pull
         if method == "PATCH":
@@ -170,6 +178,83 @@ class RecordAfterTheEdit(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
             mp.parse_args(["--repo", REPO, "--pr", "7", "--sha", SHA, "--wait", "-1"])
         self.assertEqual(stop.exception.code, 2)
+
+
+RED = {"number": 970, "title": "CI red on main", "user": {"login": "github-actions[bot]"}}
+CODE_RUNS = [{"id": 1, "name": "changes", "status": "completed", "conclusion": "success"},
+             {"id": 2, "name": "linux (gcc)", "status": "completed", "conclusion": "success"},
+             {"id": 3, "name": "windows (CLANG64)", "status": "completed", "conclusion": "success"},
+             {"id": 4, "name": "record", "status": "completed", "conclusion": "success"}]
+
+
+def skipped_builds() -> list[dict]:
+    return [{"id": 1, "name": "changes", "status": "completed", "conclusion": "success"},
+            {"id": 2, "name": "linux", "status": "completed", "conclusion": "skipped"},
+            {"id": 3, "name": "windows (${{ matrix.msystem }})", "status": "completed", "conclusion": "skipped"},
+            {"id": 4, "name": "record", "status": "completed", "conclusion": "success"}]
+
+
+class RedMain(unittest.TestCase):
+    """A red main stops the next merge until its repair merges (SMB-M87/Kinetra#429)."""
+
+    def fake(self, body: str = BODY, runs: list[dict] | None = None, issues: list[dict] | None = None,
+             files: list[str] | None = None) -> FakeGitHub:
+        return FakeGitHub(pull={"body": body}, runs=[dict(r) for r in (runs or CODE_RUNS)],
+                          issues=[RED] if issues is None else issues, files=files)
+
+    def test_an_unrelated_code_pull_request_is_refused(self):
+        fake = self.fake()
+        code, line = run(fake)
+        self.assertEqual(code, 1)
+        self.assertEqual(line, f"not merged {REPO}#7: main is red, #970 is open; merge its repair first")
+        self.assertEqual(fake.writes(), [])
+
+    def test_the_older_title_also_counts(self):
+        code, line = run(self.fake(issues=[{**RED, "title": "Windows red on main"}]))
+        self.assertEqual(code, 1)
+        self.assertIn("#970 is open", line)
+
+    def test_the_repair_merges(self):
+        for closing in ("Closes #970", "fixes #970", "Resolved: #970", f"Closes {REPO}#970"):
+            with self.subTest(closing=closing):
+                code, line = run(self.fake(body=BODY.replace("Closes #1", f"Closes #1\n{closing}")))
+                self.assertEqual((code, line), (0, f"merged {REPO}#7 at {'b' * 40}"))
+
+    def test_a_mention_or_another_number_is_no_repair(self):
+        for text in ("See #970", "Closes #9701", "Closes #97", "Closes SMB-M87/Other#970"):
+            with self.subTest(text=text):
+                self.assertEqual(run(self.fake(body=BODY.replace("Closes #1", text)))[0], 1)
+
+    def test_a_docs_only_pull_request_merges(self):
+        self.assertEqual(run(self.fake(runs=skipped_builds()))[0], 0)
+
+    def test_a_build_that_ran_is_not_docs_only(self):
+        runs = skipped_builds()
+        runs[2]["conclusion"] = "success"
+        self.assertEqual(run(self.fake(runs=runs))[0], 1)
+
+    def test_skipped_builds_without_a_passed_changes_job_are_not_docs_only(self):
+        runs = [r for r in skipped_builds() if r["name"] != "changes"]
+        self.assertEqual(run(self.fake(runs=runs))[0], 1)
+
+    def test_a_pointer_only_pull_request_merges(self):
+        self.assertEqual(run(self.fake(files=["external/Kinetra"]))[0], 0)
+
+    def test_the_pointer_with_other_files_is_refused(self):
+        self.assertEqual(run(self.fake(files=["external/Kinetra", "src/a.cpp"]))[0], 1)
+
+    def test_the_files_are_read_past_the_first_page(self):
+        files = ["external/Kinetra"] * 100 + ["src/a.cpp"]
+        self.assertEqual(run(self.fake(files=files))[0], 1)
+
+    def test_a_pull_request_or_another_title_is_no_watch_issue(self):
+        others = [{**RED, "pull_request": {}}, {**RED, "number": 5, "title": "Something else"}]
+        self.assertEqual(run(self.fake(issues=others))[0], 0)
+
+    def test_dry_run_reports_the_refusal(self):
+        code, line = run(self.fake(), "--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn("main is red", line)
 
 
 class Merge(unittest.TestCase):
