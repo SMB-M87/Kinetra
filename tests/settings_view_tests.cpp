@@ -477,7 +477,7 @@ struct VolumePanel {
     kinetra::Camera2D camera;
     SettingsOverlay overlay;
     SyntheticInput device;
-    static constexpr std::size_t sound = 0, volume = 1;
+    static constexpr std::size_t volume = 1;
 
     explicit VolumePanel(kinetra::SoundSettings &sound_settings)
         : settings(sound_settings), overlay({kinetra::sound_row(settings), kinetra::volume_row(settings)}) {
