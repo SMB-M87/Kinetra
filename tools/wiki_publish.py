@@ -22,7 +22,8 @@ month, ISO week and day; the sidebar lists the history pages and the design inde
 
 With ``--docs`` (a checkout of the wiki branch, ``DOCS_BRANCH``) the explaining pages come from
 there instead, copied as they are with a banner that sends an edit to a pull request against
-that branch; the files that stay on ``main`` and were pages (a skill's steps and other files,
+that branch, each in its folder on the branch, or, for a page at the branch's root, in the folder
+of its section in the branch's ``_Sidebar.md``; the files that stay on ``main`` and were pages (a skill's steps and other files,
 the impact table, ``README.md``, ``SECURITY.md``) are still published from the checkout, and the
 sidebar merges the wiki branch's ``_Sidebar.md`` with theirs. ``export`` writes the pages of the
 files that leave ``main`` (``moves``) in the wiki branch's layout: ``<Page>.md`` under today's
@@ -364,15 +365,16 @@ class Publisher:
         )
         return f"{history.PUBLISHED_MARK} {page.source} -->\n" + with_note(self.content(page), note)
 
-    def render_docs(self, name: str, text: str) -> str:
-        """A page of the wiki branch as it is, under the mark and a banner that says where to edit it."""
+    def render_docs(self, source: str, text: str) -> str:
+        """A page of the wiki branch as it is (`source`: its path on the branch), under the mark and a
+        banner that says where to edit it."""
         repo = self.context.own.name
         note = (
-            f"*Published from [`{name}.md`](https://github.com/{repo}/blob/{DOCS_BRANCH}/{name}.md) on the "
+            f"*Published from [`{source}`](https://github.com/{repo}/blob/{DOCS_BRANCH}/{source}) on the "
             f"`{DOCS_BRANCH}` branch. Edit it by a pull request against `{DOCS_BRANCH}`: this page is rewritten "
             "after every merge there.*\n\n"
         )
-        return f"{history.PUBLISHED_MARK} {DOCS_BRANCH}:{name}.md -->\n" + with_note(text, note)
+        return f"{history.PUBLISHED_MARK} {DOCS_BRANCH}:{source} -->\n" + with_note(text, note)
 
     def history_pages(self) -> list[tuple[str, str]]:
         """(page, title) of the history pages that are no design document, such as review lessons."""
@@ -445,11 +447,12 @@ class Publisher:
             entries["History"] = [f"- [{title}]({name})" for name, title in self.history_pages()]
         return entries
 
-    def docs_pages(self) -> tuple[dict[str, str], dict[str, list[str]]]:
-        """The wiki branch's pages (name -> text) and its sidebar's items by section title."""
+    def docs_pages(self) -> tuple[dict[str, tuple[str, str]], dict[str, list[str]]]:
+        """The wiki branch's pages (name -> path on the branch, text) and its sidebar's items by
+        section title."""
         assert self.docs is not None
         pages = {
-            path.stem: path.read_text(encoding="utf-8")
+            path.stem: (path.relative_to(self.docs).as_posix(), path.read_text(encoding="utf-8"))
             for path in sorted(self.docs.rglob("*.md"))
             if not path.stem.startswith("_")
             and not any(part.startswith(".") for part in path.relative_to(self.docs).parts[:-1])
@@ -486,10 +489,12 @@ class Publisher:
             for line in lines
             for target in re.findall(r"\]\(([^)#\s]+)", line)
         }
-        for name, text in docs_pages.items():
+        for name, (source, text) in docs_pages.items():
             if name == "Home" or name not in moved:
-                folder = "" if name == "Home" or not folders.get(name) else folders[name] + "/"
-                files[self.wiki / f"{folder}{name}.md"] = self.render_docs(name, text)
+                # A page in a folder of the branch keeps it; one at its root takes its sidebar section's.
+                folder = posixpath.dirname(source) or ("" if name == "Home" else folders.get(name, ""))
+                folder = folder + "/" if folder else ""
+                files[self.wiki / f"{folder}{name}.md"] = self.render_docs(source, text)
         self.pages = [page for page in self.pages if page.name not in docs_pages]
         for page in self.pages:
             folder = "" if page.name == "Home" else page.section.folder + "/"
