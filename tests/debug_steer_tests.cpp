@@ -258,3 +258,211 @@ TEST_CASE("rows without functions stay without them when wrapped") {
     CHECK_FALSE(rows[0].increase);
     CHECK_FALSE(rows[0].decrease);
 }
+
+// Tester's cases (#464): edges of the id rules, and log_swaps the way a lab uses it.
+
+TEST_CASE("debug_id_valid refuses the characters just outside each allowed range") {
+    CHECK(kinetra::debug_id_valid("a.z.0"));
+    CHECK(kinetra::debug_id_valid("lab.s.9_"));
+    CHECK(kinetra::debug_id_valid("_._._"));
+    for (const char outside : {'`', '{', '/', ':', '@', '[', '-'})
+        CHECK_FALSE(kinetra::debug_id_valid(std::string("lab.s.a") + outside));
+    CHECK_FALSE(kinetra::debug_id_valid("lab.s.\xc3\xa9"));
+}
+
+TEST_CASE("debug_id_part keeps leading digits and joins non-ASCII text into one gap") {
+    CHECK(kinetra::debug_id_part("2D VIEW") == "2d_view");
+    CHECK(kinetra::debug_id_part("speed") == "speed");
+    CHECK(kinetra::debug_id_part("SPEED (\xc2\xb5m/s)") == "speed_m_s");
+    CHECK(kinetra::debug_id_part("Z@A[B`C{D") == "z_a_b_c_d");
+}
+
+TEST_CASE("duplicate_debug_ids sorts the repeated ids, whatever the row order") {
+    const std::vector<kinetra::DebugEntry> rows{{.label = "1", .id = "lab.s.c"},
+                                                {.label = "2", .id = "lab.s.a"},
+                                                {.label = "3", .id = "lab.s.c"},
+                                                {.label = "4", .id = "lab.s.b"},
+                                                {.label = "5", .id = "lab.s.a"}};
+    CHECK(kinetra::duplicate_debug_ids(rows) == std::vector<std::string>{"lab.s.a", "lab.s.c"});
+}
+
+TEST_CASE("add_system_rows appends after the rows already there") {
+    ThreeSystems pipeline;
+    std::vector<kinetra::DebugEntry> rows{{.label = std::string(kinetra::systems_section)}};
+    kinetra::add_system_rows(rows, pipeline, three_systems, "lab.systems");
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].label == "SYSTEMS");
+    CHECK(rows[1].label == "FIRST ONE");
+    CHECK(kinetra::systems_off_line(std::vector<std::string_view>{"ONE"}) == "systems off: ONE");
+}
+
+TEST_CASE("a system row for an index outside the pipeline throws, and logs no swap") {
+    ThreeSystems pipeline;
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(4);
+    constexpr std::array<kinetra::SystemSwitch, 1> outside{{{"GHOST", 3}}};
+    std::vector<kinetra::DebugEntry> rows;
+    kinetra::add_system_rows(rows, pipeline, outside, "lab.systems");
+    REQUIRE(rows.size() == 1);
+    CHECK_THROWS_AS(rows[0].active(), std::out_of_range);
+    kinetra::log_swaps(rows, log);
+    CHECK_THROWS_AS(rows[0].action(), std::out_of_range);
+    CHECK(ring.records().empty());
+    CHECK(pipeline.all_enabled());
+}
+
+TEST_CASE("a row found by its id and set through it is logged under that id") {
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(4);
+    std::uint64_t rate = 60;
+    std::vector<kinetra::DebugEntry> rows{
+        {.label = "PAUSE", .id = "lab.time.pause"},
+        kinetra::debug_rate(
+            "UPS", [&rate] { return rate; }, [&rate](std::uint64_t value) { rate = value; }, 1, 1000)};
+    rows[1].id = "lab.time.ups";
+    kinetra::log_swaps(rows, log);
+    log.set_time({.tick = 12});
+    auto *row = kinetra::find_debug_entry(rows, "lab.time.ups");
+    REQUIRE(row != nullptr);
+    row->set(30);
+    CHECK(rate == 30);
+    REQUIRE(ring.records().size() == 1);
+    const auto &record = ring.records().front();
+    CHECK(record.time.tick == 12);
+    CHECK(field(record, "id")->value == kinetra::LogValue{std::string("lab.time.ups")});
+    CHECK(field(record, "input")->value == kinetra::LogValue{std::uint64_t{30}});
+    CHECK(field(record, "old")->value == kinetra::LogValue{std::string("60")});
+    CHECK(field(record, "new")->value == kinetra::LogValue{std::string("30")});
+}
+
+TEST_CASE("a wrapped row copied out of its vector still logs its own id, label and state") {
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(8);
+    bool flag = false;
+    std::vector<kinetra::DebugEntry> rows{kinetra::debug_check("FLAG", flag)};
+    rows[0].id = "lab.s.flag";
+    kinetra::log_swaps(rows, log);
+    // A lab gathers the rows of every page into one list: the wrapped row is copied, and the
+    // place it was wrapped in then holds another row.
+    std::vector<kinetra::DebugEntry> gathered(rows.begin(), rows.end());
+    rows[0] = {.label = "OTHER", .value = [] { return std::string("other"); }, .id = "lab.s.other"};
+    gathered[0].action();
+    CHECK(flag);
+    REQUIRE(ring.records().size() == 1);
+    CHECK(field(ring.records().front(), "id")->value == kinetra::LogValue{std::string("lab.s.flag")});
+    CHECK(field(ring.records().front(), "label")->value == kinetra::LogValue{std::string("FLAG")});
+    CHECK(field(ring.records().front(), "old")->value == kinetra::LogValue{false});
+    CHECK(field(ring.records().front(), "new")->value == kinetra::LogValue{true});
+}
+
+TEST_CASE("a choice row logs a swap, its list heading does not") {
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(8);
+    kinetra::DebugFolds folds;
+    int difficulty = 0;
+    const auto build = [&] {
+        std::vector<kinetra::DebugEntry> rows;
+        folds.choices(rows, kinetra::DebugChoices<int>{.label = "DIFFICULTY",
+                                                       .values = {0, 1, 2},
+                                                       .name = [](int v) { return std::to_string(v); },
+                                                       .current = [&difficulty] { return difficulty; },
+                                                       .choose = [&difficulty](int v) { difficulty = v; }});
+        kinetra::log_swaps(rows, log);
+        return rows;
+    };
+    auto rows = build();
+    rows[0].action(); // opens the list: no state of the run changes
+    CHECK(ring.records().empty());
+    rows = build();
+    REQUIRE(rows.size() == 4);
+    CHECK(rows[3].kind == kinetra::DebugEntryKind::choice);
+    rows[3].action();
+    CHECK(difficulty == 2);
+    REQUIRE(ring.records().size() == 1);
+    const auto &record = ring.records().front();
+    CHECK(field(record, "label")->value == kinetra::LogValue{std::string("2")});
+    CHECK(field(record, "old")->value == kinetra::LogValue{false});
+    CHECK(field(record, "new")->value == kinetra::LogValue{true});
+}
+
+TEST_CASE("a check row without an active function logs false before and after") {
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(4);
+    std::vector<kinetra::DebugEntry> rows{
+        {.label = "BLIND", .action = [] {}, .kind = kinetra::DebugEntryKind::check, .id = "lab.s.blind"}};
+    kinetra::log_swaps(rows, log);
+    rows[0].action();
+    REQUIRE(ring.records().size() == 1);
+    CHECK(keys(ring.records().front()) == std::vector<std::string>{"id", "label", "op", "old", "new"});
+    CHECK(field(ring.records().front(), "old")->value == kinetra::LogValue{false});
+    CHECK(field(ring.records().front(), "new")->value == kinetra::LogValue{false});
+}
+
+TEST_CASE("a row with a value logs its value, whatever its kind") {
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(4);
+    int presses = 0;
+    std::vector<kinetra::DebugEntry> rows{{.label = "PRESS",
+                                           .action = [&presses] { ++presses; },
+                                           .value = [&presses] { return std::to_string(presses); },
+                                           .id = "lab.s.press"}};
+    kinetra::log_swaps(rows, log);
+    rows[0].action();
+    REQUIRE(ring.records().size() == 1);
+    REQUIRE(field(ring.records().front(), "old") != nullptr);
+    CHECK(field(ring.records().front(), "old")->value == kinetra::LogValue{std::string("0")});
+    CHECK(field(ring.records().front(), "new")->value == kinetra::LogValue{std::string("1")});
+}
+
+TEST_CASE("while the swap category is off, a row's state is not read") {
+    kinetra::Log log(kinetra::LogLevel::warn);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(4);
+    int reads = 0, calls = 0;
+    std::vector<kinetra::DebugEntry> rows{{.label = "COSTLY",
+                                           .action = [&calls] { ++calls; },
+                                           .kind = kinetra::DebugEntryKind::check,
+                                           .active =
+                                               [&reads] {
+                                                   ++reads;
+                                                   return true;
+                                               },
+                                           .id = "lab.s.costly"}};
+    kinetra::log_swaps(rows, log);
+    rows[0].action();
+    CHECK(calls == 1);
+    CHECK(reads == 0);
+    CHECK(ring.records().empty());
+}
+
+TEST_CASE("log_swaps asks the log about the category it was given") {
+    kinetra::Log log(kinetra::LogLevel::warn);
+    log.set_level("lab.swap", kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(4);
+    int calls = 0;
+    std::vector<kinetra::DebugEntry> rows{{.label = "GO", .action = [&calls] { ++calls; }, .id = "lab.s.go"}};
+    kinetra::log_swaps(rows, log, "lab.swap");
+    rows[0].action();
+    CHECK(calls == 1);
+    REQUIRE(ring.records().size() == 1);
+    CHECK(ring.records().front().category == "lab.swap");
+}
+
+TEST_CASE("rows built anew each update and wrapped each time log one swap per click") {
+    ThreeSystems pipeline;
+    kinetra::Log log(kinetra::LogLevel::info);
+    auto &ring = log.add_sink<kinetra::RingLogSink>(16);
+    for (std::uint64_t tick = 0; tick < 3; ++tick) {
+        log.set_time({.tick = tick});
+        std::vector<kinetra::DebugEntry> rows;
+        kinetra::add_system_rows(rows, pipeline, three_systems, "lab.systems");
+        kinetra::log_swaps(rows, log);
+        rows[1].action();
+    }
+    REQUIRE(ring.records().size() == 3);
+    for (std::uint64_t tick = 0; tick < 3; ++tick) {
+        CHECK(ring.records()[tick].time.tick == tick);
+        CHECK(field(ring.records()[tick], "old")->value == kinetra::LogValue{tick % 2 == 0});
+        CHECK(field(ring.records()[tick], "new")->value == kinetra::LogValue{tick % 2 != 0});
+    }
+    CHECK_FALSE(pipeline.enabled(2));
+}
