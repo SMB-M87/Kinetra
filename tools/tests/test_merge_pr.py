@@ -11,6 +11,7 @@ import datetime as dt
 import io
 import sys
 import unittest
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -255,6 +256,82 @@ class RedMain(unittest.TestCase):
         code, line = run(self.fake(), "--dry-run")
         self.assertEqual(code, 1)
         self.assertIn("main is red", line)
+
+
+class QueryingGitHub(FakeGitHub):
+    """A fake that answers the issue list as GitHub does: by its state and creator filters."""
+
+    def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
+        if method == "GET" and "/issues?" in path:
+            self.calls.append((method, path, fields))
+            query = dict(part.split("=", 1) for part in path.split("?", 1)[1].split("&"))
+            state = query.get("state", "open")
+            creator = urllib.parse.unquote(query["creator"]) if "creator" in query else None
+            return [dict(issue) for issue in self.issues
+                    if (state == "all" or issue.get("state", "open") == state)
+                    and (creator is None or issue["user"]["login"] == creator)]
+        return super().__call__(method, path, fields)
+
+
+class RedMainByContract(unittest.TestCase):
+    """The tester's cases for SMB-M87/Kinetra#429, from the issue and the tool's README."""
+
+    def fake(self, body: str = BODY, runs: list[dict] | None = None, issues: list[dict] | None = None,
+             files: list[str] | None = None) -> QueryingGitHub:
+        return QueryingGitHub(pull={"body": body}, runs=[dict(r) for r in (runs or CODE_RUNS)],
+                              issues=[RED] if issues is None else issues, files=files)
+
+    def test_only_an_open_issue_by_the_bot_blocks(self):
+        by_a_person = {**RED, "user": {"login": "SMB-M87"}}
+        closed = {**RED, "state": "closed"}
+        self.assertEqual(run(self.fake(issues=[by_a_person, closed]))[0], 0)
+        self.assertEqual(run(self.fake(issues=[by_a_person, closed, RED]))[0], 1)
+
+    def test_a_refusal_leaves_the_effort_placeholder_unwritten(self):
+        fake = self.fake()
+        code, line = run(fake, "--session", "s1", "--written", "100", "--read", "200", "--usd", "1.5",
+                         "--at", "2026-12-18T10:00:00Z")
+        self.assertEqual((code, line), (1, f"not merged {REPO}#7: main is red, #970 is open; merge its repair first"))
+        self.assertEqual(fake.writes(), [])
+        self.assertIn(mp.PLACEHOLDER, fake.pull["body"])
+
+    def test_the_repair_merges_with_its_effort_line(self):
+        fake = self.fake(body=BODY.replace("Closes #1", "Closes #970"))
+        code, _ = run(fake, "--session", "s1", "--written", "100", "--read", "200", "--usd", "1.5",
+                      "--at", "2026-12-18T10:00:00Z", "--wait", "0")
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.writes(), ["PATCH", "PUT"])
+
+    def test_a_keyword_inside_a_word_is_no_repair(self):
+        for text in ("Encloses #970", "Unfixed #970", "Unresolved #970"):
+            with self.subTest(text=text):
+                self.assertEqual(run(self.fake(body=BODY.replace("Closes #1", text)))[0], 1)
+
+    def test_the_repository_name_in_a_repair_ignores_case(self):
+        body = BODY.replace("Closes #1", f"Fixes {REPO.lower()}#970")
+        self.assertEqual(run(self.fake(body=body))[0], 0)
+
+    def test_the_issue_url_after_a_keyword_is_a_repair(self):
+        # GitHub links a closing keyword followed by the issue's URL as well.
+        body = BODY.replace("Closes #1", f"Closes https://github.com/{REPO}/issues/970")
+        self.assertEqual(run(self.fake(body=body))[0], 0)
+
+    def test_a_pull_request_without_files_is_not_pointer_only(self):
+        self.assertEqual(run(self.fake(files=[]))[0], 1)
+
+    def test_a_path_that_only_starts_with_the_pointer_is_not_pointer_only(self):
+        self.assertEqual(run(self.fake(files=["external/Kinetra-old"]))[0], 1)
+
+    def test_a_skipped_job_of_another_name_does_not_make_docs_only(self):
+        runs = [{"id": 1, "name": "changes", "status": "completed", "conclusion": "success"},
+                {"id": 2, "name": "linuxdeploy", "status": "completed", "conclusion": "skipped"},
+                {"id": 3, "name": "record", "status": "completed", "conclusion": "success"}]
+        self.assertEqual(run(self.fake(runs=runs))[0], 1)
+
+    def test_a_clear_main_merges_without_reading_the_files(self):
+        fake = self.fake(issues=[])
+        self.assertEqual(run(fake)[0], 0)
+        self.assertFalse(any("/files?" in path for _, path, _ in fake.calls))
 
 
 class Merge(unittest.TestCase):
