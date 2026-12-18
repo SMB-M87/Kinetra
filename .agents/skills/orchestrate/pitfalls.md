@@ -12,7 +12,7 @@ General lessons from earlier sprints, which every worker reads at the start, as 
 - [Across Kinetra and Lab](#across-kinetra-and-lab)
 - [Reviews and UI](#reviews-and-ui)
 
-[Instructions for agents](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md)
+[Instructions for agents](SKILL.md) · [Skill guide](https://github.com/SMB-M87/Kinetra/wiki/Skill-orchestrate) · [Skills overview](https://github.com/SMB-M87/Kinetra/wiki/Skills)
 
 ## Reading
 
@@ -51,7 +51,7 @@ sequenceDiagram
 - A merge by PUT is usually refused by a worker's permission check: report `CI green on <sha>` (with `, docs-only` for a docs-only pull request) instead of retrying.
 - Branches auto-delete on merge; a worker cannot delete branches, so do not try.
 - Commit trailers keep what the tool adds; do not rewrite history to change them.
-- A pull request that changes a workflow with a dry run (such as `usage.yml`) spends that workflow's API budget on every push: see the API budget in `docs/github.md` once SMB-M87/Kinetra#273 lands, and do not dispatch a full run of it in the same hour.
+- A pull request that changes a workflow with a dry run (such as `usage.yml`) spends that workflow's API budget on every push: see the API budget in `https://github.com/SMB-M87/Kinetra/wiki/Github` once SMB-M87/Kinetra#273 lands, and do not dispatch a full run of it in the same hour.
 
 ## CI and compilers
 
@@ -79,9 +79,9 @@ sequenceDiagram
 - In a fresh Lab clone `external/Kinetra` is empty: run `git submodule update --init` first.
 - A session reads the other repository's pull requests and issues only when that repository is attached: `gh api` and `curl` on it are refused otherwise (SMB-M87/Kinetra-Lab#859, #882). The other repository's git history can be read (`external/Kinetra` from Lab, or an anonymous clone), and a merged pull request's description is a design page in its wiki: `git clone --depth 1 https://github.com/SMB-M87/<repo>.wiki.git`, then `find design -name '*-kinetra-lab-<n>-*'` (`*-kinetra-<n>-*` for Kinetra). When neither is enough, ask the orchestrator for the text.
 - A Kinetra change from a Lab session needs push access to Kinetra, which is often refused: report "blocked", and the orchestrator starts a worker in Kinetra.
-- Engine mechanisms go to Kinetra even with one user ([architecture boundaries](../../README.md#architecture-boundaries)).
+- Engine mechanisms go to Kinetra even with one user ([architecture boundaries](https://github.com/SMB-M87/Kinetra/wiki/Agent-guide#architecture-boundaries)).
 - The Kinetra pull request merges first. While an open Lab pull request changes `external/Kinetra`, the `lab-pointer` workflow waits for it, so that Lab pull request records Kinetra main's merge commit itself.
-- A Kinetra pull request that breaks Lab merges only after its Lab fix is open as a pull request that changes `external/Kinetra`: the `lab-pointer` workflow waits only for an open one, not for a planned "later step", so it moved the pointer onto the break and its pull request went red (Kinetra #364, Lab #837 and #839). CI's `lab` job now fails such a Kinetra pull request on a compile break until that Lab pull request is open; then re-run the job. A behaviour break still shows only in the pointer pull request ([the Lab check](../../../docs/workflow.md#the-lab-check)).
+- A Kinetra pull request that breaks Lab merges only after its Lab fix is open as a pull request that changes `external/Kinetra`: the `lab-pointer` workflow waits only for an open one, not for a planned "later step", so it moved the pointer onto the break and its pull request went red (Kinetra #364, Lab #837 and #839). CI's `lab` job now fails such a Kinetra pull request on a compile break until that Lab pull request is open; then re-run the job. A behaviour break still shows only in the pointer pull request ([the Lab check](https://github.com/SMB-M87/Kinetra/wiki/Workflow#the-lab-check)).
 
 ## Reviews and UI
 
