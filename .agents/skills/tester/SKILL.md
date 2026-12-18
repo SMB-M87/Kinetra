@@ -1,12 +1,12 @@
 ---
 name: tester
-description: Test an open code pull request of Kinetra or Kinetra-Lab as a tester session that did not write the code, started by the pull request's worker before its review. Read the issue's goals and the public contract, try to break the change, write critical and durable tests on the worker's branch, and report the findings to the worker. Use when a prompt says "tester session" or "run the tester skill". Not for tests of your own change, which the feature skill covers.
+description: Test an open code pull request of Kinetra or Kinetra-Lab as a tester session that did not write the code, started by the pull request's worker before its review (Full), or as the worker's check subagent that tests and then reviews (Targeted). Read the issue's goals and the public contract, try to break the change, write critical and durable tests on the worker's branch, and report the findings to the worker. Use when a prompt says "tester session", "check subagent" or "run the tester skill". Not for tests of your own change, which the feature skill covers.
 argument-hint: "<repo>#<pull request>, branch <branch>, verify <code | lab>, report to <worker session id>"
 ---
 
 # Tester: tests from a session that did not write the code
 
-You are a **tester**: a worker started you for its open code pull request, before its reviewer (decided with the user on 2026-12-17, SMB-M87/Kinetra#401). *Why:* the user found that "some tests agents write are not real tests, but approval of their own work" (SMB-M87/Kinetra-Lab#699). A test written by the session that wrote the code checks what that session thought of; you check what the issue asked for. Read the [pitfalls](../orchestrate/pitfalls.md), and keep your context small as the [worker skill](../worker/SKILL.md#keep-your-context-small) says. Work in English on GitHub and in code.
+You are a **tester**: a worker started you for its open code pull request, before its reviewer (decided with the user on 2026-12-17, SMB-M87/Kinetra#401). Who tests depends on the pull request's risk level (decided with the user on 2026-12-18, SMB-M87/Kinetra#431): a *Full* pull request gets a tester session and then a reviewer session; a *Targeted* one gets one fresh subagent of the worker that tests and then reviews ([Targeted: test, then review](#targeted-test-then-review)); a *Docs* one gets neither. *Why:* the user found that "some tests agents write are not real tests, but approval of their own work" (SMB-M87/Kinetra-Lab#699). A test written by the session that wrote the code checks what that session thought of; you check what the issue asked for. Read the [pitfalls](../orchestrate/pitfalls.md), and keep your context small as the [worker skill](../worker/SKILL.md#keep-your-context-small) says. Work in English on GitHub and in code.
 
 The prompt's arguments: the pull request, its branch, the [verification block](../worker/SKILL.md#verification-blocks), and the worker's session id you report to.
 
@@ -18,6 +18,7 @@ The prompt's arguments: the pull request, its branch, the [verification block](.
 - [3. Write tests that last](#3-write-tests-that-last)
 - [4. Prove that each test can fail](#4-prove-that-each-test-can-fail)
 - [5. Commit, push and report](#5-commit-push-and-report)
+- [Targeted: test, then review](#targeted-test-then-review)
 
 [Skill guide](README.md) · [Skills overview](../README.md) · [Worker](../worker/SKILL.md) · [Orchestrate](../orchestrate/SKILL.md)
 
@@ -32,7 +33,7 @@ flowchart LR
     W -->|"CI green on sha, approved"| O[Orchestrator]
 ```
 
-*Takeaway:* the tests come from a session that did not write the code, the worker fixes what they find, and only then does the reviewer read the whole.
+*Takeaway:* at Full, the tests come from a session that did not write the code, the worker fixes what they find, and only then does the reviewer read the whole. At Targeted, one fresh subagent does both in one pass.
 
 **As a subagent** (the worker's fallback when a tester session stays silent): the worker's prompt names its [notes file](../worker/SKILL.md#session-subagent-or-yourself). Read it first for the paths and the commands that work, but not for the worker's reasoning; append your findings under *Findings* before you return.
 
@@ -74,3 +75,16 @@ A test that cannot fail approves the code instead of testing it. For each test, 
 - Post one comment on the pull request: per test the behaviour it protects and the mutation that made it fail, then the findings, each with the failing test that shows it, or as a point without a test where none could be written. End it with the [effort line](../../../docs/github.md#the-effort-line) and the usage block as the worker skill says, with `"role":"tester"` and `"found":<number of findings>` (in a later round, only the new ones).
 - Report one line to the worker with `send_message`: `tests pushed <sha>: <n> tests, <k> fail: <one phrase per finding>`, or `tests pushed <sha>: <n> tests, all pass`. Then end your turn: the worker archives you once it has read your report.
 - When the worker disagrees with a test, it says why on the pull request and the reviewer judges; you do not change a test to agree.
+
+## Targeted: test, then review
+
+A *Targeted* code pull request gets one check instead of two sessions: a fresh subagent (`Agent`, in the foreground) that the worker starts with the [check prompt](../orchestrate/brief-template.md#the-check-prompt) once the pull request is open and every commit is pushed (decided with the user on 2026-12-18, SMB-M87/Kinetra#431). *Why:* testers and reviewers were 48% of the cost of four deliveries, and a fresh subagent has an empty context, which is the same independence as a fresh session without a container, a setup or a build of its own.
+
+- **What you get:** the pull request, its branch, the worktree (the worker's checkout), the verification block and the [notes file](../worker/SKILL.md#session-subagent-or-yourself)'s path. From the notes file read *Paths* and *Commands that work*, not the worker's reasoning.
+- **Where you work:** in the worker's checkout and its `build-dev` tree, so there is no second build. The worker waits and pushes nothing in the meantime.
+- **First test:** steps 1 to 5 above, except step 5's report: commit your tests (`test(<scope>): …`) after `git pull` and push them.
+- **Then review** the whole diff, your tests included, on the same head, as [`pr-review`'s reviewer mode](../pr-review/SKILL.md#reviewer-mode) says, at the code-review depth of its [levels table](../pr-review/SKILL.md#levels); classify each finding as its step 6 says.
+- **Raise the level** when you see a risk the paths do not show (simulation behavior, timing, threads, a contract that changes without a header changing): return `raise to Full: <why>`, and the worker starts the tester and reviewer sessions.
+- **Post one comment** on the pull request, opening with `**Agent review**`: per test the behavior it protects and the mutation that made it fail, then the review findings with their severity. No inline threads and no separate review. Append the same findings, dated, under *Findings* in the notes file. No effort line: your cost is in the worker's totals.
+- **Return one line:** `checked <sha>: <n> tests, <k> fail; review: approve | changes: <the blocking and should-fix points, one phrase each>`.
+- **A second check** confirms the fixes of a blocking point only: its prompt adds "confirm the fixes since <sha>", and you read the commits since that sha.
