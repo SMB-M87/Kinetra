@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -240,6 +241,26 @@ class WikiHistoryTest(unittest.TestCase):
                 "history/Fixture-log.md",
             ],
         )
+
+
+class DocsBranchWorkflowTest(unittest.TestCase):
+    """The wiki-history workflow runs on a push to the docs branch and publishes its pages (#436)."""
+
+    def test_the_workflow_names_the_docs_branch_of_wiki_publish(self) -> None:
+        sys.path.insert(0, str(TOOL.parent))
+        import wiki_publish
+
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/wiki-history.yml").read_text(encoding="utf-8")
+        push = workflow.split("  push:\n", 1)[1].split("\n  schedule:", 1)[0]
+        branches = re.search(r"branches: \[([^\]]*)\]", push)
+        self.assertIsNotNone(branches)
+        self.assertEqual([b.strip() for b in branches.group(1).split(",")], ["main", wiki_publish.DOCS_BRANCH])
+        # A push to the docs branch still runs main's tools.
+        self.assertIn("ref: ${{ github.event_name == 'push' && 'main' || '' }}", workflow)
+        script = (root / "tools/wiki_history.sh").read_text(encoding="utf-8")
+        self.assertIn('wiki_publish.py" branch', script)
+        self.assertIn('"${docs[@]}"', script)
 
 
 if __name__ == "__main__":
