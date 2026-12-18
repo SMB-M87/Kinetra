@@ -311,3 +311,81 @@ TEST_CASE("a finger that loses the window's focus frees its control") {
     CHECK_FALSE(reader.controls.holds(1));
     CHECK(actions.move == Vec2{});
 }
+
+TEST_CASE("a free finger that went down before a control's finger still taps when it lifts") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(2, {200, 100});
+    reader.frame();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0}); // the stick, after the free finger
+    auto actions = reader.frame();
+    REQUIRE(reader.controls.holds(1));
+    reader.device.touch_up(2);
+    actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 100});
+    CHECK(near(actions.move.x, 1));
+}
+
+TEST_CASE("fingers away from every control read as read_actions() reads them") {
+    // A script of one and two fingers in the middle of the window, where no control is: taps,
+    // a drag, a pinch, thumbs taking turns. The controls add nothing and take nothing.
+    Reader reader;
+    SyntheticInput raw;
+    Actions<Play> raw_previous{};
+    const auto both = [&](auto &&events) {
+        events(reader.device);
+        events(raw);
+        const auto with_controls = reader.frame();
+        raw_previous = kinetra::read_actions(raw.next_frame(), reader.bindings, raw_previous);
+        CHECK(with_controls.point.started == raw_previous.point.started);
+        CHECK(with_controls.point.position == raw_previous.point.position);
+        CHECK(with_controls.panning == raw_previous.panning);
+        CHECK(with_controls.pan == raw_previous.pan);
+        CHECK(with_controls.zoom == doctest::Approx(raw_previous.zoom));
+    };
+    both([](SyntheticInput &d) { d.touch_tap(1, {200, 100}); });
+    both([](SyntheticInput &d) { d.touch_down(1, {150, 100}).touch_down(2, {250, 100}); });
+    both([](SyntheticInput &d) { d.touch_move(2, {280, 100}); });
+    both([](SyntheticInput &d) { d.touch_up(1); });
+    both([](SyntheticInput &d) { d.touch_up(2); }); // shared the screen: no tap
+    both([](SyntheticInput &d) { d.touch_down(3, {200, 150}); });
+    both([](SyntheticInput &d) { d.touch_up(3).touch_down(4, {220, 150}); });
+    both([](SyntheticInput &d) { d.touch_move(4, {260, 150}); });
+    both([](SyntheticInput &d) { d.touch_up(4); });
+    both([](SyntheticInput &d) { d.touch_down(5, {200, 100}); });
+    both([](SyntheticInput &d) { d.touch_down(6, {210, 100}).touch_up(5); });
+    both([](SyntheticInput &d) { d.touch_up(6); }); // met 5: no tap
+    CHECK(reader.controls.shown());
+}
+
+TEST_CASE("a finger put down again under the same id within one frame is a new finger: alone, it taps") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0});
+    reader.frame();
+    reader.device.touch_down(2, {150, 100}).touch_down(3, {250, 100});
+    reader.frame();
+    reader.device.touch_up(3);
+    reader.frame();
+    // 2, which shared the screen with 3, lifts, and the same id goes down again in that frame.
+    reader.device.touch_up(2).touch_down(2, {200, 60});
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(2);
+    const auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 60});
+}
+
+TEST_CASE("fingers that shared the screen before the controls first read them are no tap") {
+    // Frames the application did not hand to the controls (a menu over the game, or controls
+    // made while fingers rest on the screen): two fingers down together, one lifts. No
+    // control holds either finger, so the one left read as read_actions() reads it: no tap.
+    Reader reader;
+    reader.device.touch_down(1, {150, 100}).touch_down(2, {250, 100});
+    reader.device.next_frame();
+    reader.device.touch_up(2);
+    reader.device.next_frame();
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().point.started);
+}

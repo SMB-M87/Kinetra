@@ -448,3 +448,29 @@ TEST_CASE("touch never reads as a mouse move: the mouse's pan and device keep th
     CHECK(pan.pan.y == 5);
     CHECK(pan.device == Device::mouse);
 }
+
+TEST_CASE("two whole taps within one frame: the pointer taps where the last one went down") {
+    Reader<> reader;
+    reader.device.touch_tap(1, {50, 50}).touch_tap(2, {200, 60});
+    const auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 60});
+    CHECK_FALSE(actions.panning);
+}
+
+TEST_CASE("a press names its finger: the same number while it rests, a new one for a new finger") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50});
+    const auto first = reader.frame().press;
+    REQUIRE(first);
+    CHECK(first->position == Vec2{50, 50});
+    const auto later = reader.frame().press;
+    REQUIRE(later);
+    CHECK(later->touch == first->touch);
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().press);     // lifted: a tap, no press
+    reader.device.touch_down(1, {50, 50}); // the same id at the same place is another finger
+    const auto again = reader.frame().press;
+    REQUIRE(again);
+    CHECK(again->touch != first->touch);
+}
