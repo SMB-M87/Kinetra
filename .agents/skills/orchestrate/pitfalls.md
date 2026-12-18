@@ -37,6 +37,7 @@ sequenceDiagram
 - A call that waits on a permission prompt waits for nobody: report "blocked" to the orchestrator instead of waiting.
 - Keep turns short around a pull request, and read your messages before pushing.
 - The session's stop hook wants work committed and pushed at the end of a turn. Plan turn ends so that a push is wanted then, or keep unfinished experiments outside the repository (in the scratchpad); otherwise it costs an unplanned CI run.
+- Keep the shared notes file inside `.git` (`git rev-parse --path-format=absolute --git-common-dir`), never in the tree: an untracked file there trips the stop hook, and only `.git` is the same place from every worktree. Without `--path-format=absolute`, the main checkout gets a relative `.git` (SMB-M87/Kinetra#432).
 - A worker creates no scheduled reminders (`send_later`, `create_trigger`): they outlive its archive and fire into a dead session, and CI events already wake it. When the orchestrator archives a worker, it lists the triggers and deletes those bound to that session.
 
 ## Git and GitHub

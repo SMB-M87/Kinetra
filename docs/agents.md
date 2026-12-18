@@ -46,6 +46,8 @@ flowchart TD
 - **The user** decides what only they can decide ([deciding and asking](#deciding-and-asking)) and checks merged work afterwards.
 - **The orchestrator** plans a sprint, starts workers, merges each code pull request once the reviewer session its worker started approves; it writes no product code ([orchestrate, roles](../.agents/skills/orchestrate/SKILL.md#0-roles)).
 - **A worker** takes one issue or one step to a merged pull request, with the [worker](../.agents/skills/worker/README.md) and [feature](../.agents/skills/feature/README.md) skills.
+- **A manager** is a worker for a task of several steps: it runs each step in a subagent in its own worktree, in the manager's container, with a notes file they share, and at most two steps as sessions ([how you manage](../.agents/skills/worker/SKILL.md#how-you-manage)). A worker, a manager and the worker sessions under it make one **workstream**; a sprint runs at most three.
+- **Subagents** do work inside one pull request's session that would grow its context: a step, a measurement, a broad search. A task smaller than a start-up the session does itself ([session, subagent or yourself](../.agents/skills/worker/SKILL.md#session-subagent-or-yourself)).
 - **A tester** is a session that did not build the work and tests it before the review: for a code pull request in a sprint its worker starts one with the [tester](../.agents/skills/tester/README.md) skill, which puts critical tests on the worker's branch and reports its findings, and the worker fixes them.
 - **Reviewers** are sessions that did not build the work: [pr-review](../.agents/skills/pr-review/README.md) on the user's request or, for a code pull request in a sprint, in reviewer mode started by its worker, [release-review](../.agents/skills/release-review/README.md) for a released version.
 - **GitHub** holds each kind of record in its own part ([what each part holds](github.md#what-each-part-holds)); what a cloud session can and cannot reach there is [measured](github.md#what-a-cloud-session-reaches).
@@ -206,7 +208,7 @@ Work is delivered and never cut off halfway, so the usage limits decide how much
 
 ```mermaid
 flowchart TD
-    S{Rate limit status} -->|allowed| A[Up to three workers]
+    S{Rate limit status} -->|allowed| A[Up to three workstreams]
     S -->|"a warning, or unsure"| Q["A form to the user:<br/>% used of the 5-hour and weekly limit"]
     Q -->|below 80%| B[Continue, no new large tasks]
     Q -->|80 to 95%| C["Finish running work,<br/>at most one small new worker"]

@@ -17,7 +17,7 @@ Use `worker` for a session that an orchestrator or a manager starts for one issu
 | --- | --- | --- |
 | The orchestrator starts a small docs task | "/worker SMB-M87/Kinetra#297, branch docs/297-worker-skill, small, verify docs, report to session_…" | A pull request that closes the issue, merged by the worker once CI is green, and one line `merged #<n>` |
 | The orchestrator starts a code change with a design choice | "/worker SMB-M87/Kinetra-Lab#700, branch feat/700-x, plan first, verify lab, report to session_…" | "plan ready", then after "go" a pull request tested by a tester and reviewed by a reviewer, both started by the worker, and `CI green on <sha>, approved` |
-| A task has several steps, one pull request each | "/worker SMB-M87/Kinetra#294, branch docs/294-plan, manager, verify code, report to session_…" | A plan pull request, a step session per step, each step merged and reported as `merged #<n>` |
+| A task has several steps, one pull request each | "/worker SMB-M87/Kinetra#294, branch docs/294-plan, manager, verify code, report to session_…" | A plan pull request, a step subagent per step in a worktree, each step merged and reported as `merged #<n>` |
 
 ## When not to use it
 
@@ -43,7 +43,7 @@ flowchart LR
 
 - It holds the worker's rule set: report moments, claim and close rules, merging a docs-only pull request itself, starting the tester and then the reviewer of a code pull request, the effort line and the pull request description.
 - It keeps the context small: start from the agent map, read a section by its heading, cap outputs, read no file twice, commit early, end a turn without a recap. A session's cost is its turns times its context.
-- As a manager it writes the plan, starts one step session at a time with a step brief, merges each step and reports per step.
+- As a manager it writes the plan, runs one step subagent at a time with a step prompt (at most two steps as sessions, with a step brief), merges each step and reports per step.
 - It holds the verification blocks the brief names: Kinetra docs, Kinetra code, Kinetra-Lab.
 
 ## Related skills

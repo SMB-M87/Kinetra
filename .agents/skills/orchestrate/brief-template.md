@@ -1,12 +1,13 @@
 # Worker brief template
 
-The forms of the short brief that starts a worker session: the orchestrator's brief, the manager's, and a manager's step brief. The brief carries only the task and what differs; the worker's rule set is the [worker skill](../worker/SKILL.md), which the brief invokes and the worker reads in the repository itself, with the [pitfalls](pitfalls.md). *Why:* on 2026-12-09 every brief was printed and pasted again in the orchestrator's context, about 8k tokens per worker that each later tool call read again (SMB-M87/Kinetra#287); since SMB-M87/Kinetra#297 the rules live in a skill, so a brief is one line. The [orchestrate skill](SKILL.md) says when each form applies.
+The forms of the short brief that starts a worker session: the orchestrator's brief, the manager's, a manager's step brief, and the step prompt a manager gives a step subagent. The brief carries only the task and what differs; the worker's rule set is the [worker skill](../worker/SKILL.md), which the brief invokes and the worker reads in the repository itself, with the [pitfalls](pitfalls.md). *Why:* on 2026-12-09 every brief was printed and pasted again in the orchestrator's context, about 8k tokens per worker that each later tool call read again (SMB-M87/Kinetra#287); since SMB-M87/Kinetra#297 the rules live in a skill, so a brief is one line. The [orchestrate skill](SKILL.md) says when each form applies.
 
 ## Table of contents
 
 - [How the brief is used](#how-the-brief-is-used)
 - [The brief](#the-brief)
 - [The manager brief](#the-manager-brief)
+- [The step prompt](#the-step-prompt)
 - [The step brief](#the-step-brief)
 
 [Instructions for agents](SKILL.md) · [Skill guide](README.md) · [Skills overview](../README.md)
@@ -55,9 +56,21 @@ For a task whose plan has several steps, one pull request each ([how a manager w
 /worker <repo>#<issue>, branch <branch>, manager, verify <docs | code | lab>, report to <orchestrator session id>
 ```
 
+## The step prompt
+
+What a manager writes straight into the `Agent` call for a step it runs as a subagent ([how you manage](../worker/SKILL.md#how-you-manage)), after adding the step's worktree:
+
+```markdown
+Run the `worker` skill as a step subagent for <repo>#<issue> step <N>, in the worktree <path> on branch <branch>, verify <docs | code | lab>.
+
+Your task: step <N> of the plan in <plan pull request link>, section "<step heading>"; read only that section and the Decisions. Read the notes file <path> first, and append what you learned under its headings before you return. Build, verify, commit (`Part of #<issue>`; the last step `Closes #<issue>`) and push the branch. Open no pull request and start no session. Return one line: `pushed <sha>: <what is done>`, or `blocked: <why>`.
+```
+
+*Why a subagent:* it shares the manager's container, so it pays no container, setup or build of its own, and its reading leaves with it (SMB-M87/Kinetra#432).
+
 ## The step brief
 
-What a manager writes straight into `create_session`'s prompt for each step:
+What a manager writes straight into `create_session`'s prompt for one of the at most two steps it runs as a session:
 
 ```markdown
 /worker <repo>#<issue> step <N>, branch <branch>, small, verify <docs | code | lab>, report to <manager session id>
