@@ -2,18 +2,30 @@
 
 #include <kinetra/simulation/math.h>
 
+#include <algorithm>
 #include <charconv>
+#include <concepts>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace kinetra {
+/// What an inspector row's value is as data, beside its display text: nothing (the text is all
+/// there is), a truth value, a whole number, a number in the row's units, a vector in them, or
+/// text. A program reads this instead of parsing the text (kinetra/control/interpreter.h).
+using InspectorValue = std::variant<std::monostate, bool, std::int64_t, double, Vec2, std::string>;
+
 /// One read-only diagnostic value, with units in the display text where applicable.
 struct InspectorRow {
     /// Left-hand label and right-hand display value.
     std::string label, value;
+    /// The same value as data, in the units of the display text; empty on a row that only has
+    /// its text. inspector_row() fills both from one value.
+    InspectorValue typed{};
 };
 
 /// A heading and its rows, in presentation order.
@@ -50,5 +62,30 @@ inline std::string inspector_vector(kinetra::Vec2 value, std::string_view unit) 
     auto text = inspector_number(value.x) + ", " + inspector_number(value.y);
     text += unit;
     return text;
+}
+
+/// A row of `value` as text (inspector_number, then `unit`) and as data, a double.
+template <std::floating_point T>
+InspectorRow inspector_row(std::string label, T value, std::string_view unit = {}, int digits = 5) {
+    auto text = inspector_number(static_cast<double>(value), digits);
+    text += unit;
+    return {std::move(label), std::move(text), static_cast<double>(value)};
+}
+/// A row of `value` as text (inspector_vector) and as data.
+inline InspectorRow inspector_row(std::string label, kinetra::Vec2 value, std::string_view unit = {}) {
+    return {std::move(label), inspector_vector(value, unit), value};
+}
+/// A row of a whole number as text and as data, a std::int64_t.
+template <std::integral T>
+    requires(!std::same_as<T, bool>)
+InspectorRow inspector_row(std::string label, T value) {
+    return {std::move(label), std::to_string(value), static_cast<std::int64_t>(value)};
+}
+/// A row of a truth value: the text `on` or `off`, unless `text` says otherwise, and the value
+/// as data.
+inline InspectorRow inspector_row(std::string label, bool value, std::string text = {}) {
+    if (text.empty())
+        text = value ? "on" : "off";
+    return {std::move(label), std::move(text), value};
 }
 } // namespace kinetra

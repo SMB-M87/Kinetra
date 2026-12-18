@@ -1,6 +1,6 @@
 # Architecture
 
-The public API is under `include/kinetra/`, in one folder per layer: `simulation/` for `Kinetra::Simulation`, `experiment/` for `Kinetra::Experiment`, the headless runner and statistics of experiments over seeded runs and the CMA-ES that tunes parameters against them, `view/` for the header-only camera, input, debug-menu and frame-timing types that headless logic may use, and `runtime/` for `Kinetra::Runtime` and `Kinetra::Launcher` ([directory layout](conventions.md#directory-layout)). Four core CMake targets express linking boundaries; directories are not separate libraries.
+The public API is under `include/kinetra/`, in one folder per layer: `simulation/` for `Kinetra::Simulation`, `experiment/` for `Kinetra::Experiment`, the headless runner and statistics of experiments over seeded runs and the CMA-ES that tunes parameters against them, `control/` for `Kinetra::Control`, the agent channel that drives a run by text, `view/` for the header-only camera, input, debug-menu and frame-timing types that headless logic may use, and `runtime/` for `Kinetra::Runtime` and `Kinetra::Launcher` ([directory layout](conventions.md#directory-layout)). Five core CMake targets express linking boundaries; directories are not separate libraries.
 
 ## Table of contents
 
@@ -33,6 +33,8 @@ flowchart TD
     App[External application] --> Sim[Kinetra::Simulation]
     App --> Exp[Kinetra::Experiment]
     Exp -.->|header-only random draws| Sim
+    App --> Ctl[Kinetra::Control]
+    Ctl --> Sim
     App --> Runtime[Kinetra::Runtime]
     App --> Launcher[Kinetra::Launcher]
     Launcher --> Runtime
@@ -43,7 +45,7 @@ flowchart TD
     Parts --> Platform["SDL2 / OpenGL 3.3 (ES 3.0 optional) / GLAD, private"]
 ```
 
-Arrows denote consumption; the header-only UI calls the Runtime's drawing part rather than adding a linked module, while `SettingsOverlay` is compiled into Runtime. `FixedClock` (`simulation/clock.h`), `Pipeline` (`simulation/pipeline.h`), `DiagnosticRecord` (`simulation/diagnostic_record.h`), `StateMachine` (`simulation/state_machine.h`), `EventLog` (`simulation/events.h`), `Log` and its sinks (`simulation/log.h`), `RouteFollower` (`simulation/route_follower.h`), `ChunkCache` (`simulation/chunk_cache.h`) and `Camera2D`, `RateCounter`, `FrameTimes`, `FrameLimiter`, `LayerSet`, `SyntheticInput` and the debug rows that switch systems by name and log each change as a `swap` record (`view/debug_steer.h`) are header-only utilities that need no runtime. `Kinetra::Experiment` links only the platform's threads: it includes the header-only `random.h` of the simulation layer. Runtime does not link Simulation; it writes its warnings through the header-only `log.h`, and engine source never includes application headers: the one runtime header that calls into Simulation, `body_view.h`, is header-only, and a caller of its `draw_heading` links both. [CMake](../CMakeLists.txt) is authoritative for target composition.
+Arrows denote consumption; the header-only UI calls the Runtime's drawing part rather than adding a linked module, while `SettingsOverlay` is compiled into Runtime. `FixedClock` (`simulation/clock.h`), `Pipeline` (`simulation/pipeline.h`), `DiagnosticRecord` (`simulation/diagnostic_record.h`), `StateMachine` (`simulation/state_machine.h`), `EventLog` (`simulation/events.h`), `Log` and its sinks (`simulation/log.h`), `RouteFollower` (`simulation/route_follower.h`), `ChunkCache` (`simulation/chunk_cache.h`) and `Camera2D`, `RateCounter`, `FrameTimes`, `FrameLimiter`, `LayerSet`, `SyntheticInput` and the debug rows that switch systems by name and log each change as a `swap` record (`view/debug_steer.h`) are header-only utilities that need no runtime. `Kinetra::Control` links Simulation for the header-only view rows, time control and inspector it steers, and the platform's sockets (Winsock on Windows). `Kinetra::Experiment` links only the platform's threads: it includes the header-only `random.h` of the simulation layer. Runtime does not link Simulation; it writes its warnings through the header-only `log.h`, and engine source never includes application headers: the one runtime header that calls into Simulation, `body_view.h`, is header-only, and a caller of its `draw_heading` links both. [CMake](../CMakeLists.txt) is authoritative for target composition.
 
 ## Object ownership
 

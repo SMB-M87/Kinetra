@@ -89,6 +89,17 @@ target_include_directories(kinetra_experiment PUBLIC
 target_link_libraries(kinetra_experiment PRIVATE Threads::Threads)
 set_target_properties(kinetra_experiment PROPERTIES CXX_EXTENSIONS OFF)
 
+# The agent channel (include/kinetra/control): the command interpreter over a run's debug rows,
+# time, inspector and synthetic input (header-only), and the local TCP socket that carries it
+# (the project's own code over POSIX sockets and Winsock). Headless, so every lab links it.
+add_library(kinetra_control src/control/socket.cpp)
+add_library(Kinetra::Control ALIAS kinetra_control)
+target_link_libraries(kinetra_control PUBLIC Kinetra::Simulation)
+if(WIN32)
+    target_link_libraries(kinetra_control PRIVATE ws2_32)
+endif()
+set_target_properties(kinetra_control PROPERTIES CXX_EXTENSIONS OFF)
+
 if(KINETRA_BUILD_RUNTIME)
     # 2.0.18 added SDL_MouseWheelEvent::preciseY, which Runtime::poll reads.
     # On the web, cmake/KinetraWeb.cmake made both targets from Emscripten's ports.
@@ -174,6 +185,8 @@ if(BUILD_TESTING)
         SOURCES tests/log_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_debug_steer_tests PREFIX kinetra_debug_steer
         SOURCES tests/debug_steer_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_control_tests PREFIX kinetra_control
+        SOURCES tests/control_tests.cpp LIBRARIES Kinetra::Control)
     kinetra_add_doctest(kinetra_failure_artifacts_tests PREFIX kinetra_failure_artifacts
         SOURCES tests/failure_artifacts_tests.cpp LIBRARIES Kinetra::TestArtifacts)
     kinetra_add_doctest(kinetra_route_follower_tests PREFIX kinetra_route_follower
