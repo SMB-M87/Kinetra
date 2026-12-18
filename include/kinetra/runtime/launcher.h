@@ -198,6 +198,20 @@ class LaunchMenu {
     /// Throws std::out_of_range for an unknown application or configuration, and changes
     /// nothing then.
     void show_configurations(LaunchSelection selection);
+    /// Replaces the choice of `application`, as a host does when the application gives it anew
+    /// (SessionHost::refresh()). The application keeps its place on the list, and its last
+    /// configuration and the cards that led to it where they still exist: an index past the
+    /// new end clamps to the last, a card that no longer opens a page ends the path there, and an
+    /// open page that is gone gives way to the page above it. An application left without
+    /// configurations closes its pages and shows the application list with its card focused.
+    /// The overlay goes when it showed a card of that application's pages. Throws
+    /// std::out_of_range for an unknown application, std::invalid_argument for a choice the
+    /// constructor refuses or one whose name differs from the current name, and changes nothing
+    /// then.
+    void replace_choice(std::size_t application, LaunchChoice choice);
+    /// The application the menu is on: its card is focused on the application list, or its
+    /// pages show.
+    std::size_t application() const { return application_; }
     /// Configuration currently chosen for the focused application.
     std::size_t configuration() const { return configurations_[application_]; }
     /// Number of cards in the current page list.
@@ -289,6 +303,14 @@ struct ApplicationRegistration {
     /// seconds to build; one that throws a std::exception keeps it too. An empty function (the
     /// default) uses `create`.
     std::function<std::unique_ptr<Session>(Camera2D &, std::size_t)> preview{};
+    /// Gives the application's choice anew, for an application whose configurations change
+    /// during a run, such as a lab that lists the scenes of its data folder. run_launcher()
+    /// calls it (SessionHost::refresh()) when the application's card opens its configuration
+    /// page and when a session of the application returns to the menu, and the menu shows the
+    /// result from that frame on. The result keeps `choice.name`; its configurations may grow or
+    /// shrink, and `create` and `preview` then take its indices. Exceptions propagate as a
+    /// factory's do. An empty function (the default) keeps `choice` for the whole run.
+    std::function<LaunchChoice()> refresh{};
 };
 /// What SessionHost::step() left behind.
 enum class SessionStep {
@@ -322,6 +344,14 @@ class SessionHost {
     void start(LaunchSelection selection, Camera2D &camera);
     /// Destroys the current session, if any.
     void return_to_menu();
+    /// Gives `application` the choice its ApplicationRegistration::refresh returns, in this host
+    /// and in `menu` (LaunchMenu::replace_choice()), which must be a menu of this host's
+    /// choices(); the accent comes from the registration's theme as in choices(). Releases the
+    /// preview when it belongs to that application. Does nothing for an application without
+    /// `refresh`. A running session keeps its selection(). Throws std::out_of_range for an
+    /// unknown application and std::invalid_argument for a choice the menu refuses, and passes
+    /// the hook's exceptions on; the host and `menu` stay as they were then.
+    void refresh(std::size_t application, LaunchMenu &menu);
     /// The running session, or null in the menu. Owned by the host.
     Session *session() const { return session_.get(); }
     /// Application and configuration of the running session; std::nullopt in the menu.
@@ -331,9 +361,11 @@ class SessionHost {
     void advance(double elapsed, const Input &input, Camera2D &camera);
     /// One frame of the running session: advances it as advance() does, then serves its
     /// Session::request(). `menu` destroys the session, so it never coexists with the next
-    /// one; `configurations` does the same and opens `menu` on the configuration page of
-    /// the application that ran (LaunchMenu::show_configurations), which must be a menu of
-    /// this host's choices(); `exit` is left to the caller. Returns what that left behind.
+    /// one, and refreshes the application that ran (refresh()); `configurations` does the same
+    /// and opens `menu` on the configuration page of that application
+    /// (LaunchMenu::show_configurations), on the configuration that ran, or the last one when the
+    /// refresh left fewer. `menu` must be a menu of this host's choices(); `exit` is left to the
+    /// caller. Returns what that left behind.
     /// In the menu it does nothing and returns SessionStep::menu.
     SessionStep step(double elapsed, const Input &input, Camera2D &camera, LaunchMenu &menu);
     /// One menu frame of the preview of `card`, the selection the highlighted card starts
@@ -389,10 +421,12 @@ struct LauncherBindings {
 /// After every advance it reads Session::request(): `menu` destroys the session and draws
 /// the menu in the same frame, `configurations` does the same on the configuration page of
 /// the application that ran (LaunchMenu::show_configurations), and `exit` ends the loop
-/// without rendering. `bindings` adds the menu key and the Escape policy. Factories own
-/// application configuration. Zero frame limit means unlimited; returns the frames
-/// presented. Throws std::invalid_argument for a negative frame limit; factory exceptions
-/// propagate.
+/// without rendering. An application with ApplicationRegistration::refresh gets its choice
+/// anew (SessionHost::refresh()) when a session of it returns to the menu, by its request or
+/// the menu key, and when its card opens its configuration page, before that frame draws.
+/// `bindings` adds the menu key and the Escape policy. Factories own application
+/// configuration. Zero frame limit means unlimited; returns the frames presented. Throws
+/// std::invalid_argument for a negative frame limit; factory and refresh exceptions propagate.
 ///
 /// While the menu shows, the overlay of a card that starts a configuration plays that
 /// configuration's preview (SessionHost::preview()), stepped with the menu's frames and drawn into
