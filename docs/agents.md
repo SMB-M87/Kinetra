@@ -225,7 +225,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    L["A delivery, a check-in, a review or the retro"] --> K{What was learned}
+    L["A delivery, a report, a review or the retro"] --> K{What was learned}
     K -->|"a lesson for any worker"| P["pitfalls.md"]
     K -->|"a mistake a review found"| C["The review checklist"]
     K -->|"recurring work"| S["A new or better skill,<br/>through a pull request"]
