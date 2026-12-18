@@ -175,7 +175,7 @@ Dependabot keeps the GitHub Actions of both repositories' workflows current (`ac
 - **Left out on purpose:** Kinetra-Lab's file has no `gitsubmodule` ecosystem, because the `lab-pointer` workflow moves `external/Kinetra`. The pinned clang-format (`CLANG_FORMAT_VERSION` in both `ci.yml` files and `tools/cloud_setup.sh`) and gcovr are in no manifest Dependabot reads, so they stay manual.
 - Dependabot alerts and security updates are switched on by the user in the settings (SMB-M87/Kinetra#226).
 
-**The orchestrator merges Dependabot's pull requests** once CI is green on their head, with [merge_pr.py](../tools/README.md#merge_prpy) and without `--session`: no review and no effort line, because no session wrote them; the `Record` check skips them ([tracing the work of agents](#tracing-the-work-of-agents)). It looks for open ones at its check-ins (decided with the user on 2026-12-11, SMB-M87/Kinetra-Lab#699).
+**The orchestrator merges Dependabot's pull requests** once CI is green on their head, with [merge_pr.py](../tools/README.md#merge_prpy) and without `--session`: no review and no effort line, because no session wrote them; the `Record` check skips them ([tracing the work of agents](#tracing-the-work-of-agents)). It looks for open ones after each merge (decided with the user on 2026-12-11, SMB-M87/Kinetra-Lab#699).
 
 ## Linking across the two repositories
 

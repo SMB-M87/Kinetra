@@ -150,7 +150,7 @@ def budget_problems(root: Path) -> list[str]:
         return []
     problems = []
     for number, raw in enumerate(budget.read_text(encoding="utf-8").splitlines(), start=1):
-        line = raw.split("#", 1)[0].strip()
+        line = re.split(r"(?:^|\s)#", raw, maxsplit=1)[0].strip()
         if not line:
             continue
         where = f"{BUDGET.as_posix()}:{number}"

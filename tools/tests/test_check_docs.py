@@ -88,7 +88,6 @@ class MissingYamlTest(unittest.TestCase):
         self.assertEqual(len(self.run_without_yaml(ci=True)), 1)
 
 
-
 class BudgetProblemsTest(unittest.TestCase):
     """The size budget of the mandatory reading in .agents/budget.txt (SMB-M87/Kinetra#433)."""
 

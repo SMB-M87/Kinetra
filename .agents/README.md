@@ -11,6 +11,7 @@ The rules for agents and developers in Kinetra and Kinetra-Lab in detail, with t
 - [Engineering rules](#engineering-rules)
 - [Architecture boundaries](#architecture-boundaries)
 - [Repository documentation](#repository-documentation)
+- [Where to read what](#where-to-read-what)
 - [Skills](#skills)
 
 [Project overview](../README.md) · [Documentation index](../docs/README.md)
@@ -98,6 +99,10 @@ Details and examples are in the [conventions](../docs/conventions.md).
 - Diagrams show implemented code and state their takeaway. Pages follow the [page layout](../docs/documentation.md#page-layout), end with **Open points** when gaps exist, and replace outdated text instead of appending to it.
 - Documentation and comments are in English; talk to the user in Dutch.
 - **Write and answer to teach**, visual first: a diagram where it explains faster than a table or prose, the why before the how, Mermaid on GitHub and text diagrams in chat ([writing to teach](../docs/documentation.md#writing-to-teach)).
+
+## Where to read what
+
+Moved into the routing table of [AGENTS.md](../AGENTS.md#read-for-your-task) (SMB-M87/Kinetra#433). This heading stays so that links from Kinetra-Lab keep resolving.
 
 ## Skills
 

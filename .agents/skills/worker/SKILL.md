@@ -115,7 +115,7 @@ The rules of [How you work](#how-you-work) hold, with these differences:
 - **Merge each step yourself** once CI is green on its head (and the check or the reviewer approved a code step): `merge_pr.py`, with a step session's usage from one `get_session` on its id, as the orchestrator does ([skill, step 5](../orchestrate/SKILL.md#5-merge-alone-or-by-train)); a subagent's step merges without usage numbers, because its cost is in your own totals ([usage ledger](../../../docs/github.md#the-usage-ledger)). If your permission check refuses, report `CI green on <sha>` to the orchestrator and let it merge. Then remove the worktree, archive a step session, and report `merged #<n>` to the orchestrator in one line.
 - **Between steps:** copy the step's "For the next worker" notes into the plan section of the next step, when they matter to it; check open step pull requests for `dirty` after a merge.
 - **Report** to the orchestrator at: plan ready, each `merged #<n>`, blocked, CI red twice in a step, and done. Your own pull request (the plan) merges last, or closes when the plan lives in an issue comment.
-- **Out of scope for a manager:** sprint logs, milestones and previews, limit forms, check-ins, the release and the retro. Those stay with the orchestrator; you ask the user nothing, and when your usage looks high, you report it.
+- **Out of scope for a manager:** sprint logs, epics and previews, limit forms, the safety-net check-in, the release and the retro. Those stay with the orchestrator; you ask the user nothing, and when your usage looks high, you report it.
 
 ## Verification blocks
 
