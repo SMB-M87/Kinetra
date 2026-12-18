@@ -3,6 +3,7 @@
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/sound.h>
+#include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/accessibility.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/camera.h>
@@ -33,6 +34,21 @@ struct ToggleRow {
     std::string card{};
 };
 
+/// A bar over a borrowed number, drawn as the UI kit's slider (ui::slider()): `label` at its
+/// left, the value at its right as ui::slider_text() writes it, and the bar filled up to it.
+/// A press on the bar sets the value from the pointer's position across it, and dragging
+/// keeps setting it while the button stays down, also with the pointer beyond the bar; left
+/// and right on the focused row move it one step (a twentieth of the range without steps).
+/// The value always ends clamped to `range` and on a step (ui::slider_value()). It must
+/// outlive the overlay's update() and draw() calls.
+struct SliderRow {
+    std::string label;
+    float *value{};
+    ui::SliderRange range{};
+    /// Id of the row's explain card; empty for none.
+    std::string card{};
+};
+
 /// The settings row of calm mode, over `settings.calm` (kinetra/view/accessibility.h), labelled
 /// CALM MODE in every application. `settings` must outlive the overlay; an application keeps it
 /// for the whole run, so the choice holds across its sessions.
@@ -45,6 +61,14 @@ inline ToggleRow calm_mode_row(Accessibility &settings) {
 /// calm_mode_row(); the application hands it to Runtime::audio().apply() after each change.
 inline ToggleRow sound_row(SoundSettings &settings) {
     return ToggleRow{"SOUND", &settings.on};
+}
+
+/// The settings row of the sound's volume, over `settings.volume` from 0 (silent) to 1 in
+/// steps of 0.05, labelled VOLUME in every application; it goes right below sound_row(). 0 is
+/// silent without switching sound off. `settings` must outlive the overlay, and the application
+/// hands it to Runtime::audio().apply() after each change, as for sound_row().
+inline SliderRow volume_row(SoundSettings &settings) {
+    return SliderRow{"VOLUME", &settings.volume, ui::SliderRange{0, 1, 0.05f}};
 }
 
 /// A heading that opens and closes read-only help lines below it. Each section starts
@@ -88,7 +112,7 @@ struct SettingsCards {
 };
 
 /// One application-supplied entry of the settings panel, in display order.
-using SettingsRow = std::variant<ZoomRow, ToggleRow, HelpSection, ActionRow>;
+using SettingsRow = std::variant<ZoomRow, ToggleRow, SliderRow, HelpSection, ActionRow>;
 
 /// The first button of the settings panel's action row: its text and the request a click
 /// on it sets. The default leaves for the launcher's application list; an application with
@@ -142,10 +166,10 @@ class SettingsOverlay {
     /// Takes the rows in display order. `debug_mode`, if given, is borrowed and must outlive
     /// the overlay: the DEBUG toolbar button shows while it is true, and update_debug() sets
     /// it when the debug shortcut is used. `leave` is the first button of the action row.
-    /// Throws std::invalid_argument when a zoom, toggle or action row follows a help section,
-    /// when a toggle row has no flag, when a zoom row has no limits, when an action row has
-    /// no `on_press`, an empty label or one wider than `action_label_limit`, or when `leave` has an empty
-    /// label, a label wider than 68 font pixels, or a request other than `menu` and
+    /// Throws std::invalid_argument when a zoom, toggle, slider or action row follows a help
+    /// section, when a toggle row has no flag, when a slider row has no value, when a zoom row has no limits,
+    /// when an action row has no `on_press`, an empty label or one wider than `action_label_limit`, or when
+    /// `leave` has an empty label, a label wider than 68 font pixels, or a request other than `menu` and
     /// `configurations`.
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
                              LeaveAction leave = {});
@@ -155,11 +179,12 @@ class SettingsOverlay {
     /// was held, because Shift+Ctrl is the debug shortcut, or when the window lost focus
     /// while it was held. Clicks inside the open panel apply rows and actions. Up and down
     /// (the arrows or the gamepad's pad) move the keyboard focus over the rows, from none each
-    /// time the panel opens; confirm applies the focused row as a click on its label does, and
-    /// left and right zoom on a focused zoom row. An action row's `on_press` is called here, in
-    /// the frame of its press. A frame with a pointer press takes only the press: its keys do
-    /// not move or confirm the focus. Returns true while input is captured: when the panel is open,
-    /// or was open at the start of the frame.
+    /// time the panel opens; confirm applies the focused row as a click on its label does (a
+    /// slider row ignores it), and left and right zoom on a focused zoom row and step a focused
+    /// slider row. A press on a slider row's bar drags it until the button is released. An action
+    /// row's `on_press` is called here, in the frame of its press. A frame with a pointer press
+    /// takes only the press: its keys do not move or confirm the focus. Returns true while input
+    /// is captured: when the panel is open, or was open at the start of the frame.
     bool update(const Input &input, Camera2D &camera);
 
     /// Shows, hides and updates the debug menu; call it every frame after update(), with
@@ -215,7 +240,8 @@ class SettingsOverlay {
     Vec2 screen_point(Vec2 viewport, Vec2 point) const;
     /// Where a click acts on row `index`, in logical window pixels: on its label, in the middle
     /// of its click band. A click there flips a toggle row and expands or collapses a help
-    /// section; on a zoom row it does nothing, because only the row's buttons zoom (see the
+    /// section; on a slider row it sets the value there, as any press on the bar does; on a zoom
+    /// row it does nothing, because only the row's buttons zoom (see the
     /// overload with `x`). A tool or a test finds a row by it instead of copying the layout.
     /// Throws std::out_of_range for an invalid index.
     Vec2 row_point(Vec2 viewport, std::size_t index) const;
@@ -223,6 +249,9 @@ class SettingsOverlay {
     /// logical window pixels: for a click on a part of the row, such as a zoom button at
     /// `zoom_in_x`. Throws std::out_of_range for an invalid index.
     Vec2 row_point(Vec2 viewport, std::size_t index, float x) const;
+    /// The left and right edges of a slider row's bar in panel pixels: a press at `x` sets
+    /// `min + (x - slider_left) / (slider_right - slider_left) * (max - min)`.
+    static constexpr float slider_left = 12, slider_right = 196;
     /// The row that has the keyboard focus, or `no_focus`.
     std::size_t focus() const { return focus_; }
     static constexpr std::size_t no_focus = static_cast<std::size_t>(-1);
@@ -254,6 +283,8 @@ class SettingsOverlay {
     };
     std::vector<Info> info_;
     std::size_t focus_{no_focus};
+    /// The slider row being dragged, or `no_focus`.
+    std::size_t dragging_{no_focus};
     bool *debug_mode_;
     bool visible_{};
     /// What the last update() returned: the panel captures this frame's input.

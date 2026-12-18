@@ -78,12 +78,12 @@ struct SoundEffect {
 };
 
 /// The player's sound settings, which an application keeps for the whole run like its
-/// Accessibility, shows with sound_row() (runtime/settings_view.h) and hands to
+/// Accessibility, shows with sound_row() and volume_row() (runtime/settings_view.h) and hands to
 /// Audio::apply() (runtime/audio.h). The defaults were chosen by the user on 2026-12-11.
 struct SoundSettings {
     /// Whether sound plays at all.
     bool on{true};
-    /// Master volume, 0 (silent) to 1 (full scale).
+    /// Master volume, 0 (silent) to 1 (full scale), of every sound, the UI's included.
     float volume{0.3f};
     /// Whether the UI kit's own sounds play (sounds::ui): the click, hover and start
     /// run_launcher() plays for its menu, and any other sound of the UI. On by default since the

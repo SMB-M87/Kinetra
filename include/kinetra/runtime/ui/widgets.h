@@ -48,6 +48,16 @@ struct SliderRange {
 bool slider(Frame &frame, Rect rect, std::string_view label, float &value, SliderRange range,
             std::string_view card);
 
+/// `value` clamped to `range` and moved to its nearest step: where a slider leaves it.
+float slider_value(float value, SliderRange range);
+
+/// Draws a slider over `rect` as slider() does, without taking input: the bar in the control
+/// frame (lit when `lit`), filled up to `value`, `label` at its left and slider_text() at its
+/// right, `theme.metrics.padding` times `scale` from the edges. For a host with its own input,
+/// such as the settings panel's SliderRow.
+void draw_slider(Runtime &runtime, const Theme &theme, Rect rect, std::string_view label, float value,
+                 SliderRange range, float scale, bool lit);
+
 /// `value` as a slider over `range` shows it: as many decimals as its step needs to be whole
 /// (0.25 two, 2.5 one, 5 none; at most six), two without steps.
 std::string slider_text(float value, SliderRange range);

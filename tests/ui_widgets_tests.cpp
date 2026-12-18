@@ -196,6 +196,17 @@ TEST_CASE("a slider shows as many decimals as its step needs") {
     CHECK(ui::slider_text(0.5f, {0, 1, 0}) == "0.50");
 }
 
+TEST_CASE("slider_value clamps to the range and snaps to the steps counted from its minimum") {
+    INFO("steps of 0.25 from 0.1: 0.1, 0.35, 0.6, 0.85");
+    CHECK(ui::slider_value(0.3f, {0.1f, 1, 0.25f}) == doctest::Approx(0.35f));
+    CHECK(ui::slider_value(0.7f, {0.1f, 1, 0.25f}) == doctest::Approx(0.6f));
+    CHECK(ui::slider_value(-3, {0.1f, 1, 0.25f}) == doctest::Approx(0.1f));
+    CHECK(ui::slider_value(5, {0, 1, 0.05f}) == 1.0f);
+    INFO("without steps only the clamp applies");
+    CHECK(ui::slider_value(0.123f, {0, 1, 0}) == doctest::Approx(0.123f));
+    CHECK(ui::slider_value(-0.5f, {0, 1, 0}) == 0.0f);
+}
+
 TEST_CASE("a list selects by click and by keys, and keeps the selection in view") {
     Screen screen;
     std::vector<std::string> items;

@@ -33,14 +33,6 @@ Vec2 text_origin(const Frame &frame, Rect rect, TextRole role, std::string_view 
     return {x, rect.center().y - height / 2};
 }
 
-/// `value` clamped to `range` and moved to its nearest step.
-float on_step(float value, SliderRange range) {
-    const float top = std::max(range.min, range.max);
-    if (range.step > 0)
-        value = range.min + std::round((value - range.min) / range.step) * range.step;
-    return std::clamp(value, range.min, top);
-}
-
 /// The highest scroll offset of a list of `count` items showing `visible` rows.
 float max_scroll(std::size_t count, std::size_t visible) {
     return count > visible ? static_cast<float>(count - visible) : 0.f;
@@ -129,6 +121,32 @@ std::pair<std::size_t, std::size_t> shown_range(const Frame &frame, std::string_
 }
 } // namespace
 
+float slider_value(float value, SliderRange range) {
+    const float top = std::max(range.min, range.max);
+    if (range.step > 0)
+        value = range.min + std::round((value - range.min) / range.step) * range.step;
+    return std::clamp(value, range.min, top);
+}
+
+void draw_slider(Runtime &runtime, const Theme &theme, Rect rect, std::string_view label, float value,
+                 SliderRange range, float scale, bool lit) {
+    const float top = std::max(range.min, range.max);
+    draw_frame(runtime, rect, control_frame(theme, lit), scale);
+    const float share = top > range.min ? std::clamp((value - range.min) / (top - range.min), 0.f, 1.f) : 1.f;
+    const float border = std::max(1.f, theme.metrics.border_width * scale);
+    Rect filled = inset(rect, border);
+    filled.size.x *= share;
+    draw_frame(runtime, filled, {.fill = theme.colors.accent, .radius = inner_radius(theme)}, scale);
+    const float padding = theme.metrics.padding * scale;
+    const float y = rect.center().y - text_height(theme, TextRole::body) * scale / 2;
+    draw_text(runtime, theme, TextRole::body, label, {rect.left() + padding, y}, scale,
+              lit ? theme.colors.bright : theme.style(TextRole::body).color);
+    const std::string shown = slider_text(value, range);
+    const float width = drawn_text_width(runtime, theme, TextRole::body, shown) * scale;
+    draw_text(runtime, theme, TextRole::body, shown, {rect.right() - padding - width, y}, scale,
+              theme.colors.value);
+}
+
 std::string slider_text(float value, SliderRange range) {
     int decimals = 2;
     if (range.step > 0) {
@@ -199,27 +217,10 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
         const float notch = range.step > 0 ? range.step : (top - range.min) / 20;
         value += actions.zoom * notch;
     }
-    value = on_step(value, range);
-    if (Runtime *runtime = frame.runtime()) {
-        const Theme &theme = frame.theme();
-        const float scale = frame.scale();
-        const bool held = lit || frame.active() == id;
-        draw_frame(*runtime, rect, control_frame(theme, held), scale);
-        const float share = top > range.min ? (value - range.min) / (top - range.min) : 1.f;
-        const float border = std::max(1.f, theme.metrics.border_width * scale);
-        Rect filled = inset(rect, border);
-        filled.size.x *= share;
-        draw_frame(*runtime, filled, {.fill = theme.colors.accent, .radius = inner_radius(theme)}, scale);
-        const float padding = theme.metrics.padding * scale;
-        draw_text(*runtime, theme, TextRole::body, label,
-                  text_origin(frame, rect, TextRole::body, label, padding), scale,
-                  held ? theme.colors.bright : theme.style(TextRole::body).color);
-        const std::string shown = slider_text(value, range);
-        const float width = drawn_width(frame, TextRole::body, shown);
-        draw_text(*runtime, theme, TextRole::body, shown,
-                  text_origin(frame, rect, TextRole::body, shown, rect.size.x - padding - width), scale,
-                  theme.colors.value);
-    }
+    value = slider_value(value, range);
+    if (Runtime *runtime = frame.runtime())
+        draw_slider(*runtime, frame.theme(), rect, label, value, range, frame.scale(),
+                    lit || frame.active() == id);
     return value != before;
 }
 

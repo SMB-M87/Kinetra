@@ -17,6 +17,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -467,6 +468,248 @@ TEST_CASE("the sound row switches the application's sound on and off") {
     device.click();
     overlay.update(device.next_frame(), camera);
     CHECK(settings.on);
+}
+
+namespace {
+/// The settings panel with the sound and volume rows over `settings`, open, at 1280 x 800.
+struct VolumePanel {
+    kinetra::SoundSettings &settings;
+    Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    SettingsOverlay overlay;
+    SyntheticInput device;
+    static constexpr std::size_t volume = 1;
+
+    explicit VolumePanel(kinetra::SoundSettings &sound_settings)
+        : settings(sound_settings), overlay({kinetra::sound_row(settings), kinetra::volume_row(settings)}) {
+        camera.viewport = viewport;
+        device.move_to({10, 10}).click();
+        REQUIRE(overlay.update(device.next_frame(), camera));
+    }
+    /// The screen point on the volume bar at `share` of its width.
+    Vec2 on_bar(float share) const {
+        return overlay.row_point(viewport, volume,
+                                 SettingsOverlay::slider_left +
+                                     share * (SettingsOverlay::slider_right - SettingsOverlay::slider_left));
+    }
+    void frame() { overlay.update(device.next_frame(), camera); }
+};
+} // namespace
+
+TEST_CASE("the volume row is a 0 to 1 slider over SoundSettings::volume, 0.3 by default") {
+    kinetra::SoundSettings settings;
+    CHECK(settings.volume == doctest::Approx(0.3f));
+    const kinetra::SliderRow row = kinetra::volume_row(settings);
+    CHECK(row.label == "VOLUME");
+    CHECK(row.value == &settings.volume);
+    CHECK(row.range.min == 0.0f);
+    CHECK(row.range.max == 1.0f);
+    CHECK(row.range.step == doctest::Approx(0.05f));
+    INFO("the default lies on a step, so the row shows it as it is");
+    CHECK(kinetra::ui::slider_value(settings.volume, row.range) == doctest::Approx(0.3f));
+    CHECK(kinetra::ui::slider_text(settings.volume, row.range) == "0.30");
+}
+
+TEST_CASE("a press on the volume bar sets the volume there, on a step, and a drag follows the pointer") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.move_to(panel.on_bar(0.5f)).click();
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.5f));
+    panel.device.move_to(panel.on_bar(0.71f)).click();
+    panel.frame();
+    INFO("0.71 of the way lands on the nearest step");
+    CHECK(settings.volume == doctest::Approx(0.7f));
+
+    panel.device.move_to(panel.on_bar(0.2f)).press_button(kinetra::MouseButton::left);
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.2f));
+    panel.device.move_to(panel.on_bar(0.9f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.9f));
+    INFO("beyond the bar, and beyond the panel, the drag holds the ends");
+    panel.device.move_to({1279, 10});
+    panel.frame();
+    CHECK(settings.volume == 1.0f);
+    panel.device.move_to({0, 790});
+    panel.frame();
+    CHECK(settings.volume == 0.0f);
+    panel.device.release_button(kinetra::MouseButton::left);
+    panel.frame();
+    panel.device.move_to(panel.on_bar(0.6f));
+    panel.frame();
+    INFO("after the release, moving the pointer changes nothing");
+    CHECK(settings.volume == 0.0f);
+    CHECK(settings.on);
+    CHECK(panel.overlay.visible());
+}
+
+TEST_CASE("a drag on the volume bar ends when the panel closes") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.move_to(panel.on_bar(0.4f)).press_button(kinetra::MouseButton::left);
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.4f));
+    panel.device.tap(Key::control);
+    panel.frame();
+    REQUIRE_FALSE(panel.overlay.visible());
+    panel.device.move_to(panel.on_bar(0.8f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.4f));
+}
+
+TEST_CASE("left and right step the focused volume row and stop at its ends") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    for (int i = 0; i < 2; ++i) {
+        panel.device.tap(Key::down);
+        panel.frame();
+    }
+    REQUIRE(panel.overlay.focus() == VolumePanel::volume);
+    panel.device.tap(Key::right);
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.35f));
+    for (int i = 0; i < 10; ++i) {
+        panel.device.tap(Key::left);
+        panel.frame();
+    }
+    CHECK(settings.volume == 0.0f);
+    INFO("confirm on the focused slider changes nothing, and sound stays on");
+    panel.device.tap(Key::enter);
+    panel.frame();
+    CHECK(settings.volume == 0.0f);
+    CHECK(settings.on);
+}
+
+TEST_CASE("a volume set on the row reaches the played sounds, the UI's included, and 0 is silent") {
+    kinetra::SoundSettings settings;
+    REQUIRE(settings.ui);
+    VolumePanel panel(settings);
+    const auto peak = [&] {
+        kinetra::SoundMixer mixer(48000);
+        mixer.apply(settings);
+        mixer.play(kinetra::sounds::ui::click());
+        std::vector<float> out(2400);
+        mixer.mix(out);
+        float top = 0;
+        for (const float sample : out)
+            top = std::max(top, std::abs(sample));
+        return top;
+    };
+    const float at_default = peak();
+    REQUIRE(at_default > 0.0f);
+    panel.device.move_to(panel.on_bar(0.15f)).click();
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.15f));
+    CHECK(peak() == doctest::Approx(at_default / 2).epsilon(0.01));
+    panel.device.move_to(panel.on_bar(0.0f)).click();
+    panel.frame();
+    REQUIRE(settings.volume == 0.0f);
+    CHECK(settings.on);
+    CHECK(peak() == 0.0f);
+}
+
+TEST_CASE("a slider row needs a value and stands before the help sections") {
+    float value = 0.5f;
+    CHECK_THROWS_AS(SettingsOverlay({kinetra::SliderRow{"VOLUME", nullptr}}), std::invalid_argument);
+    CHECK_THROWS_AS(SettingsOverlay({HelpSection{"HELP", {}}, kinetra::SliderRow{"VOLUME", &value}}),
+                    std::invalid_argument);
+    CHECK_NOTHROW(SettingsOverlay({kinetra::SliderRow{"VOLUME", &value}, HelpSection{"HELP", {}}}));
+}
+
+TEST_CASE("a press in the volume row beside its bar sets nothing and starts no drag") {
+    for (const float x : {SettingsOverlay::slider_left - 6, SettingsOverlay::slider_right + 4}) {
+        CAPTURE(x);
+        kinetra::SoundSettings settings;
+        VolumePanel panel(settings);
+        panel.device.move_to(panel.overlay.row_point(panel.viewport, VolumePanel::volume, x))
+            .press_button(kinetra::MouseButton::left);
+        panel.frame();
+        CHECK(settings.volume == doctest::Approx(0.3f));
+        INFO("held and moved onto the bar, the press still drags nothing");
+        panel.device.move_to(panel.on_bar(0.8f));
+        panel.frame();
+        CHECK(settings.volume == doctest::Approx(0.3f));
+        panel.device.release_button(kinetra::MouseButton::left);
+        panel.frame();
+        CHECK(settings.on);
+    }
+}
+
+TEST_CASE("right steps the focused volume row up to 1, shown as 1.00, and no further") {
+    kinetra::SoundSettings settings;
+    settings.volume = 0;
+    VolumePanel panel(settings);
+    for (int i = 0; i < 2; ++i) {
+        panel.device.tap(Key::down);
+        panel.frame();
+    }
+    REQUIRE(panel.overlay.focus() == VolumePanel::volume);
+    for (int i = 0; i < 20; ++i) {
+        panel.device.tap(Key::right);
+        panel.frame();
+    }
+    CHECK(settings.volume == 1.0f);
+    panel.device.tap(Key::right);
+    panel.frame();
+    CHECK(settings.volume == 1.0f);
+    CHECK(kinetra::ui::slider_text(settings.volume, kinetra::volume_row(settings).range) == "1.00");
+}
+
+TEST_CASE("one step on a volume that code set off the range ends clamped and on a step") {
+    for (const auto &[start, key, expected] :
+         {std::tuple{1.7f, Key::left, 1.0f}, std::tuple{-0.5f, Key::right, 0.0f}}) {
+        CAPTURE(start);
+        kinetra::SoundSettings settings;
+        settings.volume = start;
+        VolumePanel panel(settings);
+        for (int i = 0; i < 2; ++i) {
+            panel.device.tap(Key::down);
+            panel.frame();
+        }
+        REQUIRE(panel.overlay.focus() == VolumePanel::volume);
+        panel.device.tap(key);
+        panel.frame();
+        CHECK(settings.volume == expected);
+    }
+}
+
+TEST_CASE("a slider row without steps moves a twentieth of its range and takes the exact pressed value") {
+    float speed = 10;
+    const Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    SettingsOverlay overlay({kinetra::SliderRow{"SPEED", &speed, kinetra::ui::SliderRange{10, 30, 0}}});
+    SyntheticInput device;
+    device.move_to({10, 10}).click();
+    REQUIRE(overlay.update(device.next_frame(), camera));
+    device.tap(Key::down);
+    overlay.update(device.next_frame(), camera);
+    REQUIRE(overlay.focus() == 0);
+    device.tap(Key::right);
+    overlay.update(device.next_frame(), camera);
+    CHECK(speed == doctest::Approx(11.0f));
+    const float quarter =
+        SettingsOverlay::slider_left + 0.25f * (SettingsOverlay::slider_right - SettingsOverlay::slider_left);
+    device.move_to(overlay.row_point(viewport, 0, quarter)).click();
+    overlay.update(device.next_frame(), camera);
+    CHECK(speed == doctest::Approx(15.0f));
+}
+
+TEST_CASE("a drag on the volume bar follows the pointer in a tiny window too") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.viewport = {160, 120};
+    panel.camera.viewport = panel.viewport;
+    REQUIRE(SettingsOverlay::scale(panel.viewport) != SettingsOverlay::scale({1280, 800}));
+    panel.device.move_to(panel.on_bar(0.5f)).press_button(kinetra::MouseButton::left);
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.5f));
+    panel.device.move_to(panel.on_bar(0.25f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.25f));
+    panel.device.release_button(kinetra::MouseButton::left);
+    panel.frame();
 }
 
 TEST_CASE("a row point is on the row's label in the middle of its band") {
@@ -1508,4 +1751,24 @@ TEST_CASE("a frame with a pointer press takes the press alone") {
     CHECK(h.flag);
     CHECK(h.overlay.focus() == ActionHarness::export_row);
     CHECK(h.exports == 1);
+}
+
+TEST_CASE("a slider row registers its card over the row") {
+    float value = 0.5f;
+    const Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    SettingsOverlay overlay({kinetra::SliderRow{.label = "VOLUME", .value = &value, .card = "app.volume"}});
+    SyntheticInput device;
+    device.move_to({10, 10}).click();
+    REQUIRE(overlay.update(device.next_frame(), camera));
+    const kinetra::ui::Theme theme = kinetra::ui::default_theme();
+    kinetra::ui::FrameState state;
+    const kinetra::Input input = device.next_frame();
+    kinetra::ui::Frame frame(input, theme, 1, state);
+    overlay.explain(frame, viewport, kinetra::SettingsCards{.panel = "app.settings"});
+    const auto cards = cards_of(frame);
+    REQUIRE(cards.size() >= 2);
+    CHECK(cards[1] == "app.volume");
+    CHECK(frame.explained().entries()[1].rect.contains(overlay.row_point(viewport, 0)));
 }
