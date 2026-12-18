@@ -324,21 +324,30 @@ async function touchCheck(browser) {
     };
   };
   const latencies = [], deliveries = [];
+  // A step's frame is the first one printed at or after the time its DOM event reached the
+  // page: a line printed earlier (the frame where the last step's lifted fingers left) is not
+  // this touch's.
   const step = async (name, type, points, expect) => {
     const before = lines.length;
     const events = await page.evaluate(() => window.kinetraTouch.events.length);
     await touch(type, points);
-    const printed = () => lines.slice(before).find((line) => /^kinetra-web-smoke: touch \d/.test(line));
+    let event = null;
+    const arrived = async () => (event = await page.evaluate((from) => window.kinetraTouch.events[from] ?? null, events));
+    const deadline = Date.now() + 2000;
+    while (!(await arrived()) && Date.now() < deadline) await page.waitForTimeout(10);
+    if (!event) {
+      problems.push(`${name}: the page got no touch event`);
+      return null;
+    }
+    const printed = () =>
+      lines.slice(before).find((line) => /^kinetra-web-smoke: touch \d/.test(line) && parse(line).at >= event.at);
     if (!(await until(printed, 2000))) {
       problems.push(`${name}: no frame read the touch`);
       return null;
     }
     const read = parse(printed());
-    const event = await page.evaluate((from) => window.kinetraTouch.events[from], events);
-    if (event) {
-      latencies.push(read.at - event.at);
-      deliveries.push(event.at - event.created);
-    }
+    latencies.push(read.at - event.at);
+    deliveries.push(event.at - event.created);
     const why = expect(read);
     if (why) problems.push(`${name}: ${why} (${printed()})`);
     return read;
