@@ -225,17 +225,31 @@ class TouchControls {
     /// Counts the company of `free`'s fingers among themselves: a finger on a control is no
     /// one's company, so a tap beside a held control is a tap. A free finger that shared the
     /// screen with another free finger is remembered as shared until it leaves; one that never
-    /// did gets no company. Two fingers that were down together are both in some frame, where
-    /// their event numbers (Finger::went_down, went_up) show it.
+    /// did gets no company. A finger first seen after the frame it went down keeps its own. Two fingers that
+    /// were down together are both in some frame, where their event numbers (Finger::went_down, went_up) show
+    /// it.
     void alone_among_free(Input &free) {
-        std::erase_if(shared_, [&free](std::uint64_t went_down) {
+        const auto gone = [&free](std::uint64_t went_down) {
             return std::none_of(free.fingers.begin(), free.fingers.end(),
                                 [went_down](const Finger &finger) { return finger.went_down == went_down; });
-        });
-        auto mark = [this](const Finger &finger) {
-            if (std::find(shared_.begin(), shared_.end(), finger.went_down) == shared_.end())
+        };
+        std::erase_if(shared_, gone);
+        std::erase_if(seen_, gone);
+        const auto in = [](const std::vector<std::uint64_t> &list, const Finger &finger) {
+            return std::find(list.begin(), list.end(), finger.went_down) != list.end();
+        };
+        auto mark = [this, &in](const Finger &finger) {
+            if (!in(shared_, finger))
                 shared_.push_back(finger.went_down);
         };
+        // A finger first seen after the frame it went down (read() skipped frames) may have met
+        // free fingers these controls never saw: it keeps the company it has.
+        for (const Finger &finger : free.fingers)
+            if (!in(seen_, finger)) {
+                seen_.push_back(finger.went_down);
+                if (!finger.started && finger.company > 0)
+                    mark(finger);
+            }
         for (std::size_t i = 0; i < free.fingers.size(); ++i)
             for (std::size_t j = i + 1; j < free.fingers.size(); ++j)
                 if (overlapped(free.fingers[i], free.fingers[j])) {
@@ -243,7 +257,7 @@ class TouchControls {
                     mark(free.fingers[j]);
                 }
         for (Finger &finger : free.fingers)
-            if (std::find(shared_.begin(), shared_.end(), finger.went_down) == shared_.end())
+            if (!in(shared_, finger))
                 finger.company = 0;
     }
 
@@ -329,6 +343,8 @@ class TouchControls {
     std::vector<TouchControlState> states_;
     /// The free fingers that shared the screen with another free finger, by Finger::went_down.
     std::vector<std::uint64_t> shared_;
+    /// The free fingers of the last read(), by Finger::went_down.
+    std::vector<std::uint64_t> seen_;
     float scale_{1};
     bool shown_{};
 };
