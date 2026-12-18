@@ -1,6 +1,6 @@
 ---
 name: doc-module
-description: Write or deepen the documentation of one module in Kinetra or Kinetra-Lab, consisting of a module README following the template (purpose, concepts, diagrams, how it works, invariants, how to change it, tests) and `///` contract summaries in its headers. Use when the user asks to document or explain a module ("/doc-module labs/i4sim", "documenteer deze module"), or when the feature skill finds a module README that only lists files and links.
+description: Write or deepen the documentation of one module in Kinetra or Kinetra-Lab, consisting of a module README following the template (purpose, concepts, diagrams, how it works, invariants, contracts, how to change it, tests); own source holds no comments. Use when the user asks to document or explain a module ("/doc-module labs/i4sim", "documenteer deze module"), or when the feature skill finds a module README that only lists files and links.
 argument-hint: "<module directory>"
 ---
 
@@ -8,7 +8,7 @@ argument-hint: "<module directory>"
 
 Produces documentation that gives insight, following the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation). Every claim must be true for the current code.
 
-In Kinetra, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation` is the page `Simulation`) on the `wiki` branch: write it in a worktree of that branch (`git worktree add ../Kinetra-wiki origin/wiki`) and change it by a pull request against `wiki`, the `///` comments by one against `main` ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#where-a-page-lives-and-how-it-changes)).
+In Kinetra, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation` is the page `Simulation`) on the `wiki` branch: write it in a worktree of that branch (`git worktree add ../Kinetra-wiki origin/wiki`) and change it by a pull request against `wiki` ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#where-a-page-lives-and-how-it-changes)).
 
 ## 1. Read before writing
 
@@ -17,13 +17,13 @@ In Kinetra, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/
 3. Read the tests: they show the intended behavior and which edge cases matter.
 4. Write down questions you cannot answer from the code, such as *why* a constant has its value. Ask the user in one form at the end of step 1, or record them as open points; never invent a reason.
 
-## 2. Header summaries
+## 2. Contracts
 
-For every public type, function, non-trivial data member and unclear enum, add a `///` summary as described in [code comments](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#code-comments). Cover purpose, units and coordinate space, ownership and lifetime, preconditions, invariants and behavior on invalid input.
+Own source holds no comments (`tools/check_comments.py`, SMB-M87/Kinetra#438): the code explains itself, the wiki explains the rest. So the contract of every public type, function, non-trivial data member and unclear enum goes into the README's *Invariants and contracts*: purpose, units and coordinate space, ownership and lifetime, preconditions, invariants and behavior on invalid input. Take the raw material from `raw/comments/<source path>.md` on the `wiki` branch where it exists, and delete that file once its content is in the page.
 
-- Do not change code, only comments. If the code contradicts a sensible contract, note it as an open point (possible bug) instead of documenting the bug as the intent.
-- Keep comments in the `.clang-format` column limit.
-- In `.cpp`, add *why*-comments to non-obvious algorithms, invariants and tuning constants.
+- Do not change code. If the code contradicts a sensible contract, note it as an open point (possible bug) instead of documenting the bug as the intent.
+- Where a name or a small type could carry a unit, an ownership rule or a precondition, propose the rename as an issue (`roadmap` skill); it is a code change of its own.
+- The *why* of a non-obvious algorithm, invariant or tuning constant goes into *How it works*.
 
 ## 3. Module README
 
@@ -44,5 +44,5 @@ Fold sub-READMEs that contain only navigation into the module README, and remove
 
 1. Check every path, type name, target name and test name you mention against the code (`grep`).
 2. Make sure each Mermaid diagram matches the implementation and has a takeaway sentence.
-3. Run the docs check (`verify` skill, Docs level; comment-only code edits stay at Docs level); for a page on the `wiki` branch, `python3 -B <main checkout>/tools/check_docs.py --wiki .` in its worktree.
-4. Commit as `docs(<module>): ...`. If header comments and README are large, use two commits; in Kinetra the page's commit goes in its pull request against `wiki`.
+3. Run the docs check (`verify` skill, Docs level); for a page on the `wiki` branch, `python3 -B <main checkout>/tools/check_docs.py --wiki .` in its worktree.
+4. Commit as `docs(<module>): ...`; in Kinetra the page's commit goes in its pull request against `wiki`.

@@ -41,7 +41,7 @@ flowchart LR
 
 Read what the change must do, not how the worker thought about it:
 
-- **Read:** the issue (its goals, scope and *Done when*), the pull request's *What and why* and *Decisions*, and the public contract the diff touches: the headers under `include/kinetra/` (in Lab the module's public headers), their `///` summaries, the module README's invariants, and the contract pages the agent map (`docs/agent-map.md`, written at the session's start) names for the area. Read the diff's file list (`git diff --stat origin/main...`) to know where to test, and the source only where the contract leaves a question open.
+- **Read:** the issue (its goals, scope and *Done when*), the pull request's *What and why* and *Decisions*, and the public contract the diff touches: the headers under `include/kinetra/` (in Lab the module's public headers), the module README's invariants and contracts, and the contract pages the agent map (`docs/agent-map.md`, written at the session's start) names for the area. Read the diff's file list (`git diff --stat origin/main...`) to know where to test, and the source only where the contract leaves a question open.
 - **Do not read first:** the worker's *Test plan*, its tests and its commit messages. Read the existing tests of the module only after you have listed your own cases, to place yours next to them and not repeat them.
 
 ## 2. Try to break it
@@ -49,7 +49,7 @@ Read what the change must do, not how the worker thought about it:
 List cases that the contract promises and a careless implementation would get wrong, before you write a line:
 
 - **Edges:** zero, one, empty, the largest value, the boundary of each range, the first and the last tick.
-- **Invariants:** what the module README and the `///` summaries promise always holds (conservation, ordering, determinism with the same seed, no allocation in a hot path where that is promised).
+- **Invariants:** what the module README promises always holds (conservation, ordering, determinism with the same seed, no allocation in a hot path where that is promised).
 - **Wrong input:** what the contract says happens on input it refuses; a value just outside a range.
 - **Regressions:** behaviour the issue did not mean to change and that the diff touches.
 - **Interaction:** the change used together with the features next to it, the way a caller would.
