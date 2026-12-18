@@ -582,6 +582,17 @@ class World {
     /// True if either substep discarded travel after reaching its swept-event budget.
     bool sweep_budget_exhausted() const { return sweep_budget_exhausted_; }
 
+    /// Writes the world to `out` (state_text.h): its settings, every body with its handle and
+    /// sleep, the slot table, the free slots and the last step's statistics. The broad phase is
+    /// a cache and is not written; the cell size is a rule the world was built with.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into a world built with the same cell size, replacing
+    /// everything it held; it then steps as the stored world would, and every handle of the
+    /// stored world names the same body. Throws std::runtime_error, leaving the world
+    /// unchanged, for text it did not write: an invalid body or settings, or handles, slots and
+    /// free slots that do not agree.
+    void restore_state(StateReader &in);
+
   private:
     /// An entry of the slot table. While the slot holds a body, `index` is that body's index
     /// and `generation` the generation of its handle; while it is free or retired, `index` is

@@ -7,6 +7,7 @@
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/make_way.h>
+#include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing_coordinator.h>
 #include <kinetra/simulation/physics.h>
 #include <kinetra/simulation/progress_windows.h>
@@ -19,6 +20,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -107,8 +110,8 @@ void RightOfWay::store_state(StateWriter &out) const {
             out << grant->until << grant->destination << grant->granted.neighbor << grant->granted.reason;
     }
 }
-void RightOfWay::restore_state(StateReader &in) {
-    std::vector<std::optional<Grant>> grants(in.count("row.grants"));
+void RightOfWay::restore_state(StateReader &in, std::size_t movers) {
+    std::vector<std::optional<Grant>> grants(in.count("row.grants", movers));
     for (auto &grant : grants) {
         if (!in.line("row.grant").value<bool>())
             continue;
@@ -134,8 +137,8 @@ void MakeWay::store_state(StateWriter &out) const {
     for (const auto &attempt : attempts_)
         out.line("makeway.attempt") << attempt.episode << attempt.retry_at << attempt.searches;
 }
-void MakeWay::restore_state(StateReader &in) {
-    std::vector<std::optional<Trip>> trips(in.count("makeway.trips"));
+void MakeWay::restore_state(StateReader &in, std::size_t movers) {
+    std::vector<std::optional<Trip>> trips(in.count("makeway.trips", movers));
     for (auto &trip : trips) {
         if (!in.line("makeway.trip").value<bool>())
             continue;
@@ -149,7 +152,9 @@ void MakeWay::restore_state(StateReader &in) {
             invalid("makeway.trip names a beneficiary past the movers");
         trip = read;
     }
-    std::vector<Attempt> attempts(in.count("makeway.attempts"));
+    std::vector<Attempt> attempts(in.count("makeway.attempts", movers));
+    if (attempts.size() != trips.size())
+        invalid("makeway.attempts and makeway.trips differ in count");
     for (auto &attempt : attempts)
         in.line("makeway.attempt") >> attempt.episode >> attempt.retry_at >> attempt.searches;
     trips_ = std::move(trips);
@@ -166,8 +171,8 @@ void StallDetector::store_state(StateWriter &out) const {
         write_diagnosis(out, track.episode);
     }
 }
-void StallDetector::restore_state(StateReader &in) {
-    std::vector<Track> tracks(in.count("stall.tracks"));
+void StallDetector::restore_state(StateReader &in, std::size_t movers) {
+    std::vector<Track> tracks(in.count("stall.tracks", movers));
     for (auto &track : tracks) {
         in.line("stall.track") >> track.started >> track.goal >> track.anchor >> track.axis >>
             track.forward_peak >> track.reversals >> track.observations >> track.last_no_progress;
@@ -352,6 +357,112 @@ void restore_state(StateReader &in, Body &body) {
         read.angle >> read.angular_velocity >> read.mass >> read.restitution >> read.friction;
     read.vertices = in.list<Vec2>("body.vertex");
     body = std::move(read);
+}
+
+// The world: settings, bodies with handles and sleep, the slot table, the free slots and the
+// statistics of the last step. The broad phase is a cache, rebuilt by the next step.
+void World::store_state(StateWriter &out) const {
+    out.line("world") << gravity << rotational_sweep << contact_settings.penetration_slop
+                      << contact_settings.bounce_speed << contact_settings.coincident_distance
+                      << contact_settings.clip_depth << contact_settings.sweep_length_floor
+                      << contact_settings.closing_speed_floor << contact_settings.tolerances
+                      << candidate_pairs_ << sweep_budget_exhausted_;
+    out.count("world.bodies", bodies_.size());
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        out.line("world.body") << handles_[i].slot << handles_[i].generation << bool(asleep_[i]);
+        kinetra::store_state(out, bodies_[i]);
+    }
+    out.count("world.slots", slots_.size());
+    for (const auto &slot : slots_)
+        out.line("world.slot") << slot.index << slot.generation;
+    out.list("world.free", free_slots_);
+}
+void World::restore_state(StateReader &in) {
+    Vec2 read_gravity{};
+    ContactSettings settings{};
+    std::size_t pairs{};
+    bool exhausted{};
+    in.line("world") >> read_gravity;
+    const auto sweep = in.choice(RotationalSweep::on);
+    in >> settings.penetration_slop >> settings.bounce_speed >> settings.coincident_distance >>
+        settings.clip_depth >> settings.sweep_length_floor >> settings.closing_speed_floor;
+    settings.tolerances = in.choice(ToleranceMode::relative);
+    in >> pairs >> exhausted;
+    if (!std::isfinite(read_gravity.x) || !std::isfinite(read_gravity.y))
+        invalid("world gravity");
+    try {
+        validate(settings);
+    } catch (const std::invalid_argument &error) {
+        invalid(std::string("world contact settings: ") + error.what());
+    }
+    const std::size_t count = in.count("world.bodies");
+    std::vector<Body> bodies(count);
+    std::vector<BodyHandle> handles(count);
+    std::vector<bool> asleep(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        in.line("world.body") >> handles[i].slot >> handles[i].generation;
+        asleep[i] = in.value<bool>();
+        kinetra::restore_state(in, bodies[i]);
+        try {
+            validate(bodies[i]);
+        } catch (const std::invalid_argument &error) {
+            invalid(std::string("world body: ") + error.what());
+        }
+    }
+    std::vector<Slot> slots(in.count("world.slots"));
+    for (auto &slot : slots)
+        in.line("world.slot") >> slot.index >> slot.generation;
+    auto free_slots = in.list<std::uint32_t>("world.free");
+    // Every body's handle names a slot that holds it; every other slot is vacant, and the
+    // free slots are distinct vacant slots that are not retired.
+    std::vector<bool> used(slots.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto handle = handles[i];
+        if (handle.slot >= slots.size() || handle.generation == 0 || slots[handle.slot].index != i ||
+            slots[handle.slot].generation != handle.generation || used[handle.slot])
+            invalid("world.body handle disagrees with its slot");
+        used[handle.slot] = true;
+    }
+    for (std::size_t slot = 0; slot < slots.size(); ++slot)
+        if (!used[slot] && slots[slot].index != vacant)
+            invalid("world.slot holds no body but names one");
+    std::vector<bool> free(slots.size());
+    for (const auto slot : free_slots) {
+        if (slot >= slots.size() || used[slot] || free[slot] ||
+            slots[slot].generation == std::numeric_limits<std::uint32_t>::max())
+            invalid("world.free names a slot that is not free");
+        free[slot] = true;
+    }
+    gravity = read_gravity;
+    rotational_sweep = sweep;
+    contact_settings = settings;
+    bodies_ = std::move(bodies);
+    handles_ = std::move(handles);
+    asleep_ = std::move(asleep);
+    slots_ = std::move(slots);
+    free_slots_ = std::move(free_slots);
+    frozen_.clear();
+    fixed_bodies_.clear();
+    fixed_index_valid_ = false;
+    candidate_pairs_ = pairs;
+    sweep_budget_exhausted_ = exhausted;
+}
+
+// The raster: its cells and its count of writes. The planner's blocked cells follow from the
+// cells, as set_cell() keeps them; its weights are never changed through the raster.
+void OccupancyRaster::store_state(StateWriter &out) const {
+    out.line("raster") << revision_;
+    out.list("raster.cells", cells_);
+}
+void OccupancyRaster::restore_state(StateReader &in) {
+    const auto revision = in.line("raster").value<std::uint64_t>();
+    auto cells = in.list<int>("raster.cells", cells_.size());
+    if (cells.size() != cells_.size())
+        invalid("raster.cells differ in count from the raster's");
+    for (std::size_t at = 0; at < cells.size(); ++at)
+        navigation_.block(int(at), cells[at] != 0);
+    cells_ = std::move(cells);
+    revision_ = revision;
 }
 
 void store_state(StateWriter &out, const SteeringForces &forces) {

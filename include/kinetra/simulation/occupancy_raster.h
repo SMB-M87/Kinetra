@@ -9,6 +9,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 /// An occupancy raster that owns its route planner and keeps both in step: walls for
 /// collision, sight lines and sweeps (view()), and a WeightedGrid with one planning cell per
 /// raster cell (navigation()). Every write goes through set_cell() or fill(), which also
@@ -46,6 +49,14 @@ class OccupancyRaster {
     /// A borrowed view of the walls for collide_grid() and segment_grid(), with its origin at
     /// (0, 0); valid while this raster lives and is not moved from.
     CollisionGrid view() const;
+
+    /// Writes the cells and the count of writes to `out` (state_text.h); the dimensions are
+    /// rules it was built with, and the route planner follows from the cells.
+    void store_state(StateWriter &out) const;
+    /// Reads what store_state() wrote into a raster built with the same dimensions, replacing
+    /// its cells, its count of writes and its planner's blocked cells. Throws
+    /// std::runtime_error, leaving the raster unchanged, for text it did not write.
+    void restore_state(StateReader &in);
 
   private:
     /// The position of (row, column) in cells_; throws std::out_of_range outside the raster.

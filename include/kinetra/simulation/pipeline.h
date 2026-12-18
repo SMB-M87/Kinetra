@@ -1,9 +1,13 @@
 #pragma once
 
+#include <kinetra/simulation/state_text.h>
+
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -82,6 +86,24 @@ template <class Context, TickSystem<Context>... Systems> class Pipeline {
             if (!on)
                 return false;
         return true;
+    }
+
+    /// Writes which systems are on to `out` (state_text.h), as one line under `tag`; the
+    /// systems' own state is theirs to store.
+    void store_switches(StateWriter &out, std::string_view tag) const {
+        out.line(tag);
+        for (const bool on : enabled_)
+            out << on;
+    }
+    /// Reads the line store_switches() wrote under `tag` and switches each system on or off as
+    /// it says. Throws std::runtime_error, changing nothing, for text it did not write.
+    void restore_switches(StateReader &in, std::string_view tag) {
+        std::array<bool, size> read{};
+        in.line(tag);
+        for (auto &on : read)
+            on = in.value<bool>();
+        in.end_line();
+        enabled_ = read;
     }
 
     /// System `Index`, to read or set its state between ticks.
@@ -163,6 +185,22 @@ class Every {
     bool ran() const { return ran_; }
     /// Calls of run() since the system last ran, or since the start, in [0, N).
     int phase() const { return phase_; }
+    /// Writes the count of calls and whether the last one ran the system to `out`
+    /// (state_text.h), as one line under `tag`; the wrapped system's own state is its owner's
+    /// to store.
+    void store_state(StateWriter &out, std::string_view tag) const { out.line(tag) << phase_ << ran_; }
+    /// Reads the line store_state() wrote under `tag`. Throws std::runtime_error, changing
+    /// nothing, for text it did not write or a count outside [0, N).
+    void restore_state(StateReader &in, std::string_view tag) {
+        int phase{};
+        bool ran{};
+        in.line(tag) >> phase >> ran;
+        in.end_line();
+        if (phase < 0 || phase >= N)
+            throw std::runtime_error("Invalid state: " + std::string(tag) + " count outside the interval");
+        phase_ = phase;
+        ran_ = ran;
+    }
     /// The wrapped system.
     System &system() { return system_; }
     /// The wrapped system.

@@ -131,8 +131,10 @@ class MakeWay {
     /// built with are not part of it.
     void store_state(StateWriter &out) const;
     /// Reads what store_state() wrote into an object built with the same rules, after which it
-    /// behaves as the stored one did. Throws std::runtime_error for text it did not write.
-    void restore_state(StateReader &in);
+    /// behaves as the stored one did. `movers` is the size of the fleet it is restored into.
+    /// Throws std::runtime_error for text it did not write and for more trips than
+    /// `movers`: a table indexed by mover holds no mover past the fleet.
+    void restore_state(StateReader &in, std::size_t movers = std::size_t{1} << 24);
 
   private:
     enum class Phase { outbound, waiting, returning };
