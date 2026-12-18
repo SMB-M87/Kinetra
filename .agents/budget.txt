@@ -2,13 +2,15 @@
 # tools/check_docs.py fails when a file here is missing or grows past its limit.
 # Each limit is the size on 2026-12-18 rounded up to 512 bytes; the first target for a kernel is 6 KB.
 # Lower a limit when a file shrinks; raise one only with its measurement.
+# Raised 2026-12-18 (#437): the wiki's prefixed page names (Work-, Engine-, Tools-) added 88, 30 and 41 bytes
+# to AGENTS.md, the worker skill and the feature skill; each limit went up by 512.
 # <path from the repository root> <limit in bytes>
 
 # The rule kernel: every session reads it.
-AGENTS.md 6144
+AGENTS.md 6656
 
 # What a worker must read besides: its skill, the pitfalls, and the skills its work runs.
-.agents/skills/worker/SKILL.md 22016
+.agents/skills/worker/SKILL.md 22528
 .agents/skills/orchestrate/pitfalls.md 11776
-.agents/skills/feature/SKILL.md 6144
+.agents/skills/feature/SKILL.md 6656
 .agents/skills/verify/SKILL.md 6656
