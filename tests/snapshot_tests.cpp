@@ -348,3 +348,193 @@ TEST_CASE("Exact text refuses what it did not write, naming what was read") {
     CHECK_THROWS_AS(kinetra::flag_of("2"), std::runtime_error);
     CHECK_THROWS_AS(kinetra::flag_of(""), std::runtime_error);
 }
+
+// Tests written by the tester session of SMB-M87/Kinetra#472, from the contract in the
+// headers' summaries and issue #426, not from the implementation.
+
+namespace {
+
+/// Settings an application keeps outside the state, passed to restored().
+struct Settings {
+    int scale{};
+};
+/// A state that needs Settings to restore.
+struct Scaled {
+    std::uint64_t fingerprint() const { return 0; }
+    void store(std::ostream &) const {}
+    static Scaled restored(std::istream &, const Settings &) { return {}; }
+};
+static_assert(kinetra::Snapshot<Scaled, Settings>);
+static_assert(!kinetra::Snapshot<Scaled>);
+/// A state whose store() changes it keeps no contract: a store must leave the run as it was.
+struct StoresMutably {
+    std::uint64_t fingerprint() const { return 0; }
+    void store(std::ostream &) {}
+    static StoresMutably restored(std::istream &) { return {}; }
+};
+static_assert(!kinetra::Snapshot<StoresMutably>);
+/// A fingerprint of fewer than 64 bits is no Fingerprinted.
+struct NarrowHash {
+    std::uint32_t fingerprint() const { return 0; }
+};
+static_assert(!kinetra::Fingerprinted<NarrowHash>);
+
+/// A state whose store() writes part of itself and then throws.
+struct BreaksOnStore {
+    void store(std::ostream &out) const {
+        out << "partial";
+        throw std::logic_error("store failed");
+    }
+};
+
+} // namespace
+
+TEST_CASE("Fingerprint matches FNV-1a values computed outside the engine") {
+    // Computed with Python's struct.pack('<Q') and the FNV-1a 64 definition, so a change of
+    // byte order, prime, offset basis or of how a type widens shows here.
+    Fingerprint wide;
+    wide.add(std::uint64_t{0x0123456789abcdefu});
+    CHECK(wide.value() == 0x37eb3f3347761c55u);
+
+    Fingerprint mixed;
+    mixed.add(-1);
+    mixed.add(true);
+    mixed.add(1.5f);
+    mixed.add(-2.0);
+    CHECK(mixed.value() == 0xa9a65d52c12d03c1u);
+
+    Fingerprint text;
+    text.add(std::string_view("abc"));
+    CHECK(text.value() == 0x7ab247c6c0f88186u);
+
+    Fingerprint vector;
+    vector.add(kinetra::Vec2{0.25f, -4.0f});
+    CHECK(vector.value() == 0x7b1691bd0222c79bu);
+}
+
+TEST_CASE("first_difference reports a difference inside the shorter run, not its length") {
+    const std::vector<std::uint64_t> shorter{1, 9}, longer{1, 2, 3}, first{7, 2, 3};
+    CHECK(kinetra::first_difference(shorter, longer) == 1);
+    CHECK(kinetra::first_difference(longer, shorter) == 1);
+    CHECK(kinetra::first_difference(first, longer) == 0);
+}
+
+TEST_CASE("A snapshot header keeps the largest numbers and every character a kind may hold") {
+    const SnapshotHeader header{"az_09-.x", std::numeric_limits<std::uint32_t>::max(),
+                                std::numeric_limits<std::uint64_t>::max(), ~std::uint64_t{0}};
+    std::stringstream stream;
+    kinetra::write_snapshot_header(stream, header);
+    CHECK(stream.str() ==
+          "kinetra-snapshot 1 az_09-.x 4294967295 tick 18446744073709551615 fingerprint ffffffffffffffff\n");
+    CHECK(kinetra::read_snapshot_header(stream, "az_09-.x") == header);
+}
+
+TEST_CASE("Reading a snapshot header refuses a version or tick one past its range") {
+    const auto read = [](const std::string &text) {
+        std::istringstream in(text);
+        return kinetra::read_snapshot_header(in, "evo");
+    };
+    CHECK_THROWS_AS(read("kinetra-snapshot 1 evo 4294967296 tick 5 fingerprint 0000000000000001\n"),
+                    std::runtime_error);
+    CHECK_THROWS_AS(read("kinetra-snapshot 1 evo 2 tick 18446744073709551616 fingerprint 0000000000000001\n"),
+                    std::runtime_error);
+    CHECK_THROWS_AS(read("kinetra-snapshot 1 evo 2 tick 5 fingerprint 00000000000000001\n"),
+                    std::runtime_error);
+}
+
+TEST_CASE("FingerprintHook keeps the fingerprint after each system, not one per tick") {
+    Walk walk(11), twin(11);
+    Context context{walk};
+    kinetra::Pipeline<Context, Step, Step> pipeline;
+    kinetra::FingerprintHook<Walk, 2> hook(walk);
+    hook.on(true);
+    pipeline.run(context, hook);
+    twin.tick();
+    CHECK(hook.system(0) == twin.fingerprint());
+    twin.tick();
+    CHECK(hook.system(1) == twin.fingerprint());
+    CHECK(hook.tick() == twin.fingerprint());
+    CHECK(hook.system(0) != hook.system(1));
+}
+
+TEST_CASE("Switching FingerprintHook on again forgets the last run") {
+    Walk walk(4);
+    Context context{walk};
+    kinetra::Pipeline<Context, Step, Nothing> pipeline;
+    kinetra::FingerprintHook<Walk, 2> hook(walk);
+    hook.on(true);
+    pipeline.run(context, hook);
+    REQUIRE(hook.tick().has_value());
+    hook.on(true);
+    CHECK_FALSE(hook.tick().has_value());
+    CHECK_FALSE(hook.system(0).has_value());
+    CHECK_THROWS_AS(hook.before(2), std::out_of_range);
+}
+
+TEST_CASE("Store, restore and run on gives every system's fingerprints of the run that went on") {
+    Walk walk(77);
+    Context context{walk};
+    kinetra::Pipeline<Context, Step, Step> pipeline;
+    for (int i = 0; i < 30; ++i)
+        pipeline.run(context);
+    std::stringstream stored;
+    walk.store(stored);
+    auto restored = Walk::restored(stored);
+    Context restored_context{restored};
+    kinetra::Pipeline<Context, Step, Step> restored_pipeline;
+    kinetra::FingerprintHook<Walk, 2> hook(walk), restored_hook(restored);
+    hook.on(true);
+    restored_hook.on(true);
+    for (int i = 0; i < 30; ++i) {
+        pipeline.run(context, hook);
+        restored_pipeline.run(restored_context, restored_hook);
+        REQUIRE(hook.system(0) == restored_hook.system(0));
+        REQUIRE(hook.system(1) == restored_hook.system(1));
+    }
+}
+
+TEST_CASE("write_fault with an empty ring writes the error record alone") {
+    const kinetra::RingLogSink ring(4);
+    const Walk walk(2);
+    std::ostringstream records, snapshot;
+    kinetra::write_fault("no records", {7, 3}, ring, walk, records, snapshot);
+    CHECK(records.str() == R"({"tick":7,"frame":3,"level":"error","category":"simulation.fault",)"
+                           R"("message":"no records","fields":{}})"
+                           "\n");
+    std::istringstream in(snapshot.str());
+    CHECK(Walk::restored(in).fingerprint() == walk.fingerprint());
+}
+
+TEST_CASE("write_fault keeps a fault message with a line break on one line") {
+    const kinetra::RingLogSink ring(4);
+    const Walk walk(2);
+    std::ostringstream records, snapshot;
+    kinetra::write_fault("first\nsecond", {1, 0}, ring, walk, records, snapshot);
+    const std::string text = records.str();
+    CHECK(text.find('\n') == text.size() - 1);
+    CHECK(text.find(R"(first\nsecond)") != std::string::npos);
+}
+
+TEST_CASE("write_fault writes the log before a store that throws, and lets the throw through") {
+    const kinetra::RingLogSink ring(4);
+    std::ostringstream records, snapshot;
+    CHECK_THROWS_AS(kinetra::write_fault("boom", {2, 0}, ring, BreaksOnStore{}, records, snapshot),
+                    std::logic_error);
+    CHECK(records.str().find(R"("category":"simulation.fault")") != std::string::npos);
+    CHECK(snapshot.str() == "partial");
+}
+
+TEST_CASE("Exact text keeps NaN payloads and signs bit for bit") {
+    for (const std::uint32_t bits : {0x7fa00001u, 0xffc00000u, 0xff800000u, 0x80000001u}) {
+        CAPTURE(bits);
+        const auto text = kinetra::float_text(std::bit_cast<float>(bits));
+        CHECK(std::bit_cast<std::uint32_t>(kinetra::float_of(text, "value")) == bits);
+    }
+    for (const std::uint64_t bits : {0xfff0000000000001u, 0x7ff8000000000abcu, 0x8000000000000000u}) {
+        CAPTURE(bits);
+        const auto text = kinetra::double_text(std::bit_cast<double>(bits));
+        CHECK(std::bit_cast<std::uint64_t>(kinetra::double_of(text, "value")) == bits);
+    }
+    CHECK(kinetra::float_text(-1.0f) == "00000000bf800000");
+    CHECK(kinetra::double_text(-1.0) == "bff0000000000000");
+}
