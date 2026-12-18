@@ -65,6 +65,15 @@ target_include_directories(kinetra_simulation PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_target_properties(kinetra_simulation PROPERTIES CXX_EXTENSIONS OFF)
 
+# What a failed test leaves for CI (tests/support): its log ring, seed and inspector trace in
+# $KINETRA_ARTIFACTS/<test>/. Defined even when this project's tests are off, so Kinetra-Lab's
+# suites link it through add_subdirectory; built only when a test links it.
+add_library(kinetra_test_artifacts STATIC EXCLUDE_FROM_ALL tests/support/failure_artifacts.cpp)
+add_library(Kinetra::TestArtifacts ALIAS kinetra_test_artifacts)
+target_include_directories(kinetra_test_artifacts PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tests/support)
+target_link_libraries(kinetra_test_artifacts PUBLIC Kinetra::Simulation kinetra_doctest)
+set_target_properties(kinetra_test_artifacts PROPERTIES CXX_EXTENSIONS OFF)
+
 # Headless statistics and runner for experiments over seeded runs; it uses only the
 # header-only random draws of the simulation layer, and threads.
 find_package(Threads REQUIRED)
@@ -163,6 +172,8 @@ if(BUILD_TESTING)
         SOURCES tests/events_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_log_tests PREFIX kinetra_log
         SOURCES tests/log_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_failure_artifacts_tests PREFIX kinetra_failure_artifacts
+        SOURCES tests/failure_artifacts_tests.cpp LIBRARIES Kinetra::TestArtifacts)
     kinetra_add_doctest(kinetra_route_follower_tests PREFIX kinetra_route_follower
         SOURCES tests/route_follower_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_path_smoothing_tests PREFIX kinetra_path_smoothing

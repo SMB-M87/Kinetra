@@ -8,6 +8,7 @@ How an agent, or a person, finds out what a run of a Kinetra application did, wi
 - [Categories](#categories)
 - [Reading a log](#reading-a-log)
 - [Cost](#cost)
+- [Evidence of a failed test](#evidence-of-a-failed-test)
 
 [Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../.agents/README.md)
 
@@ -57,3 +58,12 @@ To find the first trouble of a run, filter by level and category, then read the 
 ## Cost
 
 Logging that is off costs a comparison or two: `enabled()` first compares the record's level with the most permissive level any category and any sink accept, and a log without sinks accepts nothing. `write_from()` and `write_events()` build a record only when it will be written, so a record that is expensive to describe costs nothing while its level is off.
+
+## Evidence of a failed test
+
+A test that fails in CI leaves its log ring, seed and last inspector trace behind, so an agent reads why it failed without running it again (SMB-M87/Kinetra#423).
+
+- **In a test:** link `Kinetra::TestArtifacts` and declare a `kinetra::testing::FailureArtifacts` (`<kinetra/testing/failure_artifacts.h>`, in `tests/support`) after the `RingLogSink` it reads. Give it the seed with `seed()`, the ring with `log()`, the inspector with `inspector()` each time it changes, and further files with `file()` or, for a file the run wrote such as a Lab run log, `copy()`. When the case ends after a failed check, or an exception leaves it, it writes them; a case that passes writes nothing.
+- **Where:** into `$KINETRA_ARTIFACTS/<file stem>.<case>/`, the case name with every character other than letters, digits, `-`, `_` and `.` made `_`. With `KINETRA_ARTIFACTS` unset, as on a developer's machine, nothing is written.
+- **What:** `evidence.json` (test, seed, records kept and dropped, the files), `seed.txt`, `log.jsonl` (the ring, one JSON line per record as above), `inspector.txt` (the title, `## <heading>` and `<label>: <value>` per row) and the further files.
+- **In CI:** the `linux` and `windows` jobs of `ci.yml` set `KINETRA_ARTIFACTS` to `failure-evidence/` in the workspace and, when the job fails, upload it as the artifact `failure-evidence-linux` or `failure-evidence-windows-<MSYSTEM>`, kept 14 days. Read it with `gh run download <run id> -n failure-evidence-linux -D evidence`, then `cat evidence/*/evidence.json`. A run in which no test wrote evidence uploads none.

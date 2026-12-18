@@ -216,6 +216,12 @@ jobs:
       - name: Explain cards match the card blocks in the docs
         run: python3 tools/make_cards.py --check
 
+      # A failed test writes its log ring, seed and inspector trace into $KINETRA_ARTIFACTS/<test>/
+      # (tests/support, docs/workbench.md#evidence-of-a-failed-test); the step after the tests
+      # keeps that folder.
+      - name: Folder for a failed test's evidence
+        run: echo "KINETRA_ARTIFACTS=$GITHUB_WORKSPACE/failure-evidence" >> "$GITHUB_ENV"
+
       - name: Headless build and test (no SDL2/OpenGL)
         run: cmake --workflow --preset headless
 
@@ -231,6 +237,15 @@ jobs:
           cmake -S tests/consumer -B build-consumer -G Ninja -DKINETRA_SOURCE="$PWD" -DCONSUMER_GRAPHICS=ON
           cmake --build build-consumer
           ./build-consumer/consumer
+
+      - name: Keep a failed test's evidence
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: failure-evidence-linux
+          path: failure-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
@@ -416,6 +431,10 @@ jobs:
           mkdir -p build-windows-native
           cp "$MINGW_PREFIX/bin/opengl32.dll" build-windows-native/
 
+      # As in "linux"; a Windows path, since the suites are native programs.
+      - name: Folder for a failed test's evidence
+        run: echo "KINETRA_ARTIFACTS=$(cygpath -m "$GITHUB_WORKSPACE")/failure-evidence" >> "$GITHUB_ENV"
+
       - name: Headless build and test (no SDL2/OpenGL, warnings as errors)
         run: cmake --workflow --preset windows-headless
 
@@ -441,6 +460,15 @@ jobs:
           cmake -S tests/consumer -B build-consumer -G Ninja -DKINETRA_SOURCE="$PWD" -DCONSUMER_GRAPHICS=ON
           cmake --build build-consumer
           ./build-consumer/consumer
+
+      - name: Keep a failed test's evidence
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: failure-evidence-windows-${{ matrix.msystem }}
+          path: failure-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
