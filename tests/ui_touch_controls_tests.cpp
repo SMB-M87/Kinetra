@@ -163,6 +163,30 @@ TEST_CASE("a button starts when its finger goes down and holds until it lifts") 
     CHECK_FALSE(actions[Play::jump].held);
 }
 
+TEST_CASE("two fingers on neighbouring controls each take their own: the nearest one still free") {
+    // Within reach of both the button (31 of its 32.5) and the fire stick (59.7 of its 60),
+    // nearer the button.
+    constexpr Vec2 between{342.5f, 270};
+    Reader alone;
+    alone.show();
+    alone.device.touch_down(1, between);
+    auto actions = alone.frame();
+    CHECK(actions[Play::jump].held);
+    CHECK_FALSE(actions[Play::fire].held);
+
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, button);
+    reader.frame();
+    reader.device.touch_down(2, between); // the button is taken: the stick is the nearest free
+    actions = reader.frame();
+    CHECK(actions[Play::jump].held);
+    CHECK(actions[Play::fire].held);
+    CHECK(actions[Play::fire].started);
+    CHECK(reader.controls.holds(1));
+    CHECK(reader.controls.holds(2));
+}
+
 TEST_CASE("a free finger still pans while a stick is held") {
     Reader reader;
     reader.show();
@@ -174,6 +198,109 @@ TEST_CASE("a free finger still pans while a stick is held") {
     CHECK(actions.pan == Vec2{40, 0});
 }
 
+TEST_CASE("a tap beside a held stick or button is a tap, in the frame it ends") {
+    for (const Vec2 held : {left_stick + Vec2{40, 0}, button}) {
+        Reader reader;
+        reader.show();
+        reader.device.touch_down(1, held);
+        reader.frame();
+        reader.device.touch_down(2, {200, 100});
+        auto actions = reader.frame();
+        CHECK_FALSE(actions.point.started);
+        reader.device.touch_up(2);
+        actions = reader.frame();
+        CHECK(actions.point.started);
+        CHECK_FALSE(actions.point.held);
+        CHECK(actions.point.position == Vec2{200, 100});
+        CHECK((actions.move.x > 0 || actions[Play::jump].held)); // the control still holds
+        reader.device.touch_tap(3, {150, 60});                   // within one frame too
+        actions = reader.frame();
+        CHECK(actions.point.started);
+        CHECK(actions.point.position == Vec2{150, 60});
+    }
+}
+
+TEST_CASE("a finger held still beside a held stick points where it is, and lifting it taps") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0});
+    reader.frame();
+    reader.device.touch_down(2, {200, 100}).touch_move(1, left_stick + Vec2{0, -48});
+    for (int frame = 0; frame < 30; ++frame) { // half a second at 60 frames a second
+        const auto actions = reader.frame();
+        CHECK_FALSE(actions.point.started);
+        CHECK_FALSE(actions.panning);
+        CHECK(actions.point.position == Vec2{200, 100});
+        REQUIRE(actions.press); // what a long press beside the stick is timed from
+        CHECK(actions.press->position == Vec2{200, 100});
+        CHECK(near(actions.move.y, 1));
+        CHECK(actions.device == Device::touch);
+    }
+    reader.device.touch_up(2);
+    CHECK(reader.frame().point.started);
+}
+
+TEST_CASE(
+    "a drag that leaves a button keeps it, moves no view and taps nothing, and a free finger still taps") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, button);
+    reader.frame();
+    for (const Vec2 step : {Vec2{300, 220}, Vec2{250, 200}, Vec2{200, 180}}) {
+        reader.device.touch_move(1, step);
+        const auto actions = reader.frame();
+        CHECK(actions[Play::jump].held);
+        CHECK_FALSE(actions.panning);
+        CHECK_FALSE(actions.point.started);
+    }
+    reader.device.touch_tap(2, {100, 100});
+    auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions[Play::jump].held);
+    reader.device.touch_up(1);
+    actions = reader.frame();
+    CHECK_FALSE(actions[Play::jump].held);
+    CHECK_FALSE(actions.point.started);
+    CHECK_FALSE(reader.controls.holds(1));
+}
+
+TEST_CASE("two free fingers beside a held stick pinch, and neither is a tap") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0});
+    reader.frame();
+    reader.device.touch_down(2, {150, 100}).touch_down(3, {190, 100});
+    reader.frame();
+    reader.device.touch_move(3, {230, 100});
+    auto actions = reader.frame();
+    CHECK(actions.zoom == doctest::Approx(1));
+    CHECK(near(actions.move.x, 1));
+    reader.device.touch_up(3);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(2); // alone since, but it shared the screen with 3
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_tap(3, {150, 100}); // the same id again, alone: a tap
+    CHECK(reader.frame().point.started);
+}
+
+TEST_CASE("thumbs beside a held stick that take turns within one frame each tap") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0});
+    reader.frame();
+    reader.device.touch_down(2, {150, 100});
+    reader.frame();
+    reader.device.touch_up(2).touch_down(3, {250, 100});
+    auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{150, 100});
+    reader.device.touch_up(3);
+    actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{250, 100});
+    CHECK(near(actions.move.x, 1));
+}
+
 TEST_CASE("a finger that loses the window's focus frees its control") {
     Reader reader;
     reader.show();
@@ -183,4 +310,82 @@ TEST_CASE("a finger that loses the window's focus frees its control") {
     const auto actions = reader.frame();
     CHECK_FALSE(reader.controls.holds(1));
     CHECK(actions.move == Vec2{});
+}
+
+TEST_CASE("a free finger that went down before a control's finger still taps when it lifts") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(2, {200, 100});
+    reader.frame();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0}); // the stick, after the free finger
+    auto actions = reader.frame();
+    REQUIRE(reader.controls.holds(1));
+    reader.device.touch_up(2);
+    actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 100});
+    CHECK(near(actions.move.x, 1));
+}
+
+TEST_CASE("fingers away from every control read as read_actions() reads them") {
+    // A script of one and two fingers in the middle of the window, where no control is: taps,
+    // a drag, a pinch, thumbs taking turns. The controls add nothing and take nothing.
+    Reader reader;
+    SyntheticInput raw;
+    Actions<Play> raw_previous{};
+    const auto both = [&](auto &&events) {
+        events(reader.device);
+        events(raw);
+        const auto with_controls = reader.frame();
+        raw_previous = kinetra::read_actions(raw.next_frame(), reader.bindings, raw_previous);
+        CHECK(with_controls.point.started == raw_previous.point.started);
+        CHECK(with_controls.point.position == raw_previous.point.position);
+        CHECK(with_controls.panning == raw_previous.panning);
+        CHECK(with_controls.pan == raw_previous.pan);
+        CHECK(with_controls.zoom == doctest::Approx(raw_previous.zoom));
+    };
+    both([](SyntheticInput &d) { d.touch_tap(1, {200, 100}); });
+    both([](SyntheticInput &d) { d.touch_down(1, {150, 100}).touch_down(2, {250, 100}); });
+    both([](SyntheticInput &d) { d.touch_move(2, {280, 100}); });
+    both([](SyntheticInput &d) { d.touch_up(1); });
+    both([](SyntheticInput &d) { d.touch_up(2); }); // shared the screen: no tap
+    both([](SyntheticInput &d) { d.touch_down(3, {200, 150}); });
+    both([](SyntheticInput &d) { d.touch_up(3).touch_down(4, {220, 150}); });
+    both([](SyntheticInput &d) { d.touch_move(4, {260, 150}); });
+    both([](SyntheticInput &d) { d.touch_up(4); });
+    both([](SyntheticInput &d) { d.touch_down(5, {200, 100}); });
+    both([](SyntheticInput &d) { d.touch_down(6, {210, 100}).touch_up(5); });
+    both([](SyntheticInput &d) { d.touch_up(6); }); // met 5: no tap
+    CHECK(reader.controls.shown());
+}
+
+TEST_CASE("a finger put down again under the same id within one frame is a new finger: alone, it taps") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{48, 0});
+    reader.frame();
+    reader.device.touch_down(2, {150, 100}).touch_down(3, {250, 100});
+    reader.frame();
+    reader.device.touch_up(3);
+    reader.frame();
+    // 2, which shared the screen with 3, lifts, and the same id goes down again in that frame.
+    reader.device.touch_up(2).touch_down(2, {200, 60});
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(2);
+    const auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 60});
+}
+
+TEST_CASE("fingers that shared the screen before the controls first read them are no tap") {
+    // Frames the application did not hand to the controls (a menu over the game, or controls
+    // made while fingers rest on the screen): two fingers down together, one lifts. No
+    // control holds either finger, so the one left read as read_actions() reads it: no tap.
+    Reader reader;
+    reader.device.touch_down(1, {150, 100}).touch_down(2, {250, 100});
+    reader.device.next_frame();
+    reader.device.touch_up(2);
+    reader.device.next_frame();
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().point.started);
 }

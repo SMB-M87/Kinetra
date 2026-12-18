@@ -355,6 +355,71 @@ TEST_CASE("two fingers at once are no tap, not even the one that stays last") {
     CHECK(reader.frame().point.started);
 }
 
+TEST_CASE("thumbs that take turns within one frame each tap: one up, then the other down") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50});
+    reader.frame();
+    reader.device.touch_up(1).touch_down(2, {200, 50});
+    auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{50, 50});
+    CHECK_FALSE(actions.panning);
+    reader.device.touch_up(2);
+    actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 50});
+    // In the other order they met: neither is a tap.
+    reader.device.touch_down(3, {50, 50});
+    reader.frame();
+    reader.device.touch_down(4, {200, 50}).touch_up(3);
+    CHECK_FALSE(reader.frame().point.started);
+    reader.device.touch_up(4);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
+TEST_CASE("a finger at rest presses, the same touch from frame to frame, until it drags, shares or lifts") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50});
+    const auto first = reader.frame();
+    REQUIRE(first.press);
+    CHECK(first.press->position == Vec2{50, 50});
+    reader.device.touch_move(1, {55, 50}); // within the slop
+    const auto still = reader.frame();
+    REQUIRE(still.press);
+    CHECK(still.press->position == Vec2{55, 50});
+    CHECK(still.press->touch == first.press->touch);
+    reader.device.touch_move(1, {70, 50}); // past it: a drag from then on
+    CHECK_FALSE(reader.frame().press);
+    reader.device.touch_move(1, {50, 50});
+    CHECK_FALSE(reader.frame().press);
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().press);
+
+    reader.device.touch_down(2, {50, 50});
+    const auto again = reader.frame();
+    REQUIRE(again.press);
+    CHECK(again.press->touch != first.press->touch); // a new touch, though at the same place
+    reader.device.touch_down(3, {200, 50});
+    CHECK_FALSE(reader.frame().press);
+    reader.device.touch_up(3);
+    CHECK_FALSE(reader.frame().press); // finger 2 shared the screen: no tap, no press
+    reader.device.touch_up(2);
+    reader.frame();
+    reader.device.touch_tap(4, {10, 10});
+    CHECK_FALSE(reader.frame().press); // a tap within one frame is a tap, never a press
+}
+
+TEST_CASE("the finger left down after another lifted drags in that same frame") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50}).touch_down(2, {200, 50});
+    reader.frame();
+    reader.device.touch_up(1).touch_move(2, {240, 50});
+    const auto actions = reader.frame();
+    CHECK(actions.panning);
+    CHECK(actions.pan == Vec2{40, 0});
+    CHECK_FALSE(actions.point.started);
+}
+
 TEST_CASE("a finger lost with the focus is no tap, and the fingers are gone") {
     Reader<> reader;
     reader.device.touch_down(1, {50, 50});
@@ -382,4 +447,30 @@ TEST_CASE("touch never reads as a mouse move: the mouse's pan and device keep th
     CHECK(pan.pan.x == 10);
     CHECK(pan.pan.y == 5);
     CHECK(pan.device == Device::mouse);
+}
+
+TEST_CASE("two whole taps within one frame: the pointer taps where the last one went down") {
+    Reader<> reader;
+    reader.device.touch_tap(1, {50, 50}).touch_tap(2, {200, 60});
+    const auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == Vec2{200, 60});
+    CHECK_FALSE(actions.panning);
+}
+
+TEST_CASE("a press names its finger: the same number while it rests, a new one for a new finger") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50});
+    const auto first = reader.frame().press;
+    REQUIRE(first);
+    CHECK(first->position == Vec2{50, 50});
+    const auto later = reader.frame().press;
+    REQUIRE(later);
+    CHECK(later->touch == first->touch);
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().press);     // lifted: a tap, no press
+    reader.device.touch_down(1, {50, 50}); // the same id at the same place is another finger
+    const auto again = reader.frame().press;
+    REQUIRE(again);
+    CHECK(again->touch != first->touch);
 }

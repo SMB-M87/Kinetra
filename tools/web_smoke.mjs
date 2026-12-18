@@ -7,6 +7,9 @@
 // viewport, centered, and the page does not scroll; at desktop sizes it fills the window.
 // A stand-in visualViewport smaller than the layout viewport, as a real phone's is, must be
 // covered exactly, also scrolled; without visualViewport the canvas fills the window.
+// Last, two fingers at once on the touch page (#478): a tap beside a held stick and beside a
+// held button, the time from the page's touch event to the frame that read it, no emulated
+// mouse events and no browser gestures; and the same under a CPU four times slower.
 //
 //   node tools/web_smoke.mjs build-web
 //
@@ -241,6 +244,163 @@ const smallerViewports = [
   failed ||= !ok;
   await context.close();
 }
+failed ||= !(await touchCheck(browser));
 await browser.close();
 server.close();
 process.exit(failed ? 1 : 0);
+
+// Two fingers at once on the touch page (`--touch`, tests/web_smoke.cpp), through Chromium's
+// touch emulation on an emulated phone: a thumb holds the move stick while the other taps, then
+// holds PLACE while a third taps. Each touch must act in a frame soon after the page got it
+// (the printing frame's time less the time the DOM event reached the page, one clock); how long
+// the browser took to deliver it (the event's timeStamp to then) is reported, not checked. No
+// emulated mouse event may reach the page, and the canvas must cancel touchstart and touchmove,
+// so no browser gesture (zoom, pull-to-refresh, long-press menu) starts. Then the same tap
+// beside a held stick under CPU throttling, for a slower phone's numbers. Chromium's touchEnd
+// lifts the points it lists; the others stay down.
+async function touchCheck(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 412, height: 915 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2.625,
+  });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const seen = { mouse: [], uncancelled: [], events: [], frames: [] };
+    window.kinetraTouch = seen;
+    for (const type of ['mousedown', 'mouseup', 'click', 'contextmenu'])
+      window.addEventListener(type, () => seen.mouse.push(type), true);
+    // In the bubble phase on the window: after the canvas's own handlers.
+    for (const type of ['touchstart', 'touchmove', 'touchend']) {
+      window.addEventListener(type, (event) => {
+        seen.events.push({ type, created: event.timeStamp, at: performance.now() });
+        if (type !== 'touchend' && event.cancelable && !event.defaultPrevented) seen.uncancelled.push(type);
+      });
+    }
+    const frame = (at) => {
+      seen.frames.push(at);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  const lines = [];
+  const errors = [];
+  page.on('console', (message) => (message.type() === 'error' ? errors : lines).push(message.text()));
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`${base}?arg=--touch`);
+  const problems = [];
+  const until = async (test, ms = 5000) => {
+    const deadline = Date.now() + ms;
+    while (!test() && Date.now() < deadline && errors.length === 0) await page.waitForTimeout(20);
+    return test();
+  };
+  if (!(await until(() => lines.some((line) => line.includes('touch ready'))))) {
+    console.log('FAIL touch: the touch page did not start');
+    for (const line of [...lines, ...errors]) console.log(`  ${line}`);
+    await context.close();
+    return false;
+  }
+  const ready = lines.find((line) => line.includes('touch ready')).split(' ').map(Number);
+  // "kinetra-web-smoke: touch ready stick X Y radius R place X Y viewport W H"
+  const stick = { x: ready[4], y: ready[5] };
+  const radius = ready[7];
+  const place = { x: ready[9], y: ready[10] };
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, points) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([id, at]) => ({ id, x: at.x, y: at.y, radiusX: 8, radiusY: 8, force: 1 })),
+    });
+  // Each touch prints one line; the next line after it is its frame.
+  const parse = (line) => {
+    const word = line.split(' ');
+    return {
+      at: Number(word[2]),
+      fingers: Number(word[4]),
+      move: { x: Number(word[6]), y: Number(word[7]) },
+      place: word[9] === '1',
+      tap: word[11] === 'none' ? null : { x: Number(word[11]), y: Number(word[12]) },
+    };
+  };
+  const latencies = [], deliveries = [];
+  // A step's frame is the first one printed at or after the time its DOM event reached the
+  // page: a line printed earlier (the frame where the last step's lifted fingers left) is not
+  // this touch's.
+  const step = async (name, type, points, expect) => {
+    const before = lines.length;
+    const events = await page.evaluate(() => window.kinetraTouch.events.length);
+    await touch(type, points);
+    let event = null;
+    const arrived = async () => (event = await page.evaluate((from) => window.kinetraTouch.events[from] ?? null, events));
+    const deadline = Date.now() + 2000;
+    while (!(await arrived()) && Date.now() < deadline) await page.waitForTimeout(10);
+    if (!event) {
+      problems.push(`${name}: the page got no touch event`);
+      return null;
+    }
+    const printed = () =>
+      lines.slice(before).find((line) => /^kinetra-web-smoke: touch \d/.test(line) && parse(line).at >= event.at);
+    if (!(await until(printed, 2000))) {
+      problems.push(`${name}: no frame read the touch`);
+      return null;
+    }
+    const read = parse(printed());
+    latencies.push(read.at - event.at);
+    deliveries.push(event.at - event.created);
+    const why = expect(read);
+    if (why) problems.push(`${name}: ${why} (${printed()})`);
+    return read;
+  };
+  const near = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
+  const middle = { x: 206, y: 300 }, other = { x: 260, y: 420 }, third = { x: 150, y: 200 };
+  const held = { x: stick.x + radius, y: stick.y };
+
+  // A first tap makes touch the device, so the controls show.
+  await step('first tap', 'touchStart', [[1, middle]], () => null);
+  await step('first tap up', 'touchEnd', [], (r) => (r.tap && near(r.tap, middle) ? null : 'no tap'));
+  await step('thumb on the stick', 'touchStart', [[2, held]], (r) => (r.move.x > 0.9 ? null : 'the stick does not move'));
+  await step('second thumb down', 'touchStart', [[2, held], [3, other]], (r) =>
+    r.fingers === 2 && r.move.x > 0.9 ? null : 'not two fingers with the stick held');
+  await step('second thumb up', 'touchEnd', [[3, other]], (r) =>
+    r.tap && near(r.tap, other) && r.move.x > 0.9 ? null : 'no tap beside the held stick');
+  await step('thumb on PLACE', 'touchStart', [[2, held], [4, place]], (r) =>
+    r.place && r.move.x > 0.9 ? null : 'PLACE and the stick not both held');
+  await step('a third finger down', 'touchStart', [[2, held], [4, place], [5, third]], () => null);
+  await step('the third finger up', 'touchEnd', [[5, third]], (r) =>
+    r.tap && near(r.tap, third) && r.place && r.move.x > 0.9 ? null : 'no tap beside PLACE and the stick');
+  await step('all up', 'touchEnd', [], (r) => (r.fingers === 0 || !r.place ? null : 'PLACE still held'));
+  await page.waitForTimeout(300);
+  const seen = await page.evaluate(() => window.kinetraTouch);
+  if (seen.mouse.length) problems.push(`emulated mouse events reached the page: ${seen.mouse.join(', ')}`);
+  if (seen.uncancelled.length) problems.push(`not cancelled: ${[...new Set(seen.uncancelled)].join(', ')}`);
+  const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? NaN;
+  const intervals = (frames) => frames.slice(1).map((at, i) => at - frames[i]);
+  const frame = median(intervals(seen.frames.slice(-60)));
+  const summary = (values) => `median ${median(values).toFixed(1)} ms, max ${Math.max(...values).toFixed(1)} ms`;
+  const quick = `${summary(latencies)}; browser's delivery ${summary(deliveries)}`;
+  // A touch acts in the next frame: allow three frames for a busy CI machine.
+  if (Math.max(...latencies) > 3 * Math.max(frame, 16.7)) problems.push(`a touch waited more than three frames (${quick})`);
+
+  // The tap beside a held stick on a slower phone: the CPU four times slower.
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  latencies.length = deliveries.length = 0;
+  const framesBefore = (await page.evaluate(() => window.kinetraTouch.frames.length));
+  await step('slow: thumb on the stick', 'touchStart', [[6, held]], () => null);
+  for (let i = 0; i < 10; ++i) {
+    await step(`slow: tap ${i} down`, 'touchStart', [[6, held], [7, middle]], () => null);
+    await step(`slow: tap ${i} up`, 'touchEnd', [[7, middle]], (r) => (r.tap ? null : 'no tap beside the held stick'));
+  }
+  await step('slow: all up', 'touchEnd', [], () => null);
+  const slowFrames = (await page.evaluate(() => window.kinetraTouch.frames)).slice(framesBefore);
+  const slow = `${summary(latencies)}; browser's delivery ${summary(deliveries)}; frame ${median(intervals(slowFrames)).toFixed(1)} ms`;
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+
+  problems.push(...errors.map((error) => `error: ${error}`));
+  const ok = problems.length === 0;
+  console.log(`${ok ? 'PASS' : 'FAIL'} touch with two fingers (page to frame ${quick}; frame ${frame.toFixed(1)} ms)`);
+  console.log(`  CPU 4x slower: page to frame ${slow}`);
+  for (const problem of problems) console.log(`  ${problem}`);
+  await context.close();
+  return ok;
+}
