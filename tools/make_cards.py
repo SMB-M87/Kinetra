@@ -212,7 +212,7 @@ def render(cards: list[Card], namespace: str, function: str) -> str:
                 lines.append(f"            {literal(value)},")
             lines.append("        },")
         lines.append("    });")
-    lines += ["}", "", f"}} // namespace {namespace}", ""]
+    lines += ["}", "", "}", ""]
     return "\n".join(lines)
 
 

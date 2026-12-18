@@ -8,4 +8,4 @@ inline kinetra::ui::CardCatalog kinetra_cards() {
     return kinetra::ui::CardCatalog{};
 }
 
-} // namespace kinetra::ui
+}
