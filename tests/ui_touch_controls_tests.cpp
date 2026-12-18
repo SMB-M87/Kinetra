@@ -163,6 +163,30 @@ TEST_CASE("a button starts when its finger goes down and holds until it lifts") 
     CHECK_FALSE(actions[Play::jump].held);
 }
 
+TEST_CASE("two fingers on neighbouring controls each take their own: the nearest one still free") {
+    // Within reach of both the button (31 of its 32.5) and the fire stick (59.7 of its 60),
+    // nearer the button.
+    constexpr Vec2 between{342.5f, 270};
+    Reader alone;
+    alone.show();
+    alone.device.touch_down(1, between);
+    auto actions = alone.frame();
+    CHECK(actions[Play::jump].held);
+    CHECK_FALSE(actions[Play::fire].held);
+
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, button);
+    reader.frame();
+    reader.device.touch_down(2, between); // the button is taken: the stick is the nearest free
+    actions = reader.frame();
+    CHECK(actions[Play::jump].held);
+    CHECK(actions[Play::fire].held);
+    CHECK(actions[Play::fire].started);
+    CHECK(reader.controls.holds(1));
+    CHECK(reader.controls.holds(2));
+}
+
 TEST_CASE("a free finger still pans while a stick is held") {
     Reader reader;
     reader.show();
