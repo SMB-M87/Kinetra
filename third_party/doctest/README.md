@@ -17,7 +17,7 @@ Vendored copy of [doctest](https://github.com/doctest/doctest) **v2.5.3**, a sin
 | `doctest/doctest.h` | upstream `doctest/doctest.h` (sha256 `cfd518a3…1421`) | The framework |
 | `cmake/doctest.cmake`, `cmake/doctestAddTests.cmake` | upstream `scripts/cmake/` | One CTest entry per `TEST_CASE` |
 | `LICENSE.txt` | upstream | MIT license |
-| `CMakeLists.txt`, `doctest_main.cpp` | Kinetra | `kinetra_doctest` (system include) and `kinetra_doctest_main` (shared `main()`) |
+| `CMakeLists.txt`, `doctest_main.cpp` | Kinetra | `kinetra_doctest` (system include) and `kinetra_doctest_main` (shared `main()`, which fails a run in which no case passes the filters) |
 
 Upstream files are unchanged; do not edit them. Tests are registered with `kinetra_add_doctest` from [KinetraTesting.cmake](../../cmake/KinetraTesting.cmake).
 

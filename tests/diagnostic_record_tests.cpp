@@ -257,7 +257,7 @@ TEST_CASE("a fill records per body only what the choice names") {
     CHECK(copy.forces(three[0])->seek.x == 2);
 }
 
-TEST_CASE("switching off is current at once; switching on or another selection waits for a fill") {
+TEST_CASE("switching off is current at once, switching on or another selection waits for a fill") {
     Record record;
     record.choose({false, AidedBodies::selected, three[0]});
     record.begin(three, DiagnosticInputs::kept);

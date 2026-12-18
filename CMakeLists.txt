@@ -207,6 +207,12 @@ if(BUILD_TESTING)
         SOURCES tests/layer_set_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_label_stack_tests PREFIX kinetra_label_stack
         SOURCES tests/label_stack_tests.cpp LIBRARIES Kinetra::Simulation)
+    # The shared main() fails a run in which no case passes the filters, so a case whose
+    # name CTest splits at ';' cannot pass without running (SMB-M87/Kinetra-Lab#997).
+    add_test(NAME "kinetra_label_stack:a filter that matches no case fails"
+        COMMAND kinetra_label_stack_tests "--test-case=no case has this name")
+    set_tests_properties("kinetra_label_stack:a filter that matches no case fails"
+        PROPERTIES WILL_FAIL TRUE LABELS unit)
     kinetra_add_doctest(kinetra_synthetic_input_tests PREFIX kinetra_synthetic_input
         SOURCES tests/synthetic_input_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_action_tests PREFIX kinetra_actions
