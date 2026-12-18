@@ -293,6 +293,17 @@ class RolesContract(unittest.TestCase):
         self.assertEqual(ul.family("claude-fable-5-2"), "fable")
         self.assertEqual(ul.family("claude-haiku-5-5"), "haiku")
 
+    def test_per_role_per_sprint(self):
+        ledger = ul.Ledger()
+        ledger.meta["milestones"] = {f"{REPO}#5": "v0.3.0", f"{REPO}#6": "v0.4.0"}
+        # One tester session across two sprints: each sprint gets the cost posted on its own places.
+        ledger.replace(post("https://x/a", role_block("t", "tester", 1.0, "2026-12-18T10:00:00Z", found=2), number=5))
+        ledger.replace(post("https://x/b", role_block("t", "tester", 3.0, "2026-12-18T11:00:00Z", found=1), number=6))
+        page = ul.render(ledger)
+        v3, v4 = page.split("### v0.3.0")[1].split("### v0.4.0")
+        self.assertIn("| tester | 1 | 1 | $1.00 | $1.00 | 1 | 2 |", v3)
+        self.assertIn("| tester | 1 | 1 | $2.00 | $2.00 | 0 | 1 |", v4.split("## Per model")[0])
+
     def test_odd_model_ids(self):
         self.assertEqual(ul.family("us.anthropic.claude-opus-5-5-v1:0"), "opus")
         self.assertEqual(ul.family("anthropic.claude-sonnet-5-5"), "sonnet")

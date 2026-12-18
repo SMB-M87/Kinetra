@@ -213,7 +213,7 @@ Keeps the [usage ledger](../docs/github.md#the-usage-ledger). [usage.yml](../.gi
   - GraphQL gives reviews, 50 pull requests per query, and discussions with their comments and replies. A refused GraphQL call is only a warning, because a cloud session cannot reach GraphQL while the workflow can.
   - **Budget guard:** at 150 calls left in the hour (REST or GraphQL) it stops without failing and keeps the old `collected_at`, so the next run reads the same window again. A refused GraphQL query and a run with `--since` keep the old mark too. The last line, `API budget:`, gives the calls and what remains ([API budget](../docs/github.md#api-budget)).
   - Only blocks outside code count, and only from the owner, a member, a collaborator or `github-actions[bot]`.
-- `render` writes the wiki page `Usage` from the ledger: the limit points as an `xychart-beta`, the ratio once 5 points exist, and spend per sprint, per role (sessions, total, median, findings), per model family, per worker and per pull request or issue, where each pull request shows the worker's, the tester's and the reviewer's share and their findings.
+- `render` writes the wiki page `Usage` from the ledger: the limit points as an `xychart-beta`, the ratio once 5 points exist, and spend per sprint, per role and sprint (sessions, total, median, findings), per model family, per worker and per pull request or issue, where each pull request shows the worker's, the tester's and the reviewer's share and their findings.
 - **How costs are derived:** a session's totals only grow, so a post's own cost is the difference from that session's block with the next lower totals. A worker's block quoted twice costs nothing the second time.
 - **Limit windows:** a window whose week % fell is a weekly reset and does not count.
 
@@ -230,7 +230,7 @@ The orchestrator's merge in one step ([orchestrate, step 5](../.agents/skills/or
 
 ```sh
 python3 tools/merge_pr.py --repo SMB-M87/Kinetra --pr 290 --sha <head sha> \
-    --session <worker session id> --written <output_tokens> --read <input+cache tokens> --usd <cost_usd> --at <time of the call> [--role worker] [--model opus]
+    --session <worker session id> --written <output_tokens> --read <input+cache tokens> --usd <cost_usd> --at <time of the call> --model opus [--role worker]
 python3 tools/merge_pr.py --repo SMB-M87/Kinetra-Lab --pr 720 --sha <head sha> --dry-run   # checks only
 ```
 

@@ -482,11 +482,16 @@ def sessions(costs: list[dict]) -> dict[str, dict]:
                                                 "model": None, "found": 0, "with": set()})
         for k in ("written", "read", "usd"):
             entry[k] = max(entry[k], row[k])
-        entry["where"].add(f"{row['repo']}#{row['number']}")
+        entry["where"].add(place_of(row))
         entry["model"] = row.get("model") or entry["model"]
         entry["found"] += row.get("found", 0)
         entry["with"].update(row.get("with", []))
     return out
+
+
+def place_of(row: dict) -> str:
+    """The issue or pull request a row was posted on, as OWNER/NAME#N."""
+    return f"{row['repo']}#{row['number']}"
 
 
 def median(values: list[float]) -> float:
@@ -500,9 +505,19 @@ def median(values: list[float]) -> float:
 def per_role(costs: list[dict], pulls: set[str] | None = None) -> dict[str, dict]:
     """Per role: its sessions, the places they posted on, how many of those are pull requests (all
     of them when `pulls` is None), the spend, the median per session, the findings, and how many
-    sessions of other roles ran it as a subagent (counted in their cost)."""
+    sessions of other roles ran it as a subagent (counted in their cost).
+
+    A session's spend is the sum of its posts' own costs, so `costs` may be one sprint's rows.
+    """
+    found: dict[str, dict] = {}
+    for row in costs:
+        s = found.setdefault(row["session"], {"role": row["role"], "usd": 0.0, "written": 0.0, "where": set(), "found": 0, "with": set()})
+        s["usd"] += row["cost"]["usd"]
+        s["written"] += row["cost"]["written"]
+        s["where"].add(place_of(row))
+        s["found"] += row.get("found", 0)
+        s["with"].update(row.get("with", []))
     out: dict[str, dict] = {}
-    found = sessions(costs)
     for s in found.values():
         entry = out.setdefault(s["role"], {"sessions": 0, "where": set(), "usd": 0.0, "written": 0.0, "each": [], "found": 0, "inside": 0})
         entry["sessions"] += 1
@@ -646,20 +661,24 @@ def render(ledger: Ledger) -> str:
     for name, t in sorted(totals(costs, lambda r: ledger.sprint(r["repo"], r["number"])).items()):
         out.append(f"| {name} | {money(t['usd'])} | {pages_of(t['written'])} | {t['read'] / 1e6:,.1f}M |")
     # Every pull request read has an entry in `closes`, also when it closes nothing.
-    roles = per_role(costs, set(ledger.meta["closes"]))
+    pulls = set(ledger.meta["closes"])
     out += ["", "## Per role", "",
-            "A subagent's cost cannot be read on its own: it counts in the session that ran it, "
-            "whose block names it in `with` (the column *As a subagent*).", "",
-            "| Role | Sessions | Pull requests or issues | Spent | Median per session | Pages written | Found | Found per pull request | As a subagent |",
-            "|---|---|---|---|---|---|---|---|---|"]
+            "Per sprint. A subagent's cost cannot be read on its own: it counts in the session that ran it, "
+            "whose block names it in `with` (the column *As a subagent*). *Found* counts the new points of "
+            "each round of the tester and the reviewer."]
     order = list(ROLES) + ["unknown"]
-    for role in sorted(roles, key=lambda r: order.index(r) if r in order else len(order)):
-        r = roles[role]
-        places = len(r["where"])
-        found = f"{r['found']}" if role in FINDERS else "—"
-        each = f"{r['found'] / r['pulls']:.1f}" if role in FINDERS and r["pulls"] else "—"
-        out.append(f"| {role} | {r['sessions']} | {places} | {money(r['usd'])} | {money(r['median'])} | "
-                   f"{pages_of(r['written'])} | {found} | {each} | {r['inside']} |")
+    sprint_of = lambda r: ledger.sprint(r["repo"], r["number"])
+    for name in sorted({sprint_of(r) for r in costs}):
+        roles = per_role([r for r in costs if sprint_of(r) == name], pulls)
+        out += ["", f"### {name}", "",
+                "| Role | Sessions | Pull requests or issues | Spent | Median per session | Pages written | Found | Found per pull request | As a subagent |",
+                "|---|---|---|---|---|---|---|---|---|"]
+        for role in sorted(roles, key=lambda r: order.index(r) if r in order else len(order)):
+            r = roles[role]
+            found = f"{r['found']}" if role in FINDERS else "—"
+            each = f"{r['found'] / r['pulls']:.1f}" if role in FINDERS and r["pulls"] else "—"
+            out.append(f"| {role} | {r['sessions']} | {len(r['where'])} | {money(r['usd'])} | {money(r['median'])} | "
+                       f"{pages_of(r['written'])} | {found} | {each} | {r['inside']} |")
     out += ["", "## Per model", "", "| Model | Sessions | Spent | Median per session |", "|---|---|---|---|"]
     for model, m in sorted(per_model(costs).items(), key=lambda kv: -kv[1]["usd"]):
         out.append(f"| {model} | {m['sessions']} | {money(m['usd'])} | {money(m['median'])} |")
@@ -672,13 +691,13 @@ def render(ledger: Ledger) -> str:
             "Each role's spend on the place; *Found* is the findings of the tester and the reviewer.", "",
             "| Where | Sprint | Spent | Worker | Tester | Reviewer | Other | Found (tester / reviewer) | Pages written |",
             "|---|---|---|---|---|---|---|---|---|"]
-    place = lambda r: f"{r['repo']}#{r['number']}"
-    per = totals(costs, place)
-    by_role = totals(costs, lambda r: f"{place(r)} {r['role'] if r['role'] in ('worker', *FINDERS) else 'other'}")
+    share = lambda r: f"{place_of(r)} {r['role'] if r['role'] in ('worker', *FINDERS) else 'other'}"
+    per = totals(costs, place_of)
+    by_role = totals(costs, share)
     found: dict[str, int] = {}
     for row in costs:
         if row["role"] in FINDERS:
-            found[f"{place(row)} {row['role']}"] = found.get(f"{place(row)} {row['role']}", 0) + row.get("found", 0)
+            found[share(row)] = found.get(share(row), 0) + row.get("found", 0)
     for ref, t in sorted(per.items(), key=lambda kv: -kv[1]["usd"]):
         repo, num = ref.split("#")
         shares = [money(by_role[f"{ref} {r}"]["usd"]) if f"{ref} {r}" in by_role else "—" for r in ("worker", *FINDERS, "other")]
