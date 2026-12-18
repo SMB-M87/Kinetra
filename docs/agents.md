@@ -77,7 +77,7 @@ flowchart TD
 - Claiming tells other sessions the issue is taken ([claiming an issue](github.md#claiming-an-issue)).
 - Only a design choice needs a plan first; a bug fix does not ([the cycle](workflow.md#the-cycle), [the description's template](workflow.md#the-pull-request-description)).
 - The verification level follows the impact of the change ([verification levels](testing.md#verification-levels), `verify` skill).
-- The merge rule, the commit rules and "never force-push" are in the [agent guide's Git section](../.agents/README.md#git); a large goal becomes a [stack](workflow.md#stacked-pull-requests).
+- The merge rule, the commit rules and "never force-push" are in the [agent guide's Git section](../.agents/README.md#git); an issue is one pull request, and a [stack](workflow.md#stacked-pull-requests) only where a split pays.
 - A change in both repositories goes through Kinetra first ([changes across Kinetra and Lab](workflow.md#changes-across-kinetra-and-lab)).
 
 ## A sprint

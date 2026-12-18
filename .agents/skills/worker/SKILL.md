@@ -24,8 +24,7 @@ The brief's arguments: the issue, the branch, `small` (no plan: build, verify, o
 
 A session's cost is its turns times its context: every tool call reads the whole context again (SMB-M87/Kinetra#297). The rules you read at the start are small; what grows the context is how you work.
 
-- **Start from the agent map**, `docs/agent-map.md` (SMB-M87/Kinetra#292), written at the session's start ([agent_map.py](../../../tools/README.md#agent_mappy)): it names the files for your area, so you do not search the tree.
-- **Read a section by its heading**, not a whole file: `grep -n '^## ' <file>`, then read only the lines of that section. Read a whole file only when you change most of it.
+- **Start from the agent map** and **read a section by its heading** ([kernel](../../../AGENTS.md#read-for-your-task)); read a whole file only when you change most of it.
 - **Cap every output:** `head`, `--jq`, `git diff --stat` before `git diff`, `-q` on fetches and builds, a `grep` on a log instead of the log.
 - **Do not read a file again** that is already in your context, unless it changed since; after your own edit, trust the edit.
 - **Commit early**, in small commits: a commit is the record, so the chat need not be.
@@ -90,7 +89,7 @@ It has four headings: *Paths* (the files that matter), *Commands that work* (bui
 
 ## How you manage
 
-For a task whose plan has several steps, one pull request each, the brief makes you the task's **manager** (`manager`): you own the plan and run each step in a **subagent**, so no context grows across steps and no step pays a session's start-up (decided with the user on 2026-12-18, SMB-M87/Kinetra#432; before, a fresh session per step, SMB-M87/Kinetra#294). *Why:* one session that planned, built and went through two review rounds ended at 385k tokens of context and $16.85, so steps need contexts of their own; a session per step then paid a container, a setup, a build and the mandatory reading each time, which a subagent in your container does not. A one-PR task keeps one worker.
+For a task whose plan has several steps, one pull request each (only where the [Git rules](../../README.md#git) allow a split), the brief makes you the task's **manager** (`manager`): you own the plan and run each step in a **subagent**, so no context grows across steps and no step pays a session's start-up (decided with the user on 2026-12-18, SMB-M87/Kinetra#432; before, a fresh session per step, SMB-M87/Kinetra#294). A one-PR task keeps one worker.
 
 ```mermaid
 flowchart LR

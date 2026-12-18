@@ -51,7 +51,7 @@ An agent without skill commands gets the same line as "Run the `worker` skill (`
 
 ## The manager brief
 
-For a task whose plan has several steps, one pull request each ([how a manager works](../worker/SKILL.md#how-you-manage)), the orchestrator's brief with `manager` in place of `small` or `plan first`:
+For a task whose plan has several steps, one pull request each, where [the Git rules](../../README.md#git) allow a split ([how a manager works](../worker/SKILL.md#how-you-manage)), the orchestrator's brief with `manager` in place of `small` or `plan first`:
 
 ```markdown
 /worker <repo>#<issue>, branch <branch>, manager, verify <docs | code | lab>, report to <orchestrator session id>

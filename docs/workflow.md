@@ -115,7 +115,7 @@ Record the findings in *Review notes*. The user can ask for an independent revie
 
 ## Stacked pull requests
 
-A goal that splits into steps that each compile, pass their tests and make sense alone (a safety net before a refactor, a mechanism before its use) gets one pull request per step, each based on the one below, so each is reviewed a few hundred lines at a time.
+An issue is one pull request ([Git rules](../.agents/README.md#git)). A stack is the exception: split only where a reviewer could not take it in otherwise, where a part must merge on its own (a safety net before a refactor, a Kinetra change before its Lab use), or where two workers would otherwise wait on each other. Then each step compiles, passes its tests and makes sense alone, and its pull request is based on the one below.
 
 ```mermaid
 flowchart LR

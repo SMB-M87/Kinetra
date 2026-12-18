@@ -17,7 +17,7 @@ This skill carries out the [workflow](../../../docs/workflow.md) (in Kinetra-Lab
 
 ## 2. Branch, plan and decisions
 
-1. Branch from up-to-date `main` (`git switch -c <type>/<topic>`), or from the branch below in a [stack](../../../docs/workflow.md#stacked-pull-requests) when the goal splits into steps that can each be reviewed.
+1. Branch from up-to-date `main` (`git switch -c <type>/<topic>`), or from the branch below in a [stack](../../../docs/workflow.md#stacked-pull-requests): one issue is one pull request, and a stack only where [the Git rules](../../README.md#git) allow one.
 2. **Design choice?** A new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Then write *Problem*, *Decisions* and *Test plan* ([template](../../../docs/workflow.md#the-pull-request-description)) in the session scratchpad, push the branch with its first commit and open a **draft** pull request with that plan, so it can be read before the code. Otherwise keep a short test plan in the scratchpad.
 3. **Seen before built:** a new screen, panel, menu or way of operating is built only after the user chose from two or three sketches in a form (engine screenshots, else an artifact page); a small change to what exists needs none (SMB-M87/Kinetra#444).
 4. List the open decisions. One load-bearing decision: ask it in a form; several: the `grilling` skill. Record the outcomes in the plan's *Decisions*. A decision that sets a rule for later changes also goes into the architecture, the conventions or a contract page.
