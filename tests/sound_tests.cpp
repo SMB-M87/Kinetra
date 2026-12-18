@@ -409,3 +409,85 @@ TEST_CASE("the candidate UI sounds are written as WAV files when KINETRA_SOUND_W
         CHECK(file.good());
     }
 }
+
+namespace {
+
+/// Little-endian unsigned integer of `size` bytes at `at` in `bytes`.
+std::uint32_t read_le(const std::vector<std::uint8_t> &bytes, std::size_t at, int size) {
+    std::uint32_t value = 0;
+    for (int i = 0; i < size; ++i)
+        value |= std::uint32_t(bytes[at + std::size_t(i)]) << (8 * i);
+    return value;
+}
+
+/// Sign changes per second while `samples` sound: a rough measure of how high an effect is.
+double crossings_per_second(const std::vector<float> &samples) {
+    const auto [first, last] = sounding(samples);
+    return double(zero_crossings(samples, first, last)) * rate / double(last - first);
+}
+
+} // namespace
+
+TEST_CASE("every candidate UI sound is heard within 5 ms of play(), as feedback to an action") {
+    for (const auto &[name, effect] : ui_set_effects()) {
+        CAPTURE(name);
+        const auto samples = render_effect(effect);
+        const auto [first, last] = sounding(samples);
+        REQUIRE(last > first);
+        CHECK(first < std::size_t(rate / 200));
+    }
+}
+
+TEST_CASE("the twelve candidate UI sounds are twelve different sounds") {
+    const auto effects = ui_set_effects();
+    for (std::size_t a = 0; a < effects.size(); ++a)
+        for (std::size_t b = a + 1; b < effects.size(); ++b) {
+            CAPTURE(effects[a].name);
+            CAPTURE(effects[b].name);
+            CHECK(render_effect(effects[a].effect) != render_effect(effects[b].effect));
+        }
+}
+
+TEST_CASE("the glass set sounds higher than the wood set, and the wood set higher than the felt set") {
+    const std::vector<std::vector<SoundEffect>> by_kind{
+        {sets::glass::click(), sets::wood::click(), sets::felt::click()},
+        {sets::glass::hover(), sets::wood::hover(), sets::felt::hover()},
+        {sets::glass::start(), sets::wood::start(), sets::felt::start()},
+        {sets::glass::error(), sets::wood::error(), sets::felt::error()}};
+    for (const auto &kind : by_kind) {
+        const double glass = crossings_per_second(render_effect(kind[0]));
+        const double wood = crossings_per_second(render_effect(kind[1]));
+        const double felt = crossings_per_second(render_effect(kind[2]));
+        CAPTURE(glass);
+        CAPTURE(wood);
+        CAPTURE(felt);
+        CHECK(glass > wood);
+        CHECK(wood > felt);
+    }
+}
+
+TEST_CASE("a WAV's header gives the sizes and format a player reads, and its samples decode back") {
+    const auto samples = render_effect(sets::felt::click());
+    const auto bytes = wav_bytes(samples, rate);
+    const auto n = std::uint32_t(samples.size());
+    REQUIRE(bytes.size() == 44 + 2 * std::size_t(n));
+    CHECK(read_le(bytes, 4, 4) == 36 + 2 * n); // RIFF chunk: the file minus 8 bytes
+    CHECK(read_le(bytes, 16, 4) == 16);        // fmt chunk size
+    CHECK(read_le(bytes, 20, 2) == 1);         // PCM
+    CHECK(read_le(bytes, 22, 2) == 1);         // mono
+    CHECK(read_le(bytes, 24, 4) == 48000);     // sample rate
+    CHECK(read_le(bytes, 28, 4) == 48000 * 2); // bytes per second
+    CHECK(read_le(bytes, 32, 2) == 2);         // block align
+    CHECK(read_le(bytes, 34, 2) == 16);        // bits per sample
+    CHECK(read_le(bytes, 40, 4) == 2 * n);     // data chunk
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const auto value = std::int16_t(std::uint16_t(read_le(bytes, 44 + 2 * i, 2)));
+        REQUIRE(std::abs(double(value) / 32767.0 - double(samples[i])) <= 0.5 / 32767.0 + 1e-7);
+    }
+}
+
+TEST_CASE("a WAV clamps samples outside [-1, 1] to full scale instead of wrapping around") {
+    const auto bytes = wav_bytes({2.0f, -2.0f}, rate);
+    CHECK(std::int16_t(std::uint16_t(read_le(bytes, 44, 2))) == 32767);
+    CHECK(std::int16_t(std::uint16_t(read_le(bytes, 46, 2))) == -32767);
+}
