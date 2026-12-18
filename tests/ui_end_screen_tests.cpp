@@ -68,7 +68,10 @@ void check_fits(Screen &screen, ui::Rect area, const ui::EndScreen &end) {
             CHECK(section.size.y > 0);
             CHECK(section.bottom() <= layout.action.top());
         }
-        CHECK(inside(layout.badge, layout.title));
+        // The badge sits on the title row, right of the title.
+        CHECK(layout.badge.top() >= layout.title.top() - 0.01f);
+        CHECK(layout.badge.bottom() <= layout.title.bottom() + 0.01f);
+        CHECK(layout.badge.left() >= layout.title.right());
         CHECK(layout.action.size.x > 0);
         CHECK(layout.action.size.y > 0);
         // Centered.
@@ -450,4 +453,33 @@ TEST_CASE("an end screen in a tiny area keeps its card, action and hint inside t
             CHECK(layout.action.size.y > 0);
         });
     }
+}
+
+TEST_CASE("a widget called after the end screen under its backdrop takes no click") {
+    // The contract for the caller's widgets under `area`: the end screen holds a press in its
+    // area against the widgets called after it, so a dimmed HUD button does not act on the run.
+    const ui::EndScreen end = full_screen();
+    const ui::Rect area{{0, 0}, {1280, 720}};
+    const ui::Rect hud{{10, 10}, {60, 20}};
+    Screen screen;
+    ui::EndScreenState state;
+    state.advance(1.0);
+    int taken = 0, hud_presses = 0;
+    screen.device.move_to(hud.center()).click();
+    screen.frame([&](ui::Frame &frame) {
+        taken += ui::end_screen(frame, area, end, state) ? 1 : 0;
+        hud_presses += ui::button(frame, hud, "PAUSE", "test.pause") ? 1 : 0;
+    });
+    CHECK(taken == 1);
+    CHECK(hud_presses == 0);
+
+    // During the lock as well: the press is the screen's, and does nothing.
+    ui::EndScreenState locked;
+    screen.device.click();
+    screen.frame([&](ui::Frame &frame) {
+        taken += ui::end_screen(frame, area, end, locked) ? 1 : 0;
+        hud_presses += ui::button(frame, hud, "PAUSE", "test.pause") ? 1 : 0;
+    });
+    CHECK(taken == 1);
+    CHECK(hud_presses == 0);
 }

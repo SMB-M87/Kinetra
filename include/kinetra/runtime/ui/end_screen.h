@@ -145,6 +145,13 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
 /// action's button, or a click or tap anywhere in `area` that no other widget holds. A key, button
 /// or finger already down when the lock ends counts only when pressed again. Escape and every
 /// other key stay the caller's.
+///
+/// A press in `area` is the end screen's against every widget called after it, also during the
+/// lock, but not against one called before it. So while the screen shows, the caller calls none
+/// of its own widgets inside `area` before it: a HUD button or toolbar under the backdrop would
+/// take the click first and act on the frozen run. An overlay that stays usable over the screen,
+/// such as the cards' panel, covers its rectangle with Frame::cover() as usual, and the end
+/// screen leaves a press there to it.
 bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState &state);
 
 } // namespace kinetra::ui

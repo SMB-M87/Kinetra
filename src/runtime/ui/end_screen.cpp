@@ -228,8 +228,10 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
 
     const float left = layout.card.left() + padding;
     float y = layout.card.top() + padding;
+    // A badge keeps the title's right end: a long title stops short of it.
+    const float title_width = screen.badge.empty() ? inner_width : std::max(0.f, inner_width - badge.x - gap);
     layout.title = {{left, y},
-                    {inner_width, std::min(title_height, std::max(0.f, layout.card.bottom() - y))}};
+                    {title_width, std::min(title_height, std::max(0.f, layout.card.bottom() - y))}};
     if (!screen.badge.empty())
         layout.badge = {{left + inner_width - badge.x, y + (title_height - badge.y) / 2}, badge};
     y += title_height;
@@ -358,6 +360,8 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
     const Actions<> actions = ui_actions(frame.input());
     const WidgetId backdrop = frame.id("end screen", screen.card);
     const bool clicked = actions.point.started && frame.hovered(area, backdrop);
+    if (clicked)
+        frame.activate(backdrop); // Widgets called after it, under the backdrop, get no press.
     return state.unlocked() && (((pressed || clicked) && !locked_tap) || actions[UiAction::confirm].started);
 }
 
