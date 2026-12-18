@@ -2717,6 +2717,15 @@ TEST_CASE("run_launcher plays a UI sound when the menu takes a click, only with 
                     event.button.state = SDL_PRESSED;
                     event.button.clicks = 1;
                     send(event);
+                } else {
+                    // Off every card, so the overlay hovers nothing: the system's own pointer can
+                    // rest over the card where the window opens (Windows CI's does).
+                    SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), 1, 1);
+                    SDL_Event event{};
+                    event.type = SDL_MOUSEMOTION;
+                    event.motion.x = 1;
+                    event.motion.y = 1;
+                    send(event);
                 }
                 CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 1) == 1);
                 CHECK_MESSAGE(application.created == (click ? 1 : 0),
