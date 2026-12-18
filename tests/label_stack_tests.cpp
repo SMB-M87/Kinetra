@@ -76,7 +76,7 @@ TEST_CASE("a label moves past every earlier label in its way, not only the first
     }
 }
 
-TEST_CASE("labels apart stay where the style puts them; touching counts as overlap") {
+TEST_CASE("labels apart stay where the style puts them, and touching counts as overlap") {
     for (const auto &frame : frames) {
         CAPTURE(frame.scale);
         LabelStack stack(frame.style());

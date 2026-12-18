@@ -87,6 +87,7 @@ ctest --preset dev -R 'kinetra_traffic:clear'   # or:
 ```
 
 - **Shared setup.** For setup that several cases need, use a small helper function (as `replay` does in the traffic tests) or doctest `SUBCASE`s. Do not use global mutable state.
+- **Names without `;`.** CTest registers each case by its name, and CMake splits a name at `;` into two filters that match nothing. The shared `main()` therefore fails a run in which no case passes the filters, so such a case fails in CTest instead of passing without running (SMB-M87/Kinetra-Lab#997): write a comma or a second sentence instead. The same holds for a case marked `doctest::skip`.
 - **Labels and timeouts.** Every case gets the label `unit`; pass `LABELS graphics` for cases that need a window (the `dev` and `release` test presets exclude them; `graphics` and `ci` run them with software OpenGL) and `TIMEOUT <seconds>` for long cases; `LABELS slow` marks a suite of long property runs, which CI runs and the `dev-fast` test preset leaves out locally (`ctest --preset dev-fast`). Do not add `-LE` to a test preset that has a label exclude of its own, as `dev` has for `graphics`: the preset's exclude replaces the command-line one and the labelled tests run anyway (CMake 3.28). `kinetra_add_test` remains for a program that cannot use doctest; no Kinetra suite needs it.
 
 ## Verification levels
