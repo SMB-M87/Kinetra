@@ -164,7 +164,7 @@ flowchart LR
    - **At a report or a merge:** the rate-limit status (step 9), progress against the epic, cost and risks. A small deviation you correct and note in the log; a large one is a course change, so ask the user (step 2).
    - **A safety net:** one `send_later` about every 2 hours, which looks only for a worker that went silent (`list_sessions` with `children`, its `status_bucket`). A trial: the retro (step 11) counts how often it found what no report brought, and sets the interval.
 3. Long measurement batches run as an Actions workflow with artifacts, not in a worker container that measures for hours.
-4. **One orchestrator per epic, and a hand-over as a habit** (set by the user on 2026-12-11, SMB-M87/Kinetra-Lab#699). Hand over at an epic's end, when your context reaches about **230k–300k tokens**, or whenever the user asks for it. When a merge or a form is in flight, finish it first. Then:
+4. **One orchestrator per epic, and a hand-over as a habit** (set by the user on 2026-12-11, SMB-M87/Kinetra-Lab#699). Hand over at an epic's end, when your context reaches about **340k tokens**, before the automatic compaction at 367k of a 400k window (raised from 230k–300k by the user on 2026-12-18, SMB-M87/Kinetra-Lab#699), or whenever the user asks for it. When a merge or a form is in flight, finish it first. Then:
    1. Write a **handover** comment in the sprint log: the decisions, the state, the running workers with their session ids, and the rules learned.
    2. **Start the next orchestrator yourself** with `create_session` and a short prompt: "Run the `orchestrate` skill for vX.Y.Z. Read the handover <link> first (only that comment). You take over from <your session id>. Send each running worker one line with your session id. Workers: model <model>, effort <effort>." The **model and effort** of the next orchestrator, and those of its workers, come from the user: set them in the `create_session` call and carry the workers' choice in the prompt. When you do not know them, ask them in the limit form before you stop (step 9).
    3. Cancel your own safety-net reminder, ask the limit form once more (step 9) and stop, as at the hand-over in step 9.
@@ -265,7 +265,7 @@ flowchart TD
 
 - **Lessons become checks** (SMB-M87/Kinetra#433): a lesson a tool can check (`check_docs.py`, `check_record.py`, a test, a CI job) goes into the tool through a worker, and its pitfall or checklist line leaves the prose. Only what no tool can check is written down.
 - **A rule arrives with its measurement and a moment to look again:** a new rule names the number it rests on and the retro that checks it; a rule without either is written as a trial. *Why:* the tester rule of 2026-12-17 changed on 2026-12-18, and each reversal costs a round through the skills.
-- **The hand-over threshold** is a lesson too: at each hand-over, note in the sprint log your context size and the cost per tool call it gave (a `get_session` before and after a few calls). When cost per call grew too much before 230k, or stayed reasonable up to 300k, propose a new threshold for step 7.4.
+- **The hand-over threshold** is a lesson too: at each hand-over, note in the sprint log your context size and the cost per tool call it gave (a `get_session` before and after a few calls). When cost per call grew too much before 340k, propose a lower threshold for step 7.4; the compaction at 367k caps it from above.
 
 ## 11. Retro
 
