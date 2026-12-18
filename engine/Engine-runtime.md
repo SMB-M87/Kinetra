@@ -153,9 +153,11 @@ if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) 
 
 *Takeaway:* touch adds to the pointer, pan and zoom that the mouse already drives, so a view that reads actions works with a finger without knowing it.
 
+A long press needs time, which one frame does not hold, so it is not part of these gestures. [`kinetra/view/long_press.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/long_press.h) is a timer over `Actions::press`, the one free finger at rest that would tap if it lifted: an application calls `LongPress::update(actions.press, elapsed)` once per frame. A press of the same touch for `seconds` (0.4) presses long, once per touch. `pressing()` reports its progress for drawing a ring, and `pressed()` names the touch that pressed long. `released()` reports, in the frame that press ends, that the tap `read_gestures()` reads at the lift is not a tap, so the caller drops it. One finger then means three things that never mix: a quick lift is a tap, a move past `tap_slop` is a drag, and a hold is a long press. Which finger counts is `press`'s rule, so a finger that a second free finger joins never presses long, a finger beside a thumb on a touch control still does, and a new touch starts from zero even when it reuses a finger id (Evo's hold to place, SMB-M87/Kinetra-Lab#1053).
+
 Because the gestures need no frame before, `ui_actions()` sees them too, and Kinetra's player overlays work with a finger: the launcher, the explain cards, the help panel and the UI kit's buttons take a tap as a click, a finger dragged over a list scrolls it by whole rows, and the toolbar's SETTINGS button opens the settings panel, whose RESUME button closes it. The debug menu and the inspector stay made for the mouse and the keyboard; a tap still clicks there. On-screen sticks and buttons are the next step of SMB-M87/Kinetra#219.
 
-`kinetra_actions` covers the gestures and their actions, `kinetra_synthetic_input` the scripted fingers, `kinetra_ui_widgets` a list dragged and tapped, and `kinetra_engine_graphics` SDL's finger events through `poll()` compared with the same script.
+`kinetra_actions` covers the gestures and their actions and the long press, `kinetra_synthetic_input` the scripted fingers, `kinetra_ui_widgets` a list dragged and tapped, and `kinetra_engine_graphics` SDL's finger events through `poll()` compared with the same script.
 
 ### On-screen controls
 
