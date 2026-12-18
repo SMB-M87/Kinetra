@@ -68,7 +68,8 @@ bool would_block() {
 }
 bool set_nonblocking(Handle handle) {
     u_long on = 1;
-    return ioctlsocket(handle, FIONBIO, &on) == 0;
+    // MinGW defines FIONBIO as an unsigned long; ioctlsocket takes a long.
+    return ioctlsocket(handle, static_cast<long>(FIONBIO), &on) == 0;
 }
 #else
 using Handle = int;

@@ -338,6 +338,9 @@ TEST_CASE("the interpreter knows every key by name") {
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::one)] == "one");
 }
 
+// The socket needs a network stack; on the web ControlSocket throws (the last case).
+#if !defined(__EMSCRIPTEN__)
+
 namespace {
 
 #if defined(_WIN32)
@@ -449,6 +452,8 @@ TEST_CASE("a port in use is refused with a reason") {
     kinetra::ControlSocket first(0);
     CHECK_THROWS_AS(kinetra::ControlSocket{first.port()}, std::runtime_error);
 }
+
+#endif // !defined(__EMSCRIPTEN__)
 
 // Tester's cases (SMB-M87/Kinetra#470): the contract's promises a careless channel breaks.
 
@@ -596,6 +601,8 @@ TEST_CASE("input names each key as the Key enumeration does") {
     }
 }
 
+#if !defined(__EMSCRIPTEN__)
+
 namespace {
 
 /// Serves `socket` frame by frame until `client` has `count` lines or 200 frames passed.
@@ -682,3 +689,11 @@ TEST_CASE("the socket waits no longer than it is given and survives a client tha
     CHECK(socket.receive(std::chrono::milliseconds{20}).empty());
     CHECK_FALSE(socket.connected());
 }
+
+#else
+
+TEST_CASE("on the web there is no socket: the constructor throws") {
+    CHECK_THROWS_AS(kinetra::ControlSocket{0}, std::runtime_error);
+}
+
+#endif // !defined(__EMSCRIPTEN__)
