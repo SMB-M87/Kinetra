@@ -63,7 +63,8 @@ using LogValue = std::variant<bool, std::int64_t, std::uint64_t, double, std::st
 
 /// One named value of a record, such as `{"seed", 42}`. Signed whole numbers are kept as
 /// std::int64_t, unsigned ones as std::uint64_t, floating-point ones as double and anything a
-/// std::string can be built from as text.
+/// std::string can be built from as text. A `char` is a whole number (its code), not text:
+/// pass `std::string(1, c)` for a character.
 struct LogField {
     std::string key;
     LogValue value;
@@ -116,11 +117,11 @@ struct LogEntry {
 
 namespace detail {
 
-/// Appends `text` to `out` as a JSON string, quotes included: `"` and `\` escaped, control
-/// characters as `\n`, `\t`, `\r` or `\u00XX`, every other byte as is (UTF-8 passes through).
-inline void append_json_string(std::string &out, std::string_view text) {
+/// Appends `text` to `out` escaped as inside a JSON string, without the quotes: `"` and `\`
+/// escaped, control characters as `\n`, `\t`, `\r` or `\u00XX`, every other byte as is
+/// (UTF-8 passes through). The result holds no line break.
+inline void append_escaped(std::string &out, std::string_view text) {
     constexpr std::string_view hex = "0123456789abcdef";
-    out += '"';
     for (const char c : text) {
         switch (c) {
         case '"':
@@ -149,6 +150,12 @@ inline void append_json_string(std::string &out, std::string_view text) {
             }
         }
     }
+}
+
+/// Appends `text` to `out` as a JSON string: append_escaped() between quotes.
+inline void append_json_string(std::string &out, std::string_view text) {
+    out += '"';
+    append_escaped(out, text);
     out += '"';
 }
 
@@ -209,7 +216,8 @@ inline std::string to_json_line(const LogRecord &record) {
 
 /// `record` as one readable line without a line break, for a person at a terminal:
 /// `[tick 12 frame 3] info simulation.pipeline: message seed=42 name="text"`. Values are
-/// written as in to_json_line(), so text is quoted and escaped.
+/// written as in to_json_line(), so text is quoted and escaped; the category, the message and
+/// the keys are escaped the same way without quotes, so a line break in them stays `\n`.
 inline std::string to_text_line(const LogRecord &record) {
     std::string out = "[tick ";
     detail::append_json_value(out, record.time.tick);
@@ -218,12 +226,12 @@ inline std::string to_text_line(const LogRecord &record) {
     out += "] ";
     out += to_string(record.level);
     out += ' ';
-    out += record.category;
+    detail::append_escaped(out, record.category);
     out += ": ";
-    out += record.message;
+    detail::append_escaped(out, record.message);
     for (const auto &field : record.fields) {
         out += ' ';
-        out += field.key;
+        detail::append_escaped(out, field.key);
         out += '=';
         detail::append_json_value(out, field.value);
     }
