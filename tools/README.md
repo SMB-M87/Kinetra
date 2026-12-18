@@ -15,6 +15,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 - [lab_ref.py](#lab_refpy)
 - [project_sync.py](#project_syncpy)
 - [alert_mirror.py](#alert_mirrorpy)
+- [prune_branches.py](#prune_branchespy)
 - [discussion.py](#discussionpy)
 - [usage_ledger.py](#usage_ledgerpy)
 - [merge_pr.py](#merge_prpy)
@@ -169,6 +170,21 @@ Keeps one issue per open code-scanning alert on `main`, so agent sessions, which
 ```sh
 GH_TOKEN=<token with security-events: read> python3 tools/alert_mirror.py --repo SMB-M87/Kinetra --dry-run
 python3 -B -m unittest discover -s tools/tests -p test_alert_mirror.py
+```
+
+## prune_branches.py
+
+Deletes the branches that hold no commits of their own, which agent sessions cannot delete: their proxy refuses a branch delete ([reach](../docs/github.md#what-a-cloud-session-reaches)). [prune-branches.yml](../.github/workflows/prune-branches.yml) runs it weekly, by hand with the input `dry_run` (true by default), and as a dry run on a pull request that changes the workflow or the script. Kinetra-Lab runs it through `external/Kinetra` at the commit it records (SMB-M87/Kinetra#443).
+
+- A branch is deleted only when all hold: it is not the default branch and not protected, no open pull request of the repository itself has it as its head, it is 0 commits ahead of the default branch, and its head commit is older than `--min-age-days` (7). A branch with commits of its own stays, whatever its age: that is the user's to delete.
+- A branch without a common ancestor with the default branch (`bench-data`, `media/*`) never matches: GitHub answers 404 to the comparison, and the log says so.
+- The age is the head commit's committer date, the only date the API gives a branch: a branch made today from a `main` whose tip is older than 7 days matches already. An open pull request guards it, and a session that pushes a commit of its own makes it ahead.
+- Every branch gets one line in the log, kept with the reason or deleted (`would delete` in a dry run), and a last line with the counts; the workflow copies the log to the run's summary. A second run deletes nothing.
+- It needs a token with `contents: write` (read for a dry run) and `pull-requests: read`. A session may run `--dry-run` with its own token to read the selection; a real run is the workflow's.
+
+```sh
+GH_TOKEN=<token> python3 -B tools/prune_branches.py --repo SMB-M87/Kinetra --dry-run
+python3 -B -m unittest discover -s tools/tests -p test_prune_branches.py
 ```
 
 ## discussion.py
