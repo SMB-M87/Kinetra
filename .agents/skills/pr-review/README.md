@@ -1,6 +1,6 @@
 # pr-review
 
-Use `pr-review` to request an independent review of an open pull request or stack; a worker session in a sprint starts it in reviewer mode for its code pull request. The reviewer reads the diff and checks the author’s scenario evidence and verification. It posts findings and a conclusion. The author handles the findings with `pr-feedback`.
+Use `pr-review` to request an independent review of an open pull request or stack; a worker session in a sprint starts it in reviewer mode for its *Full* code pull request, and at *Targeted* the worker's check subagent runs its reviewer mode after the tests ([reviewer mode](SKILL.md#reviewer-mode)). The reviewer reads the diff and checks the author’s scenario evidence and verification. It posts findings and a conclusion. The author handles the findings with `pr-feedback`.
 
 ## Table of contents
 

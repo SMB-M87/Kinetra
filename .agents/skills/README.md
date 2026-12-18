@@ -26,7 +26,7 @@ Choose a skill below to see example requests and expected results. Each guide li
 | [release-review](release-review/README.md) | Try a released version as a newcomer would, file its bugs as issues and post a review in the release's discussion | On the user's request after a release, or on a preview tag, or on the draft release's tour before the tag |
 | [roadmap](roadmap/README.md) | Keep the backlog in GitHub issues, planned by version: ideas from a brainstorm, issues to pick up, issues closed on merge | On request (`/roadmap`, a brainstorm), or from `feature` and `grilling` |
 | [orchestrate](orchestrate/README.md) | Drive a sprint as an orchestrator: one worker session per issue or step, every diff reviewed and merged, the course and the usage limits tracked, lessons kept in its [pitfalls](orchestrate/pitfalls.md) | On request (`/orchestrate`, a sprint or a version to run with workers) |
-| [tester](tester/README.md) | Test a worker's open code pull request as a session that did not write the code: critical, durable tests on its branch, each shown to fail on a mutation, and the findings reported to the worker | From a worker, after its code pull request opens and before the reviewer |
+| [tester](tester/README.md) | Test a worker's open code pull request as a session or subagent that did not write the code: critical, durable tests on its branch, each shown to fail on a mutation, and the findings reported to the worker; at the Targeted risk level one subagent also reviews | From a worker, after its code pull request opens: a tester session before the reviewer at Full, a check subagent at Targeted |
 | [worker](worker/README.md) | Work as a sprint's worker: one issue or plan step to a merged pull request, with the habits that keep a session's context small; also a manager of several steps | From an orchestrator's or a manager's one-line brief (`/worker <repo>#<n>, …`) |
 
 The user's global skill set (book references such as refactoring, clean architecture and a philosophy of software design, plus `teach`, `grill-me` and `code-review`) is installed per machine and is not copied here.
@@ -52,9 +52,9 @@ flowchart LR
     RR[release-review] -->|bugs as issues, ideas| RM
     O[orchestrate] -->|one brief per issue| WK[worker]
     WK --> F
-    WK -->|first| T[tester]
+    WK -->|"Targeted: check subagent;<br/>Full: first"| T[tester]
     T -->|tests, findings| WK
-    WK -->|then reviewer mode| PR
+    WK -->|"Full: then reviewer mode"| PR
     O -->|issues, sprint log| RM
 ```
 
