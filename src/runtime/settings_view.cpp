@@ -138,6 +138,19 @@ constexpr float info_right = SettingsOverlay::panel_width - SettingsOverlay::act
 
 /// Which zoom button panel x coordinate `x` is on: -1 for out, 1 for in, 0 for neither.
 /// Each zone is its button and half the gap to the other one.
+/// The value a press at panel x coordinate `x` gives a slider row over `range`.
+float slider_at(float x, ui::SliderRange range) {
+    const float across = std::clamp((x - SettingsOverlay::slider_left) /
+                                        (SettingsOverlay::slider_right - SettingsOverlay::slider_left),
+                                    0.f, 1.f);
+    return ui::slider_value(range.min + across * (std::max(range.min, range.max) - range.min), range);
+}
+
+/// One step of a slider over `range`: its step, or a twentieth of the range without steps.
+float slider_notch(ui::SliderRange range) {
+    return range.step > 0 ? range.step : (std::max(range.min, range.max) - range.min) / 20;
+}
+
 int zoom_button_at(float x) {
     const float middle = (SettingsOverlay::zoom_out_x + SettingsOverlay::zoom_in_x) / 2;
     if (x < SettingsOverlay::zoom_out_x - stepper_width / 2 ||
@@ -164,6 +177,8 @@ SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode
             throw std::invalid_argument("Zoom row without limits");
         if (const auto *toggle = std::get_if<ToggleRow>(&row); toggle && !toggle->value)
             throw std::invalid_argument("Toggle row without a flag");
+        if (const auto *slider = std::get_if<SliderRow>(&row); slider && !slider->value)
+            throw std::invalid_argument("Slider row without a value");
         Info info;
         if (const auto *action = std::get_if<ActionRow>(&row)) {
             if (!action->on_press)
@@ -265,7 +280,12 @@ void SettingsOverlay::apply(std::size_t index, float x, Camera2D &camera) {
             zoom(camera, static_cast<float>(direction), limits);
     } else if (const auto *toggle = std::get_if<ToggleRow>(&rows_[index]))
         *toggle->value = !*toggle->value;
-    else if (const auto *action = std::get_if<ActionRow>(&rows_[index])) {
+    else if (const auto *slider = std::get_if<SliderRow>(&rows_[index])) {
+        if (x >= slider_left && x < slider_right) {
+            *slider->value = slider_at(x, slider->range);
+            dragging_ = index;
+        }
+    } else if (const auto *action = std::get_if<ActionRow>(&rows_[index])) {
         if (x >= action_left && x < action_button_right(*action))
             action->on_press();
     } else
@@ -286,6 +306,11 @@ void SettingsOverlay::navigate(const Actions<> &ui, Camera2D &camera) {
         const int direction = ui[UiAction::right].started ? 1 : ui[UiAction::left].started ? -1 : 0;
         if (direction)
             zoom(camera, static_cast<float>(direction), zoom_row->limits());
+    } else if (const auto *slider = std::get_if<SliderRow>(&rows_[focus_])) {
+        const int direction = ui[UiAction::right].started ? 1 : ui[UiAction::left].started ? -1 : 0;
+        if (direction)
+            *slider->value = ui::slider_value(
+                *slider->value + static_cast<float>(direction) * slider_notch(slider->range), slider->range);
     } else if (const auto *action = std::get_if<ActionRow>(&rows_[focus_])) {
         if (ui[UiAction::confirm].started)
             action->on_press();
@@ -315,9 +340,23 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         (!visible_ && ui.point.started && on_toolbar(ui.point.position, 0, settings_button_right))) {
         visible_ = !visible_;
         focus_ = no_focus;
+        dragging_ = no_focus;
         return modal_ = was_visible || visible_;
     }
     modal_ = was_visible || visible_;
+    if (dragging_ != no_focus) {
+        // A drag ends when the button is released or the panel closes; while it lasts, the
+        // pointer sets the value wherever it is, also beyond the bar.
+        if (!visible_ || !ui.point.held || ui.point.started)
+            dragging_ = no_focus;
+        else {
+            const auto &slider = std::get<SliderRow>(rows_[dragging_]);
+            const Vec2 point =
+                (ui.point.position - camera.viewport / 2) / scale(camera.viewport) + half_extent();
+            *slider.value = slider_at(point.x, slider.range);
+            return modal_;
+        }
+    }
     // A frame with a click takes the click alone, on the rows as drawn last frame: a confirm in
     // the same frame could move them, or press the same button a second time.
     if (visible_ && !ui.point.started)
@@ -427,9 +466,10 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
         const bool on_row = inside && in_band(point, y);
         const bool zoom_row = std::holds_alternative<ZoomRow>(rows_[i]);
         const auto *action = std::get_if<ActionRow>(&rows_[i]);
+        const auto *slider = std::get_if<SliderRow>(&rows_[i]);
         // A zoom row is two buttons and an action row one; the others are clickable as a
         // whole. The row with the keyboard focus is lit whatever it holds.
-        const bool lit = (on_row && !zoom_row && !action) || i == focus_;
+        const bool lit = (on_row && !zoom_row && !action && !slider) || i == focus_;
         if (lit)
             ui::draw_frame(runtime, {at(1, y - band_above), Vec2{panel_width - 2, row_spacing} * size},
                            {.fill = colors.band}, size);
@@ -456,6 +496,15 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
             for (std::size_t k = 0; k < info_[i].lines.size(); ++k)
                 text(info_[i].lines[k],
                      at(origin_info.x, origin_info.y + line_spacing * static_cast<float>(k)), colors.dim);
+        } else if (slider) {
+            // Lit, as the UI kit's slider is, under the pointer or while dragged; the focus
+            // lights the row's band, as for the other rows.
+            const bool lit_bar =
+                i == dragging_ || (on_row && point.x >= slider_left && point.x < slider_right);
+            ui::draw_slider(runtime, theme,
+                            {at(slider_left, y - band_above + 1),
+                             Vec2{slider_right - slider_left, row_spacing - 2} * size},
+                            slider->label, *slider->value, slider->range, size, lit_bar);
         } else if (const auto *toggle = std::get_if<ToggleRow>(&rows_[i])) {
             const bool on = *toggle->value;
             mark(on ? ui::Icon::check_on : ui::Icon::check_off, at(mark_x, y), on ? colors.on : colors.dim);

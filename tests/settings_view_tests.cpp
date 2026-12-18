@@ -469,6 +469,153 @@ TEST_CASE("the sound row switches the application's sound on and off") {
     CHECK(settings.on);
 }
 
+namespace {
+/// The settings panel with the sound and volume rows over `settings`, open, at 1280 x 800.
+struct VolumePanel {
+    kinetra::SoundSettings &settings;
+    Vec2 viewport{1280, 800};
+    kinetra::Camera2D camera;
+    SettingsOverlay overlay;
+    SyntheticInput device;
+    static constexpr std::size_t sound = 0, volume = 1;
+
+    explicit VolumePanel(kinetra::SoundSettings &sound_settings)
+        : settings(sound_settings), overlay({kinetra::sound_row(settings), kinetra::volume_row(settings)}) {
+        camera.viewport = viewport;
+        device.move_to({10, 10}).click();
+        REQUIRE(overlay.update(device.next_frame(), camera));
+    }
+    /// The screen point on the volume bar at `share` of its width.
+    Vec2 on_bar(float share) const {
+        return overlay.row_point(viewport, volume,
+                                 SettingsOverlay::slider_left +
+                                     share * (SettingsOverlay::slider_right - SettingsOverlay::slider_left));
+    }
+    void frame() { overlay.update(device.next_frame(), camera); }
+};
+} // namespace
+
+TEST_CASE("the volume row is a 0 to 1 slider over SoundSettings::volume, 0.3 by default") {
+    kinetra::SoundSettings settings;
+    CHECK(settings.volume == doctest::Approx(0.3f));
+    const kinetra::SliderRow row = kinetra::volume_row(settings);
+    CHECK(row.label == "VOLUME");
+    CHECK(row.value == &settings.volume);
+    CHECK(row.range.min == 0.0f);
+    CHECK(row.range.max == 1.0f);
+    CHECK(row.range.step == doctest::Approx(0.05f));
+    INFO("the default lies on a step, so the row shows it as it is");
+    CHECK(kinetra::ui::slider_value(settings.volume, row.range) == doctest::Approx(0.3f));
+    CHECK(kinetra::ui::slider_text(settings.volume, row.range) == "0.30");
+}
+
+TEST_CASE("a press on the volume bar sets the volume there, on a step, and a drag follows the pointer") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.move_to(panel.on_bar(0.5f)).click();
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.5f));
+    panel.device.move_to(panel.on_bar(0.71f)).click();
+    panel.frame();
+    INFO("0.71 of the way lands on the nearest step");
+    CHECK(settings.volume == doctest::Approx(0.7f));
+
+    panel.device.move_to(panel.on_bar(0.2f)).press_button(kinetra::MouseButton::left);
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.2f));
+    panel.device.move_to(panel.on_bar(0.9f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.9f));
+    INFO("beyond the bar, and beyond the panel, the drag holds the ends");
+    panel.device.move_to({1279, 10});
+    panel.frame();
+    CHECK(settings.volume == 1.0f);
+    panel.device.move_to({0, 790});
+    panel.frame();
+    CHECK(settings.volume == 0.0f);
+    panel.device.release_button(kinetra::MouseButton::left);
+    panel.frame();
+    panel.device.move_to(panel.on_bar(0.6f));
+    panel.frame();
+    INFO("after the release, moving the pointer changes nothing");
+    CHECK(settings.volume == 0.0f);
+    CHECK(settings.on);
+    CHECK(panel.overlay.visible());
+}
+
+TEST_CASE("a drag on the volume bar ends when the panel closes") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.move_to(panel.on_bar(0.4f)).press_button(kinetra::MouseButton::left);
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.4f));
+    panel.device.tap(Key::control);
+    panel.frame();
+    REQUIRE_FALSE(panel.overlay.visible());
+    panel.device.move_to(panel.on_bar(0.8f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.4f));
+}
+
+TEST_CASE("left and right step the focused volume row and stop at its ends") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    for (int i = 0; i < 2; ++i) {
+        panel.device.tap(Key::down);
+        panel.frame();
+    }
+    REQUIRE(panel.overlay.focus() == VolumePanel::volume);
+    panel.device.tap(Key::right);
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.35f));
+    for (int i = 0; i < 10; ++i) {
+        panel.device.tap(Key::left);
+        panel.frame();
+    }
+    CHECK(settings.volume == 0.0f);
+    INFO("confirm on the focused slider changes nothing, and sound stays on");
+    panel.device.tap(Key::enter);
+    panel.frame();
+    CHECK(settings.volume == 0.0f);
+    CHECK(settings.on);
+}
+
+TEST_CASE("a volume set on the row reaches the played sounds, the UI's included, and 0 is silent") {
+    kinetra::SoundSettings settings;
+    REQUIRE(settings.ui);
+    VolumePanel panel(settings);
+    const auto peak = [&] {
+        kinetra::SoundMixer mixer(48000);
+        mixer.apply(settings);
+        mixer.play(kinetra::sounds::ui::click());
+        std::vector<float> out(2400);
+        mixer.mix(out);
+        float top = 0;
+        for (const float sample : out)
+            top = std::max(top, std::abs(sample));
+        return top;
+    };
+    const float at_default = peak();
+    REQUIRE(at_default > 0.0f);
+    panel.device.move_to(panel.on_bar(0.15f)).click();
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.15f));
+    CHECK(peak() == doctest::Approx(at_default / 2).epsilon(0.01));
+    panel.device.move_to(panel.on_bar(0.0f)).click();
+    panel.frame();
+    REQUIRE(settings.volume == 0.0f);
+    CHECK(settings.on);
+    CHECK(peak() == 0.0f);
+}
+
+TEST_CASE("a slider row needs a value and stands before the help sections") {
+    float value = 0.5f;
+    CHECK_THROWS_AS(SettingsOverlay({kinetra::SliderRow{"VOLUME", nullptr}}), std::invalid_argument);
+    CHECK_THROWS_AS(SettingsOverlay({HelpSection{"HELP", {}}, kinetra::SliderRow{"VOLUME", &value}}),
+                    std::invalid_argument);
+    CHECK_NOTHROW(SettingsOverlay({kinetra::SliderRow{"VOLUME", &value}, HelpSection{"HELP", {}}}));
+}
+
 TEST_CASE("a row point is on the row's label in the middle of its band") {
     Harness h(4, {1280, 1000});
     INFO("the panel is 208 by 161 at a scale of 2, centered");
