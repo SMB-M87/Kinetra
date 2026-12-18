@@ -136,8 +136,6 @@ constexpr float info_gap = 6;
 // The informing text ends here, as the rule of the action row does.
 constexpr float info_right = SettingsOverlay::panel_width - SettingsOverlay::action_left;
 
-/// Which zoom button panel x coordinate `x` is on: -1 for out, 1 for in, 0 for neither.
-/// Each zone is its button and half the gap to the other one.
 /// The value a press at panel x coordinate `x` gives a slider row over `range`.
 float slider_at(float x, ui::SliderRange range) {
     const float across = std::clamp((x - SettingsOverlay::slider_left) /
@@ -151,6 +149,8 @@ float slider_notch(ui::SliderRange range) {
     return range.step > 0 ? range.step : (std::max(range.min, range.max) - range.min) / 20;
 }
 
+/// Which zoom button panel x coordinate `x` is on: -1 for out, 1 for in, 0 for neither.
+/// Each zone is its button and half the gap to the other one.
 int zoom_button_at(float x) {
     const float middle = (SettingsOverlay::zoom_out_x + SettingsOverlay::zoom_in_x) / 2;
     if (x < SettingsOverlay::zoom_out_x - stepper_width / 2 ||
