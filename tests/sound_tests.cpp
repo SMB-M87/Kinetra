@@ -8,8 +8,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <limits>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -236,5 +240,172 @@ TEST_CASE("the palette's effects are short and audible") {
             peak = std::max(peak, std::abs(sample));
         CHECK(peak > 0.2f);
         CHECK(peak <= 1.0f);
+    }
+}
+
+namespace {
+
+namespace sets = kinetra::sounds::ui_sets;
+
+struct NamedEffect {
+    const char *name;
+    SoundEffect effect;
+};
+
+/// The candidate UI sets of SMB-M87/Kinetra#421, in the order the listening page shows them.
+std::vector<NamedEffect> ui_set_effects() {
+    return {{"wood_click", sets::wood::click()},   {"wood_hover", sets::wood::hover()},
+            {"wood_start", sets::wood::start()},   {"wood_error", sets::wood::error()},
+            {"glass_click", sets::glass::click()}, {"glass_hover", sets::glass::hover()},
+            {"glass_start", sets::glass::start()}, {"glass_error", sets::glass::error()},
+            {"felt_click", sets::felt::click()},   {"felt_hover", sets::felt::hover()},
+            {"felt_start", sets::felt::start()},   {"felt_error", sets::felt::error()}};
+}
+
+/// Every sample of `effect` at full volume on a fresh mixer, until its last tone ends.
+std::vector<float> render_effect(const SoundEffect &effect) {
+    SoundMixer mixer = loud_mixer();
+    mixer.play(effect);
+    std::vector<float> out;
+    std::vector<float> block(480);
+    while (mixer.playing() > 0 && out.size() < std::size_t(2 * rate)) {
+        mixer.mix(block);
+        out.insert(out.end(), block.begin(), block.end());
+    }
+    return out;
+}
+
+void put_le(std::vector<std::uint8_t> &bytes, std::uint32_t value, int size) {
+    for (int i = 0; i < size; ++i)
+        bytes.push_back(std::uint8_t((value >> (8 * i)) & 0xFFu));
+}
+
+/// A mono 16-bit PCM WAV file of `samples` (each in [-1, 1]) at `sample_rate`.
+std::vector<std::uint8_t> wav_bytes(const std::vector<float> &samples, int sample_rate) {
+    const auto data_size = std::uint32_t(samples.size() * 2);
+    std::vector<std::uint8_t> bytes;
+    const auto tag = [&bytes](const char *text) { bytes.insert(bytes.end(), text, text + 4); };
+    tag("RIFF");
+    put_le(bytes, 36 + data_size, 4);
+    tag("WAVE");
+    tag("fmt ");
+    put_le(bytes, 16, 4);
+    put_le(bytes, 1, 2); // PCM
+    put_le(bytes, 1, 2); // mono
+    put_le(bytes, std::uint32_t(sample_rate), 4);
+    put_le(bytes, std::uint32_t(sample_rate) * 2, 4);
+    put_le(bytes, 2, 2);
+    put_le(bytes, 16, 2);
+    tag("data");
+    put_le(bytes, data_size, 4);
+    for (float sample : samples) {
+        const auto value = std::int16_t(std::lround(double(std::clamp(sample, -1.0f, 1.0f)) * 32767.0));
+        put_le(bytes, std::uint32_t(std::uint16_t(value)), 2);
+    }
+    return bytes;
+}
+
+bool same_tone(const Tone &a, const Tone &b) {
+    return a.wave == b.wave && a.start_hz == b.start_hz && a.end_hz == b.end_hz && a.delay == b.delay &&
+           a.attack == b.attack && a.hold == b.hold && a.release == b.release && a.volume == b.volume &&
+           a.duty == b.duty;
+}
+
+} // namespace
+
+TEST_CASE("each candidate UI sound stays within the tone limits and is not today's click") {
+    const Tone click = kinetra::sounds::click().tones[0];
+    for (const auto &[name, effect] : ui_set_effects()) {
+        CAPTURE(name);
+        REQUIRE(effect.count >= 1);
+        REQUIRE(effect.count <= kinetra::max_tones);
+        for (std::size_t i = 0; i < effect.count; ++i) {
+            const Tone &tone = effect.tones[i];
+            CHECK_FALSE(same_tone(tone, click));
+            for (float time : {tone.delay, tone.attack, tone.hold, tone.release}) {
+                CHECK(time >= 0.0f);
+                CHECK(time <= kinetra::max_sound_seconds);
+            }
+            CHECK(tone.attack > 0.0f);
+            CHECK(tone.release > 0.0f);
+            CHECK(tone.volume > 0.0f);
+            CHECK(tone.volume <= 1.0f);
+            for (float hz : {tone.start_hz, tone.end_hz}) {
+                CHECK(hz >= kinetra::min_tone_hz);
+                CHECK(hz <= 0.45f * float(rate));
+            }
+        }
+    }
+}
+
+TEST_CASE("each candidate UI sound ends within half a second, is audible and peaks at 0.5 at most") {
+    for (const auto &[name, effect] : ui_set_effects()) {
+        CAPTURE(name);
+        const auto samples = render_effect(effect);
+        CHECK(samples.size() <= std::size_t(rate / 2) + 480);
+        CHECK(sounding(samples).second <= std::size_t(rate / 2));
+        float peak = 0.0f;
+        for (float sample : samples)
+            peak = std::max(peak, std::abs(sample));
+        CHECK(peak > 0.05f);
+        CHECK(peak <= 0.5f);
+    }
+}
+
+TEST_CASE("a hover is quieter and shorter than its set's click") {
+    for (const auto &[click, hover] : {std::pair{sets::wood::click(), sets::wood::hover()},
+                                       std::pair{sets::glass::click(), sets::glass::hover()},
+                                       std::pair{sets::felt::click(), sets::felt::hover()}}) {
+        const auto click_samples = render_effect(click);
+        const auto hover_samples = render_effect(hover);
+        float click_peak = 0.0f, hover_peak = 0.0f;
+        for (float sample : click_samples)
+            click_peak = std::max(click_peak, std::abs(sample));
+        for (float sample : hover_samples)
+            hover_peak = std::max(hover_peak, std::abs(sample));
+        CHECK(hover_peak < click_peak);
+        CHECK(sounding(hover_samples).second <= sounding(click_samples).second);
+    }
+}
+
+TEST_CASE("each candidate UI sound renders the same samples and the same WAV twice") {
+    for (const auto &[name, effect] : ui_set_effects()) {
+        CAPTURE(name);
+        const auto first = render_effect(effect);
+        const auto second = render_effect(effect);
+        CHECK(first == second);
+        CHECK(wav_bytes(first, rate) == wav_bytes(second, rate));
+    }
+}
+
+TEST_CASE("a WAV holds a 44-byte PCM header and two bytes per sample") {
+    const std::vector<float> samples{0.0f, 1.0f, -1.0f, 0.5f};
+    const auto bytes = wav_bytes(samples, rate);
+    REQUIRE(bytes.size() == 44 + 2 * samples.size());
+    CHECK(std::string(bytes.begin(), bytes.begin() + 4) == "RIFF");
+    CHECK(std::string(bytes.begin() + 8, bytes.begin() + 16) == "WAVEfmt ");
+    CHECK(std::string(bytes.begin() + 36, bytes.begin() + 40) == "data");
+    CHECK(bytes[44] == 0x00);
+    CHECK(bytes[45] == 0x00);
+    CHECK(bytes[46] == 0xFF); // 32767, little-endian
+    CHECK(bytes[47] == 0x7F);
+    CHECK(bytes[48] == 0x01); // -32767
+    CHECK(bytes[49] == 0x80);
+}
+
+/// Writes every candidate UI sound and today's click as WAV files into the directory named by
+/// KINETRA_SOUND_WAV_DIR, for the listening page of SMB-M87/Kinetra#421; does nothing without
+/// it. Run: `KINETRA_SOUND_WAV_DIR=<dir> ./kinetra_sound_tests -tc='*WAV files*'`.
+TEST_CASE("the candidate UI sounds are written as WAV files when KINETRA_SOUND_WAV_DIR is set") {
+    const char *dir = std::getenv("KINETRA_SOUND_WAV_DIR");
+    if (dir == nullptr || *dir == '\0')
+        return;
+    auto effects = ui_set_effects();
+    effects.push_back({"reference_click", kinetra::sounds::click()});
+    for (const auto &[name, effect] : effects) {
+        const auto bytes = wav_bytes(render_effect(effect), rate);
+        std::ofstream file(std::string(dir) + "/" + name + ".wav", std::ios::binary);
+        file.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
+        CHECK(file.good());
     }
 }

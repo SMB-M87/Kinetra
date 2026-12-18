@@ -31,7 +31,7 @@ Not here: the headless simulation ([src/simulation](../simulation/README.md)), a
 | Request | `none`, `menu`, `configurations` or `exit`, read by the host after every advance |
 | Host | The loop that owns a session: `run_session` for one application, `run_launcher` with a `SessionHost` for many |
 | Overlay | Screen-space panel that owns its layout, drawing and input capture; the application supplies content |
-| Sound effect | A `SoundEffect` of up to four synthesized `Tone`s (waveform, pitch slide, envelope, delay) in [sound.h](../../include/kinetra/runtime/sound.h); `sounds::` holds Kinetra's palette, `SoundMixer` turns effects into samples without SDL |
+| Sound effect | A `SoundEffect` of up to four synthesized `Tone`s (waveform, pitch slide, envelope, delay) in [sound.h](../../include/kinetra/runtime/sound.h); `sounds::` holds Kinetra's palette, `sounds::ui_sets::` three candidate sets of UI sounds (click, hover, start, error) that wait for the user's choice by ear ([#421](https://github.com/SMB-M87/Kinetra/issues/421)), `SoundMixer` turns effects into samples without SDL |
 | Public and internal parts | `Renderer`, `FramePacer`, `FrameReader` and `Audio`, which an application reaches through `Runtime`; the `detail::` classes behind them, which hold SDL and OpenGL |
 
 ## Structure

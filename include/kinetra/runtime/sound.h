@@ -165,6 +165,201 @@ constexpr SoundEffect warning() {
     return {{beep(0.0f), beep(0.18f)}, 2};
 }
 
+/// Three candidate sets of UI sounds (SMB-M87/Kinetra#421, step 2 of SMB-M87/Kinetra-Lab#946),
+/// each with the same four effects: `click` for a pressed button or a toggled row, `hover` for
+/// the pointer entering a control (quieter and shorter than the click), `start` for a session
+/// that begins, and `error` for an action that is refused. The user picks one set by ear; it
+/// then becomes the UI kit's sound and the other two are removed. Until then no event plays
+/// them and SoundSettings::ui stays false. Every effect is under half a second and peaks at no
+/// more than 0.5 at full volume.
+namespace ui_sets {
+
+/// Soft and woody: sine tones whose pitch falls quickly, like a marimba bar or a wooden
+/// knock, with a gentle attack instead of the square's hard edge.
+namespace wood {
+
+constexpr SoundEffect click() {
+    return {{Tone{.wave = Waveform::sine,
+                  .start_hz = 950.0f,
+                  .end_hz = 700.0f,
+                  .attack = 0.002f,
+                  .release = 0.05f,
+                  .volume = 0.35f},
+             Tone{.wave = Waveform::triangle,
+                  .start_hz = 1900.0f,
+                  .end_hz = 1400.0f,
+                  .attack = 0.001f,
+                  .release = 0.015f,
+                  .volume = 0.08f}},
+            2};
+}
+
+constexpr SoundEffect hover() {
+    return {{Tone{.wave = Waveform::sine,
+                  .start_hz = 720.0f,
+                  .end_hz = 660.0f,
+                  .attack = 0.004f,
+                  .release = 0.03f,
+                  .volume = 0.12f}},
+            1};
+}
+
+constexpr SoundEffect start() {
+    const auto bar = [](float hz, float delay) {
+        return Tone{.wave = Waveform::sine,
+                    .start_hz = hz * 1.04f,
+                    .end_hz = hz,
+                    .delay = delay,
+                    .attack = 0.003f,
+                    .hold = 0.02f,
+                    .release = 0.14f,
+                    .volume = 0.3f};
+    };
+    return {{bar(523.25f, 0.0f), bar(783.99f, 0.08f)}, 2};
+}
+
+constexpr SoundEffect error() {
+    const auto knock = [](float hz, float delay) {
+        return Tone{.wave = Waveform::triangle,
+                    .start_hz = hz * 1.05f,
+                    .end_hz = hz,
+                    .delay = delay,
+                    .attack = 0.004f,
+                    .hold = 0.04f,
+                    .release = 0.1f,
+                    .volume = 0.3f};
+    };
+    return {{knock(329.63f, 0.0f), knock(261.63f, 0.12f)}, 2};
+}
+
+} // namespace wood
+
+/// Glassy and bright: high sines with a faint inharmonic partial, like a tapped glass, that
+/// ring a little longer than they are loud.
+namespace glass {
+
+constexpr SoundEffect click() {
+    return {{Tone{.wave = Waveform::sine,
+                  .start_hz = 2093.0f,
+                  .end_hz = 2093.0f,
+                  .attack = 0.001f,
+                  .release = 0.08f,
+                  .volume = 0.2f},
+             Tone{.wave = Waveform::sine,
+                  .start_hz = 5230.0f,
+                  .end_hz = 5230.0f,
+                  .attack = 0.001f,
+                  .release = 0.03f,
+                  .volume = 0.06f}},
+            2};
+}
+
+constexpr SoundEffect hover() {
+    return {{Tone{.wave = Waveform::sine,
+                  .start_hz = 3136.0f,
+                  .end_hz = 3136.0f,
+                  .attack = 0.003f,
+                  .release = 0.04f,
+                  .volume = 0.07f}},
+            1};
+}
+
+constexpr SoundEffect start() {
+    const auto chime = [](float hz, float delay) {
+        return Tone{.wave = Waveform::sine,
+                    .start_hz = hz,
+                    .end_hz = hz,
+                    .delay = delay,
+                    .attack = 0.002f,
+                    .release = 0.2f,
+                    .volume = 0.18f};
+    };
+    return {{chime(1318.5f, 0.0f), chime(1568.0f, 0.05f), chime(2093.0f, 0.1f)}, 3};
+}
+
+constexpr SoundEffect error() {
+    // A minor second, struck twice: the two pitches beat against each other.
+    const auto clash = [](float hz, float delay) {
+        return Tone{.wave = Waveform::sine,
+                    .start_hz = hz,
+                    .end_hz = hz,
+                    .delay = delay,
+                    .attack = 0.003f,
+                    .hold = 0.04f,
+                    .release = 0.1f,
+                    .volume = 0.16f};
+    };
+    return {{clash(1480.0f, 0.0f), clash(1568.0f, 0.0f), clash(1480.0f, 0.15f), clash(1568.0f, 0.15f)}, 4};
+}
+
+} // namespace glass
+
+/// Low and muted: soft triangles in a low register with a slower attack, like a press on a
+/// felt pad; it sits under the program's other sounds rather than over them.
+namespace felt {
+
+constexpr SoundEffect click() {
+    return {{Tone{.wave = Waveform::triangle,
+                  .start_hz = 260.0f,
+                  .end_hz = 200.0f,
+                  .attack = 0.004f,
+                  .release = 0.045f,
+                  .volume = 0.4f},
+             Tone{.wave = Waveform::noise,
+                  .start_hz = 900.0f,
+                  .end_hz = 600.0f,
+                  .attack = 0.001f,
+                  .release = 0.012f,
+                  .volume = 0.05f}},
+            2};
+}
+
+constexpr SoundEffect hover() {
+    return {{Tone{.wave = Waveform::triangle,
+                  .start_hz = 190.0f,
+                  .end_hz = 175.0f,
+                  .attack = 0.006f,
+                  .release = 0.03f,
+                  .volume = 0.15f}},
+            1};
+}
+
+constexpr SoundEffect start() {
+    return {{Tone{.wave = Waveform::triangle,
+                  .start_hz = 196.0f,
+                  .end_hz = 392.0f,
+                  .attack = 0.01f,
+                  .hold = 0.05f,
+                  .release = 0.12f,
+                  .volume = 0.3f},
+             Tone{.wave = Waveform::sine,
+                  .start_hz = 392.0f,
+                  .end_hz = 392.0f,
+                  .delay = 0.08f,
+                  .attack = 0.01f,
+                  .release = 0.18f,
+                  .volume = 0.2f}},
+            2};
+}
+
+constexpr SoundEffect error() {
+    const auto thud = [](float from, float to, float delay) {
+        return Tone{.wave = Waveform::triangle,
+                    .start_hz = from,
+                    .end_hz = to,
+                    .delay = delay,
+                    .attack = 0.005f,
+                    .hold = 0.06f,
+                    .release = 0.1f,
+                    .volume = 0.4f};
+    };
+    return {{thud(150.0f, 115.0f, 0.0f), thud(140.0f, 100.0f, 0.17f)}, 2};
+}
+
+} // namespace felt
+
+} // namespace ui_sets
+
 } // namespace sounds
 
 /// Mixes the effects that play into one mono stream of float samples, synthesizing each
