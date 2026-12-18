@@ -38,6 +38,7 @@ A worker session starts you for its code pull request with a prompt that says "r
 - **Read only the diff and the contracts it touches:** in step 2 read the [review checklist](checklist.md), the description and its issue, the diff, and of the agent guide and the docs only the sections the diff's areas name; search a header or a contract page by its heading, and cap outputs (`--stat`, `head`, `--jq`).
 - **CI is the build and test evidence.** Build or run locally only when the diff needs a run that CI does not do, and say which; when your permission check refuses `cmake`, review by reading and say so in the summary.
 - **Report one verdict line** with `send_message` to the session in the prompt: `approve` when the conclusion is *Ready to merge*, otherwise `changes: <the blocking and should-fix points, one phrase each>`. The worker fixes and asks you to look again (step 8).
+- **Your cost in the ledger:** end the review's summary with the [effort line](../../../docs/github.md#the-effort-line) and its [usage block](../../../docs/github.md#the-usage-ledger) as the worker skill says, with `"role":"reviewer"` and `"found":<the number of points in your verdict line>`; when `get_session` shows no usage, write no block.
 - **A terse chat, and no post beyond the review itself:** no step 10 hand-over in the chat, no extra summary comment. Nobody reads the chat.
 
 ## 0. Rules

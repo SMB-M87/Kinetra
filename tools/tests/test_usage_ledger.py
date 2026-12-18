@@ -195,6 +195,73 @@ class Page(unittest.TestCase):
         self.assertTrue(page.startswith("# Usage\n"))
 
 
+def role_block(session: str, role: str, usd: float, at: str, **extra) -> str:
+    data = {"kind": "post", "session": session, "role": role, "written": 650, "read": 1000, "usd": usd, "at": at, **extra}
+    return f"<!-- kinetra-usage {json.dumps(data)} -->"
+
+
+class Roles(unittest.TestCase):
+    """The roles, the model, the findings and the subagents (SMB-M87/Kinetra#430, #447)."""
+
+    def test_new_roles_are_known(self):
+        for role in ("tester", "reviewer", "writer", "orchestrator", "worker"):
+            self.assertEqual(ul.parse_blocks(role_block("s", role, 1, "x"))[0]["role"], role)
+
+    def test_model_family(self):
+        for name, want in (("claude-opus-5-5", "opus"), ("Sonnet", "sonnet"), ("opus[1m]", "opus"), ("haiku", "haiku")):
+            self.assertEqual(ul.parse_blocks(role_block("s", "worker", 1, "x", model=name))[0]["model"], want)
+        for bad in (7, "", "5-5", None):
+            self.assertNotIn("model", ul.parse_blocks(role_block("s", "worker", 1, "x", model=bad))[0])
+
+    def test_found_and_with_are_checked(self):
+        block = ul.parse_blocks(role_block("s", "tester", 1, "x", found=3, **{"with": ["reviewer", "boss"]}))[0]
+        self.assertEqual((block["found"], block["with"]), (3, ["reviewer"]))
+        for bad in (-1, True, 1.5, "3"):
+            self.assertNotIn("found", ul.parse_blocks(role_block("s", "tester", 1, "x", found=bad))[0])
+        self.assertNotIn("with", ul.parse_blocks(role_block("s", "worker", 1, "x", **{"with": "tester"}))[0])
+
+    def test_a_limit_block_without_five_hour(self):
+        body = '<!-- kinetra-usage {"kind":"limit","week_pct":40,"at":"x"} -->'
+        self.assertIsNone(ul.parse_blocks(body)[0]["five_hour_pct"])
+
+    def ledger(self) -> ul.Ledger:
+        ledger = ul.Ledger()
+        posts = [
+            (role_block("w1", "worker", 4.0, "2026-12-18T10:00:00Z", model="opus"), 2),
+            (role_block("t1", "tester", 2.0, "2026-12-18T10:10:00Z", model="sonnet", found=3), 2),
+            (role_block("r1", "reviewer", 1.0, "2026-12-18T10:20:00Z", found=1), 2),
+            (role_block("r1", "reviewer", 1.5, "2026-12-18T10:30:00Z", found=0), 2),
+            (role_block("w2", "worker", 6.0, "2026-12-18T11:00:00Z", model="opus", **{"with": ["tester"]}), 3),
+            (role_block("t2", "tester", 4.0, "2026-12-18T11:10:00Z", found=1), 3),
+            (role_block("o", "orchestrator", 9.0, "2026-12-18T12:00:00Z"), 1),
+        ]
+        for i, (body, number) in enumerate(posts):
+            ledger.replace(post(f"https://x/{i}", body, number=number))
+        return ledger
+
+    def test_per_role(self):
+        costs = ul.post_costs(list(self.ledger().rows.values()))
+        roles = ul.per_role(costs)
+        self.assertEqual((roles["tester"]["sessions"], roles["tester"]["usd"], roles["tester"]["median"]), (2, 6.0, 3.0))
+        self.assertEqual((roles["tester"]["found"], roles["tester"]["inside"], len(roles["tester"]["where"])), (4, 1, 2))
+        self.assertEqual((roles["reviewer"]["usd"], roles["reviewer"]["found"]), (1.5, 1))
+        self.assertEqual(roles["worker"]["median"], 5.0)
+
+    def test_per_model(self):
+        models = ul.per_model(ul.post_costs(list(self.ledger().rows.values())))
+        self.assertEqual((models["opus"]["sessions"], models["opus"]["usd"]), (2, 10.0))
+        self.assertEqual(models["sonnet"]["usd"], 2.0)
+        self.assertEqual(models["not named"]["sessions"], 3)
+
+    def test_page(self):
+        page = ul.render(self.ledger())
+        self.assertIn("| tester | 2 | 2 | $6.00 | $3.00 | 2 | 4 | 2.0 | 1 |", page)
+        self.assertIn("| orchestrator | 1 | 1 | $9.00 | $9.00 | 1 | — | — | 0 |", page)
+        self.assertIn("| opus | 2 | $10.00 | $5.00 |", page)
+        self.assertIn("$7.50 | $4.00 | $2.00 | $1.50 | — | 3 / 1 |", page)
+        self.assertIn("$10.00 | $6.00 | $4.00 | — | — | 1 / — |", page)
+
+
 # --- Collecting against a fake GitHub ------------------------------------------------------
 
 

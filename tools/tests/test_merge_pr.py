@@ -85,6 +85,12 @@ class EffortLine(unittest.TestCase):
         self.assertEqual(ul.parse_blocks(block)[0]["session"], "session_w")
         self.assertIn('"at":"2026-12-10T21:05:09Z"', block)
 
+    def test_the_model_reads_back_in_the_ledger(self):
+        block = mp.usage_block("session_w", "tester", 1, 2, 0.5, AT, "claude-sonnet-5-5")
+        parsed = ul.parse_blocks(block)[0]
+        self.assertEqual((parsed["role"], parsed["model"]), ("tester", "sonnet"))
+        self.assertNotIn("model", mp.usage_block("session_w", "worker", 1, 2, 0.5, AT))
+
     def test_the_last_placeholder_is_replaced(self):
         body = "quoted: " + mp.PLACEHOLDER + "\nend\n" + mp.PLACEHOLDER + "\n"
         self.assertEqual(mp.fill_effort(body, "L", "B"), "quoted: " + mp.PLACEHOLDER + "\nend\nL\nB\n")

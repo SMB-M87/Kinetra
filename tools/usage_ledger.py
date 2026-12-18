@@ -12,6 +12,11 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
   <!-- kinetra-usage {"kind":"post","session":"session_…","role":"worker","written":1,"read":2,"usd":0.5,"at":"…"} -->
   <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->
 
+A post block names its session's role (ROLES, else ``unknown``) and may add the model's family
+(``"model":"opus"``, SMB-M87/Kinetra#447), what the post found (``"found":3``, a tester's or a
+reviewer's findings in that post) and the roles of subagents whose cost its totals include
+(``"with":["tester"]``, SMB-M87/Kinetra#430). A limit block may leave out ``five_hour_pct``.
+
 ``collect`` reads issue and pull request bodies, comments and review comments through REST, and
 reviews and discussions with their comments and replies through GraphQL, 50 pull requests or 25
 discussions per query, in each ``--repo``, since the ledger's last run (everything with
@@ -28,8 +33,8 @@ newest-first lists leave their unread part in the middle of the window, so only 
 moves the mark. A refused GraphQL query keeps the mark too, and so does a run with ``--since``. The next run reads the same window again. Every run prints its calls and the
 remaining budgets.
 
-``render`` writes the report page from the ledger: spend per sprint, per worker and per pull
-request, the limit points as a chart, and the fitted ratio "% of the week per $" once at least
+``render`` writes the report page from the ledger: spend per sprint, per role, per model, per
+worker and per pull request (with each role's share and the findings), the limit points as a chart, and the fitted ratio "% of the week per $" once at least
 MIN_POINTS limit points exist. A ``post`` block holds a session's totals, so a post's own cost is
 the difference from the same session's previous block; a limit window's spend is the sum of
 those differences between two limit points.
@@ -65,6 +70,10 @@ MIN_POINTS = 5
 NO_SPRINT = "no milestone"
 # Calls left in the hour below which collecting stops, so other workflows on the same token keep room.
 RESERVE = 150
+# The roles a post block may name; any other is filed as "unknown".
+ROLES = ("orchestrator", "worker", "tester", "reviewer", "writer")
+# The roles whose posts report findings.
+FINDERS = ("tester", "reviewer")
 
 
 class Refused(Exception):
@@ -84,6 +93,31 @@ def number(value: object) -> float | None:
     return float(value)
 
 
+def family(value: object) -> str | None:
+    """A model's family from its name or id: "claude-opus-5-5" and "opus[1m]" give "opus"."""
+    if not isinstance(value, str):
+        return None
+    match = re.match(r"(?:claude-)?([a-z]+)", value.strip().lower())
+    return match.group(1) if match else None
+
+
+def extras(data: dict) -> dict:
+    """The optional keys of a post block that are valid; an invalid one is left out."""
+    out: dict = {}
+    model = family(data.get("model"))
+    if model:
+        out["model"] = model
+    found = data.get("found")
+    if isinstance(found, int) and not isinstance(found, bool) and found >= 0:
+        out["found"] = found
+    within = data.get("with")
+    if isinstance(within, list):
+        roles = sorted({r for r in within if r in ROLES})
+        if roles:
+            out["with"] = roles
+    return out
+
+
 def parse_blocks(text: str | None) -> list[dict]:
     """The valid usage blocks in a post's text, in order; an invalid block is skipped."""
     blocks = []
@@ -100,8 +134,8 @@ def parse_blocks(text: str | None) -> list[dict]:
             values = {k: number(data.get(k)) for k in ("written", "read", "usd")}
             if None in values.values():
                 continue
-            role = data.get("role") if data.get("role") in ("orchestrator", "worker") else "unknown"
-            blocks.append({"kind": "post", "session": data["session"], "role": role, **values, "at": data["at"]})
+            role = data.get("role") if data.get("role") in ROLES else "unknown"
+            blocks.append({"kind": "post", "session": data["session"], "role": role, **values, **extras(data), "at": data["at"]})
         elif data.get("kind") == "limit":
             week, five = number(data.get("week_pct")), number(data.get("five_hour_pct"))
             if week is None:
@@ -438,13 +472,61 @@ def totals(costs: list[dict], key) -> dict[str, dict]:
 
 
 def sessions(costs: list[dict]) -> dict[str, dict]:
-    """Per session: its role, its last totals and where its blocks were posted."""
+    """Per session: its role, its last totals, where its blocks were posted, its model (the last
+    one named), the findings of its posts and the roles of the subagents it ran."""
     out: dict[str, dict] = {}
     for row in costs:
-        entry = out.setdefault(row["session"], {"role": row["role"], "written": 0.0, "read": 0.0, "usd": 0.0, "where": set()})
+        entry = out.setdefault(row["session"], {"role": row["role"], "written": 0.0, "read": 0.0, "usd": 0.0, "where": set(),
+                                                "model": None, "found": 0, "with": set()})
         for k in ("written", "read", "usd"):
             entry[k] = max(entry[k], row[k])
         entry["where"].add(f"{row['repo']}#{row['number']}")
+        entry["model"] = row.get("model") or entry["model"]
+        entry["found"] += row.get("found", 0)
+        entry["with"].update(row.get("with", []))
+    return out
+
+
+def median(values: list[float]) -> float:
+    ordered = sorted(values)
+    if not ordered:
+        return 0.0
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def per_role(costs: list[dict]) -> dict[str, dict]:
+    """Per role: its sessions, the places they posted on, the spend, the median per session, the
+    findings, and how many sessions of other roles ran it as a subagent (counted in their cost)."""
+    out: dict[str, dict] = {}
+    found = sessions(costs)
+    for s in found.values():
+        entry = out.setdefault(s["role"], {"sessions": 0, "where": set(), "usd": 0.0, "written": 0.0, "each": [], "found": 0, "inside": 0})
+        entry["sessions"] += 1
+        entry["where"] |= s["where"]
+        entry["usd"] += s["usd"]
+        entry["written"] += s["written"]
+        entry["each"].append(s["usd"])
+        entry["found"] += s["found"]
+    for s in found.values():
+        for role in s["with"]:
+            out.setdefault(role, {"sessions": 0, "where": set(), "usd": 0.0, "written": 0.0, "each": [], "found": 0, "inside": 0})
+            out[role]["inside"] += 1
+    for entry in out.values():
+        entry["median"] = median(entry.pop("each"))
+    return out
+
+
+def per_model(costs: list[dict]) -> dict[str, dict]:
+    """Per model family (or "not named"): its sessions, spend and median per session."""
+    out: dict[str, dict] = {}
+    for s in sessions(costs).values():
+        entry = out.setdefault(s["model"] or "not named", {"sessions": 0, "usd": 0.0, "each": []})
+        entry["sessions"] += 1
+        entry["usd"] += s["usd"]
+        entry["each"].append(s["usd"])
+    for entry in out.values():
+        entry["median"] = median(entry.pop("each"))
     return out
 
 
@@ -559,16 +641,45 @@ def render(ledger: Ledger) -> str:
     out += ["", "## Per sprint", "", "| Sprint | Spent | Pages written | Read |", "|---|---|---|---|"]
     for name, t in sorted(totals(costs, lambda r: ledger.sprint(r["repo"], r["number"])).items()):
         out.append(f"| {name} | {money(t['usd'])} | {pages_of(t['written'])} | {t['read'] / 1e6:,.1f}M |")
+    roles = per_role(costs)
+    out += ["", "## Per role", "",
+            "A subagent's cost cannot be read on its own: it counts in the session that ran it, "
+            "whose block names it in `with` (the column *As a subagent*).", "",
+            "| Role | Sessions | Pull requests or issues | Spent | Median per session | Pages written | Found | Found per pull request | As a subagent |",
+            "|---|---|---|---|---|---|---|---|---|"]
+    order = list(ROLES) + ["unknown"]
+    for role in sorted(roles, key=lambda r: order.index(r) if r in order else len(order)):
+        r = roles[role]
+        places = len(r["where"])
+        found = f"{r['found']}" if role in FINDERS else "—"
+        each = f"{r['found'] / places:.1f}" if role in FINDERS and places else "—"
+        out.append(f"| {role} | {r['sessions']} | {places} | {money(r['usd'])} | {money(r['median'])} | "
+                   f"{pages_of(r['written'])} | {found} | {each} | {r['inside']} |")
+    out += ["", "## Per model", "", "| Model | Sessions | Spent | Median per session |", "|---|---|---|---|"]
+    for model, m in sorted(per_model(costs).items(), key=lambda kv: -kv[1]["usd"]):
+        out.append(f"| {model} | {m['sessions']} | {money(m['usd'])} | {money(m['median'])} |")
     out += ["", "## Per worker", "", "| Session | Posted on | Spent | Pages written |", "|---|---|---|---|"]
     for session, s in sorted(sessions(costs).items(), key=lambda kv: -kv[1]["usd"]):
         if s["role"] == "worker":
             where = ", ".join(link(ref) for ref in sorted(s["where"]))
             out.append(f"| `{session}` | {where} | {money(s['usd'])} | {pages_of(s['written'])} |")
-    out += ["", "## Per pull request or issue", "", "| Where | Sprint | Spent | Pages written |", "|---|---|---|---|"]
-    per = totals(costs, lambda r: f"{r['repo']}#{r['number']}")
+    out += ["", "## Per pull request or issue", "",
+            "Each role's spend on the place; *Found* is the findings of the tester and the reviewer.", "",
+            "| Where | Sprint | Spent | Worker | Tester | Reviewer | Other | Found (tester / reviewer) | Pages written |",
+            "|---|---|---|---|---|---|---|---|---|"]
+    place = lambda r: f"{r['repo']}#{r['number']}"
+    per = totals(costs, place)
+    by_role = totals(costs, lambda r: f"{place(r)} {r['role'] if r['role'] in ('worker', *FINDERS) else 'other'}")
+    found: dict[str, int] = {}
+    for row in costs:
+        if row["role"] in FINDERS:
+            found[f"{place(row)} {row['role']}"] = found.get(f"{place(row)} {row['role']}", 0) + row.get("found", 0)
     for ref, t in sorted(per.items(), key=lambda kv: -kv[1]["usd"]):
         repo, num = ref.split("#")
-        out.append(f"| {link(ref)} | {ledger.sprint(repo, int(num))} | {money(t['usd'])} | {pages_of(t['written'])} |")
+        shares = [money(by_role[f"{ref} {r}"]["usd"]) if f"{ref} {r}" in by_role else "—" for r in ("worker", *FINDERS, "other")]
+        finds = " / ".join(str(found[f"{ref} {r}"]) if f"{ref} {r}" in found else "—" for r in FINDERS)
+        out.append(f"| {link(ref)} | {ledger.sprint(repo, int(num))} | {money(t['usd'])} | {' | '.join(shares)} | "
+                   f"{finds} | {pages_of(t['written'])} |")
     return "\n".join(out) + "\n"
 
 
