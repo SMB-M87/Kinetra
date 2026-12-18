@@ -11,6 +11,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -176,17 +177,17 @@ TEST_CASE("rows are evenly spaced and help sections follow a gap") {
 
 TEST_CASE("the scale depends only on the viewport") {
     CHECK(SettingsOverlay::scale({1280, 1000}) == 2);
-    CHECK(SettingsOverlay::scale({1280, 800}) == 800 / 420.f);
-    CHECK(SettingsOverlay::scale({960, 540}) == 540 / 420.f);
-    CHECK(SettingsOverlay::scale({160, 120}) == 120 / 420.f);
+    CHECK(SettingsOverlay::scale({1280, 800}) == 800 / 440.f);
+    CHECK(SettingsOverlay::scale({960, 540}) == 540 / 440.f);
+    CHECK(SettingsOverlay::scale({160, 120}) == 120 / 440.f);
     CHECK(SettingsOverlay::scale({200, 800}) == 200 / 228.f);
 }
 
 TEST_CASE("the tallest Lab panel fits a laptop window with both help sections open") {
     // i4sim's panel as Kinetra-Lab builds it (kinetra_lab::settings_rows, SMB-M87/Kinetra-Lab#975):
-    // five toggle rows, MY DATA's action rows, five lines of SIM CONTROLS and eight of DEBUG
-    // CONTROLS. The desktop has DATA FOLDER, whose long path wraps under the button (407 high);
-    // the web page has EXPORT and IMPORT (397 high).
+    // five toggle rows, VOLUME, MY DATA's action rows, five lines of SIM CONTROLS and eight of
+    // DEBUG CONTROLS. The desktop has DATA FOLDER, whose long path wraps under the button (425
+    // high); the web page has EXPORT and IMPORT (415 high).
     const std::vector<std::vector<kinetra::ActionRow>> my_data{
         {{.label = "DATA FOLDER",
           .on_press = [] {},
@@ -200,10 +201,12 @@ TEST_CASE("the tallest Lab panel fits a laptop window with both help sections op
             bool statistics = false, debug = false, frame_times = false;
             kinetra::Accessibility accessibility;
             kinetra::SoundSettings sound;
-            std::vector<kinetra::SettingsRow> rows{
-                ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
-                ToggleRow{"FRAME TIMES", &frame_times}, kinetra::calm_mode_row(accessibility),
-                kinetra::sound_row(sound)};
+            std::vector<kinetra::SettingsRow> rows{ToggleRow{"STATISTICS", &statistics},
+                                                   ToggleRow{"DEBUG MODE", &debug},
+                                                   ToggleRow{"FRAME TIMES", &frame_times},
+                                                   kinetra::calm_mode_row(accessibility),
+                                                   kinetra::sound_row(sound),
+                                                   kinetra::volume_row(sound)};
             rows.insert(rows.end(), data.begin(), data.end());
             const std::size_t sim = rows.size(), debug_controls = sim + 1;
             rows.emplace_back(
@@ -226,7 +229,7 @@ TEST_CASE("the tallest Lab panel fits a laptop window with both help sections op
             const float height = 2 * overlay.half_extent().y;
             INFO("the panel is ", height, " high, taller than the 315 the scale once assumed");
             CHECK(height > 315);
-            CHECK(height <= 410);
+            CHECK(height <= 430);
             // Every line lies inside the panel, above the action row, and the panel inside the window.
             const float last_line = overlay.row_y(debug_controls) + 18 + 12 * 7;
             CHECK(last_line < overlay.actions_y());
@@ -239,19 +242,19 @@ TEST_CASE("the tallest Lab panel fits a laptop window with both help sections op
         }
 }
 
-TEST_CASE("the scale is 2 from a window of 456 x 840 and shrinks below either edge") {
-    // 2 times the 228 x 420 panel pixels scale() assumes.
-    CHECK(SettingsOverlay::scale({456, 840}) == 2);
+TEST_CASE("the scale is 2 from a window of 456 x 880 and shrinks below either edge") {
+    // 2 times the 228 x 440 panel pixels scale() assumes.
+    CHECK(SettingsOverlay::scale({456, 880}) == 2);
     CHECK(SettingsOverlay::scale({3840, 2160}) == 2);
-    CHECK(SettingsOverlay::scale({456, 839}) == 839 / 420.f);
-    CHECK(SettingsOverlay::scale({455, 840}) == 455 / 228.f);
-    CHECK(SettingsOverlay::scale({456, 839}) < 2);
-    CHECK(SettingsOverlay::scale({455, 840}) < 2);
+    CHECK(SettingsOverlay::scale({456, 879}) == 879 / 440.f);
+    CHECK(SettingsOverlay::scale({455, 880}) == 455 / 228.f);
+    CHECK(SettingsOverlay::scale({456, 879}) < 2);
+    CHECK(SettingsOverlay::scale({455, 880}) < 2);
 }
 
 namespace {
 /// Lab's tallest settings panel, opened with both help sections expanded: i4sim's rows as
-/// kinetra_lab::settings_rows builds them, with the desktop's DATA FOLDER, whose long path
+/// kinetra_lab::settings_rows builds them, VOLUME included, with the desktop's DATA FOLDER, whose long path
 /// wraps under its button. Not copyable: the rows borrow the flags.
 struct TallestLabPanel {
     bool statistics = false, debug = false, frame_times = false;
@@ -262,7 +265,7 @@ struct TallestLabPanel {
     TallestLabPanel()
         : overlay({ToggleRow{"STATISTICS", &statistics}, ToggleRow{"DEBUG MODE", &debug},
                    ToggleRow{"FRAME TIMES", &frame_times}, kinetra::calm_mode_row(accessibility),
-                   kinetra::sound_row(sound),
+                   kinetra::sound_row(sound), kinetra::volume_row(sound),
                    kinetra::ActionRow{.label = "DATA FOLDER",
                                       .on_press = [] {},
                                       .info = "/home/someone/.local/share/kinetra-lab/profiles/default/data"},
@@ -276,7 +279,7 @@ struct TallestLabPanel {
         camera.viewport = {1920, 1080};
         SyntheticInput device;
         overlay.update(device.tap(Key::control).next_frame(), camera);
-        for (const std::size_t section : {std::size_t{6}, std::size_t{7}})
+        for (const std::size_t section : {std::size_t{7}, std::size_t{8}})
             overlay.update(device.move_to(overlay.row_point(camera.viewport, section)).click().next_frame(),
                            camera);
     }
@@ -288,15 +291,16 @@ struct TallestLabPanel {
 TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or large") {
     const TallestLabPanel lab;
     REQUIRE(lab.overlay.visible());
-    REQUIRE(lab.overlay.expanded(6));
     REQUIRE(lab.overlay.expanded(7));
+    REQUIRE(lab.overlay.expanded(8));
     const Vec2 size = lab.overlay.half_extent() * 2;
     INFO("the panel is ", size.x, " x ", size.y);
-    // As tall as Lab measured it (SMB-M87/Kinetra-Lab#975), so the windows below test that height.
-    REQUIRE(size.y >= 397);
+    // As tall as Lab's tallest panel with VOLUME (SMB-M87/Kinetra#355), so the windows below test that
+    // height.
+    REQUIRE(size.y >= 425);
     for (const Vec2 viewport : {Vec2{640, 480}, Vec2{800, 600}, Vec2{1024, 600}, Vec2{1024, 768},
                                 Vec2{1280, 720}, Vec2{1280, 800}, Vec2{1366, 768}, Vec2{1440, 900},
-                                Vec2{1920, 1080}, Vec2{2560, 420}, Vec2{300, 1000}, Vec2{456, 840}}) {
+                                Vec2{1920, 1080}, Vec2{2560, 420}, Vec2{300, 1000}, Vec2{456, 880}}) {
         CAPTURE(viewport.x);
         CAPTURE(viewport.y);
         const Vec2 top_left = lab.overlay.screen_point(viewport, {0, 0});
@@ -307,12 +311,118 @@ TEST_CASE("the tallest Lab panel lies inside every window, short, narrow or larg
         CHECK(bottom_right.y <= viewport.y);
         // The last help line's bottom (8 lines, 12 apart, under the heading's 18) and the action
         // row's buttons lie inside the window too, not only the panel's rectangle.
-        CHECK(lab.overlay.screen_point(viewport, {0, lab.overlay.row_y(7) + 18 + 12 * 8}).y <= viewport.y);
+        CHECK(lab.overlay.screen_point(viewport, {0, lab.overlay.row_y(8) + 18 + 12 * 8}).y <= viewport.y);
         CHECK(lab.overlay.screen_point(viewport, {SettingsOverlay::exit_x, lab.overlay.actions_y() + 12}).y <=
               viewport.y);
     }
 }
 
+namespace {
+/// A panel of `toggles` toggle rows (at most eight) and one help section of `lines` lines, opened
+/// in a 1920 x 1080 window with the section expanded: its height steps by 18 panel pixels per
+/// row and 12 per line. Not copyable: the rows borrow the flags.
+struct GrowingPanel {
+    std::array<bool, 8> flags{};
+    SettingsOverlay overlay;
+
+    static std::vector<kinetra::SettingsRow> rows(std::array<bool, 8> &flags, std::size_t toggles,
+                                                  std::size_t lines) {
+        std::vector<kinetra::SettingsRow> result;
+        for (std::size_t i = 0; i < toggles; ++i)
+            result.emplace_back(ToggleRow{"FLAG", &flags.at(i)});
+        result.emplace_back(HelpSection{"HELP", std::vector<std::string>(lines, "LINE")});
+        return result;
+    }
+
+    GrowingPanel(std::size_t toggles, std::size_t lines) : overlay(rows(flags, toggles, lines)) {
+        kinetra::Camera2D camera;
+        camera.viewport = {1920, 1080};
+        SyntheticInput device;
+        overlay.update(device.tap(Key::control).next_frame(), camera);
+        overlay.update(device.move_to(overlay.row_point(camera.viewport, toggles)).click().next_frame(),
+                       camera);
+    }
+    GrowingPanel(const GrowingPanel &) = delete;
+    GrowingPanel &operator=(const GrowingPanel &) = delete;
+};
+
+/// Windows whose height sets the scale, whose width sets it, and where neither does.
+const std::vector<Vec2> fitting_windows{Vec2{640, 480},  Vec2{800, 600},  Vec2{1280, 720}, Vec2{1280, 800},
+                                        Vec2{1366, 768}, Vec2{2560, 440}, Vec2{3000, 441}, Vec2{300, 1000},
+                                        Vec2{456, 880},  Vec2{160, 120}};
+} // namespace
+
+TEST_CASE(
+    "every panel up to 440 panel pixels high lies inside every window, not only the tallest Lab panel") {
+    // The documented margin: 228 x 440 holds a panel, so a row Lab adds next stays inside the
+    // window while the panel is at most 440 high (docs/engine/launcher-overlays.md).
+    // Rows and lines together step the height by 6, so the tallest panel tested ends within 6 of 440.
+    float tallest = 0;
+    for (std::size_t toggles = 0; toggles <= 8; ++toggles)
+        for (std::size_t lines = 0;; ++lines) {
+            const GrowingPanel panel(toggles, lines);
+            REQUIRE(panel.overlay.expanded(toggles));
+            const Vec2 size = panel.overlay.half_extent() * 2;
+            if (size.y > 440)
+                break;
+            tallest = std::max(tallest, size.y);
+            for (const Vec2 viewport : fitting_windows) {
+                CAPTURE(size.y);
+                CAPTURE(viewport.x);
+                CAPTURE(viewport.y);
+                const Vec2 top_left = panel.overlay.screen_point(viewport, {0, 0});
+                const Vec2 bottom_right = panel.overlay.screen_point(viewport, size);
+                CHECK(top_left.x >= -0.01f);
+                CHECK(top_left.y >= -0.01f);
+                CHECK(bottom_right.x <= viewport.x + 0.01f);
+                CHECK(bottom_right.y <= viewport.y + 0.01f);
+            }
+        }
+    INFO("the panels tested reach ", tallest, " of the 440");
+    CHECK(tallest > 434);
+}
+
+TEST_CASE("the panel stays centered in the window, collapsed and with its sections expanded") {
+    const GrowingPanel growing(8, 8);
+    std::array<bool, 8> flags{};
+    const SettingsOverlay closed(GrowingPanel::rows(flags, 8, 8));
+    const TallestLabPanel lab;
+    for (const Vec2 viewport : fitting_windows) {
+        CAPTURE(viewport.x);
+        CAPTURE(viewport.y);
+        for (const SettingsOverlay *overlay : {&lab.overlay, &growing.overlay, &closed}) {
+            const Vec2 top_left = overlay->screen_point(viewport, {0, 0});
+            const Vec2 bottom_right = overlay->screen_point(viewport, overlay->half_extent() * 2);
+            CHECK(top_left.x + bottom_right.x == doctest::Approx(viewport.x));
+            CHECK(top_left.y + bottom_right.y == doctest::Approx(viewport.y));
+        }
+    }
+}
+
+TEST_CASE("opening a help section makes the panel taller on screen at the same scale") {
+    // The scale depends only on the window: a 1280 x 720 window, whose height sets it, draws
+    // the panel as wide and its rows as far apart with the section open as with it closed.
+    const Vec2 viewport{1280, 720};
+    const GrowingPanel open(8, 8);
+    std::array<bool, 8> flags{};
+    SettingsOverlay closed(GrowingPanel::rows(flags, 8, 8));
+    REQUIRE(open.overlay.expanded(8));
+    REQUIRE_FALSE(closed.expanded(8));
+    const auto width = [&](const SettingsOverlay &o) {
+        return o.screen_point(viewport, o.half_extent() * 2).x - o.screen_point(viewport, {0, 0}).x;
+    };
+    const auto row_gap = [&](const SettingsOverlay &o) {
+        return o.screen_point(viewport, {0, o.row_y(1)}).y - o.screen_point(viewport, {0, o.row_y(0)}).y;
+    };
+    const auto height = [&](const SettingsOverlay &o) {
+        return o.screen_point(viewport, o.half_extent() * 2).y - o.screen_point(viewport, {0, 0}).y;
+    };
+    CHECK(width(open.overlay) == doctest::Approx(208 * 720 / 440.f));
+    CHECK(width(open.overlay) == doctest::Approx(width(closed)));
+    CHECK(row_gap(open.overlay) == doctest::Approx(18 * 720 / 440.f));
+    CHECK(row_gap(open.overlay) == doctest::Approx(row_gap(closed)));
+    CHECK(height(open.overlay) > height(closed));
+}
 TEST_CASE("gameplay keys do not open settings") {
     for_each_layout([](Harness &h) {
         SyntheticInput &keys = h.device;
@@ -761,8 +871,10 @@ TEST_CASE("resume closes the panel and captures the click") {
 TEST_CASE("the leave and exit buttons raise their requests") {
     for_each_layout([](Harness &h) {
         REQUIRE(h.tap(Key::control));
-        INFO("the space between two buttons is not a button");
-        h.click((SettingsOverlay::leave_x + SettingsOverlay::resume_x) / 2, h.overlay.actions_y() + into_row);
+        INFO("the space between two buttons is not a button: the middle of the gap from the leave button's");
+        INFO("right edge (72 wide) to RESUME's left (56 wide), clear of both whatever the scale rounds");
+        const float gap = ((SettingsOverlay::leave_x + 36) + (SettingsOverlay::resume_x - 28)) / 2;
+        h.click(gap, h.overlay.actions_y() + into_row);
         CHECK(h.overlay.request() == SessionRequest::none);
         CHECK(h.overlay.visible());
         h.click(SettingsOverlay::exit_x, h.overlay.actions_y() + into_row);
