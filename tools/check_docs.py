@@ -155,7 +155,7 @@ def budget_problems(root: Path) -> list[str]:
             continue
         where = f"{BUDGET.as_posix()}:{number}"
         parts = line.split()
-        if len(parts) != 2 or not parts[1].isdigit():
+        if len(parts) != 2 or not parts[1].isdecimal():
             problems.append(f"{where}: expected '<path> <limit in bytes>', got '{line}'")
             continue
         name, limit = parts[0], int(parts[1])
