@@ -37,9 +37,9 @@ class FakeGitHub:
     ``branches`` maps a name to (ahead, head commit age in days, protected); ahead None means
     no common ancestor with main, so the comparison answers 404 (None)."""
 
-    def __init__(self, branches: dict[str, tuple[int | None, float, bool]], open_heads: list[tuple[str, str]] = (), page: int | None = None) -> None:
+    def __init__(self, branches: dict[str, tuple[int | None, float, bool]], open_heads: list[tuple[str, ...]] = (), page: int | None = None) -> None:
         self.branches = dict(branches)
-        self.open_heads = list(open_heads)
+        self.open_heads = [(h + ("main",))[:3] for h in open_heads]
         self.deleted: list[str] = []
         self.compared: list[str] = []
         self.page = page
@@ -60,7 +60,7 @@ class FakeGitHub:
             return self._page(items, query)
         if route == "pulls":
             assert query["state"] == ["open"]
-            items = [{"head": {"ref": ref, "repo": {"full_name": owner}}} for ref, owner in self.open_heads]
+            items = [{"head": {"ref": ref, "repo": {"full_name": owner}}, "base": {"ref": base}} for ref, owner, base in self.open_heads]
             return self._page(items, query)
         if route.startswith("compare/"):
             base, head = unquote(route.removeprefix("compare/")).split("...")
@@ -126,6 +126,12 @@ class Selection(unittest.TestCase):
         github = FakeGitHub({"main": (0, 1, False), "wip": (0, 30, False)}, open_heads=[("wip", "someone/Lab")])
         pruned, _ = run(github)
         self.assertEqual(pruned, ["wip"])
+
+    def test_the_base_of_a_stacked_pull_request_stays(self) -> None:
+        github = FakeGitHub({"main": (0, 1, False), "step-1": (0, 30, False), "step-2": (1, 30, False)}, open_heads=[("step-2", REPO, "step-1")])
+        pruned, lines = run(github)
+        self.assertEqual(pruned, [])
+        self.assertIn("keep step-1: base of an open pull request", lines)
 
     def test_a_protected_branch_stays(self) -> None:
         github = FakeGitHub({"main": (0, 1, False), "release": (0, 30, True)})
