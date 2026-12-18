@@ -39,11 +39,30 @@ void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color color) {
     triangle(a, b, c, color, color, color);
 }
 
+namespace {
+/// `color` with its alpha multiplied by `opacity`.
+Color faded(Color color, float opacity) {
+    color.a *= opacity;
+    return color;
+}
+} // namespace
+
+ScopedOpacity::ScopedOpacity(Renderer &renderer, float factor)
+    : renderer_(renderer), previous_(renderer.opacity_) {
+    if (!std::isfinite(factor))
+        throw std::invalid_argument("An opacity factor must be finite");
+    renderer_.opacity_ = previous_ * std::clamp(factor, 0.f, 1.f);
+}
+
+ScopedOpacity::~ScopedOpacity() {
+    renderer_.opacity_ = previous_;
+}
+
 void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) {
     const Vec2 points[]{a, b, c};
     const Color colors[]{ca, cb, cc};
     for (int i = 0; i < 3; ++i)
-        batch_.vertex(clip_point(points[i]), colors[i]);
+        batch_.vertex(clip_point(points[i]), faded(colors[i], opacity_));
 }
 
 Vec2 Renderer::clip_point(Vec2 world) const {
@@ -122,7 +141,7 @@ void Renderer::image(const std::shared_ptr<const RgbaImage> &image, Vec2 top_lef
     const Vec2 first = clip_point(top_left), last = clip_point(top_left + Vec2{size.x, -size.y});
     if (!image || !finite(first) || !finite(last) || size.x <= 0 || size.y <= 0)
         throw std::invalid_argument("Image drawing requires an image and valid bounds");
-    batch_.image(image, image->pixels_, first, last);
+    batch_.image(image, image->pixels_, first, last, opacity_);
 }
 
 bool Renderer::text_available() {
@@ -142,7 +161,8 @@ void Renderer::glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutlin
         if (!finite(quad.top_left) || !finite(quad.bottom_right) || !finite(quad.atlas_top_left) ||
             !finite(quad.atlas_bottom_right))
             throw std::invalid_argument("Glyph drawing requires finite quads");
-    batch_.glyph_outline(outline.color, outline.width);
+    color = faded(color, opacity_);
+    batch_.glyph_outline(faded(outline.color, opacity_), outline.width);
     const Vec2 atlas_size{static_cast<float>(detail::font_atlas_width),
                           static_cast<float>(detail::font_atlas_height)};
     for (const auto &quad : quads) {

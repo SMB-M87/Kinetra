@@ -1218,6 +1218,71 @@ TEST_CASE("RGBA images keep their row order and blend between ordinary shapes") 
     CHECK(presented(runtime, {230, 50}, {1, 0.5f, 0.5f}));
 }
 
+TEST_CASE("the renderer's opacity fades shapes, glyphs and images, and nested scopes multiply") {
+    Runtime runtime("Opacity", 320, 240);
+    runtime.reader().read_back(true);
+    const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(point); };
+    const auto units = runtime.camera.pixels_per_unit;
+    const std::uint8_t white[]{255, 255, 255, 255};
+    const auto image = std::make_shared<const RgbaImage>(1, 1, white);
+    constexpr float scale = 6;
+    const Vec2 origin{200, 140};
+    const Aabb glyph = text_box(origin, "H", scale);
+    // The brightest red of the frame in `box`: the ink of a glyph at its strongest.
+    const auto brightest = [&](Aabb box) {
+        const auto &frame = runtime.reader().frame();
+        const float sx = float(frame.width) / runtime.camera.viewport.x,
+                    sy = float(frame.height) / runtime.camera.viewport.y;
+        int most = 0;
+        for (int y = int(box.min.y * sy); y < int(box.max.y * sy); ++y)
+            for (int x = int(box.min.x * sx); x < int(box.max.x * sx); ++x)
+                most = std::max(most, int(frame.pixel(x, y)[0]));
+        return most;
+    };
+    const auto draw = [&](float outer, float inner) {
+        CHECK(runtime.renderer().opacity() == 1);
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            {
+                const ScopedOpacity fade(runtime.renderer(), outer);
+                const ScopedOpacity deeper(runtime.renderer(), inner);
+                CHECK(runtime.renderer().opacity() == doctest::Approx(outer * inner));
+                runtime.renderer().box(world({40, 40}), Vec2{20, 20} / units, 0, {1, 1, 1});
+                const Vec2 triangle[]{world({100, 20}), world({140, 20}), world({120, 60})};
+                runtime.renderer().polygon(triangle, {1, 1, 1});
+                runtime.renderer().image(image, world({160, 20}), Vec2{40, 40} / units);
+                draw_text(runtime, "H", origin, scale, {1, 1, 1});
+            }
+            CHECK(runtime.renderer().opacity() == 1);
+            runtime.renderer().box(world({40, 200}), Vec2{20, 20} / units, 0, {1, 1, 1});
+            runtime.end();
+        }
+    };
+    draw(1, 1);
+    const int full_glyph = brightest(glyph);
+    CHECK(full_glyph >= 250);
+    draw(0.5f, 1);
+    CHECK(presented(runtime, {40, 40}, {0.5f, 0.5f, 0.5f}));
+    CHECK(presented(runtime, {120, 35}, {0.5f, 0.5f, 0.5f}));
+    CHECK(presented(runtime, {180, 40}, {0.5f, 0.5f, 0.5f}));
+    CHECK(std::abs(brightest(glyph) - full_glyph / 2) <= 4);
+    CHECK_MESSAGE(presented(runtime, {40, 200}, {1, 1, 1}), "a draw after the scope is opaque again");
+    draw(0.5f, 0.5f);
+    CHECK(presented(runtime, {40, 40}, {0.25f, 0.25f, 0.25f}));
+    CHECK(presented(runtime, {120, 35}, {0.25f, 0.25f, 0.25f}));
+    CHECK(presented(runtime, {180, 40}, {0.25f, 0.25f, 0.25f}));
+    CHECK(std::abs(brightest(glyph) - full_glyph / 4) <= 4);
+    // Clamped to 0 to 1, and a nonfinite factor refused without changing the opacity.
+    {
+        const ScopedOpacity more(runtime.renderer(), 3);
+        CHECK(runtime.renderer().opacity() == 1);
+        const ScopedOpacity none(runtime.renderer(), -1);
+        CHECK(runtime.renderer().opacity() == 0);
+    }
+    CHECK_THROWS_AS(ScopedOpacity(runtime.renderer(), NAN), std::invalid_argument);
+    CHECK(runtime.renderer().opacity() == 1);
+}
+
 TEST_CASE("a body draws its shape at its pose, and its heading over it") {
     Runtime runtime("Bodies", 320, 240);
     runtime.reader().read_back(true);

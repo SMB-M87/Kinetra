@@ -46,13 +46,14 @@ class BatchRenderer {
     /// Draws `image` in the rectangle from `first`, where its top left texel goes, to `last`,
     /// over the shapes added before it: flushes the batch, binds its texture, then draws.
     /// `pixels` are the image's premultiplied bytes, uploaded only when `image` is not the
-    /// image of the last upload, which is not kept alive. The image shader is compiled on
+    /// image of the last upload, which is not kept alive. Every pixel is multiplied by
+    /// `opacity`, 0 to 1, which fades a premultiplied image. The image shader is compiled on
     /// the first call. Throws std::invalid_argument for dimensions above the context's
     /// texture limit, and std::runtime_error when the shader or the upload fails or an OpenGL
     /// error was pending before the upload; that pending error and the size limit leave the
     /// last upload usable.
     void image(const std::shared_ptr<const RgbaImage> &image, std::span<const std::uint8_t> pixels,
-               Vec2 first, Vec2 last);
+               Vec2 first, Vec2 last, float opacity = 1);
 
     /// Compiles the glyph shader and uploads the font atlas on the first call; true when
     /// both succeeded, now or before. A failure is kept: later calls return false at once.
@@ -89,6 +90,8 @@ class BatchRenderer {
     unsigned int image_program_{}, texture_{};
     /// Location of the image shader's `bounds` uniform.
     int image_bounds_{};
+    /// Location of the image shader's `opacity` uniform.
+    int image_opacity_{};
     /// The image whose pixels the texture holds; expired when that image is gone.
     std::weak_ptr<const RgbaImage> uploaded_image_;
     std::vector<Vertex> vertices_;

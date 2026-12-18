@@ -54,7 +54,8 @@ struct GlyphOutline {
 /// The drawing of one Runtime, reached through Runtime::renderer(): filled shapes and images
 /// in world coordinates, which go through the Runtime's `camera` as it is at the call. Call
 /// between the Runtime's begin() and end(). Shapes fill a batch, which an image or end()
-/// flushes, so everything is drawn in call order.
+/// flushes, so everything is drawn in call order. Every draw's alpha is multiplied by
+/// opacity(), which a ScopedOpacity lowers for the draws in its scope.
 ///
 /// The Runtime owns it; the reference stays valid for the Runtime's lifetime. Main thread
 /// only, like the Runtime. Not copyable.
@@ -97,9 +98,13 @@ class Renderer {
     /// false, and std::invalid_argument for a nonfinite quad or an outline width outside zero
     /// to the atlas's spread.
     void glyphs(std::span<const GlyphQuad> quads, Color color, GlyphOutline outline = {});
+    /// The factor, 0 to 1, that multiplies the alpha of every draw: shapes, glyphs and their
+    /// outline, and images. 1 unless a ScopedOpacity is alive.
+    float opacity() const { return opacity_; }
 
   private:
     friend class Runtime;
+    friend class ScopedOpacity;
     /// Draws into `batch` through `camera`, both owned by the Runtime, which outlive this.
     Renderer(detail::BatchRenderer &batch, const Camera2D &camera) : batch_(batch), camera_(camera) {}
 
@@ -112,5 +117,24 @@ class Renderer {
     const Camera2D &camera_;
     /// Drawable pixels per logical pixel in the frame that the Runtime's begin() started.
     float drawable_scale_{1};
+    /// See opacity().
+    float opacity_{1};
+};
+
+/// Fades the draws of a scope: while it lives, `renderer`'s opacity() is multiplied by
+/// `factor`, so a whole element (its panel, shapes, text and images) fades by one amount.
+/// Nested scopes multiply; each gives back, when it ends, the opacity it found. End them in
+/// reverse order of their start, as scopes do. A factor outside 0 to 1 is clamped; a
+/// nonfinite one throws std::invalid_argument. Not copyable.
+class ScopedOpacity {
+  public:
+    ScopedOpacity(Renderer &renderer, float factor);
+    ~ScopedOpacity();
+    ScopedOpacity(const ScopedOpacity &) = delete;
+    ScopedOpacity &operator=(const ScopedOpacity &) = delete;
+
+  private:
+    Renderer &renderer_;
+    float previous_;
 };
 } // namespace kinetra
