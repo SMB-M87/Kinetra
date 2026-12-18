@@ -300,17 +300,20 @@ python3 tools/wiki_publish.py publish --repo SMB-M87/Kinetra --wiki ../Kinetra.w
 
 Prepares an Ubuntu cloud session to build, test and format-check like CI: the cloud image starts without SDL2 and ccache, with an older clang-format than CI's, and in Kinetra-Lab without the submodule.
 
-| Caller | Runs |
-| --- | --- |
-| Kinetra's [.claude/settings.json](../.claude/settings.json), a SessionStart hook | `tools/cloud_setup.sh` |
-| Kinetra-Lab's `.claude/settings.json`, through Lab's `tools/cloud_setup.sh` | Loads `external/Kinetra` when missing, then `external/Kinetra/tools/cloud_setup.sh nlohmann-json3-dev` |
-| Codex Cloud or another Ubuntu runner with a setup phase | `bash tools/cloud_setup.sh --cloud` in the environment's setup script; put `uv tool dir --bin` first on `PATH` if Ubuntu's formatter comes first |
+| Caller | Runs | Does |
+| --- | --- | --- |
+| A cloud environment's setup script, once per container image | `bash tools/cloud_setup.sh --cloud nlohmann-json3-dev` (Lab's package included, so one environment serves both repositories) | Installs |
+| Kinetra's [.claude/settings.json](../.claude/settings.json), a SessionStart hook | `tools/cloud_setup.sh` | Checks |
+| Kinetra-Lab's `.claude/settings.json`, through Lab's `tools/cloud_setup.sh` | Loads `external/Kinetra` when missing, then `external/Kinetra/tools/cloud_setup.sh nlohmann-json3-dev` | Checks |
+| Codex Cloud or another Ubuntu runner with a setup phase | `bash tools/cloud_setup.sh --cloud` in its setup script; put `uv tool dir --bin` first on `PATH` if Ubuntu's formatter comes first | Installs |
 
-It runs only with `--cloud` or when `CLAUDE_CODE_REMOTE` is `true`, installs the missing [development packages](../docs/development.md#dependencies-and-options) plus its arguments, and installs the clang-format version pinned in CI (`clang_format_version`) from PyPI with `uv`, because PyPI is on a cloud environment's default allowlist and LLVM's apt repository is not. It prints one line, such as `Cloud setup: packages present; clang-format <version> present.`; with `--cloud` it exits 1 on failure, as a hook it exits 0 so the line reaches the agent's context.
+With `--cloud` it installs the missing [development packages](../docs/development.md#dependencies-and-options) plus its arguments, and the clang-format version pinned in CI (`clang_format_version`) from PyPI with `uv`, because PyPI is on a cloud environment's default allowlist and LLVM's apt repository is not; it exits 1 on failure. As a hook (`CLAUDE_CODE_REMOTE` is `true`, no `--cloud`) it installs nothing: it names what is missing with the command that installs it and exits 0, so the line reaches the agent's context. Elsewhere it does nothing. It prints one line, such as `Cloud setup: packages present; clang-format <version> present.`
+
+*Why the setup script installs and the hook checks:* a setup script's result is kept with the container image, so later sessions start with the packages, while a hook runs at every start and resume. Measured on 2026-12-18 (#434): the hook takes 0.1 s when everything is present; installing in a fresh container took at least 8 s (2.9 s index update, 4.7 s for the eight named packages without their dependencies, 0.4 s for clang-format), and up to the old hook limit (900 s in Kinetra, 960 s in Lab) on a slow mirror. The hook still puts uv's clang-format first on `PATH` for the session when Ubuntu's comes first, because that is per session.
 
 *Why time limits:* the index update and downloads get two and five minutes, so a stalled mirror cannot hold a session's start; the install itself has none, because stopping dpkg halfway would break the next run. An index that fails to download, or an update that exits 100 because a source outside Ubuntu's archive is refused, stops nothing, since every package is in Ubuntu's archive: the install still runs and decides, and the line names the update's failure. When dpkg was left half-configured, the script runs `dpkg --configure -a` first; if that fails, the line says so and apt is not run, since it could not install either.
 
-Keep the package set in this script, the development guide and CI in sync, and `clang_format_version` with `CLANG_FORMAT_VERSION` in both workflows. Sessions with several repositories, and a project's threads, load no repository hooks and use the environment's setup script. `bash tools/tests/check_cloud_setup.sh` checks the entry points, the failure status, a refused source, a missing index and a failed `dpkg --configure -a` with stubbed package managers; `test_cloud_setup.py` runs it in the tools' tests, so CI does too.
+Keep the package set in this script, the development guide and CI in sync, and `clang_format_version` with `CLANG_FORMAT_VERSION` in both workflows. Sessions with several repositories, and a project's threads, load no repository hooks and use the environment's setup script. `bash tools/tests/check_cloud_setup.sh` checks the entry points, that the hook installs nothing and names what is missing, the failure status, a refused source, a missing index and a failed `dpkg --configure -a` with stubbed package managers; `test_cloud_setup.py` runs it in the tools' tests, so CI does too.
 
 ## web_smoke.mjs
 
