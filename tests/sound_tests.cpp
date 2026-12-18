@@ -102,6 +102,107 @@ TEST_CASE("the envelope rises over the attack, holds the volume and falls over t
     CHECK(at(0.2999) < 0.01f);
 }
 
+TEST_CASE("an exponential release falls fast, then slowly, and ends in exact silence") {
+    SoundMixer mixer = loud_mixer();
+    // A square at 100 Hz: |sample| is the envelope times the volume.
+    mixer.play(one(Tone{.wave = Waveform::square,
+                        .start_hz = 100.0f,
+                        .end_hz = 100.0f,
+                        .attack = 0.001f,
+                        .release = 0.3f,
+                        .volume = 0.8f,
+                        .decay = kinetra::Decay::exponential}));
+    const auto samples = render(mixer, 0.4);
+    const auto at = [&](double seconds) { return double(std::abs(samples[std::size_t(seconds * rate)])); };
+    // -60 dB over 0.3 s: -20 dB after 0.1 s and -40 dB after 0.2 s, less the small offset that
+    // lands the end on zero.
+    const double start = 0.001;
+    CHECK(at(start + 0.1) == doctest::Approx(0.8 * (0.1 - 0.001) / 0.999).epsilon(0.01));
+    CHECK(at(start + 0.2) == doctest::Approx(0.8 * (0.01 - 0.001) / 0.999).epsilon(0.02));
+    // A linear release would still be at two thirds of the volume after a third of it.
+    CHECK(at(start + 0.1) < 0.8 / 3.0);
+    CHECK(sounding(samples).second <= std::size_t((0.301) * rate));
+    CHECK(mixer.playing() == 0);
+    for (float sample : samples)
+        CHECK(std::abs(sample) <= 0.8f);
+}
+
+namespace {
+
+/// Root mean square of a held sine at `hz` through `filter`, after the filter settles.
+double filtered_rms(kinetra::Filter filter, float hz, float cutoff) {
+    SoundMixer mixer = loud_mixer();
+    mixer.play(one(Tone{.wave = Waveform::sine,
+                        .start_hz = hz,
+                        .end_hz = hz,
+                        .attack = 0.001f,
+                        .hold = 0.5f,
+                        .release = 0.001f,
+                        .volume = 0.5f,
+                        .filter = filter,
+                        .cutoff_hz = cutoff,
+                        .resonance = 0.707f}));
+    const auto samples = render(mixer, 0.5);
+    double sum = 0.0;
+    const std::size_t from = std::size_t(0.2 * rate), to = std::size_t(0.45 * rate);
+    for (std::size_t i = from; i < to; ++i)
+        sum += double(samples[i]) * double(samples[i]);
+    return std::sqrt(sum / double(to - from));
+}
+
+} // namespace
+
+TEST_CASE("a filter passes what its kind keeps and cuts the rest") {
+    using kinetra::Filter;
+    const double open = 0.5 / std::sqrt(2.0); // the RMS of an unfiltered sine at volume 0.5
+    CHECK(filtered_rms(Filter::none, 2000.0f, 200.0f) == doctest::Approx(open).epsilon(0.01));
+    // A bandpass keeps its centre at unit gain and cuts a decade away by about 20 dB or more.
+    CHECK(filtered_rms(Filter::bandpass, 1000.0f, 1000.0f) == doctest::Approx(open).epsilon(0.02));
+    CHECK(filtered_rms(Filter::bandpass, 100.0f, 1000.0f) < open * 0.15);
+    CHECK(filtered_rms(Filter::bandpass, 10000.0f, 1000.0f) < open * 0.15);
+    // A lowpass keeps what is far below its cutoff and cuts what is far above it (12 dB an octave).
+    CHECK(filtered_rms(Filter::lowpass, 100.0f, 2000.0f) == doctest::Approx(open).epsilon(0.02));
+    CHECK(filtered_rms(Filter::lowpass, 8000.0f, 1000.0f) < open * 0.05);
+    // A highpass the other way round.
+    CHECK(filtered_rms(Filter::highpass, 8000.0f, 500.0f) == doctest::Approx(open).epsilon(0.02));
+    CHECK(filtered_rms(Filter::highpass, 100.0f, 2000.0f) < open * 0.05);
+}
+
+TEST_CASE("a filter with an invalid cutoff or resonance stays finite") {
+    for (float value : {std::numeric_limits<float>::quiet_NaN(), -5.0f, 0.0f, 1e9f}) {
+        SoundMixer mixer = loud_mixer();
+        mixer.play(one(Tone{.wave = Waveform::noise,
+                            .start_hz = 20000.0f,
+                            .end_hz = 20000.0f,
+                            .release = 0.1f,
+                            .filter = kinetra::Filter::bandpass,
+                            .cutoff_hz = value,
+                            .resonance = value}));
+        for (float sample : render(mixer, 0.15)) {
+            CHECK(std::isfinite(sample));
+            CHECK(std::abs(sample) <= 1.0f);
+        }
+    }
+}
+
+TEST_CASE("an effect sounds all of its max_tones tones") {
+    SoundEffect effect{};
+    effect.count = kinetra::max_tones;
+    for (std::size_t i = 0; i < kinetra::max_tones; ++i)
+        effect.tones[i] = Tone{.wave = Waveform::square,
+                               .start_hz = 100.0f,
+                               .end_hz = 100.0f,
+                               .delay = 0.01f * float(i),
+                               .attack = 0.001f,
+                               .release = 0.001f,
+                               .volume = 0.1f};
+    SoundMixer mixer = loud_mixer();
+    mixer.play(effect);
+    const auto samples = render(mixer, 0.1);
+    for (std::size_t i = 0; i < kinetra::max_tones; ++i)
+        CHECK(std::abs(samples[std::size_t(0.01 * double(i) * rate) + 48]) > 0.05f);
+}
+
 TEST_CASE("a sine at f Hz crosses zero about 2f times a second, and a slide ends at its end pitch") {
     SoundMixer steady = loud_mixer();
     steady.play(one(Tone{.wave = Waveform::sine,

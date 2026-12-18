@@ -21,13 +21,27 @@ namespace kinetra {
 /// played sound, so the same calls give the same samples.
 enum class Waveform : std::uint8_t { sine, square, triangle, saw, noise };
 
+/// How a tone fades over its `release`. `linear` falls in a straight line to silence, which
+/// suits chiptune blips. `exponential` falls like a struck object rings out: fast at first,
+/// then slower, from the volume to 60 dB below it, offset so it still ends at exact silence.
+/// Struck sounds such as a tick, a knock or a chime need it (SMB-M87/Kinetra#421).
+enum class Decay : std::uint8_t { linear, exponential };
+
+/// A resonant filter on a tone's oscillator: a state-variable filter at `cutoff_hz` with
+/// quality `resonance`. `bandpass` keeps a band around the cutoff at unit gain, which turns a
+/// burst of noise into a tick whose pitch is the cutoff; `lowpass` softens a square, saw or
+/// noise; `highpass` thins one. `none` leaves the oscillator as it is.
+enum class Filter : std::uint8_t { none, lowpass, bandpass, highpass };
+
 /// One synthesized tone: an oscillator whose pitch slides exponentially from `start_hz` to
 /// `end_hz` over the tone's length, shaped by a linear envelope that rises over `attack`, stays
 /// at `volume` for `hold` and falls to silence over `release`. Times are in seconds from the
 /// start of the effect; the tone sounds from `delay` to `delay + attack + hold + release`.
 /// Negative or NaN times count as zero and each time is capped at max_sound_seconds;
-/// frequencies are clamped to the range the mixer's sample rate can carry. For `noise`, the
-/// frequency sets how often a new random value is drawn, so a lower one sounds darker.
+/// frequencies, the cutoff included, are clamped to the range the mixer's sample rate can
+/// carry. For `noise`, the frequency sets how often a new random value is drawn, so a lower one
+/// sounds darker. `decay` shapes the release and `filter` colours the oscillator; their
+/// defaults leave a tone as it sounded before they existed.
 struct Tone {
     Waveform wave{Waveform::square};
     float start_hz{440.0f};
@@ -40,10 +54,17 @@ struct Tone {
     float volume{0.5f};
     /// Fraction of a square wave's period that is high, 0.05 to 0.95; ignored by other shapes.
     float duty{0.5f};
+    /// The shape of the release.
+    Decay decay{Decay::linear};
+    /// The filter on the oscillator, its cutoff (or centre) in Hz, and its quality: 0.5 is
+    /// broad, 0.707 is flat for a lowpass, higher rings at the cutoff (clamped to 0.5 to 40).
+    Filter filter{Filter::none};
+    float cutoff_hz{1000.0f};
+    float resonance{0.707f};
 };
 
 /// The most tones one effect layers.
-inline constexpr std::size_t max_tones = 4;
+inline constexpr std::size_t max_tones = 8;
 /// The longest each of a tone's times (delay, attack, hold, release) may be, in seconds.
 inline constexpr float max_sound_seconds = 10.0f;
 /// The lowest frequency a tone plays, in Hz.
@@ -172,188 +193,157 @@ constexpr SoundEffect warning() {
 /// then becomes the UI kit's sound and the other two are removed. Until then no event plays
 /// them and SoundSettings::ui stays false. Every effect is under half a second and peaks at no
 /// more than 0.5 at full volume.
+///
+/// They follow established UI sound design rather than chiptune: a struck sound is a short
+/// *transient* (a burst of noise through a bandpass filter, a few milliseconds) over a *body*
+/// of a few sine *partials* at the inharmonic ratios of the material, each ringing out with an
+/// exponential decay, the higher ones faster (modal synthesis, as in Perry Cook's STK).
 namespace ui_sets {
 
-/// Soft and woody: sine tones whose pitch falls quickly, like a marimba bar or a wooden
-/// knock, with a gentle attack instead of the square's hard edge.
+/// One partial of a struck body: a sine at `hz` that sounds at once and rings out
+/// exponentially over `ring` seconds, starting `delay` seconds into the effect.
+constexpr Tone partial(float hz, float volume, float ring, float delay = 0.0f) {
+    return Tone{.wave = Waveform::sine,
+                .start_hz = hz,
+                .end_hz = hz,
+                .delay = delay,
+                .attack = 0.001f,
+                .release = ring,
+                .volume = volume,
+                .decay = Decay::exponential};
+}
+
+/// The transient of a strike: white noise through a bandpass filter centred on `hz`, a few
+/// milliseconds long, so it is heard as a tick at that pitch rather than as a hiss.
+constexpr Tone transient(float hz, float volume, float length, float delay = 0.0f) {
+    return Tone{.wave = Waveform::noise,
+                .start_hz = 20000.0f,
+                .end_hz = 20000.0f,
+                .delay = delay,
+                .attack = 0.0005f,
+                .release = length,
+                .volume = volume,
+                .decay = Decay::exponential,
+                .filter = Filter::bandpass,
+                .cutoff_hz = hz,
+                .resonance = 2.0f};
+}
+
+/// Wooden: a woodblock or marimba knock. A short body at the free bar's ratios 1 : 2.76 with
+/// heavy damping, so it thuds rather than rings, over a mid-range tick.
 namespace wood {
 
 constexpr SoundEffect click() {
-    return {{Tone{.wave = Waveform::sine,
-                  .start_hz = 950.0f,
-                  .end_hz = 700.0f,
-                  .attack = 0.002f,
-                  .release = 0.05f,
-                  .volume = 0.35f},
-             Tone{.wave = Waveform::triangle,
-                  .start_hz = 1900.0f,
-                  .end_hz = 1400.0f,
-                  .attack = 0.001f,
-                  .release = 0.015f,
-                  .volume = 0.08f}},
-            2};
+    return {
+        {partial(1250.0f, 0.22f, 0.045f), partial(3450.0f, 0.06f, 0.015f), transient(2500.0f, 0.2f, 0.006f)},
+        3};
 }
 
 constexpr SoundEffect hover() {
-    return {{Tone{.wave = Waveform::sine,
-                  .start_hz = 720.0f,
-                  .end_hz = 660.0f,
-                  .attack = 0.004f,
-                  .release = 0.03f,
-                  .volume = 0.12f}},
-            1};
+    return {{partial(1500.0f, 0.06f, 0.02f), transient(2800.0f, 0.08f, 0.004f)}, 2};
 }
 
 constexpr SoundEffect start() {
-    const auto bar = [](float hz, float delay) {
-        return Tone{.wave = Waveform::sine,
-                    .start_hz = hz * 1.04f,
-                    .end_hz = hz,
-                    .delay = delay,
-                    .attack = 0.003f,
-                    .hold = 0.02f,
-                    .release = 0.14f,
-                    .volume = 0.3f};
-    };
-    return {{bar(523.25f, 0.0f), bar(783.99f, 0.08f)}, 2};
+    // Two marimba notes a fifth apart, C5 then G5; a tuned marimba bar's second mode is near
+    // four times the first.
+    return {{partial(523.25f, 0.22f, 0.22f), partial(2093.0f, 0.05f, 0.04f),
+             transient(1500.0f, 0.12f, 0.005f), partial(783.99f, 0.22f, 0.25f, 0.09f),
+             partial(3136.0f, 0.05f, 0.04f, 0.09f), transient(2000.0f, 0.12f, 0.005f, 0.09f)},
+            6};
 }
 
 constexpr SoundEffect error() {
-    const auto knock = [](float hz, float delay) {
-        return Tone{.wave = Waveform::triangle,
-                    .start_hz = hz * 1.05f,
-                    .end_hz = hz,
-                    .delay = delay,
-                    .attack = 0.004f,
-                    .hold = 0.04f,
-                    .release = 0.1f,
-                    .volume = 0.3f};
-    };
-    return {{knock(329.63f, 0.0f), knock(261.63f, 0.12f)}, 2};
+    // Two low knocks a minor third down, G4 then E4: the fall marks the refusal.
+    return {{partial(392.0f, 0.25f, 0.12f), partial(1082.0f, 0.07f, 0.03f), transient(1200.0f, 0.12f, 0.005f),
+             partial(329.63f, 0.25f, 0.15f, 0.13f), partial(910.0f, 0.07f, 0.03f, 0.13f),
+             transient(1000.0f, 0.12f, 0.005f, 0.13f)},
+            6};
 }
 
 } // namespace wood
 
-/// Glassy and bright: high sines with a faint inharmonic partial, like a tapped glass, that
-/// ring a little longer than they are loud.
+/// Glassy: a tapped glass or a small bell. A high body at a wine glass's ratios
+/// 1 : 2.32 : 4.25 that rings longer than it is loud, over a bright tick.
 namespace glass {
 
 constexpr SoundEffect click() {
-    return {{Tone{.wave = Waveform::sine,
-                  .start_hz = 2093.0f,
-                  .end_hz = 2093.0f,
-                  .attack = 0.001f,
-                  .release = 0.08f,
-                  .volume = 0.2f},
-             Tone{.wave = Waveform::sine,
-                  .start_hz = 5230.0f,
-                  .end_hz = 5230.0f,
-                  .attack = 0.001f,
-                  .release = 0.03f,
-                  .volume = 0.06f}},
-            2};
+    return {{partial(1800.0f, 0.14f, 0.12f), partial(4176.0f, 0.06f, 0.05f), partial(7650.0f, 0.025f, 0.025f),
+             transient(6000.0f, 0.15f, 0.004f)},
+            4};
 }
 
 constexpr SoundEffect hover() {
-    return {{Tone{.wave = Waveform::sine,
-                  .start_hz = 3136.0f,
-                  .end_hz = 3136.0f,
-                  .attack = 0.003f,
-                  .release = 0.04f,
-                  .volume = 0.07f}},
-            1};
+    return {{partial(2600.0f, 0.05f, 0.05f), partial(6032.0f, 0.02f, 0.02f)}, 2};
 }
 
 constexpr SoundEffect start() {
-    const auto chime = [](float hz, float delay) {
-        return Tone{.wave = Waveform::sine,
-                    .start_hz = hz,
-                    .end_hz = hz,
-                    .delay = delay,
-                    .attack = 0.002f,
-                    .release = 0.2f,
-                    .volume = 0.18f};
-    };
-    return {{chime(1318.5f, 0.0f), chime(1568.0f, 0.05f), chime(2093.0f, 0.1f)}, 3};
+    // Two chimes a fourth apart, G6 then C7.
+    return {{partial(1568.0f, 0.15f, 0.25f), partial(3638.0f, 0.05f, 0.08f), transient(5000.0f, 0.1f, 0.003f),
+             partial(2093.0f, 0.15f, 0.3f, 0.08f), partial(4856.0f, 0.05f, 0.08f, 0.08f),
+             transient(6000.0f, 0.1f, 0.003f, 0.08f)},
+            6};
 }
 
 constexpr SoundEffect error() {
-    // A minor second, struck twice: the two pitches beat against each other.
-    const auto clash = [](float hz, float delay) {
-        return Tone{.wave = Waveform::sine,
-                    .start_hz = hz,
-                    .end_hz = hz,
-                    .delay = delay,
-                    .attack = 0.003f,
-                    .hold = 0.04f,
-                    .release = 0.1f,
-                    .volume = 0.16f};
-    };
-    return {{clash(1480.0f, 0.0f), clash(1568.0f, 0.0f), clash(1480.0f, 0.15f), clash(1568.0f, 0.15f)}, 4};
+    // Two taps a semitone down, G6 then F#6, close enough to sound wrong.
+    return {{partial(1568.0f, 0.16f, 0.15f), partial(3638.0f, 0.05f, 0.05f), transient(5000.0f, 0.1f, 0.003f),
+             partial(1480.0f, 0.16f, 0.2f, 0.12f), partial(3434.0f, 0.05f, 0.05f, 0.12f),
+             transient(4800.0f, 0.1f, 0.003f, 0.12f)},
+            6};
 }
 
 } // namespace glass
 
-/// Low and muted: soft triangles in a low register with a slower attack, like a press on a
-/// felt pad; it sits under the program's other sounds rather than over them.
+/// Soft and low: the muted tap of a modern touch interface. A low sine whose pitch drops
+/// quickly (a thump) under a little lowpassed noise, with no ring; it sits under the
+/// program's other sounds rather than over them.
 namespace felt {
 
+/// A thump: a sine that falls from `from` to `to` Hz while it dies away over `ring` seconds.
+constexpr Tone thump(float from, float to, float volume, float ring, float delay = 0.0f) {
+    return Tone{.wave = Waveform::sine,
+                .start_hz = from,
+                .end_hz = to,
+                .delay = delay,
+                .attack = 0.002f,
+                .release = ring,
+                .volume = volume,
+                .decay = Decay::exponential};
+}
+
 constexpr SoundEffect click() {
-    return {{Tone{.wave = Waveform::triangle,
-                  .start_hz = 260.0f,
-                  .end_hz = 200.0f,
-                  .attack = 0.004f,
-                  .release = 0.045f,
-                  .volume = 0.4f},
-             Tone{.wave = Waveform::noise,
-                  .start_hz = 900.0f,
-                  .end_hz = 600.0f,
-                  .attack = 0.001f,
-                  .release = 0.012f,
-                  .volume = 0.05f}},
+    return {{thump(320.0f, 160.0f, 0.4f, 0.05f), Tone{.wave = Waveform::noise,
+                                                      .start_hz = 20000.0f,
+                                                      .end_hz = 20000.0f,
+                                                      .attack = 0.001f,
+                                                      .release = 0.01f,
+                                                      .volume = 0.1f,
+                                                      .decay = Decay::exponential,
+                                                      .filter = Filter::lowpass,
+                                                      .cutoff_hz = 900.0f}},
             2};
 }
 
 constexpr SoundEffect hover() {
-    return {{Tone{.wave = Waveform::triangle,
-                  .start_hz = 190.0f,
-                  .end_hz = 175.0f,
-                  .attack = 0.006f,
-                  .release = 0.03f,
-                  .volume = 0.15f}},
-            1};
+    return {{thump(240.0f, 170.0f, 0.12f, 0.03f)}, 1};
 }
 
 constexpr SoundEffect start() {
-    return {{Tone{.wave = Waveform::triangle,
-                  .start_hz = 196.0f,
-                  .end_hz = 392.0f,
-                  .attack = 0.01f,
+    // A rising pop, like a drop of water, that settles on a soft tone a fifth above.
+    return {{Tone{.wave = Waveform::sine,
+                  .start_hz = 220.0f,
+                  .end_hz = 440.0f,
+                  .attack = 0.004f,
                   .hold = 0.05f,
-                  .release = 0.12f,
-                  .volume = 0.3f},
-             Tone{.wave = Waveform::sine,
-                  .start_hz = 392.0f,
-                  .end_hz = 392.0f,
-                  .delay = 0.08f,
-                  .attack = 0.01f,
-                  .release = 0.18f,
-                  .volume = 0.2f}},
+                  .release = 0.06f,
+                  .volume = 0.3f,
+                  .decay = Decay::exponential},
+             thump(330.0f, 330.0f, 0.2f, 0.25f, 0.08f)},
             2};
 }
 
 constexpr SoundEffect error() {
-    const auto thud = [](float from, float to, float delay) {
-        return Tone{.wave = Waveform::triangle,
-                    .start_hz = from,
-                    .end_hz = to,
-                    .delay = delay,
-                    .attack = 0.005f,
-                    .hold = 0.06f,
-                    .release = 0.1f,
-                    .volume = 0.4f};
-    };
-    return {{thud(150.0f, 115.0f, 0.0f), thud(140.0f, 100.0f, 0.17f)}, 2};
+    return {{thump(200.0f, 120.0f, 0.4f, 0.09f), thump(170.0f, 100.0f, 0.4f, 0.12f, 0.14f)}, 2};
 }
 
 } // namespace felt
@@ -410,12 +400,27 @@ class SoundMixer {
             state.release = samples(tone.release);
             state.volume = unit(tone.volume);
             state.duty = std::isnan(tone.duty) ? 0.5f : std::clamp(tone.duty, 0.05f, 0.95f);
+            state.decay = tone.decay;
+            state.filter = tone.filter;
+            if (tone.filter != Filter::none) {
+                // The topology-preserving state-variable filter (Zavalishin, "The Art of VA
+                // Filter Design"): stable at any cutoff below Nyquist, coefficients fixed here.
+                const double q =
+                    std::isnan(tone.resonance) ? 0.707 : std::clamp(double(tone.resonance), 0.5, 40.0);
+                const double g = std::tan(std::numbers::pi * hz(tone.cutoff_hz) / rate_);
+                state.k = 1.0 / q;
+                state.a1 = 1.0 / (1.0 + g * (g + state.k));
+                state.a2 = g * state.a1;
+                state.a3 = g * state.a2;
+            }
             const double from = hz(tone.start_hz);
             const double to = hz(tone.end_hz);
             const std::int64_t length = state.attack + state.hold + state.release;
             state.step = from / rate_;
             // The exponential slide as one factor per sample: no pow() in the sample loop.
             state.ratio = length > 0 ? std::pow(to / from, 1.0 / double(length)) : 1.0;
+            // The exponential release as one factor per sample, down to -60 dB at its end.
+            state.fall = state.release > 0 ? std::pow(fall_floor, 1.0 / double(state.release)) : 1.0;
             voice.end = std::max(voice.end, state.start + length);
         }
         if (voice.end == 0)
@@ -463,6 +468,13 @@ class SoundMixer {
         /// Sample of the voice at which the tone starts, and its envelope's parts in samples.
         std::int64_t start{}, attack{}, hold{}, release{};
         float volume{}, duty{};
+        Decay decay{};
+        Filter filter{};
+        /// The exponential release's factor per sample and its current level, from 1 down to
+        /// fall_floor.
+        double fall{1.0}, level{1.0};
+        /// The filter's coefficients and its two integrator states.
+        double k{}, a1{}, a2{}, a3{}, ic1{}, ic2{};
         /// The oscillator's phase in periods, its advance per sample, and that advance's
         /// factor per sample for the slide.
         double phase{}, step{}, ratio{1.0};
@@ -480,6 +492,9 @@ class SoundMixer {
         std::uint64_t serial{};
         bool active{};
     };
+
+    /// The exponential release's level at its end: -60 dB.
+    static constexpr double fall_floor = 0.001;
 
     static float unit(float value) { return std::isnan(value) ? 0.0f : std::clamp(value, 0.0f, 1.0f); }
 
@@ -513,8 +528,14 @@ class SoundMixer {
             double envelope = 1.0;
             if (k < tone.attack)
                 envelope = double(k) / double(tone.attack);
-            else if (k >= tone.attack + tone.hold)
-                envelope = double(length - k) / double(tone.release);
+            else if (k >= tone.attack + tone.hold) {
+                if (tone.decay == Decay::exponential) {
+                    envelope = (tone.level - fall_floor) / (1.0 - fall_floor);
+                    tone.level *= tone.fall;
+                } else {
+                    envelope = double(length - k) / double(tone.release);
+                }
+            }
             if (k == 0 && tone.wave == Waveform::noise)
                 tone.noise = noise_value(voice.noise_state);
             double value = 0.0;
@@ -534,6 +555,19 @@ class SoundMixer {
             case Waveform::noise:
                 value = tone.noise;
                 break;
+            }
+            if (tone.filter != Filter::none) {
+                const double v3 = value - tone.ic2;
+                const double v1 = tone.a1 * tone.ic1 + tone.a2 * v3;
+                const double v2 = tone.ic2 + tone.a2 * tone.ic1 + tone.a3 * v3;
+                tone.ic1 = 2.0 * v1 - tone.ic1;
+                tone.ic2 = 2.0 * v2 - tone.ic2;
+                if (tone.filter == Filter::lowpass)
+                    value = v2;
+                else if (tone.filter == Filter::bandpass)
+                    value = tone.k * v1;
+                else
+                    value = value - tone.k * v1 - v2;
             }
             sum += tone.volume * envelope * value;
             tone.phase += tone.step;
