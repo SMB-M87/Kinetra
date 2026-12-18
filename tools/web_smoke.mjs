@@ -5,6 +5,8 @@
 // Then the page's fit (#474): on an emulated phone in portrait and landscape, with the browser's
 // bars shown and hidden (a shorter and a taller viewport), the canvas lies inside the visual
 // viewport, centered, and the page does not scroll; at desktop sizes it fills the window.
+// A stand-in visualViewport smaller than the layout viewport, as a real phone's is, must be
+// covered exactly, also scrolled; without visualViewport the canvas fills the window.
 //
 //   node tools/web_smoke.mjs build-web
 //
@@ -161,6 +163,82 @@ for (const mobile of [true, false]) {
     for (const problem of problems) console.log(`  ${problem}`);
     failed ||= problems.length > 0;
   }
+  await context.close();
+}
+
+// Chromium's emulation resizes the layout and the visual viewport together, so the cases above
+// cannot show a visual viewport smaller than the layout viewport, which is what a real phone has
+// with its bars or keyboard shown. Here the page gets a stand-in `visualViewport` before its
+// script runs, set to such a smaller (and scrolled) rectangle; the canvas must follow it. Without
+// visualViewport at all (an older browser) the canvas must still fill the window.
+const standIn = ({ width, height }) => {
+  class StandInViewport extends EventTarget {
+    constructor() {
+      super();
+      Object.assign(this, { offsetLeft: 0, offsetTop: 0, width, height, scale: 1 });
+    }
+    // As a browser does: `resize` when the size changes, `scroll` when the offset does.
+    set(width, height, offsetLeft, offsetTop) {
+      const resized = width !== this.width || height !== this.height;
+      const scrolled = offsetLeft !== this.offsetLeft || offsetTop !== this.offsetTop;
+      Object.assign(this, { width, height, offsetLeft, offsetTop });
+      if (resized) this.dispatchEvent(new Event('resize'));
+      if (scrolled) this.dispatchEvent(new Event('scroll'));
+    }
+  }
+  const viewport = new StandInViewport();
+  Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
+};
+const smallerViewports = [
+  { name: 'phone portrait, opened with bars shown', layout: [412, 915] },
+  { name: 'phone portrait, bars hidden', layout: [412, 915], visual: [412, 915, 0, 0] },
+  { name: 'phone portrait, bars shown again', layout: [412, 915], visual: [412, 839, 0, 0] },
+  { name: 'phone portrait, keyboard shown and scrolled', layout: [412, 915], visual: [412, 500, 0, 200] },
+  { name: 'phone portrait, keyboard shown, scrolled further', layout: [412, 915], visual: [412, 500, 0, 300] },
+  { name: 'phone landscape, bars shown', layout: [915, 412], visual: [915, 336, 0, 0] },
+];
+{
+  const context = await browser.newContext({
+    viewport: { width: 412, height: 915 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2.625,
+  });
+  const page = await context.newPage();
+  // The page opens with the bars shown: 76 CSS pixels shorter than the layout viewport.
+  await page.addInitScript(standIn, { width: 412, height: 839 });
+  await page.goto(base);
+  await page.waitForTimeout(500);
+  for (const fit of smallerViewports) {
+    await page.setViewportSize({ width: fit.layout[0], height: fit.layout[1] });
+    if (fit.visual) await page.evaluate((visual) => window.visualViewport.set(...visual), fit.visual);
+    await page.waitForTimeout(200);
+    const m = await measure(page);
+    const problems = fitProblems({ mobile: true }, m);
+    // Inside and centered also holds for a smaller canvas; the view must use all of it.
+    const { canvas: c, viewport: v } = m;
+    if (!(near(c.left, v.left) && near(c.top, v.top) && near(c.right, v.right) && near(c.bottom, v.bottom)))
+      problems.push('canvas does not cover the visual viewport');
+    const box = (r) => `${r.left},${r.top} to ${r.right},${r.bottom}`;
+    console.log(`${problems.length ? 'FAIL' : 'PASS'} fit smaller visual viewport, ${fit.name} (canvas ${box(c)}, visual viewport ${box(v)})`);
+    for (const problem of problems) console.log(`  ${problem}`);
+    failed ||= problems.length > 0;
+  }
+  await context.close();
+}
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  await page.addInitScript(() => Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined }));
+  await page.goto(base);
+  await page.waitForTimeout(500);
+  const rect = await page.evaluate(() => {
+    const r = document.getElementById('canvas').getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  });
+  const ok = near(rect.left, 0) && near(rect.top, 0) && near(rect.right, 1280) && near(rect.bottom, 720);
+  console.log(`${ok ? 'PASS' : 'FAIL'} fit without visualViewport (canvas ${rect.left},${rect.top} to ${rect.right},${rect.bottom}, window 1280x720)`);
+  failed ||= !ok;
   await context.close();
 }
 await browser.close();
