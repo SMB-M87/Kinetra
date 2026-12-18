@@ -330,3 +330,70 @@ TEST_CASE("a drop snaps to the margin and the middle within a distance") {
     CHECK(ui::snapped_drop({{5, 200}, size}, narrow, 0, 12).corner == Vec2{0, 200});
     CHECK(ui::snapped_drop({{37, 200}, size}, narrow, 0, 12).corner == Vec2{40, 200});
 }
+
+TEST_CASE("any rectangle inside the area comes back from its placement, tied to its nearest anchor") {
+    const Vec2 size{120, 70};
+    for (const Rect area : {Rect{{0, 0}, {800, 600}}, Rect{{30, -20}, {1366, 768}}})
+        for (const float scale : {1.f, 1.5f, 3.f})
+            for (int ix = 0; ix <= 12; ++ix)
+                for (int iy = 0; iy <= 12; ++iy) {
+                    const Rect rect{{area.left() + float(ix) / 12 * (area.size.x - size.x),
+                                     area.top() + float(iy) / 12 * (area.size.y - size.y)},
+                                    size};
+                    CAPTURE(ix);
+                    CAPTURE(iy);
+                    CAPTURE(scale);
+                    const ui::Placement placement = ui::placement_of(rect, area, scale);
+                    CHECK(near(ui::placed(placement, size, area, scale), rect));
+                    // No other anchor's point lies nearer its point on the area.
+                    const float chosen = length(placement.offset * scale);
+                    for (std::size_t i = 0; i < ui::anchor_count; ++i) {
+                        const auto anchor = static_cast<ui::Anchor>(i);
+                        CHECK(length(ui::anchor_point(anchor, rect) - ui::anchor_point(anchor, area)) >=
+                              chosen - 1e-3f);
+                    }
+                }
+}
+
+TEST_CASE("snapping and placing measure from the area's own corner, not the window's origin") {
+    // An area that does not start at the window's origin, such as one right of a side panel.
+    const Rect area{{100, 40}, {600, 400}};
+    const Vec2 size{100, 50};
+    const auto drop = [&](Vec2 corner) { return ui::snapped_drop({corner, size}, area, 8, 12).corner; };
+    CHECK(drop({110, 50}) == Vec2{108, 48});   // Near edges: 8 inside the area's left and top.
+    CHECK(drop({585, 377}) == Vec2{592, 382}); // Far edges: 8 inside its right (700) and bottom (440).
+    CHECK(drop({345, 210}) == Vec2{350, 215}); // The center onto the area's center (400, 240).
+    CHECK(drop({300, 150}) == Vec2{300, 150}); // Nothing in reach: no move.
+    CHECK(ui::placed({}, size, area, 1) == Rect{{100, 40}, size});
+    CHECK(ui::placed({ui::Anchor::bottom_right, {}}, size, area, 1) == Rect{{600, 390}, size});
+    CHECK(ui::placed({ui::Anchor::center, {}}, size, area, 2) == Rect{{350, 215}, size});
+    // Taller than the bounds below a band: it starts at the bounds' top, not the window's.
+    const Rect window{{0, 0}, {800, 600}}, below_band{{0, 40}, {800, 560}};
+    CHECK(ui::placed({ui::Anchor::center, {}}, {300, 700}, window, 1, below_band) ==
+          Rect{{250, 40}, {300, 700}});
+}
+
+TEST_CASE("a drop snapped to the margin keeps that margin in another window at another scale") {
+    // A map dropped 7 pixels short of the right margin at scale 2 (a margin of 8 panel pixels).
+    const Rect window{{0, 0}, {1280, 800}};
+    const float scale = 2;
+    const Vec2 size{200, 150};
+    const Rect dropped = ui::snapped_drop({{1057, 300}, size}, window, 8 * scale, 12);
+    CHECK(dropped == Rect{{1064, 300}, size});
+    const ui::Placement placement = ui::placement_of(dropped, window, scale);
+    CHECK(placement.anchor == ui::Anchor::right);
+    CHECK(placement.offset == Vec2{-8, -12.5f});
+    // A wider window at scale 1: the same element at half the screen size, 8 screen pixels from
+    // the right edge and 12.5 above the middle.
+    CHECK(ui::placed(placement, size / 2, {{0, 0}, {1920, 1080}}, 1) == Rect{{1812, 490}, {100, 75}});
+}
+
+TEST_CASE("a placement refuses every scale that is not positive and finite") {
+    const Rect area{{0, 0}, {800, 600}};
+    for (const float scale : {0.f, -0.f, -2.f, INFINITY, -INFINITY, NAN}) {
+        CAPTURE(scale);
+        CHECK_THROWS_AS(ui::placed({}, {10, 10}, area, scale), std::invalid_argument);
+        CHECK_THROWS_AS(ui::placed({}, {10, 10}, area, scale, area), std::invalid_argument);
+        CHECK_THROWS_AS(ui::placement_of({{0, 0}, {10, 10}}, area, scale), std::invalid_argument);
+    }
+}
