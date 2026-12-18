@@ -100,9 +100,11 @@ TEST_CASE("evidence without parts writes only its summary, and a second write re
           "{\"test\":\"\",\"seed\":null,\"log_records\":0,\"log_dropped\":0,\"files\":[]}\n");
 }
 
-TEST_CASE("a file name that is not one plain component is refused before anything is written") {
+TEST_CASE(
+    "a file name that is not one plain component, or is reserved, is refused before anything is written") {
     TempFolder temp("names");
-    for (const std::string name : {"", ".", "..", "a/b", "a\\b", "../escape"}) {
+    for (const std::string name : {"", ".", "..", "a/b", "a\\b", "../escape", "evidence.json", "seed.txt",
+                                   "log.jsonl", "inspector.txt"}) {
         FailureEvidence evidence;
         evidence.files = {{"ok.txt", "x"}, {name, "y"}};
         CHECK_THROWS_AS(kinetra::testing::write_evidence(temp.path / "out", evidence), std::invalid_argument);
@@ -155,9 +157,10 @@ TEST_CASE("an exception leaving the scope writes the ring as it is then, the las
     CHECK(read(folder / "evidence.json").find("\"log_records\":2,\"log_dropped\":1") != std::string::npos);
 }
 
-// The case must fail to show that a failed check is seen: should_fail turns its failure into a
-// pass, and its own checks run after the scope, where they can only fail it further.
-TEST_CASE("a failed check makes the evidence be written" * doctest::should_fail()) {
+// The case must fail to show that a failed check is seen: expected_failures(1) passes it with
+// exactly that failure, so any check after the scope that fails turns it red.
+TEST_CASE("a failed check is counted once and makes the evidence be written" *
+          doctest::expected_failures(1)) {
     TempFolder temp("check");
     CHECK(kinetra::testing::failed_checks_in_current_test() == 0);
     {

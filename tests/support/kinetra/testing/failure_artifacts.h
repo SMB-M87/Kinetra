@@ -56,7 +56,8 @@ struct FailureEvidence {
 /// `evidence.json` (test, seed or null, records kept and dropped, the files written) and each
 /// part's file. Throws std::filesystem::filesystem_error or std::ios_base::failure when a file
 /// cannot be written, and std::invalid_argument for a file name that is not one plain
-/// component (empty, `.`, `..`, or holding `/` or `\`).
+/// component (empty, `.`, `..`, or holding `/` or `\`) or the name of a part's own file
+/// (`evidence.json`, `seed.txt`, `log.jsonl`, `inspector.txt`).
 void write_evidence(const std::filesystem::path &folder, const FailureEvidence &evidence);
 
 /// Collects a test's evidence while it runs and writes it when the test fails. Declare it
@@ -93,7 +94,8 @@ class FailureArtifacts {
     /// A further file to write on failure, by name; a later call with the same name replaces it.
     void file(std::string name, std::string content);
     /// A file on disk to copy in on failure under its own name, such as a run log the test
-    /// wrote. A file that is missing then is skipped.
+    /// wrote. A file that is missing then is skipped; one with a reserved name (write_evidence())
+    /// makes the write fail, reported on std::cerr.
     void copy(std::filesystem::path source);
 
     /// Whether this object writes on failure.

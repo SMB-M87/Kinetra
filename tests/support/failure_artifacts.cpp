@@ -55,7 +55,11 @@ struct FailureListener : doctest::IReporter {
         if (data.m_failed && (data.m_at & doctest::assertType::is_warn) == 0)
             ++current_case().failed_checks;
     }
-    void log_message(const doctest::MessageData &) override {}
+    // FAIL_CHECK and ADD_FAIL_CHECK arrive here, not in log_assert; MESSAGE and WARN carry is_warn.
+    void log_message(const doctest::MessageData &data) override {
+        if ((data.m_severity & doctest::assertType::is_warn) == 0)
+            ++current_case().failed_checks;
+    }
     void test_case_skipped(const doctest::TestCaseData &) override {}
 };
 
@@ -73,6 +77,10 @@ void check_file_name(const std::string &name) {
     if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos)
         throw std::invalid_argument("failure evidence file name must be one plain component: \"" + name +
                                     "\"");
+    for (const char *reserved : {"evidence.json", "seed.txt", "log.jsonl", "inspector.txt"}) {
+        if (name == reserved)
+            throw std::invalid_argument("failure evidence file name is reserved: \"" + name + "\"");
+    }
 }
 
 } // namespace
