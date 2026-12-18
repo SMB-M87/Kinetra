@@ -11,6 +11,10 @@ export CLANG_FORMAT_VERSION="$(sed -n 's/^clang_format_version=//p' "$setup")"
 cat > "$scratch/dpkg-query" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "${@: -1}" >> "$PACKAGE_LOG"
+# MISSING_PACKAGE, when set, is the one package reported as not installed.
+if [[ -n "${MISSING_PACKAGE:-}" && "${@: -1}" == "$MISSING_PACKAGE" ]]; then
+    exit 1
+fi
 printf '%s\n' "$PACKAGE_STATUS"
 EOF
 cat > "$scratch/clang-format" <<'EOF'
@@ -30,12 +34,15 @@ fi
 exit "$APT_INSTALL_STATUS"
 EOF
 # dpkg --audit prints DPKG_AUDIT, a half-configured package when set; --configure -a exits
-# with DPKG_CONFIGURE_STATUS.
-export DPKG_AUDIT='' DPKG_CONFIGURE_STATUS=0
+# with DPKG_CONFIGURE_STATUS and is logged in DPKG_LOG.
+export DPKG_AUDIT='' DPKG_CONFIGURE_STATUS=0 DPKG_LOG="$scratch/dpkg-calls"
 cat > "$scratch/dpkg" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1" == --audit ]] && printf '%s' "$DPKG_AUDIT"
-[[ "$1" == --configure ]] && exit "$DPKG_CONFIGURE_STATUS"
+if [[ "$1" == --configure ]]; then
+    echo configure >> "$DPKG_LOG"
+    exit "$DPKG_CONFIGURE_STATUS"
+fi
 exit 0
 EOF
 printf '#!/usr/bin/env bash\necho 0\n' > "$scratch/id"
@@ -111,3 +118,59 @@ if output="$(CLAUDE_CODE_REMOTE=false bash "$setup" --cloud)"; then
 fi
 [[ "$output" == 'Cloud setup failed: dpkg --configure -a failed, so apt-get did not install '*'By hand: dpkg --configure -a && '* ]]
 [[ ! -e "$APT_LOG" ]]
+
+# The hook installs nothing in any state, with root or without (#434): a half-configured dpkg
+# is not configured, sudo is not run, uv installs nothing, and the line names everything that
+# is missing with its command.
+export DPKG_CONFIGURE_STATUS=0 APT_UPDATE_STATUS=0 APT_INSTALL_STATUS=0 PACKAGE_STATUS=''
+pinned="$(sed -n 's/^clang_format_version=//p' "$setup")"
+export CLANG_FORMAT_VERSION=0.0.0 UV_LOG="$scratch/uv-calls" SUDO_LOG="$scratch/sudo-calls"
+cat > "$scratch/uv" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$UV_LOG"
+[[ "$1 $2" == 'tool dir' ]] && echo "$UV_BIN"
+exit 0
+EOF
+printf '#!/usr/bin/env bash\necho "$*" >> "$SUDO_LOG"\n"$@"\n' > "$scratch/sudo"
+printf '#!/usr/bin/env bash\necho 1000\n' > "$scratch/id"
+chmod +x "$scratch/"{uv,sudo,id}
+rm -f "$APT_LOG" "$DPKG_LOG"
+output="$(UV_BIN="$scratch/uv-bin" CLAUDE_CODE_REMOTE=true bash "$setup")"
+[[ "$output" == 'Cloud setup failed: missing build-essential '*'; missing clang-format '"$pinned"'. Log: '* ]]
+[[ "$output" == *'By hand: apt-get update && apt-get install '*'; uv tool install --force clang-format=='* ]]
+[[ ! -e "$APT_LOG" && ! -e "$DPKG_LOG" && ! -e "$SUDO_LOG" ]]
+if grep -q '^tool install' "$UV_LOG"; then
+    echo 'The hook ran uv tool install.' >&2
+    exit 1
+fi
+printf '#!/usr/bin/env bash\necho 0\n' > "$scratch/id"
+export CLANG_FORMAT_VERSION="$pinned"
+
+# Lab's hook passes its own package: the hook names exactly that one when only it is missing.
+export PACKAGE_STATUS='install ok installed'
+output="$(MISSING_PACKAGE=nlohmann-json3-dev CLAUDE_CODE_REMOTE=true bash "$setup" nlohmann-json3-dev)"
+[[ "$output" == 'Cloud setup failed: missing nlohmann-json3-dev. Log: '*'By hand: apt-get update && apt-get install --no-install-recommends nlohmann-json3-dev, or '* ]]
+[[ ! -e "$APT_LOG" ]]
+
+# With everything present the hook reports so, succeeds, and touches no installer.
+output="$(CLAUDE_CODE_REMOTE=true bash "$setup" nlohmann-json3-dev)"
+[[ "$output" == "Cloud setup: packages present; clang-format $CLANG_FORMAT_VERSION present." ]]
+[[ ! -e "$APT_LOG" && ! -e "$DPKG_LOG" ]]
+
+# The pinned clang-format in uv's directory while PATH finds another first: the hook still puts
+# uv's directory first on PATH for the session, as tools/README.md#cloud_setupsh promises.
+mkdir -p "$scratch/uv-pinned"
+mv "$scratch/clang-format" "$scratch/uv-pinned/clang-format"
+printf '#!/usr/bin/env bash\necho "clang-format version 18.1.3"\n' > "$scratch/clang-format"
+chmod +x "$scratch/clang-format"
+env_file="$scratch/env-file"
+: > "$env_file"
+rm -f "$UV_LOG"
+output="$(UV_BIN="$scratch/uv-pinned" CLAUDE_ENV_FILE="$env_file" CLAUDE_CODE_REMOTE=true bash "$setup")"
+[[ "$output" == "Cloud setup: packages present; clang-format $CLANG_FORMAT_VERSION present." ]]
+grep -Fxq "export PATH=\"$scratch/uv-pinned:\$PATH\"" "$env_file"
+if grep -q '^tool install' "$UV_LOG"; then
+    echo 'The hook ran uv tool install.' >&2
+    exit 1
+fi
+mv "$scratch/uv-pinned/clang-format" "$scratch/clang-format"
