@@ -812,8 +812,8 @@ class LauncherLoop {
             if (listing && menu_.configuring())
                 host_.refresh(menu_.application(), menu_);
             // Presentation only, through the run's SoundSettings (Audio::apply()): silent while
-            // sound is off, and the simulation never waits for it.
-            if (menu_.took_click())
+            // sound or UI sounds are off, and the simulation never waits for it.
+            if (menu_.took_click() && runtime.audio().settings().ui)
                 runtime.audio().play(sounds::click());
             if (selection) {
                 host_.start(*selection, runtime.camera);

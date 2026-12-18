@@ -64,6 +64,12 @@ struct SoundSettings {
     bool on{true};
     /// Master volume, 0 (silent) to 1 (full scale).
     float volume{0.3f};
+    /// Whether the UI kit's own sounds play: the click run_launcher() plays for a click its menu
+    /// takes, and any click or hover sound of the UI. Off by default (SMB-M87/Kinetra#416, chosen
+    /// by the user on 2026-12-16) until a set chosen by ear replaces the current click; an
+    /// application's own cues (sounds::hit() and the like) do not look at it. No settings row
+    /// shows it; an application that wants UI sounds sets it before Audio::apply().
+    bool ui{false};
 };
 
 /// Kinetra's palette of short effects in a chiptune style, for the moments applications

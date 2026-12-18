@@ -149,6 +149,12 @@ TEST_CASE("sound off gives zeros, the volume scales linearly and the output stay
     CHECK(peak == 1.0f);
 }
 
+TEST_CASE("UI sounds are off by default, while sound itself is on (SMB-M87/Kinetra#416)") {
+    constexpr kinetra::SoundSettings settings{};
+    CHECK(settings.on);
+    CHECK_FALSE(settings.ui);
+}
+
 TEST_CASE("the default volume and on state are those of SoundSettings, and apply() sets both") {
     SoundMixer mixer(rate);
     CHECK(mixer.on() == kinetra::SoundSettings{}.on);
