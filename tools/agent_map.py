@@ -18,8 +18,10 @@ pull requests never conflict on it (SMB-M87/Kinetra#300).
 - A Python tool: the first line of its docstring; a shell tool: its first comment line.
 - A skill: the first sentence of the ``description`` in its ``SKILL.md``.
 - A wiki page: each ``<Page>.md`` of ``origin/<wiki branch>`` (``DOCS_BRANCH`` in
-  ``wiki_publish.py``), by its first sentence, read with ``git show``; the section is left out
-  when that ref is absent. Read a page with ``git show origin/<branch>:<Page>.md``.
+  ``wiki_publish.py``), also in its folders, shown by its path without ``.md``, by its first
+  sentence, read with ``git show``; hidden folders, ``_`` pages and the stubs under ``moved/``
+  are left out, and the section when that ref is absent. Read a page with
+  ``git show origin/<branch>:<path>.md``.
 
 Files come from ``git ls-files`` (tracked only), so scratch files, submodule contents
 and build directories never show. Kinetra-Lab runs the same script for its own map, as
@@ -329,8 +331,14 @@ def wiki_pages(root: Path) -> list[str]:
 
     if git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
         return []
-    names = git("ls-tree", "--name-only", ref).stdout.splitlines()
-    pages = sorted(name for name in names if name.endswith(".md") and not name.startswith("_"))
+    names = git("ls-tree", "-r", "--name-only", ref).stdout.splitlines()
+    pages = sorted(
+        name
+        for name in names
+        if name.endswith(".md")
+        and not name.rpartition("/")[2].startswith("_")
+        and not any(part.startswith(".") or part == "moved" for part in name.split("/")[:-1])
+    )
     return [entry(name[: -len(".md")], markdown_summary(git("show", f"{ref}:{name}").stdout)) for name in pages]
 
 
@@ -378,7 +386,7 @@ def render(root: Path, output: str) -> str:
         lines += [f"## {title}", ""]
         if title == "Wiki pages":
             branch = docs_branch()
-            lines += [f"The explaining pages, on the `{branch}` branch: read one with `git show origin/{branch}:<Page>.md`.", ""]
+            lines += [f"The explaining pages, on the `{branch}` branch: read one with `git show origin/{branch}:<path>.md`.", ""]
         lines += [*entries, ""]
     return "\n".join(lines)
 
