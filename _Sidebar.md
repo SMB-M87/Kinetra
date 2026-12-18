@@ -3,18 +3,18 @@
 <details open>
 <summary><b>Overview</b> (1)</summary>
 
-- [Contributing](CONTRIBUTING)
+- [Contributing](Work-contributing)
 
 </details>
 
 <details open>
 <summary><b>Modules</b> (5)</summary>
 
-- [Control](Control)
-- [Experiment](Experiment)
-- [Runtime and launcher](Runtime)
-- [Simulation](Simulation)
-- [Core tests](Tests)
+- [Control](Engine-control)
+- [Experiment](Engine-experiment)
+- [Runtime and launcher](Engine-runtime-module)
+- [Simulation](Engine-simulation)
+- [Core tests](Tools-tests)
 
 </details>
 
@@ -28,27 +28,27 @@
 <details open>
 <summary><b>Architecture and guides</b> (7)</summary>
 
-- [Architecture](Architecture)
-- [Troubleshooting as an agent](Workbench)
+- [Architecture](Engine-architecture)
+- [Troubleshooting as an agent](Work-workbench)
 - [Launcher, sessions and overlays](Engine-launcher-overlays)
 - [Math and physics](Engine-math-physics)
 - [Navigation and steering](Engine-navigation)
 - [Runtime and rendering](Engine-runtime)
-- [Shared UI in GIFs](Media)
+- [Shared UI in GIFs](Engine-media)
 
 </details>
 
 <details open>
 <summary><b>Way of working</b> (8)</summary>
 
-- [Agent guide](Agent-guide)
-- [How agents work here](Agents)
-- [C++ and CMake conventions](Conventions)
-- [Development and verification](Development)
-- [Documentation guide](Documentation)
-- [GitHub in the process](Github)
-- [Testing and verification](Testing)
-- [Development workflow](Workflow)
+- [Agent guide](Work-agent-guide)
+- [How agents work here](Work-agents)
+- [C++ and CMake conventions](Work-conventions)
+- [Development and verification](Work-development)
+- [Documentation guide](Work-documentation)
+- [GitHub in the process](Work-github)
+- [Testing and verification](Tools-testing)
+- [Development workflow](Work-workflow)
 
 </details>
 
