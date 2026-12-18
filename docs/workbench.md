@@ -9,6 +9,7 @@ How an agent, or a person, finds out what a run of a Kinetra application did, wi
 - [Reading a log](#reading-a-log)
 - [Cost](#cost)
 - [Evidence of a failed test](#evidence-of-a-failed-test)
+- [Fingerprints and snapshots](#fingerprints-and-snapshots)
 
 [Project overview](../README.md) · [Documentation index](README.md) · [Agent rules](../.agents/README.md)
 
@@ -68,3 +69,13 @@ A test that fails in CI leaves its log ring, seed and last inspector trace behin
 - **Where:** into `$KINETRA_ARTIFACTS/<file stem>.<case>/`, the case name with every character other than letters, digits, `-`, `_` and `.` made `_`, and a name over 120 bytes cut to 111 and a hash. The files directly in the folder are removed before each write. With `KINETRA_ARTIFACTS` unset, as on a developer's machine, nothing is written.
 - **What:** `evidence.json` (test, seed, records kept and dropped, the files), `seed.txt`, `log.jsonl` (the ring, one JSON line per record as above), `inspector.txt` (the title, `## <heading>` and `<label>: <value>` per row) and the further files.
 - **In CI:** the `linux` and `windows` jobs of `ci.yml` set `KINETRA_ARTIFACTS` to `failure-evidence/` in the workspace and, when the job fails, upload it as the artifact `failure-evidence-linux` or `failure-evidence-windows-<MSYSTEM>`, kept 14 days. Read it with `gh run download <run id> -n failure-evidence-linux -D evidence`, then `cat evidence/*/evidence.json`. A run in which no test wrote evidence uploads none.
+
+## Fingerprints and snapshots
+
+Two runs that should be equal are compared by one number per tick, and a tick that throws leaves the state it threw in (SMB-M87/Kinetra#426). Everything is in [fingerprint.h](../include/kinetra/simulation/fingerprint.h) and [snapshot.h](../include/kinetra/simulation/snapshot.h), header-only and headless.
+
+- **Fingerprint:** `kinetra::Fingerprint` is a 64-bit FNV-1a over the exact bits of what is added, eight bytes per value, the same on every platform. A state that hashes itself has `fingerprint()` (the `Fingerprinted` concept); `first_difference()` of two runs' fingerprints, one per tick, is the first tick where they part.
+- **Per tick:** `FingerprintHook<State, Count>` is a `PipelineHook` that, once switched `on(true)`, fingerprints the state after each system of a pipeline run: `tick()` is the tick's fingerprint, `system(i)` the one after system `i`, so the first divergent system shows too. Off, it costs a branch per system.
+- **Snapshot:** the `Snapshot<T, Rules...>` concept is `store(std::ostream&)`, `T::restored(std::istream&, rules...)` and `fingerprint()`, with the promise that store, restore and run on gives the same fingerprints as running on. A stored state starts with one header line, `kinetra-snapshot 1 <kind> <version> tick <tick> fingerprint <16 hex>` (`write_snapshot_header()`, `read_snapshot_header()`); `check_restored()` refuses a restored state whose fingerprint differs from the header's. Each application's `<kind>` and `<version>` and what follows the header are its own; Kinetra-Lab's labs list theirs in their READMEs.
+- **A fault:** `write_fault()` writes a `RingLogSink`'s records as JSON lines, then an error record in `simulation.fault` with the exception's text, and the state's snapshot as the throw left it. Which files they go to is the application's choice.
+

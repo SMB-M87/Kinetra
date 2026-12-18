@@ -18,8 +18,10 @@ concept TickSystem = requires(S &system, Context &context) { system.run(context)
 
 /// An observer that a Pipeline calls around each system it runs: `before(index)` just before
 /// the system with that index runs and `after(index)` just after it returns. A timing hook
-/// (SystemTimes) reads a clock in both. A hook writes nothing that the simulation reads, so a
-/// run with a hook gives the same result as one without.
+/// (SystemTimes) reads a clock in both. A hook may also have `start()`, which the pipeline
+/// then calls once at the start of each run, before any system, even when every system is off
+/// (FingerprintHook forgets the last run's values in it). A hook writes nothing that the
+/// simulation reads, so a run with a hook gives the same result as one without.
 template <class H>
 concept PipelineHook = requires(H &hook, std::size_t index) {
     hook.before(index);
@@ -60,8 +62,11 @@ template <class Context, TickSystem<Context>... Systems> class Pipeline {
         run(context, hook);
     }
     /// Runs every system that is on, in order, on `context`, and calls `hook.before(i)` and
-    /// `hook.after(i)` around system `i`. A system that is off is not reported to the hook.
+    /// `hook.after(i)` around system `i`, after `hook.start()` when the hook has one. A system
+    /// that is off is not reported to the hook.
     template <PipelineHook Hook> void run(Context &context, Hook &hook) {
+        if constexpr (requires { hook.start(); })
+            hook.start();
         run_all(context, hook, std::index_sequence_for<Systems...>{});
     }
 
