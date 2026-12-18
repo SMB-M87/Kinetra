@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <istream>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <stdexcept>
@@ -18,20 +19,27 @@
 
 namespace kinetra {
 
+namespace detail {
+template <class Result, class T>
+concept RestoredAs = std::same_as<Result, T> || std::same_as<Result, std::unique_ptr<T>>;
+} // namespace detail
+
 /// The whole state of a run, written to a stream and read back: `store(out)` writes it,
 /// `T::restored(in, rules...)` builds the state it wrote, and `fingerprint()` hashes it
 /// (Fingerprinted). The contract is that a restored state goes on tick for tick as the stored
 /// one would have: store, restore and run on gives the same fingerprints as running on.
 ///
-/// `Rules` are what restored() needs besides the stream, such as settings the application
-/// keeps outside the state; most states need none. What the stream holds is the state's own
-/// format; a state that writes a SnapshotHeader first lets a reader check that the stream is
-/// its kind, of its version, and that the restored state hashes as the stored one did.
+/// restored() returns the state by value, or as a std::unique_ptr for a state that cannot be
+/// moved, such as one whose parts point at each other. `Rules` are what restored() needs
+/// besides the stream, such as settings the application keeps outside the state; most states
+/// need none. What the stream holds is the state's own format; a state that writes a
+/// SnapshotHeader first lets a reader check that the stream is its kind, of its version, and
+/// that the restored state hashes as the stored one did.
 template <class T, class... Rules>
 concept Snapshot =
     Fingerprinted<T> && requires(const T &state, std::ostream &out, std::istream &in, const Rules &...rules) {
         state.store(out);
-        { T::restored(in, rules...) } -> std::same_as<T>;
+        { T::restored(in, rules...) } -> detail::RestoredAs<T>;
     };
 
 /// The version of the header line itself (write_snapshot_header()); a header of another

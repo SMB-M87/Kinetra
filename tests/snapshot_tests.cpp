@@ -11,6 +11,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -71,6 +72,24 @@ class Walk {
 static_assert(kinetra::Snapshot<Walk>);
 static_assert(kinetra::Fingerprinted<Walk>);
 static_assert(!kinetra::Snapshot<Fingerprint>);
+
+/// A state that cannot move, restored behind a pointer.
+struct Pinned {
+    Pinned() = default;
+    Pinned(const Pinned &) = delete;
+    Pinned &operator=(const Pinned &) = delete;
+    std::uint64_t fingerprint() const { return 0; }
+    void store(std::ostream &) const {}
+    static std::unique_ptr<Pinned> restored(std::istream &) { return std::make_unique<Pinned>(); }
+};
+static_assert(kinetra::Snapshot<Pinned>);
+/// One whose restored() gives something else is no snapshot.
+struct Elsewhere {
+    std::uint64_t fingerprint() const { return 0; }
+    void store(std::ostream &) const {}
+    static int restored(std::istream &) { return 0; }
+};
+static_assert(!kinetra::Snapshot<Elsewhere>);
 
 /// The context and systems of a pipeline over a Walk.
 struct Context {
