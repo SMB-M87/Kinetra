@@ -38,6 +38,9 @@ sys.dont_write_bytecode = True  # no __pycache__ in the checkout
 import wiki_design as design  # noqa: E402
 import wiki_history as history  # noqa: E402  (sibling scripts, not a package)
 
+# The branch that holds the explaining pages in the wiki's layout, mirrored to the wiki; the one
+# place its name is written (check_docs.py imports it; workflows name it in one env var).
+DOCS_BRANCH = "docs"
 # Never published: the agents' entry stub, third-party provenance and the wiki outbox.
 EXCLUDED_FILES = {"AGENTS.md", "CLAUDE.md"}
 EXCLUDED_DIRS = (".github/", "docs/wiki/", "include/glad/", "include/KHR/", "third_party/", "external/Kinetra/")

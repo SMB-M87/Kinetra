@@ -1,6 +1,6 @@
-"""Tests for two checks of tools/check_docs.py: every YAML file in
-.github/ISSUE_TEMPLATE must parse (SMB-M87/Kinetra#389), and every file in
-.agents/budget.txt stays within its size limit (SMB-M87/Kinetra#433).
+"""Tests for checks of tools/check_docs.py: every YAML file in .github/ISSUE_TEMPLATE must
+parse (SMB-M87/Kinetra#389), every file in .agents/budget.txt stays within its size limit
+(SMB-M87/Kinetra#433), and the docs branch's pages and main's links to them hold (#436).
 
 Run: python3 -B -m unittest discover -s tools/tests -p test_check_docs.py
 """
@@ -171,7 +171,7 @@ class BudgetEdgesTest(unittest.TestCase):
             root = self.root_with(directory, "AGENTS.md 4\n", {"AGENTS.md": "# Agents\n"})
             subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
             output = io.StringIO()
-            with contextlib.redirect_stdout(output):
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
                 status = cd.main(["check_docs.py", str(root)])
         self.assertEqual(status, 1)
         self.assertIn("AGENTS.md: 9 bytes, over its budget of 4", output.getvalue())
@@ -180,9 +180,117 @@ class BudgetEdgesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = self.root_with(directory, "AGENTS.md 9\n", {"AGENTS.md": "# Agents\n"})
             subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-            with contextlib.redirect_stdout(io.StringIO()):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 status = cd.main(["check_docs.py", str(root)])
         self.assertEqual(status, 0)
+
+
+def write_pages(root: Path, pages: dict[str, str]) -> Path:
+    for name, text in pages.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    return root
+
+
+GOOD_WIKI = {
+    "Home.md": "# Home\n\nSee [navigation](Engine-navigation#how-it-works) and [here](#home).\n",
+    "Engine-navigation.md": (
+        "# Engine navigation\n\n## How it works\n\n"
+        "Code: [grid](https://github.com/SMB-M87/Kinetra/blob/main/AGENTS.md#rules), "
+        "[home](https://github.com/SMB-M87/Kinetra/wiki/Home), [web](https://example.com/x).\n"
+        "```\n[not a link](Gone)\n```\n"
+    ),
+    "_Sidebar.md": "- [Home](Home)\n- [Navigation](Engine-navigation)\n",
+}
+
+
+class WikiProblemsTest(unittest.TestCase):
+    """--wiki <dir>: a checkout of the docs branch in the wiki's layout (#436)."""
+
+    def check(self, changes: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pages(Path(directory), {**GOOD_WIKI, **changes})
+            return cd.wiki_problems(root)
+
+    def test_a_good_wiki_passes(self) -> None:
+        self.assertEqual(self.check({}), [])
+
+    def test_a_broken_wiki_link_fails(self) -> None:
+        problems = self.check({"Home.md": "# Home\n\n[x](Engine-navigaton) [y](Engine-navigation#gone)\n"})
+        self.assertEqual(
+            problems, ["Home.md:3: no page Engine-navigaton", "Home.md:3: no heading #gone in Engine-navigation"]
+        )
+
+    def test_a_wiki_url_to_a_missing_page_fails(self) -> None:
+        problems = self.check({"Home.md": "# Home\n[x](https://github.com/SMB-M87/Kinetra/wiki/Nowhere)\n"})
+        self.assertEqual(problems, ["Home.md:2: no page Nowhere"])
+
+    def test_a_missing_title_fails_but_the_sidebar_needs_none(self) -> None:
+        problems = self.check({"Home.md": "## Only a section\n"})
+        self.assertEqual(problems, ["Home.md: no '# ' title"])
+
+    def test_a_title_inside_code_does_not_count(self) -> None:
+        self.assertEqual(self.check({"Home.md": "```\n# Home\n```\n"}), ["Home.md: no '# ' title"])
+
+    def test_a_duplicate_page_name_ignoring_case_fails(self) -> None:
+        problems = self.check({"Section/home.md": "# Home again\n"})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("page name home is already used by Home.md", problems[0])
+
+    def test_a_blob_main_link_to_a_missing_file_fails(self) -> None:
+        link = "https://github.com/SMB-M87/Kinetra/blob/main/tools/gone.py"
+        problems = self.check({"Home.md": f"# Home\n\n[gone]({link})\n"})
+        self.assertEqual(problems, ["Home.md:3: no file tools/gone.py on main"])
+
+    def test_main_exits_1_on_a_broken_wiki_and_2_without_a_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pages(Path(directory), {**GOOD_WIKI, "Home.md": "# Home\n[x](Gone)\n"})
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(cd.main(["check_docs.py", "--wiki", str(root)]), 1)
+            self.assertIn("Home.md:2: no page Gone", output.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cd.main(["check_docs.py", "--wiki", str(root / "missing")]), 2)
+
+
+class WikiUrlProblemsTest(unittest.TestCase):
+    """On main, a link to https://github.com/SMB-M87/Kinetra/wiki/<Page> names a docs-branch page."""
+
+    def git(self, root: Path, *arguments: str) -> None:
+        subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True)
+
+    def repository(self, directory: str, readme: str) -> Path:
+        root = write_pages(Path(directory), {"README.md": readme})
+        self.git(root, "init", "-q")
+        return root
+
+    def test_a_link_to_a_missing_page_fails_and_an_existing_one_passes(self) -> None:
+        readme = (
+            "# Kinetra\n\n[ok](https://github.com/SMB-M87/Kinetra/wiki/engine-navigation#how)\n"
+            "[gone](https://github.com/SMB-M87/Kinetra/wiki/Gone)\n[root](https://github.com/SMB-M87/Kinetra/wiki)\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(directory, readme)
+            problems = cd.wiki_url_problems(root, {"home", "engine-navigation"})
+        self.assertEqual(problems, ["README.md:4: no page Gone on the docs branch"])
+
+    def test_without_the_ref_the_check_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(directory, "# K\n[gone](https://github.com/SMB-M87/Kinetra/wiki/Gone)\n")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertIsNone(cd.docs_pages(root))
+                self.assertEqual(cd.wiki_url_problems(root, cd.docs_pages(root)), [])
+
+    def test_the_pages_come_from_the_docs_branch_of_origin(self) -> None:
+        import wiki_publish
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(directory, "# K\n")
+            write_pages(root, {"Home.md": "# Home\n", "Section/Engine-navigation.md": "# E\n", "a.png": ""})
+            self.git(root, "add", "-A")
+            self.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "pages")
+            self.git(root, "update-ref", f"refs/remotes/origin/{wiki_publish.DOCS_BRANCH}", "HEAD")
+            self.assertEqual(cd.docs_pages(root), {"readme", "home", "engine-navigation"})
 
 
 if __name__ == "__main__":
