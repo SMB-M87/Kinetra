@@ -69,7 +69,80 @@ struct DebugEntry {
     /// Id of the explain card of what the row shows or does (`<lab>.<kind>.<name>`, see
     /// kinetra/view/ui/explain.h); empty when it has none yet.
     std::string card{};
+    /// Stable id of the row itself (`<lab>.<section>.<name>`, see debug_id_valid()), by which a
+    /// program finds and sets it (find_debug_entry()) and a swap record names it
+    /// (kinetra/view/debug_steer.h). Unique among the rows of a session; empty when the row has
+    /// none yet. Not the explain card: several rows may share a `card`, never an `id`.
+    std::string id{};
 };
+
+/// Whether `id` is a debug-row id: three or more nonempty parts joined by dots
+/// (`<lab>.<section>.<name>`, such as `dotio.systems.move_enemies`), each of lowercase ASCII
+/// letters, digits and `_`.
+inline bool debug_id_valid(std::string_view id) {
+    std::size_t parts = 1, length = 0;
+    for (const char c : id) {
+        if (c == '.') {
+            if (length == 0)
+                return false;
+            ++parts;
+            length = 0;
+        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
+            ++length;
+        } else {
+            return false;
+        }
+    }
+    return length > 0 && parts >= 3;
+}
+
+/// One part of a debug-row id made from a row's `label`: ASCII letters in lowercase, digits
+/// kept, and every run of other characters one `_`, none at either end (`RESET PARAMETERS`
+/// gives `reset_parameters`, `UPS (1/s)` gives `ups_1_s`). Empty when `label` has no letter or
+/// digit.
+inline std::string debug_id_part(std::string_view label) {
+    std::string part;
+    bool gap = false;
+    for (const char c : label) {
+        const bool lower = c >= 'a' && c <= 'z', upper = c >= 'A' && c <= 'Z', digit = c >= '0' && c <= '9';
+        if (!lower && !upper && !digit) {
+            gap = true;
+            continue;
+        }
+        if (gap && !part.empty())
+            part += '_';
+        gap = false;
+        part += upper ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    return part;
+}
+
+/// The ids that more than one row of `rows` carries, each once, in sorted order; empty rows'
+/// ids are not counted. Pass the rows of every page and section of a session together: a
+/// session's ids are unique when this is empty.
+inline std::vector<std::string> duplicate_debug_ids(std::span<const DebugEntry> rows) {
+    std::vector<std::string> ids;
+    for (const auto &row : rows)
+        if (!row.id.empty())
+            ids.push_back(row.id);
+    std::sort(ids.begin(), ids.end());
+    std::vector<std::string> duplicates;
+    for (std::size_t i = 1; i < ids.size(); ++i)
+        if (ids[i] == ids[i - 1] && (duplicates.empty() || duplicates.back() != ids[i]))
+            duplicates.push_back(ids[i]);
+    return duplicates;
+}
+
+/// The row of `rows` whose id is `id`, or nullptr when none is (also for an empty `id`). The
+/// pointer is valid while `rows` is not changed.
+inline DebugEntry *find_debug_entry(std::span<DebugEntry> rows, std::string_view id) {
+    if (id.empty())
+        return nullptr;
+    for (auto &row : rows)
+        if (row.id == id)
+            return &row;
+    return nullptr;
+}
 
 /// A setting with a fixed set of values, of which one is in effect, as a list of a debug
 /// menu (see DebugFolds::choices). `Value` is what the setting holds, usually an enum.

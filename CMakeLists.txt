@@ -172,6 +172,8 @@ if(BUILD_TESTING)
         SOURCES tests/events_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_log_tests PREFIX kinetra_log
         SOURCES tests/log_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_debug_steer_tests PREFIX kinetra_debug_steer
+        SOURCES tests/debug_steer_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_failure_artifacts_tests PREFIX kinetra_failure_artifacts
         SOURCES tests/failure_artifacts_tests.cpp LIBRARIES Kinetra::TestArtifacts)
     kinetra_add_doctest(kinetra_route_follower_tests PREFIX kinetra_route_follower
