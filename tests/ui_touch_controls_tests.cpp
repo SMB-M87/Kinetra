@@ -231,6 +231,8 @@ TEST_CASE("a finger held still beside a held stick points where it is, and lifti
         CHECK_FALSE(actions.point.started);
         CHECK_FALSE(actions.panning);
         CHECK(actions.point.position == Vec2{200, 100});
+        REQUIRE(actions.press); // what a long press beside the stick is timed from
+        CHECK(actions.press->position == Vec2{200, 100});
         CHECK(near(actions.move.y, 1));
         CHECK(actions.device == Device::touch);
     }

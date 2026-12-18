@@ -377,6 +377,38 @@ TEST_CASE("thumbs that take turns within one frame each tap: one up, then the ot
     CHECK_FALSE(reader.frame().point.started);
 }
 
+TEST_CASE("a finger at rest presses, the same touch from frame to frame, until it drags, shares or lifts") {
+    Reader<> reader;
+    reader.device.touch_down(1, {50, 50});
+    const auto first = reader.frame();
+    REQUIRE(first.press);
+    CHECK(first.press->position == Vec2{50, 50});
+    reader.device.touch_move(1, {55, 50}); // within the slop
+    const auto still = reader.frame();
+    REQUIRE(still.press);
+    CHECK(still.press->position == Vec2{55, 50});
+    CHECK(still.press->touch == first.press->touch);
+    reader.device.touch_move(1, {70, 50}); // past it: a drag from then on
+    CHECK_FALSE(reader.frame().press);
+    reader.device.touch_move(1, {50, 50});
+    CHECK_FALSE(reader.frame().press);
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().press);
+
+    reader.device.touch_down(2, {50, 50});
+    const auto again = reader.frame();
+    REQUIRE(again.press);
+    CHECK(again.press->touch != first.press->touch); // a new touch, though at the same place
+    reader.device.touch_down(3, {200, 50});
+    CHECK_FALSE(reader.frame().press);
+    reader.device.touch_up(3);
+    CHECK_FALSE(reader.frame().press); // finger 2 shared the screen: no tap, no press
+    reader.device.touch_up(2);
+    reader.frame();
+    reader.device.touch_tap(4, {10, 10});
+    CHECK_FALSE(reader.frame().press); // a tap within one frame is a tap, never a press
+}
+
 TEST_CASE("the finger left down after another lifted drags in that same frame") {
     Reader<> reader;
     reader.device.touch_down(1, {50, 50}).touch_down(2, {200, 50});

@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -146,6 +147,9 @@ struct Actions {
     /// The pointer, and whether Bindings::point holds it down: the mouse, or where a finger
     /// touches (Gestures::at), started by a tap.
     PointState point{};
+    /// A finger at rest that would tap if it lifted now (Gestures::press): what a long press is
+    /// timed from. Beside a held on-screen control too (ui::TouchControls). None without one.
+    std::optional<Press> press{};
     /// The mouse's position, also while a finger moves the pointer: the previous frame's is
     /// what a mouse move and a mouse pan are measured from.
     Vec2 mouse{};
@@ -233,6 +237,7 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
     const Gestures touch = read_gestures(input);
     const ButtonState point = read_button(input, bindings.point);
     actions.point = {touch.at.value_or(input.mouse), point.held, point.started || touch.tap.has_value()};
+    actions.press = touch.press;
     actions.mouse = input.mouse;
     const bool mouse_panning = read_button(input, bindings.pan).held;
     actions.panning = mouse_panning || touch.dragging;
