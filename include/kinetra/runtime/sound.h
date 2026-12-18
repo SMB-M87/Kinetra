@@ -34,8 +34,8 @@ enum class Decay : std::uint8_t { linear, exponential };
 enum class Filter : std::uint8_t { none, lowpass, bandpass, highpass };
 
 /// One synthesized tone: an oscillator whose pitch slides exponentially from `start_hz` to
-/// `end_hz` over the tone's length, shaped by a linear envelope that rises over `attack`, stays
-/// at `volume` for `hold` and falls to silence over `release`. Times are in seconds from the
+/// `end_hz` over the tone's length, shaped by an envelope that rises linearly over `attack`,
+/// stays at `volume` for `hold` and falls to silence over `release`, in the shape `decay` names. Times are in seconds from the
 /// start of the effect; the tone sounds from `delay` to `delay + attack + hold + release`.
 /// Negative or NaN times count as zero and each time is capped at max_sound_seconds;
 /// frequencies, the cutoff included, are clamped to the range the mixer's sample rate can
