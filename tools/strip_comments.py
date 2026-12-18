@@ -37,6 +37,12 @@ NAMES = re.compile(
     re.IGNORECASE,
 )
 
+DIRECTIVE_PREFIX = {
+    "cpp": re.compile(r"//\s*(?:NOLINT(?:NEXTLINE|BEGIN|END)?(?:\([\w,.*-]+\))?|IWYU pragma: \w+(?: \S+)?)"),
+    "python": re.compile(r"#\s*(?:noqa(?::\s*[A-Z]+\d+(?:,\s*[A-Z]+\d+)*)?|type: ignore(?:\[[\w, -]+\])?)"),
+    "shell": re.compile(r"#\s*shellcheck (?:disable|source|shell)=\S+"),
+}
+
 FENCE = {"cpp": "cpp", "python": "python", "shell": "bash", "cmake": "cmake", "javascript": "js", "yaml": "yaml"}
 
 
@@ -122,6 +128,10 @@ def strip(path: str, source: str) -> tuple[str, list[comment_lexer.Comment]]:
         if kind == "python" and not comment.text.startswith("#"):
             continue
         start, end = span_of(source, starts, comment)
+        prefix = DIRECTIVE_PREFIX.get("shell" if kind == "yaml" else kind)
+        directive = prefix.match(comment.text) if prefix else None
+        if directive:
+            start += directive.end()
         if not any(first <= start < last for first, last in docstrings):
             spans.append((start, end))
     for start, end in sorted(spans, reverse=True):

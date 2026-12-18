@@ -22,6 +22,17 @@ class Strip(unittest.TestCase):
         source = "int a; // NOLINT\n"
         self.assertEqual(strip_comments.strip("a.cpp", source), (source, []))
 
+    def test_a_directive_keeps_itself_and_loses_its_reason(self):
+        cases = {
+            "a.cpp": ("int a; // NOLINT(bugprone-x) because\n", "int a; // NOLINT(bugprone-x)\n"),
+            "a.py": ("import x  # noqa: E402  (a sibling)\n", "import x  # noqa: E402\n"),
+            "a.sh": ("#!/bin/sh\n# shellcheck disable=SC2016 # Markdown\necho '`x`'\n", "#!/bin/sh\n# shellcheck disable=SC2016\necho '`x`'\n"),
+            ".github/workflows/a.yml": ("on: push\njobs:\n  a:\n    run: |\n      # shellcheck disable=SC2016 # why\n      make\n", "on: push\njobs:\n  a:\n    run: |\n      # shellcheck disable=SC2016\n      make\n"),
+        }
+        for path, (source, expected) in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(strip_comments.strip(path, source)[0], expected)
+
     def test_a_lonely_docstring_becomes_pass(self):
         source = 'def f():\n    """Doc."""\n\n\ndef g():\n    """Doc."""\n\n    return 1  # one\n'
         stripped, _ = strip_comments.strip("a.py", source)

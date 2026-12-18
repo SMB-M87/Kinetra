@@ -49,7 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 import wiki_design as design  # noqa: E402
-import wiki_history as history
+import wiki_history as history  # noqa: E402
 
 DOCS_BRANCH = "wiki"
 EXCLUDED_FILES = {"AGENTS.md", "CLAUDE.md"}

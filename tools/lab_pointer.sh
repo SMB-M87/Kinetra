@@ -87,6 +87,7 @@ bash "$(dirname "$0")/format_changes.sh" "$work/lab"
 relinked=$(git -C "$work/lab" diff --name-only)
 if [[ -n $relinked ]]; then
     plan="$plan, with links to the wikis in $(wc -l <<< "$relinked") files"
+    # shellcheck disable=SC2016
     body="$body
 
 Links to pages that moved to [Kinetra's wiki](https://github.com/$kinetra_repo/wiki/Design-documents) or Lab's now point there, in:

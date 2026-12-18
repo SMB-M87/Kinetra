@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_wiki_history import repository, tree
+from test_wiki_history import repository, tree  # noqa: E402
 
 TOOL = Path(__file__).resolve().parents[1] / "wiki_publish.py"
 spec = importlib.util.spec_from_file_location("wiki_publish", TOOL)

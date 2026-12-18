@@ -32,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
-import wiki_history as history
+import wiki_history as history  # noqa: E402
 
 SINCE = "2026-12-01T11:00:00Z"
 BOT_BRANCHES = {"chore/wiki-history", "chore/kinetra-pointer"}

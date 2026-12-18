@@ -108,6 +108,7 @@ run=""
 if [[ -n ${GITHUB_RUN_ID:-} ]]; then
     run=" ([run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}))"
 fi
+# shellcheck disable=SC2016
 body="Removes the pages of \`docs/wiki/\`, which are now pages of the [wiki](https://github.com/$repo/wiki) (a dated one under [Design documents](https://github.com/$repo/wiki/Design-documents)), and points every link to them at the wiki. Moved from ${sha:0:7}:
 
 $(sed -n 's/^move \(.*\) -> wiki page .*/- `\1`/p' "$work/moved")

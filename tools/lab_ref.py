@@ -106,7 +106,7 @@ def resolve(api: Api, pr: int | None, commit: str | None, note: Callable[[str], 
             return result
         result["kinetra_pr"] = str(pr)
         pulls = paired_lab_pulls(api, pr, kinetra, lab)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
         note(f"::warning title=Lab pull requests not read::{error}; building Lab main.")
         return result
     if not pulls:
