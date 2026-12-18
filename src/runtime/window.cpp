@@ -1,5 +1,7 @@
 #include <kinetra/runtime/detail/window.h>
 
+#include <kinetra/simulation/log.h>
+
 #include <SDL2/SDL.h>
 #include <glad/glad.h>
 
@@ -16,15 +18,16 @@ bool window_active = false;
 
 #include "window_icon.inc"
 
-/// Gives `window` the Kinetra icon. A missing icon is cosmetic, so failure is logged, not thrown.
-void set_window_icon(SDL_Window *window) {
+/// Gives `window` the Kinetra icon. A missing icon is cosmetic, so failure is logged in `log`,
+/// not thrown.
+void set_window_icon(SDL_Window *window, Log &log) {
     constexpr int bytes_per_pixel = 4; // window_icon.inc holds RGBA bytes
     // SDL_SetWindowIcon copies the pixels, so the surface may borrow the constant data.
     SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(
         const_cast<unsigned char *>(window_icon_rgba), window_icon_size, window_icon_size,
         bytes_per_pixel * 8, window_icon_size * bytes_per_pixel, SDL_PIXELFORMAT_RGBA32);
     if (!icon) {
-        SDL_Log("Window icon unavailable: %s", SDL_GetError());
+        log.warn("runtime.window", "Window icon unavailable", {{"reason", SDL_GetError()}});
         return;
     }
     SDL_SetWindowIcon(window, icon);
@@ -150,9 +153,9 @@ bool context_version_present() {
 }
 } // namespace
 
-Window::Window(const std::string &title, int width, int height) {
+Window::Window(const std::string &title, int width, int height, Log &log) {
     try {
-        open(title, width, height);
+        open(title, width, height, log);
     } catch (...) {
         close();
         throw;
@@ -163,7 +166,7 @@ Window::~Window() {
     close();
 }
 
-void Window::open(const std::string &title, int width, int height) {
+void Window::open(const std::string &title, int width, int height, Log &log) {
     if (window_active)
         throw std::runtime_error("Only one Kinetra Runtime may be active");
     if (width <= 0 || height <= 0)
@@ -187,7 +190,7 @@ void Window::open(const std::string &title, int width, int height) {
                                SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     if (!window_)
         throw std::runtime_error(SDL_GetError());
-    set_window_icon(window_);
+    set_window_icon(window_, log);
     // Input::text needs text events. SDL2 sends them from the start on a desktop, but not
     // every backend does (SDL3 under sdl2-compat starts with them off), so ask explicitly.
     SDL_StartTextInput();

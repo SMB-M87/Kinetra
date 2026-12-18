@@ -19,6 +19,8 @@
 
 namespace kinetra {
 
+class Log;
+
 /// SDL2/OpenGL 3.3 window and input (OpenGL ES 3.0 in a KINETRA_GLES3 build), with four
 /// parts: renderer() draws, pacer() spaces the presented frames, reader() reads them back and
 /// audio() plays sound effects. Own on the main thread; only one Runtime may exist at a time.
@@ -37,7 +39,12 @@ class Runtime {
     /// std::invalid_argument for nonpositive dimensions and std::runtime_error when another
     /// Runtime is active or SDL, the OpenGL context or the shaders fail; a context older
     /// than 3.3 (ES 3.0 with KINETRA_GLES3) throws with the version the driver reports.
-    explicit Runtime(const std::string &title = "Kinetra", int width = 1280, int height = 800);
+    /// Writes what it does without, such as VSync (`runtime.pacer`) or the icon
+    /// (`runtime.window`), as warnings to `log` (simulation/log.h), which the caller owns and
+    /// keeps alive for the Runtime's lifetime; without one, to a log of its own that writes
+    /// warnings and errors to stderr.
+    explicit Runtime(const std::string &title = "Kinetra", int width = 1280, int height = 800,
+                     Log *log = nullptr);
     /// Destroys the window and the OpenGL context, and allows a new Runtime.
     ~Runtime();
     Runtime(const Runtime &) = delete;
