@@ -103,6 +103,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Turn a test scene that shows a new i4sim policy at work into a showcase scene in the same pull request.**
 - **Test a UI identifier by passing it as command-line input** to the real executable.
 - **Check seeded per-tick diagnostics across frame batching**, and document whether they compare across it.
+- **When a lab's default world changes, keep a smoke or web run on every path the old default covered** (from the review of SMB-M87/Kinetra-Lab#1034).
 
 ## Media and captures
 
