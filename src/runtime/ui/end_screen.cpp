@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace kinetra::ui {
 namespace {
@@ -226,17 +228,28 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
 
     const float left = layout.card.left() + padding;
     float y = layout.card.top() + padding;
-    layout.title = {{left, y}, {inner_width, title_height}};
+    layout.title = {{left, y},
+                    {inner_width, std::min(title_height, std::max(0.f, layout.card.bottom() - y))}};
     if (!screen.badge.empty())
         layout.badge = {{left + inner_width - badge.x, y + (title_height - badge.y) / 2}, badge};
     y += title_height;
 
     // The action and its hint keep the bottom of the card; the parts above stop where they would
-    // run into it.
-    const float action_top = std::max(y, layout.card.bottom() - padding - bottom_height);
-    layout.action = {{layout.card.center().x - action.x / 2, action_top}, action};
-    if (!screen.hint.empty())
+    // run into it. In a card too short for them, the hint and the padding go first, and the
+    // action shrinks to the card as the last resort: it is always there to take.
+    float action_top = layout.card.bottom() - padding - bottom_height;
+    bool hint_shown = !screen.hint.empty();
+    Vec2 action_box{std::min(action.x, card_width), action.y};
+    if (action_top < y) {
+        hint_shown = false;
+        action_top = std::max(layout.card.top(), layout.card.bottom() - action_box.y);
+        action_box.y = std::min(action_box.y, layout.card.size.y);
+    }
+    layout.action = {{layout.card.center().x - action_box.x / 2, action_top}, action_box};
+    if (hint_shown)
         layout.hint = {{left, action_top + action.y + theme.metrics.gap * scale}, {inner_width, hint_height}};
+    else
+        layout.hint = {{layout.card.left(), layout.action.bottom()}, {}};
     const float limit = action_top - gap;
 
     bool full = false;
@@ -313,7 +326,7 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
             }
         }
         pressed = button(frame, layout.action, screen.action, screen.card);
-        if (!screen.hint.empty()) {
+        if (layout.hint.size.y > 0) {
             const float hint_text = text_height(theme, TextRole::small) * scale;
             draw_text(*runtime, theme, TextRole::small, screen.hint,
                       {layout.hint.center().x - drawn_width(frame, TextRole::small, screen.hint) / 2,
@@ -323,10 +336,29 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
     } else
         pressed = button(frame, layout.action, screen.action, screen.card);
 
+    // A finger that touched during the lock is no fresh press when it lifts after it: its tap is
+    // the pointer's press of this frame, so the press is dropped, the button's too.
+    std::vector<std::int64_t> &locked = state.locked_fingers;
+    bool locked_tap = false;
+    for (const Finger &finger : frame.input().fingers) {
+        const auto known = std::find(locked.begin(), locked.end(), finger.id);
+        if (!state.unlocked()) {
+            if (known == locked.end())
+                locked.push_back(finger.id);
+        } else if (known != locked.end() && finger.started)
+            locked.erase(known); // A new finger with an id seen before.
+        else if (known != locked.end() && finger.ended)
+            locked_tap = true;
+    }
+    std::erase_if(locked, [&](std::int64_t id) {
+        return std::none_of(frame.input().fingers.begin(), frame.input().fingers.end(),
+                            [&](const Finger &finger) { return finger.id == id && finger.down; });
+    });
+
     const Actions<> actions = ui_actions(frame.input());
     const WidgetId backdrop = frame.id("end screen", screen.card);
     const bool clicked = actions.point.started && frame.hovered(area, backdrop);
-    return state.unlocked() && (pressed || clicked || actions[UiAction::confirm].started);
+    return state.unlocked() && (((pressed || clicked) && !locked_tap) || actions[UiAction::confirm].started);
 }
 
 } // namespace kinetra::ui

@@ -10,6 +10,7 @@
 #include <kinetra/runtime/ui/frame.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <variant>
 #include <vector>
@@ -97,11 +98,17 @@ struct EndScreenState {
     double fade{0.25};
     /// Real seconds since the screen showed.
     double shown{0};
+    /// The fingers that touched the screen during the lock, by Finger::id, until they lift: their
+    /// tap is not a fresh press. end_screen() keeps it.
+    std::vector<std::int64_t> locked_fingers{};
 
     /// Adds `real_seconds` to `shown`; a negative or non-finite amount adds nothing.
     void advance(double real_seconds);
-    /// Starts the screen over: `shown` back to zero.
-    void reset() { shown = 0; }
+    /// Starts the screen over: `shown` back to zero, no finger remembered.
+    void reset() {
+        shown = 0;
+        locked_fingers.clear();
+    }
     /// Whether the lock is over: input can take the action.
     bool unlocked() const { return shown >= lock; }
     /// The screen's opacity, 0 to 1: `shown / fade`, 1 without a fade.
@@ -122,9 +129,9 @@ struct EndScreenLayout {
     /// One per section, in order; a section that did not fit has zero height.
     std::vector<Rect> sections;
     Rect action;
-    /// Empty without a hint.
+    /// Zero height without a hint, or when the card is too short for it.
     Rect hint;
-    /// Columns the figures stand in: their `columns`, or two when the card is narrow.
+    /// Columns the figures stand in: their `columns`, or at most two when the card is narrow.
     std::size_t figure_columns{};
 };
 
@@ -135,8 +142,8 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
 /// Draws `screen` over `area` (the backdrop darkening all of it, the card centered) faded in by
 /// `state`, registers its card, and returns true on the frame the action is taken: once the lock
 /// is over, a fresh press of the confirm keys (Space, Enter, a controller's A), a press on the
-/// action's button, or a click or tap anywhere in `area` that no other widget holds. A key or
-/// button already down when the lock ends counts only when pressed again. Escape and every
+/// action's button, or a click or tap anywhere in `area` that no other widget holds. A key, button
+/// or finger already down when the lock ends counts only when pressed again. Escape and every
 /// other key stay the caller's.
 bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState &state);
 
