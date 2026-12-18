@@ -421,5 +421,26 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(wiki_publish.main(["check", "--root", str(root)]), 1)
 
 
+class DocsBranchContractTest(unittest.TestCase):
+    """Tester's cases: the branch export writes passes its own docs check, and main keeps no page that moves (#436)."""
+
+    def test_an_exported_branch_passes_the_docs_check(self) -> None:
+        import check_docs
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = repository(Path(scratch) / "engine", engine_files())
+            docs = Path(scratch) / "docs"
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(wiki_publish.main(["export", str(docs), "--root", str(root), "--repo", ENGINE, "--other", LAB]), 0)
+            self.assertEqual(check_docs.wiki_problems(docs, root), [])
+
+    def test_this_repository_keeps_no_page_that_moves_to_the_wiki_branch(self) -> None:
+        root = TOOL.parents[1]
+        moving = [page.source for page in wiki_publish.pages_of(root) if wiki_publish.moves(page.source)]
+        # CONTRIBUTING.md stays as GitHub's community file, a paragraph and a link; its page is the branch's.
+        self.assertEqual(moving, ["CONTRIBUTING.md"])
+        self.assertLess(len((root / "CONTRIBUTING.md").read_text(encoding="utf-8")), 1000)
+
+
 if __name__ == "__main__":
     unittest.main()
