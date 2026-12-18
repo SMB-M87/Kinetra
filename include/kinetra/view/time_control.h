@@ -67,6 +67,9 @@ class TimeControl {
     bool step_pending() const { return queued_ > 0; }
     /// How many ticks are queued.
     std::uint64_t steps_pending() const { return queued_; }
+    /// Whether run_to() has ticks left: the run counts as paused, yet runs at the rate. A
+    /// simulation that keeps a running state of its own runs while this is true.
+    bool running_to() const { return to_tick_; }
 
     /// What this frame does: `single_tick` for a tick queued by request_steps(), which it
     /// consumes; `running` while run_to() has ticks left; otherwise `paused` or `running`.

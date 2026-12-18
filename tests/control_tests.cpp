@@ -124,6 +124,7 @@ TEST_CASE("time control queues N single ticks") {
     kinetra::TimeControl time;
     time.request_steps(3);
     CHECK(time.paused());
+    CHECK_FALSE_MESSAGE(time.running_to(), "single ticks are no run to a tick");
     CHECK(time.steps_pending() == 3);
     CHECK(time.limit(16) == 16);
     for (int i = 0; i < 3; ++i)
@@ -142,6 +143,7 @@ TEST_CASE("time control runs to a tick at the rate and pauses there") {
     kinetra::TimeControl time;
     time.run_to(10, 25);
     CHECK(time.paused());
+    CHECK(time.running_to());
     CHECK(time.steps_pending() == 15);
     CHECK(time.mode() == RunMode::running);
     CHECK(time.limit(8) == 8);
@@ -150,6 +152,7 @@ TEST_CASE("time control runs to a tick at the rate and pauses there") {
     CHECK_MESSAGE(time.limit(8) == 7, "the last frame stops at the target");
     time.ran(7);
     CHECK_FALSE(time.step_pending());
+    CHECK_FALSE(time.running_to());
     CHECK(time.mode() == RunMode::paused);
     CHECK(time.limit(8) == 8);
 
