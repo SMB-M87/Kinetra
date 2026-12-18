@@ -1283,6 +1283,115 @@ TEST_CASE("the renderer's opacity fades shapes, glyphs and images, and nested sc
     CHECK(runtime.renderer().opacity() == 1);
 }
 
+TEST_CASE("a faded element lets what lies under it show through, whichever primitive draws it") {
+    Runtime runtime("Opacity over a background", 320, 240);
+    runtime.reader().read_back(true);
+    const auto world = [&](Vec2 point) { return runtime.camera.screen_to_world(point); };
+    const auto units = runtime.camera.pixels_per_unit;
+    const std::uint8_t white[]{255, 255, 255, 255};
+    const std::uint8_t half_red[]{255, 0, 0, 128}; // Straight alpha: red at half coverage.
+    const auto opaque = std::make_shared<const RgbaImage>(1, 1, white);
+    const auto half = std::make_shared<const RgbaImage>(1, 1, half_red);
+    const Vec2 inner[]{world({20, 100}), world({60, 100}), world({60, 140}), world({20, 140})};
+    const Vec2 outer[]{world({10, 90}), world({70, 90}), world({70, 150}), world({10, 150})};
+    for (int frame = 0; frame < 2; ++frame) {
+        runtime.begin({0, 0, 1, 1});
+        {
+            const ScopedOpacity fade(runtime.renderer(), 0.5f);
+            runtime.renderer().image(opaque, world({20, 20}), Vec2{40, 40} / units);
+            runtime.renderer().image(half, world({80, 20}), Vec2{40, 40} / units);
+            runtime.renderer().circle(world({160, 40}), 20 / units, {1, 1, 1});
+            runtime.renderer().line(world({200, 40}), world({260, 40}), 20 / units, {1, 1, 1});
+            runtime.renderer().faded_polygon(inner, outer, {1, 1, 1});
+            // A refused factor inside a scope leaves the scope's opacity.
+            CHECK_THROWS_AS(ScopedOpacity(runtime.renderer(), INFINITY), std::invalid_argument);
+            CHECK(runtime.renderer().opacity() == 0.5f);
+        }
+        runtime.end();
+    }
+    // Half of the white over half of the blue.
+    CHECK(presented(runtime, {40, 40}, {0.5f, 0.5f, 1}));
+    // The half-covering red at half opacity: a quarter red over three quarters of the blue.
+    CHECK(presented(runtime, {100, 40}, {0.25f, 0, 0.75f}));
+    CHECK(presented(runtime, {160, 40}, {0.5f, 0.5f, 1}));
+    CHECK(presented(runtime, {230, 40}, {0.5f, 0.5f, 1}));
+    CHECK(presented(runtime, {40, 120}, {0.5f, 0.5f, 1}));
+}
+
+TEST_CASE("a faded scope fades a glyph's outline, and the bitmap fallback text") {
+    Runtime runtime("Faded text", 320, 160);
+    runtime.reader().read_back(true);
+    constexpr float scale = 6;
+    const Vec2 origin{20, 20};
+    const Aabb box = text_box(origin, "H", scale);
+    const Aabb around{box.min - Vec2{scale, scale}, box.max + Vec2{2 * scale, 2 * scale}};
+    // The brightest value of `channel` in the frame within `area`.
+    const auto brightest = [&](Aabb area, int channel) {
+        const auto &frame = runtime.reader().frame();
+        const float sx = float(frame.width) / runtime.camera.viewport.x,
+                    sy = float(frame.height) / runtime.camera.viewport.y;
+        int most = 0;
+        for (int y = int(area.min.y * sy); y < int(area.max.y * sy); ++y)
+            for (int x = int(area.min.x * sx); x < int(area.max.x * sx); ++x)
+                most = std::max(most, int(frame.pixel(x, y)[channel]));
+        return most;
+    };
+    // Blue ink in a red outline, so the red channel holds the outline alone.
+    const auto draw = [&](float opacity) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            const ScopedOpacity fade(runtime.renderer(), opacity);
+            draw_text(runtime, "H", origin, scale, {0, 0, 1},
+                      {.outline = {1, 0, 0, 1}, .outline_width = 0.6f});
+            runtime.end();
+        }
+    };
+    draw(1);
+    const int full_outline = brightest(around, 0), full_ink = brightest(box, 2);
+    REQUIRE(full_outline >= 200);
+    draw(0.5f);
+    CHECK(std::abs(brightest(around, 0) - full_outline / 2) <= 4);
+    CHECK(std::abs(brightest(box, 2) - full_ink / 2) <= 4);
+
+    runtime.renderer().force_text_fallback(true);
+    draw(1);
+    const int full_bitmap = brightest(box, 2);
+    REQUIRE(full_bitmap >= 250);
+    draw(0.5f);
+    CHECK(std::abs(brightest(box, 2) - full_bitmap / 2) <= 4);
+    runtime.renderer().force_text_fallback(false);
+}
+
+TEST_CASE("a UI kit panel drawn in a faded scope fades its surface") {
+    Runtime runtime("Faded panel", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const ui::Theme theme = ui::default_theme();
+    const auto &c = theme.colors;
+    const ui::Rect outer{{10, 10}, {300, 220}};
+    const Input input = SyntheticInput().next_frame();
+    ui::FrameState frame_state;
+    const auto draw = [&](float opacity) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            const ScopedOpacity fade(runtime.renderer(), opacity);
+            ui::Frame ui_frame(input, theme, 1, frame_state, &runtime);
+            ui::panel(ui_frame, outer, "PANEL", "test.panel");
+            runtime.end();
+        }
+    };
+    // Over black, a color of alpha a at opacity o shows as its channels times a times o.
+    const auto over_black = [](Color color, float opacity) {
+        const float k = color.a * opacity;
+        return Color{color.r * k, color.g * k, color.b * k};
+    };
+    const Vec2 surface = outer.corner + Vec2{150, 200};
+    draw(1);
+    REQUIRE(presented(runtime, surface, over_black(c.surface, 1)));
+    draw(0.5f);
+    CHECK(presented(runtime, surface, over_black(c.surface, 0.5f)));
+}
+
 TEST_CASE("a body draws its shape at its pose, and its heading over it") {
     Runtime runtime("Bodies", 320, 240);
     runtime.reader().read_back(true);
