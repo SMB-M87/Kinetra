@@ -247,3 +247,207 @@ TEST_CASE("the end screen registers its card") {
         CHECK(frame.explained().entries().front().card == "test.end_screen");
     });
 }
+
+// Tester's cases (SMB-M87/Kinetra#418): the keys and pointers the end screen must leave alone,
+// presses that began during the lock, and the card's width, columns and order of parts.
+
+namespace {
+/// A screen past its lock, and how often the action was taken.
+struct Unlocked {
+    ui::EndScreen end = full_screen();
+    ui::Rect area{{0, 0}, {1280, 720}};
+    Screen screen;
+    ui::EndScreenState state;
+    int taken = 0;
+
+    Unlocked() { state.advance(1.0); }
+    void frame() {
+        screen.frame([&](ui::Frame &frame) { taken += ui::end_screen(frame, area, end, state) ? 1 : 0; });
+    }
+};
+} // namespace
+
+TEST_CASE("the end screen leaves Escape and other keys to the caller and takes a controller's A") {
+    Unlocked s;
+    s.frame();
+    for (const Key key : {Key::escape, Key::w, Key::left, Key::tab, Key::backspace}) {
+        s.screen.device.tap(key);
+        s.frame();
+    }
+    CHECK(s.taken == 0);
+    s.screen.device.tap(Key::pad_a);
+    s.frame();
+    CHECK(s.taken == 1);
+}
+
+TEST_CASE("the end screen takes no click or tap outside its area, nor one on a covered part") {
+    Unlocked s;
+    s.area = {{200, 100}, {800, 500}};
+    s.frame();
+    SUBCASE("a click left of the area") {
+        s.screen.device.move_to({100, 300}).click();
+    }
+    SUBCASE("a click below the area") {
+        s.screen.device.move_to({600, 700}).click();
+    }
+    SUBCASE("a tap outside the area") {
+        s.screen.device.touch_tap(2, {1200, 20});
+    }
+    SUBCASE("a click in the area on a rectangle an overlay covers") {
+        s.screen.device.move_to({220, 120}).click();
+        s.screen.frame([&](ui::Frame &frame) {
+            frame.cover({{200, 100}, {100, 100}});
+            s.taken += ui::end_screen(frame, s.area, s.end, s.state) ? 1 : 0;
+        });
+        CHECK(s.taken == 0);
+        return;
+    }
+    s.frame();
+    CHECK(s.taken == 0);
+}
+
+TEST_CASE("a press that began during the lock and is held past it does not take the action") {
+    const ui::EndScreen end = full_screen();
+    const ui::Rect area{{0, 0}, {1280, 720}};
+    Screen screen;
+    ui::EndScreenState state;
+    ui::Rect action;
+    screen.frame([&](ui::Frame &frame) { action = ui::end_screen_layout(frame, area, end).action; });
+    int taken = 0;
+    const auto run = [&](ui::Frame &frame) { taken += ui::end_screen(frame, area, end, state) ? 1 : 0; };
+    screen.frame(run);
+    state.advance(0.3);
+
+    SUBCASE("Space") {
+        screen.device.press(Key::space);
+    }
+    SUBCASE("a controller's A") {
+        screen.device.press(Key::pad_a);
+    }
+    SUBCASE("the left button on the action") {
+        screen.device.move_to(action.center()).press_button(MouseButton::left);
+    }
+    screen.frame(run); // Went down in the lock.
+    state.advance(0.3);
+    CHECK(state.unlocked());
+    for (int i = 0; i < 5; ++i)
+        screen.frame(run); // Still held after it.
+    CHECK(taken == 0);
+}
+
+TEST_CASE("a finger put down during the lock and lifted after it does not take the action") {
+    // D8: an input already down when the lock ends counts only when pressed again. A tap is read
+    // when the finger lifts, so a finger that touched during the lock must not count as a tap
+    // once the lock is over; a new tap after it does.
+    const ui::EndScreen end = full_screen();
+    const ui::Rect area{{0, 0}, {1280, 720}};
+    Screen screen;
+    ui::EndScreenState state;
+    int taken = 0;
+    const auto run = [&](ui::Frame &frame) { taken += ui::end_screen(frame, area, end, state) ? 1 : 0; };
+    screen.frame(run);
+    state.advance(0.3);
+    screen.device.touch_down(3, {40, 40});
+    screen.frame(run);
+    state.advance(0.3);
+    REQUIRE(state.unlocked());
+    screen.frame(run);
+    screen.device.touch_up(3);
+    screen.frame(run);
+    CHECK(taken == 0);
+    screen.device.touch_tap(4, {40, 40});
+    screen.frame(run);
+    CHECK(taken == 1);
+}
+
+TEST_CASE("the end screen's card is as wide as max_width at the frame's scale allows in the area") {
+    const ui::EndScreen end = full_screen();
+    Screen screen;
+    SUBCASE("desktop at scale 1") {
+        screen.frame([&](ui::Frame &frame) {
+            CHECK(ui::end_screen_layout(frame, {{0, 0}, {1280, 720}}, end).card.size.x ==
+                  doctest::Approx(560));
+        });
+    }
+    SUBCASE("desktop at scale 2: wider, still four figures in a row") {
+        screen.scale = 2;
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {2560, 1440}}, end);
+            CHECK(layout.card.size.x == doctest::Approx(1120));
+            CHECK(layout.figure_columns == 4);
+        });
+    }
+    SUBCASE("an area narrower than max_width: the area's width") {
+        screen.frame([&](ui::Frame &frame) {
+            CHECK(ui::end_screen_layout(frame, {{0, 0}, {400, 720}}, end).card.size.x ==
+                  doctest::Approx(400));
+        });
+    }
+}
+
+TEST_CASE("figures stand two by two only below the narrow width, and otherwise in their columns") {
+    ui::EndScreen end = full_screen();
+    end.narrow_width = 480;
+    Screen screen;
+    const auto columns = [&](float width) {
+        std::size_t result = 0;
+        screen.frame([&](ui::Frame &frame) {
+            result = ui::end_screen_layout(frame, {{0, 0}, {width, 900}}, end).figure_columns;
+        });
+        return result;
+    };
+    CHECK(columns(480) == 4);
+    CHECK(columns(479) == 2);
+    CHECK(columns(320) == 2);
+    std::get<ui::EndFigures>(end.sections.front()).columns = 3;
+    CHECK(columns(1280) == 3);
+    CHECK(columns(320) == 2);
+}
+
+TEST_CASE("the end screen stacks its parts top to bottom in their order without overlap") {
+    const ui::EndScreen end = full_screen();
+    Screen screen;
+    for (const float scale : {1.f, 2.f}) {
+        screen.scale = scale;
+        const ui::Rect area = scale == 1 ? ui::Rect{{0, 0}, {1280, 720}} : ui::Rect{{0, 0}, {390, 844}};
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+            float bottom = layout.title.bottom();
+            CHECK(layout.subtitle.top() >= bottom);
+            bottom = layout.subtitle.bottom();
+            for (const ui::Rect section : layout.sections) {
+                CHECK(section.top() >= bottom);
+                bottom = section.bottom();
+            }
+            CHECK(layout.action.top() >= bottom);
+            CHECK(layout.hint.top() >= layout.action.bottom());
+            // The action is centered in the card.
+            CHECK(layout.action.center().x == doctest::Approx(layout.card.center().x));
+        });
+    }
+}
+
+TEST_CASE("an end screen in a tiny area keeps its card, action and hint inside the area") {
+    // The header: the card is "never larger than area", parts that do not fit are clipped away,
+    // "the action always kept". An area only a little taller than the action and its hint still
+    // holds both, at a desktop's scale and at a phone's.
+    const ui::EndScreen end = full_screen();
+    Screen screen;
+    struct Case {
+        float scale;
+        ui::Rect area;
+    };
+    for (const Case c :
+         {Case{1, {{0, 0}, {200, 120}}}, Case{1, {{30, 40}, {300, 60}}}, Case{2, {{0, 0}, {300, 120}}}}) {
+        screen.scale = c.scale;
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, c.area, end);
+            CAPTURE(c.scale);
+            CAPTURE(c.area.size.y);
+            CHECK(inside(layout.card, c.area));
+            CHECK(inside(layout.action, layout.card));
+            CHECK(inside(layout.hint, layout.card));
+            CHECK(layout.action.size.y > 0);
+        });
+    }
+}
