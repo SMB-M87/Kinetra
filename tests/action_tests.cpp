@@ -483,3 +483,126 @@ TEST_CASE("one finger means three things: a tap, a drag or a long press, never t
         CHECK(slow.update(input.next_frame(), 0.5));
     }
 }
+
+TEST_CASE("a long press holds exactly the hold time, counted from the frame after the down (#1053)") {
+    // Quarter seconds are exact in binary, so the boundary is exact too.
+    SyntheticInput input;
+    kinetra::LongPress press({.seconds = 0.5});
+    input.touch_down(1, {100, 100});
+    CHECK_FALSE(press.update(input.next_frame(), 0.25));
+    CHECK_FALSE(press.update(input.next_frame(), 0.25));
+    REQUIRE(press.pressing());
+    CHECK(press.pressing()->finger == 1);
+    CHECK(press.pressing()->share == 0.5f);
+    const auto fired = press.update(input.next_frame(), 0.25);
+    REQUIRE(fired);
+    CHECK(fired->finger == 1);
+}
+
+TEST_CASE("a long press allows the slop and not a hair more, as a tap does (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    SUBCASE("exactly the slop away, a 6-8-10 triangle: still a long press") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), 0.1));
+        CHECK_FALSE(press.update(input.touch_move(1, {106, 108}).next_frame(), 0.1));
+        REQUIRE(press.pressing());
+        CHECK(press.pressing()->at == kinetra::Vec2{106, 108});
+        const auto fired = press.update(input.next_frame(), 1.0);
+        REQUIRE(fired);
+        CHECK(fired->at == kinetra::Vec2{106, 108});
+    }
+    SUBCASE("just past the slop, then back: no long press") {
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), 0.1));
+        CHECK_FALSE(press.update(input.touch_move(1, {110.5f, 100}).next_frame(), 0.1));
+        CHECK_FALSE(press.update(input.touch_move(1, {100, 100}).next_frame(), 1.0));
+        CHECK_FALSE(press.pressing());
+    }
+}
+
+TEST_CASE("each touch presses long once: the next touch presses long again, from zero (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    for (int touch = 0; touch < 2; ++touch) {
+        CAPTURE(touch);
+        input.touch_down(1, {100, 100});
+        CHECK_FALSE(press.update(input.next_frame(), 1.0));
+        CHECK_FALSE(press.update(input.next_frame(), 0.2));
+        CHECK(press.pressing()->share == doctest::Approx(0.5));
+        CHECK(press.update(input.next_frame(), 0.2));
+        CHECK_FALSE(press.update(input.touch_up(1).next_frame(), 0.1));
+        CHECK(press.lifted());
+    }
+}
+
+TEST_CASE("another finger after a lift starts its own long press from zero (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    input.touch_down(1, {100, 100});
+    CHECK_FALSE(press.update(input.next_frame(), 0.1));
+    CHECK_FALSE(press.update(input.next_frame(), 0.3));
+    CHECK_FALSE(press.update(input.touch_up(1).next_frame(), 0.1));
+    input.touch_down(2, {200, 200});
+    CHECK_FALSE(press.update(input.next_frame(), 0.1));
+    CHECK_FALSE(press.update(input.next_frame(), 0.3));
+    REQUIRE(press.pressing());
+    CHECK(press.pressing()->finger == 2);
+    CHECK(press.pressing()->at == kinetra::Vec2{200, 200});
+    CHECK(press.update(input.next_frame(), 0.1));
+}
+
+TEST_CASE("a tap within one frame is a tap and never a long press (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    const auto tap = input.touch_tap(1, {100, 100}).next_frame();
+    CHECK_FALSE(press.update(tap, 1.0));
+    CHECK_FALSE(press.pressing());
+    CHECK_FALSE(press.lifted());
+    CHECK(kinetra::read_gestures(tap).tap);
+}
+
+TEST_CASE("a second finger after a long press: the first finger's lift is still reported (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    input.touch_down(1, {100, 100});
+    CHECK_FALSE(press.update(input.next_frame(), 0.1));
+    CHECK(press.update(input.next_frame(), 0.4));
+    CHECK_FALSE(press.update(input.touch_down(2, {300, 100}).next_frame(), 0.1));
+    CHECK(press.pressed(1));
+    CHECK_FALSE(press.update(input.touch_up(1).next_frame(), 0.1));
+    CHECK(press.lifted());
+    // The second finger was never alone from its start: no long press of its own.
+    for (int more = 0; more < 10; ++more)
+        CHECK_FALSE(press.update(input.next_frame(), 0.1));
+}
+
+// Runtime::poll() clears the fingers on a lost focus and then adds the finger events of the same
+// poll, and platforms reuse finger ids (Android's first pointer is always 0), so a cancelled
+// touch and a new one can share an id from one frame to the next.
+TEST_CASE("a touch reusing the id of one the lost focus cancelled counts its own time (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    input.touch_down(1, {100, 100});
+    CHECK_FALSE(press.update(input.next_frame(), 0.1));
+    CHECK_FALSE(press.update(input.next_frame(), 0.3));
+    const auto again = input.lose_focus().touch_down(1, {100, 100}).next_frame();
+    CHECK_FALSE(press.update(again, 0.1));
+    CHECK_FALSE(press.update(input.next_frame(), 0.2));
+    REQUIRE(press.pressing());
+    CHECK(press.pressing()->share == doctest::Approx(0.5));
+}
+
+TEST_CASE("a touch reusing the id of a cancelled long press is a tap, not a lift to drop (#1053)") {
+    SyntheticInput input;
+    kinetra::LongPress press;
+    input.touch_down(1, {100, 100});
+    CHECK_FALSE(press.update(input.next_frame(), 0.1));
+    CHECK(press.update(input.next_frame(), 0.4));
+    CHECK_FALSE(press.update(input.lose_focus().touch_down(1, {100, 100}).next_frame(), 0.1));
+    CHECK_FALSE(press.pressed(1));
+    const auto lift = input.touch_up(1).next_frame();
+    CHECK_FALSE(press.update(lift, 0.1));
+    CHECK_FALSE(press.lifted());
+    CHECK(kinetra::read_gestures(lift).tap);
+}
