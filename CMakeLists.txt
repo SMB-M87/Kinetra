@@ -161,6 +161,8 @@ if(BUILD_TESTING)
         SOURCES tests/state_machine_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_events_tests PREFIX kinetra_events
         SOURCES tests/events_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_log_tests PREFIX kinetra_log
+        SOURCES tests/log_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_route_follower_tests PREFIX kinetra_route_follower
         SOURCES tests/route_follower_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_path_smoothing_tests PREFIX kinetra_path_smoothing

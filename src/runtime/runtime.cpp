@@ -5,10 +5,13 @@
 #include <kinetra/runtime/detail/frame_reader.h>
 #include <kinetra/runtime/detail/window.h>
 
+#include <kinetra/simulation/log.h>
+
 #include <SDL2/SDL.h>
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -17,19 +20,24 @@ namespace kinetra {
 namespace {
 
 /// The pacer of a window that was just opened: asks the platform to wait for the display
-/// when presenting, and says so in the log when it does not.
-detail::FramePacer opening_pacer(detail::Window &window) {
+/// when presenting, and says so in `log` when it does not.
+detail::FramePacer opening_pacer(detail::Window &window, Log &log) {
     const bool waits = window.wait_for_display(true);
     const double refresh = window.refresh_interval();
     if (!waits)
-        SDL_Log("VSync unavailable (%s); pacing frames at %.0f per second", SDL_GetError(), 1 / refresh);
+        log.warn("runtime.pacer", "VSync unavailable; pacing frames by the display's refresh rate",
+                 {{"reason", SDL_GetError()}, {"frames_per_second", 1 / refresh}});
     return {waits, refresh};
 }
 
 } // namespace
 
 struct Runtime::Impl {
-    /// First, so its OpenGL context outlives the renderer's objects.
+    /// The log of a Runtime that was given none: warnings and errors on stderr. Before the
+    /// window, which logs while it opens.
+    std::unique_ptr<Log> own_log;
+    Log &log;
+    /// First of the parts, so its OpenGL context outlives the renderer's objects.
     detail::Window window;
     detail::FramePacer pacer;
     detail::BatchRenderer renderer;
@@ -49,12 +57,19 @@ struct Runtime::Impl {
     Actions<> actions;
     Bindings<> bindings;
 
-    Impl(const std::string &title, int width, int height)
-        : window(title, width, height), pacer(opening_pacer(window)) {}
+    Impl(const std::string &title, int width, int height, Log *given)
+        : own_log(given ? nullptr : stderr_log()), log(given ? *given : *own_log),
+          window(title, width, height, log), pacer(opening_pacer(window, log)) {}
+
+    static std::unique_ptr<Log> stderr_log() {
+        auto made = std::make_unique<Log>(LogLevel::warn);
+        made->add_sink<TextLogSink>(std::cerr, LogLevel::warn);
+        return made;
+    }
 };
 
-Runtime::Runtime(const std::string &text, int width, int height)
-    : impl_(std::make_unique<Impl>(text, width, height)), renderer_(impl_->renderer, camera),
+Runtime::Runtime(const std::string &text, int width, int height, Log *log)
+    : impl_(std::make_unique<Impl>(text, width, height, log)), renderer_(impl_->renderer, camera),
       pacer_(impl_->pacer, impl_->window), reader_(impl_->reader) {
     camera.viewport = {float(width), float(height)};
 }

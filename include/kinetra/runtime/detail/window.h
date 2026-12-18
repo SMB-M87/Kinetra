@@ -11,6 +11,10 @@
 
 struct SDL_Window;
 
+namespace kinetra {
+class Log;
+}
+
 namespace kinetra::detail {
 /// A size in whole pixels.
 struct PixelSize {
@@ -28,8 +32,9 @@ class Window {
     /// std::runtime_error when another Window exists, before it checks anything else;
     /// std::invalid_argument for nonpositive dimensions; and std::runtime_error when SDL or
     /// the context fails, or when the context is older than the one asked for. Leaves nothing
-    /// open when it throws.
-    Window(const std::string &title, int width, int height);
+    /// open when it throws. Writes what it does without, such as a missing icon, to `log`,
+    /// which it borrows only during construction.
+    Window(const std::string &title, int width, int height, Log &log);
     /// Destroys the context and the window, shuts SDL down and allows a new Window.
     ~Window();
     Window(const Window &) = delete;
@@ -58,7 +63,7 @@ class Window {
     double refresh_interval() const;
 
   private:
-    void open(const std::string &title, int width, int height);
+    void open(const std::string &title, int width, int height, Log &log);
     void close() noexcept;
 
     SDL_Window *window_{};

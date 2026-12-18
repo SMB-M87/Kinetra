@@ -34,6 +34,7 @@ Read only what the task needs, and only the sections a row names. Most of a sess
 | Build or review a change | The [review checklist](skills/pr-review/checklist.md): mistakes reviews found before |
 | Write C++ or CMake | [Conventions](../docs/conventions.md) |
 | Add tests | [Test kinds](../docs/testing.md#test-kinds) and [rules for tests](../docs/testing.md#rules-for-tests) |
+| Find out what a run did, troubleshoot without print statements | [Troubleshooting as an agent](../docs/workbench.md) |
 | Pick a verification level | [Verification levels](../docs/testing.md#verification-levels) (`verify` skill) |
 | Write `///` comments, a README or a diagram | The [documentation guide](../docs/documentation.md) section for it |
 | Work on one module, or find where a capability lives | Its README, through the [documentation index](../docs/README.md) |
