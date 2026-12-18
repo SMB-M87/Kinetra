@@ -176,6 +176,22 @@ class OrderTest(unittest.TestCase):
         issues["Engine#1"]["closed_at"] = None
         self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#2": 1, "Engine#1": 2})
 
+    def test_an_open_issue_with_an_old_closing_time_keeps_its_place_in_its_column(self):
+        # SMB-M87/Kinetra#476: Done is the closed issues, not every issue that carries a closing time.
+        # A reopened issue still in step with the list ranks by the list in Now, not by when it once closed.
+        listing = "1. #2\n2. #1"
+        issues = {"Engine#1": issue(1, "now", milestone="v0.3.0", description=listing, closed="2026-12-18T12:00:00Z"),
+                  "Engine#2": issue(2, "now", milestone="v0.3.0", description=listing),
+                  "Engine#3": issue(3, state="closed", milestone="v0.3.0", description=listing, closed="2026-12-05T00:00:00Z")}
+        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#3": 1, "Engine#2": 2, "Engine#1": 3})
+
+    def test_a_tie_in_closing_time_goes_by_repository_then_by_number_as_a_number(self):
+        # Issues closed in the same second (one pull request closing several) keep a fixed order: by key, #9 before #10.
+        same = "2026-12-12T08:00:00Z"
+        closed = lambda number, repo="acme/Engine", at=same: issue(number, state="closed", milestone="v0.3.0", repo=repo, closed=at)
+        issues = {"Engine#10": closed(10), "Lab#2": closed(2, "acme/Lab"), "Engine#9": closed(9), "Engine#11": closed(11, at="2026-12-12T08:00:01Z")}
+        self.assertEqual(project_sync.orders(issues, "v0.3.0"), {"Engine#11": 1, "Engine#9": 2, "Engine#10": 3, "Lab#2": 4})
+
     def test_without_a_sprint_nothing_has_an_order(self):
         self.assertEqual(project_sync.orders({"Engine#1": issue(1, "next")}, ""), {})
 
@@ -510,6 +526,28 @@ class RunTest(unittest.TestCase):
         self.assertNotIn("| Engine#5 |", text)
         self.assertIn("And 1 released items, in the view *Release log*.", text)
         self.assertIn("And 1 items of issues that closed outside the open versions.", text)
+        board.writes.clear()
+        self.assertEqual(self.run_mode(board, "sync")[0], 0)
+        self.assertEqual(board.writes, [])
+
+    def test_sync_numbers_done_newest_closed_first_on_the_board_and_in_its_table(self):
+        # SMB-M87/Kinetra#476's check after the merge reads the run's board table: the newest closed sprint item has the
+        # lowest Order in Done, whatever the list says, and the open item follows Done. A second sync writes nothing.
+        listing = "1. #1\n2. #2\n3. #3\n4. #4"
+        sprint = lambda number, **extra: issue(number, milestone="v0.3.0", description=listing, **extra)
+        issues = {"acme/Engine": [issue(4, "now", milestone="v0.3.0", description=listing),
+                                  sprint(1, state="closed", closed="2026-12-05T00:00:00Z"),
+                                  sprint(2, state="closed", closed="2026-12-18T10:00:00Z"),
+                                  sprint(3, state="closed", closed="2026-12-10T00:00:00Z")],
+                  "acme/Lab": []}
+        board = Board(self.ALL, issues, [], self.HORIZONS)
+        status, text = self.run_mode(board, "sync")
+        self.assertEqual(status, 0)
+        self.assertEqual(board.orders(), {"Engine#2": 1.0, "Engine#3": 2.0, "Engine#1": 3.0, "Engine#4": 4.0})
+        rows = [text.index(f"| Engine#{number} | {state} | Sprint | {place} | v0.3.0 |") for number, state, place in
+                ((2, "Done", 1), (3, "Done", 2), (1, "Done", 3), (4, "Now", 4))]
+        self.assertLess(rows[0], rows[1])  # Done's rows run newest closed first
+        self.assertLess(rows[1], rows[2])
         board.writes.clear()
         self.assertEqual(self.run_mode(board, "sync")[0], 0)
         self.assertEqual(board.writes, [])
