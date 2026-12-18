@@ -6,6 +6,7 @@ Development scripts shared by Kinetra and Kinetra-Lab. The Python scripts need o
 
 - [check_docs.py](#check_docspy)
 - [check_copies.py](#check_copiespy)
+- [strip_comments.py](#strip_commentspy)
 - [agent_map.py](#agent_mappy)
 - [check_test_input.py](#check_test_inputpy)
 - [make_icon.py](#make_iconpy)
@@ -56,9 +57,18 @@ python3 external/Kinetra/tools/check_copies.py --base origin/main  # in Kinetra-
 
 A hit is a candidate, so look at each one. It exits 0, or 1 with `--strict` when anything was found. *Why it exists:* reviews kept finding stale copies by hand, such as testing still naming "job `ubuntu`" after the job became a matrix run (#35); on that history the script finds it.
 
+## strip_comments.py
+
+Removes every comment that `check_comments.py` reports from own source, the mechanical step of SMB-M87/Kinetra#438: a line that held only a comment goes, a trailing comment goes with the spaces before it, and a Python docstring that is not the program's help goes with its lines (a body left empty gets `pass`). Run clang-format on the C++ files afterwards. `--raw DIR` writes the removed comments per source file, each with its line and the code it stood before, as this branch's `raw/comments/<source path>.md`; `--verify REF` proves that only comments changed, by comparing per file the code of REF and of the tree with comments left out (C++ and JavaScript by token stream, Python by syntax tree, shell, CMake and YAML by non-empty lines).
+
+```bash
+python3 tools/strip_comments.py --raw raw/ --names names.md   # strip the tree, keep the raw material
+python3 tools/strip_comments.py --verify origin/main           # exit 1 when code differs
+```
+
 ## agent_map.py
 
-Writes the agent map, `docs/agent-map.md`: one line per document, module README, header, tool and skill, with what it is for and, for a header, its main names. Agents start there to open one file or one section instead of several (SMB-M87/Kinetra#292). Each line comes from a source that already exists: a page's first sentence below its title, the `///` summaries of a header's column-0 declarations, joined over lines and past template heads and `requires` clauses (a summary above the first `namespace` describes the whole file; else the declaration named like the file, else the first type, else the first declaration), a tool's docstring or first comment, a skill's `description`. When `origin/<wiki branch>` exists (`DOCS_BRANCH` in [wiki_publish.py](#wiki_publishpy)), a section *Wiki pages* lists each of its pages by its first sentence, read with `git show`, so a page is one command away without a checkout. Only tracked files count, so `git add` a new file before regenerating; vendor code and `external/` are skipped.
+Writes the agent map, `docs/agent-map.md`: one line per document, module README, header, tool and skill, with what it is for and, for a header, its main names. Agents start there to open one file or one section instead of several (SMB-M87/Kinetra#292). Each line comes from a source that already exists: a page's first sentence below its title, the names of a header's column-0 declarations, joined over lines and past template heads and `requires` clauses (since SMB-M87/Kinetra#438 a header holds no summaries; its module README gives them), a tool's help docstring, a skill's `description`. When `origin/<wiki branch>` exists (`DOCS_BRANCH` in [wiki_publish.py](#wiki_publishpy)), a section *Wiki pages* lists each of its pages by its first sentence, read with `git show`, so a page is one command away without a checkout. Only tracked files count, so `git add` a new file before regenerating; vendor code and `external/` are skipped.
 
 ```sh
 python3 tools/agent_map.py                     # write docs/agent-map.md
