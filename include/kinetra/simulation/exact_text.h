@@ -11,7 +11,9 @@
 
 /// Numbers as text that reads back to the same bits, for a stored state such as a snapshot
 /// (snapshot.h): a float or double as the hexadecimal digits of its bits, so it reads back
-/// exactly on every platform, a whole number in decimal, a truth value as 0 or 1.
+/// exactly on every platform, a whole number in decimal, a truth value as 0 or 1. A signaling
+/// NaN may come back quiet on a platform that quiets it when a float passes through a value,
+/// as WebAssembly may.
 namespace kinetra {
 
 /// `bits` as 16 lowercase hexadecimal digits.

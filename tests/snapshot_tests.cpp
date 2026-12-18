@@ -524,13 +524,14 @@ TEST_CASE("write_fault writes the log before a store that throws, and lets the t
     CHECK(snapshot.str() == "partial");
 }
 
-TEST_CASE("Exact text keeps NaN payloads and signs bit for bit") {
-    for (const std::uint32_t bits : {0x7fa00001u, 0xffc00000u, 0xff800000u, 0x80000001u}) {
+TEST_CASE("Exact text keeps quiet NaN payloads and signs bit for bit") {
+    // Quiet NaNs only: WebAssembly may quiet a signaling NaN that passes through a value.
+    for (const std::uint32_t bits : {0x7fc00abcu, 0xffc00000u, 0xff800000u, 0x80000001u}) {
         CAPTURE(bits);
         const auto text = kinetra::float_text(std::bit_cast<float>(bits));
         CHECK(std::bit_cast<std::uint32_t>(kinetra::float_of(text, "value")) == bits);
     }
-    for (const std::uint64_t bits : {0xfff0000000000001u, 0x7ff8000000000abcu, 0x8000000000000000u}) {
+    for (const std::uint64_t bits : {0xfff8000000000001u, 0x7ff8000000000abcu, 0x8000000000000000u}) {
         CAPTURE(bits);
         const auto text = kinetra::double_text(std::bit_cast<double>(bits));
         CHECK(std::bit_cast<std::uint64_t>(kinetra::double_of(text, "value")) == bits);
