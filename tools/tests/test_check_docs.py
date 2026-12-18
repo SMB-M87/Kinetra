@@ -784,7 +784,7 @@ class WikiContentEdgeTest(unittest.TestCase):
     def test_an_unclosed_mermaid_fence_is_still_checked(self) -> None:
         # An unclosed fence runs to the end of the page, and GitHub renders the diagram.
         page = "# Page\n\n```mermaid\nflowchart LR\n    A --> B\n    C\n"
-        self.assertEqual(self.check({"Page.md": page}), ["Page.md:7: node C is on no edge"])
+        self.assertEqual(self.check({"Page.md": page}), ["Page.md:6: node C is on no edge"])
 
     def test_a_page_of_exactly_half_table_rows_passes(self) -> None:
         page = "# Page\n\nText.\n\n| a | b |\n| - | - |\n"
