@@ -225,9 +225,9 @@ class TouchControls {
     /// Counts the company of `free`'s fingers among themselves: a finger on a control is no
     /// one's company, so a tap beside a held control is a tap. A free finger that shared the
     /// screen with another free finger is remembered as shared until it leaves; one that never
-    /// did gets no company. A finger first seen after the frame it went down keeps its own. Two fingers that
-    /// were down together are both in some frame, where their event numbers (Finger::went_down, went_up) show
-    /// it.
+    /// did gets no company. A finger first seen after the frame it went down keeps its own. Two
+    /// fingers that were down together are both in some frame, where their event numbers
+    /// (Finger::went_down, went_up) show it.
     void alone_among_free(Input &free) {
         const auto gone = [&free](std::uint64_t went_down) {
             return std::none_of(free.fingers.begin(), free.fingers.end(),
