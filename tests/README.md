@@ -78,6 +78,7 @@ Two habits run through the suites, so a row does not repeat them. A mechanism mo
 | [diagnostic_record_tests.cpp](diagnostic_record_tests.cpp) | `kinetra_diagnostic_record` | Choices, fills, current state, handles and index keys; `RefillDiagnostics` through nine choices while paused, bit for bit against a tick that recorded everything |
 | [state_machine_tests.cpp](state_machine_tests.cpp) | `kinetra_state_machine` | Visits, hooks and their order, fresh data per change, `Memory`, changes during a visit, states that throw, copies |
 | [events_tests.cpp](events_tests.cpp) | `kinetra_events` | `EventLog` order and recording; `ContactTracker` starts and ends, against i4sim's sorted search over a seeded run |
+| [log_tests.cpp](log_tests.cpp) | `kinetra_log` | `Log` levels by category prefix, the level check before formatting, the ring, JSON-lines and text sinks, field kinds, escaping, and an `EventLog` written as records |
 | **View and input** (header-only, headless) | | |
 | [presentation_tests.cpp](presentation_tests.cpp) | `kinetra_presentation` | HUD text, zoom, frame times, debug rows and `DebugSetter`, the inspector, debug arrows at every zoom, trails, `ModalPause`, and `TimeControl`'s pause, single tick, speed ladder and rate |
 | [slowdown_tests.cpp](slowdown_tests.cpp) | `kinetra_presentation` | `Slowdown`: the rate factor `(1 - t/L)²` from 1 to a stop at L, a third of L passing in the run, frozen from L and done after the hold, L = 0 for calm mode, its own clock stepped frame by frame, and bad arguments |
