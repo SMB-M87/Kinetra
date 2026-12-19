@@ -356,6 +356,7 @@ class Board:
         self.extra: list[dict] = []
         self.issues = issues
         self.items = items
+        self.pulls: list[dict] = []
         self.writes: list[tuple] = []
 
     @property
@@ -394,8 +395,14 @@ class Board:
                 {"id": entry["id"], "fieldValueByName": value(entry["status"]), "horizon": value(entry.get("horizon")), "release": value(entry.get("release")),
                  "order": {"number": float(entry["order"])} if entry.get("order") is not None else None,
                  "content": {"__typename": "Issue", "number": entry["number"], "closed": entry["closed"], "repository": {"nameWithOwner": entry["repo"]}}}
-                for entry in self.items] + [{"id": "draft", "content": {"__typename": "DraftIssue"}, "fieldValueByName": None}]}}}
+                for entry in self.items] + [{"id": "draft", "content": {"__typename": "DraftIssue"}, "fieldValueByName": None}]
+                + [{"id": entry["id"], "fieldValueByName": {"name": "Done"},
+                    "content": {"__typename": "PullRequest", "number": entry["number"], "repository": {"nameWithOwner": entry["repo"]}}}
+                   for entry in self.pulls]}}}
         self.writes.append((query, variables))
+        if query == project_sync.REMOVE:
+            self.pulls = [entry for entry in self.pulls if entry["id"] != variables["item"]]
+            return {"deleteProjectV2Item": {"deletedItemId": variables["item"]}}
         if query == project_sync.CREATE_NUMBER_FIELD:
             self.order_field = "F3"
             return {"createProjectV2Field": {"projectV2Field": {"id": "F3", "name": variables["name"]}}}
@@ -510,6 +517,35 @@ class RunTest(unittest.TestCase):
         board.writes.clear()
         self.assertEqual(self.run_mode(board, "sync")[0], 0)
         self.assertEqual(board.writes, [])
+
+    def with_pulls(self) -> Board:
+        board = self.board()
+        board.pulls = [{"id": "p6", "repo": "acme/Engine", "number": 6}, {"id": "p4", "repo": "acme/Lab", "number": 4}]
+        return board
+
+    def test_check_and_dry_run_name_the_pull_request_cards_and_remove_none(self):
+        for mode in ("check", "dry-run"):
+            board = self.with_pulls()
+            status, text = self.run_mode(board, mode)
+            self.assertEqual(status, 0)
+            self.assertEqual(board.writes, [])
+            self.assertEqual(len(board.pulls), 2)
+            self.assertIn("It holds 2 pull request cards: Engine#6, Lab#4.", text)
+            self.assertEqual("Would remove 2 pull request cards." in text, mode == "dry-run")
+
+    def test_sync_removes_every_pull_request_card_and_leaves_other_items(self):
+        board = self.with_pulls()
+        status, text = self.run_mode(board, "sync")
+        self.assertEqual(status, 0)
+        self.assertEqual(board.pulls, [])
+        self.assertEqual([variables["item"] for query, variables in board.writes if query == project_sync.REMOVE], ["p6", "p4"])
+        self.assertIn("Removed 2 pull request cards: Engine#6, Lab#4.", text)
+        self.assertEqual(board.statuses(), self.STEP)
+        self.assertNotIn("Engine#6 |", text)
+        board.writes.clear()
+        status, text = self.run_mode(board, "sync")
+        self.assertEqual(board.writes, [])
+        self.assertIn("Removed 0 pull request cards.", text)
 
     def test_sync_numbers_done_newest_closed_first_on_the_board_and_in_its_table(self):
         listing = "1. #1\n2. #2\n3. #3\n4. #4"
