@@ -88,13 +88,13 @@ classDiagram
     ApplicationRegistration ..> Session : create / preview factory
     SessionHost "1" *-- "0..2" Session : unique_ptr, session and preview
     Session <|-- ApplicationSession
-    ApplicationSession "1" *-- "1" World : value
+    ApplicationSession "1" *-- "1" World : e.g. value
     World "1" *-- "0..*" Body : values
     Navigation "1" *-- "0..*" Body : copied obstacle geometry
     DebugEntry ..> ApplicationSession : callbacks borrow its state
 ```
 
-Checked against `include/kinetra/runtime/session.h`, `include/kinetra/runtime/launcher.h`, `include/kinetra/simulation/physics.h`, `include/kinetra/simulation/navigation.h` and `include/kinetra/view/debug_menu.h`. `ApplicationSession` stands for an application's own `Session`, such as a Kinetra-Lab lab, which owns its `World` as it chooses.
+Checked against `include/kinetra/runtime/session.h`, `include/kinetra/runtime/launcher.h`, `include/kinetra/simulation/physics.h`, `include/kinetra/simulation/navigation.h` and `include/kinetra/view/debug_menu.h`. `ApplicationSession` stands for an application's own `Session`, such as a Kinetra-Lab lab, which owns its `World` as it chooses: Kinetra sets no rule there, and a lab usually holds it as a value, freed with the session.
 
 - **Direct run:** the caller owns the `Runtime` and its concrete `Session` and keeps both alive throughout `run_session(runtime, session)`.
 - **Through the launcher:** `run_launcher` builds a `SessionHost` that keeps the registrations; the host owns the running session and at most one preview session, each a `unique_ptr` made by a registration's factory. `start()` frees the preview first, makes the new session, and only then replaces (and so frees) the running one, so a factory that throws leaves the old session in place ([sessions and requests](Engine-launcher-overlays#sessions-and-requests)).
