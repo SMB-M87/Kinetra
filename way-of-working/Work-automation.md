@@ -117,7 +117,7 @@ flowchart LR
     U -->|writes| L["the wiki's ledger<br/>and its Usage page"]
 ```
 
-*Takeaway:* every agent post ends with a hidden usage block; this workflow gathers them into one ledger ([the usage ledger](Work-github#the-usage-ledger)).
+*Takeaway:* every agent post ends with a hidden usage block; this workflow gathers them into one ledger ([the usage ledger](Work-usage#the-usage-ledger)).
 
 [usage_ledger.py](Tools#usage_ledgerpy) reads the posts since its last run in Kinetra and Lab, appends their blocks to `usage/ledger.jsonl` in the wiki and renders the `Usage` page from it; a manual run can rebuild the ledger from every post. It writes the wiki with the workflow's own token and retries a refused push twice.
 

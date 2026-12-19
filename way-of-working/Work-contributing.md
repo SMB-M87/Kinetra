@@ -18,4 +18,4 @@ How a change gets into Kinetra. This page only points to the pages that hold the
 
 - The cycle, the pull request description and the merge rule: [workflow](Work-workflow).
 - Code, tests and documentation: [conventions](Work-conventions), [testing](Tools-testing), [documentation guide](Work-documentation), [development setup](Work-development).
-- Agents follow the [agent guide](Work-agent-guide) and its skills; their work is traced as [Where what lives](Work-github#tracing-the-work-of-agents) describes.
+- Agents follow the [agent guide](Work-agent-guide) and its skills; their work is traced as [Tokens, effort and limits](Work-usage#tracing-the-work-of-agents) describes.

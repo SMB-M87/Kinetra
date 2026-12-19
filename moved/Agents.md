@@ -36,7 +36,7 @@ Now at [Work-agents: Previews and releases](Work-agents#previews-and-releases).
 
 ## Limits, effort and usage
 
-Now at [Work-agents: Limits, effort and usage](Work-agents#limits-effort-and-usage).
+Now at [Tokens, effort and limits: The limits](Work-usage#the-limits).
 
 ## Learning
 
@@ -48,4 +48,4 @@ Now at [Where what lives: Where to find what](Work-github#where-to-find-what).
 
 ## Open points
 
-Now at [Work-agents: Open points](Work-agents#open-points).
+Its one point, the usage ledger, was built: now at [Tokens, effort and limits: The usage ledger](Work-usage#the-usage-ledger).
