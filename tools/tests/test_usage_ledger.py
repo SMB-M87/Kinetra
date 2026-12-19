@@ -398,6 +398,12 @@ class RolesContract(unittest.TestCase):
         self.assertIn("| manager | 1 |", page)
         self.assertNotIn("unknown", page)
 
+    def test_a_managers_session_and_spend_count_as_a_workers_in_the_per_worker_and_per_pull_tables(self):
+        page = self.page((role_block("mgr", "manager", 3.0, "2026-12-18T10:00:00Z"), 8))
+        per_worker = page.split("## Per worker")[1].split("## Per pull request")[0]
+        self.assertIn("`mgr`", per_worker)
+        self.assertIn("| $3.00 | $3.00 | — | — | — |", page)
+
     def test_an_unnamed_role_is_still_unknown(self):
         self.assertEqual(ul.parse_blocks(role_block("s", "managr", 1, "x"))[0]["role"], "unknown")
 

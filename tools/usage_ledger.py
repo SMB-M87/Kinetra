@@ -671,14 +671,14 @@ def render(ledger: Ledger) -> str:
                    f"{m['found']} | {m['found'] / m['pulls']:.1f} |")
     out += ["", "## Per worker", "", "| Session | Posted on | Spent | Pages written |", "|---|---|---|---|"]
     for session, s in sorted(sessions(costs).items(), key=lambda kv: -kv[1]["usd"]):
-        if s["role"] == "worker":
+        if s["role"] in ("worker", "manager"):
             where = ", ".join(link(ref) for ref in sorted(s["where"]))
             out.append(f"| `{session}` | {where} | {money(s['usd'])} | {pages_of(s['written'])} |")
     out += ["", "## Per pull request or issue", "",
             "Each role's spend on the place; *Found* is the findings of the tester and the reviewer.", "",
             "| Where | Sprint | Spent | Worker | Tester | Reviewer | Other | Found (tester / reviewer) | Pages written |",
             "|---|---|---|---|---|---|---|---|---|"]
-    share = lambda r: f"{place_of(r)} {r['role'] if r['role'] in ('worker', *FINDERS) else 'other'}"
+    share = lambda r: f"{place_of(r)} {r['role'] if r['role'] in ('worker', *FINDERS) else 'worker' if r['role'] == 'manager' else 'other'}"
     per = totals(costs, place_of)
     by_role = totals(costs, share)
     found: dict[str, int] = {}
