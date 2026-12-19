@@ -46,7 +46,8 @@ def main_pages(root: Path) -> dict[str, Path]:
         pages = wiki_publish.pages_of(root)
     except subprocess.CalledProcessError:
         return {}
-    return {page.name.lower(): root / page.source for page in pages if not wiki_publish.moves(page.source)}
+    repo = repository_url(root).removeprefix("https://github.com/").strip("/")
+    return {page.name.lower(): root / page.source for page in pages if not wiki_publish.moves(page.source, repo)}
 
 
 def markdown_files(root: Path) -> list[Path]:

@@ -429,8 +429,160 @@ class DocsBranchTest(unittest.TestCase):
         self.assertFalse((wiki / "Sim.md").exists())
         self.assertTrue((wiki / "tools/Media.md").is_file())
 
+    def history_sidebar(self, *names: str) -> None:
+        lines = "".join(f"- [{name}]({name})\n" for name in names)
+        (self.docs / "_Sidebar.md").write_text(f"**[Home](Home)**\n\n<details>\n<summary><b>History</b> (1)</summary>\n\n{lines}\n</details>\n")
+
+    def test_a_branch_page_replaces_the_wiki_only_page_of_its_name(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (wiki / "history/Usage-log.md").write_text("# Usage log\n\nOnly in the wiki.\n")
+        (self.docs / "Review-lessons.md").write_text("# Review lessons\n\nOn the branch.\n")
+        self.history_sidebar("Review-lessons")
+        out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        self.assertNotIn("replace", out)
+        lines = (wiki / "history/Review-lessons.md").read_text().splitlines()
+        self.assertEqual(lines[0], f"{MARK} {wiki_publish.DOCS_BRANCH}:Review-lessons.md -->")
+        self.assertEqual(lines[-1], "On the branch.")
+        self.assertEqual((wiki / "history/Usage-log.md").read_text(), "# Usage log\n\nOnly in the wiki.\n")
+        history = (wiki / "_Sidebar.md").read_text().split("<b>History</b>", 1)[1].split("</details>", 1)[0]
+        self.assertEqual(re.findall(r"\]\(([\w-]+)\)", history), ["Review-lessons", "Usage-log"])
+        again = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        self.assertIn("0 pages written and 0 removed", again)
+
+    def test_a_branch_page_in_another_folder_removes_the_wiki_only_page(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (self.docs / "records").mkdir()
+        (self.docs / "records/Review-lessons.md").write_text("# Review lessons\n\nOn the branch.\n")
+        args = ("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        dry = self.run_tool(*args, "--dry-run")
+        self.assertIn("replace history/Review-lessons.md by the wiki branch's page", dry)
+        self.assertTrue((wiki / "history/Review-lessons.md").is_file())
+        out = self.run_tool(*args)
+        self.assertIn("replace history/Review-lessons.md", out)
+        self.assertFalse((wiki / "history/Review-lessons.md").exists())
+        self.assertIn("On the branch.", (wiki / "records/Review-lessons.md").read_text())
+        self.assertEqual([p.name for p in wiki.rglob("Review-lessons.md")], ["Review-lessons.md"])
+
+    def test_what_stays_on_main_is_listed_per_repository(self) -> None:
+        lab = "SMB-M87/kinetra-lab"
+        for path in (
+            "README.md",
+            "SECURITY.md",
+            "docs/releases/v0.2.3.md",
+            "docs/releases/v0.2.3-test-script.md",
+            "docs/media/README.md",
+            "labs/evo/docs/cards.md",
+            "labs/evo/docs/ui-study.md",
+            "labs/i4sim/blueprints/README.md",
+            "tools/verify/impact.md",
+            "docs/design/2000-01-01-a.md",
+            "AGENTS.md",
+            ".github/pull_request_template.md",
+            "external/Kinetra/docs/README.md",
+        ):
+            self.assertFalse(wiki_publish.moves(path, lab), path)
+        for path in (
+            "CONTRIBUTING.md",
+            "docs/README.md",
+            "docs/releases/README.md",
+            "docs/releases/newcomer-test.md",
+            "labs/evo/README.md",
+            "labs/evo/docs/minds.md",
+            "labs/evo/findings.md",
+            "launcher/README.md",
+            "tools/bench/README.md",
+            "external/README.md",
+            ".agents/README.md",
+        ):
+            self.assertTrue(wiki_publish.moves(path, lab), path)
+        self.assertTrue(wiki_publish.moves("docs/media/README.md", wiki_publish.KINETRA))
+        self.assertTrue(wiki_publish.moves("labs/evo/docs/cards.md", "acme/Engine"))
+        self.assertFalse(wiki_publish.moves(".agents/skills/x/SKILL.md", "acme/Engine"))
+
+    def test_export_links_the_other_repository_by_default(self) -> None:
+        self.assertEqual(wiki_publish.other_of("smb-m87/kinetra-lab"), wiki_publish.KINETRA)
+        self.assertEqual(wiki_publish.other_of(wiki_publish.KINETRA), wiki_publish.LAB)
+
+    def test_the_docs_check_finds_kinetras_tools_and_wiki_in_the_lab(self) -> None:
+        workflow = wiki_publish.DOCS_CHECK_TEMPLATE.read_text()
+        self.assertIn("          submodules: true\n", workflow)
+        self.assertIn('echo "TOOLS=main/external/Kinetra/tools" >> "$GITHUB_ENV"', workflow)
+        self.assertIn("git -C main/external/Kinetra fetch --depth 1 origin wiki", workflow)
+        self.assertIn('echo "OTHER=--other-pages other-pages" >> "$GITHUB_ENV"', workflow)
+        runs = re.findall(r"run: (python3 .+)", workflow)
+        self.assertEqual(
+            runs,
+            [
+                'python3 -B "$TOOLS/check_docs.py" --wiki pages $OTHER main',
+                'python3 -B "$TOOLS/check_docs.py" --pages pages $OTHER main',
+            ],
+        )
+
+    def test_the_sidebar_lists_each_history_page_once(self) -> None:
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        (wiki / "history/Usage-log.md").write_text("# Usage log\n")
+        (self.docs / "Notes.md").write_text("# Notes\n")
+        self.history_sidebar("Notes", "Review-lessons")
+        self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        history = (wiki / "_Sidebar.md").read_text().split("<b>History</b>", 1)[1].split("</details>", 1)[0]
+        targets = re.findall(r"\]\(([\w-]+)\)", history)
+        self.assertEqual(sorted(targets), ["Notes", "Review-lessons", "Usage-log"])
+
     def test_branch_prints_the_docs_branch(self) -> None:
         self.assertEqual(self.run_tool("branch").strip(), wiki_publish.DOCS_BRANCH)
+
+
+LAB_FILES = {
+    "README.md": "# Lab\n\n[Guide](docs/guide.md) · [V1](docs/releases/v0.1.0.md)\n",
+    "docs/README.md": "# Documentation\n\n[Guide](guide.md) · [Cards](../labs/evo/docs/cards.md)\n"
+    "[Arch](https://github.com/SMB-M87/Kinetra/blob/main/docs/sample-page.md)\n",
+    "docs/guide.md": "# Guide\n\n[V1](releases/v0.1.0.md)\n",
+    "docs/releases/v0.1.0.md": "# v0.1.0\n\n[Guide](../guide.md)\n",
+    "labs/evo/README.md": "# Evo\n",
+    "labs/evo/docs/cards.md": "# Evo cards\n",
+}
+
+
+class LabDocsBranchTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.scratch = tempfile.TemporaryDirectory()
+        self.base = Path(self.scratch.name)
+        self.root = repository(self.base / "lab", LAB_FILES)
+        self.docs = self.base / "docs"
+        self.run_tool("export", str(self.docs), "--root", str(self.root), "--repo", wiki_publish.LAB)
+
+    def tearDown(self) -> None:
+        self.scratch.cleanup()
+
+    def run_tool(self, *args: str) -> str:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(wiki_publish.main(list(args)), 0)
+        return out.getvalue()
+
+    def test_the_lab_exports_neither_its_release_texts_nor_its_cards(self) -> None:
+        exported = sorted(path.stem for path in self.docs.glob("*.md") if not path.stem.startswith("_"))
+        self.assertEqual(exported, ["Evo", "Guide", "Home"])
+
+    def test_the_lab_publishes_its_release_texts_and_cards_from_main(self) -> None:
+        wiki = self.base / "wiki"
+        wiki.mkdir()
+        self.run_tool("publish", "--root", str(self.root), "--repo", "smb-m87/kinetra-lab", "--wiki", str(wiki), "--docs", str(self.docs))
+        sources = {
+            str(path.relative_to(wiki)): path.read_text().splitlines()[0]
+            for path in wiki.rglob("*.md")
+            if path.read_text().startswith(MARK)
+        }
+        self.assertEqual(sources["releases/Releases-v0.1.0.md"], f"{MARK} docs/releases/v0.1.0.md -->")
+        self.assertEqual(sources["labs/Evo-docs-cards.md"], f"{MARK} labs/evo/docs/cards.md -->")
+        self.assertEqual(sources["overview/Project-overview.md"], f"{MARK} README.md -->")
+        self.assertEqual(sources["guides/Guide.md"], f"{MARK} {wiki_publish.DOCS_BRANCH}:Guide.md -->")
+        self.assertEqual(sources["labs/Evo.md"], f"{MARK} {wiki_publish.DOCS_BRANCH}:Evo.md -->")
+
+    def test_the_lab_export_links_kinetras_files_to_kinetras_wiki(self) -> None:
+        home = (self.docs / "Home.md").read_text()
+        self.assertIn("[Arch](https://github.com/SMB-M87/Kinetra/wiki/Sample-page)", home)
+        self.assertIn("[Cards](Evo-docs-cards)", home)
 
 
 class CheckTest(unittest.TestCase):
