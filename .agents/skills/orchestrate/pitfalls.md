@@ -44,6 +44,7 @@ sequenceDiagram
 
 - Always `git fetch` before branching: a session's `origin/main` can be stale.
 - Never force-push, also not your own branch: add commits, or open a new branch.
+- Two pull requests each red until the other lands mean a faulty check: fix the check (SMB-M87/Kinetra#545), never merge on red.
 - Copy shas only from git or gh output, never from memory.
 - The orchestrator claims your issue before you start: skip the claim step. Write only `Closes #<your own issue>`; another issue named that way closes with your merge.
 - One `Closes #n` line per issue: `Closes #751, #752` closes only the first (#752 was closed by hand, 2026-12-10).

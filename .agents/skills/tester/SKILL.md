@@ -35,6 +35,8 @@ flowchart LR
 
 *Takeaway:* at Full, the tests come from a session that did not write the code, the worker fixes what they find, and only then does the reviewer read the whole. At Targeted, one fresh subagent does both in one pass.
 
+**Stay under the [context budget](../orchestrate/brief-template.md#the-check-prompt)** in every form: read the diff and the contract through subagents, which return only what a test needs.
+
 **As a subagent** (the worker's fallback when a tester session stays silent): the worker's prompt names its [notes file](../worker/SKILL.md#session-subagent-or-yourself). Read it first for the paths and the commands that work, but not for the worker's reasoning; append your findings under *Findings* before you return.
 
 ## 1. Read the goals, not the reasoning

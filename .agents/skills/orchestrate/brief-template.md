@@ -48,7 +48,7 @@ An agent without skill commands gets the same line as "Run the `worker` skill (`
 
 **In `create_session`, open the prompt with "Run the `worker` skill with: <arguments>"**, never with "/": a prompt that opens with "/" is read as a command and is not sent as a brief.
 
-**Set `effort` on every `create_session`** (decided with the user on 2026-12-10, SMB-M87/Kinetra-Lab#699): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug, `medium` for a tester and for a reviewer.
+**Set `effort` on every `create_session`** (decided with the user on 2026-12-10, SMB-M87/Kinetra-Lab#699): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug, `medium` for a tester. A reviewer runs at `medium`, and at `xhigh` only for a change across both repositories (SMB-M87/Kinetra#554: SMB-M87/Kinetra#526's first review ran at `medium` and was repeated; Lab #1082's reviewer at `xhigh` cost $9.29 in two rounds). The v0.3.0 retro counts reviews repeated for effort.
 
 ## The manager brief
 
@@ -65,7 +65,7 @@ What a manager writes straight into the `Agent` call for a step it runs as a sub
 ```markdown
 Run the `worker` skill as a step subagent for <repo>#<issue> step <N>, in the worktree <path> on branch <branch>, verify <docs | code | lab>.
 
-Your task: step <N> of the plan in <plan pull request link>, section "<step heading>"; read only that section and the Decisions. Read the notes file <path> first, and append what you learned under its headings before you return. Build, verify, commit (`Part of #<issue>`; the last step `Closes #<issue>`) and push the branch. Open no pull request and start no session. Return one line: `pushed <sha>: <what is done>`, or `blocked: <why>`.
+Your task: step <N> of the plan in <plan pull request link>, section "<step heading>"; read only that section and the Decisions. Read the notes file <path> first, and append what you learned under its headings before you return. Build, verify, commit (`Part of #<issue>`; the last step `Closes #<issue>`) and push the branch. Open the pull request from the template and wait on its CI (`check-runs` about every 2 minutes, capped). By its risk level: docs-only, merge with `merge_pr.py` on green CI (without usage numbers: your cost is in the manager's totals); Targeted, run one check subagent with the check prompt, fix its findings, then merge on green; Full, leave it open. Start the writer after a merge. Start no session. Return one line: `merged #<n>, writer: <line>`, `full: #<n> head <sha>`, or `blocked: <why>`.
 ```
 
 *Why a subagent:* it shares the manager's container, so it pays no container, setup or build of its own, and its reading leaves with it (SMB-M87/Kinetra#432).
@@ -87,10 +87,12 @@ What a worker (or a manager, for a step) writes straight into the `Agent` call t
 ```markdown
 Run the `tester` skill's section "Targeted: test, then review" as a check subagent for <repo>#<n>, in the worktree <path> on branch <branch>, verify <code | lab>.
 
-Read the notes file <path> first, only *Paths* and *Commands that work*, and append your findings under *Findings* before you return. Test, push your tests, then review the whole diff; post one `**Agent review**` comment on the pull request. Return one line: `checked <sha>: <n> tests, <k> fail; review: approve | changes: …`, or `raise to Full: <why>`.
+Read the notes file <path> first, only *Paths* and *Commands that work*, and append your findings under *Findings* before you return. Read the diff and the contract through subagents and stay under 150k context. Test, push your tests, then review the whole diff; post one `**Agent review**` comment on the pull request. Return one line: `checked <sha>: <n> tests, <k> fail; review: approve | changes: …`, or `raise to Full: <why>`.
 ```
 
 For the second check after a blocking point, add: "Confirm the fixes since <sha>." The prompt holds only these arguments, never the worker's reasoning or a summary of its tests: that is the independence a tester session gives (SMB-M87/Kinetra#401), at the cost of one subagent (SMB-M87/Kinetra#431).
+
+**The context budget** of a check subagent, a tester and a reviewer: 150k, reached by reading the diff and the contract through subagents (SMB-M87/Kinetra#554: Lab #1082's tester reached 222k and its reviewer 262k, $15 together, while the small Full checks of the same day cost $0.56 to $1.55 each). The v0.3.0 retro compares cost and context per check by size.
 
 ## The writer prompt
 
