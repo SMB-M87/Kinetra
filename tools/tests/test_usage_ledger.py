@@ -378,6 +378,29 @@ class RolesContract(unittest.TestCase):
                          {"sonnet": {"pulls": 1, "usd": 2.0, "found": 0, "median": 2.0}})
         self.assertEqual(ul.per_role(costs)["manager"]["sessions"], 1)
 
+    def test_a_manager_block_without_a_step_model_groups_under_its_own_model(self):
+        costs = self.costs((role_block("g", "manager", 2.0, "2026-12-18T10:00:00Z", model="opus"), 8))
+        self.assertEqual(ul.per_worker_model(costs, {f"{REPO}#8"}),
+                         {"opus": {"pulls": 1, "usd": 2.0, "found": 0, "median": 2.0}})
+
+    def test_a_manager_and_a_worker_on_one_pull_request_with_the_same_step_model_are_not_mixed(self):
+        costs = self.costs((role_block("g", "manager", 2.0, "2026-12-18T10:00:00Z", model="opus", step_model="sonnet"), 8),
+                           (role_block("h", "worker", 1.0, "2026-12-18T11:00:00Z", model="opus", step_model="sonnet"), 8))
+        self.assertEqual(ul.per_worker_model(costs, {f"{REPO}#8"}),
+                         {"sonnet": {"pulls": 1, "usd": 3.0, "found": 0, "median": 3.0}})
+
+    def test_a_managers_found_key_is_not_a_finding(self):
+        costs = self.costs((role_block("g", "manager", 2.0, "2026-12-18T10:00:00Z", model="opus", found=5), 8))
+        self.assertEqual(ul.per_worker_model(costs, {f"{REPO}#8"})["opus"]["found"], 0)
+
+    def test_a_manager_is_its_own_role_row_in_the_page(self):
+        page = self.page((role_block("g", "manager", 2.0, "2026-12-18T10:00:00Z"), 8))
+        self.assertIn("| manager | 1 |", page)
+        self.assertNotIn("unknown", page)
+
+    def test_an_unnamed_role_is_still_unknown(self):
+        self.assertEqual(ul.parse_blocks(role_block("s", "managr", 1, "x"))[0]["role"], "unknown")
+
     def test_a_subagent_counts_once_per_session_that_ran_it(self):
         costs = self.costs((role_block("w", "worker", 1.0, "2026-12-18T10:00:00Z", **{"with": ["tester", "tester"]}), 5),
                            (role_block("w", "worker", 2.0, "2026-12-18T11:00:00Z", **{"with": ["tester"]}), 5))
