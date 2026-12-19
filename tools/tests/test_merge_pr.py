@@ -186,6 +186,33 @@ class NewestRun(unittest.TestCase):
         self.assertEqual(run(fake, *USAGE), (1, f"not merged {REPO}#7: checks checks: failure"))
         self.assertEqual(fake.writes(), [])
 
+class NewestRunByContract(unittest.TestCase):
+    def run_(self, id_: int, name: str, conclusion: str) -> dict:
+        return {"id": id_, "name": name, "status": "completed", "conclusion": conclusion}
+
+    def test_the_newest_run_decides_whatever_order_github_lists_them_in(self):
+        runs = [self.run_(9, "record", "failure"), self.run_(2, "record", "success"), self.run_(1, "checks", "success")]
+        self.assertEqual(mp.failed_checks(runs), ["record: failure"])
+
+    def test_each_name_is_judged_by_its_own_newest_run_and_named_once(self):
+        runs = [self.run_(3, "a", "failure"), self.run_(7, "a", "success"), self.run_(2, "b", "success"),
+                self.run_(6, "b", "failure"), self.run_(4, "b", "failure")]
+        self.assertEqual(mp.failed_checks(runs), ["b: failure"])
+
+    def test_a_red_record_with_the_line_already_filled_refuses_without_a_write_or_a_wait(self):
+        filled = mp.fill_effort(BODY, "Effort: done", '<!-- kinetra-usage {"session":"session_w"} -->')
+        fake, naps = FakeGitHub(pull={"body": filled}, record_after=0), []
+        fake.runs[2].update(conclusion="failure")
+        self.assertEqual(run(fake, *USAGE, naps=naps), (1, f"not merged {REPO}#7: checks record: failure"))
+        self.assertEqual((fake.writes(), naps), ([], []))
+
+    def test_a_red_docs_check_which_an_edit_does_not_restart_refuses_before_the_edit(self):
+        fake, naps = FakeGitHub(record_after=0), []
+        fake.runs.insert(0, self.run_(4, "docs-check", "failure"))
+        self.assertEqual(run(fake, *USAGE, naps=naps), (1, f"not merged {REPO}#7: checks docs-check: failure"))
+        self.assertEqual((fake.writes(), naps), ([], []))
+
+
 class RecordAfterTheEdit(unittest.TestCase):
     def test_waits_for_the_new_record_run_and_merges(self):
         fake, naps = FakeGitHub(record_after=2), []
