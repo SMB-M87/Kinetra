@@ -240,8 +240,15 @@ class Roles(unittest.TestCase):
         self.assertEqual(models["sonnet"]["usd"], 2.0)
         self.assertEqual(models["not named"]["sessions"], 3)
 
+    def test_per_worker_model(self):
+        ledger = self.ledger()
+        costs = ul.post_costs(list(ledger.rows.values()))
+        models = ul.per_worker_model(costs, set(ledger.meta["closes"]))
+        self.assertEqual(models, {"opus": {"pulls": 2, "usd": 17.5, "found": 5, "median": 8.75}})
+
     def test_page(self):
         page = ul.render(self.ledger())
+        self.assertIn("| opus | 2 | $17.50 | $8.75 | $8.75 | 5 | 2.5 |", page)
         self.assertIn("| tester | 2 | 2 | $6.00 | $3.00 | 2 | 4 | 2.0 | 1 |", page)
         self.assertIn("| orchestrator | 1 | 1 | $9.00 | $9.00 | 1 | — | — | 0 |", page)
         self.assertIn("| opus | 2 | $10.00 | $5.00 |", page)
@@ -331,6 +338,22 @@ class RolesContract(unittest.TestCase):
         costs = self.costs((role_block("w", "worker", 1.0, "2026-12-18T10:00:00Z", model="sonnet"), 5),
                            (role_block("w", "worker", 4.0, "2026-12-18T11:00:00Z"), 5))
         self.assertEqual(ul.per_model(costs), {"sonnet": {"sessions": 1, "usd": 4.0, "median": 4.0}})
+
+    def test_a_pull_request_goes_under_its_workers_model(self):
+        costs = self.costs((role_block("a", "worker", 2.0, "2026-12-18T10:00:00Z", model="sonnet"), 5),
+                           (role_block("t", "tester", 1.0, "2026-12-18T10:10:00Z", model="opus", found=2), 5),
+                           (role_block("b", "worker", 3.0, "2026-12-18T11:00:00Z", model="opus"), 6),
+                           (role_block("c", "worker", 1.0, "2026-12-18T11:10:00Z", model="sonnet"), 6),
+                           (role_block("d", "worker", 4.0, "2026-12-18T12:00:00Z"), 7),
+                           (role_block("r", "reviewer", 2.0, "2026-12-18T12:10:00Z", found=1), 8),
+                           (role_block("e", "worker", 9.0, "2026-12-18T13:00:00Z", model="haiku"), 9))
+        pulls = {f"{REPO}#{n}" for n in (5, 6, 7, 8)}
+        self.assertEqual(ul.per_worker_model(costs, pulls), {
+            "sonnet": {"pulls": 1, "usd": 3.0, "found": 2, "median": 3.0},
+            "mixed": {"pulls": 1, "usd": 4.0, "found": 0, "median": 4.0},
+            "not named": {"pulls": 1, "usd": 4.0, "found": 0, "median": 4.0},
+            "no worker": {"pulls": 1, "usd": 2.0, "found": 1, "median": 2.0},
+        })
 
     def test_a_subagent_counts_once_per_session_that_ran_it(self):
         costs = self.costs((role_block("w", "worker", 1.0, "2026-12-18T10:00:00Z", **{"with": ["tester", "tester"]}), 5),
