@@ -202,9 +202,12 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
     SDL_GetVersion(&linked);
     const bool text = !pushed_text_crashes(linked);
     if (!text)
-        MESSAGE("sdl2-compat on Windows: the frames compare without typed text");
+        MESSAGE("sdl2-compat on Windows: the frames compare without typed text and dropped files");
     const auto typed = [&](const char *characters) {
         return text ? text_action(characters) : DeviceAction{[] {}, [](SyntheticInput &) {}};
+    };
+    const auto dropped = [&](const char *path) {
+        return text ? drop_action(path) : DeviceAction{[] {}, [](SyntheticInput &) {}};
     };
     const auto key = key_action;
     const auto button = button_action;
@@ -224,7 +227,7 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         {focus_loss_action(), key(SDLK_w, Key::w, true), button(SDL_BUTTON_RIGHT, MouseButton::right, true)},
         {key(SDLK_w, Key::w, false), button(SDL_BUTTON_RIGHT, MouseButton::right, false), wheel_action(-3)},
         {},
-        {drop_action("/tmp/a run.txt"), drop_action("C:\\replays\\b.txt")},
+        {dropped("/tmp/a run.txt"), dropped("C:\\replays\\b.txt")},
         {},
     };
     SyntheticInput device;
