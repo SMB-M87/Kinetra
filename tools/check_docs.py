@@ -168,13 +168,23 @@ def github_url(remote: str) -> str | None:
 def local_path(remote: str, directory: Path) -> Path | None:
     remote = remote.strip()
     if remote.startswith("file://"):
-        return Path(unquote(urlsplit(remote).path))
+        try:
+            return Path(unquote(urlsplit(remote).path))
+        except ValueError:
+            return None
     if not remote or "://" in remote:
         return None
     scp = SCP_FORM.match(remote)
     if scp and len(scp.group(1)) > 1:
         return None
     return directory / remote
+
+
+def bare_repository(path: Path) -> bool:
+    found = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "--is-bare-repository"], capture_output=True, text=True
+    )
+    return found.returncode == 0 and found.stdout.strip() == "true"
 
 
 def repository_top(path: Path) -> bool:
@@ -207,7 +217,7 @@ def origin_of(directory: Path, seen: tuple[Path, ...] = ()) -> str | None:
     if url is not None:
         return url
     clone = local_path(remote, directory)
-    if clone is not None and clone.name == ".git" and clone.is_dir():
+    if clone is not None and clone.name == ".git" and clone.is_dir() and not bare_repository(clone):
         clone = clone.parent
     if clone is not None and clone.is_dir() and clone.resolve() not in seen and repository_top(clone):
         try:
