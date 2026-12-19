@@ -235,7 +235,7 @@ def ci_steps() -> tuple[list[str], list[str]]:
         if line.startswith("      - name: "):
             named.append(stripped[len("- name: "):])
         elif line.startswith("      - uses: "):
-            unnamed.append("Run " + stripped[len("- uses: "):])
+            unnamed.append("Run " + stripped[len("- uses: "):].split(" #", 1)[0])
     return named, unnamed
 
 
@@ -253,8 +253,8 @@ class EdgeTests(unittest.TestCase):
 
     def test_every_unnamed_action_step_of_ci_is_infrastructure(self) -> None:
         _, unnamed = ci_steps()
-        self.assertIn(SETUP, unnamed)
-        self.assertIn("Run actions/checkout@v7", unnamed)
+        self.assertTrue(any(s.startswith("Run msys2/setup-msys2@") for s in unnamed))
+        self.assertTrue(any(s.startswith("Run actions/checkout@") for s in unnamed))
         for step in unnamed:
             with self.subTest(step=step):
                 self.assertTrue(w.is_infra(step))
