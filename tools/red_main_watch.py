@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Turns a red run of CI on Kinetra's main into one issue, and closes that issue at the next green
+one (SMB-M87/Kinetra#522, after Kinetra-Lab's windows_watch.py). While the issue is open,
+merge_pr.py merges only its repair and docs-only pull requests. See
+https://github.com/SMB-M87/Kinetra/wiki/Work-gate#when-main-is-red.
+
+Usage: tools/red_main_watch.py --repo OWNER/NAME --run RUN_ID --sha HEAD_SHA
+
+It reads the run's jobs and the earlier runs of main with `gh api`, and writes only issues.
+Exit codes: 0 done (also when nothing was to do); 1 a call to GitHub failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from typing import Callable
+
+TITLE = "CI red on main"
+IGNORED = ("checks",)
+LAB_JOB = "lab"
+INFRA_STEPS = ("Set up job", "Install ", "Run msys2/setup-msys2", "Restore ", "Save ",
+               "Run actions/checkout", "Trust the workspace", "Ninja", "Keep ")
+LABEL = "now"
+WORKFLOW = "ci.yml"
+LOOKBACK = 30
+MAX_LISTED = 30
+BOT = "github-actions%5Bbot%5D"
+GATE = "https://github.com/SMB-M87/Kinetra/wiki/Work-gate#when-main-is-red"
+
+Api = Callable[..., object]
+
+RED = ("failure", "timed_out")
+NO_STEP = "(no step named)"
+TIMED_OUT = "(timed out)"
+
+
+def watched_jobs(jobs: list[dict]) -> list[dict]:
+    return [j for j in jobs if str(j.get("name", "")) not in IGNORED]
+
+
+def is_build(job: dict) -> bool:
+    name = str(job.get("name", ""))
+    return name != "changes" and "${{" not in name
+
+
+def main_state(jobs: list[dict]) -> str:
+    watched = watched_jobs(jobs)
+    if any(j.get("conclusion") in RED for j in watched):
+        return "red"
+    if (all(j.get("conclusion") in ("success", "skipped") for j in watched)
+            and any(is_build(j) and j.get("conclusion") == "success" for j in watched)):
+        return "green"
+    return "none"
+
+
+def is_infra(step: str) -> bool:
+    if step.endswith(TIMED_OUT):
+        return step != TIMED_OUT and step.startswith(INFRA_STEPS)
+    return step == NO_STEP or step.startswith(INFRA_STEPS)
+
+
+def failures(jobs: list[dict]) -> list[tuple[str, str]]:
+    out = []
+    for j in watched_jobs(jobs):
+        if j.get("conclusion") not in RED:
+            continue
+        steps = [s.get("name", "") for s in j.get("steps") or [] if s.get("conclusion") == "failure"]
+        cause = [step for step in steps if not is_infra(step)] or steps
+        if j.get("conclusion") == "timed_out" and not cause:
+            running = [s.get("name", "") for s in j.get("steps") or [] if s.get("conclusion") == "cancelled"]
+            cause = [f"{running[-1]} {TIMED_OUT}" if running else TIMED_OUT]
+        out.append((j["name"], cause[-1] if cause else NO_STEP))
+    return out
+
+
+def decide(state: str, open_issue: int | None) -> str | None:
+    if state == "red" and open_issue is None:
+        return "open"
+    if state == "green" and open_issue is not None:
+        return "close"
+    return None
+
+
+def merged_pulls(commits: list[dict]) -> list[str]:
+    out = []
+    for c in commits:
+        subject = c.get("commit", {}).get("message", "").split("\n", 1)[0]
+        if subject.startswith("Merge pull request #"):
+            out.append(subject.split()[3])
+    return out
+
+
+def issue_body(repo: str, run: int, sha: str, failed: list[tuple[str, str]],
+               green: str | None, pulls: list[str]) -> str:
+    server = "https://github.com"
+    lines = [
+        f"CI failed on `main` at {sha[:7]} ([run]({server}/{repo}/actions/runs/{run})).",
+        "",
+    ]
+    lines += [f"- `{name}`: step \"{step}\"" + (" (infrastructure)" if is_infra(step) else "")
+              for name, step in failed]
+    lines.append("")
+    if failed and all(is_infra(step) for _, step in failed):
+        lines += ["Every failure is infrastructure: a step that sets up the machine, or a lost runner. "
+                  "The repair is a rerun of the failed jobs, not a worker.", ""]
+    elif failed and all(name == LAB_JOB for name, _ in failed):
+        lines += ["Only `lab` is red. When Lab's own `main` is the cause, no Kinetra pull request "
+                  "repairs it: fix Lab, then rerun the failed jobs of this run; its green rerun "
+                  "closes this issue.", ""]
+    if green:
+        lines.append(f"The last green run of `main` was at {green[:7]}; the break is in "
+                     f"[{green[:7]}...{sha[:7]}]({server}/{repo}/compare/{green}...{sha}).")
+        if pulls:
+            shown = ", ".join(pulls[:MAX_LISTED])
+            more = f" and {len(pulls) - MAX_LISTED} more" if len(pulls) > MAX_LISTED else ""
+            lines.append(f"Pull requests merged in that range: {shown}{more}.")
+    else:
+        lines.append(f"No green run among the last {LOOKBACK} runs of `main`.")
+    lines += [
+        "",
+        "`main` runs the same jobs as a pull request, so a break here is two pull requests that "
+        "were each green but break together, a compiler or package that MSYS2 updated since the "
+        "last green run, or a `lab` job that Lab's own `main` broke. Repair it in the next pull "
+        "request, which says `Closes` this issue: while it is open, `merge_pr.py` merges only "
+        f"that repair and docs-only pull requests ([the gate]({GATE})).",
+        "",
+        "This issue closes itself at the next green run of `main`; later red runs add "
+        "nothing to it. Opened by `red-main-watch` in `.github/workflows/after-ci.yml`.",
+    ]
+    return "\n".join(lines)
+
+
+def gh_api(path: str, method: str = "GET", fields: dict | None = None) -> object:
+    cmd = ["gh", "api", "-X", method, path]
+    data = None
+    if fields is not None:
+        cmd += ["--input", "-"]
+        data = json.dumps(fields)
+    out = subprocess.run(cmd, input=data, capture_output=True, text=True, check=True).stdout
+    return json.loads(out) if out.strip() else None
+
+
+def open_issue(api: Api, repo: str) -> int | None:
+    issues = api(f"repos/{repo}/issues?state=open&creator={BOT}&per_page=100")
+    for issue in issues or []:
+        if issue.get("title") == TITLE and "pull_request" not in issue:
+            return int(issue["number"])
+    return None
+
+
+def jobs_of(api: Api, repo: str, run: int) -> list[dict]:
+    return api(f"repos/{repo}/actions/runs/{run}/jobs?per_page=100&filter=latest")["jobs"]
+
+
+def runs_of_main(api: Api, repo: str) -> list[dict]:
+    runs = api(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs"
+               f"?branch=main&event=push&status=completed&per_page={LOOKBACK + 20}")["workflow_runs"]
+    return sorted(runs, key=lambda r: r["id"], reverse=True)
+
+
+def newer_decides(api: Api, repo: str, runs: list[dict], run: int) -> bool:
+    return any(main_state(jobs_of(api, repo, r["id"])) != "none" for r in runs if r["id"] > run)
+
+
+def last_green(api: Api, repo: str, runs: list[dict], run: int) -> str | None:
+    for r in [r for r in runs if r["id"] < run][:LOOKBACK]:
+        if main_state(jobs_of(api, repo, r["id"])) == "green":
+            return r["head_sha"]
+    return None
+
+
+def watch(api: Api, repo: str, run: int, sha: str, log: Callable[[str], None] = print) -> str | None:
+    jobs = jobs_of(api, repo, run)
+    state = main_state(jobs)
+    issue = open_issue(api, repo)
+    action = decide(state, issue)
+    runs = runs_of_main(api, repo) if action else []
+    if action and newer_decides(api, repo, runs, run):
+        log(f"main on {sha[:7]}: {state}, but a newer run of main decides; nothing to do")
+        return None
+    log(f"main on {sha[:7]}: {state}; open issue: {issue or 'none'}; action: {action or 'none'}")
+    if action == "open":
+        green = last_green(api, repo, runs, run)
+        pulls = []
+        if green:
+            compare = api(f"repos/{repo}/compare/{green}...{sha}")
+            pulls = merged_pulls(compare.get("commits", []))
+        body = issue_body(repo, run, sha, failures(jobs), green, pulls)
+        made = api(f"repos/{repo}/issues", "POST", {"title": TITLE, "body": body, "labels": [LABEL]})
+        log(f"Opened #{made['number']}")
+    elif action == "close":
+        link = f"https://github.com/{repo}/actions/runs/{run}"
+        api(f"repos/{repo}/issues/{issue}/comments", "POST",
+            {"body": f"CI is green again on `main` at {sha[:7]} ([run]({link})). Closing."})
+        api(f"repos/{repo}/issues/{issue}", "PATCH", {"state": "closed", "state_reason": "completed"})
+        log(f"Closed #{issue}")
+    return action
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--run", required=True, type=int)
+    parser.add_argument("--sha", required=True)
+    args = parser.parse_args(argv)
+    try:
+        watch(gh_api, args.repo, args.run, args.sha)
+    except subprocess.CalledProcessError as e:
+        print(f"::error title=red-main-watch::gh api failed: {e.stderr.strip()[:500]}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
