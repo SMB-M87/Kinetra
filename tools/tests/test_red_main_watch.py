@@ -211,5 +211,72 @@ class ContractTests(unittest.TestCase):
         self.assertIn("\n## When main is red\n", page.stdout)
 
 
+def ci_steps() -> tuple[list[str], list[str]]:
+    lines = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8").splitlines()
+    named, unnamed = [], []
+    for line in lines:
+        stripped = line.strip()
+        if line.startswith("      - name: "):
+            named.append(stripped[len("- name: "):])
+        elif line.startswith("      - uses: "):
+            unnamed.append("Run " + stripped[len("- uses: "):])
+    return named, unnamed
+
+
+class EdgeTests(unittest.TestCase):
+    def test_no_build_or_test_step_of_ci_counts_as_infrastructure(self) -> None:
+        named, _ = ci_steps()
+        work = [s for s in named if any(k in s.lower() for k in ("build", "test", "check"))]
+        self.assertIn(BUILD, work)
+        self.assertIn("Build Lab and its tests (dev preset)", work)
+        for step in work:
+            with self.subTest(step=step):
+                self.assertFalse(w.is_infra(step))
+                self.assertFalse(w.is_infra(f"{step} {w.TIMED_OUT}"))
+
+    def test_every_unnamed_action_step_of_ci_is_infrastructure(self) -> None:
+        _, unnamed = ci_steps()
+        self.assertIn(SETUP, unnamed)
+        self.assertIn("Run actions/checkout@v7", unnamed)
+        for step in unnamed:
+            with self.subTest(step=step):
+                self.assertTrue(w.is_infra(step))
+
+    def test_a_rerun_of_an_older_red_run_opens_nothing(self) -> None:
+        stub = Stub({70: RED, 71: GREEN}, earlier=[(71, GREEN_SHA), (70, RED_SHA)])
+        self.assertIsNone(run(stub, 70))
+        self.assertEqual(stub.writes, [])
+
+    def test_a_newer_red_run_lets_an_older_red_run_open_nothing(self) -> None:
+        stub = Stub({72: RED, 73: RED, 69: GREEN},
+                    earlier=[(73, "d" * 40), (72, RED_SHA), (69, GREEN_SHA)])
+        self.assertIsNone(run(stub, 72))
+        self.assertEqual(stub.writes, [])
+
+    def test_a_job_timed_out_while_setting_up_is_infrastructure(self) -> None:
+        hung = main_run()
+        hung[1] = job("linux", "timed_out", [("Set up job", "success"),
+                                             ("Install Ubuntu's packages", "cancelled"),
+                                             (BUILD, "skipped")])
+        stub = Stub({74: hung, 68: GREEN}, earlier=[(74, RED_SHA), (68, GREEN_SHA)])
+        self.assertEqual(run(stub, 74), "open")
+        body = stub.writes[0][2]["body"]
+        self.assertIn(f"`linux`: step \"Install Ubuntu's packages {w.TIMED_OUT}\" (infrastructure)", body)
+        self.assertIn("Every failure is infrastructure", body)
+
+    def test_a_red_build_beside_a_red_setup_is_not_only_infrastructure(self) -> None:
+        mixed = main_run(**{"windows (UCRT64)": [(SETUP, "failure")], "linux": [(BUILD, "failure")]})
+        stub = Stub({75: mixed, 67: GREEN}, earlier=[(75, RED_SHA), (67, GREEN_SHA)])
+        self.assertEqual(run(stub, 75), "open")
+        self.assertNotIn("Every failure is infrastructure", stub.writes[0][2]["body"])
+
+    def test_the_watch_runs_only_for_pushes_to_this_repository(self) -> None:
+        text = (ROOT / ".github/workflows/after-ci.yml").read_text(encoding="utf-8")
+        self.assertIn("github.event.workflow_run.event == 'push'", text)
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", text)
+        self.assertIn("actions: read", text)
+        self.assertIn("ref: main", text)
+
+
 if __name__ == "__main__":
     unittest.main()
