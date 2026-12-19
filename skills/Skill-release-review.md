@@ -17,7 +17,7 @@ An agent that did not build a version tries its release as a newcomer would, fil
 | --- | --- | --- |
 | A version was released | "/release-review v0.2.0" | A review in the release's discussion, an issue per bug, and the verdict in the chat |
 | A preview of the version in the making was tagged | "/release-review v0.2.3" | The same review in the preview's own discussion, first on what changed since the previous preview |
-| The tour in the draft *Video vX.Y.Z* waits for the tag | "/release-review draft" | The review in the chat, with the newcomer test's gaps, before the user sets the tag; nothing is posted |
+| The version's video in the draft *Video vX.Y.Z* waits for the tag | "/release-review draft" | The review in the chat, with the newcomer test's gaps, before the user sets the tag; nothing is posted |
 | A version is shaped | `roadmap` reads the last review | Ideas from it become `idea` issues that link the review |
 
 ## When not to use it
