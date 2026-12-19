@@ -139,6 +139,17 @@ class Exceptions(unittest.TestCase):
         source = "- run: |\n    # shellcheck disable=SC2086\n    echo $x\n"
         self.assertEqual(lines(".github/workflows/ci.yml", source), [])
 
+    def test_workflow_version_after_an_action_pinned_by_sha_stays(self) -> None:
+        sha = "44f5200f40cc9c28b5d3fdc83540783f92d61f5e"
+        source = (
+            f"steps:\n  - uses: owner/action@{sha} # v2.35.0\n"
+            f"  - uses: owner/action/sub@{sha}  #v3\n"
+            "  - uses: owner/action@v2 # v2.35.0\n"
+            f"  - uses: owner/action@{sha} # pinned for safety\n"
+            f"  - name: x # v1\n"
+        )
+        self.assertEqual(lines(".github/workflows/ci.yml", source), [4, 5, 6])
+
     def test_shebang_only_on_the_first_line(self) -> None:
         self.assertEqual(lines("tools/a.sh", "echo\n#!/bin/sh\n"), [2])
 
