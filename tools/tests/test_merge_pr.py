@@ -472,6 +472,12 @@ class Merge(unittest.TestCase):
         parsed = ul.parse_blocks(fake.pull["body"])
         self.assertEqual([(b["model"], b["step_model"]) for b in parsed], [("opus", "sonnet")])
 
+    def test_a_manager_role_block_carries_the_step_model(self):
+        fake = FakeGitHub()
+        self.assertEqual(run(fake, *USAGE, "--role", "manager", "--model", "opus", "--step-model", "sonnet")[0], 0)
+        parsed = ul.parse_blocks(fake.pull["body"])
+        self.assertEqual([(b["role"], b["step_model"]) for b in parsed], [("manager", "sonnet")])
+
     def test_a_step_model_without_usage_numbers_leaves_the_description_alone(self):
         fake = FakeGitHub()
         self.assertEqual(run(fake, "--step-model", "sonnet")[0], 0)

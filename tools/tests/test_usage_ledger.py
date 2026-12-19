@@ -195,7 +195,7 @@ def role_block(session: str, role: str, usd: float, at: str, **extra) -> str:
 
 class Roles(unittest.TestCase):
     def test_new_roles_are_known(self):
-        for role in ("tester", "reviewer", "writer", "orchestrator", "worker"):
+        for role in ("tester", "reviewer", "writer", "orchestrator", "worker", "manager"):
             self.assertEqual(ul.parse_blocks(role_block("s", role, 1, "x"))[0]["role"], role)
 
     def test_model_family(self):
@@ -371,6 +371,12 @@ class RolesContract(unittest.TestCase):
             "haiku": {"pulls": 1, "usd": 1.0, "found": 0, "median": 1.0},
         })
         self.assertEqual(ul.per_model(costs)["opus"]["sessions"], 1)
+
+    def test_a_manager_block_with_a_step_model_groups_under_the_step_model(self):
+        costs = self.costs((role_block("g", "manager", 2.0, "2026-12-18T10:00:00Z", model="opus", step_model="sonnet"), 8))
+        self.assertEqual(ul.per_worker_model(costs, {f"{REPO}#8"}),
+                         {"sonnet": {"pulls": 1, "usd": 2.0, "found": 0, "median": 2.0}})
+        self.assertEqual(ul.per_role(costs)["manager"]["sessions"], 1)
 
     def test_a_subagent_counts_once_per_session_that_ran_it(self):
         costs = self.costs((role_block("w", "worker", 1.0, "2026-12-18T10:00:00Z", **{"with": ["tester", "tester"]}), 5),
