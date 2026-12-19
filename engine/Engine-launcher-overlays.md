@@ -290,7 +290,7 @@ The wrapper copies a row's `id`, `label` and state functions when it wraps, so s
 - **`selected`, `select`, `deselect`, `toggle`** act on one layer's selection, whatever its parent is; a part keeps its selection while its layer is off. **`shows`** is what the drawing code asks: the layer is selected, and when it is a part, so is its parent.
 - **`LayerRow<Layer>`** is one row of the application's menu table: `label`, `layer` and an optional `swatch`. **`add_layer_rows(entries, layers, rows, depth)`** appends a check row per table row, in the table's order: a layer at `depth`, a part one level deeper and only while its parent is selected. The table need not hold every layer, so an application leaves out a part that does not apply at the moment.
 
-A layer value outside the enum's `Count` values throws `std::out_of_range` and changes nothing; `add_layer_rows` throws before it appends a row. The rows borrow the set.
+A layer value outside the enum's `Count` values throws `std::out_of_range` and changes nothing; `add_layer_rows` throws before it appends a row. The rows borrow the set, which must outlive them; `rows` is read only during the call. Naming a layer twice in a starting set selects it once, and an empty `swatch` is a layer drawn as a tint or in its parts' colors.
 
 ### The panel
 
