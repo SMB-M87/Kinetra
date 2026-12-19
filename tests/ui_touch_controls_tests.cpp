@@ -14,9 +14,11 @@ using kinetra::SyntheticInput;
 using kinetra::Vec2;
 using kinetra::ui::action_button;
 using kinetra::ui::action_stick;
+using kinetra::ui::floating;
 using kinetra::ui::move_stick;
 using kinetra::ui::TouchControls;
 using kinetra::ui::TouchCorner;
+using kinetra::ui::TouchStyle;
 
 namespace {
 enum class Play { fire, jump, count };
@@ -45,6 +47,28 @@ struct Reader {
 bool near(float a, float b) {
     return std::abs(a - b) < 1e-4f;
 }
+
+struct FloatingReader {
+    SyntheticInput device;
+    TouchControls<Play> controls;
+    Bindings<Play> bindings{};
+    Actions<Play> previous{};
+
+    explicit FloatingReader(TouchStyle style = {})
+        : controls({floating(move_stick<Play>(TouchCorner::bottom_left)),
+                    floating(action_stick(Play::fire, TouchCorner::bottom_right, "FIRE")),
+                    floating(action_button(Play::jump, "JUMP", TouchCorner::bottom_right))},
+                   style) {}
+
+    Actions<Play> frame() {
+        return previous = controls.read(device.next_frame(), bindings, previous, viewport);
+    }
+    void show() {
+        device.touch_tap(99, {200, 100});
+        frame();
+        REQUIRE(controls.shown());
+    }
+};
 }
 
 TEST_CASE("the controls sit in their corners, stacked upward") {
@@ -105,6 +129,186 @@ TEST_CASE("a stick reads its finger's deflection, with a dead zone around its mi
     CHECK(actions.move == Vec2{});
     CHECK_FALSE(actions.point.started);
     CHECK_FALSE(reader.controls.holds(1));
+}
+
+TEST_CASE(
+    "a floating stick comes to where the thumb lands, does not act on the landing, and aims along the drag") {
+    FloatingReader reader;
+    reader.show();
+    const Vec2 landing = right_stick + Vec2{-40, 30};
+    reader.device.touch_down(1, landing);
+    auto actions = reader.frame();
+    CHECK(reader.controls.holds(1));
+    const auto fire = [&reader] { return reader.controls.states()[1]; };
+    CHECK(fire().origin == landing);
+    CHECK(fire().center == right_stick);
+    CHECK_FALSE(actions[Play::fire].held);
+    CHECK_FALSE(actions[Play::fire].started);
+    CHECK(actions.stick[0] == Vec2{});
+    reader.device.touch_move(1, landing + Vec2{0, -48});
+    actions = reader.frame();
+    CHECK(actions[Play::fire].held);
+    CHECK(actions[Play::fire].started);
+    CHECK(near(actions.stick[0].x, 0));
+    CHECK(near(actions.stick[0].y, 1));
+    CHECK(fire().knob == Vec2{0, -48});
+    CHECK(fire().origin == landing);
+    reader.device.touch_move(1, landing + Vec2{-30, 30});
+    actions = reader.frame();
+    CHECK(near(actions.stick[0].x, actions.stick[0].y));
+    CHECK(actions.stick[0].x < 0);
+    CHECK(fire().center == right_stick);
+    reader.device.touch_up(1);
+    actions = reader.frame();
+    CHECK_FALSE(actions[Play::fire].held);
+    CHECK(fire().origin == right_stick);
+}
+
+TEST_CASE("a floating move stick reads the drag from its landing, beside a thumb on the other stick") {
+    FloatingReader reader;
+    reader.show();
+    const Vec2 move_landing = left_stick + Vec2{50, -60}, fire_landing = right_stick + Vec2{-50, 20};
+    reader.device.touch_down(1, move_landing).touch_down(2, fire_landing);
+    auto actions = reader.frame();
+    CHECK(reader.controls.holds(1));
+    CHECK(reader.controls.holds(2));
+    CHECK(actions.move == Vec2{});
+    CHECK_FALSE(actions[Play::fire].held);
+    reader.device.touch_move(1, move_landing + Vec2{-48, 0}).touch_move(2, fire_landing + Vec2{0, 48});
+    actions = reader.frame();
+    CHECK(near(actions.move.x, -1));
+    CHECK(near(actions.move.y, 0));
+    CHECK(near(actions.stick[0].y, -1));
+    CHECK(actions[Play::fire].held);
+    CHECK(reader.controls.states()[0].origin == move_landing);
+}
+
+TEST_CASE("a floating stick takes a thumb within its wider reach on its own half of the screen only") {
+    FloatingReader reader(TouchStyle{.floating_reach = 3});
+    reader.show();
+    reader.device.touch_down(1, {210, 328});
+    reader.frame();
+    CHECK(reader.controls.states()[1].finger == 1);
+    CHECK_FALSE(reader.controls.states()[0].finger);
+    reader.device.touch_up(1);
+    reader.frame();
+    reader.device.touch_down(2, {190, 328});
+    reader.frame();
+    CHECK(reader.controls.states()[0].finger == 2);
+    CHECK_FALSE(reader.controls.states()[1].finger);
+    reader.device.touch_up(2);
+    reader.frame();
+    reader.device.touch_down(3, left_stick + Vec2{0, -145});
+    reader.frame();
+    CHECK_FALSE(reader.controls.holds(3));
+}
+
+TEST_CASE(
+    "a floating stick leaves a thumb across the middle free, though no other stick is free to take it") {
+    FloatingReader reader(TouchStyle{.floating_reach = 3});
+    reader.show();
+    reader.device.touch_down(1, left_stick);
+    reader.frame();
+    REQUIRE(reader.controls.states()[0].finger == 1);
+    reader.device.touch_down(2, {190, 328});
+    reader.frame();
+    CHECK_FALSE(reader.controls.holds(2));
+    CHECK_FALSE(reader.controls.states()[1].finger);
+    reader.device.touch_up(2).touch_up(1);
+    reader.frame();
+    reader.device.touch_down(3, right_stick);
+    reader.frame();
+    REQUIRE(reader.controls.states()[1].finger == 3);
+    reader.device.touch_down(4, {210, 328});
+    reader.frame();
+    CHECK_FALSE(reader.controls.holds(4));
+    CHECK_FALSE(reader.controls.states()[0].finger);
+}
+
+TEST_CASE("a floating stick takes no thumb beyond its wider reach, and a button keeps its own") {
+    FloatingReader reader;
+    reader.show();
+    reader.device.touch_down(1, right_stick + Vec2{0, -125});
+    reader.frame();
+    CHECK_FALSE(reader.controls.holds(1));
+    reader.device.touch_down(2, button);
+    auto actions = reader.frame();
+    CHECK(reader.controls.states()[2].finger == 2);
+    CHECK(actions[Play::jump].started);
+    CHECK_FALSE(reader.controls.states()[1].finger);
+    CHECK(reader.controls.states()[2].origin == button);
+}
+
+TEST_CASE("a fixed stick held off its middle keeps reading from its centre and acts on the landing") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{40, 0});
+    const auto actions = reader.frame();
+    CHECK(reader.controls.holds(1));
+    CHECK(reader.controls.states()[0].origin == left_stick);
+    CHECK(near(actions.move.x, (40.f / 48 - 0.15f) / 0.85f));
+    CHECK(near(actions.move.y, 0));
+}
+
+TEST_CASE("a held floating stick keeps its landing when the window resizes, while its rest place moves") {
+    FloatingReader reader;
+    reader.show();
+    const Vec2 landing = right_stick + Vec2{-40, 30};
+    reader.device.touch_down(1, landing);
+    reader.frame();
+    constexpr Vec2 wider{600, 400};
+    const auto read_wider = [&reader, wider] {
+        return reader.previous =
+                   reader.controls.read(reader.device.next_frame(), reader.bindings, reader.previous, wider);
+    };
+    read_wider();
+    CHECK(reader.controls.states()[1].center == Vec2{528, 328});
+    CHECK(reader.controls.states()[1].origin == landing);
+    reader.device.touch_move(1, landing + Vec2{48, 0});
+    const auto actions = read_wider();
+    CHECK(actions[Play::fire].held);
+    CHECK(near(actions.stick[0].x, 1));
+    CHECK(near(actions.stick[0].y, 0));
+}
+
+TEST_CASE("a floating stick whose thumb is lost with the window's focus returns to its rest place") {
+    FloatingReader reader;
+    reader.show();
+    reader.device.touch_down(1, right_stick + Vec2{-40, 30});
+    reader.frame();
+    reader.device.lose_focus();
+    const auto actions = reader.frame();
+    CHECK_FALSE(reader.controls.holds(1));
+    CHECK(reader.controls.states()[1].origin == right_stick);
+    CHECK_FALSE(actions[Play::fire].held);
+}
+
+TEST_CASE(
+    "a second thumb within a held floating stick's reach stays free and taps, and the stick keeps its own") {
+    FloatingReader reader;
+    reader.show();
+    const Vec2 landing = right_stick + Vec2{-40, 30};
+    reader.device.touch_down(1, landing);
+    reader.frame();
+    const Vec2 second = right_stick + Vec2{0, -60};
+    reader.device.touch_down(2, second);
+    reader.frame();
+    CHECK(reader.controls.states()[1].finger == 1);
+    CHECK(reader.controls.states()[1].origin == landing);
+    CHECK_FALSE(reader.controls.holds(2));
+    reader.device.touch_up(2);
+    const auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == second);
+}
+
+TEST_CASE("a button made floating keeps a button's reach") {
+    FloatingReader reader;
+    reader.show();
+    reader.device.touch_down(1, button + Vec2{0, -45});
+    const auto actions = reader.frame();
+    CHECK_FALSE(reader.controls.holds(1));
+    CHECK_FALSE(actions[Play::jump].held);
 }
 
 TEST_CASE("two sticks held by two fingers at once: move with one, aim and fire with the other") {

@@ -30,6 +30,7 @@ struct TouchStyle {
     float margin{24};
     float gap{14};
     float reach{1.25f};
+    float floating_reach{2.5f};
     float dead_zone{0.15f};
 };
 
@@ -41,6 +42,7 @@ struct TouchControlState {
     TouchControlKind kind{TouchControlKind::button};
     std::string label{};
     Vec2 center{};
+    Vec2 origin{};
     float radius{};
     std::optional<std::int64_t> finger{};
     Vec2 knob{};
@@ -58,25 +60,33 @@ struct TouchControl {
     TouchCorner corner{TouchCorner::bottom_right};
     std::optional<A> action{};
     std::string label{};
+    bool floats{};
 };
 
 template <typename A = NoAction>
     requires ActionEnum<A>
 TouchControl<A> move_stick(TouchCorner corner = TouchCorner::bottom_left) {
-    return {TouchControlKind::stick, corner, std::nullopt, {}};
+    return {TouchControlKind::stick, corner, std::nullopt, {}, false};
 }
 
 template <typename A>
     requires ActionEnum<A>
 TouchControl<A> action_stick(A action, TouchCorner corner = TouchCorner::bottom_right,
                              std::string label = {}) {
-    return {TouchControlKind::stick, corner, action, std::move(label)};
+    return {TouchControlKind::stick, corner, action, std::move(label), false};
 }
 
 template <typename A>
     requires ActionEnum<A>
 TouchControl<A> action_button(A action, std::string label, TouchCorner corner = TouchCorner::bottom_right) {
-    return {TouchControlKind::button, corner, action, std::move(label)};
+    return {TouchControlKind::button, corner, action, std::move(label), false};
+}
+
+template <typename A>
+    requires ActionEnum<A>
+TouchControl<A> floating(TouchControl<A> control) {
+    control.floats = control.kind == TouchControlKind::stick;
+    return control;
 }
 
 template <typename A = NoAction>
@@ -98,7 +108,7 @@ class TouchControls {
         const bool shown_before = previous.device == Device::touch;
         for (TouchControlState &state : states_)
             if (state.finger && !find(input, *state.finger))
-                state.finger.reset();
+                release(state);
         if (shown_before)
             for (const Finger &finger : input.fingers)
                 if (finger.started && !holds(finger.id))
@@ -125,7 +135,7 @@ class TouchControls {
             }
             apply(controls_[i], state, actions);
             if (finger && finger->ended)
-                state.finger.reset();
+                release(state);
         }
         if (touched)
             actions.device = Device::touch;
@@ -185,6 +195,7 @@ class TouchControls {
     }
 
     void layout(Vec2 viewport) {
+        viewport_ = viewport;
         scale_ = touch_scale(viewport);
         const float margin = style_.margin * scale_, gap = style_.gap * scale_;
         for (TouchCorner corner : {TouchCorner::bottom_left, TouchCorner::bottom_right}) {
@@ -199,25 +210,49 @@ class TouchControls {
                     corner == TouchCorner::bottom_left ? margin + radius : viewport.x - margin - radius;
                 states_[i].radius = radius;
                 states_[i].center = {x, bottom - radius};
+                if (!states_[i].finger || !controls_[i].floats)
+                    states_[i].origin = states_[i].center;
                 bottom -= 2 * radius + gap;
             }
         }
     }
 
     void claim(const Finger &finger) {
-        TouchControlState *best = nullptr;
+        std::optional<std::size_t> best;
         float nearest = 0;
-        for (TouchControlState &state : states_) {
+        for (std::size_t i = 0; i < states_.size(); ++i) {
+            const TouchControlState &state = states_[i];
             const float distance = length(finger.start - state.center);
-            if (state.finger || distance > state.radius * style_.reach)
+            if (state.finger || distance > state.radius * reach(controls_[i]) ||
+                !beside(controls_[i], finger))
                 continue;
             if (!best || distance < nearest) {
-                best = &state;
+                best = i;
                 nearest = distance;
             }
         }
-        if (best)
-            best->finger = finger.id;
+        if (!best)
+            return;
+        TouchControlState &state = states_[*best];
+        state.finger = finger.id;
+        if (controls_[*best].floats)
+            state.origin = finger.start;
+    }
+
+    float reach(const TouchControl<A> &control) const {
+        return control.floats ? std::max(style_.reach, style_.floating_reach) : style_.reach;
+    }
+
+    bool beside(const TouchControl<A> &control, const Finger &finger) const {
+        if (!control.floats)
+            return true;
+        return control.corner == TouchCorner::bottom_left ? finger.start.x < viewport_.x / 2
+                                                          : finger.start.x >= viewport_.x / 2;
+    }
+
+    static void release(TouchControlState &state) {
+        state.finger.reset();
+        state.origin = state.center;
     }
 
     void follow(TouchControlState &state, const Finger &finger, bool was_held) const {
@@ -226,7 +261,7 @@ class TouchControls {
             state.started = finger.started;
             return;
         }
-        const Vec2 offset = finger.position - state.center;
+        const Vec2 offset = finger.position - state.origin;
         const float distance = length(offset);
         if (distance <= 0 || state.radius <= 0)
             return;
@@ -262,6 +297,7 @@ class TouchControls {
     std::vector<TouchControlState> states_;
     std::vector<std::uint64_t> shared_;
     std::vector<std::uint64_t> seen_;
+    Vec2 viewport_{};
     float scale_{1};
     bool shown_{};
 };

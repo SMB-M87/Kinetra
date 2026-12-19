@@ -19,16 +19,16 @@ void draw_touch_controls(Runtime &runtime, const Theme &theme, std::span<const T
         if (control.kind == TouchControlKind::stick) {
             FrameStyle ring = shaped(control_frame(theme, false), theme, control.radius, scale);
             ring.fill.a *= 0.5f;
-            draw_frame(runtime, around(control.center, control.radius), ring, scale);
+            draw_frame(runtime, around(control.origin, control.radius), ring, scale);
             const float knob = control.radius * 0.45f;
-            draw_frame(runtime, around(control.center + control.knob, knob),
+            draw_frame(runtime, around(control.origin + control.knob, knob),
                        shaped(control_frame(theme, control.held), theme, knob, scale), scale);
             if (!control.label.empty()) {
                 const float width = drawn_text_width(runtime, theme, TextRole::small, control.label) * scale;
                 const float height = text_height(theme, TextRole::small) * scale;
                 draw_text(runtime, theme, TextRole::small, control.label,
-                          {control.center.x - width / 2,
-                           control.center.y - control.radius - theme.metrics.gap * scale - height},
+                          {control.origin.x - width / 2,
+                           control.origin.y - control.radius - theme.metrics.gap * scale - height},
                           scale);
             }
             continue;
