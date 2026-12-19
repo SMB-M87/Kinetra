@@ -1,6 +1,6 @@
 ---
 name: release-review
-description: Review a released version of Kinetra-Lab as a newcomer would, after trying it, and post the review in the release's discussion in a fixed form that later sessions turn into work. File each bug found as an issue. Use when the user asks for it ("/release-review v0.2.0", "review de release", "probeer de release uit") or to review the draft release's tour before the user sets the tag.
+description: Review a released version of Kinetra-Lab as a newcomer would, after trying it, and post the review in the release's discussion in a fixed form that later sessions turn into work. File each bug found as an issue. Use when the user asks for it ("/release-review v0.2.0", "review de release", "probeer de release uit") or to review the draft release's video before the user sets the tag.
 argument-hint: "<version or preview tag, such as v0.2.0 or v0.2.3> | draft"
 ---
 

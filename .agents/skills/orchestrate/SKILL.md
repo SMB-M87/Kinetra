@@ -218,7 +218,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    H["The user's human review,<br/>always before the tour"] --> T[The tour, in the draft release]
+    H["The user's human review,<br/>always before the version's video"] --> T["The version's video, in the draft release"]
     T --> U[The user reviews it]
     U --> Y[The user posts it on YouTube]
     Y --> L[You put the link in]
@@ -226,7 +226,7 @@ flowchart LR
     S --> G[The user posts them over time]
 ```
 
-*Takeaway:* the tour waits for the user's own review, the shorts wait for the tour's link, and every post is the user's.
+*Takeaway:* the version's video waits for the user's own review, the shorts wait for its link, and every post is the user's.
 
 ## 9. Usage limits: the most important rule
 
