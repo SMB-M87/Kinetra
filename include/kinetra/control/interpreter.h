@@ -42,6 +42,13 @@ struct ControlTarget {
 
 inline constexpr std::string_view control_category = "control";
 
+inline bool holds_control_character(std::string_view text) {
+    for (const char c : text)
+        if ((static_cast<unsigned char>(c) < 0x20 && c != '\t') || c == 0x7f)
+            return true;
+    return false;
+}
+
 // clang-format off
 // clang-format on
 class ControlInterpreter {
@@ -57,6 +64,8 @@ class ControlInterpreter {
         std::optional<std::string> answer;
         bool ok = true;
         try {
+            if (holds_control_character(line))
+                throw std::invalid_argument("a command holds no control characters but tabs");
             if (waiting_)
                 throw std::runtime_error("a step or run-to is still running");
             answer = run(command, words, line);

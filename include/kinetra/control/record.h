@@ -23,6 +23,12 @@ struct RunFrame {
     friend bool operator==(const RunFrame &, const RunFrame &) = default;
 };
 
+struct RecordedFrame {
+    std::uint64_t frame{};
+    RunFrame state{};
+    friend bool operator==(const RecordedFrame &, const RecordedFrame &) = default;
+};
+
 struct RunCommand {
     std::uint64_t frame{};
     std::string line{};
@@ -42,8 +48,8 @@ struct RunRecord {
     std::vector<RunSetting> config{};
     RunFrame start{};
     std::vector<RunCommand> commands{};
-    std::vector<RunFrame> frames{};
-    bool ended{};
+    std::vector<RecordedFrame> frames{};
+    std::optional<std::uint64_t> end{};
 
     std::optional<std::string> setting(std::string_view key) const;
     friend bool operator==(const RunRecord &, const RunRecord &) = default;
@@ -66,6 +72,8 @@ class RunRecorder {
     bool ended() const { return ended_; }
 
   private:
+    void flush();
+
     std::ostream *out_;
     RunFrame last_{};
     std::uint64_t frames_{};
