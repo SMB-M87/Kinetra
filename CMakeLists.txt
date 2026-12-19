@@ -81,7 +81,7 @@ target_include_directories(kinetra_experiment PUBLIC
 target_link_libraries(kinetra_experiment PRIVATE Threads::Threads)
 set_target_properties(kinetra_experiment PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(kinetra_control src/control/socket.cpp)
+add_library(kinetra_control src/control/record.cpp src/control/socket.cpp)
 add_library(Kinetra::Control ALIAS kinetra_control)
 target_link_libraries(kinetra_control PUBLIC Kinetra::Simulation)
 if(WIN32)
@@ -174,6 +174,8 @@ if(BUILD_TESTING)
         SOURCES tests/debug_steer_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_control_tests PREFIX kinetra_control
         SOURCES tests/control_tests.cpp LIBRARIES Kinetra::Control)
+    kinetra_add_doctest(kinetra_record_tests PREFIX kinetra_record
+        SOURCES tests/record_tests.cpp LIBRARIES Kinetra::Control)
     kinetra_add_doctest(kinetra_failure_artifacts_tests PREFIX kinetra_failure_artifacts
         SOURCES tests/failure_artifacts_tests.cpp LIBRARIES Kinetra::TestArtifacts)
     kinetra_add_doctest(kinetra_route_follower_tests PREFIX kinetra_route_follower

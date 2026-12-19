@@ -37,9 +37,17 @@ struct ControlTarget {
     SyntheticInput *input{};
     Log *log{};
     std::function<void()> quit{};
+    std::function<void(std::string_view)> executed{};
 };
 
 inline constexpr std::string_view control_category = "control";
+
+inline bool holds_control_character(std::string_view text) {
+    for (const char c : text)
+        if ((static_cast<unsigned char>(c) < 0x20 && c != '\t') || c == 0x7f)
+            return true;
+    return false;
+}
 
 // clang-format off
 // clang-format on
@@ -56,6 +64,8 @@ class ControlInterpreter {
         std::optional<std::string> answer;
         bool ok = true;
         try {
+            if (holds_control_character(line))
+                throw std::invalid_argument("a command holds no control characters but tabs");
             if (waiting_)
                 throw std::runtime_error("a step or run-to is still running");
             answer = run(command, words, line);
@@ -65,7 +75,13 @@ class ControlInterpreter {
         }
         if (target_.log)
             target_.log->info(control_category, "command", {{"line", std::string(line)}, {"ok", ok}});
+        if (ok && target_.executed && changes_run(command))
+            target_.executed(line);
         return answer;
+    }
+
+    static bool changes_run(std::string_view command) {
+        return command != "list" && command != "get" && command != "inspect" && command != "quit";
     }
 
     bool waiting() const { return waiting_; }
