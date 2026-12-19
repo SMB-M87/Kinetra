@@ -58,5 +58,6 @@
 - [tester](Skill-tester)
 - [verify](Skill-verify)
 - [worker](Skill-worker)
+- [writer](Skill-writer)
 
 </details>

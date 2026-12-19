@@ -21,7 +21,7 @@ Use `doc-module` when a contributor needs to understand or change one module. It
 
 ## When not to use it
 
-Use the skill README template for a guide to an agent skill. Use `feature` when implementing a change to a module's behavior.
+Use the skill README template for a guide to an agent skill. Use `feature` when implementing a change to a module's behavior; the [writer](Skill-writer) then brings the module's page up to date after the merge, and names this skill as a follow-up when the page is missing or only lists files.
 
 ## How it works
 
@@ -31,4 +31,4 @@ Use the skill README template for a guide to an agent skill. Use `feature` when 
 
 ## Related skills
 
-[Feature](Skill-feature) can call this skill when a change exposes a thin module guide. [Verify](Skill-verify) checks the resulting documentation.
+[Writer](Skill-writer) names this skill as a follow-up when a merged change meets a missing or thin module page. [Verify](Skill-verify) checks the resulting documentation.
