@@ -36,77 +36,78 @@ Not here: drawing, input and windows ([runtime](Engine-runtime-module); Simulati
 
 ## Structure
 
+The headers fall into four areas. In each diagram an arrow runs from a header to a header it includes, as its `#include` lines say; a header drawn in two diagrams links them.
+
+**Geometry and bodies.** Everything rests on `math.h`; `physics.h` is the hub of the bodies.
+
 ```mermaid
-flowchart TD
-    subgraph Geometry
-        Math["math.h"] --> Grid["spatial_grid.h"]
-        Math --> Points["point_index.h"]
-        Points --> Clusters["clusters.h"]
-        Math --> Cells["cell_grid.h"]
-    end
-    subgraph Bodies
-        Physics["physics.h<br/>Body, World, sweeps, box moves"]
-        Geometry["geometry.h<br/>GJK, EPA, time of impact"]
-        Broad["broad_phase.h"]
-        CGrid["collision_grid.h"]
-    end
-    subgraph Planning
-        Nav["navigation.h"]
-        WGrid["weighted_grid.h"]
-        BoxRoute["box_route.h"]
-        Raster["occupancy_raster.h"]
-        Roadmap["roadmap.h"]
-        Reserve["reservations.h<br/>reservations, SIPP"]
-    end
-    subgraph Motion["Steering and coordination"]
-        Steer["steering.h"] --> Avoid["avoidance.h"]
-        Flock["flocking.h"]
-        Coord["passing_coordinator.h"] --> Passing["passing.h"]
-        Right["right_of_way.h"] --> Stall["stall_detector.h"]
-    end
-    subgraph Standalone["Standalone tick parts"]
-        direction LR
-        Clock["clock.h"]
-        Pipe["pipeline.h"]
-        States["state_machine.h"]
-        Events["events.h"]
-        Contacts["contacts.h"]
-        Traffic["traffic.h"]
-        Random["random.h"]
-        Progress["progress_windows.h"]
-        Graph["graph.h"]
-        Assign["assignment.h"]
-        Search["game_search.h"]
-        Carlo["monte_carlo_search.h"]
-        Retro["retrograde.h"]
-        Slot["slot_tracking.h"]
-        Heading["heading_body.h"]
-    end
-    Carlo --> Search & Random
-    Diag["diagnostic_record.h"] --> Pipe
-    Diag --> Physics
-    Physics --> Grid
-    Physics --> Geometry
-    Broad --> Physics
-    CGrid --> Physics
-    Nav --> Physics
-    BoxRoute --> WGrid & Physics
-    Raster --> WGrid & CGrid
-    Roadmap --> WGrid
-    Field["distance_field.h"] --> WGrid
-    Reserve --> Roadmap & Geometry & Broad
-    Steer --> Physics
-    Passing --> Physics
-    Stall --> Physics
-    WGrid --> Math
-    Avoid --> Math
-    Others["make_way.h, chunk_cache.h"] --> Math
-    Follower["route_follower.h"] --> Math
-    Smooth["path_smoothing.h"] --> Follower & CGrid
-    Pursuit["pursuit_game.h"] --> Search & Graph
+flowchart LR
+    Grid["spatial_grid.h"] --> Math["math.h"]
+    Points["point_index.h"] --> Math
+    Clusters["clusters.h"] --> Math
+    Chunks["chunk_cache.h"] --> Math
+    Heading["heading_body.h"] --> Math
+    Physics["physics.h<br/>Body, World, sweeps, box moves"] --> Grid
+    Geometry["geometry.h<br/>GJK, EPA, time of impact"] --> Physics & Math
+    CGrid["collision_grid.h"] --> Physics
+    Cells["cell_grid.h"] --> CGrid & Math
+    Broad["broad_phase.h"] --> Physics & Grid & Math
 ```
 
-*Takeaway:* everything rests on one geometry header and physics is the hub; the tick parts stand alone, so a consumer can take one without the rest.
+`broad_phase.h` also includes `avoidance.h`, for the swept bounds of guaranteed avoidance. `clusters.cpp` builds on `PointIndex`, but its header needs only `math.h`.
+
+**Search and planning.**
+
+```mermaid
+flowchart LR
+    BoxRoute["box_route.h"] --> WGrid["weighted_grid.h"]
+    Roadmap["roadmap.h"] --> WGrid
+    Field["distance_field.h"] --> WGrid
+    Raster["occupancy_raster.h"] --> WGrid
+    Reserve["reservations.h<br/>reservations, SIPP"] --> Roadmap
+    Carlo["monte_carlo_search.h"] --> Search["game_search.h"]
+    Carlo --> Random["random.h"]
+    Pursuit["pursuit_game.h"] --> Search
+    Pursuit --> Graph["graph.h"]
+    Pursuit -.->|"is a RetrogradeGame"| Retro["retrograde.h"]
+```
+
+Besides `math.h`, `box_route.h` includes `physics.h`, `occupancy_raster.h` includes `collision_grid.h`, and `reservations.h` includes `geometry.h` and `spatial_grid.h`. `pursuit_game.h` does not include `retrograde.h`: the dotted arrow is the concept it meets, so retrograde analysis runs on it. `assignment.h` stands alone.
+
+**Navigation, steering and coordination.**
+
+```mermaid
+flowchart LR
+    Nav["navigation.h"] --> Physics["physics.h"]
+    Steer["steering.h"] --> Avoid["avoidance.h"] & Encounter["encounter.h"] & Physics
+    Avoid --> Encounter
+    Coord["passing_coordinator.h"] --> Passing["passing.h"]
+    Passing --> Physics
+    Coord --> Physics
+    Right["right_of_way.h"] --> Stall["stall_detector.h"]
+    Stall --> Physics
+    Smooth["path_smoothing.h"] --> Follower["route_follower.h"]
+```
+
+`passing_coordinator.h` also includes `spatial_grid.h`, and `path_smoothing.h` includes `collision_grid.h`. `flocking.h`, `make_way.h`, `slot_tracking.h`, `progress_windows.h` and `route_follower.h` include only `math.h`, and `traffic.h` no simulation header at all.
+
+**Core of a tick and diagnostics.**
+
+```mermaid
+flowchart LR
+    Diag["diagnostic_record.h"] --> Pipe["pipeline.h"]
+    Diag --> Physics["physics.h"]
+    Snap["snapshot.h"] --> Exact["exact_text.h"] & Finger["fingerprint.h"] & Log["log.h"]
+    StateText["state_text.h"] --> Exact
+    StateText --> Math["math.h"]
+    Exact --> Math
+    Finger --> Math
+    Random["random.h"] --> Portable["detail/portable_math.h"]
+```
+
+`clock.h`, `state_machine.h`, `events.h`, `contacts.h`, `pipeline.h` and `log.h` include no other simulation header, so a consumer can take one without the rest. The mechanisms that store their state name `StateWriter` and `StateReader` without including `state_text.h`; their `store_state()` and `restore_state()` are all defined in `state.cpp`.
+
+*Takeaway:* geometry rests on one header, physics is the hub of bodies and steering, and the parts of a tick stand alone.
 
 | Public header | Responsibility |
 | --- | --- |
