@@ -135,13 +135,19 @@ void BatchRenderer::begin(int width, int height, Color background) {
     glyph_vertices_.clear();
 }
 
-void BatchRenderer::begin_inset(int x, int y, int width, int height, Color background) {
+void BatchRenderer::begin_inset(int x, int y, int width, int height, Color background, float opacity) {
     flush();
     glViewport(x, y, width, height);
     glEnable(GL_SCISSOR_TEST);
     glScissor(x, y, width, height);
-    glClearColor(background.r, background.g, background.b, background.a);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (opacity >= 1) {
+        glClearColor(background.r, background.g, background.b, background.a);
+        glClear(GL_COLOR_BUFFER_BIT);
+        return;
+    }
+    background.a *= opacity;
+    for (const Vec2 corner : {Vec2{-1, -1}, Vec2{1, -1}, Vec2{1, 1}, Vec2{-1, -1}, Vec2{1, 1}, Vec2{-1, 1}})
+        vertex(corner, background);
 }
 
 void BatchRenderer::end_inset(int width, int height) {

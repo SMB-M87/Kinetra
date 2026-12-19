@@ -18,7 +18,7 @@ class BatchRenderer {
     BatchRenderer &operator=(const BatchRenderer &) = delete;
 
     void begin(int width, int height, Color background);
-    void begin_inset(int x, int y, int width, int height, Color background);
+    void begin_inset(int x, int y, int width, int height, Color background, float opacity = 1);
     void end_inset(int width, int height);
     void vertex(Vec2 point, Color color);
     void flush();

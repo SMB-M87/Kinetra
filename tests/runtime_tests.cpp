@@ -1644,6 +1644,106 @@ TEST_CASE("draw_into draws a session's frame into a rectangle and leaves the res
     runtime.end();
 }
 
+TEST_CASE("a world drawn into a rectangle under ScopedOpacity fades with it, its floor included") {
+    Runtime runtime("Draw into faded", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    PaintingSession session;
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    runtime.begin({1, 0, 0, 1});
+    {
+        ScopedOpacity fade(runtime.renderer(), 0.5f);
+        runtime.draw_into(rect, view, [&] { session.render(runtime); });
+    }
+    runtime.renderer().box(runtime.camera.screen_to_world({600, 340}),
+                           Vec2{5, 5} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {0.5f, 0.5f, 0}),
+                  "the inset's floor did not blend with the frame under it");
+    CHECK_MESSAGE(presented(runtime, rect.center(), {0.25f, 0.25f, 0.5f}),
+                  "the world's box did not fade over the faded floor");
+    CHECK_MESSAGE(presented(runtime, rect.corner - Vec2{4, 4}, {1, 0, 0}), "the faded floor spilled outside");
+    CHECK_MESSAGE(presented(runtime, {600, 340}, {1, 1, 1}), "the frame stayed clipped after draw_into");
+    CHECK(runtime.renderer().opacity() == 1);
+
+    runtime.begin({1, 0, 0, 1});
+    {
+        ScopedOpacity hidden(runtime.renderer(), 0);
+        runtime.draw_into(rect, view, [&] { session.render(runtime); });
+    }
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.center(), {1, 0, 0}), "a fully faded world left a box");
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {1, 0, 0}),
+                  "a fully faded world left a floor");
+}
+
+TEST_CASE("a shape drawn before a faded draw_into shows through the inset's floor") {
+    Runtime runtime("Draw into over a shape", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    PaintingSession session;
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    runtime.begin({1, 0, 0, 1});
+    runtime.renderer().box(runtime.camera.screen_to_world(rect.corner),
+                           Vec2{20, 20} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
+    {
+        ScopedOpacity fade(runtime.renderer(), 0.5f);
+        runtime.draw_into(rect, view, [&] { session.render(runtime); });
+    }
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {0.5f, 1, 0.5f}),
+                  "the faded floor did not blend with the shape drawn before it");
+    CHECK_MESSAGE(presented(runtime, rect.corner - Vec2{4, 4}, {1, 1, 1}),
+                  "the shape drawn before draw_into lost its part outside the rectangle");
+}
+
+TEST_CASE("an image a faded world draws first lies over the inset's floor") {
+    const std::uint8_t blue[]{0, 0, 255, 255};
+    const auto image = std::make_shared<const RgbaImage>(1, 1, blue);
+    Runtime runtime("Draw into an image", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    runtime.begin({0, 0, 0, 1});
+    {
+        ScopedOpacity fade(runtime.renderer(), 0.5f);
+        runtime.draw_into(rect, view, [&] {
+            runtime.begin({0, 1, 0, 1});
+            runtime.renderer().image(image, runtime.camera.screen_to_world({440, 160}),
+                                     Vec2{400, 400} / runtime.camera.pixels_per_unit);
+            runtime.end();
+        });
+    }
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.center(), {0, 0.25f, 0.5f}),
+                  "the faded floor covered the image the world drew first");
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {0, 0.5f, 0}),
+                  "the inset's floor did not blend with the frame under it");
+}
+
+TEST_CASE("an unfaded draw_into still replaces the frame under it with a translucent background") {
+    Runtime runtime("Draw into unfaded", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    PaintingSession session;
+    session.background = {0, 1, 0, 0.5f};
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    runtime.begin({1, 0, 0, 1});
+    runtime.draw_into(rect, view, [&] { session.render(runtime); });
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {0, 1, 0}),
+                  "an unfaded inset blended its floor instead of clearing it");
+    CHECK_MESSAGE(presented(runtime, rect.corner - Vec2{4, 4}, {1, 0, 0}), "the floor spilled outside");
+}
+
 TEST_CASE("the overlay shows its card's still until the preview's first frame, then plays it") {
     const std::uint8_t red[]{255, 0, 0, 255};
     LaunchChoice choice{"PLAYS", "A PREVIEW", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)};
