@@ -150,6 +150,36 @@ class Exceptions(unittest.TestCase):
         )
         self.assertEqual(lines(".github/workflows/ci.yml", source), [4, 5, 6])
 
+    def test_workflow_version_needs_a_full_commit_sha_before_it(self) -> None:
+        sha = "44f5200f40cc9c28b5d3fdc83540783f92d61f5e"
+        source = (
+            "steps:\n"
+            "  - uses: owner/action@44f5200 # v2\n"
+            f"  - uses: owner/action@{sha[:-1]} # v2\n"
+            f"  - uses: owner/action@{sha}0 # v2\n"
+            f"  - uses: owner/action@{sha.upper()} # v2\n"
+            f"  - name: owner/action@{sha} # v2\n"
+        )
+        self.assertEqual(lines(".github/workflows/ci.yml", source), [2, 3, 4, 5, 6])
+
+    def test_workflow_comment_after_a_pinned_action_must_be_only_a_version(self) -> None:
+        sha = "44f5200f40cc9c28b5d3fdc83540783f92d61f5e"
+        source = (
+            "steps:\n"
+            f"  - uses: owner/action@{sha} # v2.35.0-rc1\n"
+            f"  - uses: owner/action@{sha} # v2.35.0 latest\n"
+            f"  - uses: owner/action@{sha} # 2.35.0\n"
+            f"  - uses: owner/action@{sha} # v1.2.3.4\n"
+            f"  - uses: owner/action@{sha}\n"
+            "    # v2.35.0\n"
+        )
+        self.assertEqual(lines(".github/workflows/ci.yml", source), [2, 3, 4, 5, 7])
+
+    def test_pinned_version_stays_only_in_workflows(self) -> None:
+        line = "uses: owner/action@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2\n"
+        self.assertEqual(lines("tools/a.sh", line), [1])
+        self.assertEqual(lines(".github/workflows/ci.yml", "steps:\n  - " + line), [])
+
     def test_shebang_only_on_the_first_line(self) -> None:
         self.assertEqual(lines("tools/a.sh", "echo\n#!/bin/sh\n"), [2])
 
@@ -234,6 +264,23 @@ class CommandLine(unittest.TestCase):
             status, out = self.run_check(root, "--base", "HEAD")
         self.assertEqual(status, 1)
         self.assertIn("d.cpp:1: /* a", out)
+
+    def test_base_passes_an_added_action_pin_with_its_version(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.repository(root)
+            workflow = root / ".github" / "workflows" / "a.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n  a:\n    steps:\n"
+                "      - uses: owner/action@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0\n"
+                "      - uses: owner/action@v2 # v2.35.0\n"
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "pin"], cwd=root, check=True)
+            status, out = self.run_check(root, "--base", "HEAD~1")
+        self.assertEqual(status, 1)
+        self.assertEqual([line for line in out.splitlines() if line.startswith(".github/")], [".github/workflows/a.yml:5: # v2.35.0"])
 
     def test_clean_change_passes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
