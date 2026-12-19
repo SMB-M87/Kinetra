@@ -75,11 +75,13 @@ class RunRecorder {
 
   private:
     void flush();
+    void write_held();
 
     std::ostream *out_;
     RunFrame last_{};
     std::uint64_t checkpoint_ticks_{};
     std::optional<RecordedFrame> unwritten_{};
+    std::vector<std::string> held_{};
     std::uint64_t frames_{};
     bool commanded_{};
     bool ended_{};

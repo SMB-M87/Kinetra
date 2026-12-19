@@ -308,9 +308,21 @@ void RunRecorder::flush() {
         throw std::runtime_error("Cannot write the run record");
 }
 
+void RunRecorder::write_held() {
+    for (const auto &line : held_)
+        write_command(*out_, frames_, line);
+    held_.clear();
+}
+
 void RunRecorder::command(std::string_view line) {
     if (ended_)
         throw std::logic_error("Run record has ended");
+    if (checkpoint_ticks_ > 0) {
+        check_text(line, "command");
+        held_.emplace_back(line);
+        commanded_ = true;
+        return;
+    }
     write_command(*out_, frames_, line);
     flush();
     commanded_ = true;
@@ -325,6 +337,7 @@ void RunRecorder::frame(std::uint64_t tick, std::uint64_t fingerprint) {
                                     std::to_string(tick));
     const RunFrame state{tick, fingerprint};
     if (checkpoint_ticks_ > 0) {
+        write_held();
         if (tick - last_.tick >= checkpoint_ticks_) {
             write_frame(*out_, frames_, state);
             flush();
@@ -332,6 +345,7 @@ void RunRecorder::frame(std::uint64_t tick, std::uint64_t fingerprint) {
             unwritten_.reset();
         } else {
             unwritten_ = RecordedFrame{frames_, state};
+            flush();
         }
         commanded_ = false;
     } else if (commanded_ || state != last_) {
@@ -349,6 +363,7 @@ void RunRecorder::end() {
     if (unwritten_)
         write_frame(*out_, unwritten_->frame, unwritten_->state);
     unwritten_.reset();
+    write_held();
     *out_ << "end " << frames_ << '\n';
     ended_ = true;
     flush();
