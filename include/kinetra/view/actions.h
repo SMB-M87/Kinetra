@@ -71,6 +71,7 @@ struct Bindings {
                           {{{Key::d}, {Key::right}}, {}}};
     ButtonBinding point{{}, {MouseButton::left}};
     ButtonBinding pan{{}, {MouseButton::right}};
+    ButtonBinding drag{};
 
     ButtonBinding &operator[](A action) { return actions.at(static_cast<std::size_t>(action)); }
     const ButtonBinding &operator[](A action) const { return actions.at(static_cast<std::size_t>(action)); }
@@ -88,6 +89,8 @@ struct Actions {
     Vec2 mouse{};
     bool panning{};
     Vec2 pan{};
+    std::optional<Vec2> drag_from{};
+    bool dragging{};
     float zoom{};
     Device device{Device::none};
     bool read{};
@@ -150,9 +153,19 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
     actions.point = {touch.at.value_or(input.mouse), point.held, point.started || touch.tap.has_value()};
     actions.press = touch.press;
     actions.mouse = input.mouse;
-    const bool mouse_panning = read_button(input, bindings.pan).held;
+    const ButtonState grab = read_button(input, bindings.drag);
+    if (grab.held)
+        actions.drag_from = grab.started ? std::optional{input.mouse} : previous.drag_from;
+    const float slop = GestureThresholds{}.tap_slop;
+    actions.dragging =
+        actions.drag_from && (previous.dragging || distance(input.mouse, *actions.drag_from) > slop);
+    const bool released_still = !grab.held && previous.drag_from && !previous.dragging &&
+                                distance(input.mouse, *previous.drag_from) <= slop;
+    if (!input.focus_lost && ((grab.started && !grab.held) || released_still))
+        actions.point = {input.mouse, false, true};
+    const bool mouse_panning = read_button(input, bindings.pan).held || actions.dragging;
     actions.panning = mouse_panning || touch.dragging;
-    if (mouse_panning && previous.panning)
+    if (mouse_panning && previous.read && (previous.panning || actions.dragging))
         actions.pan = input.mouse - previous.mouse;
     actions.pan = actions.pan + touch.drag;
     actions.zoom = input.wheel + touch.pinch;

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -130,6 +131,13 @@ inline Input without_keys(Input input) {
     input.held.fill(false);
     input.pressed.fill(false);
     input.text.clear();
+    return input;
+}
+
+inline Input without_keys(Input input, std::span<const Key> keys) {
+    for (Key key : keys)
+        input.held.at(static_cast<std::size_t>(key)) = input.pressed.at(static_cast<std::size_t>(key)) =
+            false;
     return input;
 }
 
