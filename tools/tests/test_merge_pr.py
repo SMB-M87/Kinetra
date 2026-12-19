@@ -166,11 +166,11 @@ class NewestRun(unittest.TestCase):
         self.assertEqual(naps, [mp.POLL])
         self.assertEqual(fake.writes(), ["PATCH", "PUT"])
 
-    def test_a_red_docs_check_without_a_new_run_is_refused_after_the_wait(self):
+    def test_a_red_record_without_a_new_run_is_refused_after_the_wait(self):
         fake, naps = FakeGitHub(), []
-        fake.runs.append(self.run_(4, "docs-check", "failure"))
+        fake.runs[2].update(conclusion="failure")
         code, line = run(fake, *USAGE, "--wait", "10", naps=naps)
-        self.assertEqual((code, line), (1, f"not merged {REPO}#7: after the effort line, checks docs-check: failure"))
+        self.assertEqual((code, line), (1, f"not merged {REPO}#7: after the effort line, checks record: failure"))
         self.assertEqual(naps, [10])
 
     def test_a_red_record_refuses_at_once_without_an_edit(self):

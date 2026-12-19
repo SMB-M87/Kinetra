@@ -16,9 +16,9 @@ the repair, whose description closes that issue; a docs-only one, where CI's ``c
 passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, which changes only
 POINTER. Neither of the last two can make ``main`` redder. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line).
-That edit starts new ``record`` and ``docs-check`` runs on the same head (SMB-M87/Kinetra#361), so a
-red run of those names before the edit does not refuse: it waits up to ``--wait`` seconds (default
-120) for the new runs to finish and decides on them. A description that already
+That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361); ``docs-check`` does
+not listen to an edit. So a red ``record`` before the edit does not refuse: it waits up to ``--wait``
+seconds (default 120) for the new run to finish and decides on it. A description that already
 carries this session's usage block is left as it is, so after a timeout a later call merges
 once that run is green.
 Then it merges with a merge commit, pinned to HEAD_SHA, and prints one line:
@@ -47,7 +47,7 @@ from typing import Callable
 
 PLACEHOLDER = "Effort: counted by the orchestrator at the merge"
 GOOD = {"success", "neutral", "skipped"}
-RESTARTED = ("record", "docs-check")
+RESTARTED = ("record",)
 POLL = 10
 WATCH_TITLES = ("CI red on main", "Windows red on main")
 BOT = "github-actions%5Bbot%5D"
@@ -254,7 +254,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--usd", type=float, help="cost_usd")
     parser.add_argument("--at", type=parse_time, help="UTC time of the get_session call")
     parser.add_argument("--wait", type=float, default=120.0,
-                        help="seconds to wait for the record and docs-check runs the effort line starts")
+                        help="seconds to wait for the record run the effort line starts")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if "/" not in args.repo:
