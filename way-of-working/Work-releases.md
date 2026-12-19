@@ -12,7 +12,7 @@ How a sprint runs its course and becomes something people can try: the previews 
 - [The version's video](#the-versions-video)
 - [The release review](#the-release-review)
 
-[Documentation index](Home) · [Way of working](Work) · [Roles](Work-roles) · [Where what lives](Work-github) · [Lab's releases and videos](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/releases/README.md)
+[Documentation index](Home) · [Way of working](Work) · [Roles](Work-roles) · [Where what lives](Work-github) · [Lab's releases and videos](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases)
 
 ## From the last merge to the tag
 
@@ -37,7 +37,7 @@ sequenceDiagram
 
 *Takeaway:* everything up to the tag is prepared by agents and checked twice, once by the user and once by a session that never saw the work; the tag itself is the user's.
 
-The step-by-step list, with the scripts and workflows of each step, is Lab's [making a version](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/releases/README.md#making-a-version). This page explains the parts and why they are there.
+The step-by-step list, with the scripts and workflows of each step, is Lab's [making a version](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#making-a-version). This page explains the parts and why they are there.
 
 ## Why the user sets every tag
 
@@ -103,7 +103,7 @@ The orchestrator prepares `vX.Y.0` once the user has approved every epic. A vers
 
 Before the user is asked for the tag comes the **newcomer test**. A fresh session runs `release-review draft` and answers Lab's fixed questions about Evo from three sources only: the version's text, the explain cards and the READMEs a newcomer reaches from Lab's front page. Because the questions are the same for every version, a gap in the documentation shows however much else changed. Each gap is closed by a pull request, or filed as an issue and named in the version's text ([the newcomer test](Skill-release-review-steps#the-newcomer-test)).
 
-The tag goes on the commit the user approved. Lab's `release.yml` then publishes the release with the zip and the text and opens its discussion, where reactions and the review go. Every version and preview, with its text and its discussion, is listed in Lab's [releases overview](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/releases/README.md#versions).
+The tag goes on the commit the user approved. Lab's `release.yml` then publishes the release with the zip and the text and opens its discussion, where reactions and the review go. Every version and preview, with its text and its discussion, is listed in Lab's [releases overview](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#versions).
 
 ## The version's video
 
