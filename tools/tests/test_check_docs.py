@@ -483,9 +483,51 @@ class RepositoryTest(unittest.TestCase):
             "git@github.com:SMB-M87/Kinetra-Lab.git",
             "https://github.com/SMB-M87/Kinetra-Lab.wiki.git\n",
             "http://proxy@127.0.0.1:9/git/SMB-M87/Kinetra-Lab/",
+            "ssh://git@github.com/SMB-M87/Kinetra-Lab.git",
+            "git@GitHub.com:SMB-M87/Kinetra-Lab",
         ):
             self.assertEqual(cd.github_url(remote), LAB)
         self.assertIsNone(cd.github_url("nothing"))
+
+    def test_an_origin_on_another_host_or_on_disk_names_no_github_repository(self) -> None:
+        for remote in (
+            "https://gitlab.com/a/b.git",
+            "git@gitlab.com:a/b.git",
+            "https://github.com.evil.example/a/b",
+            "http://127.0.0.1:9/other/a/b",
+            "https://github.com/a/b/c",
+            "/home/user/Kinetra-Lab/external/Kinetra",
+            "../Kinetra",
+            "file:///home/user/Kinetra",
+            "C:\\work\\a\\b",
+        ):
+            self.assertIsNone(cd.github_url(remote), remote)
+
+    def test_a_local_clone_names_the_repository_of_its_own_origin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = base / "lab"
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            subprocess.run(["git", "-C", str(source), "remote", "add", "origin", LAB], check=True)
+            for name, remote in (("absolute", str(source)), ("relative", "../lab"), ("file", source.as_uri())):
+                clone = base / name
+                subprocess.run(["git", "init", "-q", str(clone)], check=True)
+                subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", remote], check=True)
+                self.assertEqual(cd.repository_url(clone), LAB, name)
+
+    def test_a_local_clone_whose_source_names_no_github_repository_is_unparsed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            for name, remote in (("plain", None), ("gitlab", "https://gitlab.com/a/b.git"), ("loop", "../loop")):
+                subprocess.run(["git", "init", "-q", str(base / name)], check=True)
+                if remote is not None:
+                    subprocess.run(["git", "-C", str(base / name), "remote", "add", "origin", remote], check=True)
+            for source in ("plain", "gitlab", "loop", "missing"):
+                clone = base / f"clone-{source}"
+                subprocess.run(["git", "init", "-q", str(clone)], check=True)
+                subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", f"../{source}"], check=True)
+                with self.assertRaises(cd.UnparsedOrigin, msg=source):
+                    cd.repository_url(clone)
 
     def test_without_origin_the_repository_is_kinetra(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -739,6 +781,13 @@ class RepositoryEdgeTest(unittest.TestCase):
             status, output = self.run_main([str(root)])
         self.assertEqual(status, 2)
         self.assertIn(f"origin {LAB}.git of {root.resolve()} names no GitHub repository", output)
+
+    def test_an_origin_on_another_host_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", "https://gitlab.com/a/b.git", {"README.md": "# Lab\n"})
+            status, output = self.run_main([str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn(f"origin https://gitlab.com/a/b.git of {root.resolve()} names no GitHub repository", output)
 
     def test_bad_arguments_return_2_instead_of_exiting(self) -> None:
         output = io.StringIO()
