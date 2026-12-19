@@ -380,6 +380,77 @@ class RolesContract(unittest.TestCase):
 
 
 
+class WorkerModelSplit(unittest.TestCase):
+    def ledger(self, *posts: tuple[str, int], pulls: tuple[int, ...] = ()) -> ul.Ledger:
+        ledger = ul.Ledger()
+        ledger.meta["closes"] = {f"{REPO}#{n}": [] for n in pulls}
+        for i, (body, number) in enumerate(posts):
+            ledger.replace(post(f"https://x/{i}", body, number=number))
+        return ledger
+
+    def split(self, *posts: tuple[str, int], pulls: tuple[int, ...]) -> dict[str, dict]:
+        ledger = self.ledger(*posts, pulls=pulls)
+        return ul.per_worker_model(ul.post_costs(list(ledger.rows.values())), set(ledger.meta["closes"]))
+
+    def test_workers_that_spell_one_family_differently_are_not_mixed(self):
+        split = self.split((role_block("a", "worker", 2.0, "2026-12-18T10:00:00Z", model="claude-opus-5-5"), 5),
+                           (role_block("b", "worker", 3.0, "2026-12-18T11:00:00Z", model="Opus[1m]"), 5), pulls=(5,))
+        self.assertEqual(split, {"opus": {"pulls": 1, "usd": 5.0, "found": 0, "median": 5.0}})
+
+    def test_every_roles_spend_on_a_pull_request_counts_under_its_worker(self):
+        split = self.split((role_block("w", "worker", 4.0, "2026-12-18T10:00:00Z", model="sonnet"), 5),
+                           (role_block("t", "tester", 2.0, "2026-12-18T10:10:00Z", model="opus", found=1), 5),
+                           (role_block("r", "reviewer", 1.0, "2026-12-18T10:20:00Z", found=2), 5),
+                           (role_block("d", "writer", 0.5, "2026-12-18T10:30:00Z"), 5),
+                           (role_block("o", "orchestrator", 0.25, "2026-12-18T10:40:00Z"), 5),
+                           (role_block("u", "session", 0.25, "2026-12-18T10:50:00Z"), 5), pulls=(5,))
+        self.assertEqual(split, {"sonnet": {"pulls": 1, "usd": 8.0, "found": 3, "median": 8.0}})
+
+    def test_a_worker_on_two_pull_requests_puts_on_each_only_its_spend_there(self):
+        split = self.split((role_block("w", "worker", 2.0, "2026-12-18T10:00:00Z", model="sonnet"), 5),
+                           (role_block("w", "worker", 5.0, "2026-12-18T11:00:00Z", model="sonnet"), 6), pulls=(5, 6))
+        self.assertEqual(split, {"sonnet": {"pulls": 2, "usd": 5.0, "found": 0, "median": 2.5}})
+
+    def test_a_model_named_in_a_block_on_the_issue_holds_on_the_pull_request(self):
+        split = self.split((role_block("w", "worker", 1.0, "2026-12-18T10:00:00Z", model="haiku"), 4),
+                           (role_block("w", "worker", 3.0, "2026-12-18T11:00:00Z"), 5), pulls=(5,))
+        self.assertEqual(split, {"haiku": {"pulls": 1, "usd": 2.0, "found": 0, "median": 2.0}})
+
+    def test_the_same_number_in_two_repositories_is_two_pull_requests(self):
+        lab = "SMB-M87/Kinetra-Lab"
+        ledger = ul.Ledger()
+        ledger.meta["closes"] = {f"{REPO}#5": [], f"{lab}#5": []}
+        ledger.replace(post("https://x/a", role_block("a", "worker", 2.0, "2026-12-18T10:00:00Z", model="sonnet"), number=5))
+        ledger.replace({**post("https://x/b", role_block("b", "worker", 3.0, "2026-12-18T11:00:00Z", model="opus"), number=5),
+                        "repo": lab})
+        split = ul.per_worker_model(ul.post_costs(list(ledger.rows.values())), set(ledger.meta["closes"]))
+        self.assertEqual(split, {"sonnet": {"pulls": 1, "usd": 2.0, "found": 0, "median": 2.0},
+                                 "opus": {"pulls": 1, "usd": 3.0, "found": 0, "median": 3.0}})
+
+    def test_a_quoted_block_does_not_count_its_findings_again_in_the_split(self):
+        block = role_block("r", "reviewer", 1.0, "2026-12-18T10:10:00Z", found=2)
+        split = self.split((role_block("w", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus"), 5),
+                           (block, 5), (block.replace("10:10", "10:30"), 5), pulls=(5,))
+        self.assertEqual(split["opus"]["found"], 2)
+
+    def test_a_workers_found_key_is_not_a_finding_in_the_split(self):
+        split = self.split((role_block("w", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus", found=7), 5), pulls=(5,))
+        self.assertEqual(split["opus"]["found"], 0)
+
+    def test_the_page_lists_the_most_pull_requests_first_with_their_averages(self):
+        page = ul.render(self.ledger((role_block("a", "worker", 3.0, "2026-12-18T10:00:00Z", model="sonnet"), 5),
+                                     (role_block("t", "tester", 1.0, "2026-12-18T10:10:00Z", found=1), 5),
+                                     (role_block("b", "worker", 1.0, "2026-12-18T11:00:00Z", model="sonnet"), 6),
+                                     (role_block("c", "worker", 3.5, "2026-12-18T12:00:00Z", model="sonnet"), 7),
+                                     (role_block("d", "worker", 10.0, "2026-12-18T13:00:00Z", model="opus"), 8),
+                                     (role_block("r", "reviewer", 2.0, "2026-12-18T13:10:00Z", found=2), 8),
+                                     pulls=(5, 6, 7, 8)))
+        section = page.split("## Per model of the worker")[1].split("## Per worker")[0]
+        rows = [line for line in section.splitlines() if line.startswith("| ") and "Worker's model" not in line]
+        self.assertEqual(rows, ["| sonnet | 3 | $8.50 | $2.83 | $3.50 | 1 | 0.3 |",
+                                "| opus | 1 | $12.00 | $12.00 | $12.00 | 2 | 2.0 |"])
+
+
 class Answer:
     def __init__(self, body: object, remaining: int, resource: str, link: str = "") -> None:
         self.body = json.dumps(body).encode()
