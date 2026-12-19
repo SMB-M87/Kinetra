@@ -467,6 +467,16 @@ class RepositoryTest(unittest.TestCase):
             status = cd.main(["check_docs.py", *arguments])
         return status, output.getvalue()
 
+    def test_the_pages_that_stay_on_main_follow_the_repository(self) -> None:
+        files = {"README.md": "# Lab\n", "docs/releases/v1.md": "# V1\n", "docs/guide.md": "# Guide\n", "tools/README.md": "# Tools\n"}
+        with tempfile.TemporaryDirectory() as directory:
+            lab = self.lab(directory, files)
+            self.assertEqual(sorted(cd.main_pages(lab)), ["project-overview", "releases-v1"])
+            kinetra = write_pages(Path(directory) / "kinetra", files)
+            subprocess.run(["git", "-C", str(kinetra), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(kinetra), "add", "-A"], check=True)
+            self.assertEqual(sorted(cd.main_pages(kinetra)), ["project-overview"])
+
     def test_the_url_comes_from_any_form_of_origin(self) -> None:
         for remote in (
             "https://github.com/SMB-M87/Kinetra-Lab.git",

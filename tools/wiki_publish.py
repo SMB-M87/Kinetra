@@ -17,14 +17,16 @@ to code and images point at the file on ``main`` on GitHub. A page changes only 
 source, or a page name it links, changes; a page this tool wrote before whose source is
 gone is removed. History pages are not touched: the design documents (from
 ``wiki_design.py`` and from before 2026-12) and the pages ``wiki_history.py`` moved, such as
-the review lessons. For the design documents it writes an index of all of them and one per
+the review lessons, unless the wiki branch has a page of the same name, which then replaces it.
+For the design documents it writes an index of all of them and one per
 month, ISO week and day; the sidebar lists the history pages and the design indexes.
 
 With ``--docs`` (a checkout of the wiki branch, ``DOCS_BRANCH``) the explaining pages come from
 there instead, copied as they are with a banner that sends an edit to a pull request against
 that branch, each in its folder on the branch, or, for a page at the branch's root, in the folder
-of its section in the branch's ``_Sidebar.md``; the files that stay on ``main`` and were pages (a skill's steps and other files,
-the impact table, ``README.md``, ``SECURITY.md``) are still published from the checkout, and the
+of its section in the branch's ``_Sidebar.md``; the files that stay on ``main`` (``STAYS``, a list per
+repository: in Kinetra a skill's steps and other files, the impact table, ``README.md``, ``SECURITY.md``;
+in Kinetra-Lab also the release texts, the cards and the media) are still published from the checkout, and the
 sidebar merges the wiki branch's ``_Sidebar.md`` with theirs. ``export`` writes the pages of the
 files that leave ``main`` (``moves``) in the wiki branch's layout: ``<Page>.md`` under today's
 page names, links between pages as wiki links, links to anything else on ``main`` as
@@ -54,8 +56,17 @@ import wiki_history as history  # noqa: E402
 DOCS_BRANCH = "wiki"
 EXCLUDED_FILES = {"AGENTS.md", "CLAUDE.md"}
 EXCLUDED_DIRS = (".github/", "docs/wiki/", "include/glad/", "include/KHR/", "third_party/", "external/Kinetra/")
-MOVED_FILES = {"CONTRIBUTING.md", "tests/README.md", "tools/README.md", ".agents/README.md", ".agents/skills/README.md"}
-MOVED_PATTERN = re.compile(r"(?:src/[^/]+|\.agents/skills/[^/]+)/README\.md")
+KINETRA = "SMB-M87/Kinetra"
+LAB = "SMB-M87/Kinetra-Lab"
+STAYS = {
+    KINETRA.lower(): re.compile(
+        r"README\.md|SECURITY\.md|\.agents/skills/[^/]+/(?!README\.md$)[^/]+\.md|tools/verify/impact\.md|resources/fonts/README\.md"
+    ),
+    LAB.lower(): re.compile(
+        r"README\.md|SECURITY\.md|docs/releases/v[^/]+\.md|docs/media/.+\.md|labs/[^/]+/docs/cards\.md"
+        r"|labs/evo/docs/ui-study\.md|labs/i4sim/blueprints/README\.md|tools/verify/impact\.md"
+    ),
+}
 DOCS_CHECK_TEMPLATE = Path(__file__).resolve().parent / "docs_branch" / "docs-check.yml"
 SPECIAL_NAMES = {
     "docs/README.md": "Home",
@@ -120,10 +131,15 @@ def page_name(path: str) -> str | None:
     return name[:1].upper() + name[1:]
 
 
-def moves(path: str) -> bool:
+def other_of(repo: str) -> str:
+    return KINETRA if repo.lower() == LAB.lower() else LAB
+
+
+def moves(path: str, repo: str = KINETRA) -> bool:
     if page_name(path) is None or path.startswith("docs/design/"):
         return False
-    return path.startswith("docs/") or path in MOVED_FILES or MOVED_PATTERN.fullmatch(path) is not None
+    stays = STAYS.get(repo.lower(), STAYS[KINETRA.lower()])
+    return stays.fullmatch(path) is None
 
 
 OVERVIEW_PAGES = {"README.md", "docs/README.md", "CONTRIBUTING.md", "SECURITY.md"}
@@ -228,8 +244,9 @@ class Publisher:
             self.context.repository(other)
         self.pages = pages_of(root)
         self.by_source = {page.source: page for page in self.pages}
+        self.replaced: set[str] = set()
         if docs is not None:
-            self.pages = [page for page in self.pages if not moves(page.source)]
+            self.pages = [page for page in self.pages if not moves(page.source, repo)]
 
     def page_url(self, repo: history.Repository, page: str, anchor: str) -> str:
         return f"{page}{anchor}" if repo is self.context.own else repo.wiki_url(page, anchor)
@@ -348,7 +365,7 @@ class Publisher:
         for path in history.wiki_pages(self.wiki):
             if path.stem in history.TOP_PAGES or history.is_published(path) or re.fullmatch(history.NAME, path.stem):
                 continue
-            if path.stem == history.INDEX_PAGE:
+            if path.stem == history.INDEX_PAGE or path.stem in self.replaced:
                 continue
             found.append((path.stem, title_of(path.read_text(encoding="utf-8"), path.stem.replace("-", " "))))
         return found
@@ -404,7 +421,7 @@ class Publisher:
 
         if self.wiki is not None:
             entries["Design documents"] = design.sidebar_lines(self.wiki)
-            entries["History"] = [f"- [{title}]({name})" for name, title in self.history_pages()]
+            entries["History"] = entries.get("History", []) + [f"- [{title}]({name})" for name, title in self.history_pages()]
         return entries
 
     def docs_pages(self) -> tuple[dict[str, tuple[str, str]], dict[str, list[str]]]:
@@ -419,7 +436,7 @@ class Publisher:
         return pages, sidebar_sections(sidebar.read_text(encoding="utf-8")) if sidebar.is_file() else {}
 
     def export(self, out: Path) -> int:
-        pages = [page for page in self.pages if moves(page.source)]
+        pages = [page for page in self.pages if moves(page.source, self.context.own.name)]
         files = {out / f"{page.name}.md": self.content(page) for page in pages}
         files[out / "_Sidebar.md"] = self.sidebar(self.entries(pages), mark=False)
         files[out / ".github/workflows/docs-check.yml"] = DOCS_CHECK_TEMPLATE.read_text(encoding="utf-8")
@@ -433,12 +450,14 @@ class Publisher:
         for page in history.arrange(self.wiki, dry_run):
             where = "removed" if page == history.INDEX_PAGE else f"-> {history.history_folder(page)}/"
             print(f"arrange wiki page {page} {where}")
-        moved = {path.stem for path in history.wiki_pages(self.wiki) if not history.is_published(path)}
+        docs_pages, docs_sidebar = self.docs_pages() if self.docs is not None else ({}, {})
+        wiki_only = [path for path in history.wiki_pages(self.wiki) if not history.is_published(path)]
+        self.replaced = {path.stem for path in wiki_only if path.stem in docs_pages and path.stem != "Home"}
+        moved = {path.stem for path in wiki_only} - self.replaced
         self.pages = [page for page in self.pages if page.name == "Home" or page.name not in moved]
         self.by_source = {source: page for source, page in self.by_source.items() if page.name == "Home" or page.name not in moved}
 
         files: dict[Path, str] = {}
-        docs_pages, docs_sidebar = self.docs_pages() if self.docs is not None else ({}, {})
         folders = {
             target: SECTION[title].folder if title in SECTION else ""
             for title, lines in docs_sidebar.items()
@@ -458,7 +477,14 @@ class Publisher:
             files[self.wiki / path] = text
         files[self.wiki / "_Sidebar.md"] = self.sidebar(self.entries(self.pages, docs_sidebar if self.docs else None))
 
-        stale = [path for path in history.wiki_pages(self.wiki) if history.is_published(path) and path not in files]
+        for path in wiki_only:
+            if path.stem in self.replaced and path not in files:
+                print(f"replace {path.relative_to(self.wiki)} by the {DOCS_BRANCH} branch's page")
+                if not dry_run:
+                    path.unlink()
+        stale = [
+            path for path in history.wiki_pages(self.wiki) if history.is_published(path) and path not in files
+        ]
         changed = [path for path, text in files.items() if not path.is_file() or path.read_text(encoding="utf-8") != text]
         for path in stale:
             print(f"remove {path.relative_to(self.wiki)}")
@@ -486,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     export = sub.add_parser("export")
     export.add_argument("out", type=Path, help="the folder to write the wiki branch's files into")
     export.add_argument("--repo", default="SMB-M87/Kinetra", help="OWNER/NAME of the repository at --root")
-    export.add_argument("--other", action="append", default=None, help="OWNER/NAME whose file links become its wiki's")
+    export.add_argument("--other", action="append", default=None, help="OWNER/NAME whose file links become its wiki's (default: the other of Kinetra and Kinetra-Lab)")
     check = sub.add_parser("check")
     sub.add_parser("branch")
     for p in (pub, export, check):
@@ -503,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check" or found:
         return 1 if found else 0
     if args.command == "export":
-        others = ["SMB-M87/Kinetra-Lab"] if args.other is None else args.other
+        others = [other_of(args.repo)] if args.other is None else args.other
         return Publisher(root, args.repo, None, others).export(args.out.resolve())
     return Publisher(root, args.repo, args.wiki, args.other, args.docs).publish(args.dry_run)
 
