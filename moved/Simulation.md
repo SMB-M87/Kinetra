@@ -24,7 +24,7 @@ Now at [Engine-simulation: How it works](Engine-simulation#how-it-works).
 
 ### Distance, penetration and time of impact
 
-Now at [Engine-simulation: Distance, penetration and time of impact](Engine-simulation#distance-penetration-and-time-of-impact).
+Now at [Engine-math-physics: Distance, penetration and time of impact](Engine-math-physics#distance-penetration-and-time-of-impact).
 
 ### Guaranteed avoidance
 
@@ -32,11 +32,11 @@ Now at [Engine-simulation: Guaranteed avoidance](Engine-simulation#guaranteed-av
 
 ### Broad phase outside World
 
-Now at [Engine-simulation: Broad phase outside World](Engine-simulation#broad-phase-outside-world).
+Now at [Engine-math-physics: Broad phase outside World](Engine-math-physics#broad-phase-outside-world).
 
 ### Box moves
 
-Now at [Engine-simulation: Box moves](Engine-simulation#box-moves).
+Now at [Engine-math-physics: Box moves](Engine-math-physics#box-moves).
 
 ### Routes of a box among boxes
 

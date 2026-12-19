@@ -395,19 +395,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 265: /// no neighbor touches within the horizon. avoid_collisions() picks no neighbor of its own:
 - 266: /// this names the one a caller draws as the reason for its avoidance, for diagnostics only.
 
-### `include/kinetra/simulation/broad_phase.h`
-
-- 18: /// the caller's (collide(), or a test of its own).
-- 35: /// tick to tick. The caller names each body by an index that means the same body in the next
-- 40: /// The bounds of `body`, which is body `id` of the caller's set, in world units: the Aabb
-- 112: /// `area` (touching counts): a superset for a caller that tests each candidate itself.
-- 147: /// caller that gives each agent at least the agents it is paired with here, besides those it
-
-### `include/kinetra/simulation/collision_grid.h`
-
-- 10: /// A borrowed view: `cells` must stay alive while a query runs, and nothing is copied.
-- 65: // Inline, since a caller maps positions to cells in its hottest loops.
-
 ### `include/kinetra/simulation/detail/avoidance_guarantee.h`
 
 - 24: /// The update as the caller's float update takes it, and how that update moves an agent.
@@ -428,16 +415,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 16: /// Tuning of flock_forces(), in world units and seconds (or any one set of units). `radius`
 - 17: /// must be positive, `separation_radius` within [0, `radius`], and the weights, `max_speed` and
-
-### `include/kinetra/simulation/geometry.h`
-
-- 87: /// it advances until they are this close. A model threshold: a caller that scales a scene by
-- 153: /// Seconds from the start, in [0, seconds]: the bodies stand at `position + velocity * time`
-- 165: /// A time within `seconds` at which `a` and `b`, each moving at its velocity and turning at its
-- 172: /// `seconds`, it advances by `(d - touching) / mu` instead, over which the distance stays above
-- 175: /// within the touching distance before `seconds` gets a time.
-- 178: /// `seconds`: the bound keeps them beyond it until `seconds`, or `mu` is zero or less, so that
-- 189: /// the settings, and throws std::invalid_argument for a `seconds` that is not finite and positive.
 
 ### `include/kinetra/simulation/make_way.h`
 
@@ -499,44 +476,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 202: /// called with by smooth_path(). An empty route stays empty. When `fallbacks` is not null,
 - 203: /// each plan adds its SmoothedPath::fallbacks to it; it must outlive the planner. Throws
 
-### `include/kinetra/simulation/physics.h`
-
-- 25: /// by contacts, but receives no collision torque or restitution, so the caller keeps
-- 29: /// Rigid body state, in world units, seconds and radians; positive angles rotate
-- 42: /// in units per second squared. Acceleration persists until the caller changes it.
-- 45: /// must still be positive.
-- 48: /// `angle`: orientation in radians. `angular_velocity`: radians per second.
-- 95: /// suit bodies of about a unit. A caller that scales a scene by a power of two scales every
-- 150: /// Semi-implicit Euler integration over `seconds`: acceleration updates velocity, then
-- 158: /// The position World::step() gives a body over `seconds` while it meets nothing, sleeps not and
-- 160: /// world_step_substeps adds `acceleration × seconds / n` to the velocity and then the velocity
-- 161: /// times `seconds / n` to the position. It moves the body by `velocity × seconds +
-- 164: /// integrate_velocity() takes them; throws std::invalid_argument for a `seconds` that is negative
-- 170: /// caller that integrates by itself runs both halves in that order, as integrate() and
-- 171: /// World::step() do. A caller whose time unit is its update passes `dt = 1`, and the result is
-- 176: /// Units are the caller's: velocity per time unit, acceleration per squared time unit, `dt`
-- 211: /// for an empty path. Each leg is tested on its own, so the bounds of the whole path may cover
-- 261: /// position in the caller's world; `gap` is zero or more.
-- 278: /// Each component of the result is the move's own or a share of it in [0, 1], so the result
-- 287: /// and that `flush`, so it scales with a scene by a power of two bit for bit without a caller's
-- 307: /// both boxes' components on that axis become `t` times their own, so the pair stops at the
-- 324: /// - **A fixed point.** Passing the result back in returns it bit for bit, so a caller that cuts
-- 335: /// Each component of each result is that box's own or a share of it in [0, 1], the same share for
-- 336: /// both boxes, so the result never turns a box; a caller that combines several pairs per box takes
-- 343: /// scales with a scene by a power of two bit for bit without a caller's tolerance. The same as the
-- 387: /// ValidBody need not validate it again: a caller that passes the same bodies to several functions, as
-- 406: // Inline and without a branch per component, as a caller moves every body every step.
-- 407: // On the bits, so that it holds whatever floating-point flags a caller compiles with: a
-- 437: /// that world; another world reads its fields as its own and may hold a body under them.
-- 461: /// caller. step() accepts (0, 0.1] seconds; use a fixed timestep. Continuous sweeps cover
-- 488: /// sleeps is the caller's decision, and the world never puts a body to sleep or wakes it on
-- 489: /// its own. During step() a sleeping body takes part as a fixed body, whose velocity and
-- 494: /// goes on from the state it fell asleep with, plus whatever the caller changed in between. A
-- 495: /// caller may change a sleeping body through body(); the next step() takes it as a fixed body
-- 501: /// `cell_size` is the broad-phase grid cell in world units; it must be finite and
-- 562: /// Advances all bodies by `seconds` in two substeps: forces, swept contacts on a shared
-- 624: // Broad phase of step(). Fixed bodies never move during a step, so they have their own
-
 ### `include/kinetra/simulation/progress_windows.h`
 
 - 14: /// Tuning of ProgressWindows. There are no defaults: they are the caller's rule of what
@@ -578,11 +517,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 14: /// Velocity for an agent at `position` that holds a slot of a moving formation: the slot's own
 - 18: /// rate and the agent then moves with the slot. Which agent holds which slot is the caller's,
-
-### `include/kinetra/simulation/spatial_grid.h`
-
-- 16: /// most 100,000 cells and its cell coordinates must stay within ±10^9, which keeps the cost
-- 20: /// `cell_size` in the caller's units; throws std::invalid_argument unless it is finite
 
 ### `include/kinetra/simulation/stall_detector.h`
 
@@ -893,18 +827,10 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 447: /// no room must not close by the update's rounding, which, repeated at every update, would
 - 490: // The agent avoids, so it reaches as a cooperative agent does, whatever its own flag says.
 
-### `src/simulation/broad_phase.cpp`
-
-- 102: // an inverted area into a valid wider one, so neither would reach the index's own check.
-
 ### `src/simulation/distance_field.cpp`
 
 - 192: // own.
 - 253: // cancels out, the cell's own descent, which points at lower cells it joins, decides.
-
-### `src/simulation/geometry.cpp`
-
-- 50: // closing speed, a thin body turning fast past a corner, converges slowly, and a frame must end.
 
 ### `src/simulation/navigation.cpp`
 
@@ -927,32 +853,9 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 20: /// exactly, and rounding must not decide which side cell the corridor takes.
 - 329: /// does a sharp one. Before a kept corner is appended, the segment into it must be a whole
 
-### `src/simulation/physics.cpp`
-
-- 110: // A contained circle must exit via the nearest face. The contact normal is
-- 596: // Face hits must project onto the original edge; vertex circles handle corners.
-- 640: // Test the box axes in its own frame, where small footprints stay representable.
-- 881: // Both boxes travel the same share of their own component on the axis of entry, so the
-- 885: // result clear by box_entry()'s own test, so passing it back in returns it unchanged.
-- 1212: // A fixed body never moves, whatever velocity the caller left in it.
-- 1228: // The box that holds the body along its travel over `seconds`. A turning body swept by its time
-- 1240: // Force integration: gravity and each body's acceleration act on the velocity for `seconds`.
-- 1250: // Moves every body along its velocity for `seconds`, without looking at contacts.
-- 1260: // The sweep of a pair with a turning box or polygon over `remaining` seconds, as a fraction of it:
-- 1265: // A pair that starts within the touching distance, as after its own event, and does not close
-- 1295: // The earliest contact that two approaching bodies reach within `remaining` seconds, among
-- 1354: // The swept event loop: moves all bodies along one shared timeline of `seconds`. Each event
-- 1426: // The caller may have changed a fixed body since the last step. The index itself is
-- 1453: // Each substep has its own force integration, swept event loop and correction passes.
-
 ### `src/simulation/priority_steering.cpp`
 
 - 210: // mover's predicted position must lie within the neighbor's whole predicted path,
-
-### `src/simulation/spatial_grid.cpp`
-
-- 31: /// returns it. Only the sign of a zero can differ, which no caller sees.
-- 51: // differ, by one, which no caller sees.
 
 ### `src/simulation/stall_detector.cpp`
 
