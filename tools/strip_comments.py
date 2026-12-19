@@ -8,6 +8,9 @@ Removes each comment that tools/check_comments.py reports: a line that held only
 a trailing comment goes with the spaces before it, and a Python docstring goes with its lines
 (a body left empty gets `pass`). Run clang-format on the C++ files afterwards.
 
+Refuses a file that reads its own source (a shell script on $0 or $BASH_SOURCE, Python on
+__file__): its comments may be its usage text. Such a file is left alone and the run exits 1.
+
 --raw DIR writes the removed comments as DIR/<source path>.md, each with its line and the code
 line that follows, for the wiki branch's raw/comments/. --names FILE lists the removed comments
 that name a unit, an ownership rule or a precondition, per file.
@@ -43,7 +46,65 @@ DIRECTIVE_PREFIX = {
     "shell": re.compile(r"#\s*shellcheck (?:disable|source|shell)=\S+"),
 }
 
+SELF_READING_SHELL = re.compile(
+    r"(?:\b(?:sed|grep|awk|head|tail|cat|cut|less|more)\b[^\n;|&]*?|<\s*)\"?\$(?:0\b|\{0\}|\{?BASH_SOURCE)"
+)
+
+READS = {"open", "read_text", "read_bytes", "readlines", "getsource", "getsourcelines", "getline", "getlines"}
+
+LEAVES_FILE = {"parent", "parents", "with_name", "with_suffix", "with_stem", "joinpath", "dirname"}
+
 FENCE = {"cpp": "cpp", "python": "python", "shell": "bash", "cmake": "cmake", "javascript": "js", "yaml": "yaml"}
+
+
+class SelfReading(ValueError):
+    pass
+
+
+def names_own_file(node: ast.AST) -> bool:
+    while True:
+        if isinstance(node, ast.Name):
+            return node.id == "__file__"
+        if isinstance(node, ast.Attribute):
+            if node.attr in LEAVES_FILE:
+                return False
+            node = node.value
+        elif isinstance(node, ast.Call):
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if name in LEAVES_FILE:
+                return False
+            if isinstance(node.func, ast.Attribute) and not isinstance(node.func.value, ast.Name):
+                node = node.func.value
+            elif node.args:
+                node = node.args[0]
+            else:
+                return False
+        else:
+            return False
+
+
+def self_reading_line(kind: str, source: str) -> int | None:
+    if kind == "shell":
+        code = source
+        starts = line_starts(source)
+        for comment in check_comments.LEXERS["shell"](source).comments:
+            start, end = span_of(code, starts, comment)
+            code = code[:start] + "".join(c if c == "\n" else " " for c in comment.text) + code[end:]
+        match = SELF_READING_SHELL.search(code)
+        return code.count("\n", 0, match.start()) + 1 if match else None
+    if kind == "python":
+        for node in ast.walk(ast.parse(source)):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            if name not in READS:
+                continue
+            if node.args and names_own_file(node.args[0]):
+                return node.lineno
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Call) and names_own_file(func.value):
+                return node.lineno
+    return None
 
 
 def line_starts(source: str) -> list[int]:
@@ -119,6 +180,12 @@ def strip(path: str, source: str) -> tuple[str, list[comment_lexer.Comment]]:
         return source, []
     starts = line_starts(source)
     kind = check_comments.language(path, source.split("\n", 1)[0])
+    line = self_reading_line(kind or "", source)
+    if line is not None:
+        raise SelfReading(
+            f"{path}:{line}: reads its own source, so its comments may be its usage text or data; "
+            "move that text into the code (a heredoc or a string), then strip it"
+        )
     spans: list[tuple[int, int]] = []
     lonely: set[int] = set()
     if kind == "python":
@@ -245,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     ref = git(root, "rev-parse", "--short", "HEAD").strip()
     paths = args.paths or git(root, "ls-files").splitlines()
     names: list[str] = []
-    total = files = 0
+    total = files = refused = 0
     for path in paths:
         file = root / path
         if not file.is_file() or file.is_symlink():
@@ -254,7 +321,12 @@ def main(argv: list[str] | None = None) -> int:
             source = file.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        stripped, comments = strip(path, source)
+        try:
+            stripped, comments = strip(path, source)
+        except SelfReading as error:
+            print(f"refused: {error}", file=sys.stderr)
+            refused += 1
+            continue
         if not comments:
             continue
         files += 1
@@ -272,7 +344,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.names:
         args.names.write_text("\n".join(names) + "\n", encoding="utf-8")
     print(f"Removed {total} comment(s) from {files} file(s).")
-    return 0
+    if refused:
+        print(f"Refused {refused} file(s) that read their own source.", file=sys.stderr)
+    return 1 if refused else 0
 
 
 if __name__ == "__main__":

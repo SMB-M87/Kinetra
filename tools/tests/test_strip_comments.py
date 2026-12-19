@@ -88,6 +88,29 @@ class NormalizedEdges(unittest.TestCase):
         )
 
 
+class SelfReading(unittest.TestCase):
+    def test_a_file_that_reads_its_own_source_is_refused(self):
+        cases = {
+            "tools/bench/compare_with_main.sh": "#!/usr/bin/env bash\n# Usage: compare_with_main.sh [BASE]\n\nusage() { sed -n '2,/^$/s/^# \\{0,1\\}//p' \"$0\"; }\n",
+            "tools/release/video_draft.sh": "#!/usr/bin/env bash\n# Usage: video_draft.sh VERSION\n[ \"$1\" = -h ] && { grep '^#' \"${BASH_SOURCE[0]}\" | cut -c3-; exit 0; }\n",
+            "a.sh": "#!/bin/sh\n# data\nwhile read -r l; do echo \"$l\"; done < \"$0\"\n",
+            "a.py": "# Usage: a.py\nfrom pathlib import Path\nprint(Path(__file__).read_text())\n",
+            "b.py": "# Usage: b.py\nprint(open(__file__).read())\n",
+        }
+        for path, source in cases.items():
+            with self.subTest(path=path), self.assertRaisesRegex(strip_comments.SelfReading, "reads its own source"):
+                strip_comments.strip(path, source)
+
+    def test_a_path_next_to_its_own_file_is_not_reading_itself(self):
+        cases = {
+            "a.sh": '#!/bin/sh\n# x\nhere=$(dirname "$0")\necho "usage: $0 X"\nsed -n 1p "$here/b"\n',
+            "a.py": '# x\nfrom pathlib import Path\nprint((Path(__file__).resolve().parent / "b").read_text())\n',
+        }
+        for path, source in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(len(strip_comments.strip(path, source)[1]), 1)
+
+
 class Command(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -120,6 +143,16 @@ class Command(unittest.TestCase):
         self.assertIn("- 1: // Lengths in metres.", names)
         self.assertNotIn("// one", names)
         self.assertNotIn("b.sh", names)
+
+    def test_a_refused_file_is_left_alone_and_fails_the_run(self):
+        source = '#!/bin/sh\n# Usage: c.sh\nsed -n 2p "$0"\n'
+        (self.root / "c.sh").write_text(source, encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = self.run_tool("c.sh")
+        self.assertEqual(code, 1)
+        self.assertIn("refused: c.sh:3: reads its own source", err.getvalue())
+        self.assertEqual((self.root / "c.sh").read_text(encoding="utf-8"), source)
 
     def test_verify_passes_a_strip_and_names_a_code_change(self):
         self.run_tool()
