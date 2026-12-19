@@ -150,7 +150,7 @@ flowchart LR
 
 ## 6. Close a worker
 
-1. Archive the worker session once its pull request has merged.
+1. Archive the worker session once its pull request has merged and it has posted its writer's line on it (`Writer: …`, SMB-M87/Kinetra#439), or reported the writer late. The writers' `Agent` totals in those lines give the sprint log the writer's median cost.
 2. Record in the sprint log: cost in dollars, duration, CI rounds, rework after review. A worker's own `get_session` shows no usage, so its pull request description ends with the placeholder `Effort: counted by the orchestrator at the merge`. `merge_pr.py` replaces it with the worker's [effort line](https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line) and its [usage block](https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-usage-ledger) at the merge (step 5); call `get_session` only then. No separate comment: the cost reaches the wiki's history page with the merge. Add the numbers up in the sprint log.
 3. Copy its pull request's *Release video* (what to film, with which seed, and why it explains something) into the **shot list** in the release issue, under its lab and with a priority (step 8). A pull request without the section has nothing to film: nothing to copy.
 4. Copy its "For the next worker" notes into [pitfalls.md](pitfalls.md) when they hold a general lesson (step 10).
