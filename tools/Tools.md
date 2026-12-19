@@ -9,7 +9,7 @@ Development scripts shared by Kinetra and Kinetra-Lab, in four groups: checks of
 - [Generated assets and CMake helpers](#generated-assets-and-cmake-helpers)
   - [make_icon.py](#make_iconpy) · [make_font.py](#make_fontpy) · [make_cards.py](#make_cardspy) · [CMake helpers](#cmake-helpers)
 - [GitHub and process](#github-and-process)
-  - [lab_pointer.sh](#lab_pointersh) · [lab_ref.py](#lab_refpy) · [project_sync.py](#project_syncpy) · [alert_mirror.py](#alert_mirrorpy) · [prune_branches.py](#prune_branchespy) · [discussion.py](#discussionpy) · [usage_ledger.py](#usage_ledgerpy) · [merge_pr.py](#merge_prpy) · [cloud_setup.sh](#cloud_setupsh)
+  - [lab_pointer.sh](#lab_pointersh) · [lab_ref.py](#lab_refpy) · [project_sync.py](#project_syncpy) · [alert_mirror.py](#alert_mirrorpy) · [red_main_watch.py](#red_main_watchpy) · [prune_branches.py](#prune_branchespy) · [discussion.py](#discussionpy) · [usage_ledger.py](#usage_ledgerpy) · [merge_pr.py](#merge_prpy) · [cloud_setup.sh](#cloud_setupsh)
 - [Wiki](#wiki)
   - [wiki_history.py](#wiki_historypy) · [format_changes.sh](#format_changessh) · [wiki_design.py](#wiki_designpy) · [wiki_publish.py](#wiki_publishpy)
 - [Tests of the tools](#tests-of-the-tools)
@@ -320,6 +320,20 @@ GH_TOKEN=<token with security-events: read> python3 tools/alert_mirror.py --repo
 python3 -B -m unittest discover -s tools/tests -p test_alert_mirror.py
 ```
 
+### red_main_watch.py
+
+Turns a red run of `CI` on `main` into one issue, `CI red on main` with label `now`, and closes it at the next green run; the `after-ci` workflow runs it when a run of `CI` from a push to `main` finishes ([after-ci](Work-automation#after-ci-the-red-main-watch)). While that issue is open, [merge_pr.py](#merge_prpy) refuses every merge but its repair, a docs-only and a pointer-only pull request ([when main is red](Work-gate#when-main-is-red)). It is a port of Lab's `windows_watch.py` (SMB-M87/Kinetra#566), with the same title and author, so `merge_pr.py` reads both alike.
+
+- It watches every job but `checks`, which only repeats the others. A run whose builds were all skipped (docs-only) or that was cancelled decides nothing, nor does an older run once a newer run of `main` finished.
+- At red, with no issue open, it opens one naming the failed jobs and steps, the range since the last green run and the pull requests merged in it. A failed setup step (`INFRA_STEPS`: install, checkout, cache, MSYS2, `Keep …` uploads) is marked as infrastructure, to be fixed by a rerun; when only `lab` is red, the text asks for a Lab fix, then a rerun. A second red run writes nothing.
+- At green, with the issue open, it comments the run and closes it.
+- `test_red_main_watch.py` checks that every `INFRA_STEPS` prefix names a step of `ci.yml`, so a renamed step fails a test instead of a watch.
+
+```sh
+python3 tools/red_main_watch.py --repo SMB-M87/Kinetra --run <run id> --sha <head sha>
+python3 -B -m unittest discover -s tools/tests -p test_red_main_watch.py
+```
+
 ### prune_branches.py
 
 Deletes the branches that hold no commits of their own, which agent sessions cannot delete: their proxy refuses a branch delete. A branch disappears when its pull request merges, but one pushed without commits and never given a pull request stays. [prune-branches.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/prune-branches.yml) runs it weekly, by hand with the input `dry_run` (true by default), and as a dry run on a pull request that changes it. Kinetra-Lab runs it through `external/Kinetra` at the commit it records (SMB-M87/Kinetra#443).
@@ -381,7 +395,7 @@ python3 -B -m unittest discover -s tools/tests -p test_usage_ledger.py
 
 The orchestrator's merge in one step ([orchestrate, step 5](Skill-orchestrate-steps#5-merge-alone-or-by-train)), so a merge costs one call and one line of output instead of several. It checks that the pull request is open, that its head is still the given sha, that GitHub reports no conflict and that the newest run of every check on that head finished as success, neutral or skipped. Each check is judged by its newest run of that name, the highest run id, as GitHub's required checks are (SMB-M87/Kinetra#539): an older `failure` or `cancelled` run of the same name does not count, such as the `record` run the workflow cancels when two events come close together (SMB-M87/Kinetra#380). A re-run of a failed `pull_request` run replays the event that started it and gets a higher id, so a failed re-run is the newest run and still refuses; only a newer run of that check clears it.
 
-It refuses while `main` is red (SMB-M87/Kinetra#429): an open issue by `github-actions[bot]` titled `CI red on main` (or the older `Windows red on main`), which Lab's watch of `main` opens, stops every merge but three. The repair, whose description closes that issue with a closing keyword (by `#970`, `OWNER/NAME#970` or the issue's URL); a docs-only pull request, where CI's `changes` job passed and every `linux` and `windows` job was skipped; and a pointer-only one, which changes only `external/Kinetra`. The refusal names the issue: `not merged <repo>#<n>: main is red, #970 is open; merge its repair first`.
+It refuses while `main` is red (SMB-M87/Kinetra#429): an open issue by `github-actions[bot]` titled `CI red on main` (or the older `Windows red on main`), which each repository's watch of `main` opens ([red_main_watch.py](#red_main_watchpy) in Kinetra), stops every merge but three. The repair, whose description closes that issue with a closing keyword (by `#970`, `OWNER/NAME#970` or the issue's URL); a docs-only pull request, where CI's `changes` job passed and every `linux` and `windows` job was skipped; and a pointer-only one, which changes only `external/Kinetra`. The refusal names the issue: `not merged <repo>#<n>: main is red, #970 is open; merge its repair first`.
 
 With the worker's usage from `get_session`, it replaces the last placeholder `Effort: counted by the orchestrator at the merge` with the [effort line](Work-usage#the-effort-line) and its usage block. That edit starts a new `record` run on the same head (SMB-M87/Kinetra#361), so a red `record` before the edit does not refuse when the tool is about to write the line: it waits up to `--wait` seconds (default 120) for a `record` run whose id was not there before and decides on that (SMB-M87/Kinetra#539). An edit does not restart `docs-check`, so a red `docs-check` refuses before any write, and without the edit (no `--session`, or the line already filled) a red `record` refuses too. After the wait it checks every run again; when none shows up, the edit started none and the current runs stand. A description that already carries the session's usage block is not edited again, so after a timeout a later call merges. Then it merges with a merge commit pinned to that sha and prints `merged <repo>#<n> at <sha>` or `not merged <repo>#<n>: <reason>`.
 
