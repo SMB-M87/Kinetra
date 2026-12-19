@@ -65,10 +65,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 8: # directories with its own options, so each repository decides when warnings
 - 28: # RECURSE also in its subdirectories. Must be called after those targets exist.
 
-### `include/kinetra/runtime/audio.h`
-
-- 15: /// again. Use from the thread that owns the Runtime; the mixing runs on SDL's audio thread.
-
 ### `include/kinetra/runtime/debug_menu.h`
 
 - 40: /// a number is typed the menu takes the keyboard: keys_captured() tells the caller to
@@ -84,34 +80,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 128: /// the point to the middle of the text's bottom edge, under its own box. Labels are drawn in
 - 181: /// that lies within `radius` of its start, edges included: a body's own line drawn over
 
-### `include/kinetra/runtime/detail/batch_renderer.h`
-
-- 20: /// from construction to destruction. Not copyable: it owns its OpenGL objects.
-- 65: /// first, so the draw order holds. Requires glyphs_ready().
-
-### `include/kinetra/runtime/detail/frame_loop.h`
-
-- 9: /// is the count of frames the host reports, which the step itself raises. The step owns
-- 18: /// the code after it does not run, and the caller's `main` keeps its stack, so what `main`
-- 21: /// into the browser's frame callback, where no caller can catch it: it ends the page, which
-
-### `include/kinetra/runtime/detail/frame_pacer.h`
-
-- 20: /// accepted a swap interval. `refresh_interval`: seconds between refreshes of the
-- 42: /// Seconds between frames that the pacing aims for (kinetra::FramePacer::frame_interval).
-- 47: /// Seconds between refreshes of the display, as given at construction.
-- 52: /// Records `seconds` for every frame instead of the measured time, or measures again for
-- 68: /// Paces frames while pacing() is `limited`; its times are seconds since `epoch_`.
-
-### `include/kinetra/runtime/detail/frame_reader.h`
-
-- 24: /// caller's OpenGL read state.
-
-### `include/kinetra/runtime/detail/window.h`
-
-- 26: /// Input, and presenting. Own on the main thread; only one may exist at a time. The context
-- 61: /// Seconds between refreshes of the display that shows the window now; 1/60 when SDL
-
 ### `include/kinetra/runtime/error_view.h`
 
 - 20: /// The pointer is over the panel. The caller keeps the pointer from what lies below.
@@ -122,24 +90,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 ### `include/kinetra/runtime/font.h`
 
 - 52: /// forward and never reads past the end. Requires `at < text.size()`.
-
-### `include/kinetra/runtime/frame_pacer.h`
-
-- 30: /// The Runtime owns it; the reference stays valid for the Runtime's lifetime. Main thread
-- 49: /// Seconds between frames that end() aims for: one over the refresh rate of the window's
-- 58: /// Seconds between refreshes of the window's display when it was opened, 1/60 when that is
-- 64: /// fix_frame_times(seconds), every new entry is `seconds`. The reference stays valid for
-- 67: /// Makes end() record `seconds` in frame_times() for every frame instead of the measured
-- 76: /// Paces with `pacer` and asks `window` for VSync, both owned by the Runtime, which
-
-### `include/kinetra/runtime/frame_reader.h`
-
-- 32: /// The Runtime owns it; the reference stays valid for the Runtime's lifetime. Main thread
-- 54: /// Reads with `reader`, owned by the Runtime, which outlives this.
-
-### `include/kinetra/runtime/frame_time_graph.h`
-
-- 20: /// Frame time at the top of the bar area, in milliseconds.
 
 ### `include/kinetra/runtime/help_view.h`
 
@@ -197,23 +147,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 4: // draws with them. Kinetra's own overlays draw through the kit with a ui::Theme, so since the
 
-### `include/kinetra/runtime/renderer.h`
-
-- 28: /// Width in pixels.
-- 30: /// Height in pixels.
-- 60: /// The Runtime owns it; the reference stays valid for the Runtime's lifetime. Main thread
-- 69: /// Filled rectangle of `half_extents` world units, rotated by `angle` radians.
-- 71: /// Filled convex polygon in world coordinates; caller supplies convex ordered vertices.
-- 94: /// own answer again. For tests and checks of a layout under the fallback.
-- 108: /// Draws into `batch` through `camera`, both owned by the Runtime, which outlive this.
-
-### `include/kinetra/runtime/session.h`
-
-- 15: /// Application-owned behavior. The host owns one session at a time on the runtime thread.
-- 19: /// Advances by `elapsed` seconds with this frame's input. The camera is the host's.
-- 29: /// Whether Escape closes the window while this session runs. Sessions with their own
-- 40: /// the caller: it ends the page, which shows the shell's error line.
-
 ### `include/kinetra/runtime/settings_view.h`
 
 - 28: /// Check box and label over a borrowed flag. The flag must outlive the overlay's update()
@@ -236,16 +169,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 196: /// the pointer is on the button or on the menu, so the caller must ignore that pointer
 - 208: /// lines) with its own card, and the action buttons, with their ids from `cards`.
 - 220: /// screen of its own does, and whose overlay outlives that action.
-
-### `include/kinetra/runtime/sound.h`
-
-- 39: /// seconds from the start of the effect; the tone sounds from `delay` to `delay + attack + hold + release`.
-- 68: /// The longest each of a tone's times (delay, attack, hold, release) may be, in seconds.
-- 74: /// value that an application keeps as a constant; Kinetra's own palette is in `sounds`.
-- 88: /// Whether the UI kit's own sounds play (sounds::ui): the click, hover and start
-- 91: /// SMB-M87/Kinetra#416 until then); an application's own cues (sounds::hit() and the like) do
-- 202: /// A thump: a sine that falls from `from` to `to` Hz while it dies away over `ring` seconds.
-- 258: /// the caller serializes play() and the setters with mix(), as Audio does with SDL's lock.
 
 ### `include/kinetra/runtime/ui/cards.h`
 
@@ -308,12 +231,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 4: // to its RunClock; the keys for the same actions are the application's own bindings. The kit
 
-### `include/kinetra/runtime/ui/touch_controls.h`
-
-- 11: // never pinches. Two sticks held by two fingers at once (move and aim) each read their own
-- 12: // finger. Kinetra's own overlays read the window's Input and see every finger; the controls
-- 228: /// did gets no company. A finger first seen after the frame it went down keeps its own. Two
-
 ### `include/kinetra/runtime/ui/widgets.h`
 
 - 56: /// right, `theme.metrics.padding` times `scale` from the edges. For a host with its own input,
@@ -331,15 +248,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 ### `include/kinetra/view/accessibility.h`
 
 - 9: /// the application owns it, and the settings rows borrow its flags.
-
-### `include/kinetra/view/actions.h`
-
-- 22: /// The actions Kinetra's own overlays read (the launcher, the UI widgets, the settings panel,
-- 43: /// An application's own actions: an enum whose last enumerator `count` is the number of
-- 44: /// actions. An application without actions of its own uses NoAction.
-- 73: /// down. Each binding starts it on its own, so a second binding going down while the first is
-- 108: /// The bindings an application chooses: its own actions, and those Kinetra defines for every
-- 265: /// frame's own. The overlays (launcher, widgets, settings, debug menu, help, error and
 
 ### `include/kinetra/view/camera.h`
 
@@ -371,16 +279,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 171: /// alone. The rows borrow `log`, which must outlive them; wrap rows again whenever they are
 
-### `include/kinetra/view/frame_rate.h`
-
-- 3: // application's logic layer owns the setting and builds its row with the other rows; the
-- 30: /// called once per drawn frame, passes a change on. The runtime outlives sessions and owns the pacing, so the
-- 104: /// Seconds between frames at the last apply(): the time a frame may spend, and so the
-
-### `include/kinetra/view/gestures.h`
-
-- 31: /// so an application can time a press (a long press) by its own clock.
-
 ### `include/kinetra/view/inspector.h`
 
 - 40: /// The details for one selected object at one instant. Owns all text and needs no runtime.
@@ -393,61 +291,9 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 48: /// its own with its own selection; it is shown only while it and its parent are selected
 - 149: /// The rows borrow `layers`, which must outlive them, by the contract of DebugEntry; `rows`
 
-### `include/kinetra/view/long_press.h`
-
-- 7: // seconds drive every test without a window.
-- 13: // caller that wants nothing more from that finger keeps LongPressed::touch itself and drops the
-- 45: /// once a frame with that frame's press and the seconds since the frame before.
-- 48: /// Seconds a press rests before it presses long: 0.4 by default; a value that is not
-- 53: /// Reads the frame's `press`, `elapsed` seconds after the previous frame (a negative or
-- 55: /// per touch, in the frame its press has rested `seconds` in all. The frame a press first
-- 90: /// Actions::point.started, in this same frame; a caller drops that tap.
-
 ### `include/kinetra/view/modal_pause.h`
 
 - 8: /// Call update() once per frame, after the panel's own update, with the panel's visibility
-
-### `include/kinetra/view/slowdown.h`
-
-- 12: /// A slow-down to a stop: over `length` seconds of real time the factor on a run's rate falls
-- 13: /// from 1 to 0 as `(1 - t / length)²`, so `length / 3` seconds of the run pass in all; then the
-- 14: /// run stands still for `hold` seconds more, after which done() is true. A `length` of zero
-- 17: /// Each frame the application advances it by the frame's real seconds and multiplies the run's
-- 21: /// start() without the slow-down's own clock, for tests and for callers that keep their own.
-- 22: /// Headless and deterministic: it reads no clock of its own.
-- 25: /// A slow-down of `length` seconds followed by a hold of `hold` seconds, not yet started.
-- 48: /// Real seconds since start(); zero before it.
-- 51: /// The factor on the run's rate `elapsed` real seconds after the start: 1 at the start and
-- 65: /// Seconds of the run that pass in the first `elapsed` real seconds: the integral of
-- 76: /// Whether the run stands still `elapsed` real seconds after the start: from `length` on.
-- 81: /// Whether the slow-down and its hold are over `elapsed` real seconds after the start: from
-
-### `include/kinetra/view/synthetic_input.h`
-
-- 17: /// The device keeps what is down. Between two frames the caller changes it (press, release,
-- 23: /// pointer position, stays until the caller changes it. So an edge is never reported twice
-
-### `include/kinetra/view/time_control.h`
-
-- 20: /// above the base rate: a faster run is the application's own base rate. A ModalPause writes
-- 22: /// and no input of its own.
-- 73: /// simulation that keeps a running state of its own runs while this is true.
-- 88: /// The most ticks this frame may run, given the application's own `budget`: fewer while
-
-### `include/kinetra/view/timing.h`
-
-- 20: /// advance() by the frame's elapsed seconds, and read rate(). The rate changes once per
-- 25: /// `window`: seconds per measurement window.
-- 32: /// Adds elapsed seconds; when the window is full, publishes events per second and
-- 59: /// Frames kept: four seconds at 60 frames per second.
-- 61: /// Adds one frame of `seconds`. Throws std::invalid_argument for negative or non-finite
-- 74: /// Frame `index` in seconds, oldest first. Throws std::out_of_range when index >= size().
-- 80: /// Mean of the frames held, in seconds; zero when empty.
-- 87: /// Longest frame held, in seconds; zero when empty.
-- 100: /// Decides until when a frame must wait, to pace frames without VSync.
-- 102: /// Times are seconds on any monotonic clock. Deadlines advance by one interval, so the
-- 108: /// `interval`: seconds between frames. Throws std::invalid_argument unless it is finite
-- 114: /// Seconds between frames.
 
 ### `include/kinetra/view/trail.h`
 
@@ -481,27 +327,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 23: /// The row: `label`, the zoom last observed in pixels per world unit, and `[-]` `[+]`
 
-### `src/runtime/batch_renderer.cpp`
-
-- 190: // The caller falls back to the bitmap font; the error text has no reader here.
-- 211: // check after the upload sees only its own.
-
-### `src/runtime/frame_loop.cpp`
-
-- 22: // Ends what the step owns (a session, a theme to restore) as the desktop does. First,
-- 34: // the step owns alive after the loop ends.
-
-### `src/runtime/frame_pacer.cpp`
-
-- 60: // A series that was interrupted must not judge the first frame after it as late.
-
-### `src/runtime/frame_reader.cpp`
-
-- 16: /// the read buffer, and restores what the caller had on destruction, so a read neither
-- 17: /// depends on nor changes the caller's state. Assumes the window is the draw framebuffer,
-- 27: // The read buffer belongs to the bound read framebuffer: save the window's own, after
-- 28: // the unbind, so the destructor restores it onto the window and not a caller's object.
-
 ### `src/runtime/launcher.cpp`
 
 - 488: // resting pointer must not undo keyboard navigation on the next frame.
@@ -530,11 +355,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 ### `src/runtime/ui/end_screen.cpp`
 
 - 27: /// The card's padding in screen pixels: twice a panel's, as the card is a screen of its own.
-
-### `src/runtime/window.cpp`
-
-- 40: /// Seconds between refreshes of the display that shows `window`.
-- 202: // A context can be older than the one asked for: without a driver, Windows' own
 
 ### `tests/action_tests.cpp`
 
