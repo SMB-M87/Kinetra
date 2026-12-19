@@ -68,7 +68,7 @@ Each part below says what it holds, who writes it, and how a session reaches it 
 
 - **Actions** run CI's [gate](Work-gate) and the [automation](Work-automation) (`lab-pointer`, `wiki-history`, `project-sync`, `prune-branches`, `alert-mirror`, `discussion`, `usage`, `record`; in Lab also its release and labeler workflows), and are the way in to what a session cannot reach: a session reads runs, logs and artifacts, and starts any workflow that has `workflow_dispatch`.
 - **Security and quality** hold secret scanning with push protection, CodeQL in both repositories and Lab's clang-tidy findings ([code scanning](#code-scanning)), and Dependabot's updates of the Actions ([Dependabot](#dependabot)). A session cannot read the alerts; the alert mirror turns each into an issue.
-- **Releases** are Lab's versions: a `v*` release with its text, its video, its Windows zip and a build provenance attestation of the zip, which a visitor checks with `gh attestation verify <zip> --repo SMB-M87/Kinetra-Lab` ([check a download](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#check-a-download)), and the list of its pull requests that GitHub groups by their labels. Lab's `release` and `tour` workflows write them on the user's tag; a session only reads them. Nothing is released between two versions.
+- **Releases** are Lab's versions and previews ([how they are made](Work-releases)): a `v*` release with its text, its Windows zip and a build provenance attestation of the zip, which a visitor checks with `gh attestation verify <zip> --repo SMB-M87/Kinetra-Lab` ([check a download](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#check-a-download)), and the list of its pull requests that GitHub groups by their labels. Lab's `release` workflow writes them on the user's tag, and a version's video waits in a draft release until the user posts it; a session only reads them. Between two versions only previews are released, each on the user's go.
 - **Insights** hold the views, clones and referrers of the last fourteen days, and who starred when: how far a version reached. Readable over REST (`.../traffic/views`, `.../traffic/clones`, `.../traffic/popular/referrers`, `.../stargazers`); no skill uses them yet (SMB-M87/Kinetra-Lab#503).
 
 ## Where to find what
@@ -219,22 +219,6 @@ Both repositories have issues and discussions; these rules let an agent find wha
 - **Contributing** in [CONTRIBUTING.md](Work-contributing) holds the links a newcomer needs; GitHub shows it next to the forms.
 
 Kinetra-Lab has its own copy of each; change them together.
-
-## Tracing the work of agents
-
-Moved to [Tokens, effort and limits](Work-usage#tracing-the-work-of-agents); this heading and the three below stay until the links on `main` point there (#441 step D).
-
-### The effort line
-
-Moved to [Work-usage](Work-usage#the-effort-line).
-
-### The usage ledger
-
-Moved to [Work-usage](Work-usage#the-usage-ledger).
-
-### API budget
-
-Moved to [Work-usage](Work-usage#api-budget).
 
 ## Open points
 
