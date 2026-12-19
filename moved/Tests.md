@@ -8,7 +8,7 @@ Now at [Tools-tests: Table of contents](Tools-tests#table-of-contents).
 
 ## Test map
 
-Now at [Tools-tests: Suites per module](Tools-tests#suites-per-module).
+Now at [Tools-tests: Test map](Tools-tests#test-map).
 
 ## Execution
 

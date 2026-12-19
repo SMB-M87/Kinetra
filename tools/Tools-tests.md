@@ -4,7 +4,7 @@ The executables here verify Kinetra's reusable behavior: every engine suite, and
 
 ## Table of contents
 
-- [Suites per module](#suites-per-module)
+- [Test map](#test-map)
 - [Execution](#execution)
 - [Guards on the test run](#guards-on-the-test-run)
 - [External consumer](#external-consumer)
@@ -12,7 +12,7 @@ The executables here verify Kinetra's reusable behavior: every engine suite, and
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-## Suites per module
+## Test map
 
 Every suite is a doctest executable named `kinetra_<file>`, after its source (`kinetra_box_move_tests` from `box_move_tests.cpp`); the two exceptions are `kinetra_tests` (`simulation_tests.cpp`) and `kinetra_engine_runtime_tests` (`runtime_tests.cpp`). CTest names each case `<prefix>:<case>`, so `ctest -R '^<prefix>'` selects a suite. The case names in each source are the detailed list of what it checks.
 
@@ -64,4 +64,4 @@ CI runs it on every pull request that changes more than documentation. Run it yo
 
 1. Write the cases in `tests/<topic>_tests.cpp` with doctest; [traffic_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/traffic_tests.cpp) is the reference and [writing a doctest suite](Tools-testing#writing-a-doctest-suite) explains the rules.
 2. Register it in the root `CMakeLists.txt` with `kinetra_add_doctest(<target> PREFIX <prefix> SOURCES tests/<topic>_tests.cpp LIBRARIES <Kinetra target>)`, inside the block that matches the build it needs; add `LABELS slow` and a `TIMEOUT` for a suite that runs for minutes.
-3. Add a line on what it guards to its module page's *Tests* and its name to the module's line in [suites per module](#suites-per-module), and the suite to the rows of the [impact table](Tools-verify-impact) whose files it exercises; `tools/tests/test_impact_table.py` names them.
+3. Add a line on what it guards to its module page's *Tests* and its name to the module's line in the [test map](#test-map), and the suite to the rows of the [impact table](Tools-verify-impact) whose files it exercises; `tools/tests/test_impact_table.py` names them.
