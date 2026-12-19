@@ -217,6 +217,78 @@ TEST_CASE("a floating stick takes no thumb beyond its wider reach, and a button 
     CHECK(reader.controls.states()[2].origin == button);
 }
 
+TEST_CASE("a fixed stick held off its middle keeps reading from its centre and acts on the landing") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{40, 0});
+    const auto actions = reader.frame();
+    CHECK(reader.controls.holds(1));
+    CHECK(reader.controls.states()[0].origin == left_stick);
+    CHECK(near(actions.move.x, (40.f / 48 - 0.15f) / 0.85f));
+    CHECK(near(actions.move.y, 0));
+}
+
+TEST_CASE("a held floating stick keeps its landing when the window resizes, while its rest place moves") {
+    FloatingReader reader;
+    reader.show();
+    const Vec2 landing = right_stick + Vec2{-40, 30};
+    reader.device.touch_down(1, landing);
+    reader.frame();
+    constexpr Vec2 wider{600, 400};
+    const auto read_wider = [&reader, wider] {
+        return reader.previous =
+                   reader.controls.read(reader.device.next_frame(), reader.bindings, reader.previous, wider);
+    };
+    read_wider();
+    CHECK(reader.controls.states()[1].center == Vec2{528, 328});
+    CHECK(reader.controls.states()[1].origin == landing);
+    reader.device.touch_move(1, landing + Vec2{48, 0});
+    const auto actions = read_wider();
+    CHECK(actions[Play::fire].held);
+    CHECK(near(actions.stick[0].x, 1));
+    CHECK(near(actions.stick[0].y, 0));
+}
+
+TEST_CASE("a floating stick whose thumb is lost with the window's focus returns to its rest place") {
+    FloatingReader reader;
+    reader.show();
+    reader.device.touch_down(1, right_stick + Vec2{-40, 30});
+    reader.frame();
+    reader.device.lose_focus();
+    const auto actions = reader.frame();
+    CHECK_FALSE(reader.controls.holds(1));
+    CHECK(reader.controls.states()[1].origin == right_stick);
+    CHECK_FALSE(actions[Play::fire].held);
+}
+
+TEST_CASE(
+    "a second thumb within a held floating stick's reach stays free and taps, and the stick keeps its own") {
+    FloatingReader reader;
+    reader.show();
+    const Vec2 landing = right_stick + Vec2{-40, 30};
+    reader.device.touch_down(1, landing);
+    reader.frame();
+    const Vec2 second = right_stick + Vec2{0, -60};
+    reader.device.touch_down(2, second);
+    reader.frame();
+    CHECK(reader.controls.states()[1].finger == 1);
+    CHECK(reader.controls.states()[1].origin == landing);
+    CHECK_FALSE(reader.controls.holds(2));
+    reader.device.touch_up(2);
+    const auto actions = reader.frame();
+    CHECK(actions.point.started);
+    CHECK(actions.point.position == second);
+}
+
+TEST_CASE("a button made floating keeps a button's reach") {
+    FloatingReader reader;
+    reader.show();
+    reader.device.touch_down(1, button + Vec2{0, -45});
+    const auto actions = reader.frame();
+    CHECK_FALSE(reader.controls.holds(1));
+    CHECK_FALSE(actions[Play::jump].held);
+}
+
 TEST_CASE("two sticks held by two fingers at once: move with one, aim and fire with the other") {
     Reader reader;
     reader.show();
