@@ -511,3 +511,37 @@ TEST_CASE("a series' view takes no share it is not given and no aspect that is n
         });
     }
 }
+
+TEST_CASE("a series' view taller than its plot keeps its aspect, and its section grows to hold it") {
+    ui::EndScreen end = full_screen();
+    std::get<ui::EndSeries>(end.sections[1]).view = ui::EndView{"REPLAY", 0.9f, 1.f};
+    Screen screen;
+    const ui::Rect area{{0, 0}, {1280, 1400}};
+    check_fits(screen, area, end);
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+        REQUIRE(layout.card.size.x >= end.narrow_width);
+        const ui::Rect view = layout.views[1];
+        CHECK(view.size.x > 0.8f * layout.sections[1].size.x);
+        CHECK(view.size.x / view.size.y == doctest::Approx(1.f).epsilon(0.03));
+        CHECK(inside(view, layout.sections[1]));
+    });
+}
+
+TEST_CASE("two series each get their own view in their own section") {
+    ui::EndScreen end = full_screen();
+    std::get<ui::EndSeries>(end.sections[1]).view = ui::EndView{"A", 0.5f, 16.f / 9.f};
+    end.sections.emplace_back(
+        ui::EndSeries{"SPEED", {0.f, 1.f}, 0.f, 1.f, 0.5f, ui::EndView{"B", 0.4f, 2.f}});
+    Screen screen;
+    const ui::Rect area{{0, 0}, {1280, 1400}};
+    check_fits(screen, area, end);
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+        REQUIRE(layout.views.size() == 4);
+        CHECK(inside(layout.views[1], layout.sections[1]));
+        CHECK(inside(layout.views[3], layout.sections[3]));
+        CHECK(layout.views[3].size.x / layout.views[3].size.y == doctest::Approx(2.f).epsilon(0.05));
+        CHECK(layout.views[2].size.x == 0);
+    });
+}
