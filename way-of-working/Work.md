@@ -56,8 +56,8 @@ The [agent guide](Work-agent-guide) stands behind all of them: each rule of the 
 
 Kinetra-Lab works by these pages too. Three parts are its own and are explained on Lab's side:
 
-- **Its agents page**, [How agents work in Lab](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/agents.md): what Lab adds to this theme, such as the captures for a version's video and the pointer to Kinetra.
-- **Its release process**, in [Lab's releases README](https://github.com/SMB-M87/Kinetra-Lab/blob/main/docs/releases/README.md): the steps from a version's last merge to its tag, whose course [Previews and releases](Work-releases) explains.
+- **Its agents page**, [How agents work in Lab](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agents): what Lab adds to this theme, such as the captures for a version's video and the pointer to Kinetra.
+- **Its release process**, in [Lab's releases README](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases): the steps from a version's last merge to its tag, whose course [Previews and releases](Work-releases) explains.
 - **Verification in Lab**, with `tools/verify/verify_impact.py`: it names the targets a change must build and test and the pull request's risk level, where Kinetra uses the table of the [verify skill](Skill-verify).
 
 These parts are written under [SMB-M87/Kinetra-Lab#1003](https://github.com/SMB-M87/Kinetra-Lab/issues/1003).
