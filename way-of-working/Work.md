@@ -8,5 +8,5 @@ How a change gets into Kinetra and Kinetra-Lab, for people and agents alike. The
 - You work as an agent, or work with one: [Agent guide](Work-agent-guide), [How agents work here](Work-agents).
 - You write or build code: [C++ and CMake conventions](Work-conventions), [Development and verification](Work-development).
 - You write a README, a wiki page or a diagram, or wonder where a comment's content goes: [Documentation guide](Work-documentation).
-- You use issues, pull requests, milestones or the effort line: [GitHub in the process](Work-github).
+- You use issues, pull requests, milestones or the effort line: [Where what lives](Work-github).
 - You find out what a run did: [Troubleshooting as an agent](Work-workbench).
