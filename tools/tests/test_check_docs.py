@@ -733,6 +733,20 @@ class RepositoryEdgeTest(unittest.TestCase):
             status, _ = self.run_main(["--wiki", str(pages), "--pages", str(pages)])
         self.assertEqual(status, 2)
 
+    def test_an_origin_that_names_no_repository_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB + ".git", {"README.md": "# Lab\n"})
+            status, output = self.run_main([str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn(f"origin {LAB}.git of {root.resolve()} names no GitHub repository", output)
+
+    def test_bad_arguments_return_2_instead_of_exiting(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            status = cd.main(["check_docs.py", "--no-such-option"])
+        self.assertEqual(status, 2)
+        self.assertIn("unrecognized arguments: --no-such-option", output.getvalue())
+
     def test_a_root_outside_git_is_a_usage_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             status, output = self.run_main([directory])

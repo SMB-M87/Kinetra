@@ -140,11 +140,20 @@ def github_url(remote: str) -> str | None:
     return f"https://github.com/{parts[-2]}/{parts[-1]}/"
 
 
+class UnparsedOrigin(Exception):
+    pass
+
+
 def origin_of(directory: Path) -> str | None:
     found = subprocess.run(
         ["git", "-C", str(directory), "remote", "get-url", "origin"], capture_output=True, text=True
     )
-    return github_url(found.stdout) if found.returncode == 0 else None
+    if found.returncode != 0:
+        return None
+    url = github_url(found.stdout)
+    if url is None:
+        raise UnparsedOrigin(f"origin {found.stdout.strip()} of {directory} names no GitHub repository")
+    return url
 
 
 def repository_url(root: Path) -> str:
@@ -887,9 +896,20 @@ def toplevel(directory: Path) -> Path | None:
 
 
 def main(argv: list[str]) -> int:
-    arguments = arguments_of(argv)
+    try:
+        arguments = arguments_of(argv)
+    except SystemExit as error:
+        return 0 if error.code in (0, None) else 2
     if arguments is None:
         return 2
+    try:
+        return checked(arguments)
+    except UnparsedOrigin as error:
+        print(f"check_docs.py: {error}", file=sys.stderr)
+        return 2
+
+
+def checked(arguments: argparse.Namespace) -> int:
     given = (arguments.root or Path(".")).resolve()
     if arguments.wiki is not None and arguments.root is None:
         root = REPOSITORY.resolve()
@@ -898,7 +918,8 @@ def main(argv: list[str]) -> int:
     if root is None:
         print(f"check_docs.py: {given} is not in a git repository", file=sys.stderr)
         return 2
-    other = other_wiki(arguments.other_pages.resolve(), repository_url(root)) if arguments.other_pages else None
+    repository = repository_url(root)
+    other = other_wiki(arguments.other_pages.resolve(), repository) if arguments.other_pages else None
     if arguments.other_pages and other is None:
         print(f"check_docs.py: cannot tell whose pages {arguments.other_pages} holds", file=sys.stderr)
         return 2
