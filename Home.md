@@ -31,7 +31,7 @@ flowchart LR
 
 - **What depends on what, who owns objects, how a frame runs:** [Architecture](Engine-architecture).
 - **A module, when you change it** (its concepts, invariants and tests): [Simulation](Engine-simulation), the headless world; [Experiment](Engine-experiment), a candidate against a baseline over seeded runs; [Control](Engine-control), driving a run by text; [Runtime and launcher](Engine-runtime-module), window, sessions, overlays and launcher.
-- **A guide, when you follow one mechanism across modules** (units, limits, edge cases and why): [Math and physics](Engine-math-physics); [Navigation and steering](Engine-navigation), pathfinding, steering, avoidance and traffic; [Runtime and rendering](Engine-runtime), window, input, drawing and timing; [Launcher, sessions and overlays](Engine-launcher-overlays); [Shared UI in GIFs](Engine-media).
+- **A guide, when you follow one mechanism across modules** (units, limits, edge cases and why): [Math and physics](Engine-math-physics); [Navigation and steering](Engine-navigation), pathfinding, steering, avoidance and traffic; [Runtime and rendering](Engine-runtime), window, input, drawing and timing; [Launcher, sessions and overlays](Engine-launcher-overlays), [UI kit and view helpers](Engine-ui); [Shared UI in GIFs](Engine-media).
 - **What one function promises:** the `///` summary in its header in [include/kinetra](https://github.com/SMB-M87/Kinetra/tree/main/include/kinetra).
 - **Which file or module holds a name:** the agent map, `docs/agent-map.md`, written at a session's start by [agent_map.py](Tools#agent_mappy).
 
