@@ -174,4 +174,8 @@ flowchart LR
 | `prune-branches` | Mondays at 04:43 UTC; by hand | its own |
 | `discussion` | by hand only | its own |
 
-All except `record`, `ci` and `discussion` also run as a dry run on a pull request that changes them. The three secrets are tokens of the user that expire; when one does, its workflow turns red and its view stands still, while the issues and the code stay right. Kinetra-Lab has its own set (its CI with `after-ci`, release, labeler and others), described in Lab's wiki.
+All except `record`, `ci` and `discussion` also run as a dry run on a pull request that changes them. The three secrets are tokens of the user that expire; when one does, its workflow turns red and its view stands still, while the issues and the code stay right.
+
+**Least privilege** ([#567](https://github.com/SMB-M87/Kinetra/pull/567), part of #231): a workflow that writes with its own token sets `permissions: {}` at the top and grants what it needs on its job, so a job added later starts with no rights; a read-only workflow keeps `contents: read` at the top. A third-party action is pinned to a commit SHA with its version after it (`uses: msys2/setup-msys2@<sha> # v2.35.0`), the format Dependabot moves; the `actions/*` actions stay on tags. CI's `changes` job runs actionlint on every change to a workflow ([the steps](Tools-testing#continuous-integration)).
+
+Kinetra-Lab has its own set (its CI with `after-ci`, release, labeler and others), described in Lab's wiki.
