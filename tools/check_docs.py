@@ -11,7 +11,7 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 LINK = re.compile(r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\((<[^>]+>|[^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -132,28 +132,86 @@ def links(text: str):
             yield number, match.group(1).strip("<>")
 
 
-def github_url(remote: str) -> str | None:
-    path = remote.strip().rstrip("/").removesuffix(".git").removesuffix(".wiki")
-    parts = re.split(r"[/:]", path)
-    if len(parts) < 2 or not parts[-2] or not parts[-1]:
+PROXY_HOSTS = ("127.0.0.1", "localhost")
+SCP_FORM = re.compile(r"^(?:[^@/:]+@)?([^/:]+):(.*)$")
+
+
+def repository_path(path: str) -> str | None:
+    path = path.strip("/").removesuffix(".git").removesuffix(".wiki")
+    parts = path.split("/")
+    if len(parts) != 2 or not all(parts) or ".." in parts or "." in parts:
         return None
-    return f"https://github.com/{parts[-2]}/{parts[-1]}/"
+    return f"https://github.com/{parts[0]}/{parts[1]}/"
+
+
+def github_url(remote: str) -> str | None:
+    remote = remote.strip()
+    if "://" in remote:
+        parsed = urlsplit(remote)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme not in ("https", "http", "ssh", "git", "git+ssh", "ssh+git"):
+            return None
+        if host == "github.com":
+            return repository_path(parsed.path.rstrip("/"))
+        if host in PROXY_HOSTS and parsed.path.startswith("/git/"):
+            return repository_path(parsed.path.removeprefix("/git/").rstrip("/"))
+        return None
+    scp = SCP_FORM.match(remote)
+    if scp and len(scp.group(1)) > 1:
+        return repository_path(scp.group(2).rstrip("/")) if scp.group(1).lower() == "github.com" else None
+    return None
+
+
+def local_path(remote: str, directory: Path) -> Path | None:
+    remote = remote.strip()
+    if remote.startswith("file://"):
+        return Path(unquote(urlsplit(remote).path))
+    if not remote or "://" in remote:
+        return None
+    scp = SCP_FORM.match(remote)
+    if scp and len(scp.group(1)) > 1:
+        return None
+    return directory / remote
+
+
+def repository_top(path: Path) -> bool:
+    found = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "--is-bare-repository", "--absolute-git-dir"],
+        capture_output=True,
+        text=True,
+    )
+    lines = found.stdout.splitlines()
+    if found.returncode != 0 or len(lines) != 2:
+        return False
+    if lines[0] == "true":
+        return Path(lines[1]).resolve() == path.resolve()
+    top = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return top.returncode == 0 and Path(top.stdout.strip()).resolve() == path.resolve()
 
 
 class UnparsedOrigin(Exception):
     pass
 
 
-def origin_of(directory: Path) -> str | None:
+def origin_of(directory: Path, seen: tuple[Path, ...] = ()) -> str | None:
     found = subprocess.run(
         ["git", "-C", str(directory), "remote", "get-url", "origin"], capture_output=True, text=True
     )
     if found.returncode != 0:
         return None
-    url = github_url(found.stdout)
-    if url is None:
-        raise UnparsedOrigin(f"origin {found.stdout.strip()} of {directory} names no GitHub repository")
-    return url
+    remote = found.stdout.strip()
+    url = github_url(remote)
+    if url is not None:
+        return url
+    clone = local_path(remote, directory)
+    if clone is not None and clone.is_dir() and clone.resolve() not in seen and repository_top(clone):
+        try:
+            followed = origin_of(clone, (*seen, directory.resolve()))
+        except UnparsedOrigin:
+            followed = None
+        if followed is not None:
+            return followed
+    raise UnparsedOrigin(f"origin {remote} of {directory} names no GitHub repository")
 
 
 def repository_url(root: Path) -> str:
