@@ -537,6 +537,33 @@ class RepositoryTest(unittest.TestCase):
             ],
         )
 
+    def test_with_notices_a_link_to_a_moved_stub_is_a_notice_and_a_missing_page_still_fails(self) -> None:
+        readme = f"# Lab\n\n[a]({KINETRA}wiki/Architecture)\n[b]({LAB}wiki/Old)\n[c]({LAB}wiki/Gone)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": readme})
+            stub = "# Old\n\nThis page moved to [New](New).\n"
+            own = write_pages(Path(directory) / "own", {"moved/Old.md": stub, "New.md": "# New\n"})
+            other = cd.other_wiki(self.kinetra_pages(directory), cd.repository_url(root))
+            notices: list[str] = []
+            problems = cd.wiki_url_problems(root, cd.page_files(own), other, notices)
+        self.assertEqual(problems, ["README.md:5: no page Gone on the wiki branch"])
+        self.assertEqual(
+            notices,
+            [
+                "README.md:3: page Architecture on SMB-M87/Kinetra's wiki has moved to Engine-architecture; link that page",
+                "README.md:4: page Old has moved to New; link that page",
+            ],
+        )
+
+    def test_the_wiki_pull_request_check_passes_main_links_to_its_moved_stubs_with_a_note(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": f"# Lab\n\n[a]({LAB}wiki/Old#part)\n"})
+            stub = "# Old\n\nThis page moved to [New](New).\n\n## Part\n"
+            pages = write_pages(Path(directory) / "pages", {"moved/Old.md": stub, "New.md": "# New\n\n## Part\n"})
+            status, output = self.run_main(["--pages", str(pages), str(root)])
+        self.assertEqual(status, 0, output)
+        self.assertIn("note: README.md:3: page Old has moved to New; link that page", output)
+
     def test_main_checks_main_against_the_other_pages_without_an_own_wiki(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = self.lab(directory, {"README.md": f"# Lab\n\n[a]({KINETRA}wiki/Home) [b]({LAB}wiki/Own)\n"})

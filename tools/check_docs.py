@@ -204,13 +204,15 @@ class OtherWiki:
         self.name = url.removeprefix("https://github.com/").rstrip("/")
         self.pages = page_files(wiki)
 
-    def problem(self, named: tuple[str, str], from_main: bool = False) -> str | None:
+    def moved(self, named: tuple[str, str]) -> str | None:
+        linked = self.pages.get(named[0].lower())
+        return moved_problem(named, linked, f" on {self.name}'s wiki") if linked is not None else None
+
+    def problem(self, named: tuple[str, str]) -> str | None:
         place = f" on {self.name}'s wiki"
         linked = self.pages.get(named[0].lower())
         if linked is None:
             return None if record_page(named[0]) else f"no page {named[0]}{place}"
-        if from_main and (moved := moved_problem(named, linked, place)):
-            return moved
         if named[1] and unquote(named[1]).lower() not in anchors(linked):
             return f"no heading #{named[1]} in {named[0]} on {self.name}'s wiki"
         return None
@@ -238,12 +240,15 @@ def moved_problem(named: tuple[str, str], linked: Path, place: str = "") -> str 
     return f"page {named[0]}{place} has moved" + (f" to {target}; link that page" if target else "; link its new name")
 
 
-def wiki_url_problems(root: Path, pages: dict[str, Path] | None, other: OtherWiki | None = None) -> list[str]:
+def wiki_url_problems(
+    root: Path, pages: dict[str, Path] | None, other: OtherWiki | None = None, notices: list[str] | None = None
+) -> list[str]:
     if pages is None and other is None:
         return []
     own = repository_url(root)
     staying = main_pages(root) if pages is not None else {}
-    problems = []
+    problems: list[str] = []
+    moves = problems if notices is None else notices
     for source in markdown_files(root):
         for number, target in links(source.read_text(encoding="utf-8")):
             where = f"{source.relative_to(root)}:{number}"
@@ -253,14 +258,16 @@ def wiki_url_problems(root: Path, pages: dict[str, Path] | None, other: OtherWik
                 if linked is None:
                     problems.append(f"{where}: no page {named[0]} on the wiki branch")
                 elif moved := moved_problem(named, linked):
-                    problems.append(f"{where}: {moved}")
+                    moves.append(f"{where}: {moved}")
                 elif named[1] and unquote(named[1]).lower() not in anchors(linked):
                     problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
                 continue
             named = wiki_page_of(target, other.url) if other is not None else None
             if named is None:
                 continue
-            if problem := other.problem(named, from_main=True):
+            if moved := other.moved(named):
+                moves.append(f"{where}: {moved}")
+            elif problem := other.problem(named):
                 problems.append(f"{where}: {problem}")
     return problems
 
@@ -918,7 +925,10 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory() as scratch:
         wiki = pages_dir or docs_tree(root, Path(scratch))
         own = root == REPOSITORY.resolve()
-        problems += wiki_url_problems(root, page_files(wiki) if wiki is not None else None, other)
+        notices: list[str] | None = [] if pages_dir else None
+        problems += wiki_url_problems(root, page_files(wiki) if wiki is not None else None, other, notices)
+        for notice in notices or []:
+            print(f"note: {notice}, once the wiki pull request has merged", file=sys.stderr)
         if wiki is not None:
             if own:
                 label = str(pages_dir) if pages_dir else f"origin/{docs_branch()}"
