@@ -15,11 +15,12 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
 A post block names its session's role (ROLES, else ``unknown``) and may add the model's family
 (``"model":"opus"``, SMB-M87/Kinetra#447) and, on a worker's block for a step its subagent built, that
 subagent's family (``"step_model":"sonnet"``, SMB-M87/Kinetra#560), which places the pull request in the
-split per model of the worker in place of the session's model, also beside the worker's blocks without it; what the post found (``"found":3``, a tester's or a
-reviewer's findings in that post) and the roles of subagents whose cost its totals include
-(``"with":["tester"]``, SMB-M87/Kinetra#430). A worker's ``found`` counts only in the split per model of the
-worker, and only on a block whose ``with`` names the tester or the reviewer: the findings of its
-Targeted check subagent. The tables per role and per pull request leave it out. A limit block may leave out ``five_hour_pct``.
+split per model of the worker in place of the session's model, also beside the worker's blocks without it;
+what the post found (``"found":3``, a tester's or a reviewer's findings in that post) and the roles of
+subagents whose cost its totals include (``"with":["tester"]``, SMB-M87/Kinetra#430). A worker's ``found``
+counts only in the split per model of the worker, and only on a block whose ``with`` names the tester or the
+reviewer: the findings of its Targeted check subagent. The tables per role and per pull request leave it out.
+A limit block may leave out ``five_hour_pct``.
 
 ``collect`` reads issue and pull request bodies, comments and review comments through REST, and
 reviews and discussions with their comments and replies through GraphQL, 50 pull requests or 25

@@ -479,7 +479,6 @@ class WorkerModelSplit(unittest.TestCase):
         self.assertEqual(rows, ["| sonnet | 3 | $8.50 | $2.83 | $3.50 | 1 | 0.3 |",
                                 "| opus | 1 | $12.00 | $12.00 | $12.00 | 2 | 2.0 |"])
 
-
     def test_a_managers_later_post_on_its_step_pull_request_keeps_the_step_model(self):
         split = self.split((role_block("m", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus", step_model="sonnet"), 5),
                            (role_block("m", "worker", 3.0, "2026-12-18T11:00:00Z", model="opus"), 5), pulls=(5,))
