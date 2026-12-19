@@ -12,4 +12,5 @@ How a change gets into Kinetra and Kinetra-Lab, for people and agents alike. The
 - You write the effort line, read the usage ledger or plan around the limits: [Tokens, effort and limits](Work-usage).
 - You wonder what must be green before a merge, or what to do when `main` is red: [The gate](Work-gate).
 - You want to know what a workflow does and when it runs: [The automation](Work-automation).
+- You want to know how a sprint becomes a preview, a version and its video: [Previews and releases](Work-releases).
 - You find out what a run did: [Troubleshooting as an agent](Work-workbench).
