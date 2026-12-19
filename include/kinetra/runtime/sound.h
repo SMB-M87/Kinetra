@@ -246,8 +246,10 @@ class SoundMixer {
         for (float &sample : out) {
             double sum = 0.0;
             for (auto &voice : voices_)
-                if (voice.active)
-                    sum += voice.gain * next_sample(voice);
+                if (voice.active) {
+                    const float voiced = voice.gain * next_sample(voice);
+                    sum += voiced;
+                }
             sample = float(std::clamp(sum * master, -1.0, 1.0));
         }
     }

@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -283,6 +284,43 @@ TEST_CASE("the same calls give the same samples, and mixing in pieces equals one
     CHECK(run(rate) == whole);
     CHECK(run(512) == whole);
     CHECK(run(333) == whole);
+}
+
+TEST_CASE("each voice adds its gain times its sample, rounded to float, to the mix (SMB-M87/Kinetra#497)") {
+    const std::array<SoundEffect, 3> effects{
+        one(Tone{
+            .wave = Waveform::sine, .start_hz = 330.0f, .end_hz = 660.0f, .release = 0.2f, .volume = 0.6f}),
+        one(Tone{.wave = Waveform::square,
+                 .start_hz = 220.0f,
+                 .attack = 0.02f,
+                 .release = 0.15f,
+                 .volume = 0.45f}),
+        one(Tone{
+            .wave = Waveform::saw, .start_hz = 517.0f, .end_hz = 301.0f, .hold = 0.05f, .volume = 0.7f})};
+    const std::array<float, 3> gains{0.3f, 0.7f, 0.55f};
+    const float master = 0.8f;
+    std::array<std::vector<float>, 3> alone;
+    for (std::size_t i = 0; i < effects.size(); ++i) {
+        SoundMixer mixer = loud_mixer();
+        mixer.play(effects[i]);
+        alone[i] = render(mixer, 0.25);
+    }
+    SoundMixer mixer(rate);
+    mixer.set_volume(master);
+    for (std::size_t i = 0; i < effects.size(); ++i)
+        mixer.play(effects[i], gains[i]);
+    const auto mixed = render(mixer, 0.25);
+    std::size_t differ = 0;
+    for (std::size_t k = 0; k < mixed.size(); ++k) {
+        double sum = 0.0;
+        for (std::size_t i = 0; i < effects.size(); ++i) {
+            const float voiced = gains[i] * alone[i][k];
+            sum += voiced;
+        }
+        if (mixed[k] != float(std::clamp(sum * double(master), -1.0, 1.0)))
+            ++differ;
+    }
+    CHECK(differ == 0);
 }
 
 TEST_CASE("invalid input gives no NaN and no crash") {
