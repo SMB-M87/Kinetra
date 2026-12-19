@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -441,4 +442,158 @@ TEST_CASE("an ended recorder takes no more lines and its tick never goes back") 
     CHECK_THROWS_AS(recorder.command("pause"), std::logic_error);
     CHECK_THROWS_AS(recorder.frame(4, 1), std::logic_error);
     CHECK(read_text(file.str()).frames.size() == 1);
+}
+
+namespace {
+
+struct Rerecorded {
+    Toy toy;
+    std::ostringstream file;
+    kinetra::RunRecorder recorder{file, header(toy)};
+    kinetra::ControlInterpreter interpreter{bound()};
+
+    Rerecorded() { toy.time.set_paused(true); }
+
+    kinetra::ControlTarget bound() {
+        auto target = toy.target();
+        target.executed = [this](std::string_view line) { recorder.command(line); };
+        return target;
+    }
+
+    kinetra::ReplayTarget target() {
+        return {.interpreter = &interpreter,
+                .frame =
+                    [this](std::uint64_t) {
+                        toy.frame();
+                        recorder.frame(toy.ticks, toy.fingerprint());
+                    },
+                .tick = [this] { return toy.ticks; },
+                .fingerprint = [this] { return toy.fingerprint(); }};
+    }
+};
+
+struct Jumping {
+    std::uint64_t ticks{};
+    std::vector<std::uint64_t> asked{};
+
+    kinetra::ReplayTarget target() {
+        return {.frame =
+                    [this](std::uint64_t recorded) {
+                        asked.push_back(recorded);
+                        ticks = recorded;
+                    },
+                .tick = [this] { return ticks; },
+                .fingerprint = [this] { return ticks * 3; }};
+    }
+};
+
+}
+
+TEST_CASE("a replay recorded afresh gives the same record, line for line") {
+    Live live;
+    play(live);
+    live.recorder.end();
+    const auto original = live.file.str();
+    Rerecorded again;
+    const auto result = kinetra::replay(read_text(original), again.target());
+    again.recorder.end();
+    CHECK(result.passed());
+    CHECK(again.file.str() == original);
+}
+
+TEST_CASE("a command is recorded as it ran, trimmed, and comments and blank lines are not recorded") {
+    Live live;
+    live.toy.time.set_paused(true);
+    live.loop({"  set toy.world.value 4\t ", "# a note", "   "});
+    const auto record = live.record();
+    REQUIRE(record.commands.size() == 1);
+    CHECK(record.commands[0] == kinetra::RunCommand{0, "set toy.world.value 4"});
+}
+
+TEST_CASE("a step that runs over several frames holds back the next command to the frame where it ends") {
+    Live live;
+    live.toy.time.set_paused(true);
+    live.loop({"step 3", "set toy.world.value 5"});
+    live.loops(4);
+    const auto record = live.record();
+    REQUIRE(record.commands.size() == 2);
+    CHECK(record.commands[0] == kinetra::RunCommand{0, "step 3"});
+    CHECK(record.commands[1] == kinetra::RunCommand{3, "set toy.world.value 5"});
+    CHECK(record.frames.size() == 4);
+    Replayed replayed;
+    const auto result = kinetra::replay(record, replayed.target());
+    CHECK(result.passed());
+    CHECK(replayed.toy.value == 5);
+    CHECK(replayed.toy.position == live.toy.position);
+}
+
+TEST_CASE("the extreme numbers of a record survive its text") {
+    constexpr auto most = std::numeric_limits<std::uint64_t>::max();
+    kinetra::RunRecord record;
+    record.kind = "toy";
+    record.version = std::numeric_limits<std::uint32_t>::max();
+    record.seed = most;
+    record.start = {0, 0};
+    record.frames = {{1, 0}, {most, most}};
+    record.ended = true;
+    std::ostringstream out;
+    kinetra::write_run_record(out, record);
+    CHECK(out.str().find("start tick 0 fingerprint 0000000000000000\n") != std::string::npos);
+    CHECK(read_text(out.str()) == record);
+}
+
+TEST_CASE("the record of a run that stopped before its first frame reads and replays") {
+    Toy toy;
+    std::ostringstream file;
+    kinetra::RunRecorder recorder(file, header(toy));
+    const auto record = read_text(file.str());
+    CHECK_FALSE(record.ended);
+    CHECK(record.frames.empty());
+    CHECK(record.start == kinetra::RunFrame{toy.ticks, toy.fingerprint()});
+    Replayed replayed;
+    CHECK(kinetra::replay(record, replayed.target()).passed());
+}
+
+TEST_CASE("a replay hands each frame the tick it reached when recorded") {
+    const auto record = read_text(minimal.substr(0, minimal.find("start")) +
+                                  "start tick 0 fingerprint 0000000000000000\n"
+                                  "frame 0 tick 5 fingerprint 000000000000000f\n"
+                                  "frame 1 tick 5 fingerprint 000000000000000f\n"
+                                  "frame 2 tick 10 fingerprint 000000000000001e\n");
+    Jumping jumping;
+    CHECK(kinetra::replay(record, jumping.target()).passed());
+    CHECK(jumping.asked == std::vector<std::uint64_t>{5, 5, 10});
+}
+
+TEST_CASE("a replay to a tick that one frame jumps over stops at that frame and passes") {
+    const auto record = read_text(minimal.substr(0, minimal.find("start")) +
+                                  "start tick 0 fingerprint 0000000000000000\n"
+                                  "frame 0 tick 5 fingerprint 000000000000000f\n"
+                                  "frame 1 tick 10 fingerprint 000000000000001e\n"
+                                  "frame 2 tick 15 fingerprint 000000000000002d\n");
+    Jumping jumping;
+    const auto result = kinetra::replay(record, jumping.target(), {.to_tick = 7});
+    CHECK(result.passed());
+    CHECK(result.frames == 2);
+    CHECK(result.reached == kinetra::RunFrame{10, 30});
+}
+
+TEST_CASE("the JSON line of a failed command escapes the command's answer") {
+    Live live;
+    live.toy.time.set_paused(true);
+    live.loop({"set toy.world.value 3"});
+    const auto record = live.record();
+    Toy other;
+    kinetra::ControlTarget target = other.target();
+    target.rows = [] { return std::vector<kinetra::DebugEntry>{}; };
+    kinetra::ControlInterpreter interpreter(target);
+    const auto result = kinetra::replay(record, {.interpreter = &interpreter,
+                                                 .frame = [&other](std::uint64_t) { other.frame(); },
+                                                 .tick = [&other] { return other.ticks; },
+                                                 .fingerprint = [&other] { return other.fingerprint(); }});
+    REQUIRE(result.divergence);
+    CHECK(result.divergence->reason.starts_with("command failed: {\"ok\":false"));
+    const auto line = kinetra::to_json_line(result);
+    CHECK(line.find("\"reason\":\"command failed: {\\\"ok\\\":false") != std::string::npos);
+    CHECK(line.find("\"divergence\":{\"frame\":0,") != std::string::npos);
 }
