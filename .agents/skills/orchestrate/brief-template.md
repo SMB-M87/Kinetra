@@ -10,6 +10,7 @@ The forms of the short brief that starts a worker session: the orchestrator's br
 - [The step prompt](#the-step-prompt)
 - [The step brief](#the-step-brief)
 - [The check prompt](#the-check-prompt)
+- [The writer prompt](#the-writer-prompt)
 
 [Instructions for agents](SKILL.md) · [Skill guide](https://github.com/SMB-M87/Kinetra/wiki/Skill-orchestrate) · [Skills overview](https://github.com/SMB-M87/Kinetra/wiki/Skills)
 
@@ -90,3 +91,15 @@ Read the notes file <path> first, only *Paths* and *Commands that work*, and app
 ```
 
 For the second check after a blocking point, add: "Confirm the fixes since <sha>." The prompt holds only these arguments, never the worker's reasoning or a summary of its tests: that is the independence a tester session gives (SMB-M87/Kinetra#401), at the cost of one subagent (SMB-M87/Kinetra#431).
+
+## The writer prompt
+
+What a worker (or a manager, for a step) writes straight into the `Agent` call when the merge event of its pull request wakes it ([the writer](../worker/SKILL.md#how-you-work)), with `effort` `low`, or `medium` when the change adds a concept:
+
+```markdown
+Run the `writer` skill for <repo>#<n>, notes <path>.
+
+Read the notes file first, only *Paths* and *Findings*, and append what you learned under *Findings* before you return. Change pages only, never code. Return one line: `wiki #<m>: <pages>`, `nothing to explain: <why>`, or `blocked: <why>`.
+```
+
+*Why a subagent at the merge:* the documentation guide is read once per pull request, in a context that leaves with it, and the pages describe the code as merged (SMB-M87/Kinetra#439).

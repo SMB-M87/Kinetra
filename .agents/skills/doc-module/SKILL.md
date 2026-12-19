@@ -1,6 +1,6 @@
 ---
 name: doc-module
-description: Write or deepen the documentation of one module in Kinetra or Kinetra-Lab, consisting of a module README following the template (purpose, concepts, diagrams, how it works, invariants, contracts, how to change it, tests); own source holds no comments. Use when the user asks to document or explain a module ("/doc-module labs/i4sim", "documenteer deze module"), or when the feature skill finds a module README that only lists files and links.
+description: Write or deepen the documentation of one module in Kinetra or Kinetra-Lab, consisting of a module README following the template (purpose, concepts, diagrams, how it works, invariants, contracts, how to change it, tests); own source holds no comments. Use when the user asks to document or explain a module ("/doc-module labs/i4sim", "documenteer deze module"), or when the writer finds a module page that only lists files and links. The writer skill keeps pages current after each merge; this is the deep pass.
 argument-hint: "<module directory>"
 ---
 

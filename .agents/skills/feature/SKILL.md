@@ -33,7 +33,7 @@ This skill carries out the [workflow](https://github.com/SMB-M87/Kinetra/wiki/Wo
 ## 4. Review and document
 
 - Review your own final diff against the pull request base by the [workflow's review](https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#review) and the review checklist. Fix findings and rerun the affected checks.
-- Update the module README, contract pages and diagrams (`doc-module` if a README is thin), and the rule a decision set. Kinetra's pages change by a pull request against `wiki`.
+- Name in *What and why* what a reader must learn: after the merge the [writer](../writer/SKILL.md) brings the pages up to date from it (SMB-M87/Kinetra#439). Outside a sprint, start the writer yourself.
 - Complete the description, short: *What and why* with `Closes #<n>`, *Release video* only for a change a viewer can see (else leave it out), *Verification*, *Review notes* ending with *Sessions*, the link to this session ([trace](https://github.com/SMB-M87/Kinetra/wiki/Work-github#tracing-the-work-of-agents)). Follow-ups someone intends to act on become issues.
 - Run the docs check, and check the description: `python3 tools/check_record.py --body <file> --range origin/main..HEAD` (in Lab `external/Kinetra/tools/check_record.py`); the `Record` check on GitHub runs the same.
 
@@ -43,7 +43,7 @@ This skill carries out the [workflow](https://github.com/SMB-M87/Kinetra/wiki/Wo
 2. Push each branch, Kinetra before Lab (`git push -u origin <branch>`; HTTPS fallback: the agent guide's Git rules).
 3. Open the pull request, or update the draft and mark it ready: `gh api repos/<owner>/<repo>/pulls -f title=... -f head=<branch> -f base=<main or branch below> -F body=@<file>`. A Lab pull request with a pointer change links the Kinetra one, which merges first.
 4. Follow the checks of the current head; fix failures in this session. Process actual review feedback with `pr-feedback`.
-5. Merge under the merge rule, with a merge commit. After the merge, `wiki-history` copies the description to the wiki and `lab-pointer` moves Lab's pointer; check that they ran.
+5. Merge under the merge rule, with a merge commit. After the merge, `wiki-history` copies the description to the wiki and `lab-pointer` moves Lab's pointer; check that they ran, and start the writer.
 
 ## 6. Hand over (in Dutch)
 
