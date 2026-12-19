@@ -413,72 +413,16 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 112: /// `area` (touching counts): a superset for a caller that tests each candidate itself.
 - 147: /// caller that gives each agent at least the agents it is paired with here, besides those it
 
-### `include/kinetra/simulation/cell_grid.h`
-
-- 38: /// row: cell (row, column) has the index `row * columns() + column`. It owns its values and is
-- 45: /// caller's world units.
-- 215: /// outside the grid, or a negative amount in the slice. Precondition: the values fit in `T`
-
-### `include/kinetra/simulation/chunk_cache.h`
-
-- 50: /// keeps, generates and evicts as the view moves. A chunk is whatever the caller generates for
-- 55: /// the world coordinates of a view: a view must lie within plus or minus it on both axes, which
-- 136: /// `generate` must give the same chunk for the same coordinate whenever it is called, so a
-
-### `include/kinetra/simulation/clock.h`
-
-- 18: /// `step`: seconds per tick. `max_steps`: the largest number of ticks one advance() may
-- 25: /// Adds `elapsed` seconds and returns how many whole ticks to run now, at most
-- 35: /// Seconds per tick.
-- 55: /// advance() turns elapsed wall-clock seconds into the whole ticks now due, at most a limit
-- 56: /// the caller chooses, typically from a TickBudget; ticks owed beyond the limit are dropped,
-- 58: /// the window. The time is kept in ticks, not seconds, so a million ticks per second loses
-- 59: /// no precision to a tiny step. Headless and deterministic: it reads no clock of its own.
-- 76: /// Adds `elapsed` seconds and returns how many whole ticks to run now, at most `limit`;
-- 115: /// advance() takes what the frame does as a RunMode, so the caller keeps its own pause state,
-- 118: /// deterministic: it reads no clock of its own.
-- 131: /// nothing otherwise, for a caller that passes its setting in every frame. Throws as
-- 138: /// seconds, at most `limit`, as TickClock::advance() counts them. `paused`: none.
-- 152: /// first of all. Poses remembered from before it belong to another moment: a caller that
-- 173: /// The whole ticks that `seconds` last at `ticks_per_second`: `round(seconds *
-- 174: /// ticks_per_second)`, and at least one, so a rule given in seconds never shrinks to no
-- 188: /// The caller times its ticks and record()s them; ticks() divides a budget by the average
-- 193: /// allows `first` ticks, a guess that the first measurement corrects. Headless: the caller
-- 202: /// Remembers that `ticks` ticks took `seconds`. Ignores zero ticks. Throws
-- 215: /// The ticks that fit in `seconds`, at least one, so the simulation never stops. Throws
-- 225: /// The average seconds per tick; zero before the first record.
-
-### `include/kinetra/simulation/clusters.h`
-
-- 21: /// The mean of its points, in the caller's units.
-- 38: /// caller's units: a reach below the floor joins only points on top of each other.
-- 45: /// the caller's; the result depends only on the points' offsets from each other, so it is the
-
 ### `include/kinetra/simulation/collision_grid.h`
 
 - 10: /// A borrowed view: `cells` must stay alive while a query runs, and nothing is copied.
 - 65: // Inline, since a caller maps positions to cells in its hottest loops.
-
-### `include/kinetra/simulation/contacts.h`
-
-- 27: /// is the application's. Ids are compared as given, so an id must name the same thing from
 
 ### `include/kinetra/simulation/detail/avoidance_guarantee.h`
 
 - 24: /// The update as the caller's float update takes it, and how that update moves an agent.
 - 62: /// meet its own, by ascending id. Against a cooperative neighbor the pair is split halfway along
 - 72: /// negative where it violates it. The update itself is measured as the caller's float update
-
-### `include/kinetra/simulation/detail/footprint.h`
-
-- 9: /// detection and the right of way, so the targets a caller steers the body's position to are
-
-### `include/kinetra/simulation/diagnostic_record.h`
-
-- 39: /// An index, such as a body's place in the application's own list: the index itself.
-- 87: /// writes them into its own bodies. The record then has no forces() and no set_forces(); it
-- 120: /// that keeps its forces in its own bodies. Recording changes nothing a tick computes, so a
-- 223: /// The aids of `body` in this fill, new and empty, to be filled by the caller. Throws
 
 ### `include/kinetra/simulation/distance_field.h`
 
@@ -489,10 +433,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 11: /// units; `time` in the caller's time unit, the one its velocities use.
 - 13: /// Index of the neighbor in the span the caller passed to the solver.
-
-### `include/kinetra/simulation/events.h`
-
-- 13: /// A log of the events of a simulation, of the application's own event type, in the order
 
 ### `include/kinetra/simulation/flocking.h`
 
@@ -527,69 +467,12 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 48: /// caller's rule; the graph holds no time and no positions, and is rebuilt as often as the
 - 49: /// caller likes (every tick, say) with `reset`.
 
-### `include/kinetra/simulation/heading_body.h`
-
-- 7: /// how fast that direction turns. Unlike Body, it has no shape, position or angle: the caller
-- 11: /// Units are the caller's, one length and one time unit throughout: velocity in length per
-- 12: /// time unit, angular velocity in radians per time unit, positive counterclockwise.
-- 19: /// Radians per time unit, positive counterclockwise.
-- 23: /// The drag and turn limits of a HeadingBody: plain numbers in the caller's time unit. What
-- 33: /// The largest angular velocity, in radians per time unit; finite and nonnegative.
-- 42: /// The angular velocity asked for, in radians per time unit, clamped to
-- 63: /// function is out of line, so Kinetra's own flags compile it (no fast-math, no FMA
-
-### `include/kinetra/simulation/log.h`
-
-- 242: /// Where a Log's records go. A sink has a level of its own, fixed at construction, so one
-- 257: /// Takes one record. An exception passes on to the caller of Log::write().
-- 300: /// Writes each record as one line of to_json_line() to a stream it borrows: the stream must
-- 318: /// std::cerr: the stream must outlive the sink. Flushes after every record, as a terminal
-- 330: /// frame, written to the sinks the run added. The run owns it and passes it by reference to
-- 352: /// Sets the level of every category that has none of its own.
-- 385: /// Adds a sink built from `args`, which the log owns; returns it, valid for the log's
-
 ### `include/kinetra/simulation/make_way.h`
 
 - 13: /// Limits for a make-way request. Step counts and the search limit must be positive.
 - 118: /// or resetting the caller's clock. Concurrent calls require external synchronization.
 - 121: /// Advances the lifecycle at the caller's monotonically increasing step index.
 - 127: /// Forget all trips and searches. The caller resets any goal it assigned from them.
-
-### `include/kinetra/simulation/math.h`
-
-- 20: /// Units are whatever the caller uses; the simulation uses world units and seconds.
-- 48: /// replayed, such as a position that must not have moved; results of arithmetic that can
-- 84: /// Angle in radians of the point (`x`, `y`), in [-pi, pi], with std::atan2's quadrants, signed
-- 89: /// Precondition: IEEE-conforming float semantics; `-ffast-math` or
-- 91: /// library's float function. The function is inline, so the flags are the caller's.
-- 98: /// Arc sine of `x` in radians, in [-pi/2, pi/2]; NaN outside [-1, 1]. Correctly rounded on
-- 100: /// precondition as atan2(); GCC and Clang do narrow this one to `asinf` under `-ffast-math`.
-- 104: /// The angle in radians by which a shooter leads a target that moves at `target_speed`, so
-- 118: /// Positions, velocities and the time in any one set of units (pixels and ticks, meters and
-- 119: /// seconds); the result is in the time unit of the speeds.
-- 131: /// Sine of `x` radians. Correctly rounded on every C library, in the same way and with the
-- 132: /// same exception and precondition as atan2(): `sinf` differs in the last bit between glibc
-- 167: /// Cosine of `x` radians, with the rounding, exception and precondition of sin().
-- 171: /// e to the power `x`, with the rounding, exception and precondition of sin(). Infinite
-- 183: /// The rotation by `angle` radians. A zero angle is its own sine and has cosine one, so
-- 192: /// `v` rotated by `angle` radians; positive angles rotate counterclockwise.
-- 199: /// steps of about its magnitude times 6e-8 only, so a smaller move added on its own changes
-- 204: /// the caller's. Nonfinite input gives a nonfinite position and carry.
-- 222: /// Angle in radians from `a` to `b`, in [-pi, pi]; positive is counterclockwise.
-- 228: /// the mirror is its own inverse. Scaling between the two spaces stays the caller's.
-- 232: /// `angle` in radians brought into [-pi, pi] by whole turns, as `std::remainder(angle, 2 *
-- 233: /// pi)` with pi as a float: exact, with no rounding of its own, so an angle that keeps turning
-- 239: /// The unit vector at `angle` radians counterclockwise from +X: {cos(angle), sin(angle)}, from
-- 250: /// Angle in radians between `a` (`t` = 0) and `b` (`t` = 1) along the shorter way around,
-- 259: /// Circle by center and radius, in the caller's units.
-- 319: /// One point when `points` is empty or `radius` is not positive. To draw a body's own
-- 355: /// Each guard is the value of its field in the settings, in world units, which a caller
-- 360: /// fields of the settings are ignored: it holds at every scale without the caller's help,
-- 377: /// the gap over relaxation_time(), which the caller then holds for one update `dt` (one step
-- 389: /// linear to first order in `dt / τ`; a limit the caller applies after it (a speed or
-- 434: /// every finite double whose sums do not overflow. Precondition: IEEE double arithmetic with
-- 437: /// are the caller's. A nonfinite term gives an unspecified sign.
-- 476: /// it is or negates it, exactly. Precondition: finite input; a nonfinite coordinate gives an
 
 ### `include/kinetra/simulation/monte_carlo_search.h`
 
@@ -691,24 +574,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 562: /// Advances all bodies by `seconds` in two substeps: forces, swept contacts on a shared
 - 624: // Broad phase of step(). Fixed bodies never move during a step, so they have their own
 
-### `include/kinetra/simulation/pipeline.h`
-
-- 13: /// application's context. The context is the application's own type, typically references to
-- 14: /// its simulation and the tick's input, plus what the systems tell each other or the caller
-- 37: /// is made. A system that is switched off is not called at all, so its own state, such as
-- 79: /// Whether every system is on, as it is unless the caller switched one off.
-- 132: /// so on, and on none in between. It counts its own calls, so a pipeline that switches it off
-- 177: /// A timing hook for a Pipeline of `Count` systems: the seconds each system took, summed over
-- 181: /// writes only its own sums, so timing a run changes nothing in it. A caller that draws a
-- 199: /// Reads the clock as system `index` ends and adds the seconds since before() to its sum.
-- 206: /// The seconds system `index` took since the last clear(). Throws std::out_of_range when
-- 209: /// The seconds all systems together took since the last clear().
-
-### `include/kinetra/simulation/point_index.h`
-
-- 27: /// `cell` in the caller's units, about the reach of the common query; throws
-- 47: /// index), in no fixed order, into `pairs` (cleared first). `reach` must be at least zero
-
 ### `include/kinetra/simulation/progress_windows.h`
 
 - 14: /// Tuning of ProgressWindows. There are no defaults: they are the caller's rule of what
@@ -725,11 +590,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 118: /// its own vertex. The hash sorts the vertices of pursuers of equal speed where the evader
 - 136: /// The vertex the mover goes to; its own vertex to stay.
 - 179: // SearchGame. A state must come from start(), apply() or state_at(): these do not check it.
-
-### `include/kinetra/simulation/random.h`
-
-- 9: /// Uniform and normal values from a seeded generator that the caller owns, the same on every
-- 17: /// keep no state of their own; a generator shared between threads needs the caller's lock.
 
 ### `include/kinetra/simulation/reservations.h`
 
@@ -792,14 +652,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 14: /// Velocity for an agent at `position` that holds a slot of a moving formation: the slot's own
 - 18: /// rate and the agent then moves with the slot. Which agent holds which slot is the caller's,
 
-### `include/kinetra/simulation/snapshot.h`
-
-- 34: /// need none. What the stream holds is the state's own format; a state that writes a
-- 48: /// The first line of a stored state: whose state it is, the version of that state's own
-- 54: /// own format follows on the next line.
-- 58: /// The version of the state's own format, which its reader checks.
-- 137: /// It borrows `state`, which must outlive it, and reads it only through `fingerprint()`, so
-
 ### `include/kinetra/simulation/spatial_grid.h`
 
 - 16: /// most 100,000 cells and its cell coordinates must stay within ±10^9, which keeps the cost
@@ -819,11 +671,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 197: /// Observes the movers after a step at the caller's clock value `now`, from their
 - 210: /// Observes movers that the caller has in full: the progress of `movers`, and `movers`
 - 217: /// Ends every observation without events, so a caller that renumbers its movers starts
-
-### `include/kinetra/simulation/state_machine.h`
-
-- 78: /// **A change during a visit.** A state's own code may change the state while visit() runs it,
-- 160: /// The memory of `State`: the current state's own when it is a `State`, else the one the
 
 ### `include/kinetra/simulation/steering.h`
 
@@ -1205,10 +1052,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 23: /// Whether the detector watches the mover in this step: it follows its own route and has
 - 114: /// legs point against each other, and neither makes headway along its own.
 - 212: // A caller can restart its progress count and count the next step at once, with the
-
-### `src/simulation/state.cpp`
-
-- 278: // construction. Its size is the rule it was built with, so it must match.
 
 ### `src/simulation/steering.cpp`
 
