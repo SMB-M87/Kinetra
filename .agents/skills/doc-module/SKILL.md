@@ -8,7 +8,7 @@ argument-hint: "<module directory>"
 
 Produces documentation that gives insight, following the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation). Every claim must be true for the current code.
 
-In Kinetra, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation` is the page `Simulation`) on the `wiki` branch: write it in a worktree of that branch (`git worktree add ../Kinetra-wiki origin/wiki`) and change it by a pull request against `wiki` ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#where-a-page-lives-and-how-it-changes)).
+In both repositories, a module README is a wiki page (`https://github.com/SMB-M87/Kinetra/wiki/Engine-simulation` is the page `Simulation`) on the `wiki` branch: write it in a worktree of that branch (`git worktree add ../<repository>-wiki origin/wiki`) and change it by a pull request against `wiki` ([where a page lives](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation#where-a-page-lives-and-how-it-changes)).
 
 ## 1. Read before writing
 
@@ -44,5 +44,5 @@ Fold sub-READMEs that contain only navigation into the module README, and remove
 
 1. Check every path, type name, target name and test name you mention against the code (`grep`).
 2. Make sure each Mermaid diagram matches the implementation and has a takeaway sentence.
-3. Run the docs check (`verify` skill, Docs level); for a page on the `wiki` branch, `python3 -B <main checkout>/tools/check_docs.py --wiki .` in its worktree.
+3. Run the docs check (`verify` skill, Docs level); for a page on the `wiki` branch, `python3 -B <main checkout>/tools/check_docs.py --wiki .` in its worktree (in Lab, [the writer's command](../writer/SKILL.md#3-check-open-merge)).
 4. Commit as `docs(<module>): ...`; in Kinetra the page's commit goes in its pull request against `wiki`.
