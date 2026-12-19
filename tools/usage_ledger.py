@@ -13,7 +13,7 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
   <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->
 
 A post block names its session's role (ROLES, else ``unknown``) and may add the model's family
-(``"model":"opus"``, SMB-M87/Kinetra#447) and, on a worker's block for a step its subagent built, that
+(``"model":"opus"``, SMB-M87/Kinetra#447) and, on a worker's or manager's block for a step its subagent built, that
 subagent's family (``"step_model":"sonnet"``, SMB-M87/Kinetra#560), which places the pull request in the
 split per model of the worker in place of the session's model, also beside the worker's blocks without it;
 what the post found (``"found":3``, a tester's or a reviewer's findings in that post) and the roles of
@@ -72,7 +72,7 @@ TOKENS_PER_PAGE = 650
 MIN_POINTS = 5
 NO_SPRINT = "no milestone"
 RESERVE = 150
-ROLES = ("orchestrator", "worker", "tester", "reviewer", "writer")
+ROLES = ("orchestrator", "manager", "worker", "tester", "reviewer", "writer")
 FINDERS = ("tester", "reviewer")
 
 
@@ -516,7 +516,7 @@ def per_worker_model(costs: list[dict], pulls: set[str]) -> dict[str, dict]:
         entry["usd"] += row["cost"]["usd"]
         if row["role"] in FINDERS or set(FINDERS) & set(row.get("with", [])):
             entry["found"] += row.get("found", 0)
-        if row["role"] == "worker":
+        if row["role"] in ("worker", "manager"):
             if row.get("step_model"):
                 entry["steps"].add(row["step_model"])
             else:
@@ -671,14 +671,14 @@ def render(ledger: Ledger) -> str:
                    f"{m['found']} | {m['found'] / m['pulls']:.1f} |")
     out += ["", "## Per worker", "", "| Session | Posted on | Spent | Pages written |", "|---|---|---|---|"]
     for session, s in sorted(sessions(costs).items(), key=lambda kv: -kv[1]["usd"]):
-        if s["role"] == "worker":
+        if s["role"] in ("worker", "manager"):
             where = ", ".join(link(ref) for ref in sorted(s["where"]))
             out.append(f"| `{session}` | {where} | {money(s['usd'])} | {pages_of(s['written'])} |")
     out += ["", "## Per pull request or issue", "",
             "Each role's spend on the place; *Found* is the findings of the tester and the reviewer.", "",
             "| Where | Sprint | Spent | Worker | Tester | Reviewer | Other | Found (tester / reviewer) | Pages written |",
             "|---|---|---|---|---|---|---|---|---|"]
-    share = lambda r: f"{place_of(r)} {r['role'] if r['role'] in ('worker', *FINDERS) else 'other'}"
+    share = lambda r: f"{place_of(r)} {r['role'] if r['role'] in ('worker', *FINDERS) else 'worker' if r['role'] == 'manager' else 'other'}"
     per = totals(costs, place_of)
     by_role = totals(costs, share)
     found: dict[str, int] = {}

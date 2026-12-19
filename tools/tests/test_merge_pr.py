@@ -472,6 +472,24 @@ class Merge(unittest.TestCase):
         parsed = ul.parse_blocks(fake.pull["body"])
         self.assertEqual([(b["model"], b["step_model"]) for b in parsed], [("opus", "sonnet")])
 
+    def test_a_manager_role_block_carries_the_step_model(self):
+        fake = FakeGitHub()
+        self.assertEqual(run(fake, *USAGE, "--role", "manager", "--model", "opus", "--step-model", "sonnet")[0], 0)
+        parsed = ul.parse_blocks(fake.pull["body"])
+        self.assertEqual([(b["role"], b["step_model"]) for b in parsed], [("manager", "sonnet")])
+
+    def test_an_unknown_role_is_refused(self):
+        fake = FakeGitHub()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            run(fake, *USAGE, "--role", "managr")
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_every_role_the_ledger_knows_is_accepted(self):
+        for role in ul.ROLES:
+            fake = FakeGitHub()
+            self.assertEqual(run(fake, *USAGE, "--role", role)[0], 0, role)
+            self.assertEqual([b["role"] for b in ul.parse_blocks(fake.pull["body"])], [role])
+
     def test_a_step_model_without_usage_numbers_leaves_the_description_alone(self):
         fake = FakeGitHub()
         self.assertEqual(run(fake, "--step-model", "sonnet")[0], 0)

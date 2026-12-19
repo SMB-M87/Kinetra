@@ -3,7 +3,7 @@
 
 Usage:
   merge_pr.py --repo OWNER/NAME --pr N --sha HEAD_SHA
-              [--session ID --written N --read N --usd X [--role worker] [--model FAMILY] [--step-model FAMILY] [--at TIME]]
+              [--session ID --written N --read N --usd X [--role worker|manager] [--model FAMILY] [--step-model FAMILY] [--at TIME]]
               [--wait SECONDS] [--dry-run]
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
@@ -254,7 +254,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--pr", required=True, type=int)
     parser.add_argument("--sha", required=True, help="the head sha the checks passed on")
     parser.add_argument("--session", help="the worker's session id; fills the effort line")
-    parser.add_argument("--role", default="worker", choices=["worker", "orchestrator", "tester", "reviewer", "writer"])
+    parser.add_argument("--role", default="worker", choices=["worker", "manager", "orchestrator", "tester", "reviewer", "writer"])
     parser.add_argument("--model", help="the session's model family, e.g. opus (the session's configured_model)")
     parser.add_argument("--step-model", help="the family of the model a step subagent built the pull request with, "
                         "when it differs from the session's, e.g. sonnet")
