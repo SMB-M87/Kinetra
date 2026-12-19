@@ -547,6 +547,35 @@ class RunTest(unittest.TestCase):
         self.assertEqual(board.writes, [])
         self.assertIn("Removed 0 pull request cards.", text)
 
+    def test_pull_request_cards_are_not_counted_as_issue_items(self):
+        board = self.with_pulls()
+        status, text = self.run_mode(board, "check")
+        self.assertEqual(status, 0)
+        self.assertIn("5 issues should be on the board; it holds 2 items that are issues.", text)
+        self.assertIn("And 1 items of issues that closed outside the open versions.", text)
+        self.assertNotIn("| Lab#4 |", text)
+
+    def test_a_refused_removal_stops_the_sync_before_any_field_is_written(self):
+        board = self.with_pulls()
+        answer = board.graphql
+
+        def refuse(query: str, **variables: object) -> dict:
+            if query == project_sync.REMOVE:
+                raise project_sync.Refused("deleteProjectV2Item answered 403")
+            return answer(query, **variables)
+
+        board.graphql = refuse
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), mock.patch.object(project_sync, "GitHub", return_value=board), \
+                mock.patch.dict(os.environ, {"PROJECT_TOKEN": "token"}):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            status = project_sync.main(["--mode", "sync", "--board", "roadmap", "--owner", "acme", "--repo", "acme/Engine", "--repo", "acme/Lab"])
+        self.assertEqual(status, 1)
+        self.assertIn("::error title=GitHub refused::deleteProjectV2Item answered 403", output.getvalue())
+        self.assertEqual(len(board.pulls), 2)
+        self.assertNotIn("Removed", output.getvalue())
+        self.assertEqual([query for query, _variables in board.writes if query in (project_sync.SET, project_sync.ADD, project_sync.SET_NUMBER)], [])
+
     def test_sync_numbers_done_newest_closed_first_on_the_board_and_in_its_table(self):
         listing = "1. #1\n2. #2\n3. #3\n4. #4"
         sprint = lambda number, **extra: issue(number, milestone="v0.3.0", description=listing, **extra)
@@ -641,6 +670,35 @@ class RunTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(board.writes, [])
         self.assertIn("::error title=Board not found::", text)
+
+
+class ReadItemsTest(unittest.TestCase):
+    PAGES = [
+        {"pageInfo": {"hasNextPage": True, "endCursor": "c1"}, "nodes": [
+            {"id": "i1", "fieldValueByName": {"name": "Now"}, "content": {"__typename": "Issue", "number": 1, "closed": False, "repository": {"nameWithOwner": "acme/Engine"}}},
+            {"id": "p2", "fieldValueByName": {"name": "Done"}, "content": {"__typename": "PullRequest", "number": 2, "repository": {"nameWithOwner": "acme/Engine"}}}]},
+        {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+            {"id": "p3", "fieldValueByName": None, "content": {"__typename": "PullRequest", "number": 3, "repository": {"nameWithOwner": "acme/Lab"}}},
+            {"id": "d1", "fieldValueByName": None, "content": {"__typename": "DraftIssue"}},
+            {"id": "x1", "fieldValueByName": None, "content": None},
+            {"id": "i4", "fieldValueByName": None, "content": {"__typename": "Issue", "number": 4, "closed": True, "repository": {"nameWithOwner": "acme/Lab"}}}]},
+    ]
+
+    def pages(self) -> mock.Mock:
+        github = mock.Mock()
+        github.graphql.side_effect = [{"node": {"items": page}} for page in self.PAGES]
+        return github
+
+    def test_pull_request_cards_on_every_page_are_collected_and_drafts_and_hidden_items_are_not(self):
+        pulls: dict[str, str] = {}
+        items = project_sync.read_items(self.pages(), "P1", pulls)
+        self.assertEqual(pulls, {"p2": "Engine#2", "p3": "Lab#3"})
+        self.assertEqual(sorted(items), ["Engine#1", "Lab#4"])
+
+    def test_without_a_map_pull_request_cards_are_skipped(self):
+        items = project_sync.read_items(self.pages(), "P1")
+        self.assertEqual(sorted(items), ["Engine#1", "Lab#4"])
+        self.assertEqual(items["Lab#4"].item_id, "i4")
 
 
 class MainTest(unittest.TestCase):
