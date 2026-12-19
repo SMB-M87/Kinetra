@@ -58,7 +58,7 @@ A run passes `time.limit(budget)` to its clock and `time.ran(ticks)` after it, s
 
 **The target.** `ControlTarget` is borrowed, never owned: its functions and pointers must stay valid as long as the interpreter lives. Each part is optional, and a command whose part is missing answers with an error (`this run has no time control`), so a run offers what it has. `rows` is called anew for every command, as a menu builds its rows every update, and a row without an id is not listed. `tick` is what every answer carries; without it the tick is 0. `inspect` takes an object in the application's own syntax, the same as its `--inspect` flag, and returns nothing when no such object exists at this tick; it may throw `std::invalid_argument` for a name it cannot read, which becomes the command's error. `input` is the `SyntheticInput` whose `next_frame()` the application reads; `log` takes `log-level` and gets a `command` record (category `control_category`, `"control"`) for every command; `quit` ends the run.
 
-**Running a line.** A command runs at once, between two ticks; only `step` and `run-to` wait for ticks. `execute(line)` runs one line now and returns its answer. It returns nothing for a blank or `#` line, and for a `step` or `run-to` whose ticks have still to run: `waiting()` is then true, and `drain()` gives the answer once they ran. While one waits, `execute()` refuses a new command with an error. A frame loop uses the queue instead: `submit(line)` queues a line, and `drain()`, called once per frame after the frame's ticks, returns the answers that are ready in order: the waiting command's once its ticks ran, then those of the queued lines, run one after another until one waits. `forget()` drops the queued lines, and a command that still waits keeps waiting for its ticks but gives no answer.
+**Running a line.** A command runs at once, between two ticks; only `step` and `run-to` wait for ticks. `execute(line)` runs one line now and returns its answer. It returns nothing for a blank or `#` line, and for a `step` or `run-to` whose ticks have still to run: `waiting()` is then true, and `drain()` gives the answer once they ran. While one waits, `execute()` refuses a new command with an error. A frame loop, and so every socket client through `serve()`, uses the queue instead: `submit(line)` queues a line, and `drain()`, called once per frame after the frame's ticks, returns the answers that are ready in order: the waiting command's once its ticks ran, then those of the queued lines, run one after another until one waits. `forget()` drops the queued lines, and a command that still waits keeps waiting for its ticks but gives no answer.
 
 ## Commands and answers
 
@@ -108,7 +108,7 @@ The events of `input`: `press`, `release` or `tap` a key, by the names of `Key` 
 
 ## Changing this module
 
-- A new command: a row in the [command table](#commands-and-answers) on this page, a branch in `run()` of `interpreter.h`, a case in `tests/control_tests.cpp`, and a line in the next step's notes when it changes the answer format.
+- A new command: a row in the [command table](#commands-and-answers) on this page, a branch in `run()` of `interpreter.h`, a case in `tests/control_tests.cpp`, and a line in the pull request's description when it changes the answer format, since agents and scripts parse it.
 - The socket's platform code stays in `socket.cpp`, under the project's warning flags on GCC, Clang and MSYS2; no third-party library.
 
 ## Tests
