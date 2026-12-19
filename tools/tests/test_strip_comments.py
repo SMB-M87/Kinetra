@@ -137,10 +137,20 @@ class SelfReadingEdges(unittest.TestCase):
             "fd redirect": 'exec 3< "$0"',
             "alternation in double quotes": 'grep -E "^# (Usage|Options)" "$0"',
             "sed script in double quotes": 'sed -n "2,/^$/p;q" "$0"',
+            "fd after a substitution": 'echo "$(date)"; exec 3< "$0"',
         }
         for name, code in cases.items():
             with self.subTest(name):
                 self.assert_refused_at("a.sh", f"#!/bin/sh\n# Usage: a.sh\n{code}\n", 3)
+
+    def test_a_quoted_substitution_before_the_reader_keeps_the_quotes_paired(self):
+        cases = {
+            "redirect": 'while read l; do :; done < "$0"',
+            "alternation": 'grep -E "^# (U|O)" "$0"',
+        }
+        for name, code in cases.items():
+            with self.subTest(name):
+                self.assert_refused_at("a.sh", f'#!/bin/sh\n# Usage: a.sh\nx="$(date)"\n{code}\n', 4)
 
     def test_a_reader_continued_onto_the_next_line_is_refused(self):
         self.assert_refused_at("a.sh", "#!/bin/sh\n# Usage: a.sh\nsed -n '2p' \\\n    \"$0\" >&2\n", 3)

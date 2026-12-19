@@ -87,6 +87,42 @@ def names_own_file(node: ast.AST) -> bool:
             return False
 
 
+def shell_quotes_blanked(code: str) -> str:
+    out = list(code)
+    nesting: list[str] = []
+    index = 0
+    while index < len(code):
+        char = code[index]
+        top = nesting[-1] if nesting else ""
+        if top == "'":
+            if char == "'":
+                nesting.pop()
+            elif char != "\n":
+                out[index] = " "
+            index += 1
+            continue
+        if char == "\\":
+            index += 2
+            continue
+        if code.startswith("$(", index):
+            nesting.append("$(")
+            index += 2
+            continue
+        if top == '"':
+            if char == '"':
+                nesting.pop()
+            elif char in ";|&()<>":
+                out[index] = " "
+        elif char == "'":
+            nesting.append("'")
+        elif char == '"':
+            nesting.append('"')
+        elif char == ")" and top == "$(":
+            nesting.pop()
+        index += 1
+    return "".join(out)
+
+
 def self_reading_line(kind: str, source: str) -> int | None:
     if kind == "shell":
         code = source
@@ -94,10 +130,7 @@ def self_reading_line(kind: str, source: str) -> int | None:
         for comment in check_comments.LEXERS["shell"](source).comments:
             start, end = span_of(code, starts, comment)
             code = code[:start] + "".join(c if c == "\n" else " " for c in comment.text) + code[end:]
-        code = re.sub(r"'[^']*'", lambda quoted: re.sub(r"[^\n]", " ", quoted.group()), code)
-        code = re.sub(
-            r'"(?:[^"\\$]|\\.|\$(?!\())*"', lambda quoted: re.sub(r"[;|&()<>]", " ", quoted.group()), code
-        )
+        code = shell_quotes_blanked(code)
         code = code.replace("\\\n", "  ")
         start = 0
         for brk in [*SHELL_COMMAND_BREAK.finditer(code), None]:
