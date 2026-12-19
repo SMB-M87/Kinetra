@@ -55,11 +55,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 17: # never merge. The wiki is pushed with the workflow's own token. GitHub turns off the hourly
 - 45: # contents: write lets the workflow's own token push the wiki; WIKI_TOKEN opens the pull request.
 
-### `CMakeLists.txt`
-
-- 95: # (the project's own code over POSIX sockets and Winsock). Headless, so every lab links it.
-- 241: # kinetra_add_doctest does it, so its split entries must fail end to end.
-
 ### `cmake/KinetraTesting.cmake`
 
 - 13: # [LIBRARIES <targets...>] [LABELS <labels...>] [TIMEOUT <seconds>])
@@ -109,10 +104,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 15: /// again. Use from the thread that owns the Runtime; the mixing runs on SDL's audio thread.
 
-### `include/kinetra/runtime/body_view.h`
-
-- 36: /// Header-only; local_extents() is defined in Kinetra::Simulation, which a caller links too.
-
 ### `include/kinetra/runtime/debug_menu.h`
 
 - 40: /// a number is typed the menu takes the keyboard: keys_captured() tells the caller to
@@ -155,18 +146,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 
 - 26: /// Input, and presenting. Own on the main thread; only one may exist at a time. The context
 - 61: /// Seconds between refreshes of the display that shows the window now; 1/60 when SDL
-
-### `include/kinetra/runtime/engine.h`
-
-- 26: /// audio() plays sound effects. Own on the main thread; only one Runtime may exist at a time.
-- 43: /// (`runtime.window`), as warnings to `log` (simulation/log.h), which the caller owns and
-- 44: /// keeps alive for the Runtime's lifetime; without one, to a log of its own that writes
-- 55: /// Disable Escape shutdown when the application supplies its own exit action.
-- 61: /// actions of its own reads them with read_actions(). The reference stays valid for the
-- 82: /// Runtime's camera. Call between begin() and end(); `draw` must call begin() before it
-- 105: /// Makes `theme` the look from the next drawing call on. Calm mode is the caller's to
-- 107: /// registered application's theme when it starts and its own when it returns.
-- 110: /// The view used by all drawing calls. poll() sets its viewport; the application owns
 
 ### `include/kinetra/runtime/error_view.h`
 
