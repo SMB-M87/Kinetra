@@ -65,41 +65,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 8: # directories with its own options, so each repository decides when warnings
 - 28: # RECURSE also in its subdirectories. Must be called after those targets exist.
 
-### `include/kinetra/control/interpreter.h`
-
-- 38: /// has. The functions and pointers must stay valid while the interpreter lives.
-- 47: /// The inspector's details of the object that `inspect` names, in the application's own
-- 67: /// | Command | Does | Answer's own keys |
-- 128: /// Forgets what an earlier caller left: drops the queued lines, and a waiting command still
-
-### `include/kinetra/control/socket.h`
-
-- 3: // 127.0.0.1 only. The project's own code over POSIX sockets and Winsock; no library.
-- 64: /// gets only its own answers. Waits at most `wait` for a line when nothing is queued. Returns
-
-### `include/kinetra/experiment/cma_es.h`
-
-- 15: /// The parameters live in the unit cube [0, 1]^n; the caller scales each to its own range. The
-- 20: /// its faces, and the reflected point is both what the caller evaluates and what the update
-- 23: /// A result depends only on the settings and the values told: the strategy draws from its own
-- 64: /// The seed of the strategy's own generator.
-- 81: /// The caller loops: ask() for the generation's candidates, evaluate each, tell() their values
-- 113: /// the minimum, which needs no evaluation of its own.
-
-### `include/kinetra/experiment/runner.h`
-
-- 13: /// The runner of an experiment: every variant × scenario × seed, each run on its own on a pool
-- 16: /// It knows no lab. What a variant, a scenario and a run are is the caller's: a run is a
-- 19: /// and replay commands stay with the caller.
-- 57: /// order. `task` runs concurrently with itself for different indices and must synchronize
-- 78: // Each run fills its own slot, so no two threads write the same element.
-
-### `include/kinetra/experiment/statistics.h`
-
-- 14: /// a pure function of its arguments: the bootstrap draws from its own generator, seeded from
-- 17: /// C libraries in the last bit. Every value must be finite; a function throws
-- 70: /// Which of them is a win depends on the metric's direction, which the caller knows.
-
 ### `include/kinetra/runtime/audio.h`
 
 - 15: /// again. Use from the thread that owns the Runtime; the mixing runs on SDL's audio thread.
@@ -515,10 +480,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 ### `include/kinetra/view/zoom_control.h`
 
 - 23: /// The row: `label`, the zoom last observed in pixels per world unit, and `[-]` `[+]`
-
-### `src/experiment/cma_es.cpp`
-
-- 102: // t^2 + 2 tau t - 1 = 0, so the angle stays below 45 degrees.
 
 ### `src/runtime/batch_renderer.cpp`
 
