@@ -5,7 +5,5 @@ Work-agents: diagram-size
 Engine-navigation: diagram-size
 Engine-runtime: diagram-size
 Engine-runtime-module: diagram-size
-Engine-simulation: diagram-size
-Engine-simulation: loose-node
 Skills: diagram-size
 Tools-tests: table-page
