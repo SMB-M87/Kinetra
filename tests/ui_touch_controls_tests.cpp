@@ -203,6 +203,28 @@ TEST_CASE("a floating stick takes a thumb within its wider reach on its own half
     CHECK_FALSE(reader.controls.holds(3));
 }
 
+TEST_CASE(
+    "a floating stick leaves a thumb across the middle free, though no other stick is free to take it") {
+    FloatingReader reader(TouchStyle{.floating_reach = 3});
+    reader.show();
+    reader.device.touch_down(1, left_stick);
+    reader.frame();
+    REQUIRE(reader.controls.states()[0].finger == 1);
+    reader.device.touch_down(2, {190, 328});
+    reader.frame();
+    CHECK_FALSE(reader.controls.holds(2));
+    CHECK_FALSE(reader.controls.states()[1].finger);
+    reader.device.touch_up(2).touch_up(1);
+    reader.frame();
+    reader.device.touch_down(3, right_stick);
+    reader.frame();
+    REQUIRE(reader.controls.states()[1].finger == 3);
+    reader.device.touch_down(4, {210, 328});
+    reader.frame();
+    CHECK_FALSE(reader.controls.holds(4));
+    CHECK_FALSE(reader.controls.states()[0].finger);
+}
+
 TEST_CASE("a floating stick takes no thumb beyond its wider reach, and a button keeps its own") {
     FloatingReader reader;
     reader.show();
