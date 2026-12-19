@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 using kinetra::Finger;
 using kinetra::Input;
@@ -17,7 +19,7 @@ namespace {
 bool no_events(const Input &input) {
     return std::none_of(input.pressed.begin(), input.pressed.end(), [](bool pressed) { return pressed; }) &&
            !input.clicked && !input.right_clicked && input.wheel == 0 && input.text.empty() &&
-           !input.focus_lost;
+           input.dropped.empty() && !input.focus_lost;
 }
 
 bool nothing_down(const Input &input) {
@@ -182,6 +184,15 @@ TEST_CASE("typed text is appended in order, reported once and sets no key") {
     CHECK(std::none_of(typed.pressed.begin(), typed.pressed.end(), [](bool pressed) { return pressed; }));
     CHECK(nothing_down(typed));
     CHECK(device.next_frame().text.empty());
+}
+
+TEST_CASE("dropped files are listed in order, reported once and press nothing") {
+    SyntheticInput device;
+    const Input dropped = device.drop("a.txt").drop("b c.txt").next_frame();
+    CHECK(dropped.dropped == std::vector<std::string>{"a.txt", "b c.txt"});
+    CHECK(std::none_of(dropped.pressed.begin(), dropped.pressed.end(), [](bool pressed) { return pressed; }));
+    CHECK_FALSE(dropped.clicked);
+    CHECK(device.next_frame().dropped.empty());
 }
 
 TEST_CASE("losing focus releases everything, is reported once and keeps the frame's edges") {

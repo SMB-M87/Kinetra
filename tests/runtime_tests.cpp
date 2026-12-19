@@ -101,6 +101,15 @@ DeviceAction text_action(const char *typed) {
             },
             [=](SyntheticInput &device) { device.type(typed); }};
 }
+DeviceAction drop_action(const char *path) {
+    return {[=] {
+                SDL_Event event{};
+                event.type = SDL_DROPFILE;
+                event.drop.file = SDL_strdup(path);
+                send(event);
+            },
+            [=](SyntheticInput &device) { device.drop(path); }};
+}
 DeviceAction focus_loss_action() {
     return {[] {
                 SDL_Event event{};
@@ -215,6 +224,8 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         {focus_loss_action(), key(SDLK_w, Key::w, true), button(SDL_BUTTON_RIGHT, MouseButton::right, true)},
         {key(SDLK_w, Key::w, false), button(SDL_BUTTON_RIGHT, MouseButton::right, false), wheel_action(-3)},
         {},
+        {drop_action("/tmp/a run.txt"), drop_action("C:\\replays\\b.txt")},
+        {},
     };
     SyntheticInput device;
     for (std::size_t frame = 0; frame < frames.size(); ++frame) {
@@ -234,6 +245,7 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         CHECK(scripted.right_mouse_down == window.right_mouse_down);
         CHECK(scripted.wheel == window.wheel);
         CHECK(scripted.text == window.text);
+        CHECK(scripted.dropped == window.dropped);
         CHECK(scripted.focus_lost == window.focus_lost);
     }
 }
