@@ -65,110 +65,13 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 8: # directories with its own options, so each repository decides when warnings
 - 28: # RECURSE also in its subdirectories. Must be called after those targets exist.
 
-### `include/kinetra/runtime/debug_menu.h`
-
-- 40: /// a number is typed the menu takes the keyboard: keys_captured() tells the caller to
-- 44: /// scale() converts to screen pixels. The panel is not opened by a key of its own:
-- 45: /// SettingsOverlay::update_debug() shows and hides it, and so may any other owner through
-- 124: /// pointer is over the visible panel, so the caller must ignore that pointer input; see
-- 156: /// start or at its end, or a digit started one: the caller must ignore that frame's keys
-
-### `include/kinetra/runtime/debug_shapes.h`
-
-- 33: /// Outline of a box with half extents `half`, rotated by `angle` radians, at a two-pixel
-- 67: /// at every zoom: a route of a debug layer. `to_world` maps a point of the caller's own
-- 128: /// the point to the middle of the text's bottom edge, under its own box. Labels are drawn in
-- 181: /// that lies within `radius` of its start, edges included: a body's own line drawn over
-
-### `include/kinetra/runtime/error_view.h`
-
-- 20: /// The pointer is over the panel. The caller keeps the pointer from what lies below.
-- 22: /// The close button was clicked. The caller removes the message.
-- 24: /// The first line to show next: the caller's, moved by the wheel while the pointer is on
-- 26: /// the panel shows from its whole part. The caller keeps it until the message changes.
-
 ### `include/kinetra/runtime/font.h`
 
 - 52: /// forward and never reads past the end. Requires `at < text.size()`.
 
-### `include/kinetra/runtime/help_view.h`
-
-- 54: /// line. The first line uses the heading color. The views must stay valid during the call.
-
-### `include/kinetra/runtime/hud_text.h`
-
-- 110: /// pixels, inside a frame the caller began.
-- 118: /// Returns the number of lines drawn, so the caller can place its next text above them; an
-
-### `include/kinetra/runtime/inspector_layout.h`
-
-- 10: /// frame-time graph and above a strip that the application keeps for its own text. Needs the
-- 31: /// application keeps at the bottom of the window for its own text, and above the graph when
-
-### `include/kinetra/runtime/inspector_view.h`
-
-- 15: /// The pointer is over the panel. The caller suppresses world pointer actions.
-- 17: /// The close button was clicked. The caller clears the selection.
-- 19: /// The check LOCKED was clicked, which shows only for a snapshot with a lock. The caller
-- 24: /// Scrollable inspector anchored at the top right of a caller-provided area, with a close button
-- 26: /// window pixels. The application owns the selection and the snapshot.
-
-### `include/kinetra/runtime/launcher.h`
-
-- 16: /// its own name through Session::title().
-- 20: /// `configuration`, it opens a page of its own `entries`, or it only informs, with `text`.
-- 38: /// Card name; must not be empty.
-- 55: /// The application's own color on its card of the application list and its overlay: the
-- 90: /// A slot past the page's last card is the caller's to ignore.
-- 110: /// application list. The launcher's own menu.
-- 113: /// a session shows inside itself and leaves through its own request, such as a catalog
-- 119: /// Value-owned registration metadata; configuration names have no engine semantics.
-- 123: /// a page of its own and so on. Each page is a shelf of picture cards (MenuLayout), page_size to
-- 169: /// True when the last update() clicked the close button of the error panel; the caller
-- 174: /// and a key do not count. For the owner's click sound: run_launcher() plays
-- 181: /// owner leaves the menu for the launcher, as it does for exit_requested().
-- 292: /// given. Must not return null. Exceptions propagate to the caller of start().
-- 295: /// (Runtime::set_theme()) when the application starts, and gives the launcher's own back when
-- 300: /// is highlighted (SessionHost::preview()), for previews that need their own options, such as
-- 303: /// seconds to build; one that throws a std::exception keeps it too. An empty function (the
-- 322: /// The session asked to exit. It is still alive; the caller ends its loop.
-- 328: /// Owns at most one session, and in the menu at most one preview: the session of the highlighted
-- 348: /// and in `menu` (LaunchMenu::replace_choice()), which must be a menu of this host's
-- 355: /// The running session, or null in the menu. Owned by the host.
-- 367: /// refresh left fewer. `menu` must be a menu of this host's choices(); `exit` is left to the
-- 368: /// caller. Returns what that left behind.
-- 373: /// preview of the last one and creates its own through the registration's
-- 412: /// false leaves leaving to the session's own requests, SessionRequest::menu and
-- 427: /// `bindings` adds the menu key and the Escape policy. Factories own application
-- 441: /// running session are the session's own to sound.
-- 447: /// session's advance or render) cannot reach the caller: it ends the page, which shows the
-
 ### `include/kinetra/runtime/overlay_style.h`
 
 - 4: // draws with them. Kinetra's own overlays draw through the kit with a ui::Theme, so since the
-
-### `include/kinetra/runtime/settings_view.h`
-
-- 28: /// Check box and label over a borrowed flag. The flag must outlive the overlay's update()
-- 42: /// The value always ends clamped to `range` and on a step (ui::slider_value()). It must
-- 53: /// CALM MODE in every application. `settings` must outlive the overlay; an application keeps it
-- 60: /// labelled SOUND in every application. `settings` must outlive the overlay, as for
-- 68: /// silent without switching sound off. `settings` must outlive the overlay, and the application
-- 75: /// collapsed and keeps its own expanded state.
-- 91: /// event that caused it, such as a browser's file picker, acts in that call. `on_press` must
-- 105: /// The explain cards of the settings overlay's own parts, by id; an empty id is a part without
-- 106: /// a card. The rows carry their own.
-- 119: /// its own choice of variant names that choice and asks for SessionRequest::configurations.
-- 128: /// Modal settings panel that applications fill with their own rows.
-- 130: /// Kinetra owns the title bar, the closed-state toolbar (SETTINGS, a cell for the application's
-- 133: /// Shift+Ctrl for the debug menu. Applications own the rows. Layout is in logical panel pixels and is shared
-- 135: /// including the click that closes it. Why Kinetra owns the panel:
-- 155: /// application's own help button) and the DEBUG cell (from `help_button_right`), and the
-- 158: /// put its own buttons on the same row: its help button in the help cell, others right
-- 166: /// Takes the rows in display order. `debug_mode`, if given, is borrowed and must outlive
-- 196: /// the pointer is on the button or on the menu, so the caller must ignore that pointer
-- 208: /// lines) with its own card, and the action buttons, with their ids from `cards`.
-- 220: /// screen of its own does, and whose overlay outlives that action.
 
 ### `include/kinetra/runtime/ui/cards.h`
 
@@ -259,41 +162,12 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 81: /// For one frame's drawing around a point other than the camera's own, such as the drawn
 - 83: /// simulated one. `camera` is borrowed and must outlive the shift.
 
-### `include/kinetra/view/debug_arrow.h`
-
-- 22: /// must be finite and positive, and `head_angle` below a quarter turn.
-- 25: /// shaft in radians.
-
-### `include/kinetra/view/debug_menu.h`
-
-- 62: /// function clamps or rejects a number outside its own limits. Empty on a row that takes
-- 140: /// `id`, or nullptr when none is (also for an empty `id`): a `const DebugEntry *` for const
-- 190: /// and lists are known by their labels, which must be unique among their kind. Not copyable,
-- 365: /// Rows of a debug menu over a settings value that its owner hands out as a copy through
-- 370: /// value it rejects, such as keeping the old one and showing a message, is the owner's, and an
-- 371: /// exception from `set` reaches the caller of the row's function.
-- 404: /// value changed by `decrease` or `increase` to `set`. The edits keep their own limits
-- 405: /// and steps, so a setting with a rule of its own, such as one that moves in whole steps
-
-### `include/kinetra/view/debug_steer.h`
-
-- 171: /// alone. The rows borrow `log`, which must outlive them; wrap rows again whenever they are
-
-### `include/kinetra/view/inspector.h`
-
-- 40: /// The details for one selected object at one instant. Owns all text and needs no runtime.
-- 48: /// locking does, such as keeping the camera on the selected object, is its own.
-
 ### `include/kinetra/view/layer_set.h`
 
 - 2: // Which debug layers an application has on, as one value over the application's own enum,
 - 22: /// The parent function of a LayerSet without parts: every layer is its own parent.
 - 48: /// its own with its own selection; it is shown only while it and its parent are selected
 - 149: /// The rows borrow `layers`, which must outlive them, by the contract of DebugEntry; `rows`
-
-### `include/kinetra/view/modal_pause.h`
-
-- 8: /// Call update() once per frame, after the panel's own update, with the panel's visibility
 
 ### `include/kinetra/view/trail.h`
 
@@ -326,22 +200,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 ### `include/kinetra/view/zoom_control.h`
 
 - 23: /// The row: `label`, the zoom last observed in pixels per world unit, and `[-]` `[+]`
-
-### `src/runtime/launcher.cpp`
-
-- 488: // resting pointer must not undo keyboard navigation on the next frame.
-- 505: // over it. Then the overlay: it lies over the cards beside its own and, in a small window,
-- 528: // The launcher's own menu goes back to the list; a nested menu leaves through its owner.
-- 615: // card with cards of its own), start, or nothing for a card that only informs.
-- 776: /// The state of one run_launcher() between frames. On the heap and owned by the frame step,
-- 836: // World construction must not accrue catch-up simulation time.
-- 865: /// changes on its own without asking the window manager every frame.
-- 886: /// application in its own, when it registered one. Set on transitions only, so a session
-- 912: // owner: on the web this function is never left, and a copy here would keep the loop
-
-### `src/runtime/settings_view.cpp`
-
-- 380: // itself, such as one with its own configuration page, shows that page next.
 
 ### `src/runtime/ui/cards.cpp`
 

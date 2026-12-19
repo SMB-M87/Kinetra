@@ -1,6 +1,6 @@
 # Shared UI in GIFs
 
-The GIFs behind the README's [shared UI](Project-overview#shared-ui) section: the launcher menu and the overlays every Kinetra-Lab application gets from `Kinetra::Launcher` and the runtime, what each GIF shows, and when and how to refresh them. Kinetra has no applications of its own, so the GIFs come from Kinetra-Lab's Demo, rendered by Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-capture).
+The GIFs behind the README's [shared UI](Project-overview#shared-ui) section: the launcher menu and the overlays every Kinetra-Lab application gets from `Kinetra::Launcher` and the runtime, where each GIF is shown, what makes it stale, and how to refresh it. Kinetra has no applications of its own, so the GIFs come from Kinetra-Lab's Demo, rendered by Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-capture).
 
 ## Table of contents
 
@@ -13,13 +13,13 @@ The GIFs behind the README's [shared UI](Project-overview#shared-ui) section: th
 
 ## Files
 
-| File | Shows |
-| --- | --- |
-| [ui-launcher.gif](https://github.com/SMB-M87/Kinetra/raw/main/docs/media/ui-launcher.gif) | `LaunchMenu` and `SessionHost`: the pointer rests on each application's card and its overlay grows over it, DEMO opens its page of scenario cards (Kinetra-Lab#937), the pointer passes the first scenarios, DOORWAY starts that scenario through the `SessionHost`, SCENARIOS in Demo's settings panel asks for `SessionRequest::configurations`, which returns to Demo's page with DOORWAY selected, and the page's LAUNCHER returns to the cards |
-| [ui-settings.gif](https://github.com/SMB-M87/Kinetra/raw/main/docs/media/ui-settings.gif) | `SettingsOverlay` in Demo's Doorway: Ctrl opens it and Demo pauses, STATISTICS goes off and on, SIM CONTROLS and DEBUG CONTROLS open their help lines and close them, and RESUME closes the panel |
-| [ui-debug-menu.gif](https://github.com/SMB-M87/Kinetra/raw/main/docs/media/ui-debug-menu.gif) | `DebugMenu` in Doorway: Shift+Ctrl opens it, the `[+]` stepper of UPS and of MOTION's MAX SPEED, AVOIDANCE choosing LEGACY and then RECIPROCAL again, the LAYERS section with its swatches, and Shift+Ctrl closing it |
-| [ui-inspector.gif](https://github.com/SMB-M87/Kinetra/raw/main/docs/media/ui-inspector.gif) | `InspectorView` in Doorway: a click on an agent opens it at the top right, FRAME TIMES in the settings panel puts the frame-time graph (`draw_frame_times`) below it, a click on another agent switches it, and its X closes it; Demo offers the check LOCKED beside the X (`InspectorSnapshot::lock`) |
-| [ui-debug-layers.gif](https://github.com/SMB-M87/Kinetra/raw/main/docs/media/ui-debug-layers.gif) | Demo's debug layers in Terrain, with agents that wander by planned routes: VELOCITY, FORCES (which lists its parts SEEK, AVOIDANCE and RESULT while it is on), PATHS, COLLISION SHAPES and ACTIVE AGENTS toggled, each away from its default and back, HOME RANGE on, and the wheel zooming out over the streamed terrain |
+The five GIFs live in Kinetra's [docs/media](https://github.com/SMB-M87/Kinetra/tree/main/docs/media), and each is shown, with what it shows, in the section of [Launcher, sessions and overlays](Engine-launcher-overlays) that explains its part:
+
+- `ui-launcher.gif`: [Launcher](Engine-launcher-overlays#launcher)
+- `ui-settings.gif`: [Settings overlay](Engine-launcher-overlays#settings-overlay)
+- `ui-debug-menu.gif`: [Debug menu, help and text](Engine-launcher-overlays#debug-menu-help-and-text)
+- `ui-debug-layers.gif`: [Layer sets](Engine-launcher-overlays#layer-sets)
+- `ui-inspector.gif`: [Agent inspector](Engine-launcher-overlays#agent-inspector)
 
 ## Capture details
 
