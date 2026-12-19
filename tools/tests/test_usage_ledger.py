@@ -182,6 +182,11 @@ class Page(unittest.TestCase):
         self.assertIn("None yet", page)
         self.assertTrue(page.startswith("# Usage\n"))
 
+    def test_explains_with_the_usage_ledger_section_of_work_usage(self):
+        page = ul.render(ul.Ledger())
+        self.assertIn("([how](https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-usage-ledger))", page)
+        self.assertNotIn("wiki/Work-github#", page)
+
 
 def role_block(session: str, role: str, usd: float, at: str, **extra) -> str:
     data = {"kind": "post", "session": session, "role": role, "written": 650, "read": 1000, "usd": usd, "at": at, **extra}
