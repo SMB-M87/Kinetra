@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import os
 import re
@@ -20,8 +21,6 @@ EXTERNAL = ("http://", "https://", "mailto:", "ftp://")
 BUDGET = Path(".agents") / "budget.txt"
 REPOSITORY = Path(__file__).resolve().parents[1]
 GITHUB = "https://github.com/SMB-M87/Kinetra/"
-BLOB_MAIN = GITHUB + "blob/main/"
-WIKI_URL = GITHUB + "wiki"
 WIKI_SPECIAL = {"_history", "_pages", "_new", "_compare"}
 RECORD_PAGES = {"usage", "review-lessons"}
 RECORD_NAME = re.compile(r"(?:design-.+|\d{4}-\d{2}-\d{2}-.+)", re.IGNORECASE)
@@ -132,10 +131,39 @@ def links(text: str):
             yield number, match.group(1).strip("<>")
 
 
-def wiki_page_of(url: str) -> tuple[str, str] | None:
-    if not url.startswith(WIKI_URL + "/"):
+def github_url(remote: str) -> str | None:
+    path = remote.strip().rstrip("/").removesuffix(".git").removesuffix(".wiki")
+    parts = re.split(r"[/:]", path)
+    if len(parts) < 2 or not parts[-2] or not parts[-1]:
         return None
-    rest, _, fragment = url[len(WIKI_URL) + 1 :].partition("#")
+    return f"https://github.com/{parts[-2]}/{parts[-1]}/"
+
+
+def origin_of(directory: Path) -> str | None:
+    found = subprocess.run(
+        ["git", "-C", str(directory), "remote", "get-url", "origin"], capture_output=True, text=True
+    )
+    return github_url(found.stdout) if found.returncode == 0 else None
+
+
+def repository_url(root: Path) -> str:
+    return origin_of(root) or GITHUB
+
+
+def after_prefix(url: str, prefix: str) -> str | None:
+    return url[len(prefix) :] if url.lower().startswith(prefix.lower()) else None
+
+
+def blob_path(url: str, repository: str) -> str | None:
+    rest = after_prefix(url, repository + "blob/main/")
+    return None if rest is None else unquote(rest.split("#", 1)[0].split("?", 1)[0])
+
+
+def wiki_page_of(url: str, repository: str = GITHUB) -> tuple[str, str] | None:
+    rest = after_prefix(url, repository + "wiki/")
+    if rest is None:
+        return None
+    rest, _, fragment = rest.partition("#")
     page = unquote(rest.split("?", 1)[0].split("/", 1)[0])
     if not page or page in WIKI_SPECIAL:
         return None
@@ -169,22 +197,70 @@ def page_files(wiki: Path) -> dict[str, Path]:
     return {path.stem.lower(): path for path in wiki_pages(wiki)}
 
 
-def wiki_url_problems(root: Path, pages: dict[str, Path] | None) -> list[str]:
-    if pages is None:
+class OtherWiki:
+    def __init__(self, url: str, wiki: Path) -> None:
+        self.url = url
+        self.name = url.removeprefix("https://github.com/").rstrip("/")
+        self.pages = page_files(wiki)
+
+    def problem(self, named: tuple[str, str], from_main: bool = False) -> str | None:
+        place = f" on {self.name}'s wiki"
+        linked = self.pages.get(named[0].lower())
+        if linked is None:
+            return None if record_page(named[0]) else f"no page {named[0]}{place}"
+        if from_main and (moved := moved_problem(named, linked, place)):
+            return moved
+        if named[1] and unquote(named[1]).lower() not in anchors(linked):
+            return f"no heading #{named[1]} in {named[0]} on {self.name}'s wiki"
+        return None
+
+
+def other_wiki(wiki: Path, own: str) -> OtherWiki | None:
+    top = toplevel(wiki)
+    checkout = top is not None and top.resolve() == wiki.resolve()
+    url = (origin_of(wiki) if checkout else None) or repository_url(REPOSITORY)
+    return None if url.lower() == own.lower() else OtherWiki(url, wiki)
+
+
+def moved_to(path: Path) -> str | None:
+    if path.parent.name != MOVED:
+        return None
+    for _, target in links(path.read_text(encoding="utf-8")):
+        return target.partition("#")[0]
+    return ""
+
+
+def moved_problem(named: tuple[str, str], linked: Path, place: str = "") -> str | None:
+    target = moved_to(linked)
+    if target is None:
+        return None
+    return f"page {named[0]}{place} has moved" + (f" to {target}; link that page" if target else "; link its new name")
+
+
+def wiki_url_problems(root: Path, pages: dict[str, Path] | None, other: OtherWiki | None = None) -> list[str]:
+    if pages is None and other is None:
         return []
-    staying = main_pages(root)
+    own = repository_url(root)
+    staying = main_pages(root) if pages is not None else {}
     problems = []
     for source in markdown_files(root):
         for number, target in links(source.read_text(encoding="utf-8")):
-            named = wiki_page_of(target)
-            if named is None or record_page(named[0]):
-                continue
             where = f"{source.relative_to(root)}:{number}"
-            linked = pages.get(named[0].lower()) or staying.get(named[0].lower())
-            if linked is None:
-                problems.append(f"{where}: no page {named[0]} on the wiki branch")
-            elif named[1] and unquote(named[1]).lower() not in anchors(linked):
-                problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
+            named = wiki_page_of(target, own) if pages is not None else None
+            if named is not None and not record_page(named[0]):
+                linked = pages.get(named[0].lower()) or staying.get(named[0].lower())
+                if linked is None:
+                    problems.append(f"{where}: no page {named[0]} on the wiki branch")
+                elif moved := moved_problem(named, linked):
+                    problems.append(f"{where}: {moved}")
+                elif named[1] and unquote(named[1]).lower() not in anchors(linked):
+                    problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
+                continue
+            named = wiki_page_of(target, other.url) if other is not None else None
+            if named is None:
+                continue
+            if problem := other.problem(named, from_main=True):
+                problems.append(f"{where}: {problem}")
     return problems
 
 
@@ -197,7 +273,10 @@ def wiki_pages(wiki: Path) -> list[Path]:
     )
 
 
-def wiki_problems(wiki: Path, main_root: Path = REPOSITORY, content: bool = True) -> list[str]:
+def wiki_problems(
+    wiki: Path, main_root: Path = REPOSITORY, content: bool = True, other: OtherWiki | None = None
+) -> list[str]:
+    repository = repository_url(main_root)
     problems: list[str] = []
     pages = wiki_pages(wiki)
     by_name: dict[str, Path] = {}
@@ -218,12 +297,17 @@ def wiki_problems(wiki: Path, main_root: Path = REPOSITORY, content: bool = True
             problems.append(f"{name}: no '# ' title")
         for number, target in links(text):
             where = f"{name}:{number}"
-            if target.startswith(BLOB_MAIN):
-                path = unquote(target[len(BLOB_MAIN) :].split("#", 1)[0].split("?", 1)[0])
+            path = blob_path(target, repository)
+            if path is not None:
                 if not (main_root / path).exists():
                     problems.append(f"{where}: no file {path} on main")
                 continue
-            named = wiki_page_of(target)
+            elsewhere = wiki_page_of(target, other.url) if other is not None else None
+            if elsewhere is not None:
+                if problem := other.problem(elsewhere):
+                    problems.append(f"{where}: {problem}")
+                continue
+            named = wiki_page_of(target, repository)
             if named is None and target.startswith(EXTERNAL + ("data:",)):
                 continue
             if named is None:
@@ -772,13 +856,47 @@ def budget_problems(root: Path) -> list[str]:
     return problems
 
 
+def arguments_of(argv: list[str]) -> argparse.Namespace | None:
+    parser = argparse.ArgumentParser(prog="check_docs.py")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--wiki", type=Path, help="check this directory of the wiki branch's pages")
+    mode.add_argument("--pages", type=Path, help="the wiki branch's pages, instead of origin's docs branch")
+    parser.add_argument("--other-pages", type=Path, help="the other repository's wiki pages")
+    parser.add_argument("root", nargs="?", type=Path, help="the repository whose main is checked")
+    arguments = parser.parse_args(argv[1:])
+    for name in ("wiki", "pages", "other_pages"):
+        directory = getattr(arguments, name)
+        if directory is not None and not directory.is_dir():
+            print(f"check_docs.py: --{name.replace('_', '-')} {directory} is no directory", file=sys.stderr)
+            return None
+    return arguments
+
+
+def toplevel(directory: Path) -> Path | None:
+    command = ["git", "-C", str(directory), "rev-parse", "--show-toplevel"]
+    found = subprocess.run(command, capture_output=True, text=True)
+    return Path(found.stdout.strip()) if found.returncode == 0 else None
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) > 1 and argv[1] == "--wiki":
-        if len(argv) != 3 or not Path(argv[2]).is_dir():
-            print("usage: check_docs.py --wiki <dir of the wiki branch's pages>", file=sys.stderr)
-            return 2
-        wiki = Path(argv[2]).resolve()
-        problems = wiki_problems(wiki)
+    arguments = arguments_of(argv)
+    if arguments is None:
+        return 2
+    given = (arguments.root or Path(".")).resolve()
+    if arguments.wiki is not None and arguments.root is None:
+        root = REPOSITORY.resolve()
+    else:
+        root = toplevel(given)
+    if root is None:
+        print(f"check_docs.py: {given} is not in a git repository", file=sys.stderr)
+        return 2
+    other = other_wiki(arguments.other_pages.resolve(), repository_url(root)) if arguments.other_pages else None
+    if arguments.other_pages and other is None:
+        print(f"check_docs.py: cannot tell whose pages {arguments.other_pages} holds", file=sys.stderr)
+        return 2
+    if arguments.wiki is not None:
+        wiki = arguments.wiki.resolve()
+        problems = wiki_problems(wiki, root, other=other)
         for problem in problems:
             print(problem)
         count = len(wiki_pages(wiki))
@@ -787,19 +905,7 @@ def main(argv: list[str]) -> int:
             return 1
         print(f"All links resolve in {count} wiki pages under {wiki}")
         return 0
-    arguments = argv[1:]
-    pages_dir = None
-    if arguments[:1] == ["--pages"]:
-        if len(arguments) < 2 or len(arguments) > 3 or not Path(arguments[1]).is_dir():
-            print("usage: check_docs.py --pages <dir of the wiki branch's pages> [repository-root]", file=sys.stderr)
-            return 2
-        pages_dir = Path(arguments[1]).resolve()
-        arguments = arguments[2:]
-    root = Path(arguments[0] if arguments else ".").resolve()
-    top = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--show-toplevel"], check=True, capture_output=True, text=True
-    ).stdout.strip()
-    root = Path(top)
+    pages_dir = arguments.pages.resolve() if arguments.pages else None
     problems = check(root)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.dont_write_bytecode = True
@@ -811,11 +917,11 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory() as scratch:
         wiki = pages_dir or docs_tree(root, Path(scratch))
         own = root == REPOSITORY.resolve()
+        problems += wiki_url_problems(root, page_files(wiki) if wiki is not None else None, other)
         if wiki is not None:
-            problems += wiki_url_problems(root, page_files(wiki))
             if own:
                 label = str(pages_dir) if pages_dir else f"origin/{docs_branch()}"
-                problems += [f"{label}: {problem}" for problem in wiki_problems(wiki, root, content=False)]
+                problems += [f"{label}: {problem}" for problem in wiki_problems(wiki, root, content=False, other=other)]
         elif own and os.environ.get("CI"):
             branch = docs_branch()
             problems.append(
