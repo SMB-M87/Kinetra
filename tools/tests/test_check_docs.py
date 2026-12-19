@@ -733,6 +733,109 @@ class RepositoryEdgeTest(unittest.TestCase):
             status, _ = self.run_main(["--wiki", str(pages), "--pages", str(pages)])
         self.assertEqual(status, 2)
 
+    def test_an_origin_that_names_no_repository_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB + ".git", {"README.md": "# Lab\n"})
+            status, output = self.run_main([str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn(f"origin {LAB}.git of {root.resolve()} names no GitHub repository", output)
+
+    def test_bad_arguments_return_2_instead_of_exiting(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            status = cd.main(["check_docs.py", "--no-such-option"])
+        self.assertEqual(status, 2)
+        self.assertIn("unrecognized arguments: --no-such-option", output.getvalue())
+
+    def run_split(self, arguments: list[str]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        environment = {key: value for key, value in os.environ.items() if key != "CI"}
+        with (
+            unittest.mock.patch.dict(os.environ, environment, clear=True),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            status = cd.main(["check_docs.py", *arguments])
+        return status, out.getvalue(), err.getvalue()
+
+    def test_an_unparsed_origin_is_reported_on_stderr_as_one_line(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", "https://github.com/.git", {"README.md": "# Lab\n"})
+            status, out, err = self.run_split([str(root)])
+        self.assertEqual(status, 2)
+        self.assertEqual(out, "")
+        expected = f"check_docs.py: origin https://github.com/.git of {root.resolve()} names no GitHub repository\n"
+        self.assertEqual(err, expected)
+
+    def test_a_one_word_origin_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", "Kinetra", {"README.md": "# Lab\n"})
+            status, output = self.run_main([str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn("origin Kinetra of", output)
+
+    def test_an_unparsed_origin_fails_in_wiki_mode_too(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB + ".git", {"README.md": "# Lab\n"})
+            pages = write_pages(Path(directory) / "pages", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--wiki", str(pages), str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn("names no GitHub repository", output)
+
+    def test_wiki_mode_without_a_root_fails_on_the_tool_checkout_unparsed_origin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            tools = self.repository(Path(directory) / "kinetra", KINETRA + ".git", {"README.md": "# Kinetra\n"})
+            pages = write_pages(Path(directory) / "pages", {"Home.md": "# Home\n"})
+            with unittest.mock.patch.object(cd, "REPOSITORY", tools):
+                status, output = self.run_main(["--wiki", str(pages)])
+        self.assertEqual(status, 2)
+        self.assertIn(f"of {tools.resolve()} names no GitHub repository", output)
+
+    def test_other_pages_whose_origin_names_no_repository_are_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB, {"README.md": "# Lab\n"})
+            other = self.repository(Path(directory) / "wiki", "https://github.com/SMB-M87/.git", {"Home.md": "# H\n"})
+            status, output = self.run_main(["--other-pages", str(other), str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn(f"origin https://github.com/SMB-M87/.git of {other.resolve()} names no GitHub repository", output)
+
+    def test_a_checkout_without_origin_is_still_checked_as_kinetra(self) -> None:
+        readme = f"# Kinetra\n\n[a]({KINETRA}wiki/Home) [b]({KINETRA}wiki/Gone)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "kinetra", None, {"README.md": readme})
+            own = write_pages(Path(directory) / "own", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--pages", str(own), str(root)])
+        self.assertEqual(status, 1, output)
+        self.assertIn("README.md:3: no page Gone on the wiki branch", output)
+        self.assertNotIn("no page Home", output)
+
+    def test_an_origin_with_git_and_a_slash_still_names_its_repository(self) -> None:
+        readme = f"# Lab\n\n[a]({LAB}wiki/Home) [b]({LAB}wiki/Gone)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB[:-1] + ".git/", {"README.md": readme})
+            own = write_pages(Path(directory) / "own", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--pages", str(own), str(root)])
+        self.assertEqual(status, 1, output)
+        self.assertIn("README.md:3: no page Gone on the wiki branch", output)
+
+    def test_help_returns_0_with_the_usage_on_stdout(self) -> None:
+        status, out, _ = self.run_split(["--help"])
+        self.assertEqual(status, 0)
+        self.assertIn("usage: check_docs.py", out)
+
+    def test_exclusive_options_return_2_without_raising(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pages = write_pages(Path(directory) / "pages", {"Home.md": "# Home\n"})
+            status, out, err = self.run_split(["--wiki", str(pages), "--pages", str(pages)])
+        self.assertEqual(status, 2)
+        self.assertEqual(out, "")
+        self.assertIn("not allowed with argument", err)
+
+    def test_an_option_without_its_value_returns_2(self) -> None:
+        status, _, err = self.run_split(["--wiki"])
+        self.assertEqual(status, 2)
+        self.assertIn("expected one argument", err)
+
     def test_a_root_outside_git_is_a_usage_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             status, output = self.run_main([directory])
