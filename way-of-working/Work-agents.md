@@ -5,10 +5,9 @@ The story of how agent sessions and the user build Kinetra and Kinetra-Lab toget
 ## Table of contents
 
 - [Roles and one change](#roles-and-one-change)
-- [A sprint](#a-sprint)
+- [Sprints and releases](#sprints-and-releases)
 - [One real day](#one-real-day)
 - [Deciding and asking](#deciding-and-asking)
-- [Previews and releases](#previews-and-releases)
 - [Limits, effort and usage](#limits-effort-and-usage)
 - [Learning](#learning)
 
@@ -19,44 +18,9 @@ The story of how agent sessions and the user build Kinetra and Kinetra-Lab toget
 Who does what, who tests a pull request and the life of a worker are on [Roles](Work-roles).
 How one issue becomes one merged pull request, and how a change crosses into Kinetra-Lab, is on [One change](Work-workflow).
 
-## A sprint
+## Sprints and releases
 
-A sprint makes one version with many workers at once. Its milestone holds the issues; a **sprint issue** is the log, and each **epic** (a piece that can be tried as a whole) has an epic issue ([set up the sprint](Skill-orchestrate-steps#1-set-up-the-sprint)).
-
-```mermaid
-flowchart LR
-    V["Version milestone, such as v0.3.0"] --> S["Sprint issue: the log"]
-    S --> E1["Epic 1"]
-    S --> E2["Epic 2"]
-    E1 --> I1[Issue] --> W1["Worker: one pull request"]
-    E1 --> I2[Issue] --> W2["Worker: one pull request"]
-    E2 --> I3[Issue] --> W3["Worker: one pull request"]
-```
-
-*Takeaway:* every worker owns exactly one issue, so every pull request can be reviewed, merged and costed on its own.
-
-A worker moves through fixed states, and reports at five moments: plan ready, PR opened, CI red twice, blocked, merged.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Claimed
-    Claimed --> Planning: brief sent
-    Planning --> WaitingForGo: reports plan ready, ends its turn
-    WaitingForGo --> Building: go, with points
-    Building --> InReview: reports PR opened
-    InReview --> Building: findings, fixed in new commits
-    InReview --> Mergeable: CI green on the current head
-    Building --> Blocked: blocked, or CI red twice
-    Blocked --> Building: unblocked
-    Mergeable --> Merged: merge
-    Merged --> [*]: archived, cost in the sprint log
-```
-
-*Takeaway:* a message reaches a session only when its turn ends, so a worker ends its turn after every report that waits for an answer.
-
-- The orchestrator checks in about every half hour and posts the course in the sprint issue; a large deviation is a course change for the user ([track the course](Skill-orchestrate-steps#7-track-the-course)).
-- Related pull requests ride one `integration/<concept>` branch with one CI run; independent ones merge alone ([merge alone or by train](Skill-orchestrate-steps#5-merge-alone-or-by-train)).
-- Every worker gets a one-line [brief](Skill-orchestrate-brief-template) that invokes the [worker skill](Skill-worker); it reads the skill and the [pitfalls](Skill-orchestrate-pitfalls) itself, and its reviewer runs [pr-review in reviewer mode](Skill-pr-review-steps#reviewer-mode).
+How a sprint runs its course, and how its work becomes previews, a version, a video and a review: [Previews and releases](Work-releases).
 
 ## One real day
 
@@ -104,42 +68,6 @@ flowchart TD
 - The list of the user's decisions is the orchestrator's [decide or ask](Skill-orchestrate-steps#2-decide-or-ask); several open decisions at once are settled with [grilling](Skill-grilling).
 - Questions go through the interactive form tool, never as prose ([session answers](Work-documentation#session-answers)).
 - A chat is never the only place a decision lives ([one change](Work-workflow#from-issue-to-merge)).
-
-## Previews and releases
-
-Only `vX.Y.0` is an official version. While it is made, work is tried as a public **preview**, numbered on the previous version: `v0.2.1`, `v0.2.2` and on while `v0.3.0` is made. The user decides when a preview is published (set by the user on 2026-12-16): the orchestrator may propose one at any time, in a form, and tags only after the user says go, because a tag is public and cannot be undone. The sprint does not wait for the user's review; it carries on with other work.
-
-```mermaid
-flowchart TD
-    M[Work goes on] --> Y{"A preview proposed, in a form"}
-    Y -->|no go yet| M
-    Y -->|"the user says go"| P["Preview tag v0.2.x"]
-    P --> D["Its release and its discussion"]
-    D --> A["release-review: an agent's review"]
-    D --> R["The user's roast"]
-    A --> O[The orchestrator]
-    R --> O
-    O -->|"issues, priorities,<br/>course changes with a yes"| M
-    O -->|every epic approved| V["vX.Y.0: the last preview<br/>plus the final feedback"]
-```
-
-*Takeaway:* the user tries the work in public, when the user chooses, before it counts, and the official version is the last preview plus its feedback.
-
-Each pull request with something to film names a shot for the video in its *Release video* section (the others leave the section out); the orchestrator collects them into a shot list, and the videos follow it in a fixed order.
-
-```mermaid
-flowchart LR
-    PR["Pull request: Release video"] --> SL["Shot list in the release issue"]
-    SL --> H["The user's own review"]
-    H --> T["The tour, in the draft release"]
-    T --> YT["The user posts it on YouTube"]
-    YT --> SH["Shorts and post texts"]
-```
-
-*Takeaway:* the video is planned while the work is built, and every public post is the user's.
-
-- The rules are the orchestrator's [previews and the release](Skill-orchestrate-steps#8-previews-and-the-release) and the [release-review](Skill-release-review) skill.
-- What Lab adds (the release workflow, the Windows zip, the capture tools) is on [Lab's agents page](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agents).
 
 ## Limits, effort and usage
 

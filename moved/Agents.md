@@ -20,7 +20,7 @@ Now at [Work-workflow: From issue to merge](Work-workflow#from-issue-to-merge).
 
 ## A sprint
 
-Now at [Work-agents: A sprint](Work-agents#a-sprint).
+Now at [Previews and releases: A sprint's course](Work-releases#a-sprints-course).
 
 ## One real day
 
@@ -32,7 +32,7 @@ Now at [Work-agents: Deciding and asking](Work-agents#deciding-and-asking).
 
 ## Previews and releases
 
-Now at [Work-agents: Previews and releases](Work-agents#previews-and-releases).
+Now at [Previews and releases](Work-releases).
 
 ## Limits, effort and usage
 
