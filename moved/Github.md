@@ -44,19 +44,19 @@ Now at [Work-github: Linking across the two repositories](Work-github#linking-ac
 
 ## Tracing the work of agents
 
-Now at [Work-github: Tracing the work of agents](Work-github#tracing-the-work-of-agents).
+Now at [Tokens, effort and limits: Tracing the work of agents](Work-usage#tracing-the-work-of-agents).
 
 ### The effort line
 
-Now at [Work-github: The effort line](Work-github#the-effort-line).
+Now at [Tokens, effort and limits: The effort line](Work-usage#the-effort-line).
 
 ### The usage ledger
 
-Now at [Work-github: The usage ledger](Work-github#the-usage-ledger).
+Now at [Tokens, effort and limits: The usage ledger](Work-usage#the-usage-ledger).
 
 ### API budget
 
-Now at [Work-github: API budget](Work-github#api-budget).
+Now at [Tokens, effort and limits: API budget](Work-usage#api-budget).
 
 ## Templates and community files
 

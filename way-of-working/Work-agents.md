@@ -11,7 +11,6 @@ The story of how agent sessions and the user build Kinetra and Kinetra-Lab toget
 - [Previews and releases](#previews-and-releases)
 - [Limits, effort and usage](#limits-effort-and-usage)
 - [Learning](#learning)
-- [Open points](#open-points)
 
 [Documentation index](Home) · [Agent guide](Work-agent-guide) · [Skills overview](Skills)
 
@@ -144,21 +143,7 @@ flowchart LR
 
 ## Limits, effort and usage
 
-Work is delivered and never cut off halfway, so the usage limits decide how much may start. A session sees only a status, never a percentage, so the orchestrator asks the user.
-
-```mermaid
-flowchart TD
-    S{Rate limit status} -->|allowed| A[Up to three workstreams]
-    S -->|"a warning, or unsure"| Q["A form to the user:<br/>% used of the weekly limit"]
-    Q -->|"below 97% of the week"| B["Work goes on,<br/>new workers included"]
-    Q -->|"97% of the week"| D["Finish what runs, hand over, stop"]
-```
-
-*Takeaway:* below the warning the orchestrator plans ahead; from the warning on, the user's percentage decides.
-
-- The step rule is the orchestrator's [usage limits](Skill-orchestrate-steps#9-usage-limits-the-most-important-rule).
-- Every post an agent makes ends with its [effort line](Work-github#the-effort-line): what the session cost. How work is traced to its sessions is in [tracing the work of agents](Work-github#tracing-the-work-of-agents).
-- The chat shows Mermaid as source, not as a picture, so agents answer in the chat with small text diagrams and keep Mermaid for GitHub ([form per medium](Work-documentation#form-per-medium)).
+What a session costs, how each post records it and how the user's weekly limit decides how much work may start: [Tokens, effort and limits](Work-usage).
 
 ## Learning
 
@@ -179,7 +164,3 @@ flowchart TD
 - The orchestrator's [learn and adapt](Skill-orchestrate-steps#10-learn-and-adapt) and [retro](Skill-orchestrate-steps#11-retro); the [worker pitfalls](Skill-orchestrate-pitfalls); the [review checklist](Skill-pr-review-checklist).
 - Each worker's *For the next worker* notes, in its pull request's review notes, feed the pitfalls ([close a worker](Skill-orchestrate-steps#6-close-a-worker)).
 - **Own code first:** what can reasonably be built is built here, because the project is the place to learn it ([engineering rules](Work-agent-guide#engineering-rules)).
-
-## Open points
-
-- A usage ledger next to the effort line is being added (SMB-M87/Kinetra#262); this page links its section once it exists.

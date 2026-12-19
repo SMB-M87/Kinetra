@@ -1,6 +1,6 @@
 # feature
 
-Use `feature` when you want a change delivered in Kinetra or Kinetra-Lab. The implementing session plans the scenarios, provides regression evidence, and reviews its final diff before pushing. The pull request description is the record; for a design choice it starts with the plan, and it links the agent sessions that worked on it ([trace](Work-github#tracing-the-work-of-agents)).
+Use `feature` when you want a change delivered in Kinetra or Kinetra-Lab. The implementing session plans the scenarios, provides regression evidence, and reviews its final diff before pushing. The pull request description is the record; for a design choice it starts with the plan, and it links the agent sessions that worked on it ([trace](Work-usage#tracing-the-work-of-agents)).
 
 ## Table of contents
 

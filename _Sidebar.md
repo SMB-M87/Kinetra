@@ -19,7 +19,7 @@
 </details>
 
 <details>
-<summary><b>Way of working</b> (13)</summary>
+<summary><b>Way of working</b> (14)</summary>
 
 - [Overview](Work)
 - [Contributing](Work-contributing)
@@ -33,6 +33,7 @@
 - [Where what lives](Work-github)
 - [The gate](Work-gate)
 - [The automation](Work-automation)
+- [Tokens, effort and limits](Work-usage)
 - [Troubleshooting as an agent](Work-workbench)
 
 </details>
