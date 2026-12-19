@@ -34,7 +34,7 @@ This skill carries out the [workflow](https://github.com/SMB-M87/Kinetra/wiki/Wo
 
 - Review your own final diff against the pull request base by the [workflow's review](https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#review) and the review checklist. Fix findings and rerun the affected checks.
 - Name in *What and why* what a reader must learn: after the merge the [writer](../writer/SKILL.md) brings the pages up to date from it (SMB-M87/Kinetra#439). Outside a sprint, start the writer yourself.
-- Complete the description, short: *What and why* with `Closes #<n>`, *Release video* only for a change a viewer can see (else leave it out), *Verification*, *Review notes* ending with *Sessions*, the link to this session ([trace](https://github.com/SMB-M87/Kinetra/wiki/Work-github#tracing-the-work-of-agents)). Follow-ups someone intends to act on become issues.
+- Complete the description, short: *What and why* with `Closes #<n>`, *Release video* only for a change a viewer can see (else leave it out), *Verification*, *Review notes* ending with *Sessions*, the link to this session ([trace](https://github.com/SMB-M87/Kinetra/wiki/Work-usage#tracing-the-work-of-agents)). Follow-ups someone intends to act on become issues.
 - Run the docs check, and check the description: `python3 tools/check_record.py --body <file> --range origin/main..HEAD` (in Lab `external/Kinetra/tools/check_record.py`); the `Record` check on GitHub runs the same.
 
 ## 5. Push, pull request, merge

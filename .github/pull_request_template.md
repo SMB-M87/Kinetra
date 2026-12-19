@@ -1,7 +1,7 @@
 <!--
 The description is the record of this change and becomes its design page in the wiki after the
 merge. Template and rules: https://github.com/SMB-M87/Kinetra/wiki/Work-workflow#the-pull-request-description and
-https://github.com/SMB-M87/Kinetra/wiki/Work-github#tracing-the-work-of-agents. Keep https://github.com/SMB-M87/Kinetra/wiki/Work-workflow's template and this file the same.
+https://github.com/SMB-M87/Kinetra/wiki/Work-usage#tracing-the-work-of-agents. Keep https://github.com/SMB-M87/Kinetra/wiki/Work-workflow's template and this file the same.
 
 Only for a change with a design choice: Problem, Decisions, Test plan.
 -->
