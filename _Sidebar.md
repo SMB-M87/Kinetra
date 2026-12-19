@@ -8,10 +8,10 @@
 - [Simulation](Engine-simulation)
 - [Control](Engine-control)
 - [Experiment](Engine-experiment)
-- [Runtime and launcher](Engine-runtime-module)
+- [Runtime and launcher: module](Engine-runtime-module)
 - [Math and physics](Engine-math-physics)
 - [Navigation and steering](Engine-navigation)
-- [Runtime and rendering](Engine-runtime)
+- [Runtime and rendering: guide](Engine-runtime)
 - [Launcher, sessions and overlays](Engine-launcher-overlays)
 - [Shared UI in GIFs](Engine-media)
 
