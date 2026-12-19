@@ -199,6 +199,8 @@ A generation's update runs in the tutorial's order: the mean, the step path, the
 
 [cma_es_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/cma_es_tests.cpp) (`kinetra_cma_es`) runs the sphere within 200n evaluations, an ellipsoid of condition 10^6 within 1000n and Rosenbrock within 1000n to 10^-6, in every dimension from 2 to 10 on 20 seeds each; on Rosenbrock a seed may instead stop on its values at the local minimum, and at least 16 of 20 reach the target. It checks the cube with a first spread of five sides and minima outside, the same candidates per seed and for a copy, bits pinned for every platform, the default population, equal values in their order, each stop and their order, and invalid settings and values.
 
+The reference values of `statistics_reference.py` carry 17 significant digits and follow the same order of operations, so the C++ results may differ from them only in the last bit between standard libraries. The pinned CMA-ES bits hold on every toolchain that does not fuse multiply-adds; a build with `-march=haswell` and floating-point contraction on gives other bits.
+
 ```sh
 cmake --build --preset dev --target kinetra_runner_tests kinetra_statistics_tests kinetra_cma_es_tests
 ctest --preset dev -R '^kinetra_(cma_es|runner|statistics)'
