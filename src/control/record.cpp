@@ -109,7 +109,7 @@ std::optional<std::string> RunRecord::setting(std::string_view key) const {
 void write_run_record(std::ostream &out, const RunRecord &record) {
     write_header(out, record);
     std::size_t command = 0;
-    for (std::uint64_t frame = 0; frame <= record.frames.size(); ++frame) {
+    for (std::size_t frame = 0; frame <= record.frames.size(); ++frame) {
         for (; command < record.commands.size() && record.commands[command].frame == frame; ++command)
             write_command(out, frame, record.commands[command].line);
         if (frame < record.frames.size())
@@ -273,7 +273,7 @@ ReplayResult replay(const RunRecord &record, const ReplayTarget &target, ReplayO
         return result;
     }
     std::size_t command = 0;
-    for (std::uint64_t frame = 0; frame < record.frames.size(); ++frame) {
+    for (std::size_t frame = 0; frame < record.frames.size(); ++frame) {
         const auto &expected = record.frames[frame];
         std::string failure;
         if (target.interpreter) {
