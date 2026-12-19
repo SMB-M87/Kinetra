@@ -94,12 +94,12 @@ For the second check after a blocking point, add: "Confirm the fixes since <sha>
 
 ## The writer prompt
 
-What a worker (or a manager, for a step) writes straight into the `Agent` call when the merge event of its pull request wakes it ([the writer](../worker/SKILL.md#how-you-work)), with `effort` `low`, or `medium` when the change adds a concept:
+What a worker (or a manager, for a step) writes straight into the `Agent` call when the merge event of its pull request wakes it ([the writer](../worker/SKILL.md#how-you-work)), with `effort` `low`, or `medium` when the change adds a concept. A change across both repositories gets one writer, started by whoever merged last, with both pull requests in the first line:
 
 ```markdown
-Run the `writer` skill for <repo>#<n>, notes <path>.
+Run the `writer` skill for <repo>#<n> [and <other repo>#<k>], notes <path>.
 
-Read the notes file first, only *Paths* and *Findings*, and append what you learned under *Findings* before you return. Change pages only, never code. Return one line: `wiki #<m>: <pages>`, `nothing to explain: <why>`, or `blocked: <why>`.
+Read the notes file first, only *Paths* and *Findings*, and append what you learned under *Findings* before you return. Change pages only, never code. Return one line: `<repo>#<m>: <pages>`, `nothing to explain: <why>`, or `blocked: <why>`.
 ```
 
 *Why a subagent at the merge:* the documentation guide is read once per pull request, in a context that leaves with it, and the pages describe the code as merged (SMB-M87/Kinetra#439).
