@@ -1,6 +1,6 @@
 ---
 name: writer
-description: Bring the explaining pages of Kinetra or Kinetra-Lab up to date after a merged pull request, as the subagent its worker starts at the merge. Read the pull request's description and diff, decide what a reader must now learn, change the pages on the docs branch (Kinetra's wiki, Lab's main) in one pull request per repository and merge it; or say in one line that nothing needs explaining. Use when a prompt says "writer" or "run the writer skill". Not for a whole module's first or deep documentation, which is doc-module.
+description: Bring the explaining pages of Kinetra or Kinetra-Lab up to date after a merged pull request, as the subagent its worker starts at the merge. Read the pull request's description and diff, decide what a reader must now learn, change the pages on the `wiki` branch of each repository in one pull request per repository and merge it; or say in one line that nothing needs explaining. Use when a prompt says "writer" or "run the writer skill". Not for a whole module's first or deep documentation, which is doc-module.
 argument-hint: "<repo>#<merged pull request> [and <other repo>#<merged pull request>], notes <notes file path>"
 ---
 
@@ -10,7 +10,7 @@ You are the **writer** of one merged pull request: its worker started you as a s
 
 The prompt's arguments: the merged pull request and the notes file of its issue. You return one line: `<repo>#<m>: <pages>` (joined by `; ` for two repositories), `nothing to explain: <why>`, or `blocked: <why>`.
 
-- **The base** is the branch that holds the pages: `wiki` in Kinetra; `main` in Kinetra-Lab, until Lab's docs branch (SMB-M87/Kinetra-Lab#1054) takes its place, which changes only this line. In Lab, leave alone what tests read and `verify_impact.py` names above Docs (the root `README.md`, `docs/media/`, `labs/i4sim/blueprints/`, `labs/evo/docs/ui-study.md`), and name such a page as a follow-up.
+- **The base** is the branch that holds the pages: `wiki` in both repositories (Lab's since SMB-M87/Kinetra-Lab#1054). A page that stays on `main` (in Lab the root `README.md`, `docs/media/`, `labs/i4sim/blueprints/`, `labs/evo/docs/ui-study.md`, which tests read) is not yours: name its change as a follow-up.
 - **A change across both repositories** has one writer, started by whoever merged last (SMB-M87/Kinetra-Lab#1068): the prompt names both pull requests; read both, and open a pull request in each repository whose pages change. Lab's pointer-only pull request is no change of its own: read the Kinetra range it records.
 
 ## 1. Anything to explain?
@@ -32,11 +32,11 @@ Read only the sections of the [documentation guide](https://github.com/SMB-M87/K
 
 ## 3. Check, open, merge
 
-1. `python3 -B <main checkout>/tools/check_docs.py --wiki .` in the worktree, until clean; in Lab, `<Lab checkout>/external/Kinetra/tools/check_docs.py` without `--wiki`.
+1. `python3 -B <main checkout>/tools/check_docs.py --wiki .` in the worktree, until clean; in Lab, `python3 -B <Lab checkout>/external/Kinetra/tools/check_docs.py --wiki . --other-pages <Kinetra's wiki worktree> <Lab checkout>`, as its *Docs check* runs.
 2. Commit `docs(<page or module>): <summary> (#<n>)`, push, and open the pull request against the base. Its *What and why* names the merged pull request (`Follows #<n>`) and what a reader learns now; it ends with `Effort: counted in the worker's post on #<n>`.
 3. Merge it by the base's rules: `gh api repos/<repo>/rules/branches/<base> --jq '[.[] | select(.type == "required_status_checks")] | length'`.
-   - `0` (Kinetra's `wiki` today): wait for its docs check to finish (`check-runs` of the head, every 30 seconds, at most 10 minutes) and merge with Kinetra's `tools/merge_pr.py --repo <repo> --pr <m> --sha <head sha>` (in Lab under `external/Kinetra/`).
-   - More (Lab's `main`, which requires `checks`): turn on auto-merge (`gh api -X PUT repos/<repo>/pulls/<m>/ccr/auto_merge -f merge_method=merge`), which merges when the check is green; if that is refused, merge as at `0`.
+   - `0` (both `wiki` branches today): wait for its *Docs check* to finish (`check-runs` of the head, every 30 seconds, at most 10 minutes) and merge with Kinetra's `tools/merge_pr.py --repo <repo> --pr <m> --sha <head sha>` (in Lab under `external/Kinetra/`).
+   - More (a ruleset that requires `docs-check`): turn on auto-merge (`gh api -X PUT repos/<repo>/pulls/<m>/ccr/auto_merge -f merge_method=merge`), which merges when the check is green; if that is refused, merge as at `0`.
    - The rules cannot be read: never merge it yourself; return `<repo>#<m>: to merge at <head sha>`, which the worker reports for `merge_pr.py`.
 
    A red check you fix in a new commit; a refusal you cannot fix you return as `blocked: <repo>#<m>: <reason>`.
