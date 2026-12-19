@@ -46,7 +46,7 @@ DIRECTIVE_PREFIX = {
     "shell": re.compile(r"#\s*shellcheck (?:disable|source|shell)=\S+"),
 }
 
-SHELL_READER = re.compile(r"(?<![^\s{;|&()])(?:sed|grep|awk|head|tail|cat|cut|less|more)(?=\s)|<(?!<)")
+SHELL_READER = re.compile(r"(?<![^\s{;|&()])(?:sed|grep|awk|head|tail|cat|cut|less|more)(?=\s)|(?<!<)<(?!<)")
 
 SHELL_OWN_FILE = re.compile(r'(?<![\w$])"?\$(?:0|\{0\}|BASH_SOURCE|\{BASH_SOURCE(?:\[0\])?\})"?(?=[\s<>]|$)')
 
@@ -95,6 +95,9 @@ def self_reading_line(kind: str, source: str) -> int | None:
             start, end = span_of(code, starts, comment)
             code = code[:start] + "".join(c if c == "\n" else " " for c in comment.text) + code[end:]
         code = re.sub(r"'[^']*'", lambda quoted: re.sub(r"[^\n]", " ", quoted.group()), code)
+        code = re.sub(
+            r'"(?:[^"\\$]|\\.|\$(?!\())*"', lambda quoted: re.sub(r"[;|&()<>]", " ", quoted.group()), code
+        )
         code = code.replace("\\\n", "  ")
         start = 0
         for brk in [*SHELL_COMMAND_BREAK.finditer(code), None]:

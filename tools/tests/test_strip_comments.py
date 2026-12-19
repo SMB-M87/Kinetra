@@ -112,7 +112,6 @@ class SelfReading(unittest.TestCase):
                 self.assertEqual(len(strip_comments.strip(path, source)[1]), 1)
 
 
-
 class SelfReadingEdges(unittest.TestCase):
     def assert_refused_at(self, path, source, line):
         with self.assertRaisesRegex(strip_comments.SelfReading, rf"^{re.escape(path)}:{line}: reads its own source"):
@@ -136,6 +135,8 @@ class SelfReadingEdges(unittest.TestCase):
             "tail braces": "tail -n +2 ${0}",
             "awk on the file": "awk 'NR < 10' \"$0\"",
             "fd redirect": 'exec 3< "$0"',
+            "alternation in double quotes": 'grep -E "^# (Usage|Options)" "$0"',
+            "sed script in double quotes": 'sed -n "2,/^$/p;q" "$0"',
         }
         for name, code in cases.items():
             with self.subTest(name):
@@ -178,6 +179,7 @@ class SelfReadingEdges(unittest.TestCase):
         for name, source in cases.items():
             with self.subTest(name):
                 self.assert_refused_at("a.py", source, source.count("\n"))
+
 
 class Command(unittest.TestCase):
     def setUp(self):
@@ -233,6 +235,11 @@ class Command(unittest.TestCase):
         self.assertEqual((self.root / "b.sh").read_text(encoding="utf-8"), "#!/bin/sh\necho hi\n")
         self.assertEqual((self.root / "c.sh").read_text(encoding="utf-8"), source)
         self.assertEqual(err.getvalue().count("refused: "), 1)
+
+    def test_quoted_angle_brackets_and_here_strings_are_not_readers(self):
+        for code in ('echo "usage: <file> $0"', 'read -r name <<< "$0"'):
+            with self.subTest(code):
+                self.assertEqual(len(strip_comments.strip("a.sh", f"#!/bin/bash\n# x\n{code}\n")[1]), 1)
 
     def test_a_clean_run_exits_zero_and_reports_no_refusal(self):
         err = io.StringIO()
