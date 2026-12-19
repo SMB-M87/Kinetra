@@ -421,7 +421,10 @@ class Publisher:
 
         if self.wiki is not None:
             entries["Design documents"] = design.sidebar_lines(self.wiki)
-            entries["History"] = entries.get("History", []) + [f"- [{title}]({name})" for name, title in self.history_pages()]
+            listed = entries.get("History", [])
+            entries["History"] = listed + [
+                f"- [{title}]({name})" for name, title in self.history_pages() if not any(f"]({name})" in line for line in listed)
+            ]
         return entries
 
     def docs_pages(self) -> tuple[dict[str, tuple[str, str]], dict[str, list[str]]]:
