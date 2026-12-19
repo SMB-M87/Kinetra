@@ -220,6 +220,22 @@ Both repositories have issues and discussions; these rules let an agent find wha
 
 Kinetra-Lab has its own copy of each; change them together.
 
+## Tracing the work of agents
+
+Moved to [Tokens, effort and limits](Work-usage#tracing-the-work-of-agents); this heading and the three below stay until the links on `main` point there (#441 step D).
+
+### The effort line
+
+Moved to [Work-usage](Work-usage#the-effort-line).
+
+### The usage ledger
+
+Moved to [Work-usage](Work-usage#the-usage-ledger).
+
+### API budget
+
+Moved to [Work-usage](Work-usage#api-budget).
+
 ## Open points
 
 - The planned parts above are one bundle, SMB-M87/Kinetra#240, which holds their order: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#229, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531.
