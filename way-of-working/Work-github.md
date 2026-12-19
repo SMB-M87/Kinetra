@@ -1,12 +1,12 @@
-# GitHub in the process
+# Where what lives
 
-How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from the question that started it to the release that ships it, including the work of agents. [One change](Work-workflow) gives the steps of a change and where its record is kept; this page says which part of GitHub holds what, how the work is planned by version, how the two repositories link, and what agents can and cannot reach.
-
-**Every part of GitHub that helps to develop, plan, design or record is put to use**, each for what the [table](#what-each-part-holds) says (the user's rule of 2026-12-06). When a change alters how a part is used, this page and the skills change in the same pull request, so that the next agent session finds it.
+Which part of GitHub holds which record of Kinetra and Kinetra-Lab, who writes it, and how an agent session reaches it. [One change](Work-workflow) follows a change from issue to merge; this page shows where each of its traces lands, how the work is planned by version, and how the two repositories link.
 
 ## Table of contents
 
+- [The map](#the-map)
 - [What each part holds](#what-each-part-holds)
+- [Where to find what](#where-to-find-what)
 - [Planning by version](#planning-by-version)
 - [What a cloud session reaches](#what-a-cloud-session-reaches)
 - [Code scanning](#code-scanning)
@@ -16,156 +16,201 @@ How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from t
 - [Templates and the security policy](#templates-and-community-files)
 - [Open points](#open-points)
 
-[One change](Work-workflow) · [Project overview](Project-overview) · [Documentation index](Home) · [Agent rules](Work-agent-guide)
+[Documentation index](Home) · [Way of working](Work) · [One change](Work-workflow) · [Roles](Work-roles) · [Agent rules](Work-agent-guide)
+
+## The map
+
+```mermaid
+flowchart LR
+    DI["Discussions:<br/>design and feedback"] -->|an idea becomes| IS["Issues of both<br/>repositories: the backlog"]
+    MS["Milestones:<br/>the versions"] -->|group| IS
+    IS -->|"project-sync copies<br/>label and milestone"| BO["Board:<br/>Kinetra roadmap"]
+    IS -->|closed by| PR["Pull requests:<br/>the record of a change"]
+    PR -->|merge| MA["Kinetra main:<br/>code, skills, AGENTS.md"]
+    PR -->|merge| WB["wiki branch:<br/>the explaining pages"]
+    WB -->|"wiki-history publishes"| WI[The wiki]
+    MA -->|"wiki-history adds<br/>a design page"| WI
+    MA -->|"lab-pointer moves<br/>external/Kinetra"| LAB[Kinetra-Lab main]
+    LAB -->|"the user's tag"| RE["Lab's releases"]
+    RE -->|opens one per version| DI
+```
+
+*Takeaway:* work flows one way, from a conversation to an issue, a pull request, a branch and a release; the board and the wiki only show what the issues and the branches hold, so nobody edits them by hand.
+
+**Each record has one home.** A fact written in two places drifts, and an agent that finds two versions cannot tell which is right. So the issue holds the task, the pull request the plan and its decisions, the branch the code and the pages, and the views on top (the board, the wiki) are written by workflows. **Every part of GitHub that helps to develop, plan, design or record is put to use** for the one thing this page gives it (the user's rule of 2026-12-06). When a change alters how a part is used, this page and the skills change in the same pull request, so that the next session finds it.
 
 ## What each part holds
 
-| Part | Holds | Written by | How agents reach it | State |
-| --- | --- | --- | --- | --- |
-| Issues | The backlog: labels `idea`, `later`, `next`, `now`, `area:<name>`, `with-kinetra`, `with-lab`; a first line that names the version; the user as assignee when it waits on the user | The user, agents through `roadmap` | REST `repos/<owner>/<repo>/issues` and `search/issues` (the query needs `is:issue` or `is:pull-request`) | In use |
-| Milestones | The version in the making and the one after it, without a date, with their issues; a description holds the version's sentence, its tracks and, for the version in the making, the order. A closed milestone is a released version ([planning](#planning-by-version)) | Agents through `roadmap` | REST `repos/<owner>/<repo>/milestones`, and the `milestone` of an issue | In use |
-| Sub-issues and dependencies | The bundle of a large item: its issue is the parent of its steps. What waits on what | Agents through `roadmap` | REST `repos/<owner>/<repo>/issues/<n>/sub_issues` and `.../parent`; `.../dependencies/blocked_by` to read | In use: Evo (SMB-M87/Kinetra-Lab#263), the GitHub foundation (SMB-M87/Kinetra#240), Lab on the web (SMB-M87/Kinetra-Lab#483) and Android (SMB-M87/Kinetra-Lab#261) |
-| Discussions | The cycle's place for design and for feedback: a version's announcement and the reactions to it, a design conversation before there is a plan, questions, ideas from others | Everyone; agents through the `discussion` workflow | REST `repos/<owner>/<repo>/discussions` to read, in each repository; to write, a session starts `discussion.yml` ([tool](Tools#discussionpy)) | On; a discussion per version from Kinetra-Lab's release (SMB-M87/Kinetra-Lab#585) |
-| Projects board | The plan and the overview of both repositories: [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8), with the sprint, the backlog and the release log, by state and by bundle | The `project-sync` workflow only, from the issues' own fields ([tool](Tools#project_syncpy)) | Not reachable from agent sessions. Agents change it by changing an issue's label, milestone, parent or assignee, and read it in the last run of [`project-sync`](https://github.com/SMB-M87/Kinetra/actions/workflows/project-sync.yml) ([the board](#the-board)) | In use since 2026-12-06 |
-| Pull requests | The record of a change: plan, verification, review notes, review threads; in Lab also its `area:` labels, `with-kinetra` for a moved pointer and `bug`, `enhancement` or `documentation` from the branch's type | The author; reviewers; in Lab the `labeler` workflow, which only adds labels ([Lab's release notes](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#release-notes)) | REST `repos/<owner>/<repo>/pulls`; review threads through the routes the agent's tool provides | In use; Lab's labeler from SMB-M87/Kinetra-Lab#870 |
-| Actions | CI's gate, the `lab-pointer`, `wiki-history`, `project-sync` and `prune-branches` workflows, Lab's release and labeler; and the way in to what a session cannot reach | Workflows | REST runs, jobs, logs and artifacts; a session can start a workflow that has `workflow_dispatch` | In use |
-| Security and quality | Secret scanning with push protection; code scanning with CodeQL, and in Lab with clang-tidy's findings; Dependabot version updates of the Actions; private reports to come | GitHub and the workflows | Not the alerts themselves (a session gets 403 on `code-scanning/alerts`): the `alert-mirror` workflow keeps one issue per open alert ([code scanning](#code-scanning)); Dependabot's pull requests like any other ([Dependabot](#dependabot)) | Secret scanning and CodeQL (default setup, both repositories) in use; the alert mirror from SMB-M87/Kinetra#227; Dependabot version updates from SMB-M87/Kinetra#228; Lab's clang-tidy findings uploaded by its CI from SMB-M87/Kinetra-Lab#872 |
-| Releases | Lab's versions: a `v*` release with its text, its video and its Windows zip; the list of its pull requests generated by GitHub and grouped by their labels; a build provenance attestation of every zip, which a visitor checks with `gh attestation verify <zip> --repo SMB-M87/Kinetra-Lab` ([check a download](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#check-a-download)); nothing is released between two versions | Lab's `release` and `tour` workflows, on the user's tag | REST releases, to read; a session cannot create, edit or delete one | In use; attestations and generated release notes from SMB-M87/Kinetra-Lab#870 |
-| Insights | Views, clones and referrers of the last fourteen days, and who starred when: how far a version reached | GitHub | REST `repos/<owner>/<repo>/traffic/views`, `.../traffic/clones`, `.../traffic/popular/referrers` and `.../stargazers` | Readable; no skill or page uses them yet (SMB-M87/Kinetra-Lab#503) |
-| Wiki | Every maintained page, and a design page per merged pull request | The `wiki-history` workflow only ([wiki](Work-documentation#the-wiki)) | Read the repository instead: it is the source | In use |
-| Pages | A site for Lab: progress, coverage, experiment results and later the web build | Workflows | The site is public | Planned (SMB-M87/Kinetra-Lab#503, SMB-M87/Kinetra-Lab#530, SMB-M87/Kinetra-Lab#531, SMB-M87/Kinetra-Lab#483); the user switches it on once the web build exists |
+Each part below says what it holds, who writes it, and how a session reaches it ([what a session reaches](#what-a-cloud-session-reaches) has the measured limits).
 
-- **An issue's own fields are the source.** The label is its state, the milestone its version, the parent issue its bundle, and the assignee the one it waits on. The board only shows them, because agents cannot open a user's board from their sessions and what they cannot see would break the trail.
-- **Discussions are part of the cycle**, for design and for feedback (decided with the user on 2026-12-06). Agents read what was written there when a version is shaped, and write there through the `discussion` workflow: each version's release opens a discussion, an agent posts its review of the release there (SMB-M87/Kinetra-Lab#594), and an agent replies where it links an issue. Whether an agent also answers others on its own is not settled (SMB-M87/Kinetra#237).
-- **Ideas stay issues** with `idea`; whether new ideas move to Discussions is the user's choice (SMB-M87/Kinetra#233).
+**The work:**
+
+- **Issues** are the backlog. An issue's own fields are its source: the label its state (`idea`, `later`, `next`, `now`; [the life of an issue](Work-workflow#the-life-of-an-issue)), the milestone its version, the parent issue its bundle, the assignee the one it waits on, and `area:<name>`, `with-kinetra` or `with-lab` where it belongs. Its first line names its version ([planning](#planning-by-version)). The user and agents write them, agents through the [roadmap](Skill-roadmap) skill, over REST `repos/<owner>/<repo>/issues` and `search/issues` (whose query needs `is:issue` or `is:pull-request`).
+- **Milestones** are the versions: the one in the making and the one after it, without a date. A description holds the version's sentence, its tracks and, for the version in the making, the order of its issues. A closed milestone is a released version.
+- **Sub-issues and dependencies** hold a bundle: a large item's issue is the parent of its steps, also across the two repositories, and `.../dependencies/blocked_by` says what waits on what. Bundles in use: Evo (SMB-M87/Kinetra-Lab#263), the GitHub foundation (SMB-M87/Kinetra#240), Lab on the web (SMB-M87/Kinetra-Lab#483) and Android (SMB-M87/Kinetra-Lab#261).
+- **Pull requests** are the record of a change: its plan, decisions, verification, review notes and review threads ([the description](Work-workflow#the-pull-request-description)). In Lab the `labeler` workflow adds its `area:` labels, `with-kinetra` for a moved pointer, and `bug`, `enhancement` or `documentation` from the branch's type (SMB-M87/Kinetra-Lab#870).
+
+**The conversation:**
+
+- **Discussions** are the cycle's place for design and feedback (decided with the user on 2026-12-06): a version's announcement and the reactions to it, a design talk before there is a plan, questions, ideas from others. Agents read them when a version is shaped, over REST in each repository, and write through the `discussion` workflow ([tool](Tools#discussionpy)): each release of Lab opens one (SMB-M87/Kinetra-Lab#585), an agent posts its review of a release there (SMB-M87/Kinetra-Lab#594), and an agent replies where it links an issue. Ideas stay issues with `idea` (SMB-M87/Kinetra#233).
+
+**The plan:**
+
+- **The board** [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) shows the sprint, the backlog and the release log of both repositories. Only the `project-sync` workflow writes it, from the issues' own fields, because a session cannot open a user's board: what agents cannot see would break the trail. A session changes the issue and reads the board in the workflow's last run ([the board](#the-board)).
+
+**The code and the pages:**
+
+- **`main`** of each repository holds the code, the skills, `AGENTS.md` and the workflows: what a build or a session reads.
+- **The `wiki` branch** of Kinetra holds the explaining pages (guides, the agent guide, module pages); a page changes through a pull request against it ([where a page lives](Work-documentation#where-a-page-lives-and-how-it-changes)). Lab keeps its pages on its own `main`.
+- **The wiki** is what a reader browses. Only the `wiki-history` workflow writes it: it publishes the `wiki` branch once the *Docs check* passes there, and adds a design page per merged pull request of `main` ([the wiki](Work-documentation#the-wiki)). A session reads the branch, its source, instead.
+- **Pages** will hold a site for Lab: progress, coverage, experiment results and the web build. Planned (SMB-M87/Kinetra-Lab#503, SMB-M87/Kinetra-Lab#530, SMB-M87/Kinetra-Lab#531, SMB-M87/Kinetra-Lab#483); the user switches it on once the web build exists.
+
+**The machinery and what reached users:**
+
+- **Actions** run CI's gate and the automation (`lab-pointer`, `wiki-history`, `project-sync`, `prune-branches`, `alert-mirror`, `discussion`, `usage`, `record`; in Lab also its release and labeler workflows), and are the way in to what a session cannot reach: a session reads runs, logs and artifacts, and starts any workflow that has `workflow_dispatch`.
+- **Security and quality** hold secret scanning with push protection, CodeQL in both repositories and Lab's clang-tidy findings ([code scanning](#code-scanning)), and Dependabot's updates of the Actions ([Dependabot](#dependabot)). A session cannot read the alerts; the alert mirror turns each into an issue.
+- **Releases** are Lab's versions: a `v*` release with its text, its video, its Windows zip and a build provenance attestation of the zip, which a visitor checks with `gh attestation verify <zip> --repo SMB-M87/Kinetra-Lab` ([check a download](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#check-a-download)), and the list of its pull requests that GitHub groups by their labels. Lab's `release` and `tour` workflows write them on the user's tag; a session only reads them. Nothing is released between two versions.
+- **Insights** hold the views, clones and referrers of the last fourteen days, and who starred when: how far a version reached. Readable over REST (`.../traffic/views`, `.../traffic/clones`, `.../traffic/popular/referrers`, `.../stargazers`); no skill uses them yet (SMB-M87/Kinetra-Lab#503).
+
+## Where to find what
+
+The pages that explain the way of working, by the question that sends a reader there:
+
+- Which rules hold, and what do I read for my task? The [rule kernel](https://github.com/SMB-M87/Kinetra/blob/main/AGENTS.md#read-for-your-task).
+- Who does what, and who tests a pull request? [Roles](Work-roles).
+- How does one change move to a merge? [One change](Work-workflow).
+- Which skill fits my situation? The [skills overview](Skills); a sprint is the [orchestrate](Skill-orchestrate-steps) skill, one issue in it the [worker](Skill-worker-steps) skill.
+- Which checks does a change need? [Testing](Tools-testing#verification-levels).
+- How do I write a page or a diagram? The [documentation guide](Work-documentation).
+- What does Lab add? [Lab's agents page](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agents).
 
 ## Planning by version
 
-Lab is released in versions, each with a text and a video ([Lab's release guide](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#versions)), about a week apart. Since 2026-12-06 the backlog of both repositories is planned by those versions; since 2026-12-07 only two versions ahead, in three layers (decided with the user on 2026-12-07):
+Lab is released in versions about a week apart, each with a text and a video ([Lab's release guide](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#versions)), and the backlog of both repositories is planned by those versions, two ahead at most (decided with the user on 2026-12-06 and 2026-12-07):
 
-| Layer | Holds | Milestone | On the board |
-| --- | --- | --- | --- |
-| **Sprint** | The version in the making: shaped work only (`next`, `now`) and what it already delivered | The lowest open version, such as `v0.3.0` | *Horizon* Sprint |
-| **Next version** | What the version after it is meant to hold: a look ahead, not yet firm | The version after it | *Horizon* Next version |
-| **Backlog** | Every other open issue: ideas, wishes, work for later | None | *Horizon* Backlog |
-| **Released** | What the released versions delivered | A closed milestone | *Horizon* Released |
+```mermaid
+stateDiagram-v2
+    state "Backlog: no milestone" as Backlog
+    state "Next version: the milestone after the sprint" as NextV
+    state "Sprint: the lowest open milestone" as Sprint
+    state "Released: a closed milestone" as Released
+    [*] --> Backlog: filed by anyone
+    Backlog --> NextV: the user picks it when a version is shaped
+    Backlog --> Sprint: the user adds it, shaped
+    NextV --> Sprint: the sprint's version is released
+    Sprint --> Released: done, and its milestone closes
+    Sprint --> NextV: moved out, milestone and first line together
+    Released --> [*]
+```
 
-*Takeaway:* a version further ahead than the next one is not planned. With a version a week, a plan of ten versions only looked firm; the backlog keeps that work without a promise of when.
+*Takeaway:* an issue's milestone is its place in the plan, and the board's *Horizon* column only names it; nothing further ahead than the next version is planned.
 
-- **The plan** is the board [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8). The decisions behind what makes a version are in SMB-M87/Kinetra-Lab#573. Until 2026-12-06 the plan was a page of its own, SMB-M87/Kinetra-Lab#505; the user chose the board because a page has to be found first. Until 2026-12-07 every issue had a version up to `v0.11.0` and *after v0.11.0*.
-- **Two milestones per repository at most**, without a date: `v0.3.0`, with the same name in Lab and in Kinetra for Kinetra's part of that version, so that the board groups them as one version. A description holds the version's sentence and its tracks, and for the version in the making the order of its issues.
-- **The sprint holds shaped work.** An issue gets the sprint's milestone when it is `next` or `now`: its goal and first step are clear and nothing blocks it. An `idea` never has a milestone; a `later` issue is shaped first.
+**Why two versions and no more:** with a version a week, a plan of ten versions (as until 2026-12-07, up to `v0.11.0`) only looked firm. The backlog keeps that work without a promise of when.
+
+- **Two milestones per repository**, without a date, with the same name in both (`v0.3.0`), so the board groups Kinetra's part of a version with Lab's. The decisions behind what makes a version are in SMB-M87/Kinetra-Lab#573; until 2026-12-06 the plan was a page of its own (SMB-M87/Kinetra-Lab#505), replaced by the board because a page has to be found first.
+- **The sprint holds shaped work only:** an issue gets its milestone when it is `next` or `now`. An `idea` never has a milestone; a `later` issue is shaped first.
 - **A version keeps its size** (agreed by the user on 2026-12-18, SMB-M87/Kinetra#449): its size, a number of epics and a share of the weekly limit, is the user's, set when it is shaped. Only the user moves an issue into the sprint; the sprint log says what each one pushes out, or by how much the version grows. An agent files what it finds without a milestone, or with the next version's, and names it in the hand-over. *Why:* a version grows while it is made, and the larger it is, the later the user judges it.
-- **When a version is released**, its milestone closes, in both repositories, and the next version becomes the sprint by itself. Its version issue's last step opens the milestone after it, with the issues the user picks from the backlog with the agent (`roadmap` skill), and the order of the new sprint.
-- **An issue's first line** says where it stands: `**Release estimate (<date>):** [v0.3.0](<milestone>), *<sentence>*. In its video: …` for a version, or `**Backlog (<date>):** no version yet. In a video: …` for the backlog. Work with nothing to show rides along with a version and says so.
-- **An issue per version** holds the steps of making it: its text, its video, its tag and its discussion (SMB-M87/Kinetra-Lab#578 is the first). It is the last issue of its milestone.
-- **A large item is a bundle**: its issue is the parent, and its steps are sub-issues, also across the two repositories. The parent has no milestone and no state label: its steps carry both, and *Sub-issues progress* shows how far it is. A track gets a parent when one issue is its goal or when its order needs a home; the other tracks are found by their `area:` label.
-- **An issue that waits on the user has the user as its assignee**, and says in its text what it waits for. GitHub lists it for the user under *Assigned to you*. The agent takes the assignee off once the user has answered. An agent's own work has no assignee: its state is the label.
-- **Change them together.** Whoever moves an issue to another version or to the backlog changes its milestone and its first line in one go, and the order in the milestone's description when the version is in the making (`roadmap` skill).
+- **An issue per version** holds the steps of making it (its text, its video, its tag and its discussion; SMB-M87/Kinetra-Lab#578 was the first) and is the last of its milestone. When the version is released, its milestone closes in both repositories, the next version becomes the sprint by itself, and that issue's last step opens the milestone after it with the issues the user picks from the backlog.
+- **An issue's first line** says where it stands: `**Release estimate (<date>):** [v0.3.0](<milestone>), *<sentence>*. In its video: …`, or `**Backlog (<date>):** no version yet. In a video: …`. Work with nothing to show rides along with a version and says so. Whoever moves an issue changes its milestone, its first line and, in the sprint, the order in the milestone's description in one go (`roadmap` skill).
+- **A bundle's parent** has no milestone and no state label: its steps carry both, and *Sub-issues progress* shows how far it is. A track gets a parent when one issue is its goal or its order needs a home; other tracks are found by their `area:` label.
+- **An issue that waits on the user** has the user as assignee and says what it waits for; GitHub lists it under *Assigned to you*, and the agent takes the assignee off once the user has answered. An agent's own work has no assignee: its state is the label.
 
 ### The board
 
-[Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) is a board of the user's account, public and linked to both repositories, where the tab *Projects* leads to it. The [`project-sync`](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/project-sync.yml) workflow in Kinetra keeps it in step: when an issue of Kinetra is opened, closed, reopened, moved or deleted, after a change to a milestone, every hour, and when someone starts it. A label or milestone change on an issue starts no run, because those come in bursts (#435): the session that makes them starts the sync once, at the end.
+[Kinetra roadmap](https://github.com/users/SMB-M87/projects/8) belongs to the user's account, is public, and is linked to both repositories under their *Projects* tab. Kinetra's [`project-sync`](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/project-sync.yml) workflow writes it: when an issue of Kinetra is opened, closed, reopened, transferred or deleted, when a milestone changes, every hour, and when a session starts it. A label or a milestone set on an issue starts no run, because those come in bursts (#435): the session that makes a round of them starts the sync once, at the end.
 
 | On the board | Comes from | An agent changes it by |
 | --- | --- | --- |
 | An item | Every open issue, and every closed one with a milestone; pull requests get none | Opening an issue |
-| *Status*: Idea, Later, Next, Now, Done | The label; a closed issue is Done. The workflow writes it, and the board's own rule for a closed item sets Done at once | Changing the label, or closing the issue |
-| *Horizon*: Sprint, Next version, Backlog, Released | The milestone ([the layers](#planning-by-version)): the lowest unreleased version is the Sprint, the one after it the Next version, any other open issue Backlog, and an issue completed in a version with a closed milestone Released. The workflow writes it and makes the field when the board lacks it | Changing the milestone, or closing it |
-| *Order*: 1, 2, 3, … | The sprint's order ([`project_sync.py`](Tools#project_syncpy)): the issues the list items in the description of the sprint's milestone name, in their order, then the sprint's other issues, oldest first. One number per sprint issue, open or closed, unique over the sprint: Done from 1, then Now, then Next (then any other state), so that the *Sprint* view's one ascending sort serves every column; open issues get new numbers whenever a sprint issue closes or moves between Next and Now, since the column leads (SMB-M87/Kinetra#302). Now and Next run in the order above, so a lower number is a higher priority. Done runs by closing time, newest first, whether the list names an issue or not, so the latest finished work tops its column; an issue that closes takes 1 and the rest of Done moves down one (SMB-M87/Kinetra#476). The list lives in Kinetra-Lab's milestone, which names Kinetra's issues in their place; Kinetra's milestone keeps no numbered list, since its list is read first and would put Kinetra's issues ahead of the plan. The workflow writes it and makes the field when the board lacks it; a change to a milestone starts it | Changing the list in the milestone's description |
-| *Release*: v0.2.1 (preview), v0.2.0, … | Kinetra-Lab's [releases](https://github.com/SMB-M87/Kinetra-Lab/releases): an issue closed as completed gets its milestone's version when that is published (a version's own issues often close after its tag, SMB-M87/Kinetra#272), otherwise the first release published after it closed, a preview marked "(preview)"; one closed as not planned, or not yet released, gets none. One option per release, newest first, so that grouping by it keeps that order (a text field would group v0.10.0 before v0.2.0). The workflow writes it and makes the field when the board lacks it | Closing the issue; publishing a release |
-| *Milestone*, *Labels*, *Parent issue*, *Sub-issues progress*, *Assignees* | The issue itself: the board shows these fields without help | Changing the issue |
+| *Status*: Idea, Later, Next, Now, Done | The label; a closed issue is Done, which the board's own rule also sets at once | Changing the label, or closing the issue |
+| *Horizon*: Sprint, Next version, Backlog, Released | The milestone, by the [layers above](#planning-by-version) | Changing the milestone, or closing it |
+| *Order*: 1, 2, 3, … | The sprint's order (below) | Changing the list in the milestone's description |
+| *Release*: v0.2.1 (preview), v0.2.0, … | Kinetra-Lab's [releases](https://github.com/SMB-M87/Kinetra-Lab/releases) (below) | Closing the issue; publishing a release |
+| *Milestone*, *Labels*, *Parent issue*, *Sub-issues progress*, *Assignees* | The issue itself, without help | Changing the issue |
 
-- **Reading it.** Every run of the workflow ends with the board as tables in its log and on its summary page: which versions are the sprint and the next, the count per version and state, who is waited on, and a row per item that is not yet released, with status, horizon, order, version, bundle and area. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then the log of its job (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue or one version, the REST API of the issues is shorter.
-- **Bringing it in step now.** After changing labels or milestones, in either repository, start the workflow once, when the round of changes is done: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`. The modes `dry-run` and `check` write nothing.
-- **Nobody sets a status, a horizon or an order on the board by hand**: the next run puts them back to what the label, the milestone and its description say. A milestone, a label, a parent or an assignee that the user changes on the board changes the issue itself, and that counts.
-- **Its views** are made by hand on the board, since no API makes them. They hold no facts of their own, and because they filter on *Horizon*, none changes when a version is released:
-
-  | View | Layout | Filter | Shows |
-  | --- | --- | --- | --- |
-  | *Sprint* | Board, columns by *Status*, sorted by *Order*; the columns Idea and Later hidden, since a sprint issue is shaped (`next` or `now`) | `horizon:Sprint` | The version in the making: what is next, now and done; Now and Next in the order in which an agent picks them up, Done newest closed first |
-  | *Backlog* | Table, grouped by *Horizon*, sorted by *Status* | `horizon:"Next version",Backlog` | Everything after the sprint: the next version's issues first, then the backlog |
-  | *Release log* | Table, grouped by *Release*, newest first | `has:release` | What each release delivered, previews included |
-  | *Waits on the user* | Table | `is:open assignee:SMB-M87` | What waits on the user's answer |
-- **Why the release log has its own field.** A milestone is a version, but previews come out before it closes: the milestone v0.3.0 stays open while v0.2.1, v0.2.2, … are released ([versions](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#versions) in Lab). Only the release itself knows when a change reached users, so *Release* reads the releases, and *Horizon* Released keeps meaning "in a version whose milestone is closed".
+- **Order** ([`project_sync.py`](Tools#project_syncpy)): the issues that the list in the description of Kinetra-Lab's sprint milestone names, in that order, then the sprint's other issues, oldest first. Each sprint issue, open or closed, gets one number, unique over the sprint: Done from 1, then Now, then Next, so that the *Sprint* view's one ascending sort serves every column (SMB-M87/Kinetra#302). A lower number is a higher priority. Done runs by closing time, newest first, so an issue that closes takes 1 (SMB-M87/Kinetra#476). Lab's milestone names Kinetra's issues in their place; Kinetra's milestone keeps no numbered list, since its list would be read first.
+- **Release** gets an issue closed as completed its milestone's version once that is published (a version's own issues often close after its tag, SMB-M87/Kinetra#272), otherwise the first release published after it closed, a preview marked "(preview)". One option per release, newest first, so grouping by it keeps that order, which a text field would not (v0.10.0 before v0.2.0). *Why a field of its own:* previews come out while the version's milestone is still open ([versions](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#versions)), so only the release knows when a change reached users.
+- **Reading it.** Every run ends with the board as tables in its log and summary: the sprint and the next version, the count per version and state, who is waited on, and a row per item not yet released. A session reads the last run: `gh api 'repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/runs?branch=main&status=success&per_page=1'`, then its job's log (`actions/runs/<id>/jobs`, `actions/jobs/<id>/logs`). For one issue, the issue itself is shorter.
+- **Bringing it in step now**, after a round of label or milestone changes in either repository: `gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'`. The modes `dry-run` and `check` write nothing.
+- **Nobody sets a status, a horizon or an order by hand:** the next run puts them back. A milestone, label, parent or assignee the user changes on the board changes the issue itself, and that counts.
+- **Its views** are made by hand, since no API makes them, and filter on *Horizon*, so none changes when a version is released: *Sprint* (a board by *Status*, sorted by *Order*, Idea and Later hidden, `horizon:Sprint`), *Backlog* (a table grouped by *Horizon*, `horizon:"Next version",Backlog`), *Release log* (grouped by *Release*, newest first, `has:release`) and *Waits on the user* (`is:open assignee:SMB-M87`).
 - **It needs** the repository secret `PROJECT_TOKEN`, a token of the user that expires. A run that fails for it shows red in Actions; the board then stands still, and the issues stay right.
 
 ### Claiming an issue
 
-The label `now` is how sessions tell each other what is taken: several agents work on the same sprint, and none of them sees another's branch before it is pushed.
+Several sessions work on one sprint, and none sees another's branch before it is pushed. The label `now` is how they tell each other what is taken, and it is the only way: a session cannot set the board ([what a session reaches](#what-a-cloud-session-reaches)).
 
-1. **Before you start**, read the issue's labels. `now` means another session has it, unless the issue's branch or pull request is your own: take the next one in the sprint's order, or ask the user.
-2. **When you start**, before the first commit: label it `now`, take `next` or `later` off, and start the sync, so the board shows it in *Now* within about two minutes instead of at the next hourly run:
+1. **Before you start**, read the labels. `now` means another session has it, unless the branch or pull request is yours: take the next one in the sprint's order, or ask.
+2. **When you start**, before the first commit, label it `now`, take `next` or `later` off, and start the sync, so the board shows it in *Now* within minutes instead of at the next hourly run:
    ```sh
    gh api -X POST repos/<owner>/<repo>/issues/<n>/labels -f 'labels[]=now'
    gh api -X DELETE repos/<owner>/<repo>/issues/<n>/labels/next
    gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatches -f ref=main -f 'inputs[mode]=sync'
    ```
-3. **While you work**, it stays `now`: it has a branch or an open pull request. An issue done in steps over several pull requests stays `now` only while one of them is open; between steps it goes back to `next`, and the sync is started.
-4. **When you stop** without a pull request, put the label back to `next` and start the sync. The merge that closes the issue ends `now` by itself: the board shows it as Done.
-
-The board itself cannot be set from a session ([what a session reaches](#what-a-cloud-session-reaches)); the label is the only way, and it is also what the next session reads.
+3. **While you work** it stays `now`. An issue done in several pull requests stays `now` only while one of them is open; between steps it goes back to `next`, with a sync.
+4. **When you stop** without a pull request, put it back to `next` and start the sync. The merge that closes the issue ends `now` by itself.
 
 ## What a cloud session reaches
 
-An agent in a cloud session reaches GitHub through the REST API of the repositories its session was given, and through nothing else. Measured on 2026-12-06; a refusal can change, so measure again before building on a line of this table.
+```mermaid
+flowchart LR
+    S[A cloud session] -->|"REST: read and write"| W["Issues, labels, milestones,<br/>pull requests, its own branch"]
+    S -->|"REST: read only"| R["Discussions, releases,<br/>Actions runs, alerts of Dependabot"]
+    S -->|"workflow_dispatch"| A["A workflow with<br/>its own token"]
+    A -->|GraphQL| B["The board, opening<br/>a discussion"]
+    S -.->|refused| U["Settings, releases,<br/>other repositories"]
+    U -->|"asks"| US[The user]
+```
 
-| A session | What |
-| --- | --- |
-| Reads and writes | Issues, comments, labels, milestones and sub-issues; pull requests, reviews and review threads; its own branch |
-| Starts | A workflow that has `workflow_dispatch` (`actions/workflows/<file>/dispatches`), with its inputs; the run starts within seconds |
-| Reads | Discussions; releases and tags; the runs, logs and artifacts of Actions; rulesets, Dependabot alerts and security advisories; traffic and stargazers; an issue's dependencies. Writing is refused for releases and has no route for discussions; for the others it was not tried |
-| Is refused | GraphQL. Everything outside its repositories, which includes a Projects board: a board belongs to the account. Creating, editing or deleting a release. Repository settings: the description, topics, Pages, secrets, variables, environments, webhooks and collaborators. Code scanning alerts |
-| Finds no route | Opening a discussion, or reading its categories: the REST API answers 404, and GraphQL, which has them, is refused. The `discussion` workflow does both for a session ([tool](Tools#discussionpy)) |
+*Takeaway:* a session reaches its own repositories over REST and nothing else; a workflow does one named thing a session cannot, and the rest is the user's.
+
+Measured on 2026-12-06; a refusal can change, so measure again before building on one of these lines:
+
+- **Reads and writes** issues, comments, labels, milestones and sub-issues; pull requests, reviews and review threads; its own branch.
+- **Reads** discussions, releases and tags, the runs, logs and artifacts of Actions, rulesets, Dependabot alerts, security advisories, traffic, stargazers and an issue's dependencies. Writing a release is refused, and REST has no route to write a discussion; the others were not tried.
+- **Is refused** GraphQL, everything outside its repositories (a Projects board belongs to the account), creating, editing or deleting a release, the repository's settings (description, topics, Pages, secrets, variables, environments, webhooks, collaborators) and code scanning alerts (403).
+- **Finds no route** to opening a discussion or reading its categories: REST answers 404 and GraphQL is refused.
+- **Starts** a workflow that has `workflow_dispatch`, with its inputs, within seconds.
 
 What a session cannot do reaches GitHub in one of two ways:
 
 - **The user**, for settings and for the tag of a version (SMB-M87/Kinetra#226 lists the settings).
-- **A workflow in the repository**, which has GraphQL and a token of its own, and runs on an event or when a session starts it: `project-sync`, which keeps the board, `discussion`, which writes in Discussions ([tool](Tools#discussionpy)), and Kinetra-Lab's release workflows, which open a version's discussion (SMB-M87/Kinetra-Lab#585). Such a workflow does one named thing, takes its input as text and never as code, and writes to its log who started it and what it posted.
+- **A workflow in the repository**, with GraphQL and a token of its own: `project-sync` for the board, `discussion` for Discussions, Lab's release workflows for a version's discussion. Such a workflow does one named thing, takes its input as text and never as code, and writes to its log who started it and what it posted. It is not a general way around a refusal: releases, settings and other repositories stay the user's.
 
-A branch that holds no commits of its own and has no open pull request, which a session cannot delete, is pruned weekly by the `prune-branches` workflow once its head commit is older than 7 days ([tool](Tools#prune_branchespy)).
-
-A workflow is not a general way around a refusal. Releases, settings and other repositories stay the user's.
+A branch a session cannot delete, with no commits of its own and no open pull request, is pruned weekly by the `prune-branches` workflow once its head commit is older than 7 days ([tool](Tools#prune_branchespy)).
 
 ## Code scanning
 
-Both repositories run CodeQL through GitHub's **default setup** (`actions`, `c-cpp` and `python`, on every pull request, on pushes to `main` and weekly): its findings show in the *Security and quality* tab and as annotations on pull requests. Kinetra-Lab's analysis covers its own code; alerts under `external/Kinetra` are Kinetra's to handle, because Kinetra scans that code itself.
+Both repositories run CodeQL through GitHub's **default setup** (`actions`, `c-cpp` and `python`, on every pull request, on pushes to `main` and weekly); its findings show in the *Security and quality* tab and as annotations on pull requests. Alerts under Lab's `external/Kinetra` are Kinetra's, which scans that code itself.
 
-Kinetra-Lab also sends **clang-tidy's findings** there, as SARIF under the category `clang-tidy`, next to CodeQL's (SMB-M87/Kinetra-Lab#872). CI's `clang-tidy` entry writes them with `tools/tidy/tidy_changed.py --sarif` and uploads them with `github/codeql-action/upload-sarif`:
+Kinetra-Lab also uploads **clang-tidy's findings** there, as SARIF under the category `clang-tidy` (SMB-M87/Kinetra-Lab#872): CI's `clang-tidy` entry writes them with `tools/tidy/tidy_changed.py --sarif` and uploads them with `github/codeql-action/upload-sarif`, on every pull request and push to `main`, also when a finding failed the step. The failed step stays the gate; the tab keeps the history and lets the user dismiss a finding with a reason. It covers only the changed files, and each upload replaces its branch's previous one, so a fixed finding closes with the next push. A fork's read-only token skips the upload. Kinetra's own CI uploads no clang-tidy findings.
 
-- The upload runs on every pull request and push to `main`, also when a finding failed the step: the failed step stays the gate, the tab keeps the history and lets the user dismiss a finding with a reason. The `linux` job has `security-events: write` for it; a fork's pull request gets a read-only token and skips the upload.
-- It covers only the files the push or pull request changes. Each upload replaces the previous one of its branch, so a finding fixed in the next push closes; on `main` the alerts are those of the last push's files.
-- Kinetra's own CI uploads no clang-tidy findings.
+A session gets 403 on `code-scanning/alerts`, so the alerts reach it as issues. The **alert mirror** (`.github/workflows/alert-mirror.yml`, [tool](Tools#alert_mirrorpy)) keeps one issue per open alert on `main` in each repository (SMB-M87/Kinetra#227):
 
-A session gets 403 on `code-scanning/alerts`, so the alerts reach it as issues. The **alert mirror** (`.github/workflows/alert-mirror.yml`, [tool](Tools#alert_mirrorpy)), in each repository, keeps one issue per open alert on `main` (SMB-M87/Kinetra#227):
+- It runs after each CodeQL analysis on `main`, daily and by hand, and each run syncs every alert of `main` from every tool, so the daily run also catches Lab's clang-tidy alerts, whose upload starts no mirror run. A pull request that changes the mirror runs it dry.
+- A new alert gets an issue `Code scanning: <rule id> in <path>` with the rule, file, line, message, severity and link, the labels `area:ci` and `next`, and the sprint's milestone. After that the issue is the sessions': the mirror never moves its label or milestone, and rewrites the body only when the alert moves, so notes go in comments.
+- A hidden marker `<!-- code-scanning-alert: <number> <fingerprint> -->` ties issue and alert, so no alert gets two issues; a closed issue whose alert is still open reopens. A fixed or dismissed alert closes its issue with a comment saying which.
+- **Dismissing stays with the user.** A session that finds a false positive argues it on the issue or in its pull request; the user dismisses the alert in the tab and the next run closes the issue.
+- **Vendored code is left out:** `third_party/` in both repositories, and `external/Kinetra/` in Lab, whose mirror runs Kinetra's tool at the commit Lab records. The run's log names each alert it leaves out.
 
-- It runs after each CodeQL analysis on `main` (`workflow_run` of default setup's `CodeQL` workflow), daily, and by hand; each run syncs all alerts of `main`, of every tool, so the daily run also closes what an analysis that did not start it left open. Lab's clang-tidy alerts on `main` reach it that way: their upload in CI starts no run of the mirror. A pull request that changes the mirror runs it as a dry run.
-- A new alert gets an issue titled `Code scanning: <rule id> in <path>`, with the rule, file, line, message, severity and the alert's link, the labels `area:ci` and `next`, and the milestone of the version in the making. After that the issue is the sessions': the mirror never moves its label or milestone, and only rewrites the body when the alert moves (a fingerprint in the marker says so), so notes go in comments.
-- A hidden marker `<!-- code-scanning-alert: <number> <fingerprint> -->` ties issue and alert, so no alert gets two issues; a closed issue whose alert is still open reopens.
-- When the alert is fixed or dismissed, the issue gets a comment saying which and closes.
-- **Dismissing stays with the user.** A session that finds a false positive or a finding not worth fixing argues it on the issue or in its pull request; the user dismisses the alert in the tab, and the next run closes the issue. The mirror never dismisses.
-- **Vendored code is left out:** alerts under `third_party/` get no issue in either repository (not ours to fix; the user dismisses them in the tab), and Kinetra-Lab's mirror, which runs Kinetra's tool at the commit Lab records, also leaves out `external/Kinetra/`. The run's log names each alert it leaves out.
-
-Whether a high alert blocks a merge through the ruleset is still open ([open points](#open-points)).
+Whether a high alert blocks a merge is still open ([open points](#open-points)).
 
 ## Dependabot
 
-Dependabot keeps the GitHub Actions of both repositories' workflows current (`actions/checkout`, `actions/cache` and the like), from `.github/dependabot.yml` in each repository (SMB-M87/Kinetra#228):
+Dependabot keeps the GitHub Actions in both repositories' workflows current, from `.github/dependabot.yml` in each (SMB-M87/Kinetra#228): **one pull request a week** for the `github-actions` ecosystem with every update grouped in it, labelled `area:ci`, its commits titled `ci(deps): …`, and checked by CI like any other.
 
-- **One pull request a week** for the `github-actions` ecosystem, with every update grouped into it, labelled `area:ci`, with commits titled `ci(deps): …`. CI checks it like any other pull request.
-- **Left out on purpose:** Kinetra-Lab's file has no `gitsubmodule` ecosystem, because the `lab-pointer` workflow moves `external/Kinetra`. The pinned clang-format (`CLANG_FORMAT_VERSION` in both `ci.yml` files and `tools/cloud_setup.sh`) and gcovr are in no manifest Dependabot reads, so they stay manual.
-- Dependabot alerts and security updates are switched on by the user in the settings (SMB-M87/Kinetra#226).
-
-**The orchestrator merges Dependabot's pull requests** once CI is green on their head, with [merge_pr.py](Tools#merge_prpy) and without `--session`: no review and no effort line, because no session wrote them; the `Record` check skips them ([tracing the work of agents](#tracing-the-work-of-agents)). It looks for open ones after each merge (decided with the user on 2026-12-11, SMB-M87/Kinetra-Lab#699).
+- **Left out on purpose:** Lab has no `gitsubmodule` ecosystem, because the `lab-pointer` workflow moves `external/Kinetra`. The pinned clang-format (`CLANG_FORMAT_VERSION` in both `ci.yml` files and `tools/cloud_setup.sh`) and gcovr are in no manifest Dependabot reads, so they stay manual.
+- Dependabot alerts and security updates are the user's to switch on (SMB-M87/Kinetra#226).
+- **The orchestrator merges its pull requests** once CI is green on their head, with [merge_pr.py](Tools#merge_prpy) and without `--session`: no session wrote them, so they get no review and no effort line, and the `Record` check skips them ([tracing](#tracing-the-work-of-agents)). It looks for open ones after each merge (decided with the user on 2026-12-11, SMB-M87/Kinetra-Lab#699).
 
 ## Linking across the two repositories
 
-Both repositories have issues and discussions. An agent finds what belongs together by these rules:
+Both repositories have issues and discussions; these rules let an agent find what belongs together:
 
-- **One thread per topic**, in the repository that holds most of its work, by the [rule for issues](Work-agent-guide#development-cycle). The other repository gets no copy, only a link: an issue with `with-kinetra` or `with-lab`, and a section *Kinetra's part* or *Lab's part*.
-- **Full references** across repositories: `SMB-M87/Kinetra#226`, `SMB-M87/Kinetra-Lab#503`. Link a discussion by its URL, so a reader can tell it from an issue.
-- **Links both ways.** An issue that grew from a discussion links it, and the discussion gets a reply that links the issue; that reply is the user's to post until agents can write there. A pull request closes its issue (`Closes #<n>`, or `Closes SMB-M87/Kinetra#<n>` from Lab). A follow-up issue links the pull request that found it. A Lab pull request that records a Kinetra branch links the Kinetra pull request.
-- **Search both.** `search/issues` covers issues and pull requests of both repositories in one query (`repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <words>`). Discussions are listed per repository, so read both.
+- **One thread per topic**, in the repository that holds most of its work ([rule for issues](Work-agent-guide#development-cycle)). The other repository gets a link, not a copy: `with-kinetra` or `with-lab`, and a section *Kinetra's part* or *Lab's part*.
+- **Full references** across repositories (`SMB-M87/Kinetra#226`, `SMB-M87/Kinetra-Lab#503`); a discussion by its URL, so a reader can tell it from an issue.
+- **Links both ways.** An issue that grew from a discussion links it, and the discussion gets a reply that links the issue. A pull request closes its issue (`Closes #<n>`, or `Closes SMB-M87/Kinetra#<n>` from Lab). A follow-up issue links the pull request that found it, and a Lab pull request that records a Kinetra branch links the Kinetra pull request ([changes across both](Work-workflow#changes-across-kinetra-and-lab)).
+- **Search both.** `search/issues` covers issues and pull requests of both in one query (`repo:SMB-M87/Kinetra repo:SMB-M87/Kinetra-Lab is:issue <words>`). Discussions are listed per repository, so read both.
 
 ## Tracing the work of agents
 
@@ -296,19 +341,20 @@ flowchart LR
 
 *Estimate* means read from the script, not measured: only `usage` prints its calls. The busiest hour was a sprint's, when every label change started `project-sync`; since #435 a round of changes ends in one dispatched run.
 
+
 ## Templates and community files
 
-- **Issue forms** in `.github/ISSUE_TEMPLATE/`: *Idea*, *Bug*, *Work item* and *Worker task*, each with the labels `roadmap` would give. They are for people in the browser; agents open issues through the API by the `roadmap` skill. *Worker task* is the shape of an issue that a worker takes up from a one-line brief: the orchestrator writes its issue in these headings, or shapes an existing issue into them ([the brief](Skill-orchestrate-brief-template#the-brief)).
-- **Pull request template** in `.github/pull_request_template.md`: the [description's template](Work-workflow#the-pull-request-description) for a pull request opened in the browser. When the template there changes, change this file with it.
-- **Security policy** in [SECURITY.md](SECURITY): how to report a vulnerability without making it public.
-- **Contributing** in [CONTRIBUTING.md](Work-contributing): the links a newcomer needs, which GitHub shows next to the forms.
+- **Issue forms** in `.github/ISSUE_TEMPLATE/` (*Idea*, *Bug*, *Work item* and *Worker task*) give the labels `roadmap` would. They are for people in the browser; agents open issues over the API with the `roadmap` skill. *Worker task* is the shape of an issue a worker takes up from a one-line brief ([the brief](Skill-orchestrate-brief-template#the-brief)). Blank issues stay allowed, and the forms' page links the security policy.
+- **The pull request template** in `.github/pull_request_template.md` is the [description's template](Work-workflow#the-pull-request-description) for a pull request opened in the browser; the two change together.
+- **The security policy** in [SECURITY.md](SECURITY) says how to report a vulnerability without making it public.
+- **Contributing** in [CONTRIBUTING.md](Work-contributing) holds the links a newcomer needs; GitHub shows it next to the forms.
 
 Kinetra-Lab has its own copy of each; change them together.
 
 ## Open points
 
-- The parts marked planned above: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#229, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531; they are one bundle, SMB-M87/Kinetra#240, which holds their order.
-- Whether code scanning blocks a merge: the ruleset's code-scanning rule can require no new alerts of severity high or above. Advised: report only while the first alerts are triaged through the mirror, then block on high (SMB-M87/Kinetra#227).
-- How far agents answer others in Discussions on their own is not settled: the user decided only the review of a release (SMB-M87/Kinetra-Lab#594).
+- The planned parts above are one bundle, SMB-M87/Kinetra#240, which holds their order: SMB-M87/Kinetra#226 (the user's settings, which the rest needs), SMB-M87/Kinetra#229, SMB-M87/Kinetra#231 and SMB-M87/Kinetra#233, and in Lab SMB-M87/Kinetra-Lab#530 and SMB-M87/Kinetra-Lab#531.
+- Whether code scanning blocks a merge: the ruleset can require no new alerts of severity high or above. Advised: report only while the first alerts are triaged through the mirror, then block on high (SMB-M87/Kinetra#227).
+- How far agents answer others in Discussions on their own: the user decided only the review of a release (SMB-M87/Kinetra-Lab#594, SMB-M87/Kinetra#237).
 - The issue forms do not link the discussions' *Q&A* yet.
-- Lab has no copy of `project-sync`, so a change to an issue of Lab reaches the board within the hour or when a session starts the workflow (SMB-M87/Kinetra#229).
+- Lab has no copy of `project-sync`, so a change to a Lab issue reaches the board within the hour or when a session starts the workflow (SMB-M87/Kinetra#229).

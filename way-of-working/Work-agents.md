@@ -11,7 +11,6 @@ The story of how agent sessions and the user build Kinetra and Kinetra-Lab toget
 - [Previews and releases](#previews-and-releases)
 - [Limits, effort and usage](#limits-effort-and-usage)
 - [Learning](#learning)
-- [Where to find what](#where-to-find-what)
 - [Open points](#open-points)
 
 [Documentation index](Home) · [Agent guide](Work-agent-guide) · [Skills overview](Skills)
@@ -180,37 +179,6 @@ flowchart TD
 - The orchestrator's [learn and adapt](Skill-orchestrate-steps#10-learn-and-adapt) and [retro](Skill-orchestrate-steps#11-retro); the [worker pitfalls](Skill-orchestrate-pitfalls); the [review checklist](Skill-pr-review-checklist).
 - Each worker's *For the next worker* notes, in its pull request's review notes, feed the pitfalls ([close a worker](Skill-orchestrate-steps#6-close-a-worker)).
 - **Own code first:** what can reasonably be built is built here, because the project is the place to learn it ([engineering rules](Work-agent-guide#engineering-rules)).
-
-## Where to find what
-
-```mermaid
-flowchart LR
-    G[This page] --> AG["Agent guide:<br/>the rules"]
-    G --> SK["Skills: the procedures"]
-    AG --> WF["Workflow: one change"]
-    AG --> GH["GitHub in the process"]
-    AG --> TS["Testing: verification"]
-    AG --> DC["Documentation guide"]
-    SK --> FE[feature]
-    SK --> OR[orchestrate]
-    SK --> WK[worker]
-    SK --> RV["pr-review, release-review"]
-    G --> LAB["Lab's agents page"]
-```
-
-*Takeaway:* this page tells the story; the rules live in the agent guide and its pages, the procedures in the skills.
-
-| Question | Page |
-| --- | --- |
-| Which rules hold, and what do I read for my task? | [Rule kernel](https://github.com/SMB-M87/Kinetra/blob/main/AGENTS.md#read-for-your-task) |
-| Which skill fits my situation? | [Skills overview](Skills) |
-| How does one change move to a merge? | [One change](Work-workflow) |
-| Where does each kind of record live on GitHub? | [GitHub in the process](Work-github) |
-| Which checks does a change need? | [Testing](Tools-testing#verification-levels) |
-| How do I run a sprint? | [orchestrate](Skill-orchestrate-steps) |
-| How do I work as a worker in a sprint? | [worker](Skill-worker-steps) |
-| How do I write a page or a diagram? | [Documentation guide](Work-documentation) |
-| What does Lab add? | [Lab's agents page](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agents) |
 
 ## Open points
 

@@ -44,7 +44,7 @@ stateDiagram-v2
 *Takeaway:* an issue only moves up on the user's agreement, and its pull request closes it.
 
 - It searches both repositories' issues before adding one, so work in both stays one issue with `with-kinetra` or `with-lab`.
-- It writes through `gh api` and never closes an idea of the user without asking. An issue's own fields stay the source: the label is its state, the milestone its version and the parent issue its bundle. A Projects board only shows them, and an idea from a discussion links back to it ([GitHub in the process](Work-github)).
+- It writes through `gh api` and never closes an idea of the user without asking. An issue's own fields stay the source: the label is its state, the milestone its version and the parent issue its bundle. A Projects board only shows them, and an idea from a discussion links back to it ([Where what lives](Work-github)).
 
 ## Related skills
 

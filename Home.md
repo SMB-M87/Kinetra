@@ -38,7 +38,7 @@ flowchart LR
 ## Way of working
 
 - **A change from idea to commit:** [Workflow](Work-workflow); C++ and CMake in the [conventions](Work-conventions); presets, clangd and graphics checks in [development](Work-development); READMEs, diagrams and `///` comments in the [documentation guide](Work-documentation).
-- **Issues, versions, the board, checks, releases, and how agents' work is traced:** [GitHub in the process](Work-github).
+- **Issues, versions, the board, checks, releases, and how agents' work is traced:** [Where what lives](Work-github).
 - **Agents:** [How agents work here](Work-agents), the rules in the [agent guide](Work-agent-guide), the [skills](Skills) with each skill's README, the [review checklist](Skill-pr-review-checklist) (its history in the [review lessons](https://github.com/SMB-M87/Kinetra/wiki/Review-lessons)), and [troubleshooting a run from its log](Work-workbench).
 - **A vulnerability:** the [security policy](SECURITY).
 

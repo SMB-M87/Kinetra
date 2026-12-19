@@ -30,7 +30,7 @@
 - [C++ and CMake conventions](Work-conventions)
 - [Development and verification](Work-development)
 - [Documentation guide](Work-documentation)
-- [GitHub in the process](Work-github)
+- [Where what lives](Work-github)
 - [Troubleshooting as an agent](Work-workbench)
 
 </details>

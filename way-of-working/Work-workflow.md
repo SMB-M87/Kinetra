@@ -13,7 +13,7 @@ How one change moves from an issue to a merge in Kinetra and Kinetra-Lab, for a 
 - [Stacked pull requests](#stacked-pull-requests)
 - [Changes across Kinetra and Lab](#changes-across-kinetra-and-lab)
 
-[Documentation index](Home) · [Way of working](Work) · [Roles](Work-roles) · [Agent rules](Work-agent-guide) · [GitHub in the process](Work-github)
+[Documentation index](Home) · [Way of working](Work) · [Roles](Work-roles) · [Agent rules](Work-agent-guide) · [Where what lives](Work-github)
 
 ## From issue to merge
 
