@@ -1,6 +1,6 @@
 # Agent guide
 
-The rules for agents and developers in Kinetra and Kinetra-Lab in detail, with their reasons. The binding rules, the word list and which page to read for a task are in the [rule kernel](https://github.com/SMB-M87/Kinetra/blob/main/AGENTS.md), the only page every session reads; open a section here when the kernel or a task names it. This directory holds everything else for agents: this guide and the [skills](Skills). Kinetra-Lab's [agent guide](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agent-guide) adds only what differs there. Explicit user instructions take precedence. Use a rule's reason to decide edge cases.
+The rules for agents and developers in Kinetra and Kinetra-Lab in detail, with their reasons. The binding rules, the word list and which page to read for a task are in the [rule kernel](https://github.com/SMB-M87/Kinetra/blob/main/AGENTS.md), the only page every session reads; open a section here when the kernel or a task names it. This directory holds everything else for agents: this guide and the [skills](Skills). Kinetra-Lab's [agent guide](https://github.com/SMB-M87/Kinetra-Lab/wiki/Work-agent-guide) adds only what differs there. Explicit user instructions take precedence. Use a rule's reason to decide edge cases.
 
 ## Table of contents
 
@@ -36,7 +36,7 @@ Every change follows the [workflow](Work-workflow); the `feature` skill walks th
 
 ## Verification by impact
 
-Choose the lowest level that covers the change; commands are in [testing](Tools-testing#verification-levels), Kinetra's targets in its [impact table](Tools-verify-impact), Lab's in [Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agent-guide#verification-in-lab).
+Choose the lowest level that covers the change; commands are in [testing](Tools-testing#verification-levels), Kinetra's targets in its [impact table](Tools-verify-impact), Lab's in [Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/wiki/Work-agent-guide#verification-in-lab).
 
 | Level | When | What to run |
 | --- | --- | --- |

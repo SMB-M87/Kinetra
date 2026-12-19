@@ -81,7 +81,7 @@ The pages that explain the way of working, by the question that sends a reader t
 - Which skill fits my situation? The [skills overview](Skills); a sprint is the [orchestrate](Skill-orchestrate-steps) skill, one issue in it the [worker](Skill-worker-steps) skill.
 - Which checks does a change need? [Testing](Tools-testing#verification-levels).
 - How do I write a page or a diagram? The [documentation guide](Work-documentation).
-- What does Lab add? [Lab's agents page](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agents).
+- What does Lab add? [Lab's agents page](https://github.com/SMB-M87/Kinetra-Lab/wiki/Work-agents).
 
 ## Planning by version
 
