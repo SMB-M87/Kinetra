@@ -176,7 +176,7 @@ What a comment used to carry goes elsewhere:
 
 [`tools/check_comments.py`](https://github.com/SMB-M87/Kinetra/blob/main/tools/check_comments.py) fails a pull request on any comment and names the file and line; CI runs it on the lines a pull request adds, and on the whole tree once the mechanical removal of #438 has merged. Its exceptions, kept in that file only: a bare tool directive (`NOLINT`, `clang-format off/on`, `IWYU pragma`, a shebang, `noqa`, `type: ignore`, a coding line, `shellcheck`) with no reason after it, a license line, and a Python module docstring the program shows as its `--help`. Third-party and generated files are skipped. Config files keep their comments: the issue forms, `dependabot.yml`, `tools/docs_branch/docs-check.yml`, `.gitignore`, `.clang-tidy`, `.clangd`, `.codex/config.toml`, `.agents/budget.txt` and `.git-blame-ignore-revs`.
 
-The comments removed by #438 are kept as raw material on this branch, at `raw/comments/<source path>.md`, until a module page has taken in what they said.
+The comments removed by #438 from Kinetra's source are taken in by its pages (#440). Kinetra-Lab's are still kept as raw material on this branch, at `raw/comments/lab/<source path>.md`, until a Lab page has taken in what they said (SMB-M87/Kinetra-Lab#1003).
 
 ## Writing to teach
 
