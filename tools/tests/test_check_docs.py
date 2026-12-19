@@ -812,6 +812,23 @@ class RepositoryEdgeTest(unittest.TestCase):
         ):
             self.assertEqual(cd.github_url(remote), LAB, remote)
 
+    def test_an_absolute_scp_path_or_a_git_ssh_scheme_still_name_the_repository(self) -> None:
+        for remote in (
+            "git@github.com:/SMB-M87/Kinetra-Lab.git",
+            "github.com:/SMB-M87/Kinetra-Lab",
+            "git+ssh://git@github.com/SMB-M87/Kinetra-Lab.git",
+            "ssh+git://git@github.com/SMB-M87/Kinetra-Lab",
+        ):
+            self.assertEqual(cd.github_url(remote), LAB, remote)
+
+    def test_an_absolute_scp_path_or_a_git_ssh_scheme_elsewhere_names_no_repository(self) -> None:
+        for remote in (
+            "git@example.com:/SMB-M87/Kinetra-Lab.git",
+            "git+ssh://git@example.com/SMB-M87/Kinetra-Lab.git",
+            "git@github.com:/SMB-M87/Kinetra-Lab/extra",
+        ):
+            self.assertIsNone(cd.github_url(remote), remote)
+
     def test_a_local_clone_of_a_bare_source_names_the_repository_of_its_origin(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             source = self.repository(Path(directory) / "lab", LAB, {"README.md": "# Lab\n"})

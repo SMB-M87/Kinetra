@@ -133,7 +133,7 @@ def links(text: str):
 
 
 PROXY_HOSTS = ("127.0.0.1", "localhost")
-SCP_FORM = re.compile(r"^(?:[^@/:]+@)?([^/:]+):(?![\\/])(.*)$")
+SCP_FORM = re.compile(r"^(?:[^@/:]+@)?([^/:]+):(.*)$")
 
 
 def repository_path(path: str) -> str | None:
@@ -149,7 +149,7 @@ def github_url(remote: str) -> str | None:
     if "://" in remote:
         parsed = urlsplit(remote)
         host = (parsed.hostname or "").lower()
-        if parsed.scheme not in ("https", "http", "ssh", "git"):
+        if parsed.scheme not in ("https", "http", "ssh", "git", "git+ssh", "ssh+git"):
             return None
         if host == "github.com":
             return repository_path(parsed.path.rstrip("/"))
@@ -174,6 +174,21 @@ def local_path(remote: str, directory: Path) -> Path | None:
     return directory / remote
 
 
+def repository_top(path: Path) -> bool:
+    found = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "--is-bare-repository", "--absolute-git-dir"],
+        capture_output=True,
+        text=True,
+    )
+    lines = found.stdout.splitlines()
+    if found.returncode != 0 or len(lines) != 2:
+        return False
+    if lines[0] == "true":
+        return Path(lines[1]).resolve() == path.resolve()
+    top = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return top.returncode == 0 and Path(top.stdout.strip()).resolve() == path.resolve()
+
+
 class UnparsedOrigin(Exception):
     pass
 
@@ -189,7 +204,7 @@ def origin_of(directory: Path, seen: tuple[Path, ...] = ()) -> str | None:
     if url is not None:
         return url
     clone = local_path(remote, directory)
-    if clone is not None and clone.is_dir() and clone.resolve() not in seen:
+    if clone is not None and clone.is_dir() and clone.resolve() not in seen and repository_top(clone):
         try:
             followed = origin_of(clone, (*seen, directory.resolve()))
         except UnparsedOrigin:
