@@ -1,12 +1,11 @@
 # GitHub in the process
 
-How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from the question that started it to the release that ships it, including the work of agents. The [workflow](Work-workflow) gives the steps of one change; this page says where each step leaves its trace, how the work is planned by version, how the two repositories link, and what agents can and cannot reach.
+How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from the question that started it to the release that ships it, including the work of agents. [One change](Work-workflow) gives the steps of a change and where its record is kept; this page says which part of GitHub holds what, how the work is planned by version, how the two repositories link, and what agents can and cannot reach.
 
 **Every part of GitHub that helps to develop, plan, design or record is put to use**, each for what the [table](#what-each-part-holds) says (the user's rule of 2026-12-06). When a change alters how a part is used, this page and the skills change in the same pull request, so that the next agent session finds it.
 
 ## Table of contents
 
-- [The trail of a change](#the-trail-of-a-change)
 - [What each part holds](#what-each-part-holds)
 - [Planning by version](#planning-by-version)
 - [What a cloud session reaches](#what-a-cloud-session-reaches)
@@ -17,25 +16,7 @@ How Kinetra and Kinetra-Lab use GitHub so that every change can be traced from t
 - [Templates and the security policy](#templates-and-community-files)
 - [Open points](#open-points)
 
-[Workflow](Work-workflow) · [Project overview](Project-overview) · [Documentation index](Home) · [Agent rules](Work-agent-guide)
-
-## The trail of a change
-
-```mermaid
-flowchart LR
-    Q["Question or idea:<br/>user, issue, discussion"] --> I["Issue<br/>labels idea → later → next → now,<br/>milestone of its version"]
-    I --> PR["Pull request<br/>plan, commits with session trailers"]
-    PR --> C["Checks: CI gate,<br/>secret scanning"]
-    C --> RV["Review threads<br/>all resolved"]
-    RV --> M["Merge commit on main"]
-    M --> W["Wiki: the description<br/>becomes a design page"]
-    M --> LP["Lab pointer moves<br/>(Kinetra merges)"]
-    M --> R["Release: a version of Lab<br/>with its text, video and zip"]
-```
-
-*Takeaway:* each step writes to a place that stays: the issue holds why the work exists, the pull request and its design page hold what was decided and checked, and the commits name who made them.
-
-Decisions are made in a conversation, with the user or in a review, but they are only kept when they are written down: in the issue as *Decided with the user on \<date\>*, or in the pull request's *Decisions*. A chat is never the only place a decision lives.
+[One change](Work-workflow) · [Project overview](Project-overview) · [Documentation index](Home) · [Agent rules](Work-agent-guide)
 
 ## What each part holds
 

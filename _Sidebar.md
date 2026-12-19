@@ -19,11 +19,12 @@
 </details>
 
 <details>
-<summary><b>Way of working</b> (10)</summary>
+<summary><b>Way of working</b> (11)</summary>
 
 - [Overview](Work)
 - [Contributing](Work-contributing)
-- [Workflow](Work-workflow)
+- [One change](Work-workflow)
+- [Roles](Work-roles)
 - [Agent guide](Work-agent-guide)
 - [How agents work here](Work-agents)
 - [C++ and CMake conventions](Work-conventions)
