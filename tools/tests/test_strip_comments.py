@@ -1,5 +1,6 @@
 import contextlib
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -111,6 +112,73 @@ class SelfReading(unittest.TestCase):
                 self.assertEqual(len(strip_comments.strip(path, source)[1]), 1)
 
 
+
+class SelfReadingEdges(unittest.TestCase):
+    def assert_refused_at(self, path, source, line):
+        with self.assertRaisesRegex(strip_comments.SelfReading, rf"^{re.escape(path)}:{line}: reads its own source"):
+            strip_comments.strip(path, source)
+
+    def assert_stripped(self, path, source, expected):
+        self.assertEqual(strip_comments.strip(path, source)[0], expected)
+
+    def test_lab_usage_readers_are_refused_at_their_line(self):
+        self.assert_refused_at(
+            "tools/bench/compare_with_main.sh",
+            "#!/usr/bin/env bash\n# Usage: compare_with_main.sh\n# The base is main.\nusage() {\n"
+            "    sed -n '/^# Usage:/,/^# The base/p' \"$0\" | sed '$d' | sed 's/^# \\{0,1\\}//' >&2\n}\n",
+            5,
+        )
+        self.assert_refused_at("tools/release/video_draft.sh", "#!/usr/bin/env bash\n# Usage: x\n\n\nsed -n '2,13p' \"$0\" >&2\n", 5)
+
+    def test_other_shell_readers_of_the_own_file_are_refused(self):
+        cases = {
+            "head": 'head -n 20 "$BASH_SOURCE"',
+            "tail braces": "tail -n +2 ${0}",
+            "awk on the file": "awk 'NR < 10' \"$0\"",
+            "fd redirect": 'exec 3< "$0"',
+        }
+        for name, code in cases.items():
+            with self.subTest(name):
+                self.assert_refused_at("a.sh", f"#!/bin/sh\n# Usage: a.sh\n{code}\n", 3)
+
+    def test_a_reader_continued_onto_the_next_line_is_refused(self):
+        self.assert_refused_at("a.sh", "#!/bin/sh\n# Usage: a.sh\nsed -n '2p' \\\n    \"$0\" >&2\n", 3)
+
+    def test_a_script_without_extension_is_recognised_by_its_shebang(self):
+        self.assert_refused_at("tools/run", '#!/usr/bin/env bash\n# Usage: run\nsed -n 2p "$0"\n', 3)
+
+    def test_a_reader_named_only_in_a_comment_does_not_refuse(self):
+        self.assert_stripped("a.sh", '#!/bin/sh\n# was: sed -n 2p "$0"\necho hi\n', "#!/bin/sh\necho hi\n")
+
+    def test_usage_text_held_in_a_heredoc_is_not_refused(self):
+        source = '#!/bin/sh\n# x\nusage() {\n    cat <<EOF\nUsage: $0 [-h] < input\nEOF\n}\n'
+        self.assert_stripped("a.sh", source, source.replace("# x\n", ""))
+
+    def test_awk_record_variable_is_not_the_own_file(self):
+        source = "#!/bin/sh\n# x\nawk '{ print $0 }' data.txt\n"
+        self.assert_stripped("a.sh", source, source.replace("# x\n", ""))
+
+    def test_reading_a_file_next_to_the_script_is_not_reading_itself(self):
+        cases = {
+            "a.sh": '#!/bin/sh\n# x\ncat "$(dirname "$0")/data.txt"\n',
+            "b.sh": '#!/bin/bash\n# x\ngrep -c . "${BASH_SOURCE%/*}/data.txt"\n',
+            "a.py": '# x\nfrom pathlib import Path\nprint(Path(__file__).with_name("data.txt").read_text())\n',
+        }
+        for path, source in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(len(strip_comments.strip(path, source)[1]), 1)
+
+    def test_python_reading_its_resolved_path_is_refused(self):
+        cases = {
+            "abspath": "import os\n# Usage: a.py\nprint(open(os.path.abspath(__file__)).read())\n",
+            "realpath in Path": "import os\nfrom pathlib import Path\n# Usage: a.py\nprint(Path(os.path.realpath(__file__)).read_text())\n",
+            "resolve": "from pathlib import Path\n\n# Usage: a.py\nprint(Path(__file__).resolve().read_text())\n",
+            "linecache": "import linecache\n\n# Usage: a.py\nprint(linecache.getline(__file__, 3))\n",
+        }
+        for name, source in cases.items():
+            with self.subTest(name):
+                self.assert_refused_at("a.py", source, source.count("\n"))
+
 class Command(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -153,6 +221,24 @@ class Command(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("refused: c.sh:3: reads its own source", err.getvalue())
         self.assertEqual((self.root / "c.sh").read_text(encoding="utf-8"), source)
+
+    def test_a_refusal_does_not_stop_the_other_files(self):
+        source = '#!/bin/sh\n# Usage: c.sh\nhead -3 "$0"\n'
+        (self.root / "c.sh").write_text(source, encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, out = self.run_tool("b.sh", "c.sh", "src/a.cpp")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "Removed 3 comment(s) from 2 file(s).\n")
+        self.assertEqual((self.root / "b.sh").read_text(encoding="utf-8"), "#!/bin/sh\necho hi\n")
+        self.assertEqual((self.root / "c.sh").read_text(encoding="utf-8"), source)
+        self.assertEqual(err.getvalue().count("refused: "), 1)
+
+    def test_a_clean_run_exits_zero_and_reports_no_refusal(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = self.run_tool()
+        self.assertEqual((code, err.getvalue()), (0, ""))
 
     def test_verify_passes_a_strip_and_names_a_code_change(self):
         self.run_tool()
