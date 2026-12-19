@@ -42,6 +42,65 @@ float plot_height(const Frame &frame) {
     return 4 * frame.theme().metrics.row_height * frame.scale();
 }
 
+float view_width(const Frame &frame, const EndView &view, float width) {
+    const float share = std::isfinite(view.share) ? std::clamp(view.share, 0.f, 1.f) : 0.f;
+    return share * std::max(0.f, width - part_gap(frame));
+}
+
+float view_height(const EndView &view, float width) {
+    return std::isfinite(view.aspect) && view.aspect > 0 ? width / view.aspect : 0.f;
+}
+
+float series_height(const Frame &frame, const EndSeries &series, float width, bool narrow) {
+    const float label = line_height(frame, TextRole::small);
+    if (!series.view)
+        return label + plot_height(frame);
+    if (narrow)
+        return label + view_height(*series.view, width) + part_gap(frame) + label + plot_height(frame);
+    return label +
+           std::max(plot_height(frame), view_height(*series.view, view_width(frame, *series.view, width)));
+}
+
+struct SeriesParts {
+    Vec2 view_label{};
+    Rect view{};
+    Vec2 label{};
+    Rect plot{};
+};
+
+SeriesParts series_parts(const Frame &frame, Rect rect, const EndSeries &series, bool narrow) {
+    const float label = line_height(frame, TextRole::small);
+    const float body = std::max(0.f, rect.size.y - label);
+    SeriesParts parts;
+    if (!series.view) {
+        parts.label = rect.corner;
+        parts.plot = {{rect.left(), rect.top() + label}, {rect.size.x, body}};
+        return parts;
+    }
+    parts.view_label = rect.corner;
+    if (narrow) {
+        parts.view = {{rect.left(), rect.top() + label},
+                      {rect.size.x, std::min(body, view_height(*series.view, rect.size.x))}};
+        const float below = parts.view.bottom() + part_gap(frame);
+        parts.label = {rect.left(), below};
+        parts.plot = {{rect.left(), below + label},
+                      {rect.size.x, std::max(0.f, rect.bottom() - below - label)}};
+        return parts;
+    }
+    const float width = view_width(frame, *series.view, rect.size.x);
+    parts.view = {{rect.left(), rect.top() + label},
+                  {width, std::min(body, view_height(*series.view, width))}};
+    const float left = rect.left() + width + part_gap(frame);
+    parts.label = {left, rect.top()};
+    parts.plot = {{left, rect.top() + label}, {std::max(0.f, rect.right() - left), body}};
+    return parts;
+}
+
+Rect view_inside(const Frame &frame, Rect view) {
+    const Rect inside = inset(view, frame.theme().metrics.border_width * frame.scale());
+    return {inside.corner, {std::max(0.f, inside.size.x), std::max(0.f, inside.size.y)}};
+}
+
 struct FigureGrid {
     std::size_t columns{1}, rows{0};
     float cell_height{0};
@@ -71,8 +130,8 @@ float section_height(const Frame &frame, const EndSection &section, float width,
         return static_cast<float>(grid.rows) * grid.cell_height +
                static_cast<float>(grid.rows - 1) * part_gap(frame);
     }
-    if (std::holds_alternative<EndSeries>(section))
-        return line_height(frame, TextRole::small) + plot_height(frame);
+    if (const auto *series = std::get_if<EndSeries>(&section))
+        return series_height(frame, *series, width, narrow);
     std::size_t lines = 0;
     for (const std::string &line : std::get<EndNotes>(section).lines)
         lines += std::max<std::size_t>(1, wrapped(frame, TextRole::small, line, width).size());
@@ -149,27 +208,40 @@ void draw_figures(Frame &frame, Rect rect, const EndFigures &figures, std::size_
     }
 }
 
-void draw_series(Frame &frame, Rect rect, const EndSeries &series) {
+void draw_series(Frame &frame, Rect rect, const EndSeries &series, bool narrow) {
     Runtime &runtime = *frame.runtime();
     const Theme &theme = frame.theme();
     const float scale = frame.scale();
-    draw_text(runtime, theme, TextRole::small, series.label, rect.corner, scale, theme.colors.dim);
-    const float label = line_height(frame, TextRole::small);
-    const Rect plot{{rect.left(), rect.top() + label}, {rect.size.x, std::max(0.f, rect.size.y - label)}};
+    const SeriesParts parts = series_parts(frame, rect, series, narrow);
+    if (series.view) {
+        draw_text(runtime, theme, TextRole::small, series.view->label, parts.view_label, scale,
+                  theme.colors.dim);
+        if (parts.view.size.x > 0 && parts.view.size.y > 0)
+            draw_frame(runtime, parts.view, control_frame(theme, false), scale);
+    }
+    draw_text(runtime, theme, TextRole::small, series.label, parts.label, scale, theme.colors.dim);
+    const Rect plot = parts.plot;
     draw_frame(runtime, plot, control_frame(theme, false), scale);
-    if (series.samples.size() < 2)
-        return;
     const Rect inner = inset(plot, std::max(2.f, theme.metrics.padding * scale / 2));
-    const float span = series.high - series.low;
-    const auto at = [&](std::size_t i) {
-        const float share = span > 0 ? std::clamp((series.samples[i] - series.low) / span, 0.f, 1.f) : 0.f;
-        const float x = inner.left() +
-                        inner.size.x * static_cast<float>(i) / static_cast<float>(series.samples.size() - 1);
-        return runtime.camera.screen_to_world({x, inner.bottom() - inner.size.y * share});
-    };
     const float width = std::max(1.f, 1.5f * scale) / runtime.camera.pixels_per_unit;
-    for (std::size_t i = 1; i < series.samples.size(); ++i)
-        runtime.renderer().line(at(i - 1), at(i), width, theme.colors.value);
+    if (series.samples.size() >= 2) {
+        const float span = series.high - series.low;
+        const auto at = [&](std::size_t i) {
+            const float share =
+                span > 0 ? std::clamp((series.samples[i] - series.low) / span, 0.f, 1.f) : 0.f;
+            const float x = inner.left() + inner.size.x * static_cast<float>(i) /
+                                               static_cast<float>(series.samples.size() - 1);
+            return runtime.camera.screen_to_world({x, inner.bottom() - inner.size.y * share});
+        };
+        for (std::size_t i = 1; i < series.samples.size(); ++i)
+            runtime.renderer().line(at(i - 1), at(i), width, theme.colors.value);
+    }
+    if (series.marker && std::isfinite(*series.marker)) {
+        const float x = inner.left() + inner.size.x * std::clamp(*series.marker, 0.f, 1.f);
+        runtime.renderer().line(runtime.camera.screen_to_world({x, plot.top()}),
+                                runtime.camera.screen_to_world({x, plot.bottom()}), 2 * width,
+                                theme.colors.accent);
+    }
 }
 }
 
@@ -256,6 +328,13 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
         layout.subtitle = place(subtitle_height);
     for (const float height : heights)
         layout.sections.push_back(place(height));
+    for (std::size_t i = 0; i < screen.sections.size(); ++i) {
+        const auto *series = std::get_if<EndSeries>(&screen.sections[i]);
+        const Rect rect = layout.sections[i];
+        layout.views.push_back(series && series->view && rect.size.y > 0
+                                   ? view_inside(frame, series_parts(frame, rect, *series, narrow).view)
+                                   : Rect{rect.corner, {}});
+    }
 
     layout.figure_columns = narrow ? 2 : 4;
     for (const EndSection &section : screen.sections)
@@ -303,7 +382,7 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
             if (const auto *figures = std::get_if<EndFigures>(&section))
                 draw_figures(frame, rect, *figures, columns_of(*figures, narrow));
             else if (const auto *series = std::get_if<EndSeries>(&section))
-                draw_series(frame, rect, *series);
+                draw_series(frame, rect, *series, narrow);
             else {
                 std::vector<std::string> lines;
                 for (const std::string &line : std::get<EndNotes>(section).lines) {

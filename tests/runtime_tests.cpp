@@ -2830,3 +2830,42 @@ TEST_CASE("audio opens on the first play(), and stays silent without a device or
     else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
+
+TEST_CASE("the UI kit's end screen draws a series' marker in the accent color beside its view") {
+    Runtime runtime("Kinetra UI end screen marker", 640, 400);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const ui::Theme theme = ui::default_theme();
+    ui::EndScreen end;
+    end.title = "OVER";
+    end.sections.emplace_back(ui::EndSeries{"HEALTH", {1.f, 0.5f, 0.f}, 0.f, 1.f});
+    end.action = "CONTINUE";
+    end.card = "test.end";
+    std::get<ui::EndSeries>(end.sections[0]).view = ui::EndView{"VIEW"};
+    ui::EndScreen marked = end;
+    std::get<ui::EndSeries>(marked.sections[0]).marker = 0.5f;
+    const auto accent_beside_view = [&](const ui::EndScreen &shown) {
+        ui::EndScreenState state;
+        state.advance(1);
+        SyntheticInput device;
+        device.move_to({1, 1});
+        const Input input = device.next_frame();
+        ui::FrameState frame_state;
+        runtime.camera.position = {0, 0};
+        runtime.camera.pixels_per_unit = 20;
+        const ui::Rect area{{0, 0}, runtime.camera.viewport};
+        runtime.begin({1, 1, 1, 1});
+        ui::Frame frame(input, theme, 1, frame_state, &runtime);
+        CHECK_FALSE(ui::end_screen(frame, area, shown, state));
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, shown);
+        runtime.end();
+        const ui::Rect section = layout.sections[0];
+        const ui::Rect view = layout.views[0];
+        CHECK(view.size.x > 0);
+        return inked(runtime, {{view.right() + 4, section.top()}, {section.right(), section.bottom()}},
+                     theme.colors.accent, 8);
+    };
+    CHECK(accent_beside_view(marked) > 0);
+    CHECK(accent_beside_view(end) == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
+}

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -28,11 +29,19 @@ struct EndFigures {
     std::size_t columns{4};
 };
 
+struct EndView {
+    std::string label;
+    float share{0.5f};
+    float aspect{16.f / 9.f};
+};
+
 struct EndSeries {
     std::string label;
     std::vector<float> samples;
     float low{0};
     float high{1};
+    std::optional<float> marker{};
+    std::optional<EndView> view{};
 };
 
 struct EndNotes {
@@ -75,6 +84,7 @@ struct EndScreenLayout {
     Rect badge;
     Rect subtitle;
     std::vector<Rect> sections;
+    std::vector<Rect> views;
     Rect action;
     Rect hint;
     std::size_t figure_columns{};
