@@ -8,8 +8,11 @@ Usage:
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
 conflict and that every check run on that head finished as success, neutral or skipped (at least
-one). Each check is judged by its newest run of that name, as GitHub's required checks are: an
-older failed or cancelled run of the same name does not count (SMB-M87/Kinetra#538).
+one). Each check is judged by its newest run of that name (highest id), as GitHub's required
+checks are: an older failed or cancelled run of the same name does not count. A re-run gets a
+higher id, so a failed re-run is the newest run and still refuses; what clears a red ``record``
+such as SMB-M87/Kinetra#535's is the effort-line edit below, which starts a newer ``record`` run
+(SMB-M87/Kinetra#538). Without that edit (no ``--session``, or the line already filled) it refuses.
 It refuses while the watch's issue of a red ``main`` is open in the repository (SMB-M87/Kinetra#429):
 an open issue by github-actions[bot] titled one of WATCH_TITLES. Three pull requests still merge:
 the repair, whose description closes that issue; a docs-only one, where CI's ``changes`` job
