@@ -128,7 +128,7 @@ cmake --workflow --preset windows-headless
 cmake --workflow --preset windows-native
 ```
 
-In CLANG64, set `CC=clang CXX=clang++` before the first configure. MSYS2's `SDL2` is `sdl2-compat`, which runs SDL2 programs on SDL3. `windows-native` runs the graphics cases against the desktop's OpenGL driver; on a machine without OpenGL 3.3, copy `opengl32.dll` from the environment's `mesa` package into `build-windows-native/` first, as CI does. Kinetra-Lab's [Windows page](https://github.com/SMB-M87/Kinetra-Lab/wiki/Windows) covers its executables and the cross build from WSL.
+In CLANG64, set `CC=clang CXX=clang++` before the first configure. MSYS2's `SDL2` is `sdl2-compat`, which runs SDL2 programs on SDL3. `windows-native` runs the graphics cases against the desktop's OpenGL driver; on a machine without OpenGL 3.3, copy `opengl32.dll` from the environment's `mesa` package into `build-windows-native/` first, as CI does. Kinetra-Lab's [Windows page](https://github.com/SMB-M87/Kinetra-Lab/wiki/Shared-windows) covers its executables and the cross build from WSL.
 
 ## Editor and tools
 
