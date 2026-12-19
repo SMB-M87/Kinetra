@@ -14,7 +14,7 @@ an open issue by github-actions[bot] titled one of WATCH_TITLES. Three pull requ
 the repair, whose description closes that issue; a docs-only one, where CI's ``changes`` job
 passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, which changes only
 POINTER. Neither of the last two can make ``main`` redder. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
-in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
+in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line).
 That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361), so it then waits up to
 ``--wait`` seconds (default 120) for that run to finish and checks again. A description that already
 carries this session's usage block is left as it is, so after a timeout a later call merges
