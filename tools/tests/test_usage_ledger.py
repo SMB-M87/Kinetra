@@ -480,6 +480,45 @@ class WorkerModelSplit(unittest.TestCase):
                                 "| opus | 1 | $12.00 | $12.00 | $12.00 | 2 | 2.0 |"])
 
 
+    def test_a_managers_later_post_on_its_step_pull_request_keeps_the_step_model(self):
+        split = self.split((role_block("m", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus", step_model="sonnet"), 5),
+                           (role_block("m", "worker", 3.0, "2026-12-18T11:00:00Z", model="opus"), 5), pulls=(5,))
+        self.assertEqual(split, {"sonnet": {"pulls": 1, "usd": 3.0, "found": 0, "median": 3.0}})
+
+    def test_a_step_model_on_a_testers_block_does_not_place_the_pull_request(self):
+        split = self.split((role_block("w", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus"), 5),
+                           (role_block("t", "tester", 1.0, "2026-12-18T10:10:00Z", model="sonnet", step_model="haiku"), 5),
+                           pulls=(5,))
+        self.assertEqual(split, {"opus": {"pulls": 1, "usd": 3.0, "found": 0, "median": 3.0}})
+
+    def test_an_invalid_step_model_keeps_the_block_and_the_sessions_model(self):
+        for bad in (["sonnet"], 5, "", "claude", None):
+            block = ul.parse_blocks(role_block("m", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus", step_model=bad))
+            self.assertEqual(len(block), 1, bad)
+            self.assertNotIn("step_model", block[0], bad)
+            split = self.split((role_block("m", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus", step_model=bad), 5),
+                               pulls=(5,))
+            self.assertEqual(split, {"opus": {"pulls": 1, "usd": 2.0, "found": 0, "median": 2.0}}, bad)
+
+    def test_a_step_model_never_becomes_the_sessions_model(self):
+        ledger = self.ledger((role_block("m", "worker", 2.0, "2026-12-18T10:00:00Z", step_model="sonnet"), 5),
+                             (role_block("m", "worker", 6.0, "2026-12-18T11:00:00Z", model="opus", step_model="haiku"), 6),
+                             pulls=(5, 6))
+        costs = ul.post_costs(list(ledger.rows.values()))
+        self.assertEqual(ul.per_model(costs), {"opus": {"sessions": 1, "usd": 6.0, "median": 6.0}})
+        self.assertEqual(ul.per_worker_model(costs, set(ledger.meta["closes"])), {
+            "sonnet": {"pulls": 1, "usd": 2.0, "found": 0, "median": 2.0},
+            "haiku": {"pulls": 1, "usd": 4.0, "found": 0, "median": 4.0},
+        })
+
+    def test_the_page_lists_a_step_pull_request_under_its_step_model(self):
+        page = ul.render(self.ledger((role_block("m", "worker", 3.0, "2026-12-18T10:00:00Z", model="opus",
+                                                 step_model="claude-sonnet-5-5"), 5), pulls=(5,)))
+        section = page.split("## Per model of the worker")[1].split("## Per worker")[0]
+        rows = [line for line in section.splitlines() if line.startswith("| ") and "Worker's model" not in line]
+        self.assertEqual([row.split(" | ")[0] for row in rows], ["| sonnet"])
+
+
 class Answer:
     def __init__(self, body: object, remaining: int, resource: str, link: str = "") -> None:
         self.body = json.dumps(body).encode()
