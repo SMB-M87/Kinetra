@@ -8,6 +8,7 @@ The nine workflows in Kinetra's `.github/workflows/`, in the order a change meet
 - [Why workflows](#why-workflows)
 - [record: the description and the commits](#record-the-description-and-the-commits)
 - [CI: the gate](#ci-the-gate)
+- [after-ci: the red-main watch](#after-ci-the-red-main-watch)
 - [lab-pointer: Lab follows Kinetra](#lab-pointer-lab-follows-kinetra)
 - [wiki-history: the wiki](#wiki-history-the-wiki)
 - [project-sync: the board](#project-sync-the-board)
@@ -27,13 +28,14 @@ flowchart LR
     PR --> CI[CI]
     CI -->|merge| Main[push to main]
     Main --> LP[lab-pointer]
+    Main -->|"CI finished"| AC[after-ci]
     Main --> WH[wiki-history]
     Main -->|"closes the issue"| PS[project-sync]
     Clock[the clock] --> Sch["usage, alert-mirror,<br/>prune-branches"]
     Session[a session] -->|"workflow_dispatch"| Disc[discussion]
 ```
 
-*Takeaway:* two workflows check a pull request, three follow its merge, three run on the clock, and one runs only when a session asks.
+*Takeaway:* two workflows check a pull request, four follow its merge, three run on the clock, and one runs only when a session asks.
 
 ## Why workflows
 
@@ -68,6 +70,19 @@ flowchart LR
 ```
 
 *Takeaway:* `CI` is the one workflow a merge must pass; [the gate](Work-gate) explains it and [Testing](Tools-testing#continuous-integration) holds its jobs.
+
+## after-ci: the red-main watch
+
+```mermaid
+flowchart LR
+    E["CI finished<br/>on a push to main"] --> A[after-ci]
+    A -->|reads| J["the run's jobs,<br/>earlier runs of main"]
+    A -->|writes| I["CI red on main:<br/>opened at red, closed at green"]
+```
+
+*Takeaway:* a red `main` becomes one issue that blocks code merges until the next green run ([when main is red](Work-gate#when-main-is-red)).
+
+Its job `red-main-watch` checks out only [red_main_watch.py](Tools#red_main_watchpy) from `main` and runs it on the finished run (SMB-M87/Kinetra#566). It writes only issues, with the workflow's own token, one run at a time. Because `workflow_run` always runs `main`'s copy of the workflow, a change to it takes effect only after it merges.
 
 ## lab-pointer: Lab follows Kinetra
 
@@ -166,6 +181,7 @@ flowchart LR
 | --- | --- | --- |
 | `record` | a pull request opened, edited, pushed, reopened or ready | nothing; a check only |
 | `ci` | a pull request; a push to `main` | nothing; checks and caches |
+| `after-ci` | `CI` finished on a push to `main` | its own (`issues: write`) |
 | `lab-pointer` | a push to `main`; hourly at :17; by hand | `LAB_POINTER_TOKEN` |
 | `wiki-history` | a push to `main`; a passed *Docs check* on `wiki`; hourly at :43; by hand | `WIKI_TOKEN` and its own |
 | `project-sync` | an issue opened, closed, reopened, transferred or deleted; a milestone; hourly at :37; by hand | `PROJECT_TOKEN` |
@@ -174,7 +190,7 @@ flowchart LR
 | `prune-branches` | Mondays at 04:43 UTC; by hand | its own |
 | `discussion` | by hand only | its own |
 
-All except `record`, `ci` and `discussion` also run as a dry run on a pull request that changes them. The three secrets are tokens of the user that expire; when one does, its workflow turns red and its view stands still, while the issues and the code stay right.
+All except `record`, `ci`, `after-ci` and `discussion` also run as a dry run on a pull request that changes them. The three secrets are tokens of the user that expire; when one does, its workflow turns red and its view stands still, while the issues and the code stay right.
 
 **Least privilege** ([#567](https://github.com/SMB-M87/Kinetra/pull/567), part of #231): a workflow that writes with its own token sets `permissions: {}` at the top and grants what it needs on its job, so a job added later starts with no rights; a read-only workflow keeps `contents: read` at the top. A third-party action is pinned to a commit SHA with its version after it (`uses: msys2/setup-msys2@<sha> # v2.35.0`), the format Dependabot moves; the `actions/*` actions stay on tags. CI's `changes` job runs actionlint on every change to a workflow ([the steps](Tools-testing#continuous-integration)).
 

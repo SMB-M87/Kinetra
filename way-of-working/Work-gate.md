@@ -78,15 +78,14 @@ stateDiagram-v2
     Red --> Watched: the watch opens "CI red on main", label now
     Watched --> Watched: later red runs add nothing
     Watched --> Green: the next green run closes the issue
-    Red --> Green: in Kinetra, with no watch, the next green run
 ```
 
 *Takeaway:* `main` is blocked while the watch's issue is open, not while a run is red; the issue opens at the first red run and closes itself at the next green one.
 
-- **The watch.** In Lab, the `windows-watch` job of `after-ci.yml` reads every finished run of `CI` on `main` (except `bench` and `checks`). At a red run with no issue open it opens one, `CI red on main`, labelled `now`, that names the failed jobs and steps and the range of commits since the last green run, with the pull requests merged in it. A failed install or mirror step is named as infrastructure: the repair is a rerun of the failed jobs, not a code change.
+- **The watch.** Each repository has one, in its `after-ci.yml`: in Kinetra the `red-main-watch` job runs [red_main_watch.py](Tools#red_main_watchpy) (since SMB-M87/Kinetra#566), in Lab the `windows-watch` job runs `windows_watch.py`. It reads every finished run of `CI` that a push to `main` started (except the `checks` job, and in Lab `bench`). At a red run with no issue open it opens one, `CI red on main`, labelled `now`, that names the failed jobs and steps and the range of commits since the last green run, with the pull requests merged in it. A failed setup step (install, checkout, cache, MSYS2 or mirror) is named as infrastructure: the repair is a rerun of the failed jobs, not a code change. In Kinetra, a run where only `lab` is red says so: the break is in Lab, so the repair is a Lab fix and then a rerun of the failed jobs. A cancelled run, a run that skipped every build because it was docs-only, and an older run once a newer one decided change nothing.
 - **The block.** While that issue is open, `merge_pr.py` refuses every pull request of that repository but three: the repair, whose description closes the issue (`Closes #<n>`); a docs-only one, whose `changes` job skipped every `linux` and `windows` job; and a pointer-only one, which changes only `external/Kinetra`. Neither of the last two can make `main` redder. The refusal names the issue: `main is red, #970 is open; merge its repair first`.
 - **Who repairs.** The issue carries `now`, and its text asks for the repair in the next pull request, one that says `Closes` the issue. That pull request is an ordinary one: its own run must be green, and its merge lets the others through. Until then, every other code pull request waits with its checks green.
-- **Kinetra has no watch of its own.** No workflow of Kinetra opens `CI red on main` there, and `merge_pr.py` counts only an issue that `github-actions[bot]` opened, so a red Kinetra `main` blocks nothing by itself. It shows in the next pull request's run, red for a reason not its own, and in Lab's pointer pull request, whose CI fails so that it does not merge. The rule holds all the same: whoever merges into Kinetra looks at the last run of `main` first (`gh api 'repos/SMB-M87/Kinetra/actions/workflows/ci.yml/runs?branch=main&per_page=1' --jq '.workflow_runs[0].conclusion'`).
+- **The same in both repositories.** Both watches open the same title as the same author, `github-actions[bot]`, so `merge_pr.py` refuses in either repository without knowing which watch spoke. A red Kinetra `main` also shows in Lab's pointer pull request, whose CI fails so that it does not merge.
 
 ## The gate of the wiki branch
 
