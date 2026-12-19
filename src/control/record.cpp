@@ -45,13 +45,16 @@ void check_text(std::string_view text, std::string_view what) {
 
 void write_header(std::ostream &out, const RunRecord &record) {
     check_word(record.kind, "kind");
-    out << magic << ' ' << run_record_format << ' ' << record.kind << ' ' << record.version << '\n';
+    out << magic << ' ' << (record.sparse ? run_record_format : 1) << ' ' << record.kind << ' '
+        << record.version << '\n';
     out << "seed " << record.seed << '\n';
     for (const auto &setting : record.config) {
         check_word(setting.key, "config key");
         check_text(setting.value, "config value");
         out << "config " << setting.key << ' ' << setting.value << '\n';
     }
+    if (record.sparse)
+        out << "checks sparse\n";
     out << "start tick " << record.start.tick << " fingerprint " << hex_text(record.start.fingerprint)
         << '\n';
 }
@@ -94,12 +97,14 @@ RunFrame state_of(std::string_view rest, std::string_view line) {
 
 class Order {
   public:
-    explicit Order(std::uint64_t start_tick) : tick_(start_tick) {}
+    Order(std::uint64_t start_tick, bool sparse) : tick_(start_tick), sparse_(sparse) {}
 
     std::optional<std::string> command(std::uint64_t frame) {
         if (auto refusal = place(frame, "command"))
             return refusal;
         pending_ = frame;
+        if (sparse_)
+            next_ = frame;
         return std::nullopt;
     }
 
@@ -129,15 +134,17 @@ class Order {
     std::optional<std::string> place(std::uint64_t frame, std::string_view what) const {
         if (ended_)
             return "has a line after its end";
-        if (frame < next_ || (pending_ && frame != *pending_))
+        const bool exact = pending_ && !sparse_;
+        if (frame < next_ || (exact && frame != *pending_))
             return std::string(what) + " at frame " + std::to_string(frame) + " is out of order, expected " +
-                   std::to_string(pending_.value_or(next_)) + (pending_ ? "" : " or later");
+                   std::to_string(exact ? *pending_ : next_) + (exact ? "" : " or later");
         return std::nullopt;
     }
 
     std::uint64_t next_{};
     std::uint64_t tick_{};
     std::optional<std::uint64_t> pending_{};
+    bool sparse_{};
     bool ended_{};
 };
 
@@ -171,7 +178,7 @@ void write_run_record(std::ostream &out, const RunRecord &record) {
         check_word(setting.key, "config key");
         check_text(setting.value, "config value");
     }
-    Order order(record.start.tick);
+    Order order(record.start.tick, record.sparse);
     const auto refuse = [](const std::optional<std::string> &refusal) {
         if (refusal)
             throw std::invalid_argument("Run record " + *refusal);
@@ -209,16 +216,17 @@ RunRecord read_run_record(std::istream &in, std::string_view kind) {
     };
     if (!next())
         throw std::runtime_error("Run record has no header line");
+    std::uint32_t format_number = 0;
     {
         const auto [first, rest] = first_word(line);
         const auto [format, after_format] = first_word(rest);
         const auto [found_kind, version] = first_word(after_format);
         if (first != magic || version.empty() || version.find(' ') != std::string_view::npos)
             throw std::runtime_error("Not a run record header: " + line);
-        const auto number = number_of<std::uint32_t>(format, "run record format");
-        if (number != run_record_format)
-            throw std::runtime_error("Run record format " + std::to_string(number) +
-                                     " is not supported, only " + std::to_string(run_record_format));
+        format_number = number_of<std::uint32_t>(format, "run record format");
+        if (format_number < 1 || format_number > run_record_format)
+            throw std::runtime_error("Run record format " + std::to_string(format_number) +
+                                     " is not supported, only 1 to " + std::to_string(run_record_format));
         if (found_kind != kind)
             throw std::runtime_error("Run record of " + std::string(found_kind) + ", not of " +
                                      std::string(kind));
@@ -241,17 +249,21 @@ RunRecord read_run_record(std::istream &in, std::string_view kind) {
             record.seed = whole(rest, "run record seed");
             seeded = true;
         } else if (word == "config") {
-            if (!seeded || order)
+            if (!seeded || order || record.sparse)
                 throw std::runtime_error("Run record has a config line out of place: " + line);
             const auto [key, value] = first_word(rest);
             if (!word_valid(key) || !text_valid(value))
                 throw std::runtime_error("Run record config line is not 'config KEY VALUE': " + line);
             record.config.push_back({std::string(key), std::string(value)});
+        } else if (word == "checks") {
+            if (format_number < 2 || !seeded || order || record.sparse || rest != "sparse")
+                throw std::runtime_error("Run record has a checks line out of place: " + line);
+            record.sparse = true;
         } else if (word == "start") {
             if (!seeded || order)
                 throw std::runtime_error("Run record has its start out of place: " + line);
             record.start = state_of(rest, line);
-            order.emplace(record.start.tick);
+            order.emplace(record.start.tick, record.sparse);
         } else if (word == "command" || word == "frame") {
             if (!order)
                 throw std::runtime_error("Run record has a " + std::string(word) +
@@ -282,7 +294,10 @@ RunRecord read_run_record(std::istream &in, std::string_view kind) {
         throw std::runtime_error("Run record has no start line");
     return record;
 }
-RunRecorder::RunRecorder(std::ostream &out, const RunRecord &header) : out_(&out), last_(header.start) {
+RunRecorder::RunRecorder(std::ostream &out, const RunRecord &header, std::uint64_t checkpoint_ticks)
+    : out_(&out), last_(header.start), checkpoint_ticks_(checkpoint_ticks) {
+    if (header.sparse != (checkpoint_ticks > 0))
+        throw std::invalid_argument("A sparse run record needs a checkpoint interval, and only it takes one");
     write_header(out, header);
     flush();
 }
@@ -304,11 +319,22 @@ void RunRecorder::command(std::string_view line) {
 void RunRecorder::frame(std::uint64_t tick, std::uint64_t fingerprint) {
     if (ended_)
         throw std::logic_error("Run record has ended");
-    if (tick < last_.tick)
-        throw std::invalid_argument("Run record tick goes back from " + std::to_string(last_.tick) + " to " +
+    const std::uint64_t latest = unwritten_ ? unwritten_->state.tick : last_.tick;
+    if (tick < latest)
+        throw std::invalid_argument("Run record tick goes back from " + std::to_string(latest) + " to " +
                                     std::to_string(tick));
     const RunFrame state{tick, fingerprint};
-    if (commanded_ || state != last_) {
+    if (checkpoint_ticks_ > 0) {
+        if (tick - last_.tick >= checkpoint_ticks_) {
+            write_frame(*out_, frames_, state);
+            flush();
+            last_ = state;
+            unwritten_.reset();
+        } else {
+            unwritten_ = RecordedFrame{frames_, state};
+        }
+        commanded_ = false;
+    } else if (commanded_ || state != last_) {
         write_frame(*out_, frames_, state);
         flush();
         last_ = state;
@@ -320,72 +346,105 @@ void RunRecorder::frame(std::uint64_t tick, std::uint64_t fingerprint) {
 void RunRecorder::end() {
     if (ended_)
         return;
+    if (unwritten_)
+        write_frame(*out_, unwritten_->frame, unwritten_->state);
+    unwritten_.reset();
     *out_ << "end " << frames_ << '\n';
     ended_ = true;
     flush();
 }
 
-ReplayResult replay(const RunRecord &record, const ReplayTarget &target, ReplayOptions options) {
-    if (!target.frame || !target.tick || !target.fingerprint)
+RunReplayer::RunReplayer(const RunRecord &record, ReplayTarget target, bool stop_at_divergence)
+    : record_(&record), target_(std::move(target)), stop_at_divergence_(stop_at_divergence) {
+    if (!target_.frame || !target_.tick || !target_.fingerprint)
         throw std::invalid_argument("A replay needs a frame, a tick and a fingerprint");
-    const std::uint64_t frames = record.end              ? *record.end
-                                 : record.frames.empty() ? 0
-                                                         : record.frames.back().frame + 1;
-    if (!record.commands.empty() && record.commands.front().frame < frames && !target.interpreter)
+    frames_ = record.end ? *record.end : record.frames.empty() ? 0 : record.frames.back().frame + 1;
+    if (!record.commands.empty() && record.commands.front().frame < frames_ && !target_.interpreter)
         throw std::invalid_argument("A run record with commands needs an interpreter to replay");
-    ReplayResult result;
-    result.to_tick = options.to_tick;
-    const auto now = [&target] { return RunFrame{target.tick(), target.fingerprint()}; };
-    const auto diverged = [&](std::optional<std::uint64_t> frame, const RunFrame &expected,
-                              const RunFrame &actual, std::string reason) {
-        if (!result.divergence)
-            result.divergence = RunDivergence{frame, expected, actual, std::move(reason)};
-        return options.stop_at_divergence;
+    position_.expected = record.start;
+    result_.reached = now();
+    tick_ = result_.reached.tick;
+    if (result_.reached != record.start)
+        diverge(std::nullopt, result_.reached.tick != record.start.tick ? "tick" : "fingerprint");
+}
+
+RunFrame RunReplayer::now() const {
+    return {target_.tick(), target_.fingerprint()};
+}
+
+void RunReplayer::diverge(std::optional<std::uint64_t> frame, std::string reason) {
+    if (!result_.divergence)
+        result_.divergence = RunDivergence{frame, position_.expected, result_.reached, std::move(reason)};
+}
+
+bool RunReplayer::finished() const {
+    return position_.frame >= frames_ || (stop_at_divergence_ && result_.divergence);
+}
+
+bool RunReplayer::next() {
+    if (finished())
+        return false;
+    const auto &record = *record_;
+    auto &at = position_;
+    const std::uint64_t frame = at.frame;
+    const bool written = at.line < record.frames.size() && record.frames[at.line].frame == frame;
+    if (written)
+        at.expected = record.frames[at.line].state;
+    std::string failure;
+    if (target_.interpreter) {
+        for (; at.command < record.commands.size() && record.commands[at.command].frame == frame;
+             ++at.command)
+            target_.interpreter->submit(record.commands[at.command].line);
+        for (const auto &answer : target_.interpreter->drain())
+            if (failure.empty() && failed_answer(answer))
+                failure = "command failed: " + answer;
+    }
+    target_.frame(at.expected.tick);
+    result_.reached = now();
+    result_.frames = frame + 1;
+    if (written)
+        ++at.line;
+    ++at.frame;
+    const bool checked = written || !record.sparse;
+    tick_ = checked ? at.expected.tick : result_.reached.tick;
+    if (!failure.empty())
+        diverge(frame, std::move(failure));
+    else if (checked && result_.reached != at.expected)
+        diverge(frame, result_.reached.tick != at.expected.tick ? "tick" : "fingerprint");
+    return !result_.divergence;
+}
+
+void RunReplayer::resume(const ReplayPosition &position) {
+    if (position.frame > frames_ || position.line > record_->frames.size() ||
+        position.command > record_->commands.size())
+        throw std::invalid_argument("A replay resumes only at a position of its record");
+    position_ = position;
+    result_.divergence.reset();
+    result_.reached = now();
+    result_.frames = position.frame;
+    tick_ = result_.reached.tick;
+}
+
+ReplayResult replay(const RunRecord &record, const ReplayTarget &target, ReplayOptions options) {
+    RunReplayer run(record, target, options.stop_at_divergence);
+    const auto done = [&run, &options](bool arrived) {
+        auto result = run.result();
+        result.to_tick = options.to_tick;
+        result.arrived = arrived;
+        return result;
     };
-    result.reached = now();
-    if (result.reached != record.start &&
-        diverged(std::nullopt, record.start, result.reached,
-                 result.reached.tick != record.start.tick ? "tick" : "fingerprint"))
-        return result;
-    if (record.start.tick >= options.to_tick) {
-        result.arrived = true;
-        return result;
+    if (run.result().divergence && options.stop_at_divergence)
+        return done(false);
+    if (record.start.tick >= options.to_tick)
+        return done(true);
+    while (!run.finished()) {
+        run.next();
+        if (run.result().divergence && options.stop_at_divergence)
+            return done(false);
+        if (run.tick() >= options.to_tick)
+            return done(true);
     }
-    RunFrame expected = record.start;
-    std::size_t command = 0;
-    std::size_t line = 0;
-    for (std::uint64_t frame = 0; frame < frames; ++frame) {
-        const bool written = line < record.frames.size() && record.frames[line].frame == frame;
-        if (written)
-            expected = record.frames[line].state;
-        std::string failure;
-        if (target.interpreter) {
-            for (; command < record.commands.size() && record.commands[command].frame == frame; ++command)
-                target.interpreter->submit(record.commands[command].line);
-            for (const auto &answer : target.interpreter->drain())
-                if (failure.empty() && failed_answer(answer))
-                    failure = "command failed: " + answer;
-        }
-        target.frame(expected.tick);
-        result.reached = now();
-        result.frames = frame + 1;
-        if (written)
-            ++line;
-        if (!failure.empty()) {
-            if (diverged(frame, expected, result.reached, std::move(failure)))
-                return result;
-        } else if (result.reached != expected &&
-                   diverged(frame, expected, result.reached,
-                            result.reached.tick != expected.tick ? "tick" : "fingerprint")) {
-            return result;
-        }
-        if (expected.tick >= options.to_tick) {
-            result.arrived = true;
-            return result;
-        }
-    }
-    result.arrived = options.to_tick == std::numeric_limits<std::uint64_t>::max();
-    return result;
+    return done(options.to_tick == std::numeric_limits<std::uint64_t>::max());
 }
 
 std::string to_json_line(const ReplayResult &result) {

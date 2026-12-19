@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
@@ -79,8 +80,9 @@ struct Toy {
     }
 };
 
-kinetra::RunRecord header(const Toy &toy) {
+kinetra::RunRecord header(const Toy &toy, bool sparse = false) {
     kinetra::RunRecord record;
+    record.sparse = sparse;
     record.kind = "toy";
     record.version = 2;
     record.seed = 7;
@@ -90,9 +92,13 @@ kinetra::RunRecord header(const Toy &toy) {
 }
 
 struct Live {
+    Live() = default;
+    explicit Live(std::uint64_t interval) : checks(interval) {}
+
+    std::uint64_t checks{};
     Toy toy;
     std::ostringstream file;
-    kinetra::RunRecorder recorder{file, header(toy)};
+    kinetra::RunRecorder recorder{file, header(toy, checks > 0), checks};
     kinetra::ControlInterpreter interpreter{bound()};
 
     kinetra::ControlTarget bound() {
@@ -218,8 +224,22 @@ TEST_CASE("a malformed or foreign run record is refused with its reason") {
     };
     refused("", "no header line");
     refused("kinetra-snapshot 1 toy 2 tick 0 fingerprint 0000000000000000\n", "Not a run record header");
-    refused("kinetra-run 2 toy 2\nseed 7\nstart tick 0 fingerprint 00000000000000ff\n",
-            "format 2 is not supported");
+    refused("kinetra-run 3 toy 2\nseed 7\nstart tick 0 fingerprint 00000000000000ff\n",
+            "format 3 is not supported, only 1 to 2");
+    refused("kinetra-run 0 toy 2\nseed 7\nstart tick 0 fingerprint 00000000000000ff\n",
+            "format 0 is not supported");
+    refused("kinetra-run 1 toy 2\nseed 7\nchecks sparse\nstart tick 0 fingerprint 00000000000000ff\n",
+            "checks line out of place");
+    refused("kinetra-run 2 toy 2\nseed 7\nchecks dense\nstart tick 0 fingerprint 00000000000000ff\n",
+            "checks line out of place");
+    refused("kinetra-run 2 toy 2\nseed 7\nchecks sparse\nchecks sparse\nstart tick 0 fingerprint "
+            "00000000000000ff\n",
+            "checks line out of place");
+    refused("kinetra-run 2 toy 2\nchecks sparse\nseed 7\nstart tick 0 fingerprint 00000000000000ff\n",
+            "checks line out of place");
+    refused("kinetra-run 2 toy 2\nseed 7\nchecks sparse\nconfig late value\nstart tick 0 fingerprint "
+            "00000000000000ff\n",
+            "config line out of place");
     refused("kinetra-run 1 demo 2\nseed 7\nstart tick 0 fingerprint 00000000000000ff\n",
             "of demo, not of toy");
     refused("kinetra-run 1 toy two\nseed 7\nstart tick 0 fingerprint 00000000000000ff\n",
@@ -705,4 +725,144 @@ TEST_CASE("a recorder whose stream fails says so") {
     file.setstate(std::ios::badbit);
     CHECK_THROWS_AS(recorder.frame(1, 1), std::runtime_error);
     CHECK_THROWS_AS(recorder.command("pause"), std::runtime_error);
+}
+
+TEST_CASE("a sparse record checks every N ticks and its last frame, and replays to the same end") {
+    Live live{4};
+    play(live);
+    const auto record = live.record();
+    const auto text = live.file.str();
+    CHECK(text.starts_with("kinetra-run 2 toy 2\n"));
+    CHECK(text.find("\nchecks sparse\nstart tick 0") != std::string::npos);
+    CHECK(record.sparse);
+    REQUIRE(record.end);
+    REQUIRE_FALSE(record.frames.empty());
+    CHECK(record.frames.back().frame + 1 == *record.end);
+    for (std::size_t i = 0; i + 1 < record.frames.size(); ++i)
+        CHECK(record.frames[i].state.tick - (i == 0 ? record.start.tick : record.frames[i - 1].state.tick) >=
+              4);
+    const auto dense = played();
+    CHECK(record.frames.size() < dense.frames.size());
+    CHECK(record.frames.back().state == dense.frames.back().state);
+    CHECK(record.commands == dense.commands);
+    std::ostringstream again;
+    kinetra::write_run_record(again, record);
+    CHECK(again.str() == text);
+    Replayed replayed;
+    const auto result = kinetra::replay(record, replayed.target());
+    CHECK(result.passed());
+    CHECK(result.frames == *record.end);
+    CHECK(result.reached == record.frames.back().state);
+}
+
+TEST_CASE("a dense record still writes format 1, which older readers take") {
+    Live live;
+    play(live);
+    CHECK(live.file.str().starts_with("kinetra-run 1 toy 2\nseed 7\n"));
+    CHECK(live.file.str().find("checks") == std::string::npos);
+}
+
+TEST_CASE("a sparse replay finds a changed rule at the first checkpoint after it") {
+    Live live{4};
+    play(live);
+    const auto record = live.record();
+    Replayed replayed(2);
+    const auto result = kinetra::replay(record, replayed.target());
+    REQUIRE(result.divergence);
+    REQUIRE(result.divergence->frame);
+    const auto at = *result.divergence->frame;
+    CHECK(std::any_of(record.frames.begin(), record.frames.end(),
+                      [at](const kinetra::RecordedFrame &frame) { return frame.frame == at; }));
+    CHECK(result.divergence->reason == "fingerprint");
+    CHECK(result.frames == at + 1);
+}
+
+TEST_CASE("a sparse replay to tick N stops at the first frame that reaches it, checked or not") {
+    Live live{4};
+    play(live);
+    const auto record = live.record();
+    Replayed replayed;
+    const auto result = kinetra::replay(record, replayed.target(), {.to_tick = 6});
+    CHECK(result.passed());
+    CHECK(replayed.toy.ticks == 6);
+}
+
+TEST_CASE("a recorder takes a checkpoint interval for a sparse record only") {
+    Toy toy;
+    std::ostringstream out;
+    CHECK_THROWS_AS(kinetra::RunRecorder(out, header(toy, false), 4), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::RunRecorder(out, header(toy, true), 0), std::invalid_argument);
+}
+
+TEST_CASE("a sparse recorder writes no checkpoint twice and ends on a checked frame") {
+    Toy toy;
+    std::ostringstream out;
+    kinetra::RunRecorder recorder(out, header(toy, true), 3);
+    for (std::uint64_t tick = 1; tick <= 7; ++tick)
+        recorder.frame(tick, tick * 10);
+    recorder.end();
+    recorder.end();
+    std::istringstream in(out.str());
+    const auto record = kinetra::read_run_record(in, "toy");
+    CHECK(record.frames == std::vector<kinetra::RecordedFrame>{{2, {3, 30}}, {5, {6, 60}}, {6, {7, 70}}});
+    CHECK(record.end == 7);
+}
+
+TEST_CASE("a replayer runs a record frame by frame and resumes from a saved position") {
+    const auto record = played();
+    Replayed first;
+    kinetra::RunReplayer run(record, first.target());
+    CHECK(run.frames() == *record.end);
+    CHECK(run.position() == kinetra::ReplayPosition{0, 0, 0, record.start});
+    for (int i = 0; i < 3; ++i)
+        CHECK(run.next());
+    const auto saved = run.position();
+    const Toy kept = first.toy;
+    while (run.next()) {
+    }
+    CHECK(run.finished());
+    CHECK_FALSE(run.next());
+    CHECK(run.result().frames == *record.end);
+    CHECK_FALSE(run.result().divergence);
+    CHECK(run.tick() == record.frames.back().state.tick);
+
+    Replayed second;
+    second.toy = kept;
+    kinetra::RunReplayer resumed(record, second.target());
+    resumed.resume(saved);
+    CHECK(resumed.position() == saved);
+    CHECK(resumed.result().frames == saved.frame);
+    while (resumed.next()) {
+    }
+    CHECK_FALSE(resumed.result().divergence);
+    CHECK(second.toy.fingerprint() == first.toy.fingerprint());
+    CHECK_THROWS_AS(resumed.resume({*record.end + 1, 0, 0, {}}), std::invalid_argument);
+    CHECK_THROWS_AS(resumed.resume({0, record.commands.size() + 1, 0, {}}), std::invalid_argument);
+    CHECK_THROWS_AS(resumed.resume({0, 0, record.frames.size() + 1, {}}), std::invalid_argument);
+}
+
+TEST_CASE("a replayer that diverged stops unless told to go on, and resuming clears the divergence") {
+    const auto record = played();
+    Replayed wrong(1, 5);
+    kinetra::RunReplayer stopped(record, wrong.target());
+    CHECK(stopped.result().divergence);
+    CHECK(stopped.finished());
+    CHECK_FALSE(stopped.next());
+    Replayed going(1, 5);
+    kinetra::RunReplayer went_on(record, going.target(), false);
+    REQUIRE(went_on.result().divergence);
+    CHECK_FALSE(went_on.finished());
+    while (!went_on.finished())
+        went_on.next();
+    CHECK(went_on.result().frames == *record.end);
+    CHECK_FALSE(went_on.result().divergence->frame);
+    const Replayed fresh;
+    wrong.toy = fresh.toy;
+    stopped.resume({0, 0, 0, record.start});
+    CHECK_FALSE(stopped.result().divergence);
+    CHECK_FALSE(stopped.finished());
+    while (stopped.next()) {
+    }
+    CHECK(stopped.result().frames == *record.end);
+    CHECK_FALSE(stopped.result().divergence);
 }
