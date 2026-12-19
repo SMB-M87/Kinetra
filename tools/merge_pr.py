@@ -3,7 +3,7 @@
 
 Usage:
   merge_pr.py --repo OWNER/NAME --pr N --sha HEAD_SHA
-              [--session ID --written N --read N --usd X [--role worker] [--model FAMILY] [--at TIME]]
+              [--session ID --written N --read N --usd X [--role worker] [--model FAMILY] [--step-model FAMILY] [--at TIME]]
               [--wait SECONDS] [--dry-run]
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
@@ -19,6 +19,8 @@ the repair, whose description closes that issue; a docs-only one, where CI's ``c
 passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, which changes only
 POINTER. Neither of the last two can make ``main`` redder. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
+``--step-model`` adds the family of the model a step subagent built the pull request with
+(SMB-M87/Kinetra#560).
 That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361); ``docs-check`` does
 not listen to an edit. So a red ``record`` before the edit does not refuse: it waits up to ``--wait``
 seconds (default 120) for the new run to finish and decides on it. A description that already
@@ -77,9 +79,10 @@ def effort_line(written: int, read: int, usd: float, at: dt.datetime) -> str:
 
 
 def usage_block(session: str, role: str, written: int, read: int, usd: float, at: dt.datetime,
-                model: str | None = None) -> str:
+                model: str | None = None, step_model: str | None = None) -> str:
     data = {"kind": "post", "session": session, "role": role, "written": written, "read": read,
-            "usd": usd, **({"model": model} if model else {}), "at": at.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            "usd": usd, **({"model": model} if model else {}), **({"step_model": step_model} if step_model else {}),
+            "at": at.strftime("%Y-%m-%dT%H:%M:%SZ")}
     return f"<!-- kinetra-usage {json.dumps(data, separators=(',', ':'))} -->"
 
 
@@ -222,7 +225,8 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     if args.session and not filled:
         at = args.at or dt.datetime.now(dt.timezone.utc)
         body = fill_effort(current, effort_line(args.written, args.read, args.usd, at),
-                           usage_block(args.session, args.role, args.written, args.read, args.usd, at, args.model))
+                           usage_block(args.session, args.role, args.written, args.read, args.usd, at, args.model,
+                                       args.step_model))
         if body is None:
             return False, f"not merged {name}: no '{PLACEHOLDER}' in the description"
         if not args.dry_run:
@@ -252,6 +256,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--session", help="the worker's session id; fills the effort line")
     parser.add_argument("--role", default="worker", choices=["worker", "orchestrator", "tester", "reviewer", "writer"])
     parser.add_argument("--model", help="the session's model family, e.g. opus (the session's configured_model)")
+    parser.add_argument("--step-model", help="the family of the model a step subagent built the pull request with, "
+                        "when it differs from the session's, e.g. sonnet")
     parser.add_argument("--written", type=int, help="output_tokens")
     parser.add_argument("--read", type=int, help="input + cache_read + cache_write tokens")
     parser.add_argument("--usd", type=float, help="cost_usd")

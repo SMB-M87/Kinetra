@@ -13,7 +13,9 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
   <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->
 
 A post block names its session's role (ROLES, else ``unknown``) and may add the model's family
-(``"model":"opus"``, SMB-M87/Kinetra#447), what the post found (``"found":3``, a tester's or a
+(``"model":"opus"``, SMB-M87/Kinetra#447) and, on a worker's block for a step its subagent built, that
+subagent's family (``"step_model":"sonnet"``, SMB-M87/Kinetra#560), which places the pull request in the
+split per model of the worker in place of the session's model; what the post found (``"found":3``, a tester's or a
 reviewer's findings in that post) and the roles of subagents whose cost its totals include
 (``"with":["tester"]``, SMB-M87/Kinetra#430). A worker's ``found`` counts only in the split per model of the
 worker, and only on a block whose ``with`` names the tester or the reviewer: the findings of its
@@ -101,6 +103,9 @@ def extras(data: dict) -> dict:
     model = family(data.get("model"))
     if model:
         out["model"] = model
+    step = family(data.get("step_model"))
+    if step:
+        out["step_model"] = step
     found = data.get("found")
     if isinstance(found, int) and not isinstance(found, bool) and found >= 0:
         out["found"] = found
@@ -511,7 +516,7 @@ def per_worker_model(costs: list[dict], pulls: set[str]) -> dict[str, dict]:
         if row["role"] in FINDERS or set(FINDERS) & set(row.get("with", [])):
             entry["found"] += row.get("found", 0)
         if row["role"] == "worker":
-            entry["models"].add(named[row["session"]]["model"] or "not named")
+            entry["models"].add(row.get("step_model") or named[row["session"]]["model"] or "not named")
     out: dict[str, dict] = {}
     for entry in places.values():
         models = entry["models"]
