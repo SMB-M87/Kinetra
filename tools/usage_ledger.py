@@ -15,7 +15,9 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
 A post block names its session's role (ROLES, else ``unknown``) and may add the model's family
 (``"model":"opus"``, SMB-M87/Kinetra#447), what the post found (``"found":3``, a tester's or a
 reviewer's findings in that post) and the roles of subagents whose cost its totals include
-(``"with":["tester"]``, SMB-M87/Kinetra#430). A limit block may leave out ``five_hour_pct``.
+(``"with":["tester"]``, SMB-M87/Kinetra#430). A worker's ``found`` counts only in the split per model of the
+worker, and only on a block whose ``with`` names the tester or the reviewer: the findings of its
+Targeted check subagent. The tables per role and per pull request leave it out. A limit block may leave out ``five_hour_pct``.
 
 ``collect`` reads issue and pull request bodies, comments and review comments through REST, and
 reviews and discussions with their comments and replies through GraphQL, 50 pull requests or 25
@@ -34,7 +36,7 @@ moves the mark. A refused GraphQL query keeps the mark too, and so does a run wi
 remaining budgets.
 
 ``render`` writes the report page from the ledger: spend per sprint, per role, per model, per
-worker and per pull request (with each role's share and the findings), the limit points as a chart, and the fitted ratio "% of the week per $" once at least
+worker, per pull request (with each role's share and the findings) and per model of a pull request's worker, the limit points as a chart, and the fitted ratio "% of the week per $" once at least
 MIN_POINTS limit points exist. A ``post`` block holds a session's totals, so a post's own cost is
 the difference from the same session's previous block; a limit window's spend is the sum of
 those differences between two limit points.
@@ -497,6 +499,33 @@ def per_model(costs: list[dict]) -> dict[str, dict]:
     return out
 
 
+def per_worker_model(costs: list[dict], pulls: set[str]) -> dict[str, dict]:
+    named = sessions(costs)
+    places: dict[str, dict] = {}
+    for row in costs:
+        ref = place_of(row)
+        if ref not in pulls:
+            continue
+        entry = places.setdefault(ref, {"models": set(), "usd": 0.0, "found": 0})
+        entry["usd"] += row["cost"]["usd"]
+        if row["role"] in FINDERS or set(FINDERS) & set(row.get("with", [])):
+            entry["found"] += row.get("found", 0)
+        if row["role"] == "worker":
+            entry["models"].add(named[row["session"]]["model"] or "not named")
+    out: dict[str, dict] = {}
+    for entry in places.values():
+        models = entry["models"]
+        model = "no worker" if not models else (models.pop() if len(models) == 1 else "mixed")
+        total = out.setdefault(model, {"pulls": 0, "usd": 0.0, "found": 0, "each": []})
+        total["pulls"] += 1
+        total["usd"] += entry["usd"]
+        total["found"] += entry["found"]
+        total["each"].append(entry["usd"])
+    for total in out.values():
+        total["median"] = median(total.pop("each"))
+    return out
+
+
 def windows(rows: list[dict], costs: list[dict]) -> list[dict]:
     points = sorted((r for r in rows if r["kind"] == "limit"), key=lambda r: r["at"])
     out = []
@@ -621,6 +650,15 @@ def render(ledger: Ledger) -> str:
     out += ["", "## Per model", "", "| Model | Sessions | Spent | Median per session |", "|---|---|---|---|"]
     for model, m in sorted(per_model(costs).items(), key=lambda kv: -kv[1]["usd"]):
         out.append(f"| {model} | {m['sessions']} | {money(m['usd'])} | {money(m['median'])} |")
+    out += ["", "## Per model of the worker", "",
+            "Each pull request under the model family of its worker, with every role's spend on it "
+            "([the trial](https://github.com/SMB-M87/Kinetra/issues/447)); *mixed* when its workers named different families. *Found* holds the tester's and the reviewer's findings, "
+            "and a Targeted check's from the block that carries its cost; a pull request without a usage block is not counted.", "",
+            "| Worker's model | Pull requests | Spent | Per pull request | Median per pull request | Found | Found per pull request |",
+            "|---|---|---|---|---|---|---|"]
+    for model, m in sorted(per_worker_model(costs, pulls).items(), key=lambda kv: -kv[1]["pulls"]):
+        out.append(f"| {model} | {m['pulls']} | {money(m['usd'])} | {money(m['usd'] / m['pulls'])} | {money(m['median'])} | "
+                   f"{m['found']} | {m['found'] / m['pulls']:.1f} |")
     out += ["", "## Per worker", "", "| Session | Posted on | Spent | Pages written |", "|---|---|---|---|"]
     for session, s in sorted(sessions(costs).items(), key=lambda kv: -kv[1]["usd"]):
         if s["role"] == "worker":
