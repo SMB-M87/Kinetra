@@ -178,7 +178,7 @@ sequenceDiagram
 
 *Takeaway:* Kinetra goes first at each step, so the commit Lab's pointer names is always one Kinetra has; after the merge the workflow, not a person, moves the pointer to Kinetra's `main`.
 
-- Mechanisms change in Kinetra, application policy in Lab. Each repository gets its own branch and pull request; the plan lives in the pull request with most of the change, and the other links it.
+- Mechanisms change in Kinetra, application policy in Lab. The work is **one issue**, in the repository with most of it, with a section for the other's part ([linking](Work-github#linking-across-the-two-repositories)). Each repository gets its own branch and pull request; the plan lives in the pull request with most of the change, and the other links it.
 - Push Kinetra first, so Lab's pointer can be fetched. While the Kinetra branch moves in review, Lab follows it with pointer commits.
 - Merge with a merge commit, never a squash, so Lab's pointer stays reachable. After both merge, Kinetra's `lab-pointer` workflow opens the pointer-only pull request to Kinetra's merge commit within the hour and turns on auto-merge ([tool](Tools#lab_pointersh)); open one by hand only when the workflow failed, and never push that move onto an open Lab pull request. Which pointer moves skip Lab's build is in [Lab's rule](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agent-guide#verification-in-lab).
 - Branch protection on `main` requires the `CI / checks` status: a red check is fixed on the branch, never bypassed.
