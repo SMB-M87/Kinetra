@@ -16,6 +16,8 @@ RED_SHA = "b" * 40
 GREEN_SHA = "a" * 40
 BUILD = "Full build and test (runtime, warnings as errors, graphics tests with software OpenGL)"
 SETUP = "Run msys2/setup-msys2@v2"
+EVIDENCE = "Keep a failed test's evidence"
+RUNNER_STEPS = ("Set up job",)
 
 
 def job(name: str, conclusion: str | None, steps: list[tuple[str, str]] | None = None) -> dict:
@@ -226,7 +228,8 @@ def ci_steps() -> tuple[list[str], list[str]]:
 class EdgeTests(unittest.TestCase):
     def test_no_build_or_test_step_of_ci_counts_as_infrastructure(self) -> None:
         named, _ = ci_steps()
-        work = [s for s in named if any(k in s.lower() for k in ("build", "test", "check"))]
+        self.assertIn(EVIDENCE, named)
+        work = [s for s in named if any(k in s.lower() for k in ("build", "test", "check")) and s != EVIDENCE]
         self.assertIn(BUILD, work)
         self.assertIn("Build Lab and its tests (dev preset)", work)
         for step in work:
@@ -241,6 +244,17 @@ class EdgeTests(unittest.TestCase):
         for step in unnamed:
             with self.subTest(step=step):
                 self.assertTrue(w.is_infra(step))
+
+    def test_every_infrastructure_prefix_names_a_step_of_ci(self) -> None:
+        named, unnamed = ci_steps()
+        for prefix in w.INFRA_STEPS:
+            with self.subTest(prefix=prefix):
+                self.assertTrue(prefix in RUNNER_STEPS or any(s.startswith(prefix) for s in named + unnamed))
+
+    def test_a_failed_evidence_upload_does_not_hide_the_red_build(self) -> None:
+        self.assertTrue(w.is_infra(EVIDENCE))
+        red = main_run(linux=[(BUILD, "failure"), (EVIDENCE, "failure")])
+        self.assertEqual(w.failures(red), [("linux", BUILD)])
 
     def test_a_rerun_of_an_older_red_run_opens_nothing(self) -> None:
         stub = Stub({70: RED, 71: GREEN}, earlier=[(71, GREEN_SHA), (70, RED_SHA)])

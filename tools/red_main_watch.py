@@ -21,7 +21,7 @@ from typing import Callable
 TITLE = "CI red on main"
 IGNORED = ("checks",)
 INFRA_STEPS = ("Set up job", "Install ", "Run msys2/setup-msys2", "Restore ", "Save ",
-               "Run actions/checkout", "Trust the workspace", "Ninja", "Upload ")
+               "Run actions/checkout", "Trust the workspace", "Ninja", "Keep ")
 LABEL = "now"
 WORKFLOW = "ci.yml"
 LOOKBACK = 30
