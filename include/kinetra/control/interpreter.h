@@ -37,6 +37,7 @@ struct ControlTarget {
     SyntheticInput *input{};
     Log *log{};
     std::function<void()> quit{};
+    std::function<void(std::string_view)> executed{};
 };
 
 inline constexpr std::string_view control_category = "control";
@@ -65,7 +66,13 @@ class ControlInterpreter {
         }
         if (target_.log)
             target_.log->info(control_category, "command", {{"line", std::string(line)}, {"ok", ok}});
+        if (ok && target_.executed && changes_run(command))
+            target_.executed(line);
         return answer;
+    }
+
+    static bool changes_run(std::string_view command) {
+        return command != "list" && command != "get" && command != "inspect" && command != "quit";
     }
 
     bool waiting() const { return waiting_; }
