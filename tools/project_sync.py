@@ -30,7 +30,8 @@ a board shows by itself. Four fields live on the board alone, and this script se
 and how many items it holds. ``dry-run`` also says what a sync would write. ``sync`` writes
 it: the fields *Horizon*, *Order* and *Release* when the board lacks them, the options of
 Status, Horizon and Release, an item for every open issue of the repositories and for every closed one in a
-version, and each item's four fields. It never removes an item, so a note that someone adds by hand stays. Every mode ends with the board as a table,
+version, and each item's four fields. It removes every pull request card, since the board holds issues alone, and no other
+item, so a note that someone adds by hand stays; ``check`` and ``dry-run`` name those cards without removing them. Every mode ends with the board as a table,
 because an agent's cloud session cannot open a board and reads its state from this log.
 
 Needs Python 3 and two tokens in the environment: PROJECT_TOKEN, a classic personal access
@@ -399,7 +400,7 @@ query($board: ID!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       id
-      content { __typename ... on Issue { number closed repository { nameWithOwner } } }
+      content { __typename ... on Issue { number closed repository { nameWithOwner } } ... on PullRequest { number repository { nameWithOwner } } }
       fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
       horizon: fieldValueByName(name: "Horizon") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
       order: fieldValueByName(name: "Order") { ... on ProjectV2ItemFieldNumberValue { number } }
@@ -450,6 +451,11 @@ mutation($board: ID!, $item: ID!, $field: ID!, $number: Float!) {
   updateProjectV2ItemFieldValue(input: {projectId: $board, itemId: $item, fieldId: $field, value: {number: $number}}) { projectV2Item { id } }
 }"""
 
+REMOVE = """
+mutation($board: ID!, $item: ID!) {
+  deleteProjectV2Item(input: {projectId: $board, itemId: $item}) { deletedItemId }
+}"""
+
 CLEAR = """
 mutation($board: ID!, $item: ID!, $field: ID!) {
   clearProjectV2ItemFieldValue(input: {projectId: $board, itemId: $item, fieldId: $field}) { projectV2Item { id } }
@@ -475,7 +481,7 @@ def read_issues(github: GitHub, repositories: list[str]) -> tuple[dict[str, dict
     return issues, parents
 
 
-def read_items(github: GitHub, board: str) -> dict[str, Item]:
+def read_items(github: GitHub, board: str, pulls: dict[str, str] | None = None) -> dict[str, Item]:
     items: dict[str, Item] = {}
     after = None
     while True:
@@ -488,6 +494,8 @@ def read_items(github: GitHub, board: str) -> dict[str, Item]:
                 items[key] = Item(node["id"], key, (node.get("fieldValueByName") or {}).get("name"), bool(content.get("closed")),
                                   (node.get("horizon") or {}).get("name"), int(number) if number is not None else None,
                                   (node.get("release") or {}).get("name"))
+            elif content.get("__typename") == "PullRequest" and pulls is not None:
+                pulls[node["id"]] = key_of(content["repository"]["nameWithOwner"], content["number"])
         if not page["pageInfo"]["hasNextPage"]:
             return items
         after = page["pageInfo"]["endCursor"]
@@ -549,9 +557,11 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
     issues, parents = read_issues(github, repositories)
     releases = published(github.rest(f"repos/{RELEASES}/releases"))
     field_options = FIELD_OPTIONS | {RELEASE_FIELD: release_options([name for _time, name in releases] + list(options.get(RELEASE_FIELD, {})))}
-    items = read_items(github, board["id"])
+    pulls: dict[str, str] = {}
+    items = read_items(github, board["id"], pulls)
     sprint, next_version = horizons(issues)
     say(f"{len(issues)} issues should be on the board; it holds {len(items)} items that are issues.")
+    say(f"It holds {len(pulls)} pull request cards" + (": " + ", ".join(pulls.values()) if pulls else "") + ".")
     say(f"Sprint: {sprint or 'no version'}. Next version: {next_version or 'none'}.")
     say(f"Releases of {RELEASES}: " + (", ".join(name for name, _color in release_options(name for _time, name in releases)) or "none") + ".")
 
@@ -567,6 +577,7 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
         for name, missing in lacking.items():
             if missing and name in options:
                 say(f"Would set the options of {name} to " + ", ".join(option for option, _color in field_options[name]) + f" (missing: {', '.join(missing)}).")
+        say(f"Would remove {len(pulls)} pull request cards.")
         say([f"Would write {len(actions)} changes:"] + [f"- {action.line()}" for action in actions])
     elif mode == "sync":
         field_ids = {STATUS_FIELD: status["id"]} | ({HORIZON_FIELD: horizon["id"]} if horizon else {}) | ({ORDER_FIELD: order["id"]} if order else {})
@@ -587,6 +598,10 @@ def run(github: GitHub, mode: str, owner: str, title: str, repositories: list[st
             field_ids[RELEASE_FIELD] = created["id"]
             options[RELEASE_FIELD] = {option["name"]: option["id"] for option in created["options"]}
             say(f"Created the field {RELEASE_FIELD} with the options " + ", ".join(options[RELEASE_FIELD]) + ".")
+        for item_id in pulls:
+            github.graphql(REMOVE, board=board["id"], item=item_id)
+            time.sleep(PAUSE_SECONDS)
+        say(f"Removed {len(pulls)} pull request cards" + (": " + ", ".join(pulls.values()) if pulls else "") + ".")
         changed = False
         for name, missing in lacking.items():
             if missing and name in options and missing_options(options[name], field_options[name]):

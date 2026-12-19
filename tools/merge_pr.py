@@ -18,7 +18,7 @@ an open issue by github-actions[bot] titled one of WATCH_TITLES. Three pull requ
 the repair, whose description closes that issue; a docs-only one, where CI's ``changes`` job
 passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, which changes only
 POINTER. Neither of the last two can make ``main`` redder. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
-in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line).
+in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
 That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361); ``docs-check`` does
 not listen to an edit. So a red ``record`` before the edit does not refuse: it waits up to ``--wait``
 seconds (default 120) for the new run to finish and decides on it. A description that already

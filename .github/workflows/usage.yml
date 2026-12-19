@@ -14,11 +14,7 @@ on:
       - .github/workflows/usage.yml
       - tools/usage_ledger.py
 
-permissions:
-  contents: write
-  discussions: read
-  issues: read
-  pull-requests: read
+permissions: {}
 
 concurrency:
   group: usage-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
@@ -26,6 +22,11 @@ concurrency:
 
 jobs:
   ledger:
+    permissions:
+      contents: write
+      discussions: read
+      issues: read
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
