@@ -25,24 +25,24 @@ struct RunFrame {
 
 struct RunCommand {
     std::uint64_t frame{};
-    std::string line;
+    std::string line{};
     friend bool operator==(const RunCommand &, const RunCommand &) = default;
 };
 
 struct RunSetting {
-    std::string key;
-    std::string value;
+    std::string key{};
+    std::string value{};
     friend bool operator==(const RunSetting &, const RunSetting &) = default;
 };
 
 struct RunRecord {
-    std::string kind;
+    std::string kind{};
     std::uint32_t version{};
     std::uint64_t seed{};
-    std::vector<RunSetting> config;
+    std::vector<RunSetting> config{};
     RunFrame start{};
-    std::vector<RunCommand> commands;
-    std::vector<RunFrame> frames;
+    std::vector<RunCommand> commands{};
+    std::vector<RunFrame> frames{};
     bool ended{};
 
     std::optional<std::string> setting(std::string_view key) const;
@@ -86,10 +86,10 @@ struct ReplayOptions {
 };
 
 struct RunDivergence {
-    std::optional<std::uint64_t> frame;
+    std::optional<std::uint64_t> frame{};
     RunFrame expected{};
     RunFrame actual{};
-    std::string reason;
+    std::string reason{};
     friend bool operator==(const RunDivergence &, const RunDivergence &) = default;
 };
 
@@ -98,7 +98,7 @@ struct ReplayResult {
     RunFrame reached{};
     std::uint64_t to_tick{};
     bool arrived{};
-    std::optional<RunDivergence> divergence;
+    std::optional<RunDivergence> divergence{};
 
     bool passed() const { return arrived && !divergence; }
 };
