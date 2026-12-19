@@ -8,15 +8,17 @@ Usage:
 
 It checks that the pull request is open, that its head is still HEAD_SHA, that GitHub reports no
 conflict and that every check run on that head finished as success, neutral or skipped (at least
-one); a cancelled run does not count when a run of the same name finished well after it.
+one). Each check is judged by its newest run of that name, as GitHub's required checks are: an
+older failed or cancelled run of the same name does not count (SMB-M87/Kinetra#538).
 It refuses while the watch's issue of a red ``main`` is open in the repository (SMB-M87/Kinetra#429):
 an open issue by github-actions[bot] titled one of WATCH_TITLES. Three pull requests still merge:
 the repair, whose description closes that issue; a docs-only one, where CI's ``changes`` job
 passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, which changes only
 POINTER. Neither of the last two can make ``main`` redder. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-github#the-effort-line).
-That edit starts a new ``record`` run on the same head (SMB-M87/Kinetra#361), so it then waits up to
-``--wait`` seconds (default 120) for that run to finish and checks again. A description that already
+That edit starts new ``record`` and ``docs-check`` runs on the same head (SMB-M87/Kinetra#361), so a
+red run of those names before the edit does not refuse: it waits up to ``--wait`` seconds (default
+120) for the new runs to finish and decides on them. A description that already
 carries this session's usage block is left as it is, so after a timeout a later call merges
 once that run is green.
 Then it merges with a merge commit, pinned to HEAD_SHA, and prints one line:
@@ -45,7 +47,7 @@ from typing import Callable
 
 PLACEHOLDER = "Effort: counted by the orchestrator at the merge"
 GOOD = {"success", "neutral", "skipped"}
-RECORD = "record"
+RESTARTED = ("record", "docs-check")
 POLL = 10
 WATCH_TITLES = ("CI red on main", "Windows red on main")
 BOT = "github-actions%5Bbot%5D"
@@ -85,24 +87,22 @@ def fill_effort(body: str, line: str, block: str) -> str | None:
     return body[:at] + line + "\n" + block + body[at + len(PLACEHOLDER):]
 
 
-def finished_order(run: dict) -> tuple[str, int]:
-    return run.get("completed_at") or "", run.get("id") or 0
+def newest(runs: list[dict]) -> list[dict]:
+    latest: dict[str, tuple[tuple[int, int], dict]] = {}
+    for index, run in enumerate(runs):
+        key = (run.get("id") or 0, index)
+        name = str(run.get("name"))
+        if name not in latest or key > latest[name][0]:
+            latest[name] = (key, run)
+    return [run for _, run in latest.values()]
 
 
-def superseded(run: dict, runs: list[dict]) -> bool:
-    if run.get("status") != "completed" or run.get("conclusion") != "cancelled":
-        return False
-    return any(other is not run and other.get("name") == run.get("name")
-               and other.get("status") == "completed" and other.get("conclusion") in GOOD
-               and finished_order(other) > finished_order(run) for other in runs)
-
-
-def failed_checks(runs: list[dict]) -> list[str]:
+def failed_checks(runs: list[dict], skip: tuple[str, ...] = ()) -> list[str]:
     if not runs:
         return ["no check runs on the head"]
     bad = []
-    for run in runs:
-        if superseded(run, runs):
+    for run in newest(runs):
+        if run.get("name") in skip:
             continue
         if run.get("status") != "completed":
             bad.append(f"{run.get('name')}: {run.get('status')}")
@@ -170,17 +170,18 @@ def red_main(api: Api, repo: str, pr: int, body: str, runs: list[dict]) -> str |
     return f"main is red, #{open_[0]} is open; merge its repair first"
 
 
-def record_ids(runs: list[dict]) -> set:
-    return {run.get("id") for run in runs if run.get("name") == RECORD}
+def restarted_ids(runs: list[dict]) -> set:
+    return {run.get("id") for run in runs if run.get("name") in RESTARTED}
 
 
-def wait_for_record(api: Api, repo: str, sha: str, before: set, wait: float,
-                    sleep: Callable[[float], None]) -> list[dict]:
+def wait_for_restart(api: Api, repo: str, sha: str, before: set, wait: float,
+                     sleep: Callable[[float], None]) -> list[dict]:
     waited = 0.0
     while True:
         runs = check_runs(api, repo, sha)
-        fresh = [run for run in runs if run.get("name") == RECORD and run.get("id") not in before]
-        if fresh and all(run.get("status") == "completed" for run in fresh):
+        fresh = [run for run in runs if run.get("name") in RESTARTED and run.get("id") not in before]
+        latest = [run for run in newest(runs) if run.get("name") in RESTARTED]
+        if fresh and all(run.get("status") == "completed" for run in latest):
             return runs
         if waited >= wait:
             return runs
@@ -205,7 +206,9 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     if pull.get("mergeable_state") == "dirty" or pull.get("mergeable") is False:
         return False, f"not merged {name}: conflict with the base"
     runs = check_runs(api, args.repo, args.sha)
-    bad = failed_checks(runs)
+    filled = f'"session":"{args.session}"' in (pull.get("body") or "") if args.session else False
+    edits = bool(args.session) and not filled and not args.dry_run
+    bad = failed_checks(runs, RESTARTED if edits else ())
     if bad:
         return False, f"not merged {name}: checks {', '.join(bad)}"
     current = pull.get("body") or ""
@@ -213,7 +216,6 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     if blocked:
         return False, f"not merged {name}: {blocked}"
 
-    filled = f'"session":"{args.session}"' in current if args.session else False
     if args.session and not filled:
         at = args.at or dt.datetime.now(dt.timezone.utc)
         body = fill_effort(current, effort_line(args.written, args.read, args.usd, at),
@@ -222,7 +224,7 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
             return False, f"not merged {name}: no '{PLACEHOLDER}' in the description"
         if not args.dry_run:
             api("PATCH", f"repos/{args.repo}/pulls/{args.pr}", {"body": body})
-            runs = wait_for_record(api, args.repo, args.sha, record_ids(runs), args.wait, sleep)
+            runs = wait_for_restart(api, args.repo, args.sha, restarted_ids(runs), args.wait, sleep)
             bad = failed_checks(runs)
             if bad:
                 return False, f"not merged {name}: after the effort line, checks {', '.join(bad)}"
@@ -252,7 +254,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--usd", type=float, help="cost_usd")
     parser.add_argument("--at", type=parse_time, help="UTC time of the get_session call")
     parser.add_argument("--wait", type=float, default=120.0,
-                        help="seconds to wait for the record run the effort line starts")
+                        help="seconds to wait for the record and docs-check runs the effort line starts")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if "/" not in args.repo:
