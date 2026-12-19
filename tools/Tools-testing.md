@@ -105,7 +105,7 @@ python3 tools/check_docs.py                    # in Kinetra
 python3 external/Kinetra/tools/check_docs.py   # in Kinetra-Lab
 ```
 
-No configure, no build. This validates relative links, anchors and referenced files.
+No configure, no build. This validates relative links, anchors, referenced files, the issue forms, the size budget and the links between `main` and the wiki branch ([check_docs.py](Tools#check_docspy)).
 
 ### Targeted
 
@@ -145,38 +145,67 @@ Lab keeps its own table, which its [agent guide](https://github.com/SMB-M87/Kine
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml) validates pull requests, and `main` after each merge. The `linux` job runs in an Ubuntu 24.04 LTS container with the distribution's GCC, CMake, glibc and SDL2. It reports tool paths and versions and installs the build dependencies from the Ubuntu package archive. Ubuntu is the Linux reference for warnings and tests. A virtual environment installs clang-format from PyPI at the version pinned by `CLANG_FORMAT_VERSION`. Keep that version synchronized across both CI workflows and Kinetra's [cloud setup](Tools#cloud_setupsh).
+[.github/workflows/ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml) validates pull requests, and `main` after each merge, where it also checks the merge commit and fills the compiler cache that pull requests read. Keep the workflow's name `CI` and the job `checks` stable: together they are the required status.
+
+```mermaid
+flowchart LR
+    Ev[pull request, or push to main] --> Ch{"changes: only Markdown, docs/ or .agents/?"}
+    Ch -->|yes| D["changes runs check_comments.py and check_docs.py"]
+    Ch -->|"no, or in doubt"| Builds["linux, windows (UCRT64, CLANG64), web, lab"]
+    D --> K["checks: the required status"]
+    Builds --> K
+```
+
+*Takeaway:* a docs-only pull request costs one short job; anything else, or any doubt, runs every build, and `checks` passes only when the path taken passed.
+
+**The `changes` job** decides whether a pull request can change the build or the tests. It always runs `check_comments.py`. When every changed path is Markdown, under `docs/` or under `.agents/`, it sets `skip_build`, runs the docs check itself (with `origin/wiki` fetched) and the `linux`, `windows`, `web` and `lab` jobs are skipped. The [impact table](Tools-verify-impact) is the exception, since a test of the `linux` job reads it. The decision fails closed:
+
+- It diffs against the merge base with `--no-renames`, so a source moved into `docs/` or renamed to `.md` still counts as a source change; on a push to `main` it compares the commit before the push with the pushed one. It needs commits and trees, not the contents of old files.
+- It uses the pull request's own copy of the filter, and first checks that this copy keeps a build for `CMakeLists.txt`, a CMake module, a header, a source, a test, `ci.yml`, a tool and the impact table, so a broken pattern cannot skip builds.
+- Its test exits 0 when some path needs a build, 1 when none does, and anything else is doubt; it skips only on 1. A missing merge base, a failed decision or an early exit leaves `skip_build` empty, which the jobs read as a full run.
+
+**The `linux` job** runs in an Ubuntu 24.04 LTS container with the distribution's GCC, CMake, glibc and SDL2: Ubuntu is the Linux reference for warnings and tests. It installs the [development packages](Work-development#dependencies-and-options) (the set `cloud_setup.sh` installs too, plus Git, `venv` for clang-format and `python3-yaml` for the issue forms) from Canonical's mirror inside Azure, where the runners run: `archive.ubuntu.com` once served a run so slowly that the step was still downloading after an hour. A virtual environment installs clang-format from PyPI at the version pinned by `CLANG_FORMAT_VERSION`; keep it synchronized across both CI workflows and Kinetra's [cloud setup](Tools#cloud_setupsh). A run takes about two minutes.
 
 | Step | Runs in | Fails when |
 | --- | --- | --- |
+| `python3 tools/check_comments.py` | `changes` | Own source holds a comment |
 | `clang-format --dry-run --Werror` on first-party sources | `linux` | A file is not formatted |
-| `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken, or an issue form does not parse |
+| `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken, a wiki URL names no page of `origin/wiki`, a page of `origin/wiki` links a file this tree lacks, or an issue form does not parse |
 | `python3 tools/check_test_input.py` | `linux` | A test under `tests/` assigns a field of an `Input` or constructs one, instead of taking it from a `SyntheticInput` |
-| `python3 tools/make_icon.py --check` | `linux` | An icon file does not match its generator |
-| `python3 -B -m unittest discover -s tools/tests` | `linux` | A test of the Python tools fails, such as [wiki_history.py](Tools#wiki_historypy)'s |
+| `python3 -B -m unittest discover -s tools/tests` | `linux` | A test of the Python tools fails ([tests of the tools](Tools#tests-of-the-tools)) |
+| `make_icon.py`, `make_font.py` and `make_cards.py` with `--check` | `linux` | A generated file does not match its generator and input ([generated assets](Tools#generated-assets-and-cmake-helpers)) |
 | `cmake --workflow --preset headless` | `linux` | The simulation library or its tests need SDL2/OpenGL, or a headless test fails |
 | `cmake --workflow --preset ci` | `linux` | A compiler warning, build failure or test failure, including the offscreen graphics cases |
 | `cmake --workflow --preset gles3` | `linux` | A graphics case fails on Mesa's OpenGL ES 3.0, the path of the browser and Android builds (`KINETRA_GLES3`; only `kinetra_engine_runtime_tests` is built) |
 | `cmake --workflow --preset web` | `web` | The runtime or a suite fails to build with Emscripten, or a window-free suite fails under Node (all of them run, except those labelled `soak` or `slow`): WebAssembly gives another result than Linux and Windows |
-| `node tools/web_smoke.mjs build-web` | `web` | The browser smoke test ([web_smoke.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/web_smoke.cpp)) prints no `ok` line in headless Chromium, through `run_session` or `run_launcher`, or the page logs an error, or the canvas leaves the visual viewport of an emulated phone or stops filling a desktop window; the job summary lists the download size |
+| `node tools/web_smoke.mjs build-web` | `web` | The [browser smoke test](Tools#web_smokemjs) fails in headless Chromium; the job summary lists the download size |
 | External consumer with `CONSUMER_GRAPHICS=ON` | `linux`, `windows` | The public headers or targets no longer work for an outside project |
 | Kinetra-Lab's `dev` build, its tests compiled but not run, with `external/Kinetra` at this change | `lab` | The Kinetra change breaks Lab's build and no open Lab pull request that links it carries the fix ([the Lab check](Work-workflow#the-lab-check)); a behaviour break shows only in Lab's pointer pull request |
 | `cmake --workflow --preset windows-headless` | `windows` | The simulation library fails to build without warnings, or a headless test fails, with that entry's compiler and C library |
 | `cmake --workflow --preset windows-native` | `windows` | A compiler warning, build failure or test failure on Windows, including the graphics cases on Mesa's software OpenGL |
+| A graphics case without Mesa's `opengl32.dll` beside it | `windows` | It passes or crashes: on Windows' own OpenGL 1.1 it must fail with the runtime's error, or the cases above did not need Mesa |
 
-The `windows` job runs on GitHub's Windows runner in MSYS2, as a matrix of two entries: UCRT64 (GCC, libstdc++, Windows' Universal C Runtime) and CLANG64 (Clang, libc++). Each installs its environment's CMake, Ninja, ccache, SDL2 (`sdl2-compat` over SDL3) and Mesa, and prints the compiler, the SDL and Mesa versions and Mesa's DLLs. The runner has no OpenGL 3.3 driver, so the job copies Mesa's `opengl32.dll` into the build directory, where Windows loads it before its own, and the `windows-native` test preset selects `GALLIUM_DRIVER=llvmpipe`, the software rasterizer of the Linux run; SDL draws in real windows on the runner's desktop. A Windows developer runs the same presets against the GPU's driver.
+A failed test writes its evidence into `$KINETRA_ARTIFACTS` ([evidence of a failed test](Work-workbench#evidence-of-a-failed-test)), and the `linux` and `windows` jobs keep that folder as an artifact.
 
-Every job compiles through ccache and restores its cache (`.cache/ccache`, for `lab` `.cache/ccache-lab`) from the newest cache of `main`; only the run on `main` after a merge saves one, because GitHub shows a pull request's cache to that pull request only.
+**The `windows` job** builds and tests what can differ on Windows, on GitHub's Windows runner in MSYS2, as a matrix of two entries: UCRT64 (GCC, libstdc++, Windows' Universal C Runtime) and CLANG64 (Clang, libc++). One entry's failure does not cancel the other, which may show another fault. Each installs its environment's CMake, Ninja, ccache, SDL2 (`sdl2-compat` over SDL3) and Mesa from MSYS2's mirrors, and prints the compiler, the SDL and Mesa versions and Mesa's DLLs. Formatting, links and the icon do not depend on the platform and run in `linux` only. A run takes about five minutes.
 
-The required status `CI / checks` passes after the Linux job, both Windows entries, the web job and the Lab job succeed. For a pull request that changes only Markdown, `docs/` or `.agents/`, the `changes` job skips the Linux and Windows builds, runs the docs check and supplies the result; the [impact table](Tools-verify-impact) is the exception, since a test of the Linux job reads it. Other changes and uncertain comparisons run the full build. The `ci` test preset sets `SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE=1`. Mesa's llvmpipe runs the graphics cases on the runner's CPU. Use a desktop playtest to evaluate interaction and performance.
+The runner has no OpenGL 3.3 driver, so the job copies Mesa's `opengl32.dll` into the build directory, where every test executable is written and where Windows loads it before `System32`'s own, and the `windows-native` test preset selects `GALLIUM_DRIVER=llvmpipe`, the software rasterizer of the Linux run; SDL draws in real windows on the runner's desktop. ccache is a native Windows program there and takes a Windows path written with slashes. A Windows developer runs the same presets against the GPU's driver.
 
-Every job and install step has a time limit (`timeout-minutes`) well above its usual duration, so a stalled download or a hung test fails within minutes; re-run the job once the cause has passed. The Ubuntu step gives the mirror 90 seconds before its fallback, but never times out the install itself, which could leave dpkg half-configured.
+**The `web` job** (#218) compiles the runtime and the headless suites to WebAssembly with one pinned Emscripten version, since a new one changes code generation and the download size, runs the suites under Node, and the browser smoke test in headless Chromium. The SDK with its built SDL2 port is cached once per version, also when a later step fails.
 
-The [Lab pointer workflow](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/lab-pointer.yml) synchronizes Kinetra-Lab after each merge to `main`, with an hourly catch-up. It opens a pointer-only Lab pull request and turns on auto-merge. Pull requests that change the workflow run a dry run. [Pointer tool](Tools#lab_pointersh)
+**The `lab` job** builds Kinetra-Lab against this change (SMB-M87/Kinetra#369), so a Kinetra change that breaks Lab's build fails before it merges, not in Lab's pointer pull request after it. It builds every Lab target, the tests included, but runs no tests: Lab's fast tests took 17 to 20 minutes on this runner, the build 24 seconds with a warm cache (measured 2026-12-11), so a behaviour break is still caught only by the pointer pull request. [lab_ref.py](Tools#lab_refpy) picks the Lab commit; both repositories are public, so the workflow's own token reads Lab, also on a fork's pull request. On a push to `main` it builds the pair of the merged pull request: the baseline a red run on a pull request is compared with. It installs the `linux` job's packages plus what Lab adds; a package Lab starts to need goes there too, and its configure error names it. A cold build takes about three and a half minutes.
 
-The [wiki-history workflow](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/wiki-history.yml) keeps the wiki current after each merge to `main`, also hourly: it publishes the documentation, records each merged pull request as a design page and moves the `docs/wiki/` outbox, with a pull request with auto-merge that removes the moved files. Pull requests that change it run a dry run. [Wiki tools](Tools#wiki_historypy)
+**Caches.** Every job compiles through ccache and restores its cache (`.cache/ccache`, for `lab` `.cache/ccache-lab`) from the newest cache of `main`. Only the run on `main` after a merge saves one, because GitHub shows a pull request's cache to that pull request only, and the caches of pull requests would push `main`'s out of the repository's 10 GB.
 
-The [record workflow](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/record.yml) checks each pull request's description for its required sections and warns about agent commits without a session trailer, also after the description is edited. It is not part of `CI / checks`. [Record tool](Tools#check_recordpy)
+**Concurrency.** A newer push to a pull request cancels its run before it. On `main` every run has its own group, so each merge commit's run finishes (#394): with one shared group and no cancelling, a third merge would still replace the second's waiting run. `tools/tests/test_ci_concurrency.py` holds this.
+
+**The required status** `CI / checks` passes when `linux`, both `windows` entries, `web` and `lab` passed, or when `changes` decided that a docs-only pull request needs no build and ran the docs check itself. Any other outcome, a cancelled run of one of them included, fails it. It runs on `always()`, not `!cancelled()`: a skipped required job counts as passed, so on a cancelled run this job must still run and fail.
+
+The `ci` test preset sets `SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE=1`. Mesa's llvmpipe runs the graphics cases on the runner's CPU. Use a desktop playtest to evaluate interaction and performance.
+
+**Time limits.** Every job and install step has a time limit (`timeout-minutes`) well above its usual duration, so a stalled download or a hung test fails within minutes; re-run the job once the cause has passed. The Ubuntu step gives the mirror 90 seconds of its 15 minutes to deliver the indexes and the packages (about ten seconds in the runs measured on 2026-11-26) before its fallback to the image's sources, so a stalled download costs a run two minutes. That bound covers only the update and the download, which run no dpkg; the install itself has none, because a killed install could leave dpkg half-configured. The update fails when any index fails to download, so a run never installs from a partial package list.
+
+**Other workflows.** The [Lab pointer workflow](Tools#lab_pointersh) moves Kinetra-Lab's pointer after each merge to `main`. The [wiki-history workflow](Tools#wiki_historypy) republishes the wiki after each merge to `main` or `wiki`. The [record workflow](Tools#check_recordpy) checks each pull request's description; it is not part of `CI / checks`. The [GitHub and process](Tools#github-and-process) group lists the rest. The `wiki` branch holds no `ci.yml`: a pull request against it runs only the branch's own *Docs check*, `check_docs.py --wiki` on its pages and `--pages` on `main`'s links ([docs and checks](Tools#docs-and-checks)).
 
 ## Reporting
 
