@@ -1,7 +1,7 @@
 **[Home](Home)** · [Repository](https://github.com/SMB-M87/Kinetra) · [Issues](https://github.com/SMB-M87/Kinetra/issues)
 
 <details>
-<summary><b>Engine</b> (11)</summary>
+<summary><b>Engine</b> (12)</summary>
 
 - [Overview](Engine)
 - [Architecture](Engine-architecture)
@@ -13,6 +13,7 @@
 - [Navigation and steering](Engine-navigation)
 - [Runtime and rendering: guide](Engine-runtime)
 - [Launcher, sessions and overlays](Engine-launcher-overlays)
+- [UI kit and view helpers](Engine-ui)
 - [Shared UI in GIFs](Engine-media)
 
 </details>
