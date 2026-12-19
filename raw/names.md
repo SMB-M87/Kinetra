@@ -363,10 +363,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 169: /// What a legend keeps from frame to frame; the caller owns it. A new one is open.
 - 187: /// it; a press on a row turns its `on` over. Every shown row registers its own card after the
 
-### `include/kinetra/simulation/assignment.h`
-
-- 42: /// as integers, give the exact optimum. Sums of up to `rows + columns` costs must stay finite.
-
 ### `include/kinetra/simulation/avoidance.h`
 
 - 12: /// enclosing circle; use bounding_radius(Body) for convex bodies. IDs must be unique within a
@@ -398,12 +394,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 253: /// constraint on each other, and a caller passes avoid_collisions() at least every agent whose
 - 265: /// no neighbor touches within the horizon. avoid_collisions() picks no neighbor of its own:
 - 266: /// this names the one a caller draws as the reason for its avoidance, for diagnostics only.
-
-### `include/kinetra/simulation/box_route.h`
-
-- 25: /// Per axis there are two coordinates: the target's own, and the target's moved into the
-- 44: /// The cost is up to n² distances and calls of `clear` for n nodes, so the caller bounds n.
-- 46: /// never about an edge into `nodes[0]`; it must not change the nodes. Lengths are float sums
 
 ### `include/kinetra/simulation/broad_phase.h`
 
@@ -439,18 +429,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 16: /// Tuning of flock_forces(), in world units and seconds (or any one set of units). `radius`
 - 17: /// must be positive, `separation_radius` within [0, `radius`], and the weights, `max_speed` and
 
-### `include/kinetra/simulation/game_search.h`
-
-- 15: /// Game search over a game the caller describes: minimax with alpha-beta pruning, iterative
-- 18: /// game's own order and ties go to the earliest move in it.
-- 71: /// a terminal value, which must have at least one move.
-- 77: /// Positions with the same key are treated as one, so the key must tell apart every two
-- 80: /// All of them must be deterministic and depend only on their arguments: the value of a
-- 81: /// position at a depth must not depend on the path to it, so a game that rewards an early end
-- 99: /// move. Every sequence of moves of cost 0 must end: a cycle of them never reaches the horizon.
-- 230: /// One search of `root` with a fresh AlphaBetaSearch; see there. A caller that searches often
-- 294: // A value counts only at its own depth, so each iteration equals plain minimax to its
-
 ### `include/kinetra/simulation/geometry.h`
 
 - 87: /// it advances until they are this close. A model threshold: a caller that scales a scene by
@@ -461,27 +439,12 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 178: /// `seconds`: the bound keeps them beyond it until `seconds`, or `mu` is zero or less, so that
 - 189: /// the settings, and throws std::invalid_argument for a `seconds` that is not finite and positive.
 
-### `include/kinetra/simulation/graph.h`
-
-- 15: /// on no cycle is a component of its own.
-- 48: /// caller's rule; the graph holds no time and no positions, and is rebuilt as often as the
-- 49: /// caller likes (every tick, say) with `reset`.
-
 ### `include/kinetra/simulation/make_way.h`
 
 - 13: /// Limits for a make-way request. Step counts and the search limit must be positive.
 - 118: /// or resetting the caller's clock. Concurrent calls require external synchronization.
 - 121: /// Advances the lifecycle at the caller's monotonically increasing step index.
 - 127: /// Forget all trips and searches. The caller resets any goal it assigned from them.
-
-### `include/kinetra/simulation/monte_carlo_search.h`
-
-- 21: /// draws only from a generator the caller owns, and breaks every tie by the game's move order,
-- 25: /// A SearchGame with its own playout policy: `playout_move(state, moves)` returns the index in
-- 27: /// It must be deterministic, such as a greedy step with ties by the order. Without it a
-- 35: /// A SearchGame that maps its own values to rewards: `reward(value)` returns the reward in
-- 213: /// One search of `root` with a fresh MonteCarloSearch; see there. A caller that searches often
-- 316: /// The most visited tried move of `node`, ties to the earliest; `node.tried` must be positive.
 
 ### `include/kinetra/simulation/navigation.h`
 
@@ -582,35 +545,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 61: /// Observes the agents after a tick at simulated time `now`, in seconds, which must not
 - 75: /// The total in agent-seconds: `total_waiting_windows() * window`.
 
-### `include/kinetra/simulation/pursuit_game.h`
-
-- 46: /// sight test between the cells they stand on. Must be deterministic.
-- 87: /// Vertices the evader reaches strictly before every pursuer, its own included.
-- 111: /// caller's (a window's border cells, say) in that territory. A pursuer lowers the territory by
-- 118: /// its own vertex. The hash sorts the vertices of pursuers of equal speed where the evader
-- 136: /// The vertex the mover goes to; its own vertex to stay.
-- 179: // SearchGame. A state must come from start(), apply() or state_at(): these do not check it.
-
-### `include/kinetra/simulation/reservations.h`
-
-- 16: /// Times are in seconds on the caller's clock, as double so that a long run keeps its precision;
-- 17: /// lengths are in the caller's world units. Nothing here reads a clock or a World: the caller
-- 56: /// A closed interval of time in seconds, `begin <= end`; either end may be infinite.
-- 65: /// How finely, in seconds, the table resolves the times at which a motion conflicts. The
-- 107: /// Reserves `segments` for `owner`, swept by `shape`, keeping the owner's earlier
-- 112: /// Removes every reservation of `owner`; the others keep their order.
-- 136: /// over `duration` seconds, conflicts with a reservation: open intervals, ascending and
-- 141: /// Validates the shape, the points and a duration that must be finite and nonnegative, and
-- 167: /// Time in seconds at which the mover stands at `start`.
-- 186: /// Time in seconds at which the mover reaches the goal.
-- 200: /// exists, and after `max_expansions` states. The mover's own reservations count like any
-
-### `include/kinetra/simulation/retrograde.h`
-
-- 30: /// which must have at least one successor.
-- 35: /// All of them must be deterministic and depend only on their arguments, and the two relations
-- 36: /// must be each other's inverse; retrograde_analysis() cannot check the second.
-
 ### `include/kinetra/simulation/right_of_way.h`
 
 - 24: /// StallReason::pushed_back or StallReason::opposing_mover. For a head-on pair the caller
@@ -620,13 +554,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 62: /// The fallback measures no progress itself and changes no motion; the caller applies it.
 - 70: /// no longer observed, then grants new ones, at the caller's clock value `now`; returns the
 - 80: /// Ends every right of way without events, so a caller that renumbers its movers starts
-
-### `include/kinetra/simulation/roadmap.h`
-
-- 13: /// Nodes are positions in the caller's world units, numbered from zero in the order they were
-- 15: /// The roadmap does not decide which moves are clear: the caller adds only edges its movers can
-- 48: /// cells in the 3 by 3 block around its own cell, wherever the footprint's straight move between
-- 51: /// without edges: a caller can find it by its empty neighbors(). Grid weights play no part.
 
 ### `include/kinetra/simulation/route_follower.h`
 
@@ -941,10 +868,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 40: /// Seconds between refreshes of the display that shows `window`.
 - 202: // A context can be older than the one asked for: without a driver, Windows' own
 
-### `src/simulation/assignment.cpp`
-
-- 67: // columns. Column 0 is the virtual start of each path. `owner[j]` is the row in column j
-
 ### `src/simulation/avoidance.cpp`
 
 - 71: // The caller expands the speed disc to include current velocity, so it is
@@ -969,13 +892,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 444: /// How far the caller's own float update moves an agent at `position` from `current` to `next`
 - 447: /// no room must not close by the update's rounding, which, repeated at every update, would
 - 490: // The agent avoids, so it reaches as a cooperative agent does, whatever its own flag says.
-
-### `src/simulation/box_route.cpp`
-
-- 16: /// calls it with its own edge test, whose nodes are already checked, without a std::function
-- 20: // for the nearest unvisited node costs no more than a heap would. The caller bounds the
-- 82: // A clamped coordinate can round onto the next cell's edge; the point must stay in
-- 83: // the target's cell, which is the one the caller asked about.
 
 ### `src/simulation/broad_phase.cpp`
 
@@ -1032,15 +948,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 ### `src/simulation/priority_steering.cpp`
 
 - 210: // mover's predicted position must lie within the neighbor's whole predicted path,
-
-### `src/simulation/pursuit_game.cpp`
-
-- 90: // search of their own; a distance below pursuit_table_vertices fits in two bytes. The rows
-- 388: /// Appends `index` with the piece that moves at `step` on its own vertex and on each linked
-
-### `src/simulation/reservations.cpp`
-
-- 95: /// The departure times at which `a`, leaving `from` at `velocity` for `duration` seconds,
 
 ### `src/simulation/spatial_grid.cpp`
 
