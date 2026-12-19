@@ -96,7 +96,7 @@ class StallDetector {
     void clear() { tracks_.clear(); }
 
     void store_state(StateWriter &out) const;
-    void restore_state(StateReader &in);
+    void restore_state(StateReader &in, std::size_t movers = std::size_t{1} << 24);
 
   private:
     std::vector<StallEvent> advance(std::span<const StallProgress> progress,

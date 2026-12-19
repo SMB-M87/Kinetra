@@ -40,7 +40,7 @@ class RightOfWay {
     void clear() { grants_.clear(); }
 
     void store_state(StateWriter &out) const;
-    void restore_state(StateReader &in);
+    void restore_state(StateReader &in, std::size_t movers = std::size_t{1} << 24);
 
   private:
     struct Grant {

@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cstddef>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -45,6 +47,20 @@ template <class Context, TickSystem<Context>... Systems> class Pipeline {
             if (!on)
                 return false;
         return true;
+    }
+
+    template <class Writer> void store_switches(Writer &out, std::string_view tag) const {
+        out.line(tag);
+        for (const bool on : enabled_)
+            out << on;
+    }
+    template <class Reader> void restore_switches(Reader &in, std::string_view tag) {
+        std::array<bool, size> read{};
+        in.line(tag);
+        for (auto &on : read)
+            on = in.template value<bool>();
+        in.end_line();
+        enabled_ = read;
     }
 
     template <std::size_t Index>
@@ -108,6 +124,19 @@ class Every {
 
     bool ran() const { return ran_; }
     int phase() const { return phase_; }
+    template <class Writer> void store_state(Writer &out, std::string_view tag) const {
+        out.line(tag) << phase_ << ran_;
+    }
+    template <class Reader> void restore_state(Reader &in, std::string_view tag) {
+        int phase{};
+        bool ran{};
+        in.line(tag) >> phase >> ran;
+        in.end_line();
+        if (phase < 0 || phase >= N)
+            throw std::runtime_error("Invalid state: " + std::string(tag) + " count outside the interval");
+        phase_ = phase;
+        ran_ = ran;
+    }
     System &system() { return system_; }
     const System &system() const { return system_; }
 

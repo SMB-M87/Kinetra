@@ -5,6 +5,7 @@
 #include <cmath>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 
 namespace kinetra {
 
@@ -38,5 +39,11 @@ namespace kinetra {
             return u * std::sqrt(-2.0 * detail::portable_log(squared_radius) / squared_radius);
     }
 }
+
+class StateWriter;
+class StateReader;
+
+void store_state(StateWriter &out, std::string_view tag, const std::mt19937 &engine);
+void restore_state(StateReader &in, std::string_view tag, std::mt19937 &engine);
 
 }

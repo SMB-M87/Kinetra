@@ -185,6 +185,9 @@ class World {
     std::size_t candidate_pairs() const { return candidate_pairs_; }
     bool sweep_budget_exhausted() const { return sweep_budget_exhausted_; }
 
+    void store_state(StateWriter &out) const;
+    void restore_state(StateReader &in);
+
   private:
     struct Slot {
         std::uint32_t index;

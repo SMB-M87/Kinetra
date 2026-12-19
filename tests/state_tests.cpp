@@ -1,9 +1,12 @@
 #include <kinetra/simulation/clock.h>
 #include <kinetra/simulation/contacts.h>
 #include <kinetra/simulation/make_way.h>
+#include <kinetra/simulation/occupancy_raster.h>
 #include <kinetra/simulation/passing_coordinator.h>
 #include <kinetra/simulation/physics.h>
+#include <kinetra/simulation/pipeline.h>
 #include <kinetra/simulation/progress_windows.h>
+#include <kinetra/simulation/random.h>
 #include <kinetra/simulation/right_of_way.h>
 #include <kinetra/simulation/route_follower.h>
 #include <kinetra/simulation/stall_detector.h>
@@ -18,8 +21,10 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -380,6 +385,40 @@ TEST_CASE("a stall detector and a right of way restored keep their episodes and 
     }
     RightOfWay refused;
     CHECK_THROWS_AS(restore(refused, "row.grants 1\nrow.grant 1 9 0 0 1 0\n"), std::runtime_error);
+}
+
+TEST_CASE("make way, a stall detector and a right of way refuse a table past the fleet") {
+    const auto restored_into = [](auto mechanism, const std::string &text, std::size_t movers) {
+        std::istringstream in(text);
+        StateReader reader(in);
+        mechanism.restore_state(reader, movers);
+        reader.end_line();
+    };
+    MakeWay make_way;
+    MakeWayHost world;
+    make_way.step(world, 2, 1, true, make_way_settings);
+    const auto trips = state_of(make_way);
+    CHECK_NOTHROW(restored_into(MakeWay{}, trips, 2));
+    CHECK_NOTHROW(restored_into(MakeWay{}, trips, 3));
+    CHECK_THROWS_AS(restored_into(MakeWay{}, trips, 1), std::runtime_error);
+    CHECK_THROWS_AS(restored_into(MakeWay{}, "makeway.trips 1\nmakeway.trip 0\nmakeway.attempts 0\n", 1),
+                    std::runtime_error);
+
+    const auto tuning = stall_tuning();
+    auto movers = pushed_pair();
+    StallDetector detector;
+    RightOfWay row;
+    for (std::uint64_t now = 0; now < 15; ++now) {
+        movers[0].no_progress = now;
+        detector.observe(movers, tuning, now);
+        row.step(movers, tuning, RightOfWaySettings{20}, now);
+    }
+    REQUIRE(row.granted(0));
+    CHECK_NOTHROW(restored_into(StallDetector{}, state_of(detector), movers.size()));
+    CHECK_NOTHROW(restored_into(RightOfWay{}, state_of(row), movers.size()));
+    CHECK_THROWS_AS(restored_into(StallDetector{}, state_of(detector), movers.size() - 1),
+                    std::runtime_error);
+    CHECK_THROWS_AS(restored_into(RightOfWay{}, state_of(row), movers.size() - 1), std::runtime_error);
 }
 
 TEST_CASE("progress windows restored count the same waits") {
@@ -916,4 +955,277 @@ TEST_CASE("a state reader refuses a word just outside its kind of value") {
     CHECK(refused("n 2 4 5 6\n", [](StateReader &r) { r.list<int>("n"); }));
     CHECK(refused("stall.tracks 0\n", [](StateReader &r) { r.count("stall"); }));
     CHECK(refused("stall 0\n", [](StateReader &r) { r.count("stall.tracks"); }));
+}
+
+namespace {
+
+Body ball(Vec2 position, Vec2 velocity = {}) {
+    Body body;
+    body.position = position;
+    body.velocity = velocity;
+    return body;
+}
+
+World busy_world() {
+    World world(2);
+    world.gravity = {0, -9.8f};
+    world.contact_settings.bounce_speed = 0.25f;
+    Body floor = ball({0, -1});
+    floor.shape = Shape::box;
+    floor.motion = Motion::fixed;
+    floor.half_extents = {10, 0.5f};
+    world.add(floor);
+    std::vector<BodyHandle> handles;
+    for (int i = 0; i < 6; ++i)
+        handles.push_back(
+            world.insert(ball({float(i) * 0.9f - 2, float(i % 3) + 1}, {float(i % 2) - 0.5f, 0})));
+    Body box = ball({3, 2});
+    box.shape = Shape::box;
+    box.angular_velocity = 1;
+    handles.push_back(world.insert(box));
+    world.sleep(handles[2]);
+    for (int tick = 0; tick < 20; ++tick)
+        world.step(1.0f / 60);
+    world.remove(handles[1]);
+    world.remove(handles[4]);
+    world.insert(ball({-4, 3}));
+    world.remove(handles[0]);
+    return world;
+}
+
+}
+
+TEST_CASE("a world restored steps as the original and keeps its handles") {
+    World original = busy_world();
+    const auto text = state_of(original);
+    World restored(2);
+    restore(restored, text);
+    World used = busy_world();
+    used.insert(ball({9, 9}));
+    used.step(1.0f / 60);
+    restore(used, text);
+    CHECK(state_of(restored) == text);
+    CHECK(state_of(used) == text);
+    for (std::size_t i = 0; i < original.bodies().size(); ++i)
+        CHECK(restored.index(original.handle(i)) == i);
+    for (int tick = 0; tick < 60; ++tick) {
+        original.step(1.0f / 60);
+        restored.step(1.0f / 60);
+        used.step(1.0f / 60);
+        if (tick == 30) {
+            const auto added = original.insert(ball({1, 5}));
+            CHECK(restored.insert(ball({1, 5})) == added);
+            CHECK(used.insert(ball({1, 5})) == added);
+        }
+        REQUIRE(state_of(restored) == state_of(original));
+        REQUIRE(state_of(used) == state_of(original));
+    }
+}
+
+TEST_CASE("a world refuses a stored state whose handles, slots or bodies disagree") {
+    const auto lines = lines_of(state_of(busy_world()));
+    const auto changed = [&](const std::string &tag, const std::string &with) {
+        std::string text;
+        bool done = false;
+        for (const auto &line : lines) {
+            const bool match = !done && line.rfind(tag + ' ', 0) == 0;
+            text += (match ? with : line) + '\n';
+            done = done || match;
+        }
+        REQUIRE(done);
+        return text;
+    };
+    const auto refused = [](const std::string &text) { return refuses(text, [] { return World(2); }); };
+    CHECK_FALSE(refused(changed("world.body", "world.body 0 1 0")));
+    CHECK(refused(changed("world.body", "world.body 0 2 0")));
+    CHECK(refused(changed("world.body", "world.body 0 0 0")));
+    CHECK(refused(changed("world.body", "world.body 99 1 0")));
+    CHECK(refused(changed("world.free", "world.free 1 0")));
+    CHECK(refused(changed("world.free", "world.free 2 4 4")));
+    CHECK(refused(changed("world.free", "world.free 1 99")));
+    std::size_t free_slot = 0;
+    for (const auto &line : lines)
+        if (line.rfind("world.free ", 0) == 0) {
+            std::istringstream words(line.substr(11));
+            std::size_t count = 0;
+            words >> count >> free_slot;
+            REQUIRE(count > 0);
+        }
+    std::string retired;
+    std::size_t slot = 0;
+    for (const auto &line : lines) {
+        if (line.rfind("world.slot ", 0) == 0 && slot++ == free_slot) {
+            std::istringstream words(line.substr(11));
+            std::string index;
+            words >> index;
+            retired += "world.slot " + index + " 0\n";
+        } else {
+            retired += line + '\n';
+        }
+    }
+    CHECK(refused(retired));
+    std::string body;
+    for (const auto &line : lines)
+        if (body.empty() && line.rfind("body ", 0) == 0)
+            body = line;
+    std::istringstream words(body);
+    std::vector<std::string> word{std::istream_iterator<std::string>(words), {}};
+    REQUIRE(word.size() == 17);
+    CHECK_FALSE(refused(changed("body", body)));
+    word[14] = "0x0p+0";
+    std::string massless = word[0];
+    for (std::size_t i = 1; i < word.size(); ++i)
+        massless += ' ' + word[i];
+    CHECK(refused(changed("body", massless)));
+}
+
+TEST_CASE("an occupancy raster restored keeps its walls, routes and count of writes") {
+    OccupancyRaster original(4, 5, 2);
+    original.fill(0);
+    original.set_cell(1, 1, 1);
+    original.set_cell(1, 2, 3);
+    original.set_cell(2, 2, 1);
+    original.set_cell(2, 2, 0);
+    OccupancyRaster restored(4, 5, 2);
+    restored.set_cell(0, 0, 1);
+    restore(restored, state_of(original));
+    CHECK(state_of(restored) == state_of(original));
+    CHECK(restored.revision() == original.revision());
+    for (int cell = 0; cell < 20; ++cell)
+        CHECK(restored.navigation().blocked(cell) == original.navigation().blocked(cell));
+    CHECK(restored.cell(1, 2) == 3);
+    CHECK(restored.cell(0, 0) == 0);
+    CHECK(refuses(state_of(original), [] { return OccupancyRaster(4, 4, 2); }));
+}
+
+namespace {
+
+struct Count {
+    int calls{};
+    template <class Context> void run(Context &) { ++calls; }
+};
+
+}
+
+TEST_CASE("a pipeline's switches and an Every's count restored run the same ticks") {
+    using Systems = Pipeline<int, Count, Every<3, Count>>;
+    Systems original;
+    int context = 0;
+    original.disable(0);
+    original.run(context);
+    original.run(context);
+    std::ostringstream out;
+    {
+        StateWriter writer(out);
+        original.store_switches(writer, "systems");
+        original.system<1>().store_state(writer, "decide");
+    }
+    Systems restored;
+    restored.system<1>().run(context);
+    restored.system<1>().run(context);
+    restored.system<1>().run(context);
+    {
+        std::istringstream in(out.str());
+        StateReader reader(in);
+        restored.restore_switches(reader, "systems");
+        restored.system<1>().restore_state(reader, "decide");
+    }
+    CHECK_FALSE(restored.enabled(0));
+    CHECK(restored.enabled(1));
+    CHECK(restored.system<1>().phase() == original.system<1>().phase());
+    CHECK(restored.system<1>().ran() == original.system<1>().ran());
+    original.run(context);
+    restored.run(context);
+    CHECK(restored.system<1>().ran());
+    CHECK(original.system<1>().ran());
+    const auto refused = [](const std::string &text) {
+        std::istringstream in(text);
+        StateReader reader(in);
+        Every<3, Count> every;
+        try {
+            every.restore_state(reader, "decide");
+        } catch (const std::runtime_error &) {
+            return every.phase() == 0;
+        }
+        return false;
+    };
+    CHECK(refused("decide 3 0\n"));
+    CHECK(refused("decide -1 0\n"));
+    CHECK(refused("decide 1 0 1\n"));
+    CHECK_FALSE(refused("decide 2 1\n"));
+}
+
+TEST_CASE("a random engine restored draws as the original") {
+    for (const int drawn : {0, 1, 623, 624, 625, 1000, 1247, 1248}) {
+        CAPTURE(drawn);
+        std::mt19937 original(7);
+        for (int i = 0; i < drawn; ++i)
+            static_cast<void>(original());
+        std::ostringstream out;
+        {
+            StateWriter writer(out);
+            store_state(writer, "random", original);
+        }
+        std::mt19937 restored(99);
+        {
+            std::istringstream in(out.str());
+            StateReader reader(in);
+            restore_state(reader, "random", restored);
+            reader.end_line();
+        }
+        for (int i = 0; i < 2000; ++i)
+            REQUIRE(restored() == original());
+    }
+}
+
+TEST_CASE("a random engine is stored as the words of its next draws, whatever library holds it") {
+    std::mt19937 engine(7);
+    for (int i = 0; i < 1000; ++i)
+        static_cast<void>(engine());
+    std::ostringstream out;
+    {
+        StateWriter writer(out);
+        store_state(writer, "random", engine);
+    }
+    std::istringstream in(out.str());
+    StateReader reader(in);
+    const auto words = reader.list<std::uint64_t>("random", std::mt19937::state_size);
+    REQUIRE(words.size() == std::mt19937::state_size);
+    const auto tempered = [](std::uint64_t word) {
+        auto y = static_cast<std::uint32_t>(word);
+        y ^= y >> 11U;
+        y ^= (y << 7U) & 0x9d2c5680U;
+        y ^= (y << 15U) & 0xefc60000U;
+        return y ^ (y >> 18U);
+    };
+    std::mt19937 copy = engine;
+    for (const auto word : words)
+        REQUIRE(tempered(word) == copy());
+    CHECK(engine == std::mt19937([] {
+              std::mt19937 again(7);
+              for (int i = 0; i < 1000; ++i)
+                  static_cast<void>(again());
+              return again;
+          }()));
+}
+
+TEST_CASE("a random engine refuses words that are not one") {
+    const auto refused = [](const std::string &text) {
+        std::istringstream in(text);
+        StateReader reader(in);
+        std::mt19937 engine(5);
+        const std::mt19937 before = engine;
+        try {
+            restore_state(reader, "random", engine);
+        } catch (const std::runtime_error &) {
+            return engine == before;
+        }
+        return false;
+    };
+    CHECK(refused("random 3 1 2 3\n"));
+    CHECK(refused("random 0\n"));
+    std::string too_large = "random 624 4294967296";
+    for (int i = 1; i < 624; ++i)
+        too_large += " 1";
+    CHECK(refused(too_large + "\n"));
 }

@@ -9,6 +9,9 @@
 #include <vector>
 
 namespace kinetra {
+
+class StateWriter;
+class StateReader;
 class OccupancyRaster {
   public:
     OccupancyRaster(int rows, int columns, float cell_size);
@@ -22,6 +25,9 @@ class OccupancyRaster {
     std::uint64_t revision() const { return revision_; }
     const WeightedGrid &navigation() const { return navigation_; }
     CollisionGrid view() const;
+
+    void store_state(StateWriter &out) const;
+    void restore_state(StateReader &in);
 
   private:
     std::size_t index(int row, int column) const {
