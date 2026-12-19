@@ -4,9 +4,7 @@ The story of how agent sessions and the user build Kinetra and Kinetra-Lab toget
 
 ## Table of contents
 
-- [In short](#in-short)
-- [Who is who](#who-is-who)
-- [One change, from issue to merge](#one-change-from-issue-to-merge)
+- [Roles and one change](#roles-and-one-change)
 - [A sprint](#a-sprint)
 - [One real day](#one-real-day)
 - [Deciding and asking](#deciding-and-asking)
@@ -18,68 +16,10 @@ The story of how agent sessions and the user build Kinetra and Kinetra-Lab toget
 
 [Documentation index](Home) · [Agent guide](Work-agent-guide) · [Skills overview](Skills)
 
-## In short
+## Roles and one change
 
-- **An agent** is an AI coding session (Claude Code, Codex) that works in a cloud container on one task, through Git and GitHub's REST API, and follows the [agent guide](Work-agent-guide).
-- **The user** sets the goals and the boundaries, answers the questions that are theirs in forms, sets every tag, and tries what was built.
-- **The work** runs as issues, one pull request each; a sprint runs many of them at once, with one orchestrator session and a worker session per issue.
-- **GitHub is the memory**: what was decided and why lives in issues, pull requests, discussions and the wiki, never only in a chat.
-- **Start reading** with [one change](#one-change-from-issue-to-merge), then [a sprint](#a-sprint); each chapter links where its rules live.
-
-## Who is who
-
-```mermaid
-flowchart TD
-    U["The user: the session starter"] -->|"goals, boundaries,<br/>answers in forms"| O[Orchestrator]
-    O -->|"a brief per issue"| W1[Worker]
-    O -->|"a brief per issue"| W2[Worker]
-    W1 -->|pull request| G["GitHub: issues, pull requests,<br/>discussions, the board, the wiki"]
-    W2 -->|pull request| G
-    O -->|"review, merge, sprint log"| G
-    PR["pr-review: an independent reviewer"] -->|findings| G
-    RR["release-review: a newcomer's review"] -->|"review, bug issues"| G
-    G -->|"what the next session reads"| O
-```
-
-*Takeaway:* sessions do not share memory with each other; they share GitHub, so everything that must outlive a session is written there.
-
-- **The user** decides what only they can decide ([deciding and asking](#deciding-and-asking)) and checks merged work afterwards.
-- **The orchestrator** plans a sprint, starts workers, merges each code pull request once the reviewer session its worker started approves; it writes no product code ([orchestrate, roles](Skill-orchestrate-steps#0-roles)).
-- **A worker** takes one issue or one step to a merged pull request, with the [worker](Skill-worker) and [feature](Skill-feature) skills.
-- **A manager** is a worker for a task of several steps: it runs each step in a subagent in its own worktree, in the manager's container, with a notes file they share, and at most two steps as sessions ([how you manage](Skill-worker-steps#how-you-manage)). A worker, a manager and the worker sessions under it make one **workstream**; a sprint runs at most three.
-- **Subagents** do work inside one pull request's session that would grow its context: a step, a measurement, a broad search. A task smaller than a start-up the session does itself ([session, subagent or yourself](Skill-worker-steps#session-subagent-or-yourself)).
-- **A tester** is a session that did not build the work and tests it before the review: for a code pull request in a sprint its worker has one by the pull request's risk level, with the [tester](Skill-tester) skill: at *Full* a tester session, before a reviewer session; at *Targeted* one fresh subagent of the worker that tests and then reviews in one pass; at *Docs* none (SMB-M87/Kinetra#431). It puts critical tests on the worker's branch and reports its findings, and the worker fixes them.
-- **A writer** is a subagent a worker starts when its pull request merges: it brings the pages up to date on Kinetra's `wiki` branch and Kinetra-Lab's `main`, in a pull request per repository it merges, or says nothing needs explaining; a change across both repositories gets one writer, started by whoever merged last, so a worker never reads the documentation guide ([writer](Skill-writer), SMB-M87/Kinetra#439, SMB-M87/Kinetra#503).
-- **Reviewers** are sessions that did not build the work: [pr-review](Skill-pr-review) on the user's request or, for a code pull request in a sprint, in reviewer mode started by its worker, [release-review](Skill-release-review) for a released version.
-- **GitHub** holds each kind of record in its own part ([what each part holds](Work-github#what-each-part-holds)); what a cloud session can and cannot reach there is [measured](Work-github#what-a-cloud-session-reaches).
-
-## One change, from issue to merge
-
-```mermaid
-flowchart TD
-    I["Issue, labelled next"] -->|"claim: label now,<br/>start project-sync"| C[A session takes it]
-    C --> D{"A design choice?"}
-    D -->|yes| P["Plan first: a draft pull request<br/>with problem, decisions, test plan"]
-    D -->|no| B[Build]
-    P -->|"decisions settled"| B
-    B --> V["Verify at the lowest level<br/>that covers the change"]
-    V --> S["The author reviews its own diff<br/>and fixes what it finds"]
-    S --> PR["Pull request: what and why,<br/>verification, review notes"]
-    PR --> CI{"CI gate green on the head,<br/>threads resolved?"}
-    CI -->|no| F[Fix in new commits]
-    F --> CI
-    CI -->|yes| M["Merge commit on main:<br/>Kinetra before Lab"]
-    M --> L["lab-pointer moves Lab's submodule"]
-    M --> W["wiki-history: the description<br/>becomes a design page"]
-```
-
-*Takeaway:* one issue becomes one pull request, and the pull request is the record: its description is what the wiki keeps after the merge.
-
-- Claiming tells other sessions the issue is taken ([claiming an issue](Work-github#claiming-an-issue)).
-- Only a design choice needs a plan first; a bug fix does not ([the cycle](Work-workflow#the-cycle), [the description's template](Work-workflow#the-pull-request-description)).
-- The verification level follows the impact of the change ([verification levels](Tools-testing#verification-levels), `verify` skill).
-- The merge rule, the commit rules and "never force-push" are in the [agent guide's Git section](Work-agent-guide#git); an issue is one pull request, and a [stack](Work-workflow#stacked-pull-requests) only where a split pays.
-- A change in both repositories goes through Kinetra first ([changes across Kinetra and Lab](Work-workflow#changes-across-kinetra-and-lab)).
+Who does what, who tests a pull request and the life of a worker are on [Roles](Work-roles).
+How one issue becomes one merged pull request, and how a change crosses into Kinetra-Lab, is on [One change](Work-workflow).
 
 ## A sprint
 
@@ -165,7 +105,7 @@ flowchart TD
 
 - The list of the user's decisions is the orchestrator's [decide or ask](Skill-orchestrate-steps#2-decide-or-ask); several open decisions at once are settled with [grilling](Skill-grilling).
 - Questions go through the interactive form tool, never as prose ([session answers](Work-documentation#session-answers)).
-- A chat is never the only place a decision lives ([the trail of a change](Work-github#the-trail-of-a-change)).
+- A chat is never the only place a decision lives ([one change](Work-workflow#from-issue-to-merge)).
 
 ## Previews and releases
 
@@ -264,7 +204,7 @@ flowchart LR
 | --- | --- |
 | Which rules hold, and what do I read for my task? | [Rule kernel](https://github.com/SMB-M87/Kinetra/blob/main/AGENTS.md#read-for-your-task) |
 | Which skill fits my situation? | [Skills overview](Skills) |
-| How does one change move to a merge? | [Workflow](Work-workflow) |
+| How does one change move to a merge? | [One change](Work-workflow) |
 | Where does each kind of record live on GitHub? | [GitHub in the process](Work-github) |
 | Which checks does a change need? | [Testing](Tools-testing#verification-levels) |
 | How do I run a sprint? | [orchestrate](Skill-orchestrate-steps) |

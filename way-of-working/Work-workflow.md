@@ -1,9 +1,11 @@
-# Development workflow
+# One change
 
-How a change moves from idea to merge in Kinetra and Kinetra-Lab. The `feature` skill runs these steps; the rules behind them are in the [agent guide](Work-agent-guide), and where each step leaves its trace on GitHub, including the work of agents, is in [GitHub in the process](Work-github).
+How one change moves from an issue to a merge in Kinetra and Kinetra-Lab, for a person or an agent alike. The `feature` skill runs these steps, and in a sprint the [worker](Skill-worker) skill adds who checks and who merges ([roles](Work-roles)); the rules behind them are in the [agent guide](Work-agent-guide).
 
 ## Table of contents
 
+- [From issue to merge](#from-issue-to-merge)
+- [The life of an issue](#the-life-of-an-issue)
 - [The cycle](#the-cycle)
 - [The pull request description](#the-pull-request-description)
 - [Review](#review)
@@ -11,41 +13,69 @@ How a change moves from idea to merge in Kinetra and Kinetra-Lab. The `feature` 
 - [Stacked pull requests](#stacked-pull-requests)
 - [Changes across Kinetra and Lab](#changes-across-kinetra-and-lab)
 
-[Project overview](Project-overview) · [Documentation index](Home) · [Agent rules](Work-agent-guide) · [GitHub in the process](Work-github)
+[Documentation index](Home) · [Way of working](Work) · [Roles](Work-roles) · [Agent rules](Work-agent-guide) · [GitHub in the process](Work-github)
+
+## From issue to merge
+
+```mermaid
+flowchart TD
+    I["Issue, labelled next"] -->|"claim: label now"| U["Understand: issue, code, checklist"]
+    U --> D{"A design choice?"}
+    D -->|yes| P["Plan in a draft pull request,<br/>decisions settled with the user"]
+    D -->|no| T["Test plan, or a failing test"]
+    P --> T
+    T --> B[Implement in small commits]
+    B --> V[Verify by impact]
+    V -->|"fails, or own review finds"| B
+    V --> O["Pull request: description complete"]
+    O --> K{"CI green on the head,<br/>check by risk level passed?"}
+    K -->|"no: fix in new commits"| B
+    K -->|yes| M["Merge commit on main:<br/>wiki-history, lab-pointer, writer"]
+```
+
+*Takeaway:* one issue becomes one pull request, and the pull request is the record: its description is what the wiki keeps after the merge.
+
+**Why this shape.** Sessions share no memory, so a change is cut to the size one session can carry and one reviewer can take in, and everything that must outlive the session is written where the next reader looks. A decision is made in a conversation, with the user or in a review, but it is kept only when it is written down: in the issue as *Decided with the user on \<date\>*, or in the pull request's *Decisions*. A chat is never the only place a decision lives.
+
+## The life of an issue
+
+```mermaid
+stateDiagram-v2
+    state "idea" as Idea
+    state "later" as Later
+    state "next" as Next
+    state "now" as Now
+    state "now, pull request open" as Open
+    state "closed" as Closed
+    [*] --> Idea: a wish of the user
+    Idea --> Later: the user agrees, not yet shaped
+    Idea --> Next: the user agrees, shaped
+    Later --> Next: shaped and unblocked
+    Next --> Now: claimed before the first commit
+    Now --> Next: stopped without a pull request
+    Now --> Open: pull request opened
+    Open --> Closed: the merge, by Closes
+    Closed --> [*]
+```
+
+*Takeaway:* the label says who may take an issue: `next` is free, `now` is in someone's hands until the merge that closes it.
+
+The labels are the [roadmap](Skill-roadmap) skill's; the board's columns follow them through the `project-sync` workflow ([claiming an issue](Work-github#claiming-an-issue)). A version is the issue's milestone, and only the user adds an issue to a sprint's version ([planning by version](Work-github#planning-by-version)).
 
 ## The cycle
 
-```mermaid
-flowchart LR
-    U[Understand: issue, code, checklist] --> P{design choice?}
-    P -->|yes| Plan[Plan in a draft pull request: problem, decisions, test plan]
-    P -->|no| T[Failing test or test plan]
-    Plan -->|open decisions| G[grilling with the user]
-    G --> Plan
-    Plan --> T
-    T --> I[Implement in small commits]
-    I --> V[Verify by impact]
-    V -->|fails| I
-    V --> R[Author reviews the final diff]
-    R -->|findings| I
-    R --> C[Push, description complete]
-    C --> CI[Required checks]
-    CI -->|fails| I
-    CI -->|green, merge rule met| M[Author merges]
-    M --> W[wiki-history: the description becomes a design page]
-```
-
-*Takeaway:* the pull request is the record of a change; after the merge its description is the change's page in the wiki.
-
-1. **Understand.** Work starts from an [issue](https://github.com/SMB-M87/Kinetra/issues), a discussion or a request from the user; the pull request links the issue or discussion it came from ([linking](Work-github#linking-across-the-two-repositories)). Read the issue, the sections of the agent guide's routing table that the task needs, the code, tests and docs around the change, and the [review checklist](Skill-pr-review-checklist). Search the issues of both repositories for the topic. Facts you can look up are your job; decisions are the user's.
-   **Claim the issue at once.** An issue labeled `now` is in another session's hands: take the next one, unless the user says otherwise. Otherwise label it `now`, take `next` or `later` off and start `project-sync`, so the board shows it in *Now* before the first commit and every other session can see it ([claiming an issue](Work-github#claiming-an-issue)). A session that stops without a pull request puts the label back to `next` and starts `project-sync`. An issue stays `now` while it has a branch or an open pull request, and the merge that closes it ends that.
-2. **Plan, for a design choice.** A change with a design choice gets a written plan before the code: a new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Write it at the top of the pull request description ([template](#the-pull-request-description)) and open the pull request as a draft early, so the plan can be read. Settle load-bearing decisions with the user first (`grilling` when there are several). A decision that sets a rule for later changes (hard to reverse, surprising without context, a real trade-off) also goes into the current documentation as a rule: the [architecture](Engine-architecture), the [conventions](Work-conventions) or a contract page. A bug fix, a small refactor or a tuning change needs no plan: its description says what and why.
-3. **Test plan.** List the scenarios each goal affects and the check that proves each one, following the [rules for tests](Tools-testing#rules-for-tests). A bug fix starts with a test that fails; a refactor starts with tests that pin the current behavior.
-4. **Implement** in small steps that compile and keep the tests passing. Refactoring and behavior change go in separate commits. Write no comments: names carry the code, and the module page takes the contract and the *why* while the reasoning is fresh ([guide](Work-documentation#code-comments)). An unrelated bug becomes an issue, not part of this change.
-5. **Verify** at the [level](Tools-testing#verification-levels) the diff needs (`verify` skill). Each goal needs a check as wide as its wording.
+1. **Understand.** Work starts from an issue, a discussion or a request from the user, and the pull request links where it came from ([linking](Work-github#linking-across-the-two-repositories)). Read the issue, the code, tests and docs around the change, and the [review checklist](Skill-pr-review-checklist); search the issues of both repositories for the topic. Facts you can look up are your job; decisions are the user's.
+   **Claim the issue at once:** label it `now`, take `next` or `later` off and start `project-sync`, so every other session sees it is taken. An issue already `now` is someone else's. In a sprint the orchestrator claims it before the worker starts.
+2. **Plan, for a design choice:** a new mechanism or public API, a boundary between modules or repositories, a data format, or a choice between real alternatives. Write the plan at the top of the pull request description ([template](#the-pull-request-description)) and open the pull request as a draft early. Settle load-bearing decisions with the user first (`grilling` when there are several). A bug fix, a small refactor or a tuning change needs no plan.
+3. **Test plan.** List the scenarios each goal affects and the check that proves each one ([rules for tests](Tools-testing#rules-for-tests)). A bug fix starts with a test that fails; a refactor starts with tests that pin the current behavior.
+4. **Implement** in small steps that compile and keep the tests passing, refactoring and behavior change in separate commits. Write no comments: names carry the code, and the module page takes the contract and the *why* ([guide](Work-documentation#code-comments)). An unrelated bug becomes an issue.
+5. **Verify** at the [level](Tools-testing#verification-levels) the diff needs (`verify` skill); each goal needs a check as wide as its wording.
 6. **Review** your own final diff ([below](#review)) and fix what you find.
-7. **Document.** Name in *What and why* what a reader must learn: which pages became false and what is new. The author does not edit the pages; after the merge a [writer](Skill-writer) brings the module README, contract pages, diagrams and the rule a decision set up to date on the `wiki` branch, in Kinetra-Lab on `main` (SMB-M87/Kinetra#439). Close or update the issue: the pull request says `Closes #<n>`, and follow-ups someone intends to act on become issues.
-8. **Push and merge.** Push the branch (`git push -u origin <branch>`), complete the description, and open the pull request against `main` or the branch below it in a stack. Fix failing checks on the branch. The author merges under the [merge rule](Work-agent-guide#git) and reports to the user in Dutch: what changed, the links, the verification, remaining risks and the merge state.
+7. **Document** by naming in *What and why* what a reader must learn. The author does not edit the explaining pages: after the merge a [writer](Skill-writer) brings them up to date on the `wiki` branch, and in Kinetra-Lab on `main` (SMB-M87/Kinetra#439). The pull request says `Closes #<n>`; follow-ups become issues.
+8. **Push and merge.** Push the branch, complete the description and open the pull request against `main`, or against the branch below in a stack. Fix failing checks on the branch. Who merges depends on who works: on the user's request the author merges under the [merge rule](Work-agent-guide#git) and reports in Dutch; in a sprint a worker merges a docs-only pull request itself and the orchestrator merges the rest once their check by [risk level](Work-roles#who-tests-a-pull-request) approved.
+
+Three things follow a merge: `wiki-history` copies the description to the wiki as the change's design page, `lab-pointer` moves Lab's submodule to Kinetra's new `main` after a Kinetra merge ([below](#changes-across-kinetra-and-lab)), and whoever merged starts the writer.
+
 
 ## The pull request description
 
@@ -106,12 +136,9 @@ Record the findings in *Review notes*. The user can ask for an independent revie
 
 ## Branches and commits
 
-| Item | Rule | Example |
-| --- | --- | --- |
-| Branch | `<type>/<topic>` from up-to-date `main`, or from the branch below in a stack; a session may name its own | `refactor/i4sim-mover-state` |
-| Commit subject | `type(scope): imperative summary`, English, about 72 characters at most | `refactor(i4sim): replace mover flags with MoverState` |
-| Commit body | Optional: why, and the observable effect | |
-| Types | `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `chore`, `perf` | |
+- **A branch** is `<type>/<topic>`, from an up-to-date `main` or from the branch below in a stack, such as `refactor/i4sim-mover-state`; in a sprint the brief names it.
+- **A commit subject** is `type(scope): imperative summary`, in English, about 72 characters at most, such as `refactor(i4sim): replace mover flags with MoverState`. The body is optional: why, and the observable effect. The types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `chore` and `perf`.
+- **Commit early and small**, with explicit paths, and keep the session trailers: a commit is the record, so the chat need not be.
 
 ## Stacked pull requests
 
@@ -136,16 +163,20 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant K as Kinetra branch
-    participant L as Lab branch
-    participant G as GitHub
-    K->>G: push, open Kinetra pull request (holds the plan)
-    L->>L: commit the submodule pointer at the Kinetra branch commit
-    L->>G: push, open Lab pull request (links Kinetra's)
-    G->>G: required checks on both; Kinetra's lab job builds the Lab pull request
-    G->>G: merge Kinetra first, then Lab, with merge commits
-    G->>G: lab-pointer workflow moves Lab's pointer to Kinetra main
+    participant A as Author
+    participant K as Kinetra pull request
+    participant L as Lab pull request
+    participant P as lab-pointer workflow
+    A->>K: push first, open
+    A->>L: pointer at the Kinetra branch commit, open, links Kinetra's
+    K->>L: the lab job builds this Lab pull request
+    A->>K: merge first, with a merge commit
+    A->>L: then merge, with a merge commit
+    P->>P: on the push to main, or within the hour
+    P->>L: opens the pointer-only pull request to Kinetra's merge commit, auto-merge on
 ```
+
+*Takeaway:* Kinetra goes first at each step, so the commit Lab's pointer names is always one Kinetra has; after the merge the workflow, not a person, moves the pointer to Kinetra's `main`.
 
 - Mechanisms change in Kinetra, application policy in Lab. Each repository gets its own branch and pull request; the plan lives in the pull request with most of the change, and the other links it.
 - Push Kinetra first, so Lab's pointer can be fetched. While the Kinetra branch moves in review, Lab follows it with pointer commits.

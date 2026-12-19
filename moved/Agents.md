@@ -8,15 +8,15 @@ Now at [Work-agents: Table of contents](Work-agents#table-of-contents).
 
 ## In short
 
-Now at [Work-agents: In short](Work-agents#in-short).
+Now at [Work-roles: The roles at a glance](Work-roles#the-roles-at-a-glance).
 
 ## Who is who
 
-Now at [Work-agents: Who is who](Work-agents#who-is-who).
+Now at [Work-roles: Each role](Work-roles#each-role).
 
 ## One change, from issue to merge
 
-Now at [Work-agents: One change, from issue to merge](Work-agents#one-change-from-issue-to-merge).
+Now at [Work-workflow: From issue to merge](Work-workflow#from-issue-to-merge).
 
 ## A sprint
 

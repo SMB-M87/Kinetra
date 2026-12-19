@@ -8,7 +8,7 @@ Now at [Work-github: Table of contents](Work-github#table-of-contents).
 
 ## The trail of a change
 
-Now at [Work-github: The trail of a change](Work-github#the-trail-of-a-change).
+Now at [Work-workflow: From issue to merge](Work-workflow#from-issue-to-merge).
 
 ## What each part holds
 
