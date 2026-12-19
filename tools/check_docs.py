@@ -147,8 +147,11 @@ def repository_path(path: str) -> str | None:
 def github_url(remote: str) -> str | None:
     remote = remote.strip()
     if "://" in remote:
-        parsed = urlsplit(remote)
-        host = (parsed.hostname or "").lower()
+        try:
+            parsed = urlsplit(remote)
+            host = (parsed.hostname or "").lower()
+        except ValueError:
+            return None
         if parsed.scheme not in ("https", "http", "ssh", "git", "git+ssh", "ssh+git"):
             return None
         if host == "github.com":
@@ -204,6 +207,8 @@ def origin_of(directory: Path, seen: tuple[Path, ...] = ()) -> str | None:
     if url is not None:
         return url
     clone = local_path(remote, directory)
+    if clone is not None and clone.name == ".git" and clone.is_dir():
+        clone = clone.parent
     if clone is not None and clone.is_dir() and clone.resolve() not in seen and repository_top(clone):
         try:
             followed = origin_of(clone, (*seen, directory.resolve()))

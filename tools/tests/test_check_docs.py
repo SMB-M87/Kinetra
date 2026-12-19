@@ -515,6 +515,20 @@ class RepositoryTest(unittest.TestCase):
                 subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", remote], check=True)
                 self.assertEqual(cd.repository_url(clone), LAB, name)
 
+    def test_a_malformed_origin_names_no_github_repository(self) -> None:
+        self.assertIsNone(cd.github_url("https://[github.com/a/b"))
+
+    def test_a_local_clone_of_a_git_directory_follows_its_work_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = base / "lab"
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            subprocess.run(["git", "-C", str(source), "remote", "add", "origin", LAB], check=True)
+            clone = base / "clone"
+            subprocess.run(["git", "init", "-q", str(clone)], check=True)
+            subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", str(source / ".git")], check=True)
+            self.assertEqual(cd.repository_url(clone), LAB)
+
     def test_a_local_clone_whose_source_names_no_github_repository_is_unparsed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
