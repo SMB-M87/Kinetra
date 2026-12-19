@@ -269,6 +269,88 @@ TEST_CASE("without a drag binding the left button points at its press, as before
     CHECK_FALSE(reader.frame().panning);
 }
 
+TEST_CASE("a drag button released past the tap slop points nowhere, as a finger lifted there taps nowhere") {
+    auto reader = left_drag_reader();
+    reader.device.press_button(MouseButton::left);
+    reader.frame();
+    reader.device.move_to({160, 100}).release_button(MouseButton::left);
+    const auto flick = reader.frame();
+    CHECK_FALSE(flick.point.started);
+
+    reader.device.touch_down(1, {100, 100});
+    reader.frame();
+    reader.device.touch_move(1, {160, 100}).touch_up(1);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
+TEST_CASE("a drag button moved exactly the tap slop still points, a hair past it pans, as a finger does") {
+    auto reader = left_drag_reader();
+    const float slop = kinetra::GestureThresholds{}.tap_slop;
+    reader.device.press_button(MouseButton::left);
+    reader.frame();
+    reader.device.move_to({100 + slop, 100});
+    CHECK_FALSE(reader.frame().dragging);
+    reader.device.release_button(MouseButton::left);
+    CHECK(reader.frame().point.started);
+
+    reader.device.move_to({100, 100}).press_button(MouseButton::left);
+    reader.frame();
+    reader.device.move_to({100 + slop + 0.5f, 100});
+    CHECK(reader.frame().dragging);
+    reader.device.release_button(MouseButton::left);
+    CHECK_FALSE(reader.frame().point.started);
+
+    reader.device.touch_down(1, {100, 100});
+    reader.frame();
+    reader.device.touch_move(1, {100 + slop, 100});
+    CHECK_FALSE(reader.frame().panning);
+    reader.device.touch_up(1);
+    CHECK(reader.frame().point.started);
+}
+
+TEST_CASE("a mouse drag pans as far as a finger dragged along the same path, and neither points") {
+    const std::array<Vec2, 4> path{Vec2{104, 100}, Vec2{130, 100}, Vec2{105, 100}, Vec2{90, 100}};
+
+    auto mouse = left_drag_reader();
+    mouse.device.press_button(MouseButton::left);
+    mouse.frame();
+    Vec2 mouse_pan{};
+    for (const Vec2 at : path) {
+        mouse.device.move_to(at);
+        mouse_pan = mouse_pan + mouse.frame().pan;
+    }
+    mouse.device.release_button(MouseButton::left);
+    const auto mouse_up = mouse.frame();
+    mouse_pan = mouse_pan + mouse_up.pan;
+
+    auto finger = left_drag_reader();
+    finger.device.touch_down(1, {100, 100});
+    finger.frame();
+    Vec2 finger_pan{};
+    for (const Vec2 at : path) {
+        finger.device.touch_move(1, at);
+        finger_pan = finger_pan + finger.frame().pan;
+    }
+    finger.device.touch_up(1);
+    const auto finger_up = finger.frame();
+    finger_pan = finger_pan + finger_up.pan;
+
+    CHECK(finger_pan == Vec2{-14, 0});
+    CHECK(mouse_pan == finger_pan);
+    CHECK_FALSE(mouse_up.point.started);
+    CHECK_FALSE(finger_up.point.started);
+}
+
+TEST_CASE("a drag button let go by a lost focus points nowhere") {
+    auto reader = left_drag_reader();
+    reader.device.press_button(MouseButton::left);
+    REQUIRE(reader.frame().drag_from);
+    reader.device.lose_focus();
+    const auto lost = reader.frame();
+    CHECK_FALSE(lost.point.started);
+    CHECK_FALSE(lost.panning);
+}
+
 TEST_CASE("without_keys clears only the keys named") {
     SyntheticInput device;
     device.press(Key::up).press(Key::pad_a).press(Key::space);
