@@ -401,20 +401,10 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 62: /// meet its own, by ascending id. Against a cooperative neighbor the pair is split halfway along
 - 72: /// negative where it violates it. The update itself is measured as the caller's float update
 
-### `include/kinetra/simulation/distance_field.h`
-
-- 12: /// without a route of its own, so one field serves every agent heading for that goal.
-- 75: /// `d` without the components that would leave `own` towards a cell it does not join.
-
 ### `include/kinetra/simulation/encounter.h`
 
 - 11: /// units; `time` in the caller's time unit, the one its velocities use.
 - 13: /// Index of the neighbor in the span the caller passed to the solver.
-
-### `include/kinetra/simulation/flocking.h`
-
-- 16: /// Tuning of flock_forces(), in world units and seconds (or any one set of units). `radius`
-- 17: /// must be positive, `separation_radius` within [0, `radius`], and the weights, `max_speed` and
 
 ### `include/kinetra/simulation/make_way.h`
 
@@ -422,17 +412,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 118: /// or resetting the caller's clock. Concurrent calls require external synchronization.
 - 121: /// Advances the lifecycle at the caller's monotonically increasing step index.
 - 127: /// Forget all trips and searches. The caller resets any goal it assigned from them.
-
-### `include/kinetra/simulation/navigation.h`
-
-- 11: /// The caller selects the envelope and grid resolution; world content stays external.
-- 26: /// route in those units, in millimeters as in meters.
-
-### `include/kinetra/simulation/occupancy_raster.h`
-
-- 12: /// An occupancy raster that owns its route planner and keeps both in step: walls for
-- 17: /// Cell (row, column) covers `(column, row) * cell_size` to one cell further, in the caller's
-- 52: /// Inline, since a caller reads cells in its hottest loops.
 
 ### `include/kinetra/simulation/passing.h`
 
@@ -467,15 +446,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 196: /// commutes with step(): when the caller passes its movers from the next step() on in the
 - 203: /// infinite; the caller keeps its world within range.
 
-### `include/kinetra/simulation/path_smoothing.h`
-
-- 43: /// the mover's footprint. It must be deterministic and must not depend on earlier calls.
-- 96: /// A smoothed route: the waypoints after the start, the last one the route's own last
-- 123: /// the route's own. Returns an empty vector for an empty route. Throws
-- 171: /// two of its own waypoints, and a route whose segments are clear smooths to a clear path.
-- 202: /// called with by smooth_path(). An empty route stays empty. When `fallbacks` is not null,
-- 203: /// each plan adds its SmoothedPath::fallbacks to it; it must outlive the planner. Throws
-
 ### `include/kinetra/simulation/progress_windows.h`
 
 - 14: /// Tuning of ProgressWindows. There are no defaults: they are the caller's rule of what
@@ -493,30 +463,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 62: /// The fallback measures no progress itself and changes no motion; the caller applies it.
 - 70: /// no longer observed, then grants new ones, at the caller's clock value `now`; returns the
 - 80: /// Ends every right of way without events, so a caller that renumbers its movers starts
-
-### `include/kinetra/simulation/route_follower.h`
-
-- 21: /// application's own search.
-- 50: /// advance() returns the mover's own position until a later plan succeeds.
-- 57: /// and times in the unit of the `dt` it is advanced with, seconds or ticks alike. There are
-- 61: /// replans only when the caller asks (invalidate(), replan()).
-- 64: /// zero for a caller that decides arrival itself, as arrive() then never ends a trip.
-- 74: /// or how it steers: the caller supplies the planner and the target policy with each call,
-- 75: /// and its own settings.
-- 83: /// One tick of a mover is advance(), with arrive() before or after it as the caller's
-- 87: /// Positions, goals and waypoints are finite points in one coordinate space of the caller.
-- 135: /// Starts a trip along a route the caller planned: the goal is its last waypoint and the
-- 149: /// plans it. The waypoints of an earlier trip stay until then, so what the caller draws
-- 171: /// Moves the goal and every waypoint by `offset`, for a caller whose origin moved (a
-- 181: /// same replan timing. A sum beyond the range of float becomes infinite; the caller keeps
-- 219: /// returns whether it did. False while the follower follows nothing. A caller that needs
-- 251: /// caller plans with replan() when replan_due() and its own condition hold. For a mover
-- 270: /// its bits: -0 + 0 is +0, and a rebase along one axis must not change the other.
-
-### `include/kinetra/simulation/slot_tracking.h`
-
-- 14: /// Velocity for an agent at `position` that holds a slot of a moving formation: the slot's own
-- 18: /// rate and the agent then moves with the slot. Which agent holds which slot is the caller's,
 
 ### `include/kinetra/simulation/stall_detector.h`
 
@@ -572,23 +518,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 390: /// arguments of those names. A caller that uses no other force of priority_steer(), as one
 - 399: /// The tuning of tangent_steer() in world units. A caller that scales a scene by a power of
 - 424: /// enclosing circle. `max_speed` and `max_force` are per caller time unit; with `arrival`
-
-### `include/kinetra/simulation/traffic.h`
-
-- 24: /// Exclusive, occupancy-aware FIFO admission for one caller-defined conflict zone.
-- 28: /// Multiple occupants receive no admission, but callers must allow them to leave.
-- 29: /// No timeout revokes an approaching grant: callers must cancel only when they can
-- 30: /// safely stop outside. Fair progress requires each admitted agent to clear the zone.
-- 41: /// ineligible must contain unique IDs from requests. Invalid input leaves state intact.
-
-### `include/kinetra/simulation/weighted_grid.h`
-
-- 24: /// it must not change the grid. Empty forbids no cell. A caller's own rule goes here, such
-- 33: /// Positions are in the caller's world units with the grid's corner at (0, 0); cell ids
-- 97: /// own cell is accepted). Empty when `start` is nonfinite, blocked or outside the grid, or
-- 99: /// extents. The predicates must not change the grid.
-- 123: /// area, a cell of the grid that `hit` takes. The sweep must lie within the grid. Defined
-- 154: /// The caller owns arrival and replanning after grid changes. Throws std::invalid_argument
 
 ### `include/kinetra/view/accessibility.h`
 
@@ -827,16 +756,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 447: /// no room must not close by the update's rounding, which, repeated at every update, would
 - 490: // The agent avoids, so it reaches as a cooperative agent does, whatever its own flag says.
 
-### `src/simulation/distance_field.cpp`
-
-- 192: // own.
-- 253: // cancels out, the cell's own descent, which points at lower cells it joins, decides.
-
-### `src/simulation/navigation.cpp`
-
-- 26: // many cells in a scene of millimeters as in one of meters; a cell fixed in world units would,
-- 364: // Intermediate endpoints must also be in free cells, even when a point sweep only touches a corner.
-
 ### `src/simulation/passing_coordinator.cpp`
 
 - 17: /// below SpatialGrid's own limit, so a query never throws, and still cheap per query.
@@ -846,16 +765,6 @@ Not published: the removed comments that name a unit, an ownership rule or a pre
 - 160: // A caller cancels when a new occupant takes the index, which must not wait for its
 - 171: // The caller renumbers its movers after clear(), so no delay may stay with an index.
 - 398: // Each participant's two legs must stay clear of the caller's world, of third movers and
-
-### `src/simulation/path_smoothing.cpp`
-
-- 16: /// caller's error, reported before the walk allocates the corridor.
-- 20: /// exactly, and rounding must not decide which side cell the corridor takes.
-- 329: /// does a sharp one. Before a kept corner is appended, the segment into it must be a whole
-
-### `src/simulation/priority_steering.cpp`
-
-- 210: // mover's predicted position must lie within the neighbor's whole predicted path,
 
 ### `src/simulation/stall_detector.cpp`
 
