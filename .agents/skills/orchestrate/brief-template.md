@@ -63,7 +63,7 @@ For a task whose plan has several steps, one pull request each, where [the Git r
 What a manager writes straight into the `Agent` call for a step it runs as a subagent ([how you manage](../worker/SKILL.md#how-you-manage)), after adding the step's worktree:
 
 ```markdown
-Run the `worker` skill as a step subagent for <repo>#<issue> step <N>, in the worktree <path> on branch <branch>, verify <docs | code | lab>.
+Run the `worker` skill as a step subagent for <repo>#<issue> step <N>, in the worktree <path> on branch <branch>, verify <docs | code | lab>. Your model: <family>; put `"step_model":"<family>"` in each usage block you write and pass `--step-model <family>` to `merge_pr.py`.
 
 Your task: step <N> of the plan in <plan pull request link>, section "<step heading>"; read only that section and the Decisions. Read the notes file <path> first, and append what you learned under its headings before you return. Build, verify, commit (`Part of #<issue>`; the last step `Closes #<issue>`) and push the branch. Open the pull request from the template and wait on its CI (`check-runs` about every 2 minutes, capped). By its risk level: docs-only, merge with `merge_pr.py` on green CI (without usage numbers: your cost is in the manager's totals); Targeted, run one check subagent with the check prompt, fix its findings, then merge on green; Full, leave it open. Start the writer after a merge. Start no session. Return one line: `merged #<n>, writer: <line>`, `full: #<n> head <sha>`, or `blocked: <why>`.
 ```

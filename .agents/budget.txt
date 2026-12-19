@@ -4,13 +4,15 @@
 # Lower a limit when a file shrinks; raise one only with its measurement.
 # Raised 2026-12-18 (#437): the wiki's prefixed page names (Work-, Engine-, Tools-) added 41 bytes to the feature
 # skill, which has no duplicate link to drop; its limit went up by 512. The v0.3.0 retro looks at the budget again.
+# Raised 2026-12-19 (#560): the worker skill's usage block names a step subagent's model ("step_model", 111 bytes)
+# for the trial of #447, with the skill 2 bytes under its limit; its limit went up by 512.
 # <path from the repository root> <limit in bytes>
 
 # The rule kernel: every session reads it.
 AGENTS.md 6144
 
 # What a worker must read besides: its skill, the pitfalls, and the skills its work runs.
-.agents/skills/worker/SKILL.md 22016
+.agents/skills/worker/SKILL.md 22528
 .agents/skills/orchestrate/pitfalls.md 11776
 .agents/skills/feature/SKILL.md 6656
 .agents/skills/verify/SKILL.md 6656

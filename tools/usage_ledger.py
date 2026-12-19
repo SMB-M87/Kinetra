@@ -13,11 +13,14 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
   <!-- kinetra-usage {"kind":"limit","week_pct":93,"five_hour_pct":49,"at":"…"} -->
 
 A post block names its session's role (ROLES, else ``unknown``) and may add the model's family
-(``"model":"opus"``, SMB-M87/Kinetra#447), what the post found (``"found":3``, a tester's or a
-reviewer's findings in that post) and the roles of subagents whose cost its totals include
-(``"with":["tester"]``, SMB-M87/Kinetra#430). A worker's ``found`` counts only in the split per model of the
-worker, and only on a block whose ``with`` names the tester or the reviewer: the findings of its
-Targeted check subagent. The tables per role and per pull request leave it out. A limit block may leave out ``five_hour_pct``.
+(``"model":"opus"``, SMB-M87/Kinetra#447) and, on a worker's block for a step its subagent built, that
+subagent's family (``"step_model":"sonnet"``, SMB-M87/Kinetra#560), which places the pull request in the
+split per model of the worker in place of the session's model, also beside the worker's blocks without it;
+what the post found (``"found":3``, a tester's or a reviewer's findings in that post) and the roles of
+subagents whose cost its totals include (``"with":["tester"]``, SMB-M87/Kinetra#430). A worker's ``found``
+counts only in the split per model of the worker, and only on a block whose ``with`` names the tester or the
+reviewer: the findings of its Targeted check subagent. The tables per role and per pull request leave it out.
+A limit block may leave out ``five_hour_pct``.
 
 ``collect`` reads issue and pull request bodies, comments and review comments through REST, and
 reviews and discussions with their comments and replies through GraphQL, 50 pull requests or 25
@@ -101,6 +104,9 @@ def extras(data: dict) -> dict:
     model = family(data.get("model"))
     if model:
         out["model"] = model
+    step = family(data.get("step_model"))
+    if step:
+        out["step_model"] = step
     found = data.get("found")
     if isinstance(found, int) and not isinstance(found, bool) and found >= 0:
         out["found"] = found
@@ -506,15 +512,18 @@ def per_worker_model(costs: list[dict], pulls: set[str]) -> dict[str, dict]:
         ref = place_of(row)
         if ref not in pulls:
             continue
-        entry = places.setdefault(ref, {"models": set(), "usd": 0.0, "found": 0})
+        entry = places.setdefault(ref, {"models": set(), "steps": set(), "usd": 0.0, "found": 0})
         entry["usd"] += row["cost"]["usd"]
         if row["role"] in FINDERS or set(FINDERS) & set(row.get("with", [])):
             entry["found"] += row.get("found", 0)
         if row["role"] == "worker":
-            entry["models"].add(named[row["session"]]["model"] or "not named")
+            if row.get("step_model"):
+                entry["steps"].add(row["step_model"])
+            else:
+                entry["models"].add(named[row["session"]]["model"] or "not named")
     out: dict[str, dict] = {}
     for entry in places.values():
-        models = entry["models"]
+        models = entry["steps"] or entry["models"]
         model = "no worker" if not models else (models.pop() if len(models) == 1 else "mixed")
         total = out.setdefault(model, {"pulls": 0, "usd": 0.0, "found": 0, "each": []})
         total["pulls"] += 1
@@ -651,8 +660,9 @@ def render(ledger: Ledger) -> str:
     for model, m in sorted(per_model(costs).items(), key=lambda kv: -kv[1]["usd"]):
         out.append(f"| {model} | {m['sessions']} | {money(m['usd'])} | {money(m['median'])} |")
     out += ["", "## Per model of the worker", "",
-            "Each pull request under the model family of its worker, with every role's spend on it "
-            "([the trial](https://github.com/SMB-M87/Kinetra/issues/447)); *mixed* when its workers named different families. *Found* holds the tester's and the reviewer's findings, "
+            "Each pull request under the model family of its worker, or of its step when a worker's block names one "
+            "([#560](https://github.com/SMB-M87/Kinetra/issues/560)), with every role's spend on it "
+            "([the trial](https://github.com/SMB-M87/Kinetra/issues/447)); *mixed* when those families differ. *Found* holds the tester's and the reviewer's findings, "
             "and a Targeted check's from the block that carries its cost; a pull request without a usage block is not counted.", "",
             "| Worker's model | Pull requests | Spent | Per pull request | Median per pull request | Found | Found per pull request |",
             "|---|---|---|---|---|---|---|"]

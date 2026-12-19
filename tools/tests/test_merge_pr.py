@@ -92,6 +92,18 @@ class EffortLine(unittest.TestCase):
         self.assertEqual((parsed["role"], parsed["model"]), ("tester", "sonnet"))
         self.assertNotIn("model", mp.usage_block("session_w", "worker", 1, 2, 0.5, AT))
 
+    def test_the_step_model_reads_back_in_the_ledger(self):
+        block = mp.usage_block("session_m", "worker", 1, 2, 0.5, AT, "opus", "claude-sonnet-5-5")
+        parsed = ul.parse_blocks(block)[0]
+        self.assertEqual((parsed["model"], parsed["step_model"]), ("opus", "sonnet"))
+        self.assertNotIn("step_model", mp.usage_block("session_w", "worker", 1, 2, 0.5, AT, "opus"))
+
+    def test_a_step_model_alone_has_the_fixed_form_and_an_empty_one_is_left_out(self):
+        self.assertEqual(mp.usage_block("session_m", "worker", 1, 2, 0.5, AT, None, "sonnet"),
+                         '<!-- kinetra-usage {"kind":"post","session":"session_m","role":"worker","written":1,"read":2,'
+                         '"usd":0.5,"step_model":"sonnet","at":"2026-12-10T21:05:09Z"} -->')
+        self.assertNotIn("step_model", mp.usage_block("session_m", "worker", 1, 2, 0.5, AT, "opus", ""))
+
     def test_the_last_placeholder_is_replaced(self):
         body = "quoted: " + mp.PLACEHOLDER + "\nend\n" + mp.PLACEHOLDER + "\n"
         self.assertEqual(mp.fill_effort(body, "L", "B"), "quoted: " + mp.PLACEHOLDER + "\nend\nL\nB\n")
@@ -453,6 +465,25 @@ class Merge(unittest.TestCase):
         self.assertEqual(run(fake, *USAGE, "--role", "tester", "--model", "claude-opus-5[1m]")[0], 0)
         parsed = ul.parse_blocks(fake.pull["body"])
         self.assertEqual([(b["role"], b["model"]) for b in parsed], [("tester", "opus")])
+
+    def test_a_manager_block_with_its_step_model_is_filled_and_reads_back(self):
+        fake = FakeGitHub()
+        self.assertEqual(run(fake, *USAGE, "--model", "opus", "--step-model", "sonnet")[0], 0)
+        parsed = ul.parse_blocks(fake.pull["body"])
+        self.assertEqual([(b["model"], b["step_model"]) for b in parsed], [("opus", "sonnet")])
+
+    def test_a_step_model_without_usage_numbers_leaves_the_description_alone(self):
+        fake = FakeGitHub()
+        self.assertEqual(run(fake, "--step-model", "sonnet")[0], 0)
+        self.assertEqual(fake.pull["body"], BODY)
+        self.assertNotIn("PATCH", fake.writes())
+
+    def test_the_step_model_is_not_added_to_a_description_already_filled(self):
+        filled = BODY.replace(mp.PLACEHOLDER, mp.effort_line(1, 2, 0.5, AT) + "\n"
+                              + mp.usage_block("session_w", "worker", 1, 2, 0.5, AT, "opus"))
+        fake = FakeGitHub(pull={"body": filled})
+        self.assertEqual(run(fake, *USAGE, "--model", "opus", "--step-model", "sonnet")[0], 0)
+        self.assertEqual(fake.pull["body"], filled)
 
     def test_an_unknown_role_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
