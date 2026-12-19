@@ -133,7 +133,7 @@ The read neither depends on nor changes the caller's OpenGL read state: it sets 
 - **Typed text.** `text` holds what the keys produced since the previous poll, as UTF-8, with the layout and Shift applied and keypad digits included; the next poll starts it empty. Enter and Backspace produce no text and are reported only as keys. The window asks SDL for text events itself, because not every backend starts with them on (SDL3 under sdl2-compat does not). `DebugMenu` reads both for its typed numbers.
 - **Focus loss.** `focus_lost` is set for the poll after the window lost focus; every held key and button and every controller's key is released by that, not by the user, and every finger is cancelled.
 
-`without_keys(input)` is `input` without its keys and typed text, the pointer kept and held keys counted as released: what an application gets on a frame whose keys an overlay took, such as the debug menu taking a typed number (`DebugMenu::keys_captured`), so a digit, Enter or Escape typed there does not also act in the application.
+`without_keys(input)` is `input` without its keys and typed text, the pointer kept and held keys counted as released: what an application gets on a frame whose keys an overlay took, such as the debug menu taking a typed number (`DebugMenu::keys_captured`), so a digit, Enter or Escape typed there does not also act in the application. `without_keys(input, keys)` clears only the keys named, held and pressed, and keeps the rest, the pointer and the text: an application that takes no part of the keyboard or the controller drops those keys once, at its door, so no overlay it shows sees them either, as Kinetra-Lab's Evo and i4sim drop WASD, the arrows and the `pad_` keys ([Kinetra-Lab#1075](https://github.com/SMB-M87/Kinetra-Lab/issues/1075)).
 
 **Game controllers.** A controller is keys of its own, `Key::pad_a`, `pad_b`, `pad_up`, `pad_down`, `pad_left` and `pad_right`, which follow the keys' rules for held and pressed. The window opens every connected controller (SDL announces those already connected when it starts) and forgets an unplugged one. A and B press `pad_a` and `pad_b`, and the directional pad and the left stick, leaning more than half way, hold the four directions; a key is held while any controller holds it. A button counts as pressed as it goes down, so a press and release within one poll still count. Controllers are optional: without SDL's controller subsystem the `pad_` keys stay up.
 
@@ -181,14 +181,15 @@ flowchart LR
     R -->|"Actions&lt;A&gt;"| V["Overlays and the application"]
 ```
 
-*Takeaway:* actions are a pure function of one frame's input, the previous frame's actions and the bindings, so a test drives them with a `SyntheticInput` and no window. The previous frame serves only the mouse's pan and a mouse move; a default `Actions`, whose `read` is false, stands for "no frame before".
+*Takeaway:* actions are a pure function of one frame's input, the previous frame's actions and the bindings, so a test drives them with a `SyntheticInput` and no window. The previous frame serves only the mouse's pan, a [drag button](#a-button-that-clicks-or-drags)'s press and a mouse move; a default `Actions`, whose `read` is false, stands for "no frame before".
 
 | Kind | What it holds | Bound by |
 | --- | --- | --- |
 | Button (`ButtonState`) | `held`, and `started` in the frame one of its bindings goes down, with the edge rules of `Input`; each binding starts it on its own, so Space while Enter is held starts `confirm` again, as `hit(enter) \|\| hit(space)` does; focus loss releases it | Key chords and mouse buttons (`ButtonBinding`); any one triggers |
 | Direction (`Actions::move`) | A `Vec2` in [-1, 1]²: x right minus left, y up minus down (world axes); opposite buttons cancel, diagonals are not normalized | Four buttons (`DirectionBinding`); default WASD or the arrows |
-| Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started`; where a finger touches, started by a tap | Default the left mouse button; a tap |
-| Pan (`Actions::pan`, `panning`) | The mouse's movement since the previous frame while the pan binding was held in both, plus a one-finger drag's movement | Default the right mouse button; one finger |
+| Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started`; where a finger touches, started by a tap | Default the left mouse button; a tap; a drag button's still release |
+| Pan (`Actions::pan`, `panning`) | The mouse's movement since the previous frame while the pan binding was held in both, or while a drag button drags, plus a one-finger drag's movement | Default the right mouse button; one finger; a drag button past the tap slop |
+| Drag (`Actions::drag_from`, `dragging`) | Where the drag button went down, while it is held; whether it went past `tap_slop` of there | None by default (`Bindings::drag`) |
 | Zoom (`Actions::zoom`) | Wheel notches this frame, positive away from the user, plus a pinch's steps, positive as the fingers spread | The wheel; two fingers |
 | Device (`Actions::device`) | `none`, `keyboard`, `mouse` or `touch`: the device of the latest event | — |
 
@@ -224,6 +225,29 @@ if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) 
 ```
 
 `kinetra_actions` ([action_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/action_tests.cpp)) covers the layer and `ui_actions()`; the launcher, widget and settings view suites check that each overlay answers its actions and no other key; `kinetra_engine_graphics` checks that `poll()` refreshes `Runtime::actions()` and carries the previous frame over.
+
+### A button that clicks or drags
+
+A map that pans with the left button must still select with it: a still click picks what is under the pointer, a drag moves the view and picks nothing. `Bindings::drag`, empty by default, names that button ([#537](https://github.com/SMB-M87/Kinetra/issues/537), [#542](https://github.com/SMB-M87/Kinetra/pull/542)); an application that binds it usually empties `point`, so the press itself points nowhere. One threshold, the gestures' `tap_slop` (10 logical pixels), tells a click from a drag, for the mouse as for a [finger's tap](#touch):
+
+```mermaid
+stateDiagram-v2
+    [*] --> Armed: the button goes down, drag_from set there
+    Armed --> Clicked: released within tap_slop of drag_from
+    Armed --> Dragging: the pointer goes past tap_slop
+    Dragging --> Dragging: pan by each frame's movement
+    Dragging --> [*]: released, points nowhere
+    Armed --> [*]: drag_from cleared, or focus lost
+    Clicked --> [*]: point.started at the pointer
+```
+
+*Takeaway:* a press is a click or a drag, never both, and which one is known only at its release or once it moves past the slop.
+
+- **The click** comes at the release, at the pointer, as `point.started` without `held`, once; a press and release within one frame points in that frame. A press that went past the slop stays a drag when it comes back within it, and its release points nowhere.
+- **The drag** fills `panning` and `pan`, the same fields a right-button pan and a finger's drag fill, and sets `dragging`; a mouse drag pans as far as a finger dragged along the same path, so a view reads one place.
+- **`drag_from`** is where the press went down, carried from frame to frame while the button is held. It lets an application pan only for a drag that began on its world, not on its panels.
+- **Letting a press go.** A press arms only in its own frame: an application that clears `drag_from` in the `Actions` it passes back as the previous frame lets that press go, with no pan and no point, as it does for a press one of its panels took, since the panels act at the press. A button already held when reading starts, or released when the window loses focus, does nothing either.
+- **One press at a time.** A release and the next press within one frame, a very fast double click, take only the new press: the first one's click is lost.
 
 ## Touch
 
