@@ -120,7 +120,7 @@ stateDiagram-v2
 
 | On the board | Comes from | An agent changes it by |
 | --- | --- | --- |
-| An item | Every open issue, and every closed one with a milestone; pull requests get none | Opening an issue |
+| An item | Every open issue, and every closed one with a milestone; pull requests get none, and a sync removes any pull request card | Opening an issue |
 | *Status*: Idea, Later, Next, Now, Done | The label; a closed issue is Done, which the board's own rule also sets at once | Changing the label, or closing the issue |
 | *Horizon*: Sprint, Next version, Backlog, Released | The milestone, by the [layers above](#planning-by-version) | Changing the milestone, or closing it |
 | *Order*: 1, 2, 3, … | The sprint's order (below) | Changing the list in the milestone's description |
