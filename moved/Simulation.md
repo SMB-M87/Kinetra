@@ -28,7 +28,7 @@ Now at [Engine-math-physics: Distance, penetration and time of impact](Engine-ma
 
 ### Guaranteed avoidance
 
-Now at [Engine-simulation: Guaranteed avoidance](Engine-simulation#guaranteed-avoidance).
+Now at [Engine-navigation: Guaranteed avoidance](Engine-navigation#guaranteed-avoidance).
 
 ### Broad phase outside World
 
