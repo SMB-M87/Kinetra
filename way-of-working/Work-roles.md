@@ -49,7 +49,7 @@ A role also keeps contexts small. Each tool call rereads a session's whole conte
 - **A check subagent** is a fresh subagent a worker starts for a *Targeted* code pull request: it writes tests, then reviews, in one pass, and returns `checked <sha>: …` or `raise to Full: <why>` ([tester](Skill-tester)).
 - **A tester** is a session a worker starts for a *Full* code pull request, before the reviewer: it reads the issue's goals, tries to break the change, pushes critical tests on the worker's branch and reports `tests pushed <sha>: …`. The worker fixes the code, never the tests.
 - **A reviewer** is a session the worker starts at *Full* once the tester's findings are fixed: it runs [pr-review](Skill-pr-review) in reviewer mode, posts its review and answers `approve` or `changes: …`. The user can also ask for a review of any pull request.
-- **A writer** is a subagent a worker starts when its pull request merges: it brings the explaining pages up to date, on Kinetra's `wiki` branch and Kinetra-Lab's `main`, or says in one line that nothing needs explaining ([writer](Skill-writer), SMB-M87/Kinetra#439). A change across both repositories gets one writer, started by whoever merged last.
+- **A writer** is a subagent a worker starts when its pull request merges: it brings the explaining pages up to date, on the `wiki` branch of Kinetra and of Kinetra-Lab, or says in one line that nothing needs explaining ([writer](Skill-writer), SMB-M87/Kinetra#439). A change across both repositories gets one writer, started by whoever merged last.
 
 A worker's or reviewer's chat is read by nobody (SMB-M87/Kinetra#289): what matters goes in the pull request and in the one-line reports.
 

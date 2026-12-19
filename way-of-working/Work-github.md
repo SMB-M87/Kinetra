@@ -60,7 +60,7 @@ Each part below says what it holds, who writes it, and how a session reaches it 
 **The code and the pages:**
 
 - **`main`** of each repository holds the code, the skills, `AGENTS.md` and the workflows: what a build or a session reads.
-- **The `wiki` branch** of Kinetra holds the explaining pages (guides, the agent guide, module pages); a page changes through a pull request against it ([where a page lives](Work-documentation#where-a-page-lives-and-how-it-changes)). Lab keeps its pages on its own `main`.
+- **The `wiki` branch** of Kinetra holds the explaining pages (guides, the agent guide, module pages); a page changes through a pull request against it ([where a page lives](Work-documentation#where-a-page-lives-and-how-it-changes)). Kinetra-Lab's `wiki` branch does the same for Lab's pages since SMB-M87/Kinetra-Lab#1078.
 - **The wiki** is what a reader browses. Only the `wiki-history` workflow writes it: it publishes the `wiki` branch once the *Docs check* passes there, and adds a design page per merged pull request of `main` ([the wiki](Work-documentation#the-wiki)). A session reads the branch, its source, instead.
 - **Pages** will hold a site for Lab: progress, coverage, experiment results and the web build. Planned (SMB-M87/Kinetra-Lab#503, SMB-M87/Kinetra-Lab#530, SMB-M87/Kinetra-Lab#531, SMB-M87/Kinetra-Lab#483); the user switches it on once the web build exists.
 
