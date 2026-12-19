@@ -24,6 +24,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -2829,4 +2830,90 @@ TEST_CASE("audio opens on the first play(), and stays silent without a device or
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
     else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
+}
+
+TEST_CASE("the UI kit's end screen draws a series' marker in the accent color beside its view") {
+    Runtime runtime("Kinetra UI end screen marker", 640, 400);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const ui::Theme theme = ui::default_theme();
+    ui::EndScreen end;
+    end.title = "OVER";
+    end.sections.emplace_back(ui::EndSeries{"HEALTH", {1.f, 0.5f, 0.f}, 0.f, 1.f});
+    end.action = "CONTINUE";
+    end.card = "test.end";
+    std::get<ui::EndSeries>(end.sections[0]).view = ui::EndView{"VIEW"};
+    ui::EndScreen marked = end;
+    std::get<ui::EndSeries>(marked.sections[0]).marker = 0.5f;
+    const auto accent_beside_view = [&](const ui::EndScreen &shown) {
+        ui::EndScreenState state;
+        state.advance(1);
+        SyntheticInput device;
+        device.move_to({1, 1});
+        const Input input = device.next_frame();
+        ui::FrameState frame_state;
+        runtime.camera.position = {0, 0};
+        runtime.camera.pixels_per_unit = 20;
+        const ui::Rect area{{0, 0}, runtime.camera.viewport};
+        runtime.begin({1, 1, 1, 1});
+        ui::Frame frame(input, theme, 1, frame_state, &runtime);
+        CHECK_FALSE(ui::end_screen(frame, area, shown, state));
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, shown);
+        runtime.end();
+        const ui::Rect section = layout.sections[0];
+        const ui::Rect view = layout.views[0];
+        CHECK(view.size.x > 0);
+        return inked(runtime, {{view.right() + 4, section.top()}, {section.right(), section.bottom()}},
+                     theme.colors.accent, 8);
+    };
+    CHECK(accent_beside_view(marked) > 0);
+    CHECK(accent_beside_view(end) == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("the UI kit's end screen puts a series' marker at its share of the plot, clamped to the plot") {
+    Runtime runtime("Kinetra UI end screen marker place", 640, 400);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const ui::Theme theme = ui::default_theme();
+    const auto accent_in_thirds = [&](std::optional<float> marker) {
+        ui::EndScreen end;
+        end.title = "OVER";
+        end.sections.emplace_back(ui::EndSeries{"HEALTH", {0.f, 0.f}, 0.f, 1.f, marker});
+        end.action = "CONTINUE";
+        end.card = "test.end";
+        ui::EndScreenState state;
+        state.advance(1);
+        SyntheticInput device;
+        device.move_to({1, 1});
+        const Input input = device.next_frame();
+        ui::FrameState frame_state;
+        runtime.camera.position = {0, 0};
+        runtime.camera.pixels_per_unit = 20;
+        const ui::Rect area{{0, 0}, runtime.camera.viewport};
+        runtime.begin({1, 1, 1, 1});
+        ui::Frame frame(input, theme, 1, frame_state, &runtime);
+        CHECK_FALSE(ui::end_screen(frame, area, end, state));
+        const ui::Rect section = ui::end_screen_layout(frame, area, end).sections[0];
+        runtime.end();
+        const float third = section.size.x / 3;
+        return std::array<int, 2>{
+            inked(runtime, {{section.left(), section.top()}, {section.left() + third, section.bottom()}},
+                  theme.colors.accent, 8),
+            inked(runtime, {{section.right() - third, section.top()}, {section.right(), section.bottom()}},
+                  theme.colors.accent, 8)};
+    };
+    const auto start = accent_in_thirds(0.f);
+    CHECK(start[0] > 0);
+    CHECK(start[1] == 0);
+    const auto end = accent_in_thirds(1.f);
+    CHECK(end[0] == 0);
+    CHECK(end[1] > 0);
+    const auto beyond = accent_in_thirds(7.f);
+    CHECK(beyond[0] == 0);
+    CHECK(beyond[1] > 0);
+    const auto before = accent_in_thirds(-3.f);
+    CHECK(before[0] > 0);
+    CHECK(before[1] == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
 }

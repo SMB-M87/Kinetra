@@ -4,7 +4,9 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <string>
+#include <variant>
 #include <vector>
 
 using kinetra::Input;
@@ -460,4 +462,86 @@ TEST_CASE("a widget called after the end screen under its backdrop takes no clic
     });
     CHECK(taken == 1);
     CHECK(hud_presses == 0);
+}
+
+TEST_CASE("a series' view stands beside its plot, above it on a narrow card, and other sections have none") {
+    const ui::EndScreen plain = full_screen();
+    ui::EndScreen end = plain;
+    std::get<ui::EndSeries>(end.sections[1]).view = ui::EndView{"REPLAY", 0.5f, 16.f / 9.f};
+    Screen screen;
+    for (const float scale : {1.f, 2.f}) {
+        screen.scale = scale;
+        const ui::Rect area = scale == 1 ? ui::Rect{{0, 0}, {1280, 720}} : ui::Rect{{0, 0}, {390, 1000}};
+        check_fits(screen, area, end);
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+            const ui::EndScreenLayout before = ui::end_screen_layout(frame, area, plain);
+            REQUIRE(layout.views.size() == end.sections.size());
+            REQUIRE(before.views.size() == plain.sections.size());
+            const ui::Rect view = layout.views[1];
+            const ui::Rect section = layout.sections[1];
+            CHECK(view.size.x > 0);
+            CHECK(inside(view, section));
+            CHECK(view.size.x / view.size.y == doctest::Approx(16.f / 9.f).epsilon(0.05));
+            CHECK(section.size.y > before.sections[1].size.y);
+            CHECK(layout.views[0].size.x == 0);
+            CHECK(layout.views[2].size.x == 0);
+            CHECK(before.views[1].size.x == 0);
+            if (layout.card.size.x < end.narrow_width) {
+                CHECK(view.size.x == doctest::Approx(section.size.x).epsilon(0.02));
+            } else {
+                CHECK(view.size.x > 0.45f * section.size.x);
+                CHECK(view.size.x < 0.55f * section.size.x);
+            }
+        });
+    }
+}
+
+TEST_CASE("a series' view takes no share it is not given and no aspect that is not a number") {
+    ui::EndScreen end = full_screen();
+    auto &series = std::get<ui::EndSeries>(end.sections[1]);
+    Screen screen;
+    for (const ui::EndView &view : {ui::EndView{"", 0.f}, ui::EndView{"", std::nanf(""), 1.f},
+                                    ui::EndView{"", 0.5f, 0.f}, ui::EndView{"", 0.5f, std::nanf("")}}) {
+        series.view = view;
+        check_fits(screen, {{0, 0}, {1280, 720}}, end);
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {1280, 720}}, end);
+            CHECK(layout.views[1].size.y == 0);
+        });
+    }
+}
+
+TEST_CASE("a series' view taller than its plot keeps its aspect, and its section grows to hold it") {
+    ui::EndScreen end = full_screen();
+    std::get<ui::EndSeries>(end.sections[1]).view = ui::EndView{"REPLAY", 0.9f, 1.f};
+    Screen screen;
+    const ui::Rect area{{0, 0}, {1280, 1400}};
+    check_fits(screen, area, end);
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+        REQUIRE(layout.card.size.x >= end.narrow_width);
+        const ui::Rect view = layout.views[1];
+        CHECK(view.size.x > 0.8f * layout.sections[1].size.x);
+        CHECK(view.size.x / view.size.y == doctest::Approx(1.f).epsilon(0.03));
+        CHECK(inside(view, layout.sections[1]));
+    });
+}
+
+TEST_CASE("two series each get their own view in their own section") {
+    ui::EndScreen end = full_screen();
+    std::get<ui::EndSeries>(end.sections[1]).view = ui::EndView{"A", 0.5f, 16.f / 9.f};
+    end.sections.emplace_back(
+        ui::EndSeries{"SPEED", {0.f, 1.f}, 0.f, 1.f, 0.5f, ui::EndView{"B", 0.4f, 2.f}});
+    Screen screen;
+    const ui::Rect area{{0, 0}, {1280, 1400}};
+    check_fits(screen, area, end);
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+        REQUIRE(layout.views.size() == 4);
+        CHECK(inside(layout.views[1], layout.sections[1]));
+        CHECK(inside(layout.views[3], layout.sections[3]));
+        CHECK(layout.views[3].size.x / layout.views[3].size.y == doctest::Approx(2.f).epsilon(0.05));
+        CHECK(layout.views[2].size.x == 0);
+    });
 }
