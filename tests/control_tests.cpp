@@ -8,6 +8,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -792,3 +793,35 @@ TEST_CASE("on the web there is no socket: the constructor throws") {
 }
 
 #endif
+
+TEST_CASE("an application command gets the words after its name, and none when it stands alone") {
+    std::vector<std::vector<std::string>> calls;
+    kinetra::ControlTarget target;
+    target.commands.push_back({"aim", [&calls](std::span<const std::string_view> arguments) {
+                                   calls.emplace_back(arguments.begin(), arguments.end());
+                               }});
+    kinetra::ControlInterpreter control(std::move(target));
+    CHECK(control.execute("aim"));
+    CHECK(control.execute("  aim   left    3  "));
+    CHECK(control.execute("aim\tup"));
+    CHECK(control.execute("aimed").value().find("no command aimed") != std::string::npos);
+    CHECK(calls == std::vector<std::vector<std::string>>{{}, {"left", "3"}, {"up"}});
+}
+
+TEST_CASE("an application command fails without recording while a step still runs") {
+    Run run;
+    std::vector<std::string> executed;
+    int ran = 0;
+    auto target = run.target();
+    target.executed = [&executed](std::string_view line) { executed.emplace_back(line); };
+    target.commands.push_back({"aim", [&ran](std::span<const std::string_view>) { ++ran; }});
+    kinetra::ControlInterpreter control(std::move(target));
+    control.submit("step 3");
+    control.submit("aim");
+    control.drain();
+    CHECK(control.waiting());
+    CHECK(ran == 0);
+    CHECK(control.execute("aim").value().find("still running") != std::string::npos);
+    CHECK(ran == 0);
+    CHECK(std::find(executed.begin(), executed.end(), "aim") == executed.end());
+}
