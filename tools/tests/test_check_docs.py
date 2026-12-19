@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_docs as cd  # noqa: E402
 
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+
 try:
     import yaml  # noqa: F401
 
@@ -433,6 +435,124 @@ class WikiBothWaysTest(unittest.TestCase):
             status, output = self.run_main([str(root)], ci="true", own=root)
         self.assertEqual(status, 1)
         self.assertIn(f"origin/{wiki_publish.DOCS_BRANCH}: Home.md:3: no file gone.txt on main", output)
+
+LAB = "https://github.com/SMB-M87/Kinetra-Lab/"
+KINETRA = "https://github.com/SMB-M87/Kinetra/"
+STUB = "# Architecture\n\nThis page moved to [Engine-architecture](Engine-architecture).\n\n## Part\n"
+
+
+class RepositoryTest(unittest.TestCase):
+    def lab(self, directory: str, files: dict[str, str]) -> Path:
+        root = write_pages(Path(directory) / "lab", files)
+        git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "remote", "add", "origin", "https://github.com/SMB-M87/kinetra-lab.git"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "main"], check=True)
+        return root
+
+    def kinetra_pages(self, directory: str) -> Path:
+        return write_pages(
+            Path(directory) / "kinetra",
+            {"Home.md": "# Home\n\n## Part\n", "moved/Architecture.md": STUB, "engine/Engine-architecture.md": "# E\n"},
+        )
+
+    def run_main(self, arguments: list[str]) -> tuple[int, str]:
+        output = io.StringIO()
+        environment = {key: value for key, value in os.environ.items() if key != "CI"}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(unittest.mock.patch.dict(os.environ, environment, clear=True))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            stack.enter_context(contextlib.redirect_stderr(output))
+            status = cd.main(["check_docs.py", *arguments])
+        return status, output.getvalue()
+
+    def test_the_url_comes_from_any_form_of_origin(self) -> None:
+        for remote in (
+            "https://github.com/SMB-M87/Kinetra-Lab.git",
+            "git@github.com:SMB-M87/Kinetra-Lab.git",
+            "https://github.com/SMB-M87/Kinetra-Lab.wiki.git\n",
+            "http://proxy@127.0.0.1:9/git/SMB-M87/Kinetra-Lab/",
+        ):
+            self.assertEqual(cd.github_url(remote), LAB)
+        self.assertIsNone(cd.github_url("nothing"))
+
+    def test_without_origin_the_repository_is_kinetra(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["git", "-C", directory, "init", "-q"], check=True)
+            self.assertEqual(cd.repository_url(Path(directory)), cd.GITHUB)
+
+    def test_a_lab_page_tree_checks_lab_blob_links_and_leaves_kinetra_wiki_links_alone(self) -> None:
+        home = (
+            f"# Home\n\n[a]({LAB}blob/main/README.md) [b]({LAB.lower()}blob/main/gone.txt) "
+            f"[c]({KINETRA}wiki/Gone) [d]({KINETRA}blob/main/nowhere.txt) [e]({LAB}wiki/Lost)\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": "# Lab\n"})
+            pages = write_pages(Path(directory) / "pages", {"Home.md": home})
+            problems = cd.wiki_problems(pages, root, content=False)
+        self.assertEqual(problems, ["Home.md:3: no file gone.txt on main", "Home.md:3: no page Lost"])
+
+    def test_other_pages_resolve_links_into_the_other_wiki(self) -> None:
+        home = (
+            f"# Home\n\n[a]({KINETRA}wiki/Home#part) [b]({KINETRA}wiki/Gone) "
+            f"[c]({KINETRA}wiki/home#nowhere) [s]({KINETRA}wiki/Architecture)\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": "# Lab\n"})
+            pages = write_pages(Path(directory) / "pages", {"Home.md": home})
+            other = cd.other_wiki(self.kinetra_pages(directory), cd.repository_url(root))
+            problems = cd.wiki_problems(pages, root, content=False, other=other)
+        self.assertEqual(
+            problems,
+            [
+                "Home.md:3: no page Gone on SMB-M87/Kinetra's wiki",
+                "Home.md:3: no heading #nowhere in home on SMB-M87/Kinetra's wiki",
+            ],
+        )
+
+    def test_a_link_from_main_to_a_moved_stub_fails_in_either_wiki(self) -> None:
+        readme = f"# Lab\n\n[a]({KINETRA}wiki/Architecture#part)\n[b]({LAB}wiki/Old)\n[c]({LAB}wiki/New)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": readme})
+            stub = "# Old\n\nThis page moved to [New](New).\n"
+            own = write_pages(Path(directory) / "own", {"moved/Old.md": stub, "New.md": "# New\n"})
+            other = cd.other_wiki(self.kinetra_pages(directory), cd.repository_url(root))
+            problems = cd.wiki_url_problems(root, cd.page_files(own), other)
+        self.assertEqual(
+            problems,
+            [
+                "README.md:3: page Architecture on SMB-M87/Kinetra's wiki has moved to Engine-architecture; link that page",
+                "README.md:4: page Old has moved to New; link that page",
+            ],
+        )
+
+    def test_main_checks_main_against_the_other_pages_without_an_own_wiki(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": f"# Lab\n\n[a]({KINETRA}wiki/Home) [b]({LAB}wiki/Own)\n"})
+            pages = self.kinetra_pages(directory)
+            self.assertEqual(self.run_main(["--other-pages", str(pages), str(root)])[0], 0)
+            (pages / "Home.md").unlink()
+            status, output = self.run_main(["--other-pages", str(pages), str(root)])
+        self.assertEqual(status, 1)
+        self.assertIn("README.md:3: no page Home on SMB-M87/Kinetra's wiki", output)
+
+    def test_main_runs_a_lab_page_tree_against_the_given_root(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": "# Lab\n"})
+            pages = write_pages(Path(directory) / "pages", {"Home.md": f"# Home\n\n[a]({LAB}blob/main/gone.txt)\n"})
+            status, output = self.run_main(["--wiki", str(pages), str(root)])
+        self.assertEqual(status, 1)
+        self.assertIn("Home.md:3: no file gone.txt on main", output)
+
+    def test_other_pages_must_be_a_directory_of_another_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.run_main(["--other-pages", str(Path(directory) / "missing")])[0], 2)
+            pages = self.kinetra_pages(directory)
+            status, output = self.run_main(["--other-pages", str(pages), str(REPOSITORY_ROOT)])
+        self.assertEqual(status, 2)
+        self.assertIn("cannot tell whose pages", output)
+
 
 RENDERED = {
     "flowchart": """flowchart LR
