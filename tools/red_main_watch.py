@@ -20,6 +20,7 @@ from typing import Callable
 
 TITLE = "CI red on main"
 IGNORED = ("checks",)
+LAB_JOB = "lab"
 INFRA_STEPS = ("Set up job", "Install ", "Run msys2/setup-msys2", "Restore ", "Save ",
                "Run actions/checkout", "Trust the workspace", "Ninja", "Keep ")
 LABEL = "now"
@@ -105,6 +106,10 @@ def issue_body(repo: str, run: int, sha: str, failed: list[tuple[str, str]],
     if failed and all(is_infra(step) for _, step in failed):
         lines += ["Every failure is infrastructure: a step that sets up the machine, or a lost runner. "
                   "The repair is a rerun of the failed jobs, not a worker.", ""]
+    elif failed and all(name == LAB_JOB for name, _ in failed):
+        lines += ["Only `lab` is red. When Lab's own `main` is the cause, no Kinetra pull request "
+                  "repairs it: fix Lab, then rerun the failed jobs of this run; its green rerun "
+                  "closes this issue.", ""]
     if green:
         lines.append(f"The last green run of `main` was at {green[:7]}; the break is in "
                      f"[{green[:7]}...{sha[:7]}]({server}/{repo}/compare/{green}...{sha}).")

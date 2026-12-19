@@ -179,6 +179,20 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(run(stub, 56), "open")
         self.assertIn(f"last {w.LOOKBACK} runs", stub.writes[0][2]["body"])
 
+    def test_a_red_lab_job_alone_names_the_repair_in_lab(self) -> None:
+        body = w.issue_body(REPO, 1, RED_SHA, [(w.LAB_JOB, BUILD)], GREEN_SHA, [])
+        self.assertIn("Only `lab` is red. When Lab's own `main` is the cause, no Kinetra pull "
+                      "request repairs it: fix Lab, then rerun the failed jobs of this run; its "
+                      "green rerun closes this issue.", body)
+
+    def test_a_red_lab_job_beside_a_red_build_names_no_lab_repair(self) -> None:
+        body = w.issue_body(REPO, 1, RED_SHA, [("linux", BUILD), (w.LAB_JOB, BUILD)], GREEN_SHA, [])
+        self.assertNotIn("Only `lab` is red", body)
+
+    def test_the_lab_job_is_a_job_of_ci(self) -> None:
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn(f"\n  {w.LAB_JOB}:\n", ci)
+
     def test_merged_pulls_are_capped(self) -> None:
         pulls = [f"#{n}" for n in range(w.MAX_LISTED + 5)]
         body = w.issue_body(REPO, 1, RED_SHA, [("linux", "s")], GREEN_SHA, pulls)
