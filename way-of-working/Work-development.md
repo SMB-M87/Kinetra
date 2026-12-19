@@ -40,7 +40,7 @@ CI installs clang-format 23.1.5 from PyPI in a Python virtual environment. Insta
 | --- | --- | --- |
 | `KINETRA_BUILD_RUNTIME` | OFF | Build the optional SDL2/OpenGL `Kinetra::Runtime` and `Kinetra::Launcher` |
 | `BUILD_TESTING` | ON | Build core tests |
-| `KINETRA_GLES3` | OFF | Draw through OpenGL ES 3.0 instead of OpenGL 3.3 core: the API of WebGL 2 and Android ([runtime module](Engine-runtime-module#how-it-works)) |
+| `KINETRA_GLES3` | OFF | Draw through OpenGL ES 3.0 instead of OpenGL 3.3 core: the API of WebGL 2 and Android ([runtime module](Engine-runtime#opengl-es-and-the-web-build)) |
 | `KINETRA_TEST_GRAPHICS` | OFF | Add runtime tests that need an OpenGL context (CTest label `graphics`) |
 | `KINETRA_WARNINGS` | OFF | Compile Kinetra targets with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion` |
 | `KINETRA_WARNINGS_AS_ERRORS` | OFF | Add `-Werror` to that warning set. CI enables it: Kinetra must stay warning-free |
