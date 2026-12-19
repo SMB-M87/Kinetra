@@ -1644,6 +1644,41 @@ TEST_CASE("draw_into draws a session's frame into a rectangle and leaves the res
     runtime.end();
 }
 
+TEST_CASE("a world drawn into a rectangle under ScopedOpacity fades with it, its floor included") {
+    Runtime runtime("Draw into faded", 640, 360);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    PaintingSession session;
+    Camera2D view = runtime.camera;
+    view.viewport = {1280, 720};
+    const ui::Rect rect{{100, 50}, {320, 180}};
+    runtime.begin({1, 0, 0, 1});
+    {
+        ScopedOpacity fade(runtime.renderer(), 0.5f);
+        runtime.draw_into(rect, view, [&] { session.render(runtime); });
+    }
+    runtime.renderer().box(runtime.camera.screen_to_world({600, 340}),
+                           Vec2{5, 5} / runtime.camera.pixels_per_unit, 0, {1, 1, 1, 1});
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {0.5f, 0.5f, 0}),
+                  "the inset's floor did not blend with the frame under it");
+    CHECK_MESSAGE(presented(runtime, rect.center(), {0.25f, 0.25f, 0.5f}),
+                  "the world's box did not fade over the faded floor");
+    CHECK_MESSAGE(presented(runtime, rect.corner - Vec2{4, 4}, {1, 0, 0}), "the faded floor spilled outside");
+    CHECK_MESSAGE(presented(runtime, {600, 340}, {1, 1, 1}), "the frame stayed clipped after draw_into");
+    CHECK(runtime.renderer().opacity() == 1);
+
+    runtime.begin({1, 0, 0, 1});
+    {
+        ScopedOpacity hidden(runtime.renderer(), 0);
+        runtime.draw_into(rect, view, [&] { session.render(runtime); });
+    }
+    runtime.end();
+    CHECK_MESSAGE(presented(runtime, rect.center(), {1, 0, 0}), "a fully faded world left a box");
+    CHECK_MESSAGE(presented(runtime, rect.corner + Vec2{4, 4}, {1, 0, 0}),
+                  "a fully faded world left a floor");
+}
+
 TEST_CASE("the overlay shows its card's still until the preview's first frame, then plays it") {
     const std::uint8_t red[]{255, 0, 0, 255};
     LaunchChoice choice{"PLAYS", "A PREVIEW", {}, 0, std::make_shared<const RgbaImage>(1, 1, red)};

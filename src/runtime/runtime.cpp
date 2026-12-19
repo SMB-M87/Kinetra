@@ -90,7 +90,8 @@ void Runtime::begin(Color background) {
     if (const auto &inset = impl_->inset) {
         renderer_.drawable_scale_ =
             std::min(float(inset->width) / camera.viewport.x, float(inset->height) / camera.viewport.y);
-        impl_->renderer.begin_inset(inset->x, inset->y, inset->width, inset->height, background);
+        impl_->renderer.begin_inset(inset->x, inset->y, inset->width, inset->height, background,
+                                    renderer_.opacity());
         return;
     }
     const auto [w, h] = impl_->window.drawable_size();
