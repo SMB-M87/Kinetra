@@ -947,6 +947,54 @@ class RepositoryEdgeTest(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertIn("README.md:3: no page Gone on the wiki branch", output)
 
+    def test_a_malformed_origin_is_a_one_line_usage_error_without_a_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", "https://[github.com/a/b", {"README.md": "# Lab\n"})
+            status, out, err = self.run_split([str(root)])
+        self.assertEqual(status, 2)
+        self.assertEqual(out, "")
+        self.assertEqual(err, f"check_docs.py: origin https://[github.com/a/b of {root.resolve()} names no GitHub repository\n")
+
+    def test_every_malformed_url_form_names_no_github_repository(self) -> None:
+        for remote in ("http://[::1/x", "ssh://[github.com/a/b", "git://a]b/x/y", "https://[/a/b"):
+            self.assertIsNone(cd.github_url(remote), remote)
+
+    def test_a_well_formed_github_origin_still_resolves_after_the_malformed_guard(self) -> None:
+        self.assertEqual(cd.github_url("https://github.com/SMB-M87/Kinetra-Lab.git"), LAB)
+        self.assertEqual(cd.github_url("ssh://git@github.com/SMB-M87/Kinetra-Lab"), LAB)
+
+    def test_a_git_directory_origin_whose_work_tree_has_no_github_origin_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = self.repository(base / "source", None, {"README.md": "# S\n"})
+            clone = self.repository(base / "clone", str(source / ".git"), {"README.md": "# C\n"})
+            status, out, err = self.run_split([str(clone)])
+        self.assertEqual(status, 2)
+        self.assertEqual(out, "")
+        self.assertIn("names no GitHub repository", err)
+
+    def test_a_git_directory_origin_is_followed_through_a_file_url(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = self.repository(base / "source", LAB, {"README.md": "# S\n"})
+            clone = self.repository(base / "clone", (source / ".git").as_uri(), {"README.md": "# C\n"})
+            self.assertEqual(cd.repository_url(clone), LAB)
+
+    def test_a_relative_git_directory_origin_to_itself_ends_in_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", ".git", {"README.md": "# Lab\n"})
+            status, out, err = self.run_split([str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn("names no GitHub repository", err)
+
+    def test_a_chain_of_git_directory_origins_is_followed_to_its_github_origin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            first = self.repository(base / "first", LAB, {"README.md": "# 1\n"})
+            second = self.repository(base / "second", str(first / ".git"), {"README.md": "# 2\n"})
+            third = self.repository(base / "third", str(second / ".git"), {"README.md": "# 3\n"})
+            self.assertEqual(cd.repository_url(third), LAB)
+
     def test_help_returns_0_with_the_usage_on_stdout(self) -> None:
         status, out, _ = self.run_split(["--help"])
         self.assertEqual(status, 0)
