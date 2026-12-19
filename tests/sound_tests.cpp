@@ -323,6 +323,39 @@ TEST_CASE("each voice adds its gain times its sample, rounded to float, to the m
     CHECK(differ == 0);
 }
 
+TEST_CASE("a voice's gain outside [0, 1] plays as the nearest value in range, and a NaN gain as silence") {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    const SoundEffect tone = one(
+        Tone{.wave = Waveform::sine, .start_hz = 440.0f, .end_hz = 880.0f, .hold = 0.05f, .volume = 0.9f});
+    const auto played = [&](float gain) {
+        SoundMixer mixer = loud_mixer();
+        mixer.play(tone, gain);
+        CHECK(mixer.playing() == 1);
+        return render(mixer, 0.1);
+    };
+    const auto full = played(1.0f);
+    CHECK(sounding(full).second > 0);
+    CHECK(played(7.0f) == full);
+    CHECK(played(inf) == full);
+    const std::vector<float> silence(full.size(), 0.0f);
+    for (float gain : {0.0f, -2.0f, -inf, nan})
+        CHECK(played(gain) == silence);
+}
+
+TEST_CASE("the master volume scales the voices' sum before the mix clips it to [-1, 1]") {
+    const SoundEffect tone =
+        one(Tone{.wave = Waveform::square, .attack = 0.0f, .hold = 0.1f, .release = 0.0f, .volume = 1.0f});
+    SoundMixer mixer(rate);
+    mixer.set_volume(0.2f);
+    for (int i = 0; i < 4; ++i)
+        mixer.play(tone);
+    float peak = 0.0f;
+    for (float sample : render(mixer, 0.1))
+        peak = std::max(peak, std::abs(sample));
+    CHECK(peak == float(4.0 * double(0.2f)));
+}
+
 TEST_CASE("invalid input gives no NaN and no crash") {
     constexpr float nan = std::numeric_limits<float>::quiet_NaN();
     constexpr float inf = std::numeric_limits<float>::infinity();
