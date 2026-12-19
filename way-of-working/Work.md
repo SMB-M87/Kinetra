@@ -9,4 +9,6 @@ How a change gets into Kinetra and Kinetra-Lab, for people and agents alike. The
 - You write or build code: [C++ and CMake conventions](Work-conventions), [Development and verification](Work-development).
 - You write a README, a wiki page or a diagram, or wonder where a comment's content goes: [Documentation guide](Work-documentation).
 - You use issues, pull requests, milestones or the effort line: [Where what lives](Work-github).
+- You wonder what must be green before a merge, or what to do when `main` is red: [The gate](Work-gate).
+- You want to know what a workflow does and when it runs: [The automation](Work-automation).
 - You find out what a run did: [Troubleshooting as an agent](Work-workbench).

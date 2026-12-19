@@ -145,7 +145,7 @@ Lab keeps its own table, which its [agent guide](https://github.com/SMB-M87/Kine
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml) validates pull requests, and `main` after each merge, where it also checks the merge commit and fills the compiler cache that pull requests read. Keep the workflow's name `CI` and the job `checks` stable: together they are the required status.
+[.github/workflows/ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml) validates pull requests, and `main` after each merge, where it also checks the merge commit and fills the compiler cache that pull requests read. Keep the workflow's name `CI` and the job `checks` stable: together they are the required status. [The gate](Work-gate) explains how the jobs make one gate, the docs-only path and what a red `main` stops; this section is the reference for each job.
 
 ```mermaid
 flowchart LR
@@ -205,7 +205,7 @@ The `ci` test preset sets `SDL_VIDEODRIVER=offscreen` and `LIBGL_ALWAYS_SOFTWARE
 
 **Time limits.** Every job and install step has a time limit (`timeout-minutes`) well above its usual duration, so a stalled download or a hung test fails within minutes; re-run the job once the cause has passed. The Ubuntu step gives the mirror 90 seconds of its 15 minutes to deliver the indexes and the packages (about ten seconds in the runs measured on 2026-11-26) before its fallback to the image's sources, so a stalled download costs a run two minutes. That bound covers only the update and the download, which run no dpkg; the install itself has none, because a killed install could leave dpkg half-configured. The update fails when any index fails to download, so a run never installs from a partial package list.
 
-**Other workflows.** The [Lab pointer workflow](Tools#lab_pointersh) moves Kinetra-Lab's pointer after each merge to `main`. The [wiki-history workflow](Tools#wiki_historypy) republishes the wiki after each merge to `main` or `wiki`. The [record workflow](Tools#check_recordpy) checks each pull request's description; it is not part of `CI / checks`. The [GitHub and process](Tools#github-and-process) group lists the rest. The `wiki` branch holds no `ci.yml`: a pull request against it runs only the branch's own *Docs check*, `check_docs.py --wiki` on its pages and `--pages` on `main`'s links ([docs and checks](Tools#docs-and-checks)).
+**Other workflows.** The other eight workflows, `record` among them, which checks each pull request's description outside `CI / checks`, are on [the automation](Work-automation). The `wiki` branch holds no `ci.yml`: a pull request against it runs only the branch's own *Docs check* ([the gate of the wiki branch](Work-gate#the-gate-of-the-wiki-branch)).
 
 ## Reporting
 
