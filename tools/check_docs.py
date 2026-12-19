@@ -883,7 +883,10 @@ def main(argv: list[str]) -> int:
     if arguments is None:
         return 2
     given = (arguments.root or Path(".")).resolve()
-    root = toplevel(given) or (REPOSITORY if arguments.wiki is not None and arguments.root is None else None)
+    if arguments.wiki is not None and arguments.root is None:
+        root = REPOSITORY.resolve()
+    else:
+        root = toplevel(given)
     if root is None:
         print(f"check_docs.py: {given} is not in a git repository", file=sys.stderr)
         return 2

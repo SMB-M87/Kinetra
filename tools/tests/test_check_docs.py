@@ -669,6 +669,17 @@ class RepositoryEdgeTest(unittest.TestCase):
         self.assertIn("Home.md:3: no file gone.txt on main", output)
         self.assertNotIn("check_docs.py on main", output)
 
+    def test_wiki_inside_a_checkout_of_the_pages_checks_against_the_tools_repository(self) -> None:
+        home = f"# Home\n\n[a]({KINETRA}blob/main/tools/check_docs.py) [b]({KINETRA}blob/main/gone.txt)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            pages = write_pages(Path(directory) / "pages", {"Home.md": home})
+            subprocess.run(["git", "init", "-q", str(pages)], check=True)
+            with unittest.mock.patch.object(cd, "repository_url", return_value=KINETRA):
+                status, output = self.run_main(["--wiki", "."], cwd=pages)
+        self.assertEqual(status, 1)
+        self.assertIn("Home.md:3: no file gone.txt on main", output)
+        self.assertNotIn("check_docs.py on main", output)
+
 
 RENDERED = {
     "flowchart": """flowchart LR
