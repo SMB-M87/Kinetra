@@ -13,10 +13,7 @@ on:
       - .github/workflows/alert-mirror.yml
       - tools/alert_mirror.py
 
-permissions:
-  contents: read
-  security-events: read
-  issues: write
+permissions: {}
 
 concurrency:
   group: alert-mirror-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
@@ -24,6 +21,10 @@ concurrency:
 
 jobs:
   mirror:
+    permissions:
+      contents: read
+      security-events: read
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

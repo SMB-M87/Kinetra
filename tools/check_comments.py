@@ -6,8 +6,9 @@ Usage: python3 tools/check_comments.py [--base REF] [--root DIR] [PATH ...]
 Own source is every tracked C++, CMake, Python, shell, JavaScript and workflow YAML file,
 except third-party and generated files. A comment is allowed only as a bare tool directive
 (NOLINT, clang-format off/on, IWYU pragma, a shebang, noqa, type: ignore, a coding line,
-shellcheck) or a license line; a Python docstring only as the module docstring that the
-program shows as its help (__doc__). Config files keep their comments.
+shellcheck) or a license line; in a workflow, the version after an action pinned by commit
+SHA (SMB-M87/Kinetra#231); a Python docstring only as the module docstring that the program
+shows as its help (__doc__). Config files keep their comments.
 
 Prints path:line: comment for each, and exits 1 when there is one (2 on a Git error).
 With --base, only comments on lines the change adds since the merge base of REF count.
@@ -38,6 +39,8 @@ DIRECTIVES = {
     "shell": re.compile(r"^#\s*shellcheck (?:disable|source|shell)=\S+$"),
 }
 SHEBANG = re.compile(r"^#!\S")
+PINNED_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s+[\w.-]+/[\w./-]+@[0-9a-f]{40}\s+$")
+PINNED_VERSION = re.compile(r"^#\s*v\d+(?:\.\d+){0,2}$")
 LICENSE = re.compile(r"^(?://|#|/\*)\s*SPDX-License-Identifier: [\w.+-]+(?: (?:AND|OR|WITH) [\w.+-]+)*\s*(?:\*/)?$")
 
 
@@ -80,11 +83,21 @@ def allowed(kind: str, comment: comment_lexer.Comment) -> bool:
     return bool(directive and directive.match(text))
 
 
+def pinned_version(lines: list[str], comment: comment_lexer.Comment) -> bool:
+    before = lines[comment.line - 1][: comment.column - 1]
+    return bool(PINNED_ACTION.match(before) and PINNED_VERSION.match(comment.text.strip()))
+
+
 def comments_in(path: str, source: str) -> list[comment_lexer.Comment]:
     kind = language(path, source.split("\n", 1)[0])
     if kind is None:
         return []
-    return [comment for comment in LEXERS[kind](source).comments if not allowed(kind, comment)]
+    lines = source.split("\n")
+    return [
+        comment
+        for comment in LEXERS[kind](source).comments
+        if not allowed(kind, comment) and not (kind == "yaml" and pinned_version(lines, comment))
+    ]
 
 
 def git(root: Path, *args: str) -> str:
