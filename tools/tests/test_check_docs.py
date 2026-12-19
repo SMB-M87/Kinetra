@@ -537,6 +537,82 @@ class RepositoryTest(unittest.TestCase):
             ],
         )
 
+    def test_with_notices_a_link_to_a_moved_stub_is_a_notice_and_a_missing_page_still_fails(self) -> None:
+        readme = f"# Lab\n\n[a]({KINETRA}wiki/Architecture)\n[b]({LAB}wiki/Old)\n[c]({LAB}wiki/Gone)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": readme})
+            stub = "# Old\n\nThis page moved to [New](New).\n"
+            own = write_pages(Path(directory) / "own", {"moved/Old.md": stub, "New.md": "# New\n"})
+            other = cd.other_wiki(self.kinetra_pages(directory), cd.repository_url(root))
+            notices: list[str] = []
+            problems = cd.wiki_url_problems(root, cd.page_files(own), other, notices)
+        self.assertEqual(problems, ["README.md:5: no page Gone on the wiki branch"])
+        self.assertEqual(
+            notices,
+            [
+                "README.md:3: page Architecture on SMB-M87/Kinetra's wiki has moved to Engine-architecture; link that page",
+                "README.md:4: page Old has moved to New; link that page",
+            ],
+        )
+
+    def test_the_wiki_pull_request_check_passes_main_links_to_its_moved_stubs_with_a_note(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": f"# Lab\n\n[a]({LAB}wiki/Old#part)\n"})
+            stub = "# Old\n\nThis page moved to [New](New).\n\n## Part\n"
+            pages = write_pages(Path(directory) / "pages", {"moved/Old.md": stub, "New.md": "# New\n\n## Part\n"})
+            status, output = self.run_main(["--pages", str(pages), str(root)])
+        self.assertEqual(status, 0, output)
+        self.assertIn("note: README.md:3: page Old has moved to New; link that page", output)
+
+    def run_main_split(self, arguments: list[str]) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        environment = {key: value for key, value in os.environ.items() if key != "CI"}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(unittest.mock.patch.dict(os.environ, environment, clear=True))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            stack.enter_context(contextlib.redirect_stderr(errors))
+            status = cd.main(["check_docs.py", *arguments])
+        return status, output.getvalue(), errors.getvalue()
+
+    def test_main_own_check_still_fails_a_link_to_a_moved_stub_of_the_other_wiki(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": f"# Lab\n\n[a]({KINETRA}wiki/Architecture)\n"})
+            status, output, errors = self.run_main_split(["--other-pages", str(self.kinetra_pages(directory)), str(root)])
+        self.assertEqual(status, 1, output + errors)
+        self.assertIn(
+            "README.md:3: page Architecture on SMB-M87/Kinetra's wiki has moved to Engine-architecture; link that page",
+            output,
+        )
+        self.assertNotIn("note: README.md:3", errors)
+
+    def test_the_wiki_pull_request_check_notes_a_moved_stub_of_the_other_wiki_and_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": f"# Lab\n\n[a]({KINETRA}wiki/Architecture#part)\n"})
+            pages = write_pages(Path(directory) / "pages", {"Home.md": "# Home\n"})
+            arguments = ["--pages", str(pages), "--other-pages", str(self.kinetra_pages(directory)), str(root)]
+            status, output, errors = self.run_main_split(arguments)
+        self.assertEqual(status, 0, output + errors)
+        self.assertIn(
+            "note: README.md:3: page Architecture on SMB-M87/Kinetra's wiki has moved to Engine-architecture; "
+            "link that page, once the wiki pull request has merged",
+            errors,
+        )
+        self.assertNotIn("has moved", output)
+
+    def test_the_wiki_pull_request_check_still_fails_a_missing_heading_next_to_a_noted_stub(self) -> None:
+        readme = f"# Lab\n\n[a]({LAB}wiki/Old)\n[b]({LAB}wiki/New#gone)\n[c]({KINETRA}wiki/Home#nowhere)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.lab(directory, {"README.md": readme})
+            stub = "# Old\n\nThis page moved to [New](New).\n"
+            pages = write_pages(Path(directory) / "pages", {"moved/Old.md": stub, "New.md": "# New\n"})
+            arguments = ["--pages", str(pages), "--other-pages", str(self.kinetra_pages(directory)), str(root)]
+            status, output, errors = self.run_main_split(arguments)
+        self.assertEqual(status, 1, output + errors)
+        self.assertIn("README.md:4: no heading #gone in New", output)
+        self.assertIn("README.md:5: no heading #nowhere in Home on SMB-M87/Kinetra's wiki", output)
+        self.assertIn("2 problem(s)", output)
+        self.assertIn("note: README.md:3: page Old has moved to New; link that page", errors)
+
     def test_main_checks_main_against_the_other_pages_without_an_own_wiki(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = self.lab(directory, {"README.md": f"# Lab\n\n[a]({KINETRA}wiki/Home) [b]({LAB}wiki/Own)\n"})
