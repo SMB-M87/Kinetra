@@ -531,7 +531,7 @@ void World::restore_state(StateReader &in) {
             invalid("world.slot holds no body but names one");
     std::vector<bool> free(slots.size());
     for (const auto slot : free_slots) {
-        if (slot >= slots.size() || used[slot] || free[slot] ||
+        if (slot >= slots.size() || used[slot] || free[slot] || slots[slot].generation == 0 ||
             slots[slot].generation == std::numeric_limits<std::uint32_t>::max())
             invalid("world.free names a slot that is not free");
         free[slot] = true;

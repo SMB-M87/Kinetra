@@ -1043,6 +1043,27 @@ TEST_CASE("a world refuses a stored state whose handles, slots or bodies disagre
     CHECK(refused(changed("world.free", "world.free 1 0")));
     CHECK(refused(changed("world.free", "world.free 2 4 4")));
     CHECK(refused(changed("world.free", "world.free 1 99")));
+    std::size_t free_slot = 0;
+    for (const auto &line : lines)
+        if (line.rfind("world.free ", 0) == 0) {
+            std::istringstream words(line.substr(11));
+            std::size_t count = 0;
+            words >> count >> free_slot;
+            REQUIRE(count > 0);
+        }
+    std::string retired;
+    std::size_t slot = 0;
+    for (const auto &line : lines) {
+        if (line.rfind("world.slot ", 0) == 0 && slot++ == free_slot) {
+            std::istringstream words(line.substr(11));
+            std::string index;
+            words >> index;
+            retired += "world.slot " + index + " 0\n";
+        } else {
+            retired += line + '\n';
+        }
+    }
+    CHECK(refused(retired));
     std::string body;
     for (const auto &line : lines)
         if (body.empty() && line.rfind("body ", 0) == 0)
