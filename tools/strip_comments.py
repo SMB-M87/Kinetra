@@ -46,9 +46,13 @@ DIRECTIVE_PREFIX = {
     "shell": re.compile(r"#\s*shellcheck (?:disable|source|shell)=\S+"),
 }
 
-SELF_READING_SHELL = re.compile(
-    r"(?:\b(?:sed|grep|awk|head|tail|cat|cut|less|more)\b[^\n;|&]*?|<\s*)\"?\$(?:0\b|\{0\}|\{?BASH_SOURCE)"
-)
+SHELL_READER = re.compile(r"(?<![^\s{;|&()])(?:sed|grep|awk|head|tail|cat|cut|less|more)(?=\s)|<(?!<)")
+
+SHELL_OWN_FILE = re.compile(r'(?<![\w$])"?\$(?:0|\{0\}|BASH_SOURCE|\{BASH_SOURCE(?:\[0\])?\})"?(?=[\s<>]|$)')
+
+SHELL_COMMAND_BREAK = re.compile(r"[;|&()\n]")
+
+PATH_METHODS = {"resolve", "absolute", "expanduser"}
 
 READS = {"open", "read_text", "read_bytes", "readlines", "getsource", "getsourcelines", "getline", "getlines"}
 
@@ -73,7 +77,7 @@ def names_own_file(node: ast.AST) -> bool:
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             if name in LEAVES_FILE:
                 return False
-            if isinstance(node.func, ast.Attribute) and not isinstance(node.func.value, ast.Name):
+            if isinstance(node.func, ast.Attribute) and name in PATH_METHODS:
                 node = node.func.value
             elif node.args:
                 node = node.args[0]
@@ -90,8 +94,16 @@ def self_reading_line(kind: str, source: str) -> int | None:
         for comment in check_comments.LEXERS["shell"](source).comments:
             start, end = span_of(code, starts, comment)
             code = code[:start] + "".join(c if c == "\n" else " " for c in comment.text) + code[end:]
-        match = SELF_READING_SHELL.search(code)
-        return code.count("\n", 0, match.start()) + 1 if match else None
+        code = re.sub(r"'[^']*'", lambda quoted: re.sub(r"[^\n]", " ", quoted.group()), code)
+        code = code.replace("\\\n", "  ")
+        start = 0
+        for brk in [*SHELL_COMMAND_BREAK.finditer(code), None]:
+            end = brk.start() if brk else len(code)
+            reader = SHELL_READER.search(code, start, end)
+            if reader and SHELL_OWN_FILE.search(code, reader.end(), end):
+                return source.count("\n", 0, reader.start()) + 1
+            start = end + 1
+        return None
     if kind == "python":
         for node in ast.walk(ast.parse(source)):
             if not isinstance(node, ast.Call):
