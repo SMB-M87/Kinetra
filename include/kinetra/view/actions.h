@@ -159,7 +159,9 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
     const float slop = GestureThresholds{}.tap_slop;
     actions.dragging =
         actions.drag_from && (previous.dragging || distance(input.mouse, *actions.drag_from) > slop);
-    if ((grab.started && !grab.held) || (!grab.held && previous.drag_from && !previous.dragging))
+    const bool released_still = !grab.held && previous.drag_from && !previous.dragging &&
+                                distance(input.mouse, *previous.drag_from) <= slop;
+    if (!input.focus_lost && ((grab.started && !grab.held) || released_still))
         actions.point = {input.mouse, false, true};
     const bool mouse_panning = read_button(input, bindings.pan).held || actions.dragging;
     actions.panning = mouse_panning || touch.dragging;
