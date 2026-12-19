@@ -554,6 +554,122 @@ class RepositoryTest(unittest.TestCase):
         self.assertIn("cannot tell whose pages", output)
 
 
+
+class RepositoryEdgeTest(unittest.TestCase):
+    def repository(self, path: Path, origin: str | None, files: dict[str, str]) -> Path:
+        root = write_pages(path, files)
+        git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        if origin is not None:
+            subprocess.run([*git, "remote", "add", "origin", origin], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "main"], check=True)
+        return root
+
+    def run_main(self, arguments: list[str], cwd: Path | None = None) -> tuple[int, str]:
+        output = io.StringIO()
+        environment = {key: value for key, value in os.environ.items() if key != "CI"}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(unittest.mock.patch.dict(os.environ, environment, clear=True))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            stack.enter_context(contextlib.redirect_stderr(output))
+            if cwd is not None:
+                stack.enter_context(contextlib.chdir(cwd))
+            try:
+                status = cd.main(["check_docs.py", *arguments])
+            except SystemExit as error:
+                status = error.code
+        return status, output.getvalue()
+
+    def test_a_wiki_page_may_link_a_moved_stub_of_the_other_wiki(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB[:-1] + ".git", {"README.md": "# Lab\n"})
+            kinetra = write_pages(Path(directory) / "kinetra", {"moved/Architecture.md": STUB})
+            pages = write_pages(Path(directory) / "pages", {"Home.md": f"# Home\n\n[a]({KINETRA}wiki/Architecture)\n"})
+            other = cd.other_wiki(kinetra, cd.repository_url(root))
+            self.assertEqual(cd.wiki_problems(pages, root, content=False, other=other), [])
+
+    def test_a_moved_stub_without_a_link_asks_for_the_new_name(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(
+                Path(directory) / "lab", LAB[:-1] + ".git", {"README.md": f"# Lab\n\n[a]({KINETRA}wiki/Old)\n"}
+            )
+            kinetra = write_pages(Path(directory) / "kinetra", {"moved/Old.md": "# Old\n\nGone.\n"})
+            other = cd.other_wiki(kinetra, cd.repository_url(root))
+            problems = cd.wiki_url_problems(root, None, other)
+        self.assertEqual(problems, ["README.md:3: page Old on SMB-M87/Kinetra's wiki has moved; link its new name"])
+
+    def test_a_record_page_of_the_other_wiki_needs_no_file(self) -> None:
+        readme = f"# Lab\n\n[a]({KINETRA}wiki/usage) [b]({KINETRA}wiki/2026-01-02-notes) [c]({KINETRA}wiki/design-x)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB[:-1] + ".git", {"README.md": readme})
+            other = cd.other_wiki(write_pages(Path(directory) / "kinetra", {"Home.md": "# H\n"}), LAB)
+            self.assertEqual(cd.wiki_url_problems(root, None, other), [])
+
+    def test_without_other_pages_lab_main_leaves_kinetra_wiki_links_alone(self) -> None:
+        readme = f"# Lab\n\n[a]({KINETRA}wiki/Gone) [b]({LAB}wiki/Home)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB, {"README.md": readme})
+            own = write_pages(Path(directory) / "own", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--pages", str(own), str(root)])
+        self.assertEqual(status, 0, output)
+
+    def test_a_link_to_the_own_wiki_in_another_case_is_still_checked(self) -> None:
+        readme = f"# Lab\n\n[a]({LAB.lower()}wiki/Gone)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB, {"README.md": readme})
+            own = write_pages(Path(directory) / "own", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--pages", str(own), str(root)])
+        self.assertEqual(status, 1)
+        self.assertIn("README.md:3: no page Gone on the wiki branch", output)
+
+    def test_other_pages_checked_out_from_another_repository_take_its_name(self) -> None:
+        readme = f"# Kinetra\n\n[a]({LAB}wiki/Home) [b]({LAB}wiki/Gone)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "kinetra", KINETRA, {"README.md": readme})
+            lab_wiki = self.repository(Path(directory) / "labwiki", LAB[:-1] + ".wiki.git", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--other-pages", str(lab_wiki), str(root)])
+        self.assertEqual(status, 1)
+        self.assertIn("README.md:3: no page Gone on SMB-M87/Kinetra-Lab's wiki", output)
+        self.assertNotIn("no page Home", output)
+
+    def test_other_pages_of_the_same_repository_in_another_case_are_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(Path(directory) / "lab", LAB, {"README.md": "# Lab\n"})
+            same = self.repository(Path(directory) / "wiki", LAB.lower()[:-1] + ".wiki.git", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--other-pages", str(same), str(root)])
+        self.assertEqual(status, 2)
+        self.assertIn("cannot tell whose pages", output)
+
+    def test_wiki_and_pages_together_are_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pages = write_pages(Path(directory) / "pages", {"Home.md": "# Home\n"})
+            status, _ = self.run_main(["--wiki", str(pages), "--pages", str(pages)])
+        self.assertEqual(status, 2)
+
+    def test_a_root_outside_git_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            status, output = self.run_main([directory])
+        self.assertEqual(status, 2)
+        self.assertIn("is not in a git repository", output)
+
+    def test_wiki_with_a_named_root_outside_git_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            pages = write_pages(Path(directory) / "pages", {"Home.md": "# Home\n"})
+            status, output = self.run_main(["--wiki", str(pages), str(Path(directory) / "typo")])
+        self.assertEqual(status, 2, output)
+
+    def test_wiki_outside_git_checks_against_the_tools_repository(self) -> None:
+        home = f"# Home\n\n[a]({KINETRA}blob/main/tools/check_docs.py) [b]({KINETRA}blob/main/gone.txt)\n"
+        with tempfile.TemporaryDirectory() as directory:
+            pages = write_pages(Path(directory) / "pages", {"Home.md": home})
+            with unittest.mock.patch.object(cd, "repository_url", return_value=KINETRA):
+                status, output = self.run_main(["--wiki", str(pages)], cwd=Path(directory))
+        self.assertEqual(status, 1)
+        self.assertIn("Home.md:3: no file gone.txt on main", output)
+        self.assertNotIn("check_docs.py on main", output)
+
+
 RENDERED = {
     "flowchart": """flowchart LR
     U[Understand: issue, code, checklist] --> P{design choice?}
