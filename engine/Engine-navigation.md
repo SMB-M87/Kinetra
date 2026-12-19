@@ -26,31 +26,45 @@
 
 ## Planning and following
 
+`Navigation::path(start, goal)` plans in this order (`src/simulation/navigation.cpp`, `plan()`):
+
 ```mermaid
 flowchart TD
-    Policy[Application chooses goal] --> Valid{Start / goal inside loaded bounds?}
-    Valid -->|no| Fail[Empty route; application decides retry]
-    Valid -->|yes| Start{Start clear?}
-    Start -->|no| Escape[Try outward-only recovery segments]
-    Escape -->|none safe| Fail
-    Escape -->|safe departure| Endpoint
-    Start -->|yes| Endpoint{Goal clear?}
-    Endpoint -->|no| Project[Nearest grid node in source connected region]
-    Endpoint -->|yes| Exact[Keep exact free endpoint]
-    Project --> Search[A* over cached swept eight-neighbor links]
-    Exact --> Search
-    Search -->|unreachable| Fail
-    Search --> Smooth[Visibility string pulling against original geometry]
-    Smooth --> Follow[route_target lookahead]
-    Follow --> Steer[steer: arrival / local moving-neighbor avoidance]
-    Steer --> Physics[Application applies acceleration and steps physics]
-    Physics --> Status{Arrived / blocked / terrain changed?}
-    Status -->|arrival| Policy
-    Status -->|blocked or changed| Policy
-    Status -->|continue| Follow
+    Bounds{"Start and goal inside the rebuilt area?"} -->|no| Empty["Empty route: the application decides the retry"]
+    Bounds -->|yes| StartClear{"Start clear of the envelope?"}
+    StartClear -->|no| Depart["Plan from each of 16 points two grid steps out,<br/>outward only, nearest to the goal first"]
+    Depart -->|none plans| Empty
+    Depart -->|one plans| Route["Waypoints after the start"]
+    StartClear -->|yes| Source{"A free grid point within two steps, in sight?"}
+    Source -->|no| Empty
+    Source -->|yes| GoalClear{"Goal clear?"}
+    GoalClear -->|no| Project["Nearest grid point in the start's region"] --> Direct
+    GoalClear -->|yes| Direct{"Start to goal clear?"}
+    Direct -->|yes| Route
+    Direct -->|no| Search["A* (path) or Theta* (any_angle_path)<br/>over the cached swept links"]
+    Search -->|unreachable| Empty
+    Search --> Pull["String pulling against the stored bodies"] --> Route
 ```
 
-A direct clear segment bypasses A*. `any_angle_path()` plans the same way with Theta* in place of A*: a grid point may be reached straight from its predecessor's predecessor, or from the start, where that leg is clear, so the route's legs leave the eight directions before string pulling. Theta* picks its corners among grid points, so its route is often shorter than `path()`'s and can be a little longer, where string pulling found a better corner. Route calculation and following share the same swept-clearance predicate. When to replan and what counts as arrival stay decisions of the application; [`RouteFollower`](#route-following) keeps the state of both.
+*Takeaway:* a route that cannot be planned is empty, not an exception; an occupied goal moves to the nearest grid point the start can reach, and a free goal keeps its exact coordinates.
+
+A route then drives a mover tick by tick, through a [`RouteFollower`](#route-following):
+
+```mermaid
+flowchart LR
+    Policy["Application chooses a goal"] --> Follow["follow() or head_for()"]
+    Follow --> Advance["advance(): plan when due,<br/>target policy picks the point"]
+    Advance --> Steer["steer: arrival and local avoidance"]
+    Steer --> Physics["Application applies the acceleration<br/>and steps physics"]
+    Physics --> Status{"Arrived, blocked or terrain changed?"}
+    Status -->|"arrived (arrive())"| Policy
+    Status -->|"blocked or changed: invalidate()"| Advance
+    Status -->|continue| Advance
+```
+
+*Takeaway:* the engine plans and follows; when to plan again and what counts as arrival are the application's.
+
+`any_angle_path()` plans the same way with Theta* in place of A*: a grid point may be reached straight from its predecessor's predecessor, or from the start, where that leg is clear, so the route's legs leave the eight directions before string pulling. Theta* picks its corners among grid points, so its route is often shorter than `path()`'s and can be a little longer, where string pulling found a better corner. It is empty exactly when `path()` is, and every leg after the departure is clear. Route calculation and following share the same swept-clearance predicate. When to replan and what counts as arrival stay decisions of the application; [`RouteFollower`](#route-following) keeps the state of both.
 
 ## Route following
 
@@ -81,6 +95,22 @@ stateDiagram-v2
 | `translate(offset)` | Moves the goal and every waypoint for a caller whose origin moved; the replan time stays ([moving the origin](#moving-the-origin)) |
 
 [`RouteFollowerSettings`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/route_follower.h) has no defaults: `replan_interval` in the unit of `dt` (seconds or ticks; infinity for a follower that plans only when asked), `arrival_distance` in world units (zero when the caller decides arrival itself), `replan_goal` (a successful replan keeps the goal, or moves it to the route's end, where a planner that replaces an occupied goal says the trip ends) and `failed_replan` (a replan without a route drops the waypoints or keeps them). Every plan restarts the replan time. Invalid settings, a nonfinite position, goal or waypoint and a negative or nonfinite `dt` throw `std::invalid_argument` before anything changes; an exception from the planner passes through, also before anything changes.
+
+The two callables have fixed shapes. A **planner**, `planner(position, goal)`, returns the waypoints after `position`, the last one where the route ends, or none when it finds no route; `Navigation::path` or `WeightedGrid::path` behind a lambda is one, and so is an application's own search. A **target policy**, `target(position, route)`, erases the leading waypoints the mover has passed and returns the point to steer toward; whether waypoints in sight are skipped is its choice. The follower calls it only with a waypoint left, and the policy may erase every one, which leaves the follower heading for its goal without a route.
+
+`ReplanGoal::kept` leaves the goal where it was also when the new route ends elsewhere; `ReplanGoal::route_end` moves it to the new route's last waypoint. `FailedReplan::drops_route` drops the waypoints, so `advance()` returns the mover's own position until a later plan succeeds; `FailedReplan::keeps_route` keeps following the route it had.
+
+**Throws and edge cases**
+
+- The constructor throws `std::invalid_argument` for settings outside their ranges: `replan_interval` positive (infinity allowed), `arrival_distance` nonnegative and finite, each enumeration one of its values.
+- `follow(position, destination, planner)` without a route leaves the follower following nothing, whatever it followed before, and returns false. `follow(route)` with an empty route stops the follower.
+- `head_for(goal)` keeps the waypoints of an earlier trip until the next `advance()` with a planner plans, so what the caller draws does not blink; they stay beyond that when the plan fails and `failed_replan` keeps routes.
+- `drop_route()` keeps the goal and the replan time, for a mover set aside for a while; `invalidate()` then brings the route back at the next `advance()`. `invalidate()` does nothing while the follower follows nothing.
+- `replan(position, planner)` plans now whatever the replan time, restarts it, and returns whether a route was found. While the follower follows nothing, `replan()` and `arrive()` return false without calling anything, and `advance()` returns `position` and does nothing else.
+- `replan_in()` is meaningless while the follower follows nothing; `replan_due()` is false then. `goal()` is empty then: a caller that needs the point it arrived at reads `goal()` before `arrive()`.
+- The replan time is committed only after the plan, so a planner that throws changes nothing.
+- `translate(offset)` rounds each point once, so a sum that is a float is exact; a component of `offset` that is exactly zero, of either sign, leaves that coordinate of every point alone, bit for bit, so a zero offset changes nothing, not even a −0. With every moved point exact, the follower then behaves bit for bit as one given everything in the moved frame from the start. A sum beyond the range of float becomes infinite: the caller keeps its world within range. Only a nonfinite `offset` throws.
+- A follower is a value type: a copy follows on independently. It is not thread-safe, and its results are deterministic for the same calls.
 
 *Why the planner, the policy and the order of arrival are the caller's:* the applications differ in exactly these. Demo skips waypoints in sight and plans on a `Navigation`; Dotio passes a waypoint within a reach on its own grid; i4sim plans again only once a mover is blocked. A follower that fixed one of them would be one application's rule ([refactor program](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-11-30-refactor-program#decisions)).
 
@@ -119,6 +149,21 @@ The corridor is a raster the caller names (`CorridorGrid`): a `WeightedGrid`'s c
 
 On random 16 by 12 grids a quarter blocked, a point mover's taut path never falls back with a margin of an eighth or a quarter cell; a footprint of 0.3 by 0.2 cells falls back on most routes, since a portal end narrowed by a fraction of a cell does not keep a box that wide off a blocked diagonal neighbor, and the path keeps more of the route there.
 
+The corridor's frame: cell (0, 0) has its corner at `CorridorGrid::origin`, rows run along +Y and columns along +X; for a `Navigation` the origin lies half a resolution before the rebuilt area's minimum, so each grid point is a cell center. A `Portal`'s `left` end lies counterclockwise of the travel direction (towards +Y when travelling along +X), `right` clockwise; the start and the goal are portals of one point. The funnel (the "simple stupid funnel") bends only at portal ends; a corner on the line of the path is not one, and ties go by portal order. The spline has mirrored end points, so the curve leaves the start and reaches the goal along its chord, and knot intervals are measured in spacings, so a scaled route keeps its parameters. Chaikin cuts at a quarter and three quarters of each segment.
+
+**Throws and edge cases**
+
+- `PathSmoothingSettings`, checked by `validate()`, `smooth_path()` and `smoothed()` before any plan: `spacing` finite and positive; `grid` with a finite origin and a finite positive cell, checked also for methods that do not read it; `portal_margin` in [0, 0.5); `chaikin_rounds` in [1, 8] (`max_chaikin_rounds`, a corner then has 2^8 + 1 points), checked also when the method is not `chaikin`; `fillet_radius` finite and nonnegative, positive for `fillet`; the method one of `PathSmoothing`'s values. Anything else throws `std::invalid_argument`.
+- The clearance test `clear(a, b)` must be deterministic and must not depend on earlier calls: smoothing calls it any number of times.
+- `shortcut()` returns an empty vector for an empty route and throws for a nonfinite start or waypoint. `smooth_path()` throws for invalid settings, a nonfinite start or waypoint, or a `corridor_cells()` failure.
+- `corridor_cells()`: a point on a cell edge belongs to the cell after it, as in `grid_cell()`; a segment passes a corner when its crossings of a column and a row edge lie within a 1024th of a cell, measured in cells so it does not depend on the segment's length, and the column's neighbor joins when `clear` accepts the way through it, else the row's. Empty for an empty polyline; throws for a nonfinite point, an invalid grid, a cell beyond the range of `int`, or a segment crossing more than 2^20 cells, before the corridor is allocated.
+- `corridor_portals()` throws for an invalid grid, a margin outside [0, 0.5), or two consecutive cells that share no edge.
+- A spline span holds at most 1,024 samples, however small the spacing.
+- `SmoothedPath::fallbacks` is zero for `none` and `shortcut`; `sharp_corners` is zero for every method but `fillet`.
+- `turn_radius(speed, lateral_acceleration)` throws unless `speed` is finite and nonnegative and `lateral_acceleration` finite and positive.
+- `pursuit_target(position, route, lookahead)` erases each leading waypoint but the last that lies within `lookahead` and that the mover is past along the next segment; it returns the point `lookahead` along the polyline, the last waypoint when the polyline is shorter, and `position` for an empty route. It throws for a nonfinite or nonpositive `lookahead` or a nonfinite position; `pursuit(lookahead)` throws for the same lookahead when it is made, before any call.
+- `smoothed(planner, clear, settings, fallbacks)` leaves an empty route empty; with a `fallbacks` pointer each plan adds its count to it, and the counter must outlive the planner.
+
 ## Contracts
 
 | Interface | Responsibility |
@@ -136,6 +181,18 @@ The raster is limited to 262,144 cells. The default resolution is one world unit
 Every length inside the planner is in grid steps: the obstacle index (a `SpatialGrid`) has a cell of four steps, a start inside the envelope departs two steps, and the planner's two tolerances, the margin by which A* skips a stale entry and the cross product below which a sweep counts as parallel to a box edge, scale with the step and its square. A scene in other units, with the resolution and radius scaled alike, therefore plans the same route in those units: a floor in millimeters as in meters, where a cell fixed in world units would give one sweep more cells than `SpatialGrid` accepts. At the default resolution of one world unit each value is the world-unit value it always was. `route_target`'s lookahead stays two world units at every resolution.
 
 The index cell grows beyond four steps where the widest query of `path()`, a sweep across the rebuilt area grown by the radius on both sides, would otherwise span more than 300 cells along an axis: in a long, narrow area or with a radius of many grid steps. Every sweep between points of the area then stays within the 100,000 cells that `SpatialGrid` accepts. The cell changes only how fast a query runs, never its answer, since a query returns exactly the boxes that overlap its area. A body so large that it spans more than 100,000 cells makes `rebuild` throw before anything changes, and a sweep far beyond the area can still throw from `clear`.
+
+*Why 300 cells:* `SpatialGrid` rejects a query of more than 100,000 cells and counts up to four more per axis than an area covers, and (300 + 4)² = 92,416 stays below that.
+
+`rebuild` caches the connected regions once per terrain change so that an occupied goal, such as a click into a wall for a whole crowd, picks the nearest reachable grid point without a Dijkstra search per mover. A start that is not clear (after a contact or a manual move into the envelope) is joined to the grid from its actual pose, never snapped through an obstacle to a cell. A departure is accepted only where the convex distance to every nearby surface does not decrease along it.
+
+**Throws and edge cases**
+
+- The constructor throws `std::invalid_argument` unless `resolution` (grid spacing) and `radius` (clearance envelope), both in world units, are finite and positive, and for an unknown `Predicates` value. `Predicates::filtered` counts a sweep and a box edge whose cross product is within a millionth of a squared grid step as parallel and leaves them to the clearance test; `Predicates::exact` decides by `orient2d`, which has no parallel case.
+- A new `Navigation` has an empty area: `path()` fails until the first `rebuild`.
+- `rebuild` throws `std::invalid_argument` for invalid bounds, more than 262,144 grid points, an invalid body, or a body spanning more than 100,000 cells of the obstacle index, whose cell is at least four grid steps and at least a 300th of the area's larger side plus twice the radius. All of them are checked before anything changes, so `path()` and `clear()` still answer from the previous snapshot.
+- `path()` is empty when the start or goal lies outside the rebuilt area or no route exists. A start inside the envelope departs two grid steps first, and that departure point is the first waypoint.
+- `route_target(position, route, navigation, lookahead)` returns `position` for an empty route and throws for a nonfinite or negative lookahead. It passes intermediate corners without arrival braking; only the final waypoint gets normal arrival.
 
 Pathfinding uses Euclidean heuristic and orthogonal/diagonal travel costs. Smoothing tests actual circle/rotated-box geometry, including corners. Moving obstacles are not continuously replanned automatically. Finite grids and conservative envelopes can reject physically passable gaps.
 
@@ -372,60 +429,39 @@ move bodies. Duplicate IDs throw before changing queue state. See
 
 ## Weighted grids and priority steering
 
-`WeightedGrid` accepts positive finite rectangular cells and a bounded world, up to one million cells. `cell()` returns -1 outside the truncated full-cell envelope. `block()` changes topology; `weights()` atomically validates a full nonnegative finite cost array. Its eight-neighbor A* prevents blocked diagonal corner cuts and retains exact free endpoints. Unreachable or blocked endpoints return an empty path. Costs multiply physical edge length by one plus destination-cell weight; heuristic uses Euclidean distance. The caller supplies occupancy and retry policy. `search(start, accept, enter, half_extents)` looks for a cell with a property instead of a known goal: with the same moves and costs, but no heuristic (Dijkstra), it offers each reachable cell once to `accept`, the start's own cell first and then in nondecreasing route cost, and returns the route to the center of the first cell `accept` takes; `enter` limits the cells a route may enter. Because the order is fixed, an `accept` that counts the cells it is offered is well defined (Kinetra-Lab's Dotio skips a number of hidden cells before it takes a shelter). `path(start, goal, half_extents)` optionally checks every endpoint and swept link
-against an axis-aligned rectangular footprint; the default zero footprint retains
-point planning. `clear(start, goal, half_extents)` exposes the same predicate.
-Touching a surface is permitted; penetrating blocked cells or extending outside
-the world fails. Exact endpoints are used when checking the first and last link.
-`any_angle_path(start, goal, options)` is Theta* on the same moves: a cell may
-instead be reached straight from its predecessor's predecessor where that leg is
-in sight, that is clear for the footprint grown by `AnyAngleOptions::clearance`
-and overlapping no cell the caller's `forbidden(cell, from, to)` takes. Such a leg
-costs its length in each cell its line crosses times one plus that cell's weight,
-and wins a tie with the moves it replaces. *Why a hook:* a game rule, such as
-i4sim's lanes that keep a leg off a place it does not end at, decides which legs
-are in sight; the grid offers the cells and the leg. Without weights the route is
-never longer than `path()`'s; with no leg in sight it is `path()`'s route.
-`borders()` merges contiguous collinear edges of the free-cell union, removing
-raster seams from steering and contact geometry. `cell_size()` returns the cell size
-the grid was built with, with its bits.
+`WeightedGrid` is eight-neighbor A* over rectangular cells with nonnegative congestion weights. Positions are in the caller's world units with the grid's corner at (0, 0); cell ids are row-major, `y * width() + x`. The constructor covers the world with whole cells and drops a partial last row or column; every cell starts free with weight zero. `block()` changes topology; `weights()` replaces the whole cost array at once. An edge costs its physical length times one plus the weight of the cell it enters, and the heuristic is the Euclidean distance. A diagonal move needs both side cells free, so no route cuts a blocked corner. Free endpoints keep their exact coordinates; an unreachable or blocked endpoint gives an empty path. The caller supplies occupancy and the retry policy.
 
-[box_route.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/box_route.h) takes a box's grid route around other axis-aligned boxes that stand on the grid, which the grid does not know ([how it works](Engine-simulation#routes-of-a-box-among-boxes)). `route_around_boxes(grid, start, route, obstacles, options)` returns `route` with its bits when each leg from `start` is clear: `grid.clear()` for `BoxRouteOptions::half_extents`, and no obstacle overlapped by the box swept along it grown by `clearance` (`swept_box_overlaps`). Otherwise it returns the shortest clear path from `start` to the last waypoint through the waypoints and the clear corners of the obstacles near the route, `corner_margin` beyond touching each, or an empty route when there is none or the corners bring the nodes above `max_nodes`. `shortest_clear_path(nodes, clear)` is that search for any edge test: Dijkstra over the dense graph from `nodes[0]` to `nodes[1]`, asking `clear` only about edges that would improve. `fitting_point(grid, target, half_extents)` returns the point of the target's cell nearest to it where the box stands clear, moving each coordinate at most into the cell, or none. The three throw `std::invalid_argument` for nonfinite points or nodes and for nonfinite or negative sizes; the obstacles are not validated, and only their position and half extents are read.
+`search(start, accept, enter, half_extents)` looks for a cell with a property (cover, a free spot, an exit) instead of a known goal. With the same moves and costs but no heuristic (Dijkstra), it offers each reachable cell once to `accept`, the start's own cell first and then in nondecreasing route cost, and returns the route to the center of the first cell `accept` takes; `enter` limits the cells a route may enter. Because the order is fixed, an `accept` that counts the cells it is offered is well defined (Kinetra-Lab's Dotio skips a number of hidden cells before it takes a shelter).
 
-[`route_target(position, route, grid, options)`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/weighted_grid.h)
-skips a prefix of raster waypoints as the next point becomes visible. It keeps
-the exact final waypoint. `GridRouteOptions::half_extents` sets the footprint for
-every clearance check. `GridRouteOptions::lookahead` sets the distance budget in
-grid world units for a visible point past an upcoming corner. Use zero to skip
-waypoints without looking past a corner. Shortcuts use geometric clearance only.
-The follower can check a straight run with one sweep. It retains waypoint order
-when that sweep is blocked or the route turns.
-Follow the original waypoints when congestion weights or search admission rules
-must also constrain the segment. The caller supplies a route whose leading
-waypoint is reachable and decides when to replan if the raster changes.
+`path(start, goal, half_extents)` optionally checks every endpoint and swept link against an axis-aligned rectangular footprint; the default zero footprint plans for a point. `clear(start, goal, half_extents)` exposes the same predicate: true when the rectangle moving from start to goal stays inside the grid and enters no blocked cell. Touching a surface is permitted. Exact endpoints are used when checking the first and last link.
 
-`priority_steer` accepts axis-aligned boxes and axis-aligned border segments. It returns overlap, predictive and seek forces plus capped acceleration. Immediate
-overlap recovery precedes prediction and arrival; `overlap_recovery` returns that
-recovery force alone, for a caller that steers by other means. `constrain_borders` then limits
-normal velocity toward expanded wall segments while preserving feasible tangential
-steering and braking. This function can also constrain another steering profile.
-It assumes one semi-implicit integration step per call. Its stopping bound includes
-the next step's travel; lookahead provides additional damping. Only penetration
-requests a smooth bounded outward recovery, so a stationary body touching a wall
-is not repelled. Beside the end of a segment, the face the body would reach last at
-its current velocity applies, as in a swept-box test, so a body sliding flush along
-one wall passes the convex corner where another wall begins. A face counts as
-reached only within `max_speed / max_acceleration + border_lookahead`, the time to
-brake from full speed plus the lookahead; when neither face is, the larger gap
-decides, so a residual drift toward a far face cannot brake a move along the other
-(a body at rest 3 units beside a wall's end stayed braked by it). "Far" means farther
-than the horizon times the drift: a body resting closer to the face, about 1.6e-4
-for a drift of 3e-5 at i4sim's settings, still gets the old choice, and at large
-coordinates, where a float cannot absorb the drift, it stays braked. `border_distance` and `border_strength` tune penetration recovery;
-`border_lookahead` tunes inward approach speed. Conflicting constraints in overlaps
-receive bounded recovery, not a collision-free guarantee. `SteeringForces::border`
-reports the applied acceleration correction (at most twice the acceleration cap),
-not an unbounded inverse-square diagnostic force. Arrival can be disabled at intermediate waypoints. The caller supplies settings for its distance and time scales, including border recovery, arrival and prediction. Two of them default to 1 for a caller whose step never changes: `response_time`, the time units in which seek closes the gap to the wanted velocity, and `push_acceleration`, the acceleration of one full predictive or collision push, which `overlap_recovery` takes as an argument. A caller with a step of adjustable length converts them with its speeds, or a finer step makes seek stiffer and every push the full force. Caller-owned integration and clock must use consistent units. Neighbor spans exclude the agent. Coincident bodies receive a finite separating force. Unsupported rotated/circular bodies and invalid settings throw, among them a prediction of more than `longest_prediction_steps` (1024) steps, the limit that `tangent_steer`'s horizon shares; a caller whose horizon is fixed in seconds therefore steps at most 1024 times per horizon.
+`any_angle_path(start, goal, options)` is Theta* on the same moves: a cell may instead be reached straight from its predecessor's predecessor where that leg is in sight, that is clear for the footprint grown by `AnyAngleOptions::clearance` and overlapping no cell the caller's `forbidden(cell, from, to)` takes. The clearance applies to legs in sight only; a move to a neighboring cell is still taken as `path()` takes it. Such a leg costs its length in each cell its line crosses times one plus that cell's weight: the line is cut at every column and row border, and each piece is weighed by the cell that holds its middle, so a line along a border counts the cell on one side. A leg wins a tie with the moves it replaces, within a share of 1e-9 of their cost, so a straight run of cells leaves no waypoint at each center although rounding makes the two differ in their last bits.
+
+*Why a hook:* a game rule, such as i4sim's lanes that keep a leg off a place it does not end at, decides which legs are in sight; the grid offers the cells and the leg. Without weights the route is never longer than `path()`'s, but for rounding; with no leg in sight it is `path()`'s route. `borders()` merges contiguous collinear edges of the free-cell union, outer boundaries included, so raster seams do not show up as corners in steering and contact geometry. `cell_size()` returns the cell size the grid was built with, with its bits.
+
+**Throws and edge cases**
+
+- The constructor throws `std::invalid_argument` for nonfinite or nonpositive sizes, a world smaller than one cell, more than 100,000 cells along an axis or more than a million cells.
+- `cell(position)` returns -1 outside the grid or for a nonfinite position. `center`, `block` and `weight` throw `std::out_of_range` for an invalid id; `blocked` counts an id outside the grid as blocked.
+- `weights(values)` throws `std::invalid_argument` and keeps the old weights unless there is one finite nonnegative value per cell.
+- `clear` throws for nonfinite points or negative half extents; `path` and `search` throw for negative half extents, and `any_angle_path` for negative or nonfinite half extents or clearance. `path` is empty when an endpoint is nonfinite, blocked or outside the grid, and `any_angle_path` exactly when `path` is.
+- `search` always admits the start's own cell, and returns only its center when that cell is accepted. It is empty when the start is nonfinite, blocked or outside the grid, or no reachable admitted cell is accepted. Its predicates, like `forbidden`, may be called any number of times and must not change the grid.
+
+[box_route.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/box_route.h) takes a box's grid route around other axis-aligned boxes that stand on the grid, which the grid does not know ([how it works](Engine-simulation#routes-of-a-box-among-boxes)). `route_around_boxes(grid, start, route, obstacles, options)` returns `route` with its bits when each leg from `start` is clear: `grid.clear()` for `BoxRouteOptions::half_extents`, and no obstacle overlapped by the box swept along it grown by `clearance` (`swept_box_overlaps`). Otherwise it returns the shortest clear path from `start` to the last waypoint through the waypoints and the clear corners of the obstacles near the route, `corner_margin` beyond touching each, or an empty route when there is none or the corners bring the nodes above `max_nodes`.
+
+`shortest_clear_path(nodes, clear)` is that search for any edge test: Dijkstra over the dense graph from `nodes[0]` to `nodes[1]`, asking `clear` only about edges that would improve. `fitting_point(grid, target, half_extents)` returns the point of the target's cell nearest to it where the box stands clear, moving each coordinate at most into the cell, or none. The three throw `std::invalid_argument` for nonfinite points or nodes and for nonfinite or negative sizes; the obstacles are not validated, and only their position and half extents are read.
+
+[`route_target(position, route, grid, options)`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/weighted_grid.h) skips a prefix of raster waypoints as the next point becomes visible, and keeps the exact final waypoint; it returns `position` for an empty route. `GridRouteOptions::half_extents` sets the footprint for every clearance check, and `GridRouteOptions::lookahead` the distance budget in grid world units for a visible point past an upcoming corner; zero still skips visible waypoints without looking past a corner. Shortcuts use geometric clearance only (`grid.clear`): weights and search predicates do not constrain them, so follow the original waypoints where congestion or admission rules must.
+
+The follower checks a straight run with one sweep, since a clear sweep to the end of a run covers the shorter sweeps on that ray. Waypoints count as on the ray only exactly, by the cross product in double (`Predicates::filtered`, the default) or by `orient2d` (`GridRouteOptions::predicates`), since an angular tolerance could group a waypoint on the other side of an obstacle; each must also lie in a free cell, even where a point sweep only touches a corner. Order is kept when that sweep is blocked or the route turns. The caller supplies a route in grid coordinates whose leading waypoint is reachable, and decides when to replan if the raster changes. It throws `std::invalid_argument` for a nonfinite position, nonfinite or negative option values or an unknown `Predicates` value, before erasing any waypoint.
+
+`priority_steer` accepts axis-aligned boxes and axis-aligned border segments. It returns overlap, predictive and seek forces plus capped acceleration. Immediate overlap recovery precedes prediction and arrival; `overlap_recovery` returns that recovery force alone, for a caller that steers by other means. `constrain_borders` then limits normal velocity toward wall segments, expanded by the footprint with finite end caps, while preserving feasible tangential steering and braking: the acceleration budget left after the normal braking goes to the tangent and the goal. This function can also constrain another steering profile. It assumes one semi-implicit integration step per call. Its stopping bound includes the next step's travel; lookahead provides additional damping. Only penetration requests a smooth bounded outward recovery, so a stationary body touching a wall, such as one parked on its goal, is not repelled.
+
+Beside the end of a segment, the face the body would reach last at its current velocity applies, as in a swept-box test, so a body sliding flush along one wall passes the convex corner where another wall begins; the larger gap alone braked that slide where both gaps were zero. A face counts as reached only within `max_speed / max_acceleration + border_lookahead`, the time to brake from full speed plus the lookahead; when neither face is, the larger gap decides, so a residual drift toward a far face cannot brake a move along the other (a body at rest 3 units beside a wall's end stayed braked by it). "Far" means farther than the horizon times the drift: a body resting closer to the face, about 1.6e-4 for a drift of 3e-5 at i4sim's settings, still gets the old choice, and at large coordinates, where a float cannot absorb the drift, it stays braked.
+
+`border_distance` and `border_strength` tune penetration recovery; `border_lookahead` tunes inward approach speed. Conflicting constraints in overlaps receive bounded recovery, not a collision-free guarantee: where two bounds on one axis cannot both hold, the midpoint between them is taken, so the result depends neither on segment order nor on a sum of unbounded reactions. `SteeringForces::border` reports the applied acceleration correction (at most twice the acceleration cap), not an unbounded inverse-square diagnostic force. Arrival can be disabled at intermediate waypoints.
+
+The caller supplies settings for its distance and time scales, including border recovery, arrival and prediction. Two of them default to 1 for a caller whose step never changes: `response_time`, the time units in which seek closes the gap to the wanted velocity, and `push_acceleration`, the acceleration of one full predictive or collision push, which `overlap_recovery` takes as an argument. A caller with a step of adjustable length converts them with its speeds, or a finer step makes seek stiffer and every push the full force. Caller-owned integration and clock must use consistent units. Neighbor spans exclude the agent. Coincident bodies receive a finite separating force. Unsupported rotated/circular bodies and invalid settings throw, among them a prediction of more than `longest_prediction_steps` (1024) steps, the limit that `tangent_steer`'s horizon shares; a caller whose horizon is fixed in seconds therefore steps at most 1024 times per horizon.
 
 `steer` looks ahead along the agent's velocity when it is faster than `Steering::travel_speed`, 0.2 by default, and along the velocity it wants otherwise, so an agent that stands or creeps sees what lies between it and its target. The value is a speed in the units of `max_speed`, not a share of it.
 
@@ -464,29 +500,58 @@ not an unbounded inverse-square diagnostic force. Arrival can be disabled at int
 
 `steer_forces` returns the parts of `steer`, as `SteerForces`: `seek`, the arrival acceleration capped at `max_acceleration`; `separation`, the push from neighbors within `separation_radius` before the cap; `avoidance`, the acceleration toward the escape velocity, which replaces the other two, under `SteerAvoidance::bounded_escape` cut at the edge of the look ahead, or zero without an obstacle ahead within `lookahead`; and `acceleration`, which equals `steer` bit for bit, with the same exceptions, and under `SteerAvoidance::bounded_escape` without an obstacle ahead is seek and separation cut at the edge of every obstacle's look ahead. Beside them it names what decided them, for a view that explains a deviation: `desired`, the velocity seek aims for, and `encounter` (`encounter.h`), the obstacle whose nearest hit decides `avoidance`, by its index in `obstacles`, with the hit time and where the agent, along the velocity it looks ahead with (under `SteerAvoidance::bounded_escape` around a blocked goal, the desired one), and the obstacle, along its own or standing when it is fixed, are then. `priority_steer` names the same in `SteeringForces`: `desired`, and as `encounter` the neighbor whose first overlapping pair of steps `(i, j)` comes soonest for the agent, at `i × prediction_step`, with the agent at its step `i` and the neighbor at its step `j`, which may be another moment, since the prediction compares paths. Both come from the loops that compute the forces, and no acceleration changes. `steer`, which returns the acceleration alone, leaves them out, so a caller that steers without drawing pays nothing for them; `priority_steer`, which always returns its forces, pays for a comparison per predicted neighbor: 0.32% more instructions on Kinetra-Lab's `3840x2400` floor under Original, and 0.05% under its default profile.
 
-`tangent_steer` is experimental tangent/spring local steering translated from i4sim. It returns bounded acceleration with explicit speed, force and horizon, a response time that defaults to one step, as `PrioritySteering::response_time` does, and its tuning in world units in `TangentSteering` (push gain 0.1 per unit, degenerate distance 0.00001, least slowing radius 0.01; the degenerate distance a rounding guard that `ToleranceMode::relative` derives from the positions); callers keep integration and boundary/contact handling. It is not a collision-free velocity solver.
+`tangent_steer` is experimental tangent/spring local steering translated from i4sim. It returns bounded acceleration with explicit speed, force and horizon, a response time that defaults to one step, as `PrioritySteering::response_time` does, and its tuning in world units in `TangentSteering` (push gain 0.1 per unit, degenerate distance 0.00001, least slowing radius 0.01; the degenerate distance a rounding guard that `ToleranceMode::relative` derives from the positions and radii: 64 float epsilons of them, the largest power of two within the absolute default, which is 84 epsilons in a scene of about a unit); callers keep integration and boundary/contact handling. It is not a collision-free velocity solver.
 
 A passing target can feed any solver through a caller adapter. The solvers keep their own footprint models and diagnostics, so an application can combine overlap correction or border constraints with another controller. See [ADR 0011](https://github.com/SMB-M87/Kinetra/wiki/2026-11-15-decision-0011-weighted-navigation-and-priority-steering) and [weighted navigation tests](https://github.com/SMB-M87/Kinetra/blob/main/tests/weighted_navigation_tests.cpp).
 
 ## Flow fields and slot tracking
 
-[`DistanceField`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/distance_field.h) is built from a `WeightedGrid`, a goal and optional half extents, and copies what it needs, so it does not follow later changes of the grid; a caller rebuilds it when the grid changes. A cell is reachable when its center is clear for the footprint and a chain of clear moves between side neighbors joins it to the goal's cell, whose center the footprint reaches straight from the goal; a goal that is nonfinite, outside the grid or not clear reaches nothing. `time(cell)` is the travel time to the goal in length times one plus weight, infinity where unreachable; it is never above the cost of the route of side moves, and equal to `path()`'s cost along a row or column of equal weights from a goal at a cell center. `direction(position)` is a unit vector, zero at the goal and outside the reachable cells; a step along it shorter than a cell never enters a cell the position's cell does not join. Negative or nonfinite half extents throw `std::invalid_argument`. The same grid and goal give the same field bit for bit. Fields per goal, their lifetime and the last metre by route are the caller's.
+[`DistanceField`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/distance_field.h) gives the travel time to a goal from every cell of a `WeightedGrid`, and its descent as a flow field: an agent that steers along `direction()` descends to the goal without a route of its own, so one field serves every agent heading for that goal. It is built from a grid, a goal and optional half extents, and copies what it needs, so it does not follow later changes of the grid; a caller rebuilds it when the grid changes. Fields per goal, their lifetime and the last metre by route are the caller's.
 
-With a list of goals (`DistanceField(grid, goals, half_extents)`) the field marches from all of them at once: every usable goal starts its cell at its distance from the center (the nearest where goals share a cell), and each cell is settled from the goal nearest in travel time, so one field leads a crowd heading for a group of goals to the nearest of them and spreads it over the group. A cell's time is at most the least of the goals' own fields, and equal to it except where its upwind step takes one neighbor from each of two goals' basins, which lowers it by less than one cell's step times its slowness (half a cell at most on the tests' random grids); along a row it is that least exactly. One goal in a list marches as the constructor of one goal, bit for bit.
+It marches from the goal outwards (fast marching), solving the eikonal equation |∇T| = 1 + weight on the cell centers by first-order upwind differences over the four side neighbors, cells settled in order of time with ties by the lower cell id. `time(cell)` is in the grid's world units of length times one plus weight, the cost of `path()` for a route entering that cell. It is never above the cost of the route of side moves, equal to `path()`'s cost along a row or column of equal weights from a goal at a cell center, and elsewhere follows the straight line where the eight-neighbor route zigzags.
 
-[`track_slot`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/slot_tracking.h) returns the slot's velocity plus `SlotTracking::gain` times the offset from the agent to the slot, capped at `SlotTracking::max_speed`, and throws `std::invalid_argument` for nonfinite input or a negative gain or top speed. Where the slot moves slower than the cap, the offset decays as exp(−gain t). The slots, their velocities and the assignment of agents to them are the caller's.
+A cell is reachable when its center is clear for the footprint and a chain of clear moves between side neighbors joins it to the goal's cell, whose center the footprint reaches straight from the goal; the goal's cell starts at its distance from the goal times one plus its weight. `direction(position)` is a unit vector: straight at the goal in the goal's cell, and elsewhere the descent −∇T, bilinear between the four nearest cell centers that the position's cell joins by a clear move (a diagonal one through both side neighbors), each the upwind difference towards its lower side neighbor on each axis.
+
+*Why the descent keeps out of cells it does not join:* a bilinear blend near a wall corner points into the corner cell, and on a ridge between two valleys the upwind differences of two cells point at each other. So a component towards a side neighbor the cell does not join goes, and of a diagonal towards a corner cell that is not joined or not lower only the larger component stays (x on a tie). A step shorter than a cell then never enters a cell the position's cell does not join, and on the tests' random grids every descent reaches the goal ([paths design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-paths-smoothing#flow-fields-for-crowds)).
+
+With a list of goals (`DistanceField(grid, goals, half_extents)`) the field marches from all of them at once: every usable goal starts its cell at its distance from the center (the least where goals share a cell, the first goal on a tie), and each cell is settled from the goal nearest in travel time, so one field leads a crowd heading for a group of goals to the nearest of them and spreads it over the group. A cell's time is at most the least of the goals' own fields, and equal to it except where its upwind step takes one neighbor from each of two goals' basins, which lowers it by less than one cell's step times its slowness (half a cell at most on the tests' random grids); along a row it is that least exactly. One goal in a list marches as the constructor of one goal, bit for bit.
+
+**Throws and edge cases**
+
+- Both constructors throw `std::invalid_argument` for negative or nonfinite half extents. A goal that is nonfinite, outside the grid or not clear for the footprint reaches nothing; with a list, nothing is reachable when no goal is usable.
+- `time(cell)` is infinity where the cell is unreachable or outside the grid; `reachable(cell)` is false for an id outside the grid.
+- `direction(position)` is zero at the goal and where the position is nonfinite, outside the grid or in an unreachable cell. In a goal's cell shared by several goals it points at the goal that started the cell.
+- `goal()` is the goal passed, or the first of the goals; the origin without one. `width()` and `height()` are the grid's.
+- The same grid and goals, in the same order, give the same field bit for bit.
+
+[`track_slot`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/slot_tracking.h) gives the velocity of an agent that holds a slot of a moving formation: the slot's velocity plus `SlotTracking::gain` (2 per second by default) times the offset from the agent to the slot, capped at `SlotTracking::max_speed` (1 by default). Where the slot moves slower than the cap, the offset decays as exp(−gain t) and the agent then moves with the slot. It throws `std::invalid_argument` for nonfinite input or a negative gain or top speed. The slots, their velocities and the assignment of agents to them are the caller's, for example by `min_cost_assignment` on squared distances.
+
+*Why the slot's velocity:* a leg to a point ahead of the slot lags behind a turning formation; with the slot's own velocity fed forward, the offset closes at the gain's rate and stays at the explicit step's error ([paths design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-paths-smoothing#fleets-slots)).
 
 ## Flocking
 
-[`flock_forces`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/flocking.h) gives Reynolds' three flocking rules as steering forces for one boid among `mates`, each the desired velocity minus the boid's own, capped at `FlockSettings::max_acceleration`. A mate counts when its squared distance is positive and at most `radius` squared; one at the boid's position, such as the boid itself, is skipped and never divided by. *Separation* aims at `max_speed` along the sum of (p − m) / |p − m|² over the mates within `separation_radius`, so a nearer mate weighs more. *Alignment* aims at `max_speed` along the mates' mean velocity, and is zero where that mean is zero: there is no heading to align to, so it does not brake. *Cohesion* is arrival at the mates' centroid, slowing linearly over `radius`: (c − p) · `max_speed` / `radius`. A rule with no mate in its range is zero; `FlockForces::acceleration` is the weighted sum (1.5, 1, 1 by default) capped at `max_acceleration`, zero without mates. Invalid settings or nonfinite input throw `std::invalid_argument`.
+[`flock_forces`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/flocking.h) gives Reynolds' three flocking rules (1987, 1999) as steering forces for one boid among `mates`, each the desired velocity minus the boid's own, capped at `FlockSettings::max_acceleration`. A mate counts when its squared distance is positive and at most `radius` squared; one at the boid's position, such as the boid itself, is skipped and never divided by.
 
-[`contain`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/flocking.h) keeps a body inside an `Aabb`: per axis, within `margin` of an edge or beyond it, the desired component is `max_speed` inward and the steering component the part of that the body's velocity lacks, never outward and never a brake on a body that moves inward at `max_speed` or faster; an axis farther than `margin` from both edges gives zero, and the whole is capped at `max_acceleration`.
+- *Separation* aims at `max_speed` along S = Σ (p − m) / |p − m|² over the mates within `separation_radius`, so a nearer mate weighs more; zero when no mate is that close or S is zero.
+- *Alignment* aims at `max_speed` along the mates' mean velocity, and is zero where that mean is zero: there is no heading to align to, so it does not brake.
+- *Cohesion* is arrival at the mates' centroid c, slowing linearly over `radius`: (c − p) · `max_speed` / `radius`, at most `max_speed` since c lies within the radius.
 
-Both use only +, −, ·, / and sqrt in one order over the mates as given, so an input gives the same bits on GCC, Clang and MinGW; the [flocking tests](https://github.com/SMB-M87/Kinetra/blob/main/tests/flocking_tests.cpp) hold recorded values. The mates, their search (a `PointIndex` or `SpatialGrid` query) and the integration are the caller's. Kinetra-Lab's Evo steers its Boids teacher by them (Kinetra-Lab#633).
+A rule with no mate in its range is zero; `FlockForces` holds each rule capped and before its weight, and `acceleration`, the weighted sum (1.5, 1, 1 by default) capped at `max_acceleration`, zero without mates. `FlockSettings` is in world units and seconds, or any one set of units: `radius` positive, `separation_radius` within [0, `radius`] (zero turns separation off), the weights, `max_speed` and `max_acceleration` nonnegative, every value finite; both distances are inclusive. Settings outside these ranges or a nonfinite position, velocity or mate throw `std::invalid_argument`.
+
+[`contain`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/flocking.h) keeps a body inside an `Aabb`: per axis, within `margin` of an edge or beyond it, the desired component is `max_speed` inward and the steering component the part of that the body's velocity lacks, never outward and never a brake on a body that moves inward at `max_speed` or faster. An axis farther than `margin` from both edges gives zero; within `margin` of both, in a box narrower than twice the margin, the lower edge wins. The whole is capped at `max_acceleration`. It throws `std::invalid_argument` for a nonfinite position or velocity, bounds that are not finite with `min` ≤ `max`, a `margin` that is not finite and positive, or a negative or nonfinite `max_speed` or `max_acceleration`.
+
+Both use only +, −, ·, / and sqrt in one order over the mates as given, so an input gives the same bits on GCC, Clang and MinGW, while reordering `mates` can change the last bit of a sum; the [flocking tests](https://github.com/SMB-M87/Kinetra/blob/main/tests/flocking_tests.cpp) hold recorded values. The mates, their search (a `PointIndex` or `SpatialGrid` query) and the integration are the caller's. Kinetra-Lab's Evo steers its Boids teacher by them (Kinetra-Lab#633).
 
 ## Occupancy raster
 
-[`OccupancyRaster`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/occupancy_raster.h) owns a raster of walls and a `WeightedGrid` with one planning cell per raster cell, and keeps them in step: `set_cell(row, column, value)` writes the cell and blocks its planning cell when the value is nonzero, frees it otherwise, and `fill` writes every cell so. Routes therefore see the walls that `collide_grid` and `segment_grid` see through `view()`, a borrowed `CollisionGrid` whose origin is (0, 0), as the planner's is. `revision()` counts the writes, so a caller can keep a result computed from the walls, such as a failed search, until it changes. The constructor rejects dimensions that are not positive, a cell size that is not finite and positive, and a size whose extent the planner would cover with fewer whole cells (15 cells of 0.3 cover 4.5, which is 14.99 cells in float); `cell` and `set_cell` throw `std::out_of_range` outside the raster, before anything changes. Kinetra-Lab's Dotio keeps its maze in one.
+[`OccupancyRaster`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/occupancy_raster.h) owns a raster of walls and a `WeightedGrid` with one planning cell per raster cell, and keeps them in step: `set_cell(row, column, value)` writes the cell and blocks its planning cell when the value is nonzero (a wall), frees it otherwise, and `fill` writes every cell so. Routes therefore see the walls that `collide_grid` and `segment_grid` see through `view()`, a borrowed `CollisionGrid` whose origin is (0, 0), as the planner's is; the view is valid while the raster lives and is not moved from. `navigation()` is the planner itself. Kinetra-Lab's Dotio keeps its maze in one.
+
+Cell (row, column) covers (column, row) · `cell_size` to one cell further, in the caller's world units, and its planning cell has the id `row * columns + column`. `revision()` counts the writes, one per cell written, so equal counts mean the same walls and a caller can keep a result computed from them, such as a failed search, until it changes.
+
+**Throws and edge cases**
+
+- The constructor throws `std::invalid_argument` for dimensions that are not positive, a cell size that is not finite and positive, and a size whose extent the planner would cover with fewer whole cells (15 cells of 0.3 cover 4.5, which is 14.99 cells in float), besides what `WeightedGrid`'s constructor rejects.
+- `cell` and `set_cell` throw `std::out_of_range` outside the raster, before anything changes.
 
 ## Application policies
 
