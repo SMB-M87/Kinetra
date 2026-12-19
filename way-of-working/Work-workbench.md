@@ -10,6 +10,7 @@ How an agent, or a person, finds out what a run of a Kinetra application did, wi
 - [Cost](#cost)
 - [Evidence of a failed test](#evidence-of-a-failed-test)
 - [Fingerprints and snapshots](#fingerprints-and-snapshots)
+- [Run records](#run-records)
 
 [Project overview](Project-overview) · [Documentation index](Home) · [Agent rules](Work-agent-guide)
 
@@ -84,3 +85,16 @@ Two runs that should be equal are compared by one number per tick, and a tick th
   The state is lines of a tag and exact words (a list is one line with its count, so a lost value cannot pass for another line, and a count above 2^24 is refused by default; an enumeration past its last value is refused; a reader of a whole state calls `end_line()` after its last value, so a word too many is refused as well; a `ContactTracker` stores the pairs of its last update, not the previous tick's, which the next update swaps in; a `WeightedGrid` stores its blocked cells and weights, and its size, a rule it was built with, must match); the rules a mechanism was built with are not in it, so the application builds the mechanism with the same rules and then restores into it. A reader throws `std::runtime_error` on a line, a word or an index it did not expect. Caches that never change a result (`BoundsCache`, `OverlapSweep`) and records no decision reads (`EventLog`) are not stored.
 - **A fault:** `write_fault()` writes a `RingLogSink`'s records as JSON lines, then an error record in `simulation.fault` with the exception's text, and the state's snapshot as the throw left it. Which files they go to is the application's choice.
 
+## Run records
+
+A fault an agent saw once becomes a test when the run that led to it can be played again (SMB-M87/Kinetra#427, [#580](https://github.com/SMB-M87/Kinetra/pull/580)). A run record is that run as text: the seed and configuration that build it, then, frame by frame, the commands that changed it and the tick and [fingerprint](#fingerprints-and-snapshots) each frame reached. `replay()` builds the run anew, runs the same frames with the same commands and names the first frame where tick or fingerprint differ, in one JSON line. The format, the recorder and the replay are in [Control](Engine-control#run-records-and-replay).
+
+```text
+drive a run over the channel, recording --> see the fault at tick N
+replay the record to tick N --> {"replay":"diverged","divergence":{"frame":..,"reason":"fingerprint",..}}
+commit the record and a replay test --> the fault stays found
+```
+
+- **Why frames, not ticks.** An `input` acts in the next frame, and a paused frame that runs no tick still takes it; a record keyed by tick would lose that. A frame with nothing new has no line but keeps its number, so the replay runs it too.
+- **In Kinetra-Lab**, Demo, Dotio and i4sim record a `--control-port` run with `--record FILE` and replay it with `--replay FILE --to TICK`, and each keeps a committed record that CI replays ([Lab's run records](https://github.com/SMB-M87/Kinetra-Lab/wiki/Shared-diagnostics#run-records)).
+- **A first divergence** is the tick to read the [run log](#the-run-log) at, or to store a [snapshot](#fingerprints-and-snapshots) before.

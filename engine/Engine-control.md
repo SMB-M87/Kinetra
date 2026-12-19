@@ -1,6 +1,6 @@
 # Control
 
-The headless library `Kinetra::Control`: the agent channel, by which a program drives a run without pixels. A command interpreter reads one command per line over the run's debug rows, its time, its inspector and a synthetic input device, and answers each with one JSON line; a local TCP socket on 127.0.0.1 carries the same lines to a run that already runs (decision D2 of [the workbench plan](https://github.com/SMB-M87/Kinetra/pull/422), SMB-M87/Kinetra#425).
+The headless library `Kinetra::Control`: the agent channel, by which a program drives a run without pixels. A command interpreter reads one command per line over the run's debug rows, its time, its inspector and a synthetic input device, and answers each with one JSON line; a local TCP socket on 127.0.0.1 carries the same lines to a run that already runs (decision D2 of [the workbench plan](https://github.com/SMB-M87/Kinetra/pull/422), SMB-M87/Kinetra#425). A run record keeps the commands a run ran, frame by frame, with the tick and fingerprint each frame reached, so `replay()` plays the run again to the tick where it went wrong (decision D6, SMB-M87/Kinetra#427, [#580](https://github.com/SMB-M87/Kinetra/pull/580)).
 
 ## Table of contents
 
@@ -10,6 +10,7 @@ The headless library `Kinetra::Control`: the agent channel, by which a program d
 - [How it works](#how-it-works)
 - [Commands and answers](#commands-and-answers)
 - [The socket](#the-socket)
+- [Run records and replay](#run-records-and-replay)
 - [Invariants and contracts](#invariants-and-contracts)
 - [Changing this module](#changing-this-module)
 - [Tests](#tests)
@@ -20,6 +21,8 @@ The headless library `Kinetra::Control`: the agent channel, by which a program d
 
 An agent that troubleshoots a run should not read pixels: it pauses the run, steps it, reads and sets the rows a person would click, inspects an object and sends input, all by text. The interpreter is the base, in the process, so a test scripts a session without a port; the socket sits on top of it, off until the application opens it (Lab's `--control-port`). It knows no lab: which rows exist, how an object is named and what a tick does are the application's, handed over in a `ControlTarget`. Command-line flags are Lab's (`labs/shared`), never the engine's.
 
+A bug an agent saw once must not be lost with the run: the run record writes down, as the run goes, every command that changed it and where each frame ended, and `replay()` runs the same frames again and compares. Files and their names stay the application's too: the record is written to and read from a stream (Lab's `--record FILE`, `--replay FILE --to TICK`).
+
 ## Concepts
 
 | Term | Meaning |
@@ -28,11 +31,15 @@ An agent that troubleshoots a run should not read pixels: it pauses the run, ste
 | Row id | A debug row's stable id, `<lab>.<section>.<name>` (`DebugEntry::id`, `view/debug_menu.h`): what `get`, `set` and `do` address |
 | Waiting command | `step <n>` and `run-to <tick>`: answered only once their ticks ran, and the commands behind them wait too |
 | Typed value | An inspector row's value as data (`InspectorRow::typed`, `view/inspector.h`), beside its display text |
+| Frame | One turn of the run's loop, numbered from 0: the commands run before it, then the ticks it lets run. The unit of a run record, not the tick: an `input` acts in the next frame, and a paused frame that runs no tick still takes it |
+| Run record | `RunRecord`: the run's kind and version, seed, `config` settings, start state, the commands by frame, the frames' tick and fingerprint, and the frame count at the end |
+| Divergence | The first frame whose tick or fingerprint in the replay differs from the record's, or whose command failed |
 
 ## Structure
 
 - [`interpreter.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/interpreter.h): `ControlTarget`, `ControlInterpreter` and the commands; header-only.
 - [`socket.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/socket.h), [`socket.cpp`](https://github.com/SMB-M87/Kinetra/blob/main/src/control/socket.cpp): `ControlSocket` over POSIX sockets and Winsock, and `serve()`, one frame of socket and interpreter.
+- [`record.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/record.h), [`record.cpp`](https://github.com/SMB-M87/Kinetra/blob/main/src/control/record.cpp): `RunRecord`, `write_run_record()`, `read_run_record()`, `RunRecorder`, `ReplayTarget`, `replay()` and its JSON line, `to_json_line()`.
 
 ## How it works
 
@@ -56,7 +63,7 @@ sequenceDiagram
 
 A run passes `time.limit(budget)` to its clock and `time.ran(ticks)` after it, so `run-to` runs at the run's rate and stops at its tick; a headless run does the same with one tick's time per frame. A loop that calls only `time.mode()` never ends a `run-to`: `mode()` says `running` until `ran()` counts its ticks off.
 
-**The target.** `ControlTarget` is borrowed, never owned: its functions and pointers must stay valid as long as the interpreter lives. Each part is optional, and a command whose part is missing answers with an error (`this run has no time control`), so a run offers what it has. `rows` is called anew for every command, as a menu builds its rows every update, and a row without an id is not listed. `tick` is what every answer carries; without it the tick is 0. `inspect` takes an object in the application's own syntax, the same as its `--inspect` flag, and returns nothing when no such object exists at this tick; it may throw `std::invalid_argument` for a name it cannot read, which becomes the command's error. `input` is the `SyntheticInput` whose `next_frame()` the application reads; `log` takes `log-level` and gets a `command` record (category `control_category`, `"control"`) for every command; `quit` ends the run.
+**The target.** `ControlTarget` is borrowed, never owned: its functions and pointers must stay valid as long as the interpreter lives. Each part is optional, and a command whose part is missing answers with an error (`this run has no time control`), so a run offers what it has. `rows` is called anew for every command, as a menu builds its rows every update, and a row without an id is not listed. `tick` is what every answer carries; without it the tick is 0. `inspect` takes an object in the application's own syntax, the same as its `--inspect` flag, and returns nothing when no such object exists at this tick; it may throw `std::invalid_argument` for a name it cannot read, which becomes the command's error. `input` is the `SyntheticInput` whose `next_frame()` the application reads; `log` takes `log-level` and gets a `command` record (category `control_category`, `"control"`) for every command; `quit` ends the run. `executed` is called with the trimmed line of every command that succeeded and can change the run, which is every command but `list`, `get`, `inspect` and `quit` (`ControlInterpreter::changes_run()`); a `step` or `run-to` is reported when it is accepted, not when its ticks ran. A run record's `RunRecorder::command()` is what a recording run hangs there.
 
 **Running a line.** A command runs at once, between two ticks; only `step` and `run-to` wait for ticks. `execute(line)` runs one line now and returns its answer. It returns nothing for a blank or `#` line, and for a `step` or `run-to` whose ticks have still to run: `waiting()` is then true, and `drain()` gives the answer once they ran. While one waits, `execute()` refuses a new command with an error. A frame loop, and so every socket client through `serve()`, uses the queue instead: `submit(line)` queues a line, and `drain()`, called once per frame after the frame's ticks, returns the answers that are ready in order: the waiting command's once its ticks ran, then those of the queued lines, run one after another until one waits. `forget()` drops the queued lines, and a command that still waits keeps waiting for its ticks but gives no answer.
 
@@ -76,7 +83,7 @@ A run passes `time.limit(budget)` to its clock and `time.ran(ticks)` after it, s
 | `log-level [<category>] <level>` | `Log::set_level` | `level` |
 | `quit` | `ControlTarget::quit` | – |
 
-Every answer is one JSON line without a line break, and starts `{"ok":true,"tick":<tick>,"command":"<command>"`, followed by the command's own keys. A failed command answers `{"ok":false,"tick":…,"command":…,"error":"<why>"}` and changes nothing: an unknown command, a missing or extra argument (`usage: …`), a row that does not exist, has no action or takes no value, a number that is not a whole number, `run-to` a tick that has passed, an object, key, button, event or log level that does not exist, and any command while a `step` or `run-to` still waits.
+Every answer is one JSON line without a line break, and starts `{"ok":true,"tick":<tick>,"command":"<command>"`, followed by the command's own keys. A failed command answers `{"ok":false,"tick":…,"command":…,"error":"<why>"}` and changes nothing: an unknown command, a missing or extra argument (`usage: …`), a row that does not exist, has no action or takes no value, a number that is not a whole number, `run-to` a tick that has passed, an object, key, button, event or log level that does not exist, a line that holds a control character other than a tab (`holds_control_character()`), and any command while a `step` or `run-to` still waits. A command therefore always fits on one line of a run record.
 
 A row object is `{"id","label","kind"` (`button`, `check`, `choice` or `group`), `"active"` (not for a button), `"value"` (when the row shows one), and `"ops"`, which of `do` and `set` the row takes`}`. An inspector group is `{"heading","rows":[{"label","text","value"}]}`, where `value` is the row's typed value as JSON: a number, `true` or `false`, `[x,y]`, a string, or `null` when the row has only its text.
 
@@ -99,18 +106,74 @@ The events of `input`: `press`, `release` or `tap` a key, by the names of `Key` 
 - A client that sends more than `ControlSocket::max_line_bytes` (64 KiB) without a line break is dropped.
 - A new client never gets the answers of the one before: `serve()` calls `forget()` when `accepted()` is true.
 
+## Run records and replay
+
+A record is text, written line by line while the run goes, so a run that crashes still leaves the record of what led there. The start of Demo's committed record:
+
+```text
+kinetra-run 1 demo 1
+seed 7
+config scenario terrain
+start tick 0 fingerprint 7de89c3f844af4c1
+frame 0 tick 0 fingerprint d8ba467a549cd334
+command 1 resume
+frame 1 tick 1 fingerprint 599c812163f37780
+command 2 run-to 150
+frame 2 tick 2 fingerprint cca10aa145330011
+...
+end 309
+```
+
+- **The header**, in the style of a [snapshot's](Work-workbench#fingerprints-and-snapshots): `kinetra-run <format> <kind> <version>`, where the format is `run_record_format` (1) and the kind and version are the application's; then `seed <n>`, any number of `config <key> <value>` lines (what builds the run, as the application names it), and `start tick <tick> fingerprint <16 hex>`, the state before the first frame.
+- **The body:** `command <frame> <line>` for each command that changed the run, right before the line of its frame, and `frame <frame> tick <tick> fingerprint <16 hex>`, the state after that frame. Frame numbers only rise; a frame that followed no command and left tick and fingerprint as they were has no line, but keeps its number, so the gaps say how many frames ran between two lines.
+- **`end <frames>`** last: how many frames the run ran. A record without it, the record of a crash, still reads and replays to its last line. Commands after the last frame, such as a `set` just before `quit`, are kept; no frame follows to check them, so a replay does not run them.
+
+**Recording.** `RunRecorder(out, header)` writes the header at once; the run hangs `command()` on `ControlTarget::executed`, calls `frame(tick, fingerprint)` after every frame and `end()` when the run stops. `frame()` writes a line only when a command came since the last line or tick or fingerprint changed, and counts the frame either way. Every line is flushed. The recorder compares, it does not assume: Demo's first paused frame changes its fingerprint without a tick, and gets its line.
+
+```mermaid
+flowchart TD
+    Check["start equals the record's?"] -->|no| Diverged["divergence at frame null"]
+    Check -->|yes| Frame["next frame up to end"]
+    Frame --> Submit["submit the frame's commands,<br/>drain the answers"]
+    Submit --> Run["target.frame(recorded tick)"]
+    Run --> Compare{"tick and fingerprint<br/>as recorded?"}
+    Compare -->|"no, or a command failed"| Diverged
+    Compare -->|yes| Reached{"recorded tick at least to_tick?"}
+    Reached -->|yes| Passed["passed"]
+    Reached -->|no| Frame
+    Frame -->|"no frame left"| Short["short, unless no to_tick was given"]
+```
+
+*Takeaway:* the replay runs every frame the run ran, written or left out, through the same `submit()` and `drain()` a socket uses, and stops at the first frame that reaches the tick asked for or at the first divergence.
+
+**Replaying.** `replay(record, target, options)` takes a `ReplayTarget`: an `interpreter` built over the run being replayed, `frame(recorded_tick)`, which runs one frame of the loop, and `tick()` and `fingerprint()`, which read the state after it. A left-out frame is compared with the line before it, and its `frame()` gets that line's tick. `frame()` must run a frame as the live loop did: a left-out frame can still move what no fingerprint sees, such as a clock's remainder below the frame rate or a camera. `ReplayOptions::to_tick` stops at the first frame whose recorded tick reaches it, even when one frame jumps past it; `stop_at_divergence = false` runs on to the end and keeps the first divergence, which is how a lab records a replay afresh. The interpreter may be null when no command falls in the frames that run, such as a run driven by its own ticks without a channel.
+
+**The answer** is one JSON line (`to_json_line()`): `{"replay":"passed"|"diverged"|"short","frames":<frames run>,"reached":{"tick","fingerprint"}`, then `"to"` when a tick was asked, and on a divergence `"divergence":{"frame","reason","expected","actual"}`, where `frame` is `null` for the start, `reason` is `tick`, `fingerprint` or `command failed: <answer>`, and `expected` and `actual` are tick and fingerprint. `ReplayResult::passed()` is true only for `passed`: arrived, with no divergence. `short` is a replay that ran out of frames before the tick asked for.
+
+**Throws and edge cases**
+
+- `read_run_record(in, kind)` throws `std::runtime_error` naming the line for a missing or foreign header (another magic, format or kind), a line out of place (seed, config or start out of order, a command or frame before the start, anything after `end`), a frame number that goes back, a command whose frame is not the frame line after it, a tick that goes back, a fingerprint that is not 16 hexadecimal digits, and an unknown line. It reads a `\r` before a line break away. The application's version is read, not checked: the application compares it, as it does a snapshot's.
+- `write_run_record()` and the recorder throw `std::invalid_argument` for what could not be read back: a kind or config key that is not a word of `a-z 0-9 _ - .`, a config value or command with a control character other than a tab or with outer spaces, lines out of order, or a tick that goes back. The recorder throws `std::runtime_error` when its stream fails and `std::logic_error` for a line after `end()`; a second `end()` does nothing.
+- `replay()` throws `std::invalid_argument` without `frame`, `tick` or `fingerprint`, and without an interpreter when a command falls in the frames that run.
+
 ## Invariants and contracts
 
 - One answer per command line, in order; a blank or `#` line gets none. A failed command answers `"ok":false` with an `error` and changes nothing.
 - Every answer carries the tick at which it was given: the tick after a waiting command's ticks ran.
-- Deterministic: the interpreter reads no clock, so a command at a tick does the same in a replay. Every command is a `command` record of category `control` in the run's log, with `line` and `ok`; changes made through rows wrapped by `log_swaps` (`view/debug_steer.h`) are `swap` records too.
+- Deterministic: the interpreter reads no clock, so a command at the same frame does the same in a replay. Every command is a `command` record of category `control` in the run's log, with `line` and `ok`; changes made through rows wrapped by `log_swaps` (`view/debug_steer.h`) are `swap` records too.
 - The socket listens on 127.0.0.1 only, serves one client at a time, and its `receive()` never blocks longer than the wait it is given. A client gets only its own answers. Its edge cases are under [the socket](#the-socket).
+- A run record reads back as it was written (`write_run_record()` refuses what it could not read), and the record a replay writes afresh of an unchanged run equals the original line for line. Frame numbers only rise, ticks never go back, and every frame the run ran is counted, written or not.
+- A replay is exact only when its target runs a frame as the live run did, from the same seed and configuration, and fingerprints all the state a frame changes that a later frame reads. `RunRecord` and its parts have `{}` on every member, so an application builds them with designated initializers under `-Wmissing-field-initializers`.
 
 ## Changing this module
 
 - A new command: a row in the [command table](#commands-and-answers) on this page, a branch in `run()` of `interpreter.h`, a case in `tests/control_tests.cpp`, and a line in the pull request's description when it changes the answer format, since agents and scripts parse it.
+- A command that only reads (a new query like `list`): add it to `changes_run()`, or every recorded run writes it down. A command that changes the run needs nothing more: it is recorded and replayed as it is.
+- A change of the record's lines raises `run_record_format` and is refused by older readers; a lab's change of what it fingerprints or builds raises the lab's version. Committed records then follow by being recorded afresh from a replay (Lab's `--replay IN --record OUT`), never by hand.
 - The socket's platform code stays in `socket.cpp`, under the project's warning flags on GCC, Clang and MSYS2; no third-party library.
 
 ## Tests
 
 `tests/control_tests.cpp` (`kinetra_control`): `TimeControl`'s step N and run to tick N, the typed inspector rows, every command's answer and failure, the wait of `step` and `run-to`, and the socket with a client of the test's own on an ephemeral port, a client that leaves, a new client after one that left with a step still waiting, a line past the limit, and a port in use.
+
+`tests/record_tests.cpp` (`kinetra_record`): a record written and read back, with Windows line ends and without its end; every malformed or foreign record refused with its reason; the recorder's idle frames left out and their numbers kept; the `executed` hook for commands that succeeded and change the run only; replays to the end, to a tick, past the last tick (`short`), to the start, with a changed rule found at its first frame, a different start, a failed command and a divergence run past; an input tapped while paused; left-out frames that still move unseen state; a replay recorded afresh equal line for line; and a recorder whose stream fails. Lab replays a committed record of each lab ([Lab's run records](https://github.com/SMB-M87/Kinetra-Lab/wiki/Shared-diagnostics#run-records)).
