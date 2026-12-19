@@ -17,7 +17,7 @@ git diff --name-only <base>...HEAD    # committed changes for this pull request
 git status --short                    # uncommitted and untracked
 ```
 
-For a changed `external/Kinetra` pointer, inspect `git -C external/Kinetra diff --no-renames --name-only <old> <new>` and use Lab's verification rules to decide between Docs and Full. Use Full when the comparison is inconclusive. [Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/blob/main/.agents/README.md#verification-in-lab)
+For a changed `external/Kinetra` pointer, inspect `git -C external/Kinetra diff --no-renames --name-only <old> <new>` and use Lab's verification rules to decide between Docs and Full. Use Full when the comparison is inconclusive. [Verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/wiki/Agent-guide#verification-in-lab)
 
 ## 2. Classify each file; the highest level wins
 

@@ -1,6 +1,6 @@
 # Verification by impact: Kinetra's table
 
-Which build targets and CTest cases a changed path in Kinetra calls for, by area: the targeted tests of the [verification levels](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#verification-levels). The `verify` skill and a developer read it; Kinetra-Lab's [verify_impact.py](https://github.com/SMB-M87/Kinetra-Lab/blob/main/tools/verify/README.md) reads it on a moved `external/Kinetra` pointer and runs these rows in the Kinetra checkout, so it keeps Lab's format.
+Which build targets and CTest cases a changed path in Kinetra calls for, by area: the targeted tests of the [verification levels](https://github.com/SMB-M87/Kinetra/wiki/Tools-testing#verification-levels). The `verify` skill and a developer read it; Kinetra-Lab's [verify_impact.py](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-verify) reads it on a moved `external/Kinetra` pointer and runs these rows in the Kinetra checkout, so it keeps Lab's format.
 
 ## Table of contents
 

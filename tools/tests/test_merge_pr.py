@@ -132,6 +132,99 @@ class Checks(unittest.TestCase):
         self.assertEqual((code, out), (0, f"merged {REPO}#7 at {'b' * 40}"))
 
 
+class NewestRun(unittest.TestCase):
+    def run_(self, id_: int, name: str, conclusion: str | None) -> dict:
+        if conclusion is None:
+            return {"id": id_, "name": name, "status": "in_progress"}
+        return {"id": id_, "name": name, "status": "completed", "conclusion": conclusion}
+
+    def test_an_older_failure_and_a_newer_success_pass(self):
+        runs = [self.run_(5, "record", "success"), self.run_(3, "record", "failure"), self.run_(4, "checks", "success")]
+        self.assertEqual(mp.failed_checks(runs), [])
+
+    def test_a_newer_failure_refuses(self):
+        runs = [self.run_(3, "record", "success"), self.run_(5, "record", "failure")]
+        self.assertEqual(mp.failed_checks(runs), ["record: failure"])
+
+    def test_another_check_failing_refuses(self):
+        runs = [self.run_(3, "record", "failure"), self.run_(5, "record", "success"), self.run_(4, "checks", "failure")]
+        self.assertEqual(mp.failed_checks(runs), ["checks: failure"])
+
+    def test_a_newer_run_in_progress_is_pending(self):
+        runs = [self.run_(3, "record", "success"), self.run_(5, "record", None)]
+        self.assertEqual(mp.failed_checks(runs), ["record: in_progress"])
+
+    def test_an_older_failure_does_not_block_the_merge(self):
+        fake = FakeGitHub()
+        fake.runs.insert(0, self.run_(0, "record", "failure"))
+        self.assertEqual(run(fake), (0, f"merged {REPO}#7 at {'b' * 40}"))
+
+    def test_a_failed_rerun_after_a_success_merges_only_through_the_edit(self):
+        runs = [self.run_(155768335385, "checks", "success"), self.run_(155768335386, "record", "success"),
+                self.run_(155776083765, "record", "failure")]
+        fake, naps = FakeGitHub(runs=[dict(r) for r in runs], record_after=1), []
+        self.assertEqual(run(fake, *USAGE, naps=naps), (0, f"merged {REPO}#7 at {'b' * 40}"))
+        self.assertEqual(naps, [mp.POLL])
+        self.assertEqual(fake.writes(), ["PATCH", "PUT"])
+        fake = FakeGitHub(runs=[dict(r) for r in runs], record_after=1)
+        self.assertEqual(run(fake), (1, f"not merged {REPO}#7: checks record: failure"))
+        self.assertEqual(fake.writes(), [])
+
+    def test_a_red_record_before_the_edit_waits_for_its_new_run(self):
+        fake, naps = FakeGitHub(record_after=1), []
+        fake.runs[2].update(conclusion="failure")
+        self.assertEqual(run(fake, *USAGE, naps=naps), (0, f"merged {REPO}#7 at {'b' * 40}"))
+        self.assertEqual(naps, [mp.POLL])
+        self.assertEqual(fake.writes(), ["PATCH", "PUT"])
+
+    def test_a_red_record_without_a_new_run_is_refused_after_the_wait(self):
+        fake, naps = FakeGitHub(), []
+        fake.runs[2].update(conclusion="failure")
+        code, line = run(fake, *USAGE, "--wait", "10", naps=naps)
+        self.assertEqual((code, line), (1, f"not merged {REPO}#7: after the effort line, checks record: failure"))
+        self.assertEqual(naps, [10])
+
+    def test_a_red_record_refuses_at_once_without_an_edit(self):
+        fake = FakeGitHub()
+        fake.runs[2].update(conclusion="failure")
+        self.assertEqual(run(fake), (1, f"not merged {REPO}#7: checks record: failure"))
+        self.assertEqual(run(fake, *USAGE, "--dry-run")[0], 1)
+        self.assertEqual(fake.writes(), [])
+
+    def test_a_red_check_of_another_name_refuses_before_the_edit(self):
+        fake = FakeGitHub(record_after=0)
+        fake.runs[0].update(conclusion="failure")
+        self.assertEqual(run(fake, *USAGE), (1, f"not merged {REPO}#7: checks checks: failure"))
+        self.assertEqual(fake.writes(), [])
+
+
+class NewestRunByContract(unittest.TestCase):
+    def run_(self, id_: int, name: str, conclusion: str) -> dict:
+        return {"id": id_, "name": name, "status": "completed", "conclusion": conclusion}
+
+    def test_the_newest_run_decides_whatever_order_github_lists_them_in(self):
+        runs = [self.run_(9, "record", "failure"), self.run_(2, "record", "success"), self.run_(1, "checks", "success")]
+        self.assertEqual(mp.failed_checks(runs), ["record: failure"])
+
+    def test_each_name_is_judged_by_its_own_newest_run_and_named_once(self):
+        runs = [self.run_(3, "a", "failure"), self.run_(7, "a", "success"), self.run_(2, "b", "success"),
+                self.run_(6, "b", "failure"), self.run_(4, "b", "failure")]
+        self.assertEqual(mp.failed_checks(runs), ["b: failure"])
+
+    def test_a_red_record_with_the_line_already_filled_refuses_without_a_write_or_a_wait(self):
+        filled = mp.fill_effort(BODY, "Effort: done", '<!-- kinetra-usage {"session":"session_w"} -->')
+        fake, naps = FakeGitHub(pull={"body": filled}, record_after=0), []
+        fake.runs[2].update(conclusion="failure")
+        self.assertEqual(run(fake, *USAGE, naps=naps), (1, f"not merged {REPO}#7: checks record: failure"))
+        self.assertEqual((fake.writes(), naps), ([], []))
+
+    def test_a_red_docs_check_which_an_edit_does_not_restart_refuses_before_the_edit(self):
+        fake, naps = FakeGitHub(record_after=0), []
+        fake.runs.insert(0, self.run_(4, "docs-check", "failure"))
+        self.assertEqual(run(fake, *USAGE, naps=naps), (1, f"not merged {REPO}#7: checks docs-check: failure"))
+        self.assertEqual((fake.writes(), naps), ([], []))
+
+
 class RecordAfterTheEdit(unittest.TestCase):
     def test_waits_for_the_new_record_run_and_merges(self):
         fake, naps = FakeGitHub(record_after=2), []
