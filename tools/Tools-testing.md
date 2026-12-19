@@ -168,6 +168,7 @@ flowchart LR
 
 | Step | Runs in | Fails when |
 | --- | --- | --- |
+| actionlint 1.7.12, checked against its pinned SHA-256, with its shellcheck and pyflakes passes off | `changes`, when `.github/workflows/` changed or the job cannot tell what changed | A workflow has a syntax, expression or type error ([#567](https://github.com/SMB-M87/Kinetra/pull/567)) |
 | `python3 tools/check_comments.py` | `changes` | Own source holds a comment |
 | `clang-format --dry-run --Werror` on first-party sources | `linux` | A file is not formatted |
 | `python3 tools/check_docs.py` | `linux`, or `changes` when it skips the build | A Markdown link or anchor is broken, a wiki URL names no page of `origin/wiki`, a page of `origin/wiki` links a file this tree lacks, or an issue form does not parse |
