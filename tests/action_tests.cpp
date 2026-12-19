@@ -230,6 +230,34 @@ TEST_CASE("a drag button past the tap slop pans by the pointer's movement and po
     CHECK(up.pan == Vec2{});
 }
 
+TEST_CASE("a drag button's press that the application lets go neither pans nor points") {
+    auto reader = left_drag_reader();
+    reader.device.press_button(MouseButton::left);
+    REQUIRE(reader.frame().drag_from);
+    reader.last.drag_from.reset();
+    reader.device.move_to({160, 100});
+    const auto moved = reader.frame();
+    CHECK_FALSE(moved.drag_from);
+    CHECK_FALSE(moved.panning);
+    CHECK(moved.pan == Vec2{});
+    reader.device.release_button(MouseButton::left);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
+TEST_CASE("a drag button already held when reading starts neither pans nor points") {
+    Reader<> reader;
+    reader.bindings.point = {};
+    reader.bindings.drag = {{}, {MouseButton::left}};
+    reader.device.press_button(MouseButton::left);
+    reader.device.next_frame();
+    reader.device.move_to({160, 100});
+    const auto first = reader.frame();
+    CHECK_FALSE(first.drag_from);
+    CHECK_FALSE(first.panning);
+    reader.device.release_button(MouseButton::left);
+    CHECK_FALSE(reader.frame().point.started);
+}
+
 TEST_CASE("without a drag binding the left button points at its press, as before") {
     Reader<> reader;
     reader.device.press_button(MouseButton::left).move_to({140, 60});
