@@ -426,12 +426,21 @@ bool RunReplayer::next() {
         diverge(frame, std::move(failure));
     else if (checked && result_.reached != at.expected)
         diverge(frame, result_.reached.tick != at.expected.tick ? "tick" : "fingerprint");
-    return !result_.divergence;
+    return true;
 }
 
 void RunReplayer::resume(const ReplayPosition &position) {
-    if (position.frame > frames_ || position.line > record_->frames.size() ||
-        position.command > record_->commands.size())
+    const auto &frames = record_->frames;
+    const auto &commands = record_->commands;
+    const auto frame = position.frame;
+    const bool lines_fit = position.line <= frames.size() &&
+                           (position.line == frames.size() || frames[position.line].frame >= frame) &&
+                           (position.line == 0 || frames[position.line - 1].frame < frame);
+    const bool commands_fit =
+        position.command <= commands.size() &&
+        (position.command == commands.size() || commands[position.command].frame >= frame) &&
+        (position.command == 0 || commands[position.command - 1].frame < frame);
+    if (frame > frames_ || !lines_fit || !commands_fit)
         throw std::invalid_argument("A replay resumes only at a position of its record");
     position_ = position;
     result_.divergence.reset();

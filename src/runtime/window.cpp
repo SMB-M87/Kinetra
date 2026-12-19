@@ -255,8 +255,9 @@ bool Window::poll() {
         }
         if (event.type == SDL_TEXTINPUT)
             in.text += event.text.text;
-        if (event.type == SDL_DROPFILE && event.drop.file) {
-            in.dropped.emplace_back(event.drop.file);
+        if ((event.type == SDL_DROPFILE || event.type == SDL_DROPTEXT) && event.drop.file) {
+            if (event.type == SDL_DROPFILE)
+                in.dropped.emplace_back(event.drop.file);
             SDL_free(event.drop.file);
         }
         if (event.type == SDL_CONTROLLERDEVICEADDED) {

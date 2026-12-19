@@ -1029,3 +1029,38 @@ TEST_CASE("a sparse replay runs an application's own command on a frame without 
     CHECK(result.passed());
     CHECK(again.fingerprint() == recorded.fingerprint());
 }
+
+TEST_CASE("a replayer refuses a position whose lines do not belong to its frame") {
+    const auto record = played();
+    REQUIRE(record.frames.size() > 2);
+    REQUIRE(record.commands.size() > 2);
+    Replayed replayed;
+    kinetra::RunReplayer run(record, replayed.target());
+    const auto later = record.frames[2].frame + 1;
+    CHECK_THROWS_AS(run.resume({later, 0, 0, record.start}), std::invalid_argument);
+    CHECK_THROWS_AS(run.resume({0, 0, 1, record.start}), std::invalid_argument);
+    CHECK_THROWS_AS(run.resume({0, 1, 0, record.start}), std::invalid_argument);
+    std::size_t line = 0;
+    while (line < record.frames.size() && record.frames[line].frame < later)
+        ++line;
+    std::size_t command = 0;
+    while (command < record.commands.size() && record.commands[command].frame < later)
+        ++command;
+    CHECK_NOTHROW(run.resume({later, command, line, record.frames[2].state}));
+    CHECK_THROWS_AS(run.resume({later, command, line - 1, record.frames[2].state}), std::invalid_argument);
+    if (command > 0)
+        CHECK_THROWS_AS(run.resume({later, command - 1, line, record.frames[2].state}),
+                        std::invalid_argument);
+}
+
+TEST_CASE("a replayer that goes on past a divergence says each frame ran") {
+    const auto record = played();
+    Replayed wrong(2);
+    kinetra::RunReplayer run(record, wrong.target(), false);
+    std::uint64_t ran = 0;
+    while (run.next())
+        ++ran;
+    CHECK(ran == *record.end);
+    CHECK(run.result().divergence);
+    CHECK(run.finished());
+}
