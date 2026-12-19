@@ -437,6 +437,18 @@ class WorkerModelSplit(unittest.TestCase):
         split = self.split((role_block("w", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus", found=7), 5), pulls=(5,))
         self.assertEqual(split["opus"]["found"], 0)
 
+    def test_a_targeted_checks_findings_count_on_the_block_that_carries_its_cost(self):
+        split = self.split((role_block("w", "worker", 2.0, "2026-12-18T10:00:00Z", model="opus"), 5),
+                           (role_block("w", "worker", 3.0, "2026-12-18T11:00:00Z", found=4, **{"with": ["tester", "reviewer"]}), 5),
+                           (role_block("w", "worker", 4.0, "2026-12-18T12:00:00Z", found=5, **{"with": ["writer"]}), 5), pulls=(5,))
+        self.assertEqual(split["opus"]["found"], 4)
+
+    def test_the_page_says_what_found_and_the_count_cover(self):
+        page = ul.render(self.ledger((role_block("a", "worker", 1.0, "2026-12-18T10:00:00Z", model="opus"), 5), pulls=(5,)))
+        section = page.split("## Per model of the worker")[1].split("## Per worker")[0]
+        self.assertIn("a Targeted check's", section)
+        self.assertIn("without a usage block is not counted", section)
+
     def test_the_page_lists_the_most_pull_requests_first_with_their_averages(self):
         page = ul.render(self.ledger((role_block("a", "worker", 3.0, "2026-12-18T10:00:00Z", model="sonnet"), 5),
                                      (role_block("t", "tester", 1.0, "2026-12-18T10:10:00Z", found=1), 5),

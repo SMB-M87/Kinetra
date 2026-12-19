@@ -15,7 +15,8 @@ Every agent post on GitHub ends with an effort line and, under it, a hidden bloc
 A post block names its session's role (ROLES, else ``unknown``) and may add the model's family
 (``"model":"opus"``, SMB-M87/Kinetra#447), what the post found (``"found":3``, a tester's or a
 reviewer's findings in that post) and the roles of subagents whose cost its totals include
-(``"with":["tester"]``, SMB-M87/Kinetra#430). A limit block may leave out ``five_hour_pct``.
+(``"with":["tester"]``, SMB-M87/Kinetra#430). A worker's ``found`` counts only on a block whose ``with``
+names the tester or the reviewer: the findings of its Targeted check subagent. A limit block may leave out ``five_hour_pct``.
 
 ``collect`` reads issue and pull request bodies, comments and review comments through REST, and
 reviews and discussions with their comments and replies through GraphQL, 50 pull requests or 25
@@ -506,7 +507,7 @@ def per_worker_model(costs: list[dict], pulls: set[str]) -> dict[str, dict]:
             continue
         entry = places.setdefault(ref, {"models": set(), "usd": 0.0, "found": 0})
         entry["usd"] += row["cost"]["usd"]
-        if row["role"] in FINDERS:
+        if row["role"] in FINDERS or set(FINDERS) & set(row.get("with", [])):
             entry["found"] += row.get("found", 0)
         if row["role"] == "worker":
             entry["models"].add(named[row["session"]]["model"] or "not named")
@@ -650,7 +651,8 @@ def render(ledger: Ledger) -> str:
         out.append(f"| {model} | {m['sessions']} | {money(m['usd'])} | {money(m['median'])} |")
     out += ["", "## Per model of the worker", "",
             "Each pull request under the model family of its worker, with every role's spend on it "
-            "([the trial](https://github.com/SMB-M87/Kinetra/issues/447)); *mixed* when its workers named different families.", "",
+            "([the trial](https://github.com/SMB-M87/Kinetra/issues/447)); *mixed* when its workers named different families. *Found* holds the tester's and the reviewer's findings, "
+            "and a Targeted check's from the block that carries its cost; a pull request without a usage block is not counted.", "",
             "| Worker's model | Pull requests | Spent | Per pull request | Median per pull request | Found | Found per pull request |",
             "|---|---|---|---|---|---|---|"]
     for model, m in sorted(per_worker_model(costs, pulls).items(), key=lambda kv: -kv[1]["pulls"]):
