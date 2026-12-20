@@ -674,6 +674,31 @@ TEST_CASE("input b holds the letter B alone, not the pad's B button") {
     CHECK_FALSE(run.input.next_frame().hit(Key::b));
 }
 
+TEST_CASE("input u holds the letter U alone, beside B, and the capital U is no key") {
+    using kinetra::Key;
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "input press u") == R"({"ok":true,"tick":0,"command":"input","event":"press u"})");
+    auto frame = run.input.next_frame();
+    for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
+        CAPTURE(k);
+        CHECK(frame.down(static_cast<Key>(k)) == (static_cast<Key>(k) == Key::u));
+    }
+    answer(control, "input press b");
+    frame = run.input.next_frame();
+    CHECK((frame.down(Key::u) && frame.down(Key::b)));
+    CHECK((frame.hit(Key::b) && !frame.hit(Key::u)));
+    answer(control, "input release u");
+    frame = run.input.next_frame();
+    CHECK_FALSE(frame.down(Key::u));
+    CHECK(frame.down(Key::b));
+    answer(control, "input release b");
+    CHECK(answer(control, "input tap U").find("no key U") != std::string::npos);
+    frame = run.input.next_frame();
+    CHECK_FALSE(frame.hit(Key::u));
+    CHECK_FALSE(frame.down(Key::b));
+}
+
 #if !defined(__EMSCRIPTEN__)
 
 namespace {
