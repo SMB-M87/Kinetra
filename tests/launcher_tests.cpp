@@ -1061,8 +1061,8 @@ TEST_CASE("a session host's step advances its session and serves each request") 
     const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
         return std::make_unique<TestSession>(destroyed);
     };
-    SessionHost host(
-        {{{"FIRST", "PLAIN", {}, 0}, create}, {{"SECOND", "CONFIGURED", {"A", "B"}, 0}, create}});
+    SessionHost host({{{"FIRST", "PLAIN", {}, 0}, create}, {{"SECOND", "CONFIGURED", {"A", "B"}, 0}, create}},
+                     true);
     LaunchMenu menu(host.choices());
     Camera2D camera;
     SyntheticInput pointer;
@@ -1390,7 +1390,7 @@ TEST_CASE("a session host's step refreshes only when the session returns to the 
         ++refreshes;
         return LaunchChoice{"LAB", "SCENES", {"A", "B"}, 0};
     };
-    SessionHost host({lab});
+    SessionHost host({lab}, true);
     LaunchMenu menu(host.choices());
     Camera2D camera;
 
