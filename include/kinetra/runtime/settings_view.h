@@ -101,7 +101,7 @@ class SettingsOverlay {
         return {toolbar_cell(0, settings_button_right), help_rect(),
                 toolbar_cell(help_button_right, debug_button_right)};
     }
-    static std::optional<ToolbarButton> toolbar_at(Vec2 point, Device device);
+    static std::optional<ToolbarButton> toolbar_at(Vec2 point, Device device, float density = 1);
 
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
                              LeaveAction leave = {});

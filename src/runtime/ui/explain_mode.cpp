@@ -181,7 +181,7 @@ bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string
     const Actions<> ui = ui_actions(frame.input());
     std::vector<Rect> targets{rect};
     targets.insert(targets.end(), rivals.begin(), rivals.end());
-    const float minimum = touch_minimum(ui.device);
+    const float minimum = touch_minimum(ui.device, frame.input().density);
     const bool aimed = touch_hit(targets, ui.point.position, minimum) == std::size_t{0};
     const bool lit = aimed && frame.hovered(touch_target(rect, minimum), id);
     const bool pressed = lit && ui.point.started;

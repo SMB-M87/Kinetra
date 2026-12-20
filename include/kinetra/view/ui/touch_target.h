@@ -2,6 +2,7 @@
 
 #include <kinetra/view/actions.h>
 #include <kinetra/view/gestures.h>
+#include <kinetra/view/ui/density.h>
 #include <kinetra/view/ui/layout.h>
 
 #include <algorithm>
@@ -11,8 +12,8 @@
 
 namespace kinetra::ui {
 
-constexpr float touch_minimum(Device device) {
-    return device == Device::touch ? min_touch_target : 0.f;
+constexpr float touch_minimum(Device device, float density = 1) {
+    return device == Device::touch ? min_touch_target * clamp_density(density) : 0.f;
 }
 
 constexpr Rect touch_target(Rect drawn, float minimum = min_touch_target) {

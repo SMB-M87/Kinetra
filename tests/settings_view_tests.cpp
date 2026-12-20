@@ -1900,6 +1900,9 @@ TEST_CASE(
     CHECK(SettingsOverlay::toolbar_at({10, 10}, Device::mouse) == ToolbarButton::settings);
     CHECK_FALSE(SettingsOverlay::toolbar_at({65, 12}, Device::mouse));
     CHECK(SettingsOverlay::toolbar_at({76, 12}, Device::mouse) == ToolbarButton::help);
+    CHECK_FALSE(SettingsOverlay::toolbar_at({30, 45}, Device::touch, 1));
+    CHECK(SettingsOverlay::toolbar_at({30, 45}, Device::touch, 2) == ToolbarButton::settings);
+    CHECK_FALSE(SettingsOverlay::toolbar_at({30, 56}, Device::touch, 2));
     const auto help = kinetra::ui::touch_target(SettingsOverlay::help_rect());
     CHECK(help.size.x >= kinetra::min_touch_target);
     CHECK(help.size.y >= kinetra::min_touch_target);

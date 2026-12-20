@@ -838,3 +838,33 @@ TEST_CASE("a press that ends as another begins in the same frame hands the next 
         CHECK(step(0.1));
     }
 }
+
+TEST_CASE("the finger tap slop grows with the display density, so a dense X11 screen keeps a finger's drift "
+          "a tap") {
+    const float slop = kinetra::GestureThresholds{}.tap_slop;
+    const auto lifted_after = [](Vec2 drift, float density) {
+        kinetra::SyntheticInput device;
+        device.touch_down(1, {200, 400});
+        device.next_frame();
+        device.touch_move(1, Vec2{200, 400} + drift).touch_up(1);
+        kinetra::Input input = device.next_frame();
+        input.density = density;
+        return kinetra::read_gestures(input);
+    };
+    const Vec2 drift{slop * 1.5f, 0};
+    CHECK_FALSE(lifted_after(drift, 1).tap);
+    CHECK(lifted_after(drift, 2).tap == Vec2{200, 400} + drift);
+    CHECK_FALSE(lifted_after({slop * 2 + 1, 0}, 2).tap);
+    CHECK(lifted_after({slop * 2 - 0.5f, 0}, 2).tap);
+    CHECK(lifted_after({slop - 0.5f, 0}, 0.5f).tap);
+    CHECK_FALSE(lifted_after({slop + 1, 0}, 0.5f).tap);
+    kinetra::SyntheticInput device;
+    device.touch_down(1, {200, 400});
+    device.next_frame();
+    device.touch_move(1, Vec2{200, 400} + drift);
+    kinetra::Input held = device.next_frame();
+    held.density = 2;
+    CHECK_FALSE(kinetra::read_gestures(held).dragging);
+    held.density = 1;
+    CHECK(kinetra::read_gestures(held).dragging);
+}

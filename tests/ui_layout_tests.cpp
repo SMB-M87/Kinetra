@@ -450,6 +450,11 @@ TEST_CASE(
     CHECK(ui::touch_target(wide).size == Vec2{58, kinetra::min_touch_target});
     CHECK(ui::touch_target(wide, 0) == wide);
     CHECK(ui::touch_minimum(kinetra::Device::touch) == kinetra::min_touch_target);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 1) == 44);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 2) == 88);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 0.5f) == 44);
+    CHECK(ui::touch_minimum(kinetra::Device::mouse, 2) == 0);
+    CHECK(ui::touch_target(help, ui::touch_minimum(kinetra::Device::touch, 2)).size == Vec2{88, 88});
     CHECK(ui::touch_minimum(kinetra::Device::mouse) == 0);
 }
 
