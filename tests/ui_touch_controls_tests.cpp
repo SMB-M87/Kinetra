@@ -758,3 +758,43 @@ TEST_CASE("a key held down since an earlier frame does not hide the controls a t
                                            viewport, touched);
     CHECK(reader.controls.shown());
 }
+
+TEST_CASE("a stick held still after a key hid the controls steers no more until its thumb moves (#619)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{40, 0});
+    REQUIRE(reader.frame().move.x > 0);
+    reader.device.press(Key::a).type("a");
+    const kinetra::Input frame = reader.device.next_frame();
+    reader.previous =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(reader.previous.move == Vec2{});
+    reader.device.release(Key::a);
+    auto actions = reader.frame();
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(reader.controls.holds(1));
+    CHECK(actions.move == Vec2{});
+    CHECK_FALSE(actions.app.at(static_cast<std::size_t>(Play::fire)).held);
+    reader.device.touch_move(1, left_stick + Vec2{44, 0});
+    actions = reader.frame();
+    CHECK(reader.controls.shown());
+    CHECK(actions.move.x > 0);
+}
+
+TEST_CASE("a key read with the controls hides a held stick and its button at once (#619)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick).touch_down(2, button);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{40, 0});
+    REQUIRE(reader.frame().move.x > 0);
+    reader.device.press(Key::w);
+    const auto keys = reader.frame();
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(keys.device == Device::keyboard);
+    CHECK(keys.move == Vec2{0, 1});
+    CHECK_FALSE(keys.app.at(static_cast<std::size_t>(Play::jump)).held);
+}
