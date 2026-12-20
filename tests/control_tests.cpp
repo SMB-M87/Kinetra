@@ -501,6 +501,137 @@ TEST_CASE("a control value refuses broken JSON and the wrong type") {
     CHECK_THROWS_AS(kinetra::parse_json("[]").at(std::size_t{0}), std::out_of_range);
 }
 
+TEST_CASE("a query hands over every word after its name and its data reads back as returned") {
+    Run run;
+    std::vector<std::string> given;
+    const kinetra::ControlValue state = kinetra::ControlObject{
+        {"lowest", std::numeric_limits<std::int64_t>::min()},
+        {"beyond", std::uint64_t{9223372036854775808U}},
+        {"share", -0.125},
+        {"name", "caf\xC3\xA9 \x01 \"x\""},
+        {"none", nullptr},
+        {"rows", kinetra::ControlArray{kinetra::ControlObject{{"id", 7U}}, kinetra::ControlArray{}}}};
+    auto target = run.target();
+    target.commands.push_back(
+        {.name = "observe", .query = [&given, &state](std::span<const std::string_view> words) {
+             given.assign(words.begin(), words.end());
+             return state;
+         }});
+    kinetra::ControlInterpreter control(std::move(target));
+    const auto read = kinetra::parse_json(answer(control, "observe  near\tfar 3"));
+    CHECK(given == std::vector<std::string>{"near", "far", "3"});
+    CHECK(read.at("ok").boolean());
+    CHECK(read.at("data") == state);
+    CHECK(read.size() == 4);
+}
+
+TEST_CASE("an outcome answer reads back with its reason and its numbers in the order given") {
+    Run run;
+    kinetra::ControlOutcome now{.ended = true,
+                                .reason = "hit \"wall\"\nat 3",
+                                .numbers = {{"score", 2.5}, {"deaths", -1}, {"odd \"name\"", 1e300}}};
+    auto target = run.target();
+    target.outcome = [&now] { return now; };
+    kinetra::ControlInterpreter control(std::move(target));
+    run.ticks = 2;
+    const auto read = kinetra::parse_json(answer(control, "outcome"));
+    CHECK(read.at("tick").integer() == 2);
+    CHECK(read.at("ended").boolean());
+    CHECK(read.at("reason").text() == "hit \"wall\"\nat 3");
+    const auto &numbers = read.at("numbers").object();
+    REQUIRE(numbers.size() == 3);
+    CHECK(numbers[0] == kinetra::ControlField{"score", 2.5});
+    CHECK(numbers[1].key == "deaths");
+    CHECK(numbers[1].value.number() == -1.0);
+    CHECK(numbers[2] == kinetra::ControlField{"odd \"name\"", 1e300});
+    now.numbers = {{"broken", std::numeric_limits<double>::quiet_NaN()}};
+    CHECK(kinetra::parse_json(answer(control, "outcome")).at("numbers").at("broken").is_null());
+    CHECK(run.ticks == 2);
+}
+
+TEST_CASE("a control value keeps the edges of each integer range and decodes every escape") {
+    CHECK(std::get<std::int64_t>(kinetra::parse_json("-9223372036854775808").data) ==
+          std::numeric_limits<std::int64_t>::min());
+    CHECK(std::get<std::uint64_t>(kinetra::parse_json("9223372036854775808").data) == 9223372036854775808U);
+    CHECK(kinetra::parse_json("0").integer() == 0);
+    CHECK(std::get<double>(kinetra::parse_json("-9223372036854775809").data) == -9223372036854775809.0);
+    CHECK(std::get<double>(kinetra::parse_json("18446744073709551616").data) == 18446744073709551616.0);
+    CHECK(std::get<double>(kinetra::parse_json("1E+2").data) == 100.0);
+    CHECK(std::get<double>(kinetra::parse_json("-0.0").data) == 0.0);
+    CHECK(kinetra::parse_json(R"("\u00e9\u20AC\ud834\udd1e")").text() ==
+          "\xC3\xA9\xE2\x82\xAC\xF0\x9D\x84\x9E");
+    CHECK(kinetra::parse_json(R"("\b\f\n\r\t\u0041")").text() == "\b\f\n\r\tA");
+    CHECK(kinetra::parse_json(R"("a\u0000b")").text() == std::string("a\0b", 3));
+    const kinetra::ControlValue every = kinetra::ControlArray{std::int64_t{-1},
+                                                              std::numeric_limits<std::int64_t>::min(),
+                                                              std::numeric_limits<std::uint64_t>::max(),
+                                                              std::numeric_limits<double>::max(),
+                                                              5e-324,
+                                                              std::string("\x7f\b\f\x1f\0end", 8),
+                                                              true,
+                                                              false,
+                                                              nullptr};
+    CHECK(kinetra::parse_json(kinetra::to_json(every)) == every);
+}
+
+TEST_CASE("a whole number written from a signed type reads back equal to the value written") {
+    for (const kinetra::ControlValue &value :
+         {kinetra::ControlValue{7}, kinetra::ControlValue{0},
+          kinetra::ControlValue{std::numeric_limits<std::int64_t>::max()}}) {
+        CAPTURE(kinetra::to_json(value));
+        CHECK(kinetra::parse_json(kinetra::to_json(value)) == value);
+    }
+    CHECK(kinetra::parse_json(R"({"health":3})") ==
+          kinetra::ControlValue{kinetra::ControlObject{{"health", 3}}});
+}
+
+TEST_CASE("a control value refuses a surrogate without its other half and every loose number") {
+    for (const auto *broken : {R"("\ud83d\u0041")",
+                               R"("\ud83d\ud83d")",
+                               R"("\ud83dx")",
+                               R"("\ud83d\n")",
+                               R"("\u12")",
+                               R"("\u12G4")",
+                               R"("\U00e9")",
+                               "+1",
+                               ".5",
+                               "-01",
+                               "00",
+                               "1.e5",
+                               "1e+",
+                               "-.5",
+                               "NaN",
+                               "Infinity",
+                               "-Infinity",
+                               "0x10",
+                               "'a'",
+                               "{a:1}",
+                               "[1 2]",
+                               R"({"a":1 "b":2})",
+                               R"({"a"})",
+                               "nul",
+                               "nulls",
+                               "truefalse",
+                               "]",
+                               "[",
+                               "{,}",
+                               "[,1]"}) {
+        CAPTURE(broken);
+        CHECK_THROWS_AS(kinetra::parse_json(broken), std::invalid_argument);
+    }
+}
+
+TEST_CASE("a control value stores each integer type by its sign and each floating type as a double") {
+    CHECK(std::get<std::int64_t>(kinetra::ControlValue{std::int8_t{-5}}.data) == -5);
+    CHECK(std::get<std::int64_t>(kinetra::ControlValue{-3L}.data) == -3);
+    CHECK(std::get<std::uint64_t>(kinetra::ControlValue{std::uint16_t{65535}}.data) == 65535U);
+    CHECK(std::get<std::uint64_t>(kinetra::ControlValue{std::size_t{4}}.data) == 4U);
+    CHECK(std::get<double>(kinetra::ControlValue{0.5f}.data) == 0.5);
+    CHECK(std::get<bool>(kinetra::ControlValue{true}.data));
+    CHECK(kinetra::ControlValue{std::string_view{"view"}}.text() == "view");
+    CHECK(kinetra::ControlValue{std::uint8_t{200}}.integer() == 200);
+}
+
 TEST_CASE("the interpreter knows every key by name") {
     for (std::size_t k = 0; k < kinetra::ControlInterpreter::key_names.size(); ++k) {
         CAPTURE(k);
