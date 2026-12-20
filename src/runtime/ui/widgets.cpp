@@ -591,7 +591,8 @@ void named_bar(Frame &frame, Rect rect, std::string_view label, float value, flo
                std::string_view unit, Color color, std::string_view card) {
     frame.explain(rect, card);
     const float wanted = maximum > 0 ? std::clamp(value / maximum, 0.f, 1.f) : 0.f;
-    const float share = std::clamp(frame.follow(frame.id(label, card), wanted, named_bar_half_life), 0.f, 1.f);
+    const float share =
+        std::clamp(frame.follow(frame.id(label, card), wanted, named_bar_half_life), 0.f, 1.f);
     Runtime *runtime = frame.runtime();
     if (!runtime)
         return;

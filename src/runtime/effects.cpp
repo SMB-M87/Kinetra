@@ -28,9 +28,10 @@ void draw_flash(Runtime &runtime, const Flash &flash, Color color, ui::Rect area
         color.a *= intensity;
         ui::draw_frame(runtime, area, {.fill = color}, scale);
     } else if (flash.highlighted(motion))
-        ui::draw_frame(runtime, area,
-                       {.border = color, .border_width = 2 * std::max(1.f, runtime.theme().metrics.border_width)},
-                       scale);
+        ui::draw_frame(
+            runtime, area,
+            {.border = color, .border_width = 2 * std::max(1.f, runtime.theme().metrics.border_width)},
+            scale);
 }
 
 }

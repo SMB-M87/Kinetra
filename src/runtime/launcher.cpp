@@ -404,9 +404,9 @@ void LaunchMenu::advance(double real_seconds, const ui::Motion &motion) {
 }
 bool LaunchMenu::animates_overlay() const {
     return animated_overlay_ && depth_ == animated_depth_ && application_ == animated_application_ &&
-           (overlay_ ? overlay_ == animated_overlay_
-                     : *animated_overlay_ < row_count() &&
-                           *animated_overlay_ / MenuLayout::page_size == page());
+           (overlay_
+                ? overlay_ == animated_overlay_
+                : *animated_overlay_ < row_count() && *animated_overlay_ / MenuLayout::page_size == page());
 }
 std::optional<std::size_t> LaunchMenu::drawn_overlay() const {
     if (overlay_)

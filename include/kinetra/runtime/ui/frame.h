@@ -84,8 +84,9 @@ class Frame {
         if (!state_.elapsed || !std::isfinite(target))
             return target;
         auto &followed = state_.followed;
-        const auto found = std::find_if(followed.begin(), followed.end(),
-                                        [widget](const FollowedValue &value) { return value.widget == widget; });
+        const auto found =
+            std::find_if(followed.begin(), followed.end(),
+                         [widget](const FollowedValue &value) { return value.widget == widget; });
         if (found == followed.end()) {
             followed.push_back({widget, Follower(half_life, target), state_.frame});
             return target;

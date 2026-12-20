@@ -4,8 +4,8 @@
 #include <kinetra/runtime/body_view.h>
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/debug_shapes.h>
-#include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/effects.h>
+#include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/hud_text.h>
@@ -3149,7 +3149,8 @@ TEST_CASE("a flash covers its area and fades, and calm mode shows a steady borde
     CHECK_FALSE(calm.trigger(runtime.theme().motion));
     draw(calm);
     CHECK_MESSAGE(red_at(runtime, area.center()) < 5, "calm mode never fills the area");
-    CHECK_MESSAGE(red_at(runtime, area.corner + Vec2{area.size.x / 2, 1}) > 250, "its border holds the event");
+    CHECK_MESSAGE(red_at(runtime, area.corner + Vec2{area.size.x / 2, 1}) > 250,
+                  "its border holds the event");
     runtime.set_theme(ui::default_theme());
 }
 
@@ -3216,9 +3217,8 @@ TEST_CASE("a full field of 4,096 particles updates and draws, and reports what t
     for (std::size_t i = 0; i < cpu.size(); ++i)
         best = std::min(best, cpu[i]);
     const FrameTimes &frames = runtime.pacer().frame_times();
-    MESSAGE("4096 particles: advance + draw calls best " << best * 1000 << " ms, average " << cpu.average() * 1000
-                                                         << " ms; whole frame average "
-                                                         << frames.average() * 1000 << " ms over "
-                                                         << frames.size() << " frames");
+    MESSAGE("4096 particles: advance + draw calls best "
+            << best * 1000 << " ms, average " << cpu.average() * 1000 << " ms; whole frame average "
+            << frames.average() * 1000 << " ms over " << frames.size() << " frames");
     CHECK(field.size() == max_particle_capacity);
 }

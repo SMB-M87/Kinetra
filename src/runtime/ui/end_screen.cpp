@@ -2,8 +2,8 @@
 
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
-#include <kinetra/view/motion.h>
 #include <kinetra/view/actions.h>
+#include <kinetra/view/motion.h>
 
 #include <algorithm>
 #include <cmath>
