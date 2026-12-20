@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <string>
 
 using kinetra::Color;
 using kinetra::Vec2;
@@ -427,4 +428,13 @@ TEST_CASE("a fit scale lifts only its cap with the density and keeps the panel i
     CHECK(ui::fit_scale({3840, 2160}, fits, 1.5f, 100) == doctest::Approx(2160 / 420.f));
     CHECK(ui::fit_scale({1280, 800}, fits, 1.5f, 2) == doctest::Approx(800 / 420.f));
     CHECK(ui::fit_scale({390, 844}, fits, 1.5f, 3) == doctest::Approx(1.3f));
+}
+
+TEST_CASE("an xft dpi with a long fraction keeps its whole part and no sign or exponent is taken") {
+    CHECK(ui::xft_dpi("Xft.dpi:192\n") == 192.f);
+    CHECK(ui::xft_dpi("Xft.dpi:\t96." + std::string(60, '0') + "\n") == doctest::Approx(96.f));
+    CHECK(ui::xft_dpi("Xft.dpi:\t96." + std::string(60, '0') + "5\n") == doctest::Approx(96.f));
+    CHECK(ui::xft_dpi("Xft.dpi:\t-96\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\t+96\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\t1e3\n") == std::nullopt);
 }
