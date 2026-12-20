@@ -154,7 +154,7 @@ Its `draw_rectangle` (edges rounded to whole pixels, nothing for a rectangle tha
 
 [`view/ui/touch_target.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/touch_target.h) ([#599](https://github.com/SMB-M87/Kinetra/pull/599)). A control drawn smaller than a finger, such as the toolbar's 18 x 18 `?`, still answers a finger beside it; it keeps its look, and the mouse keeps its drawn area.
 
-- **`touch_minimum(device)`** is `min_touch_target` (44 logical pixels, see [touch](Engine-runtime#touch)) for `Device::touch` and 0 for every other device, so a caller passes the frame's device and the mouse gets no grown target.
+- **`touch_minimum(device, density = 1)`** is `min_touch_target × clamp_density(density)` (44 logical pixels, see [touch](Engine-runtime#touch) and [display density](#display-density)) for `Device::touch` and 0 for every other device, so a caller passes the frame's device and density, and the mouse gets no grown target. At density 2 on X11 a finger's target is 88 window units, the same finger on the screen; at density 1 it is 44 ([#608](https://github.com/SMB-M87/Kinetra/pull/608)).
 - **`touch_target(drawn, minimum)`** is `drawn` grown about its center to at least `minimum` on each axis; a side already that long stays as it is.
 - **`touch_hit(drawn, point, minimum)`** is the index of the one control a press at `point` belongs to, or none: the first whose drawn rectangle holds it, else the one whose grown target holds it and whose drawn rectangle lies nearest, the first on a tie. A rectangle of zero size counts as hidden and is never hit. Neighbours whose grown targets overlap, such as SETTINGS and `?`, so never both take the press.
 
@@ -169,7 +169,7 @@ Its `draw_rectangle` (edges rounded to whole pixels, nothing for a rectangle tha
 - **`xft_dpi(resources)`** reads `Xft.dpi:` from the X resource string, only at the start of a line; a value that is empty, not a positive decimal number or followed by other characters gives none.
 - **`fit_scale(viewport, fits, cap, density = 1)`** is `min(cap × density, viewport.x / fits.x, viewport.y / fits.y)`: the scale at which a panel of `fits` panel pixels fits the window, capped in logical units. The density lifts only the cap, so at density 1 the scale is what it was before the density, and on a window that binds by its size, such as a phone's, the density changes nothing.
 
-The window reads `Xft.dpi` once, when it opens, through `dlopen("libX11.so.6")` and `XResourceManagerString`, so the build needs no X11 headers and a system without libX11 gets 1. A change of the desktop's scale while the application runs shows at its next start. *Takeaway:* a new panel that scales with the window takes `fit_scale` with its input's density, so it grows with the desktop's scale on X11 and nowhere else.
+The window reads `Xft.dpi` once, when it opens, through `dlopen("libX11.so.6")` and `XResourceManagerString`, so the build needs no X11 headers and a system without libX11 gets 1. A change of the desktop's scale while the application runs shows at its next start. A finger's sizes follow the same density: `touch_minimum` and the tap slop (`GestureThresholds::tap_slop_at`) grow with it, so a target drawn at a fixed size still answers a finger of the same size on screen ([touch targets](#touch-targets)). *Takeaway:* a new panel that scales with the window takes `fit_scale` with its input's density, so it grows with the desktop's scale on X11 and nowhere else.
 
 ## Widgets
 
