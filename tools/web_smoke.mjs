@@ -265,6 +265,12 @@ async function touchCheck(browser) {
   const stick = { x: ready[4], y: ready[5] };
   const radius = ready[7];
   const place = { x: ready[9], y: ready[10] };
+  const density = ready[15], panel = ready[17];
+  if (ready[12] !== 412 || ready[13] !== 915)
+    problems.push(`viewport ${ready[12]}x${ready[13]} in window units, expected the 412x915 CSS pixels`);
+  if (density !== 1) problems.push(`density ${density} on the web, expected 1: devicePixelRatio is in the drawable`);
+  if (Math.abs(panel - Math.min(1.5, 412 / 300, 915 / 420)) > 0.001)
+    problems.push(`debug panel scale ${panel}, expected the fit to 412x915 CSS pixels`);
   const cdp = await context.newCDPSession(page);
   const touch = (type, points) =>
     cdp.send('Input.dispatchTouchEvent', {
