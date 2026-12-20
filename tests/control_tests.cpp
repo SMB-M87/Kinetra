@@ -672,13 +672,15 @@ TEST_CASE("the interpreter knows every key by name") {
           "backquote");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::one)] == "one");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::b)] == "b");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::u)] == "u");
 }
 
 TEST_CASE("a new key keeps the indices of the keys before it") {
     CHECK(static_cast<std::size_t>(kinetra::Key::h) == 19);
     CHECK(static_cast<std::size_t>(kinetra::Key::pad_right) == 38);
     CHECK(static_cast<std::size_t>(kinetra::Key::b) == 39);
-    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 40);
+    CHECK(static_cast<std::size_t>(kinetra::Key::u) == 40);
+    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 41);
 }
 
 #if !defined(__EMSCRIPTEN__)
@@ -928,7 +930,8 @@ TEST_CASE("input names each key as the Key enumeration does") {
                                                              {"pad_down", Key::pad_down},
                                                              {"pad_left", Key::pad_left},
                                                              {"pad_right", Key::pad_right},
-                                                             {"b", Key::b}};
+                                                             {"b", Key::b},
+                                                             {"u", Key::u}};
     REQUIRE(keys.size() == static_cast<std::size_t>(Key::count));
     Run run;
     kinetra::ControlInterpreter control(run.target());
@@ -959,6 +962,31 @@ TEST_CASE("input b holds the letter B alone, not the pad's B button") {
     CHECK_FALSE(frame.hit(Key::b));
     CHECK(answer(control, "input tap B").find("no key B") != std::string::npos);
     CHECK_FALSE(run.input.next_frame().hit(Key::b));
+}
+
+TEST_CASE("input u holds the letter U alone, beside B, and the capital U is no key") {
+    using kinetra::Key;
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "input press u") == R"({"ok":true,"tick":0,"command":"input","event":"press u"})");
+    auto frame = run.input.next_frame();
+    for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
+        CAPTURE(k);
+        CHECK(frame.down(static_cast<Key>(k)) == (static_cast<Key>(k) == Key::u));
+    }
+    answer(control, "input press b");
+    frame = run.input.next_frame();
+    CHECK((frame.down(Key::u) && frame.down(Key::b)));
+    CHECK((frame.hit(Key::b) && !frame.hit(Key::u)));
+    answer(control, "input release u");
+    frame = run.input.next_frame();
+    CHECK_FALSE(frame.down(Key::u));
+    CHECK(frame.down(Key::b));
+    answer(control, "input release b");
+    CHECK(answer(control, "input tap U").find("no key U") != std::string::npos);
+    frame = run.input.next_frame();
+    CHECK_FALSE(frame.hit(Key::u));
+    CHECK_FALSE(frame.down(Key::b));
 }
 
 #if !defined(__EMSCRIPTEN__)

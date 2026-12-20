@@ -170,11 +170,11 @@ class ControlInterpreter {
     }
 
     static constexpr std::array<std::string_view, static_cast<std::size_t>(Key::count)> key_names{
-        "w",         "a",     "s",      "d",      "q",        "e",        "up",        "down",
-        "left",      "right", "space",  "r",      "g",        "tab",      "f",         "p",
-        "t",         "c",     "escape", "h",      "enter",    "m",        "shift",     "v",
-        "backquote", "one",   "two",    "three",  "four",     "five",     "six",       "control",
-        "backspace", "pad_a", "pad_b",  "pad_up", "pad_down", "pad_left", "pad_right", "b"};
+        "w",        "a",        "s",         "d",   "q",       "e",         "up",        "down",  "left",
+        "right",    "space",    "r",         "g",   "tab",     "f",         "p",         "t",     "c",
+        "escape",   "h",        "enter",     "m",   "shift",   "v",         "backquote", "one",   "two",
+        "three",    "four",     "five",      "six", "control", "backspace", "pad_a",     "pad_b", "pad_up",
+        "pad_down", "pad_left", "pad_right", "b",   "u"};
 
   private:
     using Words = std::vector<std::string_view>;
