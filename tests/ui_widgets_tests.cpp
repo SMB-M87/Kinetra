@@ -835,7 +835,8 @@ TEST_CASE("apply() turns each time button into its TimeControl call") {
 
 namespace {
 float followed(ui::FrameState &state, const ui::Theme &look, float target) {
-    const Input none;
+    SyntheticInput device;
+    const Input none = device.next_frame();
     ui::Frame frame(none, look, 1, state);
     return frame.follow(7, target, 0.1);
 }
