@@ -168,8 +168,7 @@ class TouchControls {
         for (std::size_t i = 0; i < states_.size(); ++i) {
             TouchControlState &state = states_[i];
             const bool was_held = state.held;
-            state.knob = state.direction = {};
-            state.held = state.started = false;
+            clear(state);
             const Finger *finger = state.finger ? find(input, *state.finger) : nullptr;
             if (finger) {
                 touched = touched || finger->started || finger->ended ||
@@ -195,7 +194,7 @@ class TouchControls {
             if (shown_)
                 apply(controls_[i], states_[i], actions);
             else
-                states_[i].held = states_[i].started = false;
+                clear(states_[i]);
     }
 
     static const Finger *find(const Input &input, std::int64_t id) {
@@ -292,6 +291,11 @@ class TouchControls {
                                                           : finger.start.x >= viewport_.x / 2;
     }
 
+    static void clear(TouchControlState &state) {
+        state.knob = state.direction = {};
+        state.held = state.started = false;
+    }
+
     static void release(TouchControlState &state) {
         state.finger.reset();
         state.origin = state.center;
@@ -300,7 +304,7 @@ class TouchControls {
     void follow(TouchControlState &state, const Finger &finger, bool was_held) const {
         if (state.kind == TouchControlKind::button) {
             state.held = true;
-            state.started = finger.started;
+            state.started = finger.started || !was_held;
             return;
         }
         const Vec2 offset = finger.position - state.origin;

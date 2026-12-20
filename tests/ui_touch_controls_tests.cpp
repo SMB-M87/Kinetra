@@ -886,3 +886,24 @@ TEST_CASE("an action stick shown again by its moving thumb starts its action aga
     CHECK(actions[Play::fire].started);
     CHECK(actions.stick[0].x > 0);
 }
+
+TEST_CASE("a held button shown again by the other thumb's move starts its action again (#619)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick).touch_down(2, button);
+    REQUIRE(reader.frame()[Play::jump].started);
+    REQUIRE_FALSE(reader.frame()[Play::jump].started);
+    reader.device.press(Key::a);
+    REQUIRE_FALSE(reader.frame()[Play::jump].held);
+    CHECK(reader.controls.states()[2].knob == Vec2{});
+    reader.device.release(Key::a);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{40, 0});
+    auto actions = reader.frame();
+    CHECK(reader.controls.shown());
+    CHECK(actions[Play::jump].held);
+    CHECK(actions[Play::jump].started);
+    actions = reader.frame();
+    CHECK(actions[Play::jump].held);
+    CHECK_FALSE(actions[Play::jump].started);
+}
