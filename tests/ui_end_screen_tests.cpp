@@ -652,3 +652,113 @@ TEST_CASE("a row wider than the card starts at its left edge, and a negative wid
         CHECK(layout.row[1].size.x == doctest::Approx(0));
     });
 }
+
+TEST_CASE(
+    "a row with the action's index equal to the number of buttons puts the action last, the group centred") {
+    ui::EndScreen end = full_screen();
+    end.row = ui::EndRow{{74, 60, 53}, 3};
+    Screen screen;
+    screen.scale = 1.2f;
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {360, 640}}, end);
+        const float gap = theme.metrics.gap * 1.2f;
+        REQUIRE(layout.row.size() == 3);
+        CHECK(layout.row[1].left() == doctest::Approx(layout.row[0].right() + gap));
+        CHECK(layout.row[2].left() == doctest::Approx(layout.row[1].right() + gap));
+        CHECK(layout.action.left() == doctest::Approx(layout.row[2].right() + gap));
+        CHECK((layout.row[0].left() + layout.action.right()) / 2 == doctest::Approx(layout.card.center().x));
+    });
+}
+
+TEST_CASE("an empty row lays out every part exactly as an end screen without a row") {
+    ui::EndScreen end = full_screen();
+    ui::EndScreen plain = end;
+    end.row = ui::EndRow{{}, 4};
+    Screen screen;
+    screen.scale = 1.2f;
+    screen.frame([&](ui::Frame &frame) {
+        const ui::Rect area{{0, 0}, {360, 640}};
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+        const ui::EndScreenLayout before = ui::end_screen_layout(frame, area, plain);
+        CHECK(layout.card == before.card);
+        CHECK(layout.title == before.title);
+        CHECK(layout.badge == before.badge);
+        CHECK(layout.subtitle == before.subtitle);
+        CHECK(layout.sections == before.sections);
+        CHECK(layout.action == before.action);
+        CHECK(layout.hint == before.hint);
+        CHECK(layout.row.empty());
+    });
+}
+
+TEST_CASE(
+    "a row is centred on the card of an area away from the origin, and clamped to that card's left edge") {
+    ui::EndScreen end = full_screen();
+    const ui::Rect area{{300, 50}, {360, 640}};
+    Screen screen;
+    SUBCASE("it fits") {
+        end.row = ui::EndRow{{40, 40}, 1};
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+            REQUIRE(layout.row.size() == 2);
+            CHECK((layout.row[0].left() + layout.row[1].right()) / 2 ==
+                  doctest::Approx(layout.card.center().x));
+            CHECK(inside(layout.row[0], layout.card));
+            CHECK(layout.row[0].top() == doctest::Approx(layout.action.top()));
+            CHECK(layout.row[0].top() > area.top());
+        });
+    }
+    SUBCASE("it is wider than the card") {
+        end.row = ui::EndRow{{500}, 1};
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, area, end);
+            REQUIRE(layout.row.size() == 1);
+            CHECK(layout.row[0].left() == doctest::Approx(layout.card.left()));
+            CHECK(layout.row[0].left() >= area.left());
+        });
+    }
+}
+
+TEST_CASE("a row in a tiny area takes the action's clamped height and stays in the card from top to bottom") {
+    ui::EndScreen end = full_screen();
+    end.row = ui::EndRow{{10, 10}, 1};
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {200, 12}}, end);
+        REQUIRE(layout.row.size() == 2);
+        CHECK(layout.action.size.y == doctest::Approx(12));
+        for (const ui::Rect rect : layout.row) {
+            CHECK(rect.top() == doctest::Approx(layout.action.top()));
+            CHECK(rect.size.y == doctest::Approx(layout.action.size.y));
+            CHECK(rect.top() >= layout.card.top() - 0.01f);
+            CHECK(rect.bottom() <= layout.card.bottom() + 0.01f);
+        }
+    });
+}
+
+TEST_CASE("an application's button in the row takes a click on it, and a click on the moved action takes the "
+          "end screen") {
+    Unlocked s;
+    s.end.row = ui::EndRow{{90, 90}, 1};
+    ui::EndScreenLayout layout;
+    s.screen.frame([&](ui::Frame &frame) { layout = ui::end_screen_layout(frame, s.area, s.end); });
+    REQUIRE(layout.row.size() == 2);
+    int extras = 0;
+    const auto run = [&](ui::Frame &frame) {
+        extras += ui::button(frame, layout.row[0], "LAUNCHER", "test.launcher") ? 1 : 0;
+        extras += ui::button(frame, layout.row[1], "REPLAYS", "test.replays") ? 1 : 0;
+        s.taken += ui::end_screen(frame, s.area, s.end, s.state) ? 1 : 0;
+    };
+    s.screen.device.move_to(layout.row[0].center()).click();
+    s.screen.frame(run);
+    CHECK(extras == 1);
+    CHECK(s.taken == 0);
+    s.screen.device.move_to(layout.action.center()).click();
+    s.screen.frame(run);
+    CHECK(extras == 1);
+    CHECK(s.taken == 1);
+    s.screen.device.move_to(layout.row[1].center()).click();
+    s.screen.frame(run);
+    CHECK(extras == 2);
+    CHECK(s.taken == 1);
+}
