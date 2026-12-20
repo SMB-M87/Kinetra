@@ -92,31 +92,47 @@ class ParticleField {
         if (dt <= 0 || particles_.empty())
             return;
         const auto seconds = static_cast<float>(dt);
-        if (drag_ == 0) {
-            const Vec2 fall = gravity_ * static_cast<float>(dt * dt / 2);
-            const Vec2 gain = gravity_ * seconds;
-            for (Particle &particle : particles_) {
-                particle.position += particle.velocity * seconds + fall;
-                particle.velocity += gain;
-                particle.age += seconds;
-            }
-        } else {
-            const double drag = drag_;
-            const double fade = detail::portable_exp(-drag * dt);
-            const auto keep = static_cast<float>(fade);
-            const auto travel = static_cast<float>((1 - fade) / drag);
-            const Vec2 settle = gravity_ / drag_;
-            for (Particle &particle : particles_) {
-                const Vec2 surplus = particle.velocity - settle;
-                particle.position += settle * seconds + surplus * travel;
-                particle.velocity = settle + surplus * keep;
-                particle.age += seconds;
-            }
+        const Drift drift = drift_over(drag_, dt);
+        const auto keep = static_cast<float>(drift.keep);
+        const auto travel = static_cast<float>(dt * drift.travel);
+        const Vec2 fall = gravity_ * static_cast<float>(dt * dt * drift.fall);
+        const Vec2 gain = gravity_ * travel;
+        for (Particle &particle : particles_) {
+            particle.position += particle.velocity * travel + fall;
+            particle.velocity = particle.velocity * keep + gain;
+            particle.age += seconds;
         }
         std::erase_if(particles_, [](const Particle &particle) { return particle.age >= particle.life; });
     }
 
   private:
+    struct Drift {
+        double keep;
+        double travel;
+        double fall;
+    };
+
+    static Drift drift_over(double drag, double dt) {
+        constexpr double series_below = 0.5;
+        constexpr int series_terms = 16;
+        const double x = drag * dt;
+        if (x >= series_below) {
+            const double fade = detail::portable_exp(-x);
+            return {fade, (1 - fade) / x, (x - 1 + fade) / (x * x)};
+        }
+        double travel = 0;
+        double fall = 0;
+        double factorial = 1;
+        for (int term = 0; term < series_terms; ++term)
+            factorial *= term + 1;
+        for (int term = series_terms - 1; term >= 0; --term) {
+            travel = 1 / factorial - x * travel;
+            fall = 1 / (factorial * (term + 2)) - x * fall;
+            factorial /= term + 1;
+        }
+        return {1 - x * travel, travel, fall};
+    }
+
     static void check(const Burst &burst) {
         const float values[] = {burst.position.x, burst.position.y, burst.velocity.x,
                                 burst.velocity.y, burst.min_speed,  burst.max_speed,

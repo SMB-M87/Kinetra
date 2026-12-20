@@ -198,7 +198,7 @@ TEST_CASE("the same seed and frame times give the same field, another seed anoth
 }
 
 TEST_CASE("the same seed gives the same field on every platform") {
-    CHECK(run(42) == 0x854ab789ebb30ef8ULL);
+    CHECK(run(42) == 0x07716e4f3b3ad682ULL);
 }
 
 TEST_CASE("the particle scale sets how many a burst emits, and calm motion emits none") {
