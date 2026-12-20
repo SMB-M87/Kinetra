@@ -2,8 +2,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <vector>
 
@@ -248,4 +251,173 @@ TEST_CASE("without flashes an event shows as a steady highlight instead") {
     CHECK(flash.intensity() == 0.f);
     flash.advance(0.1);
     CHECK_FALSE(flash.highlighted());
+}
+
+TEST_CASE("the easing curves take their textbook values between the ends") {
+    CHECK(kinetra::smoothstep(0.25f) == doctest::Approx(0.15625f));
+    CHECK(kinetra::smoothstep(0.75f) == doctest::Approx(0.84375f));
+    CHECK(kinetra::ease_out_cubic(0.25f) == doctest::Approx(0.578125f));
+    CHECK(kinetra::ease_in_out_cubic(0.25f) == doctest::Approx(0.0625f));
+    CHECK(kinetra::ease_in_out_cubic(0.75f) == doctest::Approx(0.9375f));
+    for (int i = 0; i <= 100; ++i) {
+        const float t = static_cast<float>(i) / 100.f;
+        CHECK(kinetra::smoothstep(t) + kinetra::smoothstep(1 - t) == doctest::Approx(1.f));
+        CHECK(kinetra::ease_in_out_cubic(t) + kinetra::ease_in_out_cubic(1 - t) == doctest::Approx(1.f));
+        CHECK(kinetra::ease_out_cubic(t) >= t);
+    }
+}
+
+TEST_CASE("a closing transition stays shown until it has run all the way back") {
+    Transition panel(0.4, true);
+    CHECK(panel.shown());
+    CHECK(panel.settled());
+    panel.close();
+    panel.advance(0.2, full);
+    CHECK(panel.shown());
+    CHECK(panel.progress() == doctest::Approx(0.5f));
+    panel.advance(0.2, full);
+    CHECK_FALSE(panel.shown());
+    CHECK(panel.settled());
+}
+
+TEST_CASE("the transition scale stretches a follower's half-life the same way") {
+    Follower slow(0.1, 0);
+    slow.follow(10);
+    slow.advance(0.2, Motion{.transition_scale = 2});
+    CHECK(slow.value() == doctest::Approx(5.f).epsilon(1e-5));
+
+    Follower quick(0.4, 0);
+    quick.follow(10);
+    quick.advance(0.2, Motion{.transition_scale = 0.5f});
+    CHECK(quick.value() == doctest::Approx(5.f).epsilon(1e-5));
+}
+
+TEST_CASE("a follower reaches the critically damped curve from rest") {
+    Follower bar(0.25, 0);
+    bar.follow(1);
+    bar.advance(0.5, full);
+    const double x = 2 * kinetra::follower_half_life_rate;
+    CHECK(bar.value() == doctest::Approx(1 - (1 + x) * std::exp(-x)).epsilon(1e-6));
+}
+
+TEST_CASE("a moving follower sent elsewhere still does not depend on the frame rate") {
+    Follower coarse(0.2, 0);
+    Follower fine(0.2, 0);
+    coarse.follow(1);
+    fine.follow(1);
+    coarse.advance(0.1, full);
+    for (int i = 0; i < 10; ++i)
+        fine.advance(0.01, full);
+    coarse.follow(-2);
+    fine.follow(-2);
+    for (int frame = 0; frame < 15; ++frame) {
+        coarse.advance(0.1, full);
+        for (int i = 0; i < 10; ++i)
+            fine.advance(0.01, full);
+        CHECK(coarse.value() == doctest::Approx(fine.value()).epsilon(1e-5));
+        CHECK(coarse.velocity() == doctest::Approx(fine.velocity()).epsilon(1e-4));
+    }
+    CHECK(coarse.value() == doctest::Approx(-2.f).epsilon(1e-3));
+}
+
+TEST_CASE("a shake's amplitude grows with the square of its trauma and reaches it") {
+    Shake shake(11, 10, 1e6);
+    shake.add(0.5f);
+    float widest_x = 0;
+    float widest_y = 0;
+    bool axes_differ = false;
+    for (int frame = 0; frame < 3000; ++frame) {
+        shake.advance(1.0 / 60);
+        const kinetra::Vec2 at = shake.offset(full);
+        widest_x = std::max(widest_x, std::abs(at.x));
+        widest_y = std::max(widest_y, std::abs(at.y));
+        axes_differ = axes_differ || at.x != at.y;
+    }
+    CHECK(widest_x <= 2.5f + 1e-4f);
+    CHECK(widest_y <= 2.5f + 1e-4f);
+    CHECK(widest_x >= 0.9f * 2.5f);
+    CHECK(widest_y >= 0.9f * 2.5f);
+    CHECK(axes_differ);
+}
+
+TEST_CASE("a shake moves smoothly between frames") {
+    Shake shake(21, 10, 1e6, 15);
+    shake.add(1);
+    const double dt = 1.0 / 600;
+    kinetra::Vec2 previous = shake.offset(full);
+    for (int frame = 0; frame < 1200; ++frame) {
+        shake.advance(dt);
+        const kinetra::Vec2 at = shake.offset(full);
+        const float limit = static_cast<float>(10 * 2 * 1.5 * 15 * dt) + 1e-3f;
+        CHECK(std::abs(at.x - previous.x) <= limit);
+        CHECK(std::abs(at.y - previous.y) <= limit);
+        previous = at;
+    }
+}
+
+TEST_CASE("a shake's noise runs on while it has no trauma") {
+    Shake idle(5);
+    Shake busy(5);
+    busy.add(1);
+    for (int i = 0; i < 30; ++i) {
+        idle.advance(1.0 / 60);
+        busy.advance(1.0 / 60);
+    }
+    idle.add(1);
+    busy.add(1);
+    CHECK(idle.trauma() == busy.trauma());
+    CHECK(idle.offset(full) == busy.offset(full));
+    CHECK(idle.offset(full) != kinetra::Vec2{});
+}
+
+TEST_CASE("a flash keeps at most three in a second under uneven frame times and holds none back longer") {
+    std::mt19937 jitter(17);
+    std::uniform_real_distribution<double> frame_seconds(0.001, 0.08);
+    Flash flash(0.1);
+    std::vector<double> times;
+    double now = 0;
+    while (now < 20) {
+        if (flash.trigger(full))
+            times.push_back(now);
+        const double dt = frame_seconds(jitter);
+        flash.advance(dt);
+        now += dt;
+    }
+    REQUIRE(times.size() >= 40);
+    CHECK(times.front() == 0);
+    for (std::size_t i = 3; i < times.size(); ++i)
+        CHECK(times[i] - times[i - 3] > 1.0);
+    for (std::size_t i = 1; i < times.size(); ++i) {
+        CHECK(times[i] - times[i - 1] > 1.0 / 3);
+        CHECK(times[i] - times[i - 1] <= 1.0 / 3 + 1e-6 + 0.08);
+    }
+}
+
+TEST_CASE("a flash opens again just after a third of a second, not on it") {
+    Flash flash(0.1);
+    CHECK(flash.trigger(full));
+    flash.advance(1.0 / 3);
+    CHECK_FALSE(flash.trigger(full));
+    flash.advance(2e-6);
+    CHECK(flash.trigger(full));
+    CHECK_NOTHROW(Flash{1.0 / 3});
+    CHECK_THROWS_AS(Flash{1.0 / 3 + 1e-9}, std::invalid_argument);
+}
+
+TEST_CASE("a flash held back does not restart the one that is fading") {
+    Flash flash(0.2);
+    CHECK(flash.trigger(full));
+    flash.advance(0.1);
+    CHECK_FALSE(flash.trigger(full));
+    CHECK(flash.intensity() == doctest::Approx(0.5f));
+    CHECK_FALSE(flash.highlighted());
+}
+
+TEST_CASE("an event under calm motion ends a fading flash and highlights instead") {
+    Flash flash(0.2);
+    CHECK(flash.trigger(full));
+    flash.advance(0.05);
+    CHECK_FALSE(flash.trigger(calm_motion));
+    CHECK(flash.intensity() == 0.f);
+    CHECK(flash.highlighted());
 }
