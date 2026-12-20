@@ -36,6 +36,8 @@ class Channel final : public EpisodeChannel {
                 recorder_->frame(after, run_.fingerprint());
             if (after == before && target_.time->steps_pending() == pending)
                 throw std::runtime_error("a frame of the episode ran no tick");
+            if (interpreter_.waiting() && target_.outcome().ended)
+                target_.time->request_steps(0);
             for (auto &each : interpreter_.drain())
                 answer = std::move(each);
         }

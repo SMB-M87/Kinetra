@@ -314,6 +314,20 @@ kinetra::ReplayResult replayed_counter(const kinetra::EpisodeResult &result, std
 
 }
 
+TEST_CASE("an outcome that ends inside a decision of several ticks stops the episode at once") {
+    const auto once = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) { channel.execute("go 1"); };
+    };
+    const auto result = kinetra::run_episode(walks(), once, 1, {.tick_cap = 100, .decision_ticks = 5});
+    CHECK(result.outcome.reason == "goal");
+    CHECK(result.ticks == 3);
+    CHECK(result.decisions == 1);
+    const auto replay = replayed(result);
+    CHECK(replay.passed());
+    CHECK(replay.reached.tick == 3);
+    CHECK(replay.reached.fingerprint == result.fingerprint);
+}
+
 TEST_CASE("an episode whose outcome has already ended asks its policy nothing") {
     int asked = 0;
     const auto result = kinetra::run_episode(
