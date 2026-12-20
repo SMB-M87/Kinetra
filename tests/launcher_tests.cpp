@@ -1775,6 +1775,42 @@ TEST_CASE("the card overlay fades in and out on the theme's motion, and calm mod
     CHECK(menu.overlay_shown() == 0.f);
 }
 
+TEST_CASE("an overlay reopened on the same card while it fades out turns back and takes the click at once") {
+    LaunchMenu menu({{"ONE", "FIRST", {}, 0}, {"TWO", "SECOND", {}, 0}});
+    const Vec2 viewport{1280, 800};
+    SyntheticInput device;
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    menu.advance(card_overlay_seconds, {});
+    REQUIRE(menu.overlay_shown() == 1.f);
+    menu.update(device.move_to({1, 790}).next_frame(), viewport);
+    REQUIRE_FALSE(menu.overlay_card());
+    menu.advance(card_overlay_seconds / 4, {});
+    REQUIRE(menu.overlay_shown() == doctest::Approx(0.75f));
+
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    REQUIRE(menu.overlay_card() == 1);
+    menu.advance(0, {});
+    CHECK_MESSAGE(menu.overlay_shown() == doctest::Approx(0.75f),
+                  "the reopened overlay does not go on from where its fade-out stood");
+    menu.advance(card_overlay_seconds / 8, {});
+    CHECK_MESSAGE(menu.overlay_shown() == doctest::Approx(0.875f), "the reopened overlay does not turn back");
+    menu.advance(card_overlay_seconds, {});
+    CHECK(menu.overlay_shown() == 1.f);
+
+    menu.update(device.move_to({1, 790}).next_frame(), viewport);
+    menu.advance(card_overlay_seconds / 2, {});
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    menu.advance(0.001, {});
+    REQUIRE(menu.overlay_shown() > 0.4f);
+    const auto parts = menu.overlay(viewport);
+    REQUIRE(parts);
+    device.move_to(parts->start.center());
+    menu.update(device.next_frame(), viewport);
+    const auto started = menu.update(device.click().next_frame(), viewport);
+    REQUIRE_MESSAGE(started, "the reopened overlay does not take the click on its start button");
+    CHECK(started->application == 1);
+}
+
 TEST_CASE("an overlay that is still fading in takes the click on its start button at once") {
     LaunchMenu menu({{"ONE", "FIRST", {}, 0}, {"TWO", "SECOND", {}, 0}});
     const Vec2 viewport{1280, 800};

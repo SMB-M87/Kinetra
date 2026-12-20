@@ -392,11 +392,13 @@ void LaunchMenu::advance(double real_seconds, const ui::Motion &motion) {
     if (overlay_ && (overlay_ != animated_overlay_ || depth_ != animated_depth_ ||
                      application_ != animated_application_)) {
         overlay_motion_ = Transition(card_overlay_seconds);
-        overlay_motion_.open();
         animated_overlay_ = overlay_;
         animated_depth_ = depth_;
         animated_application_ = application_;
-    } else if (!overlay_)
+    }
+    if (overlay_)
+        overlay_motion_.open();
+    else
         overlay_motion_.close();
     overlay_motion_.advance(real_seconds, motion);
     if (!overlay_ && !overlay_motion_.shown())
