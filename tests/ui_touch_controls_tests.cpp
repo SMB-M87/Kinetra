@@ -648,8 +648,8 @@ TEST_CASE("a key the application took for its menu still hides the controls, and
     CHECK_FALSE(reader.controls.shown());
     reader.device.touch_tap(7, {200, 100});
     const kinetra::Input touched = reader.device.next_frame();
-    reader.previous =
-        reader.controls.read(kinetra::Input{}, reader.bindings, reader.previous, viewport, touched);
+    reader.previous = reader.controls.read(SyntheticInput{}.next_frame(), reader.bindings, reader.previous,
+                                           viewport, touched);
     CHECK_FALSE(reader.controls.shown());
     reader.previous = reader.controls.read(touched, reader.bindings, reader.previous, viewport, touched);
     CHECK(reader.controls.shown());
@@ -659,8 +659,8 @@ TEST_CASE("an empty frame of the application's keeps the controls while the whol
     Reader reader;
     reader.show();
     const kinetra::Input frame = reader.device.next_frame();
-    reader.previous =
-        reader.controls.read(kinetra::Input{}, reader.bindings, reader.previous, viewport, frame);
+    reader.previous = reader.controls.read(SyntheticInput{}.next_frame(), reader.bindings, reader.previous,
+                                           viewport, frame);
     CHECK(reader.controls.shown());
 }
 
