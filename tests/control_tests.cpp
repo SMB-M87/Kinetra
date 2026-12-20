@@ -650,6 +650,27 @@ TEST_CASE("input names each key as the Key enumeration does") {
     }
 }
 
+TEST_CASE("input b holds the letter B alone, not the pad's B button") {
+    using kinetra::Key;
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "input press b") == R"({"ok":true,"tick":0,"command":"input","event":"press b"})");
+    auto frame = run.input.next_frame();
+    for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
+        CAPTURE(k);
+        CHECK(frame.down(static_cast<Key>(k)) == (static_cast<Key>(k) == Key::b));
+    }
+    CHECK(run.input.next_frame().down(Key::b));
+    answer(control, "input release b");
+    CHECK_FALSE(run.input.next_frame().down(Key::b));
+    answer(control, "input tap pad_b");
+    frame = run.input.next_frame();
+    CHECK(frame.hit(Key::pad_b));
+    CHECK_FALSE(frame.hit(Key::b));
+    CHECK(answer(control, "input tap B").find("no key B") != std::string::npos);
+    CHECK_FALSE(run.input.next_frame().hit(Key::b));
+}
+
 #if !defined(__EMSCRIPTEN__)
 
 namespace {
