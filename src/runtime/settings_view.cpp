@@ -344,14 +344,58 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         return modal_ = was_visible || visible_;
     }
     modal_ = was_visible || visible_;
+    const auto positions = layout();
+    const float actions = positions.back() + actions_gap;
+    const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
+    const float size = scale(camera.viewport, density_);
+    const auto to_panel = [&](Vec2 screen) { return (screen - camera.viewport / 2) / size + half; };
+    const auto targets = tap_targets(rows_, positions, actions, leave_.label);
+    const auto hit_at = [&](Vec2 point) -> std::optional<std::size_t> {
+        std::optional<std::size_t> band;
+        if (point.x >= 0 && point.x < panel_width) {
+            for (std::size_t i = 0; i < rows_.size() && !band; ++i)
+                if (in_band(point, positions[i]))
+                    band = i;
+            if (!band && in_band(point, actions))
+                band = no_focus;
+        }
+        std::vector<ui::Rect> rects;
+        rects.reserve(targets.size());
+        for (const auto &target : targets)
+            rects.push_back(!band || target.row == *band ? target.rect : ui::Rect{});
+        return ui::touch_hit(rects, point, ui::touch_minimum(ui.device, density_) / size);
+    };
+    if (drag_finger_) {
+        const auto finger = std::find_if(input.fingers.begin(), input.fingers.end(),
+                                         [this](const Finger &each) { return each.id == *drag_finger_; });
+        if (visible_ && finger != input.fingers.end() && dragging_ != no_focus) {
+            const auto &slider = std::get<SliderRow>(rows_[dragging_]);
+            *slider.value = slider_at(to_panel(finger->position).x, slider.range);
+        }
+        if (!visible_ || finger == input.fingers.end() || finger->ended) {
+            drag_finger_.reset();
+            dragging_ = no_focus;
+        } else
+            return modal_;
+    }
+    if (visible_ && input.fingers.size() == 1 && input.fingers.front().started &&
+        !input.fingers.front().ended) {
+        const Finger &finger = input.fingers.front();
+        const Vec2 point = to_panel(finger.position);
+        const auto hit = hit_at(point);
+        if (hit && targets[*hit].part == Part::row &&
+            std::holds_alternative<SliderRow>(rows_[targets[*hit].row])) {
+            apply(targets[*hit].row, point.x);
+            drag_finger_ = finger.id;
+            return modal_;
+        }
+    }
     if (dragging_ != no_focus) {
         if (!visible_ || !ui.point.held || ui.point.started)
             dragging_ = no_focus;
         else {
             const auto &slider = std::get<SliderRow>(rows_[dragging_]);
-            const Vec2 point =
-                (ui.point.position - camera.viewport / 2) / scale(camera.viewport, density_) + half_extent();
-            *slider.value = slider_at(point.x, slider.range);
+            *slider.value = slider_at(to_panel(ui.point.position).x, slider.range);
             return modal_;
         }
     }
@@ -359,25 +403,8 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         navigate(ui, camera);
     if (!visible_ || !ui.point.started)
         return modal_;
-    const auto positions = layout();
-    const float actions = positions.back() + actions_gap;
-    const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const float size = scale(camera.viewport, density_);
-    const Vec2 point = (ui.point.position - camera.viewport / 2) / size + half;
-    const auto targets = tap_targets(rows_, positions, actions, leave_.label);
-    std::optional<std::size_t> band;
-    if (point.x >= 0 && point.x < panel_width) {
-        for (std::size_t i = 0; i < rows_.size() && !band; ++i)
-            if (in_band(point, positions[i]))
-                band = i;
-        if (!band && in_band(point, actions))
-            band = no_focus;
-    }
-    std::vector<ui::Rect> rects;
-    rects.reserve(targets.size());
-    for (const auto &target : targets)
-        rects.push_back(!band || target.row == *band ? target.rect : ui::Rect{});
-    const auto hit = ui::touch_hit(rects, point, ui::touch_minimum(ui.device, density_) / size);
+    const Vec2 point = to_panel(ui.point.position);
+    const auto hit = hit_at(point);
     if (!hit)
         return true;
     const Target &target = targets[*hit];

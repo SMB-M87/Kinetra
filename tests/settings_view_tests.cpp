@@ -2183,3 +2183,77 @@ TEST_CASE("at display density 2 a finger reaches LEAVE from farther below than a
     CHECK(below_leave(1) == SessionRequest::none);
     CHECK(below_leave(2) == SessionRequest::menu);
 }
+
+TEST_CASE("a finger dragged along the volume bar moves it continuously, on a phone upright and on its side") {
+    for (const Vec2 size : {Vec2{390, 844}, Vec2{844, 390}})
+        for (const float density : {1.f, 3.f}) {
+            CAPTURE(size);
+            CAPTURE(density);
+            kinetra::SoundSettings settings;
+            SettingsOverlay overlay({kinetra::sound_row(settings), kinetra::volume_row(settings)});
+            kinetra::Camera2D camera;
+            camera.viewport = size;
+            SyntheticInput device;
+            const auto frame = [&] {
+                kinetra::Input input = device.next_frame();
+                input.density = density;
+                overlay.update(input, camera);
+            };
+            device.touch_tap(9, {30, 12});
+            frame();
+            REQUIRE(overlay.visible());
+            const auto on_bar = [&](float share) {
+                return overlay.row_point(
+                    size, VolumePanel::volume,
+                    SettingsOverlay::slider_left +
+                        share * (SettingsOverlay::slider_right - SettingsOverlay::slider_left));
+            };
+            device.touch_down(1, on_bar(0.2f));
+            frame();
+            CHECK(settings.volume == doctest::Approx(0.2f));
+            device.touch_move(1, on_bar(0.5f));
+            frame();
+            CHECK(settings.volume == doctest::Approx(0.5f));
+            device.touch_move(1, on_bar(0.9f));
+            frame();
+            CHECK(settings.volume == doctest::Approx(0.9f));
+            device.touch_move(1, {size.x - 1, on_bar(0.9f).y});
+            frame();
+            CHECK(settings.volume == 1.0f);
+            device.touch_move(1, on_bar(0.4f)).touch_up(1);
+            frame();
+            CHECK(settings.volume == doctest::Approx(0.4f));
+            device.move_to(on_bar(0.8f));
+            frame();
+            INFO("after the finger lifts, nothing follows");
+            CHECK(settings.volume == doctest::Approx(0.4f));
+            CHECK(overlay.visible());
+            CHECK(settings.on);
+        }
+}
+
+TEST_CASE(
+    "a finger drag on the volume bar ends when the panel closes, and a finger beside the bar starts none") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.touch_down(1, panel.on_bar(0.4f));
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.4f));
+    panel.device.tap(Key::control);
+    panel.frame();
+    REQUIRE_FALSE(panel.overlay.visible());
+    panel.device.touch_move(1, panel.on_bar(0.8f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.4f));
+    panel.device.touch_up(1);
+    panel.frame();
+
+    kinetra::SoundSettings beside;
+    VolumePanel other(beside);
+    const float before = beside.volume;
+    other.device.touch_down(2, other.overlay.row_point(other.viewport, VolumePanel::volume, 300));
+    other.frame();
+    other.device.touch_move(2, other.on_bar(0.9f));
+    other.frame();
+    CHECK(beside.volume == before);
+}

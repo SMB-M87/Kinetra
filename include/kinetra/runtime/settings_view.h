@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
@@ -147,6 +148,7 @@ class SettingsOverlay {
     std::vector<Info> info_;
     std::size_t focus_{no_focus};
     std::size_t dragging_{no_focus};
+    std::optional<std::int64_t> drag_finger_{};
     bool *debug_mode_;
     bool visible_{};
     bool modal_{};
