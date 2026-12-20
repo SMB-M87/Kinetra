@@ -684,23 +684,53 @@ TEST_CASE("an empty frame of the application's keeps the controls while the whol
     CHECK(reader.controls.shown());
 }
 
-TEST_CASE("the controls' areas are the squares around their circles while shown, and none while hidden") {
+TEST_CASE(
+    "the controls' areas are the squares around their circles while shown, a stick's label included, and "
+    "none while hidden") {
+    const kinetra::ui::Theme theme = kinetra::ui::default_theme();
     Reader reader;
     reader.frame();
-    CHECK(reader.controls.areas().empty());
+    CHECK(reader.controls.areas(theme).empty());
     reader.show();
-    const auto areas = reader.controls.areas();
+    const auto areas = reader.controls.areas(theme);
     const auto states = reader.controls.states();
     REQUIRE(areas.size() == states.size());
+    const float scale = kinetra::ui::touch_scale(viewport);
     for (std::size_t i = 0; i < areas.size(); ++i) {
-        CHECK(near(areas[i].center().x, states[i].center.x));
-        CHECK(near(areas[i].center().y, states[i].center.y));
-        CHECK(near(areas[i].size.x, 2 * states[i].radius));
-        CHECK(near(areas[i].size.y, 2 * states[i].radius));
+        const auto &state = states[i];
+        CAPTURE(i);
+        CHECK(areas[i].left() <= state.center.x - state.radius + 1e-4f);
+        CHECK(near(areas[i].center().x, state.center.x));
+        CHECK(near(areas[i].bottom(), state.center.y + state.radius));
+        CHECK(areas[i].size.x >= 2 * state.radius - 1e-4f);
+        const float label =
+            state.label.empty() || state.kind != kinetra::ui::TouchControlKind::stick
+                ? 0
+                : (theme.metrics.gap + kinetra::ui::text_height(theme, kinetra::ui::TextRole::small)) * scale;
+        CHECK(near(areas[i].top(), state.center.y - state.radius - label));
     }
+    CHECK(areas[1].top() < states[1].center.y - states[1].radius - theme.metrics.gap * scale);
     reader.device.press(Key::d);
     reader.frame();
-    CHECK(reader.controls.areas().empty());
+    CHECK(reader.controls.areas(theme).empty());
+}
+
+TEST_CASE("a floating stick held away from its spot has its area where it is drawn") {
+    const kinetra::ui::Theme theme = kinetra::ui::default_theme();
+    FloatingReader reader;
+    reader.show();
+    const Vec2 spot = reader.controls.states()[0].center;
+    const Vec2 held = spot + Vec2{60, -40};
+    reader.device.touch_down(1, held);
+    reader.frame();
+    const auto state = reader.controls.states()[0];
+    REQUIRE(state.finger.has_value());
+    REQUIRE(near(state.origin.x, held.x));
+    const auto areas = reader.controls.areas(theme);
+    CHECK(areas[0].contains(held));
+    CHECK(near(areas[0].center().x, held.x));
+    CHECK(near(areas[0].center().y, held.y));
+    CHECK_FALSE(areas[0].contains(spot - Vec2{state.radius - 1, 0}));
 }
 
 TEST_CASE("typed text alone in the whole frame hides the controls") {

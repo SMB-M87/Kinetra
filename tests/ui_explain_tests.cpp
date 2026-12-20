@@ -233,16 +233,18 @@ TEST_CASE(
     "on a phone the card keeps clear of every touch control and of the finger, wherever the finger rests") {
     enum class Tool { pause, restart, count };
     for (const Vec2 viewport : {Vec2{844, 390}, Vec2{390, 844}, Vec2{1280, 800}}) {
-        ui::TouchControls<Tool> controls{{ui::move_stick<Tool>(), ui::action_button(Tool::pause, "||"),
-                                          ui::action_button(Tool::restart, "R")}};
+        ui::TouchControls<Tool> controls{
+            {ui::move_stick<Tool>(), ui::action_button(Tool::pause, "||"),
+             ui::action_button(Tool::restart, "R"),
+             ui::action_stick(Tool::restart, ui::TouchCorner::bottom_right, "FIRE")}};
         SyntheticInput fingers;
         const kinetra::Bindings<Tool> bindings{};
         kinetra::Actions<Tool> actions{};
         fingers.touch_tap(1, viewport / 2);
         actions = controls.read(fingers.next_frame(), bindings, actions, viewport);
         actions = controls.read(fingers.next_frame(), bindings, actions, viewport);
-        const std::vector<ui::Rect> areas = controls.areas();
-        REQUIRE(areas.size() == 3);
+        const std::vector<ui::Rect> areas = controls.areas(ui::default_theme());
+        REQUIRE(areas.size() == 4);
         std::vector<Vec2> points;
         for (float x = 10; x < viewport.x; x += 40)
             for (float y = 10; y < viewport.y; y += 40)
