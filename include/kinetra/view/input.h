@@ -80,6 +80,7 @@ struct Input {
     bool focus_lost{};
     std::vector<Finger> fingers{};
     std::uint64_t touch_events{};
+    float density{1};
     bool down(Key key) const { return held.at(static_cast<std::size_t>(key)); }
     bool hit(Key key) const { return pressed.at(static_cast<std::size_t>(key)); }
 };

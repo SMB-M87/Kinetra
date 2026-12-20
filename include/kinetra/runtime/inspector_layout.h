@@ -11,9 +11,10 @@ namespace kinetra {
 inline constexpr float inspector_margin = 8;
 
 inline float inspector_left(const DebugMenu &menu, Vec2 viewport) {
-    return menu.visible ? menu.origin(viewport).x + DebugMenu::panel_width * DebugMenu::scale(viewport) +
-                              inspector_margin
-                        : inspector_margin;
+    return menu.visible
+               ? menu.origin(viewport).x + DebugMenu::panel_width * DebugMenu::scale(viewport, menu.density) +
+                     inspector_margin
+               : inspector_margin;
 }
 
 inline float inspector_graph_scale(const DebugMenu &menu, Vec2 viewport) {

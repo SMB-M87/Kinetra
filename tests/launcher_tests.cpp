@@ -1716,6 +1716,37 @@ TEST_CASE("the debug menu scale shrinks with a low or narrow window and is at mo
     CHECK(32 + DebugMenu::height(22) * DebugMenu::scale({960, 540}) <= 540);
 }
 
+TEST_CASE("the debug menu cap grows with the display density and the fit to the window holds") {
+    CHECK(DebugMenu::scale({1280, 800}, 1) == DebugMenu::scale({1280, 800}));
+    CHECK(DebugMenu::scale({390, 844}, 1) == doctest::Approx(390 / 300.f));
+    CHECK(DebugMenu::scale({390, 844}, 3) == doctest::Approx(390 / 300.f));
+    CHECK(DebugMenu::scale({3840, 2160}, 1) == 1.5f);
+    CHECK(DebugMenu::scale({3840, 2160}, 2) == 3);
+    CHECK(DebugMenu::scale({3840, 2160}, 2) == 2 * DebugMenu::scale({1920, 1080}, 1));
+    CHECK(DebugMenu::scale({2560, 1600}, 1.5f) == doctest::Approx(2.25f));
+    CHECK(DebugMenu::scale({1280, 800}, 2) == doctest::Approx(800 / 420.f));
+}
+
+TEST_CASE("a debug menu takes the density of its input and places its panel by it") {
+    DebugMenu menu;
+    menu.visible = true;
+    SyntheticInput device;
+    const std::vector<DebugEntry> entries{{.label = "RESET"}};
+    const Vec2 viewport{3840, 2160};
+    menu.update(device.next_frame(), viewport, entries);
+    const Vec2 far{DebugMenu::panel_width, DebugMenu::height(entries.size())};
+    const Vec2 plain = menu.screen_point(viewport, far) - menu.screen_point(viewport, {});
+    Input dense = device.next_frame();
+    dense.density = 2;
+    menu.update(dense, viewport, entries);
+    CHECK(menu.density == 2);
+    const Vec2 doubled = menu.screen_point(viewport, far) - menu.screen_point(viewport, {});
+    CHECK(doubled.x == doctest::Approx(plain.x * 2));
+    CHECK(doubled.y == doctest::Approx(plain.y * 2));
+    CHECK(menu.screen_point(viewport, far).x == doctest::Approx(viewport.x - DebugMenu::screen_margin * 3));
+    CHECK(menu.screen_point(viewport, {}).y == doctest::Approx(DebugMenu::screen_margin * 3));
+}
+
 TEST_CASE("the menu moves, confirms and goes back on its actions, and on no other key") {
     for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
         const auto key = static_cast<Key>(k);

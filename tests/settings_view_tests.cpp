@@ -155,6 +155,28 @@ TEST_CASE("the scale depends only on the viewport") {
     CHECK(SettingsOverlay::scale({200, 800}) == 200 / 228.f);
 }
 
+TEST_CASE("the settings cap grows with the display density and the fit to the window holds") {
+    CHECK(SettingsOverlay::scale({1280, 1000}, 1) == SettingsOverlay::scale({1280, 1000}));
+    CHECK(SettingsOverlay::scale({3840, 2160}, 2) == 4);
+    CHECK(SettingsOverlay::scale({3840, 2160}, 2) == 2 * SettingsOverlay::scale({1920, 1080}, 1));
+    CHECK(SettingsOverlay::scale({1920, 1080}, 1.5f) == doctest::Approx(1080 / 440.f));
+    CHECK(SettingsOverlay::scale({390, 844}, 1) == doctest::Approx(390 / 228.f));
+    CHECK(SettingsOverlay::scale({390, 844}, 3) == doctest::Approx(390 / 228.f));
+}
+
+TEST_CASE("the settings panel takes the density of its input") {
+    Harness h(2, {3840, 2160});
+    h.overlay.update(h.device.tap(Key::control).next_frame(), h.camera);
+    REQUIRE(h.overlay.visible());
+    const Vec2 plain = h.overlay.row_point(h.viewport, 0) - h.viewport / 2;
+    kinetra::Input dense = h.device.next_frame();
+    dense.density = 2;
+    h.overlay.update(dense, h.camera);
+    const Vec2 doubled = h.overlay.row_point(h.viewport, 0) - h.viewport / 2;
+    CHECK(doubled.x == doctest::Approx(plain.x * 2));
+    CHECK(doubled.y == doctest::Approx(plain.y * 2));
+}
+
 TEST_CASE("the tallest Lab panel fits a laptop window with both help sections open") {
     const std::vector<std::vector<kinetra::ActionRow>> my_data{
         {{.label = "DATA FOLDER",

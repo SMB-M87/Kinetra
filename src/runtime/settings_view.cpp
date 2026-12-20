@@ -3,6 +3,7 @@
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/actions.h>
+#include <kinetra/view/ui/density.h>
 
 #include <algorithm>
 #include <cmath>
@@ -40,8 +41,8 @@ static_assert(text_width("LAUNCHER") <= leave_label_limit, "the default leave la
 constexpr Button resume_button{"RESUME", SettingsOverlay::resume_x, 56};
 constexpr Button exit_button{"EXIT", SettingsOverlay::exit_x, 40};
 
-Vec2 panel_to_screen(Vec2 viewport, Vec2 half, Vec2 point) {
-    return viewport / 2 + (point - half) * SettingsOverlay::scale(viewport);
+Vec2 panel_to_screen(Vec2 viewport, float density, Vec2 half, Vec2 point) {
+    return viewport / 2 + (point - half) * SettingsOverlay::scale(viewport, density);
 }
 
 Button leave_button_for(std::string_view label) {
@@ -169,8 +170,8 @@ SettingsOverlay::SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode
     }
 }
 
-float SettingsOverlay::scale(Vec2 viewport) {
-    return std::min({2.f, viewport.x / 228.f, viewport.y / 440.f});
+float SettingsOverlay::scale(Vec2 viewport, float density) {
+    return ui::fit_scale(viewport, {228, 440}, 2, density);
 }
 
 std::vector<float> SettingsOverlay::layout() const {
@@ -210,7 +211,7 @@ float SettingsOverlay::row_y(std::size_t index) const {
 }
 
 Vec2 SettingsOverlay::screen_point(Vec2 viewport, Vec2 point) const {
-    return panel_to_screen(viewport, half_extent(), point);
+    return panel_to_screen(viewport, density_, half_extent(), point);
 }
 
 Vec2 SettingsOverlay::row_point(Vec2 viewport, std::size_t index) const {
@@ -288,6 +289,7 @@ void SettingsOverlay::navigate(const Actions<> &ui, Camera2D &camera) {
 
 bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const Actions<> ui = ui_actions(input);
+    density_ = input.density;
     pointer_ = ui.point.position;
     const bool was_visible = visible_;
     const bool shift = input.down(Key::shift) || input.hit(Key::shift);
@@ -312,7 +314,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         else {
             const auto &slider = std::get<SliderRow>(rows_[dragging_]);
             const Vec2 point =
-                (ui.point.position - camera.viewport / 2) / scale(camera.viewport) + half_extent();
+                (ui.point.position - camera.viewport / 2) / scale(camera.viewport, density_) + half_extent();
             *slider.value = slider_at(point.x, slider.range);
             return modal_;
         }
@@ -324,7 +326,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const Vec2 point = (ui.point.position - camera.viewport / 2) / scale(camera.viewport) + half;
+    const Vec2 point = (ui.point.position - camera.viewport / 2) / scale(camera.viewport, density_) + half;
     if (point.x < 0 || point.x > panel_width)
         return true;
     auto on = [&](const Button &button) { return point.x >= button.left() && point.x < button.right(); };
@@ -349,6 +351,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
 
 bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu &menu,
                                    std::span<const DebugEntry> entries) {
+    density_ = input.density;
     menu.screen_origin = debug_menu_origin;
     debug_open_ = false;
     if (modal_ || !debug_mode_) {
@@ -397,10 +400,10 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const float size = scale(camera.viewport);
-    const Vec2 origin = panel_to_screen(camera.viewport, half, {0, 0});
+    const float size = scale(camera.viewport, density_);
+    const Vec2 origin = panel_to_screen(camera.viewport, density_, half, {0, 0});
     const auto at = [&](float x, float y) {
-        const Vec2 point = panel_to_screen(camera.viewport, half, {x, y});
+        const Vec2 point = panel_to_screen(camera.viewport, density_, half, {x, y});
         return Vec2{std::round(point.x), std::round(point.y)};
     };
     const auto text = [&](std::string_view line, Vec2 corner, Color color) {
@@ -488,9 +491,9 @@ void SettingsOverlay::explain(ui::Frame &frame, Vec2 viewport, const SettingsCar
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const float size = scale(viewport);
+    const float size = scale(viewport, density_);
     const auto rect = [&](float x, float y, float width, float height) {
-        return ui::Rect{panel_to_screen(viewport, half, {x, y}), Vec2{width, height} * size};
+        return ui::Rect{panel_to_screen(viewport, density_, half, {x, y}), Vec2{width, height} * size};
     };
     frame.explain(rect(0, 0, panel_width, 2 * half.y), cards.panel);
     for (std::size_t i = 0; i < rows_.size(); ++i)
