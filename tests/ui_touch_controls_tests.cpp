@@ -798,3 +798,91 @@ TEST_CASE("a key read with the controls hides a held stick and its button at onc
     CHECK(keys.move == Vec2{0, 1});
     CHECK_FALSE(keys.app.at(static_cast<std::size_t>(Play::jump)).held);
 }
+
+TEST_CASE("an action stick held still after a key the application took neither aims nor fires (#619)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, right_stick);
+    reader.frame();
+    reader.device.touch_move(1, right_stick + Vec2{40, 0});
+    auto actions = reader.frame();
+    REQUIRE(actions[Play::fire].held);
+    REQUIRE(actions.stick[0].x > 0);
+    reader.device.press(Key::a).type("a");
+    const kinetra::Input frame = reader.device.next_frame();
+    actions =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    reader.previous = actions;
+    CHECK_FALSE(reader.controls.shown());
+    CHECK_FALSE(actions[Play::fire].held);
+    CHECK_FALSE(actions[Play::fire].started);
+    CHECK(actions.stick[0] == Vec2{});
+    reader.device.release(Key::a);
+    const kinetra::Input quiet = reader.device.next_frame();
+    actions = reader.controls.read(quiet, reader.bindings, reader.previous, viewport, quiet);
+    reader.previous = actions;
+    CHECK_FALSE(reader.controls.shown());
+    CHECK_FALSE(actions[Play::fire].held);
+    CHECK(actions.stick[0] == Vec2{});
+}
+
+TEST_CASE("a mouse that moves hides a held stick and a held button: neither adds an action (#619)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick).touch_down(2, button);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{40, 0});
+    auto actions = reader.frame();
+    REQUIRE(actions.move.x > 0);
+    REQUIRE(actions[Play::jump].held);
+    reader.device.move_to({10, 10});
+    reader.frame();
+    reader.device.move_to({30, 30});
+    actions = reader.frame();
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(actions.device == Device::mouse);
+    CHECK(actions.move == Vec2{});
+    CHECK_FALSE(actions[Play::jump].held);
+}
+
+TEST_CASE("a thumb that lifts from a stick the controls hid shows them but steers and fires nothing (#619)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick).touch_down(2, right_stick);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{40, 0}).touch_move(2, right_stick + Vec2{0, 40});
+    REQUIRE(reader.frame()[Play::fire].held);
+    reader.device.press(Key::a);
+    reader.frame();
+    REQUIRE_FALSE(reader.controls.shown());
+    reader.device.release(Key::a);
+    reader.frame();
+    reader.device.touch_up(1).touch_up(2);
+    const auto actions = reader.frame();
+    CHECK(reader.controls.shown());
+    CHECK(actions.move == Vec2{});
+    CHECK(actions.stick[0] == Vec2{});
+    CHECK_FALSE(actions[Play::fire].held);
+    CHECK_FALSE(actions[Play::fire].started);
+    CHECK_FALSE(reader.controls.holds(1));
+    CHECK_FALSE(reader.controls.holds(2));
+}
+
+TEST_CASE("an action stick shown again by its moving thumb starts its action again (#619)") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, right_stick);
+    reader.frame();
+    reader.device.touch_move(1, right_stick + Vec2{40, 0});
+    REQUIRE(reader.frame()[Play::fire].started);
+    reader.device.press(Key::a);
+    REQUIRE_FALSE(reader.frame()[Play::fire].held);
+    reader.device.release(Key::a);
+    reader.frame();
+    reader.device.touch_move(1, right_stick + Vec2{44, 0});
+    const auto actions = reader.frame();
+    CHECK(reader.controls.shown());
+    CHECK(actions[Play::fire].held);
+    CHECK(actions[Play::fire].started);
+    CHECK(actions.stick[0].x > 0);
+}
