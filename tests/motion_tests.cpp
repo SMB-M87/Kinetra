@@ -645,6 +645,7 @@ TEST_CASE("a text pop starts large and faded and settles to stand still") {
     TextPop pop(0.3, 1.4f);
     CHECK_FALSE(pop.started());
     CHECK_MESSAGE(pop.opacity(full) == 0.f, "a text pop shows nothing before its moment");
+    CHECK_MESSAGE(pop.scale(full) == 1.f, "a text pop rests at its size before its moment, as a pulse does");
     pop.start();
     CHECK(pop.scale(full) == doctest::Approx(1.4));
     CHECK(pop.opacity(full) == 0.f);
@@ -661,6 +662,7 @@ TEST_CASE("a text pop starts large and faded and settles to stand still") {
     pop.stop();
     CHECK_FALSE(pop.started());
     CHECK(pop.opacity(full) == 0.f);
+    CHECK(pop.scale(full) == 1.f);
 }
 
 TEST_CASE("a text pop in calm motion shows at its size at once and holds a highlight for its time") {

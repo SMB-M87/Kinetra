@@ -358,6 +358,8 @@ class TextPop {
         return duration > 0 ? static_cast<float>(std::min(1.0, elapsed_ / duration)) : 1.f;
     }
     float scale(const ui::Motion &motion) const {
+        if (!started())
+            return 1;
         return 1 + (from_scale_ - 1) * (1 - ease_out_cubic(progress(motion)));
     }
     float opacity(const ui::Motion &motion) const {
@@ -388,8 +390,35 @@ struct FeedbackStrength {
     float text_from_scale{};
 };
 
-inline constexpr FeedbackStrength feedback_tight{4, 0.5f, 0.6, 0.10, 0.25f, 0.25, 0.12f, 1.6f, 0.20, 1.15f};
-inline constexpr FeedbackStrength feedback_neutral{8, 0.6f, 0.6, 0.18, 0.40f, 0.40, 0.25f, 2.2f, 0.30, 1.4f};
-inline constexpr FeedbackStrength feedback_playful{14, 0.8f, 0.6, 0.28, 0.60f, 0.60, 0.45f, 3.0f, 0.45, 2.0f};
+inline constexpr FeedbackStrength feedback_tight{.shake_offset = 4,
+                                                 .shake_trauma = 0.5f,
+                                                 .shake_fade_seconds = 0.6,
+                                                 .flash_seconds = 0.10,
+                                                 .flash_opacity = 0.25f,
+                                                 .pulse_seconds = 0.25,
+                                                 .pulse_growth = 0.12f,
+                                                 .pulse_ring = 1.6f,
+                                                 .text_seconds = 0.20,
+                                                 .text_from_scale = 1.15f};
+inline constexpr FeedbackStrength feedback_neutral{.shake_offset = 8,
+                                                   .shake_trauma = 0.6f,
+                                                   .shake_fade_seconds = 0.6,
+                                                   .flash_seconds = 0.18,
+                                                   .flash_opacity = 0.40f,
+                                                   .pulse_seconds = 0.40,
+                                                   .pulse_growth = 0.25f,
+                                                   .pulse_ring = 2.2f,
+                                                   .text_seconds = 0.30,
+                                                   .text_from_scale = 1.4f};
+inline constexpr FeedbackStrength feedback_playful{.shake_offset = 14,
+                                                   .shake_trauma = 0.8f,
+                                                   .shake_fade_seconds = 0.6,
+                                                   .flash_seconds = 0.28,
+                                                   .flash_opacity = 0.60f,
+                                                   .pulse_seconds = 0.60,
+                                                   .pulse_growth = 0.45f,
+                                                   .pulse_ring = 3.0f,
+                                                   .text_seconds = 0.45,
+                                                   .text_from_scale = 2.0f};
 
 }
