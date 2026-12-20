@@ -368,3 +368,27 @@ TEST_CASE("a card near the pointer stays clear of the badge") {
         CHECK(apart);
     }
 }
+
+TEST_CASE("at display density 2 the help button's finger target doubles, and a mouse keeps to the drawn "
+          "button") {
+    SyntheticInput device;
+    ui::FrameState state{.active = 0};
+    ui::ExplainModeState explain{};
+    const ui::Rect help_rect{{67, 3}, {18, 18}};
+    const auto press = [&](float density) {
+        Input input = device.next_frame();
+        input.density = density;
+        ui::Frame frame(input, theme, 1, state);
+        return ui::help_button(frame, help_rect, explain, "test.run");
+    };
+    device.touch_tap(1, {76, 50});
+    CHECK_FALSE_MESSAGE(press(1), "at density 1 a tap 50 down is beside the 44 target");
+    device.touch_tap(2, {76, 50});
+    CHECK_MESSAGE(press(2), "at density 2 the 88 target reaches 50 down");
+    CHECK(explain.on);
+    device.touch_tap(3, {76, 60});
+    CHECK_FALSE_MESSAGE(press(2), "the 88 target ends at 56");
+    device.move_to({76, 50}).click();
+    CHECK_FALSE(press(2));
+    CHECK(explain.on);
+}

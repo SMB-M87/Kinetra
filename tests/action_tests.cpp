@@ -868,3 +868,20 @@ TEST_CASE("the finger tap slop grows with the display density, so a dense X11 sc
     held.density = 1;
     CHECK(kinetra::read_gestures(held).dragging);
 }
+
+TEST_CASE("the finger tap slop stops growing at the largest display density") {
+    const float slop = kinetra::GestureThresholds{}.tap_slop;
+    const auto held_after = [](Vec2 drift, float density) {
+        kinetra::SyntheticInput device;
+        device.touch_down(1, {200, 400});
+        device.next_frame();
+        device.touch_move(1, Vec2{200, 400} + drift);
+        kinetra::Input input = device.next_frame();
+        input.density = density;
+        return kinetra::read_gestures(input);
+    };
+    CHECK_FALSE(held_after({slop * 3.5f, 0}, 4).dragging);
+    CHECK_MESSAGE(held_after({slop * 5, 0}, 8).dragging, "density 8 counts as 4, so 5 slops is a drag");
+    CHECK_FALSE(held_after({slop * 1.2f, 0}, 1.5f).dragging);
+    CHECK(held_after({slop * 1.6f, 0}, 1.5f).dragging);
+}

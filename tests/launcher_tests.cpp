@@ -1970,3 +1970,26 @@ TEST_CASE("an overlay moved straight to another card fades in afresh") {
     menu.advance(card_overlay_seconds / 2, {});
     CHECK(menu.overlay_shown() == doctest::Approx(0.5f));
 }
+
+TEST_CASE("at display density 2 a finger tap below EXIT reaches it where the density 1 target ends") {
+    const Vec2 phone{412, 915};
+    std::vector<LaunchChoice> entries;
+    for (int i = 0; i < 10; ++i)
+        entries.push_back({"LAB " + std::to_string(i), "", {}, 0});
+    const MenuLayout layout = LaunchMenu(entries).layout(phone);
+    const float reach_1 = (kinetra::min_touch_target - layout.exit_button.size.y) / 2;
+    const Vec2 below_exit{layout.exit_button.center().x, layout.exit_button.bottom() + reach_1 + 8};
+    CHECK_FALSE(ui::touch_target(layout.exit_button).contains(below_exit));
+    REQUIRE(ui::touch_target(layout.exit_button, kinetra::min_touch_target * 2).contains(below_exit));
+    const auto tap = [&](float density) {
+        LaunchMenu menu(entries);
+        SyntheticInput touch;
+        touch.touch_tap(1, below_exit);
+        Input input = touch.next_frame();
+        input.density = density;
+        menu.update(input, phone);
+        return menu.exit_requested();
+    };
+    CHECK_FALSE_MESSAGE(tap(1), "at density 1 the tap is beside the 44 target");
+    CHECK_MESSAGE(tap(2), "at density 2 the 88 target reaches the tap");
+}
