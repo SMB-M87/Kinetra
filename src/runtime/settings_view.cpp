@@ -365,10 +365,18 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const float size = scale(camera.viewport, density_);
     const Vec2 point = (ui.point.position - camera.viewport / 2) / size + half;
     const auto targets = tap_targets(rows_, positions, actions, leave_.label);
+    std::optional<std::size_t> band;
+    if (point.x >= 0 && point.x < panel_width) {
+        for (std::size_t i = 0; i < rows_.size() && !band; ++i)
+            if (in_band(point, positions[i]))
+                band = i;
+        if (!band && in_band(point, actions))
+            band = no_focus;
+    }
     std::vector<ui::Rect> rects;
     rects.reserve(targets.size());
     for (const auto &target : targets)
-        rects.push_back(target.rect);
+        rects.push_back(!band || target.row == *band ? target.rect : ui::Rect{});
     const auto hit = ui::touch_hit(rects, point, ui::touch_minimum(ui.device, density_) / size);
     if (!hit)
         return true;

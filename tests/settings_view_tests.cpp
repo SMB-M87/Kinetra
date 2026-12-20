@@ -1984,18 +1984,20 @@ TEST_CASE("on a phone a finger tap beside each button of the open panel reaches 
 
         explicit Phone(Vec2 size)
             : viewport(size),
-              overlay({ToggleRow{"STATISTICS", &toggle}, ZoomRow{[] { return ZoomLimits{10, 50}; }},
-                       kinetra::SliderRow{"VOLUME", &volume},
+              overlay({kinetra::SliderRow{"VOLUME", &volume}, ZoomRow{[] { return ZoomLimits{10, 50}; }},
                        kinetra::ActionRow{
                            .label = "EXPORT",
                            .on_press = [this] { ++pressed; },
                            .info = "THE FILE GOES TO THE DATA FOLDER OF THIS DEVICE AND STAYS THERE"},
-                       HelpSection{"HELP", {"LINE"}}}) {
+                       ToggleRow{"STATISTICS", &toggle}, HelpSection{"HELP", {"LINE"}}}) {
             camera.viewport = size;
             camera.pixels_per_unit = 25;
             device.touch_tap(1, {30, 12});
             overlay.update(device.next_frame(), camera);
             REQUIRE(overlay.visible());
+            REQUIRE_MESSAGE(overlay.row_y(3) - overlay.row_y(2) >= 30,
+                            "a row's band holds a tap for that row alone, so each drift lands outside every "
+                            "band: the slider's above the first row, STATISTICS's in EXPORT's info lines");
         }
         Vec2 at(float x, float y) const { return overlay.screen_point(viewport, {x, y}); }
 
@@ -2005,16 +2007,16 @@ TEST_CASE("on a phone a finger tap beside each button of the open panel reaches 
             const float below_actions = at(0, overlay.actions_y() + 13).y + drift;
             switch (button) {
             case Button::toggle:
-                return {at(100, 0).x, at(0, overlay.row_y(0) - 5).y - drift};
+                return {at(100, 0).x, at(0, overlay.row_y(3) - 5).y - drift};
             case Button::zoom_out:
                 return {at(SettingsOverlay::zoom_out_x - 7, 0).x - drift, at(0, middle).y};
             case Button::zoom_in:
                 return {at(SettingsOverlay::zoom_in_x + 7, 0).x + drift, at(0, middle).y};
             case Button::slider:
-                return {at(quarter, 0).x, at(0, overlay.row_y(2) - 5).y - drift};
+                return {at(quarter, 0).x, at(0, overlay.row_y(0) - 5).y - drift};
             case Button::action:
-                return {at((SettingsOverlay::action_left + overlay.action_right(3)) / 2, 0).x,
-                        at(0, overlay.row_y(3) + 13).y + drift};
+                return {at((SettingsOverlay::action_left + overlay.action_right(2)) / 2, 0).x,
+                        at(0, overlay.row_y(2) + 13).y + drift};
             case Button::section:
                 return {at(100, 0).x, at(0, overlay.row_y(4) + 13).y + drift};
             case Button::leave:
