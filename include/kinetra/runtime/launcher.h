@@ -145,7 +145,7 @@ class SessionHost {
     Session *preview_session() const { return preview_.get(); }
     std::optional<LaunchSelection> preview_selection() const { return preview_selection_; }
     bool preview_ready() const { return preview_ && preview_frames_ > 0; }
-    void draw_preview(Runtime &runtime, ui::Rect picture);
+    void draw_preview(Runtime &runtime, ui::Rect picture, const Accessibility &settings = {});
     void release_preview();
 
   private:

@@ -3239,6 +3239,45 @@ TEST_CASE("the launcher takes calm mode on the frame after it changes during a r
     CHECK(scale == std::vector<float>{1, 1, 0, 0});
 }
 
+TEST_CASE("the launcher draws a card's live preview in calm mode when calm mode is on") {
+    for (const bool calm : {false, true}) {
+        CAPTURE(calm);
+        std::vector<ui::Theme> drawn;
+        ui::Theme theme = ui::default_theme();
+        theme.colors.surface = {0.25F, 0.5F, 0.75F, 1};
+        ApplicationRegistration application{
+            {"THEMED", "DRAWS", {}, 0},
+            [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                return std::make_unique<ThemeSession>();
+            },
+            theme,
+            [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+                session->on_render = [&](Runtime &drawing) { drawn.push_back(drawing.theme()); };
+                return session;
+            }};
+        Runtime runtime("Launcher calm preview", 1280, 800);
+        runtime.poll();
+        const Vec2 card = LaunchMenu({application.choice}).layout(runtime.camera.viewport).card(0).center();
+        SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(card.x), static_cast<int>(card.y));
+        SDL_Event event{};
+        event.type = SDL_MOUSEMOTION;
+        event.motion.x = static_cast<int>(card.x);
+        event.motion.y = static_cast<int>(card.y);
+        send(event);
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        CHECK(run_launcher(runtime, {application}, std::nullopt, 4, bindings) == 4);
+        REQUIRE_MESSAGE(!drawn.empty(), "the pointer over the card drew no preview: the case tests nothing");
+        for (const ui::Theme &seen : drawn) {
+            CHECK_MESSAGE(seen.colors.surface.b == theme.colors.surface.b,
+                          "the preview lost its application's theme");
+            CHECK(seen.motion.transition_scale == (calm ? 0.f : 1.f));
+            CHECK(seen.motion.flashes == !calm);
+        }
+    }
+}
+
 TEST_CASE("a live preview slides up with its card overlay as it fades in, also against the window's edge") {
     const LaunchChoice live{"LIVE", "SHORT TEXT", {}, 0};
     const LaunchChoice other{"OTHER", "", {}, 0};

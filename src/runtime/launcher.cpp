@@ -716,13 +716,13 @@ void SessionHost::preview(std::optional<LaunchSelection> card, double elapsed, c
     preview_->advance(preview_frames_ == 0 ? 0 : elapsed, {}, preview_camera_);
     ++preview_frames_;
 }
-void SessionHost::draw_preview(Runtime &runtime, ui::Rect picture) {
+void SessionHost::draw_preview(Runtime &runtime, ui::Rect picture, const Accessibility &settings) {
     if (!preview_ready() || !(picture.size.x > 0 && picture.size.y > 0))
         return;
     const auto &theme = applications_[preview_selection_->application].theme;
     const ui::Theme menu_theme = runtime.theme();
     if (theme)
-        runtime.set_theme(*theme);
+        runtime.set_theme(ui::theme_for(settings, *theme));
     try {
         runtime.draw_into(picture, preview_camera_, [&] { preview_->render(runtime); });
     } catch (...) {
@@ -847,14 +847,17 @@ class LauncherLoop {
         return themes;
     }
 
-    bool calm() const { return bindings_.accessibility && bindings_.accessibility->calm; }
+    Accessibility accessibility() const {
+        return bindings_.accessibility ? *bindings_.accessibility : Accessibility{};
+    }
+    bool calm() const { return accessibility().calm; }
 
     void apply_theme() {
         const auto selection = host_.selection();
         const std::optional<ui::Theme> *theme = selection ? &themes_.at(selection->application) : nullptr;
-        applied_calm_ = calm();
-        restore_.runtime.set_theme(
-            ui::theme_for({.calm = applied_calm_}, theme && *theme ? **theme : restore_.theme));
+        const Accessibility settings = accessibility();
+        applied_calm_ = settings.calm;
+        restore_.runtime.set_theme(ui::theme_for(settings, theme && *theme ? **theme : restore_.theme));
     }
 
     void switch_screen() {
@@ -877,8 +880,9 @@ class LauncherLoop {
         if (host_.session())
             host_.session()->render(runtime);
         else if (host_.preview_ready())
-            menu_.draw(runtime, {},
-                       [this](Runtime &target, ui::Rect picture) { host_.draw_preview(target, picture); });
+            menu_.draw(runtime, {}, [this](Runtime &target, ui::Rect picture) {
+                host_.draw_preview(target, picture, accessibility());
+            });
         else
             menu_.draw(runtime);
     }
