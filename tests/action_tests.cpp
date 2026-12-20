@@ -867,6 +867,8 @@ TEST_CASE("the finger tap slop grows with the display density, so a dense X11 sc
     CHECK_FALSE(kinetra::read_gestures(held).dragging);
     held.density = 1;
     CHECK(kinetra::read_gestures(held).dragging);
+    CHECK(kinetra::GestureThresholds{}.tap_slop_at(2) == doctest::Approx(slop * 2));
+    CHECK(kinetra::GestureThresholds{}.tap_slop_at(0.5f) == slop);
 }
 
 TEST_CASE("the finger tap slop stops growing at the largest display density") {

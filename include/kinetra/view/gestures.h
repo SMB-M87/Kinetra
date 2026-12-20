@@ -15,6 +15,7 @@ struct GestureThresholds {
     float tap_slop{min_touch_target / 3};
     float pinch_step{40};
     float click_slop{10};
+    float tap_slop_at(float density) const { return tap_slop * ui::clamp_density(density); }
 };
 
 struct Press {
@@ -44,7 +45,7 @@ inline Gestures read_gestures(const Input &input, const GestureThresholds &thres
                            finger.position.x != finger.previous.x || finger.position.y != finger.previous.y;
     }
     const Finger *alone = nullptr;
-    const float slop = thresholds.tap_slop * ui::clamp_density(input.density);
+    const float slop = thresholds.tap_slop_at(input.density);
     for (const Finger &finger : input.fingers) {
         const bool still = finger.farthest <= slop;
         if (finger.ended && still && finger.company == 0)
