@@ -150,7 +150,10 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
 
     const Gestures touch = read_gestures(input);
     const ButtonState point = read_button(input, bindings.point);
-    actions.point = {touch.at.value_or(input.mouse), point.held, point.started || touch.tap.has_value()};
+    const Vec2 pointed = touch.tap                     ? *touch.tap
+                         : point.started || point.held ? input.mouse
+                                                       : touch.at.value_or(input.mouse);
+    actions.point = {pointed, point.held, point.started || touch.tap.has_value()};
     actions.press = touch.press;
     actions.mouse = input.mouse;
     const ButtonState grab = read_button(input, bindings.drag);

@@ -663,6 +663,32 @@ TEST_CASE("touch never reads as a mouse move: the mouse's pan and device keep th
     CHECK(pan.device == Device::mouse);
 }
 
+TEST_CASE(
+    "a mouse click while a finger rests points at the mouse, and the resting finger still points between") {
+    Reader<> reader;
+    reader.device.move_to({40, 30});
+    reader.frame();
+    reader.device.touch_down(1, {300, 200});
+    const auto resting = reader.frame().point;
+    CHECK(resting.position.x == 300);
+    CHECK_FALSE(resting.started);
+    reader.device.press_button(MouseButton::left);
+    const auto clicked = reader.frame().point;
+    CHECK(clicked.started);
+    CHECK(clicked.position.x == 40);
+    CHECK(clicked.position.y == 30);
+    reader.device.move_to({60, 35});
+    const auto held = reader.frame().point;
+    CHECK(held.held);
+    CHECK(held.position.x == 60);
+    reader.device.release_button(MouseButton::left);
+    CHECK(reader.frame().point.position.x == 300);
+    reader.device.touch_up(1);
+    const auto lifted = reader.frame().point;
+    CHECK(lifted.started);
+    CHECK(lifted.position.x == 300);
+}
+
 TEST_CASE("two whole taps within one frame: the pointer taps where the last one went down") {
     Reader<> reader;
     reader.device.touch_tap(1, {50, 50}).touch_tap(2, {200, 60});
