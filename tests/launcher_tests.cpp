@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -2077,4 +2078,155 @@ TEST_CASE("at display density 2 a finger tap below EXIT reaches it where the den
     };
     CHECK_FALSE_MESSAGE(tap(1), "at density 1 the tap is beside the 44 target");
     CHECK_MESSAGE(tap(2), "at density 2 the 88 target reaches the tap");
+}
+
+TEST_CASE(
+    "the screen fade shows a switch from nothing to full over its time, eased, and calm mode skips it") {
+    ScreenFade fade;
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+    fade.start({});
+    CHECK(fade.fading());
+    CHECK(fade.opacity() == 0.f);
+    fade.advance(screen_fade_seconds / 2, {});
+    CHECK(fade.opacity() == doctest::Approx(ease_out_cubic(0.5f)));
+    fade.start({});
+    CHECK_MESSAGE(fade.opacity() == 0.f, "a switch during a fade starts it afresh");
+    fade.advance(screen_fade_seconds, {});
+    CHECK(fade.opacity() == 1.f);
+    CHECK_FALSE(fade.fading());
+    fade.advance(1, {});
+    CHECK(fade.opacity() == 1.f);
+    fade.start(ui::calm_motion);
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("the screen fade lasts exactly screen_fade_seconds and is still under way just before") {
+    ScreenFade fade;
+    fade.start({});
+    fade.advance(screen_fade_seconds * 0.96, {});
+    CHECK(fade.fading());
+    CHECK(fade.opacity() < 1.f);
+    CHECK(fade.opacity() == doctest::Approx(ease_out_cubic(0.96f)));
+    fade.advance(screen_fade_seconds * 0.04, {});
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("the screen fade at 60 frames a second rises every frame and ends within one frame of its time") {
+    ScreenFade fade;
+    fade.start({});
+    const double frame = 1.0 / 60;
+    float last = fade.opacity();
+    int frames = 0;
+    while (fade.fading() && frames < 100) {
+        fade.advance(frame, {});
+        ++frames;
+        CHECK(fade.opacity() >= last);
+        CHECK(fade.opacity() <= 1.f);
+        last = fade.opacity();
+    }
+    CHECK(frames >= 15);
+    CHECK(frames <= 16);
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("the screen fade follows the theme's transition scale, capped at max_transition_scale") {
+    ui::Motion slow{};
+    slow.transition_scale = 2;
+    ScreenFade fade;
+    fade.start(slow);
+    fade.advance(screen_fade_seconds, slow);
+    CHECK(fade.fading());
+    CHECK(fade.opacity() == doctest::Approx(ease_out_cubic(0.5f)));
+    fade.advance(screen_fade_seconds, slow);
+    CHECK_FALSE(fade.fading());
+
+    ui::Motion slowest{};
+    slowest.transition_scale = 100;
+    fade.start(slowest);
+    fade.advance(screen_fade_seconds * max_transition_scale / 2, slowest);
+    CHECK(fade.opacity() == doctest::Approx(ease_out_cubic(0.5f)));
+    fade.advance(screen_fade_seconds * max_transition_scale / 2, slowest);
+    CHECK_FALSE(fade.fading());
+}
+
+TEST_CASE("calm mode turned on during a screen fade ends it on the next frame") {
+    ScreenFade fade;
+    fade.start({});
+    fade.advance(screen_fade_seconds / 4, {});
+    REQUIRE(fade.fading());
+    fade.advance(0, ui::calm_motion);
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("a screen fade ignores a negative, infinite or not-a-number frame time") {
+    ScreenFade fade;
+    fade.start({});
+    fade.advance(screen_fade_seconds / 2, {});
+    const float half = fade.opacity();
+    fade.advance(-1, {});
+    CHECK(fade.opacity() == half);
+    fade.advance(std::numeric_limits<double>::quiet_NaN(), {});
+    CHECK(fade.opacity() == half);
+    fade.advance(std::numeric_limits<double>::infinity(), {});
+    CHECK(fade.opacity() == half);
+    CHECK(fade.fading());
+}
+
+TEST_CASE("advancing a screen fade that never started leaves the screen at full opacity") {
+    ScreenFade fade;
+    fade.advance(screen_fade_seconds / 2, {});
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+    fade.advance(0, ui::calm_motion);
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("a host outside run_launcher fades a switch from the menu to an application and back") {
+    int destroyed = 0;
+    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<TestSession>(destroyed);
+    };
+    SessionHost host({{{"FIRST", "PLAIN", {}, 0}, create}}, false);
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput keys;
+    ScreenFade fade;
+    const double frame = 1.0 / 60;
+    std::vector<float> shown;
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            const bool was_running = host.session() != nullptr;
+            const bool switched =
+                was_running && host.step(frame, keys.next_frame(), camera, menu) == SessionStep::menu;
+            if (switched)
+                fade.start({});
+            else
+                fade.advance(frame, {});
+            shown.push_back(fade.opacity());
+        }
+    };
+    host.start({0, 0}, camera);
+    fade.start({});
+    shown.push_back(fade.opacity());
+    run(20);
+    REQUIRE(shown.size() == 21);
+    CHECK(shown.front() == 0.f);
+    CHECK(shown[5] > 0.f);
+    CHECK(shown[5] < 1.f);
+    CHECK(std::is_sorted(shown.begin(), shown.end()));
+    CHECK(shown.back() == 1.f);
+
+    static_cast<TestSession *>(host.session())->asked = SessionRequest::menu;
+    shown.clear();
+    run(1);
+    CHECK_FALSE(host.session());
+    CHECK(destroyed == 1);
+    CHECK(shown.back() == 0.f);
+    run(20);
+    CHECK(fade.opacity() == 1.f);
 }
