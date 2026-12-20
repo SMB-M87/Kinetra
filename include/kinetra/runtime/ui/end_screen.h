@@ -50,6 +50,11 @@ struct EndNotes {
 
 using EndSection = std::variant<EndFigures, EndSeries, EndNotes>;
 
+struct EndRow {
+    std::vector<float> widths;
+    std::size_t action{0};
+};
+
 struct EndScreen {
     std::string title;
     std::string subtitle;
@@ -61,6 +66,7 @@ struct EndScreen {
     float max_width{560};
     float narrow_width{480};
     float backdrop{0.55f};
+    std::optional<EndRow> row{};
 };
 
 struct EndScreenState {
@@ -88,6 +94,7 @@ struct EndScreenLayout {
     Rect action;
     Rect hint;
     std::size_t figure_columns{};
+    std::vector<Rect> row{};
 };
 
 EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen &screen);

@@ -555,3 +555,100 @@ TEST_CASE("two series each get their own view in their own section") {
         CHECK(layout.views[2].size.x == 0);
     });
 }
+
+TEST_CASE("an end screen without a row keeps its action centred and lays out no row") {
+    const ui::EndScreen end = full_screen();
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {1280, 720}}, end);
+        CHECK(layout.action.center().x == doctest::Approx(layout.card.center().x));
+        CHECK(layout.row.empty());
+    });
+}
+
+TEST_CASE("a row lays out the action and the extra buttons as one group centred on the card") {
+    ui::EndScreen end = full_screen();
+    end.row = ui::EndRow{{74, 60, 53}, 1};
+    Screen screen;
+    struct Case {
+        const char *name;
+        ui::Rect area;
+        float scale;
+    };
+    for (const Case c : {Case{"phone upright, 360x640 at scale 1.2", {{0, 0}, {360, 640}}, 1.2f},
+                         Case{"desktop, 1280x720 at scale 1", {{0, 0}, {1280, 720}}, 1.f}}) {
+        CAPTURE(c.name);
+        screen.scale = c.scale;
+        ui::EndScreen plain = end;
+        plain.row.reset();
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, c.area, end);
+            const ui::EndScreenLayout before = ui::end_screen_layout(frame, c.area, plain);
+            const float gap = theme.metrics.gap * c.scale;
+            REQUIRE(layout.row.size() == 3);
+            CHECK(layout.action.size.x == doctest::Approx(before.action.size.x));
+            CHECK(layout.action.top() == doctest::Approx(before.action.top()));
+            CHECK(layout.row[0].size.x == doctest::Approx(74));
+            CHECK(layout.row[1].size.x == doctest::Approx(60));
+            CHECK(layout.row[2].size.x == doctest::Approx(53));
+            CHECK(layout.action.left() == doctest::Approx(layout.row[0].right() + gap));
+            CHECK(layout.row[1].left() == doctest::Approx(layout.action.right() + gap));
+            CHECK(layout.row[2].left() == doctest::Approx(layout.row[1].right() + gap));
+            for (const ui::Rect rect : layout.row) {
+                CHECK(rect.top() == doctest::Approx(layout.action.top()));
+                CHECK(rect.size.y == doctest::Approx(layout.action.size.y));
+                CHECK(inside(rect, layout.card));
+            }
+            CHECK(inside(layout.action, layout.card));
+            const float middle = (layout.row[0].left() + layout.row[2].right()) / 2;
+            CHECK(middle == doctest::Approx(layout.card.center().x));
+            CHECK(layout.card.size.x == doctest::Approx(before.card.size.x));
+            CHECK(layout.card.size.y == doctest::Approx(before.card.size.y));
+            CHECK(layout.hint.top() == doctest::Approx(before.hint.top()));
+            REQUIRE(layout.sections.size() == before.sections.size());
+            for (std::size_t i = 0; i < layout.sections.size(); ++i)
+                CHECK(layout.sections[i].size.y == doctest::Approx(before.sections[i].size.y));
+        });
+    }
+}
+
+TEST_CASE("a row puts the action at its index, past the end after the last button") {
+    ui::EndScreen end = full_screen();
+    Screen screen;
+    SUBCASE("first") {
+        end.row = ui::EndRow{{80, 80}, 0};
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {1280, 720}}, end);
+            REQUIRE(layout.row.size() == 2);
+            CHECK(layout.action.right() < layout.row[0].left());
+        });
+    }
+    SUBCASE("an index past the end") {
+        end.row = ui::EndRow{{80, 80}, 9};
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {1280, 720}}, end);
+            REQUIRE(layout.row.size() == 2);
+            CHECK(layout.action.left() > layout.row[1].right());
+        });
+    }
+    SUBCASE("no extra buttons: the action alone, centred") {
+        end.row = ui::EndRow{};
+        screen.frame([&](ui::Frame &frame) {
+            const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {1280, 720}}, end);
+            CHECK(layout.row.empty());
+            CHECK(layout.action.center().x == doctest::Approx(layout.card.center().x));
+        });
+    }
+}
+
+TEST_CASE("a row wider than the card starts at its left edge, and a negative width counts as none") {
+    ui::EndScreen end = full_screen();
+    end.row = ui::EndRow{{400, -20}, 1};
+    Screen screen;
+    screen.frame([&](ui::Frame &frame) {
+        const ui::EndScreenLayout layout = ui::end_screen_layout(frame, {{0, 0}, {360, 640}}, end);
+        REQUIRE(layout.row.size() == 2);
+        CHECK(layout.row[0].left() == doctest::Approx(layout.card.left()));
+        CHECK(layout.row[1].size.x == doctest::Approx(0));
+    });
+}
