@@ -241,8 +241,10 @@ class Flash {
             highlight_left_ = seconds_;
             return false;
         }
-        if (since_flash_ < 1 / static_cast<double>(calm_flashes_per_second) + flash_margin_seconds)
+        if (since_flash_ < 1 / static_cast<double>(calm_flashes_per_second) + flash_margin_seconds) {
+            highlight_left_ = seconds_;
             return false;
+        }
         since_flash_ = 0;
         flash_left_ = seconds_;
         return true;
@@ -255,8 +257,12 @@ class Flash {
         highlight_left_ = std::max(0.0, highlight_left_ - dt);
     }
 
-    float intensity() const { return static_cast<float>(flash_left_ / seconds_); }
-    bool highlighted() const { return highlight_left_ > 0; }
+    float intensity(const ui::Motion &motion) const {
+        return motion.flashes ? static_cast<float>(flash_left_ / seconds_) : 0.f;
+    }
+    bool highlighted(const ui::Motion &motion) const {
+        return intensity(motion) == 0 && (highlight_left_ > 0 || flash_left_ > 0);
+    }
 
   private:
     static constexpr double flash_margin_seconds = 1e-6;

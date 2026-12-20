@@ -218,7 +218,7 @@ TEST_CASE("a flash lets at most three flashes through in any second") {
         for (int frame = 0; frame < 10 * rate; ++frame) {
             if (flash.trigger(full)) {
                 frames.push_back(frame);
-                CHECK(flash.intensity() == 1.f);
+                CHECK(flash.intensity(full) == 1.f);
             }
             flash.advance(1.0 / rate);
         }
@@ -232,13 +232,13 @@ TEST_CASE("a flash lets at most three flashes through in any second") {
 
 TEST_CASE("a flash fades over its seconds") {
     Flash flash(0.2);
-    CHECK(flash.intensity() == 0.f);
+    CHECK(flash.intensity(full) == 0.f);
     CHECK(flash.trigger(full));
     flash.advance(0.1);
-    CHECK(flash.intensity() == doctest::Approx(0.5f));
+    CHECK(flash.intensity(full) == doctest::Approx(0.5f));
     flash.advance(0.2);
-    CHECK(flash.intensity() == 0.f);
-    CHECK_FALSE(flash.highlighted());
+    CHECK(flash.intensity(full) == 0.f);
+    CHECK_FALSE(flash.highlighted(full));
     CHECK_THROWS_AS(Flash{0.0}, std::invalid_argument);
     CHECK_THROWS_AS(Flash{0.5}, std::invalid_argument);
 }
@@ -246,13 +246,13 @@ TEST_CASE("a flash fades over its seconds") {
 TEST_CASE("without flashes an event shows as a steady highlight instead") {
     Flash flash(0.25);
     CHECK_FALSE(flash.trigger(calm_motion));
-    CHECK(flash.intensity() == 0.f);
-    CHECK(flash.highlighted());
+    CHECK(flash.intensity(calm_motion) == 0.f);
+    CHECK(flash.highlighted(calm_motion));
     flash.advance(0.2);
-    CHECK(flash.highlighted());
-    CHECK(flash.intensity() == 0.f);
+    CHECK(flash.highlighted(calm_motion));
+    CHECK(flash.intensity(calm_motion) == 0.f);
     flash.advance(0.1);
-    CHECK_FALSE(flash.highlighted());
+    CHECK_FALSE(flash.highlighted(calm_motion));
 }
 
 TEST_CASE("the easing curves take their textbook values between the ends") {
@@ -411,8 +411,8 @@ TEST_CASE("a flash held back does not restart the one that is fading") {
     CHECK(flash.trigger(full));
     flash.advance(0.1);
     CHECK_FALSE(flash.trigger(full));
-    CHECK(flash.intensity() == doctest::Approx(0.5f));
-    CHECK_FALSE(flash.highlighted());
+    CHECK(flash.intensity(full) == doctest::Approx(0.5f));
+    CHECK_FALSE(flash.highlighted(full));
 }
 
 TEST_CASE("an event under calm motion ends a fading flash and highlights instead") {
@@ -420,8 +420,8 @@ TEST_CASE("an event under calm motion ends a fading flash and highlights instead
     CHECK(flash.trigger(full));
     flash.advance(0.05);
     CHECK_FALSE(flash.trigger(calm_motion));
-    CHECK(flash.intensity() == 0.f);
-    CHECK(flash.highlighted());
+    CHECK(flash.intensity(full) == 0.f);
+    CHECK(flash.highlighted(full));
 }
 
 TEST_CASE("the easing curves map a NaN input to their start") {
@@ -549,4 +549,27 @@ TEST_CASE("a shake takes a frame of any length at once and matches the same time
     CHECK(std::isfinite(at.y));
     CHECK(std::abs(at.x) <= 8.f);
     CHECK(std::abs(at.y) <= 8.f);
+}
+
+TEST_CASE("a flash held back by the spacing shows the steady highlight once no flash is showing") {
+    Flash flash(0.1);
+    CHECK(flash.trigger(full));
+    flash.advance(0.15);
+    CHECK_FALSE(flash.trigger(full));
+    CHECK(flash.intensity(full) == 0.f);
+    CHECK(flash.highlighted(full));
+    flash.advance(0.11);
+    CHECK_FALSE(flash.highlighted(full));
+}
+
+TEST_CASE("calm motion switched on mid-flash ends the flash on the next read and highlights instead") {
+    Flash flash(0.2);
+    CHECK(flash.trigger(full));
+    flash.advance(0.05);
+    CHECK(flash.intensity(full) == doctest::Approx(0.75f));
+    CHECK(flash.intensity(calm_motion) == 0.f);
+    CHECK(flash.highlighted(calm_motion));
+    CHECK_FALSE(flash.highlighted(full));
+    flash.advance(0.2);
+    CHECK_FALSE(flash.highlighted(calm_motion));
 }
