@@ -137,14 +137,43 @@ class TouchControls {
             if (finger && finger->ended)
                 release(state);
         }
+        touched_ = touched;
         if (touched)
             actions.device = Device::touch;
         shown_ = actions.device == Device::touch;
         return actions;
     }
 
+    Actions<A> read(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous,
+                    Vec2 viewport, const Input &frame) {
+        Actions<A> actions = read(input, bindings, previous, viewport);
+        if (typed(frame) && !touched_) {
+            actions.device = Device::keyboard;
+            shown_ = false;
+        }
+        return actions;
+    }
+
     bool shown() const { return shown_; }
     std::span<const TouchControlState> states() const { return states_; }
+    std::vector<Rect> areas(const Theme &theme) const {
+        std::vector<Rect> areas;
+        if (!shown_)
+            return areas;
+        for (const TouchControlState &state : states_) {
+            const bool stick = state.kind == TouchControlKind::stick;
+            const Vec2 at = stick ? state.origin : state.center;
+            Vec2 low = at - Vec2{state.radius, state.radius}, high = at + Vec2{state.radius, state.radius};
+            if (stick && !state.label.empty()) {
+                const float width = text_width(theme, TextRole::small, state.label) * scale_;
+                const float height = text_height(theme, TextRole::small) * scale_;
+                low = {std::min(low.x, at.x - width / 2), low.y - theme.metrics.gap * scale_ - height};
+                high.x = std::max(high.x, at.x + width / 2);
+            }
+            areas.push_back({low, high - low});
+        }
+        return areas;
+    }
     bool holds(std::int64_t id) const {
         return std::any_of(states_.begin(), states_.end(),
                            [id](const TouchControlState &state) { return state.finger == id; });
@@ -300,6 +329,7 @@ class TouchControls {
     Vec2 viewport_{};
     float scale_{1};
     bool shown_{};
+    bool touched_{};
 };
 
 }

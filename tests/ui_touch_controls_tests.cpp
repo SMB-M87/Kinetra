@@ -630,3 +630,131 @@ TEST_CASE("fingers that shared the screen before the controls first read them ar
     reader.device.touch_up(1);
     CHECK_FALSE(reader.frame().point.started);
 }
+
+TEST_CASE("a key the application took for its menu still hides the controls, and a touch shows them again") {
+    Reader reader;
+    reader.show();
+    reader.device.press(Key::a).type("a");
+    const kinetra::Input frame = reader.device.next_frame();
+    const auto typed =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(typed.device == Device::keyboard);
+    CHECK(typed.move == Vec2{});
+    reader.previous = typed;
+    reader.device.release(Key::a);
+    const kinetra::Input quiet = reader.device.next_frame();
+    reader.previous = reader.controls.read(quiet, reader.bindings, reader.previous, viewport, quiet);
+    CHECK_FALSE(reader.controls.shown());
+    reader.device.touch_tap(7, {200, 100});
+    const kinetra::Input touched = reader.device.next_frame();
+    reader.previous = reader.controls.read(SyntheticInput{}.next_frame(), reader.bindings, reader.previous,
+                                           viewport, touched);
+    CHECK_FALSE(reader.controls.shown());
+    reader.previous = reader.controls.read(touched, reader.bindings, reader.previous, viewport, touched);
+    CHECK(reader.controls.shown());
+}
+
+TEST_CASE("a key in a frame where a thumb moves the stick keeps the controls, as in the read input") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{20, 0}).press(Key::a);
+    const kinetra::Input frame = reader.device.next_frame();
+    Reader whole;
+    whole.controls = reader.controls;
+    whole.previous = reader.previous;
+    const auto apart =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    const auto together = whole.controls.read(frame, whole.bindings, whole.previous, viewport);
+    CHECK(reader.controls.shown());
+    CHECK(whole.controls.shown());
+    CHECK(apart.device == Device::touch);
+    CHECK(together.device == Device::touch);
+    CHECK(apart.move.x > 0);
+}
+
+TEST_CASE("an empty frame of the application's keeps the controls while the whole frame has no key") {
+    Reader reader;
+    reader.show();
+    const kinetra::Input frame = reader.device.next_frame();
+    reader.previous = reader.controls.read(SyntheticInput{}.next_frame(), reader.bindings, reader.previous,
+                                           viewport, frame);
+    CHECK(reader.controls.shown());
+}
+
+TEST_CASE(
+    "the controls' areas are the squares around their circles while shown, a stick's label included, and "
+    "none while hidden") {
+    const kinetra::ui::Theme theme = kinetra::ui::default_theme();
+    Reader reader;
+    reader.frame();
+    CHECK(reader.controls.areas(theme).empty());
+    reader.show();
+    const auto areas = reader.controls.areas(theme);
+    const auto states = reader.controls.states();
+    REQUIRE(areas.size() == states.size());
+    const float scale = kinetra::ui::touch_scale(viewport);
+    for (std::size_t i = 0; i < areas.size(); ++i) {
+        const auto &state = states[i];
+        CAPTURE(i);
+        CHECK(areas[i].left() <= state.center.x - state.radius + 1e-4f);
+        CHECK(near(areas[i].center().x, state.center.x));
+        CHECK(near(areas[i].bottom(), state.center.y + state.radius));
+        CHECK(areas[i].size.x >= 2 * state.radius - 1e-4f);
+        const float label =
+            state.label.empty() || state.kind != kinetra::ui::TouchControlKind::stick
+                ? 0
+                : (theme.metrics.gap + kinetra::ui::text_height(theme, kinetra::ui::TextRole::small)) * scale;
+        CHECK(near(areas[i].top(), state.center.y - state.radius - label));
+    }
+    CHECK(areas[1].top() < states[1].center.y - states[1].radius - theme.metrics.gap * scale);
+    reader.device.press(Key::d);
+    reader.frame();
+    CHECK(reader.controls.areas(theme).empty());
+}
+
+TEST_CASE("a floating stick held away from its spot has its area where it is drawn") {
+    const kinetra::ui::Theme theme = kinetra::ui::default_theme();
+    FloatingReader reader;
+    reader.show();
+    const Vec2 spot = reader.controls.states()[0].center;
+    const Vec2 held = spot + Vec2{60, -40};
+    reader.device.touch_down(1, held);
+    reader.frame();
+    const auto state = reader.controls.states()[0];
+    REQUIRE(state.finger.has_value());
+    REQUIRE(near(state.origin.x, held.x));
+    const auto areas = reader.controls.areas(theme);
+    CHECK(areas[0].contains(held));
+    CHECK(near(areas[0].center().x, held.x));
+    CHECK(near(areas[0].center().y, held.y));
+    CHECK_FALSE(areas[0].contains(spot - Vec2{state.radius - 1, 0}));
+}
+
+TEST_CASE("typed text alone in the whole frame hides the controls") {
+    Reader reader;
+    reader.show();
+    reader.device.type("é");
+    const kinetra::Input frame = reader.device.next_frame();
+    const auto typed =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(typed.device == Device::keyboard);
+}
+
+TEST_CASE("a key held down since an earlier frame does not hide the controls a touch shows") {
+    Reader reader;
+    reader.device.press(Key::d);
+    const kinetra::Input pressed = reader.device.next_frame();
+    reader.previous = reader.controls.read(kinetra::without_keys(pressed), reader.bindings, reader.previous,
+                                           viewport, pressed);
+    REQUIRE_FALSE(reader.controls.shown());
+    reader.device.touch_tap(7, {200, 100});
+    const kinetra::Input touched = reader.device.next_frame();
+    REQUIRE(touched.down(Key::d));
+    reader.previous = reader.controls.read(kinetra::without_keys(touched), reader.bindings, reader.previous,
+                                           viewport, touched);
+    CHECK(reader.controls.shown());
+}

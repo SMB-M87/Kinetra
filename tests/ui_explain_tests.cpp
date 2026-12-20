@@ -1,4 +1,5 @@
 #include <kinetra/runtime/ui/explain_mode.h>
+#include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -56,12 +57,13 @@ struct Screen {
     Camera2D camera{.position = {0, 0}, .pixels_per_unit = 20, .viewport = {800, 600}};
     std::function<void(ui::Frame &)> draw = [](ui::Frame &) {};
     ui::ExplainShown shown{};
+    std::vector<ui::Rect> avoid{};
 
     void frame(double elapsed = 0.25) {
         const Input input = device.next_frame();
         ui::Frame frame(input, theme, 1, state);
         draw(frame);
-        shown = ui::explain_mode(frame, explain, catalog, camera, elapsed);
+        shown = ui::explain_mode(frame, explain, catalog, camera, elapsed, avoid);
     }
     void rest() {
         for (int i = 0; i < 4; ++i)
@@ -225,6 +227,119 @@ TEST_CASE("a card near the screen's edge flips to the other side of the pointer"
     CHECK(screen.shown.rect.bottom() <= 590);
     CHECK(screen.shown.rect.left() >= 0);
     CHECK(screen.shown.rect.top() >= 0);
+}
+
+TEST_CASE(
+    "on a phone the card keeps clear of every touch control and of the finger, wherever the finger rests") {
+    enum class Tool { pause, restart, count };
+    for (const Vec2 viewport : {Vec2{844, 390}, Vec2{390, 844}, Vec2{1280, 800}}) {
+        ui::TouchControls<Tool> controls{
+            {ui::move_stick<Tool>(), ui::action_button(Tool::pause, "||"),
+             ui::action_button(Tool::restart, "R"),
+             ui::action_stick(Tool::restart, ui::TouchCorner::bottom_right, "FIRE")}};
+        SyntheticInput fingers;
+        const kinetra::Bindings<Tool> bindings{};
+        kinetra::Actions<Tool> actions{};
+        fingers.touch_tap(1, viewport / 2);
+        actions = controls.read(fingers.next_frame(), bindings, actions, viewport);
+        actions = controls.read(fingers.next_frame(), bindings, actions, viewport);
+        const std::vector<ui::Rect> areas = controls.areas(ui::default_theme());
+        REQUIRE(areas.size() == 4);
+        std::vector<Vec2> points;
+        for (float x = 10; x < viewport.x; x += 40)
+            for (float y = 10; y < viewport.y; y += 40)
+                points.push_back({x, y});
+        for (const ui::Rect &area : areas)
+            points.push_back(area.center());
+        for (const Vec2 point : points) {
+            Screen screen;
+            screen.camera.viewport = viewport;
+            screen.avoid = areas;
+            screen.draw = [&](ui::Frame &frame) { frame.explain({{0, 0}, viewport}, "test.panel"); };
+            screen.device.touch_down(1, point);
+            screen.rest();
+            REQUIRE(screen.shown_id() == "test.panel");
+            const ui::Rect card = screen.shown.rect;
+            CAPTURE(viewport.x);
+            CAPTURE(point.x);
+            CAPTURE(point.y);
+            CHECK(card.left() >= 0);
+            CHECK(card.top() >= 0);
+            CHECK(card.right() <= viewport.x);
+            CHECK(card.bottom() <= viewport.y);
+            for (const ui::Rect &area : areas) {
+                const float x = std::min(card.right(), area.right()) - std::max(card.left(), area.left());
+                const float y = std::min(card.bottom(), area.bottom()) - std::max(card.top(), area.top());
+                CHECK_FALSE((x >= 1 && y >= 1));
+            }
+            CHECK_FALSE(card.contains(point));
+        }
+    }
+}
+
+TEST_CASE(
+    "a card that would cover a control moves to the nearest free spot, and with nothing to avoid stays put") {
+    Screen screen;
+    screen.draw = [&](ui::Frame &frame) { frame.explain({{0, 0}, {800, 600}}, "test.panel"); };
+    screen.device.move_to({100, 100});
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.panel");
+    const ui::Rect free = screen.shown.rect;
+    CHECK(free.left() == 130);
+    CHECK(free.top() == 130);
+
+    Screen avoiding;
+    avoiding.draw = screen.draw;
+    avoiding.avoid = {ui::Rect{{90, 150}, {100, 100}}};
+    avoiding.device.move_to({100, 100});
+    avoiding.rest();
+    const ui::Rect moved = avoiding.shown.rect;
+    CHECK(moved.left() == 130);
+    CHECK(moved.bottom() == 150);
+}
+
+TEST_CASE(
+    "areas away from the card's first spot leave the card where it would be without them, at an edge too") {
+    for (const Vec2 pointer : {Vec2{100, 100}, Vec2{790, 590}}) {
+        CAPTURE(pointer.x);
+        Screen plain;
+        plain.draw = [](ui::Frame &frame) { frame.explain({{0, 0}, {800, 600}}, "test.panel"); };
+        plain.device.move_to(pointer);
+        plain.rest();
+        REQUIRE(plain.shown_id() == "test.panel");
+
+        Screen avoiding;
+        avoiding.draw = plain.draw;
+        avoiding.avoid = {ui::Rect{{pointer.x > 400 ? 0.f : 700.f, pointer.y > 300 ? 0.f : 500.f}, {60, 60}}};
+        avoiding.device.move_to(pointer);
+        avoiding.rest();
+        REQUIRE(avoiding.shown_id() == "test.panel");
+        CHECK(avoiding.shown.rect.left() == plain.shown.rect.left());
+        CHECK(avoiding.shown.rect.top() == plain.shown.rect.top());
+    }
+}
+
+TEST_CASE("a control as tall as the screen beside the pointer puts the card just past it, at the pointer's "
+          "height") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) { frame.explain({{0, 0}, {800, 600}}, "test.panel"); };
+    screen.avoid = {ui::Rect{{200, 0}, {100, 600}}};
+    screen.device.move_to({100, 100});
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.panel");
+    CHECK(screen.shown.rect.left() == 300);
+    CHECK(screen.shown.rect.top() == 130);
+}
+
+TEST_CASE("with no free spot anywhere the card keeps its first spot") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) { frame.explain({{0, 0}, {800, 600}}, "test.panel"); };
+    screen.avoid = {ui::Rect{{0, 0}, {800, 600}}};
+    screen.device.move_to({100, 100});
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.panel");
+    CHECK(screen.shown.rect.left() == 130);
+    CHECK(screen.shown.rect.top() == 130);
 }
 
 TEST_CASE("an element without a card id or with an unknown one shows nothing") {
