@@ -4,6 +4,7 @@
 #include <kinetra/runtime/body_view.h>
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/debug_shapes.h>
+#include <kinetra/runtime/effects.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/frame_time_graph.h>
@@ -25,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -3031,4 +3033,329 @@ TEST_CASE("the UI kit's end screen puts a series' marker at its share of the plo
     CHECK(before[0] > 0);
     CHECK(before[1] == 0);
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+namespace {
+Burst still_burst(Vec2 position, int count, float size, Color color) {
+    Burst burst;
+    burst.position = position;
+    burst.count = count;
+    burst.min_speed = burst.max_speed = 0;
+    burst.min_life = burst.max_life = 1;
+    burst.size = size;
+    burst.color = color;
+    return burst;
+}
+int red_at(const Runtime &runtime, Vec2 point) {
+    const auto &frame = runtime.reader().frame();
+    const float sx = float(frame.width) / runtime.camera.viewport.x;
+    const float sy = float(frame.height) / runtime.camera.viewport.y;
+    return frame.pixel(int(point.x * sx), int(point.y * sy))[0];
+}
+}
+
+TEST_CASE("particles draw as boxes that fade with their age, and calm mode emits none") {
+    Runtime runtime("Particles", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    const Vec2 spot{100, 120};
+    ParticleField field(3);
+    field.emit(still_burst(runtime.camera.screen_to_world(spot), 1, 20 / runtime.camera.pixels_per_unit,
+                           {1, 0, 0, 1}),
+               runtime.theme().motion);
+    REQUIRE(field.size() == 1);
+    const auto draw = [&] {
+        runtime.begin({0, 0, 0, 1});
+        draw_particles(runtime.renderer(), field);
+        runtime.end();
+    };
+    draw();
+    CHECK(red_at(runtime, spot) > 250);
+    CHECK_MESSAGE(red_at(runtime, spot + Vec2{14, 0}) < 5, "a particle draws as a box of its size");
+    field.advance(0.5);
+    draw();
+    CHECK(red_at(runtime, spot) == doctest::Approx(128).epsilon(0.05));
+    field.advance(0.6);
+    draw();
+    CHECK_MESSAGE(red_at(runtime, spot) < 5, "a particle at the end of its life is gone");
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    ParticleField calm(3);
+    CHECK(calm.emit(still_burst({}, 8, 1, {1, 0, 0, 1}), runtime.theme().motion) == 0);
+    runtime.set_theme(ui::default_theme());
+}
+
+TEST_CASE("a shaken scope moves the drawing and gives the camera back, and calm mode keeps it still") {
+    Runtime runtime("Shake", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    const Vec2 spot{160, 120};
+    const Vec2 world = runtime.camera.screen_to_world(spot);
+    const Vec2 half = Vec2{4, 4} / runtime.camera.pixels_per_unit;
+    Shake shake(11, 30);
+    shake.add(1);
+    shake.advance(0.03);
+    REQUIRE(length(shake.offset({})) > 10);
+    Camera2D shifted = runtime.camera;
+    shifted.position += shake_shift(runtime.camera, shake, {});
+    const Vec2 moved = shifted.world_to_screen(world);
+    const auto draw = [&] {
+        const Vec2 camera = runtime.camera.position;
+        runtime.begin({0, 0, 0, 1});
+        {
+            const ScopedShake shaken(runtime, shake);
+            CHECK(runtime.camera.position != camera);
+            runtime.renderer().box(world, half, 0, {1, 0, 0, 1});
+        }
+        CHECK(runtime.camera.position == camera);
+        runtime.end();
+    };
+    draw();
+    CHECK_MESSAGE(red_at(runtime, spot) < 5, "the box left its place under the shake");
+    CHECK(red_at(runtime, moved) > 250);
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    runtime.begin({0, 0, 0, 1});
+    {
+        const ScopedShake shaken(runtime, shake);
+        runtime.renderer().box(world, half, 0, {1, 0, 0, 1});
+    }
+    runtime.end();
+    CHECK_MESSAGE(red_at(runtime, spot) > 250, "calm mode does not shake");
+    runtime.set_theme(ui::default_theme());
+}
+
+TEST_CASE("a flash covers its area and fades, and calm mode shows a steady border instead") {
+    Runtime runtime("Flash", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    const ui::Rect area{{40, 40}, {120, 80}};
+    const auto draw = [&](const Flash &flash) {
+        runtime.begin({0, 0, 0, 1});
+        draw_flash(runtime, flash, {1, 0, 0, 1}, area);
+        runtime.end();
+    };
+    Flash flash;
+    REQUIRE(flash.trigger(runtime.theme().motion));
+    draw(flash);
+    CHECK(red_at(runtime, area.center()) > 250);
+    CHECK(red_at(runtime, {200, 200}) < 5);
+    flash.advance(flash.seconds() / 2);
+    draw(flash);
+    CHECK(red_at(runtime, area.center()) == doctest::Approx(128).epsilon(0.05));
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    Flash calm;
+    CHECK_FALSE(calm.trigger(runtime.theme().motion));
+    draw(calm);
+    CHECK_MESSAGE(red_at(runtime, area.center()) < 5, "calm mode never fills the area");
+    CHECK_MESSAGE(red_at(runtime, area.corner + Vec2{area.size.x / 2, 1}) > 250,
+                  "its border holds the event");
+    runtime.set_theme(ui::default_theme());
+}
+
+TEST_CASE("the launcher fades a started application in from its background, and calm mode shows it at once") {
+    for (const bool calm : {false, true}) {
+        CAPTURE(calm);
+        Runtime runtime("Kinetra launcher", 160, 120);
+        ScriptedApplication application;
+        std::vector<float> opacity;
+        std::vector<float> scale;
+        application.on_render = [&](Runtime &drawing) {
+            opacity.push_back(drawing.renderer().opacity());
+            scale.push_back(drawing.theme().motion.transition_scale);
+            if (application.created == 2 && opacity.size() == 3)
+                SDL_Delay(int(screen_fade_seconds * 1000) + 20);
+        };
+        application.request = SessionRequest::menu;
+        application.request_at = 2;
+        application.on_request = [&] { press(SDLK_RETURN); };
+        application.on_create = [&] {
+            if (application.created == 2)
+                application.request = SessionRequest::none;
+        };
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 5, bindings) == 5);
+        REQUIRE_MESSAGE(application.created == 2, "Enter did not start a second session from the menu");
+        REQUIRE(opacity.size() == 4);
+        CHECK_MESSAGE(opacity[0] == 1.f, "the first application of a run draws at once");
+        CHECK(scale == std::vector<float>(4, calm ? 0.f : 1.f));
+        if (calm) {
+            CHECK(opacity == std::vector<float>(4, 1.f));
+        } else {
+            CHECK_MESSAGE(opacity[1] == 0.f, "the frame of the switch starts from the background");
+            CHECK(opacity[2] > 0.f);
+            CHECK(opacity[2] < 1.f);
+            CHECK_MESSAGE(opacity[3] == 1.f, "the fade ends after its time");
+        }
+    }
+}
+
+TEST_CASE("a full field of 4,096 particles updates and draws, and reports what that costs") {
+    Runtime runtime("Particle cost", 640, 400);
+    REQUIRE(runtime.poll());
+    runtime.pacer().vsync(false);
+    runtime.pacer().limit_frames(false);
+    ParticleField field(5, {0, -2}, 0.5f, max_particle_capacity);
+    Burst burst = still_burst({}, int(max_particle_capacity), 0.05f, {1, 0.6f, 0.2f, 1});
+    burst.max_speed = 4;
+    burst.min_life = burst.max_life = 1000;
+    field.emit(burst, runtime.theme().motion);
+    REQUIRE(field.size() == max_particle_capacity);
+    using Clock = std::chrono::steady_clock;
+    FrameTimes cpu;
+    for (int frame = 0; frame < 60; ++frame) {
+        runtime.begin({0, 0, 0, 1});
+        const auto start = Clock::now();
+        field.advance(1.0 / 60);
+        draw_particles(runtime.renderer(), field);
+        cpu.record(std::chrono::duration<double>(Clock::now() - start).count());
+        runtime.end();
+    }
+    double best = cpu[0];
+    for (std::size_t i = 0; i < cpu.size(); ++i)
+        best = std::min(best, cpu[i]);
+    const FrameTimes &frames = runtime.pacer().frame_times();
+    MESSAGE("4096 particles: advance + draw calls best "
+            << best * 1000 << " ms, average " << cpu.average() * 1000 << " ms; whole frame average "
+            << frames.average() * 1000 << " ms over " << frames.size() << " frames");
+    CHECK(field.size() == max_particle_capacity);
+}
+
+TEST_CASE("the launcher takes calm mode on the frame after it changes during a run") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    ScriptedApplication application;
+    auto settings = std::make_shared<Accessibility>();
+    std::vector<float> scale;
+    application.on_render = [&](Runtime &drawing) {
+        scale.push_back(drawing.theme().motion.transition_scale);
+        if (scale.size() == 2)
+            settings->calm = true;
+    };
+    LauncherBindings bindings;
+    bindings.accessibility = settings;
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 4, bindings) == 4);
+    CHECK(scale == std::vector<float>{1, 1, 0, 0});
+}
+
+TEST_CASE("the launcher draws a card's live preview in calm mode when calm mode is on") {
+    for (const bool calm : {false, true}) {
+        CAPTURE(calm);
+        std::vector<ui::Theme> drawn;
+        ui::Theme theme = ui::default_theme();
+        theme.colors.surface = {0.25F, 0.5F, 0.75F, 1};
+        ApplicationRegistration application{
+            {"THEMED", "DRAWS", {}, 0},
+            [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                return std::make_unique<ThemeSession>();
+            },
+            theme,
+            [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+                session->on_render = [&](Runtime &drawing) { drawn.push_back(drawing.theme()); };
+                return session;
+            }};
+        Runtime runtime("Launcher calm preview", 1280, 800);
+        runtime.poll();
+        const Vec2 card = LaunchMenu({application.choice}).layout(runtime.camera.viewport).card(0).center();
+        SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(card.x), static_cast<int>(card.y));
+        SDL_Event event{};
+        event.type = SDL_MOUSEMOTION;
+        event.motion.x = static_cast<int>(card.x);
+        event.motion.y = static_cast<int>(card.y);
+        send(event);
+        LauncherBindings bindings;
+        bindings.accessibility = std::make_shared<const Accessibility>(Accessibility{.calm = calm});
+        CHECK(run_launcher(runtime, {application}, std::nullopt, 4, bindings) == 4);
+        REQUIRE_MESSAGE(!drawn.empty(), "the pointer over the card drew no preview: the case tests nothing");
+        for (const ui::Theme &seen : drawn) {
+            CHECK_MESSAGE(seen.colors.surface.b == theme.colors.surface.b,
+                          "the preview lost its application's theme");
+            CHECK(seen.motion.transition_scale == (calm ? 0.f : 1.f));
+            CHECK(seen.motion.flashes == !calm);
+        }
+    }
+}
+
+TEST_CASE("a card overlay that fades out does not light its start button under the pointer") {
+    Runtime runtime("Launcher fading start", 1280, 800);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    LaunchMenu menu({{"ONE", "FIRST", {}, 0}});
+    const Vec2 viewport = runtime.camera.viewport;
+    SyntheticInput device;
+    menu.update(device.move_to(menu.layout(viewport).card(0).center()).next_frame(), viewport);
+    menu.advance(card_overlay_seconds, {});
+    const auto parts = menu.overlay(viewport);
+    REQUIRE(parts);
+    const ui::Rect start = parts->start;
+    const Vec2 sample{start.left() + start.size.x * 0.06f, start.center().y};
+    const auto drawn_at = [&](Vec2 pointer) {
+        menu.update(device.move_to(pointer).next_frame(), viewport);
+        menu.draw(runtime);
+        menu.draw(runtime);
+        const auto &frame = runtime.reader().frame();
+        return frame.pixel(int(sample.x * float(frame.width) / viewport.x),
+                           int(sample.y * float(frame.height) / viewport.y));
+    };
+    const auto unlit = drawn_at(menu.layout(viewport).card(0).center());
+    REQUIRE_MESSAGE(drawn_at(start.center()) != unlit,
+                    "a shown overlay does not light its start button: the case tests nothing");
+
+    const Vec2 away{1, 790};
+    menu.update(device.move_to(away).next_frame(), viewport);
+    REQUIRE_FALSE(menu.overlay_card());
+    menu.advance(card_overlay_seconds / 2, {});
+    REQUIRE(menu.overlay_shown() > 0.f);
+    REQUIRE(menu.overlay_shown() < 1.f);
+    const auto fading = drawn_at(away);
+    const auto pointed = drawn_at(start.center());
+    REQUIRE_FALSE_MESSAGE(menu.overlay_card(), "the pointer reopened the overlay: the case tests nothing");
+    CHECK_MESSAGE(pointed == fading, "the fading overlay lights its start button, which takes no input");
+}
+
+TEST_CASE("a live preview slides up with its card overlay as it fades in, also against the window's edge") {
+    const LaunchChoice live{"LIVE", "SHORT TEXT", {}, 0};
+    const LaunchChoice other{"OTHER", "", {}, 0};
+    for (const std::size_t cards : {std::size_t{2}, std::size_t{1}}) {
+        CAPTURE(cards);
+        std::vector<ApplicationRegistration> registrations;
+        for (std::size_t card = 0; card < cards; ++card)
+            registrations.push_back(
+                {card == 0 ? live : other, [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                     return std::make_unique<PaintingSession>();
+                 }});
+        SessionHost host(std::move(registrations));
+        LaunchMenu menu(host.choices());
+        Runtime runtime("Launcher sliding preview", 1280, 800);
+        runtime.poll(false);
+        const Vec2 viewport = runtime.camera.viewport;
+        SyntheticInput device;
+        menu.update(device.move_to(menu.layout(viewport).card(0).center()).next_frame(), viewport);
+        host.preview(menu.overlay_selection(), 0, runtime.camera);
+        host.preview(menu.overlay_selection(), 1.0 / 60, runtime.camera);
+        REQUIRE(host.preview_ready());
+        const ui::Rect settled = menu.overlay(viewport)->picture;
+        REQUIRE(settled.size.y > 0);
+        std::vector<ui::Rect> slots;
+        const auto draw = [&] {
+            menu.draw(runtime, {}, [&](Runtime &target, ui::Rect slot) {
+                slots.push_back(slot);
+                host.draw_preview(target, slot);
+            });
+        };
+        menu.advance(0, {});
+        draw();
+        menu.advance(card_overlay_seconds, {});
+        draw();
+        REQUIRE(slots.size() == 2);
+        const float scale = menu.layout(viewport).scale;
+        CAPTURE(menu.overlay(viewport)->panel.corner.y);
+        CHECK_MESSAGE(slots[0].corner.y == doctest::Approx(settled.corner.y + card_overlay_slide * scale),
+                      "the preview does not start its slide lower than where it settles");
+        CHECK(slots[0].corner.x == doctest::Approx(settled.corner.x));
+        CHECK(slots[1].corner.y == doctest::Approx(settled.corner.y));
+        CHECK(slots[1].size.y == doctest::Approx(settled.size.y));
+    }
 }
