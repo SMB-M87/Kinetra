@@ -303,7 +303,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     if (tapped)
         control_armed_ = false;
     if (tapped || (!visible_ && ui.point.started &&
-                   toolbar_at(ui.point.position, ui.device) == ToolbarButton::settings)) {
+                   toolbar_at(ui.point.position, ui.device, density_) == ToolbarButton::settings)) {
         visible_ = !visible_;
         focus_ = no_focus;
         dragging_ = no_focus;
@@ -351,9 +351,9 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     return true;
 }
 
-std::optional<ToolbarButton> SettingsOverlay::toolbar_at(Vec2 point, Device device) {
+std::optional<ToolbarButton> SettingsOverlay::toolbar_at(Vec2 point, Device device, float density) {
     const auto targets = toolbar_targets();
-    const auto hit = ui::touch_hit(targets, point, ui::touch_minimum(device));
+    const auto hit = ui::touch_hit(targets, point, ui::touch_minimum(device, density));
     if (!hit)
         return std::nullopt;
     return std::array{ToolbarButton::settings, ToolbarButton::help, ToolbarButton::debug}[*hit];
@@ -381,7 +381,7 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
     bool captured = menu.update(input, viewport, entries);
     const Actions<> ui = ui_actions(input);
     const PointState point = ui.point;
-    if (toolbar_at(point.position, ui.device) == ToolbarButton::debug) {
+    if (toolbar_at(point.position, ui.device, density_) == ToolbarButton::debug) {
         if (point.started)
             menu.visible = !menu.visible;
         captured = true;

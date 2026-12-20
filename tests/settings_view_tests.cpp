@@ -1900,6 +1900,9 @@ TEST_CASE(
     CHECK(SettingsOverlay::toolbar_at({10, 10}, Device::mouse) == ToolbarButton::settings);
     CHECK_FALSE(SettingsOverlay::toolbar_at({65, 12}, Device::mouse));
     CHECK(SettingsOverlay::toolbar_at({76, 12}, Device::mouse) == ToolbarButton::help);
+    CHECK_FALSE(SettingsOverlay::toolbar_at({30, 45}, Device::touch, 1));
+    CHECK(SettingsOverlay::toolbar_at({30, 45}, Device::touch, 2) == ToolbarButton::settings);
+    CHECK_FALSE(SettingsOverlay::toolbar_at({30, 56}, Device::touch, 2));
     const auto help = kinetra::ui::touch_target(SettingsOverlay::help_rect());
     CHECK(help.size.x >= kinetra::min_touch_target);
     CHECK(help.size.y >= kinetra::min_touch_target);
@@ -1926,4 +1929,41 @@ TEST_CASE("on a phone a tap below DEBUG opens the debug menu and leaves SETTINGS
     CHECK(h.frame());
     CHECK(h.menu.visible);
     CHECK_FALSE(h.overlay.visible());
+}
+
+TEST_CASE("at display density 2 a finger tap below the grown SETTINGS or DEBUG target reaches it through "
+          "update") {
+    const auto dense = [](SyntheticInput &device) {
+        kinetra::Input input = device.next_frame();
+        input.density = 2;
+        return input;
+    };
+    Harness sparse(4, {412, 915});
+    sparse.device.touch_tap(1, {30, 45});
+    sparse.frame();
+    CHECK_FALSE_MESSAGE(sparse.overlay.visible(), "at density 1 a tap 45 down is beside SETTINGS");
+
+    Harness phone(4, {412, 915});
+    phone.device.touch_tap(1, {30, 45});
+    phone.overlay.update(dense(phone.device), phone.camera);
+    CHECK_MESSAGE(phone.overlay.visible(), "at density 2 the SETTINGS finger target reaches 45 down");
+
+    DebugHarness h;
+    h.debug = true;
+    h.camera.viewport = h.viewport = {412, 915};
+    h.device.touch_tap(1, {112, 45});
+    const kinetra::Input input = dense(h.device);
+    h.overlay.update(input, h.camera);
+    CHECK(h.overlay.update_debug(input, h.viewport, h.menu, h.entries));
+    CHECK_MESSAGE(h.menu.visible, "at density 2 the DEBUG finger target reaches 45 down");
+    CHECK_FALSE(h.overlay.visible());
+
+    DebugHarness mouse;
+    mouse.debug = true;
+    mouse.camera.viewport = mouse.viewport = {412, 915};
+    mouse.device.move_to({112, 45}).click();
+    const kinetra::Input clicked = dense(mouse.device);
+    mouse.overlay.update(clicked, mouse.camera);
+    mouse.overlay.update_debug(clicked, mouse.viewport, mouse.menu, mouse.entries);
+    CHECK_FALSE_MESSAGE(mouse.menu.visible, "a mouse click keeps to the drawn DEBUG button at density 2");
 }

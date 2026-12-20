@@ -1,6 +1,7 @@
 #pragma once
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/input.h>
+#include <kinetra/view/ui/density.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,7 @@ struct GestureThresholds {
     float tap_slop{min_touch_target / 3};
     float pinch_step{40};
     float click_slop{10};
+    float tap_slop_at(float density) const { return tap_slop * ui::clamp_density(density); }
 };
 
 struct Press {
@@ -43,14 +45,15 @@ inline Gestures read_gestures(const Input &input, const GestureThresholds &thres
                            finger.position.x != finger.previous.x || finger.position.y != finger.previous.y;
     }
     const Finger *alone = nullptr;
+    const float slop = thresholds.tap_slop_at(input.density);
     for (const Finger &finger : input.fingers) {
-        const bool still = finger.farthest <= thresholds.tap_slop;
+        const bool still = finger.farthest <= slop;
         if (finger.ended && still && finger.company == 0)
             gestures.at = gestures.tap = finger.position;
         if (finger.down)
             alone = down == 1 ? &finger : nullptr;
     }
-    if (alone && alone->farthest > thresholds.tap_slop) {
+    if (alone && alone->farthest > slop) {
         gestures.dragging = true;
         gestures.drag = alone->position - alone->previous;
     } else if (alone && alone->company == 0) {
