@@ -657,6 +657,35 @@ TEST_CASE("a host whose program cannot end itself turns an exit and Escape into 
     CHECK(desktop.step(0.25, keys.next_frame(), camera, other) == SessionStep::exit);
 }
 
+TEST_CASE("a host whose program cannot end itself leaves the Escape a session spent closing its own dialog") {
+    struct DialogSession : Session {
+        bool dialog{true};
+        void advance(double, const Input &input, Camera2D &) override {
+            if (dialog && input.hit(Key::escape))
+                dialog = false;
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "DIALOG"; }
+        SessionRequest request() const override { return SessionRequest::none; }
+        bool close_on_escape() const override { return !dialog; }
+    };
+    const auto create = [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<DialogSession>();
+    };
+    SessionHost host({{{"DIALOG", "PLAIN", {}, 0}, create}}, false);
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput keys;
+    host.start({0, 0}, camera);
+    REQUIRE(host.step(0, keys.next_frame(), camera, menu) == SessionStep::running);
+    REQUIRE_FALSE(host.session()->close_on_escape());
+    CHECK_MESSAGE(host.step(0.25, keys.tap(Key::escape).next_frame(), camera, menu) == SessionStep::running,
+                  "a desktop asks close_on_escape before the frame, so the dialog's Escape keeps the window");
+    REQUIRE(host.session());
+    CHECK(host.session()->close_on_escape());
+    CHECK(host.step(0.25, keys.tap(Key::escape).next_frame(), camera, menu) == SessionStep::menu);
+}
+
 TEST_CASE("the configuration page has a LAUNCHER button that returns to the application list") {
     const Vec2 viewport{800, 600};
     LaunchMenu menu({{"PLAIN", "NO CONFIGURATIONS", {}, 0}, {"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
