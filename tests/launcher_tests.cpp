@@ -1745,6 +1745,11 @@ TEST_CASE("a debug menu takes the density of its input and places its panel by i
     CHECK(doubled.y == doctest::Approx(plain.y * 2));
     CHECK(menu.screen_point(viewport, far).x == doctest::Approx(viewport.x - DebugMenu::screen_margin * 3));
     CHECK(menu.screen_point(viewport, {}).y == doctest::Approx(DebugMenu::screen_margin * 3));
+    CHECK(menu.size(viewport) == 3);
+    const auto bounds = menu.panel_rect(viewport, entries.size());
+    CHECK(bounds.corner == menu.screen_point(viewport, {}));
+    CHECK(bounds.size.x == doctest::Approx(doubled.x));
+    CHECK(bounds.size.y == doctest::Approx(doubled.y));
 }
 
 TEST_CASE("at a display density a click runs the row drawn under it, and the grown panel captures its edge") {

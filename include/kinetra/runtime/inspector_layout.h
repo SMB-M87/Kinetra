@@ -12,8 +12,7 @@ inline constexpr float inspector_margin = 8;
 
 inline float inspector_left(const DebugMenu &menu, Vec2 viewport) {
     return menu.visible
-               ? menu.origin(viewport).x + DebugMenu::panel_width * DebugMenu::scale(viewport, menu.density) +
-                     inspector_margin
+               ? menu.origin(viewport).x + DebugMenu::panel_width * menu.size(viewport) + inspector_margin
                : inspector_margin;
 }
 

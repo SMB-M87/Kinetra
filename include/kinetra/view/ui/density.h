@@ -12,9 +12,12 @@ namespace kinetra::ui {
 inline constexpr float reference_dpi = 96;
 inline constexpr float max_density = 4;
 
-constexpr float density_from_dpi(float dpi) {
-    const float density = dpi / reference_dpi;
+constexpr float clamp_density(float density) {
     return density >= 1 ? std::min(density, max_density) : 1.f;
+}
+
+constexpr float density_from_dpi(float dpi) {
+    return clamp_density(dpi / reference_dpi);
 }
 
 inline std::optional<float> xft_dpi(std::string_view resources) {
@@ -62,8 +65,7 @@ constexpr float display_density(std::string_view video_driver, std::optional<flo
 }
 
 inline float fit_scale(Vec2 viewport, Vec2 fits, float cap, float density = 1) {
-    const float lift = density >= 1 ? std::min(density, max_density) : 1.f;
-    return std::min({cap * lift, viewport.x / fits.x, viewport.y / fits.y});
+    return std::min({cap * clamp_density(density), viewport.x / fits.x, viewport.y / fits.y});
 }
 
 }

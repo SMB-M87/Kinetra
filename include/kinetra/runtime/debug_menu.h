@@ -58,6 +58,10 @@ struct DebugMenu {
     static constexpr float label_left(int depth) {
         return text_margin + static_cast<float>(std::max(depth, 0)) * indent + mark_width;
     }
+    float size(Vec2 viewport) const { return scale(viewport, density); }
+    ui::Rect panel_rect(Vec2 viewport, std::size_t rows) const {
+        return {origin(viewport), Vec2{panel_width, height(rows)} * size(viewport)};
+    }
     Vec2 screen_point(Vec2 viewport, Vec2 point) const {
         return origin(viewport) + point * scale(viewport, density);
     }
@@ -255,9 +259,6 @@ struct DebugMenu {
             mark(active ? ui::Icon::fold_open : ui::Icon::fold_closed, theme.colors.accent);
             break;
         }
-    }
-    ui::Rect panel_rect(Vec2 viewport, std::size_t rows) const {
-        return {origin(viewport), Vec2{panel_width, height(rows)} * scale(viewport, density)};
     }
 };
 
