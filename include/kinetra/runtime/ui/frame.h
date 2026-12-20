@@ -2,11 +2,15 @@
 
 #include <kinetra/view/actions.h>
 #include <kinetra/view/input.h>
+#include <kinetra/view/motion.h>
 #include <kinetra/view/ui/explain.h>
 #include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/theme.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -20,8 +24,23 @@ namespace kinetra::ui {
 
 using WidgetId = std::uint64_t;
 
+struct FollowedValue {
+    WidgetId widget{};
+    Follower follower{0};
+    std::uint64_t frame{};
+};
+
 struct FrameState {
     WidgetId active{};
+    std::optional<double> elapsed{};
+    std::uint64_t frame{};
+    std::vector<FollowedValue> followed{};
+
+    void advance(double real_seconds) {
+        elapsed = std::isfinite(real_seconds) && real_seconds > 0 ? real_seconds : 0;
+        ++frame;
+        std::erase_if(followed, [this](const FollowedValue &value) { return value.frame + 1 < frame; });
+    }
 };
 
 class Frame {
@@ -61,6 +80,23 @@ class Frame {
         return result == 0 ? 1 : result;
     }
 
+    float follow(WidgetId widget, float target, double half_life) {
+        if (!state_.elapsed || !std::isfinite(target))
+            return target;
+        auto &followed = state_.followed;
+        const auto found = std::find_if(followed.begin(), followed.end(),
+                                        [widget](const FollowedValue &value) { return value.widget == widget; });
+        if (found == followed.end()) {
+            followed.push_back({widget, Follower(half_life, target), state_.frame});
+            return target;
+        }
+        found->follower.follow(target);
+        if (found->frame != state_.frame) {
+            found->follower.advance(*state_.elapsed, theme_.motion);
+            found->frame = state_.frame;
+        }
+        return found->follower.value();
+    }
     WidgetId active() const { return state_.active; }
     void activate(WidgetId widget) { state_.active = widget; }
     bool hovered(Rect rect, WidgetId widget) const {

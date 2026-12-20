@@ -590,13 +590,14 @@ std::string named_bar_text(std::string_view label, float value, std::string_view
 void named_bar(Frame &frame, Rect rect, std::string_view label, float value, float maximum,
                std::string_view unit, Color color, std::string_view card) {
     frame.explain(rect, card);
+    const float wanted = maximum > 0 ? std::clamp(value / maximum, 0.f, 1.f) : 0.f;
+    const float share = std::clamp(frame.follow(frame.id(label, card), wanted, named_bar_half_life), 0.f, 1.f);
     Runtime *runtime = frame.runtime();
     if (!runtime)
         return;
     const Theme &theme = frame.theme();
     const float scale = frame.scale();
     draw_frame(*runtime, rect, control_frame(theme, false), scale);
-    const float share = maximum > 0 ? std::clamp(value / maximum, 0.f, 1.f) : 0.f;
     Rect filled = inset(rect, std::max(1.f, theme.metrics.border_width * scale));
     filled.size.x *= share;
     draw_frame(*runtime, filled, {.fill = color, .radius = inner_radius(theme)}, scale);
