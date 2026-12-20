@@ -3258,6 +3258,110 @@ TEST_CASE("a text pop enters larger than its size, settles centred and never gro
     runtime.set_theme(ui::default_theme());
 }
 
+namespace {
+
+struct Extent {
+    int left, right, top, bottom;
+    bool empty() const { return right < left; }
+    int width() const { return right - left; }
+};
+
+Extent channel_extent(const Runtime &runtime, std::size_t channel) {
+    const auto &frame = runtime.reader().frame();
+    Extent box{frame.width, -1, frame.height, -1};
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x)
+            if (frame.pixel(x, y)[channel] > 40) {
+                box.left = std::min(box.left, x);
+                box.right = std::max(box.right, x);
+                box.top = std::min(box.top, y);
+                box.bottom = std::max(box.bottom, y);
+            }
+    return box;
+}
+
+int channel_count(const Runtime &runtime, std::size_t channel) {
+    const auto &frame = runtime.reader().frame();
+    int count = 0;
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x)
+            count += frame.pixel(x, y)[channel] > 40 ? 1 : 0;
+    return count;
+}
+
+}
+
+TEST_CASE("a text pop stays centred on its point in both directions while it pops") {
+    Runtime runtime("Text pop centre", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    TextPop pop(0.3, 2);
+    pop.start();
+    for (const double step : {0.02, 0.08, 1.0}) {
+        CAPTURE(step);
+        pop.advance(step);
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, "HIT", {160, 120}, 3, {1, 0, 0, 1}, pop);
+        runtime.end();
+        const Extent box = channel_extent(runtime, 0);
+        REQUIRE_FALSE(box.empty());
+        CHECK(std::abs(box.left + box.right - 320) <= 3);
+        CHECK(std::abs(box.top + box.bottom - 240) <= 3);
+    }
+}
+
+TEST_CASE("a text pop never shrinks a text that is wider than the screen at rest, and a stopped pop draws "
+          "nothing") {
+    Runtime runtime("Text pop width", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    const std::string_view wide = "WAVE CLEARED";
+    const float beyond = 340 / drawn_text_width(runtime, wide);
+    TextPop pop(0.3, 2);
+    const auto draw = [&] {
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, wide, {160, 120}, beyond, {1, 0, 0, 1}, pop);
+        runtime.end();
+        return channel_extent(runtime, 0);
+    };
+    pop.start();
+    pop.advance(0.03);
+    const Extent popping = draw();
+    CHECK_MESSAGE(popping.left <= 1, "the pop keeps at least its size at rest");
+    CHECK(popping.right >= 318);
+    pop.advance(1);
+    const Extent resting = draw();
+    CHECK(resting.left <= 1);
+    CHECK(resting.right >= 318);
+    pop.stop();
+    CHECK_MESSAGE(draw().empty(), "a stopped text pop is taken away");
+}
+
+TEST_CASE("a calm text pop's highlight has the highlight width whatever outline the caller gave") {
+    Runtime runtime("Text pop outline", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    const auto outline = [&](float caller_width) {
+        TextPop pop(0.3, 2);
+        pop.start();
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, "HIT", {160, 120}, 3, {1, 0, 0, 1}, pop,
+                      {.outline = {0, 0, 1, 1}, .outline_width = caller_width}, {0, 1, 0, 1});
+        runtime.end();
+        return channel_count(runtime, 1);
+    };
+    const int thin = outline(0.1f), thick = outline(1.5f);
+    CAPTURE(thin);
+    CAPTURE(thick);
+    CHECK(thin > 0);
+    CHECK(std::abs(thin - thick) <= thick / 10);
+    runtime.set_theme(ui::default_theme());
+}
+
 TEST_CASE("the launcher fades a started application in from its background, and calm mode shows it at once") {
     for (const bool calm : {false, true}) {
         CAPTURE(calm);
