@@ -75,7 +75,8 @@ void draw_text_pop(Runtime &runtime, std::string_view text, Vec2 screen_center, 
         return;
     constexpr float widest = 0.96f;
     const float rest_width = drawn_text_width(runtime, text) * scale;
-    const float fit = rest_width > 0 ? std::max(1.f, widest * runtime.camera.viewport.x / rest_width) : 1.f;
+    const float room = 2 * std::min(screen_center.x, runtime.camera.viewport.x - screen_center.x);
+    const float fit = rest_width > 0 ? std::max(1.f, widest * room / rest_width) : 1.f;
     const float size = scale * std::min(pop.scale(motion), fit);
     color.a *= opacity;
     effects.outline.a *= opacity;

@@ -3195,69 +3195,6 @@ TEST_CASE("a pulse ring spreads and fades in its time, and calm mode holds a sti
     runtime.set_theme(ui::default_theme());
 }
 
-TEST_CASE("a text pop enters larger than its size, settles centred and never grows past the screen") {
-    Runtime runtime("Text pop", 320, 240);
-    runtime.reader().read_back(true);
-    REQUIRE(runtime.poll());
-    REQUIRE(runtime.renderer().text_available());
-    const auto extent = [&](int channel) {
-        const auto &frame = runtime.reader().frame();
-        int left = frame.width, right = -1;
-        for (int y = 0; y < frame.height; ++y)
-            for (int x = 0; x < frame.width; ++x)
-                if (frame.pixel(x, y)[static_cast<std::size_t>(channel)] > 40) {
-                    left = std::min(left, x);
-                    right = std::max(right, x);
-                }
-        return std::pair{left, right};
-    };
-    const auto draw = [&](std::string_view text, float scale, const TextPop &pop, Color highlight = {}) {
-        runtime.begin({0, 0, 0, 1});
-        draw_text_pop(runtime, text, {160, 120}, scale, {1, 0, 0, 1}, pop, {}, highlight);
-        runtime.end();
-    };
-    TextPop pop(0.3, 1.5f);
-    draw("WAVE", 2, pop);
-    CHECK_MESSAGE(extent(0).second < 0, "nothing shows before the moment");
-    pop.start();
-    pop.advance(0.05);
-    draw("WAVE", 2, pop);
-    const auto entering = extent(0);
-    pop.advance(1);
-    draw("WAVE", 2, pop);
-    const auto resting = extent(0);
-    REQUIRE(resting.second > resting.first);
-    CHECK(entering.second - entering.first > resting.second - resting.first + 4);
-    CHECK_MESSAGE(std::abs(resting.first + resting.second - 320) <= 3,
-                  "the text stands centred on its point");
-
-    const std::string_view wide = "WAVE CLEARED";
-    const float near_full = 280 / drawn_text_width(runtime, wide);
-    TextPop big(0.3, 2);
-    big.start();
-    big.advance(0.03);
-    draw(wide, near_full, big);
-    const auto clamped = extent(0);
-    CHECK(clamped.first >= 3);
-    CHECK(clamped.second <= 316);
-
-    runtime.set_theme(ui::theme_for({.calm = true}));
-    TextPop calm(0.3, 2);
-    calm.start();
-    draw("WAVE", 2, calm, {0, 1, 0, 1});
-    const auto at_rest = [&] {
-        const auto now = extent(0);
-        return std::abs(now.first - resting.first) <= 1 && std::abs(now.second - resting.second) <= 1;
-    };
-    CHECK_MESSAGE(at_rest(), "calm mode shows the text at its size at once");
-    CHECK_MESSAGE(extent(1).second >= 0, "calm mode outlines the text for the moment");
-    calm.advance(0.31);
-    draw("WAVE", 2, calm, {0, 1, 0, 1});
-    CHECK(at_rest());
-    CHECK_MESSAGE(extent(1).second < 0, "the outline ends with the moment and the text stays");
-    runtime.set_theme(ui::default_theme());
-}
-
 namespace {
 
 struct Extent {
@@ -3289,6 +3226,82 @@ int channel_count(const Runtime &runtime, std::size_t channel) {
     return count;
 }
 
+}
+
+TEST_CASE("a text pop placed near an edge grows only as far as that edge allows") {
+    Runtime runtime("Text pop edge", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    const std::string_view text = "WAVE";
+    const float size = 150 / drawn_text_width(runtime, text);
+    for (const float x : {100.f, 220.f}) {
+        CAPTURE(x);
+        TextPop pop(0.3, 2);
+        pop.start();
+        pop.advance(0.03);
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, text, {x, 120}, size, {1, 0, 0, 1}, pop);
+        runtime.end();
+        const Extent popped = channel_extent(runtime, 0);
+        REQUIRE(!popped.empty());
+        CHECK_MESSAGE(popped.left >= 2, "the pop runs past the left edge");
+        CHECK_MESSAGE(popped.right <= 317, "the pop runs past the right edge");
+        CHECK(popped.width() > 160);
+        CHECK(std::abs(popped.left + popped.right - 2 * static_cast<int>(x)) <= 3);
+    }
+}
+
+TEST_CASE("a text pop enters larger than its size, settles centred and never grows past the screen") {
+    Runtime runtime("Text pop", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    const auto extent = [&](std::size_t channel) { return channel_extent(runtime, channel); };
+    const auto draw = [&](std::string_view text, float scale, const TextPop &pop, Color highlight = {}) {
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, text, {160, 120}, scale, {1, 0, 0, 1}, pop, {}, highlight);
+        runtime.end();
+    };
+    TextPop pop(0.3, 1.5f);
+    draw("WAVE", 2, pop);
+    CHECK_MESSAGE(extent(0).empty(), "nothing shows before the moment");
+    pop.start();
+    pop.advance(0.05);
+    draw("WAVE", 2, pop);
+    const auto entering = extent(0);
+    pop.advance(1);
+    draw("WAVE", 2, pop);
+    const auto resting = extent(0);
+    REQUIRE(!resting.empty());
+    CHECK(entering.width() > resting.width() + 4);
+    CHECK_MESSAGE(std::abs(resting.left + resting.right - 320) <= 3, "the text stands centred on its point");
+
+    const std::string_view wide = "WAVE CLEARED";
+    const float near_full = 280 / drawn_text_width(runtime, wide);
+    TextPop big(0.3, 2);
+    big.start();
+    big.advance(0.03);
+    draw(wide, near_full, big);
+    const auto clamped = extent(0);
+    CHECK(clamped.left >= 3);
+    CHECK(clamped.right <= 316);
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    TextPop calm(0.3, 2);
+    calm.start();
+    draw("WAVE", 2, calm, {0, 1, 0, 1});
+    const auto at_rest = [&] {
+        const auto now = extent(0);
+        return std::abs(now.left - resting.left) <= 1 && std::abs(now.right - resting.right) <= 1;
+    };
+    CHECK_MESSAGE(at_rest(), "calm mode shows the text at its size at once");
+    CHECK_MESSAGE(!extent(1).empty(), "calm mode outlines the text for the moment");
+    calm.advance(0.31);
+    draw("WAVE", 2, calm, {0, 1, 0, 1});
+    CHECK(at_rest());
+    CHECK_MESSAGE(extent(1).empty(), "the outline ends with the moment and the text stays");
+    runtime.set_theme(ui::default_theme());
 }
 
 TEST_CASE("a text pop stays centred on its point in both directions while it pops") {
