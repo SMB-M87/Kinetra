@@ -165,16 +165,17 @@ TEST_CASE("the default theme's legend colors are all different") {
             CHECK_FALSE(same(categories[i], categories[j]));
 }
 
-TEST_CASE("calm mode takes the theme's shake, flashes and transitions away and keeps the rest") {
+TEST_CASE("calm mode takes the theme's shake, flashes, transitions and particles away and keeps the rest") {
     constexpr auto plain = kinetra::ui::default_theme();
     static_assert(plain.motion.shake_scale == 1 && plain.motion.flashes &&
-                  plain.motion.transition_scale == 1);
+                  plain.motion.transition_scale == 1 && plain.motion.particle_scale == 1);
     constexpr auto settled = kinetra::ui::theme_for(kinetra::Accessibility{});
     static_assert(settled.motion.shake_scale == 1 && settled.motion.flashes &&
-                  settled.motion.transition_scale == 1);
+                  settled.motion.transition_scale == 1 && settled.motion.particle_scale == 1);
 
     constexpr auto calm = kinetra::ui::theme_for(kinetra::Accessibility{.calm = true});
-    static_assert(calm.motion.shake_scale == 0 && !calm.motion.flashes && calm.motion.transition_scale == 0);
+    static_assert(calm.motion.shake_scale == 0 && !calm.motion.flashes && calm.motion.transition_scale == 0 &&
+                  calm.motion.particle_scale == 0);
     CHECK(same(calm.colors.surface, plain.colors.surface));
     CHECK(same(calm.colors.categories[0], plain.colors.categories[0]));
     static_assert(calm.metrics.corner_radius == plain.metrics.corner_radius);

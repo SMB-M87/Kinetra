@@ -65,9 +65,10 @@ struct Motion {
     float shake_scale{1};
     bool flashes{true};
     float transition_scale{1};
+    float particle_scale{1};
 };
 
-inline constexpr Motion calm_motion{0, false, 0};
+inline constexpr Motion calm_motion{0, false, 0, 0};
 
 struct TextStyle {
     float size{1};
