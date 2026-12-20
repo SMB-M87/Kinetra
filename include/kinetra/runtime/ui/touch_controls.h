@@ -104,53 +104,17 @@ class TouchControls {
 
     Actions<A> read(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous,
                     Vec2 viewport) {
-        layout(viewport);
-        const bool shown_before = previous.device == Device::touch;
-        for (TouchControlState &state : states_)
-            if (state.finger && !find(input, *state.finger))
-                release(state);
-        if (shown_before)
-            for (const Finger &finger : input.fingers)
-                if (finger.started && !holds(finger.id))
-                    claim(finger);
-        Input free = input;
-        std::erase_if(free.fingers, [this](const Finger &finger) { return holds(finger.id); });
-        alone_among_free(free);
-        Actions<A> actions = read_actions(free, bindings, previous);
-        bool touched = false;
-        for (std::size_t i = 0; i < states_.size(); ++i) {
-            TouchControlState &state = states_[i];
-            const bool was_held = state.held;
-            state.knob = state.direction = {};
-            state.held = state.started = false;
-            const Finger *finger = state.finger ? find(input, *state.finger) : nullptr;
-            if (finger) {
-                touched = touched || finger->started || finger->ended ||
-                          finger->position.x != finger->previous.x ||
-                          finger->position.y != finger->previous.y;
-                if (!finger->ended)
-                    follow(state, *finger, was_held);
-                else if (finger->started && state.kind == TouchControlKind::button)
-                    state.started = true;
-            }
-            apply(controls_[i], state, actions);
-            if (finger && finger->ended)
-                release(state);
-        }
-        touched_ = touched;
-        if (touched)
-            actions.device = Device::touch;
-        shown_ = actions.device == Device::touch;
+        Actions<A> actions = sense(input, bindings, previous, viewport);
+        show(actions);
         return actions;
     }
 
     Actions<A> read(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous,
                     Vec2 viewport, const Input &frame) {
-        Actions<A> actions = read(input, bindings, previous, viewport);
-        if (typed(frame) && !touched_) {
+        Actions<A> actions = sense(input, bindings, previous, viewport);
+        if (typed(frame) && !touched_)
             actions.device = Device::keyboard;
-            shown_ = false;
-        }
+        show(actions);
         return actions;
     }
 
@@ -185,6 +149,54 @@ class TouchControls {
     }
 
   private:
+    Actions<A> sense(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous,
+                     Vec2 viewport) {
+        layout(viewport);
+        const bool shown_before = previous.device == Device::touch;
+        for (TouchControlState &state : states_)
+            if (state.finger && !find(input, *state.finger))
+                release(state);
+        if (shown_before)
+            for (const Finger &finger : input.fingers)
+                if (finger.started && !holds(finger.id))
+                    claim(finger);
+        Input free = input;
+        std::erase_if(free.fingers, [this](const Finger &finger) { return holds(finger.id); });
+        alone_among_free(free);
+        Actions<A> actions = read_actions(free, bindings, previous);
+        bool touched = false;
+        for (std::size_t i = 0; i < states_.size(); ++i) {
+            TouchControlState &state = states_[i];
+            const bool was_held = state.held;
+            clear(state);
+            const Finger *finger = state.finger ? find(input, *state.finger) : nullptr;
+            if (finger) {
+                touched = touched || finger->started || finger->ended ||
+                          finger->position.x != finger->previous.x ||
+                          finger->position.y != finger->previous.y;
+                if (!finger->ended)
+                    follow(state, *finger, was_held);
+                else if (finger->started && state.kind == TouchControlKind::button)
+                    state.started = true;
+            }
+            if (finger && finger->ended)
+                release(state);
+        }
+        touched_ = touched;
+        if (touched)
+            actions.device = Device::touch;
+        return actions;
+    }
+
+    void show(Actions<A> &actions) {
+        shown_ = actions.device == Device::touch;
+        for (std::size_t i = 0; i < states_.size(); ++i)
+            if (shown_)
+                apply(controls_[i], states_[i], actions);
+            else
+                clear(states_[i]);
+    }
+
     static const Finger *find(const Input &input, std::int64_t id) {
         for (const Finger &finger : input.fingers)
             if (finger.id == id)
@@ -279,6 +291,11 @@ class TouchControls {
                                                           : finger.start.x >= viewport_.x / 2;
     }
 
+    static void clear(TouchControlState &state) {
+        state.knob = state.direction = {};
+        state.held = state.started = false;
+    }
+
     static void release(TouchControlState &state) {
         state.finger.reset();
         state.origin = state.center;
@@ -287,7 +304,7 @@ class TouchControls {
     void follow(TouchControlState &state, const Finger &finger, bool was_held) const {
         if (state.kind == TouchControlKind::button) {
             state.held = true;
-            state.started = finger.started;
+            state.started = finger.started || !was_held;
             return;
         }
         const Vec2 offset = finger.position - state.origin;
