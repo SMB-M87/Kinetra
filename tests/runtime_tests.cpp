@@ -463,6 +463,7 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
                                     std::pair{SDLK_h, Key::h},
                                     std::pair{SDLK_t, Key::t},
                                     std::pair{SDLK_c, Key::c},
+                                    std::pair{SDLK_b, Key::b},
                                     std::pair{SDLK_RETURN, Key::enter},
                                     std::pair{SDLK_m, Key::m},
                                     std::pair{SDLK_LSHIFT, Key::shift},

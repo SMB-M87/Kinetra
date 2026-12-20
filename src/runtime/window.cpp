@@ -117,6 +117,8 @@ std::optional<Key> key(SDL_Keycode code) {
         return Key::t;
     case SDLK_c:
         return Key::c;
+    case SDLK_b:
+        return Key::b;
     case SDLK_h:
         return Key::h;
     case SDLK_RETURN:

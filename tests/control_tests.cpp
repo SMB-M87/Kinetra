@@ -381,6 +381,14 @@ TEST_CASE("the interpreter knows every key by name") {
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::backquote)] ==
           "backquote");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::one)] == "one");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::b)] == "b");
+}
+
+TEST_CASE("a new key keeps the indices of the keys before it") {
+    CHECK(static_cast<std::size_t>(kinetra::Key::h) == 19);
+    CHECK(static_cast<std::size_t>(kinetra::Key::pad_right) == 38);
+    CHECK(static_cast<std::size_t>(kinetra::Key::b) == 39);
+    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 40);
 }
 
 #if !defined(__EMSCRIPTEN__)
@@ -629,7 +637,8 @@ TEST_CASE("input names each key as the Key enumeration does") {
                                                              {"pad_up", Key::pad_up},
                                                              {"pad_down", Key::pad_down},
                                                              {"pad_left", Key::pad_left},
-                                                             {"pad_right", Key::pad_right}};
+                                                             {"pad_right", Key::pad_right},
+                                                             {"b", Key::b}};
     REQUIRE(keys.size() == static_cast<std::size_t>(Key::count));
     Run run;
     kinetra::ControlInterpreter control(run.target());
@@ -639,6 +648,27 @@ TEST_CASE("input names each key as the Key enumeration does") {
         const auto frame = run.input.next_frame();
         CHECK(frame.hit(key));
     }
+}
+
+TEST_CASE("input b holds the letter B alone, not the pad's B button") {
+    using kinetra::Key;
+    Run run;
+    kinetra::ControlInterpreter control(run.target());
+    CHECK(answer(control, "input press b") == R"({"ok":true,"tick":0,"command":"input","event":"press b"})");
+    auto frame = run.input.next_frame();
+    for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
+        CAPTURE(k);
+        CHECK(frame.down(static_cast<Key>(k)) == (static_cast<Key>(k) == Key::b));
+    }
+    CHECK(run.input.next_frame().down(Key::b));
+    answer(control, "input release b");
+    CHECK_FALSE(run.input.next_frame().down(Key::b));
+    answer(control, "input tap pad_b");
+    frame = run.input.next_frame();
+    CHECK(frame.hit(Key::pad_b));
+    CHECK_FALSE(frame.hit(Key::b));
+    CHECK(answer(control, "input tap B").find("no key B") != std::string::npos);
+    CHECK_FALSE(run.input.next_frame().hit(Key::b));
 }
 
 #if !defined(__EMSCRIPTEN__)
