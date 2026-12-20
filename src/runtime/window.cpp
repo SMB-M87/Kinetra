@@ -211,6 +211,7 @@ bool Window::poll() {
     in.right_clicked = false;
     in.focus_lost = false;
     in.text.clear();
+    in.dropped.clear();
     next_touch_frame(in);
     int width = 0, height = 0;
     SDL_GetWindowSize(window_, &width, &height);
@@ -254,6 +255,11 @@ bool Window::poll() {
         }
         if (event.type == SDL_TEXTINPUT)
             in.text += event.text.text;
+        if ((event.type == SDL_DROPFILE || event.type == SDL_DROPTEXT) && event.drop.file) {
+            if (event.type == SDL_DROPFILE)
+                in.dropped.emplace_back(event.drop.file);
+            SDL_free(event.drop.file);
+        }
         if (event.type == SDL_CONTROLLERDEVICEADDED) {
             if (SDL_GameController *opened = SDL_GameControllerOpen(event.cdevice.which))
                 controller(SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(opened)));

@@ -2,6 +2,7 @@
 
 #include <kinetra/control/interpreter.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <istream>
@@ -15,7 +16,7 @@
 
 namespace kinetra {
 
-inline constexpr std::uint32_t run_record_format = 1;
+inline constexpr std::uint32_t run_record_format = 2;
 
 struct RunFrame {
     std::uint64_t tick{};
@@ -46,6 +47,7 @@ struct RunRecord {
     std::uint32_t version{};
     std::uint64_t seed{};
     std::vector<RunSetting> config{};
+    bool sparse{};
     RunFrame start{};
     std::vector<RunCommand> commands{};
     std::vector<RecordedFrame> frames{};
@@ -60,7 +62,7 @@ RunRecord read_run_record(std::istream &in, std::string_view kind);
 
 class RunRecorder {
   public:
-    RunRecorder(std::ostream &out, const RunRecord &header);
+    RunRecorder(std::ostream &out, const RunRecord &header, std::uint64_t checkpoint_ticks = 0);
     RunRecorder(const RunRecorder &) = delete;
     RunRecorder &operator=(const RunRecorder &) = delete;
 
@@ -73,9 +75,13 @@ class RunRecorder {
 
   private:
     void flush();
+    void write_held();
 
     std::ostream *out_;
     RunFrame last_{};
+    std::uint64_t checkpoint_ticks_{};
+    std::optional<RecordedFrame> unwritten_{};
+    std::vector<std::string> held_{};
     std::uint64_t frames_{};
     bool commanded_{};
     bool ended_{};
@@ -109,6 +115,41 @@ struct ReplayResult {
     std::optional<RunDivergence> divergence{};
 
     bool passed() const { return arrived && !divergence; }
+};
+
+struct ReplayPosition {
+    std::uint64_t frame{};
+    std::size_t command{};
+    std::size_t line{};
+    RunFrame expected{};
+    friend bool operator==(const ReplayPosition &, const ReplayPosition &) = default;
+};
+
+class RunReplayer {
+  public:
+    RunReplayer(const RunRecord &record, ReplayTarget target, bool stop_at_divergence = true);
+    RunReplayer(RunRecord &&, ReplayTarget, bool = true) = delete;
+
+    bool next();
+    bool finished() const;
+    void resume(const ReplayPosition &position);
+
+    std::uint64_t frames() const { return frames_; }
+    std::uint64_t tick() const { return tick_; }
+    const ReplayPosition &position() const { return position_; }
+    const ReplayResult &result() const { return result_; }
+
+  private:
+    RunFrame now() const;
+    void diverge(std::optional<std::uint64_t> frame, std::string reason);
+
+    const RunRecord *record_;
+    ReplayTarget target_;
+    bool stop_at_divergence_{};
+    std::uint64_t frames_{};
+    std::uint64_t tick_{};
+    ReplayPosition position_{};
+    ReplayResult result_{};
 };
 
 ReplayResult replay(const RunRecord &record, const ReplayTarget &target, ReplayOptions options = {});

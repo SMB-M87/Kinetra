@@ -18,6 +18,7 @@
 #include <exception>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,6 +30,11 @@
 
 namespace kinetra {
 
+struct ControlCommand {
+    std::string name{};
+    std::function<void(std::span<const std::string_view> arguments)> run{};
+};
+
 struct ControlTarget {
     std::function<std::vector<DebugEntry>()> rows{};
     TimeControl *time{};
@@ -38,6 +44,7 @@ struct ControlTarget {
     Log *log{};
     std::function<void()> quit{};
     std::function<void(std::string_view)> executed{};
+    std::vector<ControlCommand> commands{};
 };
 
 inline constexpr std::string_view control_category = "control";
@@ -53,7 +60,28 @@ inline bool holds_control_character(std::string_view text) {
 // clang-format on
 class ControlInterpreter {
   public:
-    explicit ControlInterpreter(ControlTarget target) : target_(std::move(target)) {}
+    explicit ControlInterpreter(ControlTarget target) : target_(std::move(target)) {
+        for (std::size_t i = 0; i < target_.commands.size(); ++i) {
+            const auto &name = target_.commands[i].name;
+            if (!command_word(name) || built_in(name) || !target_.commands[i].run)
+                throw std::invalid_argument(
+                    "an application command needs a new name of a-z 0-9 - and a run: " + name);
+            for (std::size_t j = 0; j < i; ++j)
+                if (target_.commands[j].name == name)
+                    throw std::invalid_argument("an application command is named twice: " + name);
+        }
+    }
+
+    static constexpr std::array<std::string_view, 12> built_in_commands{
+        "do",    "get",  "input",  "inspect", "list", "log-level",
+        "pause", "quit", "resume", "run-to",  "set",  "step"};
+
+    static bool built_in(std::string_view name) {
+        for (const auto each : built_in_commands)
+            if (each == name)
+                return true;
+        return false;
+    }
 
     std::optional<std::string> execute(std::string_view line) {
         line = trim(line);
@@ -119,6 +147,21 @@ class ControlInterpreter {
 
   private:
     using Words = std::vector<std::string_view>;
+
+    static bool command_word(std::string_view name) {
+        if (name.empty())
+            return false;
+        for (const char c : name)
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+                return false;
+        return true;
+    }
+    const ControlCommand *application_command(std::string_view name) const {
+        for (const auto &each : target_.commands)
+            if (each.name == name)
+                return &each;
+        return nullptr;
+    }
 
     static std::string_view trim(std::string_view text) {
         const auto first = text.find_first_not_of(" \t\r\n");
@@ -352,6 +395,8 @@ class ControlInterpreter {
             if (!target_.quit)
                 throw std::runtime_error("this run cannot quit");
             target_.quit();
+        } else if (const auto *own = application_command(command)) {
+            own->run(std::span<const std::string_view>(words).subspan(1));
         } else {
             throw std::invalid_argument("no command " + std::string(command));
         }
@@ -443,6 +488,11 @@ class ControlInterpreter {
             if (text.empty())
                 throw std::invalid_argument("usage: input type <text>");
             device.type(text);
+        } else if (event == "drop") {
+            const auto path = rest(line, 2);
+            if (path.empty())
+                throw std::invalid_argument("usage: input drop <path>");
+            device.drop(path);
         } else if (event == "lose-focus") {
             arguments(words, 1, "input lose-focus");
             device.lose_focus();

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace kinetra {
@@ -66,6 +67,11 @@ class SyntheticInput {
         return *this;
     }
 
+    SyntheticInput &drop(std::string_view path) {
+        input_.dropped.emplace_back(path);
+        return *this;
+    }
+
     SyntheticInput &touch_down(std::int64_t id, Vec2 position) {
         if (!kinetra::touch_down(input_, id, position))
             throw std::logic_error("SyntheticInput::touch_down: the finger is already down; lift it first");
@@ -101,6 +107,7 @@ class SyntheticInput {
         input_.clicked = input_.right_clicked = false;
         input_.wheel = 0;
         input_.text.clear();
+        input_.dropped.clear();
         input_.focus_lost = false;
         return frame;
     }

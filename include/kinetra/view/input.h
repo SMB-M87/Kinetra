@@ -76,6 +76,7 @@ struct Input {
     bool right_clicked{}, right_mouse_down{};
     float wheel{};
     std::string text;
+    std::vector<std::string> dropped{};
     bool focus_lost{};
     std::vector<Finger> fingers{};
     std::uint64_t touch_events{};

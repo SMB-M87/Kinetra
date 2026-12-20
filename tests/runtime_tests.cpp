@@ -101,6 +101,15 @@ DeviceAction text_action(const char *typed) {
             },
             [=](SyntheticInput &device) { device.type(typed); }};
 }
+DeviceAction drop_action(const char *path) {
+    return {[=] {
+                SDL_Event event{};
+                event.type = SDL_DROPFILE;
+                event.drop.file = SDL_strdup(path);
+                send(event);
+            },
+            [=](SyntheticInput &device) { device.drop(path); }};
+}
 DeviceAction focus_loss_action() {
     return {[] {
                 SDL_Event event{};
@@ -193,9 +202,12 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
     SDL_GetVersion(&linked);
     const bool text = !pushed_text_crashes(linked);
     if (!text)
-        MESSAGE("sdl2-compat on Windows: the frames compare without typed text");
+        MESSAGE("sdl2-compat on Windows: the frames compare without typed text and dropped files");
     const auto typed = [&](const char *characters) {
         return text ? text_action(characters) : DeviceAction{[] {}, [](SyntheticInput &) {}};
+    };
+    const auto dropped = [&](const char *path) {
+        return text ? drop_action(path) : DeviceAction{[] {}, [](SyntheticInput &) {}};
     };
     const auto key = key_action;
     const auto button = button_action;
@@ -214,6 +226,8 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         {},
         {focus_loss_action(), key(SDLK_w, Key::w, true), button(SDL_BUTTON_RIGHT, MouseButton::right, true)},
         {key(SDLK_w, Key::w, false), button(SDL_BUTTON_RIGHT, MouseButton::right, false), wheel_action(-3)},
+        {},
+        {dropped("/tmp/a run.txt"), dropped("C:\\replays\\b.txt")},
         {},
     };
     SyntheticInput device;
@@ -234,6 +248,7 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         CHECK(scripted.right_mouse_down == window.right_mouse_down);
         CHECK(scripted.wheel == window.wheel);
         CHECK(scripted.text == window.text);
+        CHECK(scripted.dropped == window.dropped);
         CHECK(scripted.focus_lost == window.focus_lost);
     }
 }

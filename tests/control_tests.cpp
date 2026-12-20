@@ -8,12 +8,14 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -287,7 +289,12 @@ TEST_CASE("the interpreter scripts input, sets log levels, logs commands and qui
     answer(control, "input move 10 20.5");
     answer(control, "input click left");
     answer(control, "input type hello world");
+    CHECK(answer(control, "input drop /tmp/my run.txt") ==
+          R"({"ok":true,"tick":0,"command":"input","event":"drop /tmp/my run.txt"})");
     auto frame = run.input.next_frame();
+    CHECK(frame.dropped == std::vector<std::string>{"/tmp/my run.txt"});
+    CHECK(run.input.next_frame().dropped.empty());
+    CHECK(answer(control, "input drop").find("usage: input drop <path>") != std::string::npos);
     CHECK(frame.hit(kinetra::Key::space));
     CHECK_FALSE(frame.down(kinetra::Key::space));
     CHECK(frame.mouse.y == doctest::Approx(20.5));
@@ -317,6 +324,51 @@ TEST_CASE("the interpreter scripts input, sets log levels, logs commands and qui
 
     CHECK(answer(control, "quit") == R"({"ok":true,"tick":0,"command":"quit"})");
     CHECK(run.quit);
+}
+
+TEST_CASE("the interpreter runs an application's own commands and records them") {
+    Run run;
+    std::vector<std::string> seen;
+    std::vector<std::string> executed;
+    auto target = run.target();
+    target.executed = [&executed](std::string_view line) { executed.emplace_back(line); };
+    target.commands.push_back({"aim", [&seen](std::span<const std::string_view> arguments) {
+                                   if (arguments.size() != 2)
+                                       throw std::invalid_argument("usage: aim <x> <y>");
+                                   seen.push_back(std::string(arguments[0]) + "," +
+                                                  std::string(arguments[1]));
+                               }});
+    kinetra::ControlInterpreter control(std::move(target));
+    CHECK(answer(control, "aim 1.5 -2") == R"({"ok":true,"tick":0,"command":"aim"})");
+    CHECK(answer(control, "aim 3") ==
+          R"({"ok":false,"tick":0,"command":"aim","error":"usage: aim <x> <y>"})");
+    CHECK(seen == std::vector<std::string>{"1.5,-2"});
+    CHECK(executed == std::vector<std::string>{"aim 1.5 -2"});
+    CHECK(answer(control, "fire").find(R"("error":"no command fire")") != std::string::npos);
+    for (const auto name : kinetra::ControlInterpreter::built_in_commands) {
+        CAPTURE(name);
+        if (name != "quit" && name != "step" && name != "run-to")
+            CHECK(answer(control, name).find("no command") == std::string::npos);
+    }
+}
+
+TEST_CASE("an application command needs a new name and a run") {
+    const auto with = [](std::vector<kinetra::ControlCommand> commands) {
+        kinetra::ControlTarget target;
+        target.commands = std::move(commands);
+        return kinetra::ControlInterpreter(std::move(target));
+    };
+    const auto none = [](std::span<const std::string_view>) {};
+    CHECK_NOTHROW(with({{"aim", none}, {"fire-2", none}}));
+    for (const auto name : kinetra::ControlInterpreter::built_in_commands) {
+        CAPTURE(name);
+        CHECK_THROWS_AS(with({{std::string(name), none}}), std::invalid_argument);
+    }
+    CHECK_THROWS_AS(with({{"", none}}), std::invalid_argument);
+    CHECK_THROWS_AS(with({{"Aim", none}}), std::invalid_argument);
+    CHECK_THROWS_AS(with({{"aim now", none}}), std::invalid_argument);
+    CHECK_THROWS_AS(with({{"aim", {}}}), std::invalid_argument);
+    CHECK_THROWS_AS(with({{"aim", none}, {"aim", none}}), std::invalid_argument);
 }
 
 TEST_CASE("the interpreter knows every key by name") {
@@ -741,3 +793,35 @@ TEST_CASE("on the web there is no socket: the constructor throws") {
 }
 
 #endif
+
+TEST_CASE("an application command gets the words after its name, and none when it stands alone") {
+    std::vector<std::vector<std::string>> calls;
+    kinetra::ControlTarget target;
+    target.commands.push_back({"aim", [&calls](std::span<const std::string_view> arguments) {
+                                   calls.emplace_back(arguments.begin(), arguments.end());
+                               }});
+    kinetra::ControlInterpreter control(std::move(target));
+    CHECK(control.execute("aim"));
+    CHECK(control.execute("  aim   left    3  "));
+    CHECK(control.execute("aim\tup"));
+    CHECK(control.execute("aimed").value().find("no command aimed") != std::string::npos);
+    CHECK(calls == std::vector<std::vector<std::string>>{{}, {"left", "3"}, {"up"}});
+}
+
+TEST_CASE("an application command fails without recording while a step still runs") {
+    Run run;
+    std::vector<std::string> executed;
+    int ran = 0;
+    auto target = run.target();
+    target.executed = [&executed](std::string_view line) { executed.emplace_back(line); };
+    target.commands.push_back({"aim", [&ran](std::span<const std::string_view>) { ++ran; }});
+    kinetra::ControlInterpreter control(std::move(target));
+    control.submit("step 3");
+    control.submit("aim");
+    control.drain();
+    CHECK(control.waiting());
+    CHECK(ran == 0);
+    CHECK(control.execute("aim").value().find("still running") != std::string::npos);
+    CHECK(ran == 0);
+    CHECK(std::find(executed.begin(), executed.end(), "aim") == executed.end());
+}
