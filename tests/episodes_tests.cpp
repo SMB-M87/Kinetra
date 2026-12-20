@@ -6,8 +6,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -228,4 +230,233 @@ TEST_CASE("an episode refuses bad settings, a bad run and a failing policy") {
     };
     CHECK_THROWS_WITH_AS(kinetra::run_episodes(walks(), wrong, {.seeds = {1, 2}, .tick_cap = 5, .jobs = 2}),
                          "usage: go <velocity>", std::runtime_error);
+}
+
+namespace {
+
+struct Counter final : kinetra::EpisodeRun {
+    Counter(std::uint64_t start, std::int64_t full, std::vector<std::string> *into = nullptr)
+        : ticks(start), limit(full), seen(into) {}
+
+    kinetra::TimeControl time;
+    std::uint64_t ticks{};
+    std::int64_t limit{}, value{}, rate{};
+    std::vector<std::string> *seen{};
+
+    kinetra::ControlTarget target() override {
+        kinetra::ControlTarget target{.time = &time, .tick = [this] { return ticks; }};
+        if (seen)
+            target.executed = [this](std::string_view line) { seen->emplace_back(line); };
+        target.commands.push_back({"rate", [this](std::span<const std::string_view> words) {
+                                       if (words.size() != 1)
+                                           throw std::invalid_argument("usage: rate <n>");
+                                       rate = std::stoll(std::string(words[0]));
+                                   }});
+        target.commands.push_back(
+            {.name = "peek", .query = [this](std::span<const std::string_view>) -> kinetra::ControlValue {
+                 return kinetra::ControlObject{{"value", value}};
+             }});
+        target.outcome = [this] {
+            kinetra::ControlOutcome now;
+            now.ended = value >= limit;
+            if (now.ended)
+                now.reason = "full";
+            now.numbers = {{"value", static_cast<double>(value)}};
+            return now;
+        };
+        return target;
+    }
+
+    void advance() {
+        value += rate;
+        ++ticks;
+    }
+
+    void frame() override {
+        const auto mode = time.mode();
+        if (mode == RunMode::single_tick) {
+            advance();
+        } else if (mode == RunMode::running && time.running_to()) {
+            for (std::uint64_t i = 0; i < time.limit(1); ++i)
+                advance();
+            time.ran(1);
+        }
+    }
+
+    std::uint64_t fingerprint() const override {
+        kinetra::Fingerprint hash;
+        hash.add(ticks);
+        hash.add(value);
+        hash.add(rate);
+        return hash.value();
+    }
+
+    kinetra::RunRecord header() const override {
+        kinetra::RunRecord record;
+        record.kind = "counter";
+        record.version = 1;
+        return record;
+    }
+};
+
+kinetra::ReplayResult replayed_counter(const kinetra::EpisodeResult &result, std::uint64_t start,
+                                       std::int64_t limit) {
+    std::istringstream in(result.record);
+    const auto record = kinetra::read_run_record(in, "counter");
+    Counter fresh(start, limit);
+    fresh.time.set_paused(true);
+    kinetra::ControlInterpreter interpreter(fresh.target());
+    return kinetra::replay(record, {.interpreter = &interpreter,
+                                    .frame = [&fresh](std::uint64_t) { fresh.frame(); },
+                                    .tick = [&fresh] { return fresh.ticks; },
+                                    .fingerprint = [&fresh] { return fresh.fingerprint(); }});
+}
+
+}
+
+TEST_CASE("an episode whose outcome has already ended asks its policy nothing") {
+    int asked = 0;
+    const auto result = kinetra::run_episode(
+        [](std::uint64_t) { return std::make_unique<Counter>(7, 0); },
+        [&asked](std::uint64_t) { return [&asked](kinetra::EpisodeChannel &) { ++asked; }; }, 1,
+        {.tick_cap = 100});
+    CHECK(asked == 0);
+    CHECK(result.decisions == 0);
+    CHECK(result.ticks == 7);
+    CHECK(result.outcome.ended);
+    CHECK(result.outcome.reason == "full");
+    CHECK_FALSE(result.capped);
+    std::istringstream in(result.record);
+    const auto record = kinetra::read_run_record(in, "counter");
+    CHECK(record.start.tick == 7);
+    CHECK(record.end.has_value());
+}
+
+TEST_CASE("the tick cap counts from tick zero, also for a run that starts later") {
+    const auto at = [](std::uint64_t start) {
+        return [start](std::uint64_t) { return std::make_unique<Counter>(start, 1000); };
+    };
+    const auto none = [](std::uint64_t) { return [](kinetra::EpisodeChannel &) {}; };
+
+    const auto past = kinetra::run_episode(at(50), none, 1, {.tick_cap = 50, .decision_ticks = 4});
+    CHECK(past.capped);
+    CHECK(past.decisions == 0);
+    CHECK(past.ticks == 50);
+
+    const auto later = kinetra::run_episode(at(40), none, 1, {.tick_cap = 50, .decision_ticks = 4});
+    CHECK(later.capped);
+    CHECK(later.decisions == 3);
+    CHECK(later.ticks == 50);
+}
+
+TEST_CASE("a recorded episode that starts at a later tick replays from its start") {
+    const auto policy = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            if (channel.ask("peek").at("data").at("value").integer() == 0)
+                channel.ask("rate 2");
+        };
+    };
+    const auto result = kinetra::run_episode([](std::uint64_t) { return std::make_unique<Counter>(30, 9); },
+                                             policy, 5, {.tick_cap = 100, .checkpoint_ticks = 3});
+    CHECK(result.outcome.reason == "full");
+    CHECK(result.ticks == 35);
+    std::istringstream in(result.record);
+    const auto record = kinetra::read_run_record(in, "counter");
+    CHECK(record.seed == 5);
+    CHECK(record.sparse);
+    CHECK(record.start.tick == 30);
+    CHECK(record.start.fingerprint == Counter(30, 9).fingerprint());
+    const auto replay = replayed_counter(result, 30, 9);
+    CHECK(replay.passed());
+    CHECK(replay.reached.tick == 35);
+    CHECK(replay.reached.fingerprint == result.fingerprint);
+}
+
+TEST_CASE("the run's own executed callback still sees each command that changes the run") {
+    const auto policy = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            channel.ask("peek");
+            channel.ask("outcome");
+            channel.ask("rate 1");
+        };
+    };
+    std::vector<std::string> seen;
+    const auto result =
+        kinetra::run_episode([&seen](std::uint64_t) { return std::make_unique<Counter>(0, 2, &seen); },
+                             policy, 1, {.tick_cap = 100, .decision_ticks = 1});
+    CHECK(result.ticks == 2);
+    CHECK(seen == std::vector<std::string>{"rate 1", "step 1", "rate 1", "step 1"});
+    std::istringstream in(result.record);
+    const auto record = kinetra::read_run_record(in, "counter");
+    std::vector<std::string> recorded;
+    for (const auto &command : record.commands)
+        recorded.push_back(command.line);
+    CHECK(recorded == seen);
+}
+
+TEST_CASE("a policy may run to a tick, and the answer comes after the frames ran") {
+    const auto policy = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            channel.ask("rate 1");
+            const auto answer = channel.ask("run-to 7");
+            CHECK(channel.tick() == 7);
+            CHECK(answer.at("tick").integer() == 7);
+        };
+    };
+    const auto result = kinetra::run_episode([](std::uint64_t) { return std::make_unique<Counter>(0, 7); },
+                                             policy, 1, {.tick_cap = 100, .decision_ticks = 50});
+    CHECK(result.outcome.reason == "full");
+    CHECK(result.ticks == 7);
+    CHECK(result.decisions == 1);
+}
+
+TEST_CASE("a failing command answers ok false through execute and stays out of the record") {
+    const auto policy = [](std::uint64_t) {
+        return [](kinetra::EpisodeChannel &channel) {
+            const auto answer = kinetra::parse_json(channel.execute("rate"));
+            CHECK_FALSE(answer.at("ok").boolean());
+            CHECK_THROWS_WITH_AS(channel.ask("rate"), "usage: rate <n>", std::runtime_error);
+            CHECK(channel.ask("outcome").at("ok").boolean());
+            channel.execute("rate 1");
+        };
+    };
+    const auto result = kinetra::run_episode([](std::uint64_t) { return std::make_unique<Counter>(0, 3); },
+                                             policy, 1, {.tick_cap = 100, .checkpoint_ticks = 1});
+    CHECK(result.ticks == 3);
+    std::istringstream in(result.record);
+    const auto record = kinetra::read_run_record(in, "counter");
+    for (const auto &command : record.commands) {
+        CAPTURE(command.line);
+        CHECK((command.line == "rate 1" || command.line == "step 1"));
+    }
+}
+
+TEST_CASE("each episode gets a policy made for its seed, and its channel names that seed") {
+    std::mutex lock;
+    std::vector<std::uint64_t> made;
+    const auto policy = [&](std::uint64_t seed) {
+        {
+            const std::scoped_lock guard(lock);
+            made.push_back(seed);
+        }
+        return [seed](kinetra::EpisodeChannel &channel) {
+            if (channel.seed() != seed)
+                throw std::logic_error("the channel names another seed");
+            channel.ask("rate " + std::to_string(seed));
+        };
+    };
+    const auto counters = [](std::uint64_t) { return std::make_unique<Counter>(0, 12); };
+    const auto results =
+        kinetra::run_episodes(counters, policy, {.seeds = {4, 3, 4, 6}, .tick_cap = 100, .jobs = 3});
+    REQUIRE(results.size() == 4);
+    CHECK(results[0] == results[2]);
+    CHECK(results[0].ticks == 3);
+    CHECK(results[1].ticks == 4);
+    CHECK(results[3].ticks == 2);
+    std::sort(made.begin(), made.end());
+    CHECK(made == std::vector<std::uint64_t>{3, 4, 4, 6});
+
+    made.clear();
+    CHECK(kinetra::run_episodes(counters, policy, {.tick_cap = 100, .jobs = 3}).empty());
+    CHECK(made.empty());
 }
