@@ -234,6 +234,16 @@ TEST_CASE("an end screen state locks, fades in and starts over") {
     CHECK(open.unlocked());
 }
 
+TEST_CASE("an end screen fades on the theme's motion: calm shows it at once, a larger scale takes longer") {
+    ui::EndScreenState state;
+    state.advance(0.125);
+    CHECK(state.opacity(ui::Motion{}) == doctest::Approx(0.5f));
+    CHECK(state.opacity(ui::calm_motion) == 1.f);
+    CHECK(state.opacity(ui::Motion{.transition_scale = 2}) == doctest::Approx(0.25f));
+    CHECK(state.opacity(ui::Motion{.transition_scale = 0.5f}) == 1.f);
+    CHECK_MESSAGE(!state.unlocked(), "calm mode does not shorten the lock against a stray tap");
+}
+
 TEST_CASE("the end screen registers its card") {
     const ui::EndScreen end = full_screen();
     Screen screen;

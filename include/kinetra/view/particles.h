@@ -30,7 +30,7 @@ struct Particle {
     float age{};
     float life{};
 
-    float progress() const { return std::min(age / life, 1.f); }
+    float progress() const { return life > 0 ? std::min(age / life, 1.f) : 1.f; }
 };
 
 struct Burst {

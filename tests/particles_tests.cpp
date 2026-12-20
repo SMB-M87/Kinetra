@@ -421,3 +421,12 @@ TEST_CASE("a burst at the edges of its ranges is accepted") {
         CHECK(particle.size == 0.f);
     }
 }
+
+TEST_CASE("a particle without a life reads as finished, not as NaN") {
+    Particle particle;
+    CHECK(particle.progress() == 1.f);
+    particle.age = 0.5f;
+    CHECK(particle.progress() == 1.f);
+    particle.life = -1;
+    CHECK(particle.progress() == 1.f);
+}
