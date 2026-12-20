@@ -296,6 +296,50 @@ TEST_CASE(
     CHECK(moved.bottom() == 150);
 }
 
+TEST_CASE(
+    "areas away from the card's first spot leave the card where it would be without them, at an edge too") {
+    for (const Vec2 pointer : {Vec2{100, 100}, Vec2{790, 590}}) {
+        CAPTURE(pointer.x);
+        Screen plain;
+        plain.draw = [](ui::Frame &frame) { frame.explain({{0, 0}, {800, 600}}, "test.panel"); };
+        plain.device.move_to(pointer);
+        plain.rest();
+        REQUIRE(plain.shown_id() == "test.panel");
+
+        Screen avoiding;
+        avoiding.draw = plain.draw;
+        avoiding.avoid = {ui::Rect{{pointer.x > 400 ? 0.f : 700.f, pointer.y > 300 ? 0.f : 500.f}, {60, 60}}};
+        avoiding.device.move_to(pointer);
+        avoiding.rest();
+        REQUIRE(avoiding.shown_id() == "test.panel");
+        CHECK(avoiding.shown.rect.left() == plain.shown.rect.left());
+        CHECK(avoiding.shown.rect.top() == plain.shown.rect.top());
+    }
+}
+
+TEST_CASE("a control as tall as the screen beside the pointer puts the card just past it, at the pointer's "
+          "height") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) { frame.explain({{0, 0}, {800, 600}}, "test.panel"); };
+    screen.avoid = {ui::Rect{{200, 0}, {100, 600}}};
+    screen.device.move_to({100, 100});
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.panel");
+    CHECK(screen.shown.rect.left() == 300);
+    CHECK(screen.shown.rect.top() == 130);
+}
+
+TEST_CASE("with no free spot anywhere the card keeps its first spot") {
+    Screen screen;
+    screen.draw = [](ui::Frame &frame) { frame.explain({{0, 0}, {800, 600}}, "test.panel"); };
+    screen.avoid = {ui::Rect{{0, 0}, {800, 600}}};
+    screen.device.move_to({100, 100});
+    screen.rest();
+    REQUIRE(screen.shown_id() == "test.panel");
+    CHECK(screen.shown.rect.left() == 130);
+    CHECK(screen.shown.rect.top() == 130);
+}
+
 TEST_CASE("an element without a card id or with an unknown one shows nothing") {
     Screen screen;
     screen.draw = [](ui::Frame &frame) {

@@ -689,6 +689,17 @@ TEST_CASE(
     CHECK(lifted.position.x == 300);
 }
 
+TEST_CASE("a tap while the mouse button is held points where the finger tapped") {
+    Reader<> reader;
+    reader.device.move_to({40, 30}).press_button(MouseButton::left);
+    REQUIRE(reader.frame().point.held);
+    reader.device.touch_tap(1, {300, 200});
+    const auto tapped = reader.frame().point;
+    CHECK(tapped.started);
+    CHECK(tapped.position.x == 300);
+    CHECK(tapped.position.y == 200);
+}
+
 TEST_CASE("two whole taps within one frame: the pointer taps where the last one went down") {
     Reader<> reader;
     reader.device.touch_tap(1, {50, 50}).touch_tap(2, {200, 60});

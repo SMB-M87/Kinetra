@@ -682,3 +682,29 @@ TEST_CASE("the controls' areas are the squares around their circles while shown,
     reader.frame();
     CHECK(reader.controls.areas().empty());
 }
+
+TEST_CASE("typed text alone in the whole frame hides the controls") {
+    Reader reader;
+    reader.show();
+    reader.device.type("é");
+    const kinetra::Input frame = reader.device.next_frame();
+    const auto typed =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(typed.device == Device::keyboard);
+}
+
+TEST_CASE("a key held down since an earlier frame does not hide the controls a touch shows") {
+    Reader reader;
+    reader.device.press(Key::d);
+    const kinetra::Input pressed = reader.device.next_frame();
+    reader.previous = reader.controls.read(kinetra::without_keys(pressed), reader.bindings, reader.previous,
+                                           viewport, pressed);
+    REQUIRE_FALSE(reader.controls.shown());
+    reader.device.touch_tap(7, {200, 100});
+    const kinetra::Input touched = reader.device.next_frame();
+    REQUIRE(touched.down(Key::d));
+    reader.previous = reader.controls.read(kinetra::without_keys(touched), reader.bindings, reader.previous,
+                                           viewport, touched);
+    CHECK(reader.controls.shown());
+}
