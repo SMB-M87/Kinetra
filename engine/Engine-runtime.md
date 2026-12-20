@@ -190,8 +190,8 @@ flowchart LR
 | Button (`ButtonState`) | `held`, and `started` in the frame one of its bindings goes down, with the edge rules of `Input`; each binding starts it on its own, so Space while Enter is held starts `confirm` again, as `hit(enter) \|\| hit(space)` does; focus loss releases it | Key chords and mouse buttons (`ButtonBinding`); any one triggers |
 | Direction (`Actions::move`) | A `Vec2` in [-1, 1]²: x right minus left, y up minus down (world axes); opposite buttons cancel, diagonals are not normalized | Four buttons (`DirectionBinding`); default WASD or the arrows |
 | Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started`; where a finger touches, started by a tap | Default the left mouse button; a tap; a drag button's still release |
-| Pan (`Actions::pan`, `panning`) | The mouse's movement since the previous frame while the pan binding was held in both, or while a drag button drags, plus a one-finger drag's movement | Default the right mouse button; one finger; a drag button past the tap slop |
-| Drag (`Actions::drag_from`, `dragging`) | Where the drag button went down, while it is held; whether it went past `tap_slop` of there | None by default (`Bindings::drag`) |
+| Pan (`Actions::pan`, `panning`) | The mouse's movement since the previous frame while the pan binding was held in both, or while a drag button drags, plus a one-finger drag's movement | Default the right mouse button; one finger; a drag button past the click slop |
+| Drag (`Actions::drag_from`, `dragging`) | Where the drag button went down, while it is held; whether it went past `click_slop` of there | None by default (`Bindings::drag`) |
 | Zoom (`Actions::zoom`) | Wheel notches this frame, positive away from the user, plus a pinch's steps, positive as the fingers spread | The wheel; two fingers |
 | Device (`Actions::device`) | `none`, `keyboard`, `mouse` or `touch`: the device of the latest event | — |
 
@@ -230,13 +230,13 @@ if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) 
 
 ### A button that clicks or drags
 
-A map that pans with the left button must still select with it: a still click picks what is under the pointer, a drag moves the view and picks nothing. `Bindings::drag`, empty by default, names that button ([#537](https://github.com/SMB-M87/Kinetra/issues/537), [#542](https://github.com/SMB-M87/Kinetra/pull/542)); an application that binds it usually empties `point`, so the press itself points nowhere. One threshold, the gestures' `tap_slop` (10 logical pixels), tells a click from a drag, for the mouse as for a [finger's tap](#touch):
+A map that pans with the left button must still select with it: a still click picks what is under the pointer, a drag moves the view and picks nothing. `Bindings::drag`, empty by default, names that button ([#537](https://github.com/SMB-M87/Kinetra/issues/537), [#542](https://github.com/SMB-M87/Kinetra/pull/542)); an application that binds it usually empties `point`, so the press itself points nowhere. One threshold, `GestureThresholds::click_slop` (10 logical pixels), tells a click from a drag. A [finger's tap](#touch) has its own, wider `tap_slop`, since a finger drifts more than a mouse ([#599](https://github.com/SMB-M87/Kinetra/pull/599)):
 
 ```mermaid
 stateDiagram-v2
     [*] --> Armed: the button goes down, drag_from set there
-    Armed --> Clicked: released within tap_slop of drag_from
-    Armed --> Dragging: the pointer goes past tap_slop
+    Armed --> Clicked: released within click_slop of drag_from
+    Armed --> Dragging: the pointer goes past click_slop
     Dragging --> Dragging: pan by each frame's movement
     Dragging --> [*]: released, points nowhere
     Armed --> [*]: drag_from cleared, or focus lost
@@ -259,7 +259,7 @@ A `Finger` is in `fingers` from the frame it goes down (`started`) to the frame 
 
 `went_down` and `went_up` are the numbers of the touch events it went down and up at (`Input::touch_events` counts them; `went_up` is 0 while it is down): the order of fingers within one frame. Two fingers shared the screen when each went down before the other went up (`overlapped(a, b)`). Losing focus cancels every finger, which leaves without an `ended` frame, so a cancelled touch is never a tap. The helpers `touch_down`, `touch_move`, `touch_up` and `next_touch_frame` record these events as the window and `SyntheticInput` do; each returns false and changes nothing for a finger that is down already, or not down.
 
-So [`kinetra/view/gestures.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/gestures.h) reads the gestures from one frame alone: `read_gestures(input, thresholds)`, which `read_actions()` calls with the default thresholds (`tap_slop` 10 and `pinch_step` 40 logical pixels).
+So [`kinetra/view/gestures.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/gestures.h) reads the gestures from one frame alone: `read_gestures(input, thresholds)`, which `read_actions()` calls with the default thresholds (`tap_slop` a third of `min_touch_target`, about 14.7, and `pinch_step` 40 logical pixels). `min_touch_target` (44) is the smallest side of a control a finger is sure to hit; logical window pixels are already independent of the screen's density (CSS pixels on the web, device-independent pixels on Windows), so 44 is about 44 CSS pixels at any `devicePixelRatio` and is never multiplied by a UI scale. How a finger's press finds a control smaller than that is in [touch targets](Engine-ui#touch-targets) ([#599](https://github.com/SMB-M87/Kinetra/pull/599)).
 
 | Gesture | When | In `Actions` |
 | --- | --- | --- |
