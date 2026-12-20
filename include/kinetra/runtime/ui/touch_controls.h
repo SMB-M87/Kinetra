@@ -191,9 +191,11 @@ class TouchControls {
 
     void show(Actions<A> &actions) {
         shown_ = actions.device == Device::touch;
-        if (shown_)
-            for (std::size_t i = 0; i < states_.size(); ++i)
+        for (std::size_t i = 0; i < states_.size(); ++i)
+            if (shown_)
                 apply(controls_[i], states_[i], actions);
+            else
+                states_[i].held = states_[i].started = false;
     }
 
     static const Finger *find(const Input &input, std::int64_t id) {
