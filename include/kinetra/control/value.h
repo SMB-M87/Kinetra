@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -41,6 +43,7 @@ struct ControlValue {
     ControlValue(std::string value);
     ControlValue(std::string_view value);
     ControlValue(const char *value);
+    ControlValue(char value) = delete;
     ControlValue(ControlArray value);
     ControlValue(ControlObject value);
 
@@ -82,7 +85,12 @@ ControlValue::ControlValue(T value) : data(static_cast<std::int64_t>(value)) {
 }
 template <std::unsigned_integral T>
     requires(!std::same_as<T, bool> && !std::same_as<T, char>)
-ControlValue::ControlValue(T value) : data(static_cast<std::uint64_t>(value)) {
+ControlValue::ControlValue(T value) {
+    if (static_cast<std::uint64_t>(value) <=
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+        data = static_cast<std::int64_t>(value);
+    else
+        data = static_cast<std::uint64_t>(value);
 }
 template <std::floating_point T> ControlValue::ControlValue(T value) : data(static_cast<double>(value)) {
 }
@@ -148,9 +156,9 @@ class ControlJsonReader {
     }
 
     ControlValue next(std::size_t depth) {
-        if (depth >= deepest)
-            fail("nested too deep");
         const char c = peek();
+        if ((c == '{' || c == '[') && depth >= deepest)
+            fail("nested too deep");
         if (c == '{')
             return members(depth);
         if (c == '[')
@@ -183,6 +191,9 @@ class ControlJsonReader {
             if (peek() != '"')
                 fail("expected a key");
             auto key = string();
+            for (const auto &field : object)
+                if (field.key == key)
+                    fail("a key named twice");
             expect(':');
             object.push_back({std::move(key), next(depth + 1)});
             if (peek() == '}') {
@@ -343,15 +354,21 @@ class ControlJsonReader {
             errno = 0;
             if (negative) {
                 const auto value = std::strtoll(copy.c_str(), &end, 10);
-                if (errno == 0)
+                if (errno == 0 && value != 0)
                     return static_cast<std::int64_t>(value);
             } else {
                 const auto value = std::strtoull(copy.c_str(), &end, 10);
                 if (errno == 0)
-                    return static_cast<std::uint64_t>(value);
+                    return ControlValue{static_cast<std::uint64_t>(value)};
             }
         }
-        return std::strtod(copy.c_str(), nullptr);
+        std::istringstream in(copy);
+        in.imbue(std::locale::classic());
+        double value{};
+        in >> value;
+        if (in.fail() || in.peek() != std::char_traits<char>::eof())
+            fail("a number out of range");
+        return value;
     }
 
     std::string_view text_;
@@ -446,6 +463,9 @@ inline void append_json(std::string &out, const ControlValue &value) {
             } else if constexpr (std::same_as<V, ControlObject>) {
                 out += '{';
                 for (std::size_t i = 0; i < v.size(); ++i) {
+                    for (std::size_t j = 0; j < i; ++j)
+                        if (v[j].key == v[i].key)
+                            throw std::invalid_argument("an object names a key twice: " + v[i].key);
                     if (i > 0)
                         out += ',';
                     detail::append_json_string(out, v[i].key);

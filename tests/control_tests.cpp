@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -585,6 +586,31 @@ TEST_CASE("a whole number written from a signed type reads back equal to the val
           kinetra::ControlValue{kinetra::ControlObject{{"health", 3}}});
 }
 
+TEST_CASE("a control value keeps one form per number, one name per key and counts only nesting") {
+    static_assert(!std::is_constructible_v<kinetra::ControlValue, char>);
+    CHECK(kinetra::ControlValue{3U} == kinetra::ControlValue{3});
+    CHECK(kinetra::parse_json("3") == kinetra::ControlValue{std::uint64_t{3}});
+    CHECK(std::holds_alternative<std::uint64_t>(kinetra::parse_json("9223372036854775808").data));
+    CHECK(kinetra::to_json(kinetra::parse_json("-0")) == "-0");
+    CHECK_THROWS_AS(kinetra::parse_json("1e400"), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::parse_json(R"({"a":1,"a":2})"), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::to_json(kinetra::ControlObject{{"a", 1}, {"a", 2}}), std::invalid_argument);
+    std::string deepest(64, '[');
+    deepest += '1';
+    deepest += std::string(64, ']');
+    CHECK_NOTHROW(kinetra::parse_json(deepest));
+}
+
+TEST_CASE("a query whose data names a key twice answers with an error") {
+    kinetra::ControlTarget target;
+    target.commands.push_back({.name = "look", .query = [](std::span<const std::string_view>) {
+                                   return kinetra::ControlValue{kinetra::ControlObject{{"a", 1}, {"a", 2}}};
+                               }});
+    kinetra::ControlInterpreter control(std::move(target));
+    CHECK(answer(control, "look") ==
+          R"({"ok":false,"tick":0,"command":"look","error":"an object names a key twice: a"})");
+}
+
 TEST_CASE("a control value refuses a surrogate without its other half and every loose number") {
     for (const auto *broken : {R"("\ud83d\u0041")",
                                R"("\ud83d\ud83d")",
@@ -621,11 +647,14 @@ TEST_CASE("a control value refuses a surrogate without its other half and every 
     }
 }
 
-TEST_CASE("a control value stores each integer type by its sign and each floating type as a double") {
+TEST_CASE(
+    "a control value stores each integer as signed unless only unsigned holds it, and floats as doubles") {
     CHECK(std::get<std::int64_t>(kinetra::ControlValue{std::int8_t{-5}}.data) == -5);
     CHECK(std::get<std::int64_t>(kinetra::ControlValue{-3L}.data) == -3);
-    CHECK(std::get<std::uint64_t>(kinetra::ControlValue{std::uint16_t{65535}}.data) == 65535U);
-    CHECK(std::get<std::uint64_t>(kinetra::ControlValue{std::size_t{4}}.data) == 4U);
+    CHECK(std::get<std::int64_t>(kinetra::ControlValue{std::uint16_t{65535}}.data) == 65535);
+    CHECK(std::get<std::int64_t>(kinetra::ControlValue{std::size_t{4}}.data) == 4);
+    CHECK(std::get<std::uint64_t>(kinetra::ControlValue{std::numeric_limits<std::uint64_t>::max()}.data) ==
+          std::numeric_limits<std::uint64_t>::max());
     CHECK(std::get<double>(kinetra::ControlValue{0.5f}.data) == 0.5);
     CHECK(std::get<bool>(kinetra::ControlValue{true}.data));
     CHECK(kinetra::ControlValue{std::string_view{"view"}}.text() == "view");
