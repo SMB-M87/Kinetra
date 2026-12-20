@@ -19,6 +19,8 @@ struct Description {
 
 Description describe(std::span<const double> values);
 
+double quantile(std::span<const double> values, double q);
+
 std::vector<double> differences(std::span<const double> baseline, std::span<const double> candidate);
 
 std::vector<double> log_ratios(std::span<const double> baseline, std::span<const double> candidate);

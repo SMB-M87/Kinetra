@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -69,6 +70,73 @@ TEST_CASE("one value has no spread, and no value or a nonfinite one is rejected"
     CHECK(single.median == 4.5);
     CHECK_THROWS_AS(kinetra::describe(std::vector<double>{}), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::describe(std::vector<double>{1, not_a_number}), std::invalid_argument);
+}
+
+TEST_CASE("a quantile interpolates between order statistics as numpy's linear method does") {
+    CHECK(kinetra::quantile(baseline, 0.1) == exact(790.5));
+    CHECK(kinetra::quantile(baseline, 0.5) == exact(810.5));
+    CHECK(kinetra::quantile(baseline, 0.0) == 781);
+    CHECK(kinetra::quantile(baseline, 1.0) == 845);
+    const std::vector<double> unsorted{4, 1, 3, 2};
+    CHECK(kinetra::quantile(unsorted, 0.25) == exact(1.75));
+    CHECK(kinetra::quantile(unsorted, 0.9) == exact(3.7));
+    CHECK(kinetra::quantile(std::vector<double>{4.5}, 0.0) == 4.5);
+    CHECK(kinetra::quantile(std::vector<double>{4.5}, 0.3) == 4.5);
+    CHECK(kinetra::quantile(std::vector<double>{4.5}, 1.0) == 4.5);
+}
+
+TEST_CASE("a quantile rejects no values, a nonfinite value and a level outside [0, 1]") {
+    const std::vector<double> values{1, 2, 3};
+    CHECK_THROWS_AS((void)kinetra::quantile(std::vector<double>{}, 0.5), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(std::vector<double>{1, not_a_number}, 0.5),
+                    std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, -0.01), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, 1.01), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, not_a_number), std::invalid_argument);
+}
+
+TEST_CASE("a quantile is the same for every order of the values") {
+    std::vector<double> values{7.5, -2.0, 3.0, 11.0, 0.5};
+    std::sort(values.begin(), values.end());
+    do {
+        CHECK(kinetra::quantile(values, 0.0) == -2.0);
+        CHECK(kinetra::quantile(values, 0.3) == exact(1.0));
+        CHECK(kinetra::quantile(values, 0.6) == exact(4.8));
+        CHECK(kinetra::quantile(values, 1.0) == 11.0);
+    } while (std::next_permutation(values.begin(), values.end()));
+}
+
+TEST_CASE("a quantile counts repeated values apart and agrees with the description's median") {
+    const std::vector<double> repeated{5, -1, -3, -1};
+    CHECK(kinetra::quantile(repeated, 1.0 / 3.0) == exact(-1.0));
+    CHECK(kinetra::quantile(repeated, 0.5) == exact(-1.0));
+    CHECK(kinetra::quantile(repeated, 0.75) == exact(0.5));
+    for (const auto *values : {&baseline, &candidate, &large_floor, &zero_heavy, &noise})
+        CHECK(kinetra::quantile(*values, 0.5) == exact(kinetra::describe(*values).median));
+}
+
+TEST_CASE("a quantile never falls as its level rises and stays between the extremes") {
+    const auto description = kinetra::describe(large_floor);
+    double previous = kinetra::quantile(large_floor, 0.0);
+    CHECK(previous == description.minimum);
+    for (int step = 1; step <= 1000; ++step) {
+        const double current = kinetra::quantile(large_floor, step / 1000.0);
+        CHECK(current >= previous);
+        CHECK(current <= description.maximum);
+        previous = current;
+    }
+    CHECK(previous == description.maximum);
+}
+
+TEST_CASE("a quantile rejects an infinite value and a level just outside [0, 1] or infinite") {
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    const std::vector<double> values{1, 2, 3};
+    CHECK_THROWS_AS((void)kinetra::quantile(std::vector<double>{1, infinity}, 0.5), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(std::vector<double>{-infinity, 1}, 0.5), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, std::nextafter(0.0, -1.0)), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, std::nextafter(1.0, 2.0)), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, infinity), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, -infinity), std::invalid_argument);
 }
 
 TEST_CASE("a paired summary gives the reference difference, effect size and correlation") {

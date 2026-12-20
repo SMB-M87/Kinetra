@@ -52,7 +52,7 @@ double deviation(std::span<const double> values, double centre) {
     return std::sqrt(squares / static_cast<double>(values.size() - 1));
 }
 
-double quantile(std::span<const double> sorted, double q) {
+double sorted_quantile(std::span<const double> sorted, double q) {
     const double position = static_cast<double>(sorted.size() - 1) * q;
     const auto below = static_cast<std::size_t>(position);
     if (below + 1 >= sorted.size())
@@ -93,6 +93,17 @@ Description describe(std::span<const double> values) {
         sorted.size() % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2.0;
     const double centre = mean(values);
     return {values.size(), centre, deviation(values, centre), sorted.front(), median, sorted.back()};
+}
+
+double quantile(std::span<const double> values, double q) {
+    if (values.empty())
+        throw std::invalid_argument("A quantile needs at least one value");
+    if (!(q >= 0.0 && q <= 1.0))
+        throw std::invalid_argument("A quantile's level must lie in [0, 1]");
+    require_finite(values, "Quantile values");
+    std::vector<double> sorted(values.begin(), values.end());
+    std::sort(sorted.begin(), sorted.end());
+    return sorted_quantile(sorted, q);
 }
 
 std::vector<double> differences(std::span<const double> baseline, std::span<const double> candidate) {
@@ -211,7 +222,8 @@ std::optional<Interval> percentile_interval(const Bootstrap &bootstrap, double c
     if (bootstrap.resampled.empty())
         return std::nullopt;
     const double tail = (1.0 - confidence) / 2.0;
-    return Interval{quantile(bootstrap.resampled, tail), quantile(bootstrap.resampled, 1.0 - tail)};
+    return Interval{sorted_quantile(bootstrap.resampled, tail),
+                    sorted_quantile(bootstrap.resampled, 1.0 - tail)};
 }
 
 std::optional<double> bootstrap_p_value(const Bootstrap &bootstrap) {
