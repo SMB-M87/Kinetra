@@ -6,6 +6,7 @@
 #include <kinetra/view/ui/explain.h>
 
 #include <array>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,6 +55,7 @@ std::string card_body(const ExplainCard &card);
 ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
                           const Camera2D &camera, double elapsed);
 
-bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card);
+bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card,
+                 std::span<const Rect> rivals = {});
 
 }

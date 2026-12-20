@@ -7,9 +7,12 @@
 #include <kinetra/view/accessibility.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/ui/touch_target.h>
 
+#include <array>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <variant>
@@ -72,6 +75,8 @@ struct LeaveAction {
     SessionRequest request{SessionRequest::menu};
 };
 
+enum class ToolbarButton { settings, help, debug };
+
 class SettingsOverlay {
   public:
     static constexpr float panel_width = 208;
@@ -84,6 +89,19 @@ class SettingsOverlay {
     static constexpr float help_button_right = settings_button_right + toolbar_height;
     static constexpr float debug_button_right = 136;
     static constexpr float toolbar_inset = 3;
+
+    static constexpr ui::Rect toolbar_cell(float left, float right) {
+        return {{left, 0}, {right - left, toolbar_height}};
+    }
+    static constexpr ui::Rect help_rect() {
+        const float side = toolbar_height - 2 * toolbar_inset;
+        return {{settings_button_right + toolbar_inset, toolbar_inset}, {side, side}};
+    }
+    static constexpr std::array<ui::Rect, 3> toolbar_targets() {
+        return {toolbar_cell(0, settings_button_right), help_rect(),
+                toolbar_cell(help_button_right, debug_button_right)};
+    }
+    static std::optional<ToolbarButton> toolbar_at(Vec2 point, Device device);
 
     explicit SettingsOverlay(std::vector<SettingsRow> rows, bool *debug_mode = nullptr,
                              LeaveAction leave = {});

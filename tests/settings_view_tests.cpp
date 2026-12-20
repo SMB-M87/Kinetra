@@ -3,6 +3,7 @@
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/settings_view.h>
 #include <kinetra/view/synthetic_input.h>
+#include <kinetra/view/ui/touch_target.h>
 
 #include <doctest/doctest.h>
 
@@ -1882,4 +1883,47 @@ TEST_CASE("a slider row registers its card over the row") {
     REQUIRE(cards.size() >= 2);
     CHECK(cards[1] == "app.volume");
     CHECK(frame.explained().entries()[1].rect.contains(overlay.row_point(viewport, 0)));
+}
+
+TEST_CASE(
+    "on a phone a tap just below or beside a top bar control reaches it, a mouse click there does not") {
+    using kinetra::Device;
+    using kinetra::ToolbarButton;
+    for (const Vec2 point : {Vec2{30, 33}, Vec2{30, -5}, Vec2{60, 28}})
+        CHECK(SettingsOverlay::toolbar_at(point, Device::touch) == ToolbarButton::settings);
+    for (const Vec2 point : {Vec2{76, 33}, Vec2{64, 12}, Vec2{87, 12}})
+        CHECK(SettingsOverlay::toolbar_at(point, Device::touch) == ToolbarButton::help);
+    for (const Vec2 point : {Vec2{89, 12}, Vec2{130, 33}})
+        CHECK(SettingsOverlay::toolbar_at(point, Device::touch) == ToolbarButton::debug);
+    CHECK_FALSE(SettingsOverlay::toolbar_at({30, 36}, Device::touch));
+    CHECK_FALSE(SettingsOverlay::toolbar_at({30, 33}, Device::mouse));
+    CHECK(SettingsOverlay::toolbar_at({10, 10}, Device::mouse) == ToolbarButton::settings);
+    CHECK_FALSE(SettingsOverlay::toolbar_at({65, 12}, Device::mouse));
+    CHECK(SettingsOverlay::toolbar_at({76, 12}, Device::mouse) == ToolbarButton::help);
+    const auto help = kinetra::ui::touch_target(SettingsOverlay::help_rect());
+    CHECK(help.size.x >= kinetra::min_touch_target);
+    CHECK(help.size.y >= kinetra::min_touch_target);
+
+    Harness phone(4, {412, 915});
+    phone.device.touch_tap(1, {76, 33});
+    CHECK_FALSE(phone.frame());
+    CHECK_FALSE_MESSAGE(phone.overlay.visible(), "a tap meant for the help button does not open settings");
+    phone.device.move_to({30, 33}).click();
+    CHECK_FALSE(phone.frame());
+    CHECK_FALSE(phone.overlay.visible());
+    phone.device.touch_down(2, {30, 33});
+    phone.frame();
+    phone.device.touch_move(2, {38, 30}).touch_up(2);
+    CHECK(phone.frame());
+    CHECK_MESSAGE(phone.overlay.visible(), "a drifting tap below SETTINGS opens the panel");
+}
+
+TEST_CASE("on a phone a tap below DEBUG opens the debug menu and leaves SETTINGS shut") {
+    DebugHarness h;
+    h.debug = true;
+    h.camera.viewport = h.viewport = {412, 915};
+    h.device.touch_tap(1, {110, 32});
+    CHECK(h.frame());
+    CHECK(h.menu.visible);
+    CHECK_FALSE(h.overlay.visible());
 }

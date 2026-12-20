@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -279,6 +280,32 @@ TEST_CASE("the help button turns explain mode over without a tour") {
     CHECK(explain.on);
     CHECK(press());
     CHECK_FALSE(explain.on);
+}
+
+TEST_CASE("a tap beside the small help button reaches it, unless a rival control is nearer") {
+    SyntheticInput device;
+    ui::FrameState state{.active = 0};
+    ui::ExplainModeState explain{};
+    const ui::Rect help_rect{{67, 3}, {18, 18}};
+    const std::array<ui::Rect, 1> rivals{ui::Rect{{0, 0}, {64, 24}}};
+    const auto tap = [&](Vec2 at) {
+        device.touch_tap(1, at);
+        const Input input = device.next_frame();
+        ui::Frame frame(input, theme, 1, state);
+        return ui::help_button(frame, help_rect, explain, "test.run", rivals);
+    };
+    CHECK(tap({76, 32}));
+    CHECK(explain.on);
+    CHECK_FALSE(tap({62, 12}));
+    CHECK_FALSE(tap({76, 40}));
+    CHECK(explain.on);
+    CHECK(tap({88, 12}));
+    CHECK_FALSE(explain.on);
+    device.move_to({76, 32}).click();
+    const Input clicked = device.next_frame();
+    ui::Frame frame(clicked, theme, 1, state);
+    CHECK_FALSE_MESSAGE(ui::help_button(frame, help_rect, explain, "test.run", rivals),
+                        "a mouse click keeps to the drawn button");
 }
 
 TEST_CASE("the indicator borders the viewport and puts the badge beside a mouse pointer") {

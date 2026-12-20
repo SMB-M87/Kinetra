@@ -156,7 +156,7 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
     const ButtonState grab = read_button(input, bindings.drag);
     if (grab.held)
         actions.drag_from = grab.started ? std::optional{input.mouse} : previous.drag_from;
-    const float slop = GestureThresholds{}.tap_slop;
+    const float slop = GestureThresholds{}.click_slop;
     actions.dragging =
         actions.drag_from && (previous.dragging || distance(input.mouse, *actions.drag_from) > slop);
     const bool released_still = !grab.held && previous.drag_from && !previous.dragging &&

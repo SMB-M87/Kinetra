@@ -4,8 +4,10 @@
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/ui/density.h>
+#include <kinetra/view/ui/touch_target.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
@@ -300,8 +302,8 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const bool tapped = control_armed_ && !ui[UiAction::settings].held;
     if (tapped)
         control_armed_ = false;
-    if (tapped ||
-        (!visible_ && ui.point.started && on_toolbar(ui.point.position, 0, settings_button_right))) {
+    if (tapped || (!visible_ && ui.point.started &&
+                   toolbar_at(ui.point.position, ui.device) == ToolbarButton::settings)) {
         visible_ = !visible_;
         focus_ = no_focus;
         dragging_ = no_focus;
@@ -349,6 +351,14 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     return true;
 }
 
+std::optional<ToolbarButton> SettingsOverlay::toolbar_at(Vec2 point, Device device) {
+    const auto targets = toolbar_targets();
+    const auto hit = ui::touch_hit(targets, point, ui::touch_minimum(device));
+    if (!hit)
+        return std::nullopt;
+    return std::array{ToolbarButton::settings, ToolbarButton::help, ToolbarButton::debug}[*hit];
+}
+
 bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu &menu,
                                    std::span<const DebugEntry> entries) {
     density_ = input.density;
@@ -369,8 +379,9 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
         return false;
     }
     bool captured = menu.update(input, viewport, entries);
-    const PointState point = ui_actions(input).point;
-    if (on_toolbar(point.position, help_button_right, debug_button_right)) {
+    const Actions<> ui = ui_actions(input);
+    const PointState point = ui.point;
+    if (toolbar_at(point.position, ui.device) == ToolbarButton::debug) {
         if (point.started)
             menu.visible = !menu.visible;
         captured = true;
