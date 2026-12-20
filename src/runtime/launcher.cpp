@@ -605,8 +605,11 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
         const ui::CardOverlayLayout drawn_parts = ui::shifted(
             ui::card_overlay_layout(frame, layout.card(row % MenuLayout::page_size), viewport, row_text(row)),
             {0, (1 - shown) * card_overlay_slide * scale});
-        ui::card_overlay(frame, drawn_parts, live ? no_still : row_preview(row), row_name(row), row_text(row),
-                         accent(row),
+        Input closed;
+        closed.mouse = {-1, -1};
+        ui::Frame closing(closed, look, scale, state, &runtime);
+        ui::card_overlay(overlay_ ? frame : closing, drawn_parts, live ? no_still : row_preview(row),
+                         row_name(row), row_text(row), accent(row),
                          informs ? "NOTHING TO START"
                          : opens ? "OPENS ITS PAGE"
                                  : "ENTER OR A STARTS",

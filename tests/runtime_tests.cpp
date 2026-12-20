@@ -3278,6 +3278,43 @@ TEST_CASE("the launcher draws a card's live preview in calm mode when calm mode 
     }
 }
 
+TEST_CASE("a card overlay that fades out does not light its start button under the pointer") {
+    Runtime runtime("Launcher fading start", 1280, 800);
+    runtime.reader().read_back(true);
+    runtime.poll(false);
+    LaunchMenu menu({{"ONE", "FIRST", {}, 0}});
+    const Vec2 viewport = runtime.camera.viewport;
+    SyntheticInput device;
+    menu.update(device.move_to(menu.layout(viewport).card(0).center()).next_frame(), viewport);
+    menu.advance(card_overlay_seconds, {});
+    const auto parts = menu.overlay(viewport);
+    REQUIRE(parts);
+    const ui::Rect start = parts->start;
+    const Vec2 sample{start.left() + start.size.x * 0.06f, start.center().y};
+    const auto drawn_at = [&](Vec2 pointer) {
+        menu.update(device.move_to(pointer).next_frame(), viewport);
+        menu.draw(runtime);
+        menu.draw(runtime);
+        const auto &frame = runtime.reader().frame();
+        return frame.pixel(int(sample.x * float(frame.width) / viewport.x),
+                           int(sample.y * float(frame.height) / viewport.y));
+    };
+    const auto unlit = drawn_at(menu.layout(viewport).card(0).center());
+    REQUIRE_MESSAGE(drawn_at(start.center()) != unlit,
+                    "a shown overlay does not light its start button: the case tests nothing");
+
+    const Vec2 away{1, 790};
+    menu.update(device.move_to(away).next_frame(), viewport);
+    REQUIRE_FALSE(menu.overlay_card());
+    menu.advance(card_overlay_seconds / 2, {});
+    REQUIRE(menu.overlay_shown() > 0.f);
+    REQUIRE(menu.overlay_shown() < 1.f);
+    const auto fading = drawn_at(away);
+    const auto pointed = drawn_at(start.center());
+    REQUIRE_FALSE_MESSAGE(menu.overlay_card(), "the pointer reopened the overlay: the case tests nothing");
+    CHECK_MESSAGE(pointed == fading, "the fading overlay lights its start button, which takes no input");
+}
+
 TEST_CASE("a live preview slides up with its card overlay as it fades in, also against the window's edge") {
     const LaunchChoice live{"LIVE", "SHORT TEXT", {}, 0};
     const LaunchChoice other{"OTHER", "", {}, 0};
