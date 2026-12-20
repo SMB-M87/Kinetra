@@ -204,6 +204,9 @@ class Shake {
         const float blend = smoothstep(static_cast<float>(phase_));
         return lerp(knot(knot_), knot(knot_ + 1), blend) * static_cast<float>(amplitude);
     }
+    bool highlighted(const ui::Motion &motion) const {
+        return trauma_ > 0 && detail::motion_scale(motion.shake_scale, 1) <= 0;
+    }
 
   private:
     static constexpr double knot_wrap = 18446744073709551616.0;
@@ -274,5 +277,119 @@ class Flash {
     double flash_left_{};
     double highlight_left_{};
 };
+
+class Pulse {
+  public:
+    explicit Pulse(double seconds, float growth, float ring)
+        : seconds_(seconds), growth_(growth), ring_(ring) {
+        if (!std::isfinite(seconds) || seconds <= 0)
+            throw std::invalid_argument("Pulse: seconds must be finite and more than zero");
+        if (!std::isfinite(growth) || growth < 0)
+            throw std::invalid_argument("Pulse: growth must be finite and zero or more");
+        if (!std::isfinite(ring) || ring < 1)
+            throw std::invalid_argument("Pulse: ring must be finite and at least 1");
+    }
+
+    double seconds() const { return seconds_; }
+    float growth() const { return growth_; }
+    float ring() const { return ring_; }
+
+    void trigger() { elapsed_ = 0; }
+    void advance(double real_seconds) {
+        elapsed_ = std::min(elapsed_ + detail::motion_step(real_seconds), finished());
+    }
+
+    bool moving(const ui::Motion &motion) const {
+        const double duration = transition_seconds(seconds_, motion);
+        return duration > 0 && elapsed_ < duration;
+    }
+    float progress(const ui::Motion &motion) const {
+        return moving(motion) ? static_cast<float>(elapsed_ / transition_seconds(seconds_, motion)) : 0.f;
+    }
+    float envelope(const ui::Motion &motion) const {
+        if (!moving(motion))
+            return 0;
+        const float at = progress(motion), rise = static_cast<float>(std::min(rise_seconds / seconds_, 0.5));
+        return at < rise ? at / rise : 1 - ease_out_cubic((at - rise) / (1 - rise));
+    }
+    float scale(const ui::Motion &motion) const { return 1 + growth_ * envelope(motion); }
+    float ring_scale(const ui::Motion &motion) const {
+        return 1 + (ring_ - 1) * ease_out_cubic(progress(motion));
+    }
+    bool highlighted(const ui::Motion &motion) const {
+        return transition_seconds(seconds_, motion) <= 0 && elapsed_ < seconds_;
+    }
+
+  private:
+    static constexpr double rise_seconds = 0.05;
+    double finished() const { return seconds_ * max_transition_scale; }
+
+    double seconds_;
+    float growth_;
+    float ring_;
+    double elapsed_{std::numeric_limits<double>::infinity()};
+};
+
+class TextPop {
+  public:
+    explicit TextPop(double seconds, float from_scale) : seconds_(seconds), from_scale_(from_scale) {
+        if (!std::isfinite(seconds) || seconds <= 0)
+            throw std::invalid_argument("TextPop: seconds must be finite and more than zero");
+        if (!std::isfinite(from_scale) || from_scale < 1)
+            throw std::invalid_argument("TextPop: from_scale must be finite and at least 1");
+    }
+
+    double seconds() const { return seconds_; }
+    float from_scale() const { return from_scale_; }
+
+    void start() { elapsed_ = 0; }
+    void stop() { elapsed_ = -1; }
+    bool started() const { return elapsed_ >= 0; }
+    void advance(double real_seconds) {
+        if (started())
+            elapsed_ =
+                std::min(elapsed_ + detail::motion_step(real_seconds), seconds_ * max_transition_scale);
+    }
+
+    float progress(const ui::Motion &motion) const {
+        const double duration = transition_seconds(seconds_, motion);
+        if (!started())
+            return 0;
+        return duration > 0 ? static_cast<float>(std::min(1.0, elapsed_ / duration)) : 1.f;
+    }
+    float scale(const ui::Motion &motion) const {
+        return 1 + (from_scale_ - 1) * (1 - ease_out_cubic(progress(motion)));
+    }
+    float opacity(const ui::Motion &motion) const {
+        return started() ? std::min(1.f, progress(motion) * fade_in_parts) : 0.f;
+    }
+    bool highlighted(const ui::Motion &motion) const {
+        return started() && transition_seconds(seconds_, motion) <= 0 && elapsed_ < seconds_;
+    }
+
+  private:
+    static constexpr float fade_in_parts = 3;
+
+    double seconds_;
+    float from_scale_;
+    double elapsed_{-1};
+};
+
+struct FeedbackStrength {
+    float shake_offset{};
+    float shake_trauma{};
+    double shake_fade_seconds{};
+    double flash_seconds{};
+    float flash_opacity{};
+    double pulse_seconds{};
+    float pulse_growth{};
+    float pulse_ring{};
+    double text_seconds{};
+    float text_from_scale{};
+};
+
+inline constexpr FeedbackStrength feedback_tight{4, 0.5f, 0.6, 0.10, 0.25f, 0.25, 0.12f, 1.6f, 0.20, 1.15f};
+inline constexpr FeedbackStrength feedback_neutral{8, 0.6f, 0.6, 0.18, 0.40f, 0.40, 0.25f, 2.2f, 0.30, 1.4f};
+inline constexpr FeedbackStrength feedback_playful{14, 0.8f, 0.6, 0.28, 0.60f, 0.60, 0.45f, 3.0f, 0.45, 2.0f};
 
 }

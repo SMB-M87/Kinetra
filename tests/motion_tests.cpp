@@ -11,9 +11,15 @@
 #include <stdexcept>
 #include <vector>
 
+using kinetra::feedback_neutral;
+using kinetra::feedback_playful;
+using kinetra::feedback_tight;
+using kinetra::FeedbackStrength;
 using kinetra::Flash;
 using kinetra::Follower;
+using kinetra::Pulse;
 using kinetra::Shake;
+using kinetra::TextPop;
 using kinetra::Transition;
 using kinetra::ui::calm_motion;
 using kinetra::ui::Motion;
@@ -572,4 +578,139 @@ TEST_CASE("calm motion switched on mid-flash ends the flash on the next read and
     CHECK_FALSE(flash.highlighted(full));
     flash.advance(0.2);
     CHECK_FALSE(flash.highlighted(calm_motion));
+}
+
+TEST_CASE("a shake in calm motion holds a highlight while its trauma lasts and moves nothing") {
+    Shake shake(3, 8, 0.5);
+    CHECK_FALSE(shake.highlighted(calm_motion));
+    shake.add(0.6f);
+    CHECK(shake.offset(calm_motion) == kinetra::Vec2{});
+    CHECK(shake.highlighted(calm_motion));
+    CHECK_FALSE_MESSAGE(shake.highlighted(Motion{}), "full motion shakes instead of highlighting");
+    CHECK_FALSE(shake.highlighted(Motion{.shake_scale = 0.5f}));
+    shake.advance(0.31);
+    CHECK_FALSE(shake.highlighted(calm_motion));
+}
+
+TEST_CASE("a pulse rises, falls and ends in its time, stretched by the transition scale") {
+    Pulse pulse(0.4, 0.25f, 2.2f);
+    const Motion full;
+    CHECK_FALSE_MESSAGE(pulse.moving(full), "a pulse rests until triggered");
+    CHECK(pulse.scale(full) == 1.f);
+    pulse.trigger();
+    CHECK(pulse.envelope(full) == 0.f);
+    pulse.advance(0.05);
+    CHECK(pulse.envelope(full) == doctest::Approx(1));
+    CHECK(pulse.scale(full) == doctest::Approx(1.25));
+    float last = pulse.envelope(full);
+    for (int frame = 0; frame < 6; ++frame) {
+        pulse.advance(0.05);
+        CHECK(pulse.envelope(full) <= last);
+        last = pulse.envelope(full);
+    }
+    CHECK(pulse.ring_scale(full) > 1.f);
+    CHECK(pulse.ring_scale(full) <= 2.2f);
+    pulse.advance(0.06);
+    CHECK_FALSE(pulse.moving(full));
+    CHECK(pulse.scale(full) == 1.f);
+    CHECK(pulse.ring_scale(full) == 1.f);
+
+    Pulse slow(0.4, 0.25f, 2.2f);
+    const Motion twice{.transition_scale = 2};
+    slow.trigger();
+    slow.advance(0.6);
+    CHECK_MESSAGE(slow.moving(twice), "a transition scale of 2 makes the pulse last twice as long");
+    CHECK(slow.progress(twice) == doctest::Approx(0.75));
+    slow.advance(std::numeric_limits<double>::quiet_NaN());
+    slow.advance(-1);
+    CHECK(slow.progress(twice) == doctest::Approx(0.75));
+    slow.advance(0.2);
+    CHECK_FALSE(slow.moving(twice));
+}
+
+TEST_CASE("a pulse in calm motion stays still and holds a highlight for its time") {
+    Pulse pulse(0.4, 0.45f, 3);
+    CHECK_FALSE(pulse.highlighted(calm_motion));
+    pulse.trigger();
+    pulse.advance(0.1);
+    CHECK_FALSE(pulse.moving(calm_motion));
+    CHECK(pulse.scale(calm_motion) == 1.f);
+    CHECK(pulse.ring_scale(calm_motion) == 1.f);
+    CHECK(pulse.highlighted(calm_motion));
+    CHECK_FALSE(pulse.highlighted(Motion{}));
+    pulse.advance(0.3);
+    CHECK_FALSE(pulse.highlighted(calm_motion));
+}
+
+TEST_CASE("a text pop starts large and faded and settles to stand still") {
+    TextPop pop(0.3, 1.4f);
+    const Motion full;
+    CHECK_FALSE(pop.started());
+    CHECK_MESSAGE(pop.opacity(full) == 0.f, "a text pop shows nothing before its moment");
+    pop.start();
+    CHECK(pop.scale(full) == doctest::Approx(1.4));
+    CHECK(pop.opacity(full) == 0.f);
+    float last = pop.scale(full);
+    for (int frame = 0; frame < 6; ++frame) {
+        pop.advance(0.05);
+        CHECK(pop.scale(full) <= last);
+        last = pop.scale(full);
+    }
+    CHECK(pop.scale(full) == 1.f);
+    CHECK(pop.opacity(full) == 1.f);
+    pop.advance(100);
+    CHECK_MESSAGE(pop.scale(full) == 1.f, "after its moment the text stands still");
+    pop.stop();
+    CHECK_FALSE(pop.started());
+    CHECK(pop.opacity(full) == 0.f);
+}
+
+TEST_CASE("a text pop in calm motion shows at its size at once and holds a highlight for its time") {
+    TextPop pop(0.3, 2);
+    pop.start();
+    CHECK(pop.scale(calm_motion) == 1.f);
+    CHECK(pop.opacity(calm_motion) == 1.f);
+    CHECK(pop.highlighted(calm_motion));
+    CHECK_FALSE(pop.highlighted(Motion{}));
+    pop.advance(0.31);
+    CHECK_FALSE(pop.highlighted(calm_motion));
+    CHECK(pop.opacity(calm_motion) == 1.f);
+}
+
+TEST_CASE("pulses and text pops refuse arguments that have no meaning") {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK_THROWS_AS(Pulse(0, 0.1f, 2), std::invalid_argument);
+    CHECK_THROWS_AS(Pulse(nan, 0.1f, 2), std::invalid_argument);
+    CHECK_THROWS_AS(Pulse(0.3, -0.1f, 2), std::invalid_argument);
+    CHECK_THROWS_AS(Pulse(0.3, 0.1f, 0.9f), std::invalid_argument);
+    CHECK_THROWS_AS(TextPop(0, 1.2f), std::invalid_argument);
+    CHECK_THROWS_AS(TextPop(0.3, 0.9f), std::invalid_argument);
+    CHECK_THROWS_AS(TextPop(0.3, static_cast<float>(nan)), std::invalid_argument);
+}
+
+TEST_CASE("each feedback strength builds every effect and grows from tight to playful") {
+    const FeedbackStrength strengths[] = {feedback_tight, feedback_neutral, feedback_playful};
+    for (const FeedbackStrength &look : strengths) {
+        CHECK_NOTHROW(Shake(1, look.shake_offset, look.shake_fade_seconds));
+        CHECK_NOTHROW(Flash(look.flash_seconds));
+        CHECK_NOTHROW(Pulse(look.pulse_seconds, look.pulse_growth, look.pulse_ring));
+        CHECK_NOTHROW(TextPop(look.text_seconds, look.text_from_scale));
+        CHECK(look.shake_trauma > 0);
+        CHECK(look.shake_trauma <= 1);
+        CHECK(look.flash_opacity > 0);
+        CHECK(look.flash_opacity <= 1);
+    }
+    for (std::size_t at = 1; at < std::size(strengths); ++at) {
+        const FeedbackStrength &less = strengths[at - 1], &more = strengths[at];
+        CHECK(less.shake_offset <= more.shake_offset);
+        CHECK(less.shake_trauma <= more.shake_trauma);
+        CHECK(less.shake_fade_seconds <= more.shake_fade_seconds);
+        CHECK(less.flash_seconds <= more.flash_seconds);
+        CHECK(less.flash_opacity <= more.flash_opacity);
+        CHECK(less.pulse_seconds <= more.pulse_seconds);
+        CHECK(less.pulse_growth <= more.pulse_growth);
+        CHECK(less.pulse_ring <= more.pulse_ring);
+        CHECK(less.text_seconds <= more.text_seconds);
+        CHECK(less.text_from_scale <= more.text_from_scale);
+    }
 }
