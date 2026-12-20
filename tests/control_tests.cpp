@@ -382,13 +382,15 @@ TEST_CASE("the interpreter knows every key by name") {
           "backquote");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::one)] == "one");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::b)] == "b");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::u)] == "u");
 }
 
 TEST_CASE("a new key keeps the indices of the keys before it") {
     CHECK(static_cast<std::size_t>(kinetra::Key::h) == 19);
     CHECK(static_cast<std::size_t>(kinetra::Key::pad_right) == 38);
     CHECK(static_cast<std::size_t>(kinetra::Key::b) == 39);
-    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 40);
+    CHECK(static_cast<std::size_t>(kinetra::Key::u) == 40);
+    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 41);
 }
 
 #if !defined(__EMSCRIPTEN__)
@@ -638,7 +640,8 @@ TEST_CASE("input names each key as the Key enumeration does") {
                                                              {"pad_down", Key::pad_down},
                                                              {"pad_left", Key::pad_left},
                                                              {"pad_right", Key::pad_right},
-                                                             {"b", Key::b}};
+                                                             {"b", Key::b},
+                                                             {"u", Key::u}};
     REQUIRE(keys.size() == static_cast<std::size_t>(Key::count));
     Run run;
     kinetra::ControlInterpreter control(run.target());
