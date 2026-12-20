@@ -14,32 +14,20 @@
 
 namespace kinetra {
 
-[[nodiscard]] constexpr float smoothstep(float t) {
-    const float x = std::clamp(t, 0.f, 1.f);
-    return x * x * (3 - 2 * x);
-}
-
-[[nodiscard]] constexpr float ease_out_cubic(float t) {
-    const float left = 1 - std::clamp(t, 0.f, 1.f);
-    return 1 - left * left * left;
-}
-
-[[nodiscard]] constexpr float ease_in_out_cubic(float t) {
-    const float x = std::clamp(t, 0.f, 1.f);
-    if (x < 0.5f)
-        return 4 * x * x * x;
-    const float left = 2 - 2 * x;
-    return 1 - left * left * left / 2;
-}
+inline constexpr float max_transition_scale = 4;
 
 namespace detail {
+
+[[nodiscard]] constexpr float unit_interval(float t) {
+    return t > 0 ? std::min(t, 1.f) : 0.f;
+}
 
 [[nodiscard]] inline double motion_step(double real_seconds) {
     return std::isfinite(real_seconds) && real_seconds > 0 ? real_seconds : 0;
 }
 
-[[nodiscard]] inline double motion_scale(float scale) {
-    return std::isfinite(scale) && scale > 0 ? static_cast<double>(scale) : 0;
+[[nodiscard]] inline double motion_scale(float scale, float most) {
+    return scale > 0 ? static_cast<double>(std::min(scale, most)) : 0;
 }
 
 inline void require_motion_seconds(double seconds, const char *what) {
@@ -47,6 +35,24 @@ inline void require_motion_seconds(double seconds, const char *what) {
         throw std::invalid_argument(what);
 }
 
+}
+
+[[nodiscard]] constexpr float smoothstep(float t) {
+    const float x = detail::unit_interval(t);
+    return x * x * (3 - 2 * x);
+}
+
+[[nodiscard]] constexpr float ease_out_cubic(float t) {
+    const float left = 1 - detail::unit_interval(t);
+    return 1 - left * left * left;
+}
+
+[[nodiscard]] constexpr float ease_in_out_cubic(float t) {
+    const float x = detail::unit_interval(t);
+    if (x < 0.5f)
+        return 4 * x * x * x;
+    const float left = 2 - 2 * x;
+    return 1 - left * left * left / 2;
 }
 
 class Transition {
@@ -65,7 +71,8 @@ class Transition {
     bool opening() const { return target_ == 1; }
 
     void advance(double real_seconds, const ui::Motion &motion) {
-        const double duration = seconds_ * detail::motion_scale(motion.transition_scale);
+        const double duration =
+            seconds_ * detail::motion_scale(motion.transition_scale, max_transition_scale);
         if (duration <= 0) {
             progress_ = target_;
             return;
@@ -109,7 +116,8 @@ class Follower {
     }
 
     void advance(double real_seconds, const ui::Motion &motion) {
-        const double half_life = half_life_ * detail::motion_scale(motion.transition_scale);
+        const double half_life =
+            half_life_ * detail::motion_scale(motion.transition_scale, max_transition_scale);
         if (half_life <= 0) {
             value_ = target_;
             velocity_ = 0;
@@ -173,7 +181,8 @@ class Shake {
     }
 
     Vec2 offset(const ui::Motion &motion) const {
-        const double amplitude = max_offset_ * trauma_ * trauma_ * detail::motion_scale(motion.shake_scale);
+        const double amplitude =
+            max_offset_ * trauma_ * trauma_ * detail::motion_scale(motion.shake_scale, 1);
         if (amplitude <= 0)
             return {};
         const float blend = smoothstep(static_cast<float>(phase_));

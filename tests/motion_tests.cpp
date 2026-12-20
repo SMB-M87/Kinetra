@@ -421,3 +421,42 @@ TEST_CASE("an event under calm motion ends a fading flash and highlights instead
     CHECK(flash.intensity() == 0.f);
     CHECK(flash.highlighted());
 }
+
+TEST_CASE("the easing curves map a NaN input to their start") {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK(kinetra::smoothstep(nan) == 0.f);
+    CHECK(kinetra::ease_out_cubic(nan) == 0.f);
+    CHECK(kinetra::ease_in_out_cubic(nan) == 0.f);
+}
+
+TEST_CASE("a transition scale that is not a number snaps, and an infinite one moves at its cap") {
+    const float infinite = std::numeric_limits<float>::infinity();
+    Transition endless(1.0);
+    endless.open();
+    endless.advance(0.5, Motion{.transition_scale = infinite});
+    CHECK(endless.progress() == doctest::Approx(0.5 / kinetra::max_transition_scale));
+
+    Transition unknown(1.0);
+    unknown.open();
+    unknown.advance(0, Motion{.transition_scale = std::numeric_limits<float>::quiet_NaN()});
+    CHECK(unknown.progress() == 1.f);
+
+    Follower bar(0.1, 0);
+    bar.follow(10);
+    bar.advance(0.1 * kinetra::max_transition_scale, Motion{.transition_scale = infinite});
+    CHECK(bar.value() == doctest::Approx(5.f).epsilon(1e-5));
+}
+
+TEST_CASE("a shake scale above one or infinite keeps the shake within its largest offset") {
+    Shake shake(3, 10);
+    shake.add(1);
+    shake.advance(0.03);
+    const kinetra::Vec2 at = shake.offset(full);
+    for (const float scale : {2.f, std::numeric_limits<float>::infinity()}) {
+        CAPTURE(scale);
+        const kinetra::Vec2 scaled = shake.offset(Motion{.shake_scale = scale});
+        CHECK(scaled.x == at.x);
+        CHECK(scaled.y == at.y);
+    }
+    CHECK(shake.offset(Motion{.shake_scale = std::numeric_limits<float>::quiet_NaN()}) == kinetra::Vec2{});
+}
