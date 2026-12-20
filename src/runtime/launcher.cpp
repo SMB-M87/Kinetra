@@ -510,7 +510,7 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         for (std::size_t slot = 0; slot < menu_layout.columns * menu_layout.rows; ++slot)
             if (slot < page_size && first + slot < rows)
                 add(menu_layout.card(slot), Target::card, first + slot);
-        const auto hit = ui::touch_hit(rects, point, ui::touch_minimum(actions.device));
+        const auto hit = ui::touch_hit(rects, point, ui::touch_minimum(actions.device, input.density));
         const std::size_t last = (menu_layout.pages - 1) * page_size;
         if (hit)
             took_click_ = true;

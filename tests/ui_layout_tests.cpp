@@ -450,6 +450,11 @@ TEST_CASE(
     CHECK(ui::touch_target(wide).size == Vec2{58, kinetra::min_touch_target});
     CHECK(ui::touch_target(wide, 0) == wide);
     CHECK(ui::touch_minimum(kinetra::Device::touch) == kinetra::min_touch_target);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 1) == 44);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 2) == 88);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 0.5f) == 44);
+    CHECK(ui::touch_minimum(kinetra::Device::mouse, 2) == 0);
+    CHECK(ui::touch_target(help, ui::touch_minimum(kinetra::Device::touch, 2)).size == Vec2{88, 88});
     CHECK(ui::touch_minimum(kinetra::Device::mouse) == 0);
 }
 
@@ -473,4 +478,14 @@ TEST_CASE(
     const std::array<Rect, 2> hidden{Rect{}, Rect{{67, 3}, {18, 18}}};
     CHECK(ui::touch_hit(hidden, {60, 0}) == std::size_t{1});
     CHECK_FALSE(ui::touch_hit(std::span<const Rect>{}, {0, 0}));
+}
+
+TEST_CASE("a finger target stops growing at the largest display density, and a mouse never gets one") {
+    CHECK(ui::touch_minimum(kinetra::Device::touch, ui::max_density) == kinetra::min_touch_target * 4);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 8) == kinetra::min_touch_target * 4);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 1.5f) == 66);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, 0) == kinetra::min_touch_target);
+    CHECK(ui::touch_minimum(kinetra::Device::touch, -2) == kinetra::min_touch_target);
+    CHECK(ui::touch_minimum(kinetra::Device::mouse, 8) == 0);
+    CHECK(ui::touch_minimum(kinetra::Device::keyboard, 2) == 0);
 }
