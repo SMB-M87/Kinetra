@@ -3,13 +3,13 @@
 #include <kinetra/simulation/log.h>
 
 #include <cerrno>
+#include <clocale>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
-#include <locale>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -362,11 +362,14 @@ class ControlJsonReader {
                     return ControlValue{static_cast<std::uint64_t>(value)};
             }
         }
-        std::istringstream in(copy);
-        in.imbue(std::locale::classic());
-        double value{};
-        in >> value;
-        if (in.fail() || in.peek() != std::char_traits<char>::eof())
+        std::string local = copy;
+        const std::string_view point = std::localeconv()->decimal_point;
+        if (const auto dot = local.find('.'); dot != std::string::npos && point != ".")
+            local.replace(dot, 1, point);
+        char *end = nullptr;
+        errno = 0;
+        const double value = std::strtod(local.c_str(), &end);
+        if (end != local.c_str() + local.size() || (errno == ERANGE && std::isinf(value)))
             fail("a number out of range");
         return value;
     }
