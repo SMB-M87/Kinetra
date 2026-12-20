@@ -369,3 +369,55 @@ TEST_CASE("a run gives the same fingerprints with particles and shake on, off an
     CHECK(lively == plain);
     CHECK(calm == plain);
 }
+
+TEST_CASE("a small drag follows the exact curve and does not lose gravity") {
+    for (const float drag : {1e-30f, 1e-12f, 1e-6f, 1e-4f, 1e-3f}) {
+        CAPTURE(drag);
+        ParticleField field(19, {0, -10}, drag);
+        Burst burst = burst_of(1);
+        burst.min_speed = burst.max_speed = 0;
+        burst.velocity = {3, 5};
+        burst.min_life = burst.max_life = 10;
+        field.emit(burst, full);
+        for (int i = 0; i < 60; ++i)
+            field.advance(1.0 / 60);
+        REQUIRE(field.size() == 1);
+        const Particle &particle = field.particles()[0];
+        const double k = drag;
+        const double travel = 1 - k / 2 + k * k / 6;
+        const double fall = 0.5 - k / 6 + k * k / 24;
+        const double fade = 1 - k * travel;
+        const double expected_vx = 3 * fade;
+        const double expected_vy = 5 * fade - 10 * travel;
+        const double expected_x = 3 + 3 * travel;
+        const double expected_y = -2 + 5 * travel - 10 * fall;
+        CHECK(particle.velocity.x == doctest::Approx(expected_vx).epsilon(1e-4));
+        CHECK(particle.velocity.y == doctest::Approx(expected_vy).epsilon(1e-3));
+        CHECK(particle.position.x == doctest::Approx(expected_x).epsilon(1e-4));
+        CHECK(particle.position.y == doctest::Approx(expected_y).epsilon(1e-3));
+    }
+}
+
+TEST_CASE("a burst that emits nothing leaves a full field as it was") {
+    ParticleField field(23, {}, 0, 6);
+    field.emit(burst_of(6), full);
+    field.advance(0.1);
+    const std::uint64_t before = fingerprint(field);
+    CHECK(field.emit(burst_of(4), calm_motion) == 0);
+    CHECK(field.emit(burst_of(0), full) == 0);
+    CHECK(fingerprint(field) == before);
+}
+
+TEST_CASE("a burst at the edges of its ranges is accepted") {
+    ParticleField field(29);
+    Burst burst = burst_of(3);
+    burst.min_speed = burst.max_speed = 0;
+    burst.min_life = burst.max_life = 0.5f;
+    burst.size = 0;
+    REQUIRE(field.emit(burst, full) == 3);
+    for (const Particle &particle : field.particles()) {
+        CHECK(particle.velocity == burst.velocity);
+        CHECK(particle.life == 0.5f);
+        CHECK(particle.size == 0.f);
+    }
+}
