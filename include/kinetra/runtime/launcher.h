@@ -3,6 +3,8 @@
 #include <functional>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/ui/cards.h>
+#include <kinetra/view/accessibility.h>
+#include <kinetra/view/motion.h>
 #include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/theme.h>
 #include <memory>
@@ -60,11 +62,16 @@ enum class LauncherButton {
     every_page,
 };
 enum class FooterButton { launcher, exit };
+inline constexpr double card_overlay_seconds = 0.18;
+inline constexpr float card_overlay_slide = 12;
+inline constexpr double screen_fade_seconds = 0.25;
 class LaunchMenu {
   public:
     explicit LaunchMenu(std::vector<LaunchChoice> choices, std::string heading = "KINETRA LAUNCHER",
                         LauncherButton launcher = LauncherButton::configuration_page);
     std::optional<LaunchSelection> update(const Input &input, Vec2 viewport, std::string_view error = {});
+    void advance(double real_seconds, const ui::Motion &motion);
+    float overlay_shown() const;
     std::size_t selected() const;
     std::optional<std::size_t> overlay_card() const { return overlay_; }
     std::optional<ui::CardOverlayLayout> overlay(Vec2 viewport) const;
@@ -108,8 +115,13 @@ class LaunchMenu {
     double error_first_line_{};
     bool settle_pointer_{};
     bool exit_shown_{true};
+    Transition overlay_motion_{card_overlay_seconds};
+    std::optional<std::size_t> animated_overlay_;
+    std::size_t animated_depth_{}, animated_application_{};
 
     const std::vector<LaunchEntry> &page_entries() const;
+    bool animates_overlay() const;
+    std::optional<std::size_t> drawn_overlay() const;
     void highlight(std::size_t row);
     std::optional<LaunchSelection> start();
 };
@@ -141,7 +153,7 @@ class SessionHost {
     Session *preview_session() const { return preview_.get(); }
     std::optional<LaunchSelection> preview_selection() const { return preview_selection_; }
     bool preview_ready() const { return preview_ && preview_frames_ > 0; }
-    void draw_preview(Runtime &runtime, ui::Rect picture);
+    void draw_preview(Runtime &runtime, ui::Rect picture, const Accessibility &settings = {});
     void release_preview();
 
   private:
@@ -159,6 +171,7 @@ struct LauncherBindings {
     bool menu_action = true;
     bool escape_closes_menu = true;
     bool exits = program_exits;
+    std::shared_ptr<const Accessibility> accessibility{};
 };
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial = std::nullopt, int frame_limit = 0,

@@ -47,6 +47,12 @@ inline constexpr float card_overlay_growth = 1.5f;
 
 CardOverlayLayout card_overlay_layout(const Frame &frame, Rect anchor, Vec2 viewport, std::string_view text);
 
+CardOverlayLayout shifted(const CardOverlayLayout &layout, Vec2 offset);
+
+bool card_overlay(Frame &frame, const CardOverlayLayout &layout,
+                  const std::shared_ptr<const RgbaImage> &picture, std::string_view name,
+                  std::string_view text, Color accent, std::string_view hint, std::string_view card);
+
 bool card_overlay(Frame &frame, Rect anchor, Vec2 viewport, const std::shared_ptr<const RgbaImage> &picture,
                   std::string_view name, std::string_view text, Color accent, std::string_view hint,
                   std::string_view card);

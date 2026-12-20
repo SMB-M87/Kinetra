@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -196,4 +197,32 @@ TEST_CASE("a press on the overlay's START returns true, a press elsewhere on it 
     screen.device.move_to(layout.start.center()).press_button(MouseButton::left);
     screen.frame(draw);
     CHECK(started);
+}
+
+TEST_CASE("a shifted card overlay moves every part by the offset, also when the panel is held at the "
+          "window's edge") {
+    const Input input = SyntheticInput{}.next_frame();
+    ui::FrameState state;
+    const ui::Frame frame(input, theme, 1, state);
+    const Vec2 viewport{1280, 720};
+    const Vec2 offset{0, 12};
+    for (const Vec2 corner : {Vec2{500, 200}, Vec2{500, 0}, Vec2{500, 700}}) {
+        CAPTURE(corner.y);
+        const ui::Rect anchor{corner, {200, ui::picture_card_height(frame, 200)}};
+        const ui::CardOverlayLayout placed = ui::card_overlay_layout(frame, anchor, viewport, story);
+        const ui::CardOverlayLayout moved = ui::shifted(placed, offset);
+        const auto parts = [](const ui::CardOverlayLayout &layout) {
+            return std::array{layout.panel, layout.picture, layout.title,
+                              layout.text,  layout.start,   layout.hint};
+        };
+        const auto before = parts(placed);
+        const auto after = parts(moved);
+        for (std::size_t part = 0; part < before.size(); ++part) {
+            CAPTURE(part);
+            CHECK(after[part].corner.x == doctest::Approx(before[part].corner.x + offset.x));
+            CHECK(after[part].corner.y == doctest::Approx(before[part].corner.y + offset.y));
+            CHECK(after[part].size.x == doctest::Approx(before[part].size.x));
+            CHECK(after[part].size.y == doctest::Approx(before[part].size.y));
+        }
+    }
 }

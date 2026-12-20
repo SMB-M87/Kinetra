@@ -41,6 +41,10 @@ inline void require_motion_seconds(double seconds, const char *what) {
 
 }
 
+[[nodiscard]] inline double transition_seconds(double seconds, const ui::Motion &motion) {
+    return seconds * detail::motion_scale(motion.transition_scale, max_transition_scale);
+}
+
 [[nodiscard]] constexpr float smoothstep(float t) {
     const float x = detail::unit_interval(t);
     return x * x * (3 - 2 * x);
@@ -75,8 +79,7 @@ class Transition {
     bool opening() const { return target_ == 1; }
 
     void advance(double real_seconds, const ui::Motion &motion) {
-        const double duration =
-            seconds_ * detail::motion_scale(motion.transition_scale, max_transition_scale);
+        const double duration = transition_seconds(seconds_, motion);
         if (duration <= 0) {
             progress_ = target_;
             return;
@@ -123,8 +126,7 @@ class Follower {
     }
 
     void advance(double real_seconds, const ui::Motion &motion) {
-        const double half_life =
-            half_life_ * detail::motion_scale(motion.transition_scale, max_transition_scale);
+        const double half_life = transition_seconds(half_life_, motion);
         if (half_life <= 0) {
             value_ = target_;
             velocity_ = 0;

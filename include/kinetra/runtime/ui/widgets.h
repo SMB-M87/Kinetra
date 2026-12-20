@@ -89,6 +89,8 @@ Rect legend_row(const Frame &frame, Rect rect, const LegendState &state, std::si
 bool legend(Frame &frame, Rect rect, std::string_view title, std::span<LegendRow> rows, LegendState &state,
             std::string_view card);
 
+inline constexpr double named_bar_half_life = 0.08;
+
 std::string named_bar_text(std::string_view label, float value, std::string_view unit);
 
 void named_bar(Frame &frame, Rect rect, std::string_view label, float value, float maximum,

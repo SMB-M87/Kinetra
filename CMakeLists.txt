@@ -97,6 +97,7 @@ if(KINETRA_BUILD_RUNTIME)
     add_library(kinetra_runtime
         src/runtime/audio.cpp
         src/runtime/batch_renderer.cpp
+        src/runtime/effects.cpp
         src/runtime/error_view.cpp
         src/runtime/frame_loop.cpp
         src/runtime/frame_pacer.cpp

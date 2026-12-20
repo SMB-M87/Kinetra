@@ -832,3 +832,108 @@ TEST_CASE("apply() turns each time button into its TimeControl call") {
     ui::apply(ui::TimeButton::speed, time);
     CHECK(time.speed_index() == 1);
 }
+
+namespace {
+float followed(ui::FrameState &state, const ui::Theme &look, float target) {
+    SyntheticInput device;
+    const Input none = device.next_frame();
+    ui::Frame frame(none, look, 1, state);
+    return frame.follow(7, target, 0.1);
+}
+}
+
+TEST_CASE("a followed value shows its target until the frame state is advanced, then moves toward it") {
+    ui::FrameState state;
+    CHECK(followed(state, theme, 0.2f) == 0.2f);
+    CHECK(followed(state, theme, 0.9f) == 0.9f);
+    CHECK_MESSAGE(state.followed.empty(), "an unadvanced state keeps no followers");
+    state.advance(0.016);
+    CHECK_MESSAGE(followed(state, theme, 0.2f) == 0.2f, "a new value starts at its target");
+    float last = 0.2f;
+    for (int frame = 0; frame < 4; ++frame) {
+        state.advance(0.016);
+        const float now = followed(state, theme, 0.9f);
+        CHECK(now > last);
+        CHECK(now < 0.9f);
+        last = now;
+    }
+    for (int frame = 0; frame < 200; ++frame) {
+        state.advance(0.016);
+        last = followed(state, theme, 0.9f);
+    }
+    CHECK(last == doctest::Approx(0.9f));
+}
+
+TEST_CASE("a followed value moves alike at any frame rate, once per advance, and snaps in calm mode") {
+    ui::FrameState fast, slow, twice;
+    for (ui::FrameState *state : {&fast, &slow, &twice}) {
+        state->advance(0.01);
+        followed(*state, theme, 0);
+    }
+    for (int frame = 0; frame < 10; ++frame) {
+        fast.advance(0.01);
+        followed(fast, theme, 1);
+    }
+    slow.advance(0.1);
+    CHECK(followed(slow, theme, 1) == doctest::Approx(followed(fast, theme, 1)).epsilon(1e-4));
+    twice.advance(0.1);
+    followed(twice, theme, 1);
+    CHECK_MESSAGE(followed(twice, theme, 1) == followed(slow, theme, 1),
+                  "a second frame in the same step does not step the follower again");
+
+    ui::FrameState calm;
+    const ui::Theme quiet = ui::theme_for({.calm = true}, theme);
+    calm.advance(0.01);
+    followed(calm, quiet, 0);
+    calm.advance(0.01);
+    CHECK(followed(calm, quiet, 1) == 1.f);
+}
+
+TEST_CASE("a followed value that skips a frame is forgotten and starts again at its target") {
+    ui::FrameState state;
+    state.advance(0.01);
+    followed(state, theme, 0);
+    state.advance(0.01);
+    CHECK(followed(state, theme, 1) < 1.f);
+    state.advance(0.01);
+    state.advance(0.01);
+    CHECK(state.followed.empty());
+    CHECK(followed(state, theme, 1) == 1.f);
+}
+
+TEST_CASE("a named bar follows its share of the maximum, so a new maximum moves it too") {
+    Screen screen;
+    screen.state.advance(0.016);
+    screen.frame([&](ui::Frame &frame) {
+        ui::named_bar(frame, run_rect, "ALIVE", 42, 100, "agents", theme.colors.accent, "test.bar");
+    });
+    REQUIRE(screen.state.followed.size() == 1);
+    CHECK(screen.state.followed[0].follower.target() == doctest::Approx(0.42f));
+    screen.state.advance(0.016);
+    screen.frame([&](ui::Frame &frame) {
+        ui::named_bar(frame, run_rect, "ALIVE", 42, 200, "agents", theme.colors.accent, "test.bar");
+    });
+    CHECK(screen.state.followed[0].follower.target() == doctest::Approx(0.21f));
+    CHECK(screen.state.followed[0].follower.value() > 0.21f);
+}
+
+TEST_CASE("two named bars follow their own values, so a jump of one leaves the other where it is") {
+    Screen screen;
+    const auto bars = [&](float alive, float food) {
+        screen.state.advance(0.016);
+        screen.frame([&](ui::Frame &frame) {
+            ui::named_bar(frame, run_rect, "ALIVE", alive, 100, "", theme.colors.accent, "test.bar");
+            ui::named_bar(frame, run_rect, "FOOD", food, 100, "", theme.colors.accent, "test.bar");
+        });
+    };
+    bars(20, 60);
+    REQUIRE(screen.state.followed.size() == 2);
+    bars(90, 60);
+    REQUIRE(screen.state.followed.size() == 2);
+    const auto &alive = screen.state.followed[0].follower;
+    const auto &food = screen.state.followed[1].follower;
+    CHECK(alive.target() == doctest::Approx(0.9f));
+    CHECK(alive.value() < 0.9f);
+    CHECK(food.target() == doctest::Approx(0.6f));
+    CHECK_MESSAGE(food.value() == doctest::Approx(0.6f), "a bar whose value held still moved");
+}
