@@ -10,6 +10,7 @@
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/ui/theme.h>
+#include <kinetra/view/ui/touch_target.h>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -490,46 +491,61 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
     bool confirm = actions[UiAction::confirm].started;
     if (actions.point.started) {
         const Vec2 point = actions.point.position;
-        const auto hit = [&](const ui::Rect &rect) {
-            const bool on = rect.contains(point);
-            took_click_ = took_click_ || on;
-            return on;
+        enum class Target { previous, next, overlay, exit, launcher, card };
+        std::vector<ui::Rect> rects;
+        std::vector<std::pair<Target, std::size_t>> targets;
+        const auto add = [&](const ui::Rect &rect, Target target, std::size_t row = 0) {
+            rects.push_back(rect);
+            targets.emplace_back(target, row);
         };
+        if (menu_layout.pages > 1) {
+            add(menu_layout.previous_page, Target::previous);
+            add(menu_layout.next_page, Target::next);
+        }
+        if (const auto parts = overlay(viewport))
+            add(parts->panel, Target::overlay);
+        add(menu_layout.exit_button, Target::exit);
+        if (shows(FooterButton::launcher))
+            add(menu_layout.launcher_button, Target::launcher);
+        for (std::size_t slot = 0; slot < menu_layout.columns * menu_layout.rows; ++slot)
+            if (slot < page_size && first + slot < rows)
+                add(menu_layout.card(slot), Target::card, first + slot);
+        const auto hit = ui::touch_hit(rects, point, ui::touch_minimum(actions.device));
         const std::size_t last = (menu_layout.pages - 1) * page_size;
-        if (menu_layout.pages > 1 && hit(menu_layout.previous_page)) {
+        if (hit)
+            took_click_ = true;
+        switch (hit ? targets[*hit].first : Target::card) {
+        case Target::previous:
             highlight(first == 0 ? last : first - page_size);
             overlay_.reset();
             return std::nullopt;
-        }
-        if (menu_layout.pages > 1 && hit(menu_layout.next_page)) {
+        case Target::next:
             highlight(first == last ? 0 : first + page_size);
             overlay_.reset();
             return std::nullopt;
-        }
-        if (on_overlay(point)) {
-            took_click_ = true;
+        case Target::overlay:
             highlight(*overlay_);
             return start();
-        }
-        if (hit(menu_layout.exit_button)) {
+        case Target::exit:
             exit_requested_ = true;
             return std::nullopt;
-        }
-        if (shows(FooterButton::launcher) && hit(menu_layout.launcher_button)) {
+        case Target::launcher:
             if (launcher_ == LauncherButton::every_page)
                 launcher_requested_ = true;
             else
                 depth_ = 0;
             overlay_.reset();
             return std::nullopt;
+        case Target::card:
+            if (hit) {
+                const std::size_t card = targets[*hit].second;
+                highlight(card);
+                overlay_ = card;
+                confirm = confirm || !touch;
+            } else if (touch)
+                overlay_.reset();
+            break;
         }
-        if (const auto card = card_at(point)) {
-            took_click_ = true;
-            highlight(*card);
-            overlay_ = *card;
-            confirm = confirm || !touch;
-        } else if (touch)
-            overlay_.reset();
     }
     if (!confirm)
         return std::nullopt;

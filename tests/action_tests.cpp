@@ -283,9 +283,9 @@ TEST_CASE("a drag button released past the tap slop points nowhere, as a finger 
     CHECK_FALSE(reader.frame().point.started);
 }
 
-TEST_CASE("a drag button moved exactly the tap slop still points, a hair past it pans, as a finger does") {
+TEST_CASE("a drag button moved exactly the click slop still points, a hair past it pans") {
     auto reader = left_drag_reader();
-    const float slop = kinetra::GestureThresholds{}.tap_slop;
+    const float slop = kinetra::GestureThresholds{}.click_slop;
     reader.device.press_button(MouseButton::left);
     reader.frame();
     reader.device.move_to({100 + slop, 100});
@@ -306,6 +306,31 @@ TEST_CASE("a drag button moved exactly the tap slop still points, a hair past it
     CHECK_FALSE(reader.frame().panning);
     reader.device.touch_up(1);
     CHECK(reader.frame().point.started);
+}
+
+TEST_CASE("a finger that drifts up to a third of a touch target is still a tap, past it pans") {
+    const float slop = kinetra::GestureThresholds{}.tap_slop;
+    CHECK(slop == doctest::Approx(kinetra::min_touch_target / 3));
+    CHECK(slop > kinetra::GestureThresholds{}.click_slop);
+    CHECK(slop >= 14);
+    for (const Vec2 drift : {Vec2{14, 0}, Vec2{0, -14}, Vec2{10, 10}}) {
+        auto reader = left_drag_reader();
+        reader.device.touch_down(1, {200, 400});
+        reader.frame();
+        reader.device.touch_move(1, Vec2{200, 400} + drift);
+        CHECK_FALSE(reader.frame().panning);
+        reader.device.touch_up(1);
+        const auto lifted = reader.frame();
+        CHECK(lifted.point.started);
+        CHECK(lifted.point.position == Vec2{200, 400} + drift);
+    }
+    auto reader = left_drag_reader();
+    reader.device.touch_down(1, {200, 400});
+    reader.frame();
+    reader.device.touch_move(1, {200 + slop + 1, 400});
+    CHECK(reader.frame().panning);
+    reader.device.touch_up(1);
+    CHECK_FALSE(reader.frame().point.started);
 }
 
 TEST_CASE("a mouse drag pans as far as a finger dragged along the same path, and neither points") {
