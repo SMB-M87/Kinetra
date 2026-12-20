@@ -594,7 +594,6 @@ TEST_CASE("a shake in calm motion holds a highlight while its trauma lasts and m
 
 TEST_CASE("a pulse rises, falls and ends in its time, stretched by the transition scale") {
     Pulse pulse(0.4, 0.25f, 2.2f);
-    const Motion full;
     CHECK_FALSE_MESSAGE(pulse.moving(full), "a pulse rests until triggered");
     CHECK(pulse.scale(full) == 1.f);
     pulse.trigger();
@@ -644,7 +643,6 @@ TEST_CASE("a pulse in calm motion stays still and holds a highlight for its time
 
 TEST_CASE("a text pop starts large and faded and settles to stand still") {
     TextPop pop(0.3, 1.4f);
-    const Motion full;
     CHECK_FALSE(pop.started());
     CHECK_MESSAGE(pop.opacity(full) == 0.f, "a text pop shows nothing before its moment");
     pop.start();
