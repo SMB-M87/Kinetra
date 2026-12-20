@@ -310,6 +310,25 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
         action_box.y = std::min(action_box.y, layout.card.size.y);
     }
     layout.action = {{layout.card.center().x - action_box.x / 2, action_top}, action_box};
+    if (screen.row) {
+        const float row_gap = theme.metrics.gap * scale;
+        float total = action_box.x;
+        for (const float width : screen.row->widths)
+            total += row_gap + std::max(0.f, width);
+        float x = std::max(layout.card.left(), layout.card.center().x - total / 2);
+        const std::size_t at = std::min(screen.row->action, screen.row->widths.size());
+        for (std::size_t i = 0; i <= screen.row->widths.size(); ++i) {
+            if (i == at) {
+                layout.action.corner.x = x;
+                x += action_box.x + row_gap;
+            }
+            if (i < screen.row->widths.size()) {
+                const float width = std::max(0.f, screen.row->widths[i]);
+                layout.row.push_back({{x, action_top}, {width, action_box.y}});
+                x += width + row_gap;
+            }
+        }
+    }
     if (hint_shown)
         layout.hint = {{left, action_top + action.y + theme.metrics.gap * scale}, {inner_width, hint_height}};
     else
