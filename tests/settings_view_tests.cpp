@@ -2257,3 +2257,114 @@ TEST_CASE(
     other.frame();
     CHECK(beside.volume == before);
 }
+
+TEST_CASE("a panel reopened while the finger of an ended drag is still down takes a click") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.touch_down(1, panel.on_bar(0.4f));
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.4f));
+    panel.device.tap(Key::control);
+    panel.frame();
+    REQUIRE_FALSE(panel.overlay.visible());
+    panel.device.tap(Key::control);
+    panel.frame();
+    REQUIRE(panel.overlay.visible());
+    panel.device.touch_move(1, panel.on_bar(0.8f));
+    panel.frame();
+    INFO("the finger of the closed drag moves nothing");
+    CHECK(settings.volume == doctest::Approx(0.4f));
+    REQUIRE(settings.on);
+    panel.device.move_to(panel.overlay.row_point(panel.viewport, 0)).click();
+    panel.frame();
+    INFO("a click on the sound row still switches the sound off");
+    CHECK_FALSE(settings.on);
+}
+
+TEST_CASE("a finger drag on the volume bar ends when the input loses its fingers") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.touch_down(1, panel.on_bar(0.3f));
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.3f));
+    panel.device.lose_focus();
+    panel.frame();
+    panel.device.touch_down(1, panel.overlay.row_point(panel.viewport, VolumePanel::volume, 300));
+    panel.frame();
+    panel.device.touch_move(1, panel.on_bar(0.9f));
+    panel.frame();
+    INFO("a later finger with the same id, down beside the bar, moves nothing");
+    CHECK(settings.volume == doctest::Approx(0.3f));
+}
+
+TEST_CASE("a second finger neither takes over nor moves a finger drag on the volume bar") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.touch_down(1, panel.on_bar(0.2f));
+    panel.frame();
+    REQUIRE(settings.volume == doctest::Approx(0.2f));
+    panel.device.touch_down(2, panel.on_bar(0.9f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.2f));
+    panel.device.touch_move(2, panel.on_bar(0.6f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.2f));
+    panel.device.touch_move(1, panel.on_bar(0.35f));
+    panel.frame();
+    INFO("the first finger still drives the bar");
+    CHECK(settings.volume == doctest::Approx(0.35f));
+    panel.device.touch_up(1);
+    panel.frame();
+    panel.device.touch_move(2, panel.on_bar(0.75f));
+    panel.frame();
+    INFO("once the first finger lifts, the second one does not inherit the drag");
+    CHECK(settings.volume == doctest::Approx(0.35f));
+    CHECK(panel.overlay.visible());
+}
+
+TEST_CASE("a finger tap on the sound row switches it once, and a finger down there drags no volume") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    const Vec2 sound = panel.overlay.row_point(panel.viewport, 0);
+    panel.device.touch_down(1, sound);
+    panel.frame();
+    CHECK(settings.on);
+    panel.device.touch_up(1);
+    panel.frame();
+    CHECK_FALSE(settings.on);
+    panel.frame();
+    CHECK_FALSE(settings.on);
+
+    const float before = settings.volume;
+    panel.device.touch_down(2, sound);
+    panel.frame();
+    panel.device.touch_move(2, panel.on_bar(0.9f));
+    panel.frame();
+    panel.device.touch_up(2);
+    panel.frame();
+    INFO("a finger that leaves the sound row for the bar moves the volume not, nor taps the sound");
+    CHECK(settings.volume == before);
+    CHECK_FALSE(settings.on);
+}
+
+TEST_CASE("a finger tap on the volume bar sets the volume there and leaves no drag behind") {
+    kinetra::SoundSettings settings;
+    VolumePanel panel(settings);
+    panel.device.touch_tap(1, panel.on_bar(0.6f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.6f));
+    panel.device.touch_down(1, panel.on_bar(0.1f));
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.1f));
+    panel.device.touch_up(1);
+    panel.frame();
+    CHECK(settings.volume == doctest::Approx(0.1f));
+    panel.device.move_to(panel.on_bar(0.8f));
+    panel.frame();
+    panel.device.touch_down(2, panel.overlay.row_point(panel.viewport, VolumePanel::volume, 300));
+    panel.frame();
+    panel.device.touch_move(2, panel.on_bar(0.5f));
+    panel.frame();
+    INFO("neither the mouse nor a finger beside the bar follows once the taps are over");
+    CHECK(settings.volume == doctest::Approx(0.1f));
+}
