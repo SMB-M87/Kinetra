@@ -757,12 +757,12 @@ void SessionHost::draw_preview(Runtime &runtime, ui::Rect picture, const Accessi
 SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &camera, LaunchMenu &menu) {
     if (!session_)
         return SessionStep::menu;
+    const bool escape_closes = !exits_ && session_->close_on_escape() && input.hit(Key::escape);
     advance(elapsed, input, camera);
     SessionRequest request = session_->request();
     if (request == SessionRequest::exit && exits_)
         return SessionStep::exit;
-    if (request == SessionRequest::exit ||
-        (!exits_ && request == SessionRequest::none && session_->close_on_escape() && input.hit(Key::escape)))
+    if (request == SessionRequest::exit || (request == SessionRequest::none && escape_closes))
         request = SessionRequest::menu;
     if (request != SessionRequest::menu && request != SessionRequest::configurations)
         return SessionStep::running;
