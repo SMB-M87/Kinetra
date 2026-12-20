@@ -28,19 +28,19 @@ inline std::optional<float> xft_dpi(std::string_view resources) {
             if (first == std::string_view::npos)
                 return std::nullopt;
             value.remove_prefix(first);
-            float dpi = 0, step = 0;
-            bool digits = false;
+            float dpi = 0, step = 1;
+            bool digits = false, fraction = false;
             for (const char c : value) {
-                if (c == '.' && step == 0) {
-                    step = 0.1f;
+                if (c == '.' && !fraction) {
+                    fraction = true;
                 } else if (c >= '0' && c <= '9') {
                     const auto digit = static_cast<float>(c - '0');
                     digits = true;
-                    if (step == 0) {
+                    if (!fraction) {
                         dpi = dpi * 10 + digit;
                     } else {
-                        dpi += digit * step;
                         step /= 10;
+                        dpi += digit * step;
                     }
                 } else if (c == ' ' || c == '\t' || c == '\r') {
                     break;
