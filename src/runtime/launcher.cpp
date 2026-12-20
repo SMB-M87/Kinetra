@@ -846,7 +846,7 @@ class LauncherLoop {
         if (switched)
             switch_screen();
         else
-            advance_fade(elapsed);
+            fade_.advance(elapsed, runtime.theme().motion);
         draw(runtime);
         if (switched || !last_title_ || now - *last_title_ > title_refresh) {
             runtime.title(host_.session() ? host_.session()->title() : std::string(launcher_window_title));
@@ -889,21 +889,11 @@ class LauncherLoop {
 
     void switch_screen() {
         apply_theme();
-        fade_.emplace(screen_fade_seconds);
-        fade_->open();
-        advance_fade(0);
-    }
-
-    void advance_fade(double elapsed) {
-        if (!fade_)
-            return;
-        fade_->advance(elapsed, restore_.runtime.theme().motion);
-        if (fade_->settled())
-            fade_.reset();
+        fade_.start(restore_.runtime.theme().motion);
     }
 
     void draw(Runtime &runtime) {
-        ScopedOpacity fade(runtime.renderer(), fade_ ? ease_out_cubic(fade_->progress()) : 1.f);
+        ScopedOpacity fade(runtime.renderer(), fade_.opacity());
         if (host_.session())
             host_.session()->render(runtime);
         else if (host_.preview_ready())
@@ -923,7 +913,7 @@ class LauncherLoop {
     Clock::time_point previous_{};
     std::optional<std::size_t> overlay_seen_{};
     std::optional<Clock::time_point> last_title_;
-    std::optional<Transition> fade_;
+    ScreenFade fade_;
     bool applied_calm_{};
 };
 }

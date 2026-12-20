@@ -65,6 +65,26 @@ enum class FooterButton { launcher, exit };
 inline constexpr double card_overlay_seconds = 0.18;
 inline constexpr float card_overlay_slide = 12;
 inline constexpr double screen_fade_seconds = 0.25;
+class ScreenFade {
+  public:
+    void start(const ui::Motion &motion) {
+        fade_.emplace(screen_fade_seconds);
+        fade_->open();
+        advance(0, motion);
+    }
+    void advance(double real_seconds, const ui::Motion &motion) {
+        if (!fade_)
+            return;
+        fade_->advance(real_seconds, motion);
+        if (fade_->settled())
+            fade_.reset();
+    }
+    bool fading() const { return fade_.has_value(); }
+    float opacity() const { return fade_ ? ease_out_cubic(fade_->progress()) : 1.f; }
+
+  private:
+    std::optional<Transition> fade_;
+};
 class LaunchMenu {
   public:
     explicit LaunchMenu(std::vector<LaunchChoice> choices, std::string heading = "KINETRA LAUNCHER",
