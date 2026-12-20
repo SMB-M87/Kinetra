@@ -56,18 +56,18 @@ void draw_ring(Renderer &renderer, Vec2 center, float radius, float width, Color
 
 }
 
-void draw_pulse_ring(Runtime &runtime, Vec2 center, float radius, const Pulse &pulse, Color color) {
+void draw_pulse_ring(Runtime &runtime, Vec2 world_center, float radius, const Pulse &pulse, Color color) {
     const ui::Motion &motion = runtime.theme().motion;
     const float width = runtime.camera.world_length(highlight_width(runtime.theme()));
     if (pulse.moving(motion)) {
         color.a *= 1 - pulse.progress(motion);
         if (color.a > 0)
-            draw_ring(runtime.renderer(), center, radius * pulse.ring_scale(motion), width, color);
+            draw_ring(runtime.renderer(), world_center, radius * pulse.ring_scale(motion), width, color);
     } else if (pulse.highlighted(motion))
-        draw_ring(runtime.renderer(), center, radius + 2 * width, width, color);
+        draw_ring(runtime.renderer(), world_center, radius + 2 * width, width, color);
 }
 
-void draw_text_pop(Runtime &runtime, std::string_view text, Vec2 center, float scale, Color color,
+void draw_text_pop(Runtime &runtime, std::string_view text, Vec2 screen_center, float scale, Color color,
                    const TextPop &pop, TextEffects effects, Color highlight) {
     const ui::Motion &motion = runtime.theme().motion;
     const float opacity = pop.opacity(motion);
@@ -80,9 +80,12 @@ void draw_text_pop(Runtime &runtime, std::string_view text, Vec2 center, float s
     color.a *= opacity;
     effects.outline.a *= opacity;
     effects.shadow.a *= opacity;
-    if (pop.highlighted(motion) && highlight.a > 0)
+    if (pop.highlighted(motion) && highlight.a > 0) {
         effects.outline = highlight;
-    const Vec2 origin = center - Vec2{drawn_text_width(runtime, text) * size, font::cap_height * size} / 2;
+        effects.outline_width = highlight_width(runtime.theme()) / size;
+    }
+    const Vec2 origin =
+        screen_center - Vec2{drawn_text_width(runtime, text) * size, font::cap_height * size} / 2;
     draw_text(runtime, text, origin, size, color, effects);
 }
 
