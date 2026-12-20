@@ -1,20 +1,58 @@
 #include <kinetra/runtime/detail/window.h>
 
 #include <kinetra/simulation/log.h>
+#include <kinetra/view/ui/density.h>
 
 #include <SDL2/SDL.h>
 #include <glad/glad.h>
+
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <dlfcn.h>
+#endif
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 
 namespace kinetra::detail {
 namespace {
 
 bool window_active = false;
+
+std::optional<float> x11_xft_dpi() {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+    void *x11 = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);
+    if (!x11)
+        return std::nullopt;
+    using OpenDisplay = void *(*)(const char *);
+    using ResourceString = char *(*)(void *);
+    using CloseDisplay = int (*)(void *);
+    const auto open_display = reinterpret_cast<OpenDisplay>(dlsym(x11, "XOpenDisplay"));
+    const auto resource_string = reinterpret_cast<ResourceString>(dlsym(x11, "XResourceManagerString"));
+    const auto close_display = reinterpret_cast<CloseDisplay>(dlsym(x11, "XCloseDisplay"));
+    std::optional<float> dpi;
+    if (open_display && resource_string && close_display) {
+        if (void *display = open_display(nullptr)) {
+            if (const char *resources = resource_string(display))
+                dpi = ui::xft_dpi(resources);
+            close_display(display);
+        }
+    }
+    dlclose(x11);
+    return dpi;
+#else
+    return std::nullopt;
+#endif
+}
+
+float display_density() {
+    const char *driver = SDL_GetCurrentVideoDriver();
+    const std::string_view name = driver ? driver : "";
+    return ui::display_density(name, name == "x11" ? x11_xft_dpi() : std::nullopt);
+}
 
 #include "window_icon.inc"
 
@@ -189,6 +227,7 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
         throw std::runtime_error(std::string(context_name) + " is not available; the driver offers " +
                                  (version ? version : "no version"));
     }
+    input_.density = display_density();
     title_ = title;
 }
 

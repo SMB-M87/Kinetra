@@ -122,7 +122,7 @@ if(KINETRA_BUILD_RUNTIME)
     target_compile_features(kinetra_runtime PUBLIC cxx_std_20)
     target_include_directories(kinetra_runtime PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL)
+    target_link_libraries(kinetra_runtime PRIVATE SDL2::SDL2 OpenGL::GL ${CMAKE_DL_LIBS})
     if(EMSCRIPTEN)
         target_link_libraries(kinetra_runtime INTERFACE SDL2::SDL2 OpenGL::GL)
     endif()

@@ -1,3 +1,4 @@
+#include <kinetra/view/ui/density.h>
 #include <kinetra/view/ui/explain.h>
 #include <kinetra/view/ui/kinetra_cards.h>
 #include <kinetra/view/ui/layout.h>
@@ -7,9 +8,13 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <optional>
+#include <string>
 
 using kinetra::Color;
 using kinetra::Vec2;
@@ -369,6 +374,70 @@ TEST_CASE("a placement refuses every scale that is not positive and finite") {
         CHECK_THROWS_AS(ui::placed({}, {10, 10}, area, scale, area), std::invalid_argument);
         CHECK_THROWS_AS(ui::placement_of({{0, 0}, {10, 10}}, area, scale), std::invalid_argument);
     }
+}
+
+TEST_CASE("a display density is the dpi over 96, never below one and at most four") {
+    CHECK(ui::density_from_dpi(96) == 1);
+    CHECK(ui::density_from_dpi(120) == 1.25f);
+    CHECK(ui::density_from_dpi(144) == 1.5f);
+    CHECK(ui::density_from_dpi(192) == 2);
+    CHECK(ui::density_from_dpi(72) == 1);
+    CHECK(ui::density_from_dpi(0) == 1);
+    CHECK(ui::density_from_dpi(-96) == 1);
+    CHECK(ui::density_from_dpi(std::numeric_limits<float>::quiet_NaN()) == 1);
+    CHECK(ui::density_from_dpi(std::numeric_limits<float>::infinity()) == ui::max_density);
+    CHECK(ui::density_from_dpi(960) == ui::max_density);
+}
+
+TEST_CASE("the xft dpi is read from its own line of the X resource string") {
+    CHECK(ui::xft_dpi("Xft.antialias:\t1\nXft.dpi:\t144\nXft.hinting:\t1\n") == 144.f);
+    CHECK(ui::xft_dpi("Xft.dpi:\t192") == 192.f);
+    CHECK(ui::xft_dpi("Xft.dpi: 120.5\n") == doctest::Approx(120.5f));
+    CHECK(ui::xft_dpi("Xft.dpi:\t96\r\n") == 96.f);
+    CHECK(ui::xft_dpi("Xft.dpi:\t96 \n") == 96.f);
+    CHECK(ui::xft_dpi("") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.antialias:\t1\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\tlarge\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\t1.2.3\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\t0\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\t.\n") == std::nullopt);
+    CHECK(ui::xft_dpi("my.Xft.dpi:\t200\nXft.dpi:\t144\n") == 144.f);
+    CHECK(ui::xft_dpi("my.Xft.dpi:\t200\n") == std::nullopt);
+}
+
+TEST_CASE("only x11 adds a density: wayland, windows and the web already count in logical units") {
+    CHECK(ui::display_density("x11", 192.f) == 2);
+    CHECK(ui::display_density("x11", 144.f) == 1.5f);
+    CHECK(ui::display_density("x11", 96.f) == 1);
+    CHECK(ui::display_density("x11", std::nullopt) == 1);
+    CHECK(ui::display_density("wayland", 192.f) == 1);
+    CHECK(ui::display_density("windows", 192.f) == 1);
+    CHECK(ui::display_density("emscripten", std::nullopt) == 1);
+    CHECK(ui::display_density("cocoa", std::nullopt) == 1);
+    CHECK(ui::display_density("", std::nullopt) == 1);
+}
+
+TEST_CASE("a fit scale lifts only its cap with the density and keeps the panel inside the window") {
+    const Vec2 fits{300, 420};
+    for (const Vec2 viewport : {Vec2{1280, 800}, Vec2{390, 844}, Vec2{3840, 2160}, Vec2{160, 120}})
+        CHECK(ui::fit_scale(viewport, fits, 1.5f) ==
+              std::min({1.5f, viewport.x / fits.x, viewport.y / fits.y}));
+    CHECK(ui::fit_scale({3840, 2160}, fits, 1.5f, 2) == 3);
+    CHECK(ui::fit_scale({3840, 2160}, fits, 1.5f, 0.5f) == 1.5f);
+    CHECK(ui::fit_scale({3840, 2160}, fits, 1.5f, std::numeric_limits<float>::quiet_NaN()) == 1.5f);
+    CHECK(ui::fit_scale({3840, 2160}, fits, 1.5f, 100) == doctest::Approx(2160 / 420.f));
+    CHECK(ui::fit_scale({1280, 800}, fits, 1.5f, 2) == doctest::Approx(800 / 420.f));
+    CHECK(ui::fit_scale({390, 844}, fits, 1.5f, 3) == doctest::Approx(1.3f));
+}
+
+TEST_CASE("an xft dpi with a long fraction keeps its whole part and no sign or exponent is taken") {
+    CHECK(ui::xft_dpi("Xft.dpi:192\n") == 192.f);
+    CHECK(ui::xft_dpi("Xft.dpi:\t96." + std::string(60, '0') + "\n") == doctest::Approx(96.f));
+    CHECK(ui::xft_dpi("Xft.dpi:\t96." + std::string(60, '0') + "5\n") == doctest::Approx(96.f));
+    CHECK(ui::xft_dpi("Xft.dpi:\t-96\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\t+96\n") == std::nullopt);
+    CHECK(ui::xft_dpi("Xft.dpi:\t1e3\n") == std::nullopt);
 }
 
 TEST_CASE(

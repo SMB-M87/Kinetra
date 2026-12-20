@@ -120,7 +120,7 @@ class SettingsOverlay {
     SessionRequest request() const { return request_; }
     void clear_request() { request_ = SessionRequest::none; }
 
-    static float scale(Vec2 viewport);
+    static float scale(Vec2 viewport, float density = 1);
     Vec2 half_extent() const;
     float row_y(std::size_t index) const;
     float actions_y() const;
@@ -154,6 +154,7 @@ class SettingsOverlay {
     bool debug_open_{};
     SessionRequest request_{SessionRequest::none};
     Vec2 pointer_{-1, -1};
+    float density_{1};
 
     std::vector<float> layout() const;
     void apply(std::size_t index, float x, Camera2D &camera);
