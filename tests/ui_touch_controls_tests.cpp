@@ -655,6 +655,26 @@ TEST_CASE("a key the application took for its menu still hides the controls, and
     CHECK(reader.controls.shown());
 }
 
+TEST_CASE("a key in a frame where a thumb moves the stick keeps the controls, as in the read input") {
+    Reader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick);
+    reader.frame();
+    reader.device.touch_move(1, left_stick + Vec2{20, 0}).press(Key::a);
+    const kinetra::Input frame = reader.device.next_frame();
+    Reader whole;
+    whole.controls = reader.controls;
+    whole.previous = reader.previous;
+    const auto apart =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    const auto together = whole.controls.read(frame, whole.bindings, whole.previous, viewport);
+    CHECK(reader.controls.shown());
+    CHECK(whole.controls.shown());
+    CHECK(apart.device == Device::touch);
+    CHECK(together.device == Device::touch);
+    CHECK(apart.move.x > 0);
+}
+
 TEST_CASE("an empty frame of the application's keeps the controls while the whole frame has no key") {
     Reader reader;
     reader.show();

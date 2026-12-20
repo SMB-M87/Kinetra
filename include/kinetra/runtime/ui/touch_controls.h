@@ -137,6 +137,7 @@ class TouchControls {
             if (finger && finger->ended)
                 release(state);
         }
+        touched_ = touched;
         if (touched)
             actions.device = Device::touch;
         shown_ = actions.device == Device::touch;
@@ -146,7 +147,7 @@ class TouchControls {
     Actions<A> read(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous,
                     Vec2 viewport, const Input &frame) {
         Actions<A> actions = read(input, bindings, previous, viewport);
-        if (typed(frame)) {
+        if (typed(frame) && !touched_) {
             actions.device = Device::keyboard;
             shown_ = false;
         }
@@ -319,6 +320,7 @@ class TouchControls {
     Vec2 viewport_{};
     float scale_{1};
     bool shown_{};
+    bool touched_{};
 };
 
 }
