@@ -53,7 +53,7 @@ std::vector<ExplainEntry> unexplained(const ExplainRegistry &registry, const Car
 std::string card_body(const ExplainCard &card);
 
 ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                          const Camera2D &camera, double elapsed);
+                          const Camera2D &camera, double elapsed, std::span<const Rect> avoid = {});
 
 bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card,
                  std::span<const Rect> rivals = {});

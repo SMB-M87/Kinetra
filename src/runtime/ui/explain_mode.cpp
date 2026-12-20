@@ -6,9 +6,11 @@
 #include <kinetra/view/ui/touch_target.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -125,8 +127,62 @@ void draw_indicator(Frame &frame, const ExplainIndicator &indicator) {
     draw_icon(*runtime, theme, Icon::help, indicator.mark.center() - icon * 0.5f, scale, theme.colors.bright);
 }
 
+float overlap(Rect a, std::span<const Rect> areas) {
+    float total = 0;
+    for (const Rect &b : areas) {
+        const float x = std::min(a.right(), b.right()) - std::max(a.left(), b.left());
+        const float y = std::min(a.bottom(), b.bottom()) - std::max(a.top(), b.top());
+        if (x >= 1 && y >= 1)
+            total += x * y;
+    }
+    return total;
+}
+
+Vec2 card_corner(Vec2 pointer, Vec2 size, float offset, Vec2 viewport, std::span<const Rect> avoid) {
+    const float right = pointer.x + offset, left = pointer.x - offset - size.x;
+    const float below = pointer.y + offset, above = pointer.y - offset - size.y;
+    const float side = right + size.x > viewport.x ? left : right;
+    const float other_side = side == right ? left : right;
+    const float first = below + size.y > viewport.y ? above : below;
+    const float second = first == below ? above : below;
+    const auto clamped = [&](Vec2 corner) {
+        return Vec2{std::clamp(corner.x, 0.f, std::max(0.f, viewport.x - size.x)),
+                    std::clamp(corner.y, 0.f, std::max(0.f, viewport.y - size.y))};
+    };
+    const std::array<Vec2, 4> quadrants{Vec2{side, first}, Vec2{other_side, first}, Vec2{side, second},
+                                        Vec2{other_side, second}};
+    const Vec2 wanted = clamped(quadrants[0]);
+    if (avoid.empty())
+        return wanted;
+    std::vector<Rect> areas(avoid.begin(), avoid.end());
+    areas.push_back({pointer - Vec2{offset, offset}, Vec2{2 * offset, 2 * offset}});
+    std::vector<Vec2> candidates;
+    for (Vec2 quadrant : quadrants) {
+        candidates.push_back(clamped(quadrant));
+        for (const Rect &area : avoid) {
+            candidates.push_back(clamped({quadrant.x, area.top() - size.y}));
+            candidates.push_back(clamped({quadrant.x, area.bottom()}));
+            candidates.push_back(clamped({area.left() - size.x, quadrant.y}));
+            candidates.push_back(clamped({area.right(), quadrant.y}));
+        }
+    }
+    std::optional<Vec2> best;
+    float least = 0, nearest = 0;
+    for (Vec2 corner : candidates) {
+        const float covered = overlap(Rect{corner, size}, areas);
+        const float away = length(corner - wanted);
+        if (!best || covered < least || (covered == least && away < nearest)) {
+            best = corner;
+            least = covered;
+            nearest = away;
+        }
+    }
+    return *best;
+}
+
 ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                       const Camera2D &camera, double elapsed, Vec2 pointer, float card_offset) {
+                       const Camera2D &camera, double elapsed, Vec2 pointer, float card_offset,
+                       std::span<const Rect> avoid) {
     const ExplainEntry *under = explained_at(frame.explained(), pointer, camera);
     const std::string card_id = under ? under->card : std::string();
     if (card_id != state.resting) {
@@ -142,13 +198,7 @@ ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog 
     const float offset = card_offset * frame.scale();
     const float width = std::min(explain_card_width * frame.scale(), camera.viewport.x);
     const float height = std::min(card_height(frame, width, card->title, body), camera.viewport.y);
-    Vec2 corner = pointer + Vec2{offset, offset};
-    if (corner.x + width > camera.viewport.x)
-        corner.x = pointer.x - offset - width;
-    if (corner.y + height > camera.viewport.y)
-        corner.y = pointer.y - offset - height;
-    corner.x = std::clamp(corner.x, 0.f, std::max(0.f, camera.viewport.x - width));
-    corner.y = std::clamp(corner.y, 0.f, std::max(0.f, camera.viewport.y - height));
+    const Vec2 corner = card_corner(pointer, {width, height}, offset, camera.viewport, avoid);
     const Rect rect = snapped(Rect{corner, {width, height}});
     ui::card(frame, rect, card->title, body, card->id);
     return {card, rect};
@@ -157,7 +207,7 @@ ExplainShown show_card(Frame &frame, ExplainModeState &state, const CardCatalog 
 }
 
 ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatalog &catalog,
-                          const Camera2D &camera, double elapsed) {
+                          const Camera2D &camera, double elapsed, std::span<const Rect> avoid) {
     static const Bindings<> bindings{};
     state.actions = read_actions(frame.input(), bindings, state.actions);
     if (!state.on) {
@@ -169,7 +219,7 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     const ExplainIndicator indicator =
         explain_indicator(camera.viewport, pointer, frame.scale(), state.actions.device);
     const float card_offset = explain_card_offset + (indicator.mark.size.x > 0 ? explain_mark_size : 0.f);
-    const ExplainShown shown = show_card(frame, state, catalog, camera, elapsed, pointer, card_offset);
+    const ExplainShown shown = show_card(frame, state, catalog, camera, elapsed, pointer, card_offset, avoid);
     draw_indicator(frame, indicator);
     return shown;
 }
