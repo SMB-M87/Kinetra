@@ -385,7 +385,40 @@ std::optional<LaunchSelection> LaunchMenu::start() {
     }
     depth_ = 0;
     overlay_.reset();
+    animated_overlay_.reset();
     return LaunchSelection{application_, configuration()};
+}
+void LaunchMenu::advance(double real_seconds, const ui::Motion &motion) {
+    if (overlay_ && (overlay_ != animated_overlay_ || depth_ != animated_depth_ ||
+                     application_ != animated_application_)) {
+        overlay_motion_ = Transition(card_overlay_seconds);
+        overlay_motion_.open();
+        animated_overlay_ = overlay_;
+        animated_depth_ = depth_;
+        animated_application_ = application_;
+    } else if (!overlay_)
+        overlay_motion_.close();
+    overlay_motion_.advance(real_seconds, motion);
+    if (!overlay_ && !overlay_motion_.shown())
+        animated_overlay_.reset();
+}
+bool LaunchMenu::animates_overlay() const {
+    return animated_overlay_ && depth_ == animated_depth_ && application_ == animated_application_ &&
+           (overlay_ ? overlay_ == animated_overlay_
+                     : *animated_overlay_ < row_count() &&
+                           *animated_overlay_ / MenuLayout::page_size == page());
+}
+std::optional<std::size_t> LaunchMenu::drawn_overlay() const {
+    if (overlay_)
+        return overlay_;
+    if (animates_overlay())
+        return animated_overlay_;
+    return std::nullopt;
+}
+float LaunchMenu::overlay_shown() const {
+    if (animates_overlay())
+        return overlay_motion_.progress();
+    return overlay_ ? 1.f : 0.f;
 }
 std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewport, std::string_view error) {
     if (error != error_text_) {
@@ -556,22 +589,28 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
                 scale);
         }
     }
-    if (parts) {
+    if (const auto drawn = drawn_overlay()) {
         frame.cover({});
-        const std::size_t row = *overlay_;
+        const std::size_t row = *drawn;
         const auto &entries = page_entries();
         const bool opens = entries.empty() ? depth_ == 0 && !choices_[row].configurations.empty()
                                            : !entries[row].entries.empty();
         const bool informs = !entries.empty() && !entries[row].configuration && entries[row].entries.empty();
+        const bool live = picture && parts;
         static const std::shared_ptr<const RgbaImage> no_still;
-        ui::card_overlay(frame, layout.card(row % MenuLayout::page_size), viewport,
-                         picture ? no_still : row_preview(row), row_name(row), row_text(row), accent(row),
+        const float shown = ease_out_cubic(overlay_shown());
+        ScopedOpacity fade(runtime.renderer(), shown);
+        ui::Rect anchor = layout.card(row % MenuLayout::page_size);
+        anchor.corner.y += (1 - shown) * card_overlay_slide * scale;
+        ui::card_overlay(frame, anchor, viewport, live ? no_still : row_preview(row), row_name(row),
+                         row_text(row), accent(row),
                          informs ? "NOTHING TO START"
                          : opens ? "OPENS ITS PAGE"
                                  : "ENTER OR A STARTS",
                          "launcher.overlay");
-        if (picture && parts->picture.size.x > 0 && parts->picture.size.y > 0)
-            picture(runtime, parts->picture);
+        const ui::Rect slot = ui::card_overlay_layout(frame, anchor, viewport, row_text(row)).picture;
+        if (live && slot.size.x > 0 && slot.size.y > 0)
+            picture(runtime, slot);
     }
     if (layout.pages > 1) {
         ui::draw_text_button(runtime, look, layout.previous_page, "<", scale,
@@ -715,12 +754,11 @@ class LauncherLoop {
     LauncherLoop(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings)
         : restore_{runtime, runtime.theme()}, themes_(themes_of(applications)),
-          host_(std::move(applications)), menu_(host_.choices()), bindings_(bindings),
+          host_(std::move(applications)), menu_(host_.choices()), bindings_(std::move(bindings)),
           frame_limit_(frame_limit) {
-        if (initial) {
+        if (initial)
             host_.start(*initial, runtime.camera);
-            apply_theme();
-        }
+        apply_theme();
         previous_ = Clock::now();
     }
 
@@ -732,6 +770,8 @@ class LauncherLoop {
         const auto now = Clock::now();
         const double elapsed = std::chrono::duration<double>(now - previous_).count();
         previous_ = now;
+        if (calm() != applied_calm_)
+            apply_theme();
         bool switched = false;
         if (host_.session() && menu_requested(bindings_, runtime)) {
             const auto ran = host_.selection();
@@ -744,6 +784,7 @@ class LauncherLoop {
             const auto selection = menu_.update(runtime.input(), runtime.camera.viewport);
             if (listing && menu_.configuring())
                 host_.refresh(menu_.application(), menu_);
+            menu_.advance(elapsed, runtime.theme().motion);
             const auto overlay = menu_.overlay_card();
             const bool hovered = overlay && overlay != overlay_seen_;
             overlay_seen_ = overlay;
@@ -773,14 +814,10 @@ class LauncherLoop {
                 switched = true;
         }
         if (switched)
-            apply_theme();
-        if (host_.session())
-            host_.session()->render(runtime);
-        else if (host_.preview_ready())
-            menu_.draw(runtime, {},
-                       [this](Runtime &target, ui::Rect picture) { host_.draw_preview(target, picture); });
+            switch_screen();
         else
-            menu_.draw(runtime);
+            advance_fade(elapsed);
+        draw(runtime);
         if (switched || !last_title_ || now - *last_title_ > title_refresh) {
             runtime.title(host_.session() ? host_.session()->title() : std::string(launcher_window_title));
             last_title_ = now;
@@ -807,10 +844,40 @@ class LauncherLoop {
         return themes;
     }
 
+    bool calm() const { return bindings_.accessibility && bindings_.accessibility->calm; }
+
     void apply_theme() {
         const auto selection = host_.selection();
         const std::optional<ui::Theme> *theme = selection ? &themes_.at(selection->application) : nullptr;
-        restore_.runtime.set_theme(theme && *theme ? **theme : restore_.theme);
+        applied_calm_ = calm();
+        restore_.runtime.set_theme(
+            ui::theme_for({.calm = applied_calm_}, theme && *theme ? **theme : restore_.theme));
+    }
+
+    void switch_screen() {
+        apply_theme();
+        fade_.emplace(screen_fade_seconds);
+        fade_->open();
+        advance_fade(0);
+    }
+
+    void advance_fade(double elapsed) {
+        if (!fade_)
+            return;
+        fade_->advance(elapsed, restore_.runtime.theme().motion);
+        if (fade_->settled())
+            fade_.reset();
+    }
+
+    void draw(Runtime &runtime) {
+        ScopedOpacity fade(runtime.renderer(), fade_ ? ease_out_cubic(fade_->progress()) : 1.f);
+        if (host_.session())
+            host_.session()->render(runtime);
+        else if (host_.preview_ready())
+            menu_.draw(runtime, {},
+                       [this](Runtime &target, ui::Rect picture) { host_.draw_preview(target, picture); });
+        else
+            menu_.draw(runtime);
     }
 
     ThemeRestore restore_;
@@ -822,6 +889,8 @@ class LauncherLoop {
     Clock::time_point previous_{};
     std::optional<std::size_t> overlay_seen_{};
     std::optional<Clock::time_point> last_title_;
+    std::optional<Transition> fade_;
+    bool applied_calm_{};
 };
 }
 

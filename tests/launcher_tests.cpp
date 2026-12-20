@@ -1742,3 +1742,51 @@ TEST_CASE("the menu moves, confirms and goes back on its actions, and on no othe
         CHECK_MESSAGE(went_back == ui_actions(back)[UiAction::menu].started, "key ", k);
     }
 }
+
+TEST_CASE("the card overlay fades in and out on the theme's motion, and calm mode shows it at once") {
+    LaunchMenu menu({{"ONE", "FIRST", {}, 0}, {"TWO", "SECOND", {}, 0}});
+    const Vec2 viewport{1280, 800};
+    SyntheticInput device;
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    REQUIRE(menu.overlay_card() == 1);
+    CHECK_MESSAGE(menu.overlay_shown() == 1.f, "a menu that is never advanced shows its overlay at once");
+
+    menu.update(device.move_to({1, 790}).next_frame(), viewport);
+    menu.advance(0.016, {});
+    CHECK(menu.overlay_shown() == 0.f);
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    menu.advance(card_overlay_seconds / 2, {});
+    CHECK(menu.overlay_shown() == doctest::Approx(0.5f));
+    menu.advance(card_overlay_seconds, {});
+    CHECK(menu.overlay_shown() == 1.f);
+
+    menu.update(device.move_to({1, 790}).next_frame(), viewport);
+    REQUIRE_FALSE(menu.overlay_card());
+    menu.advance(card_overlay_seconds / 4, {});
+    CHECK_MESSAGE(menu.overlay_shown() == doctest::Approx(0.75f), "a closed overlay fades out");
+    menu.advance(card_overlay_seconds, {});
+    CHECK(menu.overlay_shown() == 0.f);
+
+    menu.update(device.move_to(card_point(menu, viewport, 0)).next_frame(), viewport);
+    menu.advance(0.001, ui::calm_motion);
+    CHECK(menu.overlay_shown() == 1.f);
+    menu.update(device.move_to({1, 790}).next_frame(), viewport);
+    menu.advance(0.001, ui::calm_motion);
+    CHECK(menu.overlay_shown() == 0.f);
+}
+
+TEST_CASE("an overlay that is still fading in takes the click on its start button at once") {
+    LaunchMenu menu({{"ONE", "FIRST", {}, 0}, {"TWO", "SECOND", {}, 0}});
+    const Vec2 viewport{1280, 800};
+    SyntheticInput device;
+    menu.update(device.move_to(card_point(menu, viewport, 1)).next_frame(), viewport);
+    menu.advance(0.001, {});
+    REQUIRE(menu.overlay_shown() < 0.1f);
+    const auto parts = menu.overlay(viewport);
+    REQUIRE(parts);
+    device.move_to(parts->start.center());
+    menu.update(device.next_frame(), viewport);
+    const auto started = menu.update(device.click().next_frame(), viewport);
+    REQUIRE(started);
+    CHECK(started->application == 1);
+}
