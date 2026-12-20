@@ -328,6 +328,19 @@ TEST_CASE("an outcome that ends inside a decision of several ticks stops the epi
     CHECK(replay.reached.fingerprint == result.fingerprint);
 }
 
+TEST_CASE("a run whose frames take the steps but never move the tick fails instead of looping") {
+    struct Frozen final : kinetra::EpisodeRun {
+        Walk walk{1};
+        kinetra::ControlTarget target() override { return walk.target(); }
+        void frame() override { static_cast<void>(walk.time.mode()); }
+        std::uint64_t fingerprint() const override { return walk.fingerprint(); }
+        kinetra::RunRecord header() const override { return walk.header(); }
+    };
+    const auto frozen = [](std::uint64_t) { return std::make_unique<Frozen>(); };
+    CHECK_THROWS_WITH_AS(kinetra::run_episode(frozen, idle(), 1, {.tick_cap = 50, .decision_ticks = 3}),
+                         "a decision of the episode ran no tick", std::runtime_error);
+}
+
 TEST_CASE("an episode whose outcome has already ended asks its policy nothing") {
     int asked = 0;
     const auto result = kinetra::run_episode(

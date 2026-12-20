@@ -115,6 +115,8 @@ EpisodeResult run_episode(const EpisodeFactory &factory, const EpisodePolicyFact
         const auto now = target.tick();
         if (now == before && !target.outcome().ended)
             channel.ask("step " + std::to_string(std::min(settings.decision_ticks, settings.tick_cap - now)));
+        if (target.tick() == before && !target.outcome().ended)
+            throw std::runtime_error("a decision of the episode ran no tick");
     }
     result.ticks = target.tick();
     result.fingerprint = run->fingerprint();
