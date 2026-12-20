@@ -712,3 +712,152 @@ TEST_CASE("each feedback strength builds every effect and grows from tight to pl
         CHECK(less.text_from_scale <= more.text_from_scale);
     }
 }
+
+TEST_CASE("switching calm motion on mid-effect stills a pulse and a text pop at once, and off resumes them") {
+    Pulse pulse(0.4, 0.25f, 2.2f);
+    TextPop pop(0.3, 1.4f);
+    pulse.trigger();
+    pop.start();
+    pulse.advance(0.1);
+    pop.advance(0.05);
+    REQUIRE(pulse.scale(full) > 1.f);
+    REQUIRE(pop.scale(full) > 1.f);
+    CHECK(pulse.scale(calm_motion) == 1.f);
+    CHECK(pulse.ring_scale(calm_motion) == 1.f);
+    CHECK(pulse.highlighted(calm_motion));
+    CHECK(pop.scale(calm_motion) == 1.f);
+    CHECK(pop.opacity(calm_motion) == 1.f);
+    CHECK(pop.highlighted(calm_motion));
+    CHECK(pulse.progress(full) == doctest::Approx(0.25));
+    CHECK(pop.progress(full) == doctest::Approx(1.0 / 6));
+}
+
+TEST_CASE("a pulse triggered again restarts from its beginning, and a text pop started again pops again") {
+    Pulse pulse(0.4, 0.25f, 2.2f);
+    pulse.trigger();
+    pulse.advance(0.3);
+    pulse.trigger();
+    CHECK(pulse.moving(full));
+    CHECK(pulse.progress(full) == 0.f);
+    CHECK(pulse.envelope(full) == 0.f);
+    pulse.advance(0.05);
+    CHECK(pulse.envelope(full) == doctest::Approx(1));
+    pulse.advance(10);
+    CHECK_FALSE(pulse.moving(full));
+    pulse.trigger();
+    CHECK(pulse.moving(full));
+    pulse.advance(10);
+    pulse.trigger();
+    CHECK_MESSAGE(pulse.highlighted(calm_motion), "a pulse triggered again in calm motion highlights again");
+
+    TextPop pop(0.3, 1.4f);
+    pop.start();
+    pop.advance(10);
+    REQUIRE(pop.scale(full) == 1.f);
+    pop.start();
+    CHECK(pop.scale(full) == doctest::Approx(1.4));
+    CHECK(pop.opacity(full) == 0.f);
+    CHECK(pop.highlighted(calm_motion));
+    pop.stop();
+    pop.advance(1);
+    CHECK_MESSAGE(!pop.started(), "a stopped text pop stays away until started");
+    CHECK(pop.opacity(full) == 0.f);
+    CHECK_FALSE(pop.highlighted(calm_motion));
+    pop.start();
+    CHECK(pop.scale(full) == doctest::Approx(1.4));
+}
+
+TEST_CASE("a pulse's swell stays between rest and its growth, peaks after its rise and ends after its "
+          "stretched time") {
+    for (const double seconds : {0.4, 0.06}) {
+        for (const float stretch : {0.5f, 1.f, 2.f, 4.f, 10.f}) {
+            CAPTURE(seconds);
+            CAPTURE(stretch);
+            const Motion motion{.transition_scale = stretch};
+            const double duration = seconds * static_cast<double>(std::min(stretch, 4.f));
+            const double step = duration / 2000;
+            Pulse pulse(seconds, 0.25f, 2.2f);
+            pulse.trigger();
+            float previous = pulse.envelope(motion), peak = 0, ring = 1;
+            double peak_at = 0, elapsed = 0;
+            bool inside = true, smooth = true, ring_grows = true, scale_follows = true;
+            while (pulse.moving(motion) && elapsed < 10) {
+                pulse.advance(step);
+                elapsed += step;
+                if (!pulse.moving(motion))
+                    break;
+                const float now = pulse.envelope(motion);
+                inside = inside && now >= 0 && now <= 1;
+                smooth = smooth && std::abs(now - previous) < 0.01f;
+                scale_follows = scale_follows && std::abs(pulse.scale(motion) - (1 + 0.25f * now)) < 1e-5f;
+                ring_grows =
+                    ring_grows && pulse.ring_scale(motion) >= ring && pulse.ring_scale(motion) <= 2.2f;
+                ring = pulse.ring_scale(motion);
+                if (now > peak) {
+                    peak = now;
+                    peak_at = elapsed;
+                }
+                previous = now;
+            }
+            CHECK(inside);
+            CHECK_MESSAGE(smooth, "the swell has no jump");
+            CHECK(scale_follows);
+            CHECK(ring_grows);
+            CHECK(peak == doctest::Approx(1).epsilon(0.03));
+            CHECK_MESSAGE(previous < 0.03f, "the swell falls back to rest before it ends");
+            CHECK(ring > 1 + 1.2f * 0.99f);
+            CHECK(elapsed == doctest::Approx(duration).epsilon(0.01));
+            if (seconds > 0.1)
+                CHECK(std::abs(peak_at - 0.05 * duration / seconds) <= 2 * step);
+            CHECK(pulse.scale(motion) == 1.f);
+            pulse.advance(1000);
+            CHECK_FALSE(pulse.moving(motion));
+        }
+    }
+}
+
+TEST_CASE("a text pop is fully shown at a third of its time and settles after its stretched time") {
+    for (const float stretch : {1.f, 2.f, 4.f, 10.f}) {
+        CAPTURE(stretch);
+        const Motion motion{.transition_scale = stretch};
+        const double duration = 0.3 * static_cast<double>(std::min(stretch, 4.f));
+        TextPop pop(0.3, 2);
+        pop.start();
+        pop.advance(duration / 3 * 0.9);
+        CHECK(pop.opacity(motion) == doctest::Approx(0.9).epsilon(0.001));
+        pop.advance(duration / 3 * 0.2);
+        CHECK(pop.opacity(motion) == 1.f);
+        CHECK(pop.scale(motion) > 1.f);
+
+        TextPop settle(0.3, 2);
+        settle.start();
+        settle.advance(duration * 0.99);
+        CHECK(settle.scale(motion) > 1.f);
+        settle.advance(duration * 0.02);
+        CHECK(settle.scale(motion) == 1.f);
+        settle.advance(1000);
+        CHECK(settle.scale(motion) == 1.f);
+        CHECK(settle.opacity(motion) == 1.f);
+    }
+}
+
+TEST_CASE("pulses and text pops take the edge values of their ranges and refuse infinity") {
+    const double infinity = std::numeric_limits<double>::infinity();
+    const auto infinite = std::numeric_limits<float>::infinity();
+    Pulse flat(0.3, 0, 1);
+    flat.trigger();
+    flat.advance(0.1);
+    CHECK(flat.moving(full));
+    CHECK(flat.scale(full) == 1.f);
+    CHECK(flat.ring_scale(full) == 1.f);
+    TextPop still(0.3, 1);
+    still.start();
+    CHECK(still.scale(full) == 1.f);
+    CHECK_THROWS_AS(Pulse(infinity, 0.1f, 2), std::invalid_argument);
+    CHECK_THROWS_AS(Pulse(0.3, infinite, 2), std::invalid_argument);
+    CHECK_THROWS_AS(Pulse(0.3, 0.1f, infinite), std::invalid_argument);
+    CHECK_THROWS_AS(Pulse(-0.3, 0.1f, 2), std::invalid_argument);
+    CHECK_THROWS_AS(TextPop(infinity, 1.2f), std::invalid_argument);
+    CHECK_THROWS_AS(TextPop(0.3, infinite), std::invalid_argument);
+    CHECK_THROWS_AS(TextPop(-0.3, 1.2f), std::invalid_argument);
+}
