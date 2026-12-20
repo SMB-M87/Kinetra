@@ -25,7 +25,7 @@ Not here: the headless simulation ([src/simulation](Engine-simulation)), applica
 
 | Term | Meaning |
 | --- | --- |
-| Logical pixels | Window coordinates used for input, picking and overlays; independent of high-DPI framebuffers |
+| Logical pixels | Window coordinates used for input, picking and overlays; independent of high-DPI framebuffers. On X11 they are physical pixels, and `Input::density` gives how many there are per logical pixel ([display density](Engine-ui#display-density)) |
 | Drawable pixels | Framebuffer size used for the OpenGL viewport and read-back |
 | Session | Application behavior behind the window: advance, render, title, and a `SessionRequest` |
 | Request | `none`, `menu`, `configurations` or `exit`, read by the host after every advance |
