@@ -71,6 +71,29 @@ TEST_CASE("one value has no spread, and no value or a nonfinite one is rejected"
     CHECK_THROWS_AS(kinetra::describe(std::vector<double>{1, not_a_number}), std::invalid_argument);
 }
 
+TEST_CASE("a quantile interpolates between order statistics as numpy's linear method does") {
+    CHECK(kinetra::quantile(baseline, 0.1) == exact(790.5));
+    CHECK(kinetra::quantile(baseline, 0.5) == exact(810.5));
+    CHECK(kinetra::quantile(baseline, 0.0) == 781);
+    CHECK(kinetra::quantile(baseline, 1.0) == 845);
+    const std::vector<double> unsorted{4, 1, 3, 2};
+    CHECK(kinetra::quantile(unsorted, 0.25) == exact(1.75));
+    CHECK(kinetra::quantile(unsorted, 0.9) == exact(3.7));
+    CHECK(kinetra::quantile(std::vector<double>{4.5}, 0.0) == 4.5);
+    CHECK(kinetra::quantile(std::vector<double>{4.5}, 0.3) == 4.5);
+    CHECK(kinetra::quantile(std::vector<double>{4.5}, 1.0) == 4.5);
+}
+
+TEST_CASE("a quantile rejects no values, a nonfinite value and a level outside [0, 1]") {
+    const std::vector<double> values{1, 2, 3};
+    CHECK_THROWS_AS((void)kinetra::quantile(std::vector<double>{}, 0.5), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(std::vector<double>{1, not_a_number}, 0.5),
+                    std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, -0.01), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, 1.01), std::invalid_argument);
+    CHECK_THROWS_AS((void)kinetra::quantile(values, not_a_number), std::invalid_argument);
+}
+
 TEST_CASE("a paired summary gives the reference difference, effect size and correlation") {
     const auto summary = kinetra::summarize_pairs(baseline, candidate);
     CHECK(summary.pairs == 12);
