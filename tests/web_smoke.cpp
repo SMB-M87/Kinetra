@@ -1,4 +1,5 @@
 #include <kinetra/runtime/audio.h>
+#include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/session.h>
@@ -79,10 +80,11 @@ class TouchSession final : public Session {
         if (!ready_) {
             ready_ = true;
             std::printf("kinetra-web-smoke: touch ready stick %.1f %.1f radius %.1f place %.1f %.1f viewport "
-                        "%.0f %.0f\n",
+                        "%.0f %.0f density %.2f panel %.3f\n",
                         double(states[0].center.x), double(states[0].center.y), double(states[0].radius),
                         double(states[1].center.x), double(states[1].center.y), double(camera.viewport.x),
-                        double(camera.viewport.y));
+                        double(camera.viewport.y), double(input.density),
+                        double(DebugMenu::scale(camera.viewport, input.density)));
         }
         bool changed = input.fingers.size() != fingers_;
         for (const Finger &finger : input.fingers)

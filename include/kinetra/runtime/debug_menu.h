@@ -10,6 +10,7 @@
 #include <kinetra/view/actions.h>
 #include <kinetra/view/debug_menu.h>
 #include <kinetra/view/input.h>
+#include <kinetra/view/ui/density.h>
 #include <optional>
 #include <span>
 #include <string>
@@ -40,13 +41,16 @@ struct DebugMenu {
     bool visible{};
     Vec2 pointer{-1, -1};
     Vec2 screen_origin{-1, -1};
+    float density{1};
     Vec2 origin(Vec2 viewport) const {
-        const float size = scale(viewport);
+        const float size = scale(viewport, density);
         return screen_origin.x < 0
                    ? Vec2{viewport.x - (panel_width + screen_margin) * size, screen_margin * size}
                    : screen_origin;
     }
-    static float scale(Vec2 viewport) { return std::min({1.5f, viewport.x / 300.f, viewport.y / 420.f}); }
+    static float scale(Vec2 viewport, float density = 1) {
+        return ui::fit_scale(viewport, {300, 420}, 1.5f, density);
+    }
     static constexpr float row_top(std::size_t row) {
         return heading_height + static_cast<float>(row) * row_height;
     }
@@ -54,7 +58,13 @@ struct DebugMenu {
     static constexpr float label_left(int depth) {
         return text_margin + static_cast<float>(std::max(depth, 0)) * indent + mark_width;
     }
-    Vec2 screen_point(Vec2 viewport, Vec2 point) const { return origin(viewport) + point * scale(viewport); }
+    float size(Vec2 viewport) const { return scale(viewport, density); }
+    ui::Rect panel_rect(Vec2 viewport, std::size_t rows) const {
+        return {origin(viewport), Vec2{panel_width, height(rows)} * size(viewport)};
+    }
+    Vec2 screen_point(Vec2 viewport, Vec2 point) const {
+        return origin(viewport) + point * scale(viewport, density);
+    }
     Vec2 row_point(Vec2 viewport, std::size_t row) const { return row_point(viewport, row, label_left(0)); }
     Vec2 row_point(Vec2 viewport, std::size_t row, float x) const {
         return screen_point(viewport, {x, row_top(row) + row_height / 2});
@@ -62,8 +72,9 @@ struct DebugMenu {
 
     bool update(const Input &input, Vec2 viewport, std::span<const DebugEntry> entries) {
         const Actions<> actions = ui_actions(input);
+        density = input.density;
         pointer = actions.point.position;
-        const Vec2 point = (pointer - origin(viewport)) / scale(viewport);
+        const Vec2 point = (pointer - origin(viewport)) / scale(viewport, density);
         const bool captured = visible && point.x >= 0 && point.x <= panel_width && point.y >= 0 &&
                               point.y < height(entries.size());
         const auto row =
@@ -103,7 +114,7 @@ struct DebugMenu {
         if (!visible)
             return;
         const Vec2 viewport = runtime.camera.viewport;
-        const float size = scale(viewport);
+        const float size = scale(viewport, density);
         const auto &colors = theme.colors;
         const auto at = [&](float x, float y, Vec2 extent) {
             const Vec2 corner = screen_point(viewport, {x, y});
@@ -176,7 +187,7 @@ struct DebugMenu {
         if (!visible)
             return;
         frame.explain(panel_rect(viewport, entries.size()), card);
-        const float size = scale(viewport);
+        const float size = scale(viewport, density);
         for (std::size_t row = 0; row < entries.size(); ++row)
             frame.explain({screen_point(viewport, {0, row_top(row)}), Vec2{panel_width, row_height} * size},
                           entries[row].card);
@@ -248,9 +259,6 @@ struct DebugMenu {
             mark(active ? ui::Icon::fold_open : ui::Icon::fold_closed, theme.colors.accent);
             break;
         }
-    }
-    ui::Rect panel_rect(Vec2 viewport, std::size_t rows) const {
-        return {origin(viewport), Vec2{panel_width, height(rows)} * scale(viewport)};
     }
 };
 
