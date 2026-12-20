@@ -3132,8 +3132,8 @@ TEST_CASE("a flash covers its area and fades, and calm mode shows a steady borde
     runtime.reader().read_back(true);
     REQUIRE(runtime.poll());
     const ui::Rect area{{40, 40}, {120, 80}};
-    const auto draw = [&](const Flash &flash) {
-        runtime.begin({0, 0, 0, 1});
+    const auto draw = [&](const Flash &flash, Color background = {0, 0, 0, 1}) {
+        runtime.begin(background);
         draw_flash(runtime, flash, {1, 0, 0, 1}, area);
         runtime.end();
     };
@@ -3149,8 +3149,10 @@ TEST_CASE("a flash covers its area and fades, and calm mode shows a steady borde
     runtime.set_theme(ui::theme_for({.calm = true}));
     Flash calm;
     CHECK_FALSE(calm.trigger(runtime.theme().motion));
-    draw(calm);
+    draw(calm, {0, 1, 0, 1});
     CHECK_MESSAGE(red_at(runtime, area.center()) < 5, "calm mode never fills the area");
+    CHECK_MESSAGE(runtime.reader().frame().pixel(100, 80)[1] > 250,
+                  "calm mode leaves the area's picture visible");
     CHECK_MESSAGE(red_at(runtime, area.corner + Vec2{area.size.x / 2, 1}) > 250,
                   "its border holds the event");
     runtime.set_theme(ui::default_theme());
