@@ -3222,3 +3222,64 @@ TEST_CASE("a full field of 4,096 particles updates and draws, and reports what t
             << frames.average() * 1000 << " ms over " << frames.size() << " frames");
     CHECK(field.size() == max_particle_capacity);
 }
+
+TEST_CASE("the launcher takes calm mode on the frame after it changes during a run") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    ScriptedApplication application;
+    auto settings = std::make_shared<Accessibility>();
+    std::vector<float> scale;
+    application.on_render = [&](Runtime &drawing) {
+        scale.push_back(drawing.theme().motion.transition_scale);
+        if (scale.size() == 2)
+            settings->calm = true;
+    };
+    LauncherBindings bindings;
+    bindings.accessibility = settings;
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 4, bindings) == 4);
+    CHECK(scale == std::vector<float>{1, 1, 0, 0});
+}
+
+TEST_CASE("a live preview slides up with its card overlay as it fades in, also against the window's edge") {
+    const LaunchChoice live{"LIVE", "SHORT TEXT", {}, 0};
+    const LaunchChoice other{"OTHER", "", {}, 0};
+    for (const std::size_t cards : {std::size_t{2}, std::size_t{1}}) {
+        CAPTURE(cards);
+        std::vector<ApplicationRegistration> registrations;
+        for (std::size_t card = 0; card < cards; ++card)
+            registrations.push_back(
+                {card == 0 ? live : other, [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+                     return std::make_unique<PaintingSession>();
+                 }});
+        SessionHost host(std::move(registrations));
+        LaunchMenu menu(host.choices());
+        Runtime runtime("Launcher sliding preview", 1280, 800);
+        runtime.poll(false);
+        const Vec2 viewport = runtime.camera.viewport;
+        SyntheticInput device;
+        menu.update(device.move_to(menu.layout(viewport).card(0).center()).next_frame(), viewport);
+        host.preview(menu.overlay_selection(), 0, runtime.camera);
+        host.preview(menu.overlay_selection(), 1.0 / 60, runtime.camera);
+        REQUIRE(host.preview_ready());
+        const ui::Rect settled = menu.overlay(viewport)->picture;
+        REQUIRE(settled.size.y > 0);
+        std::vector<ui::Rect> slots;
+        const auto draw = [&] {
+            menu.draw(runtime, {}, [&](Runtime &target, ui::Rect slot) {
+                slots.push_back(slot);
+                host.draw_preview(target, slot);
+            });
+        };
+        menu.advance(0, {});
+        draw();
+        menu.advance(card_overlay_seconds, {});
+        draw();
+        REQUIRE(slots.size() == 2);
+        const float scale = menu.layout(viewport).scale;
+        CAPTURE(menu.overlay(viewport)->panel.corner.y);
+        CHECK_MESSAGE(slots[0].corner.y == doctest::Approx(settled.corner.y + card_overlay_slide * scale),
+                      "the preview does not start its slide lower than where it settles");
+        CHECK(slots[0].corner.x == doctest::Approx(settled.corner.x));
+        CHECK(slots[1].corner.y == doctest::Approx(settled.corner.y));
+        CHECK(slots[1].size.y == doctest::Approx(settled.size.y));
+    }
+}

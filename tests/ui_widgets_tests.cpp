@@ -916,3 +916,24 @@ TEST_CASE("a named bar follows its share of the maximum, so a new maximum moves 
     CHECK(screen.state.followed[0].follower.target() == doctest::Approx(0.21f));
     CHECK(screen.state.followed[0].follower.value() > 0.21f);
 }
+
+TEST_CASE("two named bars follow their own values, so a jump of one leaves the other where it is") {
+    Screen screen;
+    const auto bars = [&](float alive, float food) {
+        screen.state.advance(0.016);
+        screen.frame([&](ui::Frame &frame) {
+            ui::named_bar(frame, run_rect, "ALIVE", alive, 100, "", theme.colors.accent, "test.bar");
+            ui::named_bar(frame, run_rect, "FOOD", food, 100, "", theme.colors.accent, "test.bar");
+        });
+    };
+    bars(20, 60);
+    REQUIRE(screen.state.followed.size() == 2);
+    bars(90, 60);
+    REQUIRE(screen.state.followed.size() == 2);
+    const auto &alive = screen.state.followed[0].follower;
+    const auto &food = screen.state.followed[1].follower;
+    CHECK(alive.target() == doctest::Approx(0.9f));
+    CHECK(alive.value() < 0.9f);
+    CHECK(food.target() == doctest::Approx(0.6f));
+    CHECK_MESSAGE(food.value() == doctest::Approx(0.6f), "a bar whose value held still moved");
+}
