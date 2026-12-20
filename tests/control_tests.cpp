@@ -1,5 +1,6 @@
 #include <kinetra/control/interpreter.h>
 #include <kinetra/control/socket.h>
+#include <kinetra/control/value.h>
 #include <kinetra/simulation/log.h>
 #include <kinetra/view/debug_menu.h>
 #include <kinetra/view/inspector.h>
@@ -369,6 +370,135 @@ TEST_CASE("an application command needs a new name and a run") {
     CHECK_THROWS_AS(with({{"aim now", none}}), std::invalid_argument);
     CHECK_THROWS_AS(with({{"aim", {}}}), std::invalid_argument);
     CHECK_THROWS_AS(with({{"aim", none}, {"aim", none}}), std::invalid_argument);
+}
+
+TEST_CASE("an application query answers with data and is never recorded") {
+    Run run;
+    std::vector<std::string> executed;
+    int health = 3;
+    auto target = run.target();
+    target.executed = [&executed](std::string_view line) { executed.emplace_back(line); };
+    target.commands.push_back(
+        {.name = "observe",
+         .query = [&health](std::span<const std::string_view> arguments) -> kinetra::ControlValue {
+             if (arguments.size() > 1)
+                 throw std::invalid_argument("usage: observe [<radius>]");
+             kinetra::ControlArray enemies{kinetra::ControlObject{{"x", 1.5}, {"y", -2}},
+                                           kinetra::ControlObject{{"x", 0}, {"y", 4U}}};
+             return kinetra::ControlObject{{"health", health},
+                                           {"name", "dot \"one\""},
+                                           {"over", false},
+                                           {"radius", arguments.empty()
+                                                          ? kinetra::ControlValue{}
+                                                          : kinetra::ControlValue{arguments[0]}},
+                                           {"enemies", std::move(enemies)}};
+         }});
+    target.commands.push_back({"hurt", [&health](std::span<const std::string_view>) { --health; }});
+    kinetra::ControlInterpreter control(std::move(target));
+    CHECK(answer(control, "observe") ==
+          R"({"ok":true,"tick":0,"command":"observe","data":{"health":3,"name":"dot \"one\"","over":false,)"
+          R"("radius":null,"enemies":[{"x":1.5,"y":-2},{"x":0,"y":4}]}})");
+    CHECK(answer(control, "hurt") == R"({"ok":true,"tick":0,"command":"hurt"})");
+    const auto read = kinetra::parse_json(answer(control, "observe 12"));
+    CHECK(read.at("ok").boolean());
+    CHECK(read.at("command").text() == "observe");
+    CHECK(read.at("data").at("health").integer() == 2);
+    CHECK(read.at("data").at("radius").text() == "12");
+    CHECK(read.at("data").at("enemies").size() == 2);
+    CHECK(read.at("data").at("enemies").at(0).at("x").number() == 1.5);
+    CHECK(answer(control, "observe 1 2") ==
+          R"({"ok":false,"tick":0,"command":"observe","error":"usage: observe [<radius>]"})");
+    CHECK(executed == std::vector<std::string>{"hurt"});
+}
+
+TEST_CASE("an application command has exactly one of run or query") {
+    const auto with = [](kinetra::ControlCommand command) {
+        kinetra::ControlTarget target;
+        target.commands.push_back(std::move(command));
+        return kinetra::ControlInterpreter(std::move(target));
+    };
+    const auto none = [](std::span<const std::string_view>) {};
+    const auto data = [](std::span<const std::string_view>) { return kinetra::ControlValue{1}; };
+    CHECK_NOTHROW(with({.name = "look", .query = data}));
+    CHECK_THROWS_AS(with({.name = "look", .run = none, .query = data}), std::invalid_argument);
+    CHECK_THROWS_AS(with({.name = "look"}), std::invalid_argument);
+    CHECK_THROWS_AS(with({.name = "outcome", .query = data}), std::invalid_argument);
+}
+
+TEST_CASE("the outcome command tells whether a run ended, why and what it scored") {
+    Run run;
+    std::vector<std::string> executed;
+    kinetra::ControlOutcome now;
+    {
+        kinetra::ControlInterpreter bare(run.target());
+        CHECK(answer(bare, "outcome") ==
+              R"({"ok":false,"tick":0,"command":"outcome","error":"this run has no outcome"})");
+    }
+    auto target = run.target();
+    target.executed = [&executed](std::string_view line) { executed.emplace_back(line); };
+    target.outcome = [&now] { return now; };
+    kinetra::ControlInterpreter control(std::move(target));
+    CHECK(answer(control, "outcome") ==
+          R"({"ok":true,"tick":0,"command":"outcome","ended":false,"reason":"","numbers":{}})");
+    now = {.ended = true, .reason = "died", .numbers = {{"seconds", 12.5}, {"kills", 3}}};
+    CHECK(answer(control, "outcome") ==
+          R"({"ok":true,"tick":0,"command":"outcome","ended":true,"reason":"died",)"
+          R"("numbers":{"seconds":12.5,"kills":3}})");
+    CHECK(answer(control, "outcome now").find("usage: outcome") != std::string::npos);
+    now.numbers.push_back({"seconds", 1});
+    CHECK(answer(control, "outcome").find("names a number twice: seconds") != std::string::npos);
+    CHECK(executed.empty());
+    CHECK(now.number("kills") == 3.0);
+    CHECK_FALSE(now.number("deaths"));
+}
+
+TEST_CASE("a control value writes and reads JSON") {
+    const kinetra::ControlValue value =
+        kinetra::ControlObject{{"null", nullptr},
+                               {"yes", true},
+                               {"negative", -7},
+                               {"big", std::uint64_t{18446744073709551615U}},
+                               {"real", 0.1},
+                               {"text", "tab\there \"q\" \\"},
+                               {"list", kinetra::ControlArray{1, "two", kinetra::ControlArray{}}},
+                               {"empty", kinetra::ControlObject{}}};
+    const auto json = kinetra::to_json(value);
+    CHECK(json == R"({"null":null,"yes":true,"negative":-7,"big":18446744073709551615,"real":0.1,)"
+                  R"("text":"tab\there \"q\" \\","list":[1,"two",[]],"empty":{}})");
+    const auto back = kinetra::parse_json(json);
+    CHECK(back.at("negative").integer() == -7);
+    CHECK(std::get<std::uint64_t>(back.at("big").data) == 18446744073709551615U);
+    CHECK(back.at("real").number() == 0.1);
+    CHECK(back.at("text").text() == "tab\there \"q\" \\");
+    CHECK(back.at("null").is_null());
+    CHECK(back.at("list").at(2).size() == 0);
+    CHECK(kinetra::to_json(back) == json);
+    CHECK(kinetra::parse_json(" [ 1e3 , -0.5E-1, 1.0, 99999999999999999999 ] ") ==
+          kinetra::ControlValue{kinetra::ControlArray{1000.0, -0.05, 1.0, 1e20}});
+    CHECK(kinetra::parse_json(R"("\ud83d\ude00\/")").text() == "\xF0\x9F\x98\x80/");
+    CHECK(kinetra::to_json(kinetra::ControlValue{std::numeric_limits<double>::infinity()}) == "null");
+}
+
+TEST_CASE("a control value refuses broken JSON and the wrong type") {
+    for (const auto *broken : {"", "{", "[1,]", "{\"a\"1}", "01", "1.", "-", "1e", "tru", "\"open", "\"\\x\"",
+                               "\"\\ud800\"", "\"\\udc00\"", "1 2", "{\"a\":1,}", "\"a\tb\""}) {
+        CAPTURE(broken);
+        CHECK_THROWS_AS(kinetra::parse_json(broken), std::invalid_argument);
+    }
+    std::string deep(65, '[');
+    deep += std::string(65, ']');
+    CHECK_THROWS_AS(kinetra::parse_json(deep), std::invalid_argument);
+    std::string fine(64, '[');
+    fine += std::string(64, ']');
+    CHECK_NOTHROW(kinetra::parse_json(fine));
+    const kinetra::ControlValue number = 2;
+    CHECK_THROWS_AS(number.text(), std::invalid_argument);
+    CHECK_THROWS_AS(number.boolean(), std::invalid_argument);
+    CHECK_THROWS_AS(number.at("a"), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::ControlValue{"a"}.number(), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::ControlValue{std::uint64_t{1} << 63U}.integer(), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::parse_json("{}").at("a"), std::out_of_range);
+    CHECK_THROWS_AS(kinetra::parse_json("[]").at(std::size_t{0}), std::out_of_range);
 }
 
 TEST_CASE("the interpreter knows every key by name") {
