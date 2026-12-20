@@ -1967,3 +1967,219 @@ TEST_CASE("at display density 2 a finger tap below the grown SETTINGS or DEBUG t
     mouse.overlay.update_debug(clicked, mouse.viewport, mouse.menu, mouse.entries);
     CHECK_FALSE_MESSAGE(mouse.menu.visible, "a mouse click keeps to the drawn DEBUG button at density 2");
 }
+
+TEST_CASE("on a phone a finger tap beside each button of the open panel reaches it, a mouse click there does "
+          "not") {
+    enum class Button { toggle, zoom_out, zoom_in, slider, action, section, leave, resume, exit };
+    constexpr float quarter =
+        SettingsOverlay::slider_left + (SettingsOverlay::slider_right - SettingsOverlay::slider_left) / 4;
+    struct Phone {
+        bool toggle = false;
+        float volume = 0.5f;
+        int pressed = 0;
+        Vec2 viewport;
+        kinetra::Camera2D camera;
+        SettingsOverlay overlay;
+        SyntheticInput device;
+
+        explicit Phone(Vec2 size)
+            : viewport(size),
+              overlay({kinetra::SliderRow{"VOLUME", &volume}, ZoomRow{[] { return ZoomLimits{10, 50}; }},
+                       kinetra::ActionRow{
+                           .label = "EXPORT",
+                           .on_press = [this] { ++pressed; },
+                           .info = "THE FILE GOES TO THE DATA FOLDER OF THIS DEVICE AND STAYS THERE"},
+                       ToggleRow{"STATISTICS", &toggle}, HelpSection{"HELP", {"LINE"}}}) {
+            camera.viewport = size;
+            camera.pixels_per_unit = 25;
+            device.touch_tap(1, {30, 12});
+            overlay.update(device.next_frame(), camera);
+            REQUIRE(overlay.visible());
+            REQUIRE_MESSAGE(overlay.row_y(3) - overlay.row_y(2) >= 30,
+                            "a row's band holds a tap for that row alone, so each drift lands outside every "
+                            "band: the slider's above the first row, STATISTICS's in EXPORT's info lines");
+        }
+        Vec2 at(float x, float y) const { return overlay.screen_point(viewport, {x, y}); }
+
+        Vec2 beside(Button button) const {
+            constexpr float drift = 5;
+            const float middle = overlay.row_y(1) + 4;
+            const float below_actions = at(0, overlay.actions_y() + 13).y + drift;
+            switch (button) {
+            case Button::toggle:
+                return {at(100, 0).x, at(0, overlay.row_y(3) - 5).y - drift};
+            case Button::zoom_out:
+                return {at(SettingsOverlay::zoom_out_x - 7, 0).x - drift, at(0, middle).y};
+            case Button::zoom_in:
+                return {at(SettingsOverlay::zoom_in_x + 7, 0).x + drift, at(0, middle).y};
+            case Button::slider:
+                return {at(quarter, 0).x, at(0, overlay.row_y(0) - 5).y - drift};
+            case Button::action:
+                return {at((SettingsOverlay::action_left + overlay.action_right(2)) / 2, 0).x,
+                        at(0, overlay.row_y(2) + 13).y + drift};
+            case Button::section:
+                return {at(100, 0).x, at(0, overlay.row_y(4) + 13).y + drift};
+            case Button::leave:
+                return {at(SettingsOverlay::leave_x, 0).x, below_actions};
+            case Button::resume:
+                return {at(SettingsOverlay::resume_x, 0).x, below_actions};
+            case Button::exit:
+                return {at(SettingsOverlay::exit_x, 0).x, below_actions};
+            }
+            return {};
+        }
+
+        bool reached(Button button) const {
+            switch (button) {
+            case Button::toggle:
+                return toggle;
+            case Button::zoom_out:
+                return camera.pixels_per_unit < 25;
+            case Button::zoom_in:
+                return camera.pixels_per_unit > 25;
+            case Button::slider:
+                return volume == doctest::Approx(0.25f).epsilon(0.02);
+            case Button::action:
+                return pressed == 1;
+            case Button::section:
+                return overlay.expanded(4);
+            case Button::leave:
+                return overlay.request() == SessionRequest::menu && !overlay.visible();
+            case Button::resume:
+                return overlay.request() == SessionRequest::none && !overlay.visible();
+            case Button::exit:
+                return overlay.request() == SessionRequest::exit;
+            }
+            return false;
+        }
+
+        bool untouched() const {
+            return !toggle && camera.pixels_per_unit == doctest::Approx(25.f) &&
+                   volume == doctest::Approx(0.5f) && pressed == 0 && !overlay.expanded(4) &&
+                   overlay.visible() && overlay.request() == SessionRequest::none;
+        }
+    };
+    for (const Vec2 viewport : {Vec2{390, 844}, Vec2{844, 390}, Vec2{412, 915}})
+        for (const Button button :
+             {Button::toggle, Button::zoom_out, Button::zoom_in, Button::slider, Button::action,
+              Button::section, Button::leave, Button::resume, Button::exit}) {
+            CAPTURE(viewport.x);
+            CAPTURE(viewport.y);
+            CAPTURE(static_cast<int>(button));
+            Phone finger(viewport);
+            finger.device.touch_tap(2, finger.beside(button));
+            CHECK(finger.overlay.update(finger.device.next_frame(), finger.camera));
+            CHECK_MESSAGE(finger.reached(button), "a finger tap beside the button reaches it");
+
+            Phone mouse(viewport);
+            mouse.device.move_to(mouse.beside(button)).click();
+            mouse.overlay.update(mouse.device.next_frame(), mouse.camera);
+            CHECK_MESSAGE(mouse.untouched(), "a mouse click beside the button keeps to its drawn size");
+        }
+}
+
+namespace {
+struct Finger {
+    bool statistics = false;
+    float volume = 0.5f;
+    Vec2 viewport;
+    float density;
+    kinetra::Camera2D camera;
+    SettingsOverlay overlay;
+    SyntheticInput device;
+
+    explicit Finger(Vec2 size, float display_density = 1)
+        : viewport(size), density(display_density),
+          overlay({ZoomRow{[] { return ZoomLimits{10, 50}; }}, ToggleRow{"STATISTICS", &statistics},
+                   kinetra::SliderRow{"VOLUME", &volume}, HelpSection{"HELP", {"LINE"}}}) {
+        camera.viewport = size;
+        camera.pixels_per_unit = 25;
+        device.touch_tap(1, {30, 12});
+        frame();
+        REQUIRE(overlay.visible());
+    }
+    Finger(const Finger &) = delete;
+    Finger &operator=(const Finger &) = delete;
+
+    bool frame() {
+        kinetra::Input input = device.next_frame();
+        input.density = density;
+        return overlay.update(input, camera);
+    }
+    Vec2 at(float x, float y) const { return overlay.screen_point(viewport, {x, y}); }
+    bool tap(float x, float y) {
+        device.touch_tap(2, at(x, y));
+        return frame();
+    }
+    bool click(float x, float y) {
+        device.move_to(at(x, y)).click();
+        return frame();
+    }
+    bool untouched() const {
+        return !statistics && camera.pixels_per_unit == doctest::Approx(25.f) &&
+               volume == doctest::Approx(0.5f) && overlay.visible() &&
+               overlay.request() == SessionRequest::none;
+    }
+};
+
+constexpr std::size_t finger_zoom = 0, finger_statistics = 1;
+constexpr float band_top = 5, band_bottom = 13;
+}
+
+TEST_CASE("on a phone a tap on the zoom row's label changes no other row") {
+    for (const Vec2 viewport : {Vec2{412, 915}, Vec2{390, 844}, Vec2{844, 390}}) {
+        CAPTURE(viewport.x);
+        for (const float into : {(band_bottom - band_top) / 2, band_bottom - 1}) {
+            CAPTURE(into);
+            Finger finger(viewport);
+            CHECK(finger.tap(label_x, finger.overlay.row_y(finger_zoom) + into));
+            CHECK_MESSAGE(finger.untouched(), "the label inside its own row's band is no button");
+        }
+    }
+}
+
+TEST_CASE("on a phone a finger tap inside a row's band answers that row where a neighbour's grown target "
+          "covers it") {
+    Finger finger({844, 390});
+    const float top = finger.overlay.row_y(finger_statistics) - band_top + 1;
+    CHECK(finger.tap(SettingsOverlay::zoom_in_x, top));
+    CHECK(finger.statistics);
+    CHECK(finger.camera.pixels_per_unit == doctest::Approx(25.f));
+}
+
+TEST_CASE(
+    "on a phone a tap between RESUME and EXIT reaches EXIT only where its finger target holds the tap") {
+    const auto gap_tap = [](Vec2 viewport, float x, bool touch) {
+        Finger finger(viewport);
+        const float y = finger.overlay.actions_y() + (band_bottom - band_top) / 2;
+        if (touch)
+            finger.tap(x, y);
+        else
+            finger.click(x, y);
+        return finger.overlay.request();
+    };
+    constexpr float exit_left = SettingsOverlay::exit_x - 20;
+    CHECK_MESSAGE(gap_tap({412, 915}, exit_left - 4, true) == SessionRequest::none,
+                  "a 40 wide EXIT is wider than a finger at 412 x 915 and does not grow");
+    CHECK_MESSAGE(gap_tap({844, 390}, exit_left - 2, true) == SessionRequest::exit,
+                  "at 844 x 390 a finger is wider than EXIT, so it grows to its sides");
+    CHECK(gap_tap({844, 390}, exit_left - 2, false) == SessionRequest::none);
+}
+
+TEST_CASE("on a phone a tap farther than a finger from every button does nothing") {
+    Finger finger({412, 915});
+    CHECK(finger.tap(SettingsOverlay::resume_x, finger.overlay.actions_y() + band_bottom + 8));
+    CHECK(finger.untouched());
+    CHECK(finger.tap(-4, finger.overlay.row_y(finger_statistics)));
+    CHECK(finger.untouched());
+}
+
+TEST_CASE("at display density 2 a finger reaches LEAVE from farther below than at density 1") {
+    const auto below_leave = [](float density) {
+        Finger finger({412, 915}, density);
+        finger.tap(SettingsOverlay::leave_x, finger.overlay.actions_y() + band_bottom + 14);
+        return finger.overlay.request();
+    };
+    CHECK(below_leave(1) == SessionRequest::none);
+    CHECK(below_leave(2) == SessionRequest::menu);
+}

@@ -10,8 +10,11 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <span>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace kinetra {
 namespace {
@@ -125,6 +128,44 @@ float slider_at(float x, ui::SliderRange range) {
 
 float slider_notch(ui::SliderRange range) {
     return range.step > 0 ? range.step : (std::max(range.min, range.max) - range.min) / 20;
+}
+
+enum class Part { row, zoom_out, zoom_in, leave, resume, exit };
+
+struct Target {
+    ui::Rect rect;
+    std::size_t row;
+    Part part;
+};
+
+ui::Rect band_rect(float y, float left, float right) {
+    return {{left, y - band_above}, {right - left, row_spacing}};
+}
+
+std::vector<Target> tap_targets(std::span<const SettingsRow> rows, std::span<const float> positions,
+                                float actions, std::string_view leave) {
+    std::vector<Target> targets;
+    const float middle = (SettingsOverlay::zoom_out_x + SettingsOverlay::zoom_in_x) / 2;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto add = [&](float left, float right, Part part) {
+            targets.push_back({band_rect(positions[i], left, right), i, part});
+        };
+        if (std::holds_alternative<ZoomRow>(rows[i])) {
+            add(SettingsOverlay::zoom_out_x - stepper_width / 2, middle, Part::zoom_out);
+            add(middle, SettingsOverlay::zoom_in_x + stepper_width / 2, Part::zoom_in);
+        } else if (std::holds_alternative<SliderRow>(rows[i]))
+            add(SettingsOverlay::slider_left, SettingsOverlay::slider_right, Part::row);
+        else if (const auto *action = std::get_if<ActionRow>(&rows[i]))
+            add(SettingsOverlay::action_left, action_button_right(*action), Part::row);
+        else
+            add(0, SettingsOverlay::panel_width, Part::row);
+    }
+    const std::array buttons{std::pair{leave_button_for(leave), Part::leave},
+                             std::pair{resume_button, Part::resume}, std::pair{exit_button, Part::exit}};
+    for (const auto &[button, part] : buttons)
+        targets.push_back(
+            {band_rect(actions, button.left(), button.right()), SettingsOverlay::no_focus, part});
+    return targets;
 }
 
 int zoom_button_at(float x) {
@@ -244,22 +285,15 @@ float SettingsOverlay::action_right(std::size_t index) const {
     return action ? action_button_right(*action) : 0;
 }
 
-void SettingsOverlay::apply(std::size_t index, float x, Camera2D &camera) {
-    if (const auto *zoom_row = std::get_if<ZoomRow>(&rows_[index])) {
-        const ZoomLimits limits = zoom_row->limits();
-        if (const int direction = zoom_button_at(x))
-            zoom(camera, static_cast<float>(direction), limits);
-    } else if (const auto *toggle = std::get_if<ToggleRow>(&rows_[index]))
+void SettingsOverlay::apply(std::size_t index, float x) {
+    if (const auto *toggle = std::get_if<ToggleRow>(&rows_[index]))
         *toggle->value = !*toggle->value;
     else if (const auto *slider = std::get_if<SliderRow>(&rows_[index])) {
-        if (x >= slider_left && x < slider_right) {
-            *slider->value = slider_at(x, slider->range);
-            dragging_ = index;
-        }
-    } else if (const auto *action = std::get_if<ActionRow>(&rows_[index])) {
-        if (x >= action_left && x < action_button_right(*action))
-            action->on_press();
-    } else
+        *slider->value = slider_at(x, slider->range);
+        dragging_ = index;
+    } else if (const auto *action = std::get_if<ActionRow>(&rows_[index]))
+        action->on_press();
+    else if (is_section(rows_[index]))
         expanded_[index] = !expanded_[index];
 }
 
@@ -286,7 +320,7 @@ void SettingsOverlay::navigate(const Actions<> &ui, Camera2D &camera) {
         if (ui[UiAction::confirm].started)
             action->on_press();
     } else if (ui[UiAction::confirm].started)
-        apply(focus_, label_x, camera);
+        apply(focus_, label_x);
 }
 
 bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
@@ -328,24 +362,43 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const auto positions = layout();
     const float actions = positions.back() + actions_gap;
     const Vec2 half{panel_width / 2, (actions + bottom_margin) / 2};
-    const Vec2 point = (ui.point.position - camera.viewport / 2) / scale(camera.viewport, density_) + half;
-    if (point.x < 0 || point.x > panel_width)
-        return true;
-    auto on = [&](const Button &button) { return point.x >= button.left() && point.x < button.right(); };
-    if (in_band(point, actions)) {
-        if (on(leave_button_for(leave_.label))) {
-            request_ = leave_.request;
-            visible_ = false;
-        } else if (on(resume_button))
-            visible_ = false;
-        else if (on(exit_button))
-            request_ = SessionRequest::exit;
-        return true;
+    const float size = scale(camera.viewport, density_);
+    const Vec2 point = (ui.point.position - camera.viewport / 2) / size + half;
+    const auto targets = tap_targets(rows_, positions, actions, leave_.label);
+    std::optional<std::size_t> band;
+    if (point.x >= 0 && point.x < panel_width) {
+        for (std::size_t i = 0; i < rows_.size() && !band; ++i)
+            if (in_band(point, positions[i]))
+                band = i;
+        if (!band && in_band(point, actions))
+            band = no_focus;
     }
-    for (std::size_t i = 0; i < rows_.size(); ++i) {
-        if (!in_band(point, positions[i]))
-            continue;
-        apply(i, point.x, camera);
+    std::vector<ui::Rect> rects;
+    rects.reserve(targets.size());
+    for (const auto &target : targets)
+        rects.push_back(!band || target.row == *band ? target.rect : ui::Rect{});
+    const auto hit = ui::touch_hit(rects, point, ui::touch_minimum(ui.device, density_) / size);
+    if (!hit)
+        return true;
+    const Target &target = targets[*hit];
+    switch (target.part) {
+    case Part::row:
+        apply(target.row, point.x);
+        break;
+    case Part::zoom_out:
+    case Part::zoom_in:
+        zoom(camera, target.part == Part::zoom_in ? 1.f : -1.f,
+             std::get<ZoomRow>(rows_[target.row]).limits());
+        break;
+    case Part::leave:
+        request_ = leave_.request;
+        visible_ = false;
+        break;
+    case Part::resume:
+        visible_ = false;
+        break;
+    case Part::exit:
+        request_ = SessionRequest::exit;
         break;
     }
     return true;

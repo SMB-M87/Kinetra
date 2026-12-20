@@ -157,7 +157,7 @@ class SettingsOverlay {
     float density_{1};
 
     std::vector<float> layout() const;
-    void apply(std::size_t index, float x, Camera2D &camera);
+    void apply(std::size_t index, float x);
     void navigate(const Actions<> &ui, Camera2D &camera);
 };
 
