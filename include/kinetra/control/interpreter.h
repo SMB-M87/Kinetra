@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kinetra/control/value.h>
 #include <kinetra/simulation/log.h>
 #include <kinetra/view/debug_menu.h>
 #include <kinetra/view/input.h>
@@ -33,6 +34,27 @@ namespace kinetra {
 struct ControlCommand {
     std::string name{};
     std::function<void(std::span<const std::string_view> arguments)> run{};
+    std::function<ControlValue(std::span<const std::string_view> arguments)> query{};
+};
+
+struct OutcomeNumber {
+    std::string name{};
+    double value{};
+    friend bool operator==(const OutcomeNumber &, const OutcomeNumber &) = default;
+};
+
+struct ControlOutcome {
+    bool ended{};
+    std::string reason{};
+    std::vector<OutcomeNumber> numbers{};
+
+    std::optional<double> number(std::string_view name) const {
+        for (const auto &each : numbers)
+            if (each.name == name)
+                return each.value;
+        return std::nullopt;
+    }
+    friend bool operator==(const ControlOutcome &, const ControlOutcome &) = default;
 };
 
 struct ControlTarget {
@@ -45,6 +67,7 @@ struct ControlTarget {
     std::function<void()> quit{};
     std::function<void(std::string_view)> executed{};
     std::vector<ControlCommand> commands{};
+    std::function<ControlOutcome()> outcome{};
 };
 
 inline constexpr std::string_view control_category = "control";
@@ -63,17 +86,19 @@ class ControlInterpreter {
     explicit ControlInterpreter(ControlTarget target) : target_(std::move(target)) {
         for (std::size_t i = 0; i < target_.commands.size(); ++i) {
             const auto &name = target_.commands[i].name;
-            if (!command_word(name) || built_in(name) || !target_.commands[i].run)
+            const auto &each = target_.commands[i];
+            if (!command_word(name) || built_in(name) ||
+                static_cast<bool>(each.run) == static_cast<bool>(each.query))
                 throw std::invalid_argument(
-                    "an application command needs a new name of a-z 0-9 - and a run: " + name);
+                    "an application command needs a new name of a-z 0-9 - and one of run or query: " + name);
             for (std::size_t j = 0; j < i; ++j)
                 if (target_.commands[j].name == name)
                     throw std::invalid_argument("an application command is named twice: " + name);
         }
     }
 
-    static constexpr std::array<std::string_view, 12> built_in_commands{
-        "do",    "get",  "input",  "inspect", "list", "log-level",
+    static constexpr std::array<std::string_view, 13> built_in_commands{
+        "do",    "get",  "input",  "inspect", "list", "log-level", "outcome",
         "pause", "quit", "resume", "run-to",  "set",  "step"};
 
     static bool built_in(std::string_view name) {
@@ -103,13 +128,19 @@ class ControlInterpreter {
         }
         if (target_.log)
             target_.log->info(control_category, "command", {{"line", std::string(line)}, {"ok", ok}});
-        if (ok && target_.executed && changes_run(command))
+        if (ok && target_.executed && changes_run(command) && !queries(command))
             target_.executed(line);
         return answer;
     }
 
     static bool changes_run(std::string_view command) {
-        return command != "list" && command != "get" && command != "inspect" && command != "quit";
+        return command != "list" && command != "get" && command != "inspect" && command != "outcome" &&
+               command != "quit";
+    }
+
+    bool queries(std::string_view command) const {
+        const auto *own = application_command(command);
+        return own && own->query;
     }
 
     bool waiting() const { return waiting_; }
@@ -395,8 +426,18 @@ class ControlInterpreter {
             if (!target_.quit)
                 throw std::runtime_error("this run cannot quit");
             target_.quit();
+        } else if (command == "outcome") {
+            arguments(words, 0, "outcome");
+            outcome(out);
         } else if (const auto *own = application_command(command)) {
-            own->run(std::span<const std::string_view>(words).subspan(1));
+            const auto given = std::span<const std::string_view>(words).subspan(1);
+            if (own->query) {
+                auto data = own->query(given);
+                key(out, "data");
+                append_json(out, data);
+            } else {
+                own->run(given);
+            }
         } else {
             throw std::invalid_argument("no command " + std::string(command));
         }
@@ -431,6 +472,30 @@ class ControlInterpreter {
         const auto after = rows();
         if (const auto *changed = find_debug_entry(after, id))
             row_keys(out, *changed);
+    }
+
+    void outcome(std::string &out) const {
+        if (!target_.outcome)
+            throw std::runtime_error("this run has no outcome");
+        const auto now = target_.outcome();
+        for (std::size_t i = 0; i < now.numbers.size(); ++i)
+            for (std::size_t j = 0; j < i; ++j)
+                if (now.numbers[j].name == now.numbers[i].name)
+                    throw std::runtime_error("an outcome names a number twice: " + now.numbers[i].name);
+        key(out, "ended");
+        out += now.ended ? "true" : "false";
+        key(out, "reason");
+        detail::append_json_string(out, now.reason);
+        key(out, "numbers");
+        out += '{';
+        for (std::size_t i = 0; i < now.numbers.size(); ++i) {
+            if (i > 0)
+                out += ',';
+            detail::append_json_string(out, now.numbers[i].name);
+            out += ':';
+            detail::append_json_value(out, now.numbers[i].value);
+        }
+        out += '}';
     }
 
     void inspect(std::string &out, std::string_view object) const {
