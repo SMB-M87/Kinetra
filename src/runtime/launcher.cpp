@@ -600,15 +600,16 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
         static const std::shared_ptr<const RgbaImage> no_still;
         const float shown = ease_out_cubic(overlay_shown());
         ScopedOpacity fade(runtime.renderer(), shown);
-        ui::Rect anchor = layout.card(row % MenuLayout::page_size);
-        anchor.corner.y += (1 - shown) * card_overlay_slide * scale;
-        ui::card_overlay(frame, anchor, viewport, live ? no_still : row_preview(row), row_name(row),
-                         row_text(row), accent(row),
+        const ui::CardOverlayLayout drawn_parts = ui::shifted(
+            ui::card_overlay_layout(frame, layout.card(row % MenuLayout::page_size), viewport, row_text(row)),
+            {0, (1 - shown) * card_overlay_slide * scale});
+        ui::card_overlay(frame, drawn_parts, live ? no_still : row_preview(row), row_name(row), row_text(row),
+                         accent(row),
                          informs ? "NOTHING TO START"
                          : opens ? "OPENS ITS PAGE"
                                  : "ENTER OR A STARTS",
                          "launcher.overlay");
-        const ui::Rect slot = ui::card_overlay_layout(frame, anchor, viewport, row_text(row)).picture;
+        const ui::Rect slot = drawn_parts.picture;
         if (live && slot.size.x > 0 && slot.size.y > 0)
             picture(runtime, slot);
     }

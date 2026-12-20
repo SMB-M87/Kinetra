@@ -181,10 +181,16 @@ CardOverlayLayout card_overlay_layout(const Frame &frame, Rect anchor, Vec2 view
     return layout;
 }
 
-bool card_overlay(Frame &frame, Rect anchor, Vec2 viewport, const std::shared_ptr<const RgbaImage> &picture,
-                  std::string_view name, std::string_view text, Color accent, std::string_view hint,
-                  std::string_view card) {
-    const CardOverlayLayout layout = card_overlay_layout(frame, anchor, viewport, text);
+CardOverlayLayout shifted(const CardOverlayLayout &layout, Vec2 offset) {
+    CardOverlayLayout moved = layout;
+    for (Rect *part : {&moved.panel, &moved.picture, &moved.title, &moved.text, &moved.start, &moved.hint})
+        part->corner += offset;
+    return moved;
+}
+
+bool card_overlay(Frame &frame, const CardOverlayLayout &layout,
+                  const std::shared_ptr<const RgbaImage> &picture, std::string_view name,
+                  std::string_view text, Color accent, std::string_view hint, std::string_view card) {
     frame.cover({});
     frame.explain(layout.panel, card);
     if (Runtime *runtime = frame.runtime()) {
@@ -205,6 +211,13 @@ bool card_overlay(Frame &frame, Rect anchor, Vec2 viewport, const std::shared_pt
                       line_origin(frame, layout.hint, TextRole::small), frame.scale(), theme.colors.dim);
     }
     return button(frame, layout.start, start_label, card);
+}
+
+bool card_overlay(Frame &frame, Rect anchor, Vec2 viewport, const std::shared_ptr<const RgbaImage> &picture,
+                  std::string_view name, std::string_view text, Color accent, std::string_view hint,
+                  std::string_view card) {
+    return card_overlay(frame, card_overlay_layout(frame, anchor, viewport, text), picture, name, text,
+                        accent, hint, card);
 }
 
 }
