@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/motion.h>
 #include <kinetra/view/actions.h>
 
 #include <algorithm>
@@ -250,10 +251,11 @@ void EndScreenState::advance(double real_seconds) {
         shown += real_seconds;
 }
 
-float EndScreenState::opacity() const {
-    if (!(fade > 0))
+float EndScreenState::opacity(const Motion &motion) const {
+    const double seconds = transition_seconds(fade, motion);
+    if (!(seconds > 0))
         return 1;
-    return static_cast<float>(std::clamp(shown / fade, 0.0, 1.0));
+    return static_cast<float>(std::clamp(shown / seconds, 0.0, 1.0));
 }
 
 EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen &screen) {
@@ -352,7 +354,7 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
 
     bool pressed = false;
     if (Runtime *runtime = frame.runtime()) {
-        ScopedOpacity fade(runtime->renderer(), state.opacity());
+        ScopedOpacity fade(runtime->renderer(), state.opacity(frame.theme().motion));
         const Theme &theme = frame.theme();
         const float scale = frame.scale();
         if (screen.backdrop > 0)

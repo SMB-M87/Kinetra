@@ -75,7 +75,7 @@ struct EndScreenState {
         locked_fingers.clear();
     }
     bool unlocked() const { return shown >= lock; }
-    float opacity() const;
+    float opacity(const Motion &motion = {}) const;
 };
 
 struct EndScreenLayout {
