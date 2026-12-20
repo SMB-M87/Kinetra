@@ -1261,3 +1261,19 @@ TEST_CASE("the UI kit measures text by its theme's font and the role's size") {
     static_assert(kinetra::ui::text_height(theme, TextRole::title) == 2 * kinetra::font::cap_height);
     CHECK(kinetra::ui::text_width(theme, TextRole::small, "") == 0);
 }
+
+TEST_CASE("at a display density the inspector starts beside the grown debug menu") {
+    const kinetra::Vec2 viewport{3840, 2160};
+    kinetra::DebugMenu menu;
+    menu.visible = true;
+    menu.density = 2;
+    const float right = menu.screen_point(viewport, {kinetra::DebugMenu::panel_width, 0}).x;
+    CHECK(right == doctest::Approx(viewport.x - kinetra::DebugMenu::screen_margin * 3));
+    menu.screen_origin = {8, 32};
+    const auto beside = kinetra::inspector_area(menu, viewport, false, 70);
+    CHECK(beside.min.x ==
+          doctest::Approx(8 + kinetra::DebugMenu::panel_width * 3 + kinetra::inspector_margin));
+    CHECK(beside.min.x ==
+          doctest::Approx(menu.screen_point(viewport, {kinetra::DebugMenu::panel_width, 0}).x +
+                          kinetra::inspector_margin));
+}

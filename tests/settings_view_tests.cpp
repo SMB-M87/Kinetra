@@ -177,6 +177,48 @@ TEST_CASE("the settings panel takes the density of its input") {
     CHECK(doubled.y == doctest::Approx(plain.y * 2));
 }
 
+TEST_CASE(
+    "at a display density a click on a row toggles it and a press on the volume bar sets the value there") {
+    Harness h(2, {3840, 2160});
+    const auto dense = [&] {
+        kinetra::Input frame = h.device.next_frame();
+        frame.density = 2;
+        return frame;
+    };
+    h.device.tap(Key::control);
+    h.overlay.update(dense(), h.camera);
+    REQUIRE(h.overlay.visible());
+    REQUIRE_FALSE(h.statistics);
+    h.device.move_to(h.overlay.row_point(h.viewport, statistics_row)).click();
+    h.overlay.update(dense(), h.camera);
+    CHECK_MESSAGE(h.statistics, "the click on STATISTICS at density 2 toggled it");
+
+    kinetra::SoundSettings settings;
+    const Vec2 viewport{3840, 2160};
+    kinetra::Camera2D camera;
+    camera.viewport = viewport;
+    SettingsOverlay overlay({kinetra::sound_row(settings), kinetra::volume_row(settings)});
+    SyntheticInput device;
+    device.move_to({10, 10}).click();
+    kinetra::Input open = device.next_frame();
+    open.density = 2;
+    REQUIRE(overlay.update(open, camera));
+    const float third =
+        SettingsOverlay::slider_left + 0.3f * (SettingsOverlay::slider_right - SettingsOverlay::slider_left);
+    device.move_to(overlay.row_point(viewport, 1, third)).press_button(kinetra::MouseButton::left);
+    kinetra::Input press = device.next_frame();
+    press.density = 2;
+    overlay.update(press, camera);
+    CHECK(settings.volume == doctest::Approx(0.3f));
+    const float most =
+        SettingsOverlay::slider_left + 0.8f * (SettingsOverlay::slider_right - SettingsOverlay::slider_left);
+    device.move_to(overlay.row_point(viewport, 1, most));
+    kinetra::Input drag = device.next_frame();
+    drag.density = 2;
+    overlay.update(drag, camera);
+    CHECK_MESSAGE(settings.volume == doctest::Approx(0.8f), "the drag follows the pointer at density 2");
+}
+
 TEST_CASE("the tallest Lab panel fits a laptop window with both help sections open") {
     const std::vector<std::vector<kinetra::ActionRow>> my_data{
         {{.label = "DATA FOLDER",

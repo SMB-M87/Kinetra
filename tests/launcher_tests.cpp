@@ -1747,6 +1747,37 @@ TEST_CASE("a debug menu takes the density of its input and places its panel by i
     CHECK(menu.screen_point(viewport, {}).y == doctest::Approx(DebugMenu::screen_margin * 3));
 }
 
+TEST_CASE("at a display density a click runs the row drawn under it, and the grown panel captures its edge") {
+    std::vector<int> clicks(3, 0);
+    const std::vector<DebugEntry> entries{{.label = "FIRST", .action = [&] { ++clicks[0]; }},
+                                          {.label = "SECOND", .action = [&] { ++clicks[1]; }},
+                                          {.label = "THIRD", .action = [&] { ++clicks[2]; }}};
+    const Vec2 viewport{3840, 2160};
+    DebugMenu menu;
+    menu.visible = true;
+    SyntheticInput device;
+    const auto dense = [&] {
+        Input frame = device.next_frame();
+        frame.density = 2;
+        return frame;
+    };
+    menu.update(dense(), viewport, entries);
+    REQUIRE(menu.density == 2);
+    for (std::size_t row = 0; row < entries.size(); ++row) {
+        CAPTURE(row);
+        device.move_to(menu.row_point(viewport, row)).click();
+        CHECK(menu.update(dense(), viewport, entries));
+        CHECK(clicks[row] == 1);
+    }
+    CHECK(clicks == std::vector<int>(3, 1));
+    const Vec2 left_edge = menu.screen_point(viewport, {1, DebugMenu::row_top(0) + 1});
+    CHECK_MESSAGE(left_edge.x < viewport.x - (DebugMenu::panel_width + DebugMenu::screen_margin) * 1.5f,
+                  "the point lies outside the panel at density 1");
+    device.move_to(left_edge);
+    CHECK_MESSAGE(menu.update(dense(), viewport, entries),
+                  "the grown panel captures the pointer at its edge");
+}
+
 TEST_CASE("the menu moves, confirms and goes back on its actions, and on no other key") {
     for (std::size_t k = 0; k < static_cast<std::size_t>(Key::count); ++k) {
         const auto key = static_cast<Key>(k);
