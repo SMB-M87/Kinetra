@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -2097,6 +2098,90 @@ TEST_CASE(
     fade.advance(1, {});
     CHECK(fade.opacity() == 1.f);
     fade.start(ui::calm_motion);
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("the screen fade lasts exactly screen_fade_seconds and is still under way just before") {
+    ScreenFade fade;
+    fade.start({});
+    fade.advance(screen_fade_seconds * 0.96, {});
+    CHECK(fade.fading());
+    CHECK(fade.opacity() < 1.f);
+    CHECK(fade.opacity() == doctest::Approx(ease_out_cubic(0.96f)));
+    fade.advance(screen_fade_seconds * 0.04, {});
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("the screen fade at 60 frames a second rises every frame and ends within one frame of its time") {
+    ScreenFade fade;
+    fade.start({});
+    const double frame = 1.0 / 60;
+    float last = fade.opacity();
+    int frames = 0;
+    while (fade.fading() && frames < 100) {
+        fade.advance(frame, {});
+        ++frames;
+        CHECK(fade.opacity() >= last);
+        CHECK(fade.opacity() <= 1.f);
+        last = fade.opacity();
+    }
+    CHECK(frames >= 15);
+    CHECK(frames <= 16);
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("the screen fade follows the theme's transition scale, capped at max_transition_scale") {
+    ui::Motion slow{};
+    slow.transition_scale = 2;
+    ScreenFade fade;
+    fade.start(slow);
+    fade.advance(screen_fade_seconds, slow);
+    CHECK(fade.fading());
+    CHECK(fade.opacity() == doctest::Approx(ease_out_cubic(0.5f)));
+    fade.advance(screen_fade_seconds, slow);
+    CHECK_FALSE(fade.fading());
+
+    ui::Motion slowest{};
+    slowest.transition_scale = 100;
+    fade.start(slowest);
+    fade.advance(screen_fade_seconds * max_transition_scale / 2, slowest);
+    CHECK(fade.opacity() == doctest::Approx(ease_out_cubic(0.5f)));
+    fade.advance(screen_fade_seconds * max_transition_scale / 2, slowest);
+    CHECK_FALSE(fade.fading());
+}
+
+TEST_CASE("calm mode turned on during a screen fade ends it on the next frame") {
+    ScreenFade fade;
+    fade.start({});
+    fade.advance(screen_fade_seconds / 4, {});
+    REQUIRE(fade.fading());
+    fade.advance(0, ui::calm_motion);
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+}
+
+TEST_CASE("a screen fade ignores a negative, infinite or not-a-number frame time") {
+    ScreenFade fade;
+    fade.start({});
+    fade.advance(screen_fade_seconds / 2, {});
+    const float half = fade.opacity();
+    fade.advance(-1, {});
+    CHECK(fade.opacity() == half);
+    fade.advance(std::numeric_limits<double>::quiet_NaN(), {});
+    CHECK(fade.opacity() == half);
+    fade.advance(std::numeric_limits<double>::infinity(), {});
+    CHECK(fade.opacity() == half);
+    CHECK(fade.fading());
+}
+
+TEST_CASE("advancing a screen fade that never started leaves the screen at full opacity") {
+    ScreenFade fade;
+    fade.advance(screen_fade_seconds / 2, {});
+    CHECK_FALSE(fade.fading());
+    CHECK(fade.opacity() == 1.f);
+    fade.advance(0, ui::calm_motion);
     CHECK_FALSE(fade.fading());
     CHECK(fade.opacity() == 1.f);
 }
