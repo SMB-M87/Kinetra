@@ -341,6 +341,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         visible_ = !visible_;
         focus_ = no_focus;
         dragging_ = no_focus;
+        drag_finger_.reset();
         return modal_ = was_visible || visible_;
     }
     modal_ = was_visible || visible_;
