@@ -104,8 +104,11 @@ class Follower {
     double half_life() const { return half_life_; }
 
     void follow(float target) {
-        if (std::isfinite(target))
-            target_ = target;
+        if (!std::isfinite(target))
+            return;
+        target_ = target;
+        if (velocity_ * (target_ - value_) <= 0)
+            velocity_ = 0;
     }
     void snap(float value) {
         if (!std::isfinite(value))
@@ -128,7 +131,13 @@ class Follower {
         const double offset = value_ - target_;
         const double carry = velocity_ + rate * offset;
         const double fade = std::exp(-rate * dt);
-        value_ = target_ + (offset + carry * dt) * fade;
+        const double next = (offset + carry * dt) * fade;
+        if (next * offset <= 0) {
+            value_ = target_;
+            velocity_ = 0;
+            return;
+        }
+        value_ = target_ + next;
         velocity_ = (velocity_ - rate * carry * dt) * fade;
     }
 

@@ -120,16 +120,17 @@ TEST_CASE("a follower does not depend on the frame rate and never passes its tar
     }
 }
 
-TEST_CASE("a follower keeps its speed when the target moves, snaps on demand and under calm motion") {
+TEST_CASE(
+    "a follower keeps its speed when the target moves on ahead, snaps on demand and under calm motion") {
     Follower bar(0.3, 0);
     bar.follow(1);
     bar.advance(0.1, full);
     const float speed = bar.velocity();
     CHECK(speed > 0);
-    bar.follow(-1);
+    bar.follow(2);
     CHECK(bar.velocity() == speed);
     bar.advance(0.3, Motion{.transition_scale = 0.5f});
-    CHECK(bar.value() < 1.f);
+    CHECK(bar.value() < 2.f);
 
     bar.follow(4);
     bar.advance(0, calm_motion);
@@ -459,4 +460,65 @@ TEST_CASE("a shake scale above one or infinite keeps the shake within its larges
         CHECK(scaled.y == at.y);
     }
     CHECK(shake.offset(Motion{.shake_scale = std::numeric_limits<float>::quiet_NaN()}) == kinetra::Vec2{});
+}
+
+TEST_CASE("a follower sent to where it is while moving stays there") {
+    Follower bar(0.3, 0);
+    bar.follow(1);
+    bar.advance(0.1, full);
+    const float reached = bar.value();
+    CHECK(bar.velocity() > 0);
+    bar.follow(reached);
+    for (int frame = 0; frame < 120; ++frame) {
+        bar.advance(1.0 / 60, full);
+        CHECK(bar.value() <= reached);
+    }
+    CHECK(bar.value() == reached);
+    CHECK(bar.velocity() == 0.f);
+}
+
+TEST_CASE("a follower whose speed would carry it past a new target stops on it, at any frame rate") {
+    Follower coarse(0.3, 0);
+    Follower fine(0.3, 0);
+    coarse.follow(1);
+    fine.follow(1);
+    coarse.advance(0.1, full);
+    for (int i = 0; i < 10; ++i)
+        fine.advance(0.01, full);
+    const float speed = coarse.velocity();
+    coarse.follow(0.2f);
+    fine.follow(0.2f);
+    CHECK(coarse.velocity() == speed);
+    float previous = fine.value();
+    for (int frame = 0; frame < 10; ++frame) {
+        coarse.advance(0.1, full);
+        for (int i = 0; i < 10; ++i) {
+            fine.advance(0.01, full);
+            CHECK(fine.value() >= previous);
+            CHECK(fine.value() <= 0.2f);
+            previous = fine.value();
+        }
+        CHECK(coarse.value() <= 0.2f);
+        CHECK(coarse.value() == doctest::Approx(fine.value()).epsilon(1e-5));
+        CHECK(coarse.velocity() == doctest::Approx(fine.velocity()).epsilon(1e-4));
+    }
+    CHECK(coarse.value() == 0.2f);
+    CHECK(fine.value() == 0.2f);
+    CHECK(coarse.velocity() == 0.f);
+}
+
+TEST_CASE("a follower moving away from a new target starts toward it from rest") {
+    Follower bar(0.3, 0);
+    bar.follow(1);
+    bar.advance(0.1, full);
+    const float reached = bar.value();
+    bar.follow(-1);
+    CHECK(bar.velocity() == 0.f);
+    float previous = reached;
+    for (int frame = 0; frame < 120; ++frame) {
+        bar.advance(1.0 / 60, full);
+        CHECK(bar.value() <= previous);
+        CHECK(bar.value() >= -1.f);
+        previous = bar.value();
+    }
 }
