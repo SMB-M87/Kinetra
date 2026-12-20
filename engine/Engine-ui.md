@@ -11,6 +11,7 @@ Contracts of the UI kit ([SMB-M87/Kinetra-Lab#701](https://github.com/SMB-M87/Ki
 - [Text and the UI font](#text-and-the-ui-font)
 - [Layout and placement](#layout-and-placement)
 - [Touch targets](#touch-targets)
+- [Display density](#display-density)
 - [Widgets](#widgets)
 - [Time controls](#time-controls)
 - [Grips and title buttons](#grips-and-title-buttons)
@@ -158,6 +159,17 @@ Its `draw_rectangle` (edges rounded to whole pixels, nothing for a rectangle tha
 - **`touch_hit(drawn, point, minimum)`** is the index of the one control a press at `point` belongs to, or none: the first whose drawn rectangle holds it, else the one whose grown target holds it and whose drawn rectangle lies nearest, the first on a tie. A rectangle of zero size counts as hidden and is never hit. Neighbours whose grown targets overlap, such as SETTINGS and `?`, so never both take the press.
 
 *Takeaway:* list every control that may take the press in one call, drawn rectangles only; growing them is the function's job, and a drawn rectangle always wins over a neighbour's grown one.
+
+## Display density
+
+[`view/ui/density.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/density.h) ([#602](https://github.com/SMB-M87/Kinetra/pull/602)). Window units are logical pixels on Wayland, macOS, Windows and the web, but physical pixels on X11, where SDL2 does not apply the desktop's scale. The density is the step between them: window units per logical pixel (96 dpi), which the window sets once in `Input::density` ([input](Engine-runtime#input)), so a panel sized in window units can grow to the size the desktop asks for.
+
+- **`display_density(video_driver, xft)`** is 1 for every driver but `"x11"`; on X11 it is `density_from_dpi` of the desktop's `Xft.dpi`, or 1 without one. Other platforms already give logical window units and put their density in the drawable, which the renderer's scale handles. The physical dpi of the display is not used: a 15" 1080p laptop at 100 % would grow.
+- **`density_from_dpi(dpi)`** is `dpi / reference_dpi` (96), through **`clamp_density`**: at least 1, at most `max_density` (4), and 1 for NaN.
+- **`xft_dpi(resources)`** reads `Xft.dpi:` from the X resource string, only at the start of a line; a value that is empty, not a positive decimal number or followed by other characters gives none.
+- **`fit_scale(viewport, fits, cap, density = 1)`** is `min(cap × density, viewport.x / fits.x, viewport.y / fits.y)`: the scale at which a panel of `fits` panel pixels fits the window, capped in logical units. The density lifts only the cap, so at density 1 the scale is what it was before the density, and on a window that binds by its size, such as a phone's, the density changes nothing.
+
+The window reads `Xft.dpi` once, when it opens, through `dlopen("libX11.so.6")` and `XResourceManagerString`, so the build needs no X11 headers and a system without libX11 gets 1. A change of the desktop's scale while the application runs shows at its next start. *Takeaway:* a new panel that scales with the window takes `fit_scale` with its input's density, so it grows with the desktop's scale on X11 and nowhere else.
 
 ## Widgets
 
