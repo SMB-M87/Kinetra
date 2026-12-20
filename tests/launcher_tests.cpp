@@ -4,9 +4,11 @@
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/view/frame_rate.h>
 #include <kinetra/view/synthetic_input.h>
+#include <kinetra/view/ui/touch_target.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
@@ -1741,4 +1743,41 @@ TEST_CASE("the menu moves, confirms and goes back on its actions, and on no othe
         const bool went_back = !launched && nested.depth() == 0;
         CHECK_MESSAGE(went_back == ui_actions(back)[UiAction::menu].started, "key ", k);
     }
+}
+
+TEST_CASE("on a phone a tap just beside a top bar button or a page arrow reaches it, a mouse click there "
+          "does not") {
+    const Vec2 phone{412, 915};
+    std::vector<LaunchChoice> entries;
+    for (int i = 0; i < 10; ++i)
+        entries.push_back({"LAB " + std::to_string(i), "", {}, 0});
+    const MenuLayout layout = LaunchMenu(entries).layout(phone);
+    REQUIRE(layout.pages > 1);
+    CHECK(layout.exit_button.size.y < kinetra::min_touch_target);
+    CHECK(layout.next_page.size.x < kinetra::min_touch_target);
+    const Vec2 below_exit{layout.exit_button.center().x, layout.exit_button.bottom() + 10};
+    const Vec2 beside_next{layout.next_page.left() - 8, layout.next_page.center().y};
+
+    LaunchMenu mouse(entries);
+    SyntheticInput pointer;
+    mouse.update(pointer.move_to(below_exit).click().next_frame(), phone);
+    CHECK_FALSE(mouse.exit_requested());
+    mouse.update(pointer.move_to(beside_next).click().next_frame(), phone);
+    CHECK(mouse.page() == 0);
+
+    LaunchMenu finger(entries);
+    SyntheticInput touch;
+    finger.update(touch.touch_tap(1, beside_next).next_frame(), phone);
+    CHECK_MESSAGE(finger.page() == 1, "a tap beside > turns the page");
+    CHECK_FALSE(finger.overlay_card());
+    finger.update(touch.touch_tap(2, below_exit).next_frame(), phone);
+    CHECK_MESSAGE(finger.exit_requested(), "a tap below EXIT reaches it");
+
+    LaunchMenu card(entries);
+    const ui::Rect last = layout.card(layout.columns - 1);
+    const Vec2 on_card{last.right() - 1,
+                       std::clamp(layout.next_page.center().y, last.top(), last.bottom() - 1)};
+    CHECK(ui::touch_target(layout.next_page).contains(on_card));
+    card.update(touch.touch_tap(3, on_card).next_frame(), phone);
+    CHECK_MESSAGE(card.page() == 0, "a tap on a card's drawn rect stays the card's, even near >");
 }

@@ -3,12 +3,14 @@
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
+#include <kinetra/view/ui/touch_target.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <span>
+#include <vector>
 
 namespace kinetra::ui {
 namespace {
@@ -172,11 +174,17 @@ ExplainShown explain_mode(Frame &frame, ExplainModeState &state, const CardCatal
     return shown;
 }
 
-bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card) {
+bool help_button(Frame &frame, Rect rect, ExplainModeState &explain, std::string_view card,
+                 std::span<const Rect> rivals) {
     frame.explain(rect, card);
     const WidgetId id = frame.id("?", card);
-    const bool lit = frame.hovered(rect, id);
-    const bool pressed = lit && ui_actions(frame.input()).point.started;
+    const Actions<> ui = ui_actions(frame.input());
+    std::vector<Rect> targets{rect};
+    targets.insert(targets.end(), rivals.begin(), rivals.end());
+    const float minimum = touch_minimum(ui.device);
+    const bool aimed = touch_hit(targets, ui.point.position, minimum) == std::size_t{0};
+    const bool lit = aimed && frame.hovered(touch_target(rect, minimum), id);
+    const bool pressed = lit && ui.point.started;
     if (pressed) {
         frame.activate(id);
         explain.on = !explain.on;

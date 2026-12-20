@@ -8,9 +8,12 @@
 
 namespace kinetra {
 
+inline constexpr float min_touch_target = 44;
+
 struct GestureThresholds {
-    float tap_slop{10};
+    float tap_slop{min_touch_target / 3};
     float pinch_step{40};
+    float click_slop{10};
 };
 
 struct Press {

@@ -3,6 +3,7 @@
 #include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/placement.h>
 #include <kinetra/view/ui/theme.h>
+#include <kinetra/view/ui/touch_target.h>
 
 #include <doctest/doctest.h>
 
@@ -368,4 +369,39 @@ TEST_CASE("a placement refuses every scale that is not positive and finite") {
         CHECK_THROWS_AS(ui::placed({}, {10, 10}, area, scale, area), std::invalid_argument);
         CHECK_THROWS_AS(ui::placement_of({{0, 0}, {10, 10}}, area, scale), std::invalid_argument);
     }
+}
+
+TEST_CASE(
+    "a touch target grows a drawn control to the minimum touch size around its center, never shrinks it") {
+    const Rect help{{67, 3}, {18, 18}};
+    const Rect grown = ui::touch_target(help);
+    CHECK(grown.size == Vec2{kinetra::min_touch_target, kinetra::min_touch_target});
+    CHECK(grown.center() == help.center());
+    const Rect wide{{3, 3}, {58, 18}};
+    CHECK(ui::touch_target(wide).size == Vec2{58, kinetra::min_touch_target});
+    CHECK(ui::touch_target(wide, 0) == wide);
+    CHECK(ui::touch_minimum(kinetra::Device::touch) == kinetra::min_touch_target);
+    CHECK(ui::touch_minimum(kinetra::Device::mouse) == 0);
+}
+
+TEST_CASE(
+    "on a phone-sized screen a press near a small control reaches it, a press between two goes to one") {
+    const Vec2 phone{412, 915};
+    const std::array<Rect, 2> drawn{Rect{{3, 3}, {58, 18}}, Rect{{67, 3}, {18, 18}}};
+    CHECK(drawn[1].right() < phone.x);
+    CHECK(ui::touch_hit(drawn, {76, 30}) == std::size_t{1});
+    CHECK(ui::touch_hit(drawn, {76, 33}) == std::size_t{1});
+    CHECK_FALSE(ui::touch_hit(drawn, {76, 36}));
+    CHECK(ui::touch_hit(drawn, {30, 30}) == std::size_t{0});
+    CHECK(ui::touch_hit(drawn, {60, 12}) == std::size_t{0});
+    CHECK(ui::touch_hit(drawn, {63, 12}) == std::size_t{1});
+    CHECK(ui::touch_hit(drawn, {60, 28}) == std::size_t{0});
+    CHECK(ui::touch_hit(drawn, {56, 22}) == std::size_t{0});
+    CHECK(ui::touch_hit(drawn, {64, 26}) == std::size_t{1});
+    CHECK(ui::touch_hit(drawn, {68, 12}) == std::size_t{1});
+    CHECK_FALSE(ui::touch_hit(drawn, {76, 30}, 0));
+    CHECK(ui::touch_hit(drawn, {68, 12}, 0) == std::size_t{1});
+    const std::array<Rect, 2> hidden{Rect{}, Rect{{67, 3}, {18, 18}}};
+    CHECK(ui::touch_hit(hidden, {60, 0}) == std::size_t{1});
+    CHECK_FALSE(ui::touch_hit(std::span<const Rect>{}, {0, 0}));
 }
