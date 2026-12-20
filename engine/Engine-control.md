@@ -1,6 +1,6 @@
 # Control
 
-The headless library `Kinetra::Control`: the agent channel, by which a program drives a run without pixels. A command interpreter reads one command per line over the run's debug rows, its time, its inspector and a synthetic input device, and answers each with one JSON line; a local TCP socket on 127.0.0.1 carries the same lines to a run that already runs (decision D2 of [the workbench plan](https://github.com/SMB-M87/Kinetra/pull/422), SMB-M87/Kinetra#425). A run record keeps the commands a run ran, frame by frame, with the tick and fingerprint each frame reached, so `replay()` plays the run again to the tick where it went wrong (decision D6, SMB-M87/Kinetra#427, [#580](https://github.com/SMB-M87/Kinetra/pull/580)), and `RunReplayer` plays it a frame at a time, for a game's own replay player that pauses and seeks ([#589](https://github.com/SMB-M87/Kinetra/pull/589)). An application's query answers with data, and the `outcome` command says whether a run ended, why and what it scored, so an agent can play a run as well as troubleshoot it ([#624](https://github.com/SMB-M87/Kinetra/pull/624), SMB-M87/Kinetra#623).
+The headless library `Kinetra::Control`: the agent channel, by which a program drives a run without pixels. A command interpreter reads one command per line over the run's debug rows, its time, its inspector and a synthetic input device, and answers each with one JSON line; a local TCP socket on 127.0.0.1 carries the same lines to a run that already runs (decision D2 of [the workbench plan](https://github.com/SMB-M87/Kinetra/pull/422), SMB-M87/Kinetra#425). A run record keeps the commands a run ran, frame by frame, with the tick and fingerprint each frame reached, so `replay()` plays the run again to the tick where it went wrong (decision D6, SMB-M87/Kinetra#427, [#580](https://github.com/SMB-M87/Kinetra/pull/580)), and `RunReplayer` plays it a frame at a time, for a game's own replay player that pauses and seeks ([#589](https://github.com/SMB-M87/Kinetra/pull/589)). An application's query answers with data, and the `outcome` command says whether a run ended, why and what it scored, so an agent can play a run as well as troubleshoot it ([#624](https://github.com/SMB-M87/Kinetra/pull/624), SMB-M87/Kinetra#623), and the episode runner plays whole runs from a policy, one per seed, in parallel, to their outcome or a tick cap, keeping each one's sparse record ([#633](https://github.com/SMB-M87/Kinetra/pull/633)).
 
 ## Table of contents
 
@@ -12,6 +12,7 @@ The headless library `Kinetra::Control`: the agent channel, by which a program d
 - [Queries and the outcome](#queries-and-the-outcome)
 - [The socket](#the-socket)
 - [Run records and replay](#run-records-and-replay)
+- [Episodes](#episodes)
 - [Invariants and contracts](#invariants-and-contracts)
 - [Changing this module](#changing-this-module)
 - [Tests](#tests)
@@ -24,7 +25,7 @@ An agent that troubleshoots a run should not read pixels: it pauses the run, ste
 
 A bug an agent saw once must not be lost with the run: the run record writes down, as the run goes, every command that changed it and where each frame ended, and `replay()` runs the same frames again and compares. Files and their names stay the application's too: the record is written to and read from a stream (Lab's `--record FILE`, `--replay FILE --to TICK`).
 
-An agent that plays a run, rather than troubleshoots it, needs two more things: the game's state as data, and to know when the run is over and how it went (gaps G1 and G2 of SMB-M87/Kinetra-Lab#1191). Both are mechanisms, so they live here and every lab gets the same: an application's query answers with a JSON tree, and the outcome part gives one meaning of "ended" for every lab, while the lab chooses its reasons and its scores.
+An agent that plays a run, rather than troubleshoots it, needs two more things: the game's state as data, and to know when the run is over and how it went (gaps G1 and G2 of SMB-M87/Kinetra-Lab#1191). Both are mechanisms, so they live here and every lab gets the same: an application's query answers with a JSON tree, and the outcome part gives one meaning of "ended" for every lab, while the lab chooses its reasons and its scores. Playing many runs is a mechanism too (gap G3): the episode runner is the one loop that drives a run from a policy per seed until it ends, so no lab writes its own.
 
 ## Concepts
 
@@ -41,6 +42,9 @@ An agent that plays a run, rather than troubleshoots it, needs two more things: 
 | Frame | One turn of the run's loop, numbered from 0: the commands run before it, then the ticks it lets run. The unit of a run record, not the tick: an `input` acts in the next frame, and a paused frame that runs no tick still takes it |
 | Run record | `RunRecord`: the run's kind and version, seed, `config` settings, start state, the commands by frame, the frames' tick and fingerprint, and the frame count at the end |
 | Divergence | The first frame whose tick or fingerprint in the replay differs from the record's, or whose command failed |
+| Episode | One run played from its start by a policy until its outcome ends or its tick reaches the cap: `run_episode()` for one seed, `run_episodes()` for many |
+| Episode run | `EpisodeRun`, the lab's run as the runner sees it: its `target()` (with time, tick and outcome), `frame()`, `fingerprint()` and the record's `header()`; an `EpisodeFactory` makes one per seed |
+| Policy, channel | `EpisodePolicy`, the agent: a function called once per decision with an `EpisodeChannel`, through which it sends the very lines a socket client sends; an `EpisodePolicyFactory` makes one per episode |
 | Sparse record, checkpoint | A record that writes a frame line only every N ticks and at its last frame (`RunRecord::sparse`, `checks sparse`): the written frames are its checkpoints, and the frames between run unchecked. A game that keeps many runs records sparse to keep them small |
 
 ## Structure
@@ -49,6 +53,7 @@ An agent that plays a run, rather than troubleshoots it, needs two more things: 
 - [`value.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/value.h): `ControlValue`, `ControlArray`, `ControlObject`, `ControlField`, `to_json()`, `append_json()` and `parse_json()`; header-only.
 - [`socket.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/socket.h), [`socket.cpp`](https://github.com/SMB-M87/Kinetra/blob/main/src/control/socket.cpp): `ControlSocket` over POSIX sockets and Winsock, and `serve()`, one frame of socket and interpreter.
 - [`record.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/record.h), [`record.cpp`](https://github.com/SMB-M87/Kinetra/blob/main/src/control/record.cpp): `RunRecord`, `write_run_record()`, `read_run_record()`, `RunRecorder`, `ReplayTarget`, `RunReplayer` and its `ReplayPosition`, `replay()` and its JSON line, `to_json_line()`.
+- [`episodes.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/control/episodes.h), [`episodes.cpp`](https://github.com/SMB-M87/Kinetra/blob/main/src/control/episodes.cpp): `EpisodeRun`, `EpisodeChannel`, the factories, `EpisodeSettings`, `EpisodeResult`, `run_episode()` and `run_episodes()`. They run on Experiment's `run_parallel`, so `Kinetra::Control` links `Kinetra::Experiment` privately; no header of Control names it.
 
 ## How it works
 
@@ -111,7 +116,7 @@ target.commands.push_back({.name = "observe", .query = [&](std::span<const std::
 target.outcome = [&] { return kinetra::ControlOutcome{.ended = dead, .reason = "died", .numbers = {{"seconds", seconds}}}; };
 ```
 
-`observe` then answers `{"ok":true,"tick":T,"command":"observe","data":{"health":3,"enemies":[{"x":1.5}]}}`, and `outcome` answers `{"ok":true,"tick":T,"command":"outcome","ended":true,"reason":"died","numbers":{"seconds":12.5}}`: `numbers` is an object with the outcome's numbers in the order given. An agent over the socket reads these lines as any JSON; one in the process reads them with `parse_json()`, as `kinetra::parse_json(*interpreter.execute("observe")).at("data").at("health").integer()`. A program that only needs the outcome, such as an episode runner, calls `ControlTarget::outcome` itself, typed, and reads a score with `ControlOutcome::number(name)`, which is empty for a name it does not hold.
+`observe` then answers `{"ok":true,"tick":T,"command":"observe","data":{"health":3,"enemies":[{"x":1.5}]}}`, and `outcome` answers `{"ok":true,"tick":T,"command":"outcome","ended":true,"reason":"died","numbers":{"seconds":12.5}}`: `numbers` is an object with the outcome's numbers in the order given. An agent over the socket reads these lines as any JSON; one in the process reads them with `parse_json()`, as `kinetra::parse_json(*interpreter.execute("observe")).at("data").at("health").integer()`. A program that only needs the outcome, such as the [episode runner](#episodes), calls `ControlTarget::outcome` itself, typed, and reads a score with `ControlOutcome::number(name)`, which is empty for a name it does not hold.
 
 **Why a query is never recorded.** A query reads; recording every `observe` of an agent would fill a run record with lines that replay nothing. A query that changes the run breaks replay, so a command that acts is a `run`.
 
@@ -190,6 +195,50 @@ flowchart TD
 - `write_run_record()` and the recorder throw `std::invalid_argument` for what could not be read back: a kind or config key that is not a word of `a-z 0-9 _ - .`, a config value or command with a control character other than a tab or with outer spaces, lines out of order, or a tick that goes back. The recorder also throws it for a sparse header without a checkpoint interval or an interval without a sparse header. The recorder throws `std::runtime_error` when its stream fails and `std::logic_error` for a line after `end()`; a second `end()` does nothing.
 - `replay()` throws `std::invalid_argument` without `frame`, `tick` or `fingerprint`, and without an interpreter when a command falls in the frames that run. `RunReplayer::resume()` throws `std::invalid_argument` for a position whose frame line or command index does not belong to its frame, or past the record's frames.
 
+## Episodes
+
+A lab whose agent plays, rather than troubleshoots, wants many whole runs: each seed played by its policy to the end, the score of each, and a record of each to look at later. Take Dotio, played by a rule player in decisions of six ticks, capped at twenty minutes:
+
+```cpp
+struct DotioEpisode final : kinetra::EpisodeRun { /* target(), frame(), fingerprint(), header() over the lab's run */ };
+const auto results = kinetra::run_episodes(
+    [&](std::uint64_t seed) { return std::make_unique<DotioEpisode>(seed, difficulty); },
+    [&](std::uint64_t) { return RulePlayer(weights); },
+    {.seeds = {1001, 1002}, .tick_cap = 20 * 60 * 60, .decision_ticks = 6, .jobs = kinetra::default_jobs()});
+```
+
+A `RulePlayer` is a callable `void(kinetra::EpisodeChannel &)` that reads `channel.ask("observe").at("data")` and acts with `channel.execute("go 1 0")`. Each `EpisodeResult` holds its seed, the `ControlOutcome` (`outcome.number("seconds")`), whether it was `capped`, the ticks and decisions it ran, the last fingerprint, and the sparse record as text, which `read_run_record()` and `replay()` play back.
+
+```mermaid
+flowchart TD
+    Start["factory(seed) makes the run,<br/>policy(seed) the policy;<br/>the run is paused"] --> Ended{"outcome ended?"}
+    Ended -->|yes| Done["result: outcome, ticks, record"]
+    Ended -->|no| Cap{"tick at the cap?"}
+    Cap -->|yes| Capped["result, capped"]
+    Cap -->|no| Decide["policy(channel):<br/>queries, input, maybe a step"]
+    Decide --> Moved{"did the decision move the tick?"}
+    Moved -->|no| Step["step min(decision_ticks, cap - tick)<br/>through the channel"]
+    Moved -->|yes| Ended
+    Step --> Ended
+```
+
+*Takeaway:* the policy decides, the runner moves time when the policy did not, and the episode stops at the first frame whose outcome ends or at the cap; time moves only through commands, so the record replays as a socket session would.
+
+**The channel.** `execute(line)` hands the line to the interpreter and returns its answer text, a failed one too; a `step` or `run-to` returns once its frames ran, each frame calling the run's `frame()` and checkpointing the record. `ask(line)` parses that answer with `parse_json()` and throws `std::runtime_error` with the answer's `error` when it says `"ok":false`. `seed()` and `tick()` say where the episode stands. The policy uses the lines a socket client sends, in the process, so it runs where no socket does, such as on the web.
+
+**Why a policy per episode.** Episodes run on several threads through `run_parallel`; a policy made per episode keeps its own memory without locks, and a result depends only on its seed. `run_episodes()` returns the results in the order of the seeds, the same on one thread or on several, records included.
+
+**The record.** The runner records sparse, with `checkpoint_ticks` (60 by default) as the checkpoint interval: it takes the run's `header()` and sets its seed, `sparse` and start state itself, and hangs the recorder before the run's own `executed`, which still gets every command. Queries and `outcome` are never in it, so a policy's reads replay nothing. `record = false` keeps none, and `record` is then empty.
+
+**A run's frame.** A frame consumes one tick per pending `step`: `TimeControl::mode()` returns `single_tick` while a step waits. `run-to` works only when the run's `frame()` also handles `RunMode::running`, with `TimeControl::limit` and `ran`; a policy should `step`. When the outcome ends inside a step of several ticks, the runner cancels the rest of the step at that frame; the `step` answer still names the ticks asked.
+
+**Throws and edge cases**
+
+- `run_episode()` and `run_episodes()` throw `std::invalid_argument` for a `tick_cap` of 0, a `decision_ticks` of 0, a `jobs` of 0, a recorded episode with a `checkpoint_ticks` of 0, a factory that makes no run or no policy, and a run whose target has no time control, tick or outcome.
+- They throw `std::runtime_error` for a frame that runs no tick and takes no step while a step waits ("a frame of the episode ran no tick"), a decision that, with the runner's step, moves no tick while the outcome is open ("a decision of the episode ran no tick"), and a failing command sent through `ask()`. The check on decisions sits on the decision, not on each frame, because a `run-to` frame may rightly run no tick while its budget fills.
+- An exception of one episode leaves `run_episodes()` as `run_parallel` lets it: the one of the lowest seed index that threw ([Experiment's runner](Engine-experiment#the-runner)).
+- A run that has already ended at its start asks its policy nothing. The cap is a tick, counted from zero, not a length: a run that starts at or past it ends capped at once. Only the runner's own steps are clipped to the cap: a policy that steps past it itself ends capped with `ticks` above the cap.
+
 ## Invariants and contracts
 
 - One answer per command line, in order; a blank or `#` line gets none. A failed command answers `"ok":false` with an `error` and changes nothing.
@@ -200,6 +249,7 @@ flowchart TD
 - A query is never passed to `executed`, and neither is `outcome`: neither is in a run record. A query whose data cannot be written, such as an object that names a key twice, fails the command with the reason; so does an outcome that names a number twice.
 - A whole number is held signed (`std::int64_t`) unless only `std::uint64_t` holds it, whichever integer type built it, so a value written and read back compares equal (`==`). A `char` builds no value (that constructor is deleted), so `'a'` is never read as `true`. A real that is not finite is written `null`, as the log writes it.
 - `parse_json()` reads exactly one JSON value, with spaces, tabs and line breaks around it, and throws `std::invalid_argument` naming the offset (`not JSON at 12: …`) for anything else: text after the value, a bad escape or number, a surrogate without its other half, an object that names a key twice, arrays and objects nested more than 64 deep, and a real out of range, such as `1e400`. Reals are read in the JSON form whatever the C locale's decimal point. A whole number past 64 bits reads as a real, and `-0` as the real `-0`, which writes back as `-0`.
+- An episode is deterministic for its seed when its run and policy are: `run_episodes()` gives the same results, in seed order, whatever `jobs` says. Every tick it runs is moved by a recorded command, so its record replays to its last tick with its fingerprint.
 - A replay is exact only when its target runs a frame as the live run did, from the same seed and configuration, and fingerprints all the state a frame changes that a later frame reads. `RunRecord` and its parts have `{}` on every member, so an application builds them with designated initializers under `-Wmissing-field-initializers`.
 
 ## Changing this module
@@ -208,6 +258,7 @@ flowchart TD
 - A command that only reads (a new query like `list`): add it to `changes_run()`, or every recorded run writes it down. A game's own command that only reads is a `query`, which is never recorded. A command that changes the run needs nothing more: it is recorded and replayed as it is.
 - A game's own command goes into its `ControlTarget::commands`, and a game's own end and scores into its `ControlTarget::outcome`, not into this module.
 - A change of `ControlValue`'s JSON is a change of every answer's format: keep `to_json()` and `parse_json()` each other's inverse, with a case in `tests/control_tests.cpp`.
+- A lab's episodes go through `run_episodes()` with its own `EpisodeRun` and policy, never a loop of its own; a change of how the runner moves time keeps its record replayable, with a case in `tests/episodes_tests.cpp`.
 - A change of the record's lines raises `run_record_format` and is refused by older readers; a dense record keeps writing format 1 as long as its lines are those of format 1; a lab's change of what it fingerprints or builds raises the lab's version. Committed records then follow by being recorded afresh from a replay (Lab's `--replay IN --record OUT`), never by hand.
 - The socket's platform code stays in `socket.cpp`, under the project's warning flags on GCC, Clang and MSYS2; no third-party library.
 
@@ -216,3 +267,5 @@ flowchart TD
 `tests/control_tests.cpp` (`kinetra_control`): `TimeControl`'s step N and run to tick N, the typed inspector rows, every command's answer and failure, the wait of `step` and `run-to`, an application's own commands (run, answered, failed with their reason, recorded through `executed`, and refused names), queries (answered with their data, read back, never recorded, refused with both or neither of `run` and `query`, failed on a key named twice), the `outcome` command (its answer, its errors without the part and with a number named twice), `ControlValue` written and read back (escapes, surrogates, the edges of each integer range, reals, nesting depth, every broken form and the wrong type), `input drop`, and the socket with a client of the test's own on an ephemeral port, a client that leaves, a new client after one that left with a step still waiting, a line past the limit, and a port in use.
 
 `tests/record_tests.cpp` (`kinetra_record`): a record written and read back, with Windows line ends and without its end; every malformed or foreign record refused with its reason; the recorder's idle frames left out and their numbers kept; the `executed` hook for commands that succeeded and change the run only; replays to the end, to a tick, past the last tick (`short`), to the start, with a changed rule found at its first frame, a different start, a failed command and a divergence run past; an input tapped while paused; left-out frames that still move unseen state; a replay recorded afresh equal line for line; a recorder whose stream fails; a sparse record's checkpoints every N ticks and at its end, its format 2 read and written back, its held commands, a changed rule found at the next checkpoint and a replay to a tick on an unchecked frame; and the replayer frame by frame, resumed from a saved position to the same end, refusing a position outside its record, and stopping at or running past a divergence. Lab replays a committed record of each lab ([Lab's run records](https://github.com/SMB-M87/Kinetra-Lab/wiki/Shared-diagnostics#run-records)).
+
+`tests/episodes_tests.cpp` (`kinetra_episodes`): a policy per seed played to its outcome, results in seed order; the tick cap held exactly in decisions of several ticks, counted from tick zero also for a run that starts later; a policy that steps itself, and `run-to`; the same results and records on one thread and on four; the sparse record replayed to its last tick with no query in it, also from a later start; the run's own `executed` still called; an outcome that ends inside a decision stopping the episode at that frame; a run that has ended at its start; a failing command answered `"ok":false` through `execute()` and kept out of the record; a policy made for each seed, whose channel names it; and every refusal: bad settings, a bad run or factory, a frame or decision that moves no tick, and a failing `ask()`.
