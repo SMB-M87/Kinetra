@@ -15,6 +15,11 @@
 
 namespace kinetra {
 inline constexpr std::string_view launcher_window_title = "Launcher";
+#ifdef __EMSCRIPTEN__
+inline constexpr bool program_exits = false;
+#else
+inline constexpr bool program_exits = true;
+#endif
 struct LaunchEntry {
     std::string name{};
     std::optional<std::size_t> configuration{};
@@ -77,6 +82,7 @@ class LaunchMenu {
     double error_first_line() const { return error_first_line_; }
     bool launcher_requested() const { return launcher_requested_; }
     bool shows(FooterButton button) const;
+    void show_exit(bool shown) { exit_shown_ = shown; }
     bool configuring() const { return depth_ > 0; }
     std::size_t depth() const { return depth_; }
     void show_configurations(LaunchSelection selection);
@@ -108,6 +114,7 @@ class LaunchMenu {
     std::string error_text_;
     double error_first_line_{};
     bool settle_pointer_{};
+    bool exit_shown_{true};
     Transition overlay_motion_{card_overlay_seconds};
     std::optional<std::size_t> animated_overlay_;
     std::size_t animated_depth_{}, animated_application_{};
@@ -132,7 +139,8 @@ enum class SessionStep {
 };
 class SessionHost {
   public:
-    explicit SessionHost(std::vector<ApplicationRegistration> applications);
+    explicit SessionHost(std::vector<ApplicationRegistration> applications, bool exits = program_exits);
+    bool exits() const { return exits_; }
     std::vector<LaunchChoice> choices() const;
     void start(LaunchSelection selection, Camera2D &camera);
     void return_to_menu();
@@ -150,6 +158,7 @@ class SessionHost {
 
   private:
     std::vector<ApplicationRegistration> applications_;
+    bool exits_;
     std::unique_ptr<Session> session_;
     std::optional<LaunchSelection> selection_;
     bool fresh_{};
@@ -161,6 +170,7 @@ class SessionHost {
 struct LauncherBindings {
     bool menu_action = true;
     bool escape_closes_menu = true;
+    bool exits = program_exits;
     std::shared_ptr<const Accessibility> accessibility{};
 };
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
