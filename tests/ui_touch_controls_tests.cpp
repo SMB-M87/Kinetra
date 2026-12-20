@@ -630,3 +630,55 @@ TEST_CASE("fingers that shared the screen before the controls first read them ar
     reader.device.touch_up(1);
     CHECK_FALSE(reader.frame().point.started);
 }
+
+TEST_CASE("a key the application took for its menu still hides the controls, and a touch shows them again") {
+    Reader reader;
+    reader.show();
+    reader.device.press(Key::a).type("a");
+    const kinetra::Input frame = reader.device.next_frame();
+    const auto typed =
+        reader.controls.read(kinetra::without_keys(frame), reader.bindings, reader.previous, viewport, frame);
+    CHECK_FALSE(reader.controls.shown());
+    CHECK(typed.device == Device::keyboard);
+    CHECK(typed.move == Vec2{});
+    reader.previous = typed;
+    reader.device.release(Key::a);
+    const kinetra::Input quiet = reader.device.next_frame();
+    reader.previous = reader.controls.read(quiet, reader.bindings, reader.previous, viewport, quiet);
+    CHECK_FALSE(reader.controls.shown());
+    reader.device.touch_tap(7, {200, 100});
+    const kinetra::Input touched = reader.device.next_frame();
+    reader.previous =
+        reader.controls.read(kinetra::Input{}, reader.bindings, reader.previous, viewport, touched);
+    CHECK_FALSE(reader.controls.shown());
+    reader.previous = reader.controls.read(touched, reader.bindings, reader.previous, viewport, touched);
+    CHECK(reader.controls.shown());
+}
+
+TEST_CASE("an empty frame of the application's keeps the controls while the whole frame has no key") {
+    Reader reader;
+    reader.show();
+    const kinetra::Input frame = reader.device.next_frame();
+    reader.previous =
+        reader.controls.read(kinetra::Input{}, reader.bindings, reader.previous, viewport, frame);
+    CHECK(reader.controls.shown());
+}
+
+TEST_CASE("the controls' areas are the squares around their circles while shown, and none while hidden") {
+    Reader reader;
+    reader.frame();
+    CHECK(reader.controls.areas().empty());
+    reader.show();
+    const auto areas = reader.controls.areas();
+    const auto states = reader.controls.states();
+    REQUIRE(areas.size() == states.size());
+    for (std::size_t i = 0; i < areas.size(); ++i) {
+        CHECK(near(areas[i].center().x, states[i].center.x));
+        CHECK(near(areas[i].center().y, states[i].center.y));
+        CHECK(near(areas[i].size.x, 2 * states[i].radius));
+        CHECK(near(areas[i].size.y, 2 * states[i].radius));
+    }
+    reader.device.press(Key::d);
+    reader.frame();
+    CHECK(reader.controls.areas().empty());
+}

@@ -143,8 +143,27 @@ class TouchControls {
         return actions;
     }
 
+    Actions<A> read(const Input &input, const Bindings<A> &bindings, const Actions<A> &previous,
+                    Vec2 viewport, const Input &frame) {
+        Actions<A> actions = read(input, bindings, previous, viewport);
+        if (typed(frame)) {
+            actions.device = Device::keyboard;
+            shown_ = false;
+        }
+        return actions;
+    }
+
     bool shown() const { return shown_; }
     std::span<const TouchControlState> states() const { return states_; }
+    std::vector<Rect> areas() const {
+        std::vector<Rect> areas;
+        if (!shown_)
+            return areas;
+        for (const TouchControlState &state : states_)
+            areas.push_back(
+                {state.center - Vec2{state.radius, state.radius}, Vec2{2 * state.radius, 2 * state.radius}});
+        return areas;
+    }
     bool holds(std::int64_t id) const {
         return std::any_of(states_.begin(), states_.end(),
                            [id](const TouchControlState &state) { return state.finger == id; });

@@ -4,6 +4,7 @@
 #include <kinetra/view/gestures.h>
 #include <kinetra/view/input.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -108,6 +109,11 @@ inline bool mouse_started(const Input &input, MouseButton button) {
 }
 }
 
+inline bool typed(const Input &input) {
+    return !input.text.empty() ||
+           std::find(input.pressed.begin(), input.pressed.end(), true) != input.pressed.end();
+}
+
 inline ButtonState read_button(const Input &input, const ButtonBinding &binding) {
     ButtonState state;
     for (const std::vector<Key> &chord : binding.chords) {
@@ -173,9 +179,7 @@ Actions<A> read_actions(const Input &input, const Bindings<A> &bindings, const A
     actions.pan = actions.pan + touch.drag;
     actions.zoom = input.wheel + touch.pinch;
 
-    bool key_event = !input.text.empty();
-    for (bool pressed : input.pressed)
-        key_event = key_event || pressed;
+    const bool key_event = typed(input);
     const bool moved =
         previous.read && (input.mouse.x != previous.mouse.x || input.mouse.y != previous.mouse.y);
     const bool mouse_event = input.clicked || input.right_clicked || input.wheel != 0 || moved;
