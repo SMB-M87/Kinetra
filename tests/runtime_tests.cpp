@@ -3158,6 +3158,106 @@ TEST_CASE("a flash covers its area and fades, and calm mode shows a steady borde
     runtime.set_theme(ui::default_theme());
 }
 
+TEST_CASE("a pulse ring spreads and fades in its time, and calm mode holds a still ring beside the body") {
+    Runtime runtime("Pulse", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    runtime.camera.position = {};
+    runtime.camera.pixels_per_unit = 20;
+    const auto draw = [&](const Pulse &pulse) {
+        runtime.begin({0, 0, 0, 1});
+        draw_pulse_ring(runtime, {}, 1, pulse, {1, 0, 0, 1});
+        runtime.end();
+    };
+    Pulse pulse(0.4, 0.25f, 3);
+    pulse.trigger();
+    pulse.advance(0.2);
+    draw(pulse);
+    const float spread = 20 * pulse.ring_scale(runtime.theme().motion);
+    CHECK(spread == doctest::Approx(55));
+    CHECK(red_at(runtime, {160 + spread, 120}) == doctest::Approx(128).epsilon(0.1));
+    CHECK_MESSAGE(red_at(runtime, {160, 120}) < 5, "the ring leaves its centre to the body");
+    pulse.advance(0.3);
+    draw(pulse);
+    CHECK_MESSAGE(red_at(runtime, {160 + spread, 120}) < 5, "the ring is gone after its time");
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    Pulse calm(0.4, 0.25f, 3);
+    calm.trigger();
+    calm.advance(0.1);
+    draw(calm);
+    const float beside = 20 + 4 * highlight_width(runtime.theme()) / 2;
+    CHECK_MESSAGE(red_at(runtime, {160 + beside, 120}) > 250, "calm mode holds a still ring beside the body");
+    CHECK(red_at(runtime, {160 + spread, 120}) < 5);
+    calm.advance(0.4);
+    draw(calm);
+    CHECK_MESSAGE(red_at(runtime, {160 + beside, 120}) < 5, "the still ring ends with the pulse's time");
+    runtime.set_theme(ui::default_theme());
+}
+
+TEST_CASE("a text pop enters larger than its size, settles centred and never grows past the screen") {
+    Runtime runtime("Text pop", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    const auto extent = [&](int channel) {
+        const auto &frame = runtime.reader().frame();
+        int left = frame.width, right = -1;
+        for (int y = 0; y < frame.height; ++y)
+            for (int x = 0; x < frame.width; ++x)
+                if (frame.pixel(x, y)[static_cast<std::size_t>(channel)] > 40) {
+                    left = std::min(left, x);
+                    right = std::max(right, x);
+                }
+        return std::pair{left, right};
+    };
+    const auto draw = [&](std::string_view text, float scale, const TextPop &pop, Color highlight = {}) {
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, text, {160, 120}, scale, {1, 0, 0, 1}, pop, {}, highlight);
+        runtime.end();
+    };
+    TextPop pop(0.3, 1.5f);
+    draw("WAVE", 2, pop);
+    CHECK_MESSAGE(extent(0).second < 0, "nothing shows before the moment");
+    pop.start();
+    pop.advance(0.05);
+    draw("WAVE", 2, pop);
+    const auto entering = extent(0);
+    pop.advance(1);
+    draw("WAVE", 2, pop);
+    const auto resting = extent(0);
+    REQUIRE(resting.second > resting.first);
+    CHECK(entering.second - entering.first > resting.second - resting.first + 4);
+    CHECK_MESSAGE(std::abs(resting.first + resting.second - 320) <= 3,
+                  "the text stands centred on its point");
+
+    const std::string_view wide = "WAVE CLEARED";
+    const float near_full = 280 / drawn_text_width(runtime, wide);
+    TextPop big(0.3, 2);
+    big.start();
+    big.advance(0.03);
+    draw(wide, near_full, big);
+    const auto clamped = extent(0);
+    CHECK(clamped.first >= 3);
+    CHECK(clamped.second <= 316);
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    TextPop calm(0.3, 2);
+    calm.start();
+    draw("WAVE", 2, calm, {0, 1, 0, 1});
+    const auto at_rest = [&] {
+        const auto now = extent(0);
+        return std::abs(now.first - resting.first) <= 1 && std::abs(now.second - resting.second) <= 1;
+    };
+    CHECK_MESSAGE(at_rest(), "calm mode shows the text at its size at once");
+    CHECK_MESSAGE(extent(1).second >= 0, "calm mode outlines the text for the moment");
+    calm.advance(0.31);
+    draw("WAVE", 2, calm, {0, 1, 0, 1});
+    CHECK(at_rest());
+    CHECK_MESSAGE(extent(1).second < 0, "the outline ends with the moment and the text stays");
+    runtime.set_theme(ui::default_theme());
+}
+
 TEST_CASE("the launcher fades a started application in from its background, and calm mode shows it at once") {
     for (const bool calm : {false, true}) {
         CAPTURE(calm);
