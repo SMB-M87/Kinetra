@@ -34,6 +34,8 @@ struct TestSession : Session {
     std::string title() override { return "TEST"; }
     SessionRequest asked{SessionRequest::none};
     SessionRequest request() const override { return asked; }
+    bool escape_closes{true};
+    bool close_on_escape() const override { return escape_closes; }
 };
 }
 
@@ -601,6 +603,89 @@ TEST_CASE("the menu takes a click on a card or a button, not one beside them or 
     CHECK_FALSE(menu.configuring());
 }
 
+TEST_CASE("a menu whose program cannot end itself hides EXIT, and a tap there is no click") {
+    const Vec2 viewport{800, 600};
+    LaunchMenu menu({{"PLAIN", "NO CONFIGURATIONS", {}, 0}});
+    REQUIRE(menu.shows(FooterButton::exit));
+    menu.show_exit(false);
+    CHECK_FALSE(menu.shows(FooterButton::exit));
+    SyntheticInput pointer;
+    menu.update(pointer.move_to(menu.layout(viewport).exit_button.center()).click().next_frame(), viewport);
+    CHECK_FALSE(menu.exit_requested());
+    CHECK_FALSE(menu.took_click());
+    menu.update(pointer.touch_tap(1, menu.layout(viewport).exit_button.center()).next_frame(), viewport);
+    CHECK_FALSE_MESSAGE(menu.exit_requested(), "no grown touch target reaches the hidden button");
+}
+
+TEST_CASE("a host whose program cannot end itself turns an exit and Escape into a return to the menu") {
+    int destroyed = 0;
+    const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<TestSession>(destroyed);
+    };
+    SessionHost host({{{"FIRST", "PLAIN", {}, 0}, create}, {{"SECOND", "CONFIGURED", {"A", "B"}, 0}, create}},
+                     false);
+    CHECK_FALSE(host.exits());
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput keys;
+    const auto running = [&] { return static_cast<TestSession *>(host.session()); };
+
+    host.start({1, 1}, camera);
+    host.step(0, keys.next_frame(), camera, menu);
+    running()->asked = SessionRequest::exit;
+    CHECK(host.step(0.25, keys.next_frame(), camera, menu) == SessionStep::menu);
+    CHECK_MESSAGE((!host.session() && destroyed == 1), "the exit releases the session");
+    CHECK_MESSAGE(!menu.configuring(), "the menu opens on its list, as a menu request does");
+
+    host.start({1, 1}, camera);
+    host.step(0, keys.next_frame(), camera, menu);
+    running()->escape_closes = false;
+    CHECK_MESSAGE(host.step(0.25, keys.tap(Key::escape).next_frame(), camera, menu) == SessionStep::running,
+                  "a session that keeps Escape keeps running");
+    running()->escape_closes = true;
+    CHECK(host.step(0.25, keys.tap(Key::escape).next_frame(), camera, menu) == SessionStep::menu);
+    CHECK(destroyed == 2);
+
+    SessionHost desktop({{{"FIRST", "PLAIN", {}, 0}, create}}, true);
+    LaunchMenu other(desktop.choices());
+    desktop.start({0, 0}, camera);
+    desktop.step(0, keys.next_frame(), camera, other);
+    CHECK_MESSAGE(desktop.step(0.25, keys.tap(Key::escape).next_frame(), camera, other) ==
+                      SessionStep::running,
+                  "on a desktop Escape is the window's, which closes it before the step");
+    static_cast<TestSession *>(desktop.session())->asked = SessionRequest::exit;
+    CHECK(desktop.step(0.25, keys.next_frame(), camera, other) == SessionStep::exit);
+}
+
+TEST_CASE("a host whose program cannot end itself leaves the Escape a session spent closing its own dialog") {
+    struct DialogSession : Session {
+        bool dialog{true};
+        void advance(double, const Input &input, Camera2D &) override {
+            if (dialog && input.hit(Key::escape))
+                dialog = false;
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "DIALOG"; }
+        SessionRequest request() const override { return SessionRequest::none; }
+        bool close_on_escape() const override { return !dialog; }
+    };
+    const auto create = [](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
+        return std::make_unique<DialogSession>();
+    };
+    SessionHost host({{{"DIALOG", "PLAIN", {}, 0}, create}}, false);
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput keys;
+    host.start({0, 0}, camera);
+    REQUIRE(host.step(0, keys.next_frame(), camera, menu) == SessionStep::running);
+    REQUIRE_FALSE(host.session()->close_on_escape());
+    CHECK_MESSAGE(host.step(0.25, keys.tap(Key::escape).next_frame(), camera, menu) == SessionStep::running,
+                  "a desktop asks close_on_escape before the frame, so the dialog's Escape keeps the window");
+    REQUIRE(host.session());
+    CHECK(host.session()->close_on_escape());
+    CHECK(host.step(0.25, keys.tap(Key::escape).next_frame(), camera, menu) == SessionStep::menu);
+}
+
 TEST_CASE("the configuration page has a LAUNCHER button that returns to the application list") {
     const Vec2 viewport{800, 600};
     LaunchMenu menu({{"PLAIN", "NO CONFIGURATIONS", {}, 0}, {"SIZED", "TWO SIZES", {"SMALL", "LARGE"}, 0}});
@@ -976,8 +1061,8 @@ TEST_CASE("a session host's step advances its session and serves each request") 
     const auto create = [&](Camera2D &, std::size_t) -> std::unique_ptr<Session> {
         return std::make_unique<TestSession>(destroyed);
     };
-    SessionHost host(
-        {{{"FIRST", "PLAIN", {}, 0}, create}, {{"SECOND", "CONFIGURED", {"A", "B"}, 0}, create}});
+    SessionHost host({{{"FIRST", "PLAIN", {}, 0}, create}, {{"SECOND", "CONFIGURED", {"A", "B"}, 0}, create}},
+                     true);
     LaunchMenu menu(host.choices());
     Camera2D camera;
     SyntheticInput pointer;
@@ -1305,7 +1390,7 @@ TEST_CASE("a session host's step refreshes only when the session returns to the 
         ++refreshes;
         return LaunchChoice{"LAB", "SCENES", {"A", "B"}, 0};
     };
-    SessionHost host({lab});
+    SessionHost host({lab}, true);
     LaunchMenu menu(host.choices());
     Camera2D camera;
 

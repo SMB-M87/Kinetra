@@ -329,7 +329,9 @@ void LaunchMenu::show_configurations(LaunchSelection selection) {
     settle_pointer_ = true;
 }
 bool LaunchMenu::shows(FooterButton button) const {
-    return button == FooterButton::exit || depth_ > 0 || launcher_ == LauncherButton::every_page;
+    if (button == FooterButton::exit)
+        return exit_shown_;
+    return depth_ > 0 || launcher_ == LauncherButton::every_page;
 }
 MenuLayout LaunchMenu::layout(Vec2 viewport) const {
     return MenuLayout(viewport, row_count());
@@ -504,7 +506,8 @@ std::optional<LaunchSelection> LaunchMenu::update(const Input &frame, Vec2 viewp
         }
         if (const auto parts = overlay(viewport))
             add(parts->panel, Target::overlay);
-        add(menu_layout.exit_button, Target::exit);
+        if (shows(FooterButton::exit))
+            add(menu_layout.exit_button, Target::exit);
         if (shows(FooterButton::launcher))
             add(menu_layout.launcher_button, Target::launcher);
         for (std::size_t slot = 0; slot < menu_layout.columns * menu_layout.rows; ++slot)
@@ -585,8 +588,9 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
                            ui::drawn_text_width(runtime, look, ui::TextRole::heading, title) * scale / 2,
                        text_y - ui::text_height(look, ui::TextRole::heading) * scale / 2},
                   scale, look.colors.bright);
-    ui::draw_icon_text_button(runtime, look, layout.exit_button, ui::Icon::close, "EXIT", scale,
-                              lit(layout.exit_button));
+    if (shows(FooterButton::exit))
+        ui::draw_icon_text_button(runtime, look, layout.exit_button, ui::Icon::close, "EXIT", scale,
+                                  lit(layout.exit_button));
 
     const Color plain{0, 0, 0, 0};
     const auto accent = [&](std::size_t row) {
@@ -643,8 +647,8 @@ void LaunchMenu::draw(Runtime &runtime, std::string_view error,
                       error == error_text_ ? error_first_line_ : 0);
     runtime.end();
 }
-SessionHost::SessionHost(std::vector<ApplicationRegistration> applications)
-    : applications_(std::move(applications)) {
+SessionHost::SessionHost(std::vector<ApplicationRegistration> applications, bool exits)
+    : applications_(std::move(applications)), exits_(exits) {
     LaunchMenu validate(choices());
     for (const auto &application : applications_)
         if (!application.create)
@@ -753,10 +757,13 @@ void SessionHost::draw_preview(Runtime &runtime, ui::Rect picture, const Accessi
 SessionStep SessionHost::step(double elapsed, const Input &input, Camera2D &camera, LaunchMenu &menu) {
     if (!session_)
         return SessionStep::menu;
+    const bool escape_closes = !exits_ && session_->close_on_escape() && input.hit(Key::escape);
     advance(elapsed, input, camera);
-    const SessionRequest request = session_->request();
-    if (request == SessionRequest::exit)
+    SessionRequest request = session_->request();
+    if (request == SessionRequest::exit && exits_)
         return SessionStep::exit;
+    if (request == SessionRequest::exit || (request == SessionRequest::none && escape_closes))
+        request = SessionRequest::menu;
     if (request != SessionRequest::menu && request != SessionRequest::configurations)
         return SessionStep::running;
     const auto ran = selection_;
@@ -776,8 +783,9 @@ class LauncherLoop {
     LauncherLoop(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings)
         : restore_{runtime, runtime.theme()}, themes_(themes_of(applications)),
-          host_(std::move(applications)), menu_(host_.choices()), bindings_(std::move(bindings)),
-          frame_limit_(frame_limit) {
+          host_(std::move(applications), bindings.exits), menu_(host_.choices()),
+          bindings_(std::move(bindings)), frame_limit_(frame_limit) {
+        menu_.show_exit(bindings_.exits);
         if (initial)
             host_.start(*initial, runtime.camera);
         apply_theme();
@@ -786,8 +794,8 @@ class LauncherLoop {
 
     bool frame(int &frames) {
         Runtime &runtime = restore_.runtime;
-        if (!runtime.poll(host_.session() ? host_.session()->close_on_escape()
-                                          : bindings_.escape_closes_menu))
+        if (!runtime.poll(bindings_.exits && (host_.session() ? host_.session()->close_on_escape()
+                                                              : bindings_.escape_closes_menu)))
             return false;
         const auto now = Clock::now();
         const double elapsed = std::chrono::duration<double>(now - previous_).count();
