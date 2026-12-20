@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -521,4 +522,31 @@ TEST_CASE("a follower moving away from a new target starts toward it from rest")
         CHECK(bar.value() >= -1.f);
         previous = bar.value();
     }
+}
+
+TEST_CASE("a shake takes a frame of any length at once and matches the same time in short frames") {
+    Shake long_frame(13);
+    Shake short_frames(13);
+    long_frame.add(1);
+    short_frames.add(1);
+    long_frame.advance(100);
+    for (int i = 0; i < 10000; ++i)
+        short_frames.advance(0.01);
+    long_frame.add(1);
+    short_frames.add(1);
+    CHECK(long_frame.offset(full).x == doctest::Approx(short_frames.offset(full).x).epsilon(1e-3));
+    CHECK(long_frame.offset(full).y == doctest::Approx(short_frames.offset(full).y).epsilon(1e-3));
+
+    Shake suspended(13);
+    const auto start = std::chrono::steady_clock::now();
+    for (const double seconds : {1e9, 1e300, std::numeric_limits<double>::max()})
+        suspended.advance(seconds);
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    CHECK(elapsed < 1.0);
+    suspended.add(1);
+    const kinetra::Vec2 at = suspended.offset(full);
+    CHECK(std::isfinite(at.x));
+    CHECK(std::isfinite(at.y));
+    CHECK(std::abs(at.x) <= 8.f);
+    CHECK(std::abs(at.y) <= 8.f);
 }

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <kinetra/simulation/math.h>
-#include <kinetra/simulation/random.h>
 #include <kinetra/view/accessibility.h>
 #include <kinetra/view/ui/theme.h>
 
@@ -9,7 +8,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <random>
 #include <stdexcept>
 
 namespace kinetra {
@@ -28,6 +26,12 @@ namespace detail {
 
 [[nodiscard]] inline double motion_scale(float scale, float most) {
     return scale > 0 ? static_cast<double>(std::min(scale, most)) : 0;
+}
+
+[[nodiscard]] constexpr std::uint64_t mix64(std::uint64_t value) {
+    value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+    return value ^ (value >> 31);
 }
 
 inline void require_motion_seconds(double seconds, const char *what) {
@@ -157,15 +161,14 @@ class Follower {
 class Shake {
   public:
     explicit Shake(std::uint32_t seed, float max_offset = 8, double fade_seconds = 1, double frequency = 15)
-        : max_offset_(max_offset), fade_seconds_(fade_seconds), frequency_(frequency), random_(seed) {
+        : max_offset_(max_offset), fade_seconds_(fade_seconds), frequency_(frequency),
+          seed_(detail::mix64(seed)) {
         if (!std::isfinite(max_offset) || max_offset < 0)
             throw std::invalid_argument("Shake: max_offset must be finite and zero or more");
         if (!std::isfinite(fade_seconds) || fade_seconds <= 0)
             throw std::invalid_argument("Shake: fade_seconds must be finite and more than zero");
         if (!std::isfinite(frequency) || frequency <= 0)
             throw std::invalid_argument("Shake: frequency must be finite and more than zero");
-        from_ = draw();
-        to_ = draw();
     }
 
     float max_offset() const { return max_offset_; }
@@ -181,12 +184,14 @@ class Shake {
     void advance(double real_seconds) {
         const double dt = detail::motion_step(real_seconds);
         trauma_ = std::max(0.0, trauma_ - dt / fade_seconds_);
-        phase_ += dt * frequency_;
-        while (phase_ >= 1) {
-            phase_ -= 1;
-            from_ = to_;
-            to_ = draw();
+        const double phase = phase_ + dt * frequency_;
+        if (!std::isfinite(phase)) {
+            phase_ = 0;
+            return;
         }
+        const double whole = std::floor(phase);
+        phase_ = phase - whole;
+        knot_ += static_cast<std::uint64_t>(std::fmod(whole, knot_wrap));
     }
 
     Vec2 offset(const ui::Motion &motion) const {
@@ -195,24 +200,28 @@ class Shake {
         if (amplitude <= 0)
             return {};
         const float blend = smoothstep(static_cast<float>(phase_));
-        return lerp(from_, to_, blend) * static_cast<float>(amplitude);
+        return lerp(knot(knot_), knot(knot_ + 1), blend) * static_cast<float>(amplitude);
     }
 
   private:
-    Vec2 draw() {
-        Vec2 knot;
-        knot.x = uniform_signed_unit(random_);
-        knot.y = uniform_signed_unit(random_);
-        return knot;
+    static constexpr double knot_wrap = 18446744073709551616.0;
+
+    Vec2 knot(std::uint64_t index) const {
+        const std::uint64_t bits = detail::mix64(seed_ + (index + 1) * 0x9e3779b97f4a7c15ULL);
+        constexpr float half_range = 8388608.f;
+        Vec2 at;
+        at.x = static_cast<float>(bits >> 40) / half_range - 1.f;
+        at.y = static_cast<float>((bits >> 16) & 0xffffffULL) / half_range - 1.f;
+        return at;
     }
 
     float max_offset_;
     double fade_seconds_;
     double frequency_;
-    std::mt19937 random_;
+    std::uint64_t seed_;
     double trauma_{};
     double phase_{};
-    Vec2 from_{}, to_{};
+    std::uint64_t knot_{};
 };
 
 class Flash {
