@@ -64,7 +64,7 @@ flowchart LR
 | Kind of page | In the repository | In the wiki |
 | --- | --- | --- |
 | Current: guides, module READMEs, skills, agent guide | A page on the `wiki` branch; a skill's `SKILL.md`, the checklist and the impact table on `main` | A copy, rewritten after every merge to `main` or `wiki` ([publisher](Tools#wiki_publishpy)) |
-| Design documents: the description of each merged pull request, and the design documents and ADRs written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](Tools#wiki_designpy)) |
+| Design documents: the description of each merged pull request with impact (none against `wiki`, from a `docs/` branch or moving only Lab's Kinetra pointer), and the design documents and ADRs written before 2026-12 | The pull request | The only copy, in `design/<month>/<day>/`, with an index per month, week and day ([record](Tools#wiki_designpy)) |
 | Other history, such as review lessons and measurement logs | `docs/wiki/<Page>.md` until the merge | The only copy, in `history/` ([mover](Tools#wiki_historypy)) |
 
 - **Sidebar.** The `wiki` branch's `_Sidebar.md` holds one section per theme folder (*Engine*, *Way of working*, *Tools*, *Skills*), each opening with the theme's index page and listing its pages by a short label; the publisher adds the pages that come from `main` (a skill's files join its line) and the *Design documents* and *History* sections. A section without pages is left out. GitHub's own *Pages* list cannot be hidden; use the sidebar.
