@@ -47,7 +47,7 @@ One form holds at most 4 questions; a larger frontier takes several forms in a r
 
 ## 3. Between rounds
 
-Read the answers carefully: free-text answers may change scope or add requirements. When a round moved something (an answer that differs from your recommendation, a correction, a new branch), post a short summary:
+Read the answers carefully: free-text answers may change scope or add requirements. When a round moved something (an answer that differs from your recommendation, a correction, a new branch), post a short summary, which records each answer as the decision, the option chosen, its date and link, in English and in your own reading; never the user's sentence or form answer as typed (SMB-M87/Kinetra#650):
 
 - **Understood:** the facts now settled.
 - **Assumptions:** each marked *verified* or *guess*.

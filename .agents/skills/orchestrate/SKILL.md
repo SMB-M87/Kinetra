@@ -158,7 +158,7 @@ flowchart LR
 
 ## 7. Track the course
 
-1. Post an update in the sprint issue after every substantial delivery: a merged visible pull request, a closed issue, a measurement batch. Each update lists **what waits on the user** and which issues it holds back (step 2), so the user sees what an answer releases.
+1. Post an update in the sprint issue after every substantial delivery: a merged visible pull request, a closed issue, a measurement batch. Each update lists **what waits on the user** and which issues it holds back (step 2), so the user sees what an answer releases. An update or a handover records what the user decided or asked as the decision, the option chosen, its date and link, in English and in your own reading; never the user's sentence or form answer as typed (SMB-M87/Kinetra#650).
 2. **React to reports, not to the clock** (SMB-M87/Kinetra#448): every turn reads your whole context again, and orchestrators were 13.5% of the ledger's cost on 2026-12-18. A worker's report wakes you, so the reports are your check-ins. What a check-in did goes to its moment:
    - **At a merge:** the open pull requests that went `dirty`, and the open Dependabot pull requests (`is:pr is:open author:app/dependabot`) to merge (step 5).
    - **At a report or a merge:** the rate-limit status (step 9), progress against the epic, cost and risks. A small deviation you correct and note in the log; a large one is a course change, so ask the user (step 2).
@@ -202,7 +202,7 @@ flowchart TD
 flowchart LR
     T["Tag, after the user's go"] --> D[Release and its discussion]
     D --> A["release-review: a fresh session<br/>tries it and posts its review"]
-    D --> U["The user's roast: posted by the user,<br/>or by you in the user's words, marked so"]
+    D --> U["The user's roast: posted by the user,<br/>or by you in your own English reading, marked so"]
     A --> O[You]
     U --> O
     O --> I[Issues]
