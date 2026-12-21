@@ -63,7 +63,7 @@ These options exist. The presets below set them for you:
 | --- | --- | --- |
 | `KINETRA_BUILD_RUNTIME` | OFF | Also build `Kinetra::Runtime` and `Kinetra::Launcher`, the window and the menu |
 | `BUILD_TESTING` | ON | Build the tests |
-| `KINETRA_GLES3` | OFF | Draw with OpenGL ES 3.0, the API of WebGL 2 and Android ([why](Engine-runtime#opengl-es-and-the-web-build)) |
+| `KINETRA_GLES3` | OFF | Draw with OpenGL ES 3.0, the API of WebGL 2 and Android ([why](Engine-runtime-web)) |
 | `KINETRA_TEST_GRAPHICS` | OFF | Also build the tests that draw (label `graphics`) |
 | `KINETRA_WARNINGS` | OFF | Compile with a [strict set of warnings](Tools-cmake#strict-warnings) |
 | `KINETRA_WARNINGS_AS_ERRORS` | OFF | Make those warnings errors, as CI does |

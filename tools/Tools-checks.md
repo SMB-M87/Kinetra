@@ -35,7 +35,7 @@ Some comments are instructions to a tool, and those stay: `NOLINT`, `clang-forma
 
 ## Input in tests
 
-In a real frame a key is *pressed* once and then *held*. A test that fills in the engine's `Input` by hand and uses it for two frames reports the press twice, which no keyboard does. So a test never makes an `Input` itself: it asks a [`SyntheticInput`](Engine-runtime#scripted-input), a pretend keyboard and mouse that reports every press once.
+In a real frame a key is *pressed* once and then *held*. A test that fills in the engine's `Input` by hand and uses it for two frames reports the press twice, which no keyboard does. So a test never makes an `Input` itself: it asks a [`SyntheticInput`](Engine-runtime-scripted-input), a pretend keyboard and mouse that reports every press once.
 
 [check_test_input.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/check_test_input.py) reports a test that assigns a field of an `Input` (`pressed`, `mouse`, `wheel` and so on) or constructs one. An `Input` that comes from a call, or is passed along as a parameter, is fine.
 

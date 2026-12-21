@@ -19,12 +19,12 @@ A suite is named after its source file: `box_move_tests.cpp` builds `kinetra_box
 
 What each suite guards is told with its module. This is where to look:
 
-- **The world without a picture** has by far the most suites, listed under [Simulation](Engine-simulation#tests). They cover bodies and collisions, finding what is near, planning and following a route, steering and avoiding each other, waiting and giving way, searching a game's moves, and storing and restoring a state.
-- **Playing by command**, under [Control](Engine-control#tests): `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
+- **The world without a picture** has by far the most suites, listed under [Simulation](Engine-simulation-tests). They cover bodies and collisions, finding what is near, planning and following a route, steering and avoiding each other, waiting and giving way, searching a game's moves, and storing and restoring a state.
+- **Playing by command**, under [Control](Engine-control-tests#tests): `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
 - **Comparing many runs**, under [Experiment](Engine-experiment#tests): `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
 - **The menu and the panels over a game**, under [Launcher and overlays](Engine-launcher-overlays#tests): `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`.
 - **Buttons, sliders and cards**, under [UI kit](Engine-ui#tests): `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
-- **Window, input and sound**, under [Runtime](Engine-runtime-module#tests): `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and `kinetra_engine_graphics`, which really draws.
+- **Window, input and sound**, under [Runtime](Engine-runtime-module-tests): `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and `kinetra_engine_graphics`, which really draws.
 - **The test run itself**, on this page: `kinetra_doctest_guard` and `kinetra_failure_artifacts` ([guards](#guards-on-the-test-run)).
 
 Every case has the label `unit`. One suite is `slow`, `kinetra_avoidance_guarantee_property`: about 2 seconds per case in Release and 20 in Debug, with a limit of 600. One is `graphics`, `kinetra_engine_graphics`. Nothing in Kinetra is labelled `soak`. The presets `dev-fast` and `web` leave out all three labels.

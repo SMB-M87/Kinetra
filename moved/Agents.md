@@ -44,7 +44,7 @@ Now at [Work-agents: Learning](Work-agents#learning).
 
 ## Where to find what
 
-Now at [Where what lives: Where to find what](Work-github#where-to-find-what).
+Now at [Where what lives: Where to find what](Work#pages-by-task).
 
 ## Open points
 

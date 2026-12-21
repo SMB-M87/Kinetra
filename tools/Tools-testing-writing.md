@@ -81,6 +81,6 @@ The same holds for every branch that a contract names: a priority, an order, a m
 
 ## Input and clicks
 
-**A test never makes or fills a `kinetra::Input` itself.** Every frame's input comes from a [`SyntheticInput`](Engine-runtime#scripted-input), also a frame in which nothing is pressed, and frames that belong together come from the same one. An `Input` that is filled by hand and used twice reports its key press twice, and one with a key held but never pressed is something no keyboard sends. [A check](Tools-checks#input-in-tests) fails CI on it.
+**A test never makes or fills a `kinetra::Input` itself.** Every frame's input comes from a [`SyntheticInput`](Engine-runtime-scripted-input), also a frame in which nothing is pressed, and frames that belong together come from the same one. An `Input` that is filled by hand and used twice reports its key press twice, and one with a key held but never pressed is something no keyboard sends. [A check](Tools-checks#input-in-tests) fails CI on it.
 
 **A test that clicks in the debug menu or the settings panel asks the panel where to click:** `row_point(viewport, row)` for a row, `row_point(viewport, row, x)` for a part of it, `screen_point(viewport, point)` for anything else. A test that works out the place itself holds a copy of the layout. When the layout changes, it clicks the wrong row, or none, and no longer proves that what you see is what you hit.

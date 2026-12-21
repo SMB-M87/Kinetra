@@ -13,7 +13,7 @@ Kinetra also runs in a browser. That something compiles for the web does not mea
 
 ## Does it start
 
-[web_smoke.mjs](https://github.com/SMB-M87/Kinetra/blob/main/tools/web_smoke.mjs) serves the folder of a [web build](Engine-runtime#the-web-build), opens a small [test page](https://github.com/SMB-M87/Kinetra/blob/main/tests/web_smoke.cpp) in Chromium and waits. The page runs once as a single game and once with the launcher around it. Each must print its `ok` line, and the launcher must show that it cleaned up the game it started. An error in the browser's console fails the test.
+[web_smoke.mjs](https://github.com/SMB-M87/Kinetra/blob/main/tools/web_smoke.mjs) serves the folder of a [web build](Engine-runtime-web), opens a small [test page](https://github.com/SMB-M87/Kinetra/blob/main/tests/web_smoke.cpp) in Chromium and waits. The page runs once as a single game and once with the launcher around it. Each must print its `ok` line, and the launcher must show that it cleaned up the game it started. An error in the browser's console fails the test.
 
 It also checks sound. A desktop browser keeps a page silent until the user does something, so the first sound is suspended. The test presses a key and checks that the sound wakes up.
 

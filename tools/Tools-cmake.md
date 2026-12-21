@@ -41,7 +41,7 @@ Three things to know:
 
 ## A program as a web page
 
-`kinetra_web_executable(<target>)` turns a program into a web page when you build with Emscripten, and does nothing elsewhere. What it builds is described with the [web build](Engine-runtime#the-web-build). It also sets a link flag that the module must have: the OpenGL loader looks up every function through SDL, which needs that flag ([KinetraWeb.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraWeb.cmake)).
+`kinetra_web_executable(<target>)` turns a program into a web page when you build with Emscripten, and does nothing elsewhere. What it builds is described with the [web build](Engine-runtime-web). It also sets a link flag that the module must have: the OpenGL loader looks up every function through SDL, which needs that flag ([KinetraWeb.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraWeb.cmake)).
 
 ## Why they are functions
 

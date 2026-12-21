@@ -56,12 +56,12 @@ Now at [Tokens, effort and limits: The usage ledger](Work-usage#the-usage-ledger
 
 ### API budget
 
-Now at [Tokens, effort and limits: API budget](Work-usage#api-budget).
+Now at [Tokens, effort and limits: API budget](Work-automation-tokens#the-api-budget).
 
 ## Templates and community files
 
-Now at [Work-github: Templates and community files](Work-github#templates-and-community-files).
+Now at [Work-github: Templates and community files](Work-github-linking#templates-and-community-files).
 
 ## Open points
 
-Now at [Work-github: Open points](Work-github#open-points).
+Now at [Work-github: Open points](Work-github-linking#open-points).
