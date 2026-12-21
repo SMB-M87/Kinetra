@@ -19,7 +19,7 @@ Every suite is a doctest executable named `kinetra_<file>`, after its source (`k
 Each module page's *Tests* says, per suite, which invariants it guards:
 
 - **[Simulation](Engine-simulation#tests)**, 51 suites by area: geometry and physics (`kinetra_behavior`, `kinetra_polygons`, `kinetra_geometry`, the sweeps, contacts and `World`), outside `World` (broad phase, point index, clusters, cell grid, flocking, box moves and routes, chunk cache), planning and steering (navigation, reservations, following, smoothing, distance field, slot tracking, heading body, avoidance, reciprocal steering), coordination (passing, stalls, waiting, right of way, making way, traffic, graphs, assignment), game search, integration (`kinetra_convergence`), power-of-two scaling, and tick parts with records and stored state.
-- **[Control](Engine-control#tests):** `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
+- **[Control](Engine-control-tests#tests):** `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
 - **[Experiment](Engine-experiment#tests):** `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
 - **[Launcher and overlays](Engine-launcher-overlays#tests):** `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`.
 - **[UI kit](Engine-ui#tests):** `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
