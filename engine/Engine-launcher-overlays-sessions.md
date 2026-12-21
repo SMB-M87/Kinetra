@@ -72,7 +72,7 @@ kinetra::ApplicationRegistration pong{
 
 When the player rests on a card, the game runs in small on it. That is a session as well, made by the same function, or by a separate `preview` function if the game should then start without sound or hints. It gets time but no input, and its requests are ignored.
 
-There is never more than one, and it is gone before a real session starts. This matters for a game that can exist only once, such as Dotio.
+There is never more than one, and it is gone before a real session starts. So a game may count on being the only one of its kind in the program.
 
 A preview is decoration. If making it fails, the card keeps its still picture, and the error shows only when the player really starts the game. A `preview` function that returns nothing says "keep the picture"; Evo does that for worlds that take seconds to build.
 
