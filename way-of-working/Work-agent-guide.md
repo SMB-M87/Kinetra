@@ -21,7 +21,7 @@ The short file is the [rule kernel](https://github.com/SMB-M87/Kinetra/blob/main
 
 Kinetra is a 2D engine in C++20: a simulation library without a window, and an optional runtime (SDL2, OpenGL 3.3 or OpenGL ES 3.0) and launcher. The games, the launcher program and their tests are in Kinetra-Lab, which has Kinetra as the submodule `external/Kinetra`.
 
-Both build from source on Linux and Windows. CI's reference is Ubuntu 24.04 LTS, and MSYS2 on Windows with GCC (UCRT64) and Clang (CLANG64).
+Both build on Linux and Windows. CI's reference is Ubuntu 24.04 LTS, and MSYS2 with GCC (UCRT64) and Clang (CLANG64).
 
 ## Development cycle
 
@@ -48,7 +48,7 @@ Choose the lowest level that covers the change. The commands are in [testing](To
 | Full | A public `include/kinetra/` header, CMake, a dependency, several modules, runtime or launcher behavior, or the last commit of a branch with code | The targeted builds and tests of every changed area, then the pull request's CI gate on Ubuntu and Windows. Verified when the gate passes |
 
 - **Keep it fast.** Run only the suites the change touches and leave the rest to CI. No full-suite runs or series of experiments per pull request. Measure only where a decision needs it, and report it in a line or short table.
-- **Report the exact commands, results and blockers.** Never call a check passed that did not run. A failed configure or build means the verification is not complete.
+- **Report the exact commands, results and blockers.** Never call a check passed that did not run. After a failed configure or build the verification is not complete.
 - **Prove each goal with a check as wide as its wording,** or narrow the wording. A goal about a set (every header, every platform, in a window) needs a check over the whole set.
 
 ## Git
@@ -81,15 +81,15 @@ Merge with a merge commit, never a squash: bottom-up for a stack, Kinetra before
 Details and examples are in the [conventions](Work-conventions).
 
 - Headers are `.h`, implementations `.cpp`, in the [directory layout](Work-conventions-layout#directory-layout). Leave third-party and generated files unchanged (`src/glad.c`, `include/glad/`, `include/KHR/`).
-- Follow `.clang-format` on the files you change. A repository-wide reformat is its own commit, listed in `.git-blame-ignore-revs`.
+- Follow `.clang-format` on files you change. A full reformat is its own commit, listed in `.git-blame-ignore-revs`.
 - Code compiles warning-free under `KINETRA_WARNINGS`: fix the cause, do not suppress it.
-- Prefer RAII, const-correctness, explicit ownership, value types and standard C++20. No global mutable state.
+- Prefer RAII, const-correctness, explicit ownership, value types, standard C++20. No global mutable state.
 - Simulation results are deterministic for a given seed: inject seeded generators, never `std::rand` or `std::random_device`.
 - Name units and tuning constants (`constexpr`). More than two related boolean flags become an `enum class` state.
 - Keep functions focused. Sections that need a heading, more than about 60 lines or boolean flag parameters call for extraction. Add patterns and abstraction only where they remove real duplication or complexity.
 - Validate untrusted input at boundaries with actionable errors, and never swallow exceptions.
 - Preserve public contracts, units, timing and application behavior unless the pull request's plan changes them. Add a dependency or backend only for a need the plan records.
-- **Own code first.** A library may be proposed with its trade-off, but what can reasonably be built is built, such as the UI kit. *Why:* this project is the place to learn and own these mechanisms.
+- **Own code first.** A library may be proposed with its trade-off, but what can reasonably be built is built, such as the UI kit. *Why:* the project exists to learn and own these mechanisms.
 
 ## Architecture boundaries
 
@@ -105,7 +105,7 @@ Details and examples are in the [conventions](Work-conventions).
 - **Code.** Own source holds no comments, in any language. A contract goes on the module's page under *Invariants and contracts*, a reason under *How it works*, and where a name or a small type can carry a unit or a rule, prefer that. `check_comments.py` enforces it ([where a comment's content goes](Work-documentation#code-comments)).
 - **Modules.** Each module has one page with real content, after the [template](Work-documentation-templates#a-page-about-a-module), that describes the current state.
 - **One place per concept.** Explain it there and link to it. When a change alters a rule, procedure, term or name, find and change every copy in the same commit: `python3 tools/check_copies.py --term '<old wording>' --term '<key word>'` (in Lab `external/Kinetra/tools/check_copies.py`), then `git grep --recurse-submodules -n -i '<word>'` for each label, key, flag or name that moves. Read every hit.
-- **Media.** Captures are refreshed only when the user asks. Then refresh only the ones that a media guide names for the change: [Kinetra's GIFs](Engine-media#which-gifs-a-change-makes-stale) and [Lab's captures](https://github.com/SMB-M87/Kinetra-Lab/wiki/Media#which-captures-a-change-makes-stale), rendered in Lab.
+- **Media.** Refresh captures only when the user asks, and then only those that a media guide names for the change: [Kinetra's GIFs](Engine-media#which-gifs-a-change-makes-stale) and [Lab's captures](https://github.com/SMB-M87/Kinetra-Lab/wiki/Media#which-captures-a-change-makes-stale), rendered in Lab.
 - **Wiki.** The repository is the source of all documentation, and a workflow publishes it. Never edit the wiki itself: the next run overwrites it ([changing a page](Work-documentation-wiki)). A new page needs a `# ` title and a free name.
 - **Pages** follow the [shape of a page](Work-documentation-writing#the-shape-of-a-page). Diagrams show implemented code and state their takeaway. Replace outdated text instead of appending to it, and end with **Open points** when gaps exist.
 - **Language.** Documentation is in English; talk to the user in Dutch.
@@ -113,4 +113,4 @@ Details and examples are in the [conventions](Work-conventions).
 
 ## Skills
 
-The steps of each skill are in `.agents/skills/` on `main`, for both repositories; the [overview](Skills) says when to use which. They stay agent-neutral: no model names, and an agent's command only as an example next to the action. A change to a skill updates its page and the overview too.
+The steps of each skill are in `.agents/skills/` on `main`, for both repositories; the [overview](Skills) says when to use which. They stay agent-neutral: no model names, and an agent's command only as an example next to the action. A changed skill updates its page and the overview.
