@@ -13,7 +13,7 @@ history pages that are not in their folder there, so the dated pages that once s
 top of the wiki or in ``design/`` follow. GitHub serves a wiki page by its file name in
 any folder, so a link to a page never changes when it moves. ``wiki_publish.py``
 publishes the rest of the documentation and the design indexes next to these pages, and
-``wiki_design.py`` adds a page for every merged pull request.
+``wiki_design.py`` adds a page for every merged pull request with impact.
 
 ``relink`` only rewrites links: every link to ``docs/wiki/<Page>.md``, or to a
 ``docs/design/<name>.md`` from the time design documents lived in the repository, of a

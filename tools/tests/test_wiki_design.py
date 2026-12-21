@@ -46,6 +46,8 @@ class RecordTest(unittest.TestCase):
             pull(8, "2000-01-04T09:00:00Z", body=None),
             pull(9, "2000-01-04T10:00:00Z", ref="docs/9-pages", base="wiki"),
             pull(10, "2000-01-04T11:00:00Z", ref="docs/10-rule"),
+            pull(11, "2000-01-04T12:00:00Z", ref="chore/1181-kinetra-pointer"),
+            pull(12, "2000-01-04T13:00:00Z", ref="chore/bump-kinetra-moved-stubs"),
         ]
 
     def tearDown(self) -> None:
@@ -97,6 +99,8 @@ class RecordTest(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertNotIn("engine-9-", " ".join(self.pages()))
         self.assertNotIn("engine-10-", " ".join(self.pages()))
+        self.assertNotIn("engine-11-", " ".join(self.pages()))
+        self.assertNotIn("engine-12-", " ".join(self.pages()))
         self.assertEqual(len(self.pages()), 2)
 
     def write_page(self, name: str, text: str) -> Path:

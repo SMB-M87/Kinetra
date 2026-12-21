@@ -12,8 +12,9 @@ page is named ``YYYY-MM-DD-<repo>-<number>-<title>`` after the merge date, so it
 the design documents written before 2026-12, and lands in ``design/YYYY-MM/YYYY-MM-DD/``.
 A pull request that has a page already is skipped, so a run can repeat. A pull request
 without impact gets no page, and each run first removes the pages such pull requests got
-before: one against ``wiki`` (a writer's), or from a ``docs/`` branch (docs only); a
-pointer move is a bot's.
+before: one against ``wiki`` (a writer's), from a ``docs/`` branch (docs only), or one
+that only moves Lab's Kinetra pointer (a branch ending in ``kinetra-pointer`` or starting
+with ``chore/bump-kinetra``).
 
 ``index_pages`` and ``sidebar_lines`` are used by ``wiki_publish.py``: the index of all
 design documents (``Design-documents``), one page per month (``Design-YYYY-MM``), per ISO
@@ -41,7 +42,7 @@ SINCE = "2026-12-01T11:00:00Z"
 BOT_BRANCHES = {"chore/wiki-history", "chore/kinetra-pointer"}
 INDEX_PAGE = history.INDEX_PAGE
 NO_IMPACT_BASES = {"wiki"}
-NO_IMPACT_PREFIX = "docs/"
+NO_IMPACT_REF = re.compile(r"^docs/|kinetra-pointer$|^chore/bump-kinetra")
 FROM_REF = re.compile(r"^\*Pull request \[[^\]]+\]\([^)]+\), merged [\d-]+ from `([^`]+)`\.\*", re.MULTILINE)
 PR_LINE = re.compile(r"^\*Pull request \[[\w.-]+/[\w.-]+#(\d+)\]\((https://github\.com/[^)]+)\)", re.MULTILINE)
 
@@ -76,7 +77,7 @@ def is_bot(pull: dict) -> bool:
 
 
 def has_impact(pull: dict) -> bool:
-    return pull.get("base", {}).get("ref") not in NO_IMPACT_BASES and not pull["head"]["ref"].startswith(NO_IMPACT_PREFIX)
+    return pull.get("base", {}).get("ref") not in NO_IMPACT_BASES and not NO_IMPACT_REF.search(pull["head"]["ref"])
 
 
 def prune(wiki: Path, dry_run: bool) -> list[str]:
@@ -85,7 +86,7 @@ def prune(wiki: Path, dry_run: bool) -> list[str]:
         if not re.fullmatch(history.NAME, path.stem) or history.is_published(path):
             continue
         ref = FROM_REF.search("\n".join(path.read_text(encoding="utf-8").splitlines()[:12]))
-        if ref and ref.group(1).startswith(NO_IMPACT_PREFIX):
+        if ref and NO_IMPACT_REF.search(ref.group(1)):
             dropped.append(path.stem)
             print(f"drop wiki page {path.stem}: no impact")
             if not dry_run:
