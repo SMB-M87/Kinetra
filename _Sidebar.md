@@ -1,10 +1,12 @@
 **[Home](Home)** · [Repository](https://github.com/SMB-M87/Kinetra) · [Issues](https://github.com/SMB-M87/Kinetra/issues)
 
 <details>
-<summary><b>Engine</b> (12)</summary>
+<summary><b>Engine</b> (14)</summary>
 
 - [Overview](Engine)
 - [Architecture](Engine-architecture)
+  - [The five libraries](Engine-architecture-libraries)
+  - [Who owns what](Engine-architecture-ownership)
 - [Simulation](Engine-simulation)
 - [Control](Engine-control)
 - [Experiment](Engine-experiment)

@@ -16,7 +16,7 @@ Now at [Engine-architecture: Components and build dependencies](Engine-architect
 
 ## Object ownership
 
-Now at [Engine-architecture: Object ownership](Engine-architecture#object-ownership).
+Now at [Who owns what](Engine-architecture-ownership).
 
 ## Frame interaction
 
