@@ -76,8 +76,10 @@ double dragged_lines(const Input &input, Aabb box) {
     if (!touch.dragging)
         return 0;
     for (const Finger &finger : input.fingers)
-        if (finger.down && contains(box, finger.start))
-            return static_cast<double>(-touch.drag.y / line_height);
+        if (finger.down && contains(box, finger.start)) {
+            const auto lines = static_cast<double>(-touch.drag.y / line_height);
+            return std::isfinite(lines) ? lines : 0;
+        }
     return 0;
 }
 
