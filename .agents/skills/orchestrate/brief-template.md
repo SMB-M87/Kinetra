@@ -48,7 +48,7 @@ An agent without skill commands gets the same line as "Run the `worker` skill (`
 
 **In `create_session`, open the prompt with "Run the `worker` skill with: <arguments>"**, never with "/": a prompt that opens with "/" is read as a command and is not sent as a brief.
 
-**Set `effort` on every `create_session`** (decided with the user on 2026-12-10, SMB-M87/Kinetra-Lab#699): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug. A tester or reviewer runs at no lower effort than the session or step that wrote the code, and a reviewer at `xhigh` only for a change across both repositories (SMB-M87/Kinetra-Lab#699, 2026-12-20; SMB-M87/Kinetra#526's first review ran at `medium` and was repeated; Lab #1082's reviewer at `xhigh` cost $9.29 in two rounds). A reviewer that says its effort is too low is restarted higher instead of reviewing. The v0.3.0 retro counts reviews repeated for effort.
+**Set `effort` on every `create_session`** (decided with the user on 2026-12-10, SMB-M87/Kinetra-Lab#699): `low` or `medium` for docs and small fixes, `medium` for a code step from a plan, `high` for a plan, a design choice or a hard bug. A tester runs at the effort of the session or step that wrote the code, a reviewer at the effort of the [pr-review skill's table](../pr-review/SKILL.md#levels) (SMB-M87/Kinetra-Lab#699, 2026-12-20; SMB-M87/Kinetra#526's first review ran at `medium` and was repeated; Lab #1082's reviewer at `xhigh` cost $9.29 in two rounds). A reviewer that says its effort is too low is restarted higher instead of reviewing. The v0.3.0 retro counts reviews repeated for effort.
 
 ## The manager brief
 

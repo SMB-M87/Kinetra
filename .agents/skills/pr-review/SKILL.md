@@ -20,8 +20,8 @@ The names below describe depth, not a product: map them onto whatever the agent 
 
 | Pull request | Effort |
 | --- | --- |
-| Every pull request | high, and never below the effort of the session or step that wrote the code |
-| A large pull request with much logic: more than about 300 changed lines of `.h`/`.cpp` outside `tests/`, or a change of simulation behavior (golden, characterization or pressure outcomes), or a change across Kinetra and Lab at once | one level above high, where the agent has one (for example `xhigh`) |
+| Every pull request | the effort of the session or step that wrote the code |
+| A large pull request with much logic: more than about 300 changed lines of `.h`/`.cpp` outside `tests/`, or a change of simulation behavior (golden, characterization or pressure outcomes), or a change across Kinetra and Lab at once | one level above that, where the agent has one (for example `xhigh`) |
 
 **The code review** (step 4) runs at this depth. An agent whose code review takes a level gets it as its argument (for example `/code-review low`); with one that takes none, ask for the same depth in words:
 
