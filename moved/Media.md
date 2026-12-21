@@ -8,11 +8,11 @@ Now at [Engine-media: Table of contents](Engine-media#table-of-contents).
 
 ## Files
 
-Now at [Engine-media: Files](Engine-media#files).
+Now at [Engine-media: Files](Engine-media#where-they-are).
 
 ## Capture details
 
-Now at [Engine-media: Capture details](Engine-media#capture-details).
+Now at [Engine-media: Capture details](Engine-media#how-they-are-recorded).
 
 ## Which GIFs a change makes stale
 

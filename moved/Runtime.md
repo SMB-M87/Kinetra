@@ -8,11 +8,11 @@ Now at [Engine-runtime-module: Table of contents](Engine-runtime-module#table-of
 
 ## Purpose and scope
 
-Now at [Engine-runtime-module: Purpose and scope](Engine-runtime-module#purpose-and-scope).
+Now at [Engine-runtime-module: Purpose and scope](Engine-runtime-module).
 
 ## Concepts
 
-Now at [Engine-runtime-module: Concepts](Engine-runtime-module#concepts).
+Now at [Engine-runtime-module: Concepts](Engine-runtime).
 
 ## Structure
 
@@ -20,19 +20,19 @@ Now at [Engine-runtime-module: Structure](Engine-runtime-module#structure).
 
 ## How it works
 
-Now at [Engine-runtime-module: How it works](Engine-runtime-module#how-it-works).
+Now at [Engine-runtime-module: How it works](Engine-runtime-module#structure).
 
 ## Invariants and contracts
 
-Now at [Engine-runtime-module: Invariants and contracts](Engine-runtime-module#invariants-and-contracts).
+Now at [Engine-runtime-module: Invariants and contracts](Engine-runtime-module#rules-that-must-stay-true).
 
 ## Changing this module
 
-Now at [Engine-runtime-module: Changing this module](Engine-runtime-module#changing-this-module).
+Now at [Engine-runtime-module: Changing this module](Engine-runtime-module#what-to-change-together).
 
 ## Tests
 
-Now at [Engine-runtime-module: Tests](Engine-runtime-module#tests).
+Now at [Engine-runtime-module: Tests](Engine-runtime-module-tests).
 
 ## Open points
 

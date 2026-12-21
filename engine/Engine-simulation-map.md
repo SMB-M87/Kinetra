@@ -88,7 +88,7 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **The order within a tick, moods, events, contacts.** [pipeline.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/pipeline.h), [state_machine.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/state_machine.h), [events.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/events.h) and [contacts.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/contacts.h), in [building a tick](Engine-simulation-tick).
 
-**How many ticks a frame runs.** [clock.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/clock.h), with the [clocks of the runtime](Engine-runtime#sessions-and-timing).
+**How many ticks a frame runs.** [clock.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/clock.h), with the [clocks of the runtime](Engine-runtime-clocks).
 
 **Arrows in a paused simulation.** [diagnostic_record.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/diagnostic_record.h), in [looking at a paused simulation](Engine-simulation-diagnostics).
 

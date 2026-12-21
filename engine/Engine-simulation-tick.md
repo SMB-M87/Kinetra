@@ -70,4 +70,4 @@ You number the bodies yourself, and a number must keep meaning the same thing fr
 
 ## How many ticks
 
-A pipeline does not know how much time has passed. The [clocks](Engine-runtime#sessions-and-timing) decide how many ticks a frame runs. One thing about them surprises people: after a long hitch `FixedClock` runs at most 16 ticks and drops the rest. The simulation then lags behind the real time. The alternative is worse: the window would freeze while seconds of ticks are caught up.
+A pipeline does not know how much time has passed. The [clocks](Engine-runtime-clocks) decide how many ticks a frame runs. One thing about them surprises people: after a long hitch `FixedClock` runs at most 16 ticks and drops the rest. The simulation then lags behind the real time. The alternative is worse: the window would freeze while seconds of ticks are caught up.
