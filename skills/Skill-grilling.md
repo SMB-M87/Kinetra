@@ -1,6 +1,6 @@
 # grilling
 
-Use `grilling` when several plausible answers would lead to different designs. You get the decisions, the reasons for them and a plan you can confirm before implementation.
+Sometimes several good answers would each lead to a different design. This skill asks you about them, in rounds of short forms, until nothing important is open. You get the decisions, the reasons for them, and a plan you can confirm before anything is built.
 
 ## Table of contents
 

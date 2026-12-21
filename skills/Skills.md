@@ -1,6 +1,6 @@
 # Agent skills
 
-Procedures that agents (Claude Code, Codex) load on demand. This page is the overview of all repository skills. Codex reads `.agents/skills/` and Claude Code reads `.claude/skills/`, which is a symlink to this directory. Kinetra-Lab links to the same directory, so both repositories use one set of skills.
+A skill is a written procedure that an agent loads when a task asks for it, such as how to review or how to run a sprint. This page is the overview: which skills there are, and when to use which. They are shared by both repositories and by every agent.
 
 Choose a skill below to see example requests and expected results. Each guide links to the agent's procedure in its sibling `SKILL.md`, which follows the [Agent Skills format](https://agentskills.io). [Skill README template](Work-documentation-templates#a-page-about-a-skill) · How the skills fit together in a sprint: [roles](Work-roles)
 
