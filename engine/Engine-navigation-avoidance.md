@@ -78,6 +78,6 @@ The method weighs all neighbors at once, so it cannot name one as the reason. Tw
 
 The mover can go in any direction at once. A car cannot: vehicles with a turning circle need something else. Planning a route, dividing the traffic and resolving a deadlock remain the game's work. This method looks only a second or two ahead, and a crowd that it keeps apart can still stand still.
 
-Three small tolerances decide when rounding counts. They are set for speeds around a few units per second. In a world of another size, use `ToleranceMode::relative` ([rounding guards](Engine-simulation#rounding-guards)). Smaller is not better here: they widen the space the solver searches. With the relative velocity tolerance halved, i4sim's movers were cut short 18 % more often.
+Three small tolerances decide when rounding counts. They are set for speeds around a few units per second. In a world of another size, use `ToleranceMode::relative` ([rounding guards](Engine-simulation-tolerances#rounding-guards)). Smaller is not better here: they widen the space the solver searches. With the relative velocity tolerance halved, i4sim's movers were cut short 18 % more often.
 
 The code is in [avoidance.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/avoidance.h) and [avoidance.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/simulation/avoidance.cpp).

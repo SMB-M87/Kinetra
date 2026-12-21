@@ -85,6 +85,6 @@ All lengths inside the planner are counted in grid steps. Scale the world, the r
 
 The internal index finds the bodies near a line. Its cells are four grid steps wide. In a long, narrow area they grow, so that no question about the area ever spans more than 300 of them along one side. That keeps every query under the limit of the `SpatialGrid` below it, which accepts 100,000 cells: with the few extra cells that index counts at the edges, 304 × 304 is 92,416. The cell size changes only the speed, never the answer.
 
-The planner has one more setting, `Predicates`: how it decides whether a line runs exactly along the edge of a box. The default rounds, and treats nearly parallel as parallel. `Predicates::exact` computes without rounding ([exact predicates](Engine-simulation#exact-predicates)).
+The planner has one more setting, `Predicates`: how it decides whether a line runs exactly along the edge of a box. The default rounds, and treats nearly parallel as parallel. `Predicates::exact` computes without rounding ([exact predicates](Engine-simulation-tolerances#exact-predicates)).
 
 The code is in [navigation.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/navigation.h) and [navigation.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/simulation/navigation.cpp).

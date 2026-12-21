@@ -15,7 +15,7 @@ A route says where to go. Steering says how to push the body this very moment: s
 
 ## Speeding up and arriving
 
-You call `steer(agent, target, obstacles, settings)` and get an acceleration back. It does not move the body; the game does that ([integration](Engine-math-physics#integration-scheme)).
+You call `steer(agent, target, obstacles, settings)` and get an acceleration back. It does not move the body; the game does that ([integration](Engine-math-physics-integration#integration-scheme)).
 
 Without anything in the way, the mover wants to go straight to the target at full speed. Within `slow_radius` of it the wanted speed falls evenly, and within `stop_radius` it is zero. Steering does not jump to the wanted velocity. It closes the gap over a short time, `response_time`, and never accelerates more than `max_acceleration`. With the defaults, a mover drives at 5, starts to slow 3 units before its target and stands still within 0.15.
 
@@ -59,7 +59,7 @@ i4sim uses the bounded escape, Demo the plain one. There are two other families:
 
 ## Time constant and parts
 
-`response_time` is a time constant: how fast the gap to the wanted velocity closes. In small steps the usual formula, gap divided by time, is fine. When a step is as long as the response time, it closes the whole gap at once, and the motion depends on the step. `Relaxation::exact` computes what the smooth model would do, for any step. The default is `Relaxation::linear`. The page on [math and physics](Engine-math-physics#integration-scheme) explains the difference with numbers. `exact` needs `Steering::step` too.
+`response_time` is a time constant: how fast the gap to the wanted velocity closes. In small steps the usual formula, gap divided by time, is fine. When a step is as long as the response time, it closes the whole gap at once, and the motion depends on the step. `Relaxation::exact` computes what the smooth model would do, for any step. The default is `Relaxation::linear`. The page on [math and physics](Engine-math-physics-integration#integration-scheme) explains the difference with numbers. `exact` needs `Steering::step` too.
 
 Everything in `Steering` is in world units and seconds. Another unit of time works as well, as long as every value with time in it uses the same one.
 
@@ -78,6 +78,6 @@ A view can draw these. `steer()` itself leaves them out, so a run without a pict
 
 - Invalid settings throw: every value must be finite and not negative, `response_time` positive, and `slow_radius` larger than `stop_radius`.
 - With a positive `step`, a velocity that would become absurdly small ends at exactly zero. Relaxing toward zero never quite arrives, and such tiny numbers are slow on some processors.
-- Two guards decide what counts as standing (`min_avoidance_speed`) and as moving parallel to an edge (`parallel_speed`). In a world of a very different size let them follow the speeds with `ToleranceMode::relative` ([rounding guards](Engine-simulation#rounding-guards)).
+- Two guards decide what counts as standing (`min_avoidance_speed`) and as moving parallel to an edge (`parallel_speed`). In a world of a very different size let them follow the speeds with `ToleranceMode::relative` ([rounding guards](Engine-simulation-tolerances#rounding-guards)).
 
 The code is in [steering.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/steering.h) and [steering.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/simulation/steering.cpp).

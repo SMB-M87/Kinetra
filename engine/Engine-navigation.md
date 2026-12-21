@@ -105,4 +105,4 @@ A world without an end has to shift its origin now and then, because numbers far
 
 ## Same input, same result
 
-All of this gives the same result for the same input. The parts remember only what they must, and none is thread-safe on its own. The tests for each are listed with those of [Simulation](Engine-simulation#tests), the library that this belongs to.
+All of this gives the same result for the same input. The parts remember only what they must, and none is thread-safe on its own. The tests for each are listed with those of [Simulation](Engine-simulation-tests), the library that this belongs to.

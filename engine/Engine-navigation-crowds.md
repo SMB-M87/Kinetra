@@ -58,7 +58,7 @@ A swarm flies in a pattern, and the pattern itself moves and turns. Each member 
 
 `track_slot(position, slot, slot_velocity)` solves that by copying the velocity of the slot and adding only a correction for the distance. The correction is `gain` times the offset, 2 per second by default, and the total never exceeds `max_speed`, 1 by default. The offset then shrinks smoothly: with a gain of 2 about 14 % is left after one second. That works as long as the slot moves slower than the top speed.
 
-The game decides where the slots are, how they move, and who gets which one. For the last question `min_cost_assignment` can find the [cheapest division](Engine-simulation#assignment).
+The game decides where the slots are, how they move, and who gets which one. For the last question `min_cost_assignment` can find the [cheapest division](Engine-simulation-fleet#who-takes-which-job).
 
 ## Flocking
 

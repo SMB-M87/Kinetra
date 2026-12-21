@@ -1,16 +1,40 @@
 **[Home](Home)** · [Repository](https://github.com/SMB-M87/Kinetra) · [Issues](https://github.com/SMB-M87/Kinetra/issues)
 
 <details>
-<summary><b>Engine</b> (36)</summary>
+<summary><b>Engine</b> (63)</summary>
 
 - [Overview](Engine)
 - [Architecture](Engine-architecture)
   - [The five libraries](Engine-architecture-libraries)
   - [Who owns what](Engine-architecture-ownership)
-- [Simulation](Engine-simulation)
 
 <details>
-<summary>Control (6)</summary>
+<summary>Simulation (19)</summary>
+
+- [Overview](Engine-simulation)
+- [Where to find a mechanism](Engine-simulation-map)
+- [Routing a box around boxes](Engine-simulation-box-routes)
+- [Planning in space and time](Engine-simulation-reservations)
+- [Dividing work and finding deadlocks](Engine-simulation-fleet)
+- [Searching a game](Engine-simulation-game-search)
+- [Monte Carlo tree search](Engine-simulation-monte-carlo)
+- [The pursuit game](Engine-simulation-pursuit)
+- [Solving a game backwards](Engine-simulation-retrograde)
+- [A body that must turn](Engine-simulation-heading)
+- [Points near each other](Engine-simulation-neighbors)
+- [Cells and chunks](Engine-simulation-cells)
+- [Building a tick](Engine-simulation-tick)
+- [Looking at a paused simulation](Engine-simulation-diagnostics)
+- [Same seed, same run](Engine-simulation-determinism)
+- [Scaling a scene](Engine-simulation-scaling)
+- [Tolerances and exact signs](Engine-simulation-tolerances)
+- [Rules and open points](Engine-simulation-rules)
+- [Simulation tests](Engine-simulation-tests)
+
+</details>
+
+<details>
+<summary>Overview (6)</summary>
 
 - [Overview](Engine-control)
 - [Commands and answers](Engine-control-commands)
@@ -24,10 +48,25 @@
 - [Experiment](Engine-experiment)
   - [Is the candidate better?](Engine-experiment-statistics)
   - [Searching for good settings](Engine-experiment-search)
-- [Math and physics](Engine-math-physics)
 
 <details>
-<summary>Navigation and steering (16)</summary>
+<summary>Math and physics (10)</summary>
+
+- [Overview](Engine-math-physics)
+- [Vectors, angles and aiming](Engine-math-physics-vectors)
+- [Bodies](Engine-math-physics-bodies)
+- [Bodies in a world](Engine-math-physics-world)
+- [What happens in a step](Engine-math-physics-step)
+- [Moving with time](Engine-math-physics-integration)
+- [Contacts and sweeps](Engine-math-physics-contacts)
+- [Moving boxes yourself](Engine-math-physics-box-moves)
+- [Distance and time of impact](Engine-math-physics-shapes)
+- [Finding what may touch](Engine-math-physics-broad-phase)
+
+</details>
+
+<details>
+<summary>Overview (16)</summary>
 
 - [Overview](Engine-navigation)
 - [Finding a route](Engine-navigation-planning)

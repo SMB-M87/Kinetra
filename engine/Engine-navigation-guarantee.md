@@ -70,7 +70,7 @@ With the guarantee a mover may also be a convex polygon of 3 to 32 corners. The 
 
 `braking_deceleration` says how hard movers brake. By default that is `max_acceleration`, and it cannot be more. A lower value gives calmer driving and longer gaps.
 
-The guarantee always computes signs without rounding, whatever `predicates` says ([exact predicates](Engine-simulation#exact-predicates)).
+The guarantee always computes signs without rounding, whatever `predicates` says ([exact predicates](Engine-simulation-tolerances#exact-predicates)).
 
 ## Reading the result
 
