@@ -3,6 +3,7 @@
 #include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/view/actions.h>
+#include <kinetra/view/gestures.h>
 
 #include <algorithm>
 #include <cmath>
@@ -70,6 +71,18 @@ bool contains(Aabb box, Vec2 point) {
     return box.min.x <= point.x && point.x < box.max.x && box.min.y <= point.y && point.y < box.max.y;
 }
 
+double dragged_lines(const Input &input, Aabb box) {
+    const Gestures touch = read_gestures(input);
+    if (!touch.dragging)
+        return 0;
+    for (const Finger &finger : input.fingers)
+        if (finger.down && contains(box, finger.start)) {
+            const auto lines = static_cast<double>(-touch.drag.y / line_height);
+            return std::isfinite(lines) ? lines : 0;
+        }
+    return 0;
+}
+
 Aabb close_bounds(const Layout &panel) {
     const Vec2 origin = panel.close_origin();
     return {origin, origin + Vec2{close_size, close_size}};
@@ -99,7 +112,9 @@ InspectorInput InspectorView::update(const Input &input, const InspectorSnapshot
     const auto panel = layout(snapshot, area);
     const bool captured = contains(panel.bounds, pointer_);
     const double wheel = captured && std::isfinite(actions.zoom) ? actions.zoom : 0;
-    first_line_ = std::clamp(first_line_ - wheel * scroll_lines_per_notch, 0.0, panel.last_scroll());
+    first_line_ =
+        std::clamp(first_line_ - wheel * scroll_lines_per_notch + dragged_lines(input, panel.bounds), 0.0,
+                   panel.last_scroll());
     const bool clicked = captured && actions.point.started;
     return {captured, clicked && contains(close_bounds(panel), pointer_),
             clicked && snapshot.lock.has_value() && contains(lock_bounds(panel), pointer_)};
