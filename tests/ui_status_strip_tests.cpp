@@ -1,7 +1,9 @@
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/status_strip.h>
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -112,4 +114,180 @@ TEST_CASE("a message holds for a few seconds, then fades out, at once in calm mo
     CHECK(ui::message_opacity(-1) == doctest::Approx(1));
     CHECK(ui::message_opacity(3.5, ui::calm_motion) == doctest::Approx(0));
     CHECK(ui::message_opacity(2, ui::calm_motion) == doctest::Approx(1));
+}
+
+namespace {
+std::vector<ui::StatusRow> busy_rows() {
+    return {{{"Time", "119.0 s"},
+             {"UPS", "201 / 200"},
+             {"Contacts", "12"},
+             {"Duration", "0.00 s"},
+             {"Seed", "42"}},
+            {{"", "Running", theme.colors.on}, {"Speed", "400"}, {"Force", "24000"}, {"Mass", "3.5 kg"}},
+            {{"Note", "a value"}}};
+}
+
+void check_strip_fits(const ui::StatusStripLayout &layout, const std::vector<ui::StatusRow> &rows,
+                      Vec2 corner, float max_width) {
+    CHECK(layout.panel.left() == doctest::Approx(corner.x));
+    CHECK(layout.panel.bottom() == doctest::Approx(corner.y));
+    CHECK(layout.panel.size.x <= max_width + 0.01f);
+    REQUIRE(layout.rows.size() == rows.size());
+    const ui::StatusPlace *previous = nullptr;
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+        REQUIRE(layout.rows[r].size() == rows[r].size());
+        for (std::size_t i = 0; i < rows[r].size(); ++i) {
+            const auto &place = layout.rows[r][i];
+            CHECK(inside(place.item, layout.panel));
+            CHECK(inside(place.value, place.item));
+            CHECK(place.value.right() == doctest::Approx(place.item.right()));
+            CHECK(place.dot.has_value() == rows[r][i].dot.has_value());
+            if (place.dot)
+                CHECK(inside(*place.dot, place.item));
+            if (previous) {
+                const bool same_line = std::abs(place.item.top() - previous->item.top()) < 0.01f;
+                if (same_line)
+                    CHECK(place.item.left() >= previous->item.right());
+                else
+                    CHECK(place.item.top() >= previous->item.bottom());
+                if (i == 0)
+                    CHECK_FALSE(same_line);
+            }
+            previous = &place;
+        }
+    }
+}
+}
+
+TEST_CASE("a status strip keeps every item inside a panel no wider than the width it is given") {
+    const auto rows = busy_rows();
+    for (const float width : {2000.f, 900.f, 600.f, 390.f, 300.f})
+        for (const float scale : {1.f, 1.5f, 2.f}) {
+            CAPTURE(width);
+            CAPTURE(scale);
+            const Vec2 corner{12, 800};
+            check_strip_fits(ui::status_strip_layout(theme, rows, corner, width, scale), rows, corner, width);
+        }
+}
+
+TEST_CASE("a status strip item wider than the width it is given still keeps the panel within that width") {
+    const std::vector<ui::StatusRow> rows{{{"Time", "119.0 s"}},
+                                          {{"Note", "a longer value that takes room"}}};
+    const float width = 300;
+    const auto layout = ui::status_strip_layout(theme, rows, {0, 800}, width, 2);
+    CHECK(layout.panel.size.x <= width + 0.01f);
+    for (const auto &row : layout.rows)
+        for (const auto &place : row)
+            CHECK(place.item.right() <= layout.panel.right() + 0.01f);
+}
+
+TEST_CASE("a status strip's layout grows with its scale and keeps its shape") {
+    const auto rows = busy_rows();
+    const auto one = ui::status_strip_layout(theme, rows, {0, 0}, 4000, 1);
+    const auto two = ui::status_strip_layout(theme, rows, {0, 0}, 8000, 2);
+    CHECK(two.panel.size.x == doctest::Approx(2 * one.panel.size.x));
+    CHECK(two.panel.size.y == doctest::Approx(2 * one.panel.size.y));
+    for (std::size_t r = 0; r < rows.size(); ++r)
+        for (std::size_t i = 0; i < rows[r].size(); ++i) {
+            CHECK(two.rows[r][i].value.left() == doctest::Approx(2 * one.rows[r][i].value.left()));
+            CHECK(two.rows[r][i].value.top() == doctest::Approx(2 * one.rows[r][i].value.top()));
+        }
+}
+
+TEST_CASE("a status strip's later rows stand above its first row's bottom-left corner") {
+    const auto rows = busy_rows();
+    const auto layout = ui::status_strip_layout(theme, rows, {20, 500}, 4000, 1);
+    REQUIRE(layout.rows.size() == 3);
+    CHECK(layout.rows[0][0].item.top() < layout.rows[1][0].item.top());
+    CHECK(layout.rows[1][0].item.top() < layout.rows[2][0].item.top());
+    CHECK(layout.rows[2][0].item.bottom() <= layout.panel.bottom());
+    CHECK(layout.rows[0][0].item.left() == doctest::Approx(layout.rows[1][0].item.left()));
+}
+
+namespace {
+void check_card_fits(const ui::Theme &look, const ui::StatusMessage &message, ui::Rect area, float scale) {
+    const auto layout = ui::message_card_layout(look, message, area, scale);
+    REQUIRE(layout.card.size.x > 0);
+    CHECK(layout.card.left() >= area.left());
+    CHECK(layout.card.right() <= area.right());
+    CHECK(layout.card.top() >= area.top());
+    CHECK(layout.card.size.x <= 420 * scale + 0.01f);
+    CHECK(layout.card.center().x == doctest::Approx(area.center().x).epsilon(0.002));
+    CHECK(inside(layout.mark, layout.card));
+    const float height = ui::text_height(look, ui::TextRole::body) * scale;
+    bool titles = true;
+    float top = layout.card.top();
+    for (const auto &line : layout.lines) {
+        CAPTURE(line.text);
+        if (!line.title)
+            titles = false;
+        else
+            CHECK(titles);
+        CHECK(line.origin.x >= layout.mark.right());
+        CHECK(line.origin.y >= top);
+        const ui::Rect drawn{line.origin,
+                             {ui::text_width(look, ui::TextRole::body, line.text) * scale, height}};
+        CHECK(inside(drawn, layout.card));
+        top = drawn.bottom();
+    }
+}
+
+ui::Theme pixel_theme() {
+    auto look = ui::default_theme();
+    look.font = ui::FontStyle::pixel;
+    return look;
+}
+}
+
+TEST_CASE("a message card keeps its wrapped lines inside the card, on any area and font") {
+    const ui::StatusMessage message{"The scenario could not be loaded from the disk",
+                                    "Check that the file exists, that it is a valid scenario and that the "
+                                    "application may read it; then try again from the menu."};
+    for (const auto &look : {ui::default_theme(), pixel_theme()})
+        for (const ui::Rect area : {ui::Rect{{0, 0}, {1920, 1080}}, ui::Rect{{300, 120}, {800, 400}},
+                                    ui::Rect{{0, 0}, {390, 844}}, ui::Rect{{40, 60}, {260, 500}}})
+            for (const float scale : {1.f, 2.f}) {
+                CAPTURE(area.corner.x);
+                CAPTURE(area.size.x);
+                CAPTURE(scale);
+                CAPTURE(static_cast<int>(look.font));
+                check_card_fits(look, message, area, scale);
+            }
+}
+
+TEST_CASE("a message card with only a title or only a detail still shows it") {
+    const ui::Rect area{{0, 0}, {1280, 720}};
+    const auto title = ui::message_card_layout(theme, {"Saved", ""}, area, 1);
+    REQUIRE(title.lines.size() == 1);
+    CHECK(title.lines[0].title);
+    CHECK(title.lines[0].text == "Saved");
+    const auto detail = ui::message_card_layout(theme, {"", "Nothing to undo"}, area, 1);
+    REQUIRE(detail.lines.size() == 1);
+    CHECK_FALSE(detail.lines[0].title);
+    CHECK(detail.lines[0].text == "Nothing to undo");
+}
+
+TEST_CASE("a message never fades back in and is gone once the fade has run") {
+    const ui::MessageFade fade{2, 0.5};
+    CHECK(ui::message_opacity(-1, {}, fade) == doctest::Approx(1));
+    CHECK(ui::message_opacity(1.99, {}, fade) == doctest::Approx(1));
+    CHECK(ui::message_opacity(2.25, {}, fade) == doctest::Approx(0.5));
+    CHECK(ui::message_opacity(2.5, {}, fade) == doctest::Approx(0));
+    CHECK(ui::message_opacity(1e9, {}, fade) == doctest::Approx(0));
+    float last = 1;
+    for (int step = 0; step <= 600; ++step) {
+        const float now = ui::message_opacity(step * 0.01, {}, fade);
+        CHECK(now <= last);
+        CHECK(now >= 0);
+        last = now;
+    }
+}
+
+TEST_CASE("a slower motion setting stretches a message's fade") {
+    ui::Motion slow{};
+    slow.transition_scale = 2;
+    CHECK(ui::message_opacity(4, slow) == doctest::Approx(0.5));
+    CHECK(ui::message_opacity(5, slow) == doctest::Approx(0));
+    CHECK(ui::message_opacity(2.99, ui::calm_motion) == doctest::Approx(1));
+    CHECK(ui::message_opacity(3.01, ui::calm_motion) == doctest::Approx(0));
 }
