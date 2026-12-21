@@ -12,7 +12,7 @@ Everything on GitHub is in English: the inline comments, the summary and its con
 
 ## Levels
 
-The author sets both when it starts the review. In a later round (step 8), the code-review depth follows the commits since the last conclusion, not the whole diff. The reviewer checks them against the diff: it raises the code-review depth itself when the diff is riskier than the depth it was given. It cannot raise its own session's effort or model; when that effort is below what the table gives, it says so in the summary as a point of attention, so the author or the user can start the review again at the right effort. A depth above `high` (for example `xhigh`, or `max`) runs only when the author or the user passes it.
+The author sets both when it starts the review. In a later round (step 8), the code-review depth follows the commits since the last conclusion, not the whole diff. The reviewer checks them against the diff: it raises the code-review depth itself when the diff is riskier than the depth it was given. It cannot raise its own session's effort or model; when that effort is below what the table gives, it does not review but answers `effort too low: <the table's effort>`, and the author starts it again higher. A depth above `high` (for example `xhigh`, or `max`) runs only when the author or the user passes it.
 
 The names below describe depth, not a product: map them onto whatever the agent offers.
 
@@ -20,7 +20,7 @@ The names below describe depth, not a product: map them onto whatever the agent 
 
 | Pull request | Effort |
 | --- | --- |
-| Every pull request | high |
+| Every pull request | high, and never below the effort of the session or step that wrote the code |
 | A large pull request with much logic: more than about 300 changed lines of `.h`/`.cpp` outside `tests/`, or a change of simulation behavior (golden, characterization or pressure outcomes), or a change across Kinetra and Lab at once | one level above high, where the agent has one (for example `xhigh`) |
 
 **The code review** (step 4) runs at this depth. An agent whose code review takes a level gets it as its argument (for example `/code-review low`); with one that takes none, ask for the same depth in words:
