@@ -81,6 +81,8 @@ MessageCardLayout message_card_layout(const Theme &theme, const StatusMessage &m
 
 float message_opacity(double age, const Motion &motion = {}, const MessageFade &fade = {});
 
+Vec2 message_mark_origin(const Theme &theme, Rect mark, const TextMeasure &measure);
+
 void draw_message_card(Runtime &runtime, const Theme &theme, const MessageCardLayout &layout, float scale,
                        float opacity);
 

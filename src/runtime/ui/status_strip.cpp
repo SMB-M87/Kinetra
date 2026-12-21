@@ -106,7 +106,7 @@ StatusTexts status_item_texts(const StatusItem &item, const StatusPlace &place, 
                               const TextMeasure &measure) {
     const auto at = [&](std::string_view text) { return measure(text) * scale; };
     const float space = at(" ");
-    const float tolerance = 0.5f;
+    const float tolerance = 0.01f;
     const float top = place.item.top();
     const float right = place.item.right();
     float x = place.item.left();
@@ -132,7 +132,9 @@ void draw_status_strip(Runtime &runtime, const Theme &theme, const std::vector<S
     if (!(layout.panel.size.x > 0) || !(layout.panel.size.y > 0))
         return;
     draw_frame(runtime, layout.panel, panel_frame(theme), scale);
-    const auto measure = [&](std::string_view text) { return width_of(theme, text, 1); };
+    const auto measure = [&](std::string_view text) {
+        return drawn_text_width(runtime, theme, TextRole::body, text);
+    };
     for (std::size_t r = 0; r < rows.size() && r < layout.rows.size(); ++r)
         for (std::size_t i = 0; i < rows[r].size() && i < layout.rows[r].size(); ++i) {
             const auto &item = rows[r][i];
@@ -190,6 +192,18 @@ float message_opacity(double age, const Motion &motion, const MessageFade &fade)
     return static_cast<float>(std::clamp(1 - (age - fade.hold) / seconds, 0.0, 1.0));
 }
 
+namespace {
+float mark_sign_scale(const Theme &theme, Rect mark) {
+    return 0.5f * mark.size.y / text_height(theme, TextRole::body);
+}
+}
+
+Vec2 message_mark_origin(const Theme &theme, Rect mark, const TextMeasure &measure) {
+    const float sign = mark_sign_scale(theme, mark);
+    const Vec2 size{measure("!") * sign, text_height(theme, TextRole::body) * sign};
+    return mark.center() - size / 2;
+}
+
 void draw_message_card(Runtime &runtime, const Theme &theme, const MessageCardLayout &layout, float scale,
                        float opacity) {
     if (!(opacity > 0) || !(layout.card.size.x > 0))
@@ -200,10 +214,11 @@ void draw_message_card(Runtime &runtime, const Theme &theme, const MessageCardLa
     draw_frame(runtime, layout.mark, {.fill = theme.colors.warning, .radius = layout.mark.size.x / 2}, 1);
     const Rect hole = inset(layout.mark, ring);
     draw_frame(runtime, hole, {.fill = theme.colors.surface, .radius = hole.size.x / 2}, 1);
-    const float sign = 0.5f * layout.mark.size.y / (text_height(theme, TextRole::body));
-    const Vec2 size{text_width(theme, TextRole::body, "!") * sign, text_height(theme, TextRole::body) * sign};
-    draw_text(runtime, theme, TextRole::body, "!", layout.mark.center() - size / 2, sign,
-              theme.colors.warning);
+    const auto measure = [&](std::string_view text) {
+        return drawn_text_width(runtime, theme, TextRole::body, text);
+    };
+    draw_text(runtime, theme, TextRole::body, "!", message_mark_origin(theme, layout.mark, measure),
+              mark_sign_scale(theme, layout.mark), theme.colors.warning);
     for (const auto &line : layout.lines)
         draw_text(runtime, theme, TextRole::body, line.text, line.origin, scale,
                   line.title ? theme.colors.bright : theme.colors.dim);

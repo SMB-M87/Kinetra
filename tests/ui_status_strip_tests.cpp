@@ -326,8 +326,8 @@ TEST_CASE("a status name wider than its room is elided so it stays in the panel 
                 for (std::size_t i = 0; i < rows[r].size(); ++i) {
                     const auto &place = layout.rows[r][i];
                     const auto texts = ui::status_item_texts(rows[r][i], place, scale, body_width);
-                    CHECK(texts.name_origin.x + at(texts.name) <= layout.panel.right() + 0.51f);
-                    CHECK(texts.value_origin.x + at(texts.value) <= layout.panel.right() + 0.51f);
+                    CHECK(texts.name_origin.x + at(texts.name) <= layout.panel.right() + 0.02f);
+                    CHECK(texts.value_origin.x + at(texts.value) <= layout.panel.right() + 0.02f);
                     if (!texts.name.empty())
                         CHECK(texts.value_origin.x >= texts.name_origin.x + at(texts.name));
                     if (place.item.size.x >= at("Co... 0"))
@@ -340,4 +340,26 @@ TEST_CASE("a status name wider than its room is elided so it stays in the panel 
     const auto texts = ui::status_item_texts({"Contacts", "0"}, narrow.rows[0][0], 1.5f, body_width);
     CHECK(texts.value == "0");
     CHECK(texts.name != "Contacts");
+}
+
+TEST_CASE("a status value and the message mark are placed by the width the glyphs are drawn at") {
+    const auto wide = [](std::string_view text) { return 1.3f * body_width(text); };
+    const auto rows = phone_rows();
+    const float scale = 1.5f;
+    const auto layout = ui::status_strip_layout(theme, rows, {0, 800}, 2000, scale);
+    for (std::size_t r = 0; r < rows.size(); ++r)
+        for (std::size_t i = 0; i < rows[r].size(); ++i) {
+            const auto &place = layout.rows[r][i];
+            const auto texts = ui::status_item_texts(rows[r][i], place, scale, wide);
+            CHECK(texts.value_origin.x + wide(texts.value) * scale <= place.item.right() + 0.02f);
+            if (!texts.value.empty() && texts.value == rows[r][i].value)
+                CHECK(texts.value_origin.x + wide(texts.value) * scale ==
+                      doctest::Approx(place.item.right()));
+        }
+    const ui::Rect mark{{100, 40}, {30, 30}};
+    const float sign = 0.5f * mark.size.y / ui::text_height(theme, ui::TextRole::body);
+    for (const auto &measure : {ui::TextMeasure{body_width}, ui::TextMeasure{wide}}) {
+        const Vec2 origin = ui::message_mark_origin(theme, mark, measure);
+        CHECK(origin.x + measure("!") * sign / 2 == doctest::Approx(mark.center().x));
+    }
 }
