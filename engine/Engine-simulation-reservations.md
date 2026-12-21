@@ -1,0 +1,84 @@
+# Planning in space and time
+
+Two vehicles must cross the same spot. A route on a map does not help them, because both routes are fine; they are only not fine *at the same moment*. This page describes how to plan a route that also knows when: the first vehicle books its path through space and time, and the next plans around the bookings, waiting a second where that is faster than going around.
+
+## Table of contents
+
+- [An example](#an-example)
+- [The map: a roadmap](#the-map-a-roadmap)
+- [The bookings: a reservation table](#the-bookings-a-reservation-table)
+- [When is it safe?](#when-is-it-safe)
+- [Finding the earliest arrival](#finding-the-earliest-arrival)
+- [Planning a whole fleet](#planning-a-whole-fleet)
+- [Throws and edge cases](#throws-and-edge-cases)
+
+[Simulation](Engine-simulation) · [Documentation index](Home)
+
+## An example
+
+Vehicle A drives east through a crossing and occupies it from second 4 to second 6. Vehicle B wants to go north through the same crossing and could be there at second 5. It has three choices: drive around, wait before the crossing until A has gone, or leave later. The planner compares them and picks the one that arrives first.
+
+```mermaid
+flowchart LR
+    A["plan the first mover"] --> Book["reserve its trajectory"]
+    Book --> Ask["next mover: when is each place free?"]
+    Ask --> Plan["find the earliest arrival"]
+    Plan --> Book
+```
+
+*Takeaway:* each mover plans against the reservations of those before it, and then adds its own.
+
+## The map: a roadmap
+
+A `Roadmap` ([roadmap.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/roadmap.h)) is a set of places and the straight moves between them. It does not check whether a move is possible. You add only moves your vehicle can make.
+
+`grid_roadmap` makes one from a grid of walls. Every cell in which the vehicle fits becomes a place, joined to its eight neighbors wherever the straight move is clear. You can add your own places, such as parking spots and goals. A place that no clear move reaches stays in the map without neighbors, and you can recognize it by that.
+
+On such a map the vehicle drives in eight directions. Give a **sight range** and all places within that range that see each other are joined too, so it can drive straight across an open floor. The range limits the work: without it, every place would look at every other.
+
+## The bookings: a reservation table
+
+A `ReservationTable` ([reservations.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/reservations.h)) keeps the pieces of path that others have booked. A piece, a `TrajectorySegment`, says: from here to there, starting at this time and ending at that, at constant speed. Standing still is a piece as well, and it may last forever, as for a parked vehicle.
+
+With each booking comes the shape of the vehicle and a `margin` around it, for example its braking distance. The shape does not turn. Two bookings conflict when the shapes come closer than the table's `clearance` plus both margins at a time that both cover. This is computed on the exact shapes, not on cells.
+
+Times are seconds on your own clock, in double, so that a long run stays precise. The table never looks at a clock or a world itself.
+
+## When is it safe?
+
+Two questions feed the planner:
+
+- `safe_intervals(shape, position)`: during which periods can I *stand* here? For the crossing above that is "until 4, and from 6".
+- `blocked_departures(shape, from, to, duration)`: at which departure times would this *move* go wrong?
+
+Both are rounded to the careful side by at most `time_tolerance`, one millisecond by default. A conflict shorter than that is not missed.
+
+Why does each booking give only one blocked period per move? Everything moves in straight lines at constant speed. As you shift the departure, the smallest distance between the two first shrinks and then grows, once. The function finds the lowest point and then both ends of the blocked period.
+
+## Finding the earliest arrival
+
+Time has endlessly many moments, so a planner cannot try them all. The trick is to think in periods instead. For each place there are only a few safe periods, and within one period arriving earlier is never worse, because waiting is free. So the search needs to remember only one thing per place and period: the earliest arrival. This is *safe-interval path planning*, SIPP.
+
+`plan_route(roadmap, table, request)` runs it. The request names the start, the goal, the start time, the speed and the shape. The answer holds all moves and waits up to the arrival, each starting where the one before ends. It is the earliest possible arrival on that roadmap, up to the time tolerance.
+
+A goal counts only when the vehicle can stay there forever. Otherwise the plan would end with the vehicle parked in someone's way.
+
+## Planning a whole fleet
+
+`plan_route` plans one vehicle. For a fleet, plan them one after another and book each result. For a vehicle that stays at its goal, add a standing piece that never ends. Who goes first and when to plan again are your decisions. The one who plans last pays the most, and an unlucky order can leave someone without a route.
+
+Three things to remember:
+
+- **`reserve` does not check.** It books what you give it, conflicts included. `conflicts()` lists the pairs of different owners that collide.
+- **Release before you plan again.** A vehicle's own old booking blocks it like any other.
+- **Two vehicles that wait for each other** are not something this planner sees. [Dividing work and finding deadlocks](Engine-simulation-fleet) helps there.
+
+The [planning design](https://github.com/SMB-M87/Kinetra-Lab/wiki/2026-12-04-optimization-planning-assignment#reservations-in-space-and-time) compares this with other approaches.
+
+## Throws and edge cases
+
+- `plan_route` returns nothing when the start is not safe at the start time, when there is no route, or after `max_expansions` steps (100,000 by default).
+- It throws for a place that does not exist and for a speed that is not finite and positive.
+- A shape may have at most 64 core points. Clearance and margins must not be negative, and only a standing piece may last forever.
+- `reserve` checks everything first and changes nothing when something is wrong.
+- Asking may happen from several threads at once. Booking and releasing may not.

@@ -16,7 +16,7 @@ Now at [Engine-experiment: Concepts](Engine-experiment#concepts).
 
 ## Structure
 
-Now at [Engine-experiment: Structure](Engine-experiment#structure).
+Now at [Engine-experiment: Structure](Engine-experiment).
 
 ## How it works
 

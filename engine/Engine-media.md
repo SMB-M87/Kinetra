@@ -1,50 +1,41 @@
 # Shared UI in GIFs
 
-The GIFs behind the README's [shared UI](Project-overview#shared-ui) section: the launcher menu and the overlays every Kinetra-Lab application gets from `Kinetra::Launcher` and the runtime, where each GIF is shown, what makes it stale, and how to refresh it. Kinetra has no applications of its own, so the GIFs come from Kinetra-Lab's Demo, rendered by Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-capture).
+Five short films show the menu and the panels that all applications share. This page is for whoever has to make them again after a change. It tells which film a change makes out of date, how to record it, and what to look at before you commit it.
 
 ## Table of contents
 
-- [Files](#files)
-- [Capture details](#capture-details)
+- [Where they are](#where-they-are)
 - [Which GIFs a change makes stale](#which-gifs-a-change-makes-stale)
 - [Refreshing the GIFs](#refreshing-the-gifs)
+- [How they are recorded](#how-they-are-recorded)
 
 [Documentation index](Home) · [Project overview](Project-overview#shared-ui)
 
-## Files
+## Where they are
 
-The five GIFs live in Kinetra's [docs/media](https://github.com/SMB-M87/Kinetra/tree/main/docs/media), and each is shown, with what it shows, in the section of [Launcher, sessions and overlays](Engine-launcher-overlays) that explains its part:
+The films are in [docs/media](https://github.com/SMB-M87/Kinetra/tree/main/docs/media): `ui-launcher.gif`, `ui-settings.gif`, `ui-debug-menu.gif`, `ui-debug-layers.gif` and `ui-inspector.gif`. The [README](Project-overview#shared-ui) shows them all, and each also stands on the page that explains its part, below [launcher, sessions and overlays](Engine-launcher-overlays). Keep the names the same: a test in Kinetra-Lab checks them.
 
-- `ui-launcher.gif`: [Launcher](Engine-launcher-overlays#launcher)
-- `ui-settings.gif`: [Settings overlay](Engine-launcher-overlays#settings-overlay)
-- `ui-debug-menu.gif`: [Debug menu, help and text](Engine-launcher-overlays#debug-menu-help-and-text)
-- `ui-debug-layers.gif`: [Layer sets](Engine-launcher-overlays#layer-sets)
-- `ui-inspector.gif`: [Agent inspector](Engine-launcher-overlays#agent-inspector)
-
-## Capture details
-
-- **Rendering.** Lab's `kinetra_capture` drives the real launcher and Demo session with a scripted user, as Lab's version videos do, and draws the pointer, click rings and keycaps on each frame after it was read back. The applications draw nothing of this.
-- **Size and rate.** 960 × 540, the size of Lab's clips, so small text stays legible and the overlays are large; 15 frames per second, every fourth frame of a 60 Hz run. Each GIF is about 1 MB or less.
-- **Frame times.** The capture calls `runtime.pacer().fix_frame_times(1.0 / 60)`, so every frame counts as one 60 Hz refresh and the graph reads 16.7 ms in every capture; the offscreen driver reports VSync, so it names VSYNC as the pacing ([runtime](Engine-runtime#sessions-and-timing)). A real run shows its own frame times.
-- **Reproducibility.** Seed 42, fixed steps and software rendering: two refreshes on the same machine give the same frames. Another machine can differ in a few pixels, through another Mesa or ffmpeg, so only GIFs that a change makes stale are refreshed (below).
+Kinetra has no game of its own. The films therefore show Kinetra-Lab's Demo, recorded by Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-capture).
 
 ## Which GIFs a change makes stale
 
-GIFs are refreshed only when the user asks ([rule](Work-agent-guide#repository-documentation)), not by every change that alters what they show. Then refresh the GIFs of every row that the change touches; commit no other GIF, because a refresh on another machine changes pixels without a reason.
+GIFs are made again only when the user asks ([rule](Work-agent-guide#repository-documentation)), not after every change that alters what they show. If they are, take the ones for which a row below applies, and commit no others: on another computer a few pixels can differ for no reason.
 
 | A change to | Makes stale |
 | --- | --- |
-| `LaunchMenu`, `MenuLayout`, `SessionHost` or `run_launcher` ([launcher.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/launcher.h), `src/runtime/launcher.cpp`), or the session requests ([session.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/session.h)) | `ui-launcher` |
-| `SettingsOverlay` and the toolbar ([settings_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/settings_view.h), `src/runtime/settings_view.cpp`) | `ui-settings`, `ui-inspector` |
-| `DebugMenu` and its rows ([runtime/debug_menu.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/debug_menu.h), [view/debug_menu.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/debug_menu.h)) | `ui-debug-menu`, `ui-debug-layers` |
-| `InspectorView` ([inspector_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/inspector_view.h), `src/runtime/inspector_view.cpp`) or the frame-time graph (`draw_frame_times`) | `ui-inspector` |
-| Text and its font, the overlay colors ([bitmap_text.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/bitmap_text.h), [font.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/font.h), `tools/make_font.py`, [overlay_style.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/overlay_style.h), the UI kit's theme and frame drawing ([view/ui/theme.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/theme.h), [runtime/ui/draw.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/draw.h), `src/runtime/ui/draw.cpp`)) or the runtime's drawing ([engine.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/engine.h)) | Every GIF here, and Lab's captures ([Lab's table](https://github.com/SMB-M87/Kinetra-Lab/wiki/Media#which-captures-a-change-makes-stale)) |
+| The menu, the launcher's loop or the requests of a session | `ui-launcher` |
+| The settings panel or the toolbar | `ui-settings`, `ui-inspector` |
+| The debug menu or its rows | `ui-debug-menu`, `ui-debug-layers` |
+| The inspector or the graph of the frame times | `ui-inspector` |
+| The font, the theme, or how the window draws | All five, and [Lab's own pictures](https://github.com/SMB-M87/Kinetra-Lab/wiki/Media#which-captures-a-change-makes-stale) |
 
-A change in Kinetra-Lab that alters only Demo in these GIFs, such as its scene, its rows or its colors, does not need a Kinetra pull request: these GIFs are about the shared UI, and they follow such a change with the next Kinetra change that makes them stale. A row that a script clicks by its label and that was renamed stops the capture, so Lab's scripts follow the rename in the Lab pull request.
+*Takeaway:* a change to the look touches everything, a change to one panel only the films in which that panel appears.
+
+A change that alters only Demo, such as its scene or its colors, does not need new films here. They are about the shared parts and catch up the next time.
 
 ## Refreshing the GIFs
 
-The capture runs in Kinetra-Lab, with its `external/Kinetra` submodule on the Kinetra branch of the change, so the GIFs show the engine as the branch changes it:
+Record in Kinetra-Lab, with the Kinetra branch of your change in `external/Kinetra`. The films then show the engine as your branch makes it:
 
 ```sh
 # In Kinetra-Lab, with external/Kinetra checked out at the Kinetra branch
@@ -53,4 +44,13 @@ cmake --build --preset graphics --target kinetra_capture
 tools/capture/capture_media.sh build-graphics ui-settings ui-inspector   # the stale GIFs
 ```
 
-The script needs ffmpeg and writes the GIFs into `external/Kinetra/docs/media`, this directory in the submodule. Look at the frames of every refreshed GIF before committing it: a script that clicks the wrong place shows a scene that does not match its row above. Commit the GIFs on the Kinetra branch, in the Kinetra pull request; they need no Lab pull request of their own, and Lab's pointer follows the Kinetra merge as usual. Keep the file names in sync with this guide and with the README; Lab's `kinetra_capture_tests` checks both.
+The script needs ffmpeg and writes into `external/Kinetra/docs/media`. **Look at every film before you commit it.** A script that clicks in the wrong place still makes a film, only of the wrong thing. Commit them in the pull request for Kinetra; Lab needs none of its own for them.
+
+The scripts find a row by its label. When a label is renamed, the recording stops, so change the script in Lab along with it.
+
+## How they are recorded
+
+- **A scripted player** drives the real launcher and the real Demo. The pointer, the rings of a click and the pictures of keys are drawn over the frames afterwards.
+- **The size** is 960 by 540 at 15 frames per second, every fourth frame of a run at 60. Each film is about 1 MB or less.
+- **Always the same.** The seed is 42 and the steps are fixed, so two recordings on one computer are equal.
+- **The frame times are not real.** The recording counts every frame as [1/60 second](Engine-runtime-pacing#seeing-the-frame-times), so the graph is always flat. A real run shows its own.
