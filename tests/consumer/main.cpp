@@ -30,6 +30,7 @@
 #include <kinetra/view/label_stack.h>
 #include <kinetra/view/layer_set.h>
 #include <kinetra/view/modal_pause.h>
+#include <kinetra/view/motion.h>
 #include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
 #include <kinetra/view/zoom_control.h>
@@ -44,6 +45,7 @@
 #include <kinetra/runtime/body_view.h>
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/debug_shapes.h>
+#include <kinetra/runtime/effects.h>
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/frame_time_graph.h>
@@ -64,6 +66,8 @@ auto consumer_vsync = &kinetra::FramePacer::vsync;
 auto consumer_frame_times = &kinetra::FramePacer::frame_times;
 auto consumer_read_back = &kinetra::FrameReader::read_back;
 auto consumer_read_frame = &kinetra::FrameReader::frame;
+auto consumer_draw_pulse_ring = &kinetra::draw_pulse_ring;
+auto consumer_draw_text_pop = &kinetra::draw_text_pop;
 #endif
 
 namespace {
@@ -101,6 +105,16 @@ constexpr Layer parent_layer(Layer layer) {
 }
 
 int main() {
+    const kinetra::FeedbackStrength &look = kinetra::feedback_neutral;
+    kinetra::Pulse pulse(look.pulse_seconds, look.pulse_growth, look.pulse_ring);
+    pulse.trigger();
+    pulse.advance(look.pulse_seconds / 4);
+    if (!(pulse.scale({}) > 1) || pulse.scale(kinetra::ui::calm_motion) != 1)
+        return 68;
+    kinetra::TextPop pop(look.text_seconds, look.text_from_scale);
+    pop.start();
+    if (!(pop.scale({}) > 1) || !pop.highlighted(kinetra::ui::calm_motion))
+        return 69;
     kinetra::MakeWay make_way;
     make_way.clear();
     kinetra::TrafficGate crossing;

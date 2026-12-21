@@ -3347,8 +3347,8 @@ TEST_CASE("a flash covers its area and fades, and calm mode shows a steady borde
     runtime.reader().read_back(true);
     REQUIRE(runtime.poll());
     const ui::Rect area{{40, 40}, {120, 80}};
-    const auto draw = [&](const Flash &flash) {
-        runtime.begin({0, 0, 0, 1});
+    const auto draw = [&](const Flash &flash, Color background = {0, 0, 0, 1}) {
+        runtime.begin(background);
         draw_flash(runtime, flash, {1, 0, 0, 1}, area);
         runtime.end();
     };
@@ -3364,10 +3364,229 @@ TEST_CASE("a flash covers its area and fades, and calm mode shows a steady borde
     runtime.set_theme(ui::theme_for({.calm = true}));
     Flash calm;
     CHECK_FALSE(calm.trigger(runtime.theme().motion));
-    draw(calm);
+    draw(calm, {0, 1, 0, 1});
     CHECK_MESSAGE(red_at(runtime, area.center()) < 5, "calm mode never fills the area");
+    CHECK_MESSAGE(runtime.reader().frame().pixel(100, 80)[1] > 250,
+                  "calm mode leaves the area's picture visible");
     CHECK_MESSAGE(red_at(runtime, area.corner + Vec2{area.size.x / 2, 1}) > 250,
                   "its border holds the event");
+    runtime.set_theme(ui::default_theme());
+}
+
+TEST_CASE("a pulse ring spreads and fades in its time, and calm mode holds a still ring beside the body") {
+    Runtime runtime("Pulse", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    runtime.camera.position = {};
+    runtime.camera.pixels_per_unit = 20;
+    const auto draw = [&](const Pulse &pulse) {
+        runtime.begin({0, 0, 0, 1});
+        draw_pulse_ring(runtime, {}, 1, pulse, {1, 0, 0, 1});
+        runtime.end();
+    };
+    Pulse pulse(0.4, 0.25f, 3);
+    pulse.trigger();
+    pulse.advance(0.2);
+    draw(pulse);
+    const float spread = 20 * pulse.ring_scale(runtime.theme().motion);
+    CHECK(spread == doctest::Approx(55));
+    CHECK(red_at(runtime, {160 + spread, 120}) == doctest::Approx(128).epsilon(0.1));
+    CHECK_MESSAGE(red_at(runtime, {160, 120}) < 5, "the ring leaves its centre to the body");
+    pulse.advance(0.3);
+    draw(pulse);
+    CHECK_MESSAGE(red_at(runtime, {160 + spread, 120}) < 5, "the ring is gone after its time");
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    Pulse calm(0.4, 0.25f, 3);
+    calm.trigger();
+    calm.advance(0.1);
+    draw(calm);
+    const float beside = 20 + 4 * highlight_width(runtime.theme()) / 2;
+    CHECK_MESSAGE(red_at(runtime, {160 + beside, 120}) > 250, "calm mode holds a still ring beside the body");
+    CHECK(red_at(runtime, {160 + spread, 120}) < 5);
+    calm.advance(0.4);
+    draw(calm);
+    CHECK_MESSAGE(red_at(runtime, {160 + beside, 120}) < 5, "the still ring ends with the pulse's time");
+    runtime.set_theme(ui::default_theme());
+}
+
+namespace {
+
+struct Extent {
+    int left, right, top, bottom;
+    bool empty() const { return right < left; }
+    int width() const { return right - left; }
+};
+
+Extent channel_extent(const Runtime &runtime, std::size_t channel) {
+    const auto &frame = runtime.reader().frame();
+    Extent box{frame.width, -1, frame.height, -1};
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x)
+            if (frame.pixel(x, y)[channel] > 40) {
+                box.left = std::min(box.left, x);
+                box.right = std::max(box.right, x);
+                box.top = std::min(box.top, y);
+                box.bottom = std::max(box.bottom, y);
+            }
+    return box;
+}
+
+int channel_count(const Runtime &runtime, std::size_t channel) {
+    const auto &frame = runtime.reader().frame();
+    int count = 0;
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x)
+            count += frame.pixel(x, y)[channel] > 40 ? 1 : 0;
+    return count;
+}
+
+}
+
+TEST_CASE("a text pop placed near an edge grows only as far as that edge allows") {
+    Runtime runtime("Text pop edge", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    const std::string_view text = "WAVE";
+    const float size = 150 / drawn_text_width(runtime, text);
+    for (const float x : {100.f, 220.f}) {
+        CAPTURE(x);
+        TextPop pop(0.3, 2);
+        pop.start();
+        pop.advance(0.03);
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, text, {x, 120}, size, {1, 0, 0, 1}, pop);
+        runtime.end();
+        const Extent popped = channel_extent(runtime, 0);
+        REQUIRE(!popped.empty());
+        CHECK_MESSAGE(popped.left >= 2, "the pop runs past the left edge");
+        CHECK_MESSAGE(popped.right <= 317, "the pop runs past the right edge");
+        CHECK(popped.width() > 160);
+        CHECK(std::abs(popped.left + popped.right - 2 * static_cast<int>(x)) <= 3);
+    }
+}
+
+TEST_CASE("a text pop enters larger than its size, settles centred and never grows past the screen") {
+    Runtime runtime("Text pop", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    const auto extent = [&](std::size_t channel) { return channel_extent(runtime, channel); };
+    const auto draw = [&](std::string_view text, float scale, const TextPop &pop, Color highlight = {}) {
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, text, {160, 120}, scale, {1, 0, 0, 1}, pop, {}, highlight);
+        runtime.end();
+    };
+    TextPop pop(0.3, 1.5f);
+    draw("WAVE", 2, pop);
+    CHECK_MESSAGE(extent(0).empty(), "nothing shows before the moment");
+    pop.start();
+    pop.advance(0.05);
+    draw("WAVE", 2, pop);
+    const auto entering = extent(0);
+    pop.advance(1);
+    draw("WAVE", 2, pop);
+    const auto resting = extent(0);
+    REQUIRE(!resting.empty());
+    CHECK(entering.width() > resting.width() + 4);
+    CHECK_MESSAGE(std::abs(resting.left + resting.right - 320) <= 3, "the text stands centred on its point");
+
+    const std::string_view wide = "WAVE CLEARED";
+    const float near_full = 280 / drawn_text_width(runtime, wide);
+    TextPop big(0.3, 2);
+    big.start();
+    big.advance(0.03);
+    draw(wide, near_full, big);
+    const auto clamped = extent(0);
+    CHECK(clamped.left >= 3);
+    CHECK(clamped.right <= 316);
+
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    TextPop calm(0.3, 2);
+    calm.start();
+    draw("WAVE", 2, calm, {0, 1, 0, 1});
+    const auto at_rest = [&] {
+        const auto now = extent(0);
+        return std::abs(now.left - resting.left) <= 1 && std::abs(now.right - resting.right) <= 1;
+    };
+    CHECK_MESSAGE(at_rest(), "calm mode shows the text at its size at once");
+    CHECK_MESSAGE(!extent(1).empty(), "calm mode outlines the text for the moment");
+    calm.advance(0.31);
+    draw("WAVE", 2, calm, {0, 1, 0, 1});
+    CHECK(at_rest());
+    CHECK_MESSAGE(extent(1).empty(), "the outline ends with the moment and the text stays");
+    runtime.set_theme(ui::default_theme());
+}
+
+TEST_CASE("a text pop stays centred on its point in both directions while it pops") {
+    Runtime runtime("Text pop centre", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    TextPop pop(0.3, 2);
+    pop.start();
+    for (const double step : {0.02, 0.08, 1.0}) {
+        CAPTURE(step);
+        pop.advance(step);
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, "HIT", {160, 120}, 3, {1, 0, 0, 1}, pop);
+        runtime.end();
+        const Extent box = channel_extent(runtime, 0);
+        REQUIRE_FALSE(box.empty());
+        CHECK(std::abs(box.left + box.right - 320) <= 3);
+        CHECK(std::abs(box.top + box.bottom - 240) <= 3);
+    }
+}
+
+TEST_CASE("a text pop never shrinks a text that is wider than the screen at rest, and a stopped pop draws "
+          "nothing") {
+    Runtime runtime("Text pop width", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    const std::string_view wide = "WAVE CLEARED";
+    const float beyond = 340 / drawn_text_width(runtime, wide);
+    TextPop pop(0.3, 2);
+    const auto draw = [&] {
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, wide, {160, 120}, beyond, {1, 0, 0, 1}, pop);
+        runtime.end();
+        return channel_extent(runtime, 0);
+    };
+    pop.start();
+    pop.advance(0.03);
+    const Extent popping = draw();
+    CHECK_MESSAGE(popping.left <= 1, "the pop keeps at least its size at rest");
+    CHECK(popping.right >= 318);
+    pop.advance(1);
+    const Extent resting = draw();
+    CHECK(resting.left <= 1);
+    CHECK(resting.right >= 318);
+    pop.stop();
+    CHECK_MESSAGE(draw().empty(), "a stopped text pop is taken away");
+}
+
+TEST_CASE("a calm text pop's highlight has the highlight width whatever outline the caller gave") {
+    Runtime runtime("Text pop outline", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    REQUIRE(runtime.renderer().text_available());
+    runtime.set_theme(ui::theme_for({.calm = true}));
+    const auto outline = [&](float caller_width) {
+        TextPop pop(0.3, 2);
+        pop.start();
+        runtime.begin({0, 0, 0, 1});
+        draw_text_pop(runtime, "HIT", {160, 120}, 3, {1, 0, 0, 1}, pop,
+                      {.outline = {0, 0, 1, 1}, .outline_width = caller_width}, {0, 1, 0, 1});
+        runtime.end();
+        return channel_count(runtime, 1);
+    };
+    const int thin = outline(0.1f), thick = outline(1.5f);
+    CAPTURE(thin);
+    CAPTURE(thick);
+    CHECK(thin > 0);
+    CHECK(std::abs(thin - thick) <= thick / 10);
     runtime.set_theme(ui::default_theme());
 }
 

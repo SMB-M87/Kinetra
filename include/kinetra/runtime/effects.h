@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/view/camera.h>
 #include <kinetra/view/motion.h>
@@ -22,5 +23,12 @@ class ScopedShake {
 };
 
 void draw_flash(Runtime &runtime, const Flash &flash, Color color, ui::Rect area, float scale = 1);
+
+float highlight_width(const ui::Theme &theme);
+
+void draw_pulse_ring(Runtime &runtime, Vec2 world_center, float radius, const Pulse &pulse, Color color);
+
+void draw_text_pop(Runtime &runtime, std::string_view text, Vec2 screen_center, float scale, Color color,
+                   const TextPop &pop, TextEffects effects = {}, Color highlight = {0, 0, 0, 0});
 
 }
