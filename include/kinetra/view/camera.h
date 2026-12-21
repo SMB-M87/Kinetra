@@ -7,10 +7,13 @@
 
 namespace kinetra {
 
+inline constexpr int default_window_width = 1280;
+inline constexpr int default_window_height = 800;
+
 struct Camera2D {
     Vec2 position{};
     float pixels_per_unit{20};
-    Vec2 viewport{1280, 800};
+    Vec2 viewport{default_window_width, default_window_height};
     void validate() const {
         if (!finite(position) || !finite(viewport) || viewport.x <= 0 || viewport.y <= 0 ||
             !std::isfinite(pixels_per_unit) || pixels_per_unit <= 0)

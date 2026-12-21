@@ -23,8 +23,8 @@ class Log;
 
 class Runtime {
   public:
-    explicit Runtime(const std::string &title = "Kinetra", int width = 1280, int height = 800,
-                     Log *log = nullptr);
+    explicit Runtime(const std::string &title = "Kinetra", int width = default_window_width,
+                     int height = default_window_height, Log *log = nullptr);
     ~Runtime();
     Runtime(const Runtime &) = delete;
     Runtime &operator=(const Runtime &) = delete;
