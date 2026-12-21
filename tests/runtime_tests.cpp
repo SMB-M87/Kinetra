@@ -2206,6 +2206,179 @@ TEST_CASE("a finger drag on the inspector scrolls its groups, one begun beside i
     CHECK(value_at(1));
 }
 
+namespace {
+struct InspectorList {
+    Runtime runtime{"Kinetra inspector list", 640, 480};
+    InspectorView view;
+    Aabb area{{340, 8}, {632, 8 + 32 + 13 * 3}};
+    InspectorSnapshot snapshot{"LIST",
+                               {{"LINES",
+                                 {{"A", ""},
+                                  {"B", ""},
+                                  {"C", "V"},
+                                  {"D", ""},
+                                  {"E", "V"},
+                                  {"F", "V"},
+                                  {"G", "V"},
+                                  {"H", ""},
+                                  {"I", ""}}}}};
+    Aabb box = view.bounds(snapshot, area);
+    Vec2 middle = box.min + (box.max - box.min) * 0.5f;
+    SyntheticInput device;
+
+    InspectorList() { runtime.reader().read_back(true); }
+
+    InspectorInput step(float density = 1) {
+        Input frame = device.next_frame();
+        frame.density = density;
+        return view.update(frame, snapshot, area);
+    }
+
+    int first_line() {
+        runtime.begin({0, 0, 0});
+        view.draw(runtime, snapshot, area);
+        runtime.end();
+        const float value_x = std::floor((box.max.x - box.min.x - 16) / 2);
+        std::size_t code = 0;
+        for (int slot = 0; slot < 3; ++slot) {
+            const Vec2 origin = box.min + Vec2{8 + value_x, 28 + 13 * float(slot)};
+            const bool valued =
+                inked(runtime, Aabb{origin, origin + Vec2{6, font::cap_height}}, overlay::value_color) > 0;
+            code = code * 2 + (valued ? 1 : 0);
+        }
+        constexpr std::array<int, 8> first{0, 1, 2, 4, 7, 3, 6, 5};
+        return first[code];
+    }
+};
+}
+
+TEST_CASE("a finger drag on the inspector moves its lines with the finger, a line per thirteen pixels") {
+    InspectorList list;
+    REQUIRE(list.first_line() == 0);
+    const Vec2 at = list.middle;
+    list.device.touch_down(1, at);
+    list.step();
+    list.device.touch_move(1, at - Vec2{0, 26});
+    list.step();
+    CHECK(list.first_line() == 2);
+    list.device.touch_move(1, at - Vec2{0, 39});
+    list.step();
+    CHECK(list.first_line() == 3);
+    list.device.touch_move(1, at - Vec2{0, 13});
+    list.step();
+    CHECK(list.first_line() == 1);
+    for (int half = 1; half <= 4; ++half) {
+        list.device.touch_move(1, at - Vec2{0, 13 + 6.5f * float(half)});
+        list.step();
+    }
+    CHECK_MESSAGE(list.first_line() == 3, "half lines add up");
+    list.device.touch_up(1);
+    list.step();
+    CHECK(list.first_line() == 3);
+}
+
+TEST_CASE("a drag begun on the inspector scrolls after the finger leaves it, one begun beside it not after "
+          "it enters") {
+    InspectorList list;
+    const Vec2 inside{list.box.min.x + 4, list.box.max.y - 4};
+    list.device.touch_down(1, inside);
+    list.step();
+    const Vec2 off = inside - Vec2{60, 0};
+    list.device.touch_move(1, off);
+    list.step();
+    REQUIRE(list.first_line() == 0);
+    list.device.touch_move(1, off - Vec2{0, 13});
+    list.step();
+    CHECK(list.first_line() == 1);
+    list.device.touch_move(1, off - Vec2{0, 26});
+    list.step();
+    CHECK(list.first_line() == 2);
+    list.device.touch_up(1);
+    list.step();
+
+    const Vec2 beside = list.middle - Vec2{list.middle.x - list.box.min.x + 60, 0};
+    list.device.touch_down(2, beside);
+    list.step();
+    list.device.touch_move(2, list.middle);
+    list.step();
+    list.device.touch_move(2, list.middle - Vec2{0, 26});
+    list.step();
+    CHECK(list.first_line() == 2);
+    list.device.touch_move(2, list.middle + Vec2{0, 26});
+    list.step();
+    CHECK(list.first_line() == 2);
+}
+
+TEST_CASE("a finger drag past either end of the inspector stops there and turns back at once") {
+    InspectorList list;
+    const Vec2 at = list.middle;
+    list.device.touch_down(1, at);
+    list.step();
+    float up = 0;
+    for (int frame = 0; frame < 20; ++frame) {
+        up += 13;
+        list.device.touch_move(1, at - Vec2{0, up});
+        list.step();
+    }
+    CHECK(list.first_line() == 7);
+    up -= 13;
+    list.device.touch_move(1, at - Vec2{0, up});
+    list.step();
+    CHECK(list.first_line() == 6);
+    for (int frame = 0; frame < 40; ++frame) {
+        up -= 13;
+        list.device.touch_move(1, at - Vec2{0, up});
+        list.step();
+    }
+    CHECK(list.first_line() == 0);
+    up += 13;
+    list.device.touch_move(1, at - Vec2{0, up});
+    list.step();
+    CHECK(list.first_line() == 1);
+}
+
+TEST_CASE("a touch on the inspector within the tap slop scrolls nothing, and the slop grows with the "
+          "density") {
+    InspectorList list;
+    const Vec2 at = list.middle;
+    list.device.touch_down(1, at);
+    list.step();
+    list.device.touch_move(1, at - Vec2{0, 14});
+    list.step();
+    CHECK(list.first_line() == 0);
+    list.device.touch_up(1);
+    list.step();
+
+    list.device.touch_down(2, at);
+    list.step(2);
+    list.device.touch_move(2, at - Vec2{0, 26});
+    list.step(2);
+    CHECK_MESSAGE(list.first_line() == 0, "26 pixels are within the slop at density 2");
+    list.device.touch_move(2, at - Vec2{0, 39});
+    list.step(2);
+    CHECK(list.first_line() == 1);
+}
+
+TEST_CASE("two fingers on the inspector do not drag it, and the wheel and the pinch still scroll it") {
+    InspectorList list;
+    list.device.move_to(list.middle).scroll(-2);
+    list.step();
+    CHECK_MESSAGE(list.first_line() == 6, "three lines a notch");
+    list.device.scroll(1);
+    list.step();
+    CHECK(list.first_line() == 3);
+
+    const Vec2 left = list.middle - Vec2{20, 0}, right = list.middle + Vec2{20, 0};
+    list.device.touch_down(1, left).touch_down(2, right);
+    list.step();
+    list.device.touch_move(1, left - Vec2{0, 26}).touch_move(2, right - Vec2{0, 26});
+    list.step();
+    CHECK(list.first_line() == 3);
+    list.device.touch_move(1, left - Vec2{20, 26}).touch_move(2, right + Vec2{20, -26});
+    list.step();
+    CHECK_MESSAGE(list.first_line() == 0, "spreading by a pinch step scrolls three lines up");
+}
+
 TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a click on it") {
     Runtime runtime("Kinetra inspector lock", 640, 480);
     runtime.reader().read_back(true);
