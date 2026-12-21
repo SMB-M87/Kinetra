@@ -19,13 +19,14 @@ REPO = "acme/Engine"
 SINCE = "2000-01-01T00:00:00Z"
 
 
-def pull(number: int, merged: str | None, title: str = "feat(x): a change", ref: str = "feat/x", body: str = "## Problem\r\n\r\nWhy.") -> dict:
+def pull(number: int, merged: str | None, title: str = "feat(x): a change", ref: str = "feat/x", body: str = "## Problem\r\n\r\nWhy.", base: str = "main") -> dict:
     return {
         "number": number,
         "title": title,
         "merged_at": merged,
         "html_url": f"https://github.com/{REPO}/pull/{number}",
         "head": {"ref": ref},
+        "base": {"ref": base},
         "user": {"type": "User"},
         "body": body,
     }
@@ -43,6 +44,8 @@ class RecordTest(unittest.TestCase):
             pull(6, "2000-01-03T12:00:00Z", ref="chore/kinetra-pointer"),
             pull(7, "1999-12-31T23:00:00Z"),
             pull(8, "2000-01-04T09:00:00Z", body=None),
+            pull(9, "2000-01-04T10:00:00Z", ref="docs/9-pages", base="wiki"),
+            pull(10, "2000-01-04T11:00:00Z", ref="docs/10-rule"),
         ]
 
     def tearDown(self) -> None:
@@ -83,6 +86,17 @@ class RecordTest(unittest.TestCase):
         self.record()
         self.pulls[0]["title"] = "renamed later"
         self.assertIn("0 pull requests recorded", self.record())
+        self.assertEqual(len(self.pages()), 2)
+
+    def test_pages_of_pull_requests_without_impact_are_dropped(self) -> None:
+        old = self.wiki / "design/2000-01/2000-01-02/2000-01-02-engine-2-docs-a-rule.md"
+        old.parent.mkdir(parents=True)
+        old.write_text(f"# docs: a rule\n\n*Pull request [{REPO}#2](https://github.com/{REPO}/pull/2), merged 2000-01-02 from `docs/2-rule`.*\n\nWhy.\n")
+        out = self.record()
+        self.assertIn("2 pull requests recorded, 1 pages dropped", out)
+        self.assertFalse(old.exists())
+        self.assertNotIn("engine-9-", " ".join(self.pages()))
+        self.assertNotIn("engine-10-", " ".join(self.pages()))
         self.assertEqual(len(self.pages()), 2)
 
     def test_dry_run_writes_nothing(self) -> None:

@@ -5,12 +5,15 @@ Usage:
   wiki_design.py record --repo OWNER/NAME --wiki DIR --pulls FILE [--since TIME] [--dry-run]
 
 ``record`` reads FILE, the JSON list that ``GET /repos/OWNER/NAME/pulls?state=closed``
-returns, and writes every pull request that merged at or after TIME (default SINCE), and
-that no bot opened, as a wiki page: its title, a line with its number, merge date and
+returns, and writes every pull request that merged at or after TIME (default SINCE), that
+no bot opened and that has impact, as a wiki page: its title, a line with its number, merge date and
 branch, and its description, which holds the plan of a change with a design choice. The
 page is named ``YYYY-MM-DD-<repo>-<number>-<title>`` after the merge date, so it sorts with
 the design documents written before 2026-12, and lands in ``design/YYYY-MM/YYYY-MM-DD/``.
-A pull request that has a page already is skipped, so a run can repeat.
+A pull request that has a page already is skipped, so a run can repeat. A pull request
+without impact gets no page, and each run first removes the pages such pull requests got
+before: one against ``wiki`` (a writer's), or from a ``docs/`` branch (docs only); a
+pointer move is a bot's.
 
 ``index_pages`` and ``sidebar_lines`` are used by ``wiki_publish.py``: the index of all
 design documents (``Design-documents``), one page per month (``Design-YYYY-MM``), per ISO
@@ -37,6 +40,9 @@ import wiki_history as history  # noqa: E402
 SINCE = "2026-12-01T11:00:00Z"
 BOT_BRANCHES = {"chore/wiki-history", "chore/kinetra-pointer"}
 INDEX_PAGE = history.INDEX_PAGE
+NO_IMPACT_BASES = {"wiki"}
+NO_IMPACT_PREFIX = "docs/"
+FROM_REF = re.compile(r"^\*Pull request \[[^\]]+\]\([^)]+\), merged [\d-]+ from `([^`]+)`\.\*", re.MULTILINE)
 PR_LINE = re.compile(r"^\*Pull request \[[\w.-]+/[\w.-]+#(\d+)\]\((https://github\.com/[^)]+)\)", re.MULTILINE)
 
 
@@ -69,6 +75,24 @@ def is_bot(pull: dict) -> bool:
     return pull["head"]["ref"] in BOT_BRANCHES or pull["user"].get("type") == "Bot"
 
 
+def has_impact(pull: dict) -> bool:
+    return pull.get("base", {}).get("ref") not in NO_IMPACT_BASES and not pull["head"]["ref"].startswith(NO_IMPACT_PREFIX)
+
+
+def prune(wiki: Path, dry_run: bool) -> list[str]:
+    dropped = []
+    for path in history.wiki_pages(wiki):
+        if not re.fullmatch(history.NAME, path.stem) or history.is_published(path):
+            continue
+        ref = FROM_REF.search("\n".join(path.read_text(encoding="utf-8").splitlines()[:12]))
+        if ref and ref.group(1).startswith(NO_IMPACT_PREFIX):
+            dropped.append(path.stem)
+            print(f"drop wiki page {path.stem}: no impact")
+            if not dry_run:
+                path.unlink()
+    return dropped
+
+
 def pull_page(repo: str, pull: dict) -> str:
     body = (pull.get("body") or "").replace("\r\n", "\n").strip()
     return (
@@ -84,7 +108,7 @@ def record(repo: str, wiki: Path, pulls: list[dict], since: str, dry_run: bool) 
     written = []
     for pull in sorted(pulls, key=lambda p: p.get("merged_at") or ""):
         merged = pull.get("merged_at")
-        if not merged or merged < since or is_bot(pull):
+        if not merged or merged < since or is_bot(pull) or not has_impact(pull):
             continue
         if any(re.match(rf"\d{{4}}-\d{{2}}-\d{{2}}-{re.escape(repo_key)}-{pull['number']}-", name) for name in have):
             continue
@@ -219,8 +243,12 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--dry-run", action="store_true", help="print what would be written, write nothing")
     args = parser.parse_args(argv)
     pulls = json.loads(args.pulls.read_text(encoding="utf-8"))
+    dropped = prune(args.wiki, args.dry_run)
     written = record(args.repo, args.wiki, pulls, args.since, args.dry_run)
-    print(f"Dry run: {len(written)} pull requests would be recorded." if args.dry_run else f"{len(written)} pull requests recorded.")
+    if args.dry_run:
+        print(f"Dry run: {len(written)} pull requests would be recorded, {len(dropped)} pages dropped.")
+    else:
+        print(f"{len(written)} pull requests recorded, {len(dropped)} pages dropped.")
     return 0
 
 
