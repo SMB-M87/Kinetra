@@ -58,7 +58,7 @@ The rules below keep the world free of graphics code. They matter most when you 
 
 **The engine never includes a header of a game.** What the engine needs to know from a game, the game passes in.
 
-**The web build is the one exception.** In a browser, SDL2 and OpenGL come from Emscripten, and their settings have to reach the final page. A library keeps private settings to itself, so there Runtime passes the two on. [The web build](Engine-runtime#the-web-build) has the details.
+**The web build is the one exception.** In a browser, SDL2 and OpenGL come from Emscripten, and their settings have to reach the final page. A library keeps private settings to itself, so there Runtime passes the two on. [The web build](Engine-runtime-web) has the details.
 
 SDL must be 2.0.18 or newer, the first version that reports fine scrolling (`preciseY`).
 

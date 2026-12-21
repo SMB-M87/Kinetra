@@ -23,7 +23,7 @@ Each module page's *Tests* says, per suite, which invariants it guards:
 - **[Experiment](Engine-experiment#tests):** `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
 - **[Launcher and overlays](Engine-launcher-overlays#tests):** `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`.
 - **[UI kit](Engine-ui#tests):** `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
-- **[Runtime](Engine-runtime-module#tests):** `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and the graphics suite `kinetra_engine_graphics`.
+- **[Runtime](Engine-runtime-module-tests):** `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and the graphics suite `kinetra_engine_graphics`.
 - **This page:** `kinetra_doctest_guard` and `kinetra_failure_artifacts` ([guards on the test run](#guards-on-the-test-run)), and the [external consumer](#external-consumer).
 
 Every case carries the label `unit`. One suite is `slow`: `kinetra_avoidance_guarantee_property`, about 2 s per case in Release and 20 s in Debug, with a timeout of 600 s. One is `graphics`: `kinetra_engine_graphics`. Kinetra has no `soak` suite; the `dev-fast` and `web` test presets leave out `graphics`, `soak` and `slow`.

@@ -33,7 +33,7 @@ You talk to four public parts. The **renderer** draws. The **pacer** keeps the f
 
 These parts are thin. The real work happens in the hidden `Impl`, which owns the window, the drawing code and the sound; the pacer and the reader have their inner half there too. Hiding them keeps SDL and OpenGL out of the header, so your game never has to include them. Order matters here: the window is made first and closed last, because everything that draws needs it to exist.
 
-A Runtime cannot be copied or moved. That is a promise to you: a reference you got from `renderer()`, `input()` or `theme()` stays good for as long as the Runtime lives. [Inside the Runtime](Engine-runtime#inside-the-runtime) goes through the hidden parts one by one.
+A Runtime cannot be copied or moved. That is a promise to you: a reference you got from `renderer()`, `input()` or `theme()` stays good for as long as the Runtime lives. [Inside the Runtime](Engine-runtime-lifecycle#inside-the-runtime) goes through the hidden parts one by one.
 
 ## Sessions and the simulation
 
@@ -56,7 +56,7 @@ There are two ways to run a game, and they differ in who the owner is:
 - **On its own.** Your program makes the Runtime and the session, and keeps both alive while `run_session` runs.
 - **From the launcher.** You hand `run_launcher` a list of games, each with a function that makes one. The launcher keeps that list in a `SessionHost`, which owns the running session and at most one preview, the small moving picture in the menu.
 
-Starting another game happens in a careful order. The host first frees the preview, then makes the new session, and only then frees the old one. If the new game fails to start, the old one is still there to go back to. [Sessions and requests](Engine-launcher-overlays#sessions-and-requests) follows this through the menu.
+Starting another game happens in a careful order. The host first frees the preview, then makes the new session, and only then frees the old one. If the new game fails to start, the old one is still there to go back to. [Sessions and requests](Engine-launcher-overlays-sessions) follows this through the menu.
 
 Inside the game, the `World` holds its bodies by value: remove the world and they are gone. The engine sets no rule for how a game keeps its world; most labs hold it as a plain member of the session.
 
