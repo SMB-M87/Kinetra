@@ -1,456 +1,76 @@
 # Runtime and rendering
 
-`Kinetra::Runtime` owns the SDL2/OpenGL backend and the runner of a directly launched session. Public headers contain no SDL, GLAD or raw OpenGL types. This page is the one home of the runtime's contracts; the [module page](Engine-runtime-module) has its structure, invariants, how to change it and its tests.
-
-A `Runtime` is the window: `poll()`, `input()`, `actions()`, `title()`, the frame's `begin()` and `end()`, the `camera`, and the `theme()` the application draws its UI in (`set_theme()`; `ui::default_theme()` until set), which Kinetra's overlays follow through `ui::overlay_theme()` ([launcher and overlays](Engine-launcher-overlays#settings-overlay)). `Runtime(title = "Kinetra", width = default_window_width, height = default_window_height, log = nullptr)` opens it, the default 1280 × 800 named once in `view/camera.h` ([#645](https://github.com/SMB-M87/Kinetra/pull/645)), which `Camera2D::viewport` and Lab's `kinetra_lab::window_width` also read; it is neither copyable nor movable.
-
-Beside it are its four parts, which it owns and which live as long as it does: `renderer()` draws ([renderer.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/renderer.h)), `pacer()` spaces the presented frames and times them ([frame_pacer.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/frame_pacer.h)), `reader()` reads frames back ([frame_reader.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/frame_reader.h)), and `audio()` plays sound effects ([audio.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/audio.h)); [engine.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/engine.h) includes all four. A part is reached only through its Runtime, cannot be copied, and is used on the main thread like the Runtime; the reference stays valid for the Runtime's lifetime.
+This is the half of Kinetra that you see and hear. It opens a window, tells you what the player does, draws your shapes and plays your sounds. It hides the libraries that do the hard work, so a game never touches them. This page follows one frame from beginning to end and shows where each part is explained.
 
 ## Table of contents
 
-- [Lifecycle](#lifecycle)
-- [Inside the Runtime](#inside-the-runtime)
-- [Drawing](#drawing)
-- [Read-back](#read-back)
-- [Input](#input)
-- [Scripted input](#scripted-input)
-- [Actions](#actions)
-- [Touch](#touch)
-- [Sessions and timing](#sessions-and-timing)
-- [Sound](#sound)
-- [OpenGL ES and the web build](#opengl-es-and-the-web-build)
-- [External consumers](#external-consumers)
-- [Verification and limits](#verification-and-limits)
+- [The smallest program](#the-smallest-program)
+- [One frame](#one-frame)
+- [The parts of the window](#the-parts-of-the-window)
+- [Using it in a project](#using-it-in-a-project)
+- [What it does not do](#what-it-does-not-do)
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-## Lifecycle
+Subpages: [Opening, closing and the inside](Engine-runtime-lifecycle) · [Drawing and reading back](Engine-runtime-drawing) · [Keyboard, mouse and controller](Engine-runtime-input) · [Actions and bindings](Engine-runtime-actions) · [Fingers and gestures](Engine-runtime-touch) · [On-screen controls](Engine-runtime-touch-controls) · [Scripted input](Engine-runtime-scripted-input) · [From frame time to ticks](Engine-runtime-clocks) · [Pause, step and slow motion](Engine-runtime-time-control) · [Frame times and pacing](Engine-runtime-pacing) · [Sound](Engine-runtime-sound) · [OpenGL ES and the web build](Engine-runtime-web)
+
+## The smallest program
+
+```cpp
+kinetra::Runtime runtime("My game");
+while (runtime.poll()) {
+    runtime.begin();
+    runtime.renderer().circle({0, 0}, 1, {1, 0.6f, 0.2f, 1});
+    runtime.end();
+}
+```
+
+It opens a window with a circle in the middle and stops when you close it or press Escape. `Runtime` *is* the window: there is one per program, and it lives on the main thread. [Opening and closing](Engine-runtime-lifecycle) tells what can go wrong there.
+
+A real game does not write this loop itself. It is a [session](Engine-launcher-overlays-sessions), with a function that computes and one that draws, and Kinetra runs the loop around it. That gives it the start menu, and lets it run in a [browser](Engine-runtime-web), where a loop like this is not possible.
+
+## One frame
 
 ```mermaid
 flowchart TD
-    Construct["Runtime(title, width, height, log)<br/>on the main thread"] --> Window["detail::Window: SDL, window,<br/>icon, text input, context, GLAD"]
-    Window --> Pacer["opening pacer: ask for VSync,<br/>read the display's refresh"]
-    Pacer --> Batch["detail::BatchRenderer:<br/>shape shader, batch, blending"]
-    Batch --> Ready["FrameReader and Audio:<br/>nothing opened yet"]
-    Window -->|throws| Cleanup["Window::close(): context,<br/>window and SDL released"]
-    Batch -->|throws| Cleanup
-    Cleanup --> Error["the exception leaves the constructor"]
+    Poll["poll: what did the player do?"] --> Advance["The game computes"]
+    Advance -->|wants to leave| Stop["The loop ends,<br/>nothing is drawn"]
+    Advance --> Begin["begin: a clean window"]
+    Begin --> Draw["The game draws"]
+    Draw --> End["end: show it, and wait<br/>for the next moment"]
+    End --> Poll
 ```
 
-*Takeaway:* the members of `Runtime::Impl` are made in this order and destroyed in reverse, so a failure at any step leaves nothing open, and the OpenGL context exists for as long as anything draws with it. Read-back starts at `reader().read_back(true)` and the sound device at the first audible `play()`.
+*Takeaway:* input first, then computing, then drawing; the waiting happens inside `end`.
 
-Only one Runtime can exist at a time, and construction, calls and destruction belong on the main thread. The window throws `std::runtime_error` when another one exists, before it checks anything else; `std::invalid_argument` for a nonpositive width or height; and `std::runtime_error` when SDL or the context fails. A context older than the one asked for, such as Windows' own OpenGL 1.1 on a machine without a driver, is a failure too: its 3.3 functions would stay null and the first shader call would crash, so the error names the version the driver offers instead. `BatchRenderer` throws `std::runtime_error` when its shader does not compile or link.
+**Reading the player.** `poll` gives the keys, the mouse, the fingers and a controller as [one plain value](Engine-runtime-input). A game rarely looks at keys, however. It names what a player can do, such as "fire", and reads those [actions](Engine-runtime-actions). [Fingers](Engine-runtime-touch) end up in the same actions, and for games that need keys there are [sticks and buttons on the screen](Engine-runtime-touch-controls). Tests and tools press [pretend keys](Engine-runtime-scripted-input).
 
-The window opens resizable, centered and high-DPI, at `width` × `height` logical pixels, with the Kinetra icon (64 px, generated by [make_icon.py](Tools#make_iconpy)). A missing icon is cosmetic, so its failure is a warning in the category `runtime.window` of the run's log, not an exception. SDL2 cannot set a window icon on native Wayland; desktops there take the icon from a `.desktop` file. WSLg draws its title bar itself, with its own icon for every window, and shows the application's icon in the Windows taskbar. On Windows, `kinetra_executable_icon(<target>)` from [KinetraIcon.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraIcon.cmake) also embeds the icon in the executable, so Explorer and shortcuts show it.
+**Computing.** The frame tells how much time has passed. A [clock](Engine-runtime-clocks) turns that into a whole number of equal steps, so a fast and a slow computer compute the same. The player can [hold or slow down](Engine-runtime-time-control) that time.
 
-**The log.** The Runtime writes what it does without (the icon, VSync) as warnings to the `kinetra::Log` the caller passes ([log.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/log.h)), which the caller owns and keeps alive for the Runtime's lifetime. Without one, it makes a log of its own before the window, since the window logs while it opens; that log prints warnings and errors on stderr ([categories](Work-workbench#categories)).
+**Drawing.** You give [shapes, images and text](Engine-runtime-drawing) in the units of the world, and the camera turns them into pixels. Panels and buttons on top come from the [UI kit](Engine-ui).
 
-Destruction runs the other way: `Audio` closes its device, the batch deletes its OpenGL objects, and the window deletes the context, destroys the window, calls `SDL_Quit()` and allows a new Runtime. A session refers to its Runtime, so it is destroyed first. A build with `KINETRA_GLES3` asks for OpenGL ES 3.0 instead of OpenGL 3.3 core and draws the same frames, and the `web` preset builds the runtime for a browser tab ([OpenGL ES and the web build](#opengl-es-and-the-web-build)).
+**Waiting.** A frame that is ready too early waits for the screen. How that works, and how you find out why a picture is not smooth, is explained in [frame times and pacing](Engine-runtime-pacing).
 
-```mermaid
-flowchart TD
-    Poll["poll(): events into Input,<br/>actions, camera viewport"] -->|closed, or Escape| Stop["the host's step returns false"]
-    Poll --> Advance["session.advance(elapsed, input, camera)"]
-    Advance -->|"request() is not none"| Stop
-    Advance --> Begin["begin(): validate camera,<br/>viewport, clear, empty batch"]
-    Begin --> Draw["render(): renderer() calls add<br/>triangles; an image flushes"]
-    Draw --> End["end(): flush, read back,<br/>present, pacer waits and times"]
-    End --> Title["title(session.title())"]
-    Title -->|"frame limit not reached"| Poll
-    Title -->|"frame limit reached"| Stop
-```
+**Sound** can start at any moment while you draw. It is computed [while it plays](Engine-runtime-sound).
 
-*Takeaway:* one frame of `run_session` in [session.cpp](https://github.com/SMB-M87/Kinetra/blob/main/src/runtime/session.cpp): a session that makes a request is never drawn again, and everything the pacer and the reader do happens inside `end()`.
+## The parts of the window
 
-## Inside the Runtime
+`Runtime` ([engine.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/engine.h)) hands out four helpers. They belong to it and disappear with it:
 
-`Runtime::Impl` keeps SDL and OpenGL out of the public header: it holds the four internal parts in [include/kinetra/runtime/detail/](https://github.com/SMB-M87/Kinetra/tree/main/include/kinetra/runtime/detail), the log, `Audio`, the size of the frame `begin()` started (what `end()` reads back), the rectangle of a running `draw_into()`, and Kinetra's actions of the last `poll()`. The detail headers name no SDL or OpenGL type, besides the window's opaque handle, so they compile without those libraries.
+| Part | For |
+| --- | --- |
+| `renderer()` | Drawing shapes, images and letters |
+| `pacer()` | Spacing the frames, and how long they took |
+| `reader()` | Getting a drawn frame back into memory |
+| `audio()` | Playing sounds |
 
-- `detail::Window`: SDL's video subsystem, the window with its icon and title, the context, the window's events as an `Input`, presenting and the swap interval. Its context is current from construction to destruction.
-- `detail::BatchRenderer`: shapes as a batch of colored triangles, images as textured rectangles and glyphs from the font atlas, in call order. Every point it takes is in clip coordinates, -1 to 1 on both axes with Y up; `Renderer` maps world coordinates to them through the Runtime's camera. A glyph's atlas coordinates run 0 to 1 from the atlas's top left. `begin_inset(x, y, width, height, background, opacity)`, which `draw_into()` uses, takes drawable pixels from the bottom left, as OpenGL's viewport and scissor do; at opacity 1 it clears the rectangle, below 1 it fills it with the faded background as one quad at the clip-space corners, since a clear ignores blending. `end_inset()` draws into the whole frame again, unclipped.
-- `detail::FrameReader`: copies the drawn frame out of the window's draw buffer. Only `read()` calls OpenGL.
-- `detail::FramePacer`: what spaces the frames and how long they took; no window and no OpenGL, so the Runtime and the public `FramePacer` tell it what the platform accepted. Its constructor takes whether presenting waits for the display and the display's refresh interval, which the limiter starts with, and throws `std::invalid_argument` unless that interval is finite and positive.
+*Takeaway:* what is about the window itself is on `Runtime`; everything else is on one of these four.
 
-The public parts pass each call on to their internal part; `FramePacer::vsync()` also asks the window for a swap interval and tells the internal pacer what the display answered. *Why parts that know nothing of each other:* each can be changed and reasoned about alone, and what one needs from another is visible as an argument in `Runtime`.
+The window also holds the `camera` and the `theme()` in which the application draws. No header of the runtime mentions SDL or OpenGL, the libraries below it. That is deliberate: your code does not depend on them, and they can be replaced in one place.
 
-*Why this member order:* `Window` is the first part of `Impl`, so its context is current before the batch makes its objects and still exists when it deletes them. `Audio` comes after the window, so it is destroyed first and its device closes before the window's `SDL_Quit()`. `impl_` comes before the public parts in `Runtime`, so they are made after what they refer to; `Runtime` is neither copyable nor movable, so those references stay valid.
+## Using it in a project
 
-## Drawing
-
-`renderer()` draws filled shapes and images in world coordinates, through the Runtime's `camera` as it is at the call, between `begin()` and `end()`. Shapes fill a batch, which an image, a change between shapes and glyphs, or `end()` flushes, so everything is drawn in call order. Application renderers cull scene content before submitting primitives. Primitive arguments must be finite with positive dimensions.
-
-- `circle(center, radius, color)`: an antialiased disc; `radius` in world units. Its segment count, 24 to 256, keeps the polygon's radial error near a quarter drawable pixel, and its alpha fades across a one-pixel edge, so no multisample buffer is needed.
-- `box(center, half_extents, angle, color)`: a rectangle of `half_extents` world units, turned by `angle` radians.
-- `polygon(vertices, color)`: a convex polygon of at least three finite, ordered world points; the caller owns the check of convexity. `std::invalid_argument` for fewer than three or nonfinite vertices.
-- `faded_polygon(inner, outer, color)`: the convex `inner` filled, and a band out to `outer` that fades from `color` to transparent, such as a panel's shadow. `outer[i]` is where `inner[i]` fades out, so both list their points in the same order and `outer` surrounds `inner`. Each edge's band is two triangles, opaque inside and transparent outside, which blending fades with no texture and no extra shader. `std::invalid_argument` for fewer than three points, lists of different lengths or nonfinite points, checked before anything is drawn.
-- `line(from, to, width, color)`: a straight line `width` world units wide.
-- `image(image, top_left, size)`: a shared `RgbaImage` in a world rectangle with positive `size` ([images](#images)).
-- `draw_body` and `draw_heading` ([body_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/body_view.h)): any `Body` filled at its pose, as a circle, a box or its polygon; and over it, for the bodies whose turning should show, a line from its center along its turned local X axis, `local_extents(body).x` long. Header-only; `draw_heading` calls `local_extents()`, so its caller links `Kinetra::Simulation` too.
-
-`begin(background)` throws `std::invalid_argument` for a camera with a nonfinite position, a nonpositive viewport or zoom. It hands the drawable size to the renderer's scale (drawable pixels per logical pixel), sets the OpenGL viewport to the drawable pixels for high-DPI rendering, clears it and empties the batch. The camera's viewport stays in logical window pixels, for picking; `poll()` sets it to the window's size, at least 1 × 1, so a resize keeps the camera's center and zoom. Repeating the window's current title makes no request to the window manager.
-
-**Opacity.** `opacity()`, 0 to 1 and 1 unless a `ScopedOpacity` lives, multiplies the alpha of every draw: each vertex of the shape batch, the glyphs' fill and outline colors, and the premultiplied pixels of an image. `ScopedOpacity(renderer, factor)` multiplies it by `factor` for its scope, so one scope fades a whole element (its panel, map, text and images) by one amount ([SMB-M87/Kinetra-Lab#943](https://github.com/SMB-M87/Kinetra-Lab/issues/943)). Nested scopes multiply and each gives back the opacity it found, so they end in reverse order of their start, as scopes do. A factor outside 0 to 1 is clamped; a nonfinite one throws `std::invalid_argument`. Each draw is faded on its own, so overlapping parts of one faded element show through each other; an offscreen layer would avoid that at far greater cost.
-
-### Text
-
-`Renderer::glyphs(quads, color, outline)` draws quads of the UI font's distance-field atlas: each `GlyphQuad` maps a world rectangle to an atlas rectangle ([font.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/font.h) holds each glyph's), sharp at any size and in call order with the shapes. A `GlyphOutline` is a line of a color around the glyphs, `width` atlas pixels outside their edge, from zero (none) to the atlas's spread (`detail::font_spread`). `glyphs()` throws `std::logic_error` when `text_available()` is false, and `std::invalid_argument` for a nonfinite quad or an outline width outside that range. Text, the debug menu and the help panel are header-only and draw through it ([text](Engine-ui#text-and-the-ui-font)).
-
-The glyph shader turns the stored distance into coverage with `smoothstep` over `fwidth`, the edge at 128/255, so the antialiased edge stays one drawable pixel wide at any size; an outline is a second threshold, one atlas pixel being 127/spread steps of 1/255. The atlas is compiled in (`src/runtime/font_atlas.inc`, generated by [make_font.py](Tools#make_fontpy)) and uploaded with the shader on the first `text_available()` or `glyphs()`.
-
-When the shader does not compile, `text_available()` is false, the failure is kept so later calls answer at once, and text falls back to the 5×7 bitmap font ([bitmap_text.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/bitmap_text.h)). `force_text_fallback(true)` makes it false on purpose without touching the shader, so a test can check a layout under the fallback; `false` gives the context's own answer again. Pending glyphs are flushed before an image, since they bind the atlas to the texture unit the image samples.
-
-### Images
-
-`RgbaImage(width, height, pixels)` is an immutable CPU-side image: bytes by row from the top left, four per pixel with straight alpha and no row padding. It copies and stores premultiplied pixels, so a transparent texel adds no color where filtering meets an edge. It throws `std::invalid_argument` for nonpositive dimensions or a byte count other than `width * height * 4`, comparing without a product that could overflow.
-
-An image draw flushes earlier shapes, so images, shapes and text blend in call order. The renderer uploads an image on its first draw and reuses that texture while the same image is drawn again, without keeping the image alive. `image()` throws `std::invalid_argument` for a null image, a nonfinite or nonpositive rectangle, or dimensions above the context's texture limit, and `std::runtime_error` when the image shader or the upload fails or an OpenGL error was pending before it. An error left pending by an earlier call is read off before the texture changes, so it is not taken for the upload's; it and the size limit leave the last upload usable.
-
-### A frame inside a frame
-
-`Runtime::draw_into(rect, camera, draw)` draws someone else's whole frame, such as a launcher preview's `Session::render()`, into a rectangle of the frame being drawn, in logical window pixels. During `draw` the Runtime's camera is `camera`, whose viewport is the window that drawing sees, shrunk or stretched into `rect`. Its `begin()` flushes what the outer frame drew, sets the OpenGL viewport and scissor to the rectangle and fills only that with the background at the renderer's `opacity()`, so a `draw_into` under `ScopedOpacity` fades with its panel, floor included ([SMB-M87/Kinetra#588](https://github.com/SMB-M87/Kinetra/pull/588)): below opacity 1 a translucent background blends with the frame under it, at 1 it replaces it, as an opaque one always does; its `end()` flushes, and presents, reads back and times nothing.
-
-Afterwards `camera` holds the camera as `draw` left it, and the outer frame draws over the whole window again with its own camera and scale, also after an exception. It does not nest: a call inside `draw` throws `std::logic_error`; a nonfinite or empty rectangle throws `std::invalid_argument`.
-
-## Read-back
-
-`reader().read_back(true)` makes every following `end()` copy the frame it drew into `frame()` before presenting it; `read_back(false)`, the default, stops that and releases the copy, and switching it on while it is on changes nothing. `frame()` throws `std::logic_error` while read-back is off and until an `end()` has read a frame since it was switched on; the next `end()` overwrites what the reference shows.
-
-A `FramePixels` is a plain value: `width` × `height` drawable pixels (the viewport the frame's `begin()` set, larger than the logical size with display scaling) and `rgba` rows from the top left, four bytes per pixel and no padding, the layout `RgbaImage` takes. Alpha is always 255, because the window shows the frame opaque whatever alpha the framebuffer holds. `pixel(x, y)` gives one pixel and throws `std::out_of_range` outside the frame or when `rgba` is short.
-
-*Why before the swap:* after a swap OpenGL leaves the back buffer undefined, and the front buffer of a composited window need not hold the frame either. Reading the buffer that was drawn gives the same pixels offscreen and in a window, so tests and Kinetra-Lab's capture tool need no GLAD and no fallback between buffers. Each such frame waits for the GPU and copies the whole drawable, so it is off by default: it is for tests and programs that render frames into files.
-
-The read neither depends on nor changes the caller's OpenGL read state: it sets the defaults (the window's draw buffer as read buffer, no pack buffer, rows packed without alignment, length or skip, which could overrun the destination) and restores what was set after. It names the draw buffer by `GL_DRAW_BUFFER0`, which OpenGL ES 3.0 also knows, flips OpenGL's bottom-up rows, and reuses its memory from frame to frame. SDL's offscreen driver keeps the surface of the window's first size, so after a window grows there, the part of the frame beyond that size is undefined.
-
-## Input
-
-`poll(close_on_escape = true)` turns the window's events into the frame's `Input` ([view/input.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/input.h)), refreshes `actions()` and the camera's viewport, and returns false once the window was closed or, when asked, Escape went down. Escape alone closes: `UiAction::back` is also a controller's B, which goes back, not out. `Input` and `Color` are plain types that need no window, so headless application logic and tests use them too. A `Color` holds four channels in [0, 1]; alpha 1 is opaque.
-
-"Pressed" and "clicked" fields and the wheel describe events since the previous poll; "held" and "down" fields describe the state now. Positions are logical window pixels, Y down; on X11 they are physical pixels, which `density` converts.
-
-- **Keys.** `held` and `pressed` are indexed by `Key`; `down(key)` and `hit(key)` read them and throw `std::out_of_range` for `Key::count`, which is the number of keys, not a key. Key repeat is no press. Both Shift keys map to `shift` and both Ctrl keys to `control`; other keys are ignored. `Key` holds only the keys an application binds, in the order they were added: a new key, such as `b` for Kinetra-Lab's i4sim, goes just before `count`, so every other key keeps its index and its name, and the window maps it in one place for Linux, Windows and the web, with its name in `ControlInterpreter::key_names` for the [control interface](Engine-control) ([#613](https://github.com/SMB-M87/Kinetra/pull/613)).
-- **Mouse.** `mouse`, `clicked` and `mouse_down` for the left button, `right_clicked` and `right_mouse_down` for the right. The click edge clears on each poll; held buttons clear on release or focus loss.
-- **Wheel.** Notches this frame, positive away from the user, and fractional for smooth wheels and touchpads; the window reads SDL's precise value, which equals the notches of a notched wheel and is also what carries an event a test pushes through sdl2-compat.
-- **Typed text.** `text` holds what the keys produced since the previous poll, as UTF-8, with the layout and Shift applied and keypad digits included; the next poll starts it empty. Enter and Backspace produce no text and are reported only as keys. The window asks SDL for text events itself, because not every backend starts with them on (SDL3 under sdl2-compat does not). `DebugMenu` reads both for its typed numbers.
-- **Density.** `density` is window units per logical pixel, set by the window when it opens: the desktop's `Xft.dpi` over 96 on X11, where window units are physical pixels, and 1 everywhere else ([display density](Engine-ui#display-density)). A plain `Input` has 1.
-- **Focus loss.** `focus_lost` is set for the poll after the window lost focus; every held key and button and every controller's key is released by that, not by the user, and every finger is cancelled.
-- **Dropped files.** `dropped` holds the UTF-8 paths of the files dropped on the window since the previous poll (SDL's `SDL_DROPFILE`); the next poll starts it empty. A dropped text is not a file and is ignored. On the web it stays empty: a page opens a file through its own picker ([#589](https://github.com/SMB-M87/Kinetra/pull/589)).
-
-`without_keys(input)` is `input` without its keys and typed text, the pointer kept and held keys counted as released: what an application gets on a frame whose keys an overlay took, such as the debug menu taking a typed number (`DebugMenu::keys_captured`), so a digit, Enter or Escape typed there does not also act in the application. `without_keys(input, keys)` clears only the keys named, held and pressed, and keeps the rest, the pointer and the text: an application that takes no part of the keyboard or the controller drops those keys once, at its door, so no overlay it shows sees them either, as Kinetra-Lab's Evo and i4sim drop WASD, the arrows and the `pad_` keys ([Kinetra-Lab#1075](https://github.com/SMB-M87/Kinetra-Lab/issues/1075)).
-
-**Game controllers.** A controller is keys of its own, `Key::pad_a`, `pad_b`, `pad_up`, `pad_down`, `pad_left` and `pad_right`, which follow the keys' rules for held and pressed. The window opens every connected controller (SDL announces those already connected when it starts) and forgets an unplugged one. A and B press `pad_a` and `pad_b`, and the directional pad and the left stick, leaning more than half way, hold the four directions; a key is held while any controller holds it. A button counts as pressed as it goes down, so a press and release within one poll still count. Controllers are optional: without SDL's controller subsystem the `pad_` keys stay up.
-
-## Scripted input
-
-[`kinetra/view/synthetic_input.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/synthetic_input.h) is an input device without a window, for a test or a capture tool that drives a menu, an overlay or a session. `SyntheticInput` keeps which keys and buttons are down and where the pointer is. Between two frames the caller changes that, and `next_frame()` returns the frame's `Input` as `poll()` fills it for the same events:
-
-| Call | The next `next_frame()` | Later frames |
-| --- | --- | --- |
-| `press(key)`, `press_button(button)` | Pressed or clicked, and held | Held, until `release(key)` or `release_button(button)` |
-| `tap(key)`, `click(button = MouseButton::left)` | Pressed or clicked, not held: down and up within the frame | Nothing |
-| `move_to(position)` | The pointer there, in logical window pixels | The pointer stays |
-| `scroll(notches)` | The sum of the calls since the previous frame | Zero |
-| `type(text)` | The text since the previous frame, in order; it sets no key | Empty |
-| `touch_down(id, position)`, `touch_move(id, position)`, `touch_up(id)` | A finger in `Input::fingers`: `started` when it went down, `ended` and not `down` when it went up | Down until it goes up; gone the frame after |
-| `touch_tap(id, position)` | A finger that went down and up within the frame | Gone |
-| `drop(path)` | The path in `dropped`, after any dropped since the previous frame | Empty |
-| `lose_focus()` | `focus_lost`, with every key and button released and every finger cancelled (no `ended` frame) | Not set; nothing held |
-
-- **Events and state.** An event is in exactly one frame, the first `next_frame()` after it, and a state stays until it is changed: so one device used for a whole test cannot report an edge twice, forget one, or keep a key held that was never pressed, the two mistakes of an `Input` filled by hand and reused. A second `next_frame()` with no change between returns the same state with no edge, wheel, text or lost focus. A release keeps the edge of a press since the previous frame, as `lose_focus()` does, as in the window.
-- **Only what a keyboard, a mouse and fingers can do.** A key, button or finger that is down cannot go down again, and one that is up cannot go up (nor a finger move): `press`, `tap`, `press_button`, `click`, `touch_down` and `touch_tap` on something that is down, and `release`, `release_button`, `touch_move` and `touch_up` on something that is up, throw `std::logic_error` and change nothing. `lose_focus()` never throws and releases everything, so a release after it throws. A key call with `Key::count` throws `std::out_of_range` and changes nothing.
-- **One device per sequence.** A new device has nothing down, the pointer at the origin and no pending events, and knows nothing of the frame before it, so a test or a tool keeps one device for the frames that belong together; a test harness holds it as a member. It is a plain value: a copy copies the state and the pending events.
-- **The same as the window.** `kinetra_engine_graphics` sends one script of keys, both buttons, the wheel, text and a lost focus to the window as SDL events and to a device as calls, and compares the two `Input`s of every frame, a dropped file among them. The pointer position is outside that comparison: the window reads it from the mouse, which an event cannot place.
-
-```cpp
-kinetra::SyntheticInput keys;
-overlay.update(keys.press(Key::control).next_frame(), camera);   // pressed and held
-overlay.update(keys.next_frame(), camera);                       // held, no edge
-overlay.update(keys.release(Key::control).next_frame(), camera); // released: the panel opens
-```
-
-No test in Kinetra makes or fills an `Input` itself ([rules for tests](Tools-testing#rules-for-tests)); [`check_test_input.py`](Tools#check_test_inputpy) checks that in CI. `kinetra_synthetic_input` ([synthetic_input_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/synthetic_input_tests.cpp)) covers the device itself.
-
-## Actions
-
-[`kinetra/view/actions.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/actions.h) is the layer over the device: it says what the user wants ("confirm", "back", "move") instead of which key went down, so a view reads an action and a later device only adds bindings. `Input` stays the device layer, and text entry keeps reading `Input::text`. `default_ui_bindings()` binds a controller's A to confirm, B to back and its directions to up, down, left and right, so every menu and list that reads those actions answers a controller too; `SyntheticInput` presses them as keys ([Kinetra-Lab#937](https://github.com/SMB-M87/Kinetra-Lab/issues/937)).
-
-```mermaid
-flowchart LR
-    W["Window::poll()<br/>or SyntheticInput"] -->|Input| R["read_actions(input, bindings, previous)"]
-    W -->|Input| G["read_gestures(input)"]
-    G -->|"tap, press, drag, pinch"| R
-    B["Bindings&lt;A&gt;<br/>the application's"] --> R
-    U["default_ui_bindings()<br/>Kinetra's, fixed"] --> R
-    P["previous frame's Actions&lt;A&gt;"] --> R
-    R -->|"Actions&lt;A&gt;"| V["Overlays and the application"]
-```
-
-*Takeaway:* actions are a pure function of one frame's input, the previous frame's actions and the bindings, so a test drives them with a `SyntheticInput` and no window. The previous frame serves only the mouse's pan, a [drag button](#a-button-that-clicks-or-drags)'s press and a mouse move; a default `Actions`, whose `read` is false, stands for "no frame before".
-
-| Kind | What it holds | Bound by |
-| --- | --- | --- |
-| Button (`ButtonState`) | `held`, and `started` in the frame one of its bindings goes down, with the edge rules of `Input`; each binding starts it on its own, so Space while Enter is held starts `confirm` again, as `hit(enter) \|\| hit(space)` does; focus loss releases it | Key chords and mouse buttons (`ButtonBinding`); any one triggers |
-| Direction (`Actions::move`) | A `Vec2` in [-1, 1]²: x right minus left, y up minus down (world axes); opposite buttons cancel, diagonals are not normalized | Four buttons (`DirectionBinding`); default WASD or the arrows |
-| Point (`Actions::point`) | The pointer in logical window pixels, Y down, and its button's `held` and `started`; where a finger touches, started by a tap. The device that acted points: a tap points where it was, a press or hold of the point binding points at the mouse though a finger rests, and otherwise a resting finger points | Default the left mouse button; a tap; a drag button's still release |
-| Pan (`Actions::pan`, `panning`) | The mouse's movement since the previous frame while the pan binding was held in both, or while a drag button drags, plus a one-finger drag's movement | Default the right mouse button; one finger; a drag button past the click slop |
-| Drag (`Actions::drag_from`, `dragging`) | Where the drag button went down, while it is held; whether it went past `click_slop` of there | None by default (`Bindings::drag`) |
-| Zoom (`Actions::zoom`) | Wheel notches this frame, positive away from the user, plus a pinch's steps, positive as the fingers spread | The wheel; two fingers |
-| Device (`Actions::device`) | `none`, `keyboard`, `mouse` or `touch`: the device of the latest event | — |
-
-**Bindings.** A chord is one or more keys held together: it starts in the frame its last key goes down while the others are down or go down too, and it is held while all of them are; a chord of one key is that key, and an empty chord never triggers. A chord that names `Key::count` throws `std::out_of_range`, as `Input::down()` does. `poll()` reads Kinetra's own actions into `Runtime::actions()`; an application with actions of its own calls `read_actions()` on `runtime.input()` after the poll, as below. `Actions::mouse` keeps the mouse's own position, also while a finger moves the pointer, and `Actions::press` is the finger at rest a [long press](#long-press) is timed from.
-
-**The device.** A key, typed text, a finger, a click, the wheel or a mouse move each make their device the latest; when several act in one frame, the keyboard comes first, then touch. A mouse move is a position that differs from the previous frame's, so the first frame has none, and a window moved under a still mouse is one. A finger acts when it goes down, goes up or moves; touch never moves the mouse, so a tap is never read as a mouse move.
-
-**Overlay actions.** Kinetra names the actions its own overlays read, `UiAction`, and binds them to fixed keys; an application cannot rebind them:
-
-| `UiAction` | Keys | Means |
-| --- | --- | --- |
-| `confirm` | Enter, Space, a controller's A | Choose the selected item, accept a typed value |
-| `back` | Escape, a controller's B | Close, cancel, leave |
-| `up`, `down`, `left`, `right` | The arrows, a controller's pad or stick | The item above or below; the caret or value to the side |
-| `menu` | M | Back to the launcher's menu |
-| `help` | H | The help panel |
-| `settings` | Ctrl | The settings panel, on a tap of Ctrl alone; the view keeps that rule |
-| `debug_menu` | Ctrl+Shift, in either order | The debug menu |
-| `erase` | Backspace | Erase the character before the caret |
-
-The overlays read these through `ui_actions(input)`, the frame's actions with the default bindings and no frame before, so `pan` is only a finger's drag and `device` is the frame's own: the launcher, the UI widgets, the settings panel, the debug menu, `HelpOverlay`, the error and inspector panels and explain mode, for their keys, pointer and wheel. `Runtime::poll()` closes on Escape.
-
-Explain mode is the one exception to "no frame before": it keeps the overlay actions of the last frame it saw in `ExplainModeState::actions` and reads with `read_actions(input, bindings, previous)`, for the device that acted last, so a finger hides the `?` badge until the mouse or a key acts again. Two keys stay raw: Enter alone submits a text field or a typed debug value, since Space types or is no digit, and Shift keeps a Ctrl tap from opening the settings. The launcher returns to the menu on `UiAction::menu` unless `LauncherBindings::menu_action` is false.
-
-**The application's actions.** An application declares its actions as its own enum ending in `count` (an application without any uses `NoAction`), sets their bindings in a `Bindings<A>`, which start empty, and reads them each frame; `Runtime::actions()` holds Kinetra's actions with the default bindings (`Actions<NoAction>`), refreshed by every `poll()`. `actions[a]` reads an action of either kind.
-
-```cpp
-enum class Play { fire, count };
-kinetra::Bindings<Play> bindings;
-bindings[Play::fire] = {{{Key::f}}, {kinetra::MouseButton::left}};
-actions = kinetra::read_actions(runtime.input(), bindings, actions); // previous frame's actions
-if (actions[Play::fire].started || actions[kinetra::UiAction::confirm].started) { /* ... */ }
-```
-
-`kinetra_actions` ([action_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/action_tests.cpp)) covers the layer and `ui_actions()`; the launcher, widget and settings view suites check that each overlay answers its actions and no other key; `kinetra_engine_graphics` checks that `poll()` refreshes `Runtime::actions()` and carries the previous frame over.
-
-### A button that clicks or drags
-
-A map that pans with the left button must still select with it: a still click picks what is under the pointer, a drag moves the view and picks nothing. `Bindings::drag`, empty by default, names that button ([#537](https://github.com/SMB-M87/Kinetra/issues/537), [#542](https://github.com/SMB-M87/Kinetra/pull/542)); an application that binds it usually empties `point`, so the press itself points nowhere. One threshold, `GestureThresholds::click_slop` (10 logical pixels), tells a click from a drag. A [finger's tap](#touch) has its own, wider `tap_slop`, since a finger drifts more than a mouse ([#599](https://github.com/SMB-M87/Kinetra/pull/599)):
-
-```mermaid
-stateDiagram-v2
-    [*] --> Armed: the button goes down, drag_from set there
-    Armed --> Clicked: released within click_slop of drag_from
-    Armed --> Dragging: the pointer goes past click_slop
-    Dragging --> Dragging: pan by each frame's movement
-    Dragging --> [*]: released, points nowhere
-    Armed --> [*]: drag_from cleared, or focus lost
-    Clicked --> [*]: point.started at the pointer
-```
-
-*Takeaway:* a press is a click or a drag, never both, and which one is known only at its release or once it moves past the slop.
-
-- **The click** comes at the release, at the pointer, as `point.started` without `held`, once; a press and release within one frame points in that frame. A press that went past the slop stays a drag when it comes back within it, and its release points nowhere.
-- **The drag** fills `panning` and `pan`, the same fields a right-button pan and a finger's drag fill, and sets `dragging`; a mouse drag pans as far as a finger dragged along the same path, so a view reads one place.
-- **`drag_from`** is where the press went down, carried from frame to frame while the button is held. It lets an application pan only for a drag that began on its world, not on its panels.
-- **Letting a press go.** A press arms only in its own frame: an application that clears `drag_from` in the `Actions` it passes back as the previous frame lets that press go, with no pan and no point, as it does for a press one of its panels took, since the panels act at the press. A button already held when reading starts, or released when the window loses focus, does nothing either.
-- **One press at a time.** A release and the next press within one frame, a very fast double click, take only the new press: the first one's click is lost.
-
-## Touch
-
-`Window::poll()` reads SDL's finger events into `Input::fingers`, in the order they went down, at logical window pixels (SDL gives a fraction of the window). It switches SDL's mouse events made from touch off and ignores any that still come, so one tap is not read twice, as a tap and as a click, and a finger never moves the mouse: a pointer that only touch moved stays where the mouse left it.
-
-A `Finger` is in `fingers` from the frame it goes down (`started`) to the frame it goes up (`ended`, no longer `down`), both included; a touch within one frame is both. Its `id` names it while it touches, and another finger may reuse the id later. It carries where it is, where it went down (`start`) and where it was the frame before (`previous`); `farthest`, the largest distance from `start` so far, so a finger that moved away and came back is no tap; and `company`, the most other fingers down with it so far, so a finger that shared the screen is no tap.
-
-`went_down` and `went_up` are the numbers of the touch events it went down and up at (`Input::touch_events` counts them; `went_up` is 0 while it is down): the order of fingers within one frame. Two fingers shared the screen when each went down before the other went up (`overlapped(a, b)`). Losing focus cancels every finger, which leaves without an `ended` frame, so a cancelled touch is never a tap. The helpers `touch_down`, `touch_move`, `touch_up` and `next_touch_frame` record these events as the window and `SyntheticInput` do; each returns false and changes nothing for a finger that is down already, or not down.
-
-So [`kinetra/view/gestures.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/gestures.h) reads the gestures from one frame alone: `read_gestures(input, thresholds)`, which `read_actions()` calls with the default thresholds (`tap_slop` a third of `min_touch_target`, about 14.7, and `pinch_step` 40 logical pixels). `min_touch_target` (44) is the smallest side of a control a finger is sure to hit, in logical pixels: on the web, Wayland, macOS and Windows window units are already logical (CSS pixels on the web, so 44 is about 44 CSS pixels at any `devicePixelRatio`), but on X11 they are physical, so a finger's sizes grow with `Input::density` there ([display density](Engine-ui#display-density)) and are never multiplied by a UI scale. `read_gestures` takes the slop as `thresholds.tap_slop_at(input.density)`, `tap_slop × clamp_density(density)`: at density 2 a finger may drift twice as many window units and still tap. The mouse's click slop stays in window units ([#608](https://github.com/SMB-M87/Kinetra/pull/608)). How a finger's press finds a control smaller than that is in [touch targets](Engine-ui#touch-targets) ([#599](https://github.com/SMB-M87/Kinetra/pull/599)).
-
-| Gesture | When | In `Actions` |
-| --- | --- | --- |
-| Tap | One finger, alone the whole time, goes up within `tap_slop` of where it went down; thumbs that take turns within one frame (one up, then the next down) are each alone, and of two such taps the last one down counts | `point.started` at the tap, not `held`: a click on its release, so a drag never presses what it starts on |
-| Press | The one finger down, alone the whole time, not past `tap_slop` yet: a tap in the making | `press`: its position and its touch (`Finger::went_down`, the same while it rests), so an application times a long press by its own clock; lifting it still taps |
-| Drag | One finger, the only one down, past `tap_slop` | `panning`, and `pan` by its movement since the previous frame |
-| Pinch | The first two fingers down: their distance changes | `zoom`, one step per `pinch_step` of spread, as a wheel notch |
-
-*Takeaway:* touch adds to the pointer, pan and zoom that the mouse already drives, so a view that reads actions works with a finger without knowing it. Where the touch is (`Gestures::at`) is the tap, or else the first finger of the frame. `Actions::point` takes it unless the mouse's point binding is pressed or held that frame ([SMB-M87/Kinetra#605](https://github.com/SMB-M87/Kinetra/pull/605)), so a click while a finger rests points at the mouse.
-
-Because the gestures need no frame before, `ui_actions()` sees them too, and Kinetra's player overlays work with a finger: the launcher, the explain cards, the help panel and the UI kit's buttons take a tap as a click, a finger dragged over a list scrolls it by whole rows, and the toolbar's SETTINGS button (a gear, `ui::Icon::gear`) opens the settings panel, whose RESUME button closes it. The kit's time controls (`ui::time_controls`: pause and play, one tick, slow motion) are buttons a finger taps. The debug menu stays made for the mouse and the keyboard; a tap still clicks there. The inspector takes a tap as a click, and a finger dragged on its card scrolls it with the finger ([#642](https://github.com/SMB-M87/Kinetra/pull/642)).
-
-`kinetra_actions` covers the gestures and their actions and the long press, `kinetra_synthetic_input` the scripted fingers, `kinetra_ui_widgets` a list dragged and tapped, and `kinetra_engine_graphics` SDL's finger events through `poll()` compared with the same script.
-
-### Long press
-
-A long press needs time, which one frame does not hold, so it is not one of the gestures. [`kinetra/view/long_press.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/long_press.h) adds only the clock over `Actions::press` ([SMB-M87/Kinetra-Lab#1053](https://github.com/SMB-M87/Kinetra-Lab/issues/1053)): an application calls `LongPress::update(actions.press, elapsed)` once per frame, with the seconds since the frame before, and gets a `LongPressed` (the touch and where its finger rested) in the frame a press of the same touch has rested `seconds` in all, once per touch.
-
-- `LongPress(seconds = 0.4)`: a value that is not positive and finite is 0.4 too. A negative or nonfinite `elapsed` counts as zero, and the frame a press first shows counts no time.
-- A press that ends (its finger lifts, drags past the slop or gets company) starts from zero when another begins; a new touch starts from zero even when it reuses a finger id. "Once per touch" relies on `Actions::press` never coming back for a touch that has ended, which a new touch number per touch guarantees.
-- `pressing()` gives the press on its way, with the share of the hold time it has rested in [0, 1) (kept below 1 when a double just below it would round up), for drawing a ring. `pressed()` names the touch that pressed long while its press lasts.
-- `released()` is true in the frame the press of a long press ends. When it lifted, `read_gestures()` reads a tap there, and so `Actions::point.started`, in that same frame: the caller drops that tap. `pressed()` is cleared in that frame.
-
-One finger then means three things that never mix: a quick lift is a tap, a move past `tap_slop` is a drag, and a hold is a long press. Which finger counts is `press`'s rule, so a finger that a second free finger joins never presses long, and a finger beside a thumb on a touch control still does. `LongPress` keeps only the lift's tap away: the finger that pressed long can still drag or pinch afterwards, so a caller that wants nothing more from it keeps `LongPressed::touch` and drops the finger whose `went_down` matches, as Evo's hold to place (Kinetra-Lab) does.
-
-### On-screen controls
-
-A game moved by keys needs controls on the screen for a finger. Kinetra draws them, one set in the theme's style for every application; an application only says which of its actions it shows and in which bottom corner ([`ui/touch_controls.h`](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/touch_controls.h)). `TouchControls<A>::read()` replaces `read_actions()` each frame, and `draw()` comes after the scene:
-
-```cpp
-ui::TouchControls<Play> controls{{ui::move_stick<Play>(ui::TouchCorner::bottom_left),
-                                  ui::action_stick(Play::fire, ui::TouchCorner::bottom_right, "FIRE"),
-                                  ui::action_button(Play::jump, "JUMP")}};
-actions = controls.read(runtime.input(), bindings, actions, runtime.camera.viewport); // each frame
-controls.draw(runtime, theme);                                                         // after the scene
-```
-
-| Control | Reads | In `Actions` |
-| --- | --- | --- |
-| `move_stick()` | Where its finger is from the stick's middle: zero within the dead zone, then growing to one at its ring | Added to `move`, each axis clamped to [-1, 1] |
-| `action_stick(action)` | The same direction | `stick[action]`, and the action held and started as it starts to point: an aim stick that fires while held |
-| `action_button(action, label)` | Its finger down; a tap within one frame presses it once | The action `started` when the finger goes down, `held` until it lifts |
-| `floating(stick)` | The stick comes to where its finger lands and reads from there, so the landing itself points nowhere; on a button it changes nothing | As the stick it wraps |
-
-The controls show only while touch is the device of the previous `read()` (`shown()`), so a keyboard and mouse player never sees them and a key press hides them. A key counts as typed (`typed(input)` in `actions.h`: a key pressed or text entered this frame), and a lab often hands `read()` the input without the keys its menu took; it then passes the frame's whole input too, `read(input, bindings, previous, viewport, frame)`, so a key or text in `frame` still makes the keyboard the device and hides the controls, unless a control's finger went down, moved or lifted in that frame, as for a key in `input` ([SMB-M87/Kinetra#605](https://github.com/SMB-M87/Kinetra/pull/605)). A finger that goes down on a shown control takes it until it lifts or the window loses focus, even when it slides off or a key hides the controls. Hidden controls add no action and clear each state's `held` and `started`, so a stick held still stops moving or firing once a key hides it; the first move of that finger shows the controls again and steers at once ([SMB-M87/Kinetra#627](https://github.com/SMB-M87/Kinetra/pull/627)). `read_actions()` never sees that finger, so a stick never pans, taps or pinches, and two sticks held by two fingers at once each read their own. A held control's finger that goes down, moves or lifts makes the device touch.
-
-The other fingers read as if the held ones were not there: beside a held stick or button a tap is a tap, a drag pans and two free fingers pinch, so a second thumb works while the first holds (SMB-M87/Kinetra#478). A free finger that shared the screen with another free finger counts as shared until it leaves; a finger first seen after the frame it went down, when `read()` skipped frames, keeps the company it has, since it may have met fingers the controls never saw. A new finger takes the nearest free control within reach; one that lands on a control already held is a free finger.
-
-**A floating stick** (`ui::floating(...)`, SMB-M87/Kinetra#518) is for a thumb that does not land on the middle. A fixed stick reads the landing against its middle, so a thumb that lands off it moves or fires that way at once, and a thumb beyond its reach is never taken. A floating stick takes a finger within `floating_reach` radii, but only one that lands on the stick's own half of the window (the left half for a bottom-left stick, the right for a bottom-right one), so two floating sticks never take each other's thumb, and the nearest control still wins. It is drawn where the finger landed (`origin`) and reads the finger from there: nothing moves or fires on the landing, and the first slide past the dead zone points along the slide. When the finger lifts or is lost, the stick goes back to its corner. Kinetra's own overlays read the window's `Input` and see every finger.
-
-`areas(theme)` gives the rectangles the shown controls cover, for anything that must stay clear of them, such as an explain card ([explain mode](Engine-ui#explain-mode)): each control's square around where it is drawn (a stick's `origin`, a button's middle), a labelled stick's reaching up over its label in `theme`; empty while the controls are hidden. `states()` gives each control as the last `read()` left it, in the constructor's order: its middle and radius, the point it reads from and is drawn at (`origin`: the landing while a floating stick is held, otherwise the middle), the finger that holds it (`holds(id)` asks), a stick's knob offset (logical pixels, Y down, at most the radius) and direction (Y up, each axis in [-1, 1] and its length at most 1), and `held` and `started`. A button is held while its finger is down, a stick while it points; a button without an action does nothing. Sizes are panel pixels times `ui::touch_scale(viewport)`, which is 1 for a window 400 pixels on its short side and stays between 0.6 and 1.5. A `TouchStyle` holds them:
-
-- `stick_radius` 48, with the knob drawn at 0.45 of it, and `button_radius` 26;
-- `margin` 24 from the window's edges and between two controls of a corner, the first in the corner and each further one above it;
-- `reach` 1.25 radii, a little more than the drawn control since fingers are wide, `floating_reach` 2.5 radii for a floating stick (the larger of the two counts), and `dead_zone` 0.15 of a stick's radius.
-
-A theme with rounded corners draws the controls round, a pixel theme square; the ring lets the scene show through, and a held control or a pointing knob is lit. `kinetra_ui_touch_controls` covers the sticks, floating sticks and their halves, the dead zone, two sticks at once, neighbouring controls, a button, a tap, hold and drag beside a held control, the hiding, a key from the whole frame, and `areas()`. The web job's smoke test (`tools/web_smoke.mjs`) touches the web build with two fingers at once in headless Chromium and checks that each touch is read in the frame after the page gets it, that no emulated mouse event arrives and that the canvas cancels the browser's gestures.
-
-## Sessions and timing
-
-A [Session](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/session.h) is the application's behavior behind the window, which its host owns, one at a time, on the Runtime's thread. `advance(elapsed, input, camera)` moves it by `elapsed` seconds with the frame's input, the camera being the host's; `render(runtime)` draws, only when `request()` is `none` after the advance; `title()` is the window's title, the application's name only, since state belongs in the window, and a host may refresh it less often than every frame. `close_on_escape()` (true by default) says whether Escape closes the window; a session with its own exit action returns false.
-
-`run_session(runtime, session, frame_limit = 0)` runs a directly launched session: it measures the wall-clock time since the previous frame, polls, advances, and renders unless the session made a request, until the window closes, a request comes or `frame_limit` frames were presented, and returns the frames presented. A menu has no meaning without a launcher, so any request (`menu`, `configurations` or `exit`) ends the run without rendering that frame. Zero means no limit; a negative limit throws `std::invalid_argument`. `run_session` returns on any request without acting on it: what follows is the caller's, which reads `session.request()` itself. Hosting several applications, the request table and the launcher loop are in [launcher, sessions and overlays](Engine-launcher-overlays).
-
-**The frame loop.** Each host is a frame step: `run_session` and `run_launcher` keep what lasts between frames inside the step, on the heap, and hand it to `detail::run_frames` ([frame_loop.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/detail/frame_loop.h)), which calls it once per frame, with a count from 0 that the step raises, until it returns false, one loop at a time. On Linux and Windows that is a blocking loop that then destroys the step and returns the count, and an exception from the step leaves it. `run_launcher` restarts its clock after a transition, so building a world does not count as simulated time.
-
-In a browser `run_session` and `run_launcher` never return: the browser calls each frame, so keep the Runtime and the session in `main` and put nothing after the call that must run. An exception from a frame then ends the page, which shows the shell's error line, instead of leaving the call ([the web build](#the-web-build)).
-
-### Clocks
-
-Applications own pause and resume and their clocks ([clock.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/clock.h)), so each selects its own update rate. `FixedClock` validates its step and caps the backlog; time beyond the cap is dropped, which keeps input responsive after a stall. `RateCounter` ([timing.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/timing.h)) turns counted frames or updates into a per-second rate for statistics displays: `count(events)`, `advance(elapsed)`, and `rate()`, which changes once per window (0.5 s by default) so the number stays readable and is zero before the first. It throws `std::invalid_argument` for a window that is not finite and positive and for negative or nonfinite time.
-
-**Tick rates.** For a rate the user sets, up to a million ticks per second, `TickClock` takes the rate in ticks per second and keeps its time in ticks, so a tiny step loses no precision. `advance(elapsed, limit)` returns the ticks due, at most `limit`, and drops the rest of the backlog but the fraction of the next tick; a new rate starts from the last tick.
-
-The limit comes from a `TickBudget`: `timed_ticks(budget, advance)` runs a frame's ticks and records the ticks and the wall-clock time they took, on the session's clock, which no simulation decision depends on. `record(ticks, seconds)` keeps an average cost per tick that rises at once when ticks get dearer and falls over a few frames when they get cheaper, and `ticks(seconds)` is the number that fits in a share of the frame, at least one. A rate the processor cannot reach then slows the simulation down while the window stays responsive.
-
-A run that the user can pause uses `RunClock`, a `TickClock` whose `advance(elapsed, limit, mode)` takes what the frame does as a `RunMode`: `running` gives the ticks due, `paused` gives none and lets no time pass, so a resume does not replay the pause, and `single_tick` gives exactly one. `resumed()` marks the first running frame after a pause, when the poses a session remembered for drawing between two ticks are stale, and `interpolation()` is one unless the last frame ran, so a paused frame shows the exact state.
-
-**Clock details.** `FixedClock` defaults to 1/120 s per tick and at most 16 ticks per `advance()`; a step or cap that is not positive and finite throws. Every clock's `advance()` throws `std::invalid_argument` for negative or nonfinite time, in every `RunMode` and before anything changes, and treats an accumulated time within 10^-9 of a whole tick as that tick, since a sum of exact frame times such as 1/120 s can land a hair below it. `interpolation()` lies in [0, 1). `RunClock::rate()` starts from the last tick even when the rate is the one in effect; `follow_rate()`, for a caller that passes its setting every frame, changes nothing then. A `single_tick` frame counts as paused, so the next running frame is `resumed()`.
-
-`TickBudget` allows 64 ticks before its first `record()`, and its average cost is zero until then. A zero first allowance, or negative or nonfinite time in `record()` or `ticks()`, throws; a record of zero ticks is ignored. A dearer record raises the average at once, and a cheaper one lowers it by a quarter of the difference. *Why:* following a dearer tick slowly would let the next frames run several times their budget, and one frame of cheap ticks should not let the next overrun.
-
-A rule given in seconds becomes ticks through `ticks_in(seconds, ticks_per_second)`: the nearest whole number, at least one, so no rule shrinks to nothing at a low rate. `ticks_in` never throws: a count too large for 64 bits, or NaN, gives the largest count, a duration that never ends in a run, and a negative duration or rate gives one tick. Each clock stores what changes while it runs (`store_state()`), not the rules it was built with ([snapshots](Work-workbench#fingerprints-and-snapshots)). All of these are headless: the caller supplies every time, so tests are deterministic.
-
-**Interpolation.** A fixed clock runs a whole number of ticks per frame. At 60 frames per second and 200 ticks per second, that is three ticks one frame and four the next, so motion drawn straight from the simulation moves unevenly, and more so when frame times vary. `FixedClock::interpolation()` is the fraction of the next tick already accumulated. An application keeps each moving object's state before and after the last tick, and draws it at `lerp(before, after, interpolation())` (`lerp_angle` for angles, the shorter way around). The drawing then trails the simulation by less than one tick. Kinetra does not store poses itself: what moves, and what counts as a jump that must not be blended (a teleport, a respawn), is application knowledge.
-
-### Time control and slow-down
-
-`TimeControl` ([time_control.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/time_control.h)) is the user's hold on a run's time: whether it is paused, which ticks are queued while it is paused, and how fast it runs as a fraction of the application's base rate. Each frame asks `mode()` what it does and `rate(base)` how many ticks per second, and passes both to a `RunClock`: `clock.follow_rate(time.rate(base)); clock.advance(elapsed, limit, time.mode())`. The application's keys and the kit's time controls act on it; a `ModalPause` writes the same paused state through `set_paused()`. It is headless and reads no clock and no input of its own.
-
-- **Speed.** `speeds` are 1, ½, ¼ and ⅛, halvings of the base rate, labelled "1x" to "1/8x" (`speed_label()`). The speed is a factor on the rate, so the length of a tick stays and a run at ¼ shows in four times the frames exactly the ticks a run at 1 shows. It never goes above the base rate: a faster run is the application's own base rate. `slower()` and `faster()` stop at the ends, and `cycle_speed()` goes from the slowest back to the base rate, one key for all. `rate()` checks nothing; a `RunClock` throws for a rate that is not finite and positive.
-- **Pause.** `set_paused(true)` keeps the queued ticks, so a `ModalPause` that writes its state each frame lets them run; resuming drops them, those of `run_to()` too, since the running frames take over. `toggle_pause()` does the same as `set_paused()`.
-- **Single ticks.** `request_step()` pauses and queues one tick for the next `mode()`; a second request before that frame still queues one. `request_steps(count)` queues `count`, one per `mode()` call, in place of what was queued; 0 empties the queue. So a person's step during an agent's `step 5` leaves one tick queued: the agent's answer still says 5, its `tick` the truth.
-- **Run to a tick.** `run_to(current, target)` runs the ticks up to `target` at the run's rate and pauses there, replacing what was queued; a `target` at or before `current` only pauses. `mode()` says `running` while any are left, `limit(budget)` keeps a frame from running past `target`, and `ran(ticks)` counts them off, so every frame passes `limit()` to the clock and `ran()` what it ran: `time.ran(clock.advance(elapsed, time.limit(budget), time.mode()))`, or a `run_to()` never ends. While `running_to()`, the run counts as paused yet runs, so a simulation with a running state of its own runs then too.
-- **`mode()`**, called once per frame, gives `single_tick` for a queued tick, which it consumes, `running` while `run_to()` has ticks left, and otherwise `paused` or `running`. `step_pending()` and `steps_pending()` tell what is queued.
-
-A program steers it as a person does, and further, through the interpreter ([control](Engine-control)).
-
-**How many ticks a frame runs.** The host measures the frame's wall-clock `elapsed`, which the pacing spaced (the frame times are measured after the limiter's wait). The application then takes the mode and rate from its `TimeControl`, multiplies the rate by a `Slowdown`'s factor or pauses while it is frozen, and asks its `TickBudget` how many ticks fit in the frame's share of `FrameRateSetting::interval()`. That count, cut further by `TimeControl::limit()`, is the `limit` of `RunClock::advance(elapsed, limit, mode)`, which returns the ticks to run; `timed_ticks()` runs them and records their cost for the next frame's budget.
-
-A run that slows to a stop, such as at a game's end, takes its rate from a `Slowdown` ([slowdown.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/slowdown.h), [SMB-M87/Kinetra-Lab#476](https://github.com/SMB-M87/Kinetra-Lab/issues/476)): over `length` seconds of real time the factor on the run's rate falls from 1 to 0 as `(1 - t / length)²`, so `length / 3` seconds of the run pass in all; then the run stands still for `hold` seconds more, before whatever comes next, such as an end screen. A length of zero stops the run at once, as calm mode wants. It is an engine mechanism without a game rule: the application decides when it starts and how long it lasts.
-
-Each frame the application calls `advance(dt)` with the frame's real seconds, then passes the paused mode while `frozen()`, since a `RunClock` takes no rate of zero, and otherwise `follow_rate(base * rate_factor())`. `Slowdown(length, hold)` throws `std::invalid_argument` for a negative or nonfinite value. `start()` sets `elapsed()` to zero, and starting again restarts it; `advance()` before the start, or by a negative or nonfinite amount, does nothing.
-
-`rate_factor()` is 1 before the start, `frozen()` true from `length` on and `done()` from `length + hold` on, both false before the start. `run_seconds(elapsed)` is the run time that passes in the first `elapsed` real seconds, `length / 3 × (1 - (1 - elapsed / length)³)`, at most `length / 3`. The functions that take `elapsed` answer for any time since the start without the slow-down's own clock, for tests and for callers that keep their own; it reads no clock itself.
-
-### Frame times
-
-`Runtime::end()` records the wall-clock time since the previous `end()` in `pacer().frame_times()`, from the second `end()` on: a `FrameTimes` ring of the last 240 frames, four seconds at 60 frames per second. It is measured after the buffer swap and the limiter's wait, so a frame that a blocking VSync, the driver, the compositor or the limiter held back shows as a long frame; with VSync or the limiter an entry is the display's refresh interval. `FrameTimes::record()` throws `std::invalid_argument` for negative or nonfinite time, the entry operator `std::out_of_range` past `size()`, and `average()` and `worst()` are zero when empty.
-
-`draw_frame_times(runtime, times)` in [frame_time_graph.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/frame_time_graph.h) draws them as a bar graph, newest on the right, one pixel per frame, in the top-right corner, 12 pixels in, since Kinetra-Lab keeps its toolbar and debug menu on the left and its statistics at the bottom. The bars are 60 pixels tall at 50 ms or more, with lines at one and two 60 Hz refreshes (16.7 and 33.3 ms); a bar up to one refresh plus 5 % timer jitter is green, up to two yellow, longer red. Below it stand the average and worst frame and the pacing with its rate. An overload takes an origin in logical pixels and a positive `scale` for the whole graph. Kinetra-Lab shows it through a FRAME TIMES row in each application's settings panel.
-
-A program that renders frames into files calls `pacer().fix_frame_times(seconds)`: every frame then counts as `seconds`, the display refresh it stands for, instead of the time it took to draw, so the graph is the same in every run; `fix_frame_times(std::nullopt)`, the default, measures again. Pacing does not change and entries already recorded stay; a negative or nonfinite time throws `std::invalid_argument`. Kinetra-Lab's capture tool fixes 1/60 s.
-
-The graph tells two kinds of stutter apart. Long frames mean the frame reached the screen late: the application, the driver or the compositor stalled. Even frames combined with uneven motion on screen point to presentation outside the application, such as a compositor that drops or repeats frames.
-
-### Frame pacing
-
-`runtime.pacer().pacing()` says what spaces the frames; the window opens with VSync where the platform has it, and the pacer's other functions below are reached the same way:
-
-| `FramePacing` | When | Frames |
-| --- | --- | --- |
-| `vsync` | The platform accepted a swap interval, when the window opened or at `vsync(true)` | The swap waits for the display |
-| `limited` | It refused both (WSLg), the default there, or after `vsync(false)` | `end()` waits until one `frame_interval()` after the previous frame |
-| `uncapped` | After `limit_frames(false)` on such a platform | As fast as they are drawn |
-
-The window asks for adaptive VSync first, which avoids halving the rate on a missed refresh, and standard VSync as fallback; when the platform refuses both, that is a warning in `runtime.pacer` of the run's log and the limiter takes over. A platform that refuses to stop waiting keeps VSync, since the limiter would only add a wait. `limit_frames()` does nothing where presenting waits for the display.
-
-Without a limit a loop in WSLg presents two to three frames per refresh of its 60 Hz compositor, which shows whichever is newest: the age of the shown frame then varies by up to a whole frame, and the loop competes with the compositor for the processor. The limiter (`FrameLimiter` in [timing.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/timing.h)) advances its deadlines by exactly one interval, so the average rate is exact and a wait that ends late is made up by the next. A frame more than one interval after its deadline starts a new series instead of a burst of short frames, and so does the first frame after VSync paced or after the limit was off, so it is not judged late.
-
-The wait sleeps until 1.5 ms before the deadline and yields for the rest: a sleep can end a scheduler tick late, and yielding the last stretch costs far less than busy-waiting the whole interval. It cannot lock to the compositor's phase: when the two clocks drift past each other, a frame is shown twice or skipped, which only real VSync avoids. `limit_frames(false)` is for comparing, and for a program that renders frames into files. `FrameLimiter(interval)` throws `std::invalid_argument` unless the interval is finite and positive; `next(now)` returns `now` for a frame on time or late, a later time for an early one, and throws for a nonfinite time; `reset()` starts a new series.
-
-**Choosing a frame rate.** `vsync(bool)` asks the platform to wait for the display or not, and returns whether it does. `frame_limit(frames_per_second)`, 1 to 1000 or `std::invalid_argument`, sets the interval the limiter aims for, which applies only while pacing is `limited`: switch VSync off for a limit above or below the display's rate. `frame_interval()` is that interval, under VSync always the display's, and the interval a limit would keep while uncapped; `refresh_interval()` stays the display's, measured when the window opened, 1/60 s when SDL does not know it.
-
-`FrameRateSetting` ([frame_rate.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/frame_rate.h)) is the FPS row of a debug menu over these: its value is VSYNC, the limit or UNCAPPED; a click on its label moves to the next of those, and `[-]` and `[+]`, which halve and double the limit, or a typed number set the limit and switch to it (see `debug_rate` in [launcher, sessions and overlays](Engine-launcher-overlays#debug-menu-help-and-text)). It is headless, so an application's logic layer owns it and puts its row among its own; it is not copyable, because the row refers to it.
-
-The row runs in a session's `advance()`, out of reach of the Runtime, so it only changes the setting, and the presentation calls `apply(runtime.pacer())` once per drawn frame, before drawing: a template, so that the header needs no window and a test passes a stand-in. The first call reads the pacer's pacing instead, because the Runtime outlives sessions and owns the pacing: a session opened from a launcher keeps the previous session's choice, and a capture tool's uncapped frames stay uncapped. Where the platform refuses VSync, or refuses to stop it, the setting follows what the pacer does. `interval()` is the time a frame may spend, the base of a tick budget: the frame interval, or 1/60 s before the first `apply()` and while uncapped, since a frame that took longer to simulate would make the window feel slow.
-
-## Sound
-
-Sound belongs to the presentation: the simulation reports events, the application maps them to effects and calls `runtime.audio().play(effect, gain)` where it draws, and nothing waits for audio, so runs stay deterministic with or without a sound device (SMB-M87/Kinetra#223). *Why procedural:* a sound is described by a few numbers and synthesized while it plays, so no sound files are made, licensed or packaged.
-
-**Effects.** A `SoundEffect` ([sound.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/sound.h)) is a plain value that an application keeps as a constant: the first `count` of up to `max_tones` (8) `Tone`s, mixed together. A tone is an oscillator whose pitch slides exponentially from `start_hz` to `end_hz` over the tone's length, shaped by an envelope that rises linearly over `attack`, stays at `volume` for `hold` and falls to silence over `release`. Times are seconds from the start of the effect: the tone sounds from `delay` to `delay + attack + hold + release`.
-
-- **Waveform:** sine, square (with `duty`, the high part of a period, 0.05 to 0.95), triangle, saw or noise. Noise is white noise from a generator seeded per played sound, so the same calls give the same samples (an xorshift32, whose state must not be zero: the sound's serial times the golden-ratio constant spreads the seeds apart, and a set low bit keeps them nonzero); its frequency sets how often a new value is drawn, so a lower one sounds darker.
-- **Decay:** `linear` falls in a straight line, which suits chiptune blips; `exponential` falls as a struck object rings out, fast at first, then slower, to 60 dB below the volume, offset so it still ends at exact silence. A tick, a knock or a chime needs it (SMB-M87/Kinetra#421).
-- **Filter:** a resonant state-variable filter at `cutoff_hz` with quality `resonance` (0.5 broad, 0.707 flat for a lowpass, higher rings at the cutoff; clamped to 0.5 to 40). `bandpass` keeps a band at unit gain, which turns a burst of noise into a tick pitched at the cutoff; `lowpass` softens a square, saw or noise; `highpass` thins one. `none`, the default, leaves the oscillator as it is.
-- **Ranges:** `volume` is the peak, 0 to 1, before the effect's gain and the master volume. Negative or NaN times count as zero, and each is capped at `max_sound_seconds` (10). Frequencies, the cutoff included, are clamped from `min_tone_hz` (20) to below the Nyquist frequency with a margin, so a square still alternates. The defaults of `decay` and `filter` leave a tone as it sounded before they existed.
-
-`sounds::click()`, `hit()` (a thud with a burst of noise), `pickup()` (a rising arpeggio of three notes), `death()` (a long falling slide over a rumble) and `warning()` (two short beeps) are Kinetra's palette, for the moments applications share; which event plays which effect is the application's choice, and an application may define its own effects as constants.
-
-`sounds::ui::` holds the UI kit's own sounds ([SMB-M87/Kinetra-Lab#946](https://github.com/SMB-M87/Kinetra-Lab/issues/946)): `click` for a pressed button or a toggled row, `hover` for the pointer or the focus reaching a control (quieter and shorter than the click), `start` for a session that begins and `error` for a refused action. Each is under half a second and peaks at no more than 0.5 at full volume. They are the felt set, which the user chose by ear on 2026-12-18 from three candidates (wood, glass and felt, SMB-M87/Kinetra#421 and #450): a low sine whose pitch drops quickly (a thump) under a little lowpassed noise, with no ring, so it sits under a program's other sounds rather than over them.
-
-**Settings.** An application keeps a `SoundSettings` (`on`, `volume`, `ui`) for the run, like its `Accessibility`, and hands it to `audio().apply(settings)` after a change; `audio().settings()` is a default one until then. The defaults, sound on at volume 0.3, were chosen by the user on 2026-12-11; `volume` is the master volume, 0 to 1, of every sound. `ui` turns the UI kit's sounds on, such as the click, hover and start `run_launcher()` plays for its menu; it is on by default since the felt set was chosen (off from SMB-M87/Kinetra#416 until then), and an application's own cues ignore it. No row shows `ui`: an application that wants no UI sounds clears it before `apply()`. `sound_row()` is the settings panel's SOUND check box and `volume_row()` its VOLUME slider.
-
-**The device.** `play(effect, gain)` starts the effect within one audio buffer (about 11 ms), scaled by `gain` from 0 to 1, and is ignored while sound is off. The device opens on the first `play()` that can be heard, not with the window, so a program that plays nothing opens nothing. When it cannot open (no sound card, a container, CI, an unknown `SDL_AUDIODRIVER`), `available()` is false, `error()` holds SDL's reason, nothing throws, the runtime stays silent and does not try again. `available()` is also false before the first `play()`, and `error()` is empty while the device is open or untried. Use `Audio` from the Runtime's thread; the mixing runs on SDL's audio thread.
-
-`Audio` asks for 48 kHz mono float in buffers of 512 samples: short enough for a click to feel immediate, long enough that a busy machine does not starve the device. SDL converts to what the device has, so the mixer's rate and format never change. The mixer runs in SDL's callback on the audio thread, which holds the device's lock; `play()` and `apply()` take that lock for the few instructions that add a voice or change the volume. *Why a callback, not a queue fed each frame:* a slow or stalled frame, such as a window drag, would starve the queue.
-
-**Mixing.** `SoundMixer` is header-only and free of SDL, so it is tested sample by sample without a device: mono float samples in [-1, 1], at a rate clamped to 8,000 to 192,000 (48,000 by default). Its output depends only on its calls: the same `play()` and `mix()` calls give the same samples, and a buffer mixed in pieces gives the same samples as one `mix()` of the whole. `mix()` overwrites its buffer, allocates nothing and does bounded work per sample (at most `max_voices` × `max_tones` tones), since it runs in an audio callback; the pitch slide and the exponential release are one factor per sample, with no `pow()` in the loop. It is not thread-safe: the caller serializes `play()` and the setters with `mix()`, as `Audio` does with SDL's lock.
-
-- At most `max_voices` (16) effects sound at once; `play()` on a full mixer replaces the oldest. An effect without tones, or with only silent ones, still takes a voice until its tones would have ended. A NaN gain counts as 0.
-- `set_volume()` clamps to 0 to 1, NaN counting as 0; `set_on(false)` mutes and keeps the voices running silently, so an effect started before a mute does not resume after it. `apply(settings)` does both; `playing()` counts the effects that still sound, and `stop()` silences them all at once.
-- *Why this filter:* the topology-preserving state-variable filter (Zavalishin, *The Art of VA Filter Design*) stays stable at any cutoff below the Nyquist frequency, so its coefficients are fixed once per tone.
-
-## OpenGL ES and the web build
-
-**The OpenGL ES 3.0 path.** One build draws through one API, chosen at configure time: OpenGL 3.3 core by default (Linux, Windows), OpenGL ES 3.0 with `KINETRA_GLES3`, the API of WebGL 2 and Android. The option is a private compile definition of `kinetra_runtime`, read in two places: `window.cpp` asks SDL for an ES 3.0 context and loads it with GLAD's ES loader (the bundled GLAD carries both APIs), and `batch_renderer.cpp` puts `#version 300 es` instead of `#version 330 core` in front of every shader.
-
-The shader bodies are one source, kept to the overlap of GLSL 3.30 and GLSL ES 3.00, with `precision highp float;`, which ES fragment shaders need and GLSL 3.30 accepts and ignores. Every other call, read-back included, lies in the subset both APIs share. *Why build time:* a browser and Android only ever have ES, and a desktop never needs it, so a switch at run time would only be a second path to keep alive. The web build sets it in `CMakeLists.txt` (`if(EMSCRIPTEN) set(KINETRA_GLES3 ON)` before the option); the Android runtime ([#127](https://github.com/SMB-M87/Kinetra/issues/127)) sets `-DKINETRA_GLES3=ON` in its toolchain or preset and supplies its own link to the GL library. CI runs the graphics suite on both paths (the `gles3` preset).
-
-### The web build
-
-The same application runs in a browser tab, compiled to WebAssembly with Emscripten (the `web` preset; [#218](https://github.com/SMB-M87/Kinetra/issues/218)). Three things differ, all behind `__EMSCRIPTEN__` or the toolchain, so the Linux and Windows executables do not change.
-
-*The frame loop.* A browser gives the page time only between its own frames, so `run_frames` hands the step to `emscripten_set_main_loop` at zero frames per second (`requestAnimationFrame` paces) and never returns: it leaves by a JavaScript exception that keeps `main`'s stack, so the `Runtime` and the sessions `main` made stay alive, while the step's state lives on the heap and needs no stack below `main`. Nothing on that stack may share it: `run_launcher` moves its loop into the step, and `run_frames` swaps the step into a static rather than moving it, because `std::function` may copy a small target on a move (libc++ does) and on the web the argument is never destroyed; a copy left behind would keep the session alive after the loop ended (the smoke test caught both).
-
-When the step returns false (a directly run session asks to exit; the launcher on the web never does, since `program_exits` is false there, [#607](https://github.com/SMB-M87/Kinetra/pull/607)), the step is destroyed first, since a cancelled loop can end the program's runtime, after which nothing runs, and then the browser stops calling; the canvas keeps its last frame. An exception from a frame (a session's `advance` or `render`, a factory called from the menu) cannot reach the caller of `run_session` or `run_launcher`, since the browser calls the frame: it ends the page, which shows the shell's error line. Only what throws before the first frame, such as `run_launcher`'s `initial` factory, still propagates.
-
-*Pacing.* `Window::wait_for_display()` reports that the display always paces, so the pacer stays at `vsync` and its limiter never sleeps on the browser's main thread, which would block the page.
-
-*The backend.* [cmake/KinetraWeb.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraWeb.cmake) makes `SDL2::SDL2` and `OpenGL::GL` from Emscripten's SDL2 port and WebGL 2, and `kinetra_web_executable(<target>)` turns an executable into `<target>.html` (with `.js` and `.wasm`) around [resources/web/shell.html](https://github.com/SMB-M87/Kinetra/blob/main/resources/web/shell.html): one canvas that fills the tab, and a status line only while loading or after an error. The page passes `?arg=` values to `main` as arguments, and resumes SDL's AudioContext on every tap, click or key while it is suspended: a browser starts one suspended until the page gets a gesture, and an application's first sound may come before that.
-
-*Why a step function and not Asyncify*, which would keep the blocking loop: Asyncify instruments every function on the call path, which costs download size and speed in the whole program; the step costs one heap object per host. The browser smoke test ([web_smoke.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/web_smoke.cpp), run by [web_smoke.mjs](Tools#web_smokemjs)) proves the loop, the ES 3.0 context and the stack rule in headless Chromium.
-
-CI's `web` job also runs every window-free suite under Node: the pinned fingerprint of `kinetra_behavior` (a mixed world over 360 steps) is the same as on Linux and Windows, so a run gives the same history in WebAssembly. WebAssembly has a 32-bit `size_t`: compute sizes that may pass 2^32 in `std::uint64_t`, and cast to `std::ptrdiff_t` where an index moves an iterator (`-Wsign-conversion` warns only there). Without threads, `run_parallel` runs every index on the calling thread.
-
-## External consumers
-
-Source consumers use `add_subdirectory` and link the public targets; headless integration is shown in the [root README](Project-overview#using-kinetra). Runtime consumers enable the runtime before adding Kinetra:
+The runtime is optional. A program that only computes does not need it, nor the libraries it brings along. Switch it on before you add Kinetra:
 
 ```cmake
 set(KINETRA_BUILD_RUNTIME ON CACHE BOOL "" FORCE)
@@ -459,10 +79,13 @@ add_subdirectory(external/Kinetra)
 target_link_libraries(my_app PRIVATE Kinetra::Simulation Kinetra::Runtime)
 ```
 
-Applications and the bundled launcher executable are built in [Kinetra-Lab](https://github.com/SMB-M87/Kinetra-Lab), which consumes a Kinetra source checkout. The core has no dependency on Lab.
+The [project overview](Project-overview#using-kinetra) shows how to use Kinetra without a window. A small [consumer project](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/CMakeLists.txt) is built in the tests, so that this keeps working from outside.
 
-## Verification and limits
+## What it does not do
 
-[Runtime tests](https://github.com/SMB-M87/Kinetra/blob/main/tests/runtime_tests.cpp) cover window lifecycle, partial cleanup, resize, pixel output and frame read-back, camera transforms, focus, held/pressed input, the [scripted device](#scripted-input) against the window, and quit. The [external consumer fixture](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/CMakeLists.txt) compiles the public simulation and runtime interfaces without any Lab source.
+- It opens one window, and draws on one thread.
+- It reads no image or sound files. You pass it the pixels of an image.
+- It does not smooth the movement of bodies. The game keeps the positions it wants to [draw between two ticks](Engine-runtime-clocks#smooth-between-two-ticks).
+- It does not know which bodies are outside the window. Leave those out yourself.
 
-Runtime uses one context and renders on the main thread. Its textured drawing takes caller-supplied RGBA images, and applications own the poses they interpolate. See [development](Work-development) for the software Mesa checks and desktop commands.
+Whoever changes the runtime finds its structure and rules in [the module page](Engine-runtime-module).
