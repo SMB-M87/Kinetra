@@ -1,6 +1,6 @@
 # refactor
 
-Use `refactor` for a structural change that preserves observable behavior. You get a plan to approve, evidence of the starting behavior and a sequence of small, tested commits.
+The code works but is hard to change. This skill gives it a better structure without changing what it does. You get a plan to approve, evidence of how the code behaves at the start, and a series of small, tested commits.
 
 ## Table of contents
 

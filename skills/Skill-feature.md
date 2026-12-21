@@ -1,6 +1,6 @@
 # feature
 
-Use `feature` when you want a change delivered in Kinetra or Kinetra-Lab. The implementing session plans the scenarios, provides regression evidence, and reviews its final diff before pushing. The pull request description is the record; for a design choice it starts with the plan, and it links the agent sessions that worked on it ([trace](Work-usage#tracing-the-work-of-agents)).
+You want something changed in Kinetra or Kinetra-Lab, and you want it done properly from start to finish. This skill takes a session through it: plan the tests, build, prove that it works, review the result, and hand it over. What remains is one pull request, whose description is the record. For a design choice that starts with a plan, and it links the sessions that worked on it ([trace](Work-usage-tracing)).
 
 ## Table of contents
 
@@ -15,7 +15,7 @@ Use `feature` when you want a change delivered in Kinetra or Kinetra-Lab. The im
 
 | Situation | Example request | Result |
 | --- | --- | --- |
-| An issue is ready | “Pak issue #242 op.” | One branch and pull request that closes the issue, with the author’s checks in its description. |
+| An issue is ready | “Pak issue #\<n> op.” | One branch and pull request that closes the issue, with the author’s checks in its description. |
 | An engine contract appears broken | “/feature Zoek uit waarom een mislukte Navigation::rebuild de vorige kaart wist.” | A test that reproduces the reported failure before the fix, followed by the verified fix. |
 | A Lab feature needs engine support | “/feature Voeg de agent-inspector toe aan i4sim.” | A plan in the Kinetra pull request for the engine overlay and the Lab content, with linked pull requests in dependency order. |
 

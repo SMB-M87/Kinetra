@@ -1,6 +1,6 @@
 # tester
 
-Use `tester` for a session that a worker starts for its open *Full* code pull request, before the reviewer, or for the one check subagent of a *Targeted* code pull request, which tests and then reviews ([Targeted: test, then review](Skill-tester-steps#targeted-test-then-review)). The session did not write the code: it reads the issue's goals and the public contract, tries to break the change, writes critical tests on the worker's branch that stay useful after the pull request, and reports its findings to the worker.
+Whoever writes code tends to test what they thought of. So another session tests it, one that did not write it. It reads what the change promises, tries to break it, adds tests that stay useful afterwards, and reports what it found. A change with a high risk gets a tester before its reviewer; for a smaller one a single helper [tests and then reviews](Skill-tester-steps#targeted-test-then-review).
 
 ## Table of contents
 
@@ -15,7 +15,7 @@ Use `tester` for a session that a worker starts for its open *Full* code pull re
 
 | Situation | Example request | Result |
 | --- | --- | --- |
-| A worker has opened a code pull request | "You are a tester session started by worker session session_… Run the `tester` skill on SMB-M87/Kinetra-Lab#720, branch feat/700-x, verify lab, report to session_…" | Tests on the worker's branch, a findings comment on the pull request, and one line `tests pushed <sha>: <n> tests, <k> fail: …` to the worker |
+| A worker has opened a code pull request | "You are a tester session started by worker session session_… Run the `tester` skill on SMB-M87/Kinetra-Lab#\<n>, branch feat/\<n>-x, verify lab, report to session_…" | Tests on the worker's branch, a findings comment on the pull request, and one line `tests pushed <sha>: <n> tests, <k> fail: …` to the worker |
 
 ## When not to use it
 
