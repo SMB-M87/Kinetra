@@ -1,9 +1,9 @@
 #include <kinetra/runtime/ui/status_strip.h>
 
 #include <kinetra/runtime/engine.h>
-#include <kinetra/runtime/hud_text.h>
 #include <kinetra/runtime/renderer.h>
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/motion.h>
 
 #include <algorithm>
@@ -19,13 +19,9 @@ float width_of(const Theme &theme, std::string_view text, float scale) {
 }
 
 std::vector<std::string> wrapped(const Theme &theme, std::string_view text, float width, float scale) {
-    const float unit = scale * theme.style(TextRole::body).size;
-    if (text.empty() || !(unit > 0) || !(width / unit > 0))
+    if (text.empty() || !(scale > 0) || !(width / scale > 0))
         return {};
-    std::vector<std::string> lines;
-    for (const auto line : hud::wrap(text, width / unit))
-        lines.emplace_back(line);
-    return lines;
+    return wrap_text(theme, TextRole::body, text, width / scale);
 }
 }
 
@@ -48,8 +44,8 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
         for (const auto &item : rows[r]) {
             const float dot = item.dot ? height + space : 0;
             const float name = item.name.empty() ? 0 : width_of(theme, item.name, scale) + space;
-            const float value = width_of(theme, item.value, scale);
-            const float width = dot + name + value;
+            const float width = std::min(dot + name + width_of(theme, item.value, scale), inner);
+            const float value = std::max(0.f, width - dot - name);
             if (!started) {
                 ++lines;
                 started = true;
@@ -60,7 +56,7 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
                 x += item_gap;
             }
             const float top = static_cast<float>(lines - 1) * line;
-            StatusPlace place{{{x, top}, {width, height}}, {{x + dot + name, top}, {value, height}}, {}};
+            StatusPlace place{{{x, top}, {width, height}}, {{x + width - value, top}, {value, height}}, {}};
             if (item.dot)
                 place.dot = Rect{{x, top}, {height, height}};
             layout.rows[r].push_back(place);
@@ -102,8 +98,12 @@ void draw_status_strip(Runtime &runtime, const Theme &theme, const std::vector<S
             if (!item.name.empty())
                 draw_text(runtime, theme, TextRole::body, item.name, {x, place.item.top()}, scale,
                           theme.colors.dim);
-            draw_text(runtime, theme, TextRole::body, item.value, place.value.corner, scale,
-                      theme.colors.bright);
+            const bool fits = width_of(theme, item.value, scale) <= place.value.size.x + 0.5f;
+            const auto cut =
+                fits ? std::vector<std::string>{} : wrapped(theme, item.value, place.value.size.x, scale);
+            if (fits || !cut.empty())
+                draw_text(runtime, theme, TextRole::body, fits ? item.value : cut.front(), place.value.corner,
+                          scale, theme.colors.bright);
         }
 }
 
