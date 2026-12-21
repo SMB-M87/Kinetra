@@ -35,7 +35,7 @@ From one tick to the next bodies hardly move. The classes in [broad_phase.h](htt
 
 **The box around a body.** The upright box around a tilted one takes a sine and a cosine. `BoundsCache::of(id, body)` remembers it until the body moves or turns. The number must mean the same body every time, and numbering from zero without gaps keeps the storage small.
 
-**Neighbors for guaranteed avoidance.** `SweptNeighbors::pairs` gives the pairs of agents that could come too close within one update. [Guaranteed avoidance](Engine-navigation#guaranteed-avoidance) needs exactly those. More neighbors do no harm; a missing one would.
+**Neighbors for guaranteed avoidance.** `SweptNeighbors::pairs` gives the pairs of agents that could come too close within one update. [Guaranteed avoidance](Engine-navigation-guarantee) needs exactly those. More neighbors do no harm; a missing one would.
 
 ## One body, many ticks
 
@@ -56,7 +56,7 @@ In a maze of square blocks the walls are not bodies but a table: this cell is so
 - `collide_grid(body, grid)` pushes a body out of every solid cell it overlaps, in eight passes. Here, outside the grid is *not* solid.
 - `grid_cell` gives the cell of a position and `grid_cell_center` the way back. A position on an edge belongs to the cell after it, and left of the origin the numbers go negative.
 
-If the table also has to serve a route planner, let an [occupancy raster](Engine-navigation#occupancy-raster) own it.
+If the table also has to serve a route planner, let an [occupancy raster](Engine-navigation-grids#walls-and-routes-in-step) own it.
 
 ## Edge cases
 

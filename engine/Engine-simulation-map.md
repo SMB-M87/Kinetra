@@ -58,7 +58,7 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **A route for a circle between obstacles.** [navigation.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/navigation.h). **For a box on a grid with busy and quiet cells.** [weighted_grid.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/weighted_grid.h). **For many agents to one goal.** [distance_field.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/distance_field.h). **Walls that change while you plan.** [occupancy_raster.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/occupancy_raster.h). All four are in [navigation](Engine-navigation).
 
-**Following a route, and rounding its corners.** [route_follower.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/route_follower.h) and [path_smoothing.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/path_smoothing.h), also in [navigation](Engine-navigation#route-following).
+**Following a route, and rounding its corners.** [route_follower.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/route_follower.h) and [path_smoothing.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/path_smoothing.h), also in [navigation](Engine-navigation-following).
 
 **A detour past other boxes.** [box_route.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/box_route.h), in [routing a box around boxes](Engine-simulation-box-routes).
 
@@ -66,7 +66,7 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 ## Steering and moving
 
-**Toward a goal, avoiding what is in the way.** [steering.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/steering.h) and [avoidance.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/avoidance.h). Navigation has a page part on [each way of steering](Engine-navigation#contracts), so you can choose one.
+**Toward a goal, avoiding what is in the way.** [steering.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/steering.h) and [avoidance.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/avoidance.h). Navigation has a page part on [each way of steering](Engine-navigation-planning#scale-and-limits), so you can choose one.
 
 **As a flock, or in a formation.** [flocking.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/flocking.h) and [slot_tracking.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/slot_tracking.h), in navigation as well.
 

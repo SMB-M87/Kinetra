@@ -14,7 +14,7 @@ A transport mover wants to go from one side of the floor to the other. The walls
 
 ## From cells to corners
 
-The planner on a grid ([weighted grids](Engine-navigation#weighted-grids-and-priority-steering)) knows only which cells are blocked. You could mark the cells under another mover as blocked too, but cells are coarse. A box that covers a sliver of a cell would block all of it, and a gap just wide enough would vanish.
+The planner on a grid ([weighted grids](Engine-navigation-grids)) knows only which cells are blocked. You could mark the cells under another mover as blocked too, but cells are coarse. A box that covers a sliver of a cell would block all of it, and a gap just wide enough would vanish.
 
 So the second step thinks in corners. The shortest way past a box always goes by one of its corners:
 

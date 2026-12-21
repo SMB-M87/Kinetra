@@ -53,7 +53,7 @@ A straight run of points is checked with one test instead of one per point. Whet
 
 ## Boxes that stand on the grid
 
-The grid knows walls, but not the other movers that stand on the floor. `route_around_boxes()` takes a route and leads it around such boxes. If the route is already clear you get the same one back. The page on [simulation](Engine-simulation#routes-of-a-box-among-boxes) tells how it finds the corners to pass.
+The grid knows walls, but not the other movers that stand on the floor. `route_around_boxes()` takes a route and leads it around such boxes. If the route is already clear you get the same one back. The page on [simulation](Engine-simulation-box-routes) tells how it finds the corners to pass.
 
 ## Walls and routes in step
 

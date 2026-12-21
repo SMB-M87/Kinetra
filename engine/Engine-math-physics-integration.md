@@ -34,7 +34,7 @@ Let every agent choose its acceleration first, and only then move them all. If t
 
 A `World` cuts each step into two halves and runs the method in each. For a body that starts at rest and accelerates evenly, that puts it at three quarters of `acceleration × dt²`, where the exact answer is one half and a single whole step would give one.
 
-`world_step_position` gives exactly that place, to the bit, for a body that meets nothing. You need it when you want to know beforehand where the world will put something. The [guaranteed avoidance](Engine-navigation#guaranteed-avoidance) uses it to promise that two bodies stay apart.
+`world_step_position` gives exactly that place, to the bit, for a body that meets nothing. You need it when you want to know beforehand where the world will put something. The [guaranteed avoidance](Engine-navigation-guarantee) uses it to promise that two bodies stay apart.
 
 ## Time constants at the step
 

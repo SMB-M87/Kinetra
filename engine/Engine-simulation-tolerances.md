@@ -57,7 +57,7 @@ Only signs become exact. Distances, depths and speeds stay ordinary floats.
 | Following a route on a grid | `GridRouteOptions::predicates` | Whether a point lies on the straight line |
 | [Distance and overlap](Engine-math-physics-shapes) | `GeometrySettings::predicates` | Whether two shapes overlap |
 
-[Guaranteed avoidance](Engine-navigation#guaranteed-avoidance) always decides exactly, whatever you set. `World::step` has no setting for it: the time of impact of turning bodies in a step is always `filtered`.
+[Guaranteed avoidance](Engine-navigation-guarantee) always decides exactly, whatever you set. `World::step` has no setting for it: the time of impact of turning bodies in a step is always `filtered`.
 
 The basic function is [`orient2d`](Engine-math-physics-vectors#which-side-of-a-line). It needs normal rounding, so [the same compiler flags](Engine-simulation-determinism#what-breaks-it) that break a repeatable run break it as well.
 
