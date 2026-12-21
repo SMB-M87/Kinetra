@@ -2,8 +2,10 @@
 # request against it and every push: each page has a title, page names are unique, every wiki
 # link names a page and heading that exist, every blob/main link names a file on main, every
 # Mermaid diagram parses, stays small and has no loose node, no page is mostly one table, and each
-# page in a theme folder of .docs-themes carries its theme's name; .docs-baseline lists the known
-# failures of the diagram and table checks, and only shrinks. Then
+# page in a theme folder of .docs-themes carries its theme's name. A page that loses its shape
+# (too long, a long paragraph, an issue number in the text, a code name in the opening) gives a
+# warning and does not fail the job. .docs-baseline lists the known cases of the diagram, table
+# and shape checks, and only shrinks. Then
 # main's own wiki URLs must still name a page and heading among these pages, so a rename here that
 # breaks a link on main fails here; a link to a page this branch moves into moved/ passes with a
 # note, since the stub keeps main working until main's links follow, and fails only in main's own

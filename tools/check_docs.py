@@ -28,9 +28,22 @@ MAX_NODES = 12
 MAX_PARTICIPANTS = 8
 DIAGRAM_KINDS = "flowchart, sequenceDiagram, stateDiagram-v2 or classDiagram"
 BASELINE = ".docs-baseline"
-BASELINE_CHECKS = ("mermaid-parse", "loose-node", "diagram-size", "table-page")
+FAILING_CHECKS = ("mermaid-parse", "loose-node", "diagram-size", "table-page")
+SHAPE_CHECKS = ("page-length", "long-paragraph", "issue-number", "code-first")
+BASELINE_CHECKS = FAILING_CHECKS + SHAPE_CHECKS
+MAX_PAGE_WORDS = 2000
+MAX_PARAGRAPH_WORDS = 150
+ISSUE_NUMBER = re.compile(
+    r"(?<![^\W_])(?<![&/.-])(?:(?:SMB-M87/)?Kinetra(?:-Lab)?#\d+|(?:[\w.-]+/[\w.-]+)?#\d{2,5})(?![^\W_])"
+    r"|SMB-M87/[\w.-]+/(?:pull|issues)/\d+",
+    re.IGNORECASE,
+)
+PAGE_TARGET = re.compile(r"\]\((?!\S*/(?:pull|issues)/\d)[^)\s]*")
+NO_OPENING = ("<!--", "![")
+LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 THEMES = ".docs-themes"
 MOVED = "moved"
+HISTORY = "history"
 
 
 def record_page(name: str) -> bool:
@@ -364,7 +377,11 @@ def wiki_pages(wiki: Path) -> list[Path]:
 
 
 def wiki_problems(
-    wiki: Path, main_root: Path = REPOSITORY, content: bool = True, other: OtherWiki | None = None
+    wiki: Path,
+    main_root: Path = REPOSITORY,
+    content: bool = True,
+    other: OtherWiki | None = None,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     repository = repository_url(main_root)
     problems: list[str] = []
@@ -417,7 +434,7 @@ def wiki_problems(
                 problems.append(f"{where}: no heading #{named[1]} in {named[0]}")
     if content:
         problems += theme_problems(wiki, pages)
-        problems += content_problems(wiki, pages)
+        problems += content_problems(wiki, pages, warnings)
     return problems
 
 
@@ -848,7 +865,49 @@ def table_problems(name: str, text: str) -> list[tuple[str, str]]:
     return []
 
 
-def content_problems(wiki: Path, pages: list[Path]) -> list[str]:
+def word_count(line: str) -> int:
+    return sum(1 for word in line.split() if re.search(r"\w", word))
+
+
+def paragraphs(text: str) -> list[tuple[int, str]]:
+    found: list[tuple[int, list[str]]] = []
+    open_block = False
+    before = 0
+    rows = table_rows(text)
+    code = {number for number, _ in prose_lines(text)}
+    for number, line in enumerate(text.splitlines(), start=1):
+        if number not in code or number in rows or not line.strip() or HEADING.match(line):
+            open_block = False
+            continue
+        if not open_block or before + 1 != number or LIST_ITEM.match(line):
+            found.append((number, []))
+        found[-1][1].append(LIST_ITEM.sub("", line).strip())
+        open_block = True
+        before = number
+    return [(number, " ".join(lines)) for number, lines in found]
+
+
+def shape_problems(name: str, text: str) -> list[tuple[str, str]]:
+    problems = []
+    prose = {number for number, _ in prose_lines(text)}
+    words = sum(word_count(line) for number, line in enumerate(text.splitlines(), start=1) if number in prose)
+    if words > MAX_PAGE_WORDS:
+        problems.append(("page-length", f"{name}: {words} words, more than {MAX_PAGE_WORDS}; give a section its own page"))
+    blocks = paragraphs(text)
+    for number, block in blocks:
+        size = word_count(block)
+        if size > MAX_PARAGRAPH_WORDS:
+            problems.append(("long-paragraph", f"{name}:{number}: {size} words, more than {MAX_PARAGRAPH_WORDS}; split it"))
+    for number, line in prose_lines(text):
+        if named := ISSUE_NUMBER.search(PAGE_TARGET.sub("](", line)):
+            problems.append(("issue-number", f"{name}:{number}: {named.group()}: say what holds; the pull request is the record"))
+    opening = next(((number, block) for number, block in blocks if not block.startswith(NO_OPENING)), None)
+    if opening and INLINE_CODE.search(opening[1]):
+        problems.append(("code-first", f"{name}:{opening[0]}: a code name in the opening; say what it is first"))
+    return problems
+
+
+def content_problems(wiki: Path, pages: list[Path], warnings: list[str] | None = None) -> list[str]:
     found: list[tuple[str, str, str]] = []
     for page in pages:
         text = page.read_text(encoding="utf-8")
@@ -858,9 +917,18 @@ def content_problems(wiki: Path, pages: list[Path]) -> list[str]:
         if not page.stem.startswith("_"):
             for check_id, problem in table_problems(name, text):
                 found.append((page.stem.lower(), check_id, problem))
+            if page.relative_to(wiki).parts[0] not in (MOVED, HISTORY):
+                for check_id, problem in shape_problems(name, text):
+                    found.append((page.stem.lower(), check_id, problem))
     baseline, problems = read_baseline(wiki)
     failing = {(page, check_id) for page, check_id, _ in found}
-    problems += [problem for page, check_id, problem in found if (page, check_id) not in baseline]
+    for page, check_id, problem in found:
+        if (page, check_id) in baseline:
+            continue
+        if check_id in FAILING_CHECKS:
+            problems.append(problem)
+        elif warnings is not None:
+            warnings.append(f"{problem} ({check_id})")
     for (page, check_id), (number, entry) in baseline.items():
         if (page, check_id) not in failing:
             problems.append(f"{BASELINE}:{number}: {entry} no longer fails; remove it from {BASELINE}")
@@ -998,7 +1066,10 @@ def checked(arguments: argparse.Namespace) -> int:
         return 2
     if arguments.wiki is not None:
         wiki = arguments.wiki.resolve()
-        problems = wiki_problems(wiki, root, other=other)
+        warnings: list[str] = []
+        problems = wiki_problems(wiki, root, other=other, warnings=warnings)
+        for warning in warnings:
+            print(f"warning: {warning}", file=sys.stderr)
         for problem in problems:
             print(problem)
         count = len(wiki_pages(wiki))

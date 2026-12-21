@@ -19,20 +19,22 @@ This step is the cheap exit; most of your cost comes after it.
 
 1. Read the pull request's description (`gh api repos/<repo>/pulls/<n> --jq .body`) and its file list (`--jq '.[].filename'` on its `/files`), then the notes file's *Findings*. The description names what a reader must learn; the file list shows where.
 2. Find the pages that explain those files: the agent map (`docs/agent-map.md`) lists each page in one line. Then `git fetch -q origin <base> && git worktree add ../wt-writer-<n> -b docs/<n>-pages origin/<base>`, and `grep -rln '<path, type or name>'` there.
-3. **Nothing to explain** when no page's claim became false and nothing new lacks a page: no new public type, tool, skill, rule, workflow or behavior a reader meets. A fix that restores what a page already says, a test, or a refactor below every page's level is such a case. Remove the worktree and return `nothing to explain: <why>`.
+3. **Nothing to explain is the usual answer.** Go on only when you can name a sentence on a page that is now false, or a thing a reader meets that no page tells: a new public type, tool, skill, rule, workflow or behavior. A renamed constant, a test, a refactor, a fix that restores what a page already says, or a detail only a reader of that code would miss needs no page. Remove the worktree and return `nothing to explain: <why>`.
 
 ## 2. Write the pages
 
-Read only the sections of the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation) the change needs (*Where a page lives and how it changes*, *Writing to teach*, *Page layout*, the template of the page's kind), then the pages to change, by their headings.
+Read [the shape of a page](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation-writing#the-shape-of-a-page), then the page to change, by its headings; from the [documentation guide](https://github.com/SMB-M87/Kinetra/wiki/Work-documentation) only what the change needs.
 
-- Change what became false and add what is new, in the page that owns the concept; every claim true for `main` after the merge.
-- A rule or decision the pull request set goes to the page that holds such rules, with its pull request linked.
+- **One owner.** Tell a fact on the one page that owns it, true for `main` after the merge; elsewhere at most a link.
+- **Rewrite, do not append.** Reread the section as a newcomer and write it again with the new fact in its place. A section past about 800 words, or a page past 1,500, becomes a subpage `<Parent>-<topic>`, linked from its parent and the sidebar.
+- **What holds, not what changed.** No pull request or issue number, no "since" or "now" in the prose: your pull request is the record. The meaning comes before the code name.
+- A rule or decision the pull request set goes to the page that holds such rules, with its reason in a sentence.
 - Contracts of new public types go into the module page's *Invariants and contracts*, since own source holds no comments.
 - A new module, or a page that only lists files, is `doc-module`'s deep pass: write this change's part, and name the rest in your pull request as a follow-up.
 
 ## 3. Check, open, merge
 
-1. `python3 -B <main checkout>/tools/check_docs.py --wiki .` in the worktree, until clean; in Lab, `python3 -B <Lab checkout>/external/Kinetra/tools/check_docs.py --wiki . --other-pages <Kinetra's wiki worktree> <Lab checkout>`, as its *Docs check* runs.
+1. `python3 -B <main checkout>/tools/check_docs.py --wiki .` in the worktree, until clean, and without a `warning:` on a page you changed: fix it, and take the page's line out of `.docs-baseline` when it no longer warns; in Lab, `python3 -B <Lab checkout>/external/Kinetra/tools/check_docs.py --wiki . --other-pages <Kinetra's wiki worktree> <Lab checkout>`, as its *Docs check* runs.
 2. Commit `docs(<page or module>): <summary> (#<n>)`, push, and open the pull request against the base. Its *What and why* names the merged pull request (`Follows #<n>`) and what a reader learns now; it ends with `Effort: counted in the worker's post on #<n>`.
 3. Merge it by the base's rules: `gh api repos/<repo>/rules/branches/<base> --jq '[.[] | select(.type == "required_status_checks")] | length'`.
    - `0`: wait for its *Docs check* to finish (`check-runs` of the head, every 30 seconds, at most 10 minutes) and merge with Kinetra's `tools/merge_pr.py --repo <repo> --pr <m> --sha <head sha>` (in Lab under `external/Kinetra/`).
