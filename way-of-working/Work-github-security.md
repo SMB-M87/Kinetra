@@ -8,6 +8,7 @@ Two kinds of robots look after the safety of both repositories. One reads our co
 - [When you get an alert](#when-you-get-an-alert)
 - [Dependabot](#dependabot)
 - [Reporting a vulnerability](#reporting-a-vulnerability)
+- [Open points](#open-points)
 
 [Where what lives](Work-github) · [Documentation index](Home)
 
@@ -15,7 +16,7 @@ Two kinds of robots look after the safety of both repositories. One reads our co
 
 GitHub's own scanner, CodeQL, reads the C++, the Python and the workflows. It runs on every pull request, on every push to `main` and once a week. What it finds appears as a note in the pull request and in the tab *Security and quality*.
 
-Kinetra-Lab adds a second one. [clang-tidy](@LW/Tools-tidy) looks at the C++ files that a change touches, and its findings go to the same tab. The step in CI that fails is still what stops a merge; the tab keeps the history. A finding closes by itself when the next push no longer has it. A pull request from a fork may not write there and skips it. Kinetra's own CI sends no findings of clang-tidy.
+Kinetra-Lab adds a second one. [clang-tidy](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-tidy) looks at the C++ files that a change touches, and its findings go to the same tab. The step in CI that fails is still what stops a merge; the tab keeps the history. A finding closes by itself when the next push no longer has it. A pull request from a fork may not write there and skips it. Kinetra's own CI sends no findings of clang-tidy.
 
 A session cannot open that tab. So every open alert on `main` also becomes an **issue**, in the repository it belongs to:
 
@@ -41,8 +42,6 @@ The issue is called `Code scanning: <rule> in <path>`. It names the rule, the fi
 
 Code that is not ours is left out: `third_party/`, and in Lab `external/Kinetra/`, whose alerts belong to Kinetra. How the copying works is with [the script](Tools-github#alerts-become-issues).
 
-Whether a serious alert should also block a merge has not been decided. For now it only reports.
-
 ## Dependabot
 
 Our workflows use ready-made steps from others, called *actions*. Dependabot looks once a week whether there are newer versions and proposes them all in **one** pull request per repository, labelled `area:ci`. CI tests it like any other.
@@ -59,3 +58,7 @@ Alerts and automatic updates for unsafe dependencies are a setting that only the
 ## Reporting a vulnerability
 
 Found something dangerous yourself? Never put it in a public issue. The [security policy](SECURITY) says how to report it in private.
+
+## Open points
+
+**Should a serious alert block a merge?** The rules of `main` can require that a change brings no new alert of severity high or above. The advice is to only report while the first alerts are being worked through as issues, and then to block from *high* up. The user has not decided yet.

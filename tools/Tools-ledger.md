@@ -14,7 +14,7 @@ Agents work under a weekly limit, so it matters what a change costs. Every post 
 
 ## What it collects
 
-What a block holds and who writes it is on [the usage ledger](Work-usage-ledger). [usage_ledger.py](@K/tools/usage_ledger.py) does the counting, in two steps. `collect` reads the posts of Kinetra and Kinetra-Lab into the ledger, `usage/ledger.jsonl` in the wiki's own repository. `render` writes the wiki page `Usage` from it.
+What a block holds and who writes it is on [the usage ledger](Work-usage-ledger). [usage_ledger.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/usage_ledger.py) does the counting, in two steps. `collect` reads the posts of Kinetra and Kinetra-Lab into the ledger, `usage/ledger.jsonl` in the wiki's own repository. `render` writes the wiki page `Usage` from it.
 
 It reads issues, pull requests, comments, reviews and discussions, and normally only what changed since its last run. With `--rebuild` it reads everything again.
 

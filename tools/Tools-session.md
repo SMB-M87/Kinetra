@@ -13,7 +13,7 @@ An agent works in a fresh computer in the cloud. The first minutes decide a lot:
 
 ## Installing what the build needs
 
-The cloud image starts without SDL2 and without ccache, with an older clang-format than CI uses, and in Kinetra-Lab without the copy of Kinetra. [cloud_setup.sh](@K/tools/cloud_setup.sh) brings such an Ubuntu machine to the point where it builds, tests and checks formatting as CI does. It has two modes: with `--cloud` it installs, without it only looks.
+The cloud image starts without SDL2 and without ccache, with an older clang-format than CI uses, and in Kinetra-Lab without the copy of Kinetra. [cloud_setup.sh](https://github.com/SMB-M87/Kinetra/blob/main/tools/cloud_setup.sh) brings such an Ubuntu machine to the point where it builds, tests and checks formatting as CI does. It has two modes: with `--cloud` it installs, without it only looks.
 
 | Who calls it | Command | Does |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ The set of packages is written in three places that must stay the same: this scr
 
 An agent that searches the whole repository for the right file reads thousands of lines, and pays for them on every call after that. So it starts from a map: `docs/agent-map.md`, one line per document, module README, header, tool and skill, saying what it is for. For a header the line holds its main names. The wiki's pages are on it as well, each with its first sentence.
 
-[agent_map.py](@K/tools/agent_map.py) writes the map, and invents nothing. A page's line is its first sentence, a tool's comes from its help text, a skill's from its `description`. That is one more reason to begin every page with a sentence that says what it is about.
+[agent_map.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/agent_map.py) writes the map, and invents nothing. A page's line is its first sentence, a tool's comes from its help text, a skill's from its `description`. That is one more reason to begin every page with a sentence that says what it is about.
 
 ```sh
 python3 tools/agent_map.py                     # write docs/agent-map.md

@@ -76,4 +76,4 @@ You do not write the page yourself. In the description of your pull request you 
 
 ## In Kinetra-Lab
 
-Lab works the same way, with its own `wiki` branch and its own folders ([Lab's rules](@LW/Work-agent-guide#documentation-in-lab)). Its check also looks at the links into Kinetra's pages. An address there starts with `https://github.com/SMB-M87/Kinetra-Lab/wiki/`.
+Lab works the same way, with its own `wiki` branch and its own folders ([Lab's rules](https://github.com/SMB-M87/Kinetra-Lab/wiki/Work-agent-guide#documentation-in-lab)). Its check also looks at the links into Kinetra's pages. An address there starts with `https://github.com/SMB-M87/Kinetra-Lab/wiki/`.

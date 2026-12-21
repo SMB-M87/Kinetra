@@ -57,7 +57,7 @@ A *pull request* is the change itself, and the lasting record of it: the plan, t
 
 **The machinery.** *Actions* runs the [gate](Work-gate) every change passes and the [automation](Work-automation) around it. The *Security and quality* tab holds the findings of the scanners.
 
-**What reached users.** A *release* is a version or a preview of Lab, with a text, a Windows zip and a proof of where the zip was built ([check a download](@LW/Tools-release#check-a-download)). A version's video waits in a draft release until the user posts it. *Insights* shows how many people looked and downloaded in the last fourteen days; nothing uses that yet.
+**What reached users.** A *release* is a version or a preview of Lab, with a text, a Windows zip and a proof of where the zip was built ([check a download](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-release#check-a-download)). A version's video waits in a draft release until the user posts it. *Insights* shows how many people looked and downloaded in the last fourteen days; nothing uses that yet.
 
 ## Planning by version
 

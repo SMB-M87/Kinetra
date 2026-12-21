@@ -43,7 +43,7 @@ flowchart LR
 
 *Takeaway:* which suites exist depends on the configure options; the consumer is never part of CTest.
 
-The suites are registered in the root [CMakeLists.txt](@K/CMakeLists.txt) when `BUILD_TESTING` is on, each with [one call](Tools-cmake#a-test-suite). The option `KINETRA_BUILD_RUNTIME` adds six that need the runtime: `kinetra_launcher`, `kinetra_sound`, `kinetra_settings_view`, `kinetra_ui_widgets`, `kinetra_ui_explain` and `kinetra_ui_touch_controls`. The graphics suite also needs `KINETRA_TEST_GRAPHICS` and something to draw with; the preset `graphics` brings a software version of OpenGL.
+The suites are registered in the root [CMakeLists.txt](https://github.com/SMB-M87/Kinetra/blob/main/CMakeLists.txt) when `BUILD_TESTING` is on, each with [one call](Tools-cmake#a-test-suite). The option `KINETRA_BUILD_RUNTIME` adds six that need the runtime: `kinetra_launcher`, `kinetra_sound`, `kinetra_settings_view`, `kinetra_ui_widgets`, `kinetra_ui_explain` and `kinetra_ui_touch_controls`. The graphics suite also needs `KINETRA_TEST_GRAPHICS` and something to draw with; the preset `graphics` brings a software version of OpenGL.
 
 A web build adds one more program, `kinetra_web_smoke`, the page that the [browser smoke test](Tools-web-smoke) opens. The presets are described in [development](Work-development#presets), and which suites your change needs is in the [table of targeted tests](Tools-verify-impact).
 
@@ -51,8 +51,8 @@ A web build adds one more program, `kinetra_web_smoke`, the page that the [brows
 
 A test that never runs also never fails, and evidence that cannot be uploaded is no evidence. Two suites guard against that.
 
-- **Does every case run?** CTest cuts a name with `;` in two, and neither half matches a case. The shared `main()` therefore fails when no case matches. `kinetra_doctest_guard` ([source](@K/tests/doctest_guard_tests.cpp)) has one such name, and both halves must fail. A few entries next to `kinetra_label_stack` check the same for an empty filter and for one that leaves out every case, and that listing or counting the cases still works.
-- **Does a failure leave its evidence?** `kinetra_failure_artifacts` ([source](@K/tests/failure_artifacts_tests.cpp)) checks the [files a failed test writes](Work-workbench#evidence-of-a-failed-test): the folder names, the text, and that a test that passes writes nothing.
+- **Does every case run?** CTest cuts a name with `;` in two, and neither half matches a case. The shared `main()` therefore fails when no case matches. `kinetra_doctest_guard` ([source](https://github.com/SMB-M87/Kinetra/blob/main/tests/doctest_guard_tests.cpp)) has one such name, and both halves must fail. A few entries next to `kinetra_label_stack` check the same for an empty filter and for one that leaves out every case, and that listing or counting the cases still works.
+- **Does a failure leave its evidence?** `kinetra_failure_artifacts` ([source](https://github.com/SMB-M87/Kinetra/blob/main/tests/failure_artifacts_tests.cpp)) checks the [files a failed test writes](Work-workbench#evidence-of-a-failed-test): the folder names, the text, and that a test that passes writes nothing.
 
 The names of those folders follow two rules. Only `A-Z a-z 0-9 - _ .` are kept, because GitHub refuses a whole upload when one name holds a `:` or a `*`. And a name over 120 bytes is cut to 111 with a hash behind it, so that two long names with the same start stay apart. Writing evidence removes only the files directly in that folder and never a folder below it, so a wrong path cannot destroy the evidence of another test.
 
@@ -60,7 +60,7 @@ The names of those folders follow two rules. Only `A-Z a-z 0-9 - _ .` are kept, 
 
 Kinetra's own tests are built together with Kinetra, so they would not notice if a header were missing for everyone else. [consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a separate CMake project that takes in Kinetra as a game does, with `add_subdirectory`, and turns Kinetra's own tests off. It links only the public targets, `Kinetra::Simulation` and `Kinetra::Experiment`. With `CONSUMER_GRAPHICS=ON` come `Kinetra::Runtime` and `Kinetra::Launcher`.
 
-Its [main.cpp](@K/tests/consumer/main.cpp) uses most public mechanisms and runs a few small cases, such as an experiment on two threads and a body that falls asleep. A library that was not linked then fails at once. It also builds the session and input types without a single header of Lab, which proves that they do not depend on it. It never opens a window, so it does not replace the graphics suite.
+Its [main.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/main.cpp) uses most public mechanisms and runs a few small cases, such as an experiment on two threads and a body that falls asleep. A library that was not linked then fails at once. It also builds the session and input types without a single header of Lab, which proves that they do not depend on it. It never opens a window, so it does not replace the graphics suite.
 
 CI runs it for every pull request that changes more than documentation. Run it yourself when you change a public header, a target or what a target links ([how](Work-development#external-consumers)).
 

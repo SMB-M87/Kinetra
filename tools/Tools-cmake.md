@@ -23,11 +23,11 @@ kinetra_add_doctest(kinetra_traffic_tests PREFIX kinetra_traffic
 
 A case is called `<prefix>:<case name>`, so `ctest -R '^kinetra_traffic'` runs this suite. Every case gets the label `unit`. `LABELS` adds more, such as `slow` or `graphics`, and `TIMEOUT` gives a time limit in seconds. In a web build the suite runs under Node, where it can read and write real files as elsewhere.
 
-`kinetra_add_test` registers a plain program whose exit status is the result, for one that cannot use doctest. Both are in [KinetraTesting.cmake](@K/cmake/KinetraTesting.cmake); [writing a test](Tools-testing-writing) tells what goes into the suite.
+`kinetra_add_test` registers a plain program whose exit status is the result, for one that cannot use doctest. Both are in [KinetraTesting.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraTesting.cmake); [writing a test](Tools-testing-writing) tells what goes into the suite.
 
 ## Strict warnings
 
-`kinetra_target_warnings(<target>)` turns on `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion` for one target, and `kinetra_directory_warnings(<directory> RECURSE)` for every target in a folder and below it. Add `AS_ERRORS` and a warning stops the build. Each repository decides with an option of its own when it does ([KinetraWarnings.cmake](@K/cmake/KinetraWarnings.cmake)).
+`kinetra_target_warnings(<target>)` turns on `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion` for one target, and `kinetra_directory_warnings(<directory> RECURSE)` for every target in a folder and below it. Add `AS_ERRORS` and a warning stops the build. Each repository decides with an option of its own when it does ([KinetraWarnings.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraWarnings.cmake)).
 
 Three things to know:
 
@@ -37,11 +37,11 @@ Three things to know:
 
 ## An icon for a Windows program
 
-`kinetra_executable_icon(<target>)` puts the [Kinetra icon](Tools-generated#the-icon) inside a Windows program, so Explorer, shortcuts and the taskbar show it before a window opens. On other systems it does nothing, so you can call it without a condition ([KinetraIcon.cmake](@K/cmake/KinetraIcon.cmake)).
+`kinetra_executable_icon(<target>)` puts the [Kinetra icon](Tools-generated#the-icon) inside a Windows program, so Explorer, shortcuts and the taskbar show it before a window opens. On other systems it does nothing, so you can call it without a condition ([KinetraIcon.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraIcon.cmake)).
 
 ## A program as a web page
 
-`kinetra_web_executable(<target>)` turns a program into a web page when you build with Emscripten, and does nothing elsewhere. What it builds is described with the [web build](Engine-runtime#the-web-build). It also sets a link flag that the module must have: the OpenGL loader looks up every function through SDL, which needs that flag ([KinetraWeb.cmake](@K/cmake/KinetraWeb.cmake)).
+`kinetra_web_executable(<target>)` turns a program into a web page when you build with Emscripten, and does nothing elsewhere. What it builds is described with the [web build](Engine-runtime#the-web-build). It also sets a link flag that the module must have: the OpenGL loader looks up every function through SDL, which needs that flag ([KinetraWeb.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraWeb.cmake)).
 
 ## Why they are functions
 

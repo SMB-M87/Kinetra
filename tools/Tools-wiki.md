@@ -32,19 +32,19 @@ flowchart TD
 
 *Takeaway:* the wiki is written first and the repository is cleaned up after, so no link ever points at a page that does not exist yet.
 
-The run is [wiki_history.sh](@K/tools/wiki_history.sh). It calls three scripts, one for each step below and one that [publishes the current pages](Tools-wiki-pages).
+The run is [wiki_history.sh](https://github.com/SMB-M87/Kinetra/blob/main/tools/wiki_history.sh). It calls three scripts, one for each step below and one that [publishes the current pages](Tools-wiki-pages).
 
 ## Finished pages move out of the repository
 
-Most pages describe how things *are* and change along. Some describe something that *happened*, such as a log of measurements, and never change again. Those do not have to stay in the repository. You put such a page in `docs/wiki/`, and [wiki_history.py](@K/tools/wiki_history.py) moves it into the wiki, which from then on holds the only copy. A dated design goes into the folder of its day, anything else into `history/`. The address of a page does not depend on its folder, so it stays the same.
+Most pages describe how things *are* and change along. Some describe something that *happened*, such as a log of measurements, and never change again. Those do not have to stay in the repository. You put such a page in `docs/wiki/`, and [wiki_history.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/wiki_history.py) moves it into the wiki, which from then on holds the only copy. A dated design goes into the folder of its day, anything else into `history/`. The address of a page does not depend on its folder, so it stays the same.
 
 A move breaks links in two directions, and the script repairs both. Relative links in the moved page become addresses at the commit it left. Links to it, anywhere in the repository, become the address of the wiki page; code examples stay as written.
 
-A web address is longer than the path it replaces, which can push a line of code over the limit of the format check. So [format_changes.sh](@K/tools/format_changes.sh) formats the C and C++ files that changed, with exactly the clang-format version CI uses. You can run it yourself on a checkout: `bash tools/format_changes.sh <checkout>`.
+A web address is longer than the path it replaces, which can push a line of code over the limit of the format check. So [format_changes.sh](https://github.com/SMB-M87/Kinetra/blob/main/tools/format_changes.sh) formats the C and C++ files that changed, with exactly the clang-format version CI uses. You can run it yourself on a checkout: `bash tools/format_changes.sh <checkout>`.
 
 ## A page for every merged change
 
-Why does something work the way it does? Often the answer is in the pull request that made it. [wiki_design.py](@K/tools/wiki_design.py) turns the description of every merged pull request into a wiki page, with its number, date and branch. It also makes the indexes: all [design documents](@W/Design-documents), and those of each month, week and day.
+Why does something work the way it does? Often the answer is in the pull request that made it. [wiki_design.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/wiki_design.py) turns the description of every merged pull request into a wiki page, with its number, date and branch. It also makes the indexes: all [design documents](https://github.com/SMB-M87/Kinetra/wiki/Design-documents), and those of each month, week and day.
 
 Some pull requests have no story to keep and get no page: changes to the wiki pages themselves, those from a `docs/` branch, those that only move Lab's pointer, and those of the automation.
 

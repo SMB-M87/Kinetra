@@ -1,6 +1,6 @@
 # Previews and releases
 
-How a sprint runs its course and becomes something people can try: the previews on the way, the official version at the end, its video, and the review an agent writes of it. Kinetra-Lab is what gets released; Kinetra's part rides along through its submodule.
+After weeks of merged changes there must come a moment when somebody can download the result and try it. This page follows that road: how a few weeks of work are planned, the previews on the way, and the official version at the end with its text, its video and a review by someone who had no part in it. What is released is Kinetra-Lab, the games; the engine comes along inside it.
 
 ## Table of contents
 
@@ -35,19 +35,19 @@ sequenceDiagram
     A->>R: tries it as a newcomer, posts its review
 ```
 
-*Takeaway:* everything up to the tag is prepared by agents and checked twice, once by the user and once by a session that never saw the work; the tag itself is the user's.
+*Takeaway:* agents prepare everything up to the tag. The user checks it, and so does a session that never saw the work. The tag itself is the user's.
 
-The step-by-step list, with the scripts and workflows of each step, is Lab's [making a version](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#making-a-version). This page explains the parts and why they are there.
+Each step, with its scripts, is in Lab's [making a version](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#making-a-version). This page explains the parts and why they are there.
 
 ## Why the user sets every tag
 
-A tag is public and cannot be taken back: once `v0.3.0` exists, people download it, and a moved tag would mean two different things under one name. So an agent proposes and prepares, and the user decides, for a preview as much as for a version (set by the user on 2026-12-16). The [Git rules](Work-agent-guide#git) say the same from the other side: an agent never tags.
+A *tag* is the name of a released state, such as `v0.3.0`. It is public and cannot be taken back. Once people have downloaded it, moving the tag would give one name to two different things. So an agent proposes and prepares, and the user decides, for a preview as much as for a version. An agent [never tags](Work-agent-guide#git).
 
-The sprint does not wait for that decision. Two previews, `v0.2.2` and `v0.2.3`, once went out while the user had no time to try them, and the sprint stood still behind them. Since then, work that does not build on an unreviewed preview carries on, and only what does build on it waits.
+The work does not wait for that decision. What does not build on a preview the user has yet to try goes on. Only what does build on it waits.
 
 ## A sprint's course
 
-A sprint makes one version with many workers at once. Its milestone holds the issues; the **sprint log** is an issue titled `vX.Y.Z sprint log`; and each **epic**, a piece that can be tried as a whole, has its own issue ([set up the sprint](Skill-orchestrate-steps#1-set-up-the-sprint)).
+A *sprint* is the work on one version, done by many workers at once. A *milestone* holds its issues. An *epic* is a piece of it that can be tried as a whole, and has an issue of its own. The *sprint log* is an issue titled `vX.Y.Z sprint log`, in which the orchestrator writes how it is going.
 
 ```mermaid
 flowchart LR
@@ -59,26 +59,27 @@ flowchart LR
     E2 -->|split into| I3["Issue: one worker,<br/>one pull request"]
 ```
 
-*Takeaway:* every worker owns one issue, so every pull request is reviewed, merged and costed on its own, and an epic is the unit the user tries.
+*Takeaway:* a worker has one issue, so each pull request is reviewed, merged and counted by itself. An epic is what the user tries.
 
-The orchestrator keeps the course in the sprint log ([track the course](Skill-orchestrate-steps#7-track-the-course)):
+The orchestrator keeps the course like this ([the steps](Skill-orchestrate-steps#7-track-the-course)):
 
-- **It reacts to reports, not to the clock.** Each turn reads the whole context again, so a worker's report is the check-in; one reminder about every two hours only looks for a worker that went silent (a trial, counted at the retro).
-- **Each update names what waits on the user** and which issues that answer holds back. A small deviation is corrected and noted; a large one is a course change, which the user decides.
-- **It hands over at an epic's end** or at about 340k tokens of context: a handover comment in the sprint log, and a successor that reads only that comment.
+- **It reacts to reports, not to the clock,** because every turn reads its whole context again. A worker's report is the check-in. One reminder about every two hours only looks for a worker that went silent. That reminder is a trial, counted at the look back after the sprint.
+- **It says what waits on the user,** and which issues that answer holds back.
+- **A small deviation it corrects and notes.** A large one is a change of course, and the user decides.
+- **It hands over** at the end of an epic, or at about 340,000 tokens of context. It writes a comment in the sprint log, and its successor reads only that.
 
-How one worker moves from its brief to its merge is on [Roles](Work-roles#the-life-of-a-worker); how much work may start at once is set by [the limits](Work-usage#the-limits).
+How a worker gets from its brief to its merge is on [roles](Work-roles#the-life-of-a-worker). How much work may start at once follows from [the limits](Work-usage#the-limits).
 
 ## Previews
 
-Only `vX.Y.0` is an official version. On the way to it, the user can try the work in public as a **preview**: the newest state as a whole, numbered on the version before.
+Only `vX.Y.0` is an official version. On the way there the user can try the work in public as a *preview*. It is the newest state as a whole, and its number builds on the version before:
 
 ```text
 v0.2.0 → v0.2.1 → v0.2.2 → … → v0.3.0 → v0.3.1 → …
 official  previews of the v0.3.0 sprint   official
 ```
 
-A preview exists so the course can change while that is still cheap. It has a text of what changed since the previous preview and a zip, but no video.
+*Why?* The course can still change while that is cheap. A preview has a text about what changed and a zip to try, but no video.
 
 ```mermaid
 flowchart TD
@@ -91,23 +92,23 @@ flowchart TD
     R -->|every epic approved| V["vX.Y.0: the last preview<br/>plus the final feedback"]
 ```
 
-*Takeaway:* a preview is proposed at any moment, published only on the user's go, and the official version is the last preview with its feedback worked in.
+*Takeaway:* a preview can be proposed at any moment and is published only when the user says so. The official version is the last preview with its feedback worked in.
 
-A finished epic is a good moment to propose one, never a reason to stop. A broken preview is rebuilt under the same number.
+A finished epic is a good moment to propose one, and never a reason to stop. A broken preview is built again under the same number.
 
-When the user's judgement is needed but a preview is too much, the orchestrator asks the user to open [Lab's web build](https://smb-m87.github.io/Kinetra-Lab/), whose root shows `main`'s newest merge with its commit on the page, and names at most three things to test there, each with where to look. The page follows a merge about 20 minutes later, so the form names the commit it must show (decided with the user on 2026-12-18, SMB-M87/Kinetra-Lab#1013).
+**Something smaller than a preview.** Sometimes the user only has to look at one thing. Then the orchestrator points to [Lab in the browser](https://smb-m87.github.io/Kinetra-Lab/), which shows the newest merge on `main`. It names at most three things to try and where to find them. The page follows a merge about 20 minutes later and shows its commit, so the question names the commit that must be there.
 
 ## A version
 
-The orchestrator prepares `vX.Y.0` once the user has approved every epic. A version is always the same set of parts: a text that explains the state, a zip to try it, and a video, all for one commit. The milestone's last issue is the version's own, with Lab's steps as its checklist.
+When the user has approved every epic, the orchestrator prepares `vX.Y.0`. A version always has the same parts, all made from one commit: a text that explains the state, a zip to try, and a video. The last issue of the milestone is the version's own, with Lab's steps as its checklist.
 
-Before the user is asked for the tag comes the **newcomer test**. A fresh session runs `release-review draft` and answers Lab's fixed questions about Evo from three sources only: the version's text, the explain cards and the READMEs a newcomer reaches from Lab's front page. Because the questions are the same for every version, a gap in the documentation shows however much else changed. Each gap is closed by a pull request, or filed as an issue and named in the version's text ([the newcomer test](Skill-release-review-steps#the-newcomer-test)).
+Before the user is asked for the tag comes the **newcomer test**. A fresh session answers Lab's fixed questions about the game Evo. It may use three sources only: the version's text, the explain cards, and the pages that a newcomer reaches from Lab's front page. The questions are the same for every version, so a hole in the documentation shows, whatever else changed. Each hole is closed with a pull request, or becomes an issue that the version's text names ([the steps](Skill-release-review-steps#the-newcomer-test)).
 
-The tag goes on the commit the user approved. Lab's `release.yml` then publishes the release with the zip and the text and opens its discussion, where reactions and the review go. Every version and preview, with its text and its discussion, is listed in Lab's [releases overview](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#versions).
+The tag goes on the commit the user approved. A workflow then publishes the zip and the text and opens a discussion for reactions. All versions and previews are listed in Lab's [releases overview](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#versions).
 
 ## The version's video
 
-A version's video shows what changed since the video before, in plain language first, with a part for programmers that can be skipped. It is planned while the work is built, not after:
+A video shows what changed since the previous one, in plain words first, with a part for programmers that can be skipped. It is planned while the work is being built, because the person who made a change knows best what there is to see.
 
 ```mermaid
 flowchart LR
@@ -118,15 +119,17 @@ flowchart LR
     YT -->|"its link"| SH["Shorts and texts<br/>for X and YouTube"]
 ```
 
-*Takeaway:* every shot is chosen by the pull request that made the change, and every public post is the user's, at the user's pace.
+*Takeaway:* the pull request that made the change chooses what to film. Every public post is the user's, when the user is ready.
 
-- A pull request with a visible change names what to film, with which seed and why it explains something; a pull request without one leaves the section out ([the pull request description](Work-workflow#the-pull-request-description)). The orchestrator copies each into the shot list when it closes the worker ([close a worker](Skill-orchestrate-steps#6-close-a-worker)).
-- The video's own files live in Lab's `tools/capture/releases/<version>/`. The draft release is seen only by people with push access, so the user and the newcomer test see the video before anyone else; the public release holds the zip and the text.
-- The shorts wait for the video's link, because each points to it.
+- **What to film** is in the [description](Work-workflow-description#something-to-film) of each pull request with a visible change. The orchestrator copies it to the shot list when it [closes the worker](Skill-orchestrate-steps#6-close-a-worker).
+- **The draft release** is visible only to people who may push. So the user and the newcomer test see the video first. The public release holds the zip and the text.
+- **The shorts wait** for the video's link, because each of them points to it.
+
+The files of a video are in Lab, under `tools/capture/releases/<version>/`.
 
 ## The release review
 
-A version, or a preview, is reviewed once by a session that did not build it. It has the release and nothing of the sessions that made it, so it meets the release as a newcomer does (SMB-M87/Kinetra-Lab#594).
+Whoever built something can no longer see it with fresh eyes. So a version or a preview is reviewed once by a session that did not build it. It gets the release and nothing of the sessions that made it.
 
 ```mermaid
 flowchart LR
@@ -141,10 +144,11 @@ flowchart LR
     O -->|"with the user's yes"| C[Course changes]
 ```
 
-*Takeaway:* the agent's review and the user's roast meet in one discussion, and the orchestrator turns both into work.
+*Takeaway:* the agent's review and the user's criticism come together in one discussion, and the orchestrator turns both into work.
 
-- **In a newcomer's order:** the reviewer builds the tag on Linux, starts each thing the text names, and looks through screenshots and clips; each promise of the text must be there within a minute of starting. It measures nothing the text does not claim.
-- **In fixed headings,** so a later session finds each part: what was tried, what works, bugs, rough edges, ideas, the newcomer test and the text and video against the release. Bugs become issues at once; rough edges and ideas stay in the review until the next version is shaped with the [roadmap](Skill-roadmap).
-- **Posted through the `discussion` workflow,** which finds the discussion by its tag. `release-review draft` is the same review before the tag, answered in the chat and not posted.
+- **It goes in the order of a newcomer.** It builds the tag on Linux, starts everything the text names, and looks through pictures and clips. What the text promises must be there within a minute of starting. It measures only what the text claims.
+- **It has fixed headings,** so that a later session finds each part: what was tried, what works, bugs, rough edges, ideas, the newcomer test, and the text and video compared with the release.
+- **Bugs become issues at once.** Rough edges and ideas stay in the review until the next version is shaped with the [roadmap](Skill-roadmap).
+- **It is posted by a [workflow](Tools-github#posting-in-a-discussion),** which finds the discussion by its tag. Before the tag there is a draft form of the same review, answered in the chat and not posted.
 
-The skill is [release-review](Skill-release-review); the orchestrator's side is [previews and the release](Skill-orchestrate-steps#8-previews-and-the-release).
+The skill is [release-review](Skill-release-review). What the orchestrator does is in [previews and the release](Skill-orchestrate-steps#8-previews-and-the-release).

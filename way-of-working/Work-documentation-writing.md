@@ -99,7 +99,7 @@ The check does not know all of Mermaid. It skips styling, and it cannot see that
 
 ## Screenshots
 
-When a reader has to recognise something on the screen, such as a panel or a menu, a picture of it is the fastest. Make it with Lab's [capture tool](@LW/Tools-capture) from a named seed, so the next person can make the same one again. Commit it on the `wiki` branch, beside its page. Give it a sentence that says what to look at, because without that it is decoration.
+When a reader has to recognise something on the screen, such as a panel or a menu, a picture of it is the fastest. Make it with Lab's [capture tool](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-capture) from a named seed, so the next person can make the same one again. Commit it on the `wiki` branch, beside its page. Give it a sentence that says what to look at, because without that it is decoration.
 
 Pictures are made again only [when the user asks](Work-agent-guide#repository-documentation).
 

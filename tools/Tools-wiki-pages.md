@@ -1,6 +1,6 @@
 # Page names, links and the sidebar
 
-A file in the repository and a page in the wiki are not the same thing. A file sits in a folder and links to `../README.md`; a wiki knows only page names. This page tells how one becomes the other: how a page gets its name, what happens to its links, and which files are pages at all.
+A file in the repository and a page in the wiki are not the same thing. A file sits in a folder and links to other files by their path; a wiki knows only page names. This page tells how one becomes the other: how a page gets its name, what happens to its links, and which files are pages at all.
 
 ## Table of contents
 
@@ -23,7 +23,7 @@ All pages of a wiki share one list of names, whatever folder they are in. Two fi
 
 ## What happens to links
 
-[wiki_publish.py](@K/tools/wiki_publish.py) copies the pages of the `wiki` branch as they are; they already link by page name. For a file from `main` it rewrites the links:
+[wiki_publish.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/wiki_publish.py) copies the pages of the `wiki` branch as they are; they already link by page name. For a file from `main` it rewrites the links:
 
 - a link to another published file becomes a link to its page, also in the other repository's wiki;
 - a link to code or to a folder becomes an address on GitHub, on `main` and not at one commit. Every merge publishes again, and `main` is what the page describes;
@@ -52,7 +52,7 @@ Some Markdown is never a page: `AGENTS.md`, the issue forms, third-party code, a
 
 Pages that exist only in the wiki are kept: the usage page, the review lessons and the designs. The name of the branch is written in one place, `DOCS_BRANCH`, and the other tools take it from there. The workflows cannot read it, so a test checks that they use the same name.
 
-`export` once wrote the first version of the `wiki` branch from the files on `main`. It also writes the branch's own workflow, from [docs-check.yml](@K/tools/docs_branch/docs-check.yml), so change that workflow there.
+`export` once wrote the first version of the `wiki` branch from the files on `main`. It also writes the branch's own workflow, from [docs-check.yml](https://github.com/SMB-M87/Kinetra/blob/main/tools/docs_branch/docs-check.yml), so change that workflow there.
 
 ## Trying it
 

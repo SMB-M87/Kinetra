@@ -64,7 +64,7 @@ sequenceDiagram
 - **Leave the last pointer move to the [workflow](Tools-lab#moving-the-pointer).** Open one by hand only when it failed, and never add it to an open Lab pull request.
 - `main` of both repositories requires the check `CI / checks`. A red one is fixed on the branch and never bypassed.
 
-Which moves of the pointer need no build in Lab is in [Lab's rules](@LW/Work-agent-guide#verification-in-lab).
+Which moves of the pointer need no build in Lab is in [Lab's rules](https://github.com/SMB-M87/Kinetra-Lab/wiki/Work-agent-guide#verification-in-lab).
 
 ## The Lab check
 

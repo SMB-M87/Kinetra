@@ -28,7 +28,7 @@ Each generator works the same way. Run it without options to write its files, an
 
 ## The icon
 
-[make_icon.py](@K/tools/make_icon.py) draws the Kinetra icon from a few shapes: a rounded frame, thick lines, circles. It works out for each point how far it lies from the edge of a shape, and averages sixteen points per pixel, which keeps the edges smooth even at 16 pixels.
+[make_icon.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/make_icon.py) draws the Kinetra icon from a few shapes: a rounded frame, thick lines, circles. It works out for each point how far it lies from the edge of a shape, and averages sixteen points per pixel, which keeps the edges smooth even at 16 pixels.
 
 It writes three files. `resources/kinetra.ico` is the icon of a Windows program ([how a program gets it](Tools-cmake#an-icon-for-a-windows-program)), `resources/kinetra-icon.png` is the picture itself, and `src/runtime/window_icon.inc` is the icon of the window. Its check compares pixels and not bytes, because two versions of the compression library may pack the same picture differently.
 
@@ -36,7 +36,7 @@ It writes three files. `resources/kinetra.ico` is the icon of a Windows program 
 
 Text has to stay sharp at every size. Storing each letter as a picture at one size gives blurred letters at any other. So the engine stores for each point how far it is from the edge of the letter, a *signed distance field*. The graphics card can draw a sharp edge from that at many sizes, and an outline or a soft border as well.
 
-[make_font.py](@K/tools/make_font.py) makes this field from the [UI font](Resources-fonts). It writes the measures of each letter and the kerning (`include/kinetra/runtime/detail/font_metrics.inc`) and the picture with all letters, the atlas (`src/runtime/font_atlas.inc`). A run takes about a second. Run it again after you change the font or a constant, and commit both files. The result is text, the same byte for byte on every machine, so its check compares it exactly.
+[make_font.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/make_font.py) makes this field from the [UI font](Resources-fonts). It writes the measures of each letter and the kerning (`include/kinetra/runtime/detail/font_metrics.inc`) and the picture with all letters, the atlas (`src/runtime/font_atlas.inc`). A run takes about a second. Run it again after you change the font or a constant, and commit both files. The result is text, the same byte for byte on every machine, so its check compares it exactly.
 
 The script reads the TrueType file with a small reader of its own, which knows what this font needs. A variable font, or one with CFF outlines, is refused with a message. One limit to know when you replace the font: the kerning of all scripts in the file is taken together, so a font with different kerning per script would get the values added up.
 
@@ -53,7 +53,7 @@ The constants at the top of the script decide what comes out:
 
 ## The explain cards
 
-A game can explain itself: rest the pointer on something and a card says what it is, why it behaves so and what to try. Each card is written once, as a small block in a Markdown file ([how to write one](Work-documentation-cards)). [make_cards.py](@K/tools/make_cards.py) checks every block and writes them into a C++ header, so the text and the screen can never say different things. Because the cards are compiled in, the web build needs no extra files.
+A game can explain itself: rest the pointer on something and a card says what it is, why it behaves so and what to try. Each card is written once, as a small block in a Markdown file ([how to write one](Work-documentation-cards)). [make_cards.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/make_cards.py) checks every block and writes them into a C++ header, so the text and the screen can never say different things. Because the cards are compiled in, the web build needs no extra files.
 
 ```sh
 python3 tools/make_cards.py          # Kinetra's own cards

@@ -66,3 +66,5 @@ gh api -X POST repos/SMB-M87/Kinetra/actions/workflows/project-sync.yml/dispatch
 With `dry-run` or `check` in place of `sync` it writes nothing.
 
 The workflow needs a token of the user, the secret `PROJECT_TOKEN`, and that token expires. When it does, the run is red in Actions and the board stands still. The issues stay right.
+
+One gap remains: Lab has no copy of this workflow, which is why a change to a Lab issue has to wait for the hourly run or for a session that starts it.

@@ -1,6 +1,6 @@
 # The automation
 
-The nine workflows in Kinetra's `.github/workflows/`, in the order a change meets them: what starts each, what it reads and what it writes. [Tools](Tools#github-and-process) holds the scripts they run, option by option; this page explains what each one is for.
+After a merge a lot has to happen: the games must follow the new engine, the wiki must be brought up to date, the board must show that the work is done. Nobody has to remember any of it. Ten small programs at GitHub, called *workflows*, do it when something happens or when the clock says so. This page walks through them in the order a change meets them.
 
 ## Table of contents
 
@@ -19,6 +19,8 @@ The nine workflows in Kinetra's `.github/workflows/`, in the order a change meet
 - [Triggers and tokens](#triggers-and-tokens)
 
 [Documentation index](Home) · [Way of working](Work) · [The gate](Work-gate) · [Where what lives](Work-github) · [Tools](Tools)
+
+Subpages: [Triggers, tokens and the API budget](Work-automation-tokens)
 
 ## The automation at a glance
 
@@ -39,7 +41,7 @@ flowchart LR
 
 ## Why workflows
 
-A workflow does what a session either cannot do or should not have to remember. A cloud session reaches its two repositories over REST and nothing else ([what a cloud session reaches](Work-github#what-a-cloud-session-reaches)): it cannot write the user's board, a discussion or the wiki, cannot read code-scanning alerts and cannot delete a branch. A workflow can, with its own token or one of the user's, so each of these gets one workflow that does that one named thing. Others take a step out of every change: nobody moves Lab's pointer or republishes the wiki by hand.
+A workflow does what a session either cannot do or should not have to remember. A cloud session [reaches](Work-github-sessions) its own repositories and little else: it cannot write the user's board, a discussion or the wiki, read the security alerts or delete a branch. A workflow can, with its own key or one of the user's. So each of these has one workflow that does that one thing. Others take a step out of every change: nobody moves Lab's pointer or publishes the wiki by hand.
 
 They share three habits:
 
@@ -56,9 +58,9 @@ flowchart LR
     R -->|writes| C["a check:<br/>errors and warnings"]
 ```
 
-*Takeaway:* the pull request is the record of a change ([the pull request description](Work-workflow#the-pull-request-description)), so a description without its sections fails a check of its own.
+*Takeaway:* the pull request is the record of a change ([the description](Work-workflow-description)), so a description without its sections fails a check of its own.
 
-`record` runs [check_record.py](Tools#check_recordpy) on every change to a pull request, its description included. It fails when `What and why`, `Verification` or `Review notes` is missing or empty, and a description with `Problem` (a plan) also needs `Decisions` and `Test plan`. It warns when an agent's commit has no session trailer, or when agent commits come without a `Sessions:` line in the review notes. It skips Dependabot and the pull requests of `lab-pointer` and `wiki-history`. It is not part of the required status, but `merge_pr.py` waits for every check on the head, so an agent's merge waits for it too; editing the description starts a new run.
+`record` runs on every change to a pull request, also when only its description is edited. It fails when a [required section](Work-workflow-description#the-sections) is missing or empty, and warns when a commit by an agent does not name its session. It skips the pull requests of Dependabot, `lab-pointer` and `wiki-history`. GitHub does not require it for a merge, but the [merge tool](Tools-merge) waits for every check, so an agent's merge does. The details are with [the check](Tools-checks#the-description-of-a-pull-request).
 
 ## CI: the gate
 
@@ -69,7 +71,7 @@ flowchart LR
     CI -->|writes| K["the required status<br/>checks"]
 ```
 
-*Takeaway:* `CI` is the one workflow a merge must pass; [the gate](Work-gate) explains it and [Testing](Tools-testing#continuous-integration) holds its jobs.
+*Takeaway:* `CI` is the one workflow a merge must pass; [the gate](Work-gate) explains it and [what CI checks](Tools-testing-ci) goes through its jobs.
 
 ## after-ci: the red-main watch
 
@@ -82,7 +84,7 @@ flowchart LR
 
 *Takeaway:* a red `main` becomes one issue that blocks code merges until the next green run ([when main is red](Work-gate#when-main-is-red)).
 
-Its job `red-main-watch` checks out only [red_main_watch.py](Tools#red_main_watchpy) from `main` and runs it on the finished run (SMB-M87/Kinetra#566). It writes only issues, with the workflow's own token, one run at a time. Because `workflow_run` always runs `main`'s copy of the workflow, a change to it takes effect only after it merges.
+When CI has finished on `main`, its job `red-main-watch` reads the result with [red_main_watch.py](Tools-merge#watching-main). It writes nothing but that issue. GitHub always uses `main`'s copy of a workflow that is started by another one, so a change to this one takes effect only after it merges.
 
 ## lab-pointer: Lab follows Kinetra
 
@@ -95,7 +97,7 @@ flowchart LR
 
 *Takeaway:* after every merge into Kinetra, Lab gets a pull request that moves `external/Kinetra` to the new `main`, and GitHub merges it once Lab's CI passes.
 
-Lab builds on a fixed commit of Kinetra, so every Kinetra merge would otherwise cost a session a pointer-only pull request. [lab_pointer.sh](Tools#lab_pointersh) commits the new gitlink on `chore/kinetra-pointer` through the API, relinks the Lab files whose links into Kinetra's wiki moved, and turns on auto-merge. It waits while another Lab pull request changes `external/Kinetra` or Lab's wiki-history pull request is open; the hourly run catches up afterwards. The token is the user's `LAB_POINTER_TOKEN`, because a pull request opened with the workflow's own token would not start Lab's CI. A pointer pull request whose CI fails stays open: that is how a Kinetra change that breaks Lab's behaviour shows ([the Lab check](Work-workflow#the-lab-check)).
+Lab builds on one fixed commit of Kinetra, so without this every merge would cost somebody a pull request of one line. It waits while another Lab pull request moves the pointer, and the hourly run catches up. A pointer pull request whose tests fail stays open. That is how a change shows up that makes a game behave differently ([the Lab check](Work-workflow-lab#the-lab-check)). The rules are with [the script](Tools-lab).
 
 ## wiki-history: the wiki
 
@@ -108,7 +110,7 @@ flowchart LR
 
 *Takeaway:* nobody edits the wiki; this workflow writes it from the `wiki` branch and from what `main` hands over.
 
-[wiki_history.sh](Tools#wiki_historypy) always runs from `main`. It moves the finished pages of `docs/wiki/` into the wiki's history, adds a design page per merged pull request, publishes the `wiki` branch's pages and pushes the wiki; then it opens a pull request on `main` that removes the moved files, with auto-merge on. A push to `wiki` cannot start it directly, since that branch holds only its *Docs check*, so the end of a passed *Docs check* on a push starts it. It moves no pages while its own pull request or Lab's pointer pull request is open, and publishes all the same. Its token is the user's `WIKI_TOKEN`; the wiki itself is pushed with the workflow's own.
+It copies the pages of the `wiki` branch, adds a page for every merged pull request, and takes in finished pages that were put in `docs/wiki/`. Those it then removes from `main` with a small pull request that merges itself. When you change a page on the `wiki` branch, the end of its *Docs check* starts this workflow. How it goes step by step is on [how the wiki is published](Tools-wiki).
 
 ## project-sync: the board
 
@@ -119,9 +121,9 @@ flowchart LR
     PS -->|writes| B["the board's Status,<br/>Horizon, Order, Release"]
 ```
 
-*Takeaway:* the board is a view of the issues, and only this workflow writes it ([the board](Work-github#the-board)).
+*Takeaway:* the board is a view of the issues, and only this workflow writes it ([the board](Work-github-board)).
 
-A session cannot open the user's board, so [project_sync.py](Tools#project_syncpy) writes it from the issues' own fields with the user's `PROJECT_TOKEN`. A label or milestone set on an issue starts no run, because those come in bursts; the session that makes a round of them starts one sync at the end, and reads the board in the run's log.
+A session cannot open the user's board, so [project_sync.py](Tools-board) writes it from the fields of the issues. A label or milestone set on an issue starts no run, because those come in bursts; the session that makes a round of them starts one sync at the end, and reads the board in the run's log.
 
 ## usage: the ledger
 
@@ -132,9 +134,9 @@ flowchart LR
     U -->|writes| L["the wiki's ledger<br/>and its Usage page"]
 ```
 
-*Takeaway:* every agent post ends with a hidden usage block; this workflow gathers them into one ledger ([the usage ledger](Work-usage#the-usage-ledger)).
+*Takeaway:* every agent post ends with a hidden usage block; this workflow gathers them into one ledger ([the usage ledger](Work-usage-ledger)).
 
-[usage_ledger.py](Tools#usage_ledgerpy) reads the posts since its last run in Kinetra and Lab, appends their blocks to `usage/ledger.jsonl` in the wiki and renders the `Usage` page from it; a manual run can rebuild the ledger from every post. It writes the wiki with the workflow's own token and retries a refused push twice.
+[usage_ledger.py](Tools-ledger) reads the posts since its last run in both repositories, adds their blocks to `usage/ledger.jsonl` in the wiki and writes the page `Usage` from it. A run by hand can build the ledger again from every post.
 
 ## alert-mirror: alerts as issues
 
@@ -145,9 +147,9 @@ flowchart LR
     A -->|writes| I["one issue per alert,<br/>closed when it is"]
 ```
 
-*Takeaway:* a session gets 403 on code-scanning alerts, so each alert reaches it as an issue ([code scanning](Work-github#code-scanning)).
+*Takeaway:* a session gets 403 on code-scanning alerts, so each alert reaches it as an issue ([code scanning](Work-github-security#code-scanning)).
 
-[alert_mirror.py](Tools#alert_mirrorpy) keeps one issue per open alert, titled `Code scanning: <rule> in <path>`, with `area:ci`, `next` and the version in the making, comments on and closes it when the alert is fixed, dismissed or gone, and reopens it when the alert returns. It never dismisses an alert, which stays the user's, and leaves vendored `third_party/` out.
+[alert_mirror.py](Tools-github#alerts-become-issues) keeps one issue per open alert and closes it when the alert is gone. It never dismisses an alert, which is the user's decision, and it leaves out third-party code.
 
 ## prune-branches: empty branches
 
@@ -160,7 +162,7 @@ flowchart LR
 
 *Takeaway:* a session's proxy refuses a branch delete, so a branch pushed without commits and never given a pull request is removed here.
 
-[prune_branches.py](Tools#prune_branchespy) deletes a branch only when it is not protected, no open pull request uses it as head or base, it is no commit ahead of `main`, and its head is older than seven days. A manual run is a dry run unless asked otherwise. Branches with a merged pull request GitHub deletes itself.
+[prune_branches.py](Tools-github#empty-branches-are-removed) deletes a branch only when nothing is on it that `main` lacks, no open pull request uses it, and its last commit is more than seven days old. A run by hand only shows the list unless you ask otherwise. A branch whose pull request merged is deleted by GitHub itself.
 
 ## discussion: posts for a session
 
@@ -173,25 +175,10 @@ flowchart LR
 
 *Takeaway:* GitHub writes discussions only through GraphQL, which a session cannot reach, so a session asks this workflow to post for it.
 
-[discussion.py](Tools#discussionpy) lists the categories, opens a discussion or comments in one (by number, or by the tag of the release that links it), and writes the run's link under the text, so a post shows who started it. It takes its input as text, never as code.
+[discussion.py](Tools-github#posting-in-a-discussion) opens a discussion or replies in one, and puts a link to the run under the text, so that you can see who started it. It takes its input as text, never as code.
 
 ## Triggers and tokens
 
-| Workflow | Starts on | Writes with |
-| --- | --- | --- |
-| `record` | a pull request opened, edited, pushed, reopened or ready | nothing; a check only |
-| `ci` | a pull request; a push to `main` | nothing; checks and caches |
-| `after-ci` | `CI` finished on a push to `main` | its own (`issues: write`) |
-| `lab-pointer` | a push to `main`; hourly at :17; by hand | `LAB_POINTER_TOKEN` |
-| `wiki-history` | a push to `main`; a passed *Docs check* on `wiki`; hourly at :43; by hand | `WIKI_TOKEN` and its own |
-| `project-sync` | an issue opened, closed, reopened, transferred or deleted; a milestone; hourly at :37; by hand | `PROJECT_TOKEN` |
-| `usage` | every six hours at :29; by hand | its own |
-| `alert-mirror` | CodeQL finished on `main`; daily at 05:17 UTC; by hand | its own |
-| `prune-branches` | Mondays at 04:43 UTC; by hand | its own |
-| `discussion` | by hand only | its own |
+What starts each workflow, which key it writes with, how few rights it gets and how many calls to GitHub it may make: [Triggers, tokens and the API budget](Work-automation-tokens).
 
-All except `record`, `ci`, `after-ci` and `discussion` also run as a dry run on a pull request that changes them. The three secrets are tokens of the user that expire; when one does, its workflow turns red and its view stands still, while the issues and the code stay right.
-
-**Least privilege** ([#567](https://github.com/SMB-M87/Kinetra/pull/567), part of #231): a workflow that writes with its own token sets `permissions: {}` at the top and grants what it needs on its job, so a job added later starts with no rights; a read-only workflow keeps `contents: read` at the top. A third-party action is pinned to a commit SHA with its version after it (`uses: msys2/setup-msys2@<sha> # v2.35.0`), the format Dependabot moves; the `actions/*` actions stay on tags. CI's `changes` job runs actionlint on every change to a workflow ([the steps](Tools-testing#continuous-integration)).
-
-Kinetra-Lab has its own set (its CI with `after-ci`, release, labeler and others), described in Lab's wiki.
+Kinetra-Lab has workflows of its own, among them its CI with an `after-ci`, its releases and its labels. They are described in [Lab's CI](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-ci).

@@ -7,6 +7,7 @@ The engine and the games are in two repositories, and much of the work touches b
 - [Linking across the two repositories](#linking-across-the-two-repositories)
 - [Searching both](#searching-both)
 - [Templates and community files](#templates-and-community-files)
+- [Open points](#open-points)
 
 [Where what lives](Work-github) · [Documentation index](Home)
 
@@ -48,3 +49,8 @@ A pull request opened in the browser starts from `.github/pull_request_template.
 GitHub also shows two files next to the forms: `CONTRIBUTING.md`, which points a newcomer to [making a first change](Work#your-first-change), and the [security policy](SECURITY), which says how to report a vulnerability without making it public.
 
 Kinetra-Lab has a copy of each of these. Change them together.
+
+## Open points
+
+- The issue forms do not point to the *Q&A* category of the discussions yet.
+- How far agents may answer other people in a discussion by themselves is not settled. So far they post the review of a release and the reply that links an issue; every other answer is the user's.

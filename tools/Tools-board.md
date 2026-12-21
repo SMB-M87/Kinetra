@@ -14,7 +14,7 @@ The [roadmap board](https://github.com/users/SMB-M87/projects/8) shows the work 
 
 ## What it adds to an issue
 
-A board shows an issue's milestone, labels and parent by itself. [project_sync.py](@K/tools/project_sync.py) adds what the board cannot work out. How to read the result is on [the roadmap board](Work-github-board); this page holds the exact rules.
+A board shows an issue's milestone, labels and parent by itself. [project_sync.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/project_sync.py) adds what the board cannot work out. How to read the result is on [the roadmap board](Work-github-board); this page holds the exact rules.
 
 - **A card** for every open issue of both repositories, and for every closed one that has a milestone, so that a version in the making shows what it already delivered. A pull request gets no card, since the card of its issue already shows it. When a card for one appears anyway, the next sync removes it and says how many. The board's own filter `is:issue` keeps them away in the first place; only the user can set it.
 - **Status**, from the label: Idea, Later, Next or Now. With two labels the one furthest along wins. A closed issue is Done.

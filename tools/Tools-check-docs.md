@@ -27,7 +27,7 @@ flowchart LR
 
 *Takeaway:* a pull request on either branch fails when it breaks a link the other branch holds.
 
-The script is [check_docs.py](@K/tools/check_docs.py). It builds nothing and fetches nothing from the internet, so it takes seconds and is the whole **Docs** [verification level](Tools-testing#verification-levels).
+The script is [check_docs.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/check_docs.py). It builds nothing and fetches nothing from the internet, so it takes seconds and is the whole **Docs** [verification level](Tools-testing#verification-levels).
 
 ## What it checks on main
 

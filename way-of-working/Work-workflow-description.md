@@ -75,6 +75,6 @@ When a review makes you change something, change the description with it, and th
 
 ## Something to film
 
-Every version of Lab gets a video, and its script is written from these descriptions. If your change can be *seen* in Lab, fill in *Release video*: a few words for the title, one line for everyone and one for programmers. How a video is made is with [Lab's releases](@LW/Tools-release#making-a-version).
+Every version of Lab gets a video, and its script is written from these descriptions. If your change can be *seen* in Lab, fill in *Release video*: a few words for the title, one line for everyone and one for programmers. How a video is made is with [Lab's releases](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#making-a-version).
 
 If there is nothing to see, leave the whole section out, heading included. Do not write "none". Documentation, tests, tools and refactoring never have it.

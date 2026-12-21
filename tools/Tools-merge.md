@@ -14,7 +14,7 @@ A merge is the one step that cannot be taken back quietly: after it, everybody b
 
 ## What the merge tool asks
 
-[merge_pr.py](@K/tools/merge_pr.py) merges one pull request, in one call with one line of output. Before it does, all of this must hold:
+[merge_pr.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/merge_pr.py) merges one pull request, in one call with one line of output. Before it does, all of this must hold:
 
 - the pull request is open;
 - its newest commit is still the one you name, so nothing was pushed after the check;
@@ -51,7 +51,7 @@ python3 tools/merge_pr.py --repo SMB-M87/Kinetra-Lab --pr <n> --sha <head sha> -
 
 ## Watching main
 
-Two pull requests can each be green and still break something together. That shows only on `main`, after the merge. [red_main_watch.py](@K/tools/red_main_watch.py) reads every finished CI run of `main` and turns the first red one into an issue, `CI red on main`, labelled `now`. The issue names the jobs and steps that failed, and the pull requests that merged since the last green run. The next green run closes it.
+Two pull requests can each be green and still break something together. That shows only on `main`, after the merge. [red_main_watch.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/red_main_watch.py) reads every finished CI run of `main` and turns the first red one into an issue, `CI red on main`, labelled `now`. The issue names the jobs and steps that failed, and the pull requests that merged since the last green run. The next green run closes it.
 
 - **What it ignores:** a run that was cancelled, a run that built nothing because only documentation changed, and an older run that finishes after a newer one. A second red run adds nothing to the issue.
 - **Not every red is a fault in the code.** When a step failed that only prepares the machine, such as an installation, a checkout or a cache, the issue says so: run the failed jobs again.

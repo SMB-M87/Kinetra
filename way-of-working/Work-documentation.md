@@ -24,9 +24,9 @@ Other questions have a place outside the pages:
 
 | Question | Where the answer is |
 | --- | --- |
-| Why was this built this way? | *Decisions* in the pull request that did it, kept in the wiki under [design documents](@W/Design-documents) |
+| Why was this built this way? | *Decisions* in the pull request that did it, kept in the wiki under [design documents](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) |
 | What is still to be done? | The issues of the repository, planned on the [board](Work-github-board) |
-| What must an agent read and obey? | [AGENTS.md](@K/AGENTS.md), with the reasons in the [agent guide](Work-agent-guide) |
+| What must an agent read and obey? | [AGENTS.md](https://github.com/SMB-M87/Kinetra/blob/main/AGENTS.md), with the reasons in the [agent guide](Work-agent-guide) |
 | Which skill do I use, and what does it do? | [Skills](Skills) |
 | What do I fill in for an issue or a pull request? | The forms in the browser ([templates](Work-github-linking#templates-and-community-files)) |
 | How do I report a vulnerability? | The [security policy](SECURITY) |

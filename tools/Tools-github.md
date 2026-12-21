@@ -13,7 +13,7 @@ An agent in the cloud may do a lot on GitHub, but not everything. It cannot read
 
 ## Alerts become issues
 
-GitHub's scanner reads the code for security faults and keeps its findings on a page that a session cannot open. [alert_mirror.py](@K/tools/alert_mirror.py) copies each open alert of `main` into an issue. What a session does with such an issue is on [code scanning](Work-github-security#code-scanning); here is how the script behaves.
+GitHub's scanner reads the code for security faults and keeps its findings on a page that a session cannot open. [alert_mirror.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/alert_mirror.py) copies each open alert of `main` into an issue. What a session does with such an issue is on [code scanning](Work-github-security#code-scanning); here is how the script behaves.
 
 - **One alert, one issue.** A hidden marker in the issue holds the alert's number and a *fingerprint*: a short hash of the rule, file, line, severity and message. The script searches all issues with `area:ci` for it, closed ones too. A second run on the same alerts writes nothing.
 - **Your changes stay.** Labels (`area:ci`, `next`) and the milestone, the lowest open version, are set only when the issue is made. The text is written again only when the fingerprint changes, so put notes in a comment.
@@ -28,7 +28,7 @@ GH_TOKEN=<token that may read security events> python3 tools/alert_mirror.py --r
 
 ## Empty branches are removed
 
-A branch disappears when its pull request merges. A branch that a session pushed and then never used stays forever. [prune_branches.py](@K/tools/prune_branches.py) removes those, once a week. It deletes a branch only when all of this is true:
+A branch disappears when its pull request merges. A branch that a session pushed and then never used stays forever. [prune_branches.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/prune_branches.py) removes those, once a week. It deletes a branch only when all of this is true:
 
 - it is not the default branch, and not protected;
 - no open pull request comes from it, and none is built on top of it;
@@ -47,7 +47,7 @@ A session may do this dry run with its own token, to see the list. The log has a
 
 ## Posting in a discussion
 
-GitHub accepts a discussion post only through an interface that a session cannot reach. So the session starts the workflow [discussion](Work-automation#discussion-posts-for-a-session), which runs [discussion.py](@K/tools/discussion.py). It can do three things for a session:
+GitHub accepts a discussion post only through an interface that a session cannot reach. So the session starts the workflow [discussion](Work-automation#discussion-posts-for-a-session), which runs [discussion.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/discussion.py). It can do three things for a session:
 
 - `categories` lists the categories, which a session cannot read either;
 - `open` starts a discussion in a category;

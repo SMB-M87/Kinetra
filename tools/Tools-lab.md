@@ -13,7 +13,7 @@ The games live in Kinetra-Lab, which uses one fixed version of Kinetra. After ev
 
 ## Moving the pointer
 
-Lab holds Kinetra as a *submodule*: the folder `external/Kinetra` records one commit, the *pointer*. [lab_pointer.sh](@K/tools/lab_pointer.sh) moves that pointer to Kinetra's newest `main`. The workflow [lab-pointer](Work-automation#lab-pointer-lab-follows-kinetra) runs it after every merge into Kinetra, every hour in case a run was missed, and by hand.
+Lab holds Kinetra as a *submodule*: the folder `external/Kinetra` records one commit, the *pointer*. [lab_pointer.sh](https://github.com/SMB-M87/Kinetra/blob/main/tools/lab_pointer.sh) moves that pointer to Kinetra's newest `main`. The workflow [lab-pointer](Work-automation#lab-pointer-lab-follows-kinetra) runs it after every merge into Kinetra, every hour in case a run was missed, and by hand.
 
 It opens a pull request in Lab, from the branch `chore/kinetra-pointer`, or updates the one that is open, and turns on auto-merge. GitHub then merges it as soon as Lab's own tests pass. The same commit repairs Lab's links to wiki pages that have moved ([relinking](Tools-wiki#finished-pages-move-out-of-the-repository)), because otherwise the pointer move would break Lab's documentation check.
 
@@ -44,7 +44,7 @@ The script needs two tokens, because the workflow's own token cannot write in an
 
 A change that breaks Lab's *build* should be caught earlier, before it merges into Kinetra. CI's `lab` job therefore builds Lab against every Kinetra pull request ([the Lab check](Work-workflow-lab#the-lab-check)). But against which Lab? If you rename a function in the engine, Lab's `main` still uses the old name. The fix is in your own Lab pull request.
 
-[lab_ref.py](@K/tools/lab_ref.py) picks it: the newest open Lab pull request that links your Kinetra pull request *and* changes `external/Kinetra`. If there is none, it takes Lab's `main`.
+[lab_ref.py](https://github.com/SMB-M87/Kinetra/blob/main/tools/lab_ref.py) picks it: the newest open Lab pull request that links your Kinetra pull request *and* changes `external/Kinetra`. If there is none, it takes Lab's `main`.
 
 - **How it recognises the link:** `SMB-M87/Kinetra#<n>`, `Kinetra#<n>` or the full address. A bare `#<n>` in Lab means Lab's own number and does not count.
 - **Never from a fork.** The run on `main` saves the compiler's cache, which every later pull request reads. Code that anyone could have proposed must not run there, or it could poison that cache.

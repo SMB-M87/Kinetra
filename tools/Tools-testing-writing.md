@@ -15,7 +15,7 @@ A test earns its place when it fails at the right moment: when something a playe
 
 ## A first test
 
-Tests use [doctest](@K/third_party/doctest/README.md), a small library. A test case has a name that says what should happen, builds a situation, does something and checks the result. [traffic_tests.cpp](@K/tests/traffic_tests.cpp) is the example to copy from.
+Tests use [doctest](https://github.com/SMB-M87/Kinetra/blob/main/third_party/doctest/README.md), a small library. A test case has a name that says what should happen, builds a situation, does something and checks the result. [traffic_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/traffic_tests.cpp) is the example to copy from.
 
 ```cpp
 #include <kinetra/simulation/traffic.h>

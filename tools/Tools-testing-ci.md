@@ -26,7 +26,7 @@ flowchart LR
 
 *Takeaway:* a change to the documentation costs one short job, anything else runs every build, and `checks` is green only when the path that was taken succeeded.
 
-The workflow is [ci.yml](@K/.github/workflows/ci.yml). GitHub requires one name before it lets a pull request merge: `CI / checks`. Keep the workflow's name `CI` and the job's name `checks`, or that rule waits for something that never comes. Why there is one required check instead of six is on [the gate](Work-gate#why-one-required-check).
+The workflow is [ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml). GitHub requires one name before it lets a pull request merge: `CI / checks`. Keep the workflow's name `CI` and the job's name `checks`, or that rule waits for something that never comes. Why there is one required check instead of six is on [the gate](Work-gate#why-one-required-check).
 
 `main` runs the same jobs again after each merge.
 
@@ -88,4 +88,4 @@ A failed test writes down what it knows: its seed, the last lines of its log, th
 
 If the failure came from a slow server or a machine that hung, run the failed job again. Every job has a time limit, so a hang turns red by itself.
 
-Lab's CI has more, such as clang-tidy, and on `main` sanitizers, fuzzing, coverage and slow tests ([Lab's CI](@LW/Tools-ci)). The other workflows are on [the automation](Work-automation).
+Lab's CI has more, such as clang-tidy, and on `main` sanitizers, fuzzing, coverage and slow tests ([Lab's CI](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-ci)). The other workflows are on [the automation](Work-automation).
