@@ -473,7 +473,7 @@ bash tools/format_changes.sh <checkout>
 
 ### wiki_design.py
 
-The design history in the wiki. A change's plan lives in its pull request description ([workflow](Work-workflow)), and `record` turns every pull request merged since `SINCE` into a page `YYYY-MM-DD-<repo>-<number>-<title>`: its title, number, merge date, branch and description. Pull requests merged before `SINCE` had a design document in the repository instead, and those of the `wiki-history` and `lab-pointer` workflows are skipped, since their description is no plan. For the publisher it builds the indexes, newest first: `Design-documents`, and one per month, ISO week and day, and the sidebar's design lines.
+The design history in the wiki. A change's plan lives in its pull request description ([workflow](Work-workflow)), and `record` turns every pull request merged since `SINCE` into a page `YYYY-MM-DD-<repo>-<number>-<title>`: its title, number, merge date, branch and description. Pull requests merged before `SINCE` had a design document in the repository instead, and those of the `wiki-history` and `lab-pointer` workflows are skipped, since their description is no plan. A pull request without impact gets no page either: one against `wiki` (a writer's), from a `docs/` branch, or moving only Lab's Kinetra pointer (a branch ending in `kinetra-pointer` or starting with `chore/bump-kinetra`); each run first removes the pages such pull requests got before, and its summary counts them as dropped. For the publisher it builds the indexes, newest first: `Design-documents`, and one per month, ISO week and day, and the sidebar's design lines.
 
 ```sh
 gh api "repos/SMB-M87/Kinetra/pulls?state=closed&sort=updated&direction=desc&per_page=100" > pulls.json
