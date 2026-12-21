@@ -1412,6 +1412,15 @@ class WikiShapeEdgeTest(unittest.TestCase):
                     cd.wiki_problems(wiki, main_root, warnings=warnings)
                 self.assertEqual(warnings, [])
 
+    def test_an_image_or_a_comment_is_no_opening(self) -> None:
+        for name, first in {"image": "![A map](map.png)", "comment": "<!-- Generated -->"}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                page = f"# Page\n\n{first}\n\n`Runtime` opens it.\n"
+                root = write_pages(Path(directory), {**GOOD_WIKI, "Page.md": page, "map.png": ""})
+                warnings: list[str] = []
+                cd.wiki_problems(root, warnings=warnings)
+                self.assertEqual([w.rsplit("(", 1)[1] for w in warnings], ["code-first)"])
+
     def test_a_baseline_line_silences_only_its_page_and_check(self) -> None:
         page = "# Page\n\n`Runtime` changed in #645.\n"
         problems, warnings = self.check(

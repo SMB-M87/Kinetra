@@ -33,7 +33,13 @@ SHAPE_CHECKS = ("page-length", "long-paragraph", "issue-number", "code-first")
 BASELINE_CHECKS = FAILING_CHECKS + SHAPE_CHECKS
 MAX_PAGE_WORDS = 2000
 MAX_PARAGRAPH_WORDS = 150
-ISSUE_NUMBER = re.compile(r"(?<!\]\()(?<![\w&/])(?:[\w.-]+/[\w.-]+)?#\d{2,}\b|SMB-M87/[\w.-]+/(?:pull|issues)/\d+")
+ISSUE_NUMBER = re.compile(
+    r"(?<![\w&/.-])(?:(?:SMB-M87/)?Kinetra(?:-Lab)?#\d+|(?:[\w.-]+/[\w.-]+)?#\d{2,})\b"
+    r"|SMB-M87/[\w.-]+/(?:pull|issues)/\d+",
+    re.IGNORECASE,
+)
+PAGE_TARGET = re.compile(r"\]\((?!\S*/(?:pull|issues)/\d)[^)\s]*")
+NO_OPENING = ("<!--", "![")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 THEMES = ".docs-themes"
 MOVED = "moved"
@@ -859,6 +865,10 @@ def table_problems(name: str, text: str) -> list[tuple[str, str]]:
     return []
 
 
+def word_count(line: str) -> int:
+    return sum(1 for word in line.split() if re.search(r"\w", word))
+
+
 def paragraphs(text: str) -> list[tuple[int, str]]:
     found: list[tuple[int, list[str]]] = []
     open_block = False
@@ -871,7 +881,7 @@ def paragraphs(text: str) -> list[tuple[int, str]]:
             continue
         if not open_block or before + 1 != number or LIST_ITEM.match(line):
             found.append((number, []))
-        found[-1][1].append(line.strip())
+        found[-1][1].append(LIST_ITEM.sub("", line).strip())
         open_block = True
         before = number
     return [(number, " ".join(lines)) for number, lines in found]
@@ -879,19 +889,21 @@ def paragraphs(text: str) -> list[tuple[int, str]]:
 
 def shape_problems(name: str, text: str) -> list[tuple[str, str]]:
     problems = []
-    words = sum(len(line.split()) for _, line in prose_lines(text))
+    prose = {number for number, _ in prose_lines(text)}
+    words = sum(word_count(line) for number, line in enumerate(text.splitlines(), start=1) if number in prose)
     if words > MAX_PAGE_WORDS:
         problems.append(("page-length", f"{name}: {words} words, more than {MAX_PAGE_WORDS}; give a section its own page"))
     blocks = paragraphs(text)
     for number, block in blocks:
-        size = len(block.split())
+        size = word_count(block)
         if size > MAX_PARAGRAPH_WORDS:
             problems.append(("long-paragraph", f"{name}:{number}: {size} words, more than {MAX_PARAGRAPH_WORDS}; split it"))
     for number, line in prose_lines(text):
-        if named := ISSUE_NUMBER.search(line):
+        if named := ISSUE_NUMBER.search(PAGE_TARGET.sub("](", line)):
             problems.append(("issue-number", f"{name}:{number}: {named.group()}: say what holds; the pull request is the record"))
-    if blocks and INLINE_CODE.search(blocks[0][1]):
-        problems.append(("code-first", f"{name}:{blocks[0][0]}: a code name in the opening; say what it is first"))
+    opening = next(((number, block) for number, block in blocks if not block.startswith(NO_OPENING)), None)
+    if opening and INLINE_CODE.search(opening[1]):
+        problems.append(("code-first", f"{name}:{opening[0]}: a code name in the opening; say what it is first"))
     return problems
 
 
