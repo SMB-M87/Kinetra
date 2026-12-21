@@ -28,7 +28,7 @@ Now at [Engine-math-physics: Distance, penetration and time of impact](Engine-ma
 
 ### Guaranteed avoidance
 
-Now at [Engine-navigation: Guaranteed avoidance](Engine-navigation#guaranteed-avoidance).
+Now at [Engine-navigation: Guaranteed avoidance](Engine-navigation-guarantee).
 
 ### Broad phase outside World
 
@@ -64,7 +64,7 @@ Now at [Engine-simulation: Pursuit game and retrograde analysis](Engine-simulati
 
 ### Flow fields and slot tracking
 
-Now at [Engine-navigation: Flow fields and slot tracking](Engine-navigation#flow-fields-and-slot-tracking).
+Now at [Engine-navigation: Flow fields and slot tracking](Engine-navigation-crowds).
 
 ### A body with a heading
 

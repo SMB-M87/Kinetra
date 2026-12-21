@@ -1,19 +1,55 @@
 **[Home](Home)** · [Repository](https://github.com/SMB-M87/Kinetra) · [Issues](https://github.com/SMB-M87/Kinetra/issues)
 
 <details>
-<summary><b>Engine</b> (14)</summary>
+<summary><b>Engine</b> (36)</summary>
 
 - [Overview](Engine)
 - [Architecture](Engine-architecture)
   - [The five libraries](Engine-architecture-libraries)
   - [Who owns what](Engine-architecture-ownership)
 - [Simulation](Engine-simulation)
-- [Control](Engine-control)
+
+<details>
+<summary>Control (6)</summary>
+
+- [Overview](Engine-control)
+- [Commands and answers](Engine-control-commands)
+- [Connecting a run](Engine-control-connecting)
+- [Run records and replay](Engine-control-records)
+- [Playing many runs](Engine-control-episodes)
+- [Changing and testing Control](Engine-control-tests)
+
+</details>
+
 - [Experiment](Engine-experiment)
-- [Runtime and launcher: module](Engine-runtime-module)
+  - [Is the candidate better?](Engine-experiment-statistics)
+  - [Searching for good settings](Engine-experiment-search)
 - [Math and physics](Engine-math-physics)
-- [Navigation and steering](Engine-navigation)
+
+<details>
+<summary>Navigation and steering (16)</summary>
+
+- [Overview](Engine-navigation)
+- [Finding a route](Engine-navigation-planning)
+- [Following a route](Engine-navigation-following)
+- [Smoothing a route](Engine-navigation-smoothing)
+- [Planning on a weighted grid](Engine-navigation-grids)
+- [Steering to a target](Engine-navigation-steering)
+- [The bounded escape](Engine-navigation-escape)
+- [Why the escape has these rules](Engine-navigation-escape-faults)
+- [Priority and tangent steering](Engine-navigation-priority)
+- [Reciprocal avoidance](Engine-navigation-avoidance)
+- [Guaranteed avoidance](Engine-navigation-guarantee)
+- [Passing head-on](Engine-navigation-passing)
+- [Noticing a stuck mover](Engine-navigation-stalls)
+- [Who goes first](Engine-navigation-traffic)
+- [Crowds, formations and flocks](Engine-navigation-crowds)
+- [Moving the origin and saving](Engine-navigation-state)
+
+</details>
+
 - [Runtime and rendering: guide](Engine-runtime)
+  - [Runtime and launcher: module](Engine-runtime-module)
 - [Launcher, sessions and overlays](Engine-launcher-overlays)
 - [UI kit and view helpers](Engine-ui)
 - [Shared UI in GIFs](Engine-media)
