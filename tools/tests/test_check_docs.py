@@ -1321,6 +1321,133 @@ class WikiShapeTest(unittest.TestCase):
         self.assertIn("warning: Page.md:3:", done.stderr)
 
 
+class WikiShapeEdgeTest(unittest.TestCase):
+    def check(self, pages: dict[str, str]) -> tuple[list[str], list[str]]:
+        warnings: list[str] = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pages(Path(directory), {**GOOD_WIKI, **pages})
+            return cd.wiki_problems(root, warnings=warnings), warnings
+
+    def checks_named(self, page: str) -> list[str]:
+        problems, warnings = self.check({"Page.md": page})
+        self.assertEqual(problems, [])
+        return [warning.rsplit("(", 1)[1].rstrip(")") for warning in warnings]
+
+    def test_a_page_of_2000_words_is_silent_and_one_more_warns(self) -> None:
+        paragraph = "word " * 100 + "\n\n"
+        title = "# Page\n\n"
+        for last, expected in ((99, []), (100, ["page-length"])):
+            with self.subTest(words=1 + 19 * 100 + last):
+                self.assertEqual(self.checks_named(title + paragraph * 19 + "word " * last + "\n"), expected)
+
+    def test_a_list_marker_is_no_word_of_a_paragraph(self) -> None:
+        for marker in ("- ", "* ", "1. "):
+            for words, expected in ((150, []), (151, ["long-paragraph"])):
+                with self.subTest(marker=marker, words=words):
+                    page = "# Page\n\nPlain.\n\n" + marker + "word " * words + "\n"
+                    self.assertEqual(self.checks_named(page), expected)
+
+    def test_table_and_list_markup_is_no_word_of_a_page(self) -> None:
+        plain = ("word " * 11 + "\n\n") * 90
+        cases = {
+            "list": ("- " + "word " * 10 + "\n") * 100,
+            "table": "| a | b | c | d |\n| --- | --- | --- | --- |\n" + ("| word word " * 4 + "|\n") * 80,
+        }
+        for name, block in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.checks_named("# Page\n\n" + plain + block), [])
+
+    def test_a_code_name_is_a_word_of_the_page_as_of_a_paragraph(self) -> None:
+        paragraph = "word " * 50 + "`name` " * 60 + "\n\n"
+        self.assertEqual(self.checks_named("# Page\n\nPlain.\n\n" + paragraph * 19), ["page-length"])
+
+    def test_fenced_code_has_no_shape(self) -> None:
+        for fence in ("```", "~~~"):
+            with self.subTest(fence):
+                code = f"{fence}text\n`Runtime` since #645\n" + "word " * 2100 + f"\n{fence}\n"
+                self.assertEqual(self.checks_named("# Page\n\n" + code + "\nPlain words.\n"), [])
+
+    def test_a_heading_a_table_or_a_fence_ends_a_paragraph(self) -> None:
+        words = "word " * 100 + "\n"
+        for name, between in {
+            "blank line": "\n",
+            "heading": "## Next\n",
+            "table": "\n| a |\n| --- |\n| b |\n\n",
+            "fence": "```text\ncode\n```\n",
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.checks_named("# Page\n\n" + words + between + words), [])
+
+    def test_a_wrapped_list_item_is_one_paragraph(self) -> None:
+        item = "- " + "word " * 80 + "\n  " + "word " * 80 + "\n"
+        self.assertEqual(self.checks_named("# Page\n\nPlain.\n\n" + item), ["long-paragraph"])
+
+    def test_an_issue_number_in_a_heading_or_a_table_warns(self) -> None:
+        for name, text in {"heading": "## Since #645\n", "table": "One.\n\nTwo.\n\n| a |\n| --- |\n| #645 |\n"}.items():
+            with self.subTest(name):
+                self.assertEqual(self.checks_named("# Page\n\nPlain.\n\n" + text), ["issue-number"])
+
+    def test_a_number_named_with_its_repository_warns(self) -> None:
+        for text in ("SMB-M87/Kinetra#7", "Kinetra#364", "Kinetra-Lab#700"):
+            with self.subTest(text):
+                page = f"# Page\n\nPlain.\n\nThis came with {text} last year.\n"
+                self.assertEqual(self.checks_named(page), ["issue-number"])
+
+    def test_an_anchor_that_starts_with_a_number_is_no_issue_number(self) -> None:
+        blob = "https://github.com/SMB-M87/Kinetra/blob/main"
+        for target in (
+            "https://example.com/page#42",
+            "https://my-site.example/page#42",
+            f"{blob}/way-of-working/log.md#2026-12-21",
+        ):
+            with self.subTest(target):
+                files = {"way-of-working/log.md": "# Log\n\n## 2026-12-21\n"}
+                with tempfile.TemporaryDirectory() as directory:
+                    main_root = write_pages(Path(directory) / "main", files)
+                    wiki = write_pages(
+                        Path(directory) / "wiki",
+                        {**GOOD_WIKI, "Page.md": f"# Page\n\nPlain.\n\nSee [the log]({target}).\n"},
+                    )
+                    warnings: list[str] = []
+                    cd.wiki_problems(wiki, main_root, warnings=warnings)
+                self.assertEqual(warnings, [])
+
+    def test_a_baseline_line_silences_only_its_page_and_check(self) -> None:
+        page = "# Page\n\n`Runtime` changed in #645.\n"
+        problems, warnings = self.check(
+            {"Page.md": page, "Other.md": page.replace("Page", "Other"), ".docs-baseline": "Page: code-first\n"}
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(
+            sorted((w.split(":")[0], w.rsplit("(", 1)[1]) for w in warnings),
+            [("Other.md", "code-first)"), ("Other.md", "issue-number)"), ("Page.md", "issue-number)")],
+        )
+
+    def test_only_the_shape_is_free_in_history(self) -> None:
+        table = "| a |\n| --- |\n" + "| b |\n" * 60
+        problems, warnings = self.check({"history/Log.md": "# Log\n\n" + table})
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("history/Log.md", problems[0])
+
+    def test_a_page_named_history_and_a_sidebar(self) -> None:
+        text = "`Runtime` changed in #645.\n"
+        problems, warnings = self.check({"History.md": "# History\n\n" + text, "_Footer.md": text})
+        self.assertEqual(problems, [])
+        self.assertEqual({w.split(":")[0] for w in warnings}, {"History.md"})
+
+    def test_a_problem_still_fails_next_to_a_warning(self) -> None:
+        page = "# Page\n\n`Runtime` opens [it](Nowhere).\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pages(Path(directory), {**GOOD_WIKI, "Page.md": page})
+            tool = [sys.executable, "-B", cd.__file__, "--wiki", str(root)]
+            done = subprocess.run(tool, capture_output=True, text=True, cwd=directory)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("Nowhere", done.stdout)
+        self.assertNotIn("code-first", done.stdout)
+        self.assertIn("(code-first)", done.stderr)
+
+
 THEMED = {
     ".docs-themes": "# folder: prefix index\nengine: Engine Engine\nlabs/evo: Evo Evo\n\n",
     "engine/Engine.md": "# Engine\n",
