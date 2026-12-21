@@ -83,6 +83,7 @@ fi
 
 count=$(grep -c '^move ' "$work/moved" || true)
 recorded=$(grep -c '^record ' "$work/recorded" || true)
+dropped=$(grep -c '^drop ' "$work/recorded" || true)
 author=(-c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com')
 header() { printf 'http.%s/.extraheader=AUTHORIZATION: basic %s' "$server" "$(printf 'x-access-token:%s' "$1" | base64 -w0)"; }
 auth=(-c "$(header "$WIKI_TOKEN")")
@@ -90,7 +91,7 @@ wiki_auth=(-c "$(header "${WIKI_PUSH_TOKEN:-$WIKI_TOKEN}")")
 
 git -C "$work/wiki" add -A
 if ! git -C "$work/wiki" diff --cached --quiet; then
-    git -C "$work/wiki" "${author[@]}" commit -q -m "Publish $repo at ${sha:0:7}; move $count pages, record $recorded pull requests"
+    git -C "$work/wiki" "${author[@]}" commit -q -m "Publish $repo at ${sha:0:7}; move $count pages, record $recorded pull requests, drop $dropped pages"
     git -C "$work/wiki" "${wiki_auth[@]}" push -q origin HEAD
     note "Published $repo at ${sha:0:7} to its wiki: $(tail -n 1 "$work/published")"
 fi
