@@ -3,8 +3,10 @@
 #include <kinetra/view/ui/layout.h>
 #include <kinetra/view/ui/theme.h>
 
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace kinetra {
@@ -20,6 +22,10 @@ struct StatusItem {
 };
 
 using StatusRow = std::vector<StatusItem>;
+
+using TextMeasure = std::function<float(std::string_view)>;
+
+std::string elided(std::string_view text, float width, const TextMeasure &measure);
 
 struct StatusPlace {
     Rect item{};

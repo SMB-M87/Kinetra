@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace kinetra::ui {
@@ -23,6 +24,28 @@ std::vector<std::string> wrapped(const Theme &theme, std::string_view text, floa
         return {};
     return wrap_text(theme, TextRole::body, text, width / scale);
 }
+
+bool continuation(char byte) {
+    return (static_cast<unsigned char>(byte) & 0xc0u) == 0x80u;
+}
+}
+
+std::string elided(std::string_view text, float width, const TextMeasure &measure) {
+    if (measure(text) <= width)
+        return std::string(text);
+    constexpr std::string_view ellipsis = "...";
+    std::string kept(text);
+    while (!kept.empty()) {
+        while (!kept.empty() && continuation(kept.back()))
+            kept.pop_back();
+        if (!kept.empty())
+            kept.pop_back();
+        while (!kept.empty() && kept.back() == ' ')
+            kept.pop_back();
+        if (!kept.empty() && measure(kept + std::string(ellipsis)) <= width)
+            return kept + std::string(ellipsis);
+    }
+    return measure(ellipsis) <= width ? std::string(ellipsis) : std::string{};
 }
 
 StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<StatusRow> &rows,
@@ -98,12 +121,12 @@ void draw_status_strip(Runtime &runtime, const Theme &theme, const std::vector<S
             if (!item.name.empty())
                 draw_text(runtime, theme, TextRole::body, item.name, {x, place.item.top()}, scale,
                           theme.colors.dim);
-            const bool fits = width_of(theme, item.value, scale) <= place.value.size.x + 0.5f;
-            const auto cut =
-                fits ? std::vector<std::string>{} : wrapped(theme, item.value, place.value.size.x, scale);
-            if (fits || !cut.empty())
-                draw_text(runtime, theme, TextRole::body, fits ? item.value : cut.front(), place.value.corner,
-                          scale, theme.colors.bright);
+            const std::string value =
+                elided(item.value, place.value.size.x + 0.5f,
+                       [&](std::string_view text) { return width_of(theme, text, scale); });
+            if (!value.empty())
+                draw_text(runtime, theme, TextRole::body, value, place.value.corner, scale,
+                          theme.colors.bright);
         }
 }
 

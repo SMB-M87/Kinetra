@@ -5,6 +5,8 @@
 
 #include <cmath>
 #include <cstddef>
+#include <string>
+#include <string_view>
 #include <vector>
 
 using kinetra::Vec2;
@@ -21,6 +23,10 @@ std::vector<ui::StatusRow> phone_rows() {
 bool inside(ui::Rect inner, ui::Rect outer) {
     return inner.left() >= outer.left() - 0.01f && inner.right() <= outer.right() + 0.01f &&
            inner.top() >= outer.top() - 0.01f && inner.bottom() <= outer.bottom() + 0.01f;
+}
+
+float body_width(std::string_view text) {
+    return ui::text_width(theme, ui::TextRole::body, text);
 }
 
 int line_count(const ui::StatusStripLayout &layout) {
@@ -290,4 +296,19 @@ TEST_CASE("a slower motion setting stretches a message's fade") {
     CHECK(ui::message_opacity(5, slow) == doctest::Approx(0));
     CHECK(ui::message_opacity(2.99, ui::calm_motion) == doctest::Approx(1));
     CHECK(ui::message_opacity(3.01, ui::calm_motion) == doctest::Approx(0));
+}
+
+TEST_CASE("a value cut to its room ends in an ellipsis and never shows a shorter number") {
+    const float three_digits = body_width("240");
+    const std::string force = ui::elided("24000", three_digits, body_width);
+    CHECK(force != "240");
+    CHECK(force.ends_with("..."));
+    CHECK(body_width(force) <= three_digits);
+    const std::string ups = ui::elided("201 / 200", body_width("201 /"), body_width);
+    CHECK(ups.ends_with("..."));
+    CHECK_FALSE(ups.ends_with(" ..."));
+    CHECK(body_width(ups) <= body_width("201 /"));
+    CHECK(ui::elided("24000", body_width("24000"), body_width) == "24000");
+    CHECK(ui::elided("24000", body_width("..."), body_width) == "...");
+    CHECK(ui::elided("24000", body_width("...") - 1, body_width).empty());
 }
