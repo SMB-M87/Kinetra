@@ -16,7 +16,7 @@ Now at [Tools-testing: Rules for tests](Tools-testing#rules-for-tests).
 
 ## Writing a doctest suite
 
-Now at [Tools-testing: Writing a doctest suite](Tools-testing#writing-a-doctest-suite).
+Now at [Tools-testing: Writing a doctest suite](Tools-testing-writing#a-first-test).
 
 ## Verification levels
 

@@ -9,7 +9,7 @@
   - [Who owns what](Engine-architecture-ownership)
 
 <details>
-<summary>Overview (19)</summary>
+<summary>Simulation (19)</summary>
 
 - [Overview](Engine-simulation)
 - [Where to find a mechanism](Engine-simulation-map)
@@ -34,7 +34,7 @@
 </details>
 
 <details>
-<summary>Overview (6)</summary>
+<summary>Control (6)</summary>
 
 - [Overview](Engine-control)
 - [Commands and answers](Engine-control-commands)
@@ -50,7 +50,7 @@
   - [Searching for good settings](Engine-experiment-search)
 
 <details>
-<summary>Overview (10)</summary>
+<summary>Math and physics (10)</summary>
 
 - [Overview](Engine-math-physics)
 - [Vectors, angles and aiming](Engine-math-physics-vectors)
@@ -66,7 +66,7 @@
 </details>
 
 <details>
-<summary>Overview (16)</summary>
+<summary>Navigation and steering (16)</summary>
 
 - [Overview](Engine-navigation)
 - [Finding a route](Engine-navigation-planning)
@@ -148,32 +148,77 @@
 </details>
 
 <details>
-<summary><b>Way of working</b> (15)</summary>
+<summary><b>Way of working</b> (31)</summary>
 
 - [Overview](Work)
-- [Contributing](Work-contributing)
 - [One change](Work-workflow)
+  - [The pull request description](Work-workflow-description)
+  - [Stacks and changes in both repositories](Work-workflow-lab)
 - [Roles](Work-roles)
 - [Agent guide](Work-agent-guide)
 - [How agents work here](Work-agents)
 - [C++ and CMake conventions](Work-conventions)
+  - [Files, layers and CMake](Work-conventions-layout)
 - [Development and verification](Work-development)
-- [Documentation guide](Work-documentation)
-- [Where what lives](Work-github)
-- [The gate](Work-gate)
-- [The automation](Work-automation)
-- [Tokens, effort and limits](Work-usage)
-- [Previews and releases](Work-releases)
-- [Troubleshooting as an agent](Work-workbench)
+
+<details>
+<summary>Documentation guide (5)</summary>
+
+- [Overview](Work-documentation)
+- [Writing to teach](Work-documentation-writing)
+- [Changing a wiki page](Work-documentation-wiki)
+- [Templates for pages](Work-documentation-templates)
+- [Explain cards](Work-documentation-cards)
 
 </details>
 
 <details>
-<summary><b>Tools</b> (3)</summary>
+<summary>Where what lives (6)</summary>
+
+- [Overview](Work-github)
+- [Planning by version](Work-github-planning)
+- [The roadmap board](Work-github-board)
+- [What a cloud session reaches](Work-github-sessions)
+- [Code scanning and Dependabot](Work-github-security)
+- [Linking and templates](Work-github-linking)
+
+</details>
+
+- [The gate](Work-gate)
+- [The automation](Work-automation)
+  - [Triggers, tokens and the API budget](Work-automation-tokens)
+- [Tokens, effort and limits](Work-usage)
+  - [Tracing the work of agents](Work-usage-tracing)
+  - [The usage ledger](Work-usage-ledger)
+- [Previews and releases](Work-releases)
+- [Troubleshooting as an agent](Work-workbench)
+  - [The run log](Work-workbench-log)
+  - [Fingerprints, snapshots and run records](Work-workbench-records)
+
+</details>
+
+<details>
+<summary><b>Tools</b> (19)</summary>
 
 - [Tools](Tools)
 - [Testing and verification](Tools-testing)
+  - [Writing a test](Tools-testing-writing)
+  - [What CI checks](Tools-testing-ci)
+  - [How CI's machines are set up](Tools-testing-runners)
 - [Core tests](Tools-tests)
+- [Checking the documentation](Tools-check-docs)
+- [The small checks](Tools-checks)
+- [Preparing a session](Tools-session)
+- [The browser smoke test](Tools-web-smoke)
+- [Generated icon, font and cards](Tools-generated)
+- [CMake helpers](Tools-cmake)
+- [Merging, and a red main](Tools-merge)
+- [Keeping Lab in step](Tools-lab)
+- [Writing the roadmap board](Tools-board)
+- [Collecting the usage ledger](Tools-ledger)
+- [Alerts, branches and discussions](Tools-github)
+- [How the wiki is published](Tools-wiki)
+  - [Page names, links and the sidebar](Tools-wiki-pages)
 
 </details>
 

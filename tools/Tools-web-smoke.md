@@ -1,0 +1,40 @@
+# The browser smoke test
+
+Kinetra also runs in a browser. That something compiles for the web does not mean that a page opens, that the picture fits a phone, or that two thumbs work at once. This test opens the built page in a real browser, without a screen, and tries exactly those things.
+
+## Table of contents
+
+- [Does it start](#does-it-start)
+- [Does it fit the screen](#does-it-fit-the-screen)
+- [Do two fingers work at once](#do-two-fingers-work-at-once)
+- [Running it](#running-it)
+
+[Tools](Tools) · [Documentation index](Home)
+
+## Does it start
+
+[web_smoke.mjs](https://github.com/SMB-M87/Kinetra/blob/main/tools/web_smoke.mjs) serves the folder of a [web build](Engine-runtime-web), opens a small [test page](https://github.com/SMB-M87/Kinetra/blob/main/tests/web_smoke.cpp) in Chromium and waits. The page runs once as a single game and once with the launcher around it. Each must print its `ok` line, and the launcher must show that it cleaned up the game it started. An error in the browser's console fails the test.
+
+It also checks sound. A desktop browser keeps a page silent until the user does something, so the first sound is suspended. The test presses a key and checks that the sound wakes up.
+
+The drawing runs on a software version of WebGL 2, so the test needs no graphics card. It prints which WebGL version it got.
+
+## Does it fit the screen
+
+On a phone the browser's bars slide in and out, and the visible part of the page changes size. A canvas that takes the wrong one of the two sizes disappears behind the address bar. The test imitates a Pixel 7, upright and on its side, with the bars shown and hidden. Each time the canvas must lie inside the visible part, centered, with as many pixels as it shows and nothing to scroll. On desktop sizes it must fill the window.
+
+An imitated phone has one shortcoming: it changes both sizes together, while a real phone lets them differ. So the test also pretends that gap, with a visible part that is smaller than the page and scrolled, as when a keyboard is open. The canvas must then cover exactly the visible part. And without the browser's `visualViewport`, which tells that part, it must fill the window. A real phone remains the final check.
+
+## Do two fingers work at once
+
+A game on a phone is played with two thumbs: one holds the stick, the other taps. The test puts one finger on the move stick and lets another tap, and then holds the PLACE button while a third taps. Every touch must have its effect within three frames after the page received it. How long the browser itself took to deliver a touch is printed but not judged, because the page has no say in that.
+
+Two more things must hold. No pretend mouse click may reach the page beside a touch, or one tap would count twice. And the canvas must keep every touch to itself, so that no browser gesture starts, such as zooming, refreshing or a long-press menu. The tap beside a held stick runs a second time on a processor slowed down four times, to see the numbers of a slower phone.
+
+## Running it
+
+```sh
+node tools/web_smoke.mjs build-web
+```
+
+One run does all three parts on the folder you name. It needs the `playwright` package and its Chromium. CI installs them at a fixed version, in the `web` job; on your own machine, run it from a folder where `playwright` can be found.

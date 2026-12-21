@@ -1,6 +1,6 @@
 # Roles
 
-Who does what when agent sessions and the user build Kinetra and Kinetra-Lab together: the roles, who tests a pull request, where a piece of work runs, and the life of one worker. The rules themselves live in the skills each role runs; this page explains how they fit.
+One agent could plan the work, write the code and review it. It would do all three badly: it would drag every plan through every edit, and it would check its own mistakes with the same eyes that made them. So the work is divided. This page tells who does what, who checks whom, and how one piece of work goes from a brief to a merge.
 
 ## Table of contents
 
@@ -31,31 +31,39 @@ flowchart TD
     G -->|"what the next session reads"| O
 ```
 
-*Takeaway:* the user steers, the orchestrator delegates, and each worker carries one pull request from brief to merge, starting its own checks; everything they share passes through GitHub.
+*Takeaway:* the user steers and the orchestrator hands out the work. Each worker carries one pull request from brief to merge and starts its own checks. Everything they share goes through GitHub.
 
 ## Why roles at all
 
-An agent is an AI coding session (Claude Code, Codex) in a cloud container, and two sessions share no memory: a session knows only what it reads. So the work is cut where a record can carry it across: one issue becomes one pull request, and the pull request, the issue and the wiki hold what was decided ([one change](Work-workflow)).
+An agent here is a coding session, such as Claude Code or Codex, in a container of its own. Two sessions share no memory: a session knows only what it reads. So the work is cut where a written record can carry it across. One issue becomes one pull request, and the issue, the pull request and the wiki hold what was decided.
 
-A role also keeps contexts small. Each tool call rereads a session's whole context, so a session that plans a sprint, writes code and reviews it would pay for all three on every call (SMB-M87/Kinetra#297). Split into roles, the orchestrator reads one-line reports, a worker reads one issue, and a reviewer reads one diff it did not write, which is also why its review is independent.
+Roles also keep each session small. Every tool call reads the session's [whole context](Work-usage#where-the-tokens-go) again. Divided, the orchestrator reads reports of one line, a worker reads one issue, and a reviewer reads one change. The reviewer did not write that change, which is what makes its judgement worth something.
 
 ## Each role
 
-- **The user** sets the goals and the boundaries, answers the questions that are theirs in forms, sets every tag, and tries what was built. Nobody else adds an issue to a sprint.
-- **The orchestrator** plans a sprint, starts a worker per issue, merges what its workers report green and keeps the sprint log. It writes no product code: a task smaller than a session's start-up rides along in a running worker of its area as an extra commit ([orchestrate](Skill-orchestrate)).
-- **A worker** takes one issue or one plan step to a merged pull request ([worker](Skill-worker), [feature](Skill-feature)). It has its code pull request checked by risk level ([below](#who-tests-a-pull-request)) and merges a docs-only pull request itself. It lives until its pull request merges.
-- **A manager** is a worker for a task of several steps, one pull request each. It writes the plan, runs each step in a step subagent, runs the tester and reviewer of a Full step, and reports one line per closed issue; it archives and subscribes to nothing, and the orchestrator archives ([#556](https://github.com/SMB-M87/Kinetra/pull/556)). It runs no sprint: no log, previews, limit forms or release.
-- **A step subagent** builds one plan step in its own worktree, inside the manager's container: it builds, verifies and pushes its branch, opens the pull request, waits on CI, merges a docs-only or Targeted step after its check and starts the writer, writes what it learned into the issue's notes file, and returns one line; a Full step it leaves open for the manager.
-- **A check subagent** is a fresh subagent a worker starts for a *Targeted* code pull request: it writes tests, then reviews, in one pass, and returns `checked <sha>: …` or `raise to Full: <why>` ([tester](Skill-tester)).
-- **A tester** is a session a worker starts for a *Full* code pull request, before the reviewer: it reads the issue's goals, tries to break the change, pushes critical tests on the worker's branch and reports `tests pushed <sha>: …`. The worker fixes the code, never the tests.
-- **A reviewer** is a session the worker starts at *Full* once the tester's findings are fixed: it runs [pr-review](Skill-pr-review) in reviewer mode, posts its review and answers `approve` or `changes: …`. The user can also ask for a review of any pull request.
-- **A writer** is a subagent a worker starts when its pull request merges: it brings the explaining pages up to date, on the `wiki` branch of Kinetra and of Kinetra-Lab, or says in one line that nothing needs explaining ([writer](Skill-writer), SMB-M87/Kinetra#439). A change across both repositories gets one writer, started by whoever merged last.
+**The user** sets the goals and boundaries, answers in forms the questions that are theirs, sets every tag, and tries what was built. Nobody else adds an issue to a sprint.
 
-A worker's or reviewer's chat is read by nobody (SMB-M87/Kinetra#289): what matters goes in the pull request and in the one-line reports.
+**The orchestrator** plans a sprint, starts a worker per issue, merges what is reported green, and keeps the sprint log. It writes no product code. A task smaller than the start of a session goes to a worker that is already busy in that area, as an extra commit ([orchestrate](Skill-orchestrate)).
+
+**A worker** takes one issue, or one step of a plan, to a merged pull request, and lives until then. It has its code checked [by risk level](#who-tests-a-pull-request), and merges a docs-only pull request itself ([worker](Skill-worker), [feature](Skill-feature)).
+
+**A manager** is a worker for a task of several steps, each with its own pull request. It writes the plan, gives each step to a step subagent, runs the tester and reviewer of a *Full* step, and reports one line per closed issue. It subscribes to nothing and archives nothing; the orchestrator does the archiving. It does not run a sprint: no log, no previews, no questions about the limit, no release.
+
+**A step subagent** builds one step for a manager, in a worktree of its own: it verifies, opens the pull request and waits for CI. A docs-only step, or a *Targeted* one after its check, it merges itself, and then it starts the writer. A *Full* step it leaves open for the manager. It writes what it learned in the notes file of the issue and returns one line.
+
+**A check subagent** looks at a *Targeted* pull request with fresh eyes. It writes tests and then reviews, in one pass, and answers `checked <sha>: …` or `raise to Full: <why>` ([tester](Skill-tester)).
+
+**A tester** is a session for a *Full* pull request, before the reviewer. It reads what the issue wants, tries to break the change, pushes tests to the worker's branch and reports `tests pushed <sha>: …`. The worker then repairs the code, never the tests.
+
+**A reviewer** is a session that starts at *Full* when the tester's findings are solved. It posts its review and answers `approve` or `changes: …` ([pr-review](Skill-pr-review)). The user can also ask for a review of any pull request.
+
+**A writer** is a subagent that starts when a pull request merges. It brings the wiki of both repositories up to date, or says in one line that nothing needs explaining. A change in both repositories gets one writer, started by whoever merged last ([writer](Skill-writer)).
+
+Nobody reads the chat of a worker or a reviewer. What matters goes in the pull request and in the reports of one line.
 
 ## Who tests a pull request
 
-How hard a pull request is checked follows how much it can break. Its **risk level** comes from the paths it changes: in Kinetra-Lab the `Level:` line of `tools/verify/verify_impact.py`, in Kinetra the [verify](Skill-verify) skill's table over the changed paths. A worker may raise the level, never lower it (SMB-M87/Kinetra#431).
+How hard a change is checked depends on how much it can break. That is its *risk level*, and it follows from the files it touches. In Lab a script prints it, as the line `Level:` ([verify_impact.py](https://github.com/SMB-M87/Kinetra-Lab/wiki/Tools-verify)). In Kinetra it comes from the table of the [verify](Skill-verify) skill. A worker may raise the level, never lower it.
 
 | Risk level | Who checks it | Who merges |
 | --- | --- | --- |
@@ -63,21 +71,23 @@ How hard a pull request is checked follows how much it can break. Its **risk lev
 | Targeted | One check subagent: tests, then reviews | The orchestrator, on `CI green on <sha>, approved` |
 | Full | A tester session, then a reviewer session | The orchestrator, on `CI green on <sha>, approved` |
 
-A manager merges its own steps by the same table. Lab's release review, a newcomer's look at a released version, is not part of this: the user asks for it ([release-review](Skill-release-review)).
+A manager merges its own steps by the same table. The [review of a release](Work-releases#the-release-review) is something else: a newcomer's look at a finished version, when the user asks for it.
 
 ## Session, subagent or yourself
 
-Every start-up costs: a session pays a container, a setup, a build and the mandatory reading, and a subagent starts from an empty context too. A session that asked the user one question held 81k tokens and cost $0.19. So each piece of work goes to the cheapest place that still keeps the caller's context small (SMB-M87/Kinetra#432):
+Every start costs something. A session needs a container, a setup, a build and the required reading, and a subagent begins with an empty context too. A session that asked the user one question already held 81,000 tokens and cost $0.19. So give each piece of work to the cheapest place that keeps your own context small:
 
-- **Yourself**, for a task smaller than one start-up: a few tool calls, one section of one file.
-- **A subagent**, for work inside your pull request whose reading would otherwise stay in your context: a manager's step, a measurement, a broad search, a writer, a Targeted check. You keep only its conclusion.
-- **A session**, for each pull request the orchestrator delegates, for the tester and the reviewer of a Full pull request, and for at most two steps under a manager that need a context or a stall of their own.
+- **Do it yourself** when it is smaller than one start: a few tool calls, one section of one file.
+- **Use a subagent** for work inside your pull request that needs a lot of reading: a manager's step, a measurement, a broad search, a writer, a *Targeted* check. Only its conclusion stays with you.
+- **Use a session** for each pull request the orchestrator hands out and for the tester and reviewer of a *Full* one. A manager may use one for at most two steps that need a context of their own or would hold up the rest.
 
-A subagent that writes on another branch works in a worktree its starter adds (`git worktree add ../wt-<issue>-<step> -b <branch> <base>`). Sessions share no files, but a session and its subagents do: the **notes file** inside `.git`, one per issue, holds the paths, the commands that work, what failed, and each subagent's findings ([worker, session, subagent or yourself](Skill-worker-steps#session-subagent-or-yourself)).
+A subagent that writes on another branch works in a worktree that its starter adds: `git worktree add ../wt-<issue>-<step> -b <branch> <base>`.
+
+Sessions share no files. A session and its subagents do, and they use that for the **notes file**, one per issue, inside `.git`. It holds the paths, the commands that work, what failed and what each subagent found ([the steps](Skill-worker-steps#session-subagent-or-yourself)).
 
 ## The workstream
 
-The usage limits count **workstreams**, not sessions: a manager, or a worker alone, with at most two worker sessions under it. Testers, reviewers and subagents do not count. A sprint runs at most three at once, and fewer when the limit is tight ([orchestrate, usage limits](Skill-orchestrate)).
+How much may run at once is counted in *workstreams*: a manager, or a worker alone, with at most two worker sessions under it. Testers, reviewers and subagents do not count. A sprint runs at most three at the same time, and fewer when [the limit](Work-usage#the-limits) is near.
 
 ## The life of a worker
 
@@ -104,10 +114,10 @@ stateDiagram-v2
     Archived --> [*]
 ```
 
-*Takeaway:* a worker reports at each change of state, waits for `go` only when its brief says plan first, and is archived only after its writer returned.
+*Takeaway:* a worker reports at every change of state. It waits for a `go` only when its brief says "plan first", and it is archived only after its writer has finished.
 
-- **Briefed:** the orchestrator has already claimed the issue (`now`); the brief names the branch, `small`, `plan first` or `manager`, the verification block, and the session to report to.
-- **Plan ready:** the plan is a draft pull request; the worker ends its turn and waits, because a message arrives only at a turn's end.
-- **Pull request open:** the worker subscribes to its activity, so CI and reviews wake it, and starts its check by risk level. Fixes go in new commits; a red CI for the second time is reported.
-- **Merged:** by the worker for docs only, else by the orchestrator. The writer gets 20 minutes; the worker then reports `merged #<n>, writer done` or `writer late on #<n>`, and whoever started it archives it.
-- A worker that stops without a pull request puts the issue back to `next` and reports `blocked`.
+- **Briefed.** The orchestrator has already claimed the issue. The brief names the branch, the kind of task (`small`, `plan first` or `manager`), how to verify, and whom to report to.
+- **Plan ready.** The plan is a draft pull request. The worker ends its turn, because a message only arrives at the end of a turn.
+- **Pull request open.** The worker subscribes to it, so CI and reviews wake it, and starts its check. Fixes are new commits. When CI is red for the second time, it reports that.
+- **Merged.** The writer gets 20 minutes. Then the worker reports `merged #<n>, writer done` or `writer late on #<n>`, and whoever started the worker archives it.
+- **Stopped without a pull request.** The worker puts the issue back to `next` and reports `blocked`.

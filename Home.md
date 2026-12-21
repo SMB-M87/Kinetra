@@ -1,10 +1,11 @@
 # Documentation
 
-Where each question about Kinetra is answered. Module guides explain the code they sit next to; the pages in this directory cover what spans modules: architecture, engine contracts, decisions and the way of working. All of them, with the design pages of merged pull requests, can be read in the [wiki](https://github.com/SMB-M87/Kinetra/wiki), where this page is the home page; they are written here ([how](Work-documentation#the-wiki)).
+Kinetra is a small 2D game engine in C++. It moves bodies, finds their way around obstacles, and can open a window to draw them in. The games themselves are in a second repository, Kinetra-Lab, and this wiki explains the engine and how it is made.
 
 ## Table of contents
 
 - [Map](#map)
+- [Your way in](#your-way-in)
 - [Engine](#engine)
 - [Way of working](#way-of-working)
 - [Tools and tests](#tools-and-tests)
@@ -18,47 +19,42 @@ Where each question about Kinetra is answered. Module guides explain the code th
 
 ```mermaid
 flowchart LR
-    Home --> Engine["Engine: architecture,<br/>modules, guides"]
-    Home --> Work["Way of working:<br/>workflow, conventions, agents"]
-    Home --> Tools["Tools and tests"]
+    Home --> Engine["Engine: how it works,<br/>part by part"]
+    Home --> Work["Way of working:<br/>from idea to release"]
+    Home --> Tools["Tools and tests:<br/>how it is checked"]
     Engine -->|built and checked with| Tools
     Work -->|runs| Tools
 ```
 
-*Takeaway:* three themes, one sidebar group each. Start with the [architecture](Engine-architecture) for the code, the [workflow](Work-workflow) for a change.
+*Takeaway:* three themes, each with a group in the sidebar.
+
+## Your way in
+
+1. **See it.** The games run in your browser: [Kinetra-Lab](https://smb-m87.github.io/Kinetra-Lab/).
+2. **Understand it.** The [architecture](Engine-architecture) shows the parts and follows one frame.
+3. **Build it.** One command builds and tests everything: [development](Work-development#one-build-and-test-run).
+4. **Change it.** [Your first change](Work#your-first-change) goes from an issue to a pull request.
 
 ## Engine
 
-- **What depends on what, who owns objects, how a frame runs:** [Architecture](Engine-architecture).
-- **A module, when you change it** (its concepts, invariants and tests): [Simulation](Engine-simulation), the headless world; [Experiment](Engine-experiment), a candidate against a baseline over seeded runs; [Control](Engine-control), driving a run by text; [Runtime and launcher](Engine-runtime-module), window, sessions, overlays and launcher.
-- **A guide, when you follow one mechanism across modules** (units, limits, edge cases and why): [Math and physics](Engine-math-physics); [Navigation and steering](Engine-navigation), pathfinding, steering, avoidance and traffic; [Runtime and rendering](Engine-runtime), window, input, drawing and timing; [Launcher, sessions and overlays](Engine-launcher-overlays), [UI kit and view helpers](Engine-ui); [Shared UI in GIFs](Engine-media).
-- **What one function promises:** the `///` summary in its header in [include/kinetra](https://github.com/SMB-M87/Kinetra/tree/main/include/kinetra).
-- **Which file or module holds a name:** the agent map, `docs/agent-map.md`, written at a session's start by [agent_map.py](Tools#agent_mappy).
+What the engine can do and how: simulation, physics, navigation, the window, the menu. [Engine](Engine) introduces the parts and says which page to open, the one of a part when you change it or the guide of a mechanism when you use it.
 
 ## Way of working
 
-- **A change from idea to commit:** [Workflow](Work-workflow); C++ and CMake in the [conventions](Work-conventions); presets, clangd and graphics checks in [development](Work-development); READMEs, diagrams and `///` comments in the [documentation guide](Work-documentation).
-- **Issues, versions, the board and checks:** [Where what lives](Work-github).
-- **A sprint's course, previews, versions, their videos and the release review:** [Previews and releases](Work-releases).
-- **How agents' work is traced, what a session costs, and the usage limits:** [Tokens, effort and limits](Work-usage).
-- **What must be green before a merge, and the workflows that run around a change:** [the gate](Work-gate) and [the automation](Work-automation).
-- **Agents:** [How agents work here](Work-agents), the rules in the [agent guide](Work-agent-guide), the [skills](Skills) with each skill's README, the [review checklist](Skill-pr-review-checklist) (its history in the [review lessons](https://github.com/SMB-M87/Kinetra/wiki/Review-lessons)), and [troubleshooting a run from its log](Work-workbench).
-- **A vulnerability:** the [security policy](SECURITY).
+One person and a changing number of AI agents build this. [Way of working](Work) has a reading order: who does what, how an idea becomes a merged change, what must be green first, and how a version is released. Agents start at the [agent guide](Work-agent-guide) and the [skills](Skills). Found a vulnerability? Read the [security policy](SECURITY).
 
 ## Tools and tests
 
-- **What to test and which checks a change needs:** [Testing](Tools-testing), with what CI checks under [continuous integration](Tools-testing#continuous-integration).
-- **The test suites and the external consumer:** [Core tests](Tools-tests).
-- **The development scripts:** [Tools](Tools).
+[Testing](Tools-testing) helps you choose what to test and run. [Core tests](Tools-tests) lists the suites. [Tools](Tools) explains the scripts that check, generate, publish and merge. When a run goes wrong, [finding out what a run did](Work-workbench) helps.
 
 ## Planned work
 
-What is changing now is in the open pull requests and the issues labelled `now`; earlier changes are [design documents](https://github.com/SMB-M87/Kinetra/wiki/Design-documents). What comes next is in the [issues](https://github.com/SMB-M87/Kinetra/issues), labelled `next`, `later` and `idea`, planned by version on the [Kinetra roadmap](https://github.com/users/SMB-M87/projects/8).
+The [issues](https://github.com/SMB-M87/Kinetra/issues) hold everything that is still to be done: `now` is in progress, `next` can be picked up, `later` and `idea` wait. The [roadmap](https://github.com/users/SMB-M87/projects/8) shows them by version.
 
 ## Applications
 
-Application behavior, concrete launcher registration and application tests are documented in [Kinetra-Lab](https://github.com/SMB-M87/Kinetra-Lab).
+The games, the program that starts them and their tests have [a wiki of their own](https://github.com/SMB-M87/Kinetra-Lab/wiki/Home).
 
 ## Decisions
 
-A rule that holds is in the current documentation: the [architecture](Engine-architecture), the [conventions](Work-conventions) and the engine contracts. Why it was chosen is in the *Decisions* of the pull request that chose it, which becomes a design document in the [wiki](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) after the merge. The architecture decision records (ADRs) written until 2026-12 are design documents there too ([index](https://github.com/SMB-M87/Kinetra/wiki/2026-12-01-decision-index)).
+A rule that holds today is on these pages. Why it was chosen is in the pull request that chose it, which becomes a [design document](https://github.com/SMB-M87/Kinetra/wiki/Design-documents) in this wiki after the merge.

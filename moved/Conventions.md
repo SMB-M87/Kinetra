@@ -20,7 +20,7 @@ Now at [Work-conventions: Naming](Work-conventions#naming).
 
 ## Headers and includes
 
-Now at [Work-conventions: Headers and includes](Work-conventions#headers-and-includes).
+Now at [Work-conventions: Headers and includes](Work-conventions-layout#headers-and-includes).
 
 ## Ownership and lifetime
 
@@ -40,7 +40,7 @@ Now at [Work-conventions: Errors](Work-conventions#errors).
 
 ## Layers and dependencies
 
-Now at [Work-conventions: Layers and dependencies](Work-conventions#layers-and-dependencies).
+Now at [Work-conventions: Layers and dependencies](Work-conventions-layout#layers-and-dependencies).
 
 ### Engine or application
 
@@ -52,7 +52,7 @@ Now at [Work-conventions: Design patterns](Work-conventions#design-patterns).
 
 ## CMake
 
-Now at [Work-conventions: CMake](Work-conventions#cmake).
+Now at [Work-conventions: CMake](Work-conventions-layout#cmake).
 
 ## Open points
 
