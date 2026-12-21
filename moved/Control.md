@@ -12,7 +12,7 @@ Now at [Engine-control: Purpose and scope](Engine-control#purpose-and-scope).
 
 ## Concepts
 
-Now at [Engine-control: Concepts](Engine-control#concepts).
+Now at [Engine-control: Concepts](Engine-control#how-it-works).
 
 ## Structure
 
@@ -28,8 +28,8 @@ Now at [Engine-control: Invariants and contracts](Engine-control#invariants-and-
 
 ## Changing this module
 
-Now at [Engine-control: Changing this module](Engine-control#changing-this-module).
+Now at [Engine-control: Changing this module](Engine-control-tests).
 
 ## Tests
 
-Now at [Engine-control: Tests](Engine-control#tests).
+Now at [Engine-control: Tests](Engine-control-tests#tests).
