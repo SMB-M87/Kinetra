@@ -34,7 +34,7 @@ BASELINE_CHECKS = FAILING_CHECKS + SHAPE_CHECKS
 MAX_PAGE_WORDS = 2000
 MAX_PARAGRAPH_WORDS = 150
 ISSUE_NUMBER = re.compile(
-    r"(?<![\w&/.-])(?:(?:SMB-M87/)?Kinetra(?:-Lab)?#\d+|(?:[\w.-]+/[\w.-]+)?#\d{2,})\b"
+    r"(?<![^\W_])(?<![&/.-])(?:(?:SMB-M87/)?Kinetra(?:-Lab)?#\d+|(?:[\w.-]+/[\w.-]+)?#\d{2,5})(?![^\W_])"
     r"|SMB-M87/[\w.-]+/(?:pull|issues)/\d+",
     re.IGNORECASE,
 )

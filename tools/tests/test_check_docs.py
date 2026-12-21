@@ -1284,12 +1284,12 @@ class WikiShapeTest(unittest.TestCase):
 
     def test_every_form_of_an_issue_number_warns(self) -> None:
         url = "https://github.com/SMB-M87/Kinetra"
-        for text in ("(#645)", "SMB-M87/Kinetra-Lab#1055", f"[the change]({url}/pull/12)", f"[why]({url}/issues/7)"):
+        for text in ("(#645)", "_#645_", "SMB-M87/Kinetra-Lab#1055", f"[the change]({url}/pull/12)", f"[why]({url}/issues/7)"):
             with self.subTest(text):
                 self.assertEqual(len(self.check({"Page.md": f"# Page\n\nPlain.\n\nAs {text} says.\n"})[1]), 1)
 
-    def test_an_anchor_or_a_character_reference_is_no_issue_number(self) -> None:
-        page = "# Page\n\nPlain.\n\n## 2026\n\n[That year](#2026) &#8594; here.\n"
+    def test_an_anchor_a_character_reference_or_a_color_is_no_issue_number(self) -> None:
+        page = "# Page\n\nPlain.\n\n## 2026\n\n[That year](#2026) &#8594; here, in #112233.\n"
         self.assertEqual(self.check({"Page.md": page}), ([], []))
 
     def test_list_items_and_table_rows_are_no_single_paragraph(self) -> None:
