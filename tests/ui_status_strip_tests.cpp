@@ -312,3 +312,32 @@ TEST_CASE("a value cut to its room ends in an ellipsis and never shows a shorter
     CHECK(ui::elided("24000", body_width("..."), body_width) == "...");
     CHECK(ui::elided("24000", body_width("...") - 1, body_width).empty());
 }
+
+TEST_CASE("a status name wider than its room is elided so it stays in the panel and the value still shows") {
+    const std::vector<ui::StatusRow> rows{{{"Contacts", "0"}, {"", "Running", theme.colors.on}},
+                                          {{"Note", "a longer value that takes room"}}};
+    for (const float width : {40.f, 60.f, 90.f, 150.f, 250.f})
+        for (const float scale : {1.f, 1.5f, 2.f}) {
+            CAPTURE(width);
+            CAPTURE(scale);
+            const auto layout = ui::status_strip_layout(theme, rows, {0, 800}, width, scale);
+            const auto at = [scale](std::string_view text) { return body_width(text) * scale; };
+            for (std::size_t r = 0; r < rows.size(); ++r)
+                for (std::size_t i = 0; i < rows[r].size(); ++i) {
+                    const auto &place = layout.rows[r][i];
+                    const auto texts = ui::status_item_texts(rows[r][i], place, scale, body_width);
+                    CHECK(texts.name_origin.x + at(texts.name) <= layout.panel.right() + 0.51f);
+                    CHECK(texts.value_origin.x + at(texts.value) <= layout.panel.right() + 0.51f);
+                    if (!texts.name.empty())
+                        CHECK(texts.value_origin.x >= texts.name_origin.x + at(texts.name));
+                    if (place.item.size.x >= at("Co... 0"))
+                        CHECK_FALSE(texts.value.empty());
+                    CHECK((texts.value == rows[r][i].value || texts.value.ends_with("...") ||
+                           texts.value.empty()));
+                }
+        }
+    const auto narrow = ui::status_strip_layout(theme, {{{"Contacts", "0"}}}, {0, 800}, 60, 1.5f);
+    const auto texts = ui::status_item_texts({"Contacts", "0"}, narrow.rows[0][0], 1.5f, body_width);
+    CHECK(texts.value == "0");
+    CHECK(texts.name != "Contacts");
+}

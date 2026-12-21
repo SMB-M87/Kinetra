@@ -102,30 +102,51 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
     return layout;
 }
 
+StatusTexts status_item_texts(const StatusItem &item, const StatusPlace &place, float scale,
+                              const TextMeasure &measure) {
+    const auto at = [&](std::string_view text) { return measure(text) * scale; };
+    const float space = at(" ");
+    const float tolerance = 0.5f;
+    const float top = place.item.top();
+    const float right = place.item.right();
+    float x = place.item.left();
+    if (item.dot && place.dot)
+        x += place.dot->size.x + space;
+    StatusTexts texts;
+    if (!item.name.empty()) {
+        const float room = std::max(0.f, right - x);
+        const float name_room = std::max(room - space - at(item.value), room / 2);
+        texts.name = elided(item.name, name_room + tolerance, at);
+        if (!texts.name.empty()) {
+            texts.name_origin = {x, top};
+            x += at(texts.name) + space;
+        }
+    }
+    texts.value = elided(item.value, std::max(0.f, right - x) + tolerance, at);
+    texts.value_origin = {std::min(right, std::max(x, right - at(texts.value))), top};
+    return texts;
+}
+
 void draw_status_strip(Runtime &runtime, const Theme &theme, const std::vector<StatusRow> &rows,
                        const StatusStripLayout &layout, float scale) {
     if (!(layout.panel.size.x > 0) || !(layout.panel.size.y > 0))
         return;
     draw_frame(runtime, layout.panel, panel_frame(theme), scale);
-    const float space = width_of(theme, " ", scale);
+    const auto measure = [&](std::string_view text) { return width_of(theme, text, 1); };
     for (std::size_t r = 0; r < rows.size() && r < layout.rows.size(); ++r)
         for (std::size_t i = 0; i < rows[r].size() && i < layout.rows[r].size(); ++i) {
             const auto &item = rows[r][i];
             const auto &place = layout.rows[r][i];
-            float x = place.item.left();
             if (item.dot && place.dot) {
                 const Rect dot = inset(*place.dot, place.dot->size.x / 4);
                 draw_frame(runtime, dot, {.fill = *item.dot, .radius = dot.size.x / 2}, 1);
-                x += place.dot->size.x + space;
             }
-            if (!item.name.empty())
-                draw_text(runtime, theme, TextRole::body, item.name, {x, place.item.top()}, scale,
+            const StatusTexts texts = status_item_texts(item, place, scale, measure);
+            if (!texts.name.empty())
+                draw_text(runtime, theme, TextRole::body, texts.name, texts.name_origin, scale,
                           theme.colors.dim);
-            const std::string value =
-                elided(item.value, place.value.size.x + 0.5f,
-                       [&](std::string_view text) { return width_of(theme, text, scale); });
-            if (!value.empty())
-                draw_text(runtime, theme, TextRole::body, value, place.value.corner, scale,
+            if (!texts.value.empty())
+                draw_text(runtime, theme, TextRole::body, texts.value, texts.value_origin, scale,
                           theme.colors.bright);
         }
 }

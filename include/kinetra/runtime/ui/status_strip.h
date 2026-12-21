@@ -41,6 +41,16 @@ struct StatusStripLayout {
 StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<StatusRow> &rows,
                                       Vec2 bottom_left, float max_width, float scale);
 
+struct StatusTexts {
+    std::string name;
+    Vec2 name_origin{};
+    std::string value;
+    Vec2 value_origin{};
+};
+
+StatusTexts status_item_texts(const StatusItem &item, const StatusPlace &place, float scale,
+                              const TextMeasure &measure);
+
 void draw_status_strip(Runtime &runtime, const Theme &theme, const std::vector<StatusRow> &rows,
                        const StatusStripLayout &layout, float scale);
 
