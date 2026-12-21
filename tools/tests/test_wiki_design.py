@@ -99,6 +99,44 @@ class RecordTest(unittest.TestCase):
         self.assertNotIn("engine-10-", " ".join(self.pages()))
         self.assertEqual(len(self.pages()), 2)
 
+    def write_page(self, name: str, text: str) -> Path:
+        path = self.wiki / f"design/{name[:7]}/{name[:10]}/{name}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def pull_line(self, number: int, day: str, ref: str) -> str:
+        return f"*Pull request [{REPO}#{number}](https://github.com/{REPO}/pull/{number}), merged {day} from `{ref}`.*"
+
+    def test_pruning_keeps_pages_of_changes_with_impact_and_written_designs(self) -> None:
+        feat = self.write_page("2000-01-02-engine-20-feat-y", f"# feat: y\n\n{self.pull_line(20, '2000-01-02', 'feat/y')}\n\nQuoted:\n\n{self.pull_line(21, '2000-01-02', 'docs/21-x')}\n")
+        fix = self.write_page("2000-01-02-engine-22-fix-docs-links", f"# fix\n\n{self.pull_line(22, '2000-01-02', 'fix/docs-links')}\n")
+        written = self.write_page("2000-01-02-a-design", "# A design\n\nStatus: Accepted\n\nfrom `docs/x`.\n")
+        published = self.write_page("2000-01-02-published", f"<!-- wiki_publish: docs/wiki/design/x.md -->\n# P\n\n{self.pull_line(23, '2000-01-02', 'docs/23-x')}\n")
+        self.assertIn("0 pages dropped", self.record())
+        for page in (feat, fix, written, published):
+            self.assertTrue(page.exists(), page.name)
+
+    def test_a_dry_run_counts_the_pages_it_would_drop_and_removes_none(self) -> None:
+        old = self.write_page("2000-01-02-engine-2-docs-a-rule", f"# docs\n\n{self.pull_line(2, '2000-01-02', 'docs/2-rule')}\n")
+        self.assertIn("2 pull requests would be recorded, 1 pages dropped", self.record("--dry-run"))
+        self.assertTrue(old.exists())
+
+    def test_a_pull_request_against_wiki_gets_no_page_whatever_its_branch(self) -> None:
+        self.pulls = [pull(30, "2000-01-05T10:00:00Z", ref="feat/30-pages", base="wiki"), pull(31, "2000-01-05T11:00:00Z", ref="feat/31-x")]
+        self.assertIn("1 pull requests recorded", self.record())
+        self.assertEqual([p.split("/")[-1] for p in self.pages()], ["2000-01-05-engine-31-feat-x-a-change.md"])
+
+    def test_indexes_and_sidebar_forget_a_dropped_page(self) -> None:
+        self.write_page("1999-12-30-engine-1-docs-old", f"# docs: old\n\n{self.pull_line(1, '1999-12-30', 'docs/1-old')}\n")
+        self.record()
+        self.assertNotIn("1999-12-30-engine-1-docs-old", [d.name for d in wiki_design.designs(self.wiki)])
+        self.assertEqual(
+            wiki_design.sidebar_lines(self.wiki),
+            ["- [All design documents](Design-documents)", "- [January 2000](Design-2000-01) (2)"],
+        )
+        self.assertNotIn("1999-12", " ".join(wiki_design.index_pages(self.wiki, "")))
+
     def test_dry_run_writes_nothing(self) -> None:
         self.assertIn("2 pull requests would be recorded", self.record("--dry-run"))
         self.assertEqual(self.pages(), [])
