@@ -2164,6 +2164,48 @@ TEST_CASE("the inspector scrolls wrapped values while its close button stays in 
     CHECK(inked(runtime, cell(box, 0, 0), overlay::bright_color) > 0);
 }
 
+TEST_CASE("a finger drag on the inspector scrolls its groups, one begun beside it does not") {
+    Runtime runtime("Kinetra inspector", 640, 480);
+    runtime.reader().read_back(true);
+    InspectorView view;
+    const Aabb area{{340, 8}, {632, 8 + 32 + 13 * 3}};
+    const InspectorSnapshot snapshot{
+        "AGENT", {{"STATE", {{"FIRST", "ONE"}, {"SECOND", "TWO"}}}, {"MOTION", {{"SPEED", "THREE"}}}}};
+    const auto box = view.bounds(snapshot, area);
+    const auto value_at = [&](int line) {
+        runtime.begin({0, 0, 0});
+        view.draw(runtime, snapshot, area);
+        runtime.end();
+        const float value_x = std::floor((box.max.x - box.min.x - 16) / 2);
+        const Vec2 origin = box.min + Vec2{8 + value_x, 28 + 13 * float(line)};
+        return inked(runtime, Aabb{origin, origin + Vec2{6, font::cap_height}}, overlay::value_color) > 0;
+    };
+    const auto drag = [&](Vec2 from, float up) {
+        SyntheticInput device;
+        view.update(device.touch_down(1, from).next_frame(), snapshot, area);
+        for (float moved = 10; moved <= up; moved += 10)
+            view.update(device.touch_move(1, from - Vec2{0, moved}).next_frame(), snapshot, area);
+        view.update(device.touch_up(1).next_frame(), snapshot, area);
+    };
+    REQUIRE_FALSE(value_at(0));
+    REQUIRE(value_at(1));
+
+    drag({box.min.x - 20, box.max.y - 4}, 80);
+    CHECK_FALSE(value_at(0));
+
+    drag({(box.min.x + box.max.x) / 2, box.max.y - 4}, 80);
+    CHECK(value_at(0));
+    CHECK_FALSE(value_at(1));
+
+    SyntheticInput device;
+    const Vec2 top{(box.min.x + box.max.x) / 2, box.min.y + 30};
+    view.update(device.touch_down(1, top).next_frame(), snapshot, area);
+    for (float moved = 10; moved <= 80; moved += 10)
+        view.update(device.touch_move(1, top + Vec2{0, moved}).next_frame(), snapshot, area);
+    CHECK_FALSE(value_at(0));
+    CHECK(value_at(1));
+}
+
 TEST_CASE("the inspector offers a check LOCKED only with a lock and reports a click on it") {
     Runtime runtime("Kinetra inspector lock", 640, 480);
     runtime.reader().read_back(true);
