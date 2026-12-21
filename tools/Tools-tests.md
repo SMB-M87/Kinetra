@@ -1,6 +1,6 @@
 # Core tests
 
-The executables here verify Kinetra's reusable behavior: every engine suite, and a separate consumer project that proves the public headers and targets work from outside the repository. Application tests belong to Kinetra-Lab.
+Kinetra's tests are a set of small programs, one per topic: one tests routes, another collisions, another the menu. Such a program is called a *suite*, and each test in it can be run alone. This page is the map of them. It also describes the separate little project that uses Kinetra from outside, and the tests of the development scripts. The tests of the games are in Kinetra-Lab.
 
 ## Table of contents
 
@@ -8,25 +8,26 @@ The executables here verify Kinetra's reusable behavior: every engine suite, and
 - [Execution](#execution)
 - [Guards on the test run](#guards-on-the-test-run)
 - [External consumer](#external-consumer)
+- [Tests of the tools](#tests-of-the-tools)
 - [Adding a suite](#adding-a-suite)
 
-[Project overview](Project-overview) · [Documentation index](Home)
+[Testing and verification](Tools-testing) · [Tools](Tools) · [Documentation index](Home)
 
 ## Test map
 
-Every suite is a doctest executable named `kinetra_<file>`, after its source (`kinetra_box_move_tests` from `box_move_tests.cpp`); the two exceptions are `kinetra_tests` (`simulation_tests.cpp`) and `kinetra_engine_runtime_tests` (`runtime_tests.cpp`). CTest names each case `<prefix>:<case>`, so `ctest -R '^<prefix>'` selects a suite. The case names in each source are the detailed list of what it checks.
+A suite is named after its source file: `box_move_tests.cpp` builds `kinetra_box_move_tests`. Two are not: `simulation_tests.cpp` builds `kinetra_tests`, and `runtime_tests.cpp` builds `kinetra_engine_runtime_tests`. In the test run a case is called `<prefix>:<case>`, so `ctest -R '^<prefix>'` runs one suite. The names of the cases say exactly what a suite checks.
 
-Each module page's *Tests* says, per suite, which invariants it guards:
+What each suite guards is told with its module. This is where to look:
 
-- **[Simulation](Engine-simulation#tests)**, 51 suites by area: geometry and physics (`kinetra_behavior`, `kinetra_polygons`, `kinetra_geometry`, the sweeps, contacts and `World`), outside `World` (broad phase, point index, clusters, cell grid, flocking, box moves and routes, chunk cache), planning and steering (navigation, reservations, following, smoothing, distance field, slot tracking, heading body, avoidance, reciprocal steering), coordination (passing, stalls, waiting, right of way, making way, traffic, graphs, assignment), game search, integration (`kinetra_convergence`), power-of-two scaling, and tick parts with records and stored state.
-- **[Control](Engine-control#tests):** `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
-- **[Experiment](Engine-experiment#tests):** `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
-- **[Launcher and overlays](Engine-launcher-overlays#tests):** `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`.
-- **[UI kit](Engine-ui#tests):** `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
-- **[Runtime](Engine-runtime-module#tests):** `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and the graphics suite `kinetra_engine_graphics`.
-- **This page:** `kinetra_doctest_guard` and `kinetra_failure_artifacts` ([guards on the test run](#guards-on-the-test-run)), and the [external consumer](#external-consumer).
+- **The world without a picture** has by far the most suites, listed under [Simulation](Engine-simulation#tests). They cover bodies and collisions, finding what is near, planning and following a route, steering and avoiding each other, waiting and giving way, searching a game's moves, and storing and restoring a state.
+- **Playing by command**, under [Control](Engine-control#tests): `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
+- **Comparing many runs**, under [Experiment](Engine-experiment#tests): `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
+- **The menu and the panels over a game**, under [Launcher and overlays](Engine-launcher-overlays#tests): `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`.
+- **Buttons, sliders and cards**, under [UI kit](Engine-ui#tests): `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
+- **Window, input and sound**, under [Runtime](Engine-runtime-module#tests): `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and `kinetra_engine_graphics`, which really draws.
+- **The test run itself**, on this page: `kinetra_doctest_guard` and `kinetra_failure_artifacts` ([guards](#guards-on-the-test-run)).
 
-Every case carries the label `unit`. One suite is `slow`: `kinetra_avoidance_guarantee_property`, about 2 s per case in Release and 20 s in Debug, with a timeout of 600 s. One is `graphics`: `kinetra_engine_graphics`. Kinetra has no `soak` suite; the `dev-fast` and `web` test presets leave out `graphics`, `soak` and `slow`.
+Every case has the label `unit`. One suite is `slow`, `kinetra_avoidance_guarantee_property`: about 2 seconds per case in Release and 20 in Debug, with a limit of 600. One is `graphics`, `kinetra_engine_graphics`. Nothing in Kinetra is labelled `soak`. The presets `dev-fast` and `web` leave out all three labels.
 
 ## Execution
 
@@ -42,26 +43,47 @@ flowchart LR
 
 *Takeaway:* which suites exist depends on the configure options; the consumer is never part of CTest.
 
-The root [CMakeLists.txt](https://github.com/SMB-M87/Kinetra/blob/main/CMakeLists.txt) registers the suites when `BUILD_TESTING` is on, each with `kinetra_add_doctest` from [KinetraTesting.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraTesting.cmake) (one CTest entry per case, label `unit` plus any `LABELS`). `KINETRA_BUILD_RUNTIME` adds `kinetra_launcher`, `kinetra_sound`, `kinetra_settings_view`, `kinetra_ui_widgets`, `kinetra_ui_explain` and `kinetra_ui_touch_controls`; the rest build always.
+The suites are registered in the root [CMakeLists.txt](@K/CMakeLists.txt) when `BUILD_TESTING` is on, each with [one call](Tools-cmake#a-test-suite). The option `KINETRA_BUILD_RUNTIME` adds six that need the runtime: `kinetra_launcher`, `kinetra_sound`, `kinetra_settings_view`, `kinetra_ui_widgets`, `kinetra_ui_explain` and `kinetra_ui_touch_controls`. The graphics suite also needs `KINETRA_TEST_GRAPHICS` and something to draw with; the preset `graphics` brings a software version of OpenGL.
 
-The graphics suite needs an OpenGL context; the `graphics` preset provides a software one. A WebAssembly build (`EMSCRIPTEN`) adds `kinetra_web_smoke`, which `tools/web_smoke.mjs` runs in headless Chromium; its touch page prints one line per changed frame, `kinetra-web-smoke: touch <ms> fingers <n> move <x> <y> place <0|1> tap <x> <y>|none` with `ms` from `performance.now()`, so the runner can time fingers. Commands and presets are in [development](Work-development); which suites a change needs is in the [impact table](Tools-verify-impact).
+A web build adds one more program, `kinetra_web_smoke`, the page that the [browser smoke test](Tools-web-smoke) opens. The presets are described in [development](Work-development#presets), and which suites your change needs is in the [table of targeted tests](Tools-verify-impact).
 
 ## Guards on the test run
 
-- `kinetra_doctest_guard` ([doctest_guard_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/doctest_guard_tests.cpp)): one case with `;` in its name, which CTest splits into two entries; both must fail (`WILL_FAIL`), because no case passes their filters. Next to it, `kinetra_label_stack` carries CTest entries that pin the shared `main()`: an empty filter or one that excludes every case fails, also under the JUnit reporter, and names the cause; `--list-test-cases` and `--count` with an empty filter pass (SMB-M87/Kinetra-Lab#997).
-- `kinetra_failure_artifacts` ([failure_artifacts_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/failure_artifacts_tests.cpp)): the evidence a failed test leaves ([support/](https://github.com/SMB-M87/Kinetra/blob/main/tests/support/kinetra/testing/failure_artifacts.h), described in [evidence of a failed test](Work-workbench#evidence-of-a-failed-test)): folder names, the inspector trace as text, the files written and refused names, nothing on a pass, the ring and the last trace written when an exception leaves or a check fails.
-- A folder name keeps only `A-Z a-z 0-9 - _ .`, because `actions/upload-artifact` refuses `: * ? " < > |` and fails the whole upload, and on Windows `C:x` would leave the folder; a name over 120 bytes keeps 111, then `-` and 8 hex digits of its FNV-1a hash, so long names that share a start stay apart. A write removes only the files directly in the folder, never folders below it, so a folder given by mistake, such as the evidence root, destroys no other test's evidence.
+A test that never runs also never fails, and evidence that cannot be uploaded is no evidence. Two suites guard against that.
+
+- **Does every case run?** CTest cuts a name with `;` in two, and neither half matches a case. The shared `main()` therefore fails when no case matches. `kinetra_doctest_guard` ([source](@K/tests/doctest_guard_tests.cpp)) has one such name, and both halves must fail. A few entries next to `kinetra_label_stack` check the same for an empty filter and for one that leaves out every case, and that listing or counting the cases still works.
+- **Does a failure leave its evidence?** `kinetra_failure_artifacts` ([source](@K/tests/failure_artifacts_tests.cpp)) checks the [files a failed test writes](Work-workbench#evidence-of-a-failed-test): the folder names, the text, and that a test that passes writes nothing.
+
+The names of those folders follow two rules. Only `A-Z a-z 0-9 - _ .` are kept, because GitHub refuses a whole upload when one name holds a `:` or a `*`. And a name over 120 bytes is cut to 111 with a hash behind it, so that two long names with the same start stay apart. Writing evidence removes only the files directly in that folder and never a folder below it, so a wrong path cannot destroy the evidence of another test.
 
 ## External consumer
 
-[consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a standalone CMake project that adds Kinetra from `KINETRA_SOURCE` with `add_subdirectory`, turns Kinetra's own tests off, and links only the public targets: `Kinetra::Simulation` and `Kinetra::Experiment`, and with `CONSUMER_GRAPHICS=ON` also `Kinetra::Runtime` and `Kinetra::Launcher`. It proves that an application outside the repository can build against `include/kinetra/` and the `Kinetra::` targets. [main.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/main.cpp) exercises most public mechanisms, from geometry to a layer set's menu rows; it never opens a window, so it does not replace the graphics suite.
+Kinetra's own tests are built together with Kinetra, so they would not notice if a header were missing for everyone else. [consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a separate CMake project that takes in Kinetra as a game does, with `add_subdirectory`, and turns Kinetra's own tests off. It links only the public targets, `Kinetra::Simulation` and `Kinetra::Experiment`. With `CONSUMER_GRAPHICS=ON` come `Kinetra::Runtime` and `Kinetra::Launcher`.
 
-Besides compiling, it runs small cases (a seeded matrix on two threads in matrix order, a bootstrap interval above zero, CMA-ES progress, a sleeping body), so a missing link dependency fails at the link or at the run. It builds the public session and input types without any Lab header, which proves they stay independent of Lab.
+Its [main.cpp](@K/tests/consumer/main.cpp) uses most public mechanisms and runs a few small cases, such as an experiment on two threads and a body that falls asleep. A library that was not linked then fails at once. It also builds the session and input types without a single header of Lab, which proves that they do not depend on it. It never opens a window, so it does not replace the graphics suite.
 
-CI runs it on every pull request that changes more than documentation. Run it yourself when you change a public header, a target or a link dependency ([external consumers](Work-development#external-consumers)).
+CI runs it for every pull request that changes more than documentation. Run it yourself when you change a public header, a target or what a target links ([how](Work-development#external-consumers)).
+
+## Tests of the tools
+
+The Python scripts have tests as well, in `tools/tests/`. They need no build and no network: GitHub is a pretend one in memory, Git a temporary repository.
+
+```sh
+python3 -B -m unittest discover -s tools/tests
+```
+
+Most scripts have a file of their own there; `check_copies.py`, `make_icon.py`, `lab_pointer.sh` and `format_changes.sh` have none. Some tests guard more than one script:
+
+- `test_ci_concurrency.py` works out which CI runs would cancel each other: two runs on `main` never, two runs of one pull request always. If `ci.yml` gets another trigger, look at it again.
+- `test_workflow_hardening.py` guards the rights of the workflows and that foreign actions are pinned to a commit.
+- `test_impact_table.py` compares the [table of targeted tests](Tools-verify-impact) with the build.
+- `test_project_sync.py` also reads the workflow's triggers, so that a round of label changes starts no runs.
+
+Give an example design in a test a date in the year 2000 and an example page the name `Fixture-…`. A run that rewrites links in this repository then never takes them for real pages.
 
 ## Adding a suite
 
-1. Write the cases in `tests/<topic>_tests.cpp` with doctest; [traffic_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/traffic_tests.cpp) is the reference and [writing a doctest suite](Tools-testing#writing-a-doctest-suite) explains the rules.
-2. Register it in the root `CMakeLists.txt` with `kinetra_add_doctest(<target> PREFIX <prefix> SOURCES tests/<topic>_tests.cpp LIBRARIES <Kinetra target>)`, inside the block that matches the build it needs; add `LABELS slow` and a `TIMEOUT` for a suite that runs for minutes.
-3. Add a line on what it guards to its module page's *Tests* and its name to the module's line in the [test map](#test-map), and the suite to the rows of the [impact table](Tools-verify-impact) whose files it exercises; `tools/tests/test_impact_table.py` names them.
+1. Write the cases in `tests/<topic>_tests.cpp`; [writing a test](Tools-testing-writing) shows how.
+2. Register it in the root `CMakeLists.txt` with `kinetra_add_doctest`, inside the block for the build it needs. Give a suite that runs for minutes `LABELS slow` and a `TIMEOUT`.
+3. Say what it guards on the page of its module, under *Tests*, and add its name to the [test map](#test-map).
+4. Add it to the rows of the [table of targeted tests](Tools-verify-impact) whose files it uses. If you forget one, a test names it.
