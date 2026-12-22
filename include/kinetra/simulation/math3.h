@@ -10,6 +10,8 @@ namespace kinetra {
 
 struct Vec3 {
     float x{}, y{}, z{};
+    constexpr Vec3() = default;
+    constexpr Vec3(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
     constexpr Vec3 operator+(Vec3 v) const { return {x + v.x, y + v.y, z + v.z}; }
     constexpr Vec3 operator-(Vec3 v) const { return {x - v.x, y - v.y, z - v.z}; }
     constexpr Vec3 operator-() const { return {-x, -y, -z}; }

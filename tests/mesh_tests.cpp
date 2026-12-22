@@ -10,6 +10,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -180,6 +181,17 @@ TEST_CASE("an outline with more points than 16-bit indices can name is refused, 
         outline.push_back({float(x), float(x * (x + 1) / 2)});
     }
     CHECK_THROWS_AS(kinetra::prism_mesh(outline), std::invalid_argument);
+}
+
+TEST_CASE("two braced values still mean a point on the floor next to the 3D vectors") {
+    const std::array ends{1.f, 2.f, 3.f, 6.f};
+    CHECK(kinetra::lerp({ends[0], ends[1]}, {ends[2], ends[3]}, 0.5f) == Vec2{2, 4});
+    CHECK(kinetra::length({3, 4}) == 5);
+    CHECK(kinetra::normalized({0, 2}) == Vec2{0, 1});
+    CHECK(kinetra::finite({1, 2}));
+    CHECK(kinetra::dot({1, 2}, {3, 4}) == 11);
+    CHECK(kinetra::cross({1, 0}, {0, 1}) == 1);
+    static_assert(!std::is_constructible_v<Vec3, float, float>);
 }
 
 TEST_CASE("the 3D products follow the right hand and a vector without length has no direction") {
