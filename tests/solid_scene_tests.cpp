@@ -12,6 +12,7 @@
 #include <random>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace kinetra;
@@ -19,7 +20,7 @@ using namespace kinetra;
 namespace {
 
 constexpr float pi = std::numbers::pi_v<float>;
-constexpr float rounding = 1e-4f;
+constexpr float promised_rounding = 4e-6f;
 
 Vec3 random_point(std::mt19937 &random, Vec3 low, Vec3 high) {
     const float x = uniform_between(random, low.x, high.x);
@@ -95,6 +96,16 @@ float clearance(const std::vector<Solid> &solids, Vec3 point) {
     return nearest;
 }
 
+float rounding_of(const std::vector<Solid> &solids, Vec3 from) {
+    const auto largest = [](Vec3 v) { return std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)}); };
+    float farthest = largest(from);
+    for (const auto &solid : solids) {
+        const Aabb3 box = bounds(solid);
+        farthest = std::max({farthest, largest(box.min), largest(box.max), largest(solid.pose().position)});
+    }
+    return 2 * promised_rounding * farthest;
+}
+
 void check_sweep_against_samples(const std::vector<Solid> &solids, const SolidScene &scene, Vec3 from,
                                  Vec3 to, float radius) {
     CAPTURE(from.x);
@@ -104,6 +115,7 @@ void check_sweep_against_samples(const std::vector<Solid> &solids, const SolidSc
     CAPTURE(to.y);
     CAPTURE(to.z);
     CAPTURE(radius);
+    const float rounding = rounding_of(solids, from);
     const auto hit = scene.sweep(from, to, radius);
     const float whole = length(to - from), free = hit ? hit->distance : whole;
     constexpr int samples = 400;
@@ -274,7 +286,7 @@ TEST_CASE("a swept ball stops where it first touches, for every shape") {
             const Vec3 from = random_point(random, box.min - room, box.max + room);
             const Vec3 to = random_point(random, box.min - room, box.max + room);
             const float radius = tried % 3 == 0 ? 0 : uniform_between(random, 0.005f, 0.2f);
-            if (clearance(solids, from) < radius + rounding)
+            if (clearance(solids, from) < radius + 1e-4f)
                 continue;
             ++tried;
             check_sweep_against_samples(solids, scene, from, to, radius);
@@ -686,4 +698,64 @@ TEST_CASE("a scene that lost and gained solids answers as one built with only th
                 CHECK((place(changed, hit->solid) == place(fresh, same->solid)));
             }
         }
+}
+
+TEST_CASE("a ball or ray that only just grazes a solid is stopped where it touches") {
+    std::mt19937 random{16};
+    for (const float far : {0.f, 30.f})
+        for (const auto &shape : one_of_each()) {
+            CAPTURE(far);
+            CAPTURE(shape.index());
+            const std::vector solids{Solid{shape, {{far, far / 2, 0.5f}, random_rotation(random)}}};
+            const SolidScene scene = scene_of(solids);
+            const Aabb3 box = bounds(solids[0]);
+            const Vec3 room{0.3f, 0.3f, 0.3f};
+            int hits = 0;
+            for (int i = 0; i < 3000; ++i) {
+                const Vec3 point = random_point(random, box.min - room, box.max + room);
+                const auto surface = nearest_surface(solids[0], point);
+                const Vec3 along = normalized(cross(surface.normal, random_direction(random)));
+                if (surface.distance < 0.01f)
+                    continue;
+                const float radius = std::array{0.f, 0.027f, 0.3f}[static_cast<std::size_t>(i % 3)];
+                const float depth = uniform_between(random, 0, 1.5f) * rounding_of(solids, point);
+                const Vec3 middle = surface.on_surface(point) + surface.normal * (radius - depth);
+                const float before = uniform_between(random, 0.1f, 1);
+                const Vec3 from = middle - along * before, to = middle + along;
+                if (clearance(solids, from) < radius + 0.001f)
+                    continue;
+                const auto hit = scene.sweep(from, to, radius);
+                if (!hit)
+                    continue;
+                ++hits;
+                CAPTURE(radius);
+                CAPTURE(depth);
+                CAPTURE(hit->distance);
+                const bool ray_on_field = radius == 0 && std::holds_alternative<Field>(shape);
+                REQUIRE(std::abs(hit->surface.distance - radius) <=
+                        rounding_of(solids, from) * (ray_on_field ? 1.5f : 1.f));
+            }
+            CHECK(hits > 20);
+        }
+}
+
+TEST_CASE("a surface exactly at the reach counts for the nearest surfaces") {
+    const SolidScene scene = scene_of({Solid{box_block({1, 1, 1})}});
+    std::vector<SceneSurface> found;
+    scene.surfaces_within({5, 0, 0}, 4, found);
+    CHECK(found.size() == 1);
+    CHECK(scene.nearest({5, 0, 0}, 4));
+    scene.surfaces_within({5, 0, 0}, 3.999f, found);
+    CHECK(found.empty());
+    CHECK(!scene.nearest({5, 0, 0}, 3.999f));
+}
+
+TEST_CASE("a sweep refuses a start or a radius that is not finite") {
+    const SolidScene scene = scene_of({Solid{box_block({1, 1, 1})}});
+    for (const float wrong :
+         {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        CHECK_THROWS_AS(scene.sweep({wrong, 0, 0}, {1, 0, 0}, 1), std::invalid_argument);
+        CHECK_THROWS_AS(scene.sweep({0, 0, 0}, {1, 0, 0}, wrong), std::invalid_argument);
+        CHECK_THROWS_AS(scene.cast({{wrong, 0, 0}, {1, 0, 0}}), std::invalid_argument);
+    }
 }

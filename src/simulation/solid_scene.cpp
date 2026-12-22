@@ -237,7 +237,8 @@ std::optional<float> first_touch(const Path &path, float radius, float tolerance
         if (at.distance <= allowed + tolerance / 2) {
             const float toward = -dot(path.direction, at.normal);
             const float back = toward > 0 ? std::max(radius - at.distance, 0.f) / toward : 0;
-            return std::max(path.start, along - back);
+            const float touching = std::max(path.start, along - back);
+            return nearest(path.at(touching)).distance <= radius + tolerance ? touching : along;
         }
         const float proven = safe_step(at, path.direction, allowed);
         if (!(along + proven <= path.end))
@@ -387,6 +388,23 @@ class FieldSweep {
     std::optional<float> best_;
 };
 
+float closer(const Solid &solid, const Path &path, float along, float radius, float tolerance) {
+    constexpr int most_steps = 8;
+    SurfacePoint at = nearest_surface(solid, path.at(along));
+    for (int step = 0; step < most_steps && at.distance > radius + tolerance / 2; ++step) {
+        const float toward = -dot(path.direction, at.normal);
+        if (!(toward > grazing))
+            break;
+        const float next = std::min(along + (at.distance - radius) / toward, path.end);
+        const SurfacePoint there = nearest_surface(solid, path.at(next));
+        if (there.distance < radius - tolerance || there.distance >= at.distance)
+            break;
+        along = next;
+        at = there;
+    }
+    return along;
+}
+
 std::optional<float> touch_field(const Solid &solid, const Field &field, const Path &path, float radius,
                                  float tolerance, const SurfacePoint &first) {
     Path local{to_local(solid.pose(), path.origin), rotated(path.direction, conjugate(solid.pose().rotation)),
@@ -395,7 +413,8 @@ std::optional<float> touch_field(const Solid &solid, const Field &field, const P
     if (first.distance <= 2 * tolerance && ahead < path.end &&
         nearest_surface(solid, path.at(ahead)).distance >= 2 * tolerance)
         local.start = ahead;
-    return FieldSweep{field, local, radius, tolerance}.run();
+    const auto touch = FieldSweep{field, local, radius, tolerance}.run();
+    return touch && radius < 2 * tolerance ? closer(solid, path, *touch, radius, tolerance) : touch;
 }
 
 std::optional<float> touch_along(const Solid &solid, const Path &path, float radius, float tolerance) {
