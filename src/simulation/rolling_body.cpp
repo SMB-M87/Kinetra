@@ -213,11 +213,6 @@ bool turns_along(const Contact &before, const Contact &after) {
     return same >= same_plane || ((before.smooth || after.smooth) && same >= smooth_turn);
 }
 
-float lift_into(Vec3 velocity, Vec3 from, Vec3 to) {
-    const float same = dot(from, to);
-    return std::max(0.f, -dot(velocity, to - from * same)) / (1 + same);
-}
-
 class Stepper {
   public:
     Stepper(const SolidScene &scene, const RollingSettings &settings, const RollingControls &controls,
@@ -231,7 +226,7 @@ class Stepper {
     void run(float seconds) {
         for (std::size_t i = 0; i < wheel_count; ++i)
             if (const auto &wheel = state_.wheels[i]; wheel && dot(wheel->normal, first_up_) > support_slope)
-                earlier_load_[i / 2] += wheel->load;
+                lean_load_[i / 2] += wheel->load;
         search(seconds);
         keep_slides();
         float left = seconds;
@@ -416,11 +411,12 @@ class Stepper {
         return contacts;
     }
 
-    float axle_speed(const Contact &contact) const {
-        const Vec3 speed = state_.velocity + cross(state_.angular_velocity, contact.arm) -
-                           rotated(state_.weight_velocity, state_.rotation);
-        return dot(speed, contact.normal);
+    Vec3 contact_velocity(const Contact &contact) const {
+        return state_.velocity + cross(state_.angular_velocity, contact.arm) -
+               rotated(state_.weight_velocity, state_.rotation);
     }
+
+    float axle_speed(const Contact &contact) const { return dot(contact_velocity(contact), contact.normal); }
 
     void hold_slides() {
         const Place at = place();
@@ -514,7 +510,7 @@ class Stepper {
                 continue;
             ++level;
             lean += state_.axle_lean[axle];
-            rooms[axle] = earlier_load_[axle] * set_.track / 2;
+            rooms[axle] = lean_load_[axle] * set_.track / 2;
             room += rooms[axle];
         }
         const Vec3 up = at.up();
@@ -537,8 +533,10 @@ class Stepper {
                     continue;
                 const Contact &contact = *contacts.guide(axle);
                 push.shift[axle] = carried * (rooms[axle] / room) / set_.track;
-                const Vec3 drift = (contact.wheels[1]->surface.normal - contact.wheels[0]->surface.normal) *
-                                   push.shift[axle];
+                const Vec3 shifted = (contact.wheels[1]->surface.normal - contact.wheels[0]->surface.normal) *
+                                     push.shift[axle];
+                const Vec3 course = normalized(contact_velocity(contact));
+                const Vec3 drift = shifted - course * std::max(0.f, dot(shifted, course));
                 push.force = push.force + drift;
                 push.torque = push.torque + cross(contact.arm, drift);
             }
@@ -760,10 +758,7 @@ class Stepper {
                 const float missing = std::min(0.f, before.gap) - after->gap;
                 if (missing > 0 || result.rows[i].normal.impulse != 0)
                     worst = std::max(worst, std::abs(missing));
-                const Vec3 along = result.motion.velocity + cross(result.motion.turning, before.arm);
-                const float bent =
-                    length(cross(result.motion.turning, cross(result.motion.turning, before.arm)));
-                const float most = lift_into(along, before.normal, after->normal) + bent * seconds / 2 +
+                const float most = lift_into(result.rows[i].normal, before, *after, result, inertia) +
                                    place_accuracy / seconds;
                 targets[i] = std::min(speed + missing / seconds, most);
             }
@@ -771,6 +766,17 @@ class Stepper {
                 break;
         }
         return result;
+    }
+
+    float lift_into(const Row &row, const Contact &before, const Contact &after, const Drift &moved,
+                    const Inertia &inertia) const {
+        const Inertia turned = this->inertia(moved.place.rotation);
+        const Row next =
+            row_of(turned, after.normal, after.arm, rotated(state_.weight_velocity, moved.place.rotation));
+        const Motion motion{moved.motion.velocity, turned.turning(inertia.momentum(moved.motion.turning))};
+        const float same = dot(before.normal, after.normal);
+        return std::max(0.f, row.speed(moved.motion) * same - next.speed(motion)) /
+               (std::sqrt(row.mass / next.mass) + same);
     }
 
     std::optional<Contact> guide_at(const Place &at, std::size_t axle, float &lean) const {
@@ -833,6 +839,19 @@ class Stepper {
         }
     }
 
+    bool lower_lean_loads(const Contacts &contacts, const ContactRows &rows, float seconds) {
+        bool lowered = false;
+        for (std::size_t i = 0; i < contacts.size(); ++i) {
+            if (contacts[i].hold != Hold::both_wheels)
+                continue;
+            float &load = lean_load_[contacts[i].index];
+            const float carried = 2 * std::max(0.f, rows[i].normal.impulse) / seconds;
+            lowered = lowered || carried < load;
+            load = std::min(load, carried);
+        }
+        return lowered;
+    }
+
     float piece(float left, float least) {
         const Place start = place();
         std::array<float, axle_count> leans = state_.axle_lean;
@@ -841,9 +860,13 @@ class Stepper {
         const Contacts contacts = touching(all);
         const Vec3 weight_velocity = state_.weight_velocity;
         move_weight(left);
-        const Push push = push_at(start, contacts, left);
+        Push push = push_at(start, contacts, left);
         float seconds = left;
         Drift moved = drift(start, contacts, push, seconds);
+        if (lower_lean_loads(contacts, moved.rows, seconds)) {
+            push = push_at(start, contacts, left);
+            moved = drift(start, contacts, push, seconds);
+        }
         const auto shorten = [&](float wanted) {
             seconds = std::min(left, std::max(wanted, least));
             state_.weight_velocity = weight_velocity;
@@ -1006,7 +1029,7 @@ class Stepper {
     RollingState &state_;
     std::vector<SceneSurface> &near_;
     Vec3 first_up_, up_{};
-    std::array<float, axle_count> earlier_load_{}, shift_{};
+    std::array<float, axle_count> lean_load_{}, shift_{};
     std::array<float, wheel_count> loads_{}, side_loads_{};
     float weight_load_{};
     Contacts last_;
