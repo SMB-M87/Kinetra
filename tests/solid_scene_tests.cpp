@@ -794,3 +794,44 @@ TEST_CASE("a shallow ray never passes a narrow ridge of a field") {
                 }
             }
 }
+
+TEST_CASE("a ray almost along a line of a field does not slip through the hill beside it") {
+    const std::vector solids{Solid{hills()}};
+    const SolidScene scene = scene_of(solids);
+    const Vec3 from{1.4991473f, -0.918858886f, 1.76550603f}, to{1.50037289f, 0.926194072f, -0.206338912f};
+    CHECK(scene.sweep(from, to, 0));
+    check_sweep_against_samples(solids, scene, from, to, 0);
+}
+
+TEST_CASE("a ball that only just grazes a solid is stopped within half the rounding of it") {
+    std::mt19937 random{18};
+    for (const auto &shape : one_of_each()) {
+        CAPTURE(shape.index());
+        const std::vector solids{Solid{shape}};
+        const SolidScene scene = scene_of(solids);
+        int hits = 0;
+        for (int i = 0; i < 1500; ++i) {
+            const Vec3 point = random_point(random, {-2, -2, -2}, {2, 2, 2});
+            const SurfacePoint surface = nearest_surface(solids[0], point);
+            const Vec3 along = normalized(cross(surface.normal, random_direction(random)));
+            const float radius = uniform_between(random, 0.01f, 0.3f);
+            const float off = uniform_between(random, -3e-5f, 0);
+            const float before = uniform_between(random, 0.2f, 2);
+            if (surface.distance <= 0)
+                continue;
+            const Vec3 middle = surface.on_surface(point) + surface.normal * (radius + off);
+            const Vec3 from = middle - along * before;
+            if (clearance(solids, from) < radius + 0.001f)
+                continue;
+            const auto hit = scene.sweep(from, middle + along, radius);
+            if (!hit)
+                continue;
+            ++hits;
+            const float tolerance = rounding_of(solids, from) / 2;
+            CAPTURE(radius);
+            CAPTURE(off);
+            REQUIRE(hit->surface.distance - radius <= 0.7f * tolerance);
+        }
+        CHECK(hits > 50);
+    }
+}
