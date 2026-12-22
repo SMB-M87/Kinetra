@@ -1,6 +1,6 @@
 # Solids: shapes with a height
 
-A wall, a crate or an agent that stands up from the floor is called a solid here. This page tells which solids there are, how to give one to every body of your simulation, how to make a shape of your own, and which of them cost much time. They exist only for the eye: the bodies of the simulation stay flat. Shapes to compute with are [solid shapes in 3D](Engine-math-physics-solids), and those can be [turned into a mesh](Engine-ui-camera-views-meshes) to draw.
+A wall, a crate or an agent that stands up from the floor is called a solid here. This page tells which solids there are, how to give one to every body of your simulation, how to make a shape of your own, and which of them cost much time. They exist only for the eye: the bodies of the simulation stay flat. Shapes to compute with are [solid shapes in 3D](Engine-math-physics-solids), and those can be [turned into a mesh](Engine-ui-camera-views-meshes) to draw. For a world seen from inside, with a sky and things that roll over, use a [lit scene](Engine-ui-camera-views-lit).
 
 ## Table of contents
 

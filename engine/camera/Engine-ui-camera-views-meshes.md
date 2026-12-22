@@ -82,7 +82,7 @@ Seen from outside, y always lies a quarter turn counterclockwise from x, as in a
 
 On a loft, x runs from the first outline to the last and y runs around the outline, starting at its first point. Where y has gone all the way round there is a seam, so let each outline start where nobody looks: for a deck, in the middle of the underside. The two flat ends have places of their own.
 
-`solids().mesh` draws in one color and uses neither the places nor the light below. They are for a drawing of your own that does.
+`solids().mesh` uses neither the places nor the light below. A [lit scene](Engine-ui-camera-views-lit) uses the light.
 
 ## Light from the sky
 

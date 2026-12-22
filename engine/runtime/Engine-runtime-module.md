@@ -99,6 +99,8 @@ flowchart LR
 
 **A shader for a scene.** Its colors pass from corner to pixel as `centroid`. Without that, the soft rim of a circle gets too heavy when the [edges are smooth](Engine-ui-camera-views-drawing#smooth-edges); `smooth_edges_tests.cpp` guards it for the shaders there are.
 
+**A property of a lit surface.** Add it to `Surface` with a default, so existing calls keep compiling. Then add it to what `LitRenderer` sends for each corner and each moving piece, and to its comparison `same`: without that, a [fixed piece](Engine-ui-camera-views-lit#fixed-and-moving-pieces) that changes only there keeps its old look.
+
 **Something inside the window.** Change the part that owns it and keep the parts separate. The graphics tests use only the public functions, so they are your safety net.
 
 ## Files not to edit by hand
