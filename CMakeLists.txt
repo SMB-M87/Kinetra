@@ -113,8 +113,8 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/effects.cpp
         src/runtime/error_view.cpp
         src/runtime/file_dialog.cpp
-        src/runtime/frame_loop.cpp
         src/runtime/frame_history.cpp
+        src/runtime/frame_loop.cpp
         src/runtime/frame_pacer.cpp
         src/runtime/frame_reader.cpp
         src/runtime/frame_ring.cpp
