@@ -1,10 +1,11 @@
 # Layout for small windows, fingers and dense screens
 
-A screen has to work in a small window, on a phone and on a monitor where everything is drawn at double size. That takes three things: cutting the window into rectangles, making small buttons easy to hit with a finger, and growing with the desktop. All three are plain calculations that need no window.
+A screen has to work in a small window, on a phone and on a monitor where everything is drawn at double size. That takes a few things: cutting the window into rectangles, placing the parts of a row or a tree, making small buttons easy to hit with a finger, and growing with the desktop. All are plain calculations that need no window.
 
 ## Table of contents
 
 - [Cutting up a rectangle](#cutting-up-a-rectangle)
+- [A tree in rows](#a-tree-in-rows)
 - [Touch targets](#touch-targets)
 - [Display density](#display-density)
 - [Why not the real size of the monitor?](#why-not-the-real-size-of-the-monitor)
@@ -25,6 +26,21 @@ const auto parts = ui::rows(inside, heights, 8);   // 8 pixels between the parts
 A `Rect` ([layout.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/layout.h)) is a top left corner and a size, in pixels of the window, with y pointing down. Its left and top edges belong to it, the right and bottom edges to its neighbor. Two buttons that touch therefore never both take a click on the line between them. `inset` shrinks a rectangle, and `snapped` moves it to whole pixels without opening a gap to a neighbor.
 
 The layout knows nothing about fonts. If a column must be as wide as its text, [measure the text](Engine-ui-drawing#text-by-its-role) and pass the width.
+
+## A tree in rows
+
+A family of two hundred creatures should fit in a picture the size of a playing card. Drawing everyone would make a gray smear, so somebody has to choose who is shown and where each one stands. `tree_rows(area, nodes, limits)` in [tree_rows.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/tree_rows.h) does that. You give a list of nodes, each with the index of its parent, and get back a list of places: a rectangle per shown node, one row per generation, the first at the top.
+
+It draws nothing. You draw a line from the center of each place to that of `places[*place.above]`, and a dot on top, in colors of your own. Children stand below their parent in the order of the list, and lines never cross.
+
+**When the tree is too large**, `TreeLimits` decides: 12 rows of 9 places unless you say otherwise.
+
+- *In a row,* branches with a node you `marked` go first, then the ones with the most descendants. What a mark means is up to you, such as "still alive".
+- *From top to bottom,* the first generation and the last ones stay. A node whose parent is not shown hangs under its nearest shown ancestor, and its `generation` tells how large the gap is.
+
+A node must come after its parent in the list, as children do when you add them in the order of birth. Otherwise the function throws `std::invalid_argument`. It goes through all nodes on each call, so keep the places while the rectangle and the tree stay the same.
+
+**The spacing by itself** is useful too. Suppose labels want to stand at certain points on a line, but some of them would overlap. `spaced(wanted, gap, low, high)` in `layout.h` moves them apart, by as little as possible, in the order of the list, and keeps them between the two ends. If there is no room for the whole gap, all gaps shrink alike.
 
 ## Touch targets
 
