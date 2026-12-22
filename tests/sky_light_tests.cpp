@@ -4,11 +4,13 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -30,6 +32,24 @@ Solid box_at(Vec3 half, Vec3 center) {
 }
 
 const Solid ground = box_at({50, 50, 1}, {0, 0, -1});
+
+float open_share(std::span<const Vec3> sides, Vec3 normal) {
+    float seen = 0;
+    const auto sky = sky_directions(65536);
+    for (const Vec3 direction : sky)
+        if (std::ranges::all_of(sides, [&](Vec3 side) { return dot(side, direction) > 0; }))
+            seen += std::max(0.f, dot(direction, normal));
+    return 2 * seen / static_cast<float>(sky.size());
+}
+
+Solid side_block(Vec3 normal, Vec3 through) {
+    const Vec3 along = any_perpendicular(normal), beside = cross(normal, along);
+    std::array<Vec3, 8> corners;
+    for (std::size_t i = 0; i < corners.size(); ++i)
+        corners[i] = through + along * (i & 1 ? 40.f : -40.f) + beside * (i & 2 ? 40.f : -40.f) -
+                     normal * (i & 4 ? 40.f : 0.f);
+    return Solid{Block{corners}};
+}
 
 }
 
@@ -157,4 +177,71 @@ TEST_CASE("another solid or a longer reach never shows a point more sky") {
     CHECK(less > 0);
     scene.remove(handle);
     CHECK(sky_seen(scene, mesh.vertices, sky) == open);
+}
+
+TEST_CASE("the bottom of a sharp valley sees the sky its sides leave open") {
+    const auto sky = sky_directions(1024);
+    for (const float degrees : {120.f, 90.f, 60.f, 50.f, 45.f, 30.f, 20.f, 10.f, 6.f})
+        for (const float turned : {0.f, 0.7f, 2.4f})
+            for (const float leaning : {0.f, 0.3f}) {
+                CAPTURE(degrees);
+                CAPTURE(turned);
+                CAPTURE(leaning);
+                const float half = degrees * pi / 360;
+                const Pose pose{{20, -30, 4},
+                                rotation_about({0, 0, 1}, turned) * rotation_about({1, 0, 0}, leaning)};
+                const auto placed = [&](Vec3 way) { return rotated(way, pose.rotation); };
+                const Vec3 up = placed({0, 0, 1});
+                const std::array sides{placed({kinetra::cos(half), 0, kinetra::sin(half)}),
+                                       placed({-kinetra::cos(half), 0, kinetra::sin(half)})};
+                const float high = 2, wide = high * kinetra::sin(half) / kinetra::cos(half);
+                const Field valley{{.x = {-wide, 0, wide}, .y = {-20, 20}, .bottom = -1},
+                                   {high, 0, high, high, 0, high}};
+                const auto blocks =
+                    scene_of({side_block(sides[0], pose.position), side_block(sides[1], pose.position)});
+                for (const Vec3 normal : {up, sides[0]}) {
+                    const float expected = open_share(sides, normal);
+                    CHECK(std::abs(sky_seen(blocks, pose.position, normal, sky) - expected) < 0.02f);
+                    CHECK(std::abs(sky_seen(scene_of({Solid{valley, pose}}), pose.position, normal, sky) -
+                                   expected) < 0.02f);
+                }
+            }
+}
+
+TEST_CASE("a corner of three faces sees the sky its faces leave open") {
+    const auto sky = sky_directions(1024);
+    const Vec3 corner{-6, 11, 2};
+    for (const float steepness : {0.2f, 0.6f, 1.1f, 1.35f})
+        for (const float turned : {0.f, 0.5f, 1.9f})
+            for (const float leaning : {0.f, 0.3f}) {
+                CAPTURE(steepness);
+                CAPTURE(turned);
+                CAPTURE(leaning);
+                const Quaternion rotation =
+                    rotation_about({0, 0, 1}, turned) * rotation_about({1, 0, 0}, leaning);
+                std::array<Vec3, 3> faces;
+                SolidScene scene;
+                for (std::size_t i = 0; i < faces.size(); ++i) {
+                    const Vec2 way = unit_vector(2 * pi * static_cast<float>(i) / 3);
+                    faces[i] =
+                        rotated(at_height(way * kinetra::sin(steepness), kinetra::cos(steepness)), rotation);
+                    scene.insert(side_block(faces[i], corner));
+                }
+                for (const Vec3 normal : {rotated({0, 0, 1}, rotation), faces[0], faces[2]})
+                    CHECK(std::abs(sky_seen(scene, corner, normal, sky) - open_share(faces, normal)) < 0.02f);
+            }
+}
+
+TEST_CASE("a valley under a roof and a slit too thin for light stay dark") {
+    const auto sky = sky_directions(256);
+    const auto valley = [](float half) {
+        return std::array{side_block({kinetra::cos(half), 0, kinetra::sin(half)}, {}),
+                          side_block({-kinetra::cos(half), 0, kinetra::sin(half)}, {})};
+    };
+    const auto sharp = valley(pi / 12);
+    CHECK(sky_seen(scene_of({sharp[0], sharp[1], box_at({30, 80, 1}, {0, 0, 3})}), {}, {0, 0, 1}, sky) == 0);
+    CHECK(sky_seen(scene_of({sharp[0], sharp[1], box_at({1, 1, 0.004f}, {0, 0, 0.005f})}), {}, {0, 0, 1},
+                   sky) == 0);
+    const auto slit = valley(0.005f);
+    CHECK(sky_seen(scene_of({slit[0], slit[1]}), {}, {0, 0, 1}, sky) == 0);
 }
