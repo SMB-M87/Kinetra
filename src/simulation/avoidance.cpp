@@ -706,20 +706,40 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
             result.unguarded += constraint.guaranteed ? 0u : 1u;
         return result;
     }
-    const Vec2 solution = solved(planes, hard.size(), stop, problem);
-    const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
-    const bool kept = within(hard, agent, aim, model);
-    AvoidanceResult result =
-        kept ? aim : scaled_back(agent, solution, stop, hard, soft.planes, dt, settings, model);
+    struct Settled {
+        AvoidanceResult aim, result;
+        bool kept{};
+    };
+    const auto settle = [&](std::span<const detail::HardConstraint> limits, std::span<const Plane> all) {
+        const Vec2 solution = solved(all, limits.size(), stop, problem);
+        const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
+        const bool kept = within(limits, agent, aim, model);
+        return Settled{
+            aim, kept ? aim : scaled_back(agent, solution, stop, limits, soft.planes, dt, settings, model),
+            kept};
+    };
+    const auto [aim, settled, kept] = settle(hard, planes);
+    AvoidanceResult result = settled;
     const auto slack = [&](std::size_t i, const AvoidanceResult &at) {
         return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
                         dot_precise(planes[i].normal, at.velocity) - planes[i].minimum);
     };
+    const auto changes_without = [&](std::size_t i) {
+        const auto at = static_cast<std::ptrdiff_t>(i);
+        auto fewer_limits = hard;
+        auto fewer_planes = planes;
+        fewer_limits.erase(fewer_limits.begin() + at);
+        fewer_planes.erase(fewer_planes.begin() + at);
+        const Vec2 free = settle(fewer_limits, fewer_planes).result.velocity;
+        return length(free - settled.velocity) > settings.velocity_tolerance;
+    };
     double least = settings.velocity_tolerance;
     for (std::size_t i = 0; i < hard.size(); ++i) {
         result.unguarded += hard[i].guaranteed ? 0u : 1u;
-        const double left = slack(i, result);
-        if (left <= settings.velocity_tolerance || (!kept && slack(i, aim) <= settings.velocity_tolerance))
+        const double left = slack(i, settled);
+        const bool binds =
+            left <= settings.velocity_tolerance || (!kept && slack(i, aim) <= settings.velocity_tolerance);
+        if (binds && (dot_precise(planes[i].normal, preferred) < 0 || changes_without(i)))
             result.bound_by.push_back(hard[i].id);
         if (left <= least) {
             least = left;
