@@ -105,6 +105,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
 - **When a branch tests an eased or computed value for exactly 0, test it after the value has eased there, away from the origin**, not only right after a reset: rounding leaves it beside 0.
 - **When a contact is corrected by dividing by the approach speed, test paths that only just graze**: the correction grows without bound there, and random paths almost never graze.
+- **Test a tie-break on floating-point cost on a floor of the user's size, and with a cell size that is not exact in `float`**: small grids with whole numbers hide the rounding (case: SMB-M87/Kinetra#806).
 - **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
 - **Test extracted geometry under translation and another scale of world units.**
 - **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
