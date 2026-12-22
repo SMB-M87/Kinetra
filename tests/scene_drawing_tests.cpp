@@ -369,6 +369,8 @@ TEST_CASE("a 2D scene has the pixels of the same calls without a scene") {
     const auto flat = [&] {
         stage.runtime.renderer().circle({-3, 0}, 1.3f, veil);
         stage.runtime.renderer().line({-5, -4}, {5, 3}, 0.3f, white);
+        stage.runtime.renderer().ellipse({4, -2}, {1.4f, 0.3f}, 0.5f, veil);
+        stage.runtime.renderer().ellipse_outline({-4, 3}, {0.2f, 1.1f}, 0.5f, 0.6f, veil);
     };
     stage.frame([&] {
         flat();
@@ -855,6 +857,188 @@ TEST_CASE("an opaque solid shows through a translucent one of the same run") {
             CHECK_MESSAGE(near(stage.at(*stage.eye(view).screen({0, 0, 1})), {0.25f, 0, 0.75f}),
                           "the color's own alpha counts next to the fading");
         }
+}
+
+TEST_CASE("an ellipse and its outline lie on the floor where the scene camera puts them") {
+    Stage stage;
+    const Vec2 center{0.6f, -0.4f}, radii{3.2f, 1.1f};
+    const float angle = 0.7f, width = 0.4f;
+    const auto around = [&](const SceneCamera &eye, int step, float distance) {
+        const Vec2 unit = rotated({1, 0}, float(step) * std::numbers::pi_v<float> / 8);
+        const Vec2 edge{radii.x * unit.x, radii.y * unit.y};
+        const Vec2 outward = normalized(Vec2{radii.y * unit.x, radii.x * unit.y});
+        return *eye.screen(at_height(center + rotated(edge + outward * distance, angle), 0));
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const SceneCamera eye = stage.eye(view);
+        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse(center, radii, angle, green); });
+        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), green));
+        for (int step = 0; step < 16; ++step) {
+            CAPTURE(step);
+            CHECK(near(stage.at(around(eye, step, -0.25f)), green));
+            CHECK(near(stage.at(around(eye, step, 0.25f)), black));
+        }
+        stage.scene_frame(
+            view, [&] { stage.runtime.renderer().ellipse_outline(center, radii, angle, width, green); });
+        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), black));
+        for (int step = 0; step < 16; ++step) {
+            CAPTURE(step);
+            CHECK(near(stage.at(around(eye, step, 0)), green));
+            CHECK(near(stage.at(around(eye, step, 0.45f)), black));
+        }
+    }
+}
+
+TEST_CASE("an ellipse in a tilted scene is the circle at equal radii and evenly covered when faded") {
+    Stage stage;
+    const auto brightest = [&] {
+        const auto pixels = stage.pixels();
+        int level = 0;
+        for (std::size_t i = 1; i < pixels.size(); i += 4)
+            level = std::max(level, int(pixels[i]));
+        return level;
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        stage.scene_frame(view, [&] { stage.runtime.renderer().circle({1, 1}, 2.3f, red); });
+        const auto circle = stage.pixels();
+        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse({1, 1}, {2.3f, 2.3f}, 0.8f, red); });
+        CHECK(stage.pixels() == circle);
+        for (const float thin : {0.f, 0.02f, 0.4f, 1.5f}) {
+            CAPTURE(thin);
+            stage.scene_frame(view, [&] {
+                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
+                stage.runtime.renderer().ellipse({0, 0}, {thin, 3}, 0.8f, green);
+            });
+            CHECK(brightest() > 60);
+            CHECK(brightest() <= 128);
+            stage.scene_frame(view, [&] {
+                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
+                stage.runtime.renderer().ellipse_outline({0, 0}, {thin, 3}, 0.8f, 0.9f, green);
+            });
+            CHECK(brightest() >= 127);
+            CHECK(brightest() <= 128);
+        }
+    }
+}
+
+TEST_CASE("a raised ellipse lies at its height, on top of the solid under it") {
+    Stage stage;
+    const Vec2 center{0.4f, -0.3f}, radii{0.5f, 1.6f};
+    const float angle = 0.6f;
+    for (const SceneView &view : tilted_views)
+        for (const float height : {0.75f, 1.5f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(height);
+            const SceneCamera eye = stage.eye(view);
+            const auto at = [&](Vec2 part) {
+                const Vec2 place{radii.x * part.x, radii.y * part.y};
+                return stage.at(*eye.screen(at_height(center + rotated(place, angle), height)));
+            };
+            stage.scene_frame(view, [&] {
+                stage.runtime.solids().circle(center, 2.5f, {0, height}, red);
+                {
+                    const auto low = stage.runtime.raised(0, BehindSolids::hidden);
+                    stage.runtime.renderer().ellipse(center, radii, angle, blue);
+                }
+                const auto top = stage.runtime.raised(height, BehindSolids::hidden);
+                stage.runtime.renderer().ellipse(center, radii, angle, green);
+                stage.runtime.renderer().ellipse_outline(center, radii, angle, 0.2f, white);
+            });
+            for (const Vec2 direction : {Vec2{1, 0}, Vec2{-1, 0}, Vec2{0, 1}, Vec2{0, -1}}) {
+                CAPTURE(direction.x);
+                CAPTURE(direction.y);
+                CHECK(near(at(direction * 0.5f), green));
+                CHECK(near(at(direction), white));
+                CHECK(near(at(direction * 1.45f), red));
+            }
+        }
+}
+
+TEST_CASE("a wide ellipse covers the floor inside it up to the horizon") {
+    Stage stage;
+    const float unit = 1 / stage.runtime.camera.pixels_per_unit;
+    struct Case {
+        Vec2 center, radii;
+        float angle;
+    };
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.insert(views.end(), perspective_views.begin(), perspective_views.end());
+    for (const SceneView &view : views)
+        for (const Case &drawn : {Case{{0.7f, -0.5f}, {5, 2}, 0.6f}, Case{{-2, 3}, {3, 40}, -0.4f},
+                                  Case{{1, 2}, {300, 120}, 1.1f}}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(view.tilt);
+            CAPTURE(drawn.radii.x);
+            const SceneCamera eye = stage.eye(view);
+            const auto beyond = [&](Vec2 floor, float margin) {
+                const Vec2 local = rotated(floor - drawn.center, -drawn.angle);
+                const Vec2 part{local.x / (drawn.radii.x + margin), local.y / (drawn.radii.y + margin)};
+                return dot(part, part) > 1;
+            };
+            stage.scene_frame(view, [&] {
+                stage.runtime.renderer().ellipse(drawn.center, drawn.radii, drawn.angle, green);
+            });
+            int wrong = 0, checked = 0;
+            for (int y = 2; y < 238; y += 3)
+                for (int x = 2; x < 318; x += 3) {
+                    const Vec2 middle{float(x) + 0.5f, float(y) + 0.5f};
+                    int covered = 0, empty = 0;
+                    for (const Vec2 step :
+                         {Vec2{0, 0}, Vec2{-1.5f, 0}, Vec2{1.5f, 0}, Vec2{0, -1.5f}, Vec2{0, 1.5f}}) {
+                        const Vec2 floor = eye.ground(middle + step);
+                        const auto back = eye.screen(at_height(floor, 0));
+                        if (!back || length(*back - (middle + step)) > 0.1f)
+                            continue;
+                        covered += !beyond(floor, -2 * unit);
+                        empty += beyond(floor, 2 * unit);
+                    }
+                    if (covered < 5 && empty < 5)
+                        continue;
+                    ++checked;
+                    wrong += !near(stage.at(middle), covered == 5 ? green : black);
+                }
+            CHECK(checked > 1000);
+            CHECK(wrong == 0);
+        }
+}
+
+TEST_CASE("an ellipse in a flat scene has the pixels it has on the screen") {
+    Stage stage;
+    const auto draw = [&] {
+        stage.runtime.renderer().ellipse({1.3f, -0.4f}, {4, 1.2f}, 0.5f, green);
+        stage.runtime.renderer().ellipse({-2, 1}, {0, 3}, 0.5f, red);
+        stage.runtime.renderer().ellipse_outline({1.3f, -0.4f}, {2, 5}, 0.5f, 0.3f, white);
+    };
+    stage.frame(draw);
+    const auto on_screen = stage.pixels();
+    CHECK(stage.inked());
+    stage.scene_frame({}, draw);
+    CHECK(stage.pixels() == on_screen);
+}
+
+TEST_CASE("an ellipse seen from straight above in a scene is the one of the 2D picture") {
+    Stage stage;
+    SceneView above = angled_view;
+    above.tilt = 0;
+    const auto draw = [&] {
+        stage.runtime.renderer().ellipse({1.3f, -0.4f}, {4, 1.2f}, 0.5f, green);
+        stage.runtime.renderer().ellipse_outline({1.3f, -0.4f}, {2, 5}, 0.5f, 0.3f, white);
+    };
+    stage.frame(draw);
+    const auto flat = stage.pixels();
+    stage.scene_frame(above, draw);
+    const auto tilted = stage.pixels();
+    REQUIRE(tilted.size() == flat.size());
+    int largest = 0;
+    for (std::size_t i = 0; i < flat.size(); ++i)
+        largest = std::max(largest, std::abs(int(flat[i]) - int(tilted[i])));
+    CHECK(largest <= 3);
 }
 
 TEST_CASE("a picture is the same in other world units") {
