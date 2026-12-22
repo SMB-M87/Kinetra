@@ -4,7 +4,7 @@
 
 # Kinetra
 
-Reusable C++20 2D simulation library with an optional SDL2/OpenGL 3.3 runtime (OpenGL ES 3.0 optional).
+Reusable C++20 2D simulation library with an optional SDL2/OpenGL 3.3 runtime (OpenGL ES 3.0 optional) that draws the world flat (2D), at an angle (2.5D) or in perspective (3D).
 [Kinetra-Lab](https://github.com/SMB-M87/Kinetra-Lab) owns applications, the bundled launcher executable and experiments. Kinetra builds independently of Lab.
 
 ## Table of contents
