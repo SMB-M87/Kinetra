@@ -547,4 +547,8 @@ jobs:
           if [ "$CHANGES" = success ] && [ "$SKIP" = true ] && [ "$LINUX" = skipped ] && [ "$WINDOWS" = skipped ] && [ "$WEB" = skipped ] && [ "$LAB" = skipped ]; then
             exit 0
           fi
+          if [ "$CHANGES" != success ]; then
+            echo "::error title=changes failed::The changes job failed; its log says why."
+            exit 1
+          fi
           test "$LINUX" = success && test "$WINDOWS" = success && test "$WEB" = success && test "$LAB" = success
