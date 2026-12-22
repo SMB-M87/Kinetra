@@ -202,6 +202,7 @@
 - [Looking at the world at an angle](Engine-ui-camera-views)
 - [Drawing the world at an angle](Engine-ui-camera-views-drawing)
 - [Solids: shapes with a height](Engine-ui-camera-views-solids)
+- [Making a mesh: solid shapes, outlines and sky light](Engine-ui-camera-views-meshes)
 - [Switching between 2D, 2.5D and 3D](Engine-ui-camera-views-switch)
 - [A free camera that follows, orbits and flies](Engine-ui-camera-views-free)
 
