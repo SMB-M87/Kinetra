@@ -109,23 +109,24 @@ class Tube {
     bool closed_{};
 };
 
-struct FieldSize {
-    std::size_t columns{}, rows{};
-    float spacing{};
+struct FieldGrid {
+    std::vector<float> x{}, y{};
     float bottom{};
 };
 
+std::vector<float> even_lines(std::size_t count, float spacing);
+
 class Field {
   public:
-    Field(const FieldSize &size, std::vector<float> heights);
-    const FieldSize &size() const { return size_; }
+    Field(FieldGrid grid, std::vector<float> heights);
+    const FieldGrid &grid() const { return grid_; }
     std::span<const float> heights() const { return heights_; }
     Vec3 corner(std::size_t column, std::size_t row) const;
-    Vec2 extents() const;
+    Aabb bounds() const;
     float height_at(Vec2 local) const;
 
   private:
-    FieldSize size_;
+    FieldGrid grid_;
     std::vector<float> heights_;
 };
 

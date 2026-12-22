@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
@@ -355,20 +356,36 @@ SurfacePoint nearest_local(const Tube &tube, Vec3 point) {
             SurfaceKind::smooth};
 }
 
-std::size_t cell_of(float value, float spacing, std::size_t cells) {
-    const float cell = std::floor(value / spacing);
-    return cell > 0 ? std::min(static_cast<std::size_t>(cell), cells - 1) : 0;
+std::size_t cell_of(float value, std::span<const float> lines) {
+    const auto above = std::upper_bound(lines.begin() + 1, lines.end() - 1, value);
+    return static_cast<std::size_t>(above - lines.begin()) - 1;
+}
+
+float gap_to_cell(float value, std::span<const float> lines, std::size_t cell) {
+    return std::max({lines[cell] - value, value - lines[cell + 1], 0.f});
+}
+
+template <class Visit>
+void outward_from(float value, std::span<const float> lines, const float &reach, Visit visit) {
+    const std::size_t cells = lines.size() - 1, first = cell_of(value, lines);
+    for (std::size_t cell = first; cell < cells && gap_to_cell(value, lines, cell) <= reach; ++cell)
+        visit(cell);
+    for (std::size_t cell = first; cell > 0 && gap_to_cell(value, lines, cell - 1) <= reach; --cell)
+        visit(cell - 1);
 }
 
 struct FieldSearch {
     const Field &field;
     Vec3 point;
-    Vec2 extents;
+    Aabb bounds;
     Candidate best{};
     SurfaceKind kind{SurfaceKind::smooth};
-    float rounding = 2.5e-7f * std::max({extents.x, extents.y, std::abs(point.z)});
+    float rounding = 2.5e-7f * std::max({std::abs(bounds.min.x), std::abs(bounds.min.y),
+                                         std::abs(bounds.max.x), std::abs(bounds.max.y), std::abs(point.z)});
 
-    bool on_border(Vec3 on) const { return on.x <= 0 || on.y <= 0 || on.x >= extents.x || on.y >= extents.y; }
+    bool on_border(Vec3 on) const {
+        return on.x <= bounds.min.x || on.y <= bounds.min.y || on.x >= bounds.max.x || on.y >= bounds.max.y;
+    }
     void top(const std::array<Vec3, 3> &corners) {
         const Vec3 normal = normalized(cross(corners[1] - corners[0], corners[2] - corners[0]));
         const auto found = nearest_on_polygon(point, corners, normal, rounding);
@@ -390,29 +407,10 @@ struct FieldSearch {
         top({a, c, d});
     }
     void tops() {
-        const std::size_t columns = field.size().columns - 1, rows = field.size().rows - 1;
-        const float spacing = field.size().spacing;
-        const std::size_t column = cell_of(point.x, spacing, columns), row = cell_of(point.y, spacing, rows);
-        const std::size_t rings = std::max({column, columns - 1 - column, row, rows - 1 - row});
-        for (std::size_t ring = 0; ring <= rings; ++ring) {
-            if (ring > 1 && static_cast<float>(ring - 1) * spacing > best.distance)
-                return;
-            const std::size_t first_row = row > ring ? row - ring : 0,
-                              last_row = std::min(rows - 1, row + ring);
-            for (std::size_t r = first_row; r <= last_row; ++r) {
-                const bool whole = r + ring == row || r == row + ring;
-                if (whole) {
-                    const std::size_t first = column > ring ? column - ring : 0;
-                    for (std::size_t c = first; c <= std::min(columns - 1, column + ring); ++c)
-                        cell(c, r);
-                    continue;
-                }
-                if (column >= ring)
-                    cell(column - ring, r);
-                if (column + ring < columns)
-                    cell(column + ring, r);
-            }
-        }
+        const auto &grid = field.grid();
+        outward_from(point.y, grid.y, best.distance, [&](std::size_t row) {
+            outward_from(point.x, grid.x, best.distance, [&](std::size_t column) { cell(column, row); });
+        });
     }
     void flat(std::span<const Vec3> corners, Vec3 normal) {
         const auto found = nearest_on_polygon(point, corners, normal);
@@ -422,36 +420,37 @@ struct FieldSearch {
         }
     }
     void wall(Vec3 start, Vec3 end, Vec3 normal) {
-        const float bottom = field.size().bottom;
+        const float bottom = field.grid().bottom;
         flat(std::array{Vec3{start.x, start.y, bottom}, Vec3{end.x, end.y, bottom}, end, start}, normal);
     }
     void walls() {
-        const std::size_t columns = field.size().columns - 1, rows = field.size().rows - 1;
+        const std::size_t columns = field.grid().x.size() - 1, rows = field.grid().y.size() - 1;
+        const Vec2 low = bounds.min, high = bounds.max;
         const auto within = [&](float gap) { return std::abs(gap) < best.distance; };
-        for (std::size_t c = 0; c < columns && within(point.y); ++c)
+        for (std::size_t c = 0; c < columns && within(point.y - low.y); ++c)
             wall(field.corner(c, 0), field.corner(c + 1, 0), {0, -1, 0});
-        for (std::size_t c = 0; c < columns && within(point.y - extents.y); ++c)
+        for (std::size_t c = 0; c < columns && within(point.y - high.y); ++c)
             wall(field.corner(c + 1, rows), field.corner(c, rows), {0, 1, 0});
-        for (std::size_t r = 0; r < rows && within(point.x); ++r)
+        for (std::size_t r = 0; r < rows && within(point.x - low.x); ++r)
             wall(field.corner(0, r + 1), field.corner(0, r), {-1, 0, 0});
-        for (std::size_t r = 0; r < rows && within(point.x - extents.x); ++r)
+        for (std::size_t r = 0; r < rows && within(point.x - high.x); ++r)
             wall(field.corner(columns, r), field.corner(columns, r + 1), {1, 0, 0});
-        const float z = field.size().bottom;
+        const float z = field.grid().bottom;
         if (!within(point.z - z))
             return;
-        flat(std::array{Vec3{0, 0, z}, Vec3{0, extents.y, z}, Vec3{extents.x, extents.y, z},
-                        Vec3{extents.x, 0, z}},
+        flat(std::array{Vec3{low.x, low.y, z}, Vec3{low.x, high.y, z}, Vec3{high.x, high.y, z},
+                        Vec3{high.x, low.y, z}},
              {0, 0, -1});
     }
 };
 
 SurfacePoint nearest_local(const Field &field, Vec3 point) {
-    FieldSearch search{.field = field, .point = point, .extents = field.extents()};
+    FieldSearch search{.field = field, .point = point, .bounds = field.bounds()};
     search.tops();
     search.walls();
-    const bool inside = point.x >= 0 && point.x <= search.extents.x && point.y >= 0 &&
-                        point.y <= search.extents.y && point.z >= field.size().bottom &&
-                        point.z <= field.height_at({point.x, point.y});
+    const Vec2 low = search.bounds.min, high = search.bounds.max;
+    const bool inside = point.x >= low.x && point.x <= high.x && point.y >= low.y && point.y <= high.y &&
+                        point.z >= field.grid().bottom && point.z <= field.height_at({point.x, point.y});
     return {inside ? -search.best.distance : search.best.distance, outward(search.best, point, inside),
             search.kind};
 }
@@ -566,40 +565,51 @@ Tube::Tube(const TubeSize &size) : size_(size) {
             "A bent tube's ends cannot run into each other unless they close the ring");
 }
 
-Field::Field(const FieldSize &size, std::vector<float> heights) : size_(size), heights_(std::move(heights)) {
-    require(size.columns >= 2 && size.rows >= 2, "A field needs at least two columns and two rows");
-    require(heights_.size() / size.columns == size.rows && heights_.size() % size.columns == 0,
-            "A field needs one height for each corner");
-    require(positive(size.spacing) && std::isfinite(size.bottom), "A field needs a positive spacing");
+std::vector<float> even_lines(std::size_t count, float spacing) {
+    require(positive(spacing), "Even lines need a positive spacing");
+    std::vector<float> lines(count);
+    for (std::size_t i = 0; i < count; ++i)
+        lines[i] = static_cast<float>(i) * spacing;
+    return lines;
+}
+
+Field::Field(FieldGrid grid, std::vector<float> heights)
+    : grid_(std::move(grid)), heights_(std::move(heights)) {
+    for (const auto *lines : {&grid_.x, &grid_.y}) {
+        require(lines->size() >= 2, "A field needs at least two lines each way");
+        require(std::ranges::all_of(*lines, [](float line) { return std::isfinite(line); }),
+                "A field needs finite lines");
+        require(std::ranges::adjacent_find(*lines, std::greater_equal{}) == lines->end(),
+                "A field needs lines that increase");
+    }
+    require(heights_.size() / grid_.x.size() == grid_.y.size() && heights_.size() % grid_.x.size() == 0,
+            "A field needs one height for each crossing of its lines");
+    require(std::isfinite(grid_.bottom), "A field needs a finite bottom");
     require(std::ranges::all_of(heights_,
-                                [&](float height) { return std::isfinite(height) && height > size.bottom; }),
+                                [&](float height) { return std::isfinite(height) && height > grid_.bottom; }),
             "A field needs finite heights above its bottom");
 }
 
 Vec3 Field::corner(std::size_t column, std::size_t row) const {
-    return {static_cast<float>(column) * size_.spacing, static_cast<float>(row) * size_.spacing,
-            heights_[row * size_.columns + column]};
+    return {grid_.x[column], grid_.y[row], heights_[row * grid_.x.size() + column]};
 }
 
-Vec2 Field::extents() const {
-    return {static_cast<float>(size_.columns - 1) * size_.spacing,
-            static_cast<float>(size_.rows - 1) * size_.spacing};
+Aabb Field::bounds() const {
+    return {{grid_.x.front(), grid_.y.front()}, {grid_.x.back(), grid_.y.back()}};
 }
 
 float Field::height_at(Vec2 local) const {
-    const Vec2 most = extents();
-    const float x = std::clamp(local.x, 0.f, most.x), y = std::clamp(local.y, 0.f, most.y);
-    const std::size_t column = cell_of(x, size_.spacing, size_.columns - 1),
-                      row = cell_of(y, size_.spacing, size_.rows - 1);
-    const Vec3 low = corner(column, row);
-    const float across = (x - low.x) / size_.spacing, up = (y - low.y) / size_.spacing;
-    const float far = corner(column + 1, row + 1).z;
+    const auto [least, most] = bounds();
+    const float x = std::clamp(local.x, least.x, most.x), y = std::clamp(local.y, least.y, most.y);
+    const std::size_t column = cell_of(x, grid_.x), row = cell_of(y, grid_.y);
+    const Vec3 low = corner(column, row), high = corner(column + 1, row + 1);
+    const float across = (x - low.x) / (high.x - low.x), up = (y - low.y) / (high.y - low.y);
     if (across >= up) {
         const float beside = corner(column + 1, row).z;
-        return low.z + (beside - low.z) * across + (far - beside) * up;
+        return low.z + (beside - low.z) * across + (high.z - beside) * up;
     }
     const float beside = corner(column, row + 1).z;
-    return low.z + (beside - low.z) * up + (far - beside) * across;
+    return low.z + (beside - low.z) * up + (high.z - beside) * across;
 }
 
 Solid::Solid(SolidShape shape, const Pose &pose) : shape_(std::move(shape)), pose_(pose) {

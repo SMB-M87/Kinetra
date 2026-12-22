@@ -101,7 +101,7 @@ Field hills() {
         for (int column = 0; column < 9; ++column)
             heights.push_back(0.4f + 0.2f * std::sin(static_cast<float>(column) * 0.9f) *
                                          std::cos(static_cast<float>(row) * 0.7f));
-    return Field{{.columns = 9, .rows = 7, .spacing = 0.25f, .bottom = -0.1f}, heights};
+    return Field{{.x = even_lines(9, 0.25f), .y = even_lines(7, 0.25f), .bottom = -0.1f}, heights};
 }
 
 }
@@ -320,7 +320,8 @@ TEST_CASE("a tube's distance is that of its sampled surface, straight, bent and 
 
 TEST_CASE("a field's distance is that of its sampled surface") {
     const Field field = hills();
-    CHECK(field.extents() == Vec2{2, 1.5f});
+    CHECK(field.bounds().min == Vec2{0, 0});
+    CHECK(field.bounds().max == Vec2{2, 1.5f});
     CHECK(field.height_at({0.5f, 0.75f}) == field.corner(2, 3).z);
     Sampled sampled;
     sampled.inside = [&](Vec3 p) {
@@ -341,6 +342,117 @@ TEST_CASE("a field's distance is that of its sampled surface") {
         add_patch(sampled, 1.5f, 0.8f, step, [&](float u, float v) { return wall({2 * side, 1.5f * u}, v); });
     }
     check_against_samples(Solid{field}, sampled, {-0.5f, -0.5f, -0.4f}, {2.5f, 2, 1.1f}, 400, 15);
+}
+
+TEST_CASE("a field of long thin cells has the distance and direction of its sampled surface") {
+    const Field field{{.x = {-0.2f, -0.02f, 0.3f}, .y = {-1, 31, 31.18f}, .bottom = -0.2f},
+                      {0.5f, 0.6f, 0.45f, 0.9f, 0.8f, 0.95f, 0.85f, 0.9f, 0.8f}};
+    CHECK(field.height_at({-0.11f, 15}) == doctest::Approx(0.65f));
+    CHECK(field.height_at({-0.065f, 7}) == doctest::Approx(0.5f + 0.1f * 0.75f + 0.2f * 0.25f));
+    CHECK(field.height_at({-0.155f, 23}) == doctest::Approx(0.5f + 0.4f * 0.75f - 0.1f * 0.25f));
+
+    constexpr float step = 0.05f, gap = 0.06f;
+    const float width = 0.5f, length_y = 32.18f;
+    Sampled sampled;
+    const auto top = [&](float u, float v) {
+        const Vec2 at{-0.2f + width * u, -1 + length_y * v};
+        return at_height(at, field.height_at(at));
+    };
+    const auto wall = [&](float u, float v, float up) {
+        const Vec3 above = top(u, v);
+        return Vec3{above.x, above.y, -0.2f + (above.z + 0.2f) * up};
+    };
+    add_patch(sampled, width, length_y, step, top);
+    add_patch(sampled, width, length_y, step, [&](float u, float v) { return wall(u, v, 0); });
+    for (const float side : {0.f, 1.f}) {
+        add_patch(sampled, length_y, 1.2f, step, [&](float u, float v) { return wall(side, u, v); });
+        add_patch(sampled, width, 1.2f, step, [&](float u, float v) { return wall(u, side, v); });
+    }
+    const Solid solid{field};
+    std::mt19937 random{68};
+    int inside_count = 0;
+    for (int i = 0; i < 300; ++i) {
+        const float x = uniform_between(random, -0.7f, 0.8f);
+        const float y = uniform_between(random, -1.5f, 31.7f);
+        const float z = uniform_between(random, -0.5f, 1.4f);
+        CAPTURE(x);
+        CAPTURE(y);
+        CAPTURE(z);
+        const Vec3 point{x, y, z};
+        const auto found = nearest_surface(solid, point);
+        const Vec3 on = found.on_surface(point);
+        float from_point = std::numeric_limits<float>::infinity(), from_surface = from_point;
+        for (const Vec3 sample : sampled.points) {
+            from_point = std::min(from_point, dot(sample - point, sample - point));
+            from_surface = std::min(from_surface, dot(sample - on, sample - on));
+        }
+        REQUIRE(length(found.normal) == doctest::Approx(1).epsilon(1e-5));
+        REQUIRE(std::abs(found.distance) <= std::sqrt(from_point) + 2e-5f);
+        REQUIRE(std::sqrt(from_surface) <= gap);
+        const bool inside =
+            x > -0.2f && x < 0.3f && y > -1 && y < 31.18f && z > -0.2f && z < field.height_at({x, y});
+        if (std::abs(found.distance) > 1e-4f)
+            REQUIRE((found.distance < 0) == inside);
+        inside_count += inside;
+    }
+    CHECK(inside_count > 20);
+}
+
+TEST_CASE("a field finds a steep rise many cells away on every side") {
+    const std::vector<float> lines{-6, -5.1f, -5, -3, -1, 0, 2, 4, 5, 5.1f, 6};
+    for (const bool along_x : {true, false})
+        for (const float side : {-1.f, 1.f}) {
+            CAPTURE(along_x);
+            CAPTURE(side);
+            std::vector<float> heights;
+            for (const float y : lines)
+                for (const float x : lines)
+                    heights.push_back(side * (along_x ? x : y) > 5.05f ? 10 : 0.1f);
+            const Solid solid{Field{{.x = lines, .y = lines, .bottom = 0}, heights}};
+            const float along = side * 2;
+            const auto found = nearest_surface(solid, along_x ? Vec3{along, 0.3f, 5} : Vec3{0.3f, along, 5});
+            const float slope = std::hypot(9.9f, 0.1f);
+            CHECK(found.distance == doctest::Approx((3 * 9.9f + 0.1f * 4.9f) / slope));
+            CHECK((along_x ? found.normal.x : found.normal.y) == doctest::Approx(-side * 9.9f / slope));
+            CHECK(found.normal.z == doctest::Approx(0.1f / slope).epsilon(1e-3));
+        }
+}
+
+TEST_CASE("a field of uneven lines answers as the same surface on twice as many lines") {
+    const std::vector<float> x{-40, -8, -7.82f, -6, -1, 0, 0.18f, 12, 44};
+    const std::vector<float> y{-30, -29.8f, -20, -19.5f, -10, -9.82f, 0, 4, 4.2f, 9, 20, 21, 30, 62, 62.18f};
+    std::mt19937 random{69};
+    std::vector<float> heights;
+    for (std::size_t i = 0; i < x.size() * y.size(); ++i)
+        heights.push_back(uniform_between(random, 0.5f, 0.9f));
+    const Field coarse{{.x = x, .y = y, .bottom = -1}, heights};
+    const auto halved = [](const std::vector<float> &lines) {
+        std::vector<float> result{lines[0]};
+        for (std::size_t i = 1; i < lines.size(); ++i) {
+            result.push_back((lines[i - 1] + lines[i]) / 2);
+            result.push_back(lines[i]);
+        }
+        return result;
+    };
+    const auto fine_x = halved(x), fine_y = halved(y);
+    std::vector<float> fine_heights;
+    for (const float row : fine_y)
+        for (const float column : fine_x)
+            fine_heights.push_back(coarse.height_at({column, row}));
+    const Solid one{coarse}, other{Field{{.x = fine_x, .y = fine_y, .bottom = -1}, fine_heights}};
+    for (int i = 0; i < 3000; ++i) {
+        const float px = uniform_between(random, -45, 50);
+        const float py = uniform_between(random, -35, 68);
+        const float pz = uniform_between(random, -1.5f, 4);
+        CAPTURE(px);
+        CAPTURE(py);
+        CAPTURE(pz);
+        const auto found = nearest_surface(one, {px, py, pz});
+        const auto expected = nearest_surface(other, {px, py, pz});
+        REQUIRE(std::abs(found.distance - expected.distance) <= 5e-5f);
+        REQUIRE(length(found.normal) == doctest::Approx(1).epsilon(1e-5));
+        REQUIRE(std::abs(nearest_surface(other, found.on_surface({px, py, pz})).distance) <= 5e-5f);
+    }
 }
 
 TEST_CASE("a field is smooth on top, also across its cells, and has edges at its border") {
@@ -473,15 +585,23 @@ TEST_CASE("invalid sizes are refused") {
     CHECK_THROWS_AS((Tube{{.radius = 0.1f, .length = 7, .bend = 1}}), std::invalid_argument);
     CHECK_THROWS_AS(tube_between({1, 1, 1}, {1, 1, 1}, 0.1f), std::invalid_argument);
 
-    const FieldSize grid{.columns = 2, .rows = 2, .spacing = 1, .bottom = 0};
+    const FieldGrid grid{.x = {0, 1}, .y = {0, 1}, .bottom = 0};
     CHECK_NOTHROW((Field{grid, {1, 1, 1, 1}}));
     CHECK_THROWS_AS((Field{grid, {1, 1, 1}}), std::invalid_argument);
     CHECK_THROWS_AS((Field{grid, {1, 1, 0, 1}}), std::invalid_argument);
     CHECK_THROWS_AS((Field{grid, {1, 1, nan, 1}}), std::invalid_argument);
-    CHECK_THROWS_AS((Field{{.columns = 1, .rows = 4, .spacing = 1, .bottom = 0}, {1, 1, 1, 1}}),
-                    std::invalid_argument);
-    CHECK_THROWS_AS((Field{{.columns = 2, .rows = 2, .spacing = 0, .bottom = 0}, {1, 1, 1, 1}}),
-                    std::invalid_argument);
+    CHECK_THROWS_AS((Field{grid, {1, 1, 1, 1, 1, 1}}), std::invalid_argument);
+    for (const auto &lines :
+         {std::vector<float>{}, std::vector<float>{1}, std::vector<float>{1, 1}, std::vector<float>{2, 1},
+          std::vector<float>{0, 2, 1}, std::vector<float>{0, nan},
+          std::vector<float>{0, std::numeric_limits<float>::infinity()}}) {
+        CAPTURE(lines.size());
+        const std::vector<float> heights(2 * lines.size(), 1.f);
+        CHECK_THROWS_AS((Field{{.x = lines, .y = {0, 1}, .bottom = 0}, heights}), std::invalid_argument);
+        CHECK_THROWS_AS((Field{{.x = {0, 1}, .y = lines, .bottom = 0}, heights}), std::invalid_argument);
+    }
+    CHECK_THROWS_AS((Field{{.x = {0, 1}, .y = {0, 1}, .bottom = nan}, {1, 1, 1, 1}}), std::invalid_argument);
+    CHECK_THROWS_AS(even_lines(3, 0), std::invalid_argument);
 
     CHECK_THROWS_AS((Solid{box, Pose{{nan, 0, 0}, {}}}), std::invalid_argument);
     CHECK_THROWS_AS((Solid{box, Pose{{}, {0, 0, 0, 0}}}), std::invalid_argument);
@@ -562,7 +682,7 @@ Occupancy bent_tube(float radius, float length, float bend) {
 TEST_CASE("a query names a place on the surface and nothing lies nearer") {
     const Vec3 tip{0.3f, 0, 1.5f};
     const Curve bank{{.radius = 2, .height = 1.3f, .width = 1.6f, .arc = 0.9f}};
-    const Field saddle{{.columns = 3, .rows = 3, .spacing = 0.5f, .bottom = -0.4f},
+    const Field saddle{{.x = even_lines(3, 0.5f), .y = even_lines(3, 0.5f), .bottom = -0.4f},
                        {0.6f, 0, 0.5f, 0.1f, 0.3f, 0, 0.7f, -0.1f, 0.4f}};
     const std::vector<Occupancy> shapes{
         {Block{std::array{Vec3{-1, -1, 0}, Vec3{1, 1, 0}, tip, Vec3{1, -1, 0}, Vec3{-1, 1, 0}}},
@@ -618,7 +738,8 @@ TEST_CASE("a large sloped field keeps its direction right above its surface") {
     for (std::size_t row = 0; row < side; ++row)
         for (std::size_t column = 0; column < side; ++column)
             heights.push_back(1 + 0.4f * static_cast<float>(column) * 0.3f);
-    const Solid solid{Field{{.columns = side, .rows = side, .spacing = 0.3f, .bottom = 0}, heights}};
+    const Solid solid{
+        Field{{.x = even_lines(side, 0.3f), .y = even_lines(side, 0.3f), .bottom = 0}, heights}};
     const Vec3 up = normalized(Vec3{-0.4f, 0, 1});
     std::mt19937 random{67};
     for (int i = 0; i < 4000; ++i) {
