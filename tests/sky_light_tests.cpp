@@ -1,6 +1,6 @@
 #include <kinetra/simulation/fingerprint.h>
 #include <kinetra/view/sky_light.h>
-#include <kinetra/view/solid_mesh.h>
+#include <kinetra/view/surface_mesh.h>
 
 #include <doctest/doctest.h>
 
@@ -123,7 +123,7 @@ TEST_CASE("a mesh gets one value for each vertex, the same on every platform") {
     const Solid quarter{Curve{{.radius = 1.5f, .height = 1.5f, .width = 4, .arc = pi / 2}},
                         Pose{{3, 0, 0}, {}}};
     const auto scene = scene_of({ground, quarter, box_at({0.5f, 0.5f, 0.5f}, {1, 0, 0.5f})});
-    const auto [mesh, places] = solid_mesh(quarter, {0.01f, 0.5f});
+    const auto [mesh, places] = surface_mesh(quarter, {0.01f, 0.5f});
     const auto sky = sky_directions();
     const auto seen = sky_seen(scene, mesh.vertices, sky);
     REQUIRE(seen.size() == mesh.vertices.size());
@@ -161,7 +161,7 @@ TEST_CASE("a roof takes the share of the sky it covers, up to the reach") {
 
 TEST_CASE("another solid or a longer reach never shows a point more sky") {
     const Solid quarter{Curve{{.radius = 1.5f, .height = 1.5f, .width = 4, .arc = pi / 2}}};
-    const auto mesh = solid_mesh(quarter, {0.02f, 0.5f}).mesh;
+    const auto mesh = surface_mesh(quarter, {0.02f, 0.5f}).mesh;
     const auto sky = sky_directions();
     auto scene = scene_of({ground, quarter});
     const auto open = sky_seen(scene, mesh.vertices, sky);

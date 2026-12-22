@@ -1,4 +1,4 @@
-#include <kinetra/view/solid_mesh.h>
+#include <kinetra/view/surface_mesh.h>
 
 #include <algorithm>
 #include <array>
@@ -404,11 +404,14 @@ void add_shape(MeshBuilder &builder, const Field &field, const MeshFineness &fin
         for (const std::size_t index : {a, b, c})
             normals[index] = normals[index] + face;
     });
-    const auto top = [&](std::size_t index) {
-        const Vec3 position = corner(index);
-        return Spot{position, normalized(normals[index]), {position.x, position.y}};
-    };
+    constexpr float least_agreement = 0.01f;
     each_triangle([&](std::size_t a, std::size_t b, std::size_t c) {
+        const Vec3 face = normalized(cross(corner(b) - corner(a), corner(c) - corner(a)));
+        const auto top = [&](std::size_t index) {
+            const Vec3 position = corner(index), average = normalized(normals[index]);
+            return Spot{
+                position, dot(average, face) > least_agreement ? average : face, {position.x, position.y}};
+        };
         builder.refined(top(a), top(b), top(c), longest);
     });
 
@@ -834,7 +837,7 @@ class LoftBuilder {
 
 }
 
-SurfaceMesh solid_mesh(const SolidShape &shape, const MeshFineness &fineness) {
+SurfaceMesh surface_mesh(const SolidShape &shape, const MeshFineness &fineness) {
     require(std::isfinite(fineness.deviation) && fineness.deviation > 0, "A mesh needs a positive deviation");
     require(fineness.longest_edge > 0, "A mesh needs a positive longest edge");
     MeshBuilder builder;
@@ -842,8 +845,8 @@ SurfaceMesh solid_mesh(const SolidShape &shape, const MeshFineness &fineness) {
     return builder.take();
 }
 
-SurfaceMesh solid_mesh(const Solid &solid, const MeshFineness &fineness) {
-    return placed_mesh(solid_mesh(solid.shape(), fineness), solid.pose());
+SurfaceMesh surface_mesh(const Solid &solid, const MeshFineness &fineness) {
+    return placed_mesh(surface_mesh(solid.shape(), fineness), solid.pose());
 }
 
 SurfaceMesh placed_mesh(SurfaceMesh mesh, const Pose &pose) {

@@ -1,7 +1,7 @@
 #include <kinetra/simulation/fingerprint.h>
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/solid_scene.h>
-#include <kinetra/view/solid_mesh.h>
+#include <kinetra/view/surface_mesh.h>
 
 #include <doctest/doctest.h>
 
@@ -121,6 +121,7 @@ void check_closed_and_outward(const SurfaceMesh &surface) {
     REQUIRE(mesh.indices.size() % 3 == 0);
     REQUIRE(surface.places.size() == mesh.vertices.size());
     REQUIRE(mesh.vertices.size() <= std::numeric_limits<std::uint16_t>::max());
+    CHECK_NOTHROW(SolidMesh{mesh});
     std::map<std::pair<Point, Point>, int> sides;
     std::size_t inward = 0, not_unit = 0, open = 0;
     for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
@@ -224,15 +225,34 @@ TEST_CASE("every shape's mesh is closed and faces outward at every fineness") {
             CAPTURE(name);
             CAPTURE(fineness.deviation);
             CAPTURE(fineness.longest_edge);
-            check_closed_and_outward(solid_mesh(shape, fineness));
+            check_closed_and_outward(surface_mesh(shape, fineness));
         }
+}
+
+TEST_CASE("ground beside a sharp drop faces outward and can be drawn") {
+    const Field cliff{
+        {.x = {0, 0.5f, 1, 1.5f}, .y = {0, 0.5f, 1, 1.5f}, .bottom = -4},
+        {0, 0.1f, 0.2f, -2.8f, 0, 0.1f, 0.2f, -2.8f, 0, -2.8f, -2.7f, -2.8f, 0, -2.8f, -2.7f, -2.8f}};
+    std::vector<Field> grounds{cliff};
+    std::mt19937 random{221};
+    for (int ground = 0; ground < 200; ++ground) {
+        std::vector<float> heights;
+        for (int i = 0; i < 25; ++i)
+            heights.push_back(uniform_between(random, -3, 3));
+        grounds.push_back(
+            {{.x = {0, 0.4f, 1, 1.3f, 2}, .y = {0, 0.5f, 0.9f, 1.6f, 2}, .bottom = -4}, heights});
+    }
+    for (const auto &ground : grounds)
+        for (const float longest : {unlimited, 0.3f})
+            check_closed_and_outward(surface_mesh(SolidShape{ground}, {0.01f, longest}));
 }
 
 TEST_CASE("a rail bent to a ring closes on itself at any size") {
     for (int size = 1; size <= 40; ++size) {
         const float bend = 0.13f * static_cast<float>(size);
         CAPTURE(bend);
-        check_closed_and_outward(solid_mesh(Tube{{.radius = 0.04f, .length = 2 * pi * bend, .bend = bend}}));
+        check_closed_and_outward(
+            surface_mesh(Tube{{.radius = 0.04f, .length = 2 * pi * bend, .bend = bend}}));
     }
 }
 
@@ -244,7 +264,7 @@ TEST_CASE("every drawn point lies on the collision surface and every triangle wi
                 CAPTURE(name);
                 CAPTURE(fineness.deviation);
                 const Solid solid{shape, pose};
-                const auto surface = solid_mesh(solid, fineness);
+                const auto surface = surface_mesh(solid, fineness);
                 CHECK(farthest_vertex(surface.mesh, solid) < tenth_of_a_millimetre);
                 CHECK(farthest_on_triangles(surface.mesh, solid) < fineness.deviation + 2e-5f);
             }
@@ -256,7 +276,7 @@ TEST_CASE("a mesh's normals are those of the collision surface beside them") {
             continue;
         CAPTURE(name);
         const Solid solid{shape};
-        const auto surface = solid_mesh(shape, {0.01f, 0.5f});
+        const auto surface = surface_mesh(shape, {0.01f, 0.5f});
         float least = 1;
         for (std::size_t i = 0; i < surface.mesh.indices.size(); i += 3) {
             const auto &a = surface.mesh.vertices[surface.mesh.indices[i]];
@@ -275,7 +295,7 @@ TEST_CASE("a fine mesh encloses the volume of its shape") {
                        2.f / 3 * pi * radius * radius * radius;
     const auto shapes = every_shape();
     const auto measured = [&](std::size_t index) {
-        return volume(solid_mesh(shapes[index].shape, {0.0005f}).mesh);
+        return volume(surface_mesh(shapes[index].shape, {0.0005f}).mesh);
     };
     CHECK(measured(0) == doctest::Approx(8 * 2 * 0.4 * 0.3));
     CHECK(measured(1) == doctest::Approx(0.8));
@@ -287,31 +307,31 @@ TEST_CASE("a fine mesh encloses the volume of its shape") {
 TEST_CASE("allowing more deviation gives fewer triangles, and longer edges fewer still") {
     const Curve quarter{{.radius = 1.5f, .height = 1.5f, .width = 4, .arc = pi / 2}};
     const auto triangles = [&](const MeshFineness &fineness) {
-        return solid_mesh(quarter, fineness).mesh.indices.size() / 3;
+        return surface_mesh(quarter, fineness).mesh.indices.size() / 3;
     };
     CHECK(triangles({0.0005f}) > triangles({0.005f}));
     CHECK(triangles({0.005f}) > triangles({0.05f}));
     CHECK(triangles({0.05f, 0.2f}) > triangles({0.05f, 1}));
-    CHECK(solid_mesh(box_block({1, 1, 1})).mesh.indices.size() == 36);
-    CHECK(solid_mesh(box_block({1, 1, 1})).mesh.vertices.size() == 24);
-    CHECK(solid_mesh(box_block({1, 1, 1}), {1, 1}).mesh.indices.size() == 3 * 6 * 8);
+    CHECK(surface_mesh(box_block({1, 1, 1})).mesh.indices.size() == 36);
+    CHECK(surface_mesh(box_block({1, 1, 1})).mesh.vertices.size() == 24);
+    CHECK(surface_mesh(box_block({1, 1, 1}), {1, 1}).mesh.indices.size() == 3 * 6 * 8);
     for (const auto &[name, shape] : every_shape()) {
         CAPTURE(name);
         constexpr float longest = 0.3f, diagonal = std::numbers::sqrt2_v<float>;
-        CHECK(longest_edge_seen_from_above(solid_mesh(shape, {10, longest}).mesh) <
+        CHECK(longest_edge_seen_from_above(surface_mesh(shape, {10, longest}).mesh) <
               1.01f * diagonal * longest);
     }
 }
 
 TEST_CASE("normals run on across a smooth surface and part at a real edge") {
     const auto shapes = every_shape();
-    const Mesh basin = solid_mesh(shapes[3].shape, {0.01f}).mesh;
+    const Mesh basin = surface_mesh(shapes[3].shape, {0.01f}).mesh;
     CHECK(normals_at(basin, {2.5f, 1.2f, -1.8f}) == 1);
     CHECK(normals_at(basin, {4.3f, 1.2f, 0}) == 2);
     CHECK(normals_at(basin, {5.5f, 4.5f, 0}) == 3);
-    const Mesh box = solid_mesh(shapes[0].shape).mesh;
+    const Mesh box = surface_mesh(shapes[0].shape).mesh;
     CHECK(normals_at(box, {2, 0.4f, 0.3f}) == 3);
-    const Mesh hills = solid_mesh(shapes[12].shape).mesh;
+    const Mesh hills = surface_mesh(shapes[12].shape).mesh;
     const auto &field = std::get<Field>(shapes[12].shape);
     CHECK(normals_at(hills, field.corner(2, 2)) == 1);
     CHECK(normals_at(hills, field.corner(2, 0)) == 2);
@@ -320,7 +340,7 @@ TEST_CASE("normals run on across a smooth surface and part at a real edge") {
 
 TEST_CASE("a place on the surface is measured in metres along it") {
     const auto check = [](const SolidShape &shape, float allowed) {
-        const auto [mesh, places] = solid_mesh(shape, {0.0002f, 0.2f});
+        const auto [mesh, places] = surface_mesh(shape, {0.0002f, 0.2f});
         float worst = 0;
         for (std::size_t i = 0; i < mesh.indices.size(); ++i) {
             const std::size_t next = i % 3 == 2 ? i - 2 : i + 1;
@@ -337,7 +357,7 @@ TEST_CASE("a place on the surface is measured in metres along it") {
     check(shapes[7].shape, 0.01f);
     check(shapes[11].shape, 0.1f);
 
-    const auto tube = solid_mesh(shapes[9].shape, {0.0002f});
+    const auto tube = surface_mesh(shapes[9].shape, {0.0002f});
     Vec2 low{unlimited, unlimited}, high{-unlimited, -unlimited};
     for (const Vec2 place : tube.places) {
         low = {std::min(low.x, place.x), std::min(low.y, place.y)};
@@ -353,16 +373,16 @@ TEST_CASE("a mesh refuses a fineness it cannot reach") {
     const SolidShape box = box_block({1, 1, 1});
     const float nan = std::numeric_limits<float>::quiet_NaN();
     for (const float deviation : {0.f, -1.f, nan, unlimited})
-        CHECK_THROWS_AS(solid_mesh(box, {deviation, 1}), std::invalid_argument);
+        CHECK_THROWS_AS(surface_mesh(box, {deviation, 1}), std::invalid_argument);
     for (const float longest : {0.f, -1.f, nan})
-        CHECK_THROWS_AS(solid_mesh(box, {0.001f, longest}), std::invalid_argument);
+        CHECK_THROWS_AS(surface_mesh(box, {0.001f, longest}), std::invalid_argument);
     for (const auto &[name, shape] : every_shape()) {
         CAPTURE(name);
         for (const float longest : {1e-9f, 1e-40f})
-            CHECK_THROWS_AS(solid_mesh(shape, {0.001f, longest}), std::invalid_argument);
+            CHECK_THROWS_AS(surface_mesh(shape, {0.001f, longest}), std::invalid_argument);
     }
-    CHECK_THROWS_AS(solid_mesh(box, {0.001f, 0.002f}), std::invalid_argument);
-    CHECK_THROWS_AS(solid_mesh(every_shape()[3].shape, {1e-12f}), std::invalid_argument);
+    CHECK_THROWS_AS(surface_mesh(box, {0.001f, 0.002f}), std::invalid_argument);
+    CHECK_THROWS_AS(surface_mesh(every_shape()[3].shape, {1e-12f}), std::invalid_argument);
 }
 
 TEST_CASE("a loft through rings is a wheel, smooth around and with a real edge at its sides") {
@@ -478,7 +498,7 @@ TEST_CASE("meshes are the same on every platform") {
     };
     const Pose turned{{31, -18, 1.5f}, rotation_about({0.2f, -0.4f, 1}, 2.1f)};
     for (const auto &[name, shape] : every_shape())
-        add(solid_mesh(Solid{shape, turned}, {0.005f, 0.4f}));
+        add(surface_mesh(Solid{shape, turned}, {0.005f, 0.4f}));
     add(loft_mesh(board()));
     CHECK(fingerprint.value() == 7860229648568178639u);
 }
@@ -493,7 +513,7 @@ TEST_CASE("shapes of any size have a closed mesh on their collision surface") {
         CAPTURE(size);
         CAPTURE(deviation);
         CAPTURE(longest);
-        const auto surface = solid_mesh(shape, {deviation, longest});
+        const auto surface = surface_mesh(shape, {deviation, longest});
         const Solid solid{shape};
         check_closed_and_outward(surface);
         CHECK(farthest_vertex(surface.mesh, solid) < tenth_of_a_millimetre);
@@ -527,8 +547,8 @@ TEST_CASE("the mesh of a turned and moved solid lies on that solid") {
         CAPTURE(name);
         const Solid solid{shape, pose};
         const MeshFineness fineness{0.01f, 0.5f};
-        const auto local = solid_mesh(shape, fineness);
-        const auto placed = solid_mesh(solid, fineness);
+        const auto local = surface_mesh(shape, fineness);
+        const auto placed = surface_mesh(solid, fineness);
         check_closed_and_outward(placed);
         CHECK(farthest_vertex(placed.mesh, solid) < tenth_of_a_millimetre);
         CHECK(volume(placed.mesh) == doctest::Approx(volume(local.mesh)).epsilon(0.001));
@@ -687,8 +707,8 @@ TEST_CASE("every shape's places read the same way round from outside") {
             CAPTURE(name);
             CAPTURE(fineness.deviation);
             CAPTURE(fineness.longest_edge);
-            CHECK(mirrored_or_empty(solid_mesh(shape, fineness)) == 0);
-            CHECK(mirrored_or_empty(solid_mesh(Solid{shape, pose}, fineness)) == 0);
+            CHECK(mirrored_or_empty(surface_mesh(shape, fineness)) == 0);
+            CHECK(mirrored_or_empty(surface_mesh(Solid{shape, pose}, fineness)) == 0);
         }
 }
 

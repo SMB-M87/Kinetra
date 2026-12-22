@@ -21,8 +21,8 @@ struct MeshFineness {
     float longest_edge{std::numeric_limits<float>::infinity()};
 };
 
-SurfaceMesh solid_mesh(const SolidShape &shape, const MeshFineness &fineness = {});
-SurfaceMesh solid_mesh(const Solid &solid, const MeshFineness &fineness = {});
+SurfaceMesh surface_mesh(const SolidShape &shape, const MeshFineness &fineness = {});
+SurfaceMesh surface_mesh(const Solid &solid, const MeshFineness &fineness = {});
 
 SurfaceMesh placed_mesh(SurfaceMesh mesh, const Pose &pose);
 
