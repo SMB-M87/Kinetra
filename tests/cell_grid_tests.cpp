@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -47,6 +48,17 @@ template <class T> void check_sum_kept(std::uint64_t limit) {
         for (const auto value : grid.values())
             CHECK(value >= 0);
     }
+}
+
+template <class T> void spread_by_neighbors(CellGrid<T> &grid, SpreadShare share, kinetra::CellSlice slice) {
+    std::vector<T> moves;
+    for (std::size_t source = slice.first; source < slice.first + slice.count; ++source)
+        moves.push_back(kinetra::detail::spread_quarter(grid.values()[source], share));
+    for (std::size_t offset = 0; offset < slice.count; ++offset)
+        for (const auto neighbor : grid.neighbors(grid.cell(slice.first + offset))) {
+            grid.values()[slice.first + offset] -= moves[offset];
+            grid.at(neighbor) += moves[offset];
+        }
 }
 
 }
@@ -215,6 +227,25 @@ TEST_CASE("A slice changes only its cells and their neighbors, and keeps the sum
         }
         CHECK(scratch.size() == slice.count);
     }
+}
+
+TEST_CASE("A spread gives what a walk over neighbors() gives, for every shape and slice") {
+    for (int rows = 1; rows <= 5; ++rows)
+        for (int columns = 1; columns <= 5; ++columns)
+            for (std::size_t first = 0; first < std::size_t(rows * columns); ++first)
+                for (std::size_t count = 0; count <= std::size_t(rows * columns) - first; ++count) {
+                    auto grid =
+                        random_grid<std::int64_t>(std::uint32_t(rows * 8 + columns), rows, columns, 1'000);
+                    grid.values()[first] = 0;
+                    auto expected = grid;
+                    kinetra::spread(grid, {2, 3}, {first, count});
+                    spread_by_neighbors(expected, {2, 3}, {first, count});
+                    CAPTURE(rows);
+                    CAPTURE(columns);
+                    CAPTURE(first);
+                    CAPTURE(count);
+                    CHECK(std::equal(grid.values().begin(), grid.values().end(), expected.values().begin()));
+                }
 }
 
 TEST_CASE("Every slice in turn keeps the sum of the whole grid") {
