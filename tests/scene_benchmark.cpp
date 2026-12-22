@@ -19,7 +19,12 @@ using namespace kinetra;
 namespace {
 constexpr int window_width = 1280, window_height = 720;
 constexpr int rounds = 5, frames_per_round = 12, warm_up_frames = 2;
+constexpr int frames = warm_up_frames + frames_per_round;
 constexpr float spacing = 0.5f, half_size = 0.18f;
+
+struct Work {
+    long long draw_calls{}, bytes{};
+};
 
 struct Case {
     std::string name;
@@ -28,6 +33,7 @@ struct Case {
     std::function<void()> draw;
     double with_driver{std::numeric_limits<double>::infinity()};
     double without_driver{std::numeric_limits<double>::infinity()};
+    Work work{};
 };
 
 Vec2 place(int index, int count) {
@@ -44,11 +50,16 @@ Color tint(int index) {
     return colors[static_cast<std::size_t>(index) % colors.size()];
 }
 
+Work asked;
+
 void APIENTRY no_arrays(GLenum, GLint, GLsizei) {
+    ++asked.draw_calls;
 }
 void APIENTRY no_elements(GLenum, GLsizei, GLenum, const void *, GLsizei) {
+    ++asked.draw_calls;
 }
-void APIENTRY no_upload(GLenum, GLsizeiptr, const void *, GLenum) {
+void APIENTRY no_upload(GLenum, GLsizeiptr size, const void *, GLenum) {
+    asked.bytes += size;
 }
 void APIENTRY no_clear(GLbitfield) {
 }
@@ -90,6 +101,8 @@ double milliseconds_per_frame(Runtime &runtime, const Case &measured) {
             const auto scene = runtime.scene(measured.view);
             measured.draw();
         }
+        if (measured.view.mode == ViewMode::flat)
+            const auto flushes_the_flat_shapes = runtime.scene(perspective_view);
         if (frame >= 0)
             spent += std::chrono::steady_clock::now() - start;
         std::array<unsigned char, 4> pixel{};
@@ -143,22 +156,27 @@ int main(int, char **) {
         cases.push_back({"2000 prisms of five sides, 3D, " + edges, perspective_view, smooth, prisms});
         cases.push_back({"2000 balls as free meshes, 3D, " + edges, perspective_view, smooth, balls});
     }
-    cases.push_back({"2000 blocks and cylinders, 2D", {}, true, solids(2000)});
-    cases.push_back({"2000 balls as free meshes, 2D", {}, true, balls});
-    cases.push_back({"2000 balls as circles, 2D", {}, true, disks});
+    cases.push_back({"2000 blocks and cylinders, 2D", {}, false, solids(2000)});
+    cases.push_back({"2000 balls as free meshes, 2D", {}, false, balls});
+    cases.push_back({"2000 balls as circles, 2D", {}, false, disks});
 
     for (int round = 0; round < rounds; ++round)
         for (Case &measured : cases) {
             measured.with_driver = std::min(measured.with_driver, milliseconds_per_frame(runtime, measured));
             const WithoutDriver engine_alone;
+            asked = {};
             measured.without_driver =
                 std::min(measured.without_driver, milliseconds_per_frame(runtime, measured));
+            measured.work = {asked.draw_calls / frames, asked.bytes / frames};
         }
-    std::printf(
-        "| CPU time per frame, best of %d | Engine and driver | Engine alone |\n| --- | ---: | ---: |\n",
-        rounds);
-    for (const Case &measured : cases)
-        std::printf("| %s | %.3f ms | %.3f ms |\n", measured.name.c_str(), measured.with_driver,
-                    measured.without_driver);
-    return 0;
+    std::printf("| CPU time per frame, best of %d | Engine and driver | Engine alone | Draw calls | KB sent "
+                "|\n| --- | ---: | ---: | ---: | ---: |\n",
+                rounds);
+    bool all_drawn = true;
+    for (const Case &measured : cases) {
+        std::printf("| %s | %.3f ms | %.3f ms | %lld | %lld |\n", measured.name.c_str(), measured.with_driver,
+                    measured.without_driver, measured.work.draw_calls, measured.work.bytes / 1000);
+        all_drawn = all_drawn && measured.work.draw_calls > 0 && measured.work.bytes > 0;
+    }
+    return all_drawn ? 0 : 1;
 }
