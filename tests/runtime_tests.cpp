@@ -4029,7 +4029,7 @@ TEST_CASE("the UI kit's end screen draws a table's reached rows in the accent co
     }
     const ui::Rect view = layout.views[0];
     REQUIRE(view.size.y > 0);
-    CHECK(shows(view.center(), theme.colors.button));
+    CHECK(inked(runtime, {view.center(), view.center() + Vec2{4, 4}}, theme.colors.button, 4) > 0);
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
