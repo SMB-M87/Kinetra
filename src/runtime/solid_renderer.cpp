@@ -122,7 +122,7 @@ void SolidRenderer::destroy(Shape &shape) {
 void SolidRenderer::begin_scene() {
     depth_is_clear_ = false;
     std::erase_if(free_shapes_, [](FreeShape &free) {
-        if (!free.mesh.expired())
+        if (!free.owner.expired())
             return false;
         destroy(free.shape);
         return true;
@@ -139,9 +139,9 @@ void SolidRenderer::cylinder(Vec2 center, float radius, SolidHeight rise, Color 
 
 SolidRenderer::Shape &SolidRenderer::shape_of(const std::shared_ptr<const SolidMesh> &mesh) {
     for (auto &free : free_shapes_)
-        if (!free.mesh.owner_before(mesh) && !mesh.owner_before(free.mesh))
+        if (free.mesh == mesh.get() && !free.owner.owner_before(mesh) && !mesh.owner_before(free.owner))
             return free.shape;
-    auto &added = free_shapes_.emplace_back(FreeShape{mesh, {}});
+    auto &added = free_shapes_.emplace_back(FreeShape{mesh, mesh.get(), {}});
     create(added.shape, mesh->mesh());
     return added.shape;
 }

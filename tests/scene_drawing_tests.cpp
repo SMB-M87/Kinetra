@@ -1764,25 +1764,17 @@ TEST_CASE("two meshes kept alive by one owner are drawn as two shapes") {
     }
 }
 
-TEST_CASE("meshes that the lab keeps alive itself are drawn as the shapes they are") {
+TEST_CASE("a mesh that only the lab keeps alive is refused in every view") {
     Stage stage;
-    const SolidMesh block{box_mesh()}, ball{sphere_mesh()};
-    const auto borrowed = [](const SolidMesh &mesh) {
-        return std::shared_ptr<const SolidMesh>{std::shared_ptr<void>{}, &mesh};
-    };
-    const auto own_block = shared_mesh(box_mesh()), own_ball = shared_mesh(sphere_mesh());
-    const auto picture = [&](const auto &first, const auto &second) {
-        stage.scene_frame(angled_view, [&] {
-            stage.runtime.solids().mesh(first, {-2, 0, 0}, {1, 1, 1}, 0, red);
-            stage.runtime.solids().mesh(second, {2, 0, 0}, {1, 1, 2}, 0, green);
+    const SolidMesh block{box_mesh()};
+    const std::shared_ptr<const SolidMesh> borrowed{std::shared_ptr<void>{}, &block};
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view}) {
+        CAPTURE(int(view.mode));
+        stage.scene_frame(view, [&] {
+            CHECK_THROWS_AS(stage.runtime.solids().mesh(borrowed, {0, 0, 0}, {1, 1, 1}, 0, red),
+                            std::invalid_argument);
         });
-        return stage.pixels();
-    };
-    const auto wanted = picture(own_block, own_ball);
-    for (int frame = 0; frame < 3; ++frame) {
-        CAPTURE(frame);
-        const bool same = picture(borrowed(block), borrowed(ball)) == wanted;
-        CHECK(same);
+        CHECK_FALSE(stage.inked());
     }
 }
 

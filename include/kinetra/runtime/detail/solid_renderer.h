@@ -51,7 +51,8 @@ class SolidRenderer {
         Queue<Instance> queue;
     };
     struct FreeShape {
-        std::weak_ptr<const SolidMesh> mesh;
+        std::weak_ptr<const SolidMesh> owner;
+        const SolidMesh *mesh;
         Shape shape;
     };
 
