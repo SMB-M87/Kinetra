@@ -58,6 +58,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **A path filter that lets CI skip work lists both sides of a rename** (`git diff --no-renames`), with a rename case in its tests.
 - **A check that runs only on a skip path still fails a required status.**
 - **Make a smoke run fail when the program falls back** instead of doing what its arguments ask; check the outcome it is named for.
+- **Check each CMake feature, command and tool that the build or its tests start to use against the minimum version the README names**, not the presets': CI builds with the presets on a newer CMake with Ninja, so it cannot show the difference (SMB-M87/Kinetra-Lab#1367).
 - **When a script reuses an option from CI, check that CI's conditions also hold where the script runs.**
 - **When a CI step's claim is copied between the repositories, check it against the other repository's jobs.**
 - **When a change says where a CI step runs, search for the step's command and name**, not only the words pages use for it.
@@ -70,7 +71,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
 - **When an application builds a second `ui::Frame` with a changed theme to bend a Kinetra widget, add the missing option to the widget in Kinetra**: the second frame has its own state and no longer sees what is active in the first.
-- **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job builds Lab but runs none of its tests.
+- **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job runs Lab's quick tests only (`dev-quick`), not those labelled `long`, `gate`, `graphics`, `soak`, `slow` or `release-shot`.
 
 ## Code and tests
 

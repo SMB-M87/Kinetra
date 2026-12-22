@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_ci_concurrency import CI, HAVE_YAML, Expression, render
+from test_workflow_hardening import run_step
+
+if HAVE_YAML:
+    import yaml
+
+LAB_SHA = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+KINETRA_SHA = "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+BASE_SHA = "3333333ccccccccccccccccccccccccccccccccc"
+STATUS = re.compile(r"\b(success|failure|cancelled|always)\(\)")
+TOOL = """#!/usr/bin/env bash
+call="$(basename "$0") $*"
+echo "$(basename "$PWD")\t$call" >> "$CALLS"
+[ -n "$BREAKS" ] && [[ "$call" == "$BREAKS"* ]] && exit 8
+exit 0
+"""
+
+
+class Run:
+    def __init__(self, job: dict, folder: Path, breaks: str, base: str | None, lab_pull: str, broken_step: str) -> None:
+        self.folder = folder
+        self.red = False
+        self.said = ""
+        self.summary_file = folder / "summary.md"
+        self.calls_file = folder / "calls.txt"
+        for file in (self.summary_file, self.calls_file):
+            file.touch()
+        (folder / "lab").mkdir()
+        tools = folder / "bin"
+        tools.mkdir()
+        for name in ("cmake", "ctest", "ccache"):
+            (tools / name).write_text(TOOL, encoding="utf-8")
+            (tools / name).chmod(0o755)
+        self.env = {
+            "PATH": f"{tools}:/usr/bin:/bin",
+            "CALLS": str(self.calls_file),
+            "BREAKS": breaks,
+            "GITHUB_STEP_SUMMARY": str(self.summary_file),
+        }
+        pull = {"number": 7, "base": {"ref": "main", "sha": base}} if base else None
+        self.values = {
+            "github": {
+                "event_name": "pull_request" if base else "push",
+                "event": {"pull_request": pull},
+                "repository": "SMB-M87/Kinetra",
+                "server_url": "https://github.com",
+            },
+            "steps": {},
+        }
+        given = {
+            "lab": {"pull": lab_pull, "ref": "main"},
+            "place": {"lab_sha": LAB_SHA, "kinetra_sha": KINETRA_SHA},
+        }
+        placed = False
+        for step in job["steps"]:
+            key = step.get("id", "")
+            if not self.starts(step):
+                outcome = "skipped"
+            elif key == broken_step and key:
+                outcome = "failure"
+            elif placed and "run" in step:
+                outcome = self.execute(step)
+            else:
+                outcome = "success"
+            placed = placed or key == "place"
+            if key:
+                self.values["steps"][key] = {"outcome": outcome, "outputs": given.get(key, {})}
+            if outcome == "failure" and not step.get("continue-on-error"):
+                self.red = True
+
+    def starts(self, step: dict) -> bool:
+        condition = str(step.get("if", "success()")).strip()
+        inner = re.fullmatch(r"\$\{\{(.*)\}\}", condition, re.S)
+        condition = inner.group(1) if inner else condition
+        if not STATUS.search(condition):
+            condition = f"success() && ({condition})"
+        functions = {"success": not self.red, "failure": self.red, "cancelled": False, "always": True}
+        return bool(Expression(condition, {**self.values, "functions": functions}).value())
+
+    def execute(self, step: dict) -> str:
+        env = {name: render(str(value), self.values) for name, value in step.get("env", {}).items()}
+        result = run_step(step["run"], self.folder / step.get("working-directory", "."), {**self.env, **env})
+        self.said += result.stdout
+        return "success" if result.returncode == 0 else "failure"
+
+    @property
+    def calls(self) -> list[list[str]]:
+        lines = self.calls_file.read_text(encoding="utf-8").splitlines()
+        return [line.split("\t") for line in lines if "\tccache" not in line]
+
+    @property
+    def errors(self) -> list[str]:
+        return [line for line in self.said.splitlines() if line.startswith("::error")]
+
+    @property
+    def summary(self) -> str:
+        return self.summary_file.read_text(encoding="utf-8")
+
+
+@unittest.skipUnless(HAVE_YAML, "PyYAML is missing")
+class LabJob(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.job = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["lab"]
+
+    def run_job(
+        self, breaks: str = "", base: str | None = BASE_SHA, lab_pull: str = "", broken_step: str = ""
+    ) -> Run:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return Run(self.job, Path(folder.name), breaks, base, lab_pull, broken_step)
+
+    def test_a_green_job_builds_lab_and_then_runs_its_quick_tests(self) -> None:
+        run = self.run_job()
+        self.assertFalse(run.red)
+        self.assertEqual(
+            run.calls,
+            [["lab", "cmake --preset dev"], ["lab", "cmake --build --preset dev"], ["lab", "ctest --preset dev-quick"]],
+        )
+        self.assertEqual(run.errors, [])
+        self.assertEqual(run.summary, "")
+
+    def test_a_failing_quick_test_makes_the_job_red(self) -> None:
+        for base in (BASE_SHA, None):
+            with self.subTest(base=base):
+                self.assertTrue(self.run_job("ctest", base).red)
+
+    def test_a_failing_quick_test_is_not_reported_as_a_broken_build(self) -> None:
+        for base in (BASE_SHA, None):
+            for lab_pull in ("", "1367"):
+                with self.subTest(base=base, lab_pull=lab_pull):
+                    run = self.run_job("ctest", base, lab_pull)
+                    self.assertEqual(len(run.errors), 1)
+                    for text in (run.errors[0], run.summary):
+                        self.assertIn("fails its quick tests", text)
+                        self.assertNotIn("does not build", text)
+
+    def test_a_broken_build_runs_no_tests_and_is_reported_as_one(self) -> None:
+        for breaks in ("cmake --preset", "cmake --build"):
+            for base in (BASE_SHA, None):
+                with self.subTest(breaks=breaks, base=base):
+                    run = self.run_job(breaks, base)
+                    self.assertTrue(run.red)
+                    self.assertNotIn(["lab", "ctest --preset dev-quick"], run.calls)
+                    self.assertEqual(len(run.errors), 1)
+                    for text in (run.errors[0], run.summary):
+                        self.assertIn("does not build", text)
+                        self.assertNotIn("quick tests", text)
+
+    def test_a_red_lab_names_the_commits_and_the_lab_pull_request(self) -> None:
+        for breaks in ("cmake --build", "ctest"):
+            for base in (BASE_SHA, None):
+                for lab_pull, lab in (("", "Lab main"), ("1367", "SMB-M87/Kinetra-Lab#1367")):
+                    with self.subTest(breaks=breaks, base=base, lab_pull=lab_pull):
+                        run = self.run_job(breaks, base, lab_pull)
+                        for text in (run.errors[0], run.summary):
+                            self.assertIn(f"{lab} at {LAB_SHA[:7]}", text)
+                            self.assertIn(KINETRA_SHA[:7], text)
+                            self.assertEqual(BASE_SHA[:7] in text, base is not None)
+
+    def test_only_a_pull_request_on_lab_main_is_sent_to_an_open_lab_fix_first(self) -> None:
+        advice = "first look for an open Lab pull request that moves external/Kinetra"
+        for breaks in ("cmake --build", "ctest"):
+            for base in (BASE_SHA, None):
+                for lab_pull in ("", "1367"):
+                    with self.subTest(breaks=breaks, base=base, lab_pull=lab_pull):
+                        run = self.run_job(breaks, base, lab_pull)
+                        for text in (run.errors[0], run.summary):
+                            self.assertEqual(advice in text, base is not None and not lab_pull)
+                            if advice in text:
+                                self.assertLess(text.index(advice), text.index("Otherwise open the Lab fix"))
+
+    def test_only_failing_tests_of_a_lab_pull_request_mention_a_missing_preset(self) -> None:
+        advice = "has no preset dev-quick yet, merge Lab main into it first"
+        for breaks in ("cmake --build", "ctest"):
+            for base in (BASE_SHA, None):
+                for lab_pull in ("", "1367"):
+                    with self.subTest(breaks=breaks, base=base, lab_pull=lab_pull):
+                        run = self.run_job(breaks, base, lab_pull)
+                        for text in (run.errors[0], run.summary):
+                            self.assertEqual(advice in text, breaks == "ctest" and bool(lab_pull))
+
+    def test_a_job_that_never_placed_kinetra_in_lab_blames_no_one(self) -> None:
+        run = self.run_job(broken_step="place")
+        self.assertTrue(run.red)
+        self.assertEqual(run.calls, [])
+        self.assertEqual(run.errors, [])
+        self.assertEqual(run.summary, "")
+
+    def test_hanging_tests_end_before_the_job_does(self) -> None:
+        steps = [step for step in self.job["steps"] if "ctest" in step.get("run", "")]
+        self.assertEqual(len(steps), 1)
+        self.assertLess(steps[0].get("timeout-minutes", 360), self.job["timeout-minutes"])
+
+
+if __name__ == "__main__":
+    unittest.main()
