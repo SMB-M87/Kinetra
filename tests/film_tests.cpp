@@ -146,6 +146,13 @@ void check_shows(const std::vector<std::uint8_t> &canvas, const std::vector<std:
             different += canvas[pixel * 3 + channel] != rgba[pixel * 4 + channel];
     CHECK(different == 0);
 }
+
+template <class Bytes> std::uint64_t fnv1a(const Bytes &bytes) {
+    std::uint64_t hash = 0xcbf29ce484222325;
+    for (const auto byte : bytes)
+        hash = (hash ^ static_cast<std::uint8_t>(byte)) * 0x100000001b3;
+    return hash;
+}
 }
 
 TEST_CASE("a GIF of frames with few colors reads back exactly, frame after frame") {
@@ -261,4 +268,46 @@ TEST_CASE("shrinking an image averages its blocks") {
     CHECK_THROWS_AS(kinetra::shrunk(rgba, 5, 5, 0), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::shrunk(rgba, 5, 5, 6), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::shrunk(rgba, 4, 5, 2), std::invalid_argument);
+}
+
+TEST_CASE("the same frames give the same bytes as the writer this one was moved from") {
+    const auto film = [](int width, int height, const std::vector<std::vector<std::uint8_t>> &frames) {
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, width, height, 5);
+        for (const auto &frame : frames)
+            gif.frame(frame);
+        gif.finish();
+        return out.str();
+    };
+    std::vector<std::vector<std::uint8_t>> moving;
+    for (int step = 0; step < 4; ++step)
+        moving.push_back(image(40, 25, [step](int x, int y) -> std::uint32_t {
+            return x >= step * 5 && x < step * 5 + 6 && y >= 8 && y < 14 ? 0xf07030 : 0x101820;
+        }));
+    const auto few_colors = film(40, 25, moving);
+    CHECK(few_colors.size() == 3511);
+    CHECK(fnv1a(few_colors) == 0x88678f217647090a);
+
+    const auto gradient = [](int shift) {
+        return image(96, 96, [shift](int x, int y) -> std::uint32_t {
+            return static_cast<std::uint32_t>((x * 2 + shift) % 256) << 16 |
+                   static_cast<std::uint32_t>(y * 2) << 8 | static_cast<std::uint32_t>((x * y) % 256);
+        });
+    };
+    const auto many_colors = film(96, 96, {gradient(0), gradient(9), gradient(9)});
+    CHECK(many_colors.size() == 13600);
+    CHECK(fnv1a(many_colors) == 0x74684e5dc90a6bdd);
+
+    std::uint32_t state = 12345;
+    const auto noise = image(200, 120, [&state](int, int) -> std::uint32_t {
+        state = state * 1664525u + 1013904223u;
+        return ((state >> 24) & 7) * 0x202020u;
+    });
+    const auto full_dictionary = film(200, 120, {noise});
+    CHECK(full_dictionary.size() == 11760);
+    CHECK(fnv1a(full_dictionary) == 0x0d5a6758b9345a09);
+
+    const auto small = kinetra::shrunk(gradient(0), 96, 96, 5);
+    CHECK(small.size() == 1444);
+    CHECK(fnv1a(small) == 0x2cab3589a3c84065);
 }
