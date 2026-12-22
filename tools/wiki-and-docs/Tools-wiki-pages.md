@@ -33,7 +33,11 @@ Each page gets a banner or a hidden mark that names its source and tells where t
 
 ## The sidebar
 
-The `wiki` branch has a `_Sidebar.md`, which holds the sections and the short names you see at the side. The publisher adds the pages that come from `main` and the lists of designs and history. When you add a page, add its line there.
+The list at the side of the wiki has sections, such as Tools, that fold open into groups, such as "Wiki and documentation". It comes from two places. The `wiki` branch's `_Sidebar.md` holds the sections, groups and pages of that branch. The publisher keeps them in their order and adds the pages that come from `main` and the lists of designs and history. The readme and the security policy stand in their own section, "Readme and policies".
+
+The number behind a section or a group is counted by the publisher. Do not write one in `_Sidebar.md`: it would go stale, and is ignored.
+
+When you add a page, add its line there, in the [group of its folder](Work-documentation-wiki#folders-groups-and-titles).
 
 ## Which files stay on main
 

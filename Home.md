@@ -26,7 +26,7 @@ flowchart LR
     Work -->|runs| Tools
 ```
 
-*Takeaway:* three themes, each with a group in the sidebar.
+*Takeaway:* three themes, each with a section in the sidebar.
 
 ## Your way in
 
