@@ -869,7 +869,7 @@ TEST_CASE("Every step of a walk leads down and every walk and agent arrives, wit
         for (unsigned seed = 1; seed <= 6; ++seed) {
             WeightedGrid grid = random_grid(24, 24, {1, 1}, 0.1, 0, seed + 1500);
             std::mt19937 random(seed + 1600);
-            std::vector<float> weights(24 * 24);
+            std::vector<float> weights(std::size_t{24} * 24);
             for (float &weight : weights)
                 weight = random() % 2 == 0 ? 0 : heavy;
             grid.weights(weights);
