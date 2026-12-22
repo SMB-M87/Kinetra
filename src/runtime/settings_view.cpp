@@ -57,18 +57,15 @@ Button leave_button_for(std::string_view label) {
     return {label, SettingsOverlay::leave_x, leave_width};
 }
 
-ui::Rect toolbar_rect(float left, float right) {
-    using Overlay = SettingsOverlay;
-    return {
-        {left + Overlay::toolbar_inset, Overlay::toolbar_inset},
-        {right - left - 2 * Overlay::toolbar_inset, Overlay::toolbar_height - 2 * Overlay::toolbar_inset}};
+constexpr ui::Rect settings_cell = SettingsOverlay::toolbar_cell(0, SettingsOverlay::settings_button_right);
+
+ui::Rect toolbar_rect(ui::Rect cell) {
+    const Vec2 inset{SettingsOverlay::toolbar_inset, SettingsOverlay::toolbar_inset};
+    return {cell.corner + inset, cell.size - inset * 2};
 }
 
 bool in_band(Vec2 point, float y) {
     return point.y >= y - band_above && point.y < y + band_below;
-}
-bool on_toolbar(Vec2 mouse, float left, float right) {
-    return mouse.x >= left && mouse.x < right && mouse.y >= 0 && mouse.y < SettingsOverlay::toolbar_height;
 }
 bool is_section(const SettingsRow &row) {
     return std::holds_alternative<HelpSection>(row);
@@ -413,8 +410,14 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const bool tapped = control_armed_ && !ui[UiAction::settings].held;
     if (tapped)
         control_armed_ = false;
-    if (tapped || (!visible_ && ui.point.started &&
-                   toolbar_at(ui.point.position, ui.device, density_) == ToolbarButton::settings)) {
+    const auto pressed = !visible_ && ui.point.started
+                             ? toolbar_at(ui.point.position, ui.device, density_, gif_, debug_button())
+                             : std::nullopt;
+    gif_pressed_ = pressed == ToolbarButton::gif;
+    const bool same_press = gif_held_ && !ui.point.started;
+    gif_held_ = gif_pressed_ || (same_press && ui.point.held);
+    pointer_taken_ = gif_held_ || same_press;
+    if (tapped || pressed == ToolbarButton::settings) {
         visible_ = !visible_;
         focus_ = no_focus;
         dragging_ = no_focus;
@@ -512,12 +515,14 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     return true;
 }
 
-std::optional<ToolbarButton> SettingsOverlay::toolbar_at(Vec2 point, Device device, float density) {
-    const auto targets = toolbar_targets();
+std::optional<ToolbarButton> SettingsOverlay::toolbar_at(Vec2 point, Device device, float density,
+                                                         GifButton gif, DebugButton debug) {
+    const auto targets = toolbar_targets(gif, debug);
     const auto hit = ui::touch_hit(targets, point, ui::touch_minimum(device, density));
     if (!hit)
         return std::nullopt;
-    return std::array{ToolbarButton::settings, ToolbarButton::help, ToolbarButton::debug}[*hit];
+    return std::array{ToolbarButton::settings, ToolbarButton::help, ToolbarButton::debug,
+                      ToolbarButton::gif}[*hit];
 }
 
 bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu &menu,
@@ -542,7 +547,7 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
     bool captured = menu.update(input, viewport, entries);
     const Actions<> ui = ui_actions(input);
     const PointState point = ui.point;
-    if (toolbar_at(point.position, ui.device, density_) == ToolbarButton::debug) {
+    if (toolbar_at(point.position, ui.device, density_, gif_, debug_button()) == ToolbarButton::debug) {
         if (point.started)
             menu.visible = !menu.visible;
         captured = true;
@@ -559,14 +564,15 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
     const Camera2D &camera = runtime.camera;
     const auto &colors = theme.colors;
     if (!visible_) {
-        const auto button = [&](std::string_view text, float left, float right, bool lit) {
-            ui::draw_text_button(runtime, theme, toolbar_rect(left, right), text, 1, lit);
+        const auto button = [&](std::string_view text, ui::Rect cell, bool lit) {
+            ui::draw_text_button(runtime, theme, toolbar_rect(cell), text, 1, lit || cell.contains(pointer_));
         };
-        ui::draw_icon_text_button(runtime, theme, toolbar_rect(0, settings_button_right), ui::Icon::gear,
-                                  "SETTINGS", 1, on_toolbar(pointer_, 0, settings_button_right));
+        ui::draw_icon_text_button(runtime, theme, toolbar_rect(settings_cell), ui::Icon::gear, "SETTINGS", 1,
+                                  settings_cell.contains(pointer_));
+        if (gif_ == GifButton::shown)
+            button("GIF", gif_cell(gif_), false);
         if (debug_mode_ && *debug_mode_)
-            button("DEBUG", help_button_right, debug_button_right,
-                   debug_open_ || on_toolbar(pointer_, help_button_right, debug_button_right));
+            button("DEBUG", debug_cell(gif_), debug_open_);
         return;
     }
     const auto positions = layout();
@@ -670,9 +676,11 @@ void SettingsOverlay::draw(Runtime &runtime, const ui::Theme &theme) const {
 
 void SettingsOverlay::explain(ui::Frame &frame, Vec2 viewport, const SettingsCards &cards) const {
     if (!visible_) {
-        frame.explain(toolbar_rect(0, settings_button_right), cards.settings_button);
+        frame.explain(toolbar_rect(settings_cell), cards.settings_button);
+        if (gif_ == GifButton::shown)
+            frame.explain(toolbar_rect(gif_cell(gif_)), cards.gif_button);
         if (debug_mode_ && *debug_mode_)
-            frame.explain(toolbar_rect(help_button_right, debug_button_right), cards.debug_button);
+            frame.explain(toolbar_rect(debug_cell(gif_)), cards.debug_button);
         return;
     }
     const auto positions = layout();

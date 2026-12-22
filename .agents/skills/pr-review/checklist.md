@@ -76,11 +76,14 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 ## Code and tests
 
 - **Run every check that can throw before the first change of a function that promises to throw before changing anything.**
+- **When output runs in a callback of its own (sound), ask what ends it when the frame loop stops, such as in a hidden browser tab**: the session that should stop it no longer runs.
 - **When a function starts to hand out a reference into an object, call each function that changes that object with an argument taken through that reference**: it can clear the argument before it reads it.
 - **Trial: when a recorder leaves out what it judges unchanged, list the state its comparison does not see (a clock's remainder, the camera) and test a run where that state moves**: a fingerprint does not cover everything that shapes the next frame (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Trial: refuse before the action what a hook would refuse, or call the hook inside the action's error handling**: a hook that throws after the action leaves it done but not recorded (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Bound every text a shared file supplies where the file is read, before layout or drawing code loops over it**: `ui::elided` costs the square of the length, so one long field stops the screen.
 - **Derive a remedy from the detector's output**, or carry every condition that ends that output into the remedy's contract.
+- **When a fix splits one step into two calls, test the second call after a first call that did nothing**, with state left from an earlier frame: the early return of the first does not protect the second.
+- **When a longer-lived object stores a function that a session gives it, test a frame after that session is gone.**
 - **When a fix resets one piece of state a call depends on, reset its whole group** (all pack parameters, not one).
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
 - **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**
@@ -90,6 +93,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Trial: when drawing branches on a value that should be constant or only rise along a shape, test a shape where it is constant (a circle) with the threshold exactly on it** (case: SMB-M87/Kinetra#735, where rounding flipped the branch; look again at the v0.3.0 retro).
 - **Trial: let a benchmark count the work of each case (draw calls, bytes sent) next to its time**: a case that draws nothing only looks fast (case: SMB-M87/Kinetra#739; look again at the v0.3.0 retro).
 - **When a change adds a second path (a storage, a fast path), check which path each existing test now takes, and keep a test on the old one.**
+- **When a return value gains a second meaning, open every caller in both repositories and check what it does on the old one**: a caller that stops the game for an open panel also stops it for a press.
 - **When a policy gates a transition, gate every code path that performs it**: search every caller that sets the goal.
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
 - **When a pool reuses slots, end the slot's coordination state on refill, keyed by the occupant's generation.**

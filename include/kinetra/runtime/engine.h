@@ -4,6 +4,7 @@
 #include <functional>
 #include <kinetra/runtime/audio.h>
 #include <kinetra/runtime/file_dialog.h>
+#include <kinetra/runtime/frame_history.h>
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/renderer.h>
@@ -43,6 +44,7 @@ class Runtime {
     bool open_file(const FileRequest &request);
     void begin(Color background = {0.035f, 0.045f, 0.07f, 1});
     void end();
+    void draw_over(std::function<void()> draw);
     void draw_into(ui::Rect rect, Camera2D &camera, const std::function<void()> &draw);
     [[nodiscard]] SceneScope scene(const SceneView &view);
     [[nodiscard]] RaisedScope raised(float height, BehindSolids behind = BehindSolids::shown);
@@ -54,6 +56,8 @@ class Runtime {
     const FramePacer &pacer() const { return pacer_; }
     FrameReader &reader() { return reader_; }
     const FrameReader &reader() const { return reader_; }
+    FrameHistory &history() { return history_; }
+    const FrameHistory &history() const { return history_; }
     Audio &audio();
 
     const ui::Theme &theme() const { return theme_; }
@@ -62,11 +66,14 @@ class Runtime {
     Camera2D camera;
 
   private:
+    void draw_over_frame();
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
     Renderer renderer_;
     FramePacer pacer_;
     FrameReader reader_;
+    FrameHistory history_;
     ui::Theme theme_{ui::default_theme()};
 };
 

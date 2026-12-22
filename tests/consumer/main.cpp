@@ -52,6 +52,7 @@
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/debug_shapes.h>
 #include <kinetra/runtime/effects.h>
+#include <kinetra/runtime/frame_history.h>
 #include <kinetra/runtime/frame_pacer.h>
 #include <kinetra/runtime/frame_reader.h>
 #include <kinetra/runtime/frame_time_graph.h>
@@ -84,6 +85,9 @@ auto consumer_vsync = &kinetra::FramePacer::vsync;
 auto consumer_frame_times = &kinetra::FramePacer::frame_times;
 auto consumer_read_back = &kinetra::FrameReader::read_back;
 auto consumer_read_frame = &kinetra::FrameReader::frame;
+auto consumer_keep_frames = &kinetra::FrameHistory::keep;
+auto consumer_kept_frames = &kinetra::FrameHistory::frames;
+auto consumer_draw_over = &kinetra::Runtime::draw_over;
 auto consumer_draw_pulse_ring = &kinetra::draw_pulse_ring;
 auto consumer_draw_text_pop = &kinetra::draw_text_pop;
 #endif

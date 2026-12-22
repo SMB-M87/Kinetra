@@ -1,6 +1,7 @@
 #include <kinetra/runtime/engine.h>
 
 #include <kinetra/runtime/detail/batch_renderer.h>
+#include <kinetra/runtime/detail/frame_history.h>
 #include <kinetra/runtime/detail/frame_pacer.h>
 #include <kinetra/runtime/detail/frame_reader.h>
 #include <kinetra/runtime/detail/window.h>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace kinetra {
 namespace {
@@ -37,6 +39,9 @@ struct Runtime::Impl {
     detail::FramePacer pacer;
     detail::BatchRenderer renderer;
     detail::FrameReader reader;
+    detail::FrameHistory history;
+    std::function<void()> over;
+    bool drawing_over{};
     Audio audio;
     int frame_width{}, frame_height{};
     struct Inset {
@@ -48,7 +53,7 @@ struct Runtime::Impl {
 
     Impl(const std::string &title, int width, int height, Log *given)
         : own_log(given ? nullptr : stderr_log()), log(given ? *given : *own_log),
-          window(title, width, height, log), pacer(opening_pacer(window, log)), renderer(log) {}
+          window(title, width, height, log), pacer(opening_pacer(window, log)), renderer(log), history(log) {}
 
     static std::unique_ptr<Log> stderr_log() {
         auto made = std::make_unique<Log>(LogLevel::warn);
@@ -59,7 +64,7 @@ struct Runtime::Impl {
 
 Runtime::Runtime(const std::string &text, int width, int height, Log *log)
     : impl_(std::make_unique<Impl>(text, width, height, log)), renderer_(impl_->renderer, camera),
-      pacer_(impl_->pacer, impl_->window), reader_(impl_->reader) {
+      pacer_(impl_->pacer, impl_->window), reader_(impl_->reader), history_(impl_->history) {
     camera.viewport = {float(width), float(height)};
 }
 
@@ -85,6 +90,7 @@ bool Runtime::open_file(const FileRequest &request) {
 }
 
 bool Runtime::poll(bool close_on_escape) {
+    impl_->over = nullptr;
     const bool open = impl_->window.poll();
     if (const auto &file = impl_->window.input().file; file && file->outcome == FileOutcome::failed)
         impl_->log.warn("runtime.file_dialog", "The file dialog failed", {{"reason", file->reason}});
@@ -97,6 +103,8 @@ bool Runtime::poll(bool close_on_escape) {
 void Runtime::begin(Color background) {
     if (renderer_.in_scene())
         throw std::logic_error("begin() inside a scene");
+    if (impl_->drawing_over && !impl_->inset)
+        throw std::logic_error("begin() inside draw_over()");
     camera.validate();
     if (const auto &inset = impl_->inset) {
         renderer_.drawable_scale_ =
@@ -116,13 +124,39 @@ void Runtime::begin(Color background) {
 void Runtime::end() {
     if (renderer_.in_scene())
         throw std::logic_error("end() inside a scene");
+    if (impl_->drawing_over && !impl_->inset)
+        throw std::logic_error("end() inside draw_over()");
     impl_->renderer.flush();
     if (impl_->inset)
         return;
+    impl_->history.drawn(impl_->frame_width, impl_->frame_height);
+    if (impl_->over)
+        draw_over_frame();
     if (impl_->reader.enabled())
         impl_->reader.read(impl_->frame_width, impl_->frame_height);
     impl_->window.present();
     impl_->pacer.presented();
+    const auto &times = pacer_.frame_times();
+    impl_->history.presented(times.size() > 0 ? times[times.size() - 1] : 0);
+}
+
+void Runtime::draw_over(std::function<void()> draw) {
+    if (impl_->drawing_over)
+        throw std::logic_error("draw_over() inside draw_over()");
+    impl_->over = std::move(draw);
+}
+
+void Runtime::draw_over_frame() {
+    struct Drawing {
+        bool &on;
+        explicit Drawing(bool &flag) : on(flag) { on = true; }
+        ~Drawing() { on = false; }
+    } drawing{impl_->drawing_over};
+    const auto over = std::exchange(impl_->over, nullptr);
+    over();
+    if (renderer_.in_scene())
+        throw std::logic_error("draw_over() left a scene open");
+    impl_->renderer.flush();
 }
 
 void Runtime::draw_into(ui::Rect rect, Camera2D &view, const std::function<void()> &draw) {
