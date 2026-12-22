@@ -24,7 +24,8 @@
 namespace {
 using namespace kinetra;
 
-constexpr int checked_frame = 3;
+constexpr int checked_frame = 3, last_frame_for_history = 300;
+constexpr FrameHistorySettings kept{.seconds = 1, .frames_per_second = 20, .longest_side = 200};
 constexpr Color background{0.2f, 0.6f, 0.9f, 1};
 constexpr Vec2 block_offset{-4, 1};
 constexpr float block_height = 1;
@@ -48,8 +49,10 @@ class SmokeSession final : public Session {
         }
     }
     void render(Runtime &runtime) override {
-        if (frames_ == 0)
+        if (frames_ == 0) {
             runtime.audio().play(sounds::click());
+            runtime.history().keep(kept);
+        }
         if (done_)
             fail("drawn after asking to exit");
         runtime.reader().read_back(true);
@@ -79,7 +82,9 @@ class SmokeSession final : public Session {
             runtime.solids().box(ball + Vec2{0, 1.2f}, {0.5f, 0.1f}, 0, {0, 0.5f}, {1, 0, 0});
         }
         runtime.end();
-        if (++frames_ != checked_frame)
+        if (++frames_ > checked_frame)
+            check_history(runtime);
+        if (frames_ != checked_frame)
             return;
         check_scene(runtime, *eye.screen(at_height(block, block_height)),
                     *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)),
@@ -91,16 +96,12 @@ class SmokeSession final : public Session {
                    *near_eye.screen(at_height(ball + Vec2{1.3f, -1.3f}, 0)));
         const FramePixels &frame = runtime.reader().frame();
         const auto pixel = frame.pixel(frame.width / 2, frame.height / 2);
-        const auto near = [](int value, int expected) {
-            return value >= expected - 1 && value <= expected + 1;
-        };
-        if (near(pixel[0], 51) && near(pixel[1], 153) && near(pixel[2], 230))
+        if (is_background(pixel[0], pixel[1], pixel[2]))
             std::printf("kinetra-web-smoke: ok %s %dx%d, audio %s\n", mode_.c_str(), frame.width,
                         frame.height, runtime.audio().available() ? "open" : runtime.audio().error().c_str());
         else
             fail("pixel " + std::to_string(pixel[0]) + " " + std::to_string(pixel[1]) + " " +
                  std::to_string(pixel[2]));
-        done_ = true;
     }
     std::string title() override { return "Kinetra web smoke"; }
     SessionRequest request() const override { return done_ ? SessionRequest::exit : SessionRequest::none; }
@@ -111,6 +112,31 @@ class SmokeSession final : public Session {
         const auto pixel = frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
                                        int(point.y * float(frame.height) / runtime.camera.viewport.y));
         return {pixel[0], pixel[1], pixel[2]};
+    }
+    static bool is_background(int red, int green, int blue) {
+        const auto near = [](int value, int expected) {
+            return value >= expected - 1 && value <= expected + 1;
+        };
+        return near(red, 51) && near(green, 153) && near(blue, 230);
+    }
+    void check_history(const Runtime &runtime) {
+        const auto frames = runtime.history().frames();
+        if (frames.empty()) {
+            if (frames_ == last_frame_for_history)
+                fail("no frame was kept");
+            return;
+        }
+        const KeptFrame &frame = *frames.front();
+        const auto rgba = frame.rgba();
+        const auto width = static_cast<std::size_t>(frame.width()),
+                   height = static_cast<std::size_t>(frame.height());
+        const std::size_t middle = (height / 2 * width + width / 2) * 4;
+        if (is_background(rgba[middle], rgba[middle + 1], rgba[middle + 2]))
+            std::printf("kinetra-web-smoke: history ok %s %dx%d after %d frames\n", mode_.c_str(),
+                        frame.width(), frame.height(), frames_);
+        else
+            fail("the kept frame has another color");
+        done_ = true;
     }
     void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 mark) {
         if (at(runtime, top)[0] != 255 || at(runtime, top)[1] != 0)
