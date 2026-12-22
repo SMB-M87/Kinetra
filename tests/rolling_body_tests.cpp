@@ -875,6 +875,76 @@ TEST_CASE("a helped body out of a quarter pipe with a deck behind it comes down 
     }
 }
 
+TEST_CASE("landing help levels a body over an edge at the pace of its fall and not at once") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{box_block({1.5f, 1.5f, 0.15f}), Pose{{0, 0, 0.15f}, {}}});
+    for (const float seconds : {1.f / 60, 1.f / 120})
+        for (const float gap : {0.003f, 0.01f})
+            for (const float tilt : {0.02f, 0.04f, 0.06f}) {
+                CAPTURE(seconds);
+                CAPTURE(gap);
+                CAPTURE(tilt);
+                const auto tilt_after = [&](float help) {
+                    RollingSettings settings;
+                    settings.landing_help = help;
+                    RollingState state = rolling_state_at(
+                        {{1.42f, 0, 0.3f + wheel_radius + gap}, rotation_about({0, 1, 0}, tilt)},
+                        {0, 0, 0.6f});
+                    state.velocity = {2.5f, 0, -0.05f};
+                    RollingBody body{settings, state};
+                    body.step(scene, holding(0.6f), seconds);
+                    const Vec3 up = body.state().up();
+                    return kinetra::atan2(up.x, up.z);
+                };
+                const float rate = (tilt_after(0) - tilt_after(500)) / (tilt * seconds);
+                CHECK(rate > 8);
+                CHECK(rate < 16);
+            }
+}
+
+TEST_CASE("a helped body that leans back when its nose drops rolls off a low ledge") {
+    constexpr int headings = 20;
+    const auto falls = [](float height) {
+        SolidScene scene;
+        scene.insert(floor_block());
+        scene.insert(Solid{box_block({1.5f, 0.3f, height / 2}), Pose{{0, 0, height / 2}, {}}});
+        RollingSettings settings;
+        settings.balance_help = 400;
+        settings.settle_help = 1000;
+        settings.landing_help = 500;
+        int rides = 0, dropped = 0, fell = 0;
+        for (const int rate : {60, 120})
+            for (int pace = 0; pace < 12; ++pace)
+                for (int heading = 0; heading < headings; ++heading) {
+                    const float speed = 1 + 0.2f * static_cast<float>(pace);
+                    const Quaternion ahead = yawed(2 * pi * (static_cast<float>(heading) + 0.5f) / headings);
+                    RollingBody body = rider_at(settings, {0, 0, height + wheel_radius}, ahead, 0.6f,
+                                                rotated({speed, 0, 0}, ahead));
+                    bool nose_down = false;
+                    for (int i = 0; i < 3 * rate && !body.state().weight_contact; ++i) {
+                        const auto &wheels = body.state().wheels;
+                        RollingControls controls = holding(0.6f);
+                        controls.weight_speed = 1.2f;
+                        controls.weight_acceleration = 8;
+                        if ((wheels[0] || wheels[1]) != (wheels[2] || wheels[3]) &&
+                            body.state().forward().z < -0.1f) {
+                            controls.weight = {-0.3f, 0, 0.42f};
+                            nose_down = true;
+                        }
+                        body.step(scene, controls, 1.f / static_cast<float>(rate));
+                    }
+                    ++rides;
+                    dropped += nose_down;
+                    fell += body.state().weight_contact.has_value();
+                }
+        REQUIRE(dropped > rides * 3 / 4);
+        return static_cast<float>(fell) / static_cast<float>(rides);
+    };
+    CHECK(falls(0.3f) < 0.02f);
+    CHECK(falls(0.35f) < 0.65f);
+}
+
 TEST_CASE("landing help brings a tumbling body to its wheels with no more energy, however large its limit") {
     const Quaternion slope = rotation_about({0, 1, 0}, 0.4f);
     const Vec3 normal = rotated({0, 0, 1}, slope);
@@ -1357,6 +1427,6 @@ std::uint64_t ride_fingerprint(float settle_help) {
 }
 
 TEST_CASE("one ride has one fingerprint on every platform") {
-    CHECK(ride_fingerprint(0) == 11145258481933780834u);
-    CHECK(ride_fingerprint(1000) == 3155958656015187693u);
+    CHECK(ride_fingerprint(0) == 11664951238487892808u);
+    CHECK(ride_fingerprint(1000) == 3542710624561447951u);
 }

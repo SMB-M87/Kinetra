@@ -636,7 +636,7 @@ class Stepper {
             const auto next = landing_from(at.position - stand * length(at.weight));
             if (!next)
                 break;
-            if (round == 0 || next->seconds > seen->seconds) {
+            if (next->seconds > seen->seconds) {
                 seen->velocity = next->velocity;
                 seen->seconds = next->seconds;
             }
@@ -697,9 +697,14 @@ class Stepper {
                             controls_.spin.z == 0 ? value.z : 0};
             };
             const Inertia own{set_.mass, set_.inertia, {}};
-            const float rate = turn_rate(
-                std::max(set_.lean_rate, landing_urgency / std::max(ground->seconds, seconds)), seconds);
-            torque = torque - clamped(own.momentum(unasked(local)) * (2 * rate), set_.landing_help);
+            const auto rate_for = [&](const Landing &landing) {
+                return turn_rate(
+                    std::max(set_.lean_rate, landing_urgency / std::max(landing.seconds, seconds)), seconds);
+            };
+            const auto wheels = landing_from(at.position - rotated(at.weight, at.rotation));
+            const float rate = rate_for(*ground),
+                        brake_rate = wheels ? std::max(rate, rate_for(*wheels)) : rate;
+            torque = torque - clamped(own.momentum(unasked(local)) * (2 * brake_rate), set_.landing_help);
             error = unasked(error);
             if (length(error) > 0) {
                 const float stoppable = std::sqrt(2 * set_.landing_help / length(own.momentum(error)));
