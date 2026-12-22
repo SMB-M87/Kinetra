@@ -96,6 +96,8 @@ Write what you found, and how you solved it, in *Review notes*.
 
 The user can ask for an independent review ([pr-review](Skill-pr-review)). Feedback is answered with new commits on the same branch ([pr-feedback](Skill-pr-feedback)), never by a force-push. Author and reviewer discuss a point for two rounds at most. Then the author's last answer stands, and the reviewer puts the point on a list for the user. A check that a review suggests goes to the [checklist](Skill-pr-review-checklist#adding-a-check).
 
+Every review also asks one question about sharing: does the change add something to Lab that an engine could own, or repeat what another lab already has? Otherwise each lab slowly grows its own copy of the same mechanism, while [mechanisms belong in Kinetra](Work-agent-guide#architecture-boundaries). What the reviewer finds becomes an issue in Kinetra and does not hold up the merge, unless the change itself is the duplicate. The question is on trial: the retro of `v0.3.0` counts the issues it gave. The whole codebase gets the same care once per version, in a [scrub round](Work-releases#a-version).
+
 A session that reviews needs the right to post. Both repositories' settings already allow that in Claude Code, and `.codex/config.toml` does in Codex. A review across both starts in one and attaches the other; only when that fails does the author ask the user for access, once. An agent's review uses the action `COMMENT`.
 
 ## Branches and commits
