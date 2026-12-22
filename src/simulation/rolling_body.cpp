@@ -38,6 +38,7 @@ constexpr float slide_pull_rate = 10;
 constexpr float slide_leave_speed = 0.3f;
 constexpr float slide_end_slack = 1e-3f;
 constexpr int sight_parts = 8;
+constexpr int landing_rounds = 3;
 constexpr float settle_rate = 20;
 constexpr float heading_speed = 0.5f;
 constexpr float landing_urgency = 5;
@@ -572,8 +573,19 @@ class Stepper {
         float seconds;
     };
     std::optional<Landing> landing(const Place &at) const {
+        auto seen = landing_from(at.position);
+        for (int round = 0; seen && round < landing_rounds; ++round) {
+            const auto wheels = landing_from(at.position - seen->normal * length(at.weight));
+            if (!wheels || !(wheels->seconds > 0))
+                break;
+            seen = wheels;
+        }
+        return seen;
+    }
+
+    std::optional<Landing> landing_from(Vec3 from) const {
         const float part = set_.landing_sight / sight_parts;
-        Vec3 from = at.at({}), velocity = state_.velocity;
+        Vec3 velocity = state_.velocity;
         for (int i = 0; i < sight_parts; ++i) {
             const Vec3 to = from + velocity * part + set_.gravity * (part * part / 2);
             if (const auto hit = scene_.sweep(from, to, set_.wheel_radius)) {
@@ -848,7 +860,7 @@ class Stepper {
         const Contacts contacts = touching(all);
         const Vec3 weight_velocity = state_.weight_velocity;
         move_weight(left);
-        const Push push = push_at(start, contacts, left);
+        Push push = push_at(start, contacts, left);
         float seconds = left;
         Drift moved = drift(start, contacts, push, seconds);
         const auto shorten = [&](float wanted) {
@@ -859,8 +871,14 @@ class Stepper {
         };
         if (const float share = free_share(start, moved.place, moved.leans); share < 1)
             shorten(left * share);
-        while (!finish(moved, start, contacts, push, seconds, seconds <= least))
-            shorten(seconds * shorter_piece);
+        while (!finish(moved, start, contacts, push, seconds, seconds <= least)) {
+            if (push.turn == Vec3{}) {
+                shorten(seconds * shorter_piece);
+                continue;
+            }
+            push.turn = {};
+            moved = drift(start, contacts, push, seconds);
+        }
         return seconds;
     }
 
@@ -920,6 +938,8 @@ class Stepper {
         kick(motion, push, inertia, seconds / 2);
         if (const float lift = -dot(set_.gravity, at.position - moved.place.position); lift > 0) {
             const float energy = inertia.energy(motion);
+            if (set_.mass * lift > energy && push.turn != Vec3{})
+                return false;
             const float kept = energy > 0 ? std::sqrt(std::max(0.f, 1 - set_.mass * lift / energy)) : 0;
             motion = {motion.velocity * kept, motion.turning * kept};
         }
