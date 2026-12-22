@@ -227,6 +227,25 @@ TEST_CASE("a solid mesh takes normals of any length above zero and makes them 1"
     }
 }
 
+TEST_CASE("a solid mesh takes the shortest and the longest normal a float can hold") {
+    using limits = std::numeric_limits<float>;
+    for (const float size : {limits::denorm_min(), limits::min(), limits::max()}) {
+        CAPTURE(size);
+        Mesh mesh = kinetra::box_mesh();
+        for (auto &vertex : mesh.vertices) {
+            const Vec3 p = vertex.position;
+            vertex.normal = {std::copysign(size, p.x), std::copysign(size, p.y), p.z > 0 ? size : -size};
+        }
+        std::vector<kinetra::MeshVertex> made;
+        CHECK_NOTHROW(made = SolidMesh{mesh}.mesh().vertices);
+        for (const auto &vertex : made) {
+            const Vec3 p = vertex.position;
+            const Vec3 corner = Vec3{p.x, p.y, p.z > 0 ? 1.f : -1.f} / std::sqrt(3.f);
+            CHECK(kinetra::length(vertex.normal - corner) < 1e-5f);
+        }
+    }
+}
+
 TEST_CASE("a ball and a cylinder of any number of segments are solid meshes") {
     std::vector<std::size_t> counts{63, 64, 65, 127, 129, 255, 256};
     for (std::size_t segments = 3; segments <= 40; ++segments)
