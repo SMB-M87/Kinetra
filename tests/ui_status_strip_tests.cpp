@@ -3,10 +3,13 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using kinetra::Vec2;
@@ -71,6 +74,35 @@ TEST_CASE(
         for (const auto &place : row)
             CHECK(inside(place.item, layout.panel));
     CHECK(layout.rows[1][0].item.top() > layout.rows[0].back().item.top());
+}
+
+TEST_CASE("a status item's meter is a thin bar under its value, filled to its share and inside the panel") {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    for (const float scale : {0.5f, 1.f, 1.5f, 2.f})
+        for (const float width : {200.f, 390.f, 2000.f})
+            for (const auto &[share, filled] :
+                 {std::pair{0.0, 0.f}, std::pair{0.25, 0.25f}, std::pair{1.0, 1.f}, std::pair{7.0, 1.f},
+                  std::pair{-1.0, 0.f}, std::pair{double(nan), 0.f}}) {
+                CAPTURE(scale);
+                CAPTURE(width);
+                CAPTURE(share);
+                std::vector<ui::StatusRow> rows{{{"FPS", "60"}, {"UPS", "30 / 120"}, {"Agents", "8 / 8"}},
+                                                {{"", "Running", theme.colors.on}}};
+                const auto plain = ui::status_strip_layout(theme, rows, {10, 700}, width, scale);
+                rows[0][1].meter = share;
+                const auto layout = ui::status_strip_layout(theme, rows, {10, 700}, width, scale);
+                CHECK(layout.panel.size.x == plain.panel.size.x);
+                CHECK(layout.panel.size.y == plain.panel.size.y);
+                CHECK_FALSE(layout.rows[0][0].meter.has_value());
+                const auto &place = layout.rows[0][1];
+                REQUIRE(place.meter.has_value());
+                CHECK(place.meter->track.left() == doctest::Approx(place.value.left()));
+                CHECK(place.meter->track.size.x == doctest::Approx(place.value.size.x));
+                CHECK(place.meter->track.top() == doctest::Approx(place.value.bottom() + 2 * scale));
+                CHECK(place.meter->track.size.y == doctest::Approx(std::max(2.f, 2 * scale)));
+                CHECK(inside(place.meter->track, layout.panel));
+                CHECK(place.meter->filled == doctest::Approx(place.value.size.x * filled));
+            }
 }
 
 TEST_CASE("a status strip without items has no panel") {

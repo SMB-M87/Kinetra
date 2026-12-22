@@ -1,6 +1,7 @@
 #include <kinetra/runtime/ui/status_strip.h>
 
 #include <kinetra/runtime/engine.h>
+#include <kinetra/runtime/overlay_style.h>
 #include <kinetra/runtime/renderer.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
@@ -15,6 +16,16 @@
 namespace kinetra::ui {
 
 namespace {
+constexpr float meter_gap = 2;
+constexpr float meter_height = 2;
+constexpr float meter_least = 2;
+
+StatusMeter meter_under(Rect value, double share, float scale) {
+    const Rect track{{value.left(), value.bottom() + meter_gap * scale},
+                     {value.size.x, std::max(meter_least, meter_height * scale)}};
+    return {track, share > 0 ? track.size.x * static_cast<float>(std::min(share, 1.0)) : 0};
+}
+
 float width_of(const Theme &theme, std::string_view text, float scale) {
     return text_width(theme, TextRole::body, text) * scale;
 }
@@ -79,9 +90,12 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
                 x += item_gap;
             }
             const float top = static_cast<float>(lines - 1) * line;
-            StatusPlace place{{{x, top}, {width, height}}, {{x + width - value, top}, {value, height}}, {}};
+            StatusPlace place{
+                {{x, top}, {width, height}}, {{x + width - value, top}, {value, height}}, {}, {}};
             if (item.dot)
                 place.dot = Rect{{x, top}, {height, height}};
+            if (item.meter)
+                place.meter = meter_under(place.value, *item.meter, scale);
             layout.rows[r].push_back(place);
             x += width;
             widest = std::max(widest, x);
@@ -98,6 +112,8 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
             place.value.corner = place.value.corner + offset;
             if (place.dot)
                 place.dot->corner = place.dot->corner + offset;
+            if (place.meter)
+                place.meter->track.corner = place.meter->track.corner + offset;
         }
     return layout;
 }
@@ -150,6 +166,11 @@ void draw_status_strip(Runtime &runtime, const Theme &theme, const std::vector<S
             if (!texts.value.empty())
                 draw_text(runtime, theme, TextRole::body, texts.value, texts.value_origin, scale,
                           theme.colors.bright);
+            if (item.meter && place.meter) {
+                const auto &[track, filled] = *place.meter;
+                overlay::draw_rectangle(runtime, track.corner, track.size, theme.colors.border);
+                overlay::draw_rectangle(runtime, track.corner, {filled, track.size.y}, theme.colors.accent);
+            }
         }
 }
 
@@ -204,21 +225,25 @@ Vec2 message_mark_origin(const Theme &theme, Rect mark, const TextMeasure &measu
     return mark.center() - size / 2;
 }
 
+void draw_message_mark(Runtime &runtime, const Theme &theme, Rect mark) {
+    const float ring = std::max(1.f, std::round(mark.size.x / 10));
+    draw_frame(runtime, mark, {.fill = theme.colors.warning, .radius = mark.size.x / 2}, 1);
+    const Rect hole = inset(mark, ring);
+    draw_frame(runtime, hole, {.fill = theme.colors.surface, .radius = hole.size.x / 2}, 1);
+    const auto measure = [&](std::string_view text) {
+        return drawn_text_width(runtime, theme, TextRole::body, text);
+    };
+    draw_text(runtime, theme, TextRole::body, "!", message_mark_origin(theme, mark, measure),
+              mark_sign_scale(theme, mark), theme.colors.warning);
+}
+
 void draw_message_card(Runtime &runtime, const Theme &theme, const MessageCardLayout &layout, float scale,
                        float opacity) {
     if (!(opacity > 0) || !(layout.card.size.x > 0))
         return;
     const ScopedOpacity faded(runtime.renderer(), std::min(opacity, 1.f));
     draw_frame(runtime, layout.card, panel_frame(theme), scale);
-    const float ring = std::max(1.f, std::round(layout.mark.size.x / 10));
-    draw_frame(runtime, layout.mark, {.fill = theme.colors.warning, .radius = layout.mark.size.x / 2}, 1);
-    const Rect hole = inset(layout.mark, ring);
-    draw_frame(runtime, hole, {.fill = theme.colors.surface, .radius = hole.size.x / 2}, 1);
-    const auto measure = [&](std::string_view text) {
-        return drawn_text_width(runtime, theme, TextRole::body, text);
-    };
-    draw_text(runtime, theme, TextRole::body, "!", message_mark_origin(theme, layout.mark, measure),
-              mark_sign_scale(theme, layout.mark), theme.colors.warning);
+    draw_message_mark(runtime, theme, layout.mark);
     for (const auto &line : layout.lines)
         draw_text(runtime, theme, TextRole::body, line.text, line.origin, scale,
                   line.title ? theme.colors.bright : theme.colors.dim);
