@@ -16,6 +16,7 @@ using kinetra::perspective_view;
 using kinetra::radians;
 using kinetra::SceneCamera;
 using kinetra::SceneView;
+using kinetra::turned;
 using kinetra::Vec2;
 using kinetra::Vec3;
 namespace ui = kinetra::ui;
@@ -24,13 +25,12 @@ namespace {
 const ui::Theme theme = ui::default_theme();
 const Camera2D camera{.position = {3, -2}, .pixels_per_unit = 20, .viewport = {800, 600}};
 
-SceneView turned(SceneView view, float degrees) {
-    view.turn = radians(degrees);
-    return view;
-}
-
-const std::array<SceneView, 5> views{SceneView{}, angled_view, turned(angled_view, 20),
-                                     turned(angled_view, 45), perspective_view};
+const std::array<SceneView, 6> views{SceneView{},
+                                     angled_view,
+                                     turned(angled_view, radians(20), 0),
+                                     turned(angled_view, radians(45), 0),
+                                     perspective_view,
+                                     turned(perspective_view, radians(35), 0)};
 
 const ui::CardCatalog catalog({ui::ExplainCard{.id = "test.crate",
                                                .title = "Crate",
@@ -61,7 +61,7 @@ TEST_CASE("a pointer over the drawn floor shape finds its card in every view") {
 }
 
 TEST_CASE("explain mode opens the card of the floor shape under the pointer in a tilted view") {
-    const SceneCamera eye{camera, turned(angled_view, 45)};
+    const SceneCamera eye{camera, turned(angled_view, radians(45), 0)};
     const std::vector<Vec2> square{{5, 1}, {9, 1}, {9, 5}, {5, 5}};
     kinetra::SyntheticInput device;
     device.move_to(*eye.screen({8.5f, 4.5f, 0}));
