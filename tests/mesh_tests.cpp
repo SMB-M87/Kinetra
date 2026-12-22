@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -118,4 +119,77 @@ TEST_CASE("meshes that cannot be closed are refused") {
     refuses({{0, 0}, {1, 0}, {0, std::numeric_limits<float>::infinity()}});
     CHECK_THROWS_AS(kinetra::cylinder_mesh(2), std::invalid_argument);
     CHECK_THROWS_AS(kinetra::cylinder_mesh(4097), std::invalid_argument);
+}
+
+TEST_CASE("a prism mesh fills its outline from floor height 0 to 1, for either winding") {
+    const std::vector<Vec2> triangle{{0, 0}, {6, 0}, {0, 4}}, clockwise{{0, 0}, {0, 4}, {6, 0}};
+    CHECK(volume(kinetra::prism_mesh(triangle)) == doctest::Approx(12));
+    CHECK(volume(kinetra::prism_mesh(clockwise)) == doctest::Approx(12));
+    for (const auto &vertex : kinetra::prism_mesh(clockwise).vertices)
+        CHECK((vertex.position.z == 0 || vertex.position.z == 1));
+}
+
+TEST_CASE("each side of a prism mesh is flat and faces away from its edge") {
+    const Mesh prism = kinetra::prism_mesh(std::vector<Vec2>{{0, 0}, {3, 0}, {0, 4}});
+    int slanted = 0, sides = 0;
+    for (const auto &[position, normal] : prism.vertices) {
+        if (normal.z != 0)
+            continue;
+        ++sides;
+        const bool down = kinetra::length(normal - Vec3{0, -1, 0}) < 1e-6f;
+        const bool left = kinetra::length(normal - Vec3{-1, 0, 0}) < 1e-6f;
+        const bool slope = kinetra::length(normal - Vec3{0.8f, 0.6f, 0}) < 1e-6f;
+        CHECK((down || left || slope));
+        if (down)
+            CHECK(position.y == 0);
+        if (left)
+            CHECK(position.x == 0);
+        if (slope)
+            CHECK(4 * position.x + 3 * position.y == 12);
+        slanted += slope;
+    }
+    CHECK(sides == 12);
+    CHECK(slanted == 4);
+}
+
+TEST_CASE("a cylinder mesh of n segments fills the regular polygon of n sides") {
+    for (const std::size_t segments : {std::size_t{3}, std::size_t{4}, std::size_t{12}}) {
+        CAPTURE(segments);
+        const double sides = double(segments);
+        const double area = sides / 2 * std::sin(2 * std::numbers::pi / sides);
+        CHECK(double(volume(kinetra::cylinder_mesh(segments))) == doctest::Approx(area).epsilon(1e-5));
+    }
+}
+
+TEST_CASE("a prism outline is refused when it has a straight corner, a repeated end or no area") {
+    const auto refuses = [](const std::vector<Vec2> &outline) {
+        CHECK_THROWS_AS(kinetra::prism_mesh(outline), std::invalid_argument);
+    };
+    refuses({{0, 0}, {2, 0}, {2, 2}, {1, 2}, {0, 2}});
+    refuses({{0, 0}, {2, 0}, {2, 2}, {0, 2}, {0, 0}});
+    refuses({{1, 1}, {1, 1}, {1, 1}});
+    refuses({{0, 0}, {2, 0}, {2, 2}, {0, 2}, {0, 0}, {2, 0}, {2, 2}, {0, 2}});
+    refuses({{0, 0}, {2, 2}, {2, 0}, {0, 2}});
+}
+
+TEST_CASE("an outline with more points than 16-bit indices can name is refused, not wrapped") {
+    std::vector<Vec2> outline;
+    constexpr int points = 11000;
+    for (int i = 0; i < points; ++i) {
+        const int x = i - points / 2;
+        outline.push_back({float(x), float(x * (x + 1) / 2)});
+    }
+    CHECK_THROWS_AS(kinetra::prism_mesh(outline), std::invalid_argument);
+}
+
+TEST_CASE("the 3D products follow the right hand and a vector without length has no direction") {
+    CHECK(kinetra::cross({1, 0, 0}, {0, 1, 0}) == Vec3{0, 0, 1});
+    CHECK(kinetra::cross({0, 1, 0}, {0, 0, 1}) == Vec3{1, 0, 0});
+    CHECK(kinetra::cross({0, 0, 1}, {1, 0, 0}) == Vec3{0, 1, 0});
+    CHECK(kinetra::dot({1, 2, 3}, {4, -5, 6}) == 12);
+    CHECK(kinetra::length({2, 3, 6}) == 7);
+    CHECK(kinetra::normalized(Vec3{0, 0, 5}) == Vec3{0, 0, 1});
+    CHECK(kinetra::normalized(Vec3{}) == Vec3{});
+    CHECK(kinetra::lerp({1, 2, 3}, {5, 6, 11}, 0.25f) == Vec3{2, 3, 5});
+    CHECK_FALSE(kinetra::finite(Vec3{0, 0, std::numeric_limits<float>::infinity()}));
 }
