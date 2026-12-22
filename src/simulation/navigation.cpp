@@ -382,7 +382,9 @@ Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const WeightedGrid &g
                                     "nonnegative lookahead and half extents");
     if (options.predicates != Predicates::filtered && options.predicates != Predicates::exact)
         throw std::invalid_argument("Raster route target requires a known Predicates value");
-    const auto clear = [&](Vec2 start, Vec2 goal) { return grid.clear(start, goal, options.half_extents); };
+    const auto clear = [&](Vec2 start, Vec2 goal) {
+        return grid.clear(start, goal, options.half_extents, options.ties);
+    };
     const auto straight_end = straight_prefix_end(position, route, grid, options.predicates);
     const auto visible_end = straight_end > 1 && clear(position, route[straight_end]) ? straight_end : 0;
     const auto [target, passed] = visible_route_target(

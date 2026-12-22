@@ -278,7 +278,7 @@ TEST_CASE("a park is one draw call that is uploaded once, and equal moving piece
         scene.moving[0].pose.position.z += 0.1f;
         stage.picture(scene, view);
     }
-    CHECK(draws == 3 * 2);
+    CHECK(draws == 3 * 3);
     CHECK(static_uploads == 0);
     scene.fixed[4].surface.color = {1, 0, 0};
     stage.picture(scene, view);
@@ -405,6 +405,8 @@ TEST_CASE("a lit scene refuses what it cannot draw, and draws after that as befo
     refused([](LitScene &scene) { scene.light.toward_sun = {}; });
     refused([](LitScene &scene) { scene.light.haze = {5, 5}; });
     refused([](LitScene &scene) { scene.light.sun.r = -1; });
+    refused([](LitScene &scene) { scene.shadows.fixed_pixels = -1; });
+    refused([](LitScene &scene) { scene.shadows.moving_pixels = -1; });
     stage.frame([&] {
         const auto scene = stage.runtime.scene(angled_view);
         CHECK_THROWS_AS(stage.runtime.draw(good, stage.eye(view)), std::logic_error);

@@ -410,9 +410,10 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
     const bool tapped = control_armed_ && !ui[UiAction::settings].held;
     if (tapped)
         control_armed_ = false;
-    const auto pressed = !visible_ && ui.point.started
-                             ? toolbar_at(ui.point.position, ui.device, density_, gif_, debug_button())
-                             : std::nullopt;
+    const auto pressed =
+        !visible_ && ui.point.started
+            ? toolbar_at(ui.point.position, ui::pointing_device(input), density_, gif_, debug_button())
+            : std::nullopt;
     gif_pressed_ = pressed == ToolbarButton::gif;
     const bool same_press = gif_held_ && !ui.point.started;
     gif_held_ = gif_pressed_ || (same_press && ui.point.held);
@@ -444,7 +445,7 @@ bool SettingsOverlay::update(const Input &input, Camera2D &camera) {
         rects.reserve(targets.size());
         for (const auto &target : targets)
             rects.push_back(!band || target.row == *band ? target.rect : ui::Rect{});
-        return ui::touch_hit(rects, point, ui::touch_minimum(ui.device, density_) / size);
+        return ui::touch_hit(rects, point, ui::touch_minimum(input) / size);
     };
     if (drag_finger_) {
         const auto finger = std::find_if(input.fingers.begin(), input.fingers.end(),
@@ -547,7 +548,8 @@ bool SettingsOverlay::update_debug(const Input &input, Vec2 viewport, DebugMenu 
     bool captured = menu.update(input, viewport, entries);
     const Actions<> ui = ui_actions(input);
     const PointState point = ui.point;
-    if (toolbar_at(point.position, ui.device, density_, gif_, debug_button()) == ToolbarButton::debug) {
+    if (toolbar_at(point.position, ui::pointing_device(input), density_, gif_, debug_button()) ==
+        ToolbarButton::debug) {
         if (point.started)
             menu.visible = !menu.visible;
         captured = true;

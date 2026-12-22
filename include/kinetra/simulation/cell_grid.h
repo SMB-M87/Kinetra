@@ -158,16 +158,28 @@ void spread(CellGrid<T> &grid, SpreadShare share, CellSlice slice, std::vector<T
                 throw std::invalid_argument("A spread requires nonnegative amounts");
         moves[offset] = detail::spread_quarter(amount, share);
     }
+    const auto columns = std::size_t(grid.columns());
+    const std::size_t last_row = grid.size() - columns;
+    std::size_t column = slice.first % columns;
     for (std::size_t offset = 0; offset < slice.count; ++offset) {
+        const std::size_t source = slice.first + offset;
+        const bool leftmost = column == 0, rightmost = column + 1 == columns;
+        column = rightmost ? 0 : column + 1;
         const T move = moves[offset];
         if (move == 0)
             continue;
-        const std::size_t source = slice.first + offset;
-        for (const auto neighbor : grid.neighbors(grid.cell(source))) {
+        const auto give = [&](std::size_t neighbor) {
             values[source] = T(values[source] - move);
-            T &receiver = values[grid.index(neighbor)];
-            receiver = T(receiver + move);
-        }
+            values[neighbor] = T(values[neighbor] + move);
+        };
+        if (source >= columns)
+            give(source - columns);
+        if (!leftmost)
+            give(source - 1);
+        if (!rightmost)
+            give(source + 1);
+        if (source < last_row)
+            give(source + columns);
     }
 }
 

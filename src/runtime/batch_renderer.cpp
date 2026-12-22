@@ -62,7 +62,7 @@ void main() {
 )";
 }
 
-BatchRenderer::BatchRenderer(Log &log) : scene_target_(log) {
+BatchRenderer::BatchRenderer(Log &log) : log_(log), scene_target_(log) {
     program_ = shader_program(R"(precision highp float;
 layout(location=0) in vec2 point;
 layout(location=1) in vec4 tint;
@@ -102,7 +102,7 @@ void BatchRenderer::begin(int width, int height, Color background) {
     scene_target_.begin_frame(width, height);
     if (lit_)
         lit_->begin_frame();
-    glViewport(0, 0, width, height);
+    draw_in({0, 0, width, height, false});
     glClearColor(background.r, background.g, background.b, background.a);
     glClear(GL_COLOR_BUFFER_BIT);
     vertices_.clear();
@@ -111,9 +111,7 @@ void BatchRenderer::begin(int width, int height, Color background) {
 
 void BatchRenderer::begin_inset(int x, int y, int width, int height, Color background, float opacity) {
     flush();
-    glViewport(x, y, width, height);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(x, y, width, height);
+    draw_in({x, y, width, height, true});
     if (opacity >= 1) {
         glClearColor(background.r, background.g, background.b, background.a);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -126,8 +124,17 @@ void BatchRenderer::begin_inset(int x, int y, int width, int height, Color backg
 
 void BatchRenderer::end_inset(int width, int height) {
     flush();
-    glDisable(GL_SCISSOR_TEST);
-    glViewport(0, 0, width, height);
+    draw_in({0, 0, width, height, false});
+}
+
+void BatchRenderer::draw_in(const Window &window) {
+    window_ = window;
+    glViewport(window.x, window.y, window.width, window.height);
+    if (window.inset) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(window.x, window.y, window.width, window.height);
+    } else
+        glDisable(GL_SCISSOR_TEST);
 }
 
 void BatchRenderer::vertex(Vec2 point, Color color) {
@@ -172,9 +179,10 @@ void BatchRenderer::free_released_meshes() {
 
 void BatchRenderer::lit_scene(const LitScene &scene, const EyeCamera &eye, bool smooth, float opacity) {
     if (!lit_)
-        lit_ = std::make_unique<LitRenderer>();
+        lit_ = std::make_unique<LitRenderer>(log_);
     flush();
     lit_->prepare(scene, eye);
+    draw_in(window_);
     if (smooth || opacity < 1)
         scene_target_.open();
     lit_->draw();

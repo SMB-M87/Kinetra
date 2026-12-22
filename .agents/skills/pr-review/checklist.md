@@ -80,6 +80,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a function starts to hand out a reference into an object, call each function that changes that object with an argument taken through that reference**: it can clear the argument before it reads it.
 - **Trial: when a recorder leaves out what it judges unchanged, list the state its comparison does not see (a clock's remainder, the camera) and test a run where that state moves**: a fingerprint does not cover everything that shapes the next frame (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
 - **Trial: refuse before the action what a hook would refuse, or call the hook inside the action's error handling**: a hook that throws after the action leaves it done but not recorded (case: SMB-M87/Kinetra#580; look again at the v0.3.0 retro).
+- **Trial: when a builder leaves out parts below a tolerance, test sizes just above the smallest it accepts**: something must remain, or the size is refused (case: SMB-M87/Kinetra#789; look again at the v0.3.0 retro).
 - **Bound every text a shared file supplies where the file is read, before layout or drawing code loops over it**: `ui::elided` costs the square of the length, so one long field stops the screen.
 - **Derive a remedy from the detector's output**, or carry every condition that ends that output into the remedy's contract.
 - **When a fix splits one step into two calls, test the second call after a first call that did nothing**, with state left from an earlier frame: the early return of the first does not protect the second.
@@ -115,6 +116,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a drawing case checks that a color is absent at a point, first require that point in view and clear of every overlay.**
 - **Change the direction of a repeated-motion fixture before it settles into its pattern.**
 - **When an overlay takes the pointer from a widget below, hide it only from that widget's hit tests and highlights**, and keep movement and hover on the real pointer.
+- **When new code runs before the place where a function drops stale handles, test it with a handle whose object was removed**: the new code reads what the old order never saw, and throws.
 
 ## Applications
 
