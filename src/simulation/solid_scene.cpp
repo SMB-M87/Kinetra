@@ -1,0 +1,504 @@
+#include <kinetra/simulation/solid_scene.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <numbers>
+#include <span>
+#include <stdexcept>
+#include <utility>
+#include <variant>
+
+namespace kinetra {
+namespace {
+
+constexpr float unbounded = std::numeric_limits<float>::infinity();
+constexpr float solid_rounding = 4e-6f;
+constexpr float path_rounding = 1e-6f;
+constexpr float grazing = 1e-5f;
+
+void require(bool valid, const char *message) {
+    if (!valid)
+        throw std::invalid_argument(message);
+}
+
+void require_known(bool known) {
+    if (!known)
+        throw std::out_of_range("This solid is not in the scene");
+}
+
+Vec3 least(Vec3 a, Vec3 b) {
+    return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+}
+Vec3 most(Vec3 a, Vec3 b) {
+    return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+}
+float largest(Vec3 v) {
+    return std::max({std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+}
+float largest(const Aabb3 &box) {
+    return std::max(largest(box.min), largest(box.max));
+}
+Aabb3 grown(const Aabb3 &box, float margin) {
+    const Vec3 room{margin, margin, margin};
+    return {box.min - room, box.max + room};
+}
+Aabb3 around(std::span<const Vec3> points) {
+    Aabb3 box{points[0], points[0]};
+    for (const Vec3 point : points)
+        box = {least(box.min, point), most(box.max, point)};
+    return box;
+}
+
+Aabb3 local_bounds(const Block &block) {
+    return around(block.corners());
+}
+Aabb3 local_bounds(const Basin &basin) {
+    const auto &size = basin.size();
+    const Vec2 slab = size.slab_half_extents;
+    return {{-slab.x, -slab.y, -size.slab_depth}, {slab.x, slab.y, 0}};
+}
+Aabb3 local_bounds(const Curve &curve) {
+    const auto &size = curve.size();
+    return {{0, -size.width / 2, 0}, {curve.run(), size.width / 2, size.height}};
+}
+Aabb3 local_bounds(const Tube &tube) {
+    const auto &size = tube.size();
+    if (!(size.bend > 0))
+        return grown({{}, {size.length, 0, 0}}, size.radius);
+    constexpr float quarter = std::numbers::pi_v<float> / 2;
+    const float angle = size.length / size.bend, half = kinetra::sin(angle / 2);
+    std::array<Vec3, 5> line{};
+    line[1] = {size.bend * kinetra::sin(angle), 2 * size.bend * half * half, 0};
+    if (angle >= quarter)
+        line[2] = {size.bend, size.bend, 0};
+    if (angle >= 2 * quarter)
+        line[3] = {0, 2 * size.bend, 0};
+    if (angle >= 3 * quarter)
+        line[4] = {-size.bend, size.bend, 0};
+    return grown(around(line), size.radius);
+}
+Aabb3 local_bounds(const Field &field) {
+    const Aabb flat = field.bounds();
+    return {{flat.min.x, flat.min.y, field.grid().bottom},
+            {flat.max.x, flat.max.y, std::ranges::max(field.heights())}};
+}
+
+struct Extent {
+    Aabb3 box;
+    float rounding;
+};
+
+Extent extent_of(const Solid &solid) {
+    const auto &pose = solid.pose();
+    const Aabb3 local = std::visit([](const auto &shape) { return local_bounds(shape); }, solid.shape());
+    Aabb3 box;
+    if (const auto *block = std::get_if<Block>(&solid.shape())) {
+        std::array<Vec3, Block::corner_capacity> corners{};
+        std::ranges::transform(block->corners(), corners.begin(),
+                               [&](Vec3 corner) { return to_world(pose, corner); });
+        box = around({corners.data(), block->corners().size()});
+    } else if (const auto *tube = std::get_if<Tube>(&solid.shape()); tube && !(tube->size().bend > 0)) {
+        box = grown(around(std::array{pose.position, to_world(pose, {tube->size().length, 0, 0})}),
+                    tube->size().radius);
+    } else {
+        std::array<Vec3, 8> corners{};
+        for (std::size_t i = 0; i < corners.size(); ++i)
+            corners[i] = to_world(pose, {i & 1 ? local.max.x : local.min.x, i & 2 ? local.max.y : local.min.y,
+                                         i & 4 ? local.max.z : local.min.z});
+        box = around(corners);
+    }
+    const float rounding = solid_rounding * std::max({largest(box), largest(local), largest(pose.position)});
+    return {grown(box, rounding), rounding};
+}
+
+float gap_to(const Aabb3 &box, Vec3 point) {
+    return length(most(most(box.min - point, point - box.max), {})) * (1 - path_rounding);
+}
+
+class OrderKey {
+  public:
+    void add(std::uint32_t value) { values_.push_back(value); }
+    void add(float value) { add(std::bit_cast<std::uint32_t>(value)); }
+    void add(Vec2 value) {
+        add(value.x);
+        add(value.y);
+    }
+    void add(Vec3 value) {
+        add(value.x);
+        add(value.y);
+        add(value.z);
+    }
+    void add(std::span<const float> values) {
+        add(static_cast<std::uint32_t>(values.size()));
+        for (const float value : values)
+            add(value);
+    }
+    void add(const Block &block) {
+        add(static_cast<std::uint32_t>(block.corners().size()));
+        for (const Vec3 corner : block.corners())
+            add(corner);
+        for (const auto pair : block.slide_edges()) {
+            add(static_cast<std::uint32_t>(pair.start));
+            add(static_cast<std::uint32_t>(pair.end));
+        }
+    }
+    void add(const Basin &basin) {
+        const auto &size = basin.size();
+        add(size.flat_half_extents);
+        add(size.radius);
+        add(size.slab_half_extents);
+        add(size.slab_depth);
+    }
+    void add(const Curve &curve) {
+        const auto &size = curve.size();
+        for (const float value : {size.radius, size.height, size.width, size.arc})
+            add(value);
+    }
+    void add(const Tube &tube) {
+        const auto &size = tube.size();
+        for (const float value : {size.radius, size.length, size.bend})
+            add(value);
+    }
+    void add(const Field &field) {
+        add(std::span{field.grid().x});
+        add(std::span{field.grid().y});
+        add(field.grid().bottom);
+        add(field.heights());
+    }
+    std::vector<std::uint32_t> take() { return std::move(values_); }
+
+  private:
+    std::vector<std::uint32_t> values_;
+};
+
+std::vector<std::uint32_t> order_of(const Solid &solid) {
+    OrderKey key;
+    key.add(static_cast<std::uint32_t>(solid.shape().index()));
+    key.add(solid.pose().position);
+    key.add(solid.pose().rotation.w);
+    key.add(solid.pose().rotation.vector());
+    std::visit([&](const auto &shape) { key.add(shape); }, solid.shape());
+    return key.take();
+}
+
+struct Path {
+    Vec3 origin, direction;
+    float start{}, end{};
+    Vec3 at(float along) const { return origin + direction * along; }
+};
+
+std::optional<Path> clipped(Path path, const Aabb3 &box) {
+    const auto clip = [&](float origin, float direction, float low, float high) {
+        if (direction == 0)
+            return origin >= low && origin <= high;
+        const float first = (low - origin) / direction, second = (high - origin) / direction;
+        path.start = std::max(path.start, std::min(first, second));
+        path.end = std::min(path.end, std::max(first, second));
+        return path.start <= path.end;
+    };
+    if (!clip(path.origin.x, path.direction.x, box.min.x, box.max.x) ||
+        !clip(path.origin.y, path.direction.y, box.min.y, box.max.y) ||
+        !clip(path.origin.z, path.direction.z, box.min.z, box.max.z))
+        return std::nullopt;
+    return path;
+}
+
+struct Clearance {
+    float distance{};
+    Vec3 normal{};
+    float empty_ball{unbounded};
+};
+
+float safe_step(const Clearance &at, Vec3 direction, float allowed) {
+    const float room = at.distance - allowed, away = dot(direction, at.normal);
+    if (at.empty_ball == unbounded)
+        return away < 0 ? room / -away : unbounded;
+    const float ball = std::max(at.empty_ball, at.distance);
+    const float outward = (ball - at.distance) * away, squared = room * (2 * ball - at.distance - allowed);
+    const float root = std::sqrt(outward * outward + squared);
+    return outward < 0 ? squared / (root - outward) : root + outward;
+}
+
+template <class Nearest>
+std::optional<float> first_touch(const Path &path, float radius, float tolerance, Nearest nearest) {
+    constexpr int step_limit = 512;
+    const float allowed = radius - tolerance;
+    float along = path.start;
+    for (int step = 0; step < step_limit; ++step) {
+        const Clearance at = nearest(path.at(along));
+        if (at.distance <= allowed + tolerance / 2) {
+            const float toward = -dot(path.direction, at.normal);
+            const float back = toward > 0 ? std::max(radius - at.distance, 0.f) / toward : 0;
+            return std::max(path.start, along - back);
+        }
+        along += safe_step(at, path.direction, allowed);
+        if (!(along <= path.end))
+            return std::nullopt;
+    }
+    return along;
+}
+
+float empty_ball(const Solid &solid, SurfaceKind kind) {
+    if (kind == SurfaceKind::face)
+        return unbounded;
+    if (const auto *basin = std::get_if<Basin>(&solid.shape()))
+        return basin->size().radius;
+    if (const auto *curve = std::get_if<Curve>(&solid.shape()))
+        return curve->size().radius;
+    if (const auto *tube = std::get_if<Tube>(&solid.shape()); tube && tube->size().bend > 0) {
+        const auto &size = tube->size();
+        const float angle = size.length / size.bend;
+        const bool wide = !tube->closed() && angle > std::numbers::pi_v<float>;
+        return std::max(0.f, (wide ? size.bend * kinetra::sin(angle / 2) : size.bend) - size.radius);
+    }
+    return unbounded;
+}
+
+struct Triangle {
+    std::array<Vec3, 3> corners;
+    Vec3 normal;
+
+    Clearance clearance(Vec3 point, float slack) const {
+        const float height = dot(point - corners[0], normal);
+        bool over = true;
+        float nearest = unbounded;
+        Vec3 away{};
+        for (std::size_t i = 0; i < corners.size(); ++i) {
+            const Vec3 start = corners[i], side = corners[(i + 1) % corners.size()] - start;
+            const Vec3 arm = point - start;
+            over = over && dot(cross(normal, side), arm) >= -slack * length(side);
+            const float along = std::clamp(dot(arm, side) / dot(side, side), 0.f, 1.f);
+            const Vec3 apart = arm - side * along;
+            if (const float distance = length(apart); distance < nearest) {
+                nearest = distance;
+                away = apart;
+            }
+        }
+        if (over || !(nearest > 0))
+            return {std::abs(height), height < 0 ? -normal : normal};
+        return {nearest, away / nearest};
+    }
+};
+
+class FieldSweep {
+  public:
+    FieldSweep(const Field &field, const Path &path, float radius, float tolerance)
+        : field_(field), path_(path), radius_(std::max(radius, 2 * tolerance)), tolerance_(tolerance) {}
+
+    std::optional<float> run() {
+        tops();
+        walls();
+        return best_;
+    }
+
+  private:
+    std::optional<Path> near(const Aabb3 &box) const {
+        const auto part = clipped(path_, grown(box, radius_ + tolerance_));
+        return part && !(best_ && part->start > *best_) ? part : std::nullopt;
+    }
+    void consider(const Triangle &triangle) {
+        if (!(dot(path_.direction, triangle.normal) < 0))
+            return;
+        const auto part = near(around(triangle.corners));
+        if (!part)
+            return;
+        const auto touch = first_touch(*part, radius_, tolerance_, [&](Vec3 point) {
+            return triangle.clearance(point, tolerance_ / 16);
+        });
+        if (touch && (!best_ || *touch < *best_))
+            best_ = touch;
+    }
+    void top(Vec3 a, Vec3 b, Vec3 c) { consider({{a, b, c}, normalized(cross(b - a, c - a))}); }
+    void cell(std::size_t column, std::size_t row) {
+        const std::array corners{field_.corner(column, row), field_.corner(column + 1, row),
+                                 field_.corner(column + 1, row + 1), field_.corner(column, row + 1)};
+        if (!near(around(corners)))
+            return;
+        top(corners[0], corners[1], corners[2]);
+        top(corners[0], corners[2], corners[3]);
+    }
+    void tops() {
+        const std::span<const float> x{field_.grid().x}, y{field_.grid().y};
+        for (std::size_t row = 0; row + 1 < y.size(); ++row) {
+            const auto part = near({{x.front(), y[row], -unbounded}, {x.back(), y[row + 1], unbounded}});
+            if (!part)
+                continue;
+            const float first = part->at(part->start).x, last = part->at(part->end).x;
+            const float margin = radius_ + 2 * tolerance_;
+            const float low = std::min(first, last) - margin, high = std::max(first, last) + margin;
+            const auto begin = std::upper_bound(x.begin() + 1, x.end() - 1, low) - x.begin() - 1;
+            for (auto column = static_cast<std::size_t>(begin); column + 1 < x.size() && x[column] <= high;
+                 ++column)
+                cell(column, row);
+        }
+    }
+    void wall(Vec3 start, Vec3 end, Vec3 normal) {
+        const float bottom = field_.grid().bottom;
+        const Vec3 below_start{start.x, start.y, bottom}, below_end{end.x, end.y, bottom};
+        consider({{below_start, below_end, end}, normal});
+        consider({{below_start, end, start}, normal});
+    }
+    void walls() {
+        const std::size_t columns = field_.grid().x.size() - 1, rows = field_.grid().y.size() - 1;
+        for (std::size_t c = 0; c < columns; ++c) {
+            wall(field_.corner(c, 0), field_.corner(c + 1, 0), {0, -1, 0});
+            wall(field_.corner(c + 1, rows), field_.corner(c, rows), {0, 1, 0});
+        }
+        for (std::size_t r = 0; r < rows; ++r) {
+            wall(field_.corner(0, r + 1), field_.corner(0, r), {-1, 0, 0});
+            wall(field_.corner(columns, r), field_.corner(columns, r + 1), {1, 0, 0});
+        }
+        const Aabb flat = field_.bounds();
+        const float z = field_.grid().bottom;
+        const Vec3 a{flat.min.x, flat.min.y, z}, b{flat.min.x, flat.max.y, z}, c{flat.max.x, flat.max.y, z},
+            d{flat.max.x, flat.min.y, z};
+        consider({{a, b, c}, {0, 0, -1}});
+        consider({{a, c, d}, {0, 0, -1}});
+    }
+
+    const Field &field_;
+    Path path_;
+    float radius_, tolerance_;
+    std::optional<float> best_;
+};
+
+std::optional<float> touch_field(const Solid &solid, const Field &field, const Path &path, float radius,
+                                 float tolerance, const SurfacePoint &first) {
+    Path local{to_local(solid.pose(), path.origin), rotated(path.direction, conjugate(solid.pose().rotation)),
+               path.start, path.end};
+    const float ahead = path.start + 8 * tolerance;
+    if (first.distance <= 2 * tolerance && ahead < path.end &&
+        nearest_surface(solid, path.at(ahead)).distance >= 2 * tolerance)
+        local.start = ahead;
+    return FieldSweep{field, local, radius, tolerance}.run();
+}
+
+std::optional<float> touch_along(const Solid &solid, const Path &path, float radius, float tolerance) {
+    const SurfacePoint first = nearest_surface(solid, path.at(path.start));
+    const float away = dot(path.direction, first.normal);
+    if (first.distance < -tolerance || (first.distance < radius - tolerance / 2 && away < -grazing))
+        return path.start;
+    const float fitting = std::min(radius, first.distance);
+    if (const auto *field = std::get_if<Field>(&solid.shape()))
+        return touch_field(solid, *field, path, fitting, tolerance, first);
+    return first_touch(path, fitting, tolerance, [&](Vec3 point) {
+        const SurfacePoint surface = nearest_surface(solid, point);
+        return Clearance{surface.distance, surface.normal, empty_ball(solid, surface.kind)};
+    });
+}
+
+}
+
+Aabb3 bounds(const Solid &solid) {
+    return extent_of(solid).box;
+}
+
+SolidHandle SolidScene::insert(Solid solid) {
+    const Extent extent = extent_of(solid);
+    auto order = order_of(solid);
+    placed_.reserve(placed_.size() + 1);
+    free_.reserve(slots_.size() + 1);
+    if (free_.empty()) {
+        slots_.emplace_back();
+        free_.push_back(static_cast<std::uint32_t>(slots_.size() - 1));
+    }
+    const std::uint32_t index = free_.back();
+    free_.pop_back();
+    auto &slot = slots_[index];
+    slot.solid.emplace(std::move(solid));
+    slot.order = std::move(order);
+    ++slot.generation;
+    const auto place = std::ranges::upper_bound(
+        placed_, slot.order, std::ranges::less{},
+        [&](const Placed &placed) -> const auto & { return slots_[placed.slot].order; });
+    placed_.insert(place, {extent.box, extent.rounding, index});
+    return {index, slot.generation};
+}
+
+bool SolidScene::contains(SolidHandle handle) const noexcept {
+    return handle.slot < slots_.size() && slots_[handle.slot].solid &&
+           slots_[handle.slot].generation == handle.generation;
+}
+
+void SolidScene::remove(SolidHandle handle) {
+    require_known(contains(handle));
+    std::erase_if(placed_, [&](const Placed &placed) { return placed.slot == handle.slot; });
+    auto &slot = slots_[handle.slot];
+    slot.solid.reset();
+    slot.order.clear();
+    free_.push_back(handle.slot);
+}
+
+const Solid &SolidScene::solid(SolidHandle handle) const {
+    require_known(contains(handle));
+    return *slots_[handle.slot].solid;
+}
+
+void SolidScene::surfaces_within(Vec3 point, float reach, std::vector<SceneSurface> &found) const {
+    require(finite(point) && !std::isnan(reach), "A search for surfaces needs a finite point and a reach");
+    found.clear();
+    for (const auto &placed : placed_) {
+        if (gap_to(placed.bounds, point) > std::max(reach, 0.f))
+            continue;
+        const SurfacePoint surface = nearest_surface(*slots_[placed.slot].solid, point);
+        if (!(surface.distance <= reach))
+            continue;
+        const auto place =
+            std::ranges::upper_bound(found, surface.distance, std::ranges::less{},
+                                     [](const SceneSurface &other) { return other.surface.distance; });
+        found.insert(place, {handle_of(placed), surface});
+    }
+}
+
+std::optional<SceneSurface> SolidScene::nearest(Vec3 point, float reach) const {
+    require(finite(point) && !std::isnan(reach), "A search for surfaces needs a finite point and a reach");
+    std::optional<SceneSurface> best;
+    for (const auto &placed : placed_) {
+        if (gap_to(placed.bounds, point) > std::max(best ? best->surface.distance : reach, 0.f))
+            continue;
+        const SurfacePoint surface = nearest_surface(*slots_[placed.slot].solid, point);
+        if (surface.distance <= reach && (!best || surface.distance < best->surface.distance))
+            best = SceneSurface{handle_of(placed), surface};
+    }
+    return best;
+}
+
+std::optional<SceneHit> SolidScene::first_hit(Vec3 from, Vec3 direction, float reach, float radius) const {
+    const Placed *hit = nullptr;
+    float nearest = reach;
+    const float from_rounding = path_rounding * largest(from);
+    for (const auto &placed : placed_) {
+        const auto path = clipped({from, direction, 0, reach}, grown(placed.bounds, radius + from_rounding));
+        if (!path || (hit && path->start > nearest))
+            continue;
+        const float tolerance = std::max(placed.rounding, from_rounding);
+        const auto touch = touch_along(*slots_[placed.slot].solid, *path, radius, tolerance);
+        if (touch && (!hit || *touch < nearest)) {
+            hit = &placed;
+            nearest = *touch;
+        }
+    }
+    if (!hit)
+        return std::nullopt;
+    const Vec3 center = from + direction * nearest;
+    return SceneHit{handle_of(*hit), nearest, center, nearest_surface(*slots_[hit->slot].solid, center)};
+}
+
+std::optional<SceneHit> SolidScene::cast(const Ray3 &ray, float reach) const {
+    const float size = largest(ray.direction);
+    require(finite(ray.origin) && finite(ray.direction) && size > 0,
+            "A ray needs a finite origin and a direction");
+    require(reach >= 0, "A ray cannot have a negative reach");
+    return first_hit(ray.origin, normalized(ray.direction / size), reach, 0);
+}
+
+std::optional<SceneHit> SolidScene::sweep(Vec3 from, Vec3 to, float radius) const {
+    require(finite(from) && finite(to), "A swept ball needs a finite start and end");
+    require(std::isfinite(radius) && radius >= 0, "A swept ball needs a radius that is not negative");
+    const Vec3 motion = to - from;
+    return first_hit(from, normalized(motion), length(motion), radius);
+}
+
+}

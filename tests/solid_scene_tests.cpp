@@ -1,0 +1,535 @@
+#include <kinetra/simulation/random.h>
+#include <kinetra/simulation/solid_scene.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <random>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+using namespace kinetra;
+
+namespace {
+
+constexpr float pi = std::numbers::pi_v<float>;
+constexpr float rounding = 1e-4f;
+
+Vec3 random_point(std::mt19937 &random, Vec3 low, Vec3 high) {
+    const float x = uniform_between(random, low.x, high.x);
+    const float y = uniform_between(random, low.y, high.y);
+    const float z = uniform_between(random, low.z, high.z);
+    return {x, y, z};
+}
+
+Vec3 random_direction(std::mt19937 &random) {
+    while (true) {
+        const Vec3 arm = random_point(random, {-1, -1, -1}, {1, 1, 1});
+        if (const float size = length(arm); size > 0.1f && size < 1)
+            return arm / size;
+    }
+}
+
+Quaternion random_rotation(std::mt19937 &random) {
+    const Vec3 axis = random_direction(random);
+    const float angle = uniform_between(random, -pi, pi);
+    return rotation_about(axis, angle);
+}
+
+Field hills() {
+    std::vector<float> heights;
+    for (int row = 0; row < 7; ++row)
+        for (int column = 0; column < 9; ++column)
+            heights.push_back(0.4f + 0.3f * kinetra::sin(static_cast<float>(column) * 1.4f) *
+                                         kinetra::cos(static_cast<float>(row) * 1.1f));
+    return Field{{.x = even_lines(9, 0.25f), .y = even_lines(7, 0.25f), .bottom = -0.1f}, heights};
+}
+
+std::vector<SolidShape> one_of_each() {
+    std::vector<SolidShape> shapes;
+    shapes.emplace_back(box_block({0.7f, 0.4f, 0.3f}));
+    shapes.emplace_back(Block{std::array{Vec3{0, 0, 0}, Vec3{2, 0, 0}, Vec3{2, 1, 0}, Vec3{0, 1, 0},
+                                         Vec3{2, 0, 0.8f}, Vec3{2, 1, 0.8f}}});
+    shapes.emplace_back(Basin{{.flat_half_extents = {0.8f, 0.3f},
+                               .radius = 0.6f,
+                               .slab_half_extents = {1.7f, 1.2f},
+                               .slab_depth = 0.8f}});
+    shapes.emplace_back(Curve{{.radius = 1, .height = 1, .width = 1.5f, .arc = pi / 2}});
+    shapes.emplace_back(Curve{{.radius = 1.2f, .height = 0.7f, .width = 1, .arc = 0.9f}});
+    shapes.emplace_back(Tube{{.radius = 0.02f, .length = 2}});
+    shapes.emplace_back(Tube{{.radius = 0.1f, .length = 1.2f, .bend = 0.6f}});
+    shapes.emplace_back(Tube{{.radius = 0.05f, .length = 3, .bend = 0.6f}});
+    shapes.emplace_back(hills());
+    return shapes;
+}
+
+std::vector<Solid> park(unsigned seed, int copies, float half) {
+    std::mt19937 random{seed};
+    std::vector<Solid> solids;
+    for (int copy = 0; copy < copies; ++copy)
+        for (const auto &shape : one_of_each()) {
+            const Vec3 at = random_point(random, {-half, -half, -1}, {half, half, 1});
+            const Quaternion rotation = random_rotation(random);
+            solids.emplace_back(shape, Pose{at, rotation});
+        }
+    return solids;
+}
+
+SolidScene scene_of(const std::vector<Solid> &solids) {
+    SolidScene scene;
+    for (const auto &solid : solids)
+        scene.insert(solid);
+    return scene;
+}
+
+float clearance(const std::vector<Solid> &solids, Vec3 point) {
+    float nearest = std::numeric_limits<float>::infinity();
+    for (const auto &solid : solids)
+        nearest = std::min(nearest, nearest_surface(solid, point).distance);
+    return nearest;
+}
+
+void check_sweep_against_samples(const std::vector<Solid> &solids, const SolidScene &scene, Vec3 from,
+                                 Vec3 to, float radius) {
+    CAPTURE(from.x);
+    CAPTURE(from.y);
+    CAPTURE(from.z);
+    CAPTURE(to.x);
+    CAPTURE(to.y);
+    CAPTURE(to.z);
+    CAPTURE(radius);
+    const auto hit = scene.sweep(from, to, radius);
+    const float whole = length(to - from), free = hit ? hit->distance : whole;
+    constexpr int samples = 400;
+    for (int i = 0; i <= samples; ++i) {
+        const float along = free * static_cast<float>(i) / static_cast<float>(samples);
+        CAPTURE(along);
+        REQUIRE(clearance(solids, from + (to - from) * (along / whole)) >= radius - rounding);
+    }
+    if (!hit)
+        return;
+    REQUIRE(hit->distance >= 0);
+    REQUIRE(hit->distance <= whole);
+    REQUIRE(length(hit->center - (from + (to - from) * (hit->distance / whole))) <= rounding);
+    REQUIRE(hit->surface.distance == doctest::Approx(radius).epsilon(1e-6).scale(rounding / 1e-6));
+    REQUIRE(hit->surface.distance == nearest_surface(scene.solid(hit->solid), hit->center).distance);
+    REQUIRE(dot(hit->surface.normal, to - from) <= rounding);
+}
+
+struct Outcome {
+    std::vector<std::pair<Vec3, SurfacePoint>> points;
+};
+
+void note(Outcome &outcome, const SolidScene &scene, SolidHandle solid, const SurfacePoint &surface) {
+    outcome.points.emplace_back(scene.solid(solid).pose().position, surface);
+}
+
+Outcome ask_everything(const SolidScene &scene, unsigned seed) {
+    std::mt19937 random{seed};
+    Outcome outcome;
+    std::vector<SceneSurface> found;
+    for (int i = 0; i < 200; ++i) {
+        const Vec3 from = random_point(random, {-4, -4, -2}, {4, 4, 2});
+        const Vec3 to = random_point(random, {-4, -4, -2}, {4, 4, 2});
+        scene.surfaces_within(from, 1, found);
+        for (const auto &near : found)
+            note(outcome, scene, near.solid, near.surface);
+        if (const auto near = scene.nearest(from))
+            note(outcome, scene, near->solid, near->surface);
+        if (const auto hit = scene.cast({from, to - from}))
+            note(outcome, scene, hit->solid, hit->surface);
+        if (const auto hit = scene.sweep(from, to, 0.05f))
+            note(outcome, scene, hit->solid, hit->surface);
+    }
+    return outcome;
+}
+
+void check_same(const Outcome &first, const Outcome &second) {
+    REQUIRE(first.points.size() == second.points.size());
+    for (std::size_t i = 0; i < first.points.size(); ++i) {
+        REQUIRE((first.points[i].first == second.points[i].first));
+        REQUIRE(first.points[i].second.distance == second.points[i].second.distance);
+        REQUIRE((first.points[i].second.normal == second.points[i].second.normal));
+        REQUIRE((first.points[i].second.kind == second.points[i].second.kind));
+    }
+}
+
+}
+
+TEST_CASE("bounds hold the whole solid and fit it when it stands straight") {
+    std::mt19937 random{11};
+    for (const auto &shape : one_of_each()) {
+        CAPTURE(shape.index());
+        for (int turn = 0; turn < 10; ++turn) {
+            const Vec3 at = random_point(random, {-20, -20, -2}, {20, 20, 2});
+            const Quaternion rotation = turn == 0 ? Quaternion{} : random_rotation(random);
+            const Solid solid{shape, {at, rotation}};
+            const Aabb3 box = bounds(solid);
+            Vec3 low = box.max, high = box.min;
+            for (int i = 0; i < 3000; ++i) {
+                const Vec3 point = random_point(random, box.min - Vec3{1, 1, 1}, box.max + Vec3{1, 1, 1});
+                const auto surface = nearest_surface(solid, point);
+                const Vec3 on = surface.on_surface(point);
+                low = {std::min(low.x, on.x), std::min(low.y, on.y), std::min(low.z, on.z)};
+                high = {std::max(high.x, on.x), std::max(high.y, on.y), std::max(high.z, on.z)};
+            }
+            CHECK(low.x >= box.min.x);
+            CHECK(low.y >= box.min.y);
+            CHECK(low.z >= box.min.z);
+            CHECK(high.x <= box.max.x);
+            CHECK(high.y <= box.max.y);
+            CHECK(high.z <= box.max.z);
+            if (turn > 0)
+                continue;
+            CHECK(low.x <= box.min.x + 0.03f);
+            CHECK(low.y <= box.min.y + 0.03f);
+            CHECK(low.z <= box.min.z + 0.03f);
+            CHECK(high.x >= box.max.x - 0.03f);
+            CHECK(high.y >= box.max.y - 0.03f);
+            CHECK(high.z >= box.max.z - 0.03f);
+        }
+    }
+}
+
+TEST_CASE("the nearest surfaces are those of checking every solid") {
+    const auto solids = park(3, 5, 5);
+    SolidScene scene;
+    std::vector<SolidHandle> handles;
+    for (const auto &solid : solids)
+        handles.push_back(scene.insert(solid));
+    std::mt19937 random{4};
+    std::vector<SceneSurface> found;
+    std::size_t total = 0;
+    for (int i = 0; i < 2000; ++i) {
+        const Vec3 point = random_point(random, {-6, -6, -2}, {6, 6, 2});
+        const float reach = uniform_between(random, 0, 1.5f);
+        scene.surfaces_within(point, reach, found);
+        std::vector<std::pair<float, std::size_t>> every;
+        for (std::size_t s = 0; s < solids.size(); ++s)
+            if (const float distance = nearest_surface(solids[s], point).distance; distance <= reach)
+                every.emplace_back(distance, s);
+        std::ranges::sort(every);
+        REQUIRE(found.size() == every.size());
+        for (std::size_t f = 0; f < found.size(); ++f) {
+            const auto alone = nearest_surface(solids[every[f].second], point);
+            REQUIRE(found[f].surface.distance == every[f].first);
+            REQUIRE((found[f].solid == handles[every[f].second]));
+            REQUIRE((found[f].surface.normal == alone.normal));
+            REQUIRE((found[f].surface.kind == alone.kind));
+        }
+        total += found.size();
+        const auto nearest = scene.nearest(point);
+        REQUIRE(nearest);
+        REQUIRE(nearest->surface.distance == clearance(solids, point));
+        const auto within = scene.nearest(point, reach);
+        REQUIRE(within.has_value() == !found.empty());
+        if (within)
+            REQUIRE((within->solid == found[0].solid));
+    }
+    CHECK(total > 2000);
+}
+
+TEST_CASE("a ray and a swept ball meet what checking every solid alone meets first") {
+    const auto solids = park(5, 5, 5);
+    const SolidScene scene = scene_of(solids);
+    std::vector<SolidScene> alone;
+    for (const auto &solid : solids)
+        alone.push_back(scene_of({solid}));
+    std::mt19937 random{6};
+    int hits = 0;
+    for (int i = 0; i < 1500; ++i) {
+        const Vec3 from = random_point(random, {-6, -6, -2}, {6, 6, 2});
+        const Vec3 to = random_point(random, {-6, -6, -2}, {6, 6, 2});
+        const float radius = i % 2 == 0 ? 0 : uniform_between(random, 0.01f, 0.3f);
+        const auto together = radius == 0 ? scene.cast({from, to - from}) : scene.sweep(from, to, radius);
+        float first = std::numeric_limits<float>::infinity();
+        for (const auto &one : alone)
+            if (const auto hit = radius == 0 ? one.cast({from, to - from}) : one.sweep(from, to, radius))
+                first = std::min(first, hit->distance);
+        REQUIRE(together.has_value() == std::isfinite(first));
+        if (together)
+            REQUIRE(together->distance == first);
+        hits += together.has_value();
+    }
+    CHECK(hits > 300);
+}
+
+TEST_CASE("a swept ball stops where it first touches, for every shape") {
+    std::mt19937 random{7};
+    for (const auto &shape : one_of_each()) {
+        CAPTURE(shape.index());
+        const Quaternion rotation = random_rotation(random);
+        const std::vector solids{Solid{shape, {{3, -2, 0.5f}, rotation}}};
+        const SolidScene scene = scene_of(solids);
+        const Aabb3 box = bounds(solids[0]);
+        const Vec3 room{0.4f, 0.4f, 0.4f};
+        int hits = 0, tried = 0;
+        while (tried < 250) {
+            const Vec3 from = random_point(random, box.min - room, box.max + room);
+            const Vec3 to = random_point(random, box.min - room, box.max + room);
+            const float radius = tried % 3 == 0 ? 0 : uniform_between(random, 0.005f, 0.2f);
+            if (clearance(solids, from) < radius + rounding)
+                continue;
+            ++tried;
+            check_sweep_against_samples(solids, scene, from, to, radius);
+            hits += scene.sweep(from, to, radius).has_value();
+        }
+        CHECK(hits > 20);
+        CHECK(hits < 250);
+    }
+}
+
+TEST_CASE("a swept ball stops where it first touches in a full park") {
+    const auto solids = park(8, 3, 3);
+    const SolidScene scene = scene_of(solids);
+    std::mt19937 random{9};
+    int hits = 0;
+    for (int tried = 0; tried < 250;) {
+        const Vec3 from = random_point(random, {-4, -4, -2}, {4, 4, 2});
+        const Vec3 to = random_point(random, {-4, -4, -2}, {4, 4, 2});
+        if (clearance(solids, from) < 0.03f)
+            continue;
+        ++tried;
+        check_sweep_against_samples(solids, scene, from, to, 0.027f);
+        hits += scene.sweep(from, to, 0.027f).has_value();
+    }
+    CHECK(hits > 50);
+}
+
+TEST_CASE("a ball at 15 metres per second never passes a rail of 4 centimetres") {
+    std::mt19937 random{10};
+    constexpr float step = 15.f / 120;
+    for (const float wheel : {0.f, 0.005f, 0.027f})
+        for (int i = 0; i < 2000; ++i) {
+            const Vec3 middle = random_point(random, {-30, -30, 0}, {30, 30, 2});
+            const Vec3 along = random_direction(random);
+            const Vec3 direction = random_direction(random);
+            if (length(cross(along, direction)) < 0.2f)
+                continue;
+            SolidScene scene;
+            const auto rail = scene.insert(tube_between(middle - along, middle + along, 0.02f));
+            const float before = uniform_between(random, 0.3f, 0.6f);
+            const float beside = uniform_between(random, -0.9f, 0.9f) * (0.02f + wheel);
+            Vec3 center = middle - direction * before + normalized(cross(along, direction)) * beside;
+            std::optional<SceneHit> hit;
+            for (int moved = 0; moved < 12 && !hit; ++moved) {
+                const Vec3 next = center + direction * step;
+                hit = scene.sweep(center, next, wheel);
+                center = next;
+            }
+            REQUIRE(hit);
+            REQUIRE((hit->solid == rail));
+            REQUIRE(std::abs(hit->surface.distance - wheel) <= 2.5e-4f);
+        }
+}
+
+TEST_CASE("the answers do not depend on the order of adding") {
+    auto solids = park(12, 4, 4);
+    solids.push_back(Solid{box_block({1, 1, 0.5f}), {{-1, 0, 0}, {}}});
+    solids.push_back(Solid{box_block({1, 1, 0.5f}), {{1, 0, 0}, {}}});
+    const Outcome first = ask_everything(scene_of(solids), 13);
+    CHECK(first.points.size() > 400);
+    std::mt19937 random{14};
+    for (int round = 0; round < 4; ++round) {
+        for (std::size_t i = solids.size() - 1; i > 0; --i)
+            std::swap(solids[i], solids[random() % (i + 1)]);
+        SolidScene scene;
+        std::vector<SolidHandle> extra;
+        for (const auto &solid : solids) {
+            extra.push_back(scene.insert(Solid{box_block({2, 2, 2}), {{0, 0, 0}, {}}}));
+            scene.insert(solid);
+        }
+        for (const auto handle : extra)
+            scene.remove(handle);
+        check_same(ask_everything(scene, 13), first);
+    }
+}
+
+TEST_CASE("two solids at the same distance answer in the same order whichever came first") {
+    const Solid left{box_block({1, 1, 1}), {{-2, 0, 0}, {}}}, right{box_block({1, 1, 1}), {{2, 0, 0}, {}}};
+    const SolidScene one = scene_of({left, right}), other = scene_of({right, left});
+    std::vector<SceneSurface> first, second;
+    one.surfaces_within({0, 0, 0}, 2, first);
+    other.surfaces_within({0, 0, 0}, 2, second);
+    REQUIRE(first.size() == 2);
+    REQUIRE(second.size() == 2);
+    for (std::size_t i = 0; i < 2; ++i)
+        CHECK((first[i].surface.normal == second[i].surface.normal));
+    CHECK((one.nearest({0, 0, 0})->surface.normal == other.nearest({0, 0, 0})->surface.normal));
+    const auto down_one = one.cast({{0, 0, 5}, {0, 0, -1}}), down_other = other.cast({{0, 0, 5}, {0, 0, -1}});
+    CHECK(!down_one);
+    CHECK(!down_other);
+}
+
+TEST_CASE("a handle stays valid until its own solid is removed") {
+    SolidScene scene;
+    CHECK(!scene.contains({}));
+    const auto a = scene.insert(Solid{box_block({1, 1, 1}), {{0, 0, 0}, {}}});
+    const auto b = scene.insert(Solid{box_block({1, 1, 1}), {{5, 0, 0}, {}}});
+    const auto c = scene.insert(Solid{box_block({1, 1, 1}), {{-5, 0, 0}, {}}});
+    CHECK(scene.size() == 3);
+    scene.remove(b);
+    CHECK(scene.size() == 2);
+    CHECK(!scene.contains(b));
+    CHECK_THROWS_AS(scene.remove(b), std::out_of_range);
+    CHECK_THROWS_AS(scene.solid(b), std::out_of_range);
+    CHECK(scene.solid(a).pose().position.x == 0);
+    CHECK(scene.solid(c).pose().position.x == -5);
+    const auto d = scene.insert(Solid{box_block({1, 1, 1}), {{9, 0, 0}, {}}});
+    CHECK(!scene.contains(b));
+    CHECK(!(d == b));
+    CHECK(scene.solid(d).pose().position.x == 9);
+    CHECK((scene.nearest({5, 0, 0})->solid == d));
+    scene.remove(a);
+    scene.remove(c);
+    scene.remove(d);
+    CHECK(scene.size() == 0);
+    CHECK(!scene.nearest({0, 0, 0}));
+    CHECK(!scene.cast({{0, 0, 5}, {0, 0, -1}}));
+    CHECK(!scene.sweep({0, 0, 5}, {0, 0, -5}, 1));
+}
+
+TEST_CASE("a ball rolls on along a flat surface it rests on and is stopped by a wall") {
+    SolidScene scene;
+    scene.insert(Solid{box_block({10, 10, 0.5f}), {{0, 0, -0.5f}, rotation_about({0, 0, 1}, 0.3f)}});
+    const auto wall = scene.insert(Solid{box_block({0.1f, 10, 1}), {{3, 0, 1}, {}}});
+    for (const float lift : {0.f, 1e-7f, -1e-7f, -1e-5f, -1e-3f}) {
+        CAPTURE(lift);
+        const float height = 0.027f + lift;
+        CHECK(!scene.sweep({0, 0, height}, {2, 0.4f, height}, 0.027f));
+        const auto hit = scene.sweep({0, 0, height}, {5, 0, height}, 0.027f);
+        REQUIRE(hit);
+        CHECK((hit->solid == wall));
+        CHECK(hit->distance == doctest::Approx(2.9f - 0.027f));
+        CHECK(hit->surface.normal.x == doctest::Approx(-1));
+        CHECK(hit->surface.kind == SurfaceKind::face);
+        CHECK(hit->point().x == doctest::Approx(2.9f));
+    }
+}
+
+TEST_CASE("a ball rolls on over a flat field and its lines, resting or a little sunk") {
+    SolidScene scene;
+    const std::vector<float> heights(63, 0.4f);
+    scene.insert(Solid{Field{{.x = even_lines(9, 0.25f), .y = even_lines(7, 0.25f), .bottom = 0}, heights},
+                       {{0, 0, 0}, {}}});
+    for (const float lift : {0.f, 1e-7f, -1e-7f, -1e-3f})
+        for (const float side : {0.f, 0.3f, 0.75f, 1.f}) {
+            CAPTURE(lift);
+            CAPTURE(side);
+            const float height = 0.427f + lift;
+            CHECK(!scene.sweep({0.1f, 0.25f, height}, {1.8f, 0.25f + side, height}, 0.027f));
+        }
+}
+
+TEST_CASE("a slow push never creeps through a wall") {
+    SolidScene scene;
+    scene.insert(Solid{box_block({0.1f, 10, 1}), {{30, 0, 1}, {}}});
+    Vec3 center{29.9f - 0.0275f, 0, 1};
+    for (int step = 0; step < 4000; ++step) {
+        const Vec3 next = center + Vec3{2e-5f, 0, 0};
+        const auto hit = scene.sweep(center, next, 0.027f);
+        center = hit ? hit->center : next;
+    }
+    CHECK(center.x <= 29.9f - 0.027f + 4e-4f);
+}
+
+TEST_CASE("a ball that starts sunk in can leave, and is stopped at once on the way in") {
+    for (const auto &shape : one_of_each()) {
+        CAPTURE(shape.index());
+        const Solid solid{shape};
+        const SolidScene scene = scene_of({solid});
+        const Vec3 above{0.31f, 0.13f, 3};
+        const auto down = scene.cast({above, {0, 0, -1}});
+        if (!down)
+            continue;
+        const Vec3 normal = down->surface.normal, sunk = down->point() + normal * 0.01f;
+        if (nearest_surface(solid, sunk).distance < 0.0099f)
+            continue;
+        CHECK(!scene.sweep(sunk, sunk + normal * 0.2f, 0.02f));
+        const auto in = scene.sweep(sunk, sunk - normal * 0.2f, 0.02f);
+        REQUIRE(in);
+        CHECK(in->distance == 0);
+    }
+}
+
+TEST_CASE("a center inside a solid is a hit at once") {
+    const SolidScene scene = scene_of({Solid{box_block({1, 1, 1})}});
+    for (const float radius : {0.f, 0.2f}) {
+        const auto hit = scene.sweep({0.5f, 0, 0}, {5, 0, 0}, radius);
+        REQUIRE(hit);
+        CHECK(hit->distance == 0);
+        CHECK(hit->surface.distance == doctest::Approx(-0.5f));
+        CHECK(hit->surface.normal.x == doctest::Approx(1));
+        CHECK(scene.sweep({0.5f, 0, 0}, {0.5f, 0, 0}, radius));
+    }
+}
+
+TEST_CASE("a ray that leaves from a surface does not meet it again") {
+    std::mt19937 random{15};
+    for (const auto &shape : one_of_each()) {
+        CAPTURE(shape.index());
+        const std::vector solids{Solid{shape, {{12, 5, 0}, random_rotation(random)}}};
+        const SolidScene scene = scene_of(solids);
+        const Aabb3 box = bounds(solids[0]);
+        const Vec3 room{0.2f, 0.2f, 0.2f};
+        for (int i = 0; i < 300; ++i) {
+            const Vec3 point = random_point(random, box.min - room, box.max + room);
+            const auto surface = nearest_surface(solids[0], point);
+            if (surface.kind == SurfaceKind::edge || surface.distance < 1e-3f)
+                continue;
+            const Vec3 on = surface.on_surface(point);
+            const auto hit = scene.cast({on, surface.normal});
+            REQUIRE((!hit || hit->distance > 1e-3f));
+        }
+    }
+}
+
+TEST_CASE("a ray gives its distance in metres whatever the length of its direction") {
+    const SolidScene scene = scene_of({Solid{box_block({1, 1, 1})}});
+    for (const float size : {1e-30f, 1e-20f, 1.f, 25.f, 1e30f}) {
+        CAPTURE(size);
+        const auto hit = scene.cast({{0.2f, 0.3f, 6}, {0, 0, -size}});
+        REQUIRE(hit);
+        CHECK(hit->distance == doctest::Approx(5));
+        CHECK(hit->surface.normal.z == doctest::Approx(1));
+        CHECK(!scene.cast({{0.2f, 0.3f, 6}, {0, 0, -size}}, 4.9f));
+        CHECK(!scene.cast({{0.2f, 0.3f, 6}, {0, 0, size}}));
+    }
+}
+
+TEST_CASE("the answers hold at another scale and far from the origin") {
+    for (const float scale : {0.01f, 100.f}) {
+        CAPTURE(scale);
+        SolidScene scene;
+        const Vec3 at{40 * scale, -20 * scale, 0};
+        scene.insert(
+            Solid{Curve{{.radius = scale, .height = scale, .width = scale, .arc = pi / 2}}, {at, {}}});
+        const auto hit = scene.cast({at + Vec3{0, 0, 0.5f * scale}, {1, 0, 0}});
+        REQUIRE(hit);
+        CHECK(hit->distance / scale == doctest::Approx(std::sqrt(0.75f)).epsilon(1e-3));
+        CHECK(hit->surface.kind == SurfaceKind::smooth);
+        const auto ball = scene.sweep(at + Vec3{0, 0, scale}, at + Vec3{scale, 0, scale}, 0.2f * scale);
+        REQUIRE(ball);
+        CHECK(ball->distance / scale == doctest::Approx(0.8f).epsilon(1e-3));
+    }
+}
+
+TEST_CASE("queries refuse what is not a number") {
+    const SolidScene scene = scene_of({Solid{box_block({1, 1, 1})}});
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    std::vector<SceneSurface> found;
+    CHECK_THROWS_AS(scene.surfaces_within({nan, 0, 0}, 1, found), std::invalid_argument);
+    CHECK_THROWS_AS(scene.surfaces_within({0, 0, 0}, nan, found), std::invalid_argument);
+    CHECK_THROWS_AS(scene.nearest({0, nan, 0}), std::invalid_argument);
+    CHECK_THROWS_AS(scene.cast({{0, 0, 0}, {0, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(scene.cast({{0, 0, 0}, {nan, 0, 0}}), std::invalid_argument);
+    CHECK_THROWS_AS(scene.cast({{0, 0, 0}, {1, 0, 0}}, -1), std::invalid_argument);
+    CHECK_THROWS_AS(scene.sweep({0, 0, 0}, {nan, 0, 0}, 1), std::invalid_argument);
+    CHECK_THROWS_AS(scene.sweep({0, 0, 0}, {1, 0, 0}, -1), std::invalid_argument);
+}
