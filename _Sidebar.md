@@ -125,7 +125,7 @@
 </details>
 
 <details>
-<summary>UI kit and view helpers (13)</summary>
+<summary>UI kit and view helpers (14)</summary>
 
 - [Overview](Engine-ui)
 - [One frame of widgets](Engine-ui-frame)
@@ -140,6 +140,7 @@
 - [Statistics, messages and errors](Engine-ui-messages)
 - [Explain mode](Engine-ui-explain)
 - [Camera and debug drawing](Engine-ui-camera)
+- [Looking at the world at an angle](Engine-ui-camera-views)
 
 </details>
 
