@@ -311,3 +311,108 @@ TEST_CASE("the same frames give the same bytes as the writer this one was moved 
     CHECK(small.size() == 1444);
     CHECK(fnv1a(small) == 0x2cab3589a3c84065);
 }
+
+TEST_CASE("the largest size and delay read back from the file") {
+    const auto stripes = [](int x, int y) -> std::uint32_t {
+        return (x + y) % 300 < 150 ? 0xf07030 : 0x101820;
+    };
+    const auto check_size = [&](int width, int height, int delay) {
+        CAPTURE(width);
+        CAPTURE(height);
+        const auto rgba = image(width, height, stripes);
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, width, height, delay);
+        gif.frame(rgba);
+        gif.finish();
+        const auto decoded = decode(out.str());
+        CHECK(decoded.width == width);
+        CHECK(decoded.height == height);
+        CHECK(decoded.delays == std::vector<int>{delay});
+        REQUIRE(decoded.frames.size() == 1);
+        check_shows(decoded.frames[0], rgba);
+    };
+    check_size(65535, 1, 65535);
+    check_size(1, 65535, 258);
+    check_size(1, 1, 1);
+    std::ostringstream out;
+    CHECK_THROWS_AS(kinetra::GifWriter(out, 65536, 1, 1), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::GifWriter(out, 1, 65536, 1), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::GifWriter(out, 1, 1, 65536), std::invalid_argument);
+    CHECK(out.str().empty());
+}
+
+TEST_CASE("a refused frame leaves no trace in the file") {
+    const auto first = image(12, 7, [](int x, int) -> std::uint32_t { return x < 6 ? 0xf07030 : 0x101820; });
+    const auto second = image(12, 7, [](int, int y) -> std::uint32_t { return y < 3 ? 0xf07030 : 0x101820; });
+    const auto write = [&](bool refused) {
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, 12, 7, 5);
+        const auto refuse = [&] {
+            if (!refused)
+                return;
+            const auto before = gif.frames();
+            CHECK_THROWS_AS(gif.frame({}), std::invalid_argument);
+            CHECK_THROWS_AS(gif.frame(std::vector<std::uint8_t>(first.size() - 1)), std::invalid_argument);
+            CHECK_THROWS_AS(gif.frame(std::vector<std::uint8_t>(first.size() + 4)), std::invalid_argument);
+            CHECK(gif.frames() == before);
+        };
+        refuse();
+        gif.frame(first);
+        refuse();
+        gif.frame(second);
+        gif.finish();
+        return out.str();
+    };
+    CHECK(write(true) == write(false));
+}
+
+TEST_CASE("a file ends once, however often it is finished") {
+    for (const int frames : {0, 1}) {
+        CAPTURE(frames);
+        std::ostringstream out;
+        kinetra::GifWriter gif(out, 3, 2, 5);
+        for (int frame = 0; frame < frames; ++frame)
+            gif.frame(image(3, 2, [](int, int) -> std::uint32_t { return 0xf07030; }));
+        gif.finish();
+        const auto file = out.str();
+        CHECK(decode(file).frames.size() == static_cast<std::size_t>(frames));
+        gif.finish();
+        CHECK(out.str() == file);
+    }
+}
+
+TEST_CASE("as many distinct colors as a table holds read back exactly in every frame") {
+    const auto colors = [](int offset) {
+        return image(51, 5, [offset](int x, int y) -> std::uint32_t {
+            const auto color = static_cast<std::uint32_t>((y * 51 + x + offset) % 255);
+            return (color & 31) << 19 | (color >> 5) << 11;
+        });
+    };
+    std::ostringstream out;
+    kinetra::GifWriter gif(out, 51, 5, 5);
+    const std::vector<std::vector<std::uint8_t>> frames{colors(0), colors(1), colors(128)};
+    for (const auto &frame : frames)
+        gif.frame(frame);
+    gif.finish();
+    const auto decoded = decode(out.str());
+    REQUIRE(decoded.frames.size() == 3);
+    for (std::size_t frame = 0; frame < 3; ++frame)
+        check_shows(decoded.frames[frame], frames[frame]);
+}
+
+TEST_CASE("shrinking a wide or a tall image keeps rows, columns and channels apart and drops the rest") {
+    const auto numbered = [](int width, int height) {
+        std::vector<std::uint8_t> rgba;
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                for (const int value : {x * 10, y * 10, x + y, 255})
+                    rgba.push_back(static_cast<std::uint8_t>(value));
+        return rgba;
+    };
+    CHECK(kinetra::shrunk(numbered(7, 3), 7, 3, 2) ==
+          std::vector<std::uint8_t>{5, 5, 1, 255, 25, 5, 3, 255, 45, 5, 5, 255});
+    CHECK(kinetra::shrunk(numbered(3, 7), 3, 7, 2) ==
+          std::vector<std::uint8_t>{5, 5, 1, 255, 5, 25, 3, 255, 5, 45, 5, 255});
+    CHECK_THROWS_AS(kinetra::shrunk(numbered(7, 3), 7, 3, 4), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::shrunk(numbered(3, 7), 3, 7, 4), std::invalid_argument);
+}
