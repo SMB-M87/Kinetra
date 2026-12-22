@@ -26,14 +26,15 @@ TEST_CASE("random rides with a strong landing help stay finite and outside the c
     CHECK(ride_at_random(66, 2500, 120, 1000, 500.f).slides > 100);
 }
 
-TEST_CASE("seven hundred random rides over the side of a slope neither enter it nor stand still") {
-    for (const float help : {0.f, 1.f})
-        CHECK(rolling_corners::straddling_rides(rolling_corners::slope_beside_a_field(),
-                                                rolling_corners::slope, 6, 350, help) > 17);
+TEST_CASE("fourteen hundred random rides over the side of a slope neither enter it nor stand still") {
+    for (const unsigned seed : {4u, 9u})
+        for (const float help : {0.f, 1.f})
+            CHECK(rolling_corners::straddling_rides(rolling_corners::slope_beside_a_field(),
+                                                    rolling_corners::slope, seed, 350, help) > 17);
 }
 
 TEST_CASE("six hundred random rides over the side of a ledge neither enter it nor stand still") {
     for (const float help : {0.f, 1.f})
         CHECK(rolling_corners::straddling_rides(rolling_corners::low_ledge_beside_a_high_one(),
-                                                rolling_corners::low_ledge, 6, 300, help) > 15);
+                                                rolling_corners::low_ledge, 4, 300, help) > 15);
 }
