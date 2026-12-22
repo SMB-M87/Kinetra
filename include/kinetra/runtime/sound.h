@@ -267,6 +267,8 @@ class SoundMixer {
                 slot = &voice;
         }
         HeldVoice &voice = *slot;
+        if (voice.stage == HeldStage::fading)
+            cut_short_.restart(cut_short_.now + voice.heard, 0.0, glide_samples());
         voice = HeldVoice{};
         voice.stage = HeldStage::holding;
         voice.id = ++held_count_;
@@ -316,7 +318,8 @@ class SoundMixer {
                     const float voiced = voice.gain * next_sample(voice);
                     sum += voiced;
                 }
-            double held = 0.0;
+            double held = cut_short_.now;
+            cut_short_.advance();
             for (auto &voice : held_)
                 if (voice.stage != HeldStage::free)
                     held += next_sample(voice);
@@ -433,8 +436,12 @@ class SoundMixer {
         int left{};
 
         void towards(double value, int samples) {
-            if (value == target)
-                return;
+            if (value != target)
+                restart(now, value, samples);
+        }
+
+        void restart(double from, double value, int samples) {
+            now = from;
             target = value;
             left = samples;
             step = (target - now) / samples;
@@ -455,6 +462,7 @@ class SoundMixer {
         Oscillator oscillator{};
         FilterState filter{};
         double volume{};
+        double heard{};
         Glide level{}, step{}, filter_gain{}, damping{};
     };
 
@@ -543,17 +551,18 @@ class SoundMixer {
     double next_sample(HeldVoice &voice) {
         if (voice.filter.kind != Filter::none)
             voice.filter.tune(voice.filter_gain.now, voice.damping.now);
-        const double sample = voice.level.now * voice.filter.pass(voice.oscillator.value());
+        voice.heard = voice.level.now * voice.filter.pass(voice.oscillator.value());
         voice.oscillator.advance(voice.step.now, voice.noise_state);
         for (Glide *glide : {&voice.level, &voice.step, &voice.filter_gain, &voice.damping})
             glide->advance();
         if (voice.stage == HeldStage::fading && voice.level.now == 0.0)
             voice.stage = HeldStage::free;
-        return sample;
+        return voice.heard;
     }
 
     std::array<Voice, max_voices> voices_{};
     std::array<HeldVoice, 2 * max_held_tones> held_{};
+    Glide cut_short_{};
     std::uint64_t played_{};
     std::uint64_t held_count_{};
     int rate_;

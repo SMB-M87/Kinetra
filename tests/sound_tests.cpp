@@ -705,6 +705,26 @@ TEST_CASE("eight held tones that are all replaced every frame at 60 per second n
     CHECK(largest_step(all) < 3.0f / float(glide_length));
 }
 
+TEST_CASE("tones replaced far faster than they fade never click, and leave exact silence") {
+    constexpr float volume = 1.0f / float(kinetra::max_held_tones);
+    SoundMixer mixer = loud_mixer();
+    std::array<HeldToneId, kinetra::max_held_tones> ids{};
+    for (HeldToneId &id : ids)
+        id = mixer.hold(held_level(volume));
+    std::vector<float> all = render_samples(mixer, glide_length);
+    for (int round = 0; round < 200; ++round) {
+        for (HeldToneId &id : ids) {
+            mixer.release(id);
+            id = mixer.hold(held_level(volume));
+        }
+        append(all, render_samples(mixer, 48));
+    }
+    mixer.stop();
+    append(all, render_samples(mixer, glide_length + 1));
+    CHECK(largest_step(all) < 3.0f / float(glide_length));
+    CHECK(peak_of(render_samples(mixer, glide_length)) == 0.0f);
+}
+
 TEST_CASE("a refused held tone changes nothing for the eight that sound") {
     const auto run = [](bool one_too_many) {
         SoundMixer mixer = loud_mixer();
