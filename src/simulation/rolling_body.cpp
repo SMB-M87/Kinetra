@@ -37,7 +37,7 @@ constexpr float axle_return_rate = 5;
 constexpr float lean_stride = 0.5f;
 constexpr int lean_halvings = 12;
 constexpr int way_out_rounds = 4;
-constexpr int way_out_strides = 200;
+constexpr float way_out_reach = 100;
 constexpr float slide_pull_rate = 10;
 constexpr float slide_leave_speed = 0.3f;
 constexpr float slide_end_slack = 1e-3f;
@@ -237,6 +237,7 @@ class Stepper {
             if (const auto &wheel = state_.wheels[i]; wheel && dot(wheel->normal, first_up_) > support_slope)
                 earlier_load_[i / 2] += wheel->load;
         search(state_.position, seconds);
+        drop_lost_slides();
         leave_solids(seconds);
         keep_slides();
         float left = seconds;
@@ -470,6 +471,12 @@ class Stepper {
         return dot(speed, contact.normal);
     }
 
+    void drop_lost_slides() {
+        for (auto &slide : state_.slides)
+            if (slide && !(controls_.slide && scene_.contains(slide->solid)))
+                slide.reset();
+    }
+
     void hold_slides() {
         const Place at = place();
         const auto fits = [&](const Contact &contact) {
@@ -483,9 +490,7 @@ class Stepper {
             auto &slide = state_.slides[axle];
             if (!slide)
                 continue;
-            const auto contact = controls_.slide && scene_.contains(slide->solid)
-                                     ? slide_contact(at, axle, slide->solid, slide->edge)
-                                     : std::nullopt;
+            const auto contact = slide_contact(at, axle, slide->solid, slide->edge);
             if (contact && fits(*contact))
                 slide->along = contact->along;
             else
@@ -938,8 +943,8 @@ class Stepper {
         float least = unbounded;
         for (const Vec3 direction : {up_, ahead, -ahead, left, -left}) {
             Place at = start;
-            float moved = 0;
-            for (int stride = 0; stride < way_out_strides && moved < least; ++stride) {
+            for (float moved = 0; moved < std::min(least, way_out_reach);) {
+                at.position = start.position + direction * moved;
                 search(at.position, seconds);
                 const float sunk_by = depth(at);
                 if (!deep(sunk_by)) {
@@ -948,7 +953,6 @@ class Stepper {
                     break;
                 }
                 moved += sunk_by;
-                at.position = start.position + direction * moved;
             }
         }
         return best;

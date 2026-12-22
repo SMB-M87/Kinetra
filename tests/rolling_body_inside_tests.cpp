@@ -62,12 +62,13 @@ RollingBody over_the_edge_of_the_ledge() {
     return RollingBody{{}, state};
 }
 
-std::vector<Solid> narrow_passage(float behind, float ahead, float height, float wall = 1) {
+std::vector<Solid> narrow_passage(float behind, float ahead, float height, float wall = 1,
+                                  float half_width = 0.1f) {
     std::vector<Solid> solids;
     solids.emplace_back(box_block({6, 6, 0.5f}), Pose{{0, 0, -0.5f}, {}});
     for (const float side : {1.f, -1.f})
         solids.emplace_back(box_block({(behind + ahead) / 2, wall / 2, height / 2}),
-                            Pose{{(ahead - behind) / 2, side * (0.1f + wall / 2), height / 2}, {}});
+                            Pose{{(ahead - behind) / 2, side * (half_width + wall / 2), height / 2}, {}});
     return solids;
 }
 
@@ -245,6 +246,52 @@ TEST_CASE("a body between walls closer than itself leaves by the nearest free wa
             CHECK(moved.z == doctest::Approx(expected.z).epsilon(0.005));
             CHECK(depth(solids, body) <= 0.2f * wheel_radius);
             CHECK(length(body.state().velocity) < 0.1f);
+        }
+}
+
+TEST_CASE("a body a little too wide for a passage leaves by its open end however far that is") {
+    constexpr float weight_radius = 0.15f;
+    for (const float sunk : {0.0045f, 0.005f, 0.01f, 0.02f})
+        for (const float end : {0.8f, 1.5f, 1.9f}) {
+            CAPTURE(sunk);
+            CAPTURE(end);
+            const auto solids = narrow_passage(3, end, 3, 2, weight_radius - sunk);
+            RollingBody body = rider_at({}, {0, 0, wheel_radius}, {}, 0.6f);
+            const Vec3 before = body.state().position;
+            REQUIRE(depth(solids, body) == doctest::Approx(sunk).epsilon(0.01));
+            body.step(scene_of(solids), {}, step);
+            const Vec3 moved = body.state().position - before;
+            CHECK(moved.x > end);
+            CHECK(moved.x < end + weight_radius + 0.01f);
+            CHECK(std::abs(moved.y) < 0.01f);
+            CHECK(std::abs(moved.z) < 0.01f);
+            CHECK(depth(solids, body) <= 0.2f * wheel_radius);
+        }
+}
+
+TEST_CASE("a body that starts inside a solid while it slides is out of it, also when its rail is gone") {
+    for (const bool removed : {false, true})
+        for (const bool asked : {false, true}) {
+            CAPTURE(removed);
+            CAPTURE(asked);
+            SolidScene scene;
+            const SolidHandle rail = scene.insert(tube_between({-2, 0, 0.4f}, {2, 0, 0.4f}, 0.03f));
+            RollingBody body = rider_at({}, {0, 0, 0.46f}, {}, 0.6f, {1, 0, 0});
+            RollingControls controls;
+            controls.slide = true;
+            for (int i = 0; i < 12; ++i)
+                body.step(scene, controls, step);
+            REQUIRE(body.state().sliding());
+            const std::vector<Solid> block{
+                Solid{box_block({0.5f, 0.5f, 0.1f}), Pose{body.state().pose().position, {}}}};
+            REQUIRE(depth(block, body) > wheel_radius);
+            if (removed)
+                scene.remove(rail);
+            scene.insert(block.front());
+            controls.slide = asked;
+            REQUIRE_NOTHROW(body.step(scene, controls, step));
+            CHECK(depth(block, body) <= 0.2f * wheel_radius);
+            CHECK(!(body.state().sliding() && (removed || !asked)));
         }
 }
 
