@@ -10,6 +10,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -305,4 +306,55 @@ TEST_CASE("a crest takes any positive number of layers and stays below its own a
     auto negative = bump;
     negative.crest_layers = std::numeric_limits<int>::min();
     CHECK_THROWS_AS(rounded_ridge(negative), std::invalid_argument);
+}
+
+TEST_CASE("the flattest ridges are either refused as too thin or reach their height") {
+    std::mt19937 random{789};
+    const auto power = [&](float low, float high) {
+        return std::pow(10.f, uniform_between(random, low, high));
+    };
+    std::vector<RidgeSize> sizes{{1, 0.0160845872f, 470.371f, 308.986f, 11.0303f, 10},
+                                 {1, 0.00101143f, 29.6178f, 47.3636f, 368.31f, 40},
+                                 {0.284824461f, 6.02245382e-05f, 0.134937614f, 44.8576355f, 495.748566f, 27}};
+    while (sizes.size() < 20000) {
+        RidgeSize size;
+        size.half_run = power(-1, 1);
+        size.width = power(-1, 3);
+        size.height =
+            3e-5f * length(Vec2{2 * size.half_run, size.width}) * uniform_between(random, 0.8f, 6.f);
+        size.foot_radius = power(-5, 3);
+        size.crest_radius = power(-5, 3);
+        size.crest_layers = 1 + uniform_index(random, 40);
+        sizes.push_back(size);
+    }
+    int refused = 0;
+    for (const auto &size : sizes) {
+        CAPTURE(size.half_run);
+        CAPTURE(size.height);
+        CAPTURE(size.width);
+        CAPTURE(size.foot_radius);
+        CAPTURE(size.crest_radius);
+        CAPTURE(size.crest_layers);
+        std::vector<Solid> solids;
+        try {
+            solids = rounded_ridge(size);
+        } catch (const std::invalid_argument &problem) {
+            REQUIRE(std::string_view{problem.what()} == "A ridge is too thin for its size");
+            ++refused;
+            continue;
+        }
+        const float extent = length(Vec3{2 * size.half_run, size.width, size.height});
+        REQUIRE(std::abs(distance_to(solids, {0, 0, size.height})) <= 5e-5f * extent);
+    }
+    CHECK(refused > 0);
+    CHECK(refused < 1000);
+}
+
+TEST_CASE("a steep ridge with an almost sharp crest still ends at its height") {
+    for (const float crest_radius : {1e-6f, 1e-4f, 5e-4f, 1e-3f}) {
+        CAPTURE(crest_radius);
+        const auto solids =
+            rounded_ridge({.half_run = 1, .height = 25, .width = 1, .crest_radius = crest_radius});
+        CHECK(std::abs(distance_to(solids, {0, 0, 25})) <= 1e-5f);
+    }
 }

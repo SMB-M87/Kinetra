@@ -86,28 +86,32 @@ std::vector<Solid> rounded_ridge(const RidgeSize &size) {
             ridge.add_layer({foot.x, 0}, foot);
     }
 
-    const Vec2 shoulder = crown + outward * crest;
-    const bool rounded = 2 * shoulder.x * outward.x > thin;
-    if (foot.x > thin && shoulder.y > foot.y + thin) {
-        if (rounded)
-            ridge.add_layer(foot, shoulder);
-        else
+    const auto on_crest = [&](Vec2 normal) {
+        return Vec2{crest * normal.x, height - crest * normal.x * normal.x / (1 + normal.y)};
+    };
+    const Vec2 shoulder = on_crest(outward);
+    const float tilt = kinetra::atan2(outward.x, outward.y);
+    const float most_layers = tilt * std::sqrt(crest / (2 * thin));
+    const int layers = 2 * shoulder.x * outward.x > thin
+                           ? static_cast<int>(std::min(static_cast<float>(size.crest_layers), most_layers))
+                           : 0;
+    if (layers == 0) {
+        if (foot.x > thin && height > foot.y + thin)
             ridge.add_cap(foot, height);
+        return ridge.taken();
     }
+    if (foot.x > thin && shoulder.y > foot.y + thin)
+        ridge.add_layer(foot, shoulder);
 
-    const float start = signed_angle({1, 0}, outward);
-    const float most_layers = (quarter_turn - start) * std::sqrt(crest / (2 * thin));
-    const int layers =
-        rounded ? static_cast<int>(std::min(static_cast<float>(size.crest_layers), most_layers)) : 0;
     Vec2 below = shoulder;
     for (int layer = 1; layer < layers; ++layer) {
         const float share = static_cast<float>(layer) / static_cast<float>(layers);
-        const Vec2 above = crown + unit_vector(lerp(start, quarter_turn, share)) * crest;
+        const float angle = lerp(tilt, 0, share);
+        const Vec2 above = on_crest({kinetra::sin(angle), kinetra::cos(angle)});
         ridge.add_layer(below, above);
         below = above;
     }
-    if (layers > 0)
-        ridge.add_cap(below, height);
+    ridge.add_cap(below, height);
     return ridge.taken();
 }
 
