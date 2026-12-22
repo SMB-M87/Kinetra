@@ -489,15 +489,22 @@ jobs:
           restore-keys: ccache-lab-
 
       - name: Build Lab and its tests (dev preset)
+        id: build
         working-directory: lab
         run: |
           ccache --zero-stats
           cmake --preset dev
           cmake --build --preset dev
 
-      - name: Say what a red Lab build means
+      - name: Lab's quick tests (dev-quick preset)
+        timeout-minutes: 8
+        working-directory: lab
+        run: ctest --preset dev-quick
+
+      - name: Say what a red Lab means
         if: ${{ failure() && steps.place.outcome == 'success' }}
         env:
+          BUILD: ${{ steps.build.outcome }}
           LAB_PULL: ${{ steps.lab.outputs.pull }}
           LAB_SHA: ${{ steps.place.outputs.lab_sha }}
           KINETRA_SHA: ${{ steps.place.outputs.kinetra_sha }}
@@ -505,6 +512,8 @@ jobs:
           DOCS: ${{ github.server_url }}/${{ github.repository }}/wiki/Work-workflow#the-lab-check
           MAIN_RUNS: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/ci.yml?query=branch%3Amain
         run: |
+          fault="does not build against this Kinetra"
+          [ "$BUILD" = success ] && fault="builds against this Kinetra but fails its quick tests"
           lab="Lab main"
           [ -n "$LAB_PULL" ] && lab="Lab pull request SMB-M87/Kinetra-Lab#$LAB_PULL"
           if [ -n "$BASE" ]; then
@@ -514,8 +523,8 @@ jobs:
             built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra main ${KINETRA_SHA:0:7}."
             next="Lab's pointer pull request will fail the same way: open the Lab fix as a pull request that moves external/Kinetra ($DOCS)."
           fi
-          echo "::error title=Lab does not build against this Kinetra::$built $next"
-          printf '### Lab does not build against this Kinetra\n\n%s\n\n%s\n' "$built" "$next" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Lab $fault::$built $next"
+          printf '### Lab %s\n\n%s\n\n%s\n' "$fault" "$built" "$next" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
