@@ -5,6 +5,7 @@
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/motion.h>
+#include <kinetra/view/ui/touch_target.h>
 
 #include <algorithm>
 #include <cmath>
@@ -494,10 +495,23 @@ EndScreenLayout end_screen_layout(const Frame &frame, Rect area, const EndScreen
     return layout;
 }
 
-bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState &state) {
+bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState &state,
+                std::span<const Rect> above) {
     const EndScreenLayout layout = end_screen_layout(frame, area, screen);
     const bool narrow = layout.card.size.x < screen.narrow_width;
     frame.explain(layout.card, screen.card);
+
+    const Actions<> actions = ui_actions(frame.input());
+    const Vec2 pointer = actions.point.position;
+    const bool taken_above = touch_hit(above, pointer, touch_minimum(frame.input())).has_value();
+    const auto take_action = [&] {
+        if (!taken_above)
+            return button(frame, layout.action, screen.action, screen.card);
+        const Rect covered = frame.cover({pointer - Vec2{1, 1}, {2, 2}});
+        const bool taken = button(frame, layout.action, screen.action, screen.card);
+        frame.cover(covered);
+        return taken;
+    };
 
     bool pressed = false;
     if (Runtime *runtime = frame.runtime()) {
@@ -545,7 +559,7 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
                 draw_lines(frame, rect, TextRole::small, lines, theme.colors.dim);
             }
         }
-        pressed = button(frame, layout.action, screen.action, screen.card);
+        pressed = take_action();
         if (layout.hint.size.y > 0) {
             const float hint_text = text_height(theme, TextRole::small) * scale;
             draw_text(*runtime, theme, TextRole::small, screen.hint,
@@ -554,7 +568,7 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
                       scale, theme.colors.dim);
         }
     } else
-        pressed = button(frame, layout.action, screen.action, screen.card);
+        pressed = take_action();
 
     std::vector<std::int64_t> &locked = state.locked_fingers;
     bool locked_tap = false;
@@ -573,9 +587,8 @@ bool end_screen(Frame &frame, Rect area, const EndScreen &screen, EndScreenState
                             [&](const Finger &finger) { return finger.id == id && finger.down; });
     });
 
-    const Actions<> actions = ui_actions(frame.input());
     const WidgetId backdrop = frame.id("end screen", screen.card);
-    const bool clicked = actions.point.started && frame.hovered(area, backdrop);
+    const bool clicked = actions.point.started && !taken_above && frame.hovered(area, backdrop);
     if (clicked)
         frame.activate(backdrop);
     return state.unlocked() && (((pressed || clicked) && !locked_tap) || actions[UiAction::confirm].started);

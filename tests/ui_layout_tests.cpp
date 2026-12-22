@@ -1,3 +1,4 @@
+#include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/ui/density.h>
 #include <kinetra/view/ui/explain.h>
 #include <kinetra/view/ui/kinetra_cards.h>
@@ -511,4 +512,16 @@ TEST_CASE("a finger target stops growing at the largest display density, and a m
     CHECK(ui::touch_minimum(kinetra::Device::touch, -2) == kinetra::min_touch_target);
     CHECK(ui::touch_minimum(kinetra::Device::mouse, 8) == 0);
     CHECK(ui::touch_minimum(kinetra::Device::keyboard, 2) == 0);
+}
+
+TEST_CASE("a finger gives the touch minimum also in the frame a key goes down") {
+    kinetra::SyntheticInput device;
+    CHECK(ui::touch_minimum(device.next_frame()) == 0);
+    device.move_to({50, 50}).click();
+    CHECK(ui::touch_minimum(device.next_frame()) == 0);
+    device.touch_tap(1, {50, 50}).press(kinetra::Key::w);
+    kinetra::Input input = device.next_frame();
+    CHECK(ui::touch_minimum(input) == kinetra::min_touch_target);
+    input.density = 2;
+    CHECK(ui::touch_minimum(input) == 2 * kinetra::min_touch_target);
 }
