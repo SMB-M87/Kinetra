@@ -215,15 +215,10 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, context_profile) != 0 ||
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) != 0)
         throw std::runtime_error(SDL_GetError());
-    window_ = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
-                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    if (!window_)
+    if (!open_with_depth(title, width, height, 24) && !open_with_depth(title, width, height, 16))
         throw std::runtime_error(SDL_GetError());
     set_window_icon(window_, log);
     SDL_StartTextInput();
-    context_ = SDL_GL_CreateContext(window_);
-    if (!context_)
-        throw std::runtime_error(SDL_GetError());
     if (!load_context_functions())
         throw std::runtime_error(std::string(context_name) + " functions could not be loaded");
     if (!context_version_present()) {
@@ -233,6 +228,23 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
     }
     input_.density = display_density();
     title_ = title;
+}
+
+bool Window::open_with_depth(const std::string &title, int width, int height, int depth_bits) {
+    if (SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, depth_bits) != 0)
+        return false;
+    window_ = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height,
+                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    if (!window_)
+        return false;
+    context_ = SDL_GL_CreateContext(window_);
+    if (context_)
+        return true;
+    const std::string reason = SDL_GetError();
+    SDL_DestroyWindow(window_);
+    window_ = nullptr;
+    SDL_SetError("%s", reason.c_str());
+    return false;
 }
 
 void Window::close() noexcept {
