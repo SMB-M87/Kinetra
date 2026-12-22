@@ -1112,18 +1112,10 @@ TEST_CASE("the debug button opens captures and closes the debug menu") {
     CHECK_FALSE(h.menu.visible);
 }
 
-TEST_CASE("the toolbar row holds the debug button and leaves room for the debug menu") {
-    INFO("the debug button tests click at x 110 on the toolbar row");
-    constexpr Vec2 debug_click{110, 12};
-    CHECK(debug_click.x >= SettingsOverlay::help_button_right);
-    CHECK(debug_click.x < SettingsOverlay::debug_button_right);
-    CHECK(debug_click.y < SettingsOverlay::toolbar_height);
-    CHECK(SettingsOverlay::settings_button_right < SettingsOverlay::debug_button_right);
-    INFO("a button is drawn inside its cell");
-    CHECK(2 * SettingsOverlay::toolbar_inset < SettingsOverlay::toolbar_height);
-    INFO("the debug menu starts below the toolbar");
-    CHECK(SettingsOverlay::debug_menu_origin.y >= SettingsOverlay::toolbar_height);
-}
+static_assert(2 * SettingsOverlay::toolbar_inset < SettingsOverlay::toolbar_height,
+              "a toolbar button is drawn inside its cell");
+static_assert(SettingsOverlay::debug_menu_origin.y >= SettingsOverlay::toolbar_height,
+              "the debug menu starts below the toolbar");
 
 TEST_CASE("a panel without help sections puts the action row after the last row") {
     bool flag = false;

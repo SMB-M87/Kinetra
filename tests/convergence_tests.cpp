@@ -440,12 +440,9 @@ TEST_CASE("the linear default gives every earlier result bit for bit") {
     const AvoidanceAgent self{0, {0, 0}, {0.2f, 0}, 1, true}, other{1, {1.5f, 0}, {-0.2f, 0}, 1, true};
     AvoidanceSettings a;
     a.overlap_horizon = 0.005f;
-    AvoidanceSettings b = a;
-    b.relaxation = Relaxation::linear;
-    const auto first = avoid_collisions(self, {1, 0}, std::span{&other, 1}, 0.005f, a);
-    const auto second = avoid_collisions(self, {1, 0}, std::span{&other, 1}, 0.005f, b);
-    CHECK(same(first.acceleration, second.acceleration));
-    CHECK(same(first.velocity, second.velocity));
+    const auto avoided = avoid_collisions(self, {1, 0}, std::span{&other, 1}, 0.005f, a);
+    CHECK(same(avoided.acceleration, {-0x1.7ff5aep+3f, -0x1.641d9ap-3f}));
+    CHECK(same(avoided.velocity, {0x1.1ebbap-3f, -0x1.c7d3f8p-11f}));
 }
 
 namespace {
