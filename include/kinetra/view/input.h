@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -71,6 +72,14 @@ inline bool overlapped(const Finger &a, const Finger &b) {
     return (b.went_up == 0 || a.went_down < b.went_up) && (a.went_up == 0 || b.went_down < a.went_up);
 }
 
+enum class FileOutcome { chosen, cancelled, failed };
+
+struct FileAnswer {
+    FileOutcome outcome{FileOutcome::cancelled};
+    std::string path{};
+    std::string reason{};
+};
+
 struct Input {
     std::array<bool, static_cast<std::size_t>(Key::count)> held{}, pressed{};
     Vec2 mouse{};
@@ -79,6 +88,7 @@ struct Input {
     float wheel{};
     std::string text;
     std::vector<std::string> dropped{};
+    std::optional<FileAnswer> file{};
     bool focus_lost{};
     bool other_pressed{};
     std::vector<Finger> fingers{};

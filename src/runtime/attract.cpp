@@ -61,7 +61,7 @@ bool AttractMode::untouched(const Input &input) {
     const bool moved = mouse_ != input.mouse;
     mouse_ = input.mouse;
     return !moved && !presses_anything(input) && !pointer_down(input) && input.dropped.empty() &&
-           std::ranges::find(input.held, true) == input.held.end();
+           !input.file && std::ranges::find(input.held, true) == input.held.end();
 }
 
 bool AttractMode::play_from(std::size_t scene, Vec2 viewport) {

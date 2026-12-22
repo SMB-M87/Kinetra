@@ -91,6 +91,7 @@ TEST_CASE("every kind of input starts the wait again") {
         {"the pointer", [](SyntheticInput &device) { device.move_to({3, 4}); }},
         {"a tap", [](SyntheticInput &device) { device.touch_tap(1, {5, 5}); }},
         {"a file", [](SyntheticInput &device) { device.drop("scene.json"); }},
+        {"a file dialog's answer", [](SyntheticInput &device) { device.cancel_file(); }},
     };
     for (const auto &[name, act] : inputs) {
         CAPTURE(name);

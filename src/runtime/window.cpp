@@ -256,6 +256,7 @@ bool Window::poll() {
     in.other_pressed = false;
     in.text.clear();
     in.dropped.clear();
+    in.file = file_dialog_.poll();
     next_touch_frame(in);
     int width = 0, height = 0;
     SDL_GetWindowSize(window_, &width, &height);
