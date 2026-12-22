@@ -465,7 +465,7 @@ TEST_CASE("meshes are the same on every platform") {
     for (const auto &[name, shape] : every_shape())
         add(solid_mesh(Solid{shape, turned}, {0.005f, 0.4f}));
     add(loft_mesh(board()));
-    CHECK(fingerprint.value() == 6180197104015942493u);
+    CHECK(fingerprint.value() == 16448512874786804965u);
 }
 
 TEST_CASE("shapes of any size have a closed mesh on their collision surface") {
@@ -585,4 +585,82 @@ TEST_CASE("the flat side of a lofted wheel has places as wide as the side") {
         without_width += drawn < 0.1 * std::sqrt(dot(face, face));
     }
     CHECK(without_width == 0);
+}
+
+TEST_CASE("a loft closes at an outline that is a point but for rounding") {
+    const float almost_none = 0.027f * kinetra::sin(pi);
+    for (const float tiny : {almost_none, 1e-12f}) {
+        CAPTURE(tiny);
+        const auto moved = [](std::vector<Vec3> outline) {
+            for (auto &point : outline)
+                point = point + Vec3{0.3f, 0.1f, -0.2f};
+            return outline;
+        };
+        const std::vector outlines{ring(32, tiny, 0), ring(32, 0.027f, 0), ring(32, 0.027f, 0.03f),
+                                   ring(32, tiny, 0.05f)};
+        std::vector<std::vector<Vec3>> away;
+        for (const auto &outline : outlines)
+            away.push_back(moved(outline));
+        for (const auto &wheel : {loft_mesh(outlines), loft_mesh(away)}) {
+            check_closed_and_outward(wheel);
+            CHECK(wheel.mesh.indices.size() / 3 == 32 * 4);
+        }
+    }
+}
+
+TEST_CASE("a loft may narrow to a line halfway and widen again") {
+    const auto slab = [](float x, float half) {
+        return std::vector<Vec3>{{x, -1, -half}, {x, 0, -half}, {x, 1, -half},
+                                 {x, 1, half},   {x, 0, half},  {x, -1, half}};
+    };
+    const std::vector outlines{slab(0, 1), slab(1, 0), slab(2, 1)};
+    for (const float crease : {0.f, default_crease_angle, 1.6f, pi}) {
+        CAPTURE(crease);
+        const auto waist = loft_mesh(outlines, crease);
+        check_closed_and_outward(waist);
+        CHECK(volume(waist.mesh) == doctest::Approx(4));
+    }
+}
+
+TEST_CASE("a loft refuses to end on a slanting line") {
+    const auto square = [](float x) { return std::vector<Vec3>{{x, 0, 0}, {x, 1, 0}, {x, 1, 1}, {x, 0, 1}}; };
+    const Vec3 start{1, 0.1f, 0.2f}, step{0, 0.37f, 0.53f};
+    const std::vector<Vec3> line{start, start + step * 0.3f, start + step, start + step * 0.7f};
+    CHECK_THROWS_AS(loft_mesh(std::vector{square(0), line}), std::invalid_argument);
+}
+
+TEST_CASE("a side without area does not part a loft's smooth surface") {
+    const auto outline = [](float x, float half) {
+        return std::vector<Vec3>{{x, -half, 0}, {x, 0, 0}, {x, half, 0}, {x, 1, 1}, {x, -1, 1}};
+    };
+    const std::vector outlines{outline(0, 0.3f), outline(0, 0.6f), outline(0, 0.9f), outline(1, 0.9f)};
+    const auto foot = loft_mesh(outlines);
+    check_closed_and_outward(foot);
+    CHECK(normals_at(foot.mesh, {0, 0, 0}) == 2);
+    for (const auto &vertex : foot.mesh.vertices)
+        if (vertex.position == Vec3{0, 0, 0})
+            CHECK((vertex.normal == Vec3{-1, 0, 0} || vertex.normal == Vec3{0, 0, -1}));
+}
+
+TEST_CASE("a loft's flat side with a hollow corner does not fold over") {
+    const std::vector<std::vector<Vec3>> outlines{{{0, 0, 0}, {0, 0.5f, -0.5f}, {0, 0.5f, 3}, {0, 0, 3}},
+                                                  {{0, 0.5f, -5}, {0, 1, 0}, {0, 5, 5}, {0, -5, 5}},
+                                                  {{1, 0.5f, -5}, {1, 1, 0}, {1, 5, 5}, {1, -5, 5}}};
+    const auto [mesh, places] = loft_mesh(outlines);
+    check_closed_and_outward({mesh, places});
+    CHECK(volume(mesh) == doctest::Approx(41.25));
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3)
+        if (corner(mesh, i).x == 0 && corner(mesh, i + 1).x == 0 && corner(mesh, i + 2).x == 0)
+            for (std::size_t j = 0; j < 3; ++j)
+                CHECK(mesh.vertices[mesh.indices[i + j]].normal == Vec3{-1, 0, 0});
+}
+
+TEST_CASE("a loft's side that bends more than the crease angle has a real edge across it") {
+    const std::vector<std::vector<Vec3>> outlines{
+        {{0, 1, 0}, {0, 0, 1}, {0, -1, 0}, {0, 0, -1}},
+        {{0.3f, 3, 0}, {0.3f, 0, 0.6f}, {0.3f, -3, 0}, {0.3f, 0, -0.6f}}};
+    for (const float crease : {0.1f, default_crease_angle, 1.4f}) {
+        CAPTURE(crease);
+        check_closed_and_outward(loft_mesh(outlines, crease));
+    }
 }

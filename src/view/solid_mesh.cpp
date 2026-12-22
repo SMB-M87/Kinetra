@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -447,13 +448,32 @@ struct LoftCorner {
 struct LoftFace {
     std::vector<LoftCorner> corners;
     Vec3 normal;
+    bool has_area{true};
 };
 
-Vec3 loop_normal(std::span<const LoftCorner> loop) {
+Vec3 loop_area(std::span<const LoftCorner> loop) {
     Vec3 sum;
     for (std::size_t i = 1; i + 1 < loop.size(); ++i)
         sum = sum + cross(loop[i].position - loop[0].position, loop[i + 1].position - loop[0].position);
-    return normalized(sum);
+    return sum;
+}
+
+float longest_side(std::span<const LoftCorner> loop) {
+    float longest = 0;
+    for (std::size_t i = 0; i < loop.size(); ++i)
+        longest = std::max(longest, length(loop[(i + 1) % loop.size()].position - loop[i].position));
+    return longest;
+}
+
+bool split_at_first_corner(std::span<const LoftCorner> quad, Vec3 normal) {
+    const auto facing = [&](std::size_t a, std::size_t b, std::size_t c) {
+        return dot(loop_area(std::array{quad[a], quad[b], quad[c]}), normal);
+    };
+    const float first = std::min(facing(0, 1, 2), facing(0, 2, 3));
+    const float second = std::min(facing(0, 1, 3), facing(1, 2, 3));
+    if (first > 0 && second > 0)
+        return length(quad[2].position - quad[0].position) <= length(quad[3].position - quad[1].position);
+    return first >= second;
 }
 
 struct ExactPoint {
@@ -498,7 +518,8 @@ std::vector<std::array<std::size_t, 3>> clipped_ears(std::span<const ExactPoint>
 
 class LoftBuilder {
   public:
-    explicit LoftBuilder(std::span<const std::vector<Vec3>> outlines) : outlines_(outlines) {
+    LoftBuilder(std::span<const std::vector<Vec3>> outlines, float crease_angle)
+        : outlines_(outlines.begin(), outlines.end()), least_(kinetra::cos(crease_angle)) {
         require(outlines.size() >= 2, "A loft needs at least two outlines");
         for (const auto &outline : outlines) {
             require(outline.size() >= 3 && outline.size() == outlines[0].size(),
@@ -506,13 +527,15 @@ class LoftBuilder {
             require(std::ranges::all_of(outline, [](Vec3 point) { return finite(point); }),
                     "A loft needs finite points");
         }
+        close_tiny_outlines();
         add_sides();
-        add_end(outlines.front(), true);
-        add_end(outlines.back(), false);
+        add_end(outlines_.front(), true);
+        add_end(outlines_.back(), false);
         face_outward();
+        borrow_normals();
     }
 
-    SurfaceMesh smoothed(float crease_angle) const {
+    SurfaceMesh smoothed() const {
         std::vector<std::vector<Around>> around(points_.size());
         for (std::size_t face = 0; face < faces_.size(); ++face) {
             const auto &corners = faces_[face].corners;
@@ -524,13 +547,12 @@ class LoftBuilder {
         std::vector<std::vector<Vec3>> normals(faces_.size());
         for (std::size_t face = 0; face < faces_.size(); ++face)
             normals[face].resize(faces_[face].corners.size());
-        const float least = kinetra::cos(crease_angle);
         for (const auto &corners : around)
-            smooth_point(corners, least, normals);
+            smooth_point(corners, normals);
 
         MeshBuilder builder;
         for (std::size_t face = 0; face < faces_.size(); ++face)
-            add_face(builder, faces_[face].corners, normals[face]);
+            add_face(builder, faces_[face], normals[face]);
         return builder.take();
     }
 
@@ -545,12 +567,25 @@ class LoftBuilder {
         return {position, place, known->second};
     }
 
+    void close_tiny_outlines() {
+        constexpr float rounding = 1e-6f;
+        float reach = 0;
+        for (const auto &outline : outlines_)
+            for (const Vec3 point : outline)
+                reach = std::max({reach, std::abs(point.x), std::abs(point.y), std::abs(point.z)});
+        no_width_ = rounding * reach;
+        for (auto &outline : outlines_)
+            if (std::ranges::all_of(outline,
+                                    [&](Vec3 point) { return length(point - outline[0]) <= no_width_; }))
+                std::ranges::fill(outline, Vec3{outline[0]});
+    }
+
     void add_sides() {
         const std::size_t count = outlines_[0].size();
-        const auto middle = [&](const std::vector<Vec3> &outline) {
-            Vec3 sum;
-            for (const Vec3 point : outline)
-                sum = sum + point;
+        const auto mean_distance = [&](const std::vector<Vec3> &from, const std::vector<Vec3> &to) {
+            float sum = 0;
+            for (std::size_t i = 0; i < count; ++i)
+                sum += length(to[i] - from[i]);
             return sum / static_cast<float>(count);
         };
         std::vector<std::vector<LoftCorner>> rows;
@@ -558,7 +593,7 @@ class LoftBuilder {
         for (std::size_t row = 0; row < outlines_.size(); ++row) {
             const auto &outline = outlines_[row];
             if (row > 0)
-                along += length(middle(outline) - middle(outlines_[row - 1]));
+                along += mean_distance(outlines_[row - 1], outline);
             float round = 0;
             auto &corners = rows.emplace_back();
             for (std::size_t i = 0; i <= count; ++i) {
@@ -571,6 +606,12 @@ class LoftBuilder {
                 add({rows[row][i], rows[row][i + 1], rows[row + 1][i + 1], rows[row + 1][i]});
     }
 
+    void measure(LoftFace &face) const {
+        const Vec3 area = loop_area(face.corners);
+        face.normal = normalized(area);
+        face.has_area = length(area) > no_width_ * longest_side(face.corners);
+    }
+
     void add(std::span<const LoftCorner> quad) {
         if (quad[0].point == quad[2].point || quad[1].point == quad[3].point)
             return;
@@ -580,7 +621,25 @@ class LoftBuilder {
                 face.corners.push_back(quad[i]);
         if (face.corners.size() < 3)
             return;
-        face.normal = loop_normal(face.corners);
+        measure(face);
+        if (face.corners.size() == 4) {
+            const auto &at = face.corners;
+            std::array<LoftFace, 2> halves;
+            if (split_at_first_corner(at, face.normal)) {
+                halves[0].corners = {at[0], at[1], at[2]};
+                halves[1].corners = {at[0], at[2], at[3]};
+            } else {
+                halves[0].corners = {at[0], at[1], at[3]};
+                halves[1].corners = {at[1], at[2], at[3]};
+            }
+            for (auto &half : halves)
+                measure(half);
+            if (halves[0].has_area && halves[1].has_area &&
+                dot(halves[0].normal, halves[1].normal) < least_) {
+                std::ranges::move(halves, std::back_inserter(faces_));
+                return;
+            }
+        }
         faces_.push_back(std::move(face));
     }
     void add(std::initializer_list<LoftCorner> quad) { add(std::span{quad.begin(), quad.size()}); }
@@ -596,8 +655,9 @@ class LoftBuilder {
             loop.pop_back();
         if (loop.size() == 1)
             return;
-        const Vec3 normal = loop_normal(loop);
-        require(normal != Vec3{}, "A loft's first and last outline need an area, or to be one point");
+        const Vec3 area = loop_area(loop), normal = normalized(area);
+        require(length(area) > no_width_ * longest_side(loop),
+                "A loft's first and last outline need an area, or to be one point");
         const Vec3 across = any_perpendicular(normal), up = cross(normal, across);
         std::vector<ExactPoint> flat;
         float size = 0, off = 0;
@@ -611,7 +671,7 @@ class LoftBuilder {
         constexpr float flat_enough = 1e-3f;
         require(off <= flat_enough * size, "A loft's first and last outline need to be flat");
         for (const auto &[a, b, c] : clipped_ears(flat))
-            faces_.push_back({{loop[a], loop[b], loop[c]}, normal});
+            faces_.push_back({.corners = {loop[a], loop[b], loop[c]}, .normal = normal});
     }
 
     void face_outward() {
@@ -633,8 +693,61 @@ class LoftBuilder {
         }
     }
 
-    void smooth_point(std::span<const Around> corners, float least,
-                      std::vector<std::vector<Vec3>> &normals) const {
+    void borrow_normals() {
+        std::vector<std::size_t> waiting;
+        for (std::size_t face = 0; face < faces_.size(); ++face)
+            if (!faces_[face].has_area)
+                waiting.push_back(face);
+        if (waiting.empty())
+            return;
+        std::map<std::pair<std::size_t, std::size_t>, std::vector<std::size_t>> sides;
+        for (std::size_t face = 0; face < faces_.size(); ++face) {
+            const auto &corners = faces_[face].corners;
+            for (std::size_t i = 0; i < corners.size(); ++i)
+                sides[{corners[i].point, corners[(i + 1) % corners.size()].point}].push_back(face);
+        }
+        std::vector<bool> known(faces_.size(), true);
+        for (const std::size_t face : waiting)
+            known[face] = false;
+        const auto lender = [&](std::size_t face) {
+            const auto &corners = faces_[face].corners;
+            std::optional<std::size_t> best;
+            float longest = 0;
+            for (std::size_t i = 0; i < corners.size(); ++i) {
+                const LoftCorner &from = corners[i], &to = corners[(i + 1) % corners.size()];
+                const auto beside = sides.find({to.point, from.point});
+                const float side = length(to.position - from.position);
+                if (beside == sides.end() || side <= longest)
+                    continue;
+                const auto other =
+                    std::ranges::find_if(beside->second, [&](std::size_t index) { return known[index]; });
+                if (other != beside->second.end()) {
+                    best = *other;
+                    longest = side;
+                }
+            }
+            return best;
+        };
+        while (!waiting.empty()) {
+            std::vector<std::pair<std::size_t, Vec3>> found;
+            for (const std::size_t face : waiting)
+                if (const auto from = lender(face))
+                    found.push_back({face, faces_[*from].normal});
+            if (found.empty())
+                break;
+            for (const auto &[face, normal] : found) {
+                faces_[face].normal = normal;
+                known[face] = true;
+            }
+            std::erase_if(waiting, [&](std::size_t face) { return known[face]; });
+        }
+        for (const std::size_t face : waiting) {
+            const auto &corners = faces_[face].corners;
+            faces_[face].normal = any_perpendicular(normalized(corners[1].position - corners[0].position));
+        }
+    }
+
+    void smooth_point(std::span<const Around> corners, std::vector<std::vector<Vec3>> &normals) const {
         std::vector<bool> done(corners.size());
         for (std::size_t first = 0; first < corners.size(); ++first) {
             if (done[first])
@@ -652,20 +765,22 @@ class LoftBuilder {
                     const Around &next = corners[other];
                     const bool beside =
                         next.before.point == at.after.point || next.after.point == at.before.point;
-                    if (!done[other] && beside && dot(normal, faces_[next.face].normal) >= least) {
+                    if (!done[other] && beside && dot(normal, faces_[next.face].normal) >= least_) {
                         done[other] = true;
                         group.push_back(other);
                     }
                 }
             }
             const Vec3 smooth = normalized(sum);
-            for (const std::size_t member : group)
-                normals[corners[member].face][corners[member].corner] = smooth;
+            for (const std::size_t member : group) {
+                const Vec3 own = faces_[corners[member].face].normal;
+                normals[corners[member].face][corners[member].corner] = dot(smooth, own) > 0 ? smooth : own;
+            }
         }
     }
 
-    static void add_face(MeshBuilder &builder, std::span<const LoftCorner> corners,
-                         std::span<const Vec3> normals) {
+    static void add_face(MeshBuilder &builder, const LoftFace &face, std::span<const Vec3> normals) {
+        const auto &corners = face.corners;
         const auto triangle = [&](std::size_t a, std::size_t b, std::size_t c) {
             const auto spot = [&](std::size_t i) {
                 return Spot{corners[i].position, normals[i], corners[i].place};
@@ -674,8 +789,7 @@ class LoftBuilder {
         };
         if (corners.size() == 3)
             return triangle(0, 1, 2);
-        if (length(corners[2].position - corners[0].position) <=
-            length(corners[3].position - corners[1].position)) {
+        if (split_at_first_corner(corners, face.normal)) {
             triangle(0, 1, 2);
             triangle(0, 2, 3);
         } else {
@@ -684,7 +798,9 @@ class LoftBuilder {
         }
     }
 
-    std::span<const std::vector<Vec3>> outlines_;
+    std::vector<std::vector<Vec3>> outlines_;
+    float least_;
+    float no_width_{0};
     std::map<std::array<float, 3>, std::size_t> points_;
     std::vector<LoftFace> faces_;
 };
@@ -711,7 +827,7 @@ SurfaceMesh placed_mesh(SurfaceMesh mesh, const Pose &pose) {
 
 SurfaceMesh loft_mesh(std::span<const std::vector<Vec3>> outlines, float crease_angle) {
     require(crease_angle >= 0 && crease_angle <= pi, "A loft's crease angle lies between 0 and half a turn");
-    return LoftBuilder{outlines}.smoothed(crease_angle);
+    return LoftBuilder{outlines, crease_angle}.smoothed();
 }
 
 }
