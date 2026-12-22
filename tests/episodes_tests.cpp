@@ -634,7 +634,7 @@ TEST_CASE("a run without branches, or one that answers none, says so") {
 namespace {
 
 struct Scout final : kinetra::EpisodeRun {
-    enum class Lacks { nothing, outcome, tick, time };
+    enum class Lacks : std::uint8_t { nothing, outcome, tick, time };
 
     Scout(std::uint64_t start, std::shared_ptr<int> all, Lacks missing = Lacks::nothing)
         : counter(start, 1000), alive(std::move(all)), branch_lacks(missing) {
