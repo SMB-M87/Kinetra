@@ -1,5 +1,6 @@
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/end_screen.h>
+#include <kinetra/runtime/ui/explain_mode.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
 
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -312,6 +314,94 @@ TEST_CASE("the end screen takes no click or tap outside its area, nor one on a c
     }
     s.frame();
     CHECK(s.taken == 0);
+}
+
+TEST_CASE("a press on a control above the end screen reaches the control and not the end screen") {
+    const ui::EndScreen end = full_screen();
+    const ui::Rect area{{0, 0}, {1280, 720}};
+    const ui::Rect settings{{0, 0}, {40, 24}}, help{{44, 0}, {20, 24}};
+    const std::vector<ui::Rect> above{settings, help};
+    Screen screen;
+    ui::EndScreenState state;
+    state.advance(1.0);
+    ui::ExplainModeState explain;
+    int taken = 0;
+    const auto run = [&](ui::Frame &frame) {
+        taken += ui::end_screen(frame, area, end, state, above) ? 1 : 0;
+        ui::help_button(frame, help, explain, "test.help", std::span(&settings, 1));
+    };
+    screen.frame(run);
+
+    SUBCASE("a click on the drawn button") {
+        screen.device.move_to(help.center()).click();
+        screen.frame(run);
+        CHECK(explain.on);
+        CHECK(taken == 0);
+    }
+    SUBCASE("a tap on the drawn button") {
+        screen.device.touch_tap(1, help.center());
+        screen.frame(run);
+        CHECK(explain.on);
+        CHECK(taken == 0);
+    }
+    SUBCASE("a tap below the drawn button, in its touch target") {
+        screen.device.touch_tap(1, {help.center().x, help.bottom() + 6});
+        screen.frame(run);
+        CHECK(explain.on);
+        CHECK(taken == 0);
+    }
+    SUBCASE("a tap in the touch target of the control beside it") {
+        screen.device.touch_tap(1, {settings.left() + 4, settings.bottom() + 6});
+        screen.frame(run);
+        CHECK_FALSE(explain.on);
+        CHECK(taken == 0);
+    }
+    SUBCASE("a click below the drawn button, where a mouse has no touch target") {
+        screen.device.move_to({help.center().x, help.bottom() + 6}).click();
+        screen.frame(run);
+        CHECK_FALSE(explain.on);
+        CHECK(taken == 1);
+    }
+    SUBCASE("a tap elsewhere") {
+        screen.device.touch_tap(1, {40, 300});
+        screen.frame(run);
+        CHECK_FALSE(explain.on);
+        CHECK(taken == 1);
+    }
+    SUBCASE("Space with the pointer on the control") {
+        screen.device.move_to(help.center());
+        screen.frame(run);
+        screen.device.press(Key::space);
+        screen.frame(run);
+        CHECK(taken == 1);
+    }
+}
+
+TEST_CASE("a control above the end screen's action keeps its press, and the caller's cover stays") {
+    const ui::EndScreen end = full_screen();
+    const ui::Rect area{{0, 0}, {1280, 720}};
+    const ui::Rect cover{{0, 0}, {30, 30}};
+    Screen screen;
+    ui::EndScreenState state;
+    state.advance(1.0);
+    ui::Rect action;
+    screen.frame([&](ui::Frame &frame) { action = ui::end_screen_layout(frame, area, end).action; });
+    const ui::Rect above{action.corner, {action.size.x / 2, action.size.y}};
+    int taken = 0, presses = 0;
+    const auto run = [&](ui::Frame &frame) {
+        frame.cover(cover);
+        taken += ui::end_screen(frame, area, end, state, std::span(&above, 1)) ? 1 : 0;
+        CHECK(frame.covered(cover.center()));
+        presses += ui::button(frame, above, "REPLAY", "test.replay") ? 1 : 0;
+    };
+    screen.device.move_to(above.center()).click();
+    screen.frame(run);
+    CHECK(presses == 1);
+    CHECK(taken == 0);
+    screen.device.move_to({action.right() - 4, action.center().y}).click();
+    screen.frame(run);
+    CHECK(presses == 1);
+    CHECK(taken == 1);
 }
 
 TEST_CASE("a press that began during the lock and is held past it does not take the action") {
