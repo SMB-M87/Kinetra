@@ -16,7 +16,7 @@ class SceneTarget {
 
     void begin_frame(int width, int height);
     void open();
-    void close();
+    void close(float opacity = 1);
 
   private:
     bool ready();

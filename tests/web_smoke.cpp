@@ -2,6 +2,7 @@
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/lit_scene.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
@@ -13,8 +14,10 @@
 
 #include <emscripten.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -34,6 +37,10 @@ constexpr Vec2 disc_radii{0.2f, 0.7f};
 constexpr Vec2 mark_offset{0.3f, 0};
 constexpr Vec2 ball_offset{4, 1};
 constexpr float ball_radius = 1;
+constexpr ui::Rect lit_window{{0, 0}, {64, 48}};
+constexpr EyeView lit_eye{{0, -6, 1}};
+constexpr ui::Rect horizon_window{{0, 180}, {80, 60}};
+constexpr EyeView horizon_eye{{0, 0, 4}};
 
 class SmokeSession final : public Session {
   public:
@@ -81,6 +88,8 @@ class SmokeSession final : public Session {
                                   {0, 1, 0});
             runtime.solids().box(ball + Vec2{0, 1.2f}, {0.5f, 0.1f}, 0, {0, 0.5f}, {1, 0, 0});
         }
+        draw_lit(runtime, lit_window, lit_scene_, lit_eye);
+        draw_lit(runtime, horizon_window, horizon_scene_, horizon_eye);
         runtime.end();
         if (++frames_ > checked_frame)
             check_history(runtime);
@@ -94,6 +103,8 @@ class SmokeSession final : public Session {
         check_mesh(runtime, *near_eye.screen(at_height(ball, 2 * ball_radius)),
                    *near_eye.screen(at_height(ball + Vec2{0, 1.2f}, 0.2f)),
                    *near_eye.screen(at_height(ball + Vec2{1.3f, -1.3f}, 0)));
+        check_lit_scene(runtime);
+        check_horizon(runtime);
         const FramePixels &frame = runtime.reader().frame();
         const auto pixel = frame.pixel(frame.width / 2, frame.height / 2);
         if (is_background(pixel[0], pixel[1], pixel[2]))
@@ -159,12 +170,73 @@ class SmokeSession final : public Session {
         if (at(runtime, floor) != std::array{0, 0, 0})
             fail("the floor under the free mesh has another color");
     }
+    static void draw_lit(Runtime &runtime, ui::Rect window, const LitScene &scene, const EyeView &view) {
+        Camera2D camera;
+        camera.viewport = window.size;
+        runtime.draw_into(window, camera, [&] {
+            runtime.begin({0, 0, 0});
+            runtime.draw(scene, EyeCamera{view, window.size});
+            runtime.end();
+        });
+    }
+    void check_horizon(const Runtime &runtime) {
+        constexpr int softest_line = 14, ground_and_sky = 60;
+        const auto row = [&](float y) {
+            return at(runtime, horizon_window.corner + Vec2{horizon_window.size.x / 2, y + 0.5f});
+        };
+        const auto apart = [](std::array<int, 3> a, std::array<int, 3> b) {
+            return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])});
+        };
+        int steepest = 0;
+        for (float y = 0; y + 1 < horizon_window.size.y; ++y)
+            steepest = std::max(steepest, apart(row(y), row(y + 1)));
+        if (steepest > softest_line)
+            fail("the sky meets the haze with a line of " + std::to_string(steepest));
+        if (apart(row(0), row(horizon_window.size.y - 1)) < ground_and_sky)
+            fail("the lit ground has the color of the sky");
+    }
+    void check_lit_scene(const Runtime &runtime) {
+        const EyeCamera eye{lit_eye, lit_window.size};
+        const auto lit_at = [&](Vec3 point) {
+            return at(runtime, lit_window.corner + eye.screen(point).value());
+        };
+        const auto sky = lit_at({0, 10, 5}), shaded = lit_at({0, -1, 0.5f}), ball = lit_at({1.5f, 0, 1.3f});
+        if (sky[2] <= sky[0] || sky[0] < 60)
+            fail("the lit scene has no blue sky");
+        if (shaded[0] < 30 || shaded[1] < 30 || shaded[2] < 30)
+            fail("a lit face turned away from the sun is black");
+        if (ball[0] < 60 || ball[0] <= 2 * ball[2])
+            fail("the moving piece of the lit scene has another color");
+    }
     void fail(const std::string &why) {
         std::printf("kinetra-web-smoke: FAIL %s %s\n", mode_.c_str(), why.c_str());
         done_ = true;
     }
     std::string mode_;
+    static LitScene lit_scene() {
+        const auto lit = [](Mesh mesh) {
+            return std::make_shared<const LitMesh>(SurfaceMesh{std::move(mesh), {}});
+        };
+        LitScene scene;
+        scene.light.toward_sun = {0.2f, 1, 0.6f};
+        scene.fixed = {{lit(box_mesh()), {}}};
+        scene.moving = {{lit(sphere_mesh()), {{1, 0.3f, 0.2f}}, {{1.5f, 0, 1}, {}}}};
+        return scene;
+    }
+
+    static LitScene horizon_scene() {
+        Mesh ground = box_mesh();
+        for (auto &vertex : ground.vertices)
+            vertex.position = {vertex.position.x * 1000, vertex.position.y * 1000, vertex.position.z - 1};
+        LitScene scene;
+        scene.light.haze = {8, 300};
+        scene.fixed = {
+            {std::make_shared<const LitMesh>(SurfaceMesh{std::move(ground), {}}), {{0.2f, 0.25f, 0.1f}}}};
+        return scene;
+    }
+
     std::shared_ptr<const SolidMesh> ball_ = std::make_shared<const SolidMesh>(sphere_mesh());
+    LitScene lit_scene_ = lit_scene(), horizon_scene_ = horizon_scene();
     int frames_ = 0;
     bool done_ = false;
     bool exit_seen_ = false;

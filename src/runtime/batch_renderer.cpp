@@ -1,5 +1,6 @@
 #include <kinetra/runtime/detail/batch_renderer.h>
 
+#include <kinetra/runtime/detail/lit_renderer.h>
 #include <kinetra/runtime/detail/shader_program.h>
 #include <kinetra/runtime/detail/solid_renderer.h>
 #include <kinetra/runtime/font.h>
@@ -99,6 +100,8 @@ BatchRenderer::~BatchRenderer() {
 
 void BatchRenderer::begin(int width, int height, Color background) {
     scene_target_.begin_frame(width, height);
+    if (lit_)
+        lit_->begin_frame();
     glViewport(0, 0, width, height);
     glClearColor(background.r, background.g, background.b, background.a);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -165,6 +168,17 @@ void BatchRenderer::end_scene() {
 void BatchRenderer::free_released_meshes() {
     if (solids_)
         solids_->free_released_meshes();
+}
+
+void BatchRenderer::lit_scene(const LitScene &scene, const EyeCamera &eye, bool smooth, float opacity) {
+    if (!lit_)
+        lit_ = std::make_unique<LitRenderer>();
+    flush();
+    lit_->prepare(scene, eye);
+    if (smooth || opacity < 1)
+        scene_target_.open();
+    lit_->draw();
+    scene_target_.close(opacity);
 }
 
 void BatchRenderer::scene_vertex(Vec3 point, Color color, BehindSolids behind) {

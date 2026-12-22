@@ -12,7 +12,13 @@
 #include <span>
 #include <vector>
 
+namespace kinetra {
+class EyeCamera;
+struct LitScene;
+}
+
 namespace kinetra::detail {
+class LitRenderer;
 class SolidRenderer;
 
 class BatchRenderer {
@@ -29,6 +35,7 @@ class BatchRenderer {
     void begin_scene(const Mat4 &matrix, const Mat4 &on_tops, bool smooth);
     void end_scene();
     void free_released_meshes();
+    void lit_scene(const LitScene &scene, const EyeCamera &eye, bool smooth, float opacity);
     void scene_vertex(Vec3 point, Color color, BehindSolids behind);
     SolidRenderer &solids();
     void flush();
@@ -72,6 +79,7 @@ class BatchRenderer {
     std::vector<SceneVertex> scene_vertices_;
     BehindSolids behind_solids_{BehindSolids::shown};
     std::unique_ptr<SolidRenderer> solids_;
+    std::unique_ptr<LitRenderer> lit_;
     unsigned int image_program_{}, texture_{};
     int image_bounds_{};
     int image_opacity_{};
