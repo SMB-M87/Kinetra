@@ -1,10 +1,11 @@
 # The browser smoke test
 
-Kinetra also runs in a browser. That something compiles for the web does not mean that a page opens, that the picture fits a phone, or that two thumbs work at once. This test opens the built page in a real browser, without a screen, and tries exactly those things.
+Kinetra also runs in a browser. That something compiles for the web does not mean that a page opens, that its sound stops with its tab, that the picture fits a phone, or that two thumbs work at once. This test opens the built page in a real browser, without a screen, and tries exactly those things.
 
 ## Table of contents
 
 - [Does it start](#does-it-start)
+- [Does the sound start and pause](#does-the-sound-start-and-pause)
 - [Does it fit the screen](#does-it-fit-the-screen)
 - [Do two fingers work at once](#do-two-fingers-work-at-once)
 - [Running it](#running-it)
@@ -17,9 +18,13 @@ Kinetra also runs in a browser. That something compiles for the web does not mea
 
 The game draws two solids in a [tilted view](Engine-ui-camera-views-drawing), and the near one must hide the far one. In a [lit scene](Engine-ui-camera-views-lit) no face may be black, and the ground must run into the sky without a line. The game also keeps its [last frames](Engine-runtime-history), and a kept one must have the color that was drawn.
 
-The test also checks sound. A desktop browser keeps a page silent until the user does something, so the first sound is suspended. The test presses a key and checks that the sound wakes up.
-
 The drawing runs on a software version of WebGL 2, so the test needs no graphics card. It prints which WebGL version it got.
+
+## Does the sound start and pause
+
+A browser keeps a page silent until the user does something, and the page itself [pauses its sound in a hidden tab](Engine-runtime-web#sound-in-a-tab). The test checks that the sound waits, that hiding and showing the page does not wake it, and that a key does. After that, hiding the page must pause the sound and showing it must bring it back.
+
+Playwright, which drives the browser, keeps its own pages visible. Most of these checks therefore only tell the page that it is hidden. That also allows turns faster than a person can make: the check `visibility` hides and shows the page at once, and also before there is any sound. The check `hidden tab` does it for real. It starts a second, full Chromium, puts another tab in front, and measures that the frames and the sound both stand still, twice.
 
 ## Does it fit the screen
 
@@ -39,4 +44,4 @@ Two more things must hold. No pretend mouse click may reach the page beside a to
 node tools/web_smoke.mjs build-web
 ```
 
-One run does all three parts on the folder you name. It needs the `playwright` package and its Chromium. CI installs them at a fixed version, in the `web` job; on your own machine, run it from a folder where `playwright` can be found.
+One run does all four parts on the folder you name. It needs the `playwright` package and its Chromium. CI installs them at a fixed version, in the `web` job; on your own machine, run it from a folder where `playwright` can be found.

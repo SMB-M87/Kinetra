@@ -7,6 +7,7 @@ The same game that runs in a window on your computer also runs on a web page, wi
 - [The loop turns around](#the-loop-turns-around)
 - [What that asks of you](#what-that-asks-of-you)
 - [Building it](#building-it)
+- [Sound in a tab](#sound-in-a-tab)
 - [Two dialects of graphics](#two-dialects-of-graphics)
 - [The same results](#the-same-results)
 - [Why it works this way](#why-it-works-this-way)
@@ -45,7 +46,13 @@ node tools/web_smoke.mjs build-web   # open the result in a real browser
 
 The compiler is Emscripten, which makes WebAssembly. `kinetra_web_executable(<target>)` from [KinetraWeb.cmake](https://github.com/SMB-M87/Kinetra/blob/main/cmake/KinetraWeb.cmake) turns a program into a page. The page itself, [shell.html](https://github.com/SMB-M87/Kinetra/blob/main/resources/web/shell.html), is one canvas that fills the tab. What you write behind the address as `?arg=` reaches `main` as an argument.
 
+## Sound in a tab
+
 A browser keeps sound silent until someone touches the page. The page therefore switches the sound on at the first tap, click or key.
+
+In a hidden tab the browser stops the frames but not the sound. The hum of a rolling ball would go on, while the code that could stop it no longer runs. The page therefore pauses all sound when its tab is hidden, and lets it go on from the same point when the tab is shown again. A page that still waits for its first touch keeps waiting.
+
+One case is left: a tab that opens hidden reports no change, so a sound that starts there before the first frame is not paused. Start sounds from a frame and you never meet it.
 
 ## Two dialects of graphics
 
