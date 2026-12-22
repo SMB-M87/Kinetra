@@ -43,6 +43,7 @@ add_library(kinetra_simulation
     src/simulation/physics.cpp
     src/simulation/progress_windows.cpp
     src/simulation/pursuit_game.cpp
+    src/simulation/random.cpp
     src/simulation/reservations.cpp
     src/simulation/roadmap.cpp
     src/simulation/slot_tracking.cpp
@@ -188,6 +189,8 @@ if(BUILD_TESTING)
         SOURCES tests/log_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_snapshot_tests PREFIX kinetra_snapshot
         SOURCES tests/snapshot_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_random_tests PREFIX kinetra_random
+        SOURCES tests/random_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_state_tests PREFIX kinetra_state
         SOURCES tests/state_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_debug_steer_tests PREFIX kinetra_debug_steer
