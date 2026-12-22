@@ -309,6 +309,50 @@ TEST_CASE("a view turns and tilts by the angles asked for, and stops at its limi
     }
 }
 
+TEST_CASE("turning a view always gives a view within the limits, however far the step") {
+    constexpr float most = std::numeric_limits<float>::max();
+    for (const float field_of_view : {0.f, 45.f, 120.f, 170.f})
+        for (const ViewMode mode : {ViewMode::angled, ViewMode::perspective})
+            for (const float tilt : {-most, -100.f, -2.f, 0.f, 2.f, 100.f, most})
+                for (const float turn : {-most, -1e6f, -4.f, 0.f, 4.f, 1e6f, most}) {
+                    CAPTURE(field_of_view);
+                    CAPTURE(int(mode));
+                    CAPTURE(tilt);
+                    CAPTURE(turn);
+                    const SceneView view = kinetra::turned(
+                        {mode, radians(10), radians(170), radians(field_of_view)}, turn, tilt);
+                    CHECK(view.mode == mode);
+                    CHECK(view.tilt >= 0);
+                    CHECK(view.tilt + view.field_of_view / 2 <= doctest::Approx(radians(80)));
+                    CHECK(std::abs(view.turn) <= doctest::Approx(std::numbers::pi_v<float>));
+                    if (tilt != 0)
+                        CHECK(view.tilt == (tilt < 0 ? 0.f : radians(80) - view.field_of_view / 2));
+                }
+}
+
+TEST_CASE("a turn within the limits can be undone, across the half turn too") {
+    for (const float start : {-175.f, 0.f, 175.f})
+        for (const float turn : {-30.f, 30.f}) {
+            CAPTURE(start);
+            CAPTURE(turn);
+            const SceneView view{ViewMode::perspective, radians(30), radians(start), radians(45)};
+            const SceneView there = kinetra::turned(view, radians(turn), radians(20));
+            const Vec2 wanted = kinetra::unit_vector(radians(start + turn));
+            CHECK(kinetra::length(kinetra::unit_vector(there.turn) - wanted) < 1e-5f);
+            CHECK(there.tilt == doctest::Approx(radians(50)));
+            const SceneView back = kinetra::turned(there, radians(-turn), radians(-20));
+            CHECK(back.tilt == doctest::Approx(view.tilt));
+            CHECK(back.turn == doctest::Approx(view.turn));
+        }
+}
+
+TEST_CASE("turning a 2D view refuses angles that are not finite too") {
+    for (const float bad : {not_a_number, infinity, -infinity}) {
+        CHECK_THROWS_AS(kinetra::turned({}, bad, 0), std::invalid_argument);
+        CHECK_THROWS_AS(kinetra::turned({}, 0, bad), std::invalid_argument);
+    }
+}
+
 TEST_CASE("a pixel far above the window still has a floor point ahead of the eye") {
     for (const auto &camera : cameras) {
         const SceneCamera eye{camera, {ViewMode::perspective, radians(80), radians(20), radians(45)}};

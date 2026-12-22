@@ -213,6 +213,95 @@ TEST_CASE("a mesh that is no solid is refused where it is made") {
     refused([](Mesh &mesh) { mesh.vertices.resize(SolidMesh::most_vertices + 1, mesh.vertices.front()); });
 }
 
+TEST_CASE("a solid mesh takes normals of any length above zero and makes them 1") {
+    const Mesh unit = kinetra::box_mesh();
+    for (const float size : {1e-30f, 1e-20f, 1e-6f, 1e6f, 1e20f, 1e30f}) {
+        CAPTURE(size);
+        Mesh mesh = unit;
+        for (auto &vertex : mesh.vertices)
+            vertex.normal = vertex.normal * size;
+        std::vector<kinetra::MeshVertex> made;
+        CHECK_NOTHROW(made = SolidMesh{mesh}.mesh().vertices);
+        for (std::size_t i = 0; i < made.size(); ++i)
+            CHECK(kinetra::length(made[i].normal - unit.vertices[i].normal) < 1e-5f);
+    }
+}
+
+TEST_CASE("a ball and a cylinder of any number of segments are solid meshes") {
+    std::vector<std::size_t> counts{63, 64, 65, 127, 129, 255, 256};
+    for (std::size_t segments = 3; segments <= 40; ++segments)
+        counts.push_back(segments);
+    for (const std::size_t segments : counts) {
+        CAPTURE(segments);
+        CHECK_NOTHROW(SolidMesh{kinetra::sphere_mesh(segments)});
+        CHECK_NOTHROW(SolidMesh{kinetra::cylinder_mesh(segments)});
+    }
+    CHECK_NOTHROW(SolidMesh{kinetra::cylinder_mesh(4096)});
+}
+
+TEST_CASE("a solid mesh may use as many vertices as 16-bit indices can name without the restart index") {
+    Mesh mesh = kinetra::box_mesh();
+    const std::uint16_t moved = mesh.indices.back();
+    mesh.vertices.resize(65535, mesh.vertices[moved]);
+    mesh.indices.back() = 65534;
+    CHECK_NOTHROW(SolidMesh{mesh});
+    mesh.vertices.push_back(mesh.vertices[moved]);
+    CHECK_THROWS_AS(SolidMesh{mesh}, std::invalid_argument);
+}
+
+TEST_CASE("a solid mesh may be modeled in any unit, and is refused inside out in each of them") {
+    for (const float unit : {1e-12f, 1e-4f, 1e4f, 1e12f}) {
+        CAPTURE(unit);
+        Mesh mesh = kinetra::sphere_mesh(12);
+        for (auto &vertex : mesh.vertices)
+            vertex.position = vertex.position * unit;
+        CHECK_NOTHROW(SolidMesh{mesh});
+        for (auto &vertex : mesh.vertices)
+            vertex.normal = -vertex.normal;
+        for (std::size_t i = 0; i < mesh.indices.size(); i += 3)
+            std::swap(mesh.indices[i], mesh.indices[i + 1]);
+        CHECK_THROWS_AS(SolidMesh{mesh}, std::invalid_argument);
+    }
+}
+
+TEST_CASE("two blocks that touch along an edge are a solid mesh, also where one says -0 for 0") {
+    Mesh mesh = kinetra::box_mesh();
+    const Mesh block = mesh;
+    for (auto &vertex : mesh.vertices)
+        if (vertex.position.z == 0)
+            vertex.position.z = vertex.normal.x > 0 ? -0.f : 0.f;
+    const std::size_t first = mesh.vertices.size();
+    for (const auto &[position, normal] : block.vertices)
+        mesh.vertices.push_back({position + Vec3{2, 2, 0}, normal});
+    for (const auto index : block.indices)
+        mesh.indices.push_back(static_cast<std::uint16_t>(first + index));
+    CHECK_NOTHROW(SolidMesh{mesh});
+}
+
+TEST_CASE("a corner halfway a neighbor's edge leaves the surface open, until a flat triangle closes it") {
+    constexpr Vec3 up{0, 0, 1};
+    const Mesh block = kinetra::box_mesh();
+    Mesh mesh{block.vertices, {}};
+    for (std::size_t i = 0; i < block.indices.size(); i += 3)
+        if (block.vertices[block.indices[i]].normal != up)
+            for (std::size_t j = i; j < i + 3; ++j)
+                mesh.indices.push_back(block.indices[j]);
+    REQUIRE(mesh.indices.size() == block.indices.size() - 6);
+    const auto first = static_cast<std::uint16_t>(mesh.vertices.size());
+    for (const Vec3 corner : {Vec3{-1, -1, 1}, Vec3{0, -1, 1}, Vec3{1, -1, 1}, Vec3{1, 1, 1}, Vec3{-1, 1, 1}})
+        mesh.vertices.push_back({corner, up});
+    const auto triangle = [&](int a, int b, int c) {
+        for (const int corner : {a, b, c})
+            mesh.indices.push_back(static_cast<std::uint16_t>(first + corner));
+    };
+    triangle(0, 1, 4);
+    triangle(1, 3, 4);
+    triangle(1, 2, 3);
+    CHECK_THROWS_AS(SolidMesh{mesh}, std::invalid_argument);
+    triangle(0, 2, 1);
+    CHECK_NOTHROW(SolidMesh{mesh});
+}
+
 TEST_CASE("meshes that cannot be closed are refused") {
     const auto refuses = [](const std::vector<Vec2> &outline) {
         CHECK_THROWS_AS(kinetra::prism_mesh(outline), std::invalid_argument);
