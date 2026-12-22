@@ -62,4 +62,4 @@ A world whose size is not valid yet, such as the bounds of nothing at all, draws
 
 ## Testing a screen of widgets
 
-Leave the window out of the frame and the widgets work without one. Each has a function that says where its parts are, such as `list_row`, `legend_row`, `time_button_rects` or `minimap_fit`. Let a test click there instead of copying the layout, and the test keeps working when the layout changes.
+Leave the window out of the frame and the widgets work without one. Each has a function that says where its parts are, such as `list_row`, `legend_row` or `minimap_fit`. Let a test click there instead of copying the layout, and the test keeps working when the layout changes.
