@@ -92,6 +92,7 @@ Vec2 Renderer::clip_point(Vec2 world) const {
 namespace {
 constexpr float full_turn = 6.28318530718f;
 constexpr int most_segments = 256;
+constexpr float smallest_step_in_pixels = 1.f / 32;
 
 int round_segments(float pixel_radius) {
     return int(std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)), 24.f,
@@ -100,7 +101,10 @@ int round_segments(float pixel_radius) {
 
 class EllipseRim {
   public:
-    EllipseRim(Vec2 center, Vec2 radii, float angle, float scale, float widest_offset) : center_(center) {
+    using Contour = std::array<Vec2, most_segments / 2 + 2>;
+
+    EllipseRim(Vec2 center, Vec2 radii, float angle, float scale, float widest_offset)
+        : center_(center), closest_(smallest_step_in_pixels / scale) {
         major_ = rotated({1, 0}, radii.x == radii.y ? 0 : angle);
         if (radii.y > radii.x) {
             std::swap(radii.x, radii.y);
@@ -135,16 +139,31 @@ class EllipseRim {
     }
 
     int size() const { return 4 * last_; }
-    float room(int index) const { return at(index).room; }
-    Vec2 inside(int index, float depth) const {
-        const Point &point = at(index);
-        if (depth >= room(index))
-            return placed(index, {radii_.x * point.unit.x * (1 - flatness_ * flatness_), 0});
-        return placed(index, edge(point) - point.normal * depth);
+    float room(int index) const { return points_[step(index)].room; }
+    Contour offset(float distance) const {
+        Contour contour{};
+        const auto last = static_cast<std::size_t>(last_);
+        for (std::size_t i = 0; i <= last; ++i) {
+            const Point &point = points_[i];
+            contour[i] =
+                -distance >= point.room
+                    ? Vec2{radii_.x * point.unit.x * (1 - flatness_ * flatness_), 0}
+                    : Vec2{radii_.x * point.unit.x, radii_.y * point.unit.y} + point.normal * distance;
+            if (i > 0 && length(contour[i] - contour[i - 1]) < closest_)
+                contour[i] = contour[i - 1];
+        }
+        const Vec2 end{0, std::max(0.f, radii_.y + distance)};
+        const Vec2 meeting = end.y < closest_ ? Vec2{} : end;
+        for (std::size_t i = last + 1; i > 0 && length(contour[i - 1] - end) < closest_; --i)
+            contour[i - 1] = meeting;
+        return contour;
     }
-    Vec2 outside(int index, float distance) const {
-        const Point &point = at(index);
-        return placed(index, edge(point) + point.normal * distance);
+    Vec2 place(const Contour &contour, int index) const {
+        const Vec2 local = contour[step(index)];
+        const int quarter = index / last_ % 4;
+        const float x = quarter == 1 || quarter == 2 ? -local.x : local.x;
+        const float y = quarter >= 2 ? -local.y : local.y;
+        return center_ + major_ * x + minor_ * y;
     }
 
   private:
@@ -157,33 +176,27 @@ class EllipseRim {
         points_[static_cast<std::size_t>(++last_)] = {unit, normal,
                                                       radii_.y * length({flatness_ * unit.x, unit.y})};
     }
-    const Point &at(int index) const {
-        const int step = index % last_;
-        return points_[static_cast<std::size_t>(index / last_ % 2 == 0 ? step : last_ - step)];
-    }
-    Vec2 edge(const Point &point) const { return {radii_.x * point.unit.x, radii_.y * point.unit.y}; }
-    Vec2 placed(int index, Vec2 local) const {
-        const int quarter = index / last_ % 4;
-        const float x = quarter == 1 || quarter == 2 ? -local.x : local.x;
-        const float y = quarter >= 2 ? -local.y : local.y;
-        return center_ + major_ * x + minor_ * y;
+    std::size_t step(int index) const {
+        const int along = index % last_;
+        return static_cast<std::size_t>(index / last_ % 2 == 0 ? along : last_ - along);
     }
 
     Vec2 center_, major_, minor_, radii_;
-    float flatness_{};
+    float closest_, flatness_{};
     int last_{-1};
     std::array<Point, most_segments / 2 + 2> points_{};
 };
 
 template <typename Tint, typename Triangle>
 void fill_core(const EllipseRim &rim, float depth, const Tint &tinted, const Triangle &triangle) {
+    const auto contour = rim.offset(-depth);
     for (int i = 0; i < rim.size() / 2; ++i) {
         const int next = i + 1, opposite = rim.size() - i, opposite_next = rim.size() - next;
         const Color tint = tinted(i), next_tint = tinted(next);
         if ((rim.room(i) <= depth && rim.room(next) <= depth) || (tint.a == 0 && next_tint.a == 0))
             continue;
-        const Vec2 a = rim.inside(i, depth), b = rim.inside(next, depth);
-        const Vec2 c = rim.inside(opposite, depth), d = rim.inside(opposite_next, depth);
+        const Vec2 a = rim.place(contour, i), b = rim.place(contour, next);
+        const Vec2 c = rim.place(contour, opposite), d = rim.place(contour, opposite_next);
         triangle(a, b, d, tint, next_tint, next_tint);
         triangle(a, d, c, tint, next_tint, tint);
     }
@@ -233,11 +246,12 @@ void Renderer::ellipse(Vec2 center, Vec2 radii, float angle, Color color) {
     };
     fill_core(rim, half_pixel, tinted,
               [&](Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) { triangle(a, b, c, ca, cb, cc); });
+    const auto inner = rim.offset(-half_pixel), outer = rim.offset(half_pixel);
     const Color transparent = faded(color, 0);
     for (int i = 0; i < rim.size(); ++i) {
         const int next = i + 1;
-        const Vec2 a = rim.inside(i, half_pixel), b = rim.inside(next, half_pixel);
-        const Vec2 c = rim.outside(i, half_pixel), d = rim.outside(next, half_pixel);
+        const Vec2 a = rim.place(inner, i), b = rim.place(inner, next);
+        const Vec2 c = rim.place(outer, i), d = rim.place(outer, next);
         triangle(a, c, d, tinted(i), transparent, transparent);
         triangle(a, d, b, tinted(i), transparent, tinted(next));
     }
@@ -261,17 +275,33 @@ void Renderer::ellipse_outline(Vec2 center, Vec2 radii, float angle, float width
     };
     fill_core(rim, faint, tinted,
               [&](Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) { triangle(a, b, c, ca, cb, cc); });
+    const auto hole = rim.offset(-faint), inner = rim.offset(-solid);
+    const auto outer = rim.offset(solid), end = rim.offset(faint);
+    const auto closed = [&](int index) { return rim.room(index) <= solid; };
+    for (int i = 0; i < rim.size() / 2; ++i) {
+        const int next = i + 1, opposite = rim.size() - i, opposite_next = rim.size() - next;
+        if (closed(i) && closed(next)) {
+            triangle(rim.place(outer, i), rim.place(outer, next), rim.place(outer, opposite_next), color);
+            triangle(rim.place(outer, i), rim.place(outer, opposite_next), rim.place(outer, opposite), color);
+        } else if (closed(i)) {
+            triangle(rim.place(outer, i), rim.place(inner, i), rim.place(outer, opposite), color);
+        } else if (closed(next)) {
+            triangle(rim.place(outer, next), rim.place(outer, opposite_next), rim.place(inner, next), color);
+        }
+    }
     const Color transparent = faded(color, 0);
     for (int i = 0; i < rim.size(); ++i) {
         const int next = i + 1;
-        const Vec2 a = rim.inside(i, faint), b = rim.inside(next, faint);
-        const Vec2 c = rim.inside(i, solid), d = rim.inside(next, solid);
-        const Vec2 e = rim.outside(i, solid), f = rim.outside(next, solid);
-        const Vec2 g = rim.outside(i, faint), h = rim.outside(next, faint);
-        triangle(a, c, d, tinted(i), color, color);
-        triangle(a, d, b, tinted(i), color, tinted(next));
-        triangle(c, e, f, color);
-        triangle(c, f, d, color);
+        const Vec2 a = rim.place(hole, i), b = rim.place(hole, next);
+        const Vec2 c = rim.place(inner, i), d = rim.place(inner, next);
+        const Vec2 e = rim.place(outer, i), f = rim.place(outer, next);
+        const Vec2 g = rim.place(end, i), h = rim.place(end, next);
+        if (!closed(i) || !closed(next)) {
+            triangle(a, c, d, tinted(i), color, color);
+            triangle(a, d, b, tinted(i), color, tinted(next));
+            triangle(c, e, f, color);
+            triangle(c, f, d, color);
+        }
         triangle(e, g, h, color, transparent, transparent);
         triangle(e, h, f, color, transparent, color);
     }
