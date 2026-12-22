@@ -56,7 +56,7 @@ It then builds Kinetra several times: without a window library at all, in full w
 
 - **`windows` runs twice,** with GCC and with Clang, each with its own standard library. If one fails the other still finishes, since it may show another fault.
 - **`web` compiles to WebAssembly,** runs the tests that need no window under Node, and opens the result in a browser with the [smoke test](Tools-web-smoke).
-- **`lab` builds Kinetra-Lab against your change.** It catches a function you renamed and Lab still uses. It runs none of Lab's tests: building takes about half a minute with a warm cache and those tests about twenty. So a game that builds but *behaves* differently shows only when Lab moves to the new Kinetra ([the Lab check](Work-workflow-lab#the-lab-check)).
+- **`lab` builds Kinetra-Lab against your change and runs its quick tests.** It catches a function you renamed and Lab still uses, and a game that builds but *behaves* differently. Lab's long tests are left out, so what only they see shows when Lab moves to the new Kinetra ([the Lab check](Work-workflow-lab#the-lab-check)).
 
 How these machines are set up is on [a page of its own](Tools-testing-runners).
 

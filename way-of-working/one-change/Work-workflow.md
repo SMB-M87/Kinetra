@@ -116,4 +116,4 @@ A change that touches the engine and a game is one issue with two pull requests,
 
 ### The Lab check
 
-CI builds Lab against every change to Kinetra. When that job is red, [the Lab check](Work-workflow-lab#the-lab-check) tells what to do.
+CI builds Lab against every change to Kinetra and runs its quick tests. When that job is red, [the Lab check](Work-workflow-lab#the-lab-check) tells what to do.

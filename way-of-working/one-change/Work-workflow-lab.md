@@ -88,20 +88,26 @@ Which moves of the pointer need no build in Lab is in [Lab's rules](https://gith
 
 ## The Lab check
 
-CI's job `lab` builds all of Kinetra-Lab, tests included, with your change to Kinetra in it. It catches a function you renamed or removed and Lab still uses, *before* that reaches Lab.
+CI's job `lab` builds all of Kinetra-Lab with your change to Kinetra in it, and then runs Lab's quick tests. It catches a function you renamed or removed and Lab still uses, and a game that still builds but behaves differently, *before* either reaches Lab.
 
-It only builds. Lab's fast tests take 17 to 20 minutes on that machine, and the build 24 seconds when the cache is warm. So **a game that still builds but behaves differently is caught only later,** by the tests in Lab's pointer pull request.
+The *quick tests* are most of Lab's tests, but not all. Everything Lab runs on a pull request would take 17 to 20 minutes here, too long to wait for on every change to the engine. So Lab labels its long tests, and its test preset `dev-quick` leaves them out ([how a test gets that label](https://github.com/SMB-M87/Kinetra-Lab/wiki/Work-agent-guide-verification#the-quick-selection)). What remains should take about two minutes. **A difference that only a long test sees is still caught later,** by Lab's pointer pull request.
 
 Which Lab does it build? The open Lab pull request that links yours and changes `external/Kinetra`, and otherwise Lab's `main` ([how it chooses](Tools-lab#which-lab-to-build-against)). It must come from a branch in Kinetra-Lab itself, never from a fork.
 
 ## When the Lab check is red
 
-**You broke Lab on purpose,** for example by renaming a public function. Open the fix in Lab as a pull request that links yours and moves `external/Kinetra` to the commit of your branch. Then run the `lab` job again: it now builds the pair. After your merge, the workflow that moves the pointer waits for that Lab pull request.
+The message says which of two things happened: Lab does not build, or it builds but fails its quick tests. It also names both commits. What to do is the same for both.
+
+**You broke Lab on purpose,** for example by renaming a public function or changing how something moves. Open the fix in Lab as a pull request that links yours and moves `external/Kinetra` to the commit of your branch. Then run the `lab` job again: it now builds the pair. After your merge, the workflow that moves the pointer waits for that Lab pull request.
 
 *Why it must be open and not only planned:* the workflow waits only for what it can see. Without it, the pointer would move onto the break.
 
 If the fix in Lab cannot be ready in time, keep the old function one step longer, marked as deprecated, and remove it after Lab has moved.
 
-**It is not your change.** Look at the last run of CI on `main`. When its `lab` job is red too, Lab's `main` already fails against Kinetra's `main`. The message names both commits. Repair Lab first and then run the job again. Do not merge around it.
+**It is not your change.** Look at the last run of CI on `main`. When its `lab` job is red too, Lab's `main` already fails against Kinetra's `main`. Repair Lab first and then run the job again. Do not merge around it.
+
+**The fix is waiting in Lab.** The job on `main` can be green while yours is red on something you did not touch. An earlier change to Kinetra then had its own Lab pull request: `main` was built with that one, and yours with Lab's `main`, which does not have it yet. Look for an open Lab pull request that moves `external/Kinetra` for a change already on Kinetra's `main`, and run the job again after it merges.
+
+**Your Lab pull request is too old.** The job runs the preset `dev-quick` from the Lab it builds. If the branch of your Lab pull request does not have that preset yet, merge Lab's `main` into it.
 
 On `main` the job builds the pair that merged. That is the run you compare with, and it also fills the cache that the next pull requests read.
