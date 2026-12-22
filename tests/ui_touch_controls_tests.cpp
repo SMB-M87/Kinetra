@@ -8,6 +8,7 @@
 #include <cmath>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using kinetra::Actions;
@@ -966,4 +967,81 @@ TEST_CASE("the free span is the width between the shown controls, and the whole 
     CHECK(free.width() == 160);
     const kinetra::ui::FreeSpan overlapped{120, 100};
     CHECK_MESSAGE(overlapped.width() == 0, "controls that overlap leave no width");
+}
+
+namespace {
+kinetra::ui::FreeSpan free_span_of(std::vector<kinetra::ui::TouchControl<Play>> list, Vec2 window) {
+    TouchControls<Play> controls(std::move(list));
+    SyntheticInput device;
+    device.touch_tap(99, window / 2);
+    controls.read(device.next_frame(), {}, {}, window);
+    REQUIRE(controls.shown());
+    return controls.free_span(window);
+}
+}
+
+TEST_CASE("the widest control of each corner bounds the free span, wherever it stands in the list") {
+    const auto stick = [](TouchCorner corner) { return action_stick(Play::fire, corner); };
+    const auto small = [](TouchCorner corner) { return action_button(Play::jump, "JUMP", corner); };
+    constexpr auto left = TouchCorner::bottom_left, right = TouchCorner::bottom_right;
+    const auto widest_last = free_span_of({small(left), small(right), stick(right), stick(left)}, viewport);
+    CHECK(widest_last.left == 120);
+    CHECK(widest_last.right == 280);
+    const auto widest_first = free_span_of({stick(left), stick(right), small(right), small(left)}, viewport);
+    CHECK(widest_first.left == 120);
+    CHECK(widest_first.right == 280);
+}
+
+TEST_CASE("a corner without controls leaves the free span open to the window's edge") {
+    const auto left_only = free_span_of({move_stick<Play>(TouchCorner::bottom_left)}, viewport);
+    CHECK(left_only.left == 120);
+    CHECK(left_only.right == 400);
+    const auto right_only = free_span_of({action_button(Play::jump, "JUMP")}, viewport);
+    CHECK(right_only.left == 0);
+    CHECK(right_only.right == 324);
+    const auto none = free_span_of({}, viewport);
+    CHECK(none.left == 0);
+    CHECK(none.right == 400);
+}
+
+TEST_CASE("the free span and the cards follow the size the controls have in the window") {
+    constexpr Vec2 large{1280, 800};
+    constexpr std::array<std::string_view, 1> cards{"move"};
+    const std::vector pair{move_stick<Play>(TouchCorner::bottom_left),
+                           action_stick(Play::fire, TouchCorner::bottom_right)};
+    const auto free = free_span_of(pair, large);
+    CHECK(free.left == 180);
+    CHECK(free.right == 1100);
+    CHECK_MESSAGE(free_span_of(pair, {100, 100}).width() == 0, "the sticks overlap in a tiny window");
+
+    TouchControls<Play> controls(pair);
+    SyntheticInput device;
+    device.touch_tap(99, large / 2);
+    controls.read(device.next_frame(), {}, {}, large);
+    const auto entries = explained(controls, cards);
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].rect == kinetra::ui::Rect{{36, 620}, {144, 144}});
+}
+
+TEST_CASE("controls a key hides again have no card and free the whole width") {
+    constexpr std::array<std::string_view, 3> cards{"move", "fire", "jump"};
+    Reader reader;
+    reader.show();
+    REQUIRE(explained(reader.controls, cards).size() == 3);
+    reader.device.press(Key::w);
+    reader.frame();
+    REQUIRE_FALSE(reader.controls.shown());
+    CHECK(explained(reader.controls, cards).empty());
+    CHECK(reader.controls.free_span(viewport).left == 0);
+    CHECK(reader.controls.free_span(viewport).right == 400);
+}
+
+TEST_CASE("more cards than controls leaves the spare cards unused") {
+    constexpr std::array<std::string_view, 5> cards{"move", "fire", "jump", "spare", "spare"};
+    Reader reader;
+    reader.show();
+    const auto entries = explained(reader.controls, cards);
+    REQUIRE(entries.size() == 3);
+    CHECK(entries.back().card == "jump");
+    CHECK(explained(reader.controls, {}).empty());
 }

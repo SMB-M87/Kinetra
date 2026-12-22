@@ -580,3 +580,55 @@ TEST_CASE("explain_inspector leaves out what draw_inspector does not draw") {
     check_cards(InspectorScreen{.viewport = {1280, 800}, .menu = true, .menu_origin = {1000, 8}}.explained(),
                 {});
 }
+
+TEST_CASE("the frame graph's card shrinks with a narrow window and is gone where no room is left") {
+    const auto explained = [](float width) {
+        return InspectorScreen{.viewport = {width, 600}, .selected = false}.explained();
+    };
+    check_cards(explained(142), {{"frame_times", {{8, 6}, {124, 46}}}});
+    check_cards(explained(20), {});
+    check_cards(explained(10), {});
+}
+
+TEST_CASE("the cards of a full inspector and the graph below it end at the space the caller keeps free") {
+    constexpr Vec2 viewport{1280, 240};
+    kinetra::InspectorGroup group{"MOTION", {}};
+    for (int i = 0; i < 40; ++i)
+        group.rows.push_back({"SPEED", "1.5"});
+    const kinetra::InspectorSnapshot snapshot{"AGENT", {group}};
+    const kinetra::InspectorView view;
+    const kinetra::DebugMenu menu;
+    SyntheticInput device;
+    const Input input = device.next_frame();
+    const auto lowest = [&](bool frame_times, float bottom_space) {
+        ui::FrameState state{};
+        ui::Frame frame(input, theme, 1, state);
+        kinetra::explain_inspector(frame, menu, viewport, &view, &snapshot, frame_times, bottom_space,
+                                   {.panel = "panel", .close = "close", .lock = "lock"}, "frame_times");
+        const auto &entries = frame.explained().entries();
+        REQUIRE_FALSE(entries.empty());
+        CHECK(entries.front().card == "panel");
+        CHECK((entries.back().card == "frame_times") == frame_times);
+        return frame_times ? entries.back().rect.bottom() : entries.front().rect.bottom();
+    };
+    const auto fills_up_to = [](float bottom, float limit) {
+        constexpr float text_line = 13;
+        CHECK(bottom <= limit);
+        CHECK(bottom > limit - text_line);
+    };
+    fills_up_to(lowest(true, 60), 180);
+    fills_up_to(lowest(true, 40), 200);
+    fills_up_to(lowest(false, 150), 90);
+    fills_up_to(lowest(false, 0), viewport.y / 2 - kinetra::inspector_margin);
+}
+
+TEST_CASE("without an inspector view the frame graph keeps its card in the corner") {
+    const kinetra::InspectorSnapshot snapshot{"AGENT", {}};
+    const kinetra::DebugMenu menu;
+    SyntheticInput device;
+    const Input input = device.next_frame();
+    ui::FrameState state{};
+    ui::Frame frame(input, theme, 1, state);
+    kinetra::explain_inspector(frame, menu, {1280, 800}, nullptr, &snapshot, true, 30, {}, "frame_times");
+    check_cards(frame.explained().entries(), {{"frame_times", {{1024, 4}, {248, 92}}}});
+}
