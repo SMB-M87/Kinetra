@@ -71,8 +71,9 @@ inline Vec3 random_vector(std::mt19937 &random, Vec3 low, Vec3 high) {
     return {x, y, z};
 }
 
-inline RollingBody random_rider(std::mt19937 &random) {
+inline RollingBody random_rider(std::mt19937 &random, float settle_help = 0) {
     RollingSettings settings;
+    settings.settle_help = settle_help;
     settings.balance_help = uniform_between(random, 0, 400);
     settings.landing_help = uniform_between(random, 0, 200);
     settings.steer = uniform_between(random, 0.1f, 0.8f);
@@ -134,13 +135,13 @@ struct Rides {
     int slides{}, falls{}, wheels{};
 };
 
-inline Rides ride_at_random(unsigned seed, int rides, int steps) {
+inline Rides ride_at_random(unsigned seed, int rides, int steps, float settle_help = 0) {
     const auto solids = park();
     const SolidScene scene = scene_of(solids);
     std::mt19937 random{seed};
     Rides seen;
     for (int ride = 0; ride < rides; ++ride) {
-        RollingBody body = random_rider(random);
+        RollingBody body = random_rider(random, settle_help);
         RollingControls controls;
         StandStill still;
         bool slid = false, fell = false, rolled = false;
