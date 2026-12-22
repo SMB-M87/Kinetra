@@ -36,6 +36,24 @@ inline void require_indexable(std::span<const Vec2> outline) {
         throw std::invalid_argument("A mesh outline has too many points for 16-bit indices");
 }
 
+inline int strictly_convex_winding(std::span<const Vec2> outline) {
+    if (outline.size() < 3)
+        throw std::invalid_argument("A prism needs at least three points");
+    require_indexable(outline);
+    for (const auto point : outline)
+        if (!finite(point))
+            throw std::invalid_argument("A prism needs finite points");
+    const int winding = orient2d(outline[0], outline[1], outline[2]);
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const std::size_t next = (i + 1) % outline.size();
+        for (std::size_t j = 0; j < outline.size(); ++j)
+            if (j != i && j != next &&
+                (winding == 0 || orient2d(outline[i], outline[next], outline[j]) != winding))
+                throw std::invalid_argument("A prism needs a strictly convex outline");
+    }
+    return winding;
+}
+
 inline Mesh extruded(std::span<const Vec2> outline, SideShading shading) {
     require_indexable(outline);
     Mesh mesh;
@@ -91,20 +109,7 @@ inline Mesh cylinder_mesh(std::size_t segments = default_cylinder_segments) {
 }
 
 inline Mesh prism_mesh(std::span<const Vec2> outline) {
-    if (outline.size() < 3)
-        throw std::invalid_argument("A prism mesh needs at least three points");
-    detail::require_indexable(outline);
-    for (const auto point : outline)
-        if (!finite(point))
-            throw std::invalid_argument("A prism mesh needs finite points");
-    const int winding = orient2d(outline[0], outline[1], outline[2]);
-    for (std::size_t i = 0; i < outline.size(); ++i) {
-        const std::size_t next = (i + 1) % outline.size();
-        for (std::size_t j = 0; j < outline.size(); ++j)
-            if (j != i && j != next &&
-                (winding == 0 || orient2d(outline[i], outline[next], outline[j]) != winding))
-                throw std::invalid_argument("A prism mesh needs a strictly convex outline");
-    }
+    const int winding = detail::strictly_convex_winding(outline);
     if (winding > 0)
         return detail::extruded(outline, detail::SideShading::faceted);
     const std::vector<Vec2> reversed(outline.rbegin(), outline.rend());
