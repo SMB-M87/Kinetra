@@ -426,3 +426,270 @@ TEST_CASE("a lit mesh checks its shape, its places and its shares of the sky") {
     spoiled([](SurfaceMesh &, auto &sky) { sky.assign(23, 1); });
     spoiled([](SurfaceMesh &, auto &sky) { sky.assign(24, 1.1f); });
 }
+
+namespace {
+int shown(float linear_light) {
+    return static_cast<int>(std::lround(255 * std::pow(linear_light, 1 / 2.2f)));
+}
+
+LitScene evenly_lit(Color sky, Color ground) {
+    LitScene scene;
+    scene.light.sun_strength = 0;
+    scene.light.sky_strength = 1;
+    scene.light.zenith = scene.light.horizon = sky;
+    scene.light.ground = ground;
+    scene.light.haze = {500, 900};
+    return scene;
+}
+
+int most_apart(const std::vector<std::uint8_t> &a, const std::vector<std::uint8_t> &b) {
+    int most = a.size() == b.size() ? 0 : 255;
+    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i)
+        most = std::max(most, std::abs(int(a[i]) - int(b[i])));
+    return most;
+}
+}
+
+TEST_CASE("light from the sky and the ground is shared by the sky a face sees, added up in linear space") {
+    Stage stage;
+    LitScene scene = evenly_lit({1, 0, 0}, {0, 1, 0});
+    const EyeView above = eye_at({0, 0, 6}, {}), beside = eye_at({6, 0, 0}, {});
+    const auto expect = [&](const EyeView &view, Vec3 point, float sky) {
+        stage.picture(scene, view);
+        const Rgba face = stage.at(view, point);
+        CAPTURE(sky);
+        CHECK(std::abs(int(face[0]) - shown(sky)) <= 1);
+        CHECK(std::abs(int(face[1]) - shown(1 - sky)) <= 1);
+        CHECK(face[2] == 0);
+    };
+    for (const float seen : {0.f, 0.25f, 0.5f, 1.f}) {
+        scene.fixed = {{block({-1, -1, -1}, {1, 1, 1}, std::vector<float>(24, seen)), {{1, 1, 1}}}};
+        expect(above, {0, 0, 1}, seen);
+        expect(beside, {1, 0, 0}, std::min(seen, 0.5f));
+    }
+}
+
+TEST_CASE("a face keeps the open part of its sky when the piece turns") {
+    Stage stage;
+    LitScene scene = evenly_lit({1, 0, 0}, {0, 1, 0});
+    const auto cube = block({-1, -1, -1}, {1, 1, 1}, std::vector<float>(24, 0.25f));
+    const EyeView above = eye_at({0, 0, 6}, {});
+    for (const bool moves : {false, true}) {
+        const LitPiece wall_up{cube, {{1, 1, 1}}, {{}, rotation_about({0, 1, 0}, -quarter)}};
+        scene.fixed.clear();
+        scene.moving.clear();
+        (moves ? scene.moving : scene.fixed).push_back(wall_up);
+        stage.picture(scene, above);
+        const Rgba face = stage.at(above, {0, 0, 1});
+        CHECK(std::abs(int(face[0]) - shown(0.5f)) <= 1);
+        CHECK(std::abs(int(face[1]) - shown(0.5f)) <= 1);
+    }
+}
+
+TEST_CASE("haze leaves near pieces alone and hides those beyond its end or the farthest sight") {
+    Stage stage;
+    stage.runtime.renderer().smooth_edges(false);
+    LitScene scene;
+    const EyeView view = eye_at({0, 0, 2}, {0, 50, 2});
+    const auto picture = [&](float distance, Haze haze, float farthest, bool piece) {
+        scene.light.haze = haze;
+        scene.fixed.clear();
+        if (piece)
+            scene.fixed = {{block({-3, distance, -1}, {3, distance + 2, 5}), {{0.9f, 0.1f, 0.1f}}}};
+        stage.frame([&] {
+            stage.runtime.draw(scene, EyeCamera{view, stage.runtime.camera.viewport, {0.05f, farthest}});
+        });
+        return stage.runtime.reader().frame().rgba;
+    };
+    const Haze none{5000, 9000}, haze{20, 60};
+    CHECK(picture(12, haze, 10000, true) == picture(12, none, 10000, true));
+    CHECK(most_apart(picture(30, haze, 10000, true), picture(30, haze, 10000, false)) > 20);
+    CHECK(most_apart(picture(61, haze, 10000, true), picture(61, haze, 10000, false)) <= 1);
+    CHECK(most_apart(picture(61, none, 10000, true), picture(61, none, 10000, false)) > 40);
+    CHECK(most_apart(picture(38, {20, 400}, 39, true), picture(38, {20, 400}, 39, false)) <= 6);
+}
+
+TEST_CASE("a park of more vertices than a 16-bit index can name is drawn to its last piece") {
+    Stage stage;
+    LitScene scene = evenly_lit({1, 1, 1}, {1, 1, 1});
+    const auto ball = lit(sphere_mesh(32));
+    const std::size_t copies = 70000 / ball->mesh().vertices.size() + 1;
+    for (std::size_t i = 0; i < copies; ++i)
+        scene.fixed.push_back({ball, {grey}, {{0, 100, 0}, {}}});
+    scene.fixed.push_back({block({-1, -1, -1}, {1, 1, 1}), {{0, 1, 0}}});
+    const EyeView view = eye_at({0, -6, 0}, {});
+    stage.picture(scene, view);
+    CHECK(stage.at(view, {0, -1, 0}) == Rgba{0, 255, 0, 255});
+}
+
+TEST_CASE("each change of a fixed piece shows in the next frame") {
+    Stage stage;
+    const EyeView view = eye_at({2, -5, 3}, {});
+    LitScene scene;
+    scene.fixed = {{block({-1, -1, -1}, {1, 1, 1}), {grey}}, {block({2, -1, -1}, {3, 1, 1}), {grey}}};
+    const std::array<std::function<void(LitPiece &)>, 5> changes{
+        [](LitPiece &piece) { piece.surface.color.b = 0.9f; }, [](LitPiece &piece) { piece.sky = 0.2f; },
+        [](LitPiece &piece) { piece.pose.position.z = 0.4f; },
+        [](LitPiece &piece) { piece.pose.rotation = rotation_about({0, 0, 1}, 0.5f); },
+        [](LitPiece &piece) { piece.surface.color.a = 0.3f; }};
+    for (std::size_t i = 0; i < changes.size(); ++i) {
+        CAPTURE(i);
+        LitScene changed = scene;
+        const auto before = stage.picture(changed, view);
+        changes[i](changed.fixed[1]);
+        const auto after = stage.picture(changed, view);
+        CHECK(most_apart(before, after) > 5);
+        stage.frame([] {});
+        stage.frame([] {});
+        CHECK(after == stage.picture(changed, view));
+    }
+}
+
+TEST_CASE("a rotation that is not of unit length turns a piece and does not stretch it") {
+    Stage stage;
+    const EyeView view = eye_at({2, -5, 3}, {});
+    const auto deck = block({-0.4f, -1, -0.1f}, {0.4f, 1, 0.1f});
+    const Quaternion turn = rotation_about({0.3f, 1, -0.4f}, 1.1f);
+    const Quaternion longer{turn.w * 3, turn.x * 3, turn.y * 3, turn.z * 3};
+    for (const bool moves : {false, true}) {
+        LitScene unit, scaled;
+        (moves ? unit.moving : unit.fixed) = {{deck, {grey}, {{}, turn}}};
+        (moves ? scaled.moving : scaled.fixed) = {{deck, {grey}, {{}, longer}}};
+        CHECK(most_apart(stage.picture(unit, view), stage.picture(scaled, view)) <= 1);
+    }
+}
+
+TEST_CASE("an open sheet is seen from the side its triangles face only") {
+    Stage stage;
+    Mesh sheet;
+    sheet.vertices = {
+        {{-1, -1, 0}, {0, 0, 1}}, {{1, -1, 0}, {0, 0, 1}}, {{1, 1, 0}, {0, 0, 1}}, {{-1, 1, 0}, {0, 0, 1}}};
+    sheet.indices = {0, 1, 2, 0, 2, 3};
+    const auto mesh = lit(std::move(sheet));
+    for (const bool moves : {false, true}) {
+        LitScene scene;
+        (moves ? scene.moving : scene.fixed) = {{mesh, {grey}}};
+        const EyeView above = eye_at({0, -1, 4}, {}), below = eye_at({0, -1, -4}, {});
+        CHECK(stage.picture(scene, above) != stage.picture({}, above));
+        CHECK(stage.picture(scene, below) == stage.picture({}, below));
+    }
+}
+
+TEST_CASE("two scenes in one frame each show their own pieces, and the later one covers the earlier") {
+    Stage stage;
+    const EyeView view = eye_at({0, -6, 2}, {}), other = eye_at({5, -4, 3}, {});
+    const auto cube = block({-1, -1, -1}, {1, 1, 1}), slab = block({-2, -2, -1}, {2, 2, -0.5f});
+    LitScene first, second;
+    first.fixed = {{cube, {{1, 0, 0}}}};
+    first.moving = {{cube, {{0, 0, 1}}, {{0, -2, 0}, {}}}};
+    second.fixed = {{slab, {{0, 1, 0}}}};
+    second.moving = {{cube, {{1, 1, 0}}, {{0, 2, 0}, {}}}};
+    second.light.zenith = {0.6f, 0.2f, 0.2f};
+    for (const bool smooth : {true, false}) {
+        stage.runtime.renderer().smooth_edges(smooth);
+        const auto alone = stage.picture(second, view);
+        for (int i = 0; i < 2; ++i) {
+            stage.frame([&] {
+                stage.runtime.draw(first, stage.eye(other));
+                stage.runtime.draw(second, stage.eye(view));
+            });
+            CHECK(stage.runtime.reader().frame().rgba == alone);
+        }
+    }
+}
+
+TEST_CASE("a faded scene mixes with what was drawn before it, see-through pieces included") {
+    Stage stage;
+    LitScene scene;
+    const auto cube = block({-1, -1, -1}, {1, 1, 1});
+    scene.fixed = {{cube, {{0.9f, 0.2f, 0.2f}}}};
+    scene.moving = {{cube, {{0.2f, 0.2f, 0.9f, 0.5f}}, {{0, -2.5f, 0}, {}}}};
+    const EyeView view = eye_at({0, -8, 1}, {});
+    const std::array<std::array<int, 2>, 3> spots{{{160, 120}, {20, 20}, {300, 200}}};
+    const auto draw = [&](float opacity) {
+        stage.frame([&] {
+            stage.runtime.renderer().box({0, 0}, {60, 60}, 0, {0.2f, 0.8f, 0.4f});
+            const ScopedOpacity faded(stage.runtime.renderer(), opacity);
+            stage.runtime.draw(scene, stage.eye(view));
+        });
+        std::array<Rgba, 3> seen{};
+        for (std::size_t i = 0; i < spots.size(); ++i)
+            seen[i] = stage.pixel(spots[i][0], spots[i][1]);
+        return seen;
+    };
+    for (const bool smooth : {true, false}) {
+        stage.runtime.renderer().smooth_edges(smooth);
+        const auto behind = draw(0), whole = draw(1);
+        for (const float opacity : {0.25f, 0.75f}) {
+            const auto mixed = draw(opacity);
+            for (std::size_t i = 0; i < spots.size(); ++i)
+                for (std::size_t c = 0; c < 3; ++c) {
+                    CAPTURE(i);
+                    const float expected = static_cast<float>(whole[i][c]) * opacity +
+                                           static_cast<float>(behind[i][c]) * (1 - opacity);
+                    CHECK(std::abs(static_cast<float>(mixed[i][c]) - expected) <= 2);
+                }
+        }
+        CHECK(behind[0] == Rgba{51, 204, 102, 255});
+    }
+}
+
+TEST_CASE("see-through pieces look the same in any order, and an invisible one hides nothing") {
+    Stage stage;
+    const auto cube = block({-1, -1, -1}, {1, 1, 1});
+    const EyeView view = eye_at({0.5f, -7, 1}, {});
+    const LitPiece back{block({-3, 3, -2}, {3, 4, 2}), {{0.2f, 0.8f, 0.2f}}};
+    const LitPiece red{cube, {{1, 0, 0, 0.5f}}, {{0, -2, 0}, {}}};
+    const LitPiece blue{cube, {{0, 0, 1, 0.5f}}, {{0, 1.5f, 0}, {}}};
+    LitScene one, two;
+    one.fixed = two.fixed = {back};
+    one.moving = {red, blue};
+    two.moving = {blue, red};
+    CHECK(stage.picture(one, view) == stage.picture(two, view));
+    LitPiece gone = red;
+    gone.surface.color.a = 0;
+    LitScene plain, among_moving, among_fixed;
+    plain.fixed = among_moving.fixed = {back};
+    among_fixed.fixed = {back, gone};
+    plain.moving = among_fixed.moving = {blue};
+    among_moving.moving = {gone, blue};
+    const auto expected = stage.picture(plain, view);
+    CHECK(stage.picture(among_moving, view) == expected);
+    CHECK(stage.picture(among_fixed, view) == expected);
+}
+
+TEST_CASE(
+    "a lit scene refuses values just outside a range and values that are no number, and takes the ends") {
+    Stage stage;
+    constexpr float none = std::numeric_limits<float>::quiet_NaN();
+    const EyeView view = eye_at({0, -6, 2}, {});
+    const auto cube = block({-1, -1, 0}, {1, 1, 1});
+    LitScene good;
+    good.fixed = {{cube, {grey}}};
+    good.moving = {{cube, {grey}, {{3, 0, 0}, {}}}};
+    const auto refused = [&](const std::function<void(LitScene &)> &spoil) {
+        LitScene scene = good;
+        spoil(scene);
+        stage.frame(
+            [&] { CHECK_THROWS_AS(stage.runtime.draw(scene, stage.eye(view)), std::invalid_argument); });
+    };
+    const auto taken = [&](const std::function<void(LitScene &)> &change) {
+        LitScene scene = good;
+        change(scene);
+        stage.frame([&] { CHECK_NOTHROW(stage.runtime.draw(scene, stage.eye(view))); });
+    };
+    refused([](LitScene &scene) { scene.moving[0].sky = -0.001f; });
+    refused([](LitScene &scene) { scene.fixed[0].sky = none; });
+    refused([](LitScene &scene) { scene.fixed[0].pose.rotation.w = none; });
+    refused([](LitScene &scene) { scene.moving[0].surface.color.a = 1.001f; });
+    refused([](LitScene &scene) { scene.light.toward_sun.x = none; });
+    refused([](LitScene &scene) { scene.light.haze.begins = 0; });
+    refused([](LitScene &scene) { scene.light.haze.full = none; });
+    refused([](LitScene &scene) { scene.light.sky_strength = -0.001f; });
+    refused([](LitScene &scene) { scene.light.sun_radius = none; });
+    taken([](LitScene &scene) { scene.moving[0].sky = scene.fixed[0].sky = 0; });
+    taken([](LitScene &scene) { scene.moving[0].surface.color.a = 0; });
+    taken([](LitScene &scene) { scene.light.sun_strength = scene.light.sky_strength = 0; });
+    taken([](LitScene &scene) { scene.light.sun_radius = 0; });
+    CHECK(glGetError() == GL_NO_ERROR);
+}
