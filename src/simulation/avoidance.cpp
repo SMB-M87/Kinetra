@@ -677,6 +677,41 @@ AvoidanceResult scaled_back(const AvoidanceAgent &agent, Vec2 solution, Vec2 sto
     return result;
 }
 
+constexpr int tightened_solves = 3;
+constexpr float position_epsilons = 0.5f;
+
+double shortfall_speed(double slack, const Plane &plane, const AvoidanceAgent &agent, Vec2 velocity,
+                       const detail::StepModel &model) {
+    const double moving = model.share * model.dt;
+    const double stopping = std::sqrt(dot_precise(velocity, velocity)) / (2 * model.braking);
+    const float along =
+        std::abs(plane.normal.x * agent.position.x) + std::abs(plane.normal.y * agent.position.y);
+    return -slack / (moving + stopping) + rounding_guard(position_epsilons, along) / moving;
+}
+
+std::optional<AvoidanceResult> tightened(const AvoidanceAgent &agent, AvoidanceResult aim, Vec2 stop,
+                                         std::span<const detail::HardConstraint> hard,
+                                         std::span<Plane> planes, const Problem &problem, float dt,
+                                         const AvoidanceSettings &settings, const detail::StepModel &model) {
+    const auto hard_planes = planes.first(hard.size()), soft = planes.subspan(hard.size());
+    for (int attempt = 0; attempt < tightened_solves; ++attempt) {
+        for (std::size_t i = 0; i < hard.size(); ++i) {
+            const double slack = detail::hard_slack(hard[i], agent, aim.velocity, aim.acceleration, model);
+            if (slack < 0)
+                planes[i].minimum = std::max(planes[i].minimum, dot_precise(planes[i].normal, aim.velocity)) +
+                                    shortfall_speed(slack, planes[i], agent, aim.velocity, model) +
+                                    problem.tolerance;
+        }
+        if (!solve(hard_planes, problem.preferred, problem.speed, problem.reachable, 0, problem.tolerance,
+                   problem.line_tolerance, problem.predicates))
+            return {};
+        aim = finished(agent, solved(planes, hard.size(), stop, problem), soft, dt, settings);
+        if (within(hard, agent, aim, model))
+            return aim;
+    }
+    return {};
+}
+
 AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
                            std::span<const AvoidanceAgent> neighbors, float dt, AvoidanceSettings settings) {
     settings.predicates = Predicates::exact;
@@ -709,8 +744,16 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
     const Vec2 solution = solved(planes, hard.size(), stop, problem);
     const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
     const bool kept = within(hard, agent, aim, model);
-    AvoidanceResult result =
-        kept ? aim : scaled_back(agent, solution, stop, hard, soft.planes, dt, settings, model);
+    AvoidanceResult result = aim;
+    if (!kept) {
+        std::vector<Plane> closer = planes;
+        if (auto sliding = tightened(agent, aim, stop, hard, closer, problem, dt, settings, model)) {
+            result = std::move(*sliding);
+            planes = std::move(closer);
+        } else {
+            result = scaled_back(agent, solution, stop, hard, soft.planes, dt, settings, model);
+        }
+    }
     const auto slack = [&](std::size_t i, const AvoidanceResult &at) {
         return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
                         dot_precise(planes[i].normal, at.velocity) - planes[i].minimum);

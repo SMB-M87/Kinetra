@@ -101,6 +101,60 @@ std::vector<AvoidanceResult> demo_update(std::vector<AvoidanceAgent> &bodies, st
 float stopping_distance(float speed, float braking) {
     return speed * speed / (2 * braking);
 }
+
+struct Slide {
+    double along{}, least_gap_in_clearances{std::numeric_limits<double>::max()};
+    std::size_t nameless{};
+};
+
+Slide slide(std::vector<AvoidanceAgent> bodies, std::size_t agents, Vec2 preferred, Vec2 along, float rate,
+            const AvoidanceSettings &settings) {
+    const Vec2 start = bodies[0].position;
+    const float step = 1 / rate;
+    Slide report;
+    for (int tick = 0; tick < int(4 * rate); ++tick) {
+        std::vector<AvoidanceResult> results;
+        for (std::size_t i = 0; i < agents; ++i) {
+            std::vector<AvoidanceAgent> neighbors = bodies;
+            neighbors.erase(neighbors.begin() + std::ptrdiff_t(i));
+            results.push_back(avoid_collisions(bodies[i], preferred, neighbors, step, settings));
+        }
+        if (tick >= int(2 * rate) && results[0].bound_by.empty())
+            ++report.nameless;
+        for (std::size_t i = 0; i < agents; ++i) {
+            bodies[i].position = settings.displacement == StepDisplacement::world_step
+                                     ? world_step_position(bodies[i].position, bodies[i].velocity,
+                                                           results[i].acceleration, step)
+                                     : bodies[i].position + results[i].velocity * step;
+            bodies[i].velocity = results[i].velocity;
+        }
+        report.least_gap_in_clearances =
+            std::min(report.least_gap_in_clearances, least_gap(bodies, agents) / settings.clearance);
+    }
+    report.along = dot(bodies[0].position - start, along);
+    return report;
+}
+
+template <typename Check> void at_many_places(Check check) {
+    for (const auto displacement : {StepDisplacement::end_velocity, StepDisplacement::world_step})
+        for (const float scale : {1.f, 1000.f})
+            for (const float rate : {60.f, 200.f})
+                for (int shift = 0; shift < 400; shift += 29) {
+                    auto settings = guaranteed_settings(scale);
+                    settings.displacement = displacement;
+                    CAPTURE(int(displacement));
+                    CAPTURE(scale);
+                    CAPTURE(rate);
+                    CAPTURE(shift);
+                    check(settings, Vec2{0.37f * float(shift), 3.1f * float(shift)} * scale, scale, rate);
+                }
+}
+
+AvoidanceAgent hard_only_wall(std::uint64_t id, Vec2 center, Vec2 half, float angle) {
+    AvoidanceAgent body = wall(id, center, half, angle);
+    body.hard_only = true;
+    return body;
+}
 }
 
 TEST_CASE("The guarantee is off by default, and off ignores its settings") {
@@ -297,6 +351,64 @@ TEST_CASE("An agent wedged between a wall and another agent names both, each onc
                     bodies[0].velocity = result.velocity;
                 }
             }
+}
+
+TEST_CASE("Pressed diagonally against a hard-only wall, an agent slides along it at every place") {
+    for (const float angle : {0.f, 1.57079633f, 3.14159265f, -1.57079633f, 0.4f, 2.2f}) {
+        CAPTURE(angle);
+        const Rotation turn{angle};
+        at_many_places([&](const AvoidanceSettings &settings, Vec2 origin, float scale, float rate) {
+            AvoidanceAgent box = box_agent(1, origin, Vec2{0.25f, 0.25f} * scale);
+            box.angle = angle;
+            const std::vector<AvoidanceAgent> bodies{
+                box, hard_only_wall(9, origin + rotated(Vec2{0.86f, 0} * scale, turn),
+                                    Vec2{0.25f, 40} * scale, angle)};
+            const auto report =
+                slide(bodies, 1, rotated(Vec2{1, -1} * scale, turn), rotated({0, -1}, turn), rate, settings);
+            CHECK(report.along > 3.6 * scale);
+            CHECK(report.along < 4.0 * scale);
+            CHECK(report.least_gap_in_clearances >= 1);
+            CHECK(double(report.nameless) < 0.25 * rate);
+        });
+    }
+}
+
+TEST_CASE("Pressed into a corner of two hard-only walls, an agent stops at both and both are named") {
+    for (const float angle : {0.f, 0.4f}) {
+        CAPTURE(angle);
+        const Rotation turn{angle};
+        at_many_places([&](const AvoidanceSettings &settings, Vec2 origin, float scale, float rate) {
+            AvoidanceAgent box = box_agent(1, origin, Vec2{0.25f, 0.25f} * scale);
+            box.angle = angle;
+            const std::vector<AvoidanceAgent> bodies{
+                box,
+                hard_only_wall(8, origin + rotated(Vec2{0, -1.6f} * scale, turn), Vec2{40, 0.25f} * scale,
+                               angle),
+                hard_only_wall(9, origin + rotated(Vec2{0.86f, 0} * scale, turn), Vec2{0.25f, 40} * scale,
+                               angle)};
+            const auto report =
+                slide(bodies, 1, rotated(Vec2{1, -1} * scale, turn), rotated({0, -1}, turn), rate, settings);
+            CHECK(report.along > 0.95 * scale);
+            CHECK(report.along < 1.0 * scale);
+            CHECK(report.least_gap_in_clearances >= 1);
+            CHECK(report.nameless == 0);
+        });
+    }
+}
+
+TEST_CASE("Two agents that press the same way both slide along a hard-only wall") {
+    for (const Vec2 beside : {Vec2{-0.7f, 0.1f}, Vec2{-0.1f, -1}}) {
+        CAPTURE(beside.x);
+        at_many_places([&](const AvoidanceSettings &settings, Vec2 origin, float scale, float rate) {
+            const Vec2 half = Vec2{0.25f, 0.25f} * scale;
+            const std::vector<AvoidanceAgent> bodies{
+                box_agent(1, origin, half), box_agent(2, origin + beside * scale, half),
+                hard_only_wall(9, origin + Vec2{0.86f, 0} * scale, Vec2{0.25f, 40} * scale, 0)};
+            const auto report = slide(bodies, 2, Vec2{1, -1} * scale, {0, -1}, rate, settings);
+            CHECK(report.along > 3.0 * scale);
+            CHECK(report.least_gap_in_clearances >= 1);
+        });
+    }
 }
 
 TEST_CASE("Without the guarantee no neighbor is named") {
