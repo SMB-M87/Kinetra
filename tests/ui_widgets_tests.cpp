@@ -314,6 +314,69 @@ TEST_CASE("a finger dragged over a list scrolls it by whole rows, and a tap sele
     CHECK(state.focused);
 }
 
+TEST_CASE("a list with two lines per row selects, scrolls and drags by whole items") {
+    Screen screen;
+    const std::vector<std::string> items(12, "RUN\nSEED");
+    const float row =
+        theme.metrics.row_height + ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap;
+    const ui::Rect rect{{0, 0}, {100, 4 * row}};
+    ui::ListState state;
+    const auto draw = [&](ui::Frame &frame) {
+        ui::list(frame, rect, items, state, "test.list", 2);
+        CHECK(ui::visible_rows(frame, rect, 2) == 4);
+        CHECK(ui::visible_rows(frame, rect) > 4);
+        const auto first = static_cast<std::size_t>(state.scroll);
+        CHECK(ui::list_row(frame, rect, state, first + 1, 2) == ui::Rect{{0, row}, {100, row}});
+        CHECK(ui::list_row(frame, rect, state, first + 4, 2).size.y == 0);
+        CHECK(ui::list_row(frame, rect, state, first, 0) == ui::list_row(frame, rect, state, first));
+    };
+    for (const float line : {0.25f, 0.75f}) {
+        CAPTURE(line);
+        state = {};
+        screen.device.move_to({50, (2 + line) * row}).click();
+        screen.frame(draw);
+        CHECK(state.selected == 2);
+    }
+    for (int press = 0; press < 20; ++press) {
+        screen.device.tap(Key::down);
+        screen.frame(draw);
+    }
+    CHECK(state.selected == 11);
+    CHECK(state.scroll == 8);
+    screen.device.scroll(100);
+    screen.frame(draw);
+    CHECK(state.scroll == 0);
+    screen.device.touch_down(1, {50, 3.5f * row});
+    screen.frame(draw);
+    screen.device.touch_move(1, {50, 1.5f * row});
+    screen.frame(draw);
+    CHECK(state.scroll == 2);
+}
+
+TEST_CASE("the wheel does not scroll a list while another control is held") {
+    for (const std::size_t lines : {std::size_t{1}, std::size_t{2}}) {
+        CAPTURE(lines);
+        Screen screen;
+        const std::vector<std::string> items(12, "RUN\nSEED");
+        const ui::Rect rect{{0, 0}, {100, 60}}, run{{0, 80}, {100, 20}};
+        ui::ListState state;
+        const auto draw = [&](ui::Frame &frame) {
+            ui::list(frame, rect, items, state, "test.list", lines);
+            ui::button(frame, run, "RUN", "test.run");
+        };
+        screen.device.move_to(run.center()).press_button(MouseButton::left);
+        screen.frame(draw);
+        screen.device.move_to(rect.center()).scroll(-3);
+        screen.frame(draw);
+        CHECK(state.scroll == 0);
+        screen.device.release_button(MouseButton::left);
+        screen.frame(draw);
+        screen.device.scroll(-3);
+        screen.frame(draw);
+        CHECK(state.scroll == 3);
+    }
+}
+
 TEST_CASE("every widget registers its rectangle and card in drawing order") {
     SyntheticInput device;
     const Input input = device.next_frame();

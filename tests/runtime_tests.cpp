@@ -34,6 +34,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -888,6 +889,52 @@ TEST_CASE("the UI kit's widgets draw in their theme's roles") {
     CHECK(shows(speed.corner + Vec2{speed.size.x / 2 + 4, 2}, c.button));
     CHECK(shows(ui::list_row(frame, rows, state, 1).corner + Vec2{190, 3}, c.band));
     CHECK(shows(ui::list_row(frame, rows, state, 2).corner + Vec2{190, 3}, c.button));
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a list row of two lines draws each line where a list of one line draws it") {
+    Runtime runtime("Kinetra UI list lines", 320, 240);
+    REQUIRE(runtime.poll());
+    runtime.reader().read_back(true);
+    const Input input = SyntheticInput{}.next_frame();
+    const auto farthest = [](const std::vector<int> &a, const std::vector<int> &b) {
+        return std::transform_reduce(
+            a.begin(), a.end(), b.begin(), 0, [](int x, int y) { return std::max(x, y); },
+            [](int x, int y) { return std::abs(x - y); });
+    };
+    for (const auto font : {ui::FontStyle::ui, ui::FontStyle::pixel}) {
+        ui::Theme theme = ui::default_theme();
+        theme.font = font;
+        const float row = theme.metrics.row_height;
+        const float line = ui::text_height(theme, ui::TextRole::body) + theme.metrics.gap;
+        const ui::Rect rows{{20, 20}, {200, 2 * (row + line)}};
+        const auto shades = [&](const std::vector<std::string> &items, ui::Rect rect, std::size_t lines,
+                                float top) {
+            ui::ListState state{.selected = 9};
+            ui::FrameState frame_state;
+            runtime.begin({0, 0, 0, 1});
+            ui::Frame frame(input, theme, 1, frame_state, &runtime);
+            ui::list(frame, rect, items, state, "test.list", lines);
+            runtime.end();
+            const auto &pixels = runtime.reader().frame();
+            std::vector<int> marks;
+            for (int y = 3; y < int(row) - 3; ++y)
+                for (int x = 24; x < 200; ++x)
+                    marks.push_back(pixels.pixel(x, int(top) + y)[1]);
+            return marks;
+        };
+        const std::vector<std::string> pair{"BEST 12\nSEED 42\nCUT", "LAST"};
+        const auto single = [&](const std::string &text, float top) {
+            return shades({text, ""}, {{20, top}, {200, row}}, 1, top);
+        };
+        const float second = 20 + line, third = 20 + row + line;
+        REQUIRE(farthest(single("BEST 12", 20), single("", 20)) > 60);
+        CHECK(farthest(single("BEST 12", 20), single("SEED 42", 20)) > 60);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, 20), single("BEST 12", 20)) <= 8);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, second), single("SEED 42", second)) <= 8);
+        CHECK(farthest(shades({pair[0], "", ""}, rows, 2, third), single("", third)) <= 8);
+        CHECK(farthest(shades({"", pair[1], ""}, rows, 2, third), single("LAST", third)) <= 8);
+    }
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
