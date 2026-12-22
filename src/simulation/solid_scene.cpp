@@ -401,6 +401,27 @@ std::optional<float> touch_field(const Solid &solid, const Field &field, const P
     return FieldSweep{field, local, radius, tolerance}.run();
 }
 
+std::optional<float> touch_block(const Solid &solid, const Block &block, const Path &path, float start_height,
+                                 float tolerance) {
+    const Vec3 origin = to_local(solid.pose(), path.at(path.start));
+    const Vec3 direction = rotated(path.direction, conjugate(solid.pose().rotation));
+    const float pressed_height = start_height - tolerance / 2;
+    float touching = 0, pressed = 0, leaving = path.end - path.start;
+    for (const auto &face : block.faces()) {
+        const float height = dot(origin - block.corners()[face.loop[0]], face.normal);
+        const float climb = dot(direction, face.normal);
+        if (climb < 0) {
+            touching = std::max(touching, (start_height - height) / climb);
+            pressed = std::max(pressed, (pressed_height - height) / climb);
+        } else if (climb > 0) {
+            leaving = std::min(leaving, (pressed_height - height) / climb);
+        } else if (height > pressed_height) {
+            return std::nullopt;
+        }
+    }
+    return pressed <= leaving ? std::optional{path.start + touching} : std::nullopt;
+}
+
 std::optional<float> touch_along(const Solid &solid, const Path &path, float radius, float tolerance) {
     const SurfacePoint first = nearest_surface(solid, path.at(path.start));
     const float away = dot(path.direction, first.normal);
@@ -409,6 +430,8 @@ std::optional<float> touch_along(const Solid &solid, const Path &path, float rad
     const float fitting = std::min(radius, first.distance);
     if (const auto *field = std::get_if<Field>(&solid.shape()))
         return touch_field(solid, *field, path, fitting, tolerance, first);
+    if (const auto *block = std::get_if<Block>(&solid.shape()); block && radius == 0)
+        return touch_block(solid, *block, path, fitting, tolerance);
     return first_touch(path, fitting, tolerance, [&](Vec3 point) {
         const SurfacePoint surface = nearest_surface(solid, point);
         return Clearance{surface.distance, surface.normal, empty_ball(solid, surface.kind),
