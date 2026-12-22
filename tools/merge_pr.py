@@ -17,7 +17,11 @@ It refuses while the watch's issue of a red ``main`` is open in the repository (
 an open issue by github-actions[bot] titled one of WATCH_TITLES. Three pull requests still merge:
 the repair, whose description closes that issue; a docs-only one, where CI's ``changes`` job
 passed and skipped every ``linux`` and ``windows`` job; and a pointer-only one, which changes only
-POINTER. Neither of the last two can make ``main`` redder. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
+POINTER. Neither of the last two can make ``main`` redder.
+A train step, a pull request into ``integration/*``, skips the builds too, and its gate is named
+TRAIN_STEP instead of GATE (SMB-M87/Kinetra#741). It merges into its integration branch on its
+light checks and never counts as docs-only. After a move to another base, such as ``main``, its
+head still has no build, so it is refused until a run for that base has given it GATE. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
 ``--step-model`` adds the family of the model a step subagent built the pull request with
 (SMB-M87/Kinetra#560).
@@ -58,6 +62,9 @@ WATCH_TITLES = ("CI red on main", "Windows red on main")
 BOT = "github-actions%5Bbot%5D"
 POINTER = "external/Kinetra"
 BUILDS = ("linux", "windows")
+TRAINS = "integration/"
+GATE = "checks"
+TRAIN_STEP = "checks (train step)"
 
 Api = Callable[..., object]
 
@@ -146,7 +153,17 @@ def is_build(name: str) -> bool:
     return any(name == job or name.startswith(job + " (") for job in BUILDS)
 
 
+def has_run(runs: list[dict], name: str) -> bool:
+    return any(run.get("name") == name for run in runs)
+
+
+def unbuilt(base: str, runs: list[dict]) -> bool:
+    return not base.startswith(TRAINS) and has_run(runs, TRAIN_STEP) and not has_run(runs, GATE)
+
+
 def docs_only(runs: list[dict]) -> bool:
+    if has_run(runs, TRAIN_STEP):
+        return False
     builds = [run for run in runs if is_build(str(run.get("name", "")))]
     return (any(run.get("name") == "changes" and run.get("conclusion") == "success" for run in runs)
             and bool(builds) and all(run.get("conclusion") == "skipped" for run in builds))
@@ -217,6 +234,10 @@ def merge(args: argparse.Namespace, api: Api = gh_api,
     bad = failed_checks(runs, RESTARTED if edits else ())
     if bad:
         return False, f"not merged {name}: checks {', '.join(bad)}"
+    base = (pull.get("base") or {}).get("ref") or ""
+    if unbuilt(base, runs):
+        return False, (f"not merged {name}: CI ran only the light checks of a train step on this head, not the builds; "
+                       f"merge {base} into the branch and push")
     current = pull.get("body") or ""
     blocked = red_main(api, args.repo, args.pr, current, runs)
     if blocked:

@@ -351,6 +351,42 @@ class RedMain(unittest.TestCase):
         self.assertIn("main is red", line)
 
 
+def train_step(conclusion: str = "success") -> list[dict]:
+    return skipped_builds() + [{"id": 5, "name": mp.TRAIN_STEP, "status": "completed", "conclusion": conclusion}]
+
+
+class TrainStep(unittest.TestCase):
+    def fake(self, base: str, runs: list[dict], issues: list[dict] | None = None) -> FakeGitHub:
+        return FakeGitHub(pull={"base": {"ref": base}}, runs=runs, issues=issues)
+
+    def test_a_green_step_merges_into_its_integration_branch(self):
+        fake = self.fake("integration/views", train_step())
+        self.assertEqual(run(fake, *USAGE), (0, f"merged {REPO}#7 at {'b' * 40}"))
+        self.assertEqual(fake.writes(), ["PATCH", "PUT"])
+
+    def test_a_red_step_is_refused(self):
+        code, line = run(self.fake("integration/views", train_step("failure")))
+        self.assertEqual((code, line), (1, f"not merged {REPO}#7: checks {mp.TRAIN_STEP}: failure"))
+
+    def test_a_step_moved_to_main_is_refused_before_any_write(self):
+        fake = self.fake("main", train_step())
+        code, line = run(fake, *USAGE)
+        self.assertEqual(code, 1)
+        self.assertIn("CI ran only the light checks of a train step", line)
+        self.assertEqual(fake.writes(), [])
+
+    def test_a_step_moved_to_main_merges_after_a_run_for_main(self):
+        gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
+        self.assertEqual(run(self.fake("main", train_step() + [gate]))[0], 0)
+
+    def test_a_step_is_not_docs_only_on_a_red_main(self):
+        self.assertTrue(mp.docs_only(skipped_builds()))
+        self.assertFalse(mp.docs_only(train_step()))
+        code, line = run(self.fake("integration/views", train_step(), [RED]))
+        self.assertEqual(code, 1)
+        self.assertIn("main is red", line)
+
+
 class QueryingGitHub(FakeGitHub):
     def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
         if method == "GET" and "/issues?" in path:
