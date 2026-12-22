@@ -17,6 +17,7 @@
 - [Planning in space and time](Engine-simulation-reservations)
 - [Dividing work and finding deadlocks](Engine-simulation-fleet)
 - [Searching a game](Engine-simulation-game-search)
+- [Searching over several frames](Engine-simulation-game-search-slices)
 - [Monte Carlo tree search](Engine-simulation-monte-carlo)
 - [The pursuit game](Engine-simulation-pursuit)
 - [Solving a game backwards](Engine-simulation-retrograde)
