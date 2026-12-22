@@ -63,6 +63,31 @@ TEST_CASE("a click on a button returns true on that frame only, a click beside i
     CHECK(presses == 2);
 }
 
+TEST_CASE("a finger tap presses the button under it once, and in the gap between two buttons none") {
+    Screen screen;
+    constexpr ui::Rect left{{10, 10}, {18, 18}}, right{{32, 10}, {18, 18}};
+    int left_presses = 0, right_presses = 0;
+    const auto run = [&](ui::Frame &frame) {
+        left_presses += ui::button(frame, left, "A", "test.a") ? 1 : 0;
+        right_presses += ui::button(frame, right, "B", "test.b") ? 1 : 0;
+    };
+    const auto tap = [&](int finger, Vec2 point) {
+        screen.device.touch_tap(finger, point);
+        for (int i = 0; i < 3; ++i)
+            screen.frame(run);
+    };
+
+    tap(1, right.center());
+    CHECK(left_presses == 0);
+    CHECK(right_presses == 1);
+    tap(2, {left.right() + 1, left.center().y});
+    CHECK(left_presses == 0);
+    CHECK(right_presses == 1);
+    tap(3, left.center());
+    CHECK(left_presses == 1);
+    CHECK(right_presses == 1);
+}
+
 TEST_CASE("a press dragged onto a button does not press it") {
     Screen screen;
     bool pressed = false;
