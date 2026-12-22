@@ -553,8 +553,8 @@ TEST_CASE("a rotation that is not of unit length turns a piece and does not stre
     const Quaternion longer{turn.w * 3, turn.x * 3, turn.y * 3, turn.z * 3};
     for (const bool moves : {false, true}) {
         LitScene unit, scaled;
-        (moves ? unit.moving : unit.fixed) = {{deck, {grey}, {{}, turn}}};
-        (moves ? scaled.moving : scaled.fixed) = {{deck, {grey}, {{}, longer}}};
+        (moves ? unit.moving : unit.fixed).push_back({deck, {grey}, {{}, turn}});
+        (moves ? scaled.moving : scaled.fixed).push_back({deck, {grey}, {{}, longer}});
         CHECK(most_apart(stage.picture(unit, view), stage.picture(scaled, view)) <= 1);
     }
 }
@@ -568,7 +568,7 @@ TEST_CASE("an open sheet is seen from the side its triangles face only") {
     const auto mesh = lit(std::move(sheet));
     for (const bool moves : {false, true}) {
         LitScene scene;
-        (moves ? scene.moving : scene.fixed) = {{mesh, {grey}}};
+        (moves ? scene.moving : scene.fixed).push_back({mesh, {grey}});
         const EyeView above = eye_at({0, -1, 4}, {}), below = eye_at({0, -1, -4}, {});
         CHECK(stage.picture(scene, above) != stage.picture({}, above));
         CHECK(stage.picture(scene, below) == stage.picture({}, below));
