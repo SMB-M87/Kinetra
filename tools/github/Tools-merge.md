@@ -20,9 +20,12 @@ A merge is the one step that cannot be taken back quietly: after it, everybody b
 - its newest commit is still the one you name, so nothing was pushed after the check;
 - GitHub reports no conflict;
 - every check on that commit has finished as success, neutral or skipped, and there is at least one;
+- the [gate](Work-gate#why-one-required-check) that belongs to its base has run on that commit;
 - `main` is not red, unless this is one of the [three kinds that may pass](Work-gate#when-main-is-red).
 
 Then it merges with a merge commit, tied to the commit you named. It does not look at review threads. Those, and the rest of the [merge rule](Work-agent-guide#git), remain with whoever merges.
+
+**Which gate it needs.** Into `main` that is `checks`. A [train step](Work-workflow-lab#merge-trains), a pull request into `integration/*`, may have `checks (train step)` instead, which says that only the light checks ran. No rule on GitHub guards an integration branch, so here the tool is the only guard. When a step moves to another base, its commit still has no build, and the tool refuses: `CI ran only the light checks of a train step on this head, not the builds`. Merge the new base into the branch and push. Once `checks` is there, the old gate no longer counts.
 
 It looks up the state of `main` by an open issue titled `CI red on main` that `github-actions[bot]` wrote. A refusal names it: `main is red, #<n> is open; merge its repair first`. The repair is the pull request whose description closes that issue.
 

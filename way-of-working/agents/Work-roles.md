@@ -71,7 +71,7 @@ How hard a change is checked depends on how much it can break. That is its *risk
 | Targeted | One check subagent: tests, then reviews | The orchestrator, on `CI green on <sha>, approved` |
 | Full | A tester session, then a reviewer session | The orchestrator, on `CI green on <sha>, approved` |
 
-A manager merges its own steps by the same table. The [review of a release](Work-releases#the-release-review) is something else: a newcomer's look at a finished version, when the user asks for it.
+On a [train step](Work-workflow-lab#merge-trains) CI builds nothing, so whoever checks it reads the worker's local run in *Verification* instead. A manager merges its own steps by the same table. The [review of a release](Work-releases#the-release-review) is something else: a newcomer's look at a finished version, when the user asks for it.
 
 ## Session, subagent or yourself
 
