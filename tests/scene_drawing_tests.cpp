@@ -750,6 +750,70 @@ TEST_CASE("a ring in 2D has the rim of the circle and is never thinner than a pi
     CHECK(stage.at(middle)[0] <= 128);
 }
 
+TEST_CASE("a part of a ring and the rest of its turn make the whole ring, in every view") {
+    Stage stage;
+    constexpr Vec2 center{0.4f, -0.2f};
+    constexpr float start = 0.6f;
+    const Color half_red{1, 0, 0, 0.5f};
+    const auto drawn = [&](const SceneView &view, std::initializer_list<RingPart> parts) {
+        stage.scene_frame(view, [&] {
+            for (const RingPart &part : parts)
+                stage.runtime.solids().ring(center, 2.5f, 1, part, {0, 0}, half_red);
+        });
+        return stage.pixels();
+    };
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.emplace_back();
+    for (const SceneView &view : views) {
+        const auto whole = drawn(view, {{start, 1}});
+        for (const float share : {0.2f, 0.37f, 0.85f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(share);
+            const auto both = drawn(view, {{start, share}, {start, share - 1}});
+            REQUIRE(both.size() == whole.size());
+            int different = 0;
+            for (std::size_t i = 0; i < whole.size(); i += 4)
+                different += std::abs(int(whole[i]) - int(both[i])) > 16;
+            CHECK(different <= 4);
+        }
+    }
+}
+
+TEST_CASE("a ring fades with the opacity of its scope as a circle does, in every view") {
+    Stage stage;
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.emplace_back();
+    for (const SceneView &view : views)
+        for (const float opacity : {1.f, 0.5f, 0.f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(opacity);
+            stage.scene_frame(
+                view,
+                [&] {
+                    const ScopedOpacity scope{stage.runtime.renderer(), opacity};
+                    stage.runtime.solids().ring({0, 0}, 2.5f, 1, {}, {0, 0}, red);
+                },
+                blue);
+            const Rgba pixel = stage.at(*stage.eye(view).screen({2.5f, 0, 0}));
+            CHECK(near(pixel, {opacity, 0, 1 - opacity}));
+        }
+}
+
+TEST_CASE("a ring without a width draws nothing in any view, whatever its height") {
+    Stage stage;
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.emplace_back();
+    for (const SceneView &view : views)
+        for (const float height : {0.f, 1.f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(height);
+            stage.scene_frame(view,
+                              [&] { stage.runtime.solids().ring({0, 0}, 2.5f, 0, {}, {0, height}, white); });
+            CHECK_FALSE(stage.inked());
+        }
+}
+
 TEST_CASE("labels and tags stand at the height of their object") {
     Stage stage;
     for (const SceneView &view : tilted_views) {
