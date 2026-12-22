@@ -27,6 +27,29 @@ Vec2 text_origin(const Frame &frame, Rect rect, TextRole role, std::string_view 
     return {x, rect.center().y - height / 2};
 }
 
+float list_row_height(const Frame &frame, std::size_t lines) {
+    const float line =
+        (text_height(frame.theme(), TextRole::body) + frame.theme().metrics.gap) * frame.scale();
+    return row_height(frame) + static_cast<float>(std::max<std::size_t>(lines, 1) - 1) * line;
+}
+
+void draw_row_lines(Frame &frame, Rect row, std::string_view text, std::size_t lines, float left,
+                    Color color) {
+    const float height = row_height(frame);
+    const float step = lines > 1 ? (row.size.y - height) / static_cast<float>(lines - 1) : 0.f;
+    Rect at{row.corner, {row.size.x, height}};
+    for (std::size_t line = 0; line < lines; ++line) {
+        const std::size_t end = std::min(text.find('\n'), text.size());
+        const std::string_view part = text.substr(0, end);
+        draw_text(*frame.runtime(), frame.theme(), TextRole::body, part,
+                  text_origin(frame, at, TextRole::body, part, left), frame.scale(), color);
+        if (end == text.size())
+            return;
+        text.remove_prefix(end + 1);
+        at.corner.y += step;
+    }
+}
+
 float max_scroll(std::size_t count, std::size_t visible) {
     return count > visible ? static_cast<float>(count - visible) : 0.f;
 }
@@ -208,29 +231,30 @@ bool slider(Frame &frame, Rect rect, std::string_view label, float &value, Slide
     return value != before;
 }
 
-std::size_t visible_rows(const Frame &frame, Rect rect) {
-    const float height = row_height(frame);
+std::size_t visible_rows(const Frame &frame, Rect rect, std::size_t lines) {
+    const float height = list_row_height(frame, lines);
     if (height <= 0)
         return 1;
     return std::max<std::size_t>(1, static_cast<std::size_t>(std::floor(rect.size.y / height + 1e-4f)));
 }
 
-Rect list_row(const Frame &frame, Rect rect, const ListState &state, std::size_t row) {
+Rect list_row(const Frame &frame, Rect rect, const ListState &state, std::size_t row, std::size_t lines) {
     const auto first = static_cast<std::size_t>(std::max(0.f, state.scroll));
-    const std::size_t shown = visible_rows(frame, rect);
+    const std::size_t shown = visible_rows(frame, rect, lines);
     if (row < first || row >= first + shown)
         return {rect.corner, {rect.size.x, 0}};
-    const float height = row_height(frame);
+    const float height = list_row_height(frame, lines);
     return {{rect.left(), rect.top() + static_cast<float>(row - first) * height}, {rect.size.x, height}};
 }
 
 bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState &state,
-          std::string_view card) {
+          std::string_view card, std::size_t lines) {
     frame.explain(rect, card);
     const WidgetId id = frame.id("", card);
     const Actions<> actions = ui_actions(frame.input());
     const std::size_t before = state.selected;
-    const std::size_t shown = visible_rows(frame, rect);
+    const float height = list_row_height(frame, lines);
+    const std::size_t shown = visible_rows(frame, rect, lines);
     const std::size_t last = items.empty() ? 0 : items.size() - 1;
     state.selected = std::min(state.selected, last);
     state.scroll = std::clamp(std::floor(state.scroll), 0.f, max_scroll(items.size(), shown));
@@ -241,15 +265,15 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
         if (lit) {
             frame.activate(id);
             for (std::size_t row = 0; row < items.size(); ++row)
-                if (list_row(frame, rect, state, row).contains(actions.point.position))
+                if (list_row(frame, rect, state, row, lines).contains(actions.point.position))
                     state.selected = row;
         }
     }
     if (lit && actions.zoom != 0)
         state.scroll =
             std::clamp(state.scroll - std::round(actions.zoom), 0.f, max_scroll(items.size(), shown));
-    if (lit && actions.pan.y != 0 && row_height(frame) > 0) {
-        state.dragged -= actions.pan.y / row_height(frame);
+    if (lit && actions.pan.y != 0 && height > 0) {
+        state.dragged -= actions.pan.y / height;
         const float rows = std::trunc(state.dragged);
         state.dragged -= rows;
         state.scroll = std::clamp(state.scroll + rows, 0.f, max_scroll(items.size(), shown));
@@ -281,7 +305,7 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
         const float padding = theme.metrics.padding * scale;
         const float border = std::max(1.f, theme.metrics.border_width * scale);
         for (std::size_t row = 0; row < items.size(); ++row) {
-            const Rect at = list_row(frame, rect, state, row);
+            const Rect at = list_row(frame, rect, state, row, lines);
             if (at.size.y <= 0)
                 continue;
             const bool selected = row == state.selected;
@@ -291,9 +315,8 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
                            {.fill = selected ? theme.colors.band : theme.colors.section,
                             .radius = inner_radius(theme)},
                            scale);
-            draw_text(*runtime, theme, TextRole::body, items[row],
-                      text_origin(frame, at, TextRole::body, items[row], padding), scale,
-                      selected ? theme.colors.bright : theme.style(TextRole::body).color);
+            draw_row_lines(frame, at, items[row], std::max<std::size_t>(lines, 1), padding,
+                           selected ? theme.colors.bright : theme.style(TextRole::body).color);
         }
     }
     return state.selected != before;

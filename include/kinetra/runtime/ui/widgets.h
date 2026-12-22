@@ -39,11 +39,11 @@ struct ListState {
 };
 
 bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState &state,
-          std::string_view card);
+          std::string_view card, std::size_t lines = 1);
 
-std::size_t visible_rows(const Frame &frame, Rect rect);
+std::size_t visible_rows(const Frame &frame, Rect rect, std::size_t lines = 1);
 
-Rect list_row(const Frame &frame, Rect rect, const ListState &state, std::size_t row);
+Rect list_row(const Frame &frame, Rect rect, const ListState &state, std::size_t row, std::size_t lines = 1);
 
 struct TextFieldState {
     std::string text;
