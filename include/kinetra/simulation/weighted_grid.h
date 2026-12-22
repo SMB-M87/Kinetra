@@ -29,7 +29,7 @@ class WeightedGrid {
     void block(int cell, bool blocked = true);
     void weights(std::span<const float> values);
     float weight(int cell) const;
-    bool clear(Vec2 start, Vec2 goal, Vec2 half_extents = {}) const;
+    bool clear(Vec2 start, Vec2 goal, Vec2 half_extents = {}, RouteTies ties = RouteTies::index) const;
     std::vector<Vec2> path(Vec2 start, Vec2 goal, Vec2 half_extents = {},
                            RouteTies ties = RouteTies::index) const;
     std::vector<Vec2> any_angle_path(Vec2 start, Vec2 goal, const AnyAngleOptions &options = {}) const;
@@ -41,13 +41,11 @@ class WeightedGrid {
     void restore_state(StateReader &in);
 
   private:
-    template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut,
-              typename Order>
+    std::vector<int> open_cells(Vec2 position) const;
+    std::vector<Vec2> path_by_travel(Vec2 start, Vec2 goal, Vec2 half_extents) const;
+    template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut>
     std::vector<Vec2> expand(int first, Vec2 half_extents, Point point, Heuristic heuristic, Accept accept,
-                             Enter enter, Shortcut shortcut, Order order) const;
-    int open_end(Vec2 start, Vec2 goal, bool at_goal) const;
-    bool inside(Vec2 start, Vec2 goal, Vec2 half_extents) const;
-    bool fits(Vec2 start, Vec2 goal, Vec2 half_extents) const;
+                             Enter enter, Shortcut shortcut) const;
     template <typename Hit> bool touches(Vec2 start, Vec2 goal, Vec2 half_extents, Hit hit) const;
 
     int width_, height_;
@@ -60,6 +58,7 @@ struct GridRouteOptions {
     float lookahead{};
     Vec2 half_extents{};
     Predicates predicates{Predicates::filtered};
+    RouteTies ties{RouteTies::index};
 };
 
 Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const WeightedGrid &grid,

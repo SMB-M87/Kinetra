@@ -604,6 +604,132 @@ TEST_CASE("on a weighted grid ties by travel cost what the route by index costs"
     CHECK(routes > 50);
 }
 
+TEST_CASE("ties by travel keep right on a floor of 43 by 24 cells, whatever the cell size rounds to") {
+    for (const float side : {200.f, 1.2f, 33.3f}) {
+        CAPTURE(side);
+        const WeightedGrid grid({43.25f * side, 24.25f * side}, {side, side});
+        REQUIRE(grid.width() == 43);
+        REQUIRE(grid.height() == 24);
+        std::mt19937 random(1);
+        int left = 0;
+        for (int trip = 0; trip < 2000; ++trip) {
+            const Vec2 start = grid.center(int(random() % 1032)), goal = grid.center(int(random() % 1032));
+            const auto route = grid.path(start, goal, {}, RouteTies::travel);
+            left += std::ranges::any_of(route, [&](Vec2 point) {
+                const double right = (double(goal.x) - start.x) * (double(point.y) - start.y) -
+                                     (double(goal.y) - start.y) * (double(point.x) - start.x);
+                return right < -1e-3 * side * side;
+            });
+        }
+        CHECK(left == 0);
+    }
+}
+
+TEST_CASE("a route with ties by travel turns with cells whose centers round") {
+    for (const float side : {1.2f, 0.1f, 33.3f}) {
+        CAPTURE(side);
+        std::mt19937 random(2);
+        int routes = 0, different = 0;
+        for (int trip = 0; trip < 600; ++trip) {
+            const int columns = 2 + int(random() % 30), rows = 2 + int(random() % 20);
+            WeightedGrid grid({(float(columns) + 0.25f) * side, (float(rows) + 0.25f) * side}, {side, side});
+            WeightedGrid turned({(float(rows) + 0.25f) * side, (float(columns) + 0.25f) * side},
+                                {side, side});
+            const auto turned_cell = [&](int id) { return id % columns * rows + rows - 1 - id / columns; };
+            for (int id = 0; id < columns * rows; ++id)
+                if (random() % 100 < 15) {
+                    grid.block(id);
+                    turned.block(turned_cell(id));
+                }
+            const int first = int(random() % unsigned(columns * rows));
+            const int last = int(random() % unsigned(columns * rows));
+            const auto cells = [](const WeightedGrid &on, int from, int to) {
+                std::vector<int> result;
+                for (Vec2 point : on.path(on.center(from), on.center(to), {}, RouteTies::travel))
+                    result.push_back(on.cell(point));
+                return result;
+            };
+            auto expected = cells(grid, first, last);
+            std::ranges::transform(expected, expected.begin(), turned_cell);
+            routes += expected.empty() ? 0 : 1;
+            different += cells(turned, turned_cell(first), turned_cell(last)) == expected ? 0 : 1;
+        }
+        CHECK(routes > 200);
+        CHECK(different == 0);
+    }
+}
+
+TEST_CASE("with a footprint and ends on edges, ties by travel lose no route by index and lengthen none") {
+    int routes = 0, lost = 0, longer = 0;
+    for (unsigned seed = 1; seed <= 6000; ++seed) {
+        std::mt19937 random(seed);
+        const auto pick = [&](int low, int high) {
+            return std::uniform_int_distribution<int>(low, high)(random);
+        };
+        auto scene = open_scene(pick(2, 12), pick(2, 12), {}, {});
+        scene.size = {200, 200};
+        scene.half_extents = {60, 60};
+        for (auto &blocked : scene.blocked)
+            blocked = pick(0, 99) < 20 ? 1 : 0;
+        const auto point = [&] {
+            return Vec2{100 * float(pick(0, 2 * scene.columns)), 100 * float(pick(0, 2 * scene.rows))};
+        };
+        scene.start = point();
+        scene.goal = point();
+        const auto by_index = scene.route(RouteTies::index);
+        if (by_index.empty())
+            continue;
+        ++routes;
+        const auto by_travel = scene.route();
+        lost += by_travel.empty() ? 1 : 0;
+        longer +=
+            route_length(scene.start, by_travel) > route_length(scene.start, by_index) * (1 + 1e-5f) ? 1 : 0;
+    }
+    CHECK(routes > 1000);
+    CHECK(lost == 0);
+    CHECK(longer == 0);
+
+    auto corner = open_scene(2, 2, {200, 100}, {100, 300});
+    corner.size = {200, 200};
+    corner.half_extents = {60, 60};
+    corner.blocked[3] = 1;
+    CHECK(corner.route() == std::vector<Vec2>{{100, 100}, {100, 300}});
+    check_turns(corner);
+}
+
+TEST_CASE("route_target with ties by travel follows a route to the far border and to a blocked cell's edge") {
+    const auto follow = [](const WeightedGrid &grid, Vec2 goal, GridRouteOptions options) {
+        Vec2 position{5, 5};
+        auto route = grid.path(position, goal, {}, RouteTies::travel);
+        REQUIRE(!route.empty());
+        for (int step = 0; step < 200; ++step)
+            position += limited(route_target(position, route, grid, options) - position, 0.5f);
+        return distance(position, goal);
+    };
+    const WeightedGrid border({40, 30}, {10, 10});
+    WeightedGrid beside(border);
+    beside.block(7);
+    for (const float lookahead : {0.f, 3.f}) {
+        CAPTURE(lookahead);
+        CHECK(follow(border, {40, 15}, {.lookahead = lookahead, .ties = RouteTies::travel}) == 0);
+        CHECK(follow(beside, {30, 15}, {.lookahead = lookahead, .ties = RouteTies::travel}) == 0);
+        CHECK(follow(border, {40, 15}, {.lookahead = lookahead}) > 1);
+    }
+    CHECK(border.clear({35, 15}, {40, 15}, {}, RouteTies::travel));
+    CHECK_FALSE(border.clear({35, 15}, {40, 15}));
+    CHECK_FALSE(border.clear({35, 15}, {41, 15}, {}, RouteTies::travel));
+}
+
+TEST_CASE("ties by travel find a route at the largest and the smallest cell sizes") {
+    for (const float side : {3e19f, 1e-24f}) {
+        CAPTURE(side);
+        const WeightedGrid grid({4 * side, 3 * side}, {side, side});
+        const auto route = grid.path(grid.center(0), grid.center(11), {}, RouteTies::travel);
+        REQUIRE(route.size() == 3);
+        CHECK(route.back() == grid.center(11));
+    }
+}
+
 TEST_CASE("the far border for ties by travel is that of the last whole cell") {
     const WeightedGrid grid({35, 28}, {10, 10});
     REQUIRE(grid.width() == 3);

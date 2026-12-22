@@ -6,8 +6,6 @@
 #include <limits>
 #include <queue>
 #include <stdexcept>
-#include <tuple>
-#include <utility>
 
 namespace kinetra {
 namespace {
@@ -15,23 +13,14 @@ std::size_t slot(int id) {
     return static_cast<std::size_t>(id);
 }
 constexpr double shortcut_tie = 1e-9;
+struct Offset {
+    double x, y;
+    double length() const { return std::sqrt(x * x + y * y); }
+    friend Offset operator-(Offset a, Offset b) { return {a.x - b.x, a.y - b.y}; }
+};
 double no_shortcut(int, int) {
     return std::numeric_limits<double>::infinity();
 }
-std::tuple<> by_index(int) {
-    return {};
-}
-struct Travel {
-    Vec2 start, goal;
-    double along(Vec2 from, Vec2 to) const {
-        return (double(goal.x) - start.x) * (double(to.x) - from.x) +
-               (double(goal.y) - start.y) * (double(to.y) - from.y);
-    }
-    double rightward(Vec2 from, Vec2 to) const {
-        return (double(goal.x) - start.x) * (double(to.y) - from.y) -
-               (double(goal.y) - start.y) * (double(to.x) - from.x);
-    }
-};
 }
 
 WeightedGrid::WeightedGrid(Vec2 dimension, Vec2 size) : cell_size_(size) {
@@ -117,60 +106,29 @@ template <typename Hit> bool WeightedGrid::touches(Vec2 start, Vec2 goal, Vec2 e
         }
     return false;
 }
-bool WeightedGrid::inside(Vec2 start, Vec2 goal, Vec2 extent) const {
+bool WeightedGrid::clear(Vec2 start, Vec2 goal, Vec2 extent, RouteTies ties) const {
     if (!finite(start) || !finite(goal) || !finite(extent) || extent.x < 0 || extent.y < 0)
         throw std::invalid_argument("Grid clearance requires finite points and nonnegative half extents");
     const Vec2 low{std::min(start.x, goal.x) - extent.x, std::min(start.y, goal.y) - extent.y};
     const Vec2 high{std::max(start.x, goal.x) + extent.x, std::max(start.y, goal.y) + extent.y};
-    return low.x >= 0 && low.y >= 0 && high.x <= static_cast<float>(width_) * cell_size_.x &&
-           high.y <= static_cast<float>(height_) * cell_size_.y;
+    if (low.x < 0 || low.y < 0 || high.x > static_cast<float>(width_) * cell_size_.x ||
+        high.y > static_cast<float>(height_) * cell_size_.y ||
+        (ties != RouteTies::travel && (blocked(cell(start)) || blocked(cell(goal)))))
+        return false;
+    return !touches(start, goal, extent, [this](int id) { return blocked_[slot(id)] != 0; });
 }
-bool WeightedGrid::fits(Vec2 start, Vec2 goal, Vec2 extent) const {
-    return inside(start, goal, extent) &&
-           !touches(start, goal, extent, [this](int id) { return blocked_[slot(id)] != 0; });
-}
-bool WeightedGrid::clear(Vec2 start, Vec2 goal, Vec2 extent) const {
-    return inside(start, goal, extent) && !blocked(cell(start)) && !blocked(cell(goal)) &&
-           !touches(start, goal, extent, [this](int id) { return blocked_[slot(id)] != 0; });
-}
-int WeightedGrid::open_end(Vec2 start, Vec2 goal, bool at_goal) const {
-    const Travel travel{start, goal};
-    const Vec2 position = at_goal ? goal : start;
-    const int column = std::clamp(int(position.x / cell_size_.x), 0, width_ - 1);
-    const int row = std::clamp(int(position.y / cell_size_.y), 0, height_ - 1);
-    int best = -1;
-    std::pair<double, double> best_rank;
-    for (int y = std::max(row - 1, 0); y <= std::min(row + 1, height_ - 1); ++y)
-        for (int x = std::max(column - 1, 0); x <= std::min(column + 1, width_ - 1); ++x) {
-            const int id = y * width_ + x;
-            if (blocked(id) || position.x < static_cast<float>(x) * cell_size_.x ||
-                position.x > static_cast<float>(x + 1) * cell_size_.x ||
-                position.y < static_cast<float>(y) * cell_size_.y ||
-                position.y > static_cast<float>(y + 1) * cell_size_.y)
-                continue;
-            const Vec2 middle = center(id);
-            const double ahead = travel.along(position, middle);
-            const std::pair rank{at_goal ? -ahead : ahead, travel.rightward(position, middle)};
-            if (best < 0 || rank > best_rank) {
-                best = id;
-                best_rank = rank;
-            }
-        }
-    return best;
-}
-template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut,
-          typename Order>
+template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut>
 std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heuristic heuristic,
-                                       Accept accept, Enter enter, Shortcut shortcut, Order order) const {
-    using Entry = std::tuple<double, decltype(order(first)), int>;
+                                       Accept accept, Enter enter, Shortcut shortcut) const {
+    using Entry = std::pair<double, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
     std::vector<double> cost(blocked_.size(), std::numeric_limits<double>::infinity());
     std::vector<int> previous(blocked_.size(), -1);
     std::vector<bool> closed(blocked_.size());
     cost[slot(first)] = 0;
-    open.emplace(heuristic(first), order(first), first);
+    open.emplace(heuristic(first), first);
     while (!open.empty()) {
-        const int current = std::get<2>(open.top());
+        const int current = open.top().second;
         open.pop();
         if (closed[slot(current)])
             continue;
@@ -196,7 +154,7 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                     (dx && dy && (blocked(current + dx) || blocked(current + dy * width_))) || !enter(next))
                     continue;
                 const Vec2 to = point(next);
-                if (!fits(from, to, extent))
+                if (!clear(from, to, extent))
                     continue;
                 const double step = distance(from, to);
                 double candidate = cost[slot(current)] + step * (1.0 + weights_[slot(next)]);
@@ -211,40 +169,130 @@ std::vector<Vec2> WeightedGrid::expand(int first, Vec2 extent, Point point, Heur
                 if (candidate < cost[slot(next)]) {
                     cost[slot(next)] = candidate;
                     previous[slot(next)] = parent;
-                    open.emplace(candidate + heuristic(next), order(next), next);
-                } else if (candidate == cost[slot(next)] && next != first &&
-                           order(parent) < order(previous[slot(next)])) {
-                    previous[slot(next)] = parent;
+                    open.emplace(candidate + heuristic(next), next);
                 }
             }
+    }
+    return {};
+}
+std::vector<int> WeightedGrid::open_cells(Vec2 position) const {
+    const int column = std::clamp(int(position.x / cell_size_.x), 0, width_ - 1);
+    const int row = std::clamp(int(position.y / cell_size_.y), 0, height_ - 1);
+    std::vector<int> cells;
+    for (int y = std::max(row - 1, 0); y <= std::min(row + 1, height_ - 1); ++y)
+        for (int x = std::max(column - 1, 0); x <= std::min(column + 1, width_ - 1); ++x)
+            if (const int id = y * width_ + x; !blocked(id) &&
+                                               position.x >= static_cast<float>(x) * cell_size_.x &&
+                                               position.x <= static_cast<float>(x + 1) * cell_size_.x &&
+                                               position.y >= static_cast<float>(y) * cell_size_.y &&
+                                               position.y <= static_cast<float>(y + 1) * cell_size_.y)
+                cells.push_back(id);
+    return cells;
+}
+std::vector<Vec2> WeightedGrid::path_by_travel(Vec2 start, Vec2 goal, Vec2 extent) const {
+    constexpr auto on_edge = RouteTies::travel;
+    if (!clear(start, start, extent, on_edge) || !clear(goal, goal, extent, on_edge))
+        return {};
+    const auto starts = open_cells(start), goals = open_cells(goal);
+    if (starts.empty() || goals.empty())
+        return {};
+    if (start == goal || (starts.size() == 1 && starts == goals && clear(start, goal, extent, on_edge)))
+        return {goal};
+
+    const int source = int(blocked_.size()), sink = source + 1;
+    const auto point = [&](int node) { return node == source ? start : node == sink ? goal : center(node); };
+    const auto place = [&](int node) -> Offset {
+        if (node >= source)
+            return {point(node).x, point(node).y};
+        return {(node % width_ + 0.5) * cell_size_.x, (node / width_ + 0.5) * cell_size_.y};
+    };
+    const double rounding = 4.0 * std::numeric_limits<float>::epsilon() *
+                            std::max(width_ * double(cell_size_.x), height_ * double(cell_size_.y));
+    const Offset travel = place(sink) - place(source);
+    const auto better_parent = [&](int node, int other) {
+        const Offset step = place(node) - place(other);
+        const double rightward = travel.x * step.y - travel.y * step.x;
+        const double slack =
+            rounding * (step.length() + (node == source || other == source ? travel.length() : 0));
+        if (std::abs(rightward) > slack)
+            return rightward > 0;
+        if (node == source || other == source)
+            return node == source;
+        return travel.x * step.x + travel.y * step.y > 0;
+    };
+
+    using Entry = std::pair<double, int>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
+    std::vector<double> cost(blocked_.size() + 2, std::numeric_limits<double>::infinity());
+    std::vector<int> previous(cost.size(), -1);
+    std::vector<bool> closed(cost.size());
+    const auto offer = [&](int from, int to, int entered) {
+        const double reached = cost[slot(from)];
+        const double candidate =
+            reached + (place(to) - place(from)).length() * (1.0 + weights_[slot(entered)]);
+        if (!(candidate > reached) || candidate > cost[slot(to)] + rounding ||
+            !clear(point(from), point(to), extent, on_edge))
+            return;
+        if (candidate < cost[slot(to)] - rounding) {
+            cost[slot(to)] = candidate;
+            previous[slot(to)] = from;
+            const double remaining = (place(sink) - place(to)).length() - 2 * rounding;
+            open.emplace(candidate + std::max(remaining, 0.0), to);
+        } else if (reached < cost[slot(to)] && better_parent(from, previous[slot(to)])) {
+            previous[slot(to)] = from;
+        }
+    };
+    const auto leave = [&](int node, int id) {
+        const int x = id % width_, y = id / width_;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (x + dx < 0 || x + dx >= width_ || y + dy < 0 || y + dy >= height_)
+                    continue;
+                const int next = (y + dy) * width_ + x + dx;
+                if (blocked(next) || (dx && dy && (blocked(id + dx) || blocked(id + dy * width_))))
+                    continue;
+                if (std::ranges::find(goals, next) != goals.end() && (node == source || next != id))
+                    offer(node, sink, next);
+                if (next != id)
+                    offer(node, next, next);
+            }
+    };
+    cost[slot(source)] = 0;
+    for (int id : starts)
+        leave(source, id);
+    while (!open.empty()) {
+        const int node = open.top().second;
+        open.pop();
+        if (closed[slot(node)])
+            continue;
+        closed[slot(node)] = true;
+        if (node != sink) {
+            leave(node, node);
+            continue;
+        }
+        std::vector<Vec2> route;
+        for (int id = sink; id != source; id = previous[slot(id)])
+            route.push_back(point(id));
+        std::reverse(route.begin(), route.end());
+        return route;
     }
     return {};
 }
 std::vector<Vec2> WeightedGrid::path(Vec2 start, Vec2 goal, Vec2 extent, RouteTies ties) const {
     if (!finite(start) || !finite(goal))
         return {};
-    if (!fits(start, start, extent) || !fits(goal, goal, extent))
-        return {};
-    const bool turning = ties == RouteTies::travel;
-    const int first = turning ? open_end(start, goal, false) : cell(start);
-    const int last = turning ? open_end(start, goal, true) : cell(goal);
-    if (blocked(first) || blocked(last))
+    if (ties == RouteTies::travel)
+        return path_by_travel(start, goal, extent);
+    const int first = cell(start), last = cell(goal);
+    if (!clear(start, start, extent) || !clear(goal, goal, extent))
         return {};
     if (first == last)
-        return fits(start, goal, extent) ? std::vector<Vec2>{goal} : std::vector<Vec2>{};
+        return clear(start, goal, extent) ? std::vector<Vec2>{goal} : std::vector<Vec2>{};
     const auto point = [&](int id) { return id == first ? start : id == last ? goal : center(id); };
     const auto heuristic = [&](int id) { return double(distance(point(id), goal)); };
-    const auto routed = [&](auto order) {
-        return expand(
-            first, extent, point, heuristic, [last](int id) { return id == last; }, [](int) { return true; },
-            no_shortcut, order);
-    };
-    if (!turning)
-        return routed(by_index);
-    return routed([&, travel = Travel{start, goal}](int id) {
-        const Vec2 middle = center(id);
-        return std::pair{-travel.rightward(start, middle), -travel.along(start, middle)};
-    });
+    return expand(
+        first, extent, point, heuristic, [last](int id) { return id == last; }, [](int) { return true; },
+        no_shortcut);
 }
 std::vector<Vec2> WeightedGrid::any_angle_path(Vec2 start, Vec2 goal, const AnyAngleOptions &options) const {
     const Vec2 extent = options.half_extents;
@@ -302,7 +350,7 @@ std::vector<Vec2> WeightedGrid::any_angle_path(Vec2 start, Vec2 goal, const AnyA
     };
     return expand(
         first, extent, point, heuristic, [last](int id) { return id == last; }, [](int) { return true; },
-        shortcut, by_index);
+        shortcut);
 }
 std::vector<Vec2> WeightedGrid::search(Vec2 start, const std::function<bool(int)> &accept,
                                        const std::function<bool(int)> &enter, Vec2 extent) const {
@@ -318,7 +366,7 @@ std::vector<Vec2> WeightedGrid::search(Vec2 start, const std::function<bool(int)
         return clear(start, center(first), extent) ? std::vector<Vec2>{center(first)} : std::vector<Vec2>{};
     return expand(
         first, extent, point, heuristic, [&](int id) { return id != first && accept(id); }, admitted,
-        no_shortcut, by_index);
+        no_shortcut);
 }
 std::vector<Segment> WeightedGrid::borders() const {
     std::vector<Segment> result;
