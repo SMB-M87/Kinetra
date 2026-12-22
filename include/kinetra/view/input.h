@@ -90,6 +90,7 @@ struct Input {
     std::vector<std::string> dropped{};
     std::optional<FileAnswer> file{};
     bool focus_lost{};
+    bool other_pressed{};
     std::vector<Finger> fingers{};
     std::uint64_t touch_events{};
     float density{1};
@@ -144,6 +145,7 @@ inline void next_touch_frame(Input &input) {
 inline Input without_keys(Input input) {
     input.held.fill(false);
     input.pressed.fill(false);
+    input.other_pressed = false;
     input.text.clear();
     return input;
 }
