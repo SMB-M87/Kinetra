@@ -40,6 +40,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -5019,4 +5020,23 @@ TEST_CASE("an ellipse refuses negative and endless values and draws nothing of t
                             std::invalid_argument);
         }
     }));
+}
+
+TEST_CASE("a wide outline around a speck covers no pixel twice, wherever its corners fall") {
+    EllipseStage stage;
+    std::mt19937 random(7);
+    const auto between = [&](float low, float high) {
+        return low + (high - low) * float(random() % 10000) / 10000;
+    };
+    int doubled = 0;
+    for (int i = 0; i < 400; ++i) {
+        const float unit = stage.unit();
+        const float right = between(-9, 9), up = between(-9, 9), longest = between(0.1f, 3);
+        const float thinnest = longest * between(0, 1), angle = between(-3, 3), width = between(60, 200);
+        doubled += brightest(stage.picture([&] {
+                       stage.renderer.ellipse_outline(Vec2{right, up} * unit, Vec2{longest, thinnest} * unit,
+                                                      angle, width * unit, {1, 1, 1, 0.5f});
+                   })) > 128;
+    }
+    CHECK(doubled == 0);
 }
