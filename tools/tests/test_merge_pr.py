@@ -387,6 +387,53 @@ class TrainStep(unittest.TestCase):
         self.assertIn("main is red", line)
 
 
+def check(number: int, name: str, conclusion: str = "success") -> dict:
+    return {"id": number, "name": name, "status": "completed", "conclusion": conclusion}
+
+
+class TrainStepLimits(unittest.TestCase):
+    def fake(self, base: str | None, runs: list[dict], **more) -> FakeGitHub:
+        pull = {"base": {"ref": base}} if base is not None else {}
+        return FakeGitHub(pull={**pull, "body": more.pop("body", BODY)}, runs=runs, **more)
+
+    def test_a_step_whose_gate_has_not_reported_is_refused(self):
+        for name, runs in (("ci has not started", [check(4, "record")]),
+                           ("the gate is not there yet", [check(1, "changes"), check(4, "record")]),
+                           ("the builds are skipped", skipped_builds())):
+            with self.subTest(name):
+                fake = self.fake("integration/views", runs)
+                self.assertEqual(run(fake, *USAGE)[0], 1)
+                self.assertEqual(fake.writes(), [])
+
+    def test_a_full_run_also_merges_into_an_integration_branch(self):
+        runs = [check(1, "changes"), check(2, "linux"), check(3, "windows (UCRT64)"), check(4, "record"),
+                check(5, mp.GATE)]
+        self.assertEqual(run(self.fake("integration/views", runs))[0], 0)
+
+    def test_a_step_merges_only_into_an_integration_branch(self):
+        for base in ("main", "wiki", "feat/x", "integration", "feat/integration/views", None):
+            with self.subTest(base=base):
+                fake = self.fake(base, train_step())
+                self.assertEqual(run(fake)[0], 1)
+                self.assertEqual(fake.writes(), [])
+
+    def test_no_exception_to_a_red_main_lets_a_moved_step_through(self):
+        repair = BODY.replace("Closes #1", "Closes #970")
+        for name, more in (("repair", {"body": repair}), ("pointer-only", {"files": ["external/Kinetra"]}),
+                           ("documentation", {"files": ["docs/a.md"]})):
+            with self.subTest(name):
+                fake = self.fake("main", train_step(), issues=[RED], **more)
+                self.assertEqual(run(fake)[0], 1)
+                self.assertEqual(fake.writes(), [])
+
+    def test_a_repair_and_a_pointer_step_merge_on_a_red_main(self):
+        repair = BODY.replace("Closes #1", "Closes #970")
+        for name, more in (("repair", {"body": repair}), ("pointer-only", {"files": ["external/Kinetra"]})):
+            with self.subTest(name):
+                fake = self.fake("integration/views", train_step(), issues=[RED], **more)
+                self.assertEqual(run(fake), (0, f"merged {REPO}#7 at {'b' * 40}"))
+
+
 class QueryingGitHub(FakeGitHub):
     def __call__(self, method: str, path: str, fields: dict | None = None) -> object:
         if method == "GET" and "/issues?" in path:
