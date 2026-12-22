@@ -117,6 +117,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/renderer.cpp
         src/runtime/runtime.cpp
         src/runtime/scene.cpp
+        src/runtime/scene_target.cpp
         src/runtime/session.cpp
         src/runtime/shader_program.cpp
         src/runtime/solid_renderer.cpp
@@ -159,14 +160,20 @@ if(KINETRA_BUILD_RUNTIME)
         kinetra_add_doctest(kinetra_file_dialog_tests PREFIX kinetra_file_dialog
             SOURCES tests/file_dialog_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_settings_view_tests PREFIX kinetra_settings_view
-            SOURCES tests/settings_view_tests.cpp LIBRARIES Kinetra::Runtime)
+            SOURCES tests/settings_view_tests.cpp tests/settings_choice_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_widgets_tests PREFIX kinetra_ui_widgets
             SOURCES tests/ui_widgets_tests.cpp tests/ui_cards_tests.cpp tests/ui_grip_tests.cpp tests/ui_end_screen_tests.cpp
                     tests/ui_status_strip_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_explain_tests PREFIX kinetra_ui_explain
-            SOURCES tests/ui_explain_tests.cpp tests/ui_scene_tests.cpp LIBRARIES Kinetra::Runtime)
+            SOURCES tests/ui_explain_tests.cpp tests/ui_scene_tests.cpp
+            LIBRARIES Kinetra::Runtime Kinetra::Simulation)
         kinetra_add_doctest(kinetra_ui_touch_controls_tests PREFIX kinetra_ui_touch_controls
             SOURCES tests/ui_touch_controls_tests.cpp LIBRARIES Kinetra::Runtime)
+    endif()
+    if(BUILD_TESTING)
+        add_executable(kinetra_scene_benchmark EXCLUDE_FROM_ALL tests/scene_benchmark.cpp)
+        target_link_libraries(kinetra_scene_benchmark PRIVATE Kinetra::Runtime SDL2::SDL2 OpenGL::GL)
+        kinetra_web_executable(kinetra_scene_benchmark)
     endif()
     if(EMSCRIPTEN AND BUILD_TESTING)
         add_executable(kinetra_web_smoke tests/web_smoke.cpp)
@@ -239,7 +246,10 @@ if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_label_stack_tests PREFIX kinetra_label_stack
         SOURCES tests/label_stack_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_scene_camera_tests PREFIX kinetra_scene_camera
-        SOURCES tests/scene_camera_tests.cpp LIBRARIES Kinetra::Simulation)
+        SOURCES tests/scene_camera_tests.cpp tests/solid_picker_tests.cpp
+        LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_view_switch_tests PREFIX kinetra_view_switch
+        SOURCES tests/view_switch_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_mesh_tests PREFIX kinetra_mesh
         SOURCES tests/mesh_tests.cpp LIBRARIES Kinetra::Simulation)
     add_test(NAME kinetra_label_stack:empty_filter_fails
@@ -369,7 +379,8 @@ if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
         OpenGL::GL
         LABELS graphics)
     kinetra_add_doctest(kinetra_scene_drawing_tests PREFIX kinetra_scene_graphics
-        SOURCES tests/scene_drawing_tests.cpp LIBRARIES Kinetra::Runtime SDL2::SDL2 OpenGL::GL
+        SOURCES tests/scene_drawing_tests.cpp tests/smooth_edges_tests.cpp tests/view_switch_drawing_tests.cpp
+        LIBRARIES Kinetra::Runtime Kinetra::Simulation SDL2::SDL2 OpenGL::GL
         LABELS graphics)
     if(KINETRA_GLES3)
         target_compile_definitions(kinetra_engine_runtime_tests PRIVATE KINETRA_GLES3)

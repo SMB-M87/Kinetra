@@ -132,6 +132,10 @@ class Expression:
         self.expect(")")
         if name.lower() == "format":
             return re.sub(r"\{(\d+)\}", lambda m: text_of(args[int(m.group(1)) + 1]), args[0])
+        if name.lower() == "startswith":
+            return text_of(args[0]).lower().startswith(text_of(args[1]).lower())
+        if name.lower() in self.context.get("functions", {}):
+            return self.context["functions"][name.lower()]
         raise ValueError(f"function {name} is not supported by this test")
 
     def expect(self, text: str) -> None:
