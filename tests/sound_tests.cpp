@@ -648,6 +648,25 @@ TEST_CASE("a pitch and filter changed while muted are the ones heard when sound 
     CHECK(peak_of(heard) == doctest::Approx(0.6).epsilon(0.01));
 }
 
+TEST_CASE("a held tone changed while it is silent starts at its new pitch and filter, without a sweep") {
+    HeldTone before{.wave = Waveform::sine,
+                    .filter = kinetra::Filter::lowpass,
+                    .controls = {.hz = 4000.0f, .volume = 0.2f, .cutoff_hz = 9000.0f, .resonance = 5.0f}};
+    HeldTone after = before;
+    after.controls = {.hz = 200.0f, .volume = 0.6f, .cutoff_hz = 500.0f, .resonance = 0.707f};
+    for (const bool on : {false, true}) {
+        CAPTURE(on);
+        SoundMixer fresh = loud_mixer();
+        fresh.hold(after);
+        SoundMixer changed = loud_mixer();
+        changed.set_on(on);
+        const HeldToneId id = changed.hold(before);
+        changed.change(id, after.controls);
+        changed.set_on(true);
+        CHECK(render(changed, 0.1) == render(fresh, 0.1));
+    }
+}
+
 TEST_CASE("a released held tone keeps fading and never returns, whatever the settings do") {
     SoundMixer mixer = loud_mixer();
     mixer.set_volume(0.5f);

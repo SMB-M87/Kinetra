@@ -290,12 +290,12 @@ class SoundMixer {
         HeldVoice *voice = find(id);
         if (!voice)
             return;
-        const int glide = glide_samples();
+        const int audible_glide = voice->level.now == 0.0 ? 0 : glide_samples();
         voice->volume = unit(controls.volume);
-        voice->level.towards(voice->volume * double(master_volume()), glide);
-        voice->step.towards(hz(controls.hz) / rate_, glide);
-        voice->filter_gain.towards(filter_gain(controls.cutoff_hz), glide);
-        voice->damping.towards(damping(controls.resonance), glide);
+        voice->level.towards(voice->volume * double(master_volume()), glide_samples());
+        voice->step.towards(hz(controls.hz) / rate_, audible_glide);
+        voice->filter_gain.towards(filter_gain(controls.cutoff_hz), audible_glide);
+        voice->damping.towards(damping(controls.resonance), audible_glide);
     }
 
     void release(HeldToneId id) {
@@ -444,7 +444,9 @@ class SoundMixer {
             now = from;
             target = value;
             left = samples;
-            step = (target - now) / samples;
+            step = samples > 0 ? (target - now) / samples : 0.0;
+            if (samples == 0)
+                now = target;
         }
 
         void advance() {
