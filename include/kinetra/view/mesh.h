@@ -29,10 +29,15 @@ enum class SideShading {
     smooth,
 };
 
-inline Mesh extruded(std::span<const Vec2> outline, SideShading shading) {
-    constexpr std::size_t vertices_per_point = 6;
+inline constexpr std::size_t vertices_per_point = 6;
+
+inline void require_indexable(std::span<const Vec2> outline) {
     if (outline.size() > std::numeric_limits<std::uint16_t>::max() / vertices_per_point)
         throw std::invalid_argument("A mesh outline has too many points for 16-bit indices");
+}
+
+inline Mesh extruded(std::span<const Vec2> outline, SideShading shading) {
+    require_indexable(outline);
     Mesh mesh;
     mesh.vertices.reserve(outline.size() * vertices_per_point);
     mesh.indices.reserve((outline.size() * 4 - 4) * 3);
@@ -88,6 +93,7 @@ inline Mesh cylinder_mesh(std::size_t segments = default_cylinder_segments) {
 inline Mesh prism_mesh(std::span<const Vec2> outline) {
     if (outline.size() < 3)
         throw std::invalid_argument("A prism mesh needs at least three points");
+    detail::require_indexable(outline);
     for (const auto point : outline)
         if (!finite(point))
             throw std::invalid_argument("A prism mesh needs finite points");
