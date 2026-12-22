@@ -213,3 +213,127 @@ TEST_CASE("invalid choice rows are rejected") {
     refused(mute);
     CHECK_NOTHROW(SettingsOverlay({choice("SIZE", {"S", "M", "L", "XL"})}));
 }
+
+TEST_CASE("every spot of a drawn option chooses that option, by mouse and by finger, at any density") {
+    for (const float density : {1.f, 2.f, 3.f})
+        for (const bool finger : {false, true})
+            for (std::size_t to = 0; to < view_modes.size(); ++to) {
+                CAPTURE(density);
+                CAPTURE(finger);
+                CAPTURE(to);
+                const Vec2 viewport = phone * density;
+                for (const Vec2 share :
+                     {Vec2{0.02f, 0.02f}, Vec2{0.98f, 0.02f}, Vec2{0.02f, 0.98f}, Vec2{0.98f, 0.98f}}) {
+                    CAPTURE(share.x);
+                    CAPTURE(share.y);
+                    Panel panel(viewport);
+                    const auto update = [&] {
+                        Input input = panel.device.next_frame();
+                        input.density = density;
+                        return panel.overlay.update(input, panel.camera);
+                    };
+                    panel.device.tap(Key::control);
+                    update();
+                    REQUIRE(panel.overlay.visible());
+                    panel.view.mode = view_modes[(to + 1) % view_modes.size()];
+                    const ui::Rect cell = panel.overlay.choice_rect(choice_row, to);
+                    const Vec2 spot = panel.overlay.screen_point(
+                        viewport, {cell.left() + cell.size.x * share.x, cell.top() + cell.size.y * share.y});
+                    if (finger)
+                        panel.device.touch_tap(1, spot);
+                    else
+                        panel.device.move_to(spot).click();
+                    CHECK(update());
+                    CHECK(panel.view.mode == view_modes[to]);
+                    CHECK_FALSE(panel.flag);
+                    CHECK(panel.sound.volume == SoundSettings{}.volume);
+                }
+            }
+}
+
+TEST_CASE("two choice rows in one panel each keep their own choice, by mouse, controller and TAB") {
+    ViewSettings view;
+    std::size_t size = 0;
+    ChoiceRow sizes{.label = "SIZE",
+                    .options = {"S", "L"},
+                    .chosen = [&size] { return size; },
+                    .choose = [&size](std::size_t option) { size = option; }};
+    SettingsOverlay overlay({sizes, view_row(view)});
+    Camera2D camera;
+    camera.viewport = desktop;
+    SyntheticInput device;
+    const auto tap = [&](Key key) { overlay.update(device.tap(key).next_frame(), camera); };
+    const auto click = [&](std::size_t row, std::size_t option) {
+        const Vec2 spot = overlay.screen_point(desktop, overlay.choice_rect(row, option).center());
+        overlay.update(device.move_to(spot).click().next_frame(), camera);
+    };
+    tap(Key::control);
+    REQUIRE(overlay.visible());
+
+    click(1, 2);
+    CHECK(view.mode == ViewMode::perspective);
+    CHECK(size == 0);
+    click(0, 1);
+    CHECK(size == 1);
+    CHECK(view.mode == ViewMode::perspective);
+
+    tap(Key::tab);
+    CHECK(view.mode == ViewMode::flat);
+    CHECK(size == 1);
+
+    tap(Key::pad_down);
+    REQUIRE(overlay.focus() == 0);
+    tap(Key::pad_a);
+    CHECK_MESSAGE(size == 0, "A goes round two options");
+    CHECK(view.mode == ViewMode::flat);
+    tap(Key::pad_down);
+    REQUIRE(overlay.focus() == 1);
+    tap(Key::pad_right);
+    CHECK(view.mode == ViewMode::angled);
+    CHECK(size == 0);
+}
+
+TEST_CASE("TAB switches the view while a mouse or a finger holds the volume, which goes on") {
+    for (const bool finger : {false, true}) {
+        CAPTURE(finger);
+        Panel panel(desktop);
+        panel.open();
+        const auto at = [&](float share) {
+            const float x = SettingsOverlay::slider_left +
+                            (SettingsOverlay::slider_right - SettingsOverlay::slider_left) * share;
+            return panel.overlay.row_point(desktop, choice_row + 1, x);
+        };
+        if (finger)
+            panel.device.touch_down(1, at(0.2f));
+        else
+            panel.device.move_to(at(0.2f)).press_button(MouseButton::left);
+        panel.frame();
+        REQUIRE(panel.sound.volume == doctest::Approx(0.2f));
+
+        panel.tap(Key::tab);
+        CHECK(panel.view.mode == ViewMode::angled);
+        CHECK(panel.sound.volume == doctest::Approx(0.2f));
+
+        if (finger)
+            panel.device.touch_move(1, at(0.8f));
+        else
+            panel.device.move_to(at(0.8f));
+        panel.frame();
+        CHECK(panel.sound.volume == doctest::Approx(0.8f));
+        CHECK(panel.view.mode == ViewMode::angled);
+    }
+}
+
+TEST_CASE("TAB and the controller go on from a view that was set outside the panel, as a saved one is") {
+    Panel panel(desktop);
+    panel.view.mode = view_named("2.5D").value();
+    panel.tap(Key::tab);
+    CHECK(panel.view.mode == ViewMode::perspective);
+    panel.open();
+    panel.tap(Key::pad_down);
+    panel.tap(Key::pad_down);
+    REQUIRE(panel.overlay.focus() == choice_row);
+    panel.view.mode = view_named("3D").value();
+    panel.tap(Key::pad_left);
+    CHECK(panel.view.mode == ViewMode::angled);
+}
