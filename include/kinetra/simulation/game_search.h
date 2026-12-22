@@ -111,6 +111,12 @@ template <SearchGame Game> class AlphaBetaSearch {
 
     AlphaBetaResult<Move> search(const Game &game, const State &root);
 
+    void start(const Game &game, const State &root);
+    void start(const Game &&game, const State &root) = delete;
+    bool advance(std::uint64_t max_nodes);
+    bool done() const { return game_ == nullptr; }
+    const AlphaBetaResult<Move> &result() const { return result_; }
+
   private:
     static constexpr unsigned max_table_bits = 24;
     static constexpr std::uint32_t no_move = std::numeric_limits<std::uint32_t>::max();
@@ -139,14 +145,38 @@ template <SearchGame Game> class AlphaBetaSearch {
     };
 
     struct Frame {
+        std::optional<State> state;
+        std::size_t depth{};
+        GameValue alpha{};
+        GameValue beta{};
+
         std::vector<Move> moves;
         std::vector<RankedIndex> order;
         std::vector<Move> line;
+        std::uint64_t key{};
+        std::size_t first{};
+        std::size_t step{};
+        std::size_t index{};
+        std::size_t best_index{};
+        GameValue low{};
+        GameValue high{};
+        GameValue best{};
+        bool maximizing{};
+        bool widened{};
+        bool horizon{};
     };
 
-    Outcome visit(const State &state, std::size_t depth, GameValue alpha, GameValue beta, std::size_t ply);
-    Outcome expand(const State &state, std::uint64_t key, std::size_t depth, GameValue alpha, GameValue beta,
-                   std::size_t ply, std::uint32_t table_move);
+    static constexpr bool ranks_moves = RankedGame<Game>;
+
+    void run(std::uint64_t max_nodes);
+    void open_root();
+    void finish_depth(const Outcome &outcome);
+    std::optional<Outcome> visit();
+    void expand(Frame &here, std::uint32_t table_move);
+    void descend(Frame &here);
+    std::optional<Outcome> take(Frame &here, const Outcome &child);
+    bool keeps_root_values() const { return settings_.root_values && ply_ == 0; }
+    bool full_window() const { return keeps_root_values() || !settings_.prune; }
     std::size_t slot(std::uint64_t key, std::size_t depth) const;
     const Entry *find(std::uint64_t key, std::size_t depth) const;
     void store(std::uint64_t key, std::size_t depth, GameValue value, Bound bound, std::uint32_t move,
@@ -162,12 +192,10 @@ template <SearchGame Game> class AlphaBetaSearch {
     std::uint32_t generation_{};
     std::deque<Frame> frames_;
     const Game *game_{};
-    std::uint64_t nodes_{};
-    std::uint64_t cut_branches_{};
-    std::uint64_t table_hits_{};
+    std::size_t ply_{};
+    std::size_t depth_{};
     std::vector<GameValue> root_values_;
-    bool budget_applies_{};
-    bool abandoned_{};
+    AlphaBetaResult<Move> result_;
 };
 
 template <SearchGame Game>
@@ -178,89 +206,122 @@ AlphaBetaResult<typename Game::Move> alpha_beta_search(const Game &game, const t
 
 template <SearchGame Game>
 AlphaBetaResult<typename Game::Move> AlphaBetaSearch<Game>::search(const Game &game, const State &root) {
-    game_ = &game;
-    nodes_ = 0;
-    cut_branches_ = 0;
-    table_hits_ = 0;
-    abandoned_ = false;
+    start(game, root);
+    advance(std::numeric_limits<std::uint64_t>::max());
+    return result_;
+}
+
+template <SearchGame Game> void AlphaBetaSearch<Game>::start(const Game &game, const State &root) {
+    game_ = nullptr;
+    result_ = {};
+    if (const std::optional<GameValue> end = game.terminal_value(root)) {
+        result_.value = checked(*end);
+        result_.solved = true;
+        result_.nodes = 1;
+        return;
+    }
     if (++generation_ == 0) {
         std::fill(table_.begin(), table_.end(), Entry{});
         generation_ = 1;
     }
+    ply_ = 0;
+    depth_ = 1;
+    frame(0).state.emplace(root);
+    open_root();
+    game_ = &game;
+}
 
-    AlphaBetaResult<Move> result;
-    if (const std::optional<GameValue> end = game.terminal_value(root)) {
-        result.value = checked(*end);
-        result.solved = true;
-        result.nodes = 1;
-        return result;
+template <SearchGame Game> bool AlphaBetaSearch<Game>::advance(std::uint64_t max_nodes) {
+    try {
+        run(max_nodes);
+    } catch (...) {
+        game_ = nullptr;
+        throw;
     }
-    for (std::size_t depth = 1; depth <= settings_.max_depth; ++depth) {
-        budget_applies_ = depth > 1;
-        const Outcome outcome = visit(root, depth, -infinity, infinity, 0);
-        if (abandoned_)
-            break;
-        result.value = outcome.value;
-        result.principal_variation = frame(0).line;
-        result.depth = depth;
-        result.solved = !outcome.horizon;
-        if (settings_.root_values) {
-            const std::vector<Move> &moves = frame(0).moves;
-            result.root_values.clear();
-            for (std::size_t index = 0; index < moves.size(); ++index)
-                result.root_values.push_back({moves[index], root_values_[index]});
+    return done();
+}
+
+template <SearchGame Game> void AlphaBetaSearch<Game>::run(std::uint64_t max_nodes) {
+    const std::uint64_t before = result_.nodes;
+    while (!done()) {
+        if (depth_ > 1 && result_.nodes >= settings_.node_budget) {
+            game_ = nullptr;
+            return;
         }
-        if (result.solved)
-            break;
+        if (result_.nodes - before >= max_nodes)
+            return;
+        ++result_.nodes;
+        std::optional<Outcome> outcome = visit();
+        while (outcome && ply_ > 0) {
+            --ply_;
+            outcome = take(frames_[ply_], *outcome);
+        }
+        if (outcome)
+            finish_depth(*outcome);
     }
-    result.nodes = nodes_;
-    result.cut_branches = cut_branches_;
-    result.table_hits = table_hits_;
-    game_ = nullptr;
-    return result;
+}
+
+template <SearchGame Game> void AlphaBetaSearch<Game>::open_root() {
+    Frame &root = frames_[0];
+    root.depth = depth_;
+    root.alpha = -infinity;
+    root.beta = infinity;
+}
+
+template <SearchGame Game> void AlphaBetaSearch<Game>::finish_depth(const Outcome &outcome) {
+    const Frame &root = frames_[0];
+    result_.value = outcome.value;
+    result_.principal_variation = root.line;
+    result_.depth = depth_;
+    result_.solved = !outcome.horizon;
+    if (settings_.root_values) {
+        result_.root_values.clear();
+        for (std::size_t index = 0; index < root.moves.size(); ++index)
+            result_.root_values.push_back({root.moves[index], root_values_[index]});
+    }
+    if (result_.solved || depth_ == settings_.max_depth) {
+        game_ = nullptr;
+        return;
+    }
+    ++depth_;
+    open_root();
 }
 
 template <SearchGame Game>
-typename AlphaBetaSearch<Game>::Outcome AlphaBetaSearch<Game>::visit(const State &state, std::size_t depth,
-                                                                     GameValue alpha, GameValue beta,
-                                                                     std::size_t ply) {
-    frame(ply).line.clear();
-    if (budget_applies_ && nodes_ >= settings_.node_budget) {
-        abandoned_ = true;
-        return {};
-    }
-    ++nodes_;
+std::optional<typename AlphaBetaSearch<Game>::Outcome> AlphaBetaSearch<Game>::visit() {
+    Frame &here = frames_[ply_];
+    const State &state = *here.state;
+    here.line.clear();
     if (const std::optional<GameValue> end = game_->terminal_value(state))
-        return {checked(*end), false};
-    if (depth == 0)
-        return {checked(game_->evaluate(state)), true};
+        return Outcome{checked(*end), false};
+    if (here.depth == 0)
+        return Outcome{checked(game_->evaluate(state)), true};
 
-    if (!settings_.prune)
-        return expand(state, 0, depth, alpha, beta, ply, no_move);
-    const std::uint64_t key = game_->hash(state);
     std::uint32_t table_move = no_move;
-    if (const Entry *entry = find(key, depth)) {
-        const bool usable = entry->bound == Bound::exact ||
-                            (entry->bound == Bound::lower && entry->value >= beta) ||
-                            (entry->bound == Bound::upper && entry->value <= alpha);
-        if (usable) {
-            ++table_hits_;
-            if (entry->bound == Bound::exact)
-                follow_table(state, depth, frame(ply).line);
-            return {entry->value, entry->horizon};
+    if (settings_.prune) {
+        here.key = game_->hash(state);
+        if (const Entry *entry = find(here.key, here.depth)) {
+            const bool usable = entry->bound == Bound::exact ||
+                                (entry->bound == Bound::lower && entry->value >= here.beta) ||
+                                (entry->bound == Bound::upper && entry->value <= here.alpha);
+            if (usable) {
+                ++result_.table_hits;
+                if (entry->bound == Bound::exact)
+                    follow_table(state, here.depth, here.line);
+                return Outcome{entry->value, entry->horizon};
+            }
+            table_move = entry->move;
+        } else if (const Entry *shallower = find(here.key, here.depth - 1)) {
+            table_move = shallower->move;
         }
-        table_move = entry->move;
-    } else if (const Entry *shallower = find(key, depth - 1)) {
-        table_move = shallower->move;
     }
-    return expand(state, key, depth, alpha, beta, ply, table_move);
+    expand(here, table_move);
+    descend(here);
+    return std::nullopt;
 }
 
-template <SearchGame Game>
-typename AlphaBetaSearch<Game>::Outcome
-AlphaBetaSearch<Game>::expand(const State &state, std::uint64_t key, std::size_t depth, GameValue alpha,
-                              GameValue beta, std::size_t ply, std::uint32_t table_move) {
-    Frame &here = frame(ply);
+template <SearchGame Game> void AlphaBetaSearch<Game>::expand(Frame &here, std::uint32_t table_move) {
+    const State &state = *here.state;
     here.moves.clear();
     game_->moves(state, here.moves);
     const std::size_t count = here.moves.size();
@@ -268,62 +329,76 @@ AlphaBetaSearch<Game>::expand(const State &state, std::uint64_t key, std::size_t
         throw std::invalid_argument("AlphaBetaSearch: a position without a terminal value has no moves");
     if (count > no_move)
         throw std::invalid_argument("AlphaBetaSearch: a position has more than 2^32 - 1 moves");
-    const std::size_t first = table_move < count ? table_move : count;
-    const bool maximizing = game_->maximizing(state);
-    const bool keep_values = settings_.root_values && ply == 0;
-    const bool full_window = keep_values || !settings_.prune;
-    const bool ranked = RankedGame<Game> && settings_.prune;
-    if (ranked)
-        rank_moves(state, here, first);
-    if (keep_values)
+    here.first = table_move < count ? table_move : count;
+    here.maximizing = game_->maximizing(state);
+    if (ranks_moves && settings_.prune)
+        rank_moves(state, here, here.first);
+    if (keeps_root_values())
         root_values_.assign(count, 0);
+    here.low = here.alpha;
+    here.high = here.beta;
+    here.best = 0;
+    here.best_index = count;
+    here.horizon = false;
+    here.step = 0;
+}
 
-    GameValue low = alpha;
-    GameValue high = beta;
-    GameValue best = 0;
-    std::size_t best_index = count;
-    bool horizon = false;
-    for (std::size_t step = 0; step < count; ++step) {
-        const std::size_t index = ranked           ? here.order[step].index
-                                  : first == count ? step
-                                  : step == 0      ? first
-                                  : step <= first  ? step - 1
-                                                   : step;
-        const Move &move = here.moves[index];
-        const bool earlier = best_index < count && index < best_index;
-        const bool widened = earlier && (maximizing ? low == best : high == best);
-        const GameValue child_low = full_window ? -infinity : widened && maximizing ? low - 1 : low;
-        const GameValue child_high = full_window ? infinity : widened && !maximizing ? high + 1 : high;
-        const std::size_t remaining = depth - std::min(depth, cost(state, move));
-        const Outcome child = visit(game_->apply(state, move), remaining, child_low, child_high, ply + 1);
-        if (abandoned_)
-            return {};
-        horizon = horizon || child.horizon;
-        if (keep_values)
-            root_values_[index] = child.value;
-        const bool better = best_index == count || (maximizing ? child.value > best : child.value < best) ||
-                            (widened && child.value == best);
-        if (better) {
-            best = child.value;
-            best_index = index;
-            const std::vector<Move> &rest = frame(ply + 1).line;
-            here.line.assign(1, move);
-            here.line.insert(here.line.end(), rest.begin(), rest.end());
-        }
-        if (maximizing)
-            low = std::max(low, best);
-        else
-            high = std::min(high, best);
-        if (low >= high) {
-            cut_branches_ += count - step - 1;
-            break;
-        }
+template <SearchGame Game> void AlphaBetaSearch<Game>::descend(Frame &here) {
+    const std::size_t count = here.moves.size();
+    here.index = ranks_moves && settings_.prune ? here.order[here.step].index
+                 : here.first == count          ? here.step
+                 : here.step == 0               ? here.first
+                 : here.step <= here.first      ? here.step - 1
+                                                : here.step;
+    const State &state = *here.state;
+    const Move &move = here.moves[here.index];
+    const bool earlier = here.best_index < count && here.index < here.best_index;
+    here.widened = earlier && (here.maximizing ? here.low == here.best : here.high == here.best);
+    const bool open = full_window();
+    Frame &child = frame(ply_ + 1);
+    child.alpha = open ? -infinity : here.widened && here.maximizing ? here.low - 1 : here.low;
+    child.beta = open ? infinity : here.widened && !here.maximizing ? here.high + 1 : here.high;
+    child.depth = here.depth - std::min(here.depth, cost(state, move));
+    child.state.emplace(game_->apply(state, move));
+    ++ply_;
+}
+
+template <SearchGame Game>
+std::optional<typename AlphaBetaSearch<Game>::Outcome> AlphaBetaSearch<Game>::take(Frame &here,
+                                                                                   const Outcome &child) {
+    const std::size_t count = here.moves.size();
+    here.horizon = here.horizon || child.horizon;
+    if (keeps_root_values())
+        root_values_[here.index] = child.value;
+    const bool better = here.best_index == count ||
+                        (here.maximizing ? child.value > here.best : child.value < here.best) ||
+                        (here.widened && child.value == here.best);
+    if (better) {
+        here.best = child.value;
+        here.best_index = here.index;
+        const std::vector<Move> &rest = frames_[ply_ + 1].line;
+        here.line.assign(1, here.moves[here.index]);
+        here.line.insert(here.line.end(), rest.begin(), rest.end());
     }
-    if (!settings_.prune)
-        return {best, horizon};
-    const Bound bound = best <= alpha ? Bound::upper : best >= beta ? Bound::lower : Bound::exact;
-    store(key, depth, best, bound, static_cast<std::uint32_t>(best_index), horizon);
-    return {best, horizon};
+    if (here.maximizing)
+        here.low = std::max(here.low, here.best);
+    else
+        here.high = std::min(here.high, here.best);
+    ++here.step;
+    if (here.low < here.high && here.step < count) {
+        descend(here);
+        return std::nullopt;
+    }
+    if (here.low >= here.high)
+        result_.cut_branches += count - here.step;
+    if (settings_.prune) {
+        const Bound bound = here.best <= here.alpha  ? Bound::upper
+                            : here.best >= here.beta ? Bound::lower
+                                                     : Bound::exact;
+        store(here.key, here.depth, here.best, bound, static_cast<std::uint32_t>(here.best_index),
+              here.horizon);
+    }
+    return Outcome{here.best, here.horizon};
 }
 
 template <SearchGame Game>

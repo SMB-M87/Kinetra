@@ -152,6 +152,21 @@ template <class Move> bool same(const AlphaBetaResult<Move> &a, const AlphaBetaR
            a.table_hits == b.table_hits;
 }
 
+template <class Move> bool same_root_values(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
+    return std::equal(a.root_values.begin(), a.root_values.end(), b.root_values.begin(), b.root_values.end(),
+                      [](const RootValue<Move> &x, const RootValue<Move> &y) {
+                          return x.move == y.move && x.value == y.value;
+                      });
+}
+
+std::vector<AlphaBetaSettings> every_way(std::size_t max_depth, std::uint64_t node_budget) {
+    std::vector<AlphaBetaSettings> ways;
+    for (const bool prune : {true, false})
+        for (const bool root_values : {false, true})
+            ways.push_back(AlphaBetaSettings{max_depth, node_budget, 6, prune, root_values});
+    return ways;
+}
+
 struct Nim {
     struct State {
         std::array<int, 3> heaps{};
@@ -243,6 +258,11 @@ struct RankedTicTacToe : TicTacToe {
 
 static_assert(!RankedGame<RoundGraphGame> && !RankedGame<TicTacToe>);
 static_assert(RankedGame<RankedGraphGame> && RankedGame<RankedTicTacToe>);
+
+template <class Game>
+concept StartsOnTemporary =
+    requires(AlphaBetaSearch<Game> &search, const typename Game::State &root) { search.start(Game{}, root); };
+static_assert(!StartsOnTemporary<TicTacToe>);
 
 template <class Game>
 void check_root_values(const Game &game, const typename Game::State &root,
@@ -525,10 +545,7 @@ TEST_CASE("a game's move ranks change the counts and never the result") {
     std::mt19937 random(1302);
     bool differs = false;
     for (int trial = 0; trial < 200; ++trial) {
-        RankedGraphGame ranked;
-        static_cast<RoundGraphGame &>(ranked) = random_dag(random, 10 + random() % 30, trial % 2 == 1);
-        for (std::size_t i = 0; i < ranked.vertices.size(); ++i)
-            ranked.ranks.push_back(small_value(random));
+        const RankedGraphGame ranked = random_ranked_dag(random, 10 + random() % 30, trial % 2 == 1);
         const RoundGraphGame &unranked = ranked;
         for (std::size_t depth = 1; depth <= 6; ++depth) {
             AlphaBetaSettings settings = to_depth(depth);
@@ -787,11 +804,7 @@ TEST_CASE("one search object reports each search on its own") {
                 const auto reused = search.search(game, root);
                 const auto fresh = alpha_beta_search(game, root, settings);
                 CHECK(same(reused, fresh));
-                REQUIRE(reused.root_values.size() == fresh.root_values.size());
-                for (std::size_t i = 0; i < fresh.root_values.size(); ++i) {
-                    CHECK(reused.root_values[i].move == fresh.root_values[i].move);
-                    CHECK(reused.root_values[i].value == fresh.root_values[i].value);
-                }
+                CHECK(same_root_values(reused, fresh));
                 if (game.terminal_value(root)) {
                     CHECK(reused.solved);
                     CHECK(reused.depth == 0);
@@ -803,6 +816,142 @@ TEST_CASE("one search object reports each search on its own") {
             }
         }
     }
+}
+
+TEST_CASE("a sliced search equals the uninterrupted one for every slice size") {
+    std::mt19937 random(702);
+    int slices = 0;
+    for (int trial = 0; trial < 60; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 8 + random() % 14, trial % 2 == 1);
+        for (const std::uint64_t budget : {std::uint64_t{0}, std::uint64_t{90}, unlimited})
+            for (const AlphaBetaSettings &settings : every_way(no_depth_limit, budget)) {
+                const auto whole = alpha_beta_search(game, std::size_t{0}, settings);
+                AlphaBetaSearch<RankedGraphGame> search(settings);
+                for (const std::uint64_t slice : {1u, 2u, 7u, 64u}) {
+                    search.start(game, 0);
+                    std::uint64_t calls = 0;
+                    bool full_slices = true;
+                    while (!search.done()) {
+                        const std::uint64_t before = search.result().nodes;
+                        const bool finished = search.advance(slice);
+                        ++calls;
+                        const std::uint64_t used = search.result().nodes - before;
+                        full_slices = full_slices && finished == search.done() && used <= slice &&
+                                      (finished || used == slice);
+                    }
+                    CHECK(full_slices);
+                    CHECK(same(search.result(), whole));
+                    CHECK(same_root_values(search.result(), whole));
+                    if (!game.terminal_value(0))
+                        CHECK(calls == (whole.nodes + slice - 1) / slice);
+                    slices += static_cast<int>(calls);
+                }
+            }
+    }
+    CHECK(slices > 1000);
+}
+
+TEST_CASE("a sliced search reports the last completed depth at any moment") {
+    const TicTacToe game;
+    const TicTacToe::State root = board("X   O    ", true);
+    for (const AlphaBetaSettings &settings : every_way(5, unlimited)) {
+        std::vector<AlphaBetaResult<int>> to(1);
+        for (std::size_t depth = 1; depth <= 5; ++depth) {
+            AlphaBetaSettings shallow = settings;
+            shallow.max_depth = depth;
+            to.push_back(alpha_beta_search(game, root, shallow));
+        }
+        AlphaBetaSearch<TicTacToe> search(settings);
+        search.start(game, root);
+        std::uint64_t nodes = 0;
+        std::set<std::size_t> depths;
+        for (bool finished = false; !finished; finished = search.advance(1), ++nodes) {
+            const auto &result = search.result();
+            REQUIRE(result.depth < to.size());
+            const auto &complete = to[result.depth];
+            CHECK(result.nodes == nodes);
+            CHECK(result.nodes >= complete.nodes);
+            CHECK(result.value == complete.value);
+            CHECK(result.solved == complete.solved);
+            CHECK(result.principal_variation == complete.principal_variation);
+            CHECK(same_root_values(result, complete));
+            depths.insert(result.depth);
+        }
+        CHECK(depths == std::set<std::size_t>{0, 1, 2, 3, 4});
+        CHECK(same(search.result(), to.back()));
+    }
+}
+
+TEST_CASE("an abandoned search leaves nothing behind for the next one") {
+    std::mt19937 random(70202);
+    for (const AlphaBetaSettings &settings : every_way(8, 400)) {
+        AlphaBetaSearch<RankedGraphGame> search(settings);
+        for (int trial = 0; trial < 60; ++trial) {
+            const RankedGraphGame left = random_ranked_dag(random, 40, trial % 2 == 1);
+            const RankedGraphGame next = random_ranked_dag(random, 10 + random() % 30, trial % 2 == 0);
+            search.start(left, 0);
+            search.advance(1 + random() % 60);
+            const std::size_t root = random() % next.vertices.size();
+            const auto fresh = alpha_beta_search(next, root, settings);
+            if (trial % 3 == 0) {
+                CHECK(same(search.search(next, root), fresh));
+            } else {
+                search.start(next, root);
+                while (!search.advance(5))
+                    continue;
+            }
+            CHECK(search.done());
+            CHECK(same(search.result(), fresh));
+            CHECK(same_root_values(search.result(), fresh));
+        }
+    }
+}
+
+TEST_CASE("a search without work is done") {
+    const TicTacToe game;
+    AlphaBetaSearch<TicTacToe> search(to_depth(3));
+    CHECK(search.done());
+    CHECK(search.advance(10));
+    CHECK(search.result().depth == 0);
+    CHECK(search.result().nodes == 0);
+    CHECK(search.result().principal_variation.empty());
+
+    search.start(game, TicTacToe::State{});
+    CHECK_FALSE(search.done());
+    CHECK_FALSE(search.advance(0));
+    CHECK(search.result().nodes == 0);
+    CHECK(search.advance(unlimited));
+    const auto finished = search.result();
+    CHECK(finished.depth == 3);
+    CHECK(search.advance(10));
+    CHECK(same(search.result(), finished));
+
+    search.start(game, board("XXXOO    ", false));
+    CHECK(search.done());
+    CHECK(search.result().value == 1);
+    CHECK(search.result().solved);
+    CHECK(search.result().nodes == 1);
+}
+
+TEST_CASE("a game that throws ends its sliced search at the last completed depth") {
+    GraphGame game;
+    game.vertices.resize(3);
+    game.vertices[0].next = {1};
+    game.vertices[1].next = {2};
+    game.vertices[1].estimate = 3;
+    game.vertices[2].value = game_value_limit;
+    game.keys = ZobristKeys(3);
+    AlphaBetaSearch<GraphGame> search(to_depth(4));
+    search.start(game, 0);
+    CHECK_FALSE(search.advance(2));
+    CHECK_FALSE(search.advance(2));
+    CHECK_THROWS_AS(search.advance(1), std::invalid_argument);
+    CHECK(search.done());
+    CHECK(search.result().depth == 1);
+    CHECK(search.result().value == 3);
+
+    game.vertices[2].value = 7;
+    CHECK(same(search.search(game, 0), alpha_beta_search(game, std::size_t{0}, to_depth(4))));
 }
 
 TEST_CASE("the same search gives the same result twice") {
