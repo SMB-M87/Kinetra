@@ -1,247 +1,352 @@
 **[Home](Home)** · [Repository](https://github.com/SMB-M87/Kinetra) · [Issues](https://github.com/SMB-M87/Kinetra/issues)
 
 <details>
-<summary><b>Engine</b> (97)</summary>
+<summary><b>Engine</b></summary>
 
-- [Overview](Engine)
-- [Architecture](Engine-architecture)
-  - [The libraries](Engine-architecture-libraries)
-  - [Who owns what](Engine-architecture-ownership)
+- [The parts of the Kinetra engine](Engine)
 
 <details>
-<summary>Simulation (19)</summary>
+<summary>Architecture</summary>
 
-- [Overview](Engine-simulation)
-- [Where to find a mechanism](Engine-simulation-map)
-- [Routing a box around boxes](Engine-simulation-box-routes)
-- [Planning in space and time](Engine-simulation-reservations)
-- [Dividing work and finding deadlocks](Engine-simulation-fleet)
-- [Searching a game](Engine-simulation-game-search)
-- [Searching over several frames](Engine-simulation-game-search-slices)
-- [Monte Carlo tree search](Engine-simulation-monte-carlo)
-- [The pursuit game](Engine-simulation-pursuit)
-- [Solving a game backwards](Engine-simulation-retrograde)
-- [A body that must turn](Engine-simulation-heading)
-- [Points near each other](Engine-simulation-neighbors)
-- [Cells and chunks](Engine-simulation-cells)
-- [Building a tick](Engine-simulation-tick)
-- [Looking at a paused simulation](Engine-simulation-diagnostics)
-- [Same seed, same run](Engine-simulation-determinism)
-- [Scaling a scene](Engine-simulation-scaling)
-- [Tolerances and exact signs](Engine-simulation-tolerances)
-- [Rules and open points](Engine-simulation-rules)
-- [Simulation tests](Engine-simulation-tests)
+- [The architecture of the Kinetra engine](Engine-architecture)
+- [Kinetra's six libraries and what they link to](Engine-architecture-libraries)
+- [Who owns which object in Kinetra](Engine-architecture-ownership)
 
 </details>
 
 <details>
-<summary>Control (6)</summary>
+<summary>Simulation library</summary>
 
-- [Overview](Engine-control)
-- [Commands and answers](Engine-control-commands)
-- [Connecting a run](Engine-control-connecting)
-- [Run records and replay](Engine-control-records)
-- [Playing many runs](Engine-control-episodes)
-- [Changing and testing Control](Engine-control-tests)
-
-</details>
-
-- [Experiment](Engine-experiment)
-  - [Is the candidate better?](Engine-experiment-statistics)
-  - [Searching for good settings](Engine-experiment-search)
-
-<details>
-<summary>Math and physics (10)</summary>
-
-- [Overview](Engine-math-physics)
-- [Vectors, angles and aiming](Engine-math-physics-vectors)
-- [Bodies](Engine-math-physics-bodies)
-- [Bodies in a world](Engine-math-physics-world)
-- [What happens in a step](Engine-math-physics-step)
-- [Moving with time](Engine-math-physics-integration)
-- [Contacts and sweeps](Engine-math-physics-contacts)
-- [Moving boxes yourself](Engine-math-physics-box-moves)
-- [Distance and time of impact](Engine-math-physics-shapes)
-- [Finding what may touch](Engine-math-physics-broad-phase)
+- [The simulation library: the half that computes](Engine-simulation)
+- [Finding a mechanism in the simulation library](Engine-simulation-map)
+- [Building a simulation tick](Engine-simulation-tick)
+- [Why the same seed gives the same run](Engine-simulation-determinism)
+- [The same behavior in millimeters and in meters](Engine-simulation-scaling)
+- [Rounding errors, tolerances and exact signs](Engine-simulation-tolerances)
+- [Finding points near each other](Engine-simulation-neighbors)
+- [Dividing a world into cells and chunks](Engine-simulation-cells)
+- [Looking inside a paused simulation](Engine-simulation-diagnostics)
+- [The simulation library's rules and open points](Engine-simulation-rules)
+- [How the simulation library is tested](Engine-simulation-tests)
 
 </details>
 
 <details>
-<summary>Navigation and steering (16)</summary>
+<summary>Math and physics</summary>
 
-- [Overview](Engine-navigation)
-- [Finding a route](Engine-navigation-planning)
-- [Following a route](Engine-navigation-following)
-- [Smoothing a route](Engine-navigation-smoothing)
-- [Planning on a weighted grid](Engine-navigation-grids)
-- [Steering to a target](Engine-navigation-steering)
-- [The bounded escape](Engine-navigation-escape)
-- [Why the escape has these rules](Engine-navigation-escape-faults)
-- [Priority and tangent steering](Engine-navigation-priority)
-- [Reciprocal avoidance](Engine-navigation-avoidance)
-- [Guaranteed avoidance](Engine-navigation-guarantee)
-- [Passing head-on](Engine-navigation-passing)
-- [Noticing a stuck mover](Engine-navigation-stalls)
-- [Who goes first](Engine-navigation-traffic)
-- [Crowds, formations and flocks](Engine-navigation-crowds)
-- [Moving the origin and saving](Engine-navigation-state)
+- [Math and physics: how bodies move and collide](Engine-math-physics)
+- [Calculating with vectors, angles and aim](Engine-math-physics-vectors)
+- [What a physics body holds](Engine-math-physics-bodies)
+- [Keeping many bodies in one physics world](Engine-math-physics-world)
+- [What happens in one physics step](Engine-math-physics-step)
+- [Moving a body forward in time](Engine-math-physics-integration)
+- [Do two shapes touch, and what is hit first?](Engine-math-physics-contacts)
+- [Moving boxes that stop instead of bounce](Engine-math-physics-box-moves)
+- [Distance between shapes and time of impact](Engine-math-physics-shapes)
+- [Finding quickly which bodies may touch](Engine-math-physics-broad-phase)
 
 </details>
 
 <details>
-<summary>Runtime and rendering: guide (16)</summary>
+<summary>Finding and following a route</summary>
 
-- [Overview](Engine-runtime)
-- [Opening, closing and the inside](Engine-runtime-lifecycle)
-- [Drawing and reading frames back](Engine-runtime-drawing)
-- [Keyboard, mouse and controller](Engine-runtime-input)
+- [Navigation: how a mover gets from here to there](Engine-navigation)
+- [Finding a route around walls](Engine-navigation-planning)
+- [Planning a route on a weighted grid](Engine-navigation-grids)
+- [Following a route and asking for a new one](Engine-navigation-following)
+- [Smoothing the corners of a route](Engine-navigation-smoothing)
+- [Noticing that a mover is stuck](Engine-navigation-stalls)
+- [Moving the origin and saving navigation state](Engine-navigation-state)
+
+</details>
+
+<details>
+<summary>Steering and avoiding others</summary>
+
+- [Steering a mover to its target](Engine-navigation-steering)
+- [Steering a body that must turn first](Engine-simulation-heading)
+- [Priority steering for boxes in narrow lanes](Engine-navigation-priority)
+- [Reciprocal avoidance: each mover does half](Engine-navigation-avoidance)
+- [Guaranteed avoidance: always able to stop in time](Engine-navigation-guarantee)
+- [Agreeing on a side when two movers meet](Engine-navigation-passing)
+- [The bounded escape: getting movers moving again](Engine-navigation-escape)
+- [Why the bounded escape has its rules](Engine-navigation-escape-faults)
+- [Moving crowds, formations and flocks](Engine-navigation-crowds)
+
+</details>
+
+<details>
+<summary>Fleets on one floor</summary>
+
+- [Deciding which mover goes first](Engine-navigation-traffic)
+- [Routing a box around other boxes](Engine-simulation-box-routes)
+- [Planning routes in space and time](Engine-simulation-reservations)
+- [Dividing work in a fleet and finding deadlocks](Engine-simulation-fleet)
+
+</details>
+
+<details>
+<summary>Searching a game</summary>
+
+- [Searching a game for the best move](Engine-simulation-game-search)
+- [Spreading a game search over several frames](Engine-simulation-game-search-slices)
+- [Choosing a move with Monte Carlo tree search](Engine-simulation-monte-carlo)
+- [Solving a small game backwards](Engine-simulation-retrograde)
+- [The pursuit game: hunters chase a fugitive](Engine-simulation-pursuit)
+
+</details>
+
+<details>
+<summary>Control</summary>
+
+- [Control: driving a game with lines of text](Engine-control)
+- [Control's commands and their answers](Engine-control-commands)
+- [Connecting a running game to Control](Engine-control-connecting)
+- [Recording a run and replaying it](Engine-control-records)
+- [Playing many rounds to compare players](Engine-control-episodes)
+- [Changing and testing the Control library](Engine-control-tests)
+
+</details>
+
+<details>
+<summary>Experiment</summary>
+
+- [Experiment: measuring whether a game got better](Engine-experiment)
+- [Is the new version better, or just lucky?](Engine-experiment-statistics)
+- [Letting the computer search for good settings](Engine-experiment-search)
+
+</details>
+
+<details>
+<summary>Window, drawing and sound</summary>
+
+- [The runtime: window, input, drawing and sound](Engine-runtime)
+- [Opening and closing the window](Engine-runtime-lifecycle)
+- [Drawing shapes and reading frames back](Engine-runtime-drawing)
+- [Making sounds without sound files](Engine-runtime-sound)
 - [Letting the player open a file](Engine-runtime-file-dialog)
-- [Scripted input](Engine-runtime-scripted-input)
-- [Actions and bindings](Engine-runtime-actions)
-- [Fingers and gestures](Engine-runtime-touch)
-- [On-screen controls](Engine-runtime-touch-controls)
-- [From frame time to ticks](Engine-runtime-clocks)
-- [Pause, step and slow motion](Engine-runtime-time-control)
-- [Frame times and pacing](Engine-runtime-pacing)
-- [Sound](Engine-runtime-sound)
 - [OpenGL ES and the web build](Engine-runtime-web)
-- [Runtime and launcher: module](Engine-runtime-module)
-- [Tests of the runtime, kit and launcher](Engine-runtime-module-tests)
+- [Changing the runtime and launcher](Engine-runtime-module)
+- [Testing the runtime, UI kit and launcher](Engine-runtime-module-tests)
 
 </details>
 
 <details>
-<summary>Launcher, sessions and overlays (10)</summary>
+<summary>Keys, mouse and touch</summary>
 
-- [Overview](Engine-launcher-overlays)
-- [Sessions and their host](Engine-launcher-overlays-sessions)
+- [Reading the keyboard, mouse and controller](Engine-runtime-input)
+- [Binding keys and buttons to a game's actions](Engine-runtime-actions)
+- [Telling a finger's gestures apart](Engine-runtime-touch)
+- [On-screen sticks and buttons for touch](Engine-runtime-touch-controls)
+- [Testing with scripted input](Engine-runtime-scripted-input)
+
+</details>
+
+<details>
+<summary>Time and pacing</summary>
+
+- [From frame time to simulation ticks](Engine-runtime-clocks)
+- [Pause, step and slow motion](Engine-runtime-time-control)
+- [Frame pacing: why a game looks smooth or jerky](Engine-runtime-pacing)
+
+</details>
+
+<details>
+<summary>Launcher and settings</summary>
+
+- [The launcher and the panels every game shares](Engine-launcher-overlays)
+- [Game sessions and their host](Engine-launcher-overlays-sessions)
 - [The launcher's menu](Engine-launcher-overlays-menu)
 - [The launcher's loop](Engine-launcher-overlays-loop)
-- [Settings panel](Engine-launcher-overlays-settings)
-- [Toolbar, shortcuts and panel layout](Engine-launcher-overlays-toolbar)
-- [Debug menu](Engine-launcher-overlays-debug-menu)
-- [Changing rows from a program](Engine-launcher-overlays-steering)
-- [Debug layers](Engine-launcher-overlays-layers)
-- [Agent inspector](Engine-launcher-overlays-inspector)
+- [The settings panel every game shares](Engine-launcher-overlays-settings)
+- [The toolbar, its shortcuts and the panel layout](Engine-launcher-overlays-toolbar)
+- [Filming the shared menu and panels](Engine-media)
 
 </details>
 
 <details>
-<summary>UI kit and view helpers (14)</summary>
+<summary>Debug tools in a game</summary>
 
-- [Overview](Engine-ui)
-- [One frame of widgets](Engine-ui-frame)
-- [Theme, calm mode and colors](Engine-ui-theme)
-- [Motion and feedback](Engine-ui-motion)
-- [Particles and effects](Engine-ui-particles)
+- [Changing a running simulation in the debug menu](Engine-launcher-overlays-debug-menu)
+- [Changing debug menu rows from a program](Engine-launcher-overlays-steering)
+- [Debug layers: drawing what a simulation thinks](Engine-launcher-overlays-layers)
+- [Inspecting one agent in a crowd](Engine-launcher-overlays-inspector)
+
+</details>
+
+<details>
+<summary>UI kit</summary>
+
+- [The UI kit: shared buttons, panels and text](Engine-ui)
+- [How a widget works within one frame](Engine-ui-frame)
+- [The widgets: buttons, sliders, lists and more](Engine-ui-widgets)
+- [Theme, calm mode and colors of the interface](Engine-ui-theme)
 - [Drawing panels and text](Engine-ui-drawing)
-- [Layout, fingers and screen density](Engine-ui-sizing)
-- [Panels a player moves](Engine-ui-moving)
-- [Widgets](Engine-ui-widgets)
-- [End screen](Engine-ui-end-screen)
-- [Statistics, messages and errors](Engine-ui-messages)
-- [Explain mode](Engine-ui-explain)
-- [Camera and debug drawing](Engine-ui-camera)
+- [Layout for small windows, fingers and dense screens](Engine-ui-sizing)
+- [Panels a player can move and fold](Engine-ui-moving)
+- [Showing statistics, messages and errors](Engine-ui-messages)
+- [The end screen after a round](Engine-ui-end-screen)
+- [Explain mode: cards that tell what you see](Engine-ui-explain)
+- [Motion helpers: slide, shake, flash and pulse](Engine-ui-motion)
+- [Particles for explosions and other effects](Engine-ui-particles)
+
+</details>
+
+<details>
+<summary>Camera</summary>
+
+- [The camera, and debug drawing over the world](Engine-ui-camera)
 - [Looking at the world at an angle](Engine-ui-camera-views)
 - [Drawing the world at an angle](Engine-ui-camera-views-drawing)
 
 </details>
 
-- [Shared UI in GIFs](Engine-media)
+</details>
+
+<details>
+<summary><b>Way of working</b></summary>
+
+- [How people and agents work on Kinetra](Work)
+
+<details>
+<summary>From idea to release</summary>
+
+- [One change, from idea to merge](Work-workflow)
+- [Writing the pull request description](Work-workflow-description)
+- [Stacked changes and changes in both repositories](Work-workflow-lab)
+- [The gate that guards the main branch](Work-gate)
+- [From merged changes to a release](Work-releases)
 
 </details>
 
 <details>
-<summary><b>Way of working</b> (31)</summary>
+<summary>Building and writing code</summary>
 
-- [Overview](Work)
-- [One change](Work-workflow)
-  - [The pull request description](Work-workflow-description)
-  - [Stacks and changes in both repositories](Work-workflow-lab)
-- [Roles](Work-roles)
-- [Agent guide](Work-agent-guide)
-- [How agents work here](Work-agents)
-- [C++ and CMake conventions](Work-conventions)
-  - [Files, layers and CMake](Work-conventions-layout)
-- [Development and verification](Work-development)
+- [Building Kinetra and running its tests](Work-development)
+- [C++ conventions](Work-conventions)
+- [Where a new file goes: folders, layers and CMake](Work-conventions-layout)
+
+</details>
 
 <details>
-<summary>Documentation guide (5)</summary>
+<summary>Agents and what they cost</summary>
 
-- [Overview](Work-documentation)
-- [Writing to teach](Work-documentation-writing)
+- [How agents build Kinetra: one day of work](Work-agents)
+- [Roles: who plans, builds, tests and reviews](Work-roles)
+- [Agent guide: the rules and their reasons](Work-agent-guide)
+- [What agents cost: tokens, effort and limits](Work-usage)
+- [Tracing the work of agents](Work-usage-tracing)
+- [Reading the usage ledger](Work-usage-ledger)
+
+</details>
+
+<details>
+<summary>Writing documentation</summary>
+
+- [Documentation guide: what to write where](Work-documentation)
+- [Writing a page that teaches](Work-documentation-writing)
 - [Changing a wiki page](Work-documentation-wiki)
-- [Templates for pages](Work-documentation-templates)
-- [Explain cards](Work-documentation-cards)
+- [Templates for documentation pages](Work-documentation-templates)
+- [Writing the cards of explain mode](Work-documentation-cards)
 
 </details>
 
 <details>
-<summary>Where what lives (6)</summary>
+<summary>Planning and GitHub</summary>
 
-- [Overview](Work-github)
-- [Planning by version](Work-github-planning)
+- [Where what lives on GitHub](Work-github)
+- [Planning the work by version](Work-github-planning)
 - [The roadmap board](Work-github-board)
-- [What a cloud session reaches](Work-github-sessions)
+- [Linking issues across repositories, and templates](Work-github-linking)
+- [What a cloud session reaches on GitHub](Work-github-sessions)
 - [Code scanning and Dependabot](Work-github-security)
-- [Linking and templates](Work-github-linking)
-
-</details>
-
-- [The gate](Work-gate)
-- [The automation](Work-automation)
-  - [Triggers, tokens and the API budget](Work-automation-tokens)
-- [Tokens, effort and limits](Work-usage)
-  - [Tracing the work of agents](Work-usage-tracing)
-  - [The usage ledger](Work-usage-ledger)
-- [Previews and releases](Work-releases)
-- [Troubleshooting as an agent](Work-workbench)
-  - [The run log](Work-workbench-log)
-  - [Fingerprints, snapshots and run records](Work-workbench-records)
 
 </details>
 
 <details>
-<summary><b>Tools</b> (19)</summary>
+<summary>Automation</summary>
 
-- [Tools](Tools)
-- [Testing and verification](Tools-testing)
-  - [Writing a test](Tools-testing-writing)
-  - [What CI checks](Tools-testing-ci)
-  - [How CI's machines are set up](Tools-testing-runners)
-- [Core tests](Tools-tests)
-- [Checking the documentation](Tools-check-docs)
-- [The small checks](Tools-checks)
-- [Preparing a session](Tools-session)
+- [What GitHub's workflows do by themselves](Work-automation)
+- [Workflow triggers, tokens and the API budget](Work-automation-tokens)
+
+</details>
+
+<details>
+<summary>When a run goes wrong</summary>
+
+- [Finding out what a run did](Work-workbench)
+- [Kinetra's run log and its channels](Work-workbench-log)
+- [Comparing runs: fingerprints, snapshots and records](Work-workbench-records)
+
+</details>
+
+</details>
+
+<details>
+<summary><b>Tools</b></summary>
+
+- [The tools that take over repeated work](Tools)
+
+<details>
+<summary>Testing and checks</summary>
+
+- [Choosing what to test after a change](Tools-testing)
+- [Writing a test that earns its place](Tools-testing-writing)
+- [The core test suites](Tools-tests)
+- [What CI checks on a pull request](Tools-testing-ci)
+- [How CI's machines are set up](Tools-testing-runners)
 - [The browser smoke test](Tools-web-smoke)
-- [Generated icon, font and cards](Tools-generated)
-- [CMake helpers](Tools-cmake)
-- [Merging, and a red main](Tools-merge)
-- [Keeping Lab in step](Tools-lab)
-- [Writing the roadmap board](Tools-board)
-- [Collecting the usage ledger](Tools-ledger)
-- [Alerts, branches and discussions](Tools-github)
-- [How the wiki is published](Tools-wiki)
-  - [Page names, links and the sidebar](Tools-wiki-pages)
+- [Small checks for mistakes reviewers kept finding](Tools-checks)
 
 </details>
 
 <details>
-<summary><b>Skills</b> (13)</summary>
+<summary>Wiki and documentation</summary>
 
-- [All skills](Skills)
-- [doc-module](Skill-doc-module)
-- [feature](Skill-feature)
-- [grilling](Skill-grilling)
-- [orchestrate](Skill-orchestrate)
-- [pr-feedback](Skill-pr-feedback)
-- [pr-review](Skill-pr-review)
-- [refactor](Skill-refactor)
-- [release-review](Skill-release-review)
-- [roadmap](Skill-roadmap)
-- [tester](Skill-tester)
-- [verify](Skill-verify)
-- [worker](Skill-worker)
-- [writer](Skill-writer)
+- [How the wiki is published](Tools-wiki)
+- [How a file becomes a wiki page](Tools-wiki-pages)
+- [Checking the documentation for broken links](Tools-check-docs)
+
+</details>
+
+<details>
+<summary>Setting up and building</summary>
+
+- [Preparing a cloud session for an agent](Tools-session)
+- [CMake helpers for programs and tests](Tools-cmake)
+- [The generated icon, font and cards](Tools-generated)
+
+</details>
+
+<details>
+<summary>Merging and GitHub</summary>
+
+- [Merging a pull request, and a red main](Tools-merge)
+- [Keeping Kinetra-Lab in step with the engine](Tools-lab)
+- [How the roadmap board is filled](Tools-board)
+- [Collecting the usage ledger](Tools-ledger)
+- [Scripts for alerts, branches and discussions](Tools-github)
+
+</details>
+
+</details>
+
+<details>
+<summary><b>Skills</b></summary>
+
+- [Agent skills](Skills)
+- [The doc-module skill](Skill-doc-module)
+- [The feature skill](Skill-feature)
+- [The grilling skill](Skill-grilling)
+- [The orchestrate skill](Skill-orchestrate)
+- [The pr-feedback skill](Skill-pr-feedback)
+- [The pr-review skill](Skill-pr-review)
+- [The refactor skill](Skill-refactor)
+- [The release-review skill](Skill-release-review)
+- [The roadmap skill](Skill-roadmap)
+- [The tester skill](Skill-tester)
+- [The verify skill](Skill-verify)
+- [The worker skill](Skill-worker)
+- [The writer skill](Skill-writer)
 
 </details>
