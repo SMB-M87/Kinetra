@@ -119,6 +119,17 @@ inline float depth(const std::vector<Solid> &solids, const RollingBody &body) {
     return -room;
 }
 
+struct StandStill {
+    int steps{};
+    void step(RollingBody &body, const SolidScene &scene, const RollingControls &controls) {
+        const Vec3 before = body.state().position;
+        body.step(scene, controls, rolling_rides::step);
+        const float speed = length(body.state().velocity);
+        const float moved = length(body.state().position - before);
+        steps = speed > 0.5f && moved < 0.1f * speed * rolling_rides::step ? steps + 1 : 0;
+    }
+};
+
 struct Rides {
     int slides{}, falls{}, wheels{};
 };
@@ -131,19 +142,21 @@ inline Rides ride_at_random(unsigned seed, int rides, int steps) {
     for (int ride = 0; ride < rides; ++ride) {
         RollingBody body = random_rider(random);
         RollingControls controls;
+        StandStill still;
         bool slid = false, fell = false, rolled = false;
         for (int i = 0; i < steps; ++i) {
             if (i % 30 == 0)
                 controls = random_controls(random);
-            body.step(scene, controls, step);
+            still.step(body, scene, controls);
             const float sunk = depth(solids, body), speed = length(body.state().velocity);
-            if (!(sunk <= 0.2f * wheel_radius && speed < 40)) {
+            if (!(sunk <= 0.2f * wheel_radius && speed < 40 && still.steps < 5)) {
                 CAPTURE(seed);
                 CAPTURE(ride);
                 CAPTURE(i);
                 CAPTURE(sunk);
                 CAPTURE(speed);
-                FAIL_CHECK("a ride left the free space");
+                CAPTURE(still.steps);
+                FAIL_CHECK("a ride left the free space or stood still at speed");
                 break;
             }
             slid = slid || body.state().sliding();
