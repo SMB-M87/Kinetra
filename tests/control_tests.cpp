@@ -688,6 +688,9 @@ TEST_CASE("the interpreter knows every key by name") {
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::b)] == "b");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::u)] == "u");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::f9)] == "f9");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::z)] == "z");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::y)] == "y");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::del)] == "del");
 }
 
 TEST_CASE("a new key keeps the indices of the keys before it") {
@@ -696,7 +699,10 @@ TEST_CASE("a new key keeps the indices of the keys before it") {
     CHECK(static_cast<std::size_t>(kinetra::Key::b) == 39);
     CHECK(static_cast<std::size_t>(kinetra::Key::u) == 40);
     CHECK(static_cast<std::size_t>(kinetra::Key::f9) == 41);
-    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 42);
+    CHECK(static_cast<std::size_t>(kinetra::Key::z) == 42);
+    CHECK(static_cast<std::size_t>(kinetra::Key::y) == 43);
+    CHECK(static_cast<std::size_t>(kinetra::Key::del) == 44);
+    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 45);
 }
 
 #if !defined(__EMSCRIPTEN__)
@@ -969,7 +975,10 @@ TEST_CASE("input names each key as the Key enumeration does") {
                                                              {"pad_right", Key::pad_right},
                                                              {"b", Key::b},
                                                              {"u", Key::u},
-                                                             {"f9", Key::f9}};
+                                                             {"f9", Key::f9},
+                                                             {"z", Key::z},
+                                                             {"y", Key::y},
+                                                             {"del", Key::del}};
     REQUIRE(keys.size() == static_cast<std::size_t>(Key::count));
     Run run;
     kinetra::ControlInterpreter control(run.target());
