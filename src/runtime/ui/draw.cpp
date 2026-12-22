@@ -125,12 +125,18 @@ void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const Ico
 
 void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
                       bool lit) {
-    draw_frame(runtime, rect, control_frame(theme, lit), scale);
+    draw_text_button(runtime, theme, rect, text, scale, control_frame(theme, lit),
+                     lit ? theme.colors.bright : theme.colors.text);
+}
+
+void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
+                      const FrameStyle &style, Color color) {
+    draw_frame(runtime, rect, style, scale);
     draw_text(
         runtime, theme, TextRole::body, text,
         {rect.left() + (rect.size.x - drawn_text_width(runtime, theme, TextRole::body, text) * scale) / 2,
          rect.top() + (rect.size.y - text_height(theme, TextRole::body) * scale) / 2},
-        scale, lit ? theme.colors.bright : theme.colors.text);
+        scale, color);
 }
 
 void draw_icon_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, float scale, bool lit) {

@@ -22,6 +22,7 @@ namespace kinetra {
 
 class Log;
 class SceneScope;
+class RaisedScope;
 class Solids;
 struct SceneView;
 
@@ -42,6 +43,7 @@ class Runtime {
     void end();
     void draw_into(ui::Rect rect, Camera2D &camera, const std::function<void()> &draw);
     [[nodiscard]] SceneScope scene(const SceneView &view);
+    [[nodiscard]] RaisedScope raised(float height, BehindSolids behind = BehindSolids::shown);
     Solids solids();
 
     Renderer &renderer() { return renderer_; }
