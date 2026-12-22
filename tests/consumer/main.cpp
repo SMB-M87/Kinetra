@@ -58,6 +58,7 @@
 #include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
+#include <kinetra/runtime/lit_scene.h>
 #include <kinetra/runtime/renderer.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
@@ -70,6 +71,8 @@ void (*consumer_draw_body)(kinetra::Runtime &, const kinetra::Body &, kinetra::C
 void (*consumer_draw_solid_body)(kinetra::Runtime &, const kinetra::Body &, kinetra::SolidHeight,
                                  kinetra::Color) = &kinetra::draw_body;
 auto consumer_raised = &kinetra::Runtime::raised;
+void (kinetra::Runtime::*consumer_draw_lit_scene)(const kinetra::LitScene &,
+                                                  const kinetra::EyeCamera &) = &kinetra::Runtime::draw;
 auto consumer_solid_line = &kinetra::Solids::line;
 auto consumer_draw_heading = &kinetra::draw_heading;
 auto consumer_renderer = &kinetra::Runtime::renderer;
