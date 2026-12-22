@@ -127,13 +127,15 @@ Decoded decode(const std::string &file) {
 }
 
 template <class Color> std::vector<std::uint8_t> image(int width, int height, Color color) {
-    std::vector<std::uint8_t> rgba;
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+    std::size_t next = 0;
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x) {
             const std::uint32_t packed = color(x, y);
-            rgba.insert(rgba.end(),
-                        {static_cast<std::uint8_t>(packed >> 16), static_cast<std::uint8_t>(packed >> 8),
-                         static_cast<std::uint8_t>(packed), 255});
+            rgba[next++] = static_cast<std::uint8_t>(packed >> 16);
+            rgba[next++] = static_cast<std::uint8_t>(packed >> 8);
+            rgba[next++] = static_cast<std::uint8_t>(packed);
+            rgba[next++] = 255;
         }
     return rgba;
 }
