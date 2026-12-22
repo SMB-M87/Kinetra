@@ -309,10 +309,130 @@ TEST_CASE("riding askew onto a slope of one field adds no energy to a strict bod
     }
 }
 
-TEST_CASE("at the default lean rate, leaning and coming upright add less than 30 centimetres of height") {
+TEST_CASE("at the default lean rate, leaning and coming upright add less than 10 centimetres of height") {
     for (const float lean : {-0.3f, 0.f, 0.3f}) {
         CAPTURE(lean);
-        CHECK(most_gained(RollingSettings{}.lean_rate, lean) < 0.3f);
+        CHECK(most_gained(RollingSettings{}.lean_rate, lean) < 0.1f);
+    }
+}
+
+struct SlopeRide {
+    std::vector<float> lines{-8, 0}, heights{0, 0};
+    float start{}, heading{}, speed{}, lean{};
+    bool backward{};
+
+    static SlopeRide drawn(std::mt19937 &random) {
+        SlopeRide ride;
+        const float kind = uniform_between(random, 0, 1);
+        const int slopes = kind < 0.4f ? 1 : 5;
+        const float steepest = slopes == 1 ? 40.f : 35.f;
+        for (int i = 0; i < slopes; ++i) {
+            const float angle = uniform_between(random, slopes == 1 ? 8 : -steepest, steepest) * pi / 180;
+            const float length = slopes == 1 ? 6 : uniform_between(random, 0.4f, 1.5f);
+            const float rise = kinetra::sin(angle) / kinetra::cos(angle);
+            ride.lines.push_back(ride.lines.back() + length);
+            ride.heights.push_back(ride.heights.back() + length * rise);
+        }
+        ride.start = uniform_between(random, -1.6f, -0.6f);
+        ride.heading = uniform_between(random, -1, 1);
+        ride.speed = uniform_between(random, 7.5f, 11);
+        ride.lean = uniform_between(random, -0.4f, 0.4f);
+        ride.backward = uniform_between(random, 0, 1) < 0.5f;
+        return ride;
+    }
+
+    SolidScene field() const {
+        std::vector<float> both = heights;
+        both.insert(both.end(), heights.begin(), heights.end());
+        SolidScene scene;
+        scene.insert(Solid{Field{{.x = lines, .y = {-20, 20}, .bottom = -10}, both}, Pose{}});
+        return scene;
+    }
+
+    SolidScene blocks() const {
+        SolidScene scene;
+        for (std::size_t i = 0; i + 1 < lines.size(); ++i) {
+            const float x = lines[i], next = lines[i + 1], z = heights[i], top = heights[i + 1];
+            scene.insert(Solid{Block{std::array{Vec3{x, -20, -10}, Vec3{next, -20, -10}, Vec3{x, 20, -10},
+                                                Vec3{next, 20, -10}, Vec3{x, -20, z}, Vec3{next, -20, top},
+                                                Vec3{x, 20, z}, Vec3{next, 20, top}}},
+                               Pose{}});
+        }
+        return scene;
+    }
+
+    RollingBody rider(const RollingSettings &settings) const {
+        return rider_at(settings, {start, 0, wheel_radius}, yawed(backward ? heading + pi : heading), 0.6f,
+                        rotated({speed, 0, 0}, yawed(heading)));
+    }
+};
+
+struct Crossing {
+    float gained{};
+    bool on_crease{}, leaning{};
+};
+
+Crossing cross_slopes(const SlopeRide &ride, const SolidScene &scene, float lean_rate, float seconds) {
+    RollingSettings settings;
+    settings.lean_rate = lean_rate;
+    RollingBody body = ride.rider(settings);
+    RollingControls controls = holding(0.6f);
+    controls.lean = ride.lean;
+    Crossing seen;
+    float least = energy(body);
+    for (float time = 0; time < 1 && !body.state().weight_contact; time += seconds) {
+        body.step(scene, controls, seconds);
+        const float now = energy(body);
+        seen.gained = std::max(seen.gained, (now - least) / gravity);
+        least = std::min(least, now);
+        const auto &state = body.state();
+        const float speed = length(state.velocity);
+        if (speed < 7 || speed > 11)
+            continue;
+        for (std::size_t axle = 0; axle < RollingState::axle_count; ++axle) {
+            const auto &left = state.wheels[2 * axle], &right = state.wheels[2 * axle + 1];
+            if (!left || !right || dot(left->normal, right->normal) > 0.999f)
+                continue;
+            seen.on_crease = true;
+            seen.leaning = seen.leaning || std::abs(state.axle_lean[axle]) > 0.05f;
+        }
+    }
+    return seen;
+}
+
+TEST_CASE("leaning over the creases of a field at 7 to 11 metres per second adds no height, as on blocks") {
+    std::mt19937 random{2760};
+    constexpr int rides = 200;
+    int leaning = 0;
+    float on_field = 0, on_blocks = 0;
+    for (int i = 0; i < rides; ++i) {
+        const SlopeRide ride = SlopeRide::drawn(random);
+        const Crossing field = cross_slopes(ride, ride.field(), RollingSettings{}.lean_rate, step);
+        const Crossing blocks = cross_slopes(ride, ride.blocks(), RollingSettings{}.lean_rate, step);
+        leaning += field.on_crease && field.leaning;
+        on_field = std::max(on_field, field.gained);
+        on_blocks = std::max(on_blocks, blocks.gained);
+    }
+    REQUIRE(leaning > rides / 4);
+    CHECK(on_field < 0.02f);
+    CHECK(on_blocks < 0.02f);
+}
+
+TEST_CASE("a strict body gains nothing at the creases of a field, also at 60 steps per second") {
+    std::mt19937 random{3761};
+    constexpr int rides = 200;
+    for (const float seconds : {1.f / 60, 1.f / 120}) {
+        CAPTURE(seconds);
+        int crossed = 0;
+        float most = 0;
+        for (int i = 0; i < rides; ++i) {
+            const SlopeRide ride = SlopeRide::drawn(random);
+            const Crossing field = cross_slopes(ride, ride.field(), 0, seconds);
+            crossed += field.on_crease;
+            most = std::max(most, field.gained);
+        }
+        REQUIRE(crossed > rides / 4);
+        CHECK(most < 0.01f);
     }
 }
 
