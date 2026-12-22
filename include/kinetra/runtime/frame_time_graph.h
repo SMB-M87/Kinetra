@@ -23,6 +23,7 @@ struct FrameTimeGraph {
 };
 
 inline void draw_frame_times(Runtime &runtime, const FrameTimes &times, Vec2 origin, float scale = 1) {
+    runtime.renderer().require_screen("The frame time graph");
     const auto &camera = runtime.camera;
     const float pixels_per_ms = FrameTimeGraph::height / FrameTimeGraph::ceiling_ms;
     const auto fill = [&](ui::Rect rect, Color color) {

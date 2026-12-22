@@ -55,6 +55,7 @@ void draw_rounded(Runtime &runtime, Rect rect, const FrameStyle &style, float ra
 }
 
 void draw_frame(Runtime &runtime, Rect rect, const FrameStyle &style, float scale) {
+    runtime.renderer().require_screen("Interface drawing");
     const Rect snapped_rect = snapped(rect);
     if (snapped_rect.size.x <= 0 || snapped_rect.size.y <= 0)
         return;
@@ -75,6 +76,7 @@ void draw_frame(Runtime &runtime, Rect rect, const FrameStyle &style, float scal
 }
 
 void draw_top_rounded(Runtime &runtime, Rect rect, Color color, float radius, float scale) {
+    runtime.renderer().require_screen("Interface drawing");
     const float r = std::max(0.f, std::round(radius * scale));
     if (r <= 0) {
         draw_frame(runtime, rect, {.fill = color}, scale);

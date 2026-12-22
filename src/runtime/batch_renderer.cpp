@@ -1,65 +1,30 @@
 #include <kinetra/runtime/detail/batch_renderer.h>
 
+#include <kinetra/runtime/detail/shader_program.h>
+#include <kinetra/runtime/detail/solid_renderer.h>
 #include <kinetra/runtime/font.h>
 
 #include <glad/glad.h>
 
-#include <array>
 #include <stdexcept>
 #include <string>
 
 namespace kinetra::detail {
 namespace {
-#ifdef KINETRA_GLES3
-constexpr const char *shader_version = "#version 300 es\n";
-#else
-constexpr const char *shader_version = "#version 330 core\n";
-#endif
-
-GLuint shader(GLenum type, const char *source) {
-    const GLuint id = glCreateShader(type);
-    const std::array<const char *, 2> parts{shader_version, source};
-    glShaderSource(id, static_cast<GLsizei>(parts.size()), parts.data(), nullptr);
-    glCompileShader(id);
-    GLint success;
-    glGetShaderiv(id, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        char message[2048]{};
-        glGetShaderInfoLog(id, sizeof(message), nullptr, message);
-        glDeleteShader(id);
-        throw std::runtime_error(std::string("Shader compilation failed: ") + message);
-    }
-    return id;
-}
-
-GLuint shader_program(const char *vertex, const char *fragment) {
-    const GLuint vs = shader(GL_VERTEX_SHADER, vertex);
-    GLuint fs;
-    try {
-        fs = shader(GL_FRAGMENT_SHADER, fragment);
-    } catch (...) {
-        glDeleteShader(vs);
-        throw;
-    }
-    const GLuint program = glCreateProgram();
-    glAttachShader(program, vs);
-    glAttachShader(program, fs);
-    glLinkProgram(program);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint linked;
-    glGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        char message[2048]{};
-        glGetProgramInfoLog(program, sizeof(message), nullptr, message);
-        glDeleteProgram(program);
-        throw std::runtime_error(std::string("Shader link failed: ") + message);
-    }
-    return program;
-}
-
 #include "font_atlas.inc"
 
+constexpr const char *shape_fragment_shader = R"(precision highp float;
+in vec4 color;
+out vec4 pixel;
+void main() { pixel=color; }
+)";
+constexpr const char *floor_vertex_shader = R"(precision highp float;
+layout(location=0) in vec2 point;
+layout(location=1) in vec4 tint;
+uniform mat4 scene;
+out vec4 color;
+void main() { gl_Position=scene*vec4(point,0,1); color=tint; }
+)";
 constexpr const char *glyph_vertex_shader = R"(precision highp float;
 layout(location=0) in vec2 point;
 layout(location=1) in vec2 texel;
@@ -97,11 +62,7 @@ layout(location=1) in vec4 tint;
 out vec4 color;
 void main() { gl_Position=vec4(point,0,1); color=tint; }
 )",
-                              R"(precision highp float;
-in vec4 color;
-out vec4 pixel;
-void main() { pixel=color; }
-)");
+                              shape_fragment_shader);
     glGenVertexArrays(1, &vao_);
     glGenBuffers(1, &vbo_);
     glBindVertexArray(vao_);
@@ -124,6 +85,7 @@ BatchRenderer::~BatchRenderer() {
     glDeleteProgram(image_program_);
     glDeleteBuffers(1, &vbo_);
     glDeleteVertexArrays(1, &vao_);
+    glDeleteProgram(floor_program_);
     glDeleteProgram(program_);
 }
 
@@ -162,7 +124,41 @@ void BatchRenderer::vertex(Vec2 point, Color color) {
     vertices_.push_back({point.x, point.y, color.r, color.g, color.b, color.a});
 }
 
+void BatchRenderer::begin_scene(const Mat4 &matrix) {
+    if (!floor_program_) {
+        floor_program_ = shader_program(floor_vertex_shader, shape_fragment_shader);
+        floor_scene_ = glGetUniformLocation(floor_program_, "scene");
+    }
+    flush();
+    scene_ = matrix;
+    if (solids_)
+        solids_->begin_scene();
+}
+
+void BatchRenderer::end_scene() {
+    flush();
+    scene_.reset();
+}
+
+void BatchRenderer::floor_vertex(Vec2 world, Color color) {
+    flush_solids();
+    vertices_.push_back({world.x, world.y, color.r, color.g, color.b, color.a});
+}
+
+SolidRenderer &BatchRenderer::solids() {
+    if (!solids_)
+        solids_ = std::make_unique<SolidRenderer>();
+    flush_shapes();
+    return *solids_;
+}
+
+void BatchRenderer::flush_solids() {
+    if (solids_ && scene_)
+        solids_->flush(*scene_);
+}
+
 void BatchRenderer::flush() {
+    flush_solids();
     flush_shapes();
     flush_glyphs();
 }
@@ -170,7 +166,11 @@ void BatchRenderer::flush() {
 void BatchRenderer::flush_shapes() {
     if (vertices_.empty())
         return;
-    glUseProgram(program_);
+    if (scene_) {
+        glUseProgram(floor_program_);
+        glUniformMatrix4fv(floor_scene_, 1, GL_FALSE, scene_->columns.data());
+    } else
+        glUseProgram(program_);
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(vertices_.size() * sizeof(Vertex)), vertices_.data(),

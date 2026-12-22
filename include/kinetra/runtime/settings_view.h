@@ -121,7 +121,7 @@ class SettingsOverlay {
     SessionRequest request() const { return request_; }
     void clear_request() { request_ = SessionRequest::none; }
 
-    static float scale(Vec2 viewport, float density = 1);
+    static float scale(Vec2 viewport, float density = 1, float panel_height = 0);
     Vec2 half_extent() const;
     float row_y(std::size_t index) const;
     float actions_y() const;

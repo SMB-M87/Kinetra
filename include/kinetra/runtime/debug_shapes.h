@@ -9,6 +9,7 @@
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/debug_arrow.h>
 #include <kinetra/view/label_stack.h>
+#include <kinetra/view/scene_camera.h>
 #include <kinetra/view/trail.h>
 #include <span>
 #include <stdexcept>
@@ -82,6 +83,11 @@ inline void draw_debug_label(Runtime &runtime, Vec2 at, std::string_view text, C
                              Vec2 offset = {6, -10}) {
     draw_text(runtime, text, overlay::snapped(runtime.camera.world_to_screen(at) + offset), 1, color);
 }
+inline void draw_debug_label(Runtime &runtime, const SceneCamera &eye, Vec3 at, std::string_view text,
+                             Color color, Vec2 offset = {6, -10}) {
+    if (const auto pixel = eye.screen(at))
+        draw_text(runtime, text, overlay::snapped(*pixel + offset), 1, color);
+}
 
 struct DebugLabelStyle {
     LabelStackStyle stack{};
@@ -101,9 +107,18 @@ class DebugLabels {
             throw std::invalid_argument("Invalid debug label style");
     }
 
-    void add(std::string_view text, Vec2 at) {
+    void add(std::string_view text, Vec2 at) { add_at(text, runtime_.camera.world_to_screen(at)); }
+    void add(std::string_view text, const SceneCamera &eye, Vec3 at) {
+        if (const auto anchor = eye.screen(at))
+            add_at(text, *anchor);
+    }
+
+    const LabelStack &stack() const { return stack_; }
+
+  private:
+    void add_at(std::string_view text, Vec2 anchor) {
+        runtime_.renderer().require_screen("A label");
         const auto &camera = runtime_.camera;
-        const Vec2 anchor = camera.world_to_screen(at);
         const float width = drawn_text_width(runtime_, text) * style_.scale;
         const float height = 7 * style_.scale;
         const Vec2 label = stack_.place(anchor, {width, height});
@@ -118,9 +133,6 @@ class DebugLabels {
         draw_text(runtime_, text, label, style_.scale, style_.text);
     }
 
-    const LabelStack &stack() const { return stack_; }
-
-  private:
     Runtime &runtime_;
     DebugLabelStyle style_;
     LabelStack stack_;
