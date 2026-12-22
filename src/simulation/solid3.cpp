@@ -542,13 +542,15 @@ Curve::Curve(const CurveSize &size) : size_(size) {
     constexpr float rounding = 1e-6f;
     require(positive(size.arc) && size.arc <= pi / 2 + rounding,
             "A curve's arc needs to be at most a quarter");
-    const float half = kinetra::sin(size.arc / 2), climb = 2 * size.radius * half * half;
+    size_.arc = std::min(size.arc, pi / 2);
+    const float half = kinetra::sin(size_.arc / 2),
+                climb = std::min(2 * size.radius * half * half, size.radius);
     foot_ = size.height - climb;
     require(foot_ >= -8 * rounding * size.radius, "A curve cannot climb higher than its height");
     if (foot_ <= 8 * rounding * size.radius)
         foot_ = 0;
     size_.height = foot_ + climb;
-    run_ = size.radius * kinetra::sin(size.arc);
+    run_ = size.radius * kinetra::sin(size_.arc);
 }
 
 Tube::Tube(const TubeSize &size) : size_(size) {

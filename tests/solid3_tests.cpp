@@ -841,6 +841,30 @@ TEST_CASE("a full quarter pipe answers everywhere around its axis") {
     }
 }
 
+TEST_CASE("a curve whose arc rounds to just over a quarter answers across its whole opening") {
+    std::mt19937 random{71};
+    for (const float radius : {0.1f, 1.f, 1.8f, 7.3f})
+        for (const float foot : {0.f, 0.4f})
+            for (const float over : {-1e-6f, -1e-7f, 0.f, 1.2e-7f, 5e-7f, 9e-7f}) {
+                CAPTURE(radius);
+                CAPTURE(foot);
+                CAPTURE(over);
+                const Curve curve{
+                    {.radius = radius, .height = radius + foot, .width = 2, .arc = pi / 2 + over}};
+                CHECK(curve.size().arc <= pi / 2);
+                const Solid solid{curve};
+                for (int i = 0; i < 2000; ++i) {
+                    const float x = radius * uniform_between(random, 0, 0.99f);
+                    const float z = curve.foot() + radius * (1 + 2e-6f * uniform_signed_unit(random));
+                    CAPTURE(x);
+                    CAPTURE(z);
+                    const auto found = nearest_surface(solid, {x, 0, z});
+                    REQUIRE(std::abs(found.distance - (radius - x)) <= 1e-5f * std::max(radius, 1.f));
+                    REQUIRE(length(found.normal) == doctest::Approx(1).epsilon(1e-5));
+                }
+            }
+}
+
 TEST_CASE("a curve that climbs its whole height starts at the floor, whatever its size") {
     std::mt19937 random{63};
     for (int i = 0; i < 2000; ++i) {
