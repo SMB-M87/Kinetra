@@ -16,9 +16,13 @@ using namespace kinetra;
 
 namespace {
 const Camera2D camera{{3, -2}, 20, {800, 600}};
-const std::array<SceneView, 5> tilted_views{angled_view, turned(angled_view, radians(25), radians(10)),
-                                            turned(angled_view, radians(-160), 0), perspective_view,
-                                            turned(perspective_view, radians(70), radians(-20))};
+const std::array<SceneView, 6> tilted_views{
+    angled_view,
+    turned(angled_view, radians(25), radians(10)),
+    turned(angled_view, radians(-160), 0),
+    perspective_view,
+    turned(perspective_view, radians(70), radians(-20)),
+    {ViewMode::perspective, radians(45), radians(20), minimum_field_of_view}};
 constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
 
 std::shared_ptr<const SolidMesh> shared_mesh(Mesh mesh) {

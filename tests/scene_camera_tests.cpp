@@ -39,7 +39,7 @@ std::vector<SceneView> tilted_views() {
     for (const float turn : turns)
         for (const float tilt : {0.f, 30.f, 45.f, 57.5f, 80.f}) {
             views.push_back({ViewMode::angled, radians(tilt), radians(turn), 0});
-            for (const float field_of_view : {1.f, 45.f, 100.f})
+            for (const float field_of_view : {0.05f, 1.f, 45.f, 100.f})
                 views.push_back(
                     {ViewMode::perspective, radians(tilt), radians(turn), radians(field_of_view)});
         }
@@ -256,8 +256,9 @@ TEST_CASE("a ray runs from the eye's side through every point seen at its pixel"
                 CHECK(ray.direction.z < 0);
                 const float reach = -ray.origin.z / ray.direction.z;
                 CHECK(reach > 0);
-                for (const float share : {0.9f, 1.f}) {
-                    const auto seen = eye.screen(ray.at(reach * share));
+                const float between = (eye.drawn_range(ray).nearest + reach) / 2;
+                for (const float distance : {std::max(0.9f * reach, between), reach}) {
+                    const auto seen = eye.screen(ray.at(distance));
                     REQUIRE(seen);
                     CHECK(pixels_between(*seen, pixel) < 0.2f);
                 }
@@ -923,7 +924,7 @@ TEST_CASE("in a flat view a box fits as the labs fit it today, whatever its heig
 TEST_CASE("a tower seen from straight above is fitted from far enough that nothing of it is cut") {
     for (const SceneView &view : {SceneView{ViewMode::angled}, SceneView{ViewMode::angled, radians(2), 0, 0},
                                   SceneView{ViewMode::perspective, 0, 0, radians(45)},
-                                  SceneView{ViewMode::perspective, 0, 0, radians(1)},
+                                  SceneView{ViewMode::perspective, 0, 0, kinetra::minimum_field_of_view},
                                   SceneView{ViewMode::perspective, radians(20), 1, radians(120)}}) {
         CAPTURE(int(view.mode));
         CAPTURE(view.field_of_view);

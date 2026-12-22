@@ -61,6 +61,7 @@ const std::array<SceneView, 5> tilted_views{angled(0), angled(20), angled(45), p
 const std::array<SceneView, 4> perspective_views{perspective_view, turned(perspective_view, radians(20), 0),
                                                  turned(perspective_view, radians(-130), radians(90)),
                                                  turned(perspective_view, radians(75), radians(-40))};
+const SceneView narrowest_view{ViewMode::perspective, radians(45), radians(20), minimum_field_of_view};
 
 struct Stage {
     Runtime runtime{"Kinetra scenes", 320, 240};
@@ -1114,7 +1115,7 @@ TEST_CASE("of overlapping solids the highest top shows, from the smallest differ
     turned_perspective.turn = radians(20);
     std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
     views.push_back(turned_perspective);
-    views.push_back({ViewMode::perspective, radians(45), radians(20), minimum_field_of_view});
+    views.push_back(narrowest_view);
     for (const Vec2 position : {Vec2{0, 0}, Vec2{300, -200}})
         for (const SceneView &view : views)
             for (const Vec2 spot : {Vec2{160, 120}, Vec2{160, 60}}) {
@@ -1835,7 +1836,8 @@ TEST_CASE("a shape at the height of a top covers it without speckles, for every 
     for (const Vec2 view_heights : {Vec2{0.03f, -0.02f}, Vec2{100, -35}, Vec2{-1000, 450}})
         for (const float zoom : {4.f, 20.f, 61.7f})
             for (const float tilt : {0.f, 35.f, 57.5f, 80.f})
-                for (const SceneView &shape : {angled(20), turned(perspective_view, radians(-35), 0)}) {
+                for (const SceneView &shape :
+                     {angled(20), turned(perspective_view, radians(-35), 0), narrowest_view}) {
                     SceneView view = shape;
                     view.tilt = radians(tilt);
                     const Vec2 position = view_heights * (240 / zoom);
@@ -1886,7 +1888,7 @@ TEST_CASE(
     Stage stage;
     for (const SceneView &view :
          {angled(0), angled(45), perspective_view, turned(perspective_view, radians(-130), radians(90)),
-          SceneView{ViewMode::perspective, radians(40), 0, radians(80)}}) {
+          SceneView{ViewMode::perspective, radians(40), 0, radians(80)}, narrowest_view}) {
         CAPTURE(int(view.mode));
         CAPTURE(view.tilt);
         const Camera2D &camera = stage.runtime.camera;
@@ -2126,6 +2128,7 @@ TEST_CASE("a pick names the solid drawn at the pixel, for every shape, in every 
     std::vector<SceneView> views{SceneView{}};
     views.insert(views.end(), tilted_views.begin(), tilted_views.end());
     views.insert(views.end(), perspective_views.begin(), perspective_views.end());
+    views.push_back(narrowest_view);
     const Body body = [] {
         Body made = regular_polygon(6, 0.8f);
         made.position = {-2.6f, 2.2f};
