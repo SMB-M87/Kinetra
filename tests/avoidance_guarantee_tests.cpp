@@ -421,6 +421,91 @@ TEST_CASE("Without the guarantee no neighbor is named") {
     CHECK(avoid_collisions(agent, {1, 0}, neighbors, dt, settings).bound_by.empty());
 }
 
+TEST_CASE("Every neighbor an agent presses against is named, by id, whatever order they are given in") {
+    constexpr std::uint64_t greatest = std::numeric_limits<std::uint64_t>::max();
+    for (const float scale : {1.f, 1024.f}) {
+        const auto settings = guaranteed_settings(scale);
+        const auto agent = circle(3, {}, {}, 0.5f * scale);
+        const auto touching = [&](std::uint64_t id, float degrees) {
+            const Vec2 toward = rotated({1.100002f * scale, 0}, degrees * 3.14159265f / 180);
+            auto body = circle(id, toward, {}, 0.5f * scale);
+            body.hard_only = true;
+            return body;
+        };
+        auto near = circle(4, Vec2{0, 1.2f} * scale, {}, 0.5f * scale);
+        near.hard_only = true;
+        std::vector<AvoidanceAgent> neighbors{touching(5, 0), touching(greatest, 65), near, touching(0, -65)};
+        for (int order = 0; order < 4; ++order) {
+            CAPTURE(scale);
+            CAPTURE(order);
+            const auto result = avoid_collisions(agent, Vec2{1, 0} * scale, neighbors, dt, settings);
+            CHECK(result.unguarded == 0);
+            CHECK(length(result.velocity) < 0.001f * scale);
+            CHECK(result.bound_by == std::vector<std::uint64_t>{0, 5, greatest});
+            std::rotate(neighbors.begin(), neighbors.begin() + 1, neighbors.end());
+        }
+    }
+}
+
+TEST_CASE("In a queue an agent names the one ahead and not the one that closed up behind it") {
+    for (const auto displacement : {StepDisplacement::end_velocity, StepDisplacement::world_step})
+        for (const float scale : {1.f, 1024.f}) {
+            CAPTURE(int(displacement));
+            CAPTURE(scale);
+            auto settings = guaranteed_settings(scale);
+            settings.displacement = displacement;
+            const float dip = displacement == StepDisplacement::world_step ? 6 * dt * dt / 4 : 0;
+            const float pitch = 0.600002f + dip;
+            auto front = box_agent(1, {}, Vec2{0.25f, 0.25f} * scale);
+            auto follower = box_agent(2, Vec2{-pitch, 0} * scale, Vec2{0.25f, 0.25f} * scale);
+            auto last = box_agent(3, Vec2{-2 * pitch, 0} * scale, Vec2{0.25f, 0.25f} * scale);
+            auto ahead = wall(9, Vec2{pitch, 0} * scale, Vec2{0.25f, 4} * scale);
+            for (auto *body : {&front, &follower, &last, &ahead})
+                body->hard_only = true;
+            const Vec2 forward = Vec2{1, 0} * scale;
+
+            const auto alone = avoid_collisions(front, forward, std::vector{ahead}, dt, settings);
+            const auto first = avoid_collisions(front, forward, std::vector{ahead, follower}, dt, settings);
+            REQUIRE(first.unguarded == 0);
+            REQUIRE(first.velocity == alone.velocity);
+            CHECK(alone.bound_by == std::vector<std::uint64_t>{9});
+            CHECK(first.bound_by == std::vector<std::uint64_t>{9});
+
+            const auto middle = avoid_collisions(follower, forward, std::vector{front, last}, dt, settings);
+            REQUIRE(middle.unguarded == 0);
+            CHECK(middle.bound_by == std::vector<std::uint64_t>{1});
+        }
+}
+
+TEST_CASE("A neighbor that starts too close is named while the agent presses against it") {
+    const auto settings = guaranteed_settings(1);
+    auto close = wall(7, {1.05f, 0}, {0.5f, 2});
+    close.hard_only = true;
+    const std::vector<AvoidanceAgent> neighbors{close};
+    const auto pressing = avoid_collisions(circle(0, {}, {}), {1, 0}, neighbors, dt, settings);
+    CHECK(pressing.unguarded == 1);
+    CHECK(pressing.bound_by == std::vector<std::uint64_t>{7});
+    const auto leaving = avoid_collisions(circle(0, {}, {}), {-1, 0}, neighbors, dt, settings);
+    CHECK(leaving.unguarded == 1);
+    CHECK(leaving.bound_by.empty());
+}
+
+TEST_CASE("A guarantee mutation names no neighbor whose hard constraint it takes away") {
+    auto settings = guaranteed_settings(1);
+    std::vector<AvoidanceAgent> neighbors{wall(7, {1.100002f, 0}, {0.5f, 2}),
+                                          wall(8, {0, 1.1005f}, {2, 0.5f})};
+    for (auto &neighbor : neighbors)
+        neighbor.hard_only = true;
+    const auto agent = circle(0, {}, {});
+    const auto named = [&](GuaranteeMutation mutation) {
+        settings.mutation = mutation;
+        return avoid_collisions(agent, {1, 1}, neighbors, dt, settings).bound_by;
+    };
+    CHECK(named(GuaranteeMutation::none) == std::vector<std::uint64_t>{7, 8});
+    CHECK(named(GuaranteeMutation::drop_hard_constraint) == std::vector<std::uint64_t>{8});
+    CHECK(named(GuaranteeMutation::minimax_relaxation).empty());
+}
+
 TEST_CASE("A column of followers at Demo's slot distance keeps its speed") {
     const auto settings = demo_settings();
     constexpr std::size_t count = 6;

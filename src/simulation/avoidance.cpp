@@ -741,28 +741,44 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
             result.unguarded += constraint.guaranteed ? 0u : 1u;
         return result;
     }
-    const Vec2 solution = solved(planes, hard.size(), stop, problem);
-    const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
-    const bool kept = within(hard, agent, aim, model);
-    AvoidanceResult result = aim;
-    if (!kept) {
-        std::vector<Plane> closer = planes;
-        if (auto sliding = tightened(agent, aim, stop, hard, closer, problem, dt, settings, model)) {
-            result = std::move(*sliding);
-            planes = std::move(closer);
-        } else {
-            result = scaled_back(agent, solution, stop, hard, soft.planes, dt, settings, model);
-        }
-    }
+    struct Settled {
+        AvoidanceResult aim, result;
+        bool kept{};
+        std::vector<Plane> planes;
+    };
+    const auto settle = [&](std::span<const detail::HardConstraint> limits, std::vector<Plane> all) {
+        const Vec2 solution = solved(all, limits.size(), stop, problem);
+        const AvoidanceResult aim = finished(agent, solution, soft.planes, dt, settings);
+        if (within(limits, agent, aim, model))
+            return Settled{aim, aim, true, std::move(all)};
+        auto closer = all;
+        if (const auto sliding = tightened(agent, aim, stop, limits, closer, problem, dt, settings, model))
+            return Settled{aim, *sliding, false, std::move(closer)};
+        return Settled{aim, scaled_back(agent, solution, stop, limits, soft.planes, dt, settings, model),
+                       false, std::move(all)};
+    };
+    const Settled settled = settle(hard, std::move(planes));
+    AvoidanceResult result = settled.result;
     const auto slack = [&](std::size_t i, const AvoidanceResult &at) {
         return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
-                        dot_precise(planes[i].normal, at.velocity) - planes[i].minimum);
+                        dot_precise(settled.planes[i].normal, at.velocity) - settled.planes[i].minimum);
+    };
+    const auto changes_without = [&](std::size_t i) {
+        const auto at = static_cast<std::ptrdiff_t>(i);
+        auto fewer_limits = hard;
+        auto fewer_planes = settled.planes;
+        fewer_limits.erase(fewer_limits.begin() + at);
+        fewer_planes.erase(fewer_planes.begin() + at);
+        const Vec2 free = settle(fewer_limits, std::move(fewer_planes)).result.velocity;
+        return length(free - settled.result.velocity) > settings.velocity_tolerance;
     };
     double least = settings.velocity_tolerance;
     for (std::size_t i = 0; i < hard.size(); ++i) {
         result.unguarded += hard[i].guaranteed ? 0u : 1u;
-        const double left = slack(i, result);
-        if (left <= settings.velocity_tolerance || (!kept && slack(i, aim) <= settings.velocity_tolerance))
+        const double left = slack(i, settled.result);
+        const bool binds = left <= settings.velocity_tolerance ||
+                           (!settled.kept && slack(i, settled.aim) <= settings.velocity_tolerance);
+        if (binds && (dot_precise(settled.planes[i].normal, preferred) < 0 || changes_without(i)))
             result.bound_by.push_back(hard[i].id);
         if (left <= least) {
             least = left;

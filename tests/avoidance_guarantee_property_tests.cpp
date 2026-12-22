@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <random>
 #include <vector>
@@ -18,7 +19,7 @@ using namespace guarantee_testing;
 
 namespace {
 struct RunReport {
-    std::size_t updates{}, below_clearance{}, unguarded{}, misnamed{};
+    std::size_t updates{}, below_clearance{}, unguarded{}, unordered{};
     double travel_share{};
     double least_gap_in_clearances{std::numeric_limits<double>::max()};
 };
@@ -65,9 +66,7 @@ RunReport run_crowd(std::uint32_t seed, std::size_t count, int steps, float dt, 
             const auto &named = results[i].bound_by;
             const bool ordered =
                 std::adjacent_find(named.begin(), named.end(), std::greater_equal<>{}) == named.end();
-            const bool holds_tightest =
-                !results[i].binding || std::binary_search(named.begin(), named.end(), *results[i].binding);
-            report.misnamed += ordered && holds_tightest ? 0u : 1u;
+            report.unordered += ordered ? 0u : 1u;
             ++report.updates;
         }
         for (std::size_t i = 0; i < crowd.agents; ++i) {
@@ -99,7 +98,7 @@ void check_step_size(float dt, std::uint32_t seed,
         CAPTURE(report.travel_share);
         CHECK(report.below_clearance == 0);
         CHECK(report.unguarded == 0);
-        CHECK(report.misnamed == 0);
+        CHECK(report.unordered == 0);
         CHECK(report.least_gap_in_clearances >= 1);
         CHECK(report.travel_share > 0.1);
         updates += report.updates;
@@ -132,4 +131,51 @@ TEST_CASE("Moved as World::step moves them, no pair comes within the clearance a
 }
 TEST_CASE("Moved as World::step moves them, no pair comes within the clearance at a step of 1/1000") {
     check_step_size(1 / 1000.f, 945, StepDisplacement::world_step);
+}
+
+TEST_CASE("In a crowd of hard constraints alone, 99 of 100 updates come out the same without the unnamed") {
+    constexpr float dt = 1 / 60.f;
+    for (const auto displacement : {StepDisplacement::end_velocity, StepDisplacement::world_step}) {
+        CAPTURE(int(displacement));
+        auto settings = guaranteed_settings(1);
+        settings.displacement = displacement;
+        std::mt19937 random(823);
+        auto crowd = random_crowd(random, 20, 9, 1, settings.clearance);
+        for (auto &body : crowd.bodies)
+            body.hard_only = true;
+        std::size_t updates = 0, held_by_several = 0, changed_without_unnamed = 0;
+        for (int step = 0; step < 300; ++step) {
+            std::vector<AvoidanceResult> results(crowd.agents);
+            for (std::size_t i = 0; i < crowd.agents; ++i) {
+                const auto &agent = crowd.bodies[i];
+                const Vec2 preferred = limited((crowd.goals[i] - agent.position) * 2.f, settings.max_speed);
+                std::vector<AvoidanceAgent> others, named;
+                for (const auto &body : crowd.bodies)
+                    if (body.id != agent.id)
+                        others.push_back(body);
+                results[i] = avoid_collisions(agent, preferred, others, dt, settings);
+                const auto &names = results[i].bound_by;
+                std::copy_if(others.begin(), others.end(), std::back_inserter(named), [&](const auto &body) {
+                    return std::find(names.begin(), names.end(), body.id) != names.end();
+                });
+                const auto among_named = avoid_collisions(agent, preferred, named, dt, settings);
+                changed_without_unnamed +=
+                    length(among_named.velocity - results[i].velocity) > 0.0001f * settings.max_speed ? 1u
+                                                                                                      : 0u;
+                held_by_several += names.size() > 1 ? 1u : 0u;
+                ++updates;
+            }
+            for (std::size_t i = 0; i < crowd.agents; ++i) {
+                auto &body = crowd.bodies[i];
+                body.position =
+                    displacement == StepDisplacement::world_step
+                        ? world_step_position(body.position, body.velocity, results[i].acceleration, dt)
+                        : body.position + results[i].velocity * dt;
+                body.velocity = results[i].velocity;
+            }
+        }
+        CHECK(updates == 6000);
+        CHECK(100 * changed_without_unnamed < updates);
+        CHECK(held_by_several > 1000);
+    }
 }
