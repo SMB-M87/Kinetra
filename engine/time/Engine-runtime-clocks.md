@@ -67,7 +67,7 @@ After a pause the positions you kept are old. `resumed()` is true in the first f
 
 ## Counting per second
 
-A `RateCounter` turns events into "so many per second" for a statistics line. The number changes only every half second, so it can be read.
+A `RateCounter` turns events into "so many per second" for the statistics. The number changes only every half second, so it can be read. Give it a longer window when few events come: in slow motion half a second may hold three or four ticks, and the rate then reads too low. `RateCounter{1}` counts over a full second.
 
 ## Limits
 
