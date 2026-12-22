@@ -5058,6 +5058,56 @@ float ink(const std::vector<std::uint8_t> &rgba) {
 }
 }
 
+TEST_CASE("a small circle takes fewer segments and a normal one keeps its own") {
+    EllipseStage stage;
+    static GLsizei vertices;
+    static PFNGLDRAWARRAYSPROC draw_arrays;
+    const auto segments = [&](float pixels) {
+        vertices = 0;
+        draw_arrays = std::exchange(glad_glDrawArrays, [](GLenum mode, GLint first, GLsizei count) {
+            vertices += count;
+            draw_arrays(mode, first, count);
+        });
+        const auto drawn = [&](bool circle) {
+            vertices = 0;
+            stage.picture([&] {
+                if (circle)
+                    stage.renderer.circle({}, pixels * stage.unit(), {1, 1, 1});
+            });
+            return vertices;
+        };
+        const auto empty = drawn(false), full = drawn(true);
+        glad_glDrawArrays = draw_arrays;
+        return (full - empty) / 9;
+    };
+    for (const auto &[pixels, expected] : {std::pair{0.f, 10},
+                                           {1.f, 10},
+                                           {2.f, 11},
+                                           {4.f, 16},
+                                           {7.f, 21},
+                                           {9.9f, 24},
+                                           {20.f, 24},
+                                           {29.f, 24},
+                                           {35.f, 27},
+                                           {100.f, 45}}) {
+        CAPTURE(pixels);
+        CHECK(segments(pixels) == expected);
+    }
+}
+
+TEST_CASE("a small circle covers each pixel as far as the exact shape does, and as much in all") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float pixels : {1.f, 1.5f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f, 9.f, 10.f}) {
+        CAPTURE(pixels);
+        const ExactEllipse shape{Vec2{4.3f, -2.6f} * unit, Vec2{pixels, pixels} * unit, 0};
+        const auto &drawn =
+            stage.picture([&] { stage.renderer.circle(shape.center, pixels * unit, {1, 1, 1}); });
+        CHECK(difference(stage, shape).largest < 0.2f);
+        CHECK(ink(drawn) == doctest::Approx(3.14159265f * (pixels * pixels + 1.f / 12)).epsilon(0.04));
+    }
+}
+
 TEST_CASE("an ellipse with equal radii has the pixels of the circle at any angle") {
     EllipseStage stage;
     const Vec2 center = Vec2{3.3f, -7.8f} * stage.unit();
