@@ -239,3 +239,114 @@ TEST_CASE("a view switch refuses views of another mode and an unknown mode") {
     CHECK_THROWS_AS(view.follow(static_cast<ViewMode>(3)), std::invalid_argument);
     CHECK(view.view() == angled_view);
 }
+
+TEST_CASE("no floor point in the window, up to its corners, moves 4 px or more in one of 400 steps") {
+    Camera2D camera;
+    camera.viewport = {1280, 720};
+    camera.pixels_per_unit = 40;
+    for_each_way([&](ViewMode from, ViewMode to) {
+        ViewSwitch view{from};
+        view.follow(to);
+        constexpr int steps = 400;
+        float furthest = 0;
+        int at = 0;
+        for (int step = 1; step <= steps + 1; ++step) {
+            const SceneCamera before{camera, view.view()};
+            view.advance(ViewSwitch::seconds / steps, moving);
+            const SceneCamera after{camera, view.view()};
+            for (const float across : {0.f, 0.5f, 1.f})
+                for (const float down : {0.f, 0.25f, 0.5f, 0.75f, 1.f}) {
+                    const Vec2 pixel{camera.viewport.x * across, camera.viewport.y * down};
+                    const Vec2 floor = before.ground(pixel);
+                    const auto now = after.screen({floor.x, floor.y, 0});
+                    REQUIRE(now.has_value());
+                    if (distance(*now, pixel) > furthest) {
+                        furthest = distance(*now, pixel);
+                        at = step;
+                    }
+                }
+        }
+        REQUIRE(view.settled());
+        CAPTURE(at);
+        CHECK(furthest < 4);
+    });
+}
+
+TEST_CASE("all the way the place looked at stays in the middle at its zoom, and a pixel finds its floor") {
+    for (const Vec2 viewport : {Vec2{1280, 720}, Vec2{412, 915}})
+        for (const Vec2 position : {Vec2{3, -2}, Vec2{2000, -1500}}) {
+            CAPTURE(viewport.x);
+            CAPTURE(position.x);
+            Camera2D camera;
+            camera.viewport = viewport;
+            camera.position = position;
+            camera.pixels_per_unit = 8;
+            for_each_way([&](ViewMode from, ViewMode to) {
+                ViewSwitch view{from};
+                view.follow(to);
+                while (!view.settled()) {
+                    view.advance(frame, moving);
+                    const SceneCamera eye{camera, view.view()};
+                    const Vec3 focus{position.x, position.y, 0};
+                    const auto middle = eye.screen(focus);
+                    REQUIRE(middle.has_value());
+                    CHECK(distance(*middle, viewport / 2) < 0.05f);
+                    CHECK(eye.pixels_per_unit(focus) == doctest::Approx(camera.pixels_per_unit));
+                    for (const float across : {0.f, 0.3f, 1.f})
+                        for (const float down : {0.f, 0.3f, 1.f}) {
+                            const Vec2 pixel{viewport.x * across, viewport.y * down};
+                            const Vec2 floor = eye.ground(pixel);
+                            const auto back = eye.screen({floor.x, floor.y, 0});
+                            REQUIRE(back.has_value());
+                            CHECK(distance(*back, pixel) < 0.05f);
+                        }
+                }
+            });
+        }
+}
+
+TEST_CASE("following the same setting in every frame, as a session does, does not hold the move up") {
+    for_each_way([](ViewMode from, ViewMode to) {
+        const ViewSettings settings{to};
+        ViewSwitch each{from}, once{from};
+        once.follow(settings.mode);
+        for (double passed = 0; passed < ViewSwitch::seconds + 2 * frame; passed += frame) {
+            each.follow(settings.mode);
+            each.advance(frame, moving);
+            once.advance(frame, moving);
+            CHECK(each.view() == once.view());
+        }
+        CHECK(each.settled());
+        CHECK(each.view() == at_rest(to));
+    });
+}
+
+TEST_CASE("one frame as long as the whole move, or far longer, lands on the target") {
+    for_each_way([](ViewMode from, ViewMode to) {
+        for (const double seconds : {ViewSwitch::seconds, 1.0, 86400.0}) {
+            CAPTURE(seconds);
+            ViewSwitch view{from};
+            view.follow(to);
+            view.advance(seconds, moving);
+            CHECK(view.settled());
+            CHECK(view.view() == at_rest(to));
+        }
+    });
+}
+
+TEST_CASE("a theme with slower transitions takes that much longer") {
+    ui::Motion slow{};
+    slow.transition_scale = 2;
+    for_each_way([&](ViewMode from, ViewMode to) {
+        ViewSwitch normal{from}, slower{from};
+        normal.follow(to);
+        slower.follow(to);
+        normal.advance(ViewSwitch::seconds / 4, moving);
+        slower.advance(ViewSwitch::seconds / 2, slow);
+        CHECK(slower.view() == normal.view());
+        slower.advance(ViewSwitch::seconds, slow);
+        CHECK_FALSE(slower.settled());
+        slower.advance(ViewSwitch::seconds * 0.51, slow);
+        CHECK(slower.view() == at_rest(to));
+    });
+}
