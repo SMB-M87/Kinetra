@@ -51,6 +51,12 @@ class StateWriter {
         end_line();
         return *this;
     }
+    StateWriter &text(std::string_view tag, std::string_view value) {
+        line(tag) << value.size();
+        out_ << ' ' << value;
+        end_line();
+        return *this;
+    }
     StateWriter &count(std::string_view tag, std::size_t count) { return line(tag) << count; }
     void end_line() {
         if (open_)
@@ -83,9 +89,7 @@ class StateReader {
 
     StateReader &line(std::string_view tag) {
         end_line();
-        std::string text;
-        if (!std::getline(in_, text))
-            throw std::runtime_error("State ended before '" + std::string(tag) + "'");
+        const auto text = next_line(tag);
         words_.clear();
         std::istringstream split(text);
         for (std::string word; split >> word;)
@@ -147,6 +151,30 @@ class StateReader {
         end_line();
         return values;
     }
+    std::string text(std::string_view tag, std::size_t most = std::size_t{1} << 24) {
+        end_line();
+        tag_ = tag;
+        auto text = next_line(tag);
+        const auto start = tag_.size() + 1;
+        if (!text.starts_with(tag_ + ' '))
+            throw std::runtime_error("Expected state line '" + tag_ + "', read '" + text + "'");
+        const auto space = text.find(' ', start);
+        if (space == std::string::npos)
+            throw std::runtime_error("State line '" + tag_ + "' ended early");
+        const auto size = number_of<std::size_t>(std::string_view(text).substr(start, space - start), tag_);
+        if (size > most)
+            throw std::runtime_error("Too long a text '" + tag_ + "' in a state");
+        text.erase(0, space + 1);
+        for (std::string more; text.size() < size;) {
+            if (!std::getline(in_, more))
+                throw std::runtime_error("State text '" + tag_ + "' ended early");
+            text += '\n';
+            text += more;
+        }
+        if (text.size() != size)
+            throw std::runtime_error("State text '" + tag_ + "' is longer than its length");
+        return text;
+    }
     void end_line() {
         if (open_ && next_ != words_.size())
             throw std::runtime_error("Unexpected words on state line '" + tag_ + "'");
@@ -154,6 +182,12 @@ class StateReader {
     }
 
   private:
+    std::string next_line(std::string_view tag) {
+        std::string text;
+        if (!std::getline(in_, text))
+            throw std::runtime_error("State ended before '" + std::string(tag) + "'");
+        return text;
+    }
     std::string_view next_word() {
         if (!open_ || next_ >= words_.size())
             throw std::runtime_error("State line '" + tag_ + "' ended early");
