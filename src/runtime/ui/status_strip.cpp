@@ -19,6 +19,7 @@ namespace {
 constexpr float meter_gap = 2;
 constexpr float meter_height = 2;
 constexpr float meter_least = 2;
+constexpr float fit_tolerance = 0.01f;
 
 StatusMeter meter_under(Rect value, double share, float scale) {
     const Rect track{{value.left(), value.bottom() + meter_gap * scale},
@@ -59,6 +60,13 @@ std::string elided(std::string_view text, float width, const TextMeasure &measur
     return measure(ellipsis) <= width ? std::string(ellipsis) : std::string{};
 }
 
+namespace {
+std::string shown_name(const StatusItem &item, float room, float space, const TextMeasure &at) {
+    const float name_room = std::max(room - space - at(item.value), room / 2);
+    return elided(item.name, name_room + fit_tolerance, at);
+}
+}
+
 StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<StatusRow> &rows,
                                       Vec2 bottom_left, float max_width, float scale) {
     const float padding = theme.metrics.padding * scale;
@@ -67,6 +75,7 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
     const float line = height + 2 * gap;
     const float space = width_of(theme, " ", scale);
     const float item_gap = 3 * space;
+    const auto measure = [&](std::string_view text) { return width_of(theme, text, scale); };
     const float inner = std::max(0.f, max_width - 2 * padding);
     StatusStripLayout layout;
     layout.rows.resize(rows.size());
@@ -79,7 +88,10 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
             const float dot = item.dot ? height + space : 0;
             const float name = item.name.empty() ? 0 : width_of(theme, item.name, scale) + space;
             const float width = std::min(dot + name + width_of(theme, item.value, scale), inner);
-            const float value = std::max(0.f, width - dot - name);
+            const float room = std::max(0.f, width - dot);
+            const std::string shown = shown_name(item, room, space, measure);
+            const float value = std::min(measure(item.value),
+                                         std::max(0.f, room - (shown.empty() ? 0 : measure(shown) + space)));
             if (!started) {
                 ++lines;
                 started = true;
@@ -122,7 +134,6 @@ StatusTexts status_item_texts(const StatusItem &item, const StatusPlace &place, 
                               const TextMeasure &measure) {
     const auto at = [&](std::string_view text) { return measure(text) * scale; };
     const float space = at(" ");
-    const float tolerance = 0.01f;
     const float top = place.item.top();
     const float right = place.item.right();
     float x = place.item.left();
@@ -131,14 +142,13 @@ StatusTexts status_item_texts(const StatusItem &item, const StatusPlace &place, 
     StatusTexts texts;
     if (!item.name.empty()) {
         const float room = std::max(0.f, right - x);
-        const float name_room = std::max(room - space - at(item.value), room / 2);
-        texts.name = elided(item.name, name_room + tolerance, at);
+        texts.name = shown_name(item, room, space, at);
         if (!texts.name.empty()) {
             texts.name_origin = {x, top};
             x += at(texts.name) + space;
         }
     }
-    texts.value = elided(item.value, std::max(0.f, right - x) + tolerance, at);
+    texts.value = elided(item.value, std::max(0.f, right - x) + fit_tolerance, at);
     texts.value_origin = {std::min(right, std::max(x, right - at(texts.value))), top};
     return texts;
 }
