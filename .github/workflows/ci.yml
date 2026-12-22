@@ -83,6 +83,9 @@ jobs:
       - name: No comments in own source
         run: python3 -B tools/check_comments.py
 
+      - name: Explain cards match the card blocks in the docs
+        run: python3 -B tools/make_cards.py --check
+
       - name: Documentation links (no build needed)
         if: steps.decide.outputs.skip_build == 'true'
         run: |
@@ -179,9 +182,6 @@ jobs:
 
       - name: Font files match their generator
         run: python3 tools/make_font.py --check
-
-      - name: Explain cards match the card blocks in the docs
-        run: python3 tools/make_cards.py --check
 
       - name: Folder for a failed test's evidence
         run: echo "KINETRA_ARTIFACTS=$GITHUB_WORKSPACE/failure-evidence" >> "$GITHUB_ENV"
