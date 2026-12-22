@@ -202,8 +202,10 @@ struct Rows {
 using ContactRows = std::array<Rows, Contacts::capacity>;
 
 struct Push {
-    Vec3 force{}, torque{};
+    Vec3 force{}, torque{}, turn{};
     std::array<float, axle_count> shift{};
+
+    Quaternion turned(float seconds) const { return rotation_about(turn, length(turn) * seconds); }
 };
 
 bool turns_along(const Contact &before, const Contact &after) {
@@ -608,15 +610,19 @@ class Stepper {
                 course = dot(course, ahead) < 0 ? -course : course;
                 error.z += kinetra::atan2(dot(cross(ahead, course), ground->normal), dot(ahead, course));
             }
+            const auto unasked = [&](Vec3 value) {
+                return Vec3{controls_.spin.x == 0 ? value.x : 0, controls_.spin.y == 0 ? value.y : 0,
+                            controls_.spin.z == 0 ? value.z : 0};
+            };
+            const Inertia own{set_.mass, set_.inertia, {}};
             const float rate = turn_rate(
                 std::max(set_.lean_rate, landing_urgency / std::max(ground->seconds, seconds)), seconds);
-            const auto turned = [&](float asked, float off, float now, float inertia) {
-                return asked == 0 ? inertia * (rate * rate * off - 2 * rate * now) : 0;
-            };
-            const Vec3 help{turned(controls_.spin.x, error.x, local.x, set_.inertia.x),
-                            turned(controls_.spin.y, error.y, local.y, set_.inertia.y),
-                            turned(controls_.spin.z, error.z, local.z, set_.inertia.z)};
-            torque = torque + clamped(help, set_.landing_help);
+            torque = torque - clamped(own.momentum(unasked(local)) * (2 * rate), set_.landing_help);
+            error = unasked(error);
+            if (length(error) > 0) {
+                const float stoppable = std::sqrt(2 * set_.landing_help / length(own.momentum(error)));
+                push.turn = rotated(error * std::min(rate, stoppable), at.rotation);
+            }
         }
         push.torque = push.torque + rotated(torque, at.rotation);
     }
@@ -746,6 +752,7 @@ class Stepper {
         for (int round = 0; round < place_rounds; ++round) {
             solve(contacts, result.rows, result.motion, targets, seconds);
             result.place = moved(start, result.motion, inertia, seconds);
+            result.place.rotation = push.turned(seconds) * result.place.rotation;
             float worst = 0;
             for (std::size_t i = 0; i < contacts.size(); ++i) {
                 const Contact &before = contacts[i];
@@ -857,7 +864,7 @@ class Stepper {
         return seconds;
     }
 
-    bool finish(Drift &moved, const Place &start, const Contacts &before, const Push &push, float seconds,
+    bool finish(Drift &moved, const Place &start, const Contacts &before, Push push, float seconds,
                 bool last_try) {
         Place at = moved.place;
         Motion motion = moved.motion;
@@ -891,7 +898,10 @@ class Stepper {
             if (!after.covers(contact))
                 after.add(contact);
         const Inertia inertia = this->inertia(at.rotation);
-        motion.turning = inertia.turning(this->inertia(start.rotation).momentum(motion.turning));
+        const Quaternion turned = push.turned(seconds);
+        motion.turning =
+            inertia.turning(rotated(this->inertia(start.rotation).momentum(motion.turning), turned));
+        push.torque = rotated(push.torque, turned);
         ContactRows rows = rows_at(after, at, inertia, {});
         for (std::size_t i = 0; i < before.size(); ++i) {
             const auto held = std::ranges::find_if(after, [&](const Contact &contact) {
