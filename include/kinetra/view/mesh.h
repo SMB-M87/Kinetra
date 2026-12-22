@@ -2,6 +2,7 @@
 
 #include <kinetra/simulation/math3.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -36,13 +37,17 @@ inline void require_indexable(std::span<const Vec2> outline) {
         throw std::invalid_argument("A mesh outline has too many points for 16-bit indices");
 }
 
-inline int strictly_convex_winding(std::span<const Vec2> outline) {
+inline void require_prism_points(std::span<const Vec2> outline) {
     if (outline.size() < 3)
         throw std::invalid_argument("A prism needs at least three points");
     require_indexable(outline);
     for (const auto point : outline)
         if (!finite(point))
             throw std::invalid_argument("A prism needs finite points");
+}
+
+inline int strictly_convex_winding(std::span<const Vec2> outline) {
+    require_prism_points(outline);
     const int winding = orient2d(outline[0], outline[1], outline[2]);
     for (std::size_t i = 0; i < outline.size(); ++i) {
         const std::size_t next = (i + 1) % outline.size();
@@ -51,6 +56,36 @@ inline int strictly_convex_winding(std::span<const Vec2> outline) {
                 (winding == 0 || orient2d(outline[i], outline[next], outline[j]) != winding))
                 throw std::invalid_argument("A prism needs a strictly convex outline");
     }
+    return winding;
+}
+
+inline int convex_winding_within_rounding(std::span<const Vec2> outline) {
+    require_prism_points(outline);
+    struct Point {
+        double x, y;
+    };
+    const auto side = [&](std::size_t from, std::size_t to) {
+        return Point{double(outline[to].x) - outline[from].x, double(outline[to].y) - outline[from].y};
+    };
+    const auto length = [](Point p) { return std::abs(p.x) + std::abs(p.y); };
+    double doubled_area = 0, farthest = 0;
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const Point a = side(0, i), b = side(0, (i + 1) % outline.size());
+        doubled_area += a.x * b.y - a.y * b.x;
+        farthest = std::max({farthest, std::abs(double(outline[i].x)), std::abs(double(outline[i].y))});
+    }
+    const int winding = doubled_area < 0 ? -1 : 1;
+    constexpr double rounding_steps = 2;
+    const double rounding = rounding_steps * double(std::numeric_limits<float>::epsilon()) * farthest;
+    const auto dented = [&](std::size_t a, std::size_t b, std::size_t c) {
+        const Point ab = side(a, b), ac = side(a, c), bc = side(b, c);
+        const double undecided = rounding * (length(ab) + length(ac) + length(bc)) + 6 * rounding * rounding;
+        return winding * (ab.x * ac.y - ab.y * ac.x) < -undecided;
+    };
+    for (std::size_t i = 0; i < outline.size(); ++i)
+        for (std::size_t j = 0; j < outline.size(); ++j)
+            if (dented(i, (i + 1) % outline.size(), j) || (i < j && dented(0, i, j)))
+                throw std::invalid_argument("A prism needs a convex outline");
     return winding;
 }
 
@@ -87,6 +122,13 @@ inline Mesh extruded(std::span<const Vec2> outline, SideShading shading) {
     }
     return mesh;
 }
+
+inline Mesh prism(std::span<const Vec2> outline, int winding) {
+    if (winding > 0)
+        return extruded(outline, SideShading::faceted);
+    const std::vector<Vec2> reversed(outline.rbegin(), outline.rend());
+    return extruded(reversed, SideShading::faceted);
+}
 }
 
 inline Mesh box_mesh() {
@@ -109,11 +151,7 @@ inline Mesh cylinder_mesh(std::size_t segments = default_cylinder_segments) {
 }
 
 inline Mesh prism_mesh(std::span<const Vec2> outline) {
-    const int winding = detail::strictly_convex_winding(outline);
-    if (winding > 0)
-        return detail::extruded(outline, detail::SideShading::faceted);
-    const std::vector<Vec2> reversed(outline.rbegin(), outline.rend());
-    return detail::extruded(reversed, detail::SideShading::faceted);
+    return detail::prism(outline, detail::strictly_convex_winding(outline));
 }
 
 }

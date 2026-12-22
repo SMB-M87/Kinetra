@@ -57,15 +57,14 @@ void Solids::circle(Vec2 center, float radius, SolidHeight rise, Color color) co
 
 void Solids::polygon(std::span<const Vec2> outline, SolidHeight rise, Color color) const {
     require_solid(renderer_, true, rise);
+    const int winding = detail::convex_winding_within_rounding(outline);
     if (!renderer_.draws_on_floor()) {
-        detail::strictly_convex_winding(outline);
         renderer_.polygon(outline, color);
         return;
     }
-    const Mesh prism = prism_mesh(outline);
     color = faded(renderer_, color);
     if (visible(color))
-        renderer_.batch_.solids().prism(prism, rise, color);
+        renderer_.batch_.solids().prism(detail::prism(outline, winding), rise, color);
 }
 
 }

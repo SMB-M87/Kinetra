@@ -28,6 +28,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -1177,4 +1178,106 @@ TEST_CASE("a refused debug label takes no place in the stack") {
     DebugLabels labels(stage.runtime);
     stage.scene_frame(angled_view, [&] { CHECK_THROWS_AS(labels.add("H", Vec2{0, 0}), std::logic_error); });
     CHECK(labels.stack().placed().empty());
+}
+
+namespace {
+std::vector<Vec2> bent_plank(float bend) {
+    return {{-1, -0.5f}, {0, -0.5f - bend}, {1, -0.5f}, {1, 0.5f}, {0, 0.5f + bend}, {-1, 0.5f}};
+}
+
+std::vector<Vec2> placed(std::vector<Vec2> outline, Vec2 position, float angle, bool clockwise) {
+    for (Vec2 &point : outline)
+        point = position + rotated(point, angle);
+    if (clockwise)
+        std::ranges::reverse(outline);
+    return outline;
+}
+
+constexpr int turns = 1000;
+
+float turned(int step) {
+    return 2 * std::numbers::pi_v<float> * float(step) / float(turns);
+}
+}
+
+TEST_CASE("a polygon with a weak bend or a straight corner is drawn at any angle and any distance") {
+    Stage stage;
+    for (const SceneView &view : {SceneView{}, angled(20), perspective_view})
+        for (const float bend : {0.f, 1e-5f, 1e-4f, 1e-3f})
+            for (const Vec2 position : {Vec2{0, 0}, Vec2{500, 500}, Vec2{2000, 2000}, Vec2{-3000, 1}})
+                for (const bool clockwise : {false, true}) {
+                    CAPTURE(int(view.mode));
+                    CAPTURE(bend);
+                    CAPTURE(position.x);
+                    CAPTURE(clockwise);
+                    stage.runtime.camera.position = position;
+                    int refused = 0;
+                    stage.scene_frame(view, [&] {
+                        for (int step = 0; step < turns; ++step)
+                            try {
+                                stage.runtime.solids().polygon(
+                                    placed(bent_plank(bend), position, turned(step), clockwise), {0, 1}, red);
+                            } catch (const std::invalid_argument &) {
+                                ++refused;
+                            }
+                    });
+                    CHECK(refused == 0);
+                    const Vec2 top = *stage.eye(view).screen(at_height(position, 1));
+                    CHECK(stage.at(top) == solid_pixel(red));
+                }
+}
+
+TEST_CASE("a polygon thinner than the rounding of its coordinates is not refused") {
+    Stage stage;
+    const Vec2 position{2000, 2000};
+    const std::vector<Vec2> sliver{{-1, 0}, {1, -1e-5f}, {1, 1e-5f}};
+    for (const SceneView &view : {SceneView{}, angled(20)}) {
+        stage.runtime.camera.position = position;
+        stage.scene_frame(view, [&] {
+            for (int step = 0; step < turns; ++step)
+                REQUIRE_NOTHROW(stage.runtime.solids().polygon(placed(sliver, position, turned(step), false),
+                                                               {0, 1}, red));
+        });
+    }
+}
+
+TEST_CASE("a dented, crossing or twice drawn outline is refused at any angle, far from the origin too") {
+    Stage stage;
+    std::vector<Vec2> star, twice;
+    for (const std::size_t at : {0u, 2u, 4u, 1u, 3u})
+        star.push_back(pentagon[at]);
+    for (int round = 0; round < 2; ++round)
+        twice.insert(twice.end(), pentagon.begin(), pentagon.end());
+    struct Case {
+        std::vector<Vec2> outline;
+        Vec2 position;
+    };
+    const std::vector<Case> cases{{bent_plank(-1e-5f), {0, 0}},
+                                  {bent_plank(-0.01f), {2000, 2000}},
+                                  {bent_plank(-0.01f), {-3000, 1}},
+                                  {{{-1, -1}, {1, 1}, {1, -1}, {-1, 1}}, {2000, 2000}},
+                                  {star, {2000, 2000}},
+                                  {twice, {2000, 2000}},
+                                  {{{0, 0}, {1, 0}, {3, 0}, {2, 0}, {2, 2}}, {2000, 2000}}};
+    for (const SceneView &view : {SceneView{}, angled(20), perspective_view})
+        for (std::size_t at = 0; at < cases.size(); ++at)
+            for (const bool clockwise : {false, true}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(at);
+                CAPTURE(clockwise);
+                stage.runtime.camera.position = cases[at].position;
+                int accepted = 0;
+                stage.scene_frame(view, [&] {
+                    for (int step = 0; step < turns; ++step)
+                        try {
+                            stage.runtime.solids().polygon(
+                                placed(cases[at].outline, cases[at].position, turned(step), clockwise),
+                                {0, 1}, red);
+                            ++accepted;
+                        } catch (const std::invalid_argument &) {
+                        }
+                });
+                CHECK(accepted == 0);
+                CHECK_MESSAGE(!stage.inked(), "a refused solid drew something");
+            }
 }
