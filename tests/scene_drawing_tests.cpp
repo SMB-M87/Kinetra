@@ -1030,6 +1030,7 @@ TEST_CASE("an ellipse seen from straight above in a scene is the one of the 2D p
         stage.runtime.renderer().ellipse({1.3f, -0.4f}, {4, 1.2f}, 0.5f, green);
         stage.runtime.renderer().ellipse_outline({1.3f, -0.4f}, {2, 5}, 0.5f, 0.3f, white);
     };
+    stage.runtime.renderer().smooth_edges(false);
     stage.frame(draw);
     const auto flat = stage.pixels();
     stage.scene_frame(above, draw);
