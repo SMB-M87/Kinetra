@@ -822,6 +822,59 @@ TEST_CASE("landing help turns a body on its way out of a quarter pipe and gives 
         }
 }
 
+TEST_CASE("a helped body out of a quarter pipe with a deck behind it comes down on its wheels") {
+    struct Pipe {
+        float radius, height, slowest;
+    };
+    constexpr int rides = 100;
+    for (const Pipe pipe : {Pipe{1.5f, 1.2f, 5}, Pipe{2, 1.6f, 6}, Pipe{2, 1.9f, 6.5f}}) {
+        const float arc = arc_to_height(pipe.radius, pipe.height);
+        const float lip = 2 + pipe.radius * kinetra::sin(arc);
+        SolidScene scene;
+        scene.insert(floor_block());
+        scene.insert(Solid{Curve{{.radius = pipe.radius, .height = pipe.height, .width = 20, .arc = arc}},
+                           Pose{{2, 0, 0}, {}}});
+        scene.insert(Solid{box_block({3, 10, pipe.height / 2}), Pose{{lip + 3, 0, pipe.height / 2}, {}}});
+        for (const int rate : {60, 120}) {
+            CAPTURE(pipe.height);
+            CAPTURE(rate);
+            RollingSettings settings;
+            settings.balance_help = 400;
+            settings.settle_help = 1000;
+            settings.landing_help = 500;
+            std::mt19937 random{786};
+            int landed = 0, fell = 0;
+            for (int ride = 0; ride < rides; ++ride) {
+                const float speed = uniform_between(random, pipe.slowest, 8.5f);
+                const float yaw = uniform_between(random, -0.6f, 0.6f);
+                RollingBody body = rider_at(settings, {0, 0, wheel_radius}, yawed(yaw), 0.6f,
+                                            rotated({speed, 0, 0}, yawed(yaw)));
+                const auto advance = [&] {
+                    body.step(scene, holding(0.6f), 1.f / static_cast<float>(rate));
+                    return body.state().wheels_touching() == 0 && !body.state().weight_contact;
+                };
+                int flown = 0;
+                for (int i = 0; i < 4 * rate; ++i) {
+                    if (advance())
+                        ++flown;
+                    else if (flown >= rate / 6)
+                        break;
+                    else
+                        flown = 0;
+                }
+                if (flown < rate / 6)
+                    continue;
+                ++landed;
+                for (int i = 0; i < rate && !body.state().weight_contact; ++i)
+                    advance();
+                fell += body.state().weight_contact.has_value();
+            }
+            REQUIRE(landed >= rides * 3 / 4);
+            CHECK(fell <= landed / 20);
+        }
+    }
+}
+
 TEST_CASE("landing help brings a tumbling body to its wheels with no more energy, however large its limit") {
     const Quaternion slope = rotation_about({0, 1, 0}, 0.4f);
     const Vec3 normal = rotated({0, 0, 1}, slope);
@@ -1304,6 +1357,6 @@ std::uint64_t ride_fingerprint(float settle_help) {
 }
 
 TEST_CASE("one ride has one fingerprint on every platform") {
-    CHECK(ride_fingerprint(0) == 17700468206888093091u);
-    CHECK(ride_fingerprint(1000) == 9734900437069779367u);
+    CHECK(ride_fingerprint(0) == 12577844814287806910u);
+    CHECK(ride_fingerprint(1000) == 5439576097982388270u);
 }

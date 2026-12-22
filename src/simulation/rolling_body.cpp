@@ -38,7 +38,7 @@ constexpr float slide_pull_rate = 10;
 constexpr float slide_leave_speed = 0.3f;
 constexpr float slide_end_slack = 1e-3f;
 constexpr int sight_parts = 8;
-constexpr int landing_rounds = 3;
+constexpr int landing_rounds = 6;
 constexpr float settle_rate = 20;
 constexpr float heading_speed = 0.5f;
 constexpr float landing_urgency = 5;
@@ -574,12 +574,29 @@ class Stepper {
     };
     std::optional<Landing> landing(const Place &at) const {
         auto seen = landing_from(at.position);
-        for (int round = 0; seen && round < landing_rounds; ++round) {
-            const auto wheels = landing_from(at.position - seen->normal * length(at.weight));
-            if (!wheels || !(wheels->seconds > 0))
+        if (!seen)
+            return seen;
+        Vec3 low = seen->normal, high = low;
+        bool between = false;
+        for (int round = 0; round < landing_rounds; ++round) {
+            const Vec3 stand = between ? normalized(low + high) : high;
+            const auto next = landing_from(at.position - stand * length(at.weight));
+            if (!next)
                 break;
-            seen = wheels;
+            if (round == 0 || next->seconds > seen->seconds) {
+                seen->velocity = next->velocity;
+                seen->seconds = next->seconds;
+            }
+            const bool onward = dot(next->normal - stand, high - low) >= 0;
+            if (between || !onward) {
+                between = true;
+                (onward ? low : high) = stand;
+            } else {
+                low = stand;
+                high = next->normal;
+            }
         }
+        seen->normal = between ? normalized(low + high) : high;
         return seen;
     }
 
