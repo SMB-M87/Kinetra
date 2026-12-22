@@ -116,6 +116,11 @@ class SceneCamera {
         return project(point);
     }
 
+    Vec2 screen_direction(Vec3 point) const {
+        const Vec3 offset = point - focus();
+        return {dot(right_, offset), -dot(up_, offset)};
+    }
+
     Vec2 ground(Vec2 pixel, float height = 0) const {
         if (view_.mode == ViewMode::flat)
             return camera_.screen_to_world(pixel);

@@ -28,6 +28,7 @@
 #include <kinetra/simulation/traffic.h>
 #include <kinetra/simulation/weighted_grid.h>
 #include <kinetra/view/camera.h>
+#include <kinetra/view/edge_mark.h>
 #include <kinetra/view/label_stack.h>
 #include <kinetra/view/layer_set.h>
 #include <kinetra/view/mesh.h>
