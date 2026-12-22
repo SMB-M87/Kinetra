@@ -101,10 +101,11 @@ int round_segments(float pixel_radius) {
 
 class EllipseRim {
   public:
-    using Contour = std::array<Vec2, most_segments / 2 + 2>;
+    using Contour = std::array<Vec2, most_segments / 2 + 5>;
 
-    EllipseRim(Vec2 center, Vec2 radii, float angle, float scale, float widest_offset)
-        : center_(center), closest_(smallest_step_in_pixels / scale) {
+    EllipseRim(Vec2 center, Vec2 radii, float angle, float scale, float widest_offset,
+               std::array<float, 3> cornered_rooms)
+        : center_(center), closest_(smallest_step_in_pixels / scale), cornered_rooms_(cornered_rooms) {
         major_ = rotated({1, 0}, radii.x == radii.y ? 0 : angle);
         if (radii.y > radii.x) {
             std::swap(radii.x, radii.y);
@@ -173,8 +174,21 @@ class EllipseRim {
     };
 
     void add(Vec2 unit, Vec2 normal) {
-        points_[static_cast<std::size_t>(++last_)] = {unit, normal,
-                                                      radii_.y * length({flatness_ * unit.x, unit.y})};
+        const float room = radii_.y * length({flatness_ * unit.x, unit.y});
+        for (const float cornered : cornered_rooms_) {
+            if (last_ < 0 || cornered >= room)
+                break;
+            const Point &before = points_[static_cast<std::size_t>(last_)];
+            if (cornered <= before.room)
+                continue;
+            const float share = (cornered - before.room) / (room - before.room) *
+                                ((cornered + before.room) / (room + before.room));
+            const Vec2 corner{std::hypot(before.unit.x * std::sqrt(1 - share), unit.x * std::sqrt(share)),
+                              std::hypot(before.unit.y * std::sqrt(1 - share), unit.y * std::sqrt(share))};
+            points_[static_cast<std::size_t>(++last_)] = {
+                corner, normalized(Vec2{flatness_ * corner.x, corner.y}), cornered};
+        }
+        points_[static_cast<std::size_t>(++last_)] = {unit, normal, room};
     }
     std::size_t step(int index) const {
         const int along = index % last_;
@@ -184,23 +198,9 @@ class EllipseRim {
     Vec2 center_, major_, minor_, radii_;
     float closest_, flatness_{};
     int last_{-1};
-    std::array<Point, most_segments / 2 + 2> points_{};
+    std::array<float, 3> cornered_rooms_;
+    std::array<Point, most_segments / 2 + 5> points_{};
 };
-
-template <typename Tint, typename Triangle>
-void fill_core(const EllipseRim &rim, float depth, const Tint &tinted, const Triangle &triangle) {
-    const auto contour = rim.offset(-depth);
-    for (int i = 0; i < rim.size() / 2; ++i) {
-        const int next = i + 1, opposite = rim.size() - i, opposite_next = rim.size() - next;
-        const Color tint = tinted(i), next_tint = tinted(next);
-        if ((rim.room(i) <= depth && rim.room(next) <= depth) || (tint.a == 0 && next_tint.a == 0))
-            continue;
-        const Vec2 a = rim.place(contour, i), b = rim.place(contour, next);
-        const Vec2 c = rim.place(contour, opposite), d = rim.place(contour, opposite_next);
-        triangle(a, b, d, tint, next_tint, next_tint);
-        triangle(a, d, c, tint, next_tint, tint);
-    }
-}
 
 void check_ellipse(Vec2 center, Vec2 radii, float angle) {
     if (!finite(center) || !finite(radii) || !std::isfinite(angle) || radii.x < 0 || radii.y < 0)
@@ -239,14 +239,21 @@ void Renderer::ellipse(Vec2 center, Vec2 radii, float angle, Color color) {
         circle(center, radii.x, color);
         return;
     }
-    const EllipseRim rim(center, radii, angle, scale, 0);
+    const EllipseRim rim(center, radii, angle, scale, 0, {half_pixel, half_pixel, half_pixel});
     const float nearest_full = std::min({half_pixel, radii.x, radii.y});
     const auto tinted = [&](int index) {
         return faded(color, 0.5f + 0.5f * std::min(1.f, rim.room(index) / nearest_full));
     };
-    fill_core(rim, half_pixel, tinted,
-              [&](Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) { triangle(a, b, c, ca, cb, cc); });
     const auto inner = rim.offset(-half_pixel), outer = rim.offset(half_pixel);
+    for (int i = 0; i < rim.size() / 2; ++i) {
+        const int next = i + 1, opposite = rim.size() - i, opposite_next = rim.size() - next;
+        if (rim.room(i) <= half_pixel && rim.room(next) <= half_pixel)
+            continue;
+        const Vec2 a = rim.place(inner, i), b = rim.place(inner, next);
+        const Vec2 c = rim.place(inner, opposite), d = rim.place(inner, opposite_next);
+        triangle(a, b, d, tinted(i), tinted(next), tinted(next));
+        triangle(a, d, c, tinted(i), tinted(next), tinted(i));
+    }
     const Color transparent = faded(color, 0);
     for (int i = 0; i < rim.size(); ++i) {
         const int next = i + 1;
@@ -269,12 +276,10 @@ void Renderer::ellipse_outline(Vec2 center, Vec2 radii, float angle, float width
         return;
     }
     const float solid = half_width - half_pixel, faint = half_width + half_pixel;
-    const EllipseRim rim(center, radii, angle, scale, half_width);
+    const EllipseRim rim(center, radii, angle, scale, half_width, {solid, half_width, faint});
     const auto tinted = [&](int index) {
         return faded(color, std::clamp((faint - rim.room(index)) / half_pixel, 0.f, 1.f));
     };
-    fill_core(rim, faint, tinted,
-              [&](Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) { triangle(a, b, c, ca, cb, cc); });
     const auto hole = rim.offset(-faint), inner = rim.offset(-solid);
     const auto outer = rim.offset(solid), end = rim.offset(faint);
     const auto closed = [&](int index) { return rim.room(index) <= solid; };
