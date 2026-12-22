@@ -537,6 +537,53 @@ TEST_CASE("balance help holds a standing body up, and without it the body falls 
     CHECK(stand(0).weight_contact);
 }
 
+TEST_CASE("settling brings a lifted axle down on a ramp, where a strict body pitches over") {
+    const float angle = 0.52f;
+    const Quaternion slope = rotation_about({0, 1, 0}, -angle);
+    SolidScene scene;
+    scene.insert(floor_block());
+    scene.insert(Solid{box_block({4, 4, 0.5f}), Pose{rotated({4, 0, -0.5f}, slope), slope}});
+    const auto climb = [&](float help, float way) {
+        RollingSettings settings;
+        settings.balance_help = 400;
+        settings.settle_help = help;
+        const Quaternion facing = way > 0 ? Quaternion{} : yawed(pi);
+        RollingBody body = rider_at(settings, {-1, 0, wheel_radius}, facing, 0.6f, {4, 0, 0});
+        for (int i = 0; i < 90 && !body.state().weight_contact; ++i)
+            body.step(scene, holding(0.6f), step);
+        return body.state();
+    };
+    const Vec3 normal = rotated({0, 0, 1}, slope);
+    for (const float way : {1.f, -1.f}) {
+        CAPTURE(way);
+        CHECK(climb(0, way).weight_contact);
+        const RollingState settled = climb(1000, way);
+        CHECK_FALSE(settled.weight_contact);
+        CHECK(settled.wheels_touching() == RollingState::wheel_count);
+        CHECK(dot(settled.up(), normal) > 0.999f);
+    }
+}
+
+TEST_CASE("settling lifts nobody: a body in a bowl comes back no higher than it started") {
+    const Bowl bowl;
+    SolidScene scene;
+    scene.insert(bowl.solid);
+    RollingSettings settings = without_friction();
+    settings.balance_help = 300;
+    settings.settle_help = 1000;
+    for (const float height : {1.f, 1.4f, 1.6f}) {
+        CAPTURE(height);
+        RollingBody body = Bowl::on_wall(settings, height, 0, 0.5f);
+        const float start = energy(body);
+        float most = start;
+        for (int i = 0; i < 1800; ++i) {
+            body.step(scene, holding(0.5f), step);
+            most = std::max(most, energy(body));
+        }
+        CHECK((most - start) / gravity < 0.02f);
+    }
+}
+
 TEST_CASE("a body slides along an edge until its end, slowed by the edge") {
     SolidScene scene;
     scene.insert(floor_block());
@@ -690,6 +737,7 @@ TEST_CASE("wrong settings, controls and steps are refused") {
     };
     refused([](RollingSettings &s) { s.mass = 0; });
     refused([](RollingSettings &s) { s.inertia.y = -1; });
+    refused([](RollingSettings &s) { s.settle_help = -1; });
     refused([](RollingSettings &s) { s.wheelbase = 0; });
     refused([](RollingSettings &s) { s.grip = -0.1f; });
     refused([](RollingSettings &s) { s.lean_limit = 1.2f; });

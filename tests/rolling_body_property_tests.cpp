@@ -17,3 +17,7 @@ TEST_CASE("ten thousand random rides stay finite and outside the concrete, third
 TEST_CASE("ten thousand random rides stay finite and outside the concrete, fourth quarter") {
     CHECK(ride_at_random(64, 2500, 120).slides > 100);
 }
+
+TEST_CASE("random rides that bring a lifted axle down stay finite and outside the concrete") {
+    CHECK(ride_at_random(65, 2500, 120, 1000).slides > 100);
+}

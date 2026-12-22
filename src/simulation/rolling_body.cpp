@@ -38,6 +38,7 @@ constexpr float slide_pull_rate = 10;
 constexpr float slide_leave_speed = 0.3f;
 constexpr float slide_end_slack = 1e-3f;
 constexpr int sight_parts = 8;
+constexpr float settle_rate = 20;
 constexpr float heading_speed = 0.5f;
 constexpr float landing_urgency = 5;
 constexpr float unbounded = std::numeric_limits<float>::infinity();
@@ -493,6 +494,21 @@ class Stepper {
             }
     }
 
+    void settle(Push &push, const Place &at, std::size_t lifted, float seconds) const {
+        const Vec3 from = at.at({axle_x(lifted), 0, 0});
+        const auto ground = scene_.sweep(from, from - at.up() * set_.wheelbase, set_.wheel_radius);
+        if (!ground)
+            return;
+        const float toward = lifted == 0 ? 1.f : -1.f;
+        const float left = toward * kinetra::atan2(ground->distance, set_.wheelbase);
+        const float turning = dot(state_.angular_velocity, rotated({0, 1, 0}, at.rotation));
+        const float half = set_.wheelbase / 2, height = state_.weight.z;
+        const float inertia = set_.inertia.y + set_.mass * (height * height + half * half);
+        const float rate = turn_rate(settle_rate, seconds);
+        const float torque = clamped(inertia * (rate * rate * left - 2 * rate * turning), set_.settle_help);
+        push.torque = push.torque + rotated({0, torque, 0}, at.rotation);
+    }
+
     struct Landing {
         Vec3 normal, velocity;
         float seconds;
@@ -553,16 +569,20 @@ class Stepper {
         Push push;
         const float speed = length(state_.velocity);
         push.force = set_.gravity * set_.mass - state_.velocity * (set_.air_drag * set_.mass * speed);
-        bool held = false;
+        std::size_t held = 0, lifted = 0;
         for (std::size_t axle = 0; axle < axle_count; ++axle) {
             const Contact *contact = contacts.guide(axle);
-            if (!contact || (contact->on_axle() && contact->gap > touch_gap))
+            if (!contact || (contact->on_axle() && contact->gap > touch_gap)) {
+                lifted = axle;
                 continue;
-            if (contact->on_axle() && !held)
+            }
+            if (contact->on_axle() && held == 0)
                 push.force = push.force + normalized(across(at.forward(), contact->normal)) * controls_.push;
-            held = true;
+            ++held;
         }
-        if (held)
+        if (held == 1 && set_.settle_help > 0)
+            settle(push, at, lifted, seconds);
+        if (held > 0)
             balance(push, at, contacts, seconds);
         else if (std::ranges::none_of(contacts, [](const Contact &contact) { return !contact.guided(); }))
             fly(push, at, seconds);
@@ -913,8 +933,8 @@ void require_valid(const RollingSettings &set) {
     require(finite(set.gravity) && std::isfinite(set.steer), "Gravity and steering must be finite");
     require(
         not_negative({set.lean_limit, set.lean_rate, set.grip, set.brake_grip, set.rolling_drag, set.air_drag,
-                      set.weight_grip, set.spin_torque, set.balance_help, set.landing_help, set.landing_sight,
-                      set.slide_reach, set.slide_angle, set.slide_grip, set.slide_hold}),
+                      set.weight_grip, set.spin_torque, set.balance_help, set.settle_help, set.landing_help,
+                      set.landing_sight, set.slide_reach, set.slide_angle, set.slide_grip, set.slide_hold}),
         "A rolling body's settings cannot be negative");
     require(set.lean_limit <= 1, "An axle can lean at most one radian");
 }

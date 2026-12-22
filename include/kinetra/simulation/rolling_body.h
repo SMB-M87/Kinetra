@@ -36,6 +36,7 @@ struct RollingSettings {
 
     float spin_torque{60};
     float balance_help{};
+    float settle_help{};
     float landing_help{};
     float landing_sight{0.8f};
 
