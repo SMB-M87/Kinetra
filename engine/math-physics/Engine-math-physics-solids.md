@@ -25,7 +25,7 @@ Here `surface.distance` is 2 and `surface.normal` points straight up. The distan
 
 The distance never promises more room than there is, apart from rounding. A ball may therefore move that far in any direction, less its own radius, and then ask again. For many solids, or a ball that must not pass a thin rail, a [scene](Engine-math-physics-solid-scene) does the asking.
 
-These shapes are for asking questions. The physics `World` does not know them: its [bodies](Engine-math-physics-bodies) are flat, and what happens at a surface is up to the program that asks. The types are in [solid3.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/solid3.h).
+These shapes are for asking questions; to see one, [make a mesh of it](Engine-ui-camera-views-meshes). The physics `World` does not know them: its [bodies](Engine-math-physics-bodies) are flat, and what happens at a surface is up to the program that asks. The types are in [solid3.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/solid3.h).
 
 ## Face, smooth or edge
 

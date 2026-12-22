@@ -63,7 +63,7 @@ Not everything needs a library. Many small tools are a header you include and no
 
 **Small tools of the simulation**, in `include/kinetra/simulation/`. The clock that cuts time into ticks (`FixedClock`), the fixed order of work within a tick (`Pipeline`), the log (`Log`), and a state machine for things that behave differently in each state (`StateMachine`) are examples. Runtime writes its warnings through that log, which is why it can do so without linking Simulation.
 
-**What a game and its screen both talk about**, in `include/kinetra/view/`. The camera (`Camera2D`), the keys and the mouse (`input.h`), the rows of the debug menu, and the measuring of frame times live here. None of them opens a window, so a test can move a camera or press a pretend key (`SyntheticInput`) without a screen.
+**What a game and its screen both talk about**, in `include/kinetra/view/`. The camera (`Camera2D`), the keys and the mouse (`input.h`), the rows of the debug menu, and the measuring of frame times live here. None of them opens a window, so a test can move a camera or press a pretend key (`SyntheticInput`) without a screen. Two headers here do need a library: `surface_mesh.h` and `sky_light.h`, which [make meshes and their light](Engine-ui-camera-views-meshes), are built into Simulation.
 
 Some panels in `include/kinetra/runtime/`, such as the frame time graph, are headers as well, but those draw, so they do need Runtime.
 
