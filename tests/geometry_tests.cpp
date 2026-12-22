@@ -790,3 +790,21 @@ TEST_CASE("A cover test rejects a bad cover also where the other covers are enou
     CHECK_THROWS_AS(static_cast<void>(covered(shape, floor, nan)), std::invalid_argument);
     CHECK_THROWS_AS(static_cast<void>(covered(rounded(spot({0, 0}), 1), {})), std::invalid_argument);
 }
+
+TEST_CASE("At a corner, however sharp, a shape may hang out by at most one and a half times the tolerance") {
+    constexpr float tolerance = 0.01f;
+    for (const float half_width : {0.05f, 0.5f, 2.f, 10.f, 40.f}) {
+        CAPTURE(half_width);
+        const std::array corners{Vec2{0, 0}, Vec2{-10, half_width}, Vec2{-10, -half_width}};
+        const std::vector wedge{convex_hull(corners)};
+        CHECK(covered(wedge.front(), wedge, tolerance));
+        CHECK(covered(spot({0.99f * tolerance, 0}), wedge, tolerance));
+        for (int i = 0; i < 360; ++i) {
+            const float angle = 6.28318530f * float(i) / 360;
+            const Vec2 outside = Vec2{std::cos(angle), std::sin(angle)} * (1.5f * tolerance);
+            const auto away = distance(spot(outside), wedge.front()).distance;
+            if (away > 1.45f * tolerance)
+                CHECK_FALSE(covered(spot(outside), wedge, tolerance));
+        }
+    }
+}

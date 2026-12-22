@@ -441,7 +441,13 @@ struct Line {
 };
 
 using Outline = std::vector<D2>;
-using Lines = std::vector<Line>;
+
+struct Cover {
+    std::vector<Line> edges;
+    double rounding;
+};
+
+constexpr double sharp_corner = -0.01;
 
 Outline outline(const ConvexShape &shape) {
     Outline points;
@@ -451,22 +457,33 @@ Outline outline(const ConvexShape &shape) {
     return points;
 }
 
-Lines grown_edges(const Outline &points, double growth) {
+std::vector<Line> grown_edges(const Outline &points, double growth) {
     double twice_area = 0;
     for (std::size_t i = 0; i < points.size(); ++i)
         twice_area += cross(points[i] - points[0], points[(i + 1) % points.size()] - points[0]);
     if (twice_area == 0)
         return {};
     const double side = twice_area > 0 ? 1 : -1;
-    Lines lines;
-    lines.reserve(points.size());
+    std::vector<Line> lines;
+    std::vector<D2> ends;
+    lines.reserve(points.size() + 3);
+    ends.reserve(points.size());
+    const auto add = [&](D2 outward, D2 through) {
+        const D2 normal = outward * (1 / std::sqrt(dot(outward, outward)));
+        lines.push_back({normal, dot(normal, through) + growth});
+    };
     for (std::size_t i = 0; i < points.size(); ++i) {
-        const D2 edge = points[(i + 1) % points.size()] - points[i];
-        const double length = std::sqrt(dot(edge, edge));
-        if (length == 0)
+        const D2 end = points[(i + 1) % points.size()], edge = end - points[i];
+        if (dot(edge, edge) == 0)
             continue;
-        const D2 normal = D2{edge.y, -edge.x} * (side / length);
-        lines.push_back({normal, dot(normal, points[i]) + growth});
+        add(D2{edge.y, -edge.x} * side, points[i]);
+        ends.push_back(end);
+    }
+    for (std::size_t i = 0; i < ends.size(); ++i) {
+        const D2 before = lines[i].normal, after = lines[(i + 1) % ends.size()].normal;
+        const D2 between = before + after;
+        if (dot(before, after) < sharp_corner && dot(between, between) > 0)
+            add(between, ends[i]);
     }
     return lines;
 }
@@ -492,17 +509,18 @@ Outline cut(const Outline &points, const Line &line, double side) {
     return kept;
 }
 
-bool rest_covered(Outline rest, std::span<const Lines> covers, double rounding, double apart) {
+bool rest_covered(Outline rest, std::span<const Cover> covers, bool has_area) {
     for (std::size_t next = 0; next < covers.size(); ++next) {
-        const auto &cover = covers[next];
-        if (std::ranges::any_of(cover, [&](const Line &edge) {
+        const auto &[edges, rounding] = covers[next];
+        const double apart = has_area ? rounding : -rounding;
+        if (std::ranges::any_of(edges, [&](const Line &edge) {
                 return farthest_beyond(rest, {edge.normal * -1, -edge.offset}) <= apart;
             }))
             continue;
-        for (const auto &edge : cover) {
+        for (const auto &edge : edges) {
             if (farthest_beyond(rest, edge) <= rounding)
                 continue;
-            if (!rest_covered(cut(rest, edge, 1), covers.subspan(next + 1), rounding, apart))
+            if (!rest_covered(cut(rest, edge, 1), covers.subspan(next + 1), has_area))
                 return false;
             rest = cut(rest, edge, -1);
         }
@@ -703,21 +721,18 @@ bool covered(const ConvexShape &shape, std::span<const ConvexShape> covers, floa
         throw std::invalid_argument("A cover test needs a finite tolerance of at least 0");
     if (shape.radius != 0)
         throw std::invalid_argument("A cover test needs shapes without a radius");
-    double magnitude = magnitude_of({shape.core()}, {shape.core()});
-    std::vector<Lines> edges;
-    edges.reserve(covers.size());
+    std::vector<Cover> grown;
+    grown.reserve(covers.size());
     for (const auto &cover : covers) {
         validate(cover);
         if (cover.radius != 0)
             throw std::invalid_argument("A cover test needs shapes without a radius");
-        if (auto lines = grown_edges(outline(cover), tolerance); !lines.empty()) {
-            edges.push_back(std::move(lines));
-            magnitude = std::max(magnitude, magnitude_of({cover.core()}, {cover.core()}));
-        }
+        const double magnitude = magnitude_of({shape.core()}, {cover.core()}) + tolerance;
+        if (auto edges = grown_edges(outline(cover), tolerance); !edges.empty())
+            grown.push_back({std::move(edges), expansion_epsilons * double_epsilon * magnitude});
     }
-    const double rounding = expansion_epsilons * double_epsilon * (magnitude + tolerance);
     const bool has_area = shape.count > 2;
-    return rest_covered(outline(shape), edges, rounding, has_area ? rounding : -rounding);
+    return rest_covered(outline(shape), grown, has_area);
 }
 
 std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float seconds,
