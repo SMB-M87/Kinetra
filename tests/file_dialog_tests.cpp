@@ -13,6 +13,7 @@
 #include <string>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -214,6 +215,25 @@ TEST_CASE("a dialog that breaks or names no file fails with its reason") {
         CHECK(answer->path.empty());
         CHECK_MESSAGE(answer->reason.ends_with(broken.reason), answer->reason);
     }
+}
+
+TEST_CASE("an application that ignores its children's ends still gets the choice and the cancel") {
+    const Desktop desktop;
+    const struct IgnoredChildren {
+        void (*before)(int) = ::signal(SIGCHLD, SIG_IGN);
+        ~IgnoredChildren() { ::signal(SIGCHLD, before); }
+    } ignored;
+    const auto chosen = desktop.ask("echo '/tmp/my run.txt'");
+    REQUIRE(chosen);
+    CHECK_MESSAGE(chosen->outcome == FileOutcome::chosen, chosen->reason);
+    CHECK(chosen->path == "/tmp/my run.txt");
+    const auto cancelled = desktop.ask("exit 1");
+    REQUIRE(cancelled);
+    CHECK_MESSAGE(cancelled->outcome == FileOutcome::cancelled, cancelled->reason);
+    const auto broken = desktop.ask("echo '(null)'");
+    REQUIRE(broken);
+    CHECK(broken->outcome == FileOutcome::failed);
+    CHECK_MESSAGE(broken->reason.ends_with("named no file"), broken->reason);
 }
 
 TEST_CASE("a program that cannot start fails in the next poll, and the next request may try again") {
@@ -448,13 +468,14 @@ TEST_CASE("the program comes from the first full path that can run, never from t
 
 namespace {
 
-const std::string title = "Kinetra \xc3\xa9 open";
-const wchar_t *const wide_title = L"Kinetra \u00e9 open";
+constexpr auto closing_patience = std::chrono::seconds{5};
+const std::string title = "Kinetra \xc3\xa9 open " + std::to_string(GetCurrentProcessId());
+const std::wstring wide_title = L"Kinetra \u00e9 open " + std::to_wstring(GetCurrentProcessId());
 
 HWND shown_dialog() {
     HWND window{};
     wait_until([&] {
-        window = FindWindowW(L"#32770", wide_title);
+        window = FindWindowW(L"#32770", wide_title.c_str());
         return window && IsWindowVisible(window);
     });
     return window;
@@ -504,15 +525,15 @@ TEST_CASE("the system's dialog gives the chosen path in UTF-8 and keeps the work
 TEST_CASE("closing the application ends an open dialog, shown or not") {
     for (const bool shown : {false, true}) {
         CAPTURE(shown);
+        std::optional<FileDialog> dialog(std::in_place);
+        REQUIRE(dialog->open({title, {}}));
+        if (shown)
+            REQUIRE(shown_dialog());
         const auto start = std::chrono::steady_clock::now();
-        {
-            FileDialog dialog;
-            REQUIRE(dialog.open({title, {}}));
-            if (shown)
-                REQUIRE(shown_dialog());
-        }
-        CHECK(FindWindowW(L"#32770", wide_title) == nullptr);
-        CHECK(std::chrono::steady_clock::now() - start < patience);
+        dialog.reset();
+        CHECK(FindWindowW(L"#32770", wide_title.c_str()) == nullptr);
+        CHECK_MESSAGE(std::chrono::steady_clock::now() - start < closing_patience,
+                      "after that the dialog's thread is left behind");
     }
 }
 

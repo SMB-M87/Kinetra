@@ -416,6 +416,14 @@ struct FileDialog::State {
         }
     }
 
+    FileAnswer named() {
+        if (text.ends_with('\n'))
+            text.pop_back();
+        if (!text.starts_with('/'))
+            return {FileOutcome::failed, {}, program->path + " named no file"};
+        return {FileOutcome::chosen, std::move(text), {}};
+    }
+
     FileAnswer ended(int status) {
         constexpr int cancelled = 1;
         if (WIFSIGNALED(status))
@@ -428,12 +436,10 @@ struct FileDialog::State {
             return {FileOutcome::failed,
                     {},
                     program->path + " ended with code " + std::to_string(WEXITSTATUS(status))};
-        if (text.ends_with('\n'))
-            text.pop_back();
-        if (!text.starts_with('/'))
-            return {FileOutcome::failed, {}, program->path + " named no file"};
-        return {FileOutcome::chosen, std::move(text), {}};
+        return named();
     }
+
+    FileAnswer ended_unseen() { return text.empty() ? FileAnswer{} : named(); }
 
     std::optional<FileAnswer> poll() {
         if (unstarted)
@@ -442,13 +448,12 @@ struct FileDialog::State {
             return std::nullopt;
         int status = 0;
         const pid_t waited = ::waitpid(child, &status, WNOHANG);
-        const int error = errno;
         read_output();
         if (waited == 0)
             return std::nullopt;
         ::close(output);
         child = -1;
-        return waited < 0 ? failed(program->path, error) : ended(status);
+        return waited < 0 ? ended_unseen() : ended(status);
     }
 };
 
