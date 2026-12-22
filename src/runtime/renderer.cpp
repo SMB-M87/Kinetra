@@ -63,7 +63,7 @@ void Renderer::triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) {
     const bool on_floor = draws_on_floor();
     for (int i = 0; i < 3; ++i)
         if (on_floor)
-            batch_.floor_vertex(points[i], faded(colors[i], opacity_));
+            batch_.scene_vertex(at_height(points[i], raised_to_), faded(colors[i], opacity_), behind_solids_);
         else
             batch_.vertex(clip_point(points[i]), faded(colors[i], opacity_));
 }
