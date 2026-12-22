@@ -13,6 +13,8 @@ Seen from straight above, a tower and a low wall look the same. Tilt the view an
 
 [Camera and debug drawing](Engine-ui-camera) · [Documentation index](Home)
 
+Subpages: [Drawing the world at an angle](Engine-ui-camera-views-drawing)
+
 ## Three ways to look
 
 The world keeps its x and y, and gets a z that points up from the floor. A `SceneView` says how you look at it, with one of three modes:
@@ -44,7 +46,7 @@ flowchart LR
 
 *Takeaway:* drawing and picking ask the same value, so a click lands on what the player sees.
 
-The [renderer](Engine-runtime-drawing) itself draws flat and does not use this camera. An application can use a `SceneCamera` for picking and placing, and in the flat mode the answers equal those of `Camera2D` exactly.
+To draw, give the same view to a scene, which puts the world on the screen as this camera sees it: [Drawing the world at an angle](Engine-ui-camera-views-drawing). In the flat mode a `SceneCamera` gives exactly the answers of `Camera2D`.
 
 ## From the world to the screen
 
@@ -66,7 +68,7 @@ When touch areas overlap, the click belongs to the nearest solid. `depth(point)`
 
 ## Shapes with a height
 
-[mesh.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/mesh.h) makes three solids out of triangles: `box_mesh`, `cylinder_mesh`, and `prism_mesh` for any convex outline. The box and the cylinder reach from −1 to 1 along x and y. All three stand on the floor and are 1 high, so one mesh serves every size. Scale a box or a cylinder by half its width, half its depth and its height, then move it to its place. A prism keeps the size of its outline, so it only needs its height.
+You rarely need this part yourself: `runtime.solids()` [draws solids](Engine-ui-camera-views-drawing#solids) in one call. Below it, [mesh.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/mesh.h) makes three solids out of triangles: `box_mesh`, `cylinder_mesh`, and `prism_mesh` for any convex outline. The box and the cylinder reach from −1 to 1 along x and y. All three stand on the floor and are 1 high, so one mesh serves every size. Scale a box or a cylinder by half its width, half its depth and its height, then move it to its place. A prism keeps the size of its outline, so it only needs its height.
 
 Each corner carries a normal, the direction its surface faces, which light needs. When you scale a mesh unevenly, divide the normal by the same three numbers and make its length 1 again. Multiplying instead would tilt it the wrong way.
 

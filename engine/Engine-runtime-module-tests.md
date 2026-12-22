@@ -45,7 +45,7 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 | --- | --- |
 | `kinetra_ui_layout` | Rectangles, places of movable panels, touch targets, the default theme, and colors that everyone can tell apart |
 | `kinetra_ui_widgets` | Every widget: clicks, typing, wrapping and folding; also the cards, the grip, the end screen, the status strip and the message card |
-| `kinetra_ui_explain` | Explain mode: the wait, the topmost thing, where the card stands, and controls without a card |
+| `kinetra_ui_explain` | Explain mode: the wait, the topmost thing, where the card stands, controls without a card, and cards and tags in a tilted view |
 | `kinetra_motion` | Motion that is the same at every frame rate, at most three flashes per second, and the steady forms in calm mode |
 | `kinetra_particles` | The field and its limit, equal results for equal seeds, and a simulation that does not notice them |
 
@@ -69,7 +69,9 @@ Three small suites belong to single pages. `kinetra_label_stack` checks that [na
 
 It also opens, resizes and closes real windows, runs the launcher's loop with its fade and previews, and compares the window's own events with the [scripted input](Engine-runtime-scripted-input#is-it-really-the-same).
 
-It is built only with `KINETRA_TEST_GRAPHICS`, which the graphics presets switch on. When you add a drawing, add a case here that looks at a few telling pixels.
+`kinetra_scene_graphics` ([scene_drawing_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/scene_drawing_tests.cpp)) does the same for [scenes](Engine-ui-camera-views-drawing). Most of its cases run in several views at once. They check that the picture from above does not change, that the nearest solid shows, and that a pixel and the camera agree on a place.
+
+Both are built only with `KINETRA_TEST_GRAPHICS`, which the graphics presets switch on. When you add a drawing, add a case to one of them that looks at a few telling pixels.
 
 Two more programs look from outside. The [consumer](Tools-tests#external-consumer) builds against the public headers as another project would. The [browser test](Tools#web_smokemjs) opens the web build in a real browser and touches it with two fingers.
 

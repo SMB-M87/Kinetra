@@ -35,7 +35,7 @@ flowchart LR
 
 *Takeaway:* the list is made anew in every frame, in the order of drawing, so the card always belongs to the topmost thing you see under the pointer.
 
-An object in the world is looked up through the camera with which it was drawn, so its card is found wherever the camera has moved it. The list itself is the `ExplainRegistry` in [explain.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/explain.h); the mode is in [explain_mode.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/explain_mode.h).
+An object in the world is looked up through the camera with which it was drawn, so its card is found wherever the camera has moved it. In a [tilted view](Engine-ui-camera-views-drawing#names-above-a-solid), give `explain_mode` the `SceneCamera`. The list itself is the `ExplainRegistry` in [explain.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/explain.h); the mode is in [explain_mode.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/explain_mode.h).
 
 The card appears after the pointer has rested for 0.4 seconds. Moving from one thing to another with the *same* card, such as two agents, does not start the wait again. Something without a card in the catalog shows nothing.
 

@@ -26,7 +26,9 @@ Everything between `begin` and `end` belongs to one frame. `begin` clears the wi
 
 The [renderer](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/renderer.h) knows `circle`, `box` (which can be turned), `line`, `polygon` and `image`. `faded_polygon` fades out toward its edge, which makes the shadow below a panel. For a body from the simulation there is `draw_body` in [body_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/body_view.h): it draws the right shape at the right place, and `draw_heading` adds a line that shows which way it is turned.
 
-Later drawing covers earlier drawing, always. Shapes are collected and sent to the graphics card in groups, because that is much faster than one by one. An image or a piece of text ends a group, so the order stays exactly that of your calls.
+These shapes are flat and seen from straight above. To tilt the view and give shapes a height, draw them [in a scene](Engine-ui-camera-views-drawing).
+
+Later drawing covers earlier drawing, except between the solids of such a scene. Shapes are collected and sent to the graphics card in groups, because that is much faster than one by one. An image or a piece of text ends a group, so the order stays exactly that of your calls.
 
 Two things are your own task. Draw only what the camera can see: the renderer does not sort out what lies outside the window. And a polygon must be convex, without dents, because the renderer does not check it.
 
