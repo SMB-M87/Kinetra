@@ -635,7 +635,11 @@ TEST_CASE("A walk goes around a blocked corner to a goal within its step") {
     }
 }
 
-TEST_CASE("A walk passes where a mover passes that takes each step along the field's direction") {
+TEST_CASE(
+    "A walk passes where a mover passes that takes each step along the field's direction, as long as that "
+    "leads down") {
+    int followed = 0;
+    int turned = 0;
     for (unsigned seed = 1; seed <= 6; ++seed) {
         const WeightedGrid grid = random_grid(24, 20, {1, 1}, 0.2, 2, seed + 1000);
         const auto goals = free_goals(grid, 1 + int(seed % 3), seed + 1100);
@@ -646,13 +650,28 @@ TEST_CASE("A walk passes where a mover passes that takes each step along the fie
             for (const Vec2 point : walked(field, start, 6, 0.375f)) {
                 if (std::find(goals.begin(), goals.end(), point) != goals.end())
                     break;
-                mover += field.direction(mover) * 0.375f;
+                const int own = grid.cell(mover);
+                const Vec2 along = field.direction(mover);
+                const bool at_goal = std::any_of(goals.begin(), goals.end(),
+                                                 [&](Vec2 goal) { return grid.cell(goal) == own; });
+                const Vec2 down = at_goal ? along : field.direction(grid.center(own));
+                const Vec2 ahead = mover + along * 0.375f;
+                const int entered = grid.cell(ahead);
                 INFO("seed " << seed << ", cell " << id);
-                REQUIRE(distance(mover, point) <= 0.0001f);
+                if (dot(along, down) > 0 && (entered == own || field.time(entered) < field.time(own))) {
+                    REQUIRE(distance(ahead, point) <= 0.0001f);
+                    ++followed;
+                } else {
+                    REQUIRE(distance(mover + down * 0.375f, point) <= 0.0001f);
+                    ++turned;
+                }
                 mover = point;
             }
         }
     }
+    MESSAGE(followed << " steps along the direction, " << turned << " down the own cell");
+    CHECK(followed > 20 * turned);
+    CHECK(turned > 0);
 }
 
 TEST_CASE("A walk in two parts is the whole walk, continued from the end of its own list") {
@@ -814,4 +833,81 @@ TEST_CASE("A walk does not graze a blocked corner that rounding puts beside its 
         at = next;
     }
     CHECK(at == goal);
+}
+
+TEST_CASE("A walk and an agent on it arrive between cells far heavier than their neighbours") {
+    WeightedGrid grid({3, 3}, {1, 1});
+    const std::vector<float> weights{0, 0, 0, 9, 0, 9, 9, 0, 9};
+    grid.weights(weights);
+    const Vec2 goal{1.5f, 2.5f};
+    const DistanceField field(grid, goal);
+    int swinging = 0;
+    int stuck = 0;
+    std::vector<Vec2> ahead;
+    for (int j = 1; j < 24; ++j)
+        for (int i = 1; i < 24; ++i) {
+            const Vec2 start = Vec2{float(i), float(j)} * 0.125f;
+            if (start == goal)
+                continue;
+            swinging += walked(field, start, 20, 0.5f).back() == goal ? 0 : 1;
+            Vec2 position = start;
+            for (int tick = 0; position != goal && tick < 200; ++tick) {
+                field.walk(position, 4, 0.5f, ahead);
+                position += limited(route_target(position, ahead, grid, {}) - position, 0.1f);
+            }
+            stuck += position == goal ? 0 : 1;
+        }
+    CHECK(swinging == 0);
+    CHECK(stuck == 0);
+}
+
+TEST_CASE("Every step of a walk leads down and every walk and agent arrives, with weights far apart") {
+    int walks = 0;
+    int agents = 0;
+    std::vector<Vec2> ahead;
+    for (const float heavy : {5.f, 9.f, 30.f})
+        for (unsigned seed = 1; seed <= 6; ++seed) {
+            WeightedGrid grid = random_grid(24, 24, {1, 1}, 0.1, 0, seed + 1500);
+            std::mt19937 random(seed + 1600);
+            std::vector<float> weights(24 * 24);
+            for (float &weight : weights)
+                weight = random() % 2 == 0 ? 0 : heavy;
+            grid.weights(weights);
+            const auto goals = free_goals(grid, 1 + int(seed % 2), seed + 1700);
+            const DistanceField field(grid, std::span<const Vec2>(goals));
+            const auto arrived = [&](Vec2 position) {
+                return std::find(goals.begin(), goals.end(), position) != goals.end();
+            };
+            for (int id = 0; id < 24 * 24; ++id) {
+                const Vec2 start = grid.center(id) + Vec2{0.3125f, -0.1875f};
+                if (!field.reachable(id) || arrived(start))
+                    continue;
+                INFO("weight " << heavy << ", seed " << seed << ", cell " << id);
+                for (const float step : {0.5f, 0.125f}) {
+                    const auto route = walked(field, start, 200, step);
+                    REQUIRE_FALSE(route.empty());
+                    CHECK(arrived(route.back()));
+                    int own = id;
+                    for (const Vec2 next : route) {
+                        const int entered = grid.cell(next);
+                        const bool down =
+                            entered == own || field.time(entered) < field.time(own) || arrived(next);
+                        CHECK(down);
+                        own = entered;
+                    }
+                    ++walks;
+                }
+                if (id % 5 != 0)
+                    continue;
+                Vec2 position = start;
+                for (int tick = 0; !arrived(position) && tick < 2000; ++tick) {
+                    field.walk(position, 4, 0.5f, ahead);
+                    position += limited(route_target(position, ahead, grid, {}) - position, 0.1f);
+                }
+                CHECK(arrived(position));
+                ++agents;
+            }
+        }
+    CHECK(walks > 10000);
+    CHECK(agents > 1000);
 }
