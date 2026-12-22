@@ -56,11 +56,11 @@ layout(std140) uniform Air {
 };
 vec3 linear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 shown(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
-vec3 sky_toward(vec3 direction) {
+vec3 sky_toward(vec3 direction, float sun_seen) {
     const float gradient = 3.0, glow_width = 48.0, glow = 0.25;
     float low = pow(1.0 - clamp(direction.z, 0.0, 1.0), gradient);
     float beside_sun = pow(max(dot(direction, toward_sun.xyz), 0.0), glow_width);
-    return mix(zenith.rgb, horizon.rgb, low) + sun.rgb * glow * beside_sun;
+    return mix(zenith.rgb, horizon.rgb, low) + sun.rgb * glow * beside_sun * sun_seen;
 }
 )";
 
@@ -176,7 +176,7 @@ void main() {
     vec3 ray = world - eye.xyz;
     float away = length(ray);
     float hazed = 1.0 - smoothstep(haze.y, haze.x, 1.0 / max(away, 1e-6));
-    vec3 air = sky_toward(ray / max(away, 1e-6));
+    vec3 air = sky_toward(ray / max(away, 1e-6), 1.0);
     vec3 base = surface.rgb;
     float grain_pixel = length(max(abs(dFdx(grain_at)), abs(dFdy(grain_at))));
     vec4 paint = painted(on_mural, mural_part, made_of.y, dFdx(on_mural.xy), dFdy(on_mural.xy));
@@ -208,7 +208,7 @@ void main() {
     float off_sun = distance(direction, toward_sun.xyz), soft = fwidth(off_sun);
     float disc = toward_sun.w > 0.0 ? 1.0 - smoothstep(toward_sun.w - soft, toward_sun.w + soft, off_sun) : 0.0;
     const float disc_brightness = 4.0;
-    pixel = vec4(shown(sky_toward(direction) + sun.rgb * disc_brightness * disc), 1);
+    pixel = vec4(shown(sky_toward(direction, 1.0) + sun.rgb * disc_brightness * disc), 1);
 }
 )";
 

@@ -119,7 +119,7 @@ vec4 painted(vec4 on, vec4 part, float depth, vec2 aside, vec2 below) {
 vec3 metal_light(vec3 ray, vec3 outward, vec3 light, float open, float reached) {
     const float mirrored = 0.55, glint_width = 90.0, glint = 2.5;
     vec3 seen = reflect(ray, outward);
-    vec3 around = mix(ground.rgb, sky_toward(seen), smoothstep(-0.2, 0.2, seen.z)) * open;
+    vec3 around = mix(ground.rgb, sky_toward(seen, reached), smoothstep(-0.2, 0.2, seen.z)) * open;
     vec3 shine = sun.rgb * reached * glint * pow(max(dot(seen, toward_sun.xyz), 0.0), glint_width);
     return mix(light, around, mirrored) + shine;
 }

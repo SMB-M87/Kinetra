@@ -686,10 +686,9 @@ TEST_CASE("a material in shadow gets the light of a day without sun, and the gli
         const Rgba shaded = stage.at(view, {0, 0, 0});
         scene.light.sun_strength = 0;
         stage.picture(scene, view);
+        CHECK(apart(shaded, stage.at(view, {0, 0, 0})) <= 2);
         if (material == Material::metal)
             CHECK(sunny[2] > shaded[2] + 25);
-        else
-            CHECK(apart(shaded, stage.at(view, {0, 0, 0})) <= 2);
         CHECK(sunny[1] > shaded[1] + 15);
     }
 }
