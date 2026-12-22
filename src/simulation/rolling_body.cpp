@@ -42,6 +42,7 @@ constexpr float slide_pull_rate = 10;
 constexpr float slide_leave_speed = 0.3f;
 constexpr float slide_end_slack = 1e-3f;
 constexpr int sight_parts = 8;
+constexpr int landing_rounds = 6;
 constexpr float settle_rate = 20;
 constexpr float heading_speed = 0.5f;
 constexpr float landing_urgency = 5;
@@ -206,8 +207,10 @@ struct Rows {
 using ContactRows = std::array<Rows, Contacts::capacity>;
 
 struct Push {
-    Vec3 force{}, torque{};
+    Vec3 force{}, torque{}, turn{};
     std::array<float, axle_count> shift{};
+
+    Quaternion turned(float seconds) const { return rotation_about(turn, length(turn) * seconds); }
 };
 
 bool turns_along(const Contact &before, const Contact &after) {
@@ -623,8 +626,36 @@ class Stepper {
         float seconds;
     };
     std::optional<Landing> landing(const Place &at) const {
+        auto seen = landing_from(at.position);
+        if (!seen)
+            return seen;
+        Vec3 low = seen->normal, high = low;
+        bool between = false;
+        for (int round = 0; round < landing_rounds; ++round) {
+            const Vec3 stand = between ? normalized(low + high) : high;
+            const auto next = landing_from(at.position - stand * length(at.weight));
+            if (!next)
+                break;
+            if (next->seconds > seen->seconds) {
+                seen->velocity = next->velocity;
+                seen->seconds = next->seconds;
+            }
+            const bool onward = dot(next->normal - stand, high - low) >= 0;
+            if (between || !onward) {
+                between = true;
+                (onward ? low : high) = stand;
+            } else {
+                low = stand;
+                high = next->normal;
+            }
+        }
+        seen->normal = between ? normalized(low + high) : high;
+        return seen;
+    }
+
+    std::optional<Landing> landing_from(Vec3 from) const {
         const float part = set_.landing_sight / sight_parts;
-        Vec3 from = at.at({}), velocity = state_.velocity;
+        Vec3 velocity = state_.velocity;
         for (int i = 0; i < sight_parts; ++i) {
             const Vec3 to = from + velocity * part + set_.gravity * (part * part / 2);
             if (const auto hit = scene_.sweep(from, to, set_.wheel_radius)) {
@@ -661,15 +692,24 @@ class Stepper {
                 course = dot(course, ahead) < 0 ? -course : course;
                 error.z += kinetra::atan2(dot(cross(ahead, course), ground->normal), dot(ahead, course));
             }
-            const float rate = turn_rate(
-                std::max(set_.lean_rate, landing_urgency / std::max(ground->seconds, seconds)), seconds);
-            const auto turned = [&](float asked, float off, float now, float inertia) {
-                return asked == 0 ? inertia * (rate * rate * off - 2 * rate * now) : 0;
+            const auto unasked = [&](Vec3 value) {
+                return Vec3{controls_.spin.x == 0 ? value.x : 0, controls_.spin.y == 0 ? value.y : 0,
+                            controls_.spin.z == 0 ? value.z : 0};
             };
-            const Vec3 help{turned(controls_.spin.x, error.x, local.x, set_.inertia.x),
-                            turned(controls_.spin.y, error.y, local.y, set_.inertia.y),
-                            turned(controls_.spin.z, error.z, local.z, set_.inertia.z)};
-            torque = torque + clamped(help, set_.landing_help);
+            const Inertia own{set_.mass, set_.inertia, {}};
+            const auto rate_for = [&](const Landing &landing) {
+                return turn_rate(
+                    std::max(set_.lean_rate, landing_urgency / std::max(landing.seconds, seconds)), seconds);
+            };
+            const auto wheels = landing_from(at.position - rotated(at.weight, at.rotation));
+            const float rate = rate_for(*ground),
+                        brake_rate = wheels ? std::max(rate, rate_for(*wheels)) : rate;
+            torque = torque - clamped(own.momentum(unasked(local)) * (2 * brake_rate), set_.landing_help);
+            error = unasked(error);
+            if (length(error) > 0) {
+                const float stoppable = std::sqrt(2 * set_.landing_help / length(own.momentum(error)));
+                push.turn = rotated(error * std::min(rate, stoppable), at.rotation);
+            }
         }
         push.torque = push.torque + rotated(torque, at.rotation);
     }
@@ -799,6 +839,7 @@ class Stepper {
         for (int round = 0; round < place_rounds; ++round) {
             solve(contacts, result.rows, result.motion, targets, seconds);
             result.place = moved(start, result.motion, inertia, seconds);
+            result.place.rotation = push.turned(seconds) * result.place.rotation;
             float worst = 0;
             for (std::size_t i = 0; i < contacts.size(); ++i) {
                 const Contact &before = contacts[i];
@@ -975,7 +1016,7 @@ class Stepper {
         const Contacts contacts = touching(all);
         const Vec3 weight_velocity = state_.weight_velocity;
         move_weight(left);
-        const Push push = push_at(start, contacts, left);
+        Push push = push_at(start, contacts, left);
         float seconds = left;
         Drift moved = drift(start, contacts, push, seconds);
         const auto shorten = [&](float wanted) {
@@ -987,12 +1028,18 @@ class Stepper {
         auto swept_leans = moved.leans;
         if (const float share = free_share(start, moved.place, swept_leans); share < 1)
             shorten(left * share);
-        while (!finish(moved, start, contacts, push, seconds, seconds <= least))
-            shorten(seconds * shorter_piece);
+        while (!finish(moved, start, contacts, push, seconds, seconds <= least)) {
+            if (push.turn == Vec3{}) {
+                shorten(seconds * shorter_piece);
+                continue;
+            }
+            push.turn = {};
+            moved = drift(start, contacts, push, seconds);
+        }
         return seconds;
     }
 
-    bool finish(Drift &moved, const Place &start, const Contacts &before, const Push &push, float seconds,
+    bool finish(Drift &moved, const Place &start, const Contacts &before, Push push, float seconds,
                 bool last_try) {
         Place at = moved.place;
         Motion motion = moved.motion;
@@ -1030,7 +1077,10 @@ class Stepper {
             if (!after.covers(contact))
                 after.add(contact);
         const Inertia inertia = this->inertia(at.rotation);
-        motion.turning = inertia.turning(this->inertia(start.rotation).momentum(motion.turning));
+        const Quaternion turned = push.turned(seconds);
+        motion.turning =
+            inertia.turning(rotated(this->inertia(start.rotation).momentum(motion.turning), turned));
+        push.torque = rotated(push.torque, turned);
         ContactRows rows = rows_at(after, at, inertia, {});
         for (std::size_t i = 0; i < before.size(); ++i) {
             const auto held = std::ranges::find_if(after, [&](const Contact &contact) {
@@ -1047,6 +1097,9 @@ class Stepper {
             motion.turning = motion.turning + inertia.turning(side.twist * side.impulse);
         }
         kick(motion, push, inertia, seconds / 2);
+        if (const float lift = -dot(set_.gravity, at.position - moved.place.position);
+            push.turn != Vec3{} && lift > 0 && set_.mass * lift > inertia.energy(motion))
+            return false;
         motion = lifted(motion, moved.place, at);
         state_.weight = at.weight;
         std::array<float, Contacts::capacity> targets{};

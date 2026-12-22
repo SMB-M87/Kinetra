@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -357,4 +358,190 @@ TEST_CASE("a slide goes on over the joint of two rails that meet") {
     REQUIRE(on_split.state().pose().position.x > 1.2f);
     CHECK(on_split.state().sliding());
     check_near(on_split.state().velocity, on_whole.state().velocity, 0.02f);
+}
+
+namespace {
+
+RollingSettings landing_with(float help) {
+    RollingSettings settings = without_drag();
+    settings.landing_help = help;
+    return settings;
+}
+
+bool in_the_air(const RollingState &state) {
+    return state.wheels_touching() == 0 && !state.weight_contact;
+}
+
+Vec3 turn_between(Quaternion before, Quaternion after) {
+    const Quaternion turn = after * conjugate(before);
+    const Vec3 half{turn.x, turn.y, turn.z};
+    const float size = length(half);
+    if (size == 0)
+        return {};
+    return half * ((turn.w < 0 ? -2 : 2) * std::atan2(size, std::abs(turn.w)) / size);
+}
+
+struct Wobble {
+    static constexpr float least = 2 * pi / 180;
+    Vec3 last{};
+    int run{}, longest{};
+
+    void add(Vec3 turn) {
+        const float size = length(turn), before = length(last);
+        const bool back = size > least && before > least && dot(turn, last) < -0.5f * size * before;
+        run = back ? run + 1 : 0;
+        longest = std::max(longest, run);
+        last = turn;
+    }
+    void land() {
+        last = {};
+        run = 0;
+    }
+};
+
+float height_held(const RollingBody &body) {
+    const RollingState &state = body.state();
+    const Vec3 turn = rotated(state.angular_velocity, conjugate(state.rotation));
+    const Vec3 inertia = body.settings().inertia;
+    const float turning =
+        inertia.x * turn.x * turn.x + inertia.y * turn.y * turn.y + inertia.z * turn.z * turn.z;
+    return state.position.z +
+           (dot(state.velocity, state.velocity) / 2 + turning / (2 * body.settings().mass)) / gravity;
+}
+
+}
+
+TEST_CASE("landing help does not turn a body back and forth above the lip of a quarter pipe") {
+    SolidScene scene = floor_scene();
+    scene.insert(Solid{Curve{{.radius = 2, .height = 1.6f, .width = 20, .arc = arc_to_height(2.f, 1.6f)}},
+                       Pose{{2, 0, 0}, {}}});
+    RollingControls controls;
+    controls.weight = {0, 0, height};
+    for (const float help : {150.f, 500.f})
+        for (const int rate : {60, 120}) {
+            CAPTURE(help);
+            CAPTURE(rate);
+            int wobbling = 0, flown = 0;
+            for (int ride = 0; ride < 25; ++ride) {
+                const float speed = 6 + 0.5f * static_cast<float>(ride / 5);
+                const Quaternion heading = yawed(0.25f * static_cast<float>(ride % 5 - 2));
+                RollingBody body = rider_at(landing_with(help), {0, 0, wheel_radius}, heading, height,
+                                            rotated({speed, 0, 0}, heading));
+                Wobble wobble;
+                bool flew = false;
+                for (int i = 0; i < 2 * rate && !body.state().weight_contact; ++i) {
+                    const Quaternion before = body.state().rotation;
+                    body.step(scene, controls, 1 / static_cast<float>(rate));
+                    if (!in_the_air(body.state())) {
+                        wobble.land();
+                        continue;
+                    }
+                    flew = true;
+                    wobble.add(turn_between(before, body.state().rotation));
+                }
+                flown += flew;
+                wobbling += wobble.longest >= 3;
+            }
+            REQUIRE(flown == 25);
+            CHECK(wobbling == 0);
+        }
+}
+
+TEST_CASE("landing help lifts no body that lies still, however large its limit") {
+    const SolidScene scene = scene_of(park());
+    std::mt19937 random{3};
+    float most = 0;
+    int resting = 0;
+    for (int ride = 0; ride < 600; ++ride) {
+        RollingBody body = random_rider(random);
+        RollingSettings settings = landing_with(1e4f);
+        settings.lean_rate = 0;
+        RollingState state = body.state();
+        state.angular_velocity = random_vector(random, {-10, -10, -10}, {10, 10, 10});
+        body = RollingBody{settings, state};
+        RollingControls controls;
+        controls.weight = state.weight;
+        const auto slow = [&] { return length(body.state().velocity) < 0.5f; };
+        float gained = 0;
+        bool rested = false;
+        for (int i = 0; i < 240; ++i) {
+            const bool still = slow();
+            const float before = height_held(body);
+            body.step(scene, controls, 1.f / 60);
+            if (!still || !slow())
+                continue;
+            rested = true;
+            gained += std::max(0.f, height_held(body) - before);
+        }
+        resting += rested;
+        most = std::max(most, gained);
+    }
+    REQUIRE(resting > 125);
+    CHECK(most < 0.02f);
+}
+
+TEST_CASE("landing help turns a body no faster than its torque could stop before the landing attitude") {
+    const SolidScene scene = floor_scene();
+    RollingControls controls;
+    controls.weight = {0, 0, height};
+    for (const Vec3 axis : {Vec3{1, 0, 0}, Vec3{0, 1, 0}})
+        for (const float help : {5.f, 20.f, 80.f}) {
+            CAPTURE(help);
+            RollingBody body = rider_at(landing_with(help), {0, 0, 2}, rotation_about(axis, 1), height);
+            const float inertia = axis.x > 0 ? body.settings().inertia.x : body.settings().inertia.y;
+            float left = 1;
+            int steps = 0;
+            for (; steps < 40; ++steps) {
+                body.step(scene, controls, step);
+                REQUIRE(in_the_air(body.state()));
+                const float now = std::acos(std::min(1.f, body.state().up().z));
+                CHECK(left - now <= std::sqrt(2 * help * left / inertia) * step + 1e-3f);
+                left = now;
+            }
+            CHECK(left < 0.95f);
+        }
+}
+
+TEST_CASE("landing help slows the spin of a body within its torque and never turns it round") {
+    const SolidScene scene = floor_scene();
+    RollingControls controls;
+    controls.weight = {0, 0, height};
+    for (const float help : {20.f, 150.f, 1e5f}) {
+        CAPTURE(help);
+        const RollingSettings settings = landing_with(help);
+        RollingState state = rolling_state_at({{0, 0, 2}, {}}, {0, 0, height});
+        state.angular_velocity = {0, 0, 6};
+        RollingBody body{settings, state};
+        for (int i = 0; i < 40; ++i) {
+            const float before = body.state().angular_velocity.z;
+            body.step(scene, controls, step);
+            const float now = body.state().angular_velocity.z;
+            REQUIRE(in_the_air(body.state()));
+            CHECK(now >= -1e-3f);
+            CHECK(now <= before + 1e-3f);
+            CHECK(settings.inertia.z * (before - now) <= help * step * 1.01f + 1e-3f);
+        }
+        CHECK(body.state().angular_velocity.z < 5.9f);
+    }
+}
+
+TEST_CASE("landing help leaves a body alone that sees no landing or whose every turn is asked for") {
+    const SolidScene scene = floor_scene();
+    const auto flown = [&](float help, float sight, Vec3 spin) {
+        RollingSettings settings = landing_with(help);
+        settings.landing_sight = sight;
+        RollingState state =
+            rolling_state_at({{0, 0, 3}, rotation_about({1, 0.4f, 0}, 0.8f)}, {0, 0, height});
+        state.velocity = {3, 0, 0};
+        state.angular_velocity = {1, -2, 0.5f};
+        RollingBody body{settings, state};
+        RollingControls controls;
+        controls.weight = {0, 0, height};
+        controls.spin = spin;
+        run(body, scene, controls, 30);
+        return body.state();
+    };
+    CHECK(flown(500, 0.1f, {}) == flown(0, 0.1f, {}));
+    CHECK(flown(500, 2, {2, 3, 4}) == flown(0, 2, {2, 3, 4}));
+    CHECK_FALSE(flown(500, 2, {}) == flown(0, 2, {}));
 }

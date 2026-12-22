@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -135,13 +136,19 @@ struct Rides {
     int slides{}, falls{}, wheels{};
 };
 
-inline Rides ride_at_random(unsigned seed, int rides, int steps, float settle_help = 0) {
+inline Rides ride_at_random(unsigned seed, int rides, int steps, float settle_help = 0,
+                            std::optional<float> landing_help = {}) {
     const auto solids = park();
     const SolidScene scene = scene_of(solids);
     std::mt19937 random{seed};
     Rides seen;
     for (int ride = 0; ride < rides; ++ride) {
         RollingBody body = random_rider(random, settle_help);
+        if (landing_help) {
+            RollingSettings settings = body.settings();
+            settings.landing_help = *landing_help;
+            body.settings(settings);
+        }
         RollingControls controls;
         StandStill still;
         bool slid = false, fell = false, rolled = false;
