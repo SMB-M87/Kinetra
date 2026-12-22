@@ -37,6 +37,7 @@ class FrameHistory {
     bool ready(int frame_width, int frame_height);
     std::string make_buffers();
     void free_buffers();
+    void copy();
     void shrink();
     void start_reading(FrameRing::Slot slot);
     void collect();

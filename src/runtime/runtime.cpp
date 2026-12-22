@@ -135,8 +135,8 @@ void Runtime::end() {
         impl_->reader.read(impl_->frame_width, impl_->frame_height);
     impl_->window.present();
     impl_->pacer.presented();
-    if (const auto &times = pacer_.frame_times(); times.size() > 0)
-        impl_->history.presented(times[times.size() - 1]);
+    const auto &times = pacer_.frame_times();
+    impl_->history.presented(times.size() > 0 ? times[times.size() - 1] : 0);
 }
 
 void Runtime::draw_over(std::function<void()> draw) {

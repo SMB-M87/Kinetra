@@ -96,17 +96,22 @@ void FrameHistory::keep(const std::optional<FrameHistorySettings> &settings) {
 void FrameHistory::drawn(int frame_width, int frame_height) {
     if (!ring_ || refused_ || frame_width < 1 || frame_height < 1)
         return;
-    collect();
-    const auto slot = ring_->take_due();
-    if (!slot || !ready(frame_width, frame_height) || free_.empty())
-        return;
-    shrink();
-    start_reading(*slot);
+    if (ready(frame_width, frame_height))
+        copy();
 }
 
 void FrameHistory::presented(double seconds) {
-    if (ring_)
-        ring_->advance(seconds);
+    if (!ring_)
+        return;
+    ring_->advance(seconds);
+    if (!copied_)
+        return;
+    collect();
+    const auto slot = ring_->take_due();
+    if (!slot || free_.empty())
+        return;
+    shrink();
+    start_reading(*slot);
 }
 
 bool FrameHistory::ready(int frame_width, int frame_height) {
@@ -174,10 +179,14 @@ void FrameHistory::free_buffers() {
     shrunk_ = small_ = copied_ = copy_ = 0;
 }
 
-void FrameHistory::shrink() {
+void FrameHistory::copy() {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copied_);
     glBlitFramebuffer(0, 0, frame_width_, frame_height_, 0, 0, frame_width_, frame_height_,
                       GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void FrameHistory::shrink() {
     glBindFramebuffer(GL_FRAMEBUFFER, shrunk_);
     glViewport(0, 0, shrink_.width, shrink_.height);
     glDisable(GL_BLEND);
