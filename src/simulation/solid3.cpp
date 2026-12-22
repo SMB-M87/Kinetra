@@ -366,7 +366,7 @@ struct FieldSearch {
     Vec2 extents;
     Candidate best{};
     SurfaceKind kind{SurfaceKind::smooth};
-    float rounding{2.5e-7f * std::max({extents.x, extents.y, std::abs(point.z)})};
+    float rounding = 2.5e-7f * std::max({extents.x, extents.y, std::abs(point.z)});
 
     bool on_border(Vec3 on) const { return on.x <= 0 || on.y <= 0 || on.x >= extents.x || on.y >= extents.y; }
     void top(const std::array<Vec3, 3> &corners) {
