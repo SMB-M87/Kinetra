@@ -501,6 +501,16 @@ class DocsBranchTest(unittest.TestCase):
         self.assertEqual(list(sections), ["Engine"])
         self.assertIn("<summary>Routes (1)</summary>", sections["Engine"])
 
+    def test_an_entry_in_a_comment_or_a_fence_is_not_published(self) -> None:
+        for before, after in (("<!--\n", "-->\n"), ("```html\n", "```\n"), ("~~~~\n", "~~~~\n")):
+            with self.subTest(before):
+                text = (
+                    f"<details>\n<summary><b>Engine</b></summary>\n\n{before}</details>\n- [a](a)\n{after}"
+                    "- [b](b)\n\n</details>\n"
+                )
+                self.assertEqual(wiki_publish.sidebar_sections(text), {"Engine": ["- [b](b)"]})
+                self.assertEqual(wiki_publish.sidebar_entries(text)[0].line, 8)
+
     def test_a_published_sidebar_reads_back_as_the_same_sections(self) -> None:
         text = (
             "<details>\n<summary><b>Engine</b></summary>\n\n- [a](a)\n  - [b](b)\n\n"

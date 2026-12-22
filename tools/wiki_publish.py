@@ -223,6 +223,9 @@ def with_note(body: str, note: str) -> str:
 SUMMARY = re.compile(r"<summary><b>(.+?)</b>")
 FOLD_TAG = re.compile(r"<details\b[^>]*>|</details>|<summary\b[^>]*>(.*?)</summary>", re.IGNORECASE)
 FOLD_COUNT = re.compile(r"\s*\(\d+\)\s*$")
+HIDDEN = re.compile(
+    r"<!--.*?(?:-->|\Z)|^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[^\n]*$|\Z)", re.DOTALL | re.MULTILINE
+)
 LISTED = re.compile(r"\s*[-*+] ")
 
 
@@ -244,6 +247,7 @@ def fold_title(summary: str) -> str:
 
 
 def sidebar_entries(text: str) -> list[Entry]:
+    text = HIDDEN.sub(lambda match: "\n" * match.group(0).count("\n"), text)
     found = []
     folds: list[Fold] = []
     for number, line in enumerate(text.splitlines(), start=1):

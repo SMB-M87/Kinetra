@@ -1818,6 +1818,12 @@ class WikiShelvesTest(unittest.TestCase):
         problems = self.check({}, ("- [Runtime]", "- [Runtime](engine-runtime)\n- [Runtime]"))
         self.assertEqual(problems, ["_Sidebar.md:8: Engine-runtime is already on line 7; keep one entry"])
 
+    def test_a_commented_entry_is_missing(self) -> None:
+        self.assertEqual(
+            self.check({}, ("- [Runtime](Engine-runtime)\n", "<!--\n- [Runtime](Engine-runtime)\n-->\n")),
+            ["engine/Engine-runtime.md: not in _Sidebar.md; add it to the group of its folder"],
+        )
+
     def test_a_link_the_publisher_does_not_list_is_missing(self) -> None:
         for prefix in ("1. ", ""):
             with self.subTest(prefix):
