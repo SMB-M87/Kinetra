@@ -3,8 +3,11 @@
 #include <kinetra/runtime/debug_menu.h>
 #include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/inspector_view.h>
+#include <kinetra/runtime/ui/frame.h>
 
 #include <algorithm>
+#include <optional>
+#include <string_view>
 
 namespace kinetra {
 
@@ -29,22 +32,50 @@ inline Aabb inspector_area(const DebugMenu &menu, Vec2 viewport, bool frame_time
     return {{inspector_left(menu, viewport), inspector_margin}, {viewport.x - inspector_margin, bottom}};
 }
 
-inline void draw_inspector(Runtime &runtime, const DebugMenu &menu, const InspectorView *view,
-                           const InspectorSnapshot *snapshot, const FrameTimes *times, float bottom_space) {
-    const auto viewport = runtime.camera.viewport;
-    const float scale = inspector_graph_scale(menu, viewport);
+struct InspectorLayout {
+    std::optional<Aabb> inspector{};
+    std::optional<Vec2> graph{};
+    float graph_scale{};
+};
+
+inline InspectorLayout inspector_layout(const DebugMenu &menu, Vec2 viewport, const InspectorView *view,
+                                        const InspectorSnapshot *snapshot, bool frame_times,
+                                        float bottom_space) {
+    InspectorLayout layout{.graph_scale = inspector_graph_scale(menu, viewport)};
     auto graph = FrameTimeGraph::origin(viewport);
-    graph.x += FrameTimeGraph::width * (1 - scale);
+    graph.x += FrameTimeGraph::width * (1 - layout.graph_scale);
     if (view && snapshot) {
-        const auto area = inspector_area(menu, viewport, times != nullptr, bottom_space);
+        const auto area = inspector_area(menu, viewport, frame_times, bottom_space);
         const auto bounds = view->bounds(*snapshot, area);
         if (bounds.min.x < bounds.max.x) {
-            view->draw(runtime, *snapshot, area);
+            layout.inspector = area;
             graph.y = bounds.max.y + 12;
         }
     }
-    if (times && scale > 0)
-        draw_frame_times(runtime, *times, graph, scale);
+    if (frame_times && layout.graph_scale > 0)
+        layout.graph = graph;
+    return layout;
+}
+
+inline void draw_inspector(Runtime &runtime, const DebugMenu &menu, const InspectorView *view,
+                           const InspectorSnapshot *snapshot, const FrameTimes *times, float bottom_space) {
+    const auto layout =
+        inspector_layout(menu, runtime.camera.viewport, view, snapshot, times != nullptr, bottom_space);
+    if (layout.inspector)
+        view->draw(runtime, *snapshot, *layout.inspector);
+    if (layout.graph)
+        draw_frame_times(runtime, *times, *layout.graph, layout.graph_scale);
+}
+
+inline void explain_inspector(ui::Frame &frame, const DebugMenu &menu, Vec2 viewport,
+                              const InspectorView *view, const InspectorSnapshot *snapshot, bool frame_times,
+                              float bottom_space, const InspectorCards &cards,
+                              std::string_view frame_times_card) {
+    const auto layout = inspector_layout(menu, viewport, view, snapshot, frame_times, bottom_space);
+    if (layout.inspector)
+        view->explain(frame, *snapshot, *layout.inspector, cards);
+    if (layout.graph)
+        frame.explain(FrameTimeGraph::bounds(*layout.graph, layout.graph_scale), frame_times_card);
 }
 
 }

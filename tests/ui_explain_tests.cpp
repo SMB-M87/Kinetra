@@ -1,3 +1,4 @@
+#include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/ui/explain_mode.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
@@ -506,4 +507,76 @@ TEST_CASE("at display density 2 the help button's finger target doubles, and a m
     device.move_to({76, 50}).click();
     CHECK_FALSE(press(2));
     CHECK(explain.on);
+}
+
+namespace {
+struct ExpectedCard {
+    std::string card;
+    ui::Rect rect;
+};
+
+struct InspectorScreen {
+    Vec2 viewport{};
+    bool menu{};
+    bool frame_times{true};
+    bool selected{true};
+    Vec2 menu_origin{8, 8};
+
+    std::vector<ui::ExplainEntry> explained() const {
+        const kinetra::InspectorSnapshot snapshot{
+            "AGENT", {{"MOTION", {{"SPEED", "1.5"}, {"GOAL", "2, 3"}}}}, true};
+        const kinetra::InspectorView view;
+        kinetra::DebugMenu debug;
+        debug.visible = menu;
+        debug.screen_origin = menu_origin;
+        SyntheticInput device;
+        const Input input = device.next_frame();
+        ui::FrameState state{};
+        ui::Frame frame(input, theme, 1, state);
+        kinetra::explain_inspector(frame, debug, viewport, &view, selected ? &snapshot : nullptr, frame_times,
+                                   30, {.panel = "panel", .close = "close", .lock = "lock"}, "frame_times");
+        return frame.explained().entries();
+    }
+};
+
+void check_cards(const std::vector<ui::ExplainEntry> &entries, const std::vector<ExpectedCard> &expected) {
+    REQUIRE(entries.size() == expected.size());
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        CAPTURE(expected[i].card);
+        CHECK(entries[i].card == expected[i].card);
+        CHECK(entries[i].rect.corner.x == doctest::Approx(expected[i].rect.corner.x));
+        CHECK(entries[i].rect.corner.y == doctest::Approx(expected[i].rect.corner.y));
+        CHECK(entries[i].rect.size.x == doctest::Approx(expected[i].rect.size.x));
+        CHECK(entries[i].rect.size.y == doctest::Approx(expected[i].rect.size.y));
+    }
+}
+}
+
+TEST_CASE("explain_inspector gives the inspector's parts and the frame graph below it their cards") {
+    const std::vector<ExpectedCard> wide{{"panel", {{928, 8}, {344, 71}}},
+                                         {"close", {{1251, 11}, {18, 18}}},
+                                         {"lock", {{1193, 11}, {54, 18}}},
+                                         {"frame_times", {{1024, 87}, {248, 92}}}};
+    check_cards(InspectorScreen{.viewport = {1280, 800}}.explained(), wide);
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .menu = true}.explained(), wide);
+    check_cards(InspectorScreen{.viewport = {240, 600}}.explained(),
+                {{"panel", {{8, 8}, {224, 71}}},
+                 {"close", {{211, 11}, {18, 18}}},
+                 {"lock", {{153, 11}, {54, 18}}},
+                 {"frame_times", {{8, 87.3934402f}, {223.606552f, 82.9508209f}}}});
+}
+
+TEST_CASE("explain_inspector leaves out what draw_inspector does not draw") {
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .selected = false}.explained(),
+                {{"frame_times", {{1024, 4}, {248, 92}}}});
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .frame_times = false}.explained(),
+                {{"panel", {{928, 8}, {344, 71}}},
+                 {"close", {{1251, 11}, {18, 18}}},
+                 {"lock", {{1193, 11}, {54, 18}}}});
+    check_cards(InspectorScreen{.viewport = {400, 600}, .menu = true}.explained(),
+                {{"frame_times", {{304, 6.62295055f}, {85.3770523f, 31.6721325f}}}});
+    check_cards(InspectorScreen{.viewport = {1280, 60}}.explained(),
+                {{"frame_times", {{1024, 4}, {248, 92}}}});
+    check_cards(InspectorScreen{.viewport = {1280, 800}, .menu = true, .menu_origin = {1000, 8}}.explained(),
+                {});
 }
