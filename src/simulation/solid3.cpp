@@ -133,12 +133,12 @@ struct Candidate {
     bool interior{};
 };
 
-Candidate nearest_on_polygon(Vec3 point, std::span<const Vec3> corners, Vec3 normal) {
+Candidate nearest_on_polygon(Vec3 point, std::span<const Vec3> corners, Vec3 normal, float slack = 0) {
     const float height = dot(point - corners[0], normal);
     bool over = true;
     for (std::size_t i = 0; i < corners.size() && over; ++i) {
         const Vec3 start = corners[i], side = corners[(i + 1) % corners.size()] - start;
-        over = dot(cross(normal, side), point - start) >= 0;
+        over = dot(cross(normal, side), point - start) >= -slack * length(side);
     }
     if (over)
         return {std::abs(height), point - normal * height, normal, true};
@@ -366,11 +366,12 @@ struct FieldSearch {
     Vec2 extents;
     Candidate best{};
     SurfaceKind kind{SurfaceKind::smooth};
+    float rounding{2.5e-7f * std::max({extents.x, extents.y, std::abs(point.z)})};
 
     bool on_border(Vec3 on) const { return on.x <= 0 || on.y <= 0 || on.x >= extents.x || on.y >= extents.y; }
     void top(const std::array<Vec3, 3> &corners) {
         const Vec3 normal = normalized(cross(corners[1] - corners[0], corners[2] - corners[0]));
-        const auto found = nearest_on_polygon(point, corners, normal);
+        const auto found = nearest_on_polygon(point, corners, normal, rounding);
         if (found.distance < best.distance) {
             best = found;
             kind = !found.interior && on_border(found.point) ? SurfaceKind::edge : SurfaceKind::smooth;
@@ -560,6 +561,9 @@ Tube::Tube(const TubeSize &size) : size_(size) {
     closed_ = size.length >= ring * (1 - rounding);
     if (closed_)
         size_.length = ring;
+    const float ends_apart = 2 * size.bend * kinetra::sin(size.length / (2 * size.bend));
+    require(closed_ || size.length <= pi * size.bend || ends_apart > 2 * size.radius,
+            "A bent tube's ends cannot run into each other unless they close the ring");
 }
 
 Field::Field(const FieldSize &size, std::vector<float> heights) : size_(size), heights_(std::move(heights)) {

@@ -599,14 +599,36 @@ TEST_CASE("a query names a place on the surface and nothing lies nearer") {
     }
 }
 
-TEST_CASE("a bent tube whose ends run into each other still names its surface") {
-    auto nearly_round = bent_tube(0.2f, 2 * pi - 0.2f, 1), hook = bent_tube(0.2f, 0.25f * 1.5f * pi, 0.25f);
-    nearly_round.low = {-0.4f, -0.3f, -0.3f};
-    nearly_round.high = {0.2f, 0.3f, 0.3f};
-    hook.low = {-0.4f, -0.2f, -0.3f};
-    hook.high = {0.2f, 0.4f, 0.3f};
-    check_against_occupancy(nearly_round, {}, 400, 60);
-    check_against_occupancy(hook, {}, 400, 61);
+TEST_CASE("a bent tube whose ends would run into each other is refused") {
+    CHECK_THROWS_AS((Tube{{.radius = 0.2f, .length = 2 * pi - 0.2f, .bend = 1}}), std::invalid_argument);
+    CHECK_THROWS_AS((Tube{{.radius = 0.2f, .length = 0.25f * 1.5f * pi, .bend = 0.25f}}),
+                    std::invalid_argument);
+    CHECK_NOTHROW((Tube{{.radius = 0.2f, .length = 2 * pi - 0.42f, .bend = 1}}));
+    CHECK_NOTHROW((Tube{{.radius = 0.2f, .length = 2 * pi, .bend = 1}}));
+    CHECK_NOTHROW((Tube{{.radius = 0.2f, .length = 0.25f * pi, .bend = 0.25f}}));
+    CHECK_NOTHROW((Tube{{.radius = 0.2f, .length = 0.1f, .bend = 1}}));
+}
+
+TEST_CASE("a large sloped field keeps its direction right above its surface") {
+    constexpr std::size_t side = 334;
+    std::vector<float> heights;
+    for (std::size_t row = 0; row < side; ++row)
+        for (std::size_t column = 0; column < side; ++column)
+            heights.push_back(1 + 0.4f * static_cast<float>(column) * 0.3f);
+    const Solid solid{Field{{.columns = side, .rows = side, .spacing = 0.3f, .bottom = 0}, heights}};
+    const Vec3 up = normalized(Vec3{-0.4f, 0, 1});
+    std::mt19937 random{67};
+    for (int i = 0; i < 4000; ++i) {
+        const float x = uniform_between(random, 1, 98), y = uniform_between(random, 1, 98);
+        for (const float above : {1e-5f, 1e-4f, 1e-3f}) {
+            const auto found = nearest_surface(solid, Vec3{x, y, 1 + 0.4f * x} + up * above);
+            CAPTURE(x);
+            CAPTURE(y);
+            CAPTURE(above);
+            REQUIRE(dot(found.normal, up) > 0.99999f);
+            REQUIRE(std::abs(found.distance - above) <= 3e-5f);
+        }
+    }
 }
 
 TEST_CASE("a block of corners that were already turned is the turned block") {

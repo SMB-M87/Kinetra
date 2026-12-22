@@ -67,6 +67,8 @@ TEST_CASE("a turn between two directions takes one to the other, opposite ones i
         CHECK(rotated(from, rotation_between(from, from)) == from);
     }
     CHECK(rotation_between({}, {1, 0, 0}) == Quaternion{});
+    for (const float size : {1e-24f, 1e20f})
+        check_near(rotated({1, 0, 0}, rotation_between({size, 0, 0}, {-size, 0, 0})), {-1, 0, 0});
 }
 
 TEST_CASE("blending turns at an even pace along the shorter way") {

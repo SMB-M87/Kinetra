@@ -62,7 +62,8 @@ inline Quaternion rotation_between(Vec3 from, Vec3 to) {
     if (from == Vec3{} || to == Vec3{})
         return {};
     if (squared < 1e-12) {
-        const Vec3 axis = any_perpendicular(from);
+        const Vec3 axis = any_perpendicular(
+            {static_cast<float>(start[0]), static_cast<float>(start[1]), static_cast<float>(start[2])});
         return {0, axis.x, axis.y, axis.z};
     }
     const double scale = 1 / std::sqrt(squared);
