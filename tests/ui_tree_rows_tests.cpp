@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -225,5 +226,101 @@ TEST_CASE("an area without a size gives cells without a size, at its corner") {
     for (const TreePlace &place : ui::tree_rows({{5, 6}, {-1, 0}}, line(3))) {
         CHECK(place.cell.corner == kinetra::Vec2{5, 6});
         CHECK(place.cell.size == kinetra::Vec2{});
+    }
+}
+
+TEST_CASE("positions spaced apart are the closest ones to those wanted that keep the gap and the bounds") {
+    constexpr int low = 0, high = 6, gap = 2;
+    for (int a = -2; a <= 8; ++a)
+        for (int b = -2; b <= 8; ++b)
+            for (int c = -2; c <= 8; ++c) {
+                const std::vector<float> wanted{static_cast<float>(a), static_cast<float>(b),
+                                                static_cast<float>(c)};
+                const auto shift = [&](const std::vector<float> &at) {
+                    float sum = 0;
+                    for (std::size_t i = 0; i < at.size(); ++i)
+                        sum += (at[i] - wanted[i]) * (at[i] - wanted[i]);
+                    return sum;
+                };
+                const std::vector<float> placed = ui::spaced(wanted, gap, low, high);
+                REQUIRE(placed.size() == 3);
+                CHECK(placed[0] >= low - 0.001f);
+                CHECK(placed[1] >= placed[0] + gap - 0.001f);
+                CHECK(placed[2] >= placed[1] + gap - 0.001f);
+                CHECK(placed[2] <= high + 0.001f);
+                float least = shift(placed);
+                for (float x = low; x <= high; x += 0.5f)
+                    for (float y = x + gap; y <= high; y += 0.5f)
+                        for (float z = y + gap; z <= high; z += 0.5f)
+                            least = std::min(least, shift({x, y, z}));
+                CHECK(shift(placed) == doctest::Approx(least).epsilon(0.001));
+            }
+}
+
+TEST_CASE("branches equal in marks and descendants give way from the highest index down") {
+    std::vector<TreeNode> nodes(1);
+    for (std::size_t i = 0; i < 6; ++i)
+        nodes.push_back({0});
+    CHECK(shown(ui::tree_rows(area, nodes, {12, 3})) == std::vector<std::size_t>{0, 1, 2, 3});
+
+    for (const std::size_t marked : {2u, 4u, 5u, 6u})
+        nodes[marked].marked = true;
+    nodes.push_back({6});
+    nodes.push_back({1});
+    nodes.push_back({1});
+    const std::vector<TreePlace> places = ui::tree_rows(area, nodes, {2, 3});
+    CHECK(shown(places) == std::vector<std::size_t>{0, 7, 8, 9});
+    const std::vector<TreePlace> wide = ui::tree_rows(area, nodes, {3, 3});
+    CHECK(shown(wide) == std::vector<std::size_t>{0, 2, 4, 6, 7});
+}
+
+TEST_CASE("over a gap in the generations each node still hangs under its own first ancestor") {
+    std::vector<TreeNode> nodes(2);
+    for (std::size_t i = 2; i < 20; ++i)
+        nodes.push_back({i - 2});
+    const std::vector<TreePlace> places = ui::tree_rows(area, nodes, {3, 9});
+    CHECK(shown(places) == std::vector<std::size_t>{0, 1, 16, 17, 18, 19});
+    REQUIRE(places.size() == 6);
+    CHECK(*places[2].above == 0);
+    CHECK(*places[3].above == 1);
+    CHECK(*places[4].above == 2);
+    CHECK(*places[5].above == 3);
+    CHECK(places[2].generation == 8);
+    CHECK(places[4].generation == 9);
+}
+
+TEST_CASE("a limit of columns that no generation reaches does not change where a family stands") {
+    const std::vector<TreeNode> nodes{{}, {0}, {0}, {0}, {1}, {1}, {3}, {6}};
+    const std::vector<TreePlace> places = ui::tree_rows(area, nodes, {12, 9});
+    REQUIRE(places.size() == nodes.size());
+    for (const std::size_t columns :
+         {std::size_t{1000}, std::size_t{100'000'000}, std::numeric_limits<std::size_t>::max()}) {
+        CAPTURE(columns);
+        const std::vector<TreePlace> wide =
+            ui::tree_rows(area, nodes, {std::numeric_limits<std::size_t>::max(), columns});
+        REQUIRE(shown(wide) == shown(places));
+        float moved = 0;
+        for (std::size_t i = 0; i < places.size(); ++i)
+            moved = std::max({moved, std::abs(wide[i].cell.left() - places[i].cell.left()),
+                              std::abs(wide[i].cell.right() - places[i].cell.right())});
+        CHECK(moved < 0.1f);
+    }
+}
+
+TEST_CASE("a tree fills its area from top to bottom, also when its deepest branch is left out for width") {
+    std::vector<TreeNode> nodes(1);
+    for (std::size_t child = 0; child < 3; ++child)
+        nodes.push_back({0});
+    for (const std::size_t parent : {1u, 1u, 1u, 1u, 1u, 2u, 2u, 2u, 2u, 2u})
+        nodes.push_back({parent});
+    nodes.push_back({3});
+    nodes.push_back({14});
+    nodes.push_back({15});
+    for (const std::size_t columns : {std::size_t{9}, std::size_t{2}}) {
+        CAPTURE(columns);
+        const std::vector<TreePlace> places = ui::tree_rows(area, nodes, {12, columns});
+        REQUIRE_FALSE(places.empty());
+        CHECK(places.front().cell.top() == doctest::Approx(area.top()));
+        CHECK(places.back().cell.bottom() == doctest::Approx(area.bottom()));
     }
 }
