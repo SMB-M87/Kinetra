@@ -276,6 +276,31 @@ TEST_CASE("with a lean rate of zero nothing but a push, a moved weight or help a
     CHECK(most_gained(0, 0) < 0.02f);
 }
 
+TEST_CASE("riding askew onto a slope of one field adds no energy to a strict body") {
+    RollingSettings strict;
+    strict.lean_rate = 0;
+    for (const float height : {0.35f, 0.54f, 0.73f, 1.15f}) {
+        CAPTURE(height);
+        SolidScene scene;
+        scene.insert(Solid{
+            Field{{.x = {-8, 0, 2}, .y = {-20, 20}, .bottom = -1}, {0, 0, height, 0, 0, height}}, Pose{}});
+        float most = 0;
+        for (const float speed : {3.f, 5.f, 6.6f})
+            for (const float yaw : {-0.1f, 0.f, 0.1f, 0.3f, 0.6f})
+                for (int start = 0; start < 20; ++start) {
+                    const float x = -1 - 0.01f * static_cast<float>(start);
+                    RollingBody body = rider_at(strict, {x, 0, wheel_radius}, yawed(yaw), 0.6f,
+                                                rotated({speed, 0, 0}, yawed(yaw)));
+                    const float first = energy(body);
+                    for (int i = 0; i < 120 && !body.state().weight_contact; ++i) {
+                        body.step(scene, holding(0.6f), step);
+                        most = std::max(most, energy(body) - first);
+                    }
+                }
+        CHECK(most / gravity < 0.02f);
+    }
+}
+
 TEST_CASE("at the default lean rate, leaning and coming upright add less than 30 centimetres of height") {
     for (const float lean : {-0.3f, 0.f, 0.3f}) {
         CAPTURE(lean);
@@ -950,5 +975,5 @@ TEST_CASE("one ride has one fingerprint on every platform") {
             hash.add(body.state().fingerprint());
         }
     }
-    CHECK(hash.value() == 14501469511184150706u);
+    CHECK(hash.value() == 2697118501655781815u);
 }
