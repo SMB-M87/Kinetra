@@ -51,7 +51,7 @@ flowchart TD
 
 **Waiting.** A frame that is ready too early waits for the screen. How that works, and how you find out why a picture is not smooth, is explained in [frame times and pacing](Engine-runtime-pacing).
 
-**Sound** can start at any moment while you draw. It is computed [while it plays](Engine-runtime-sound).
+**Sound** can start at any moment while you draw. It is computed [while it plays](Engine-runtime-sound), and it is either over by itself or lasts [as long as you hold it](Engine-runtime-sound#holding-a-sound).
 
 ## The parts of the window
 
@@ -62,7 +62,7 @@ flowchart TD
 | `renderer()` | Drawing shapes, images and letters |
 | `pacer()` | Spacing the frames, and how long they took |
 | `reader()` | Getting a drawn frame back into memory |
-| `audio()` | Playing sounds |
+| `audio()` | Playing and holding sounds |
 
 *Takeaway:* what is about the window itself is on `Runtime`; everything else is on one of these four.
 
