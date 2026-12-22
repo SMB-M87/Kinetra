@@ -215,8 +215,13 @@ void Window::open(const std::string &title, int width, int height, Log &log) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, context_profile) != 0 ||
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) != 0)
         throw std::runtime_error(SDL_GetError());
-    if (!open_with_depth(title, width, height, 24) && !open_with_depth(title, width, height, 16))
-        throw std::runtime_error(SDL_GetError());
+    if (!open_with_depth(title, width, height, 24)) {
+        const std::string reason = SDL_GetError();
+        if (!open_with_depth(title, width, height, 16))
+            throw std::runtime_error(SDL_GetError());
+        log.warn("runtime.window", "Depth buffer has 16 bits, not 24: solids close in height can speckle",
+                 {{"reason", reason}});
+    }
     set_window_icon(window_, log);
     SDL_StartTextInput();
     if (!load_context_functions())
