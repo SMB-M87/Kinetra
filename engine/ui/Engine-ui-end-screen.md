@@ -1,10 +1,11 @@
 # The end screen after a round
 
-A round is over. The player wants to know what happened and how to go on. The end screen shows both on a card over the frozen picture: a title, some figures, perhaps a graph, and one button. A game uses it for its result, a simulation for its report.
+A round is over. The player wants to know what happened and how to go on. The end screen shows both on a card over the frozen picture: a title, some figures, perhaps a graph or a table, and one button. A game uses it for its result, a simulation for its report.
 
 ## Table of contents
 
 - [What is on it](#what-is-on-it)
+- [A table with a picture beside it](#a-table-with-a-picture-beside-it)
 - [Showing it](#showing-it)
 - [Why it does not react at once](#why-it-does-not-react-at-once)
 - [Who gets the click](#who-gets-the-click)
@@ -21,18 +22,28 @@ flowchart TD
     Title["Title, with a badge such as NEW RECORD"] --> Subtitle["Subtitle"]
     Subtitle --> Figures["Figures: TIME 1:42, best 1:30"]
     Figures --> Series["Series: a graph, with a picture beside it"]
-    Series --> Notes["Notes: small lines of text"]
+    Series --> Table["Table: rows of cells, with a picture beside it"]
+    Table --> Notes["Notes: small lines of text"]
     Notes --> Action["The action: one button"]
     Action --> Hint["Hint: how to take it"]
 ```
 
 *Takeaway:* from top to bottom; only the title and the action are always there, and the sections between them may come in any order and number.
 
-You describe the card with an `EndScreen` ([end_screen.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/end_screen.h)). Every word on it is yours. Its sections are of three kinds:
+You describe the card with an `EndScreen` ([end_screen.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/ui/end_screen.h)). Every word on it is yours. Its sections are of four kinds:
 
 - **`EndFigures`** is a row of numbers with a label. Each can have a line below it that compares, such as "best 1:30", colored for better or worse. On a narrow screen two stand beside each other instead of four.
 - **`EndSeries`** is a graph of something over the run, such as health. A `marker` draws a line at one moment. A `view` keeps a frame free beside the graph, in which you draw a picture yourself, such as a replay of the last seconds.
+- **`EndTable`** is a [table](#a-table-with-a-picture-beside-it), such as the steps of a run with the time of each.
 - **`EndNotes`** is small text.
+
+## A table with a picture beside it
+
+A player of a long run wants to see how far it came: which steps, when, and which were never reached. An `EndTable` lists them as rows of text cells under a small label. A row that is `dim` is drawn in gray and without the colored bar at its left, for a step that was not reached.
+
+The first column takes the room that is left, and the others are as wide as their widest cell and end at their right edge. So numbers always stay whole, and a name that does not fit is cut with "...".
+
+Like a graph, a table can have a `view`: a frame in which you draw something yourself, such as [a family tree](Engine-ui-sizing#a-tree-in-rows). It stands to the right of the table, and below it on a narrow card. When the card is not high enough, the picture gives way first. It shrinks, at most to the height of a graph, then disappears and leaves the table the full width. With two tables, the later picture waits until the earlier one is whole.
 
 ## Showing it
 
@@ -66,12 +77,12 @@ The kit never shrinks a button. A row wider than the card runs over its right ed
 
 ## Drawing in the reserved places
 
-`end_screen_layout(frame, area, screen)` gives the place of every part. You need it for your own buttons and pictures, and a test needs it to click.
+`end_screen_layout(frame, area, screen)` gives the place of every part. You need it for your own buttons and pictures, and a test needs it to click. Section number `i` has its picture in `views[i]`, and a table its rows and columns in `tables[i]`; `tables[i].table` is the table without its picture, which is what an explain card should cover. Draw the pictures after `end_screen()`, with the `opacity()` of the state so that they fade in along with the card.
 
-On a small screen not everything may fit. The button and the hint keep the bottom of the card, and sections that do not fit are left out. Their rectangle then has no size: draw in it only when it has one. On the smallest screens the hint goes too, but the button always stays.
+On a small screen not everything may fit. The button and the hint keep the bottom of the card, and sections are left out from the first one that does not fit. Their rectangle then has no size: draw in it only when it has one. On the smallest screens the hint goes too, but the button always stays.
 
 ## Limits
 
 - A graph with fewer than two samples draws no line. Samples outside its limits are drawn at the edge.
 - A picture beside a graph with a share or proportion that is not a positive number is left out; the rest of the card stays as it is.
-- Below 480 logical pixels of width the picture stands above the graph instead of beside it.
+- On a card narrower than `narrow_width`, 480 unless you set it, the picture stands above the graph instead of beside it, and below a table. The width is compared in *window* pixels and does not grow with the scale. On a [dense screen](Engine-ui-sizing#display-density) multiply it by `frame.scale()`, or the names of a table have too little room.

@@ -44,7 +44,7 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 
 | Suite | Guards |
 | --- | --- |
-| `kinetra_ui_layout` | Rectangles, places of movable panels, touch targets, the default theme, and colors that everyone can tell apart |
+| `kinetra_ui_layout` | Rectangles, spacing in a row, trees in rows, places of movable panels, touch targets, the default theme, and colors that everyone can tell apart |
 | `kinetra_ui_widgets` | Every widget: clicks, typing, wrapping and folding; also the cards, the grip, the end screen, the status strip and the message card |
 | `kinetra_ui_explain` | Explain mode: the wait, the topmost thing, where the card stands, controls without a card, and cards and tags in a tilted view |
 | `kinetra_motion` | Motion that is the same at every frame rate, at most three flashes per second, and the steady forms in calm mode |
