@@ -4,7 +4,11 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cmath>
+#include <span>
+#include <string_view>
+#include <vector>
 
 using kinetra::Actions;
 using kinetra::Bindings;
@@ -46,6 +50,17 @@ struct Reader {
 
 bool near(float a, float b) {
     return std::abs(a - b) < 1e-4f;
+}
+
+std::vector<kinetra::ui::ExplainEntry> explained(const TouchControls<Play> &controls,
+                                                 std::span<const std::string_view> cards) {
+    SyntheticInput device;
+    const auto input = device.next_frame();
+    const auto theme = kinetra::ui::default_theme();
+    kinetra::ui::FrameState state{};
+    kinetra::ui::Frame frame(input, theme, 1, state);
+    controls.explain(frame, cards);
+    return frame.explained().entries();
 }
 
 struct FloatingReader {
@@ -906,4 +921,49 @@ TEST_CASE("a held button shown again by the other thumb's move starts its action
     actions = reader.frame();
     CHECK(actions[Play::jump].held);
     CHECK_FALSE(actions[Play::jump].started);
+}
+
+TEST_CASE("each shown control's square gets its card, in the order of the controls") {
+    constexpr std::array<std::string_view, 3> cards{"move", "fire", "jump"};
+    Reader reader;
+    reader.frame();
+    CHECK_MESSAGE(explained(reader.controls, cards).empty(), "hidden controls have no card");
+    reader.show();
+    const auto entries = explained(reader.controls, cards);
+    REQUIRE(entries.size() == 3);
+    CHECK(entries[0].card == "move");
+    CHECK(entries[0].rect == kinetra::ui::Rect{{24, 280}, {96, 96}});
+    CHECK(entries[1].card == "fire");
+    CHECK(entries[1].rect == kinetra::ui::Rect{{280, 280}, {96, 96}});
+    CHECK(entries[2].card == "jump");
+    CHECK(entries[2].rect == kinetra::ui::Rect{{324, 214}, {52, 52}});
+    CHECK_MESSAGE(explained(reader.controls, std::span(cards).first(1)).size() == 1,
+                  "a control without a card is left out");
+}
+
+TEST_CASE("a floating stick keeps its card and its free span in its corner while a thumb holds it") {
+    constexpr std::array<std::string_view, 1> cards{"move"};
+    FloatingReader reader;
+    reader.show();
+    reader.device.touch_down(1, left_stick + Vec2{40, -60});
+    reader.frame();
+    REQUIRE(reader.controls.states()[0].origin == left_stick + Vec2{40, -60});
+    const auto entries = explained(reader.controls, cards);
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].rect == kinetra::ui::Rect{{24, 280}, {96, 96}});
+    CHECK(reader.controls.free_span(viewport).left == 120);
+}
+
+TEST_CASE("the free span is the width between the shown controls, and the whole width without them") {
+    Reader reader;
+    reader.frame();
+    CHECK(reader.controls.free_span(viewport).left == 0);
+    CHECK(reader.controls.free_span(viewport).right == 400);
+    reader.show();
+    const auto free = reader.controls.free_span(viewport);
+    CHECK(free.left == 120);
+    CHECK(free.right == 280);
+    CHECK(free.width() == 160);
+    const kinetra::ui::FreeSpan overlapped{120, 100};
+    CHECK_MESSAGE(overlapped.width() == 0, "controls that overlap leave no width");
 }
