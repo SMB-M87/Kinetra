@@ -5058,6 +5058,171 @@ float ink(const std::vector<std::uint8_t> &rgba) {
 }
 }
 
+TEST_CASE("a small circle takes fewer segments and a normal one keeps its own") {
+    EllipseStage stage;
+    static GLsizei vertices;
+    static PFNGLDRAWARRAYSPROC draw_arrays;
+    const auto segments = [&](float pixels) {
+        vertices = 0;
+        draw_arrays = std::exchange(glad_glDrawArrays, [](GLenum mode, GLint first, GLsizei count) {
+            vertices += count;
+            draw_arrays(mode, first, count);
+        });
+        const auto drawn = [&](bool circle) {
+            vertices = 0;
+            stage.picture([&] {
+                if (circle)
+                    stage.renderer.circle({}, pixels * stage.unit(), {1, 1, 1});
+            });
+            return vertices;
+        };
+        const auto empty = drawn(false), full = drawn(true);
+        glad_glDrawArrays = draw_arrays;
+        return (full - empty) / 9;
+    };
+    for (const auto &[pixels, expected] : {std::pair{0.f, 10},
+                                           {1.f, 10},
+                                           {2.f, 11},
+                                           {4.f, 16},
+                                           {7.f, 21},
+                                           {9.9f, 24},
+                                           {20.f, 24},
+                                           {29.f, 24},
+                                           {35.f, 27},
+                                           {100.f, 45}}) {
+        CAPTURE(pixels);
+        CHECK(segments(pixels) == expected);
+    }
+}
+
+TEST_CASE("a small circle covers each pixel as far as the exact shape does, and as much in all") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float pixels : {1.f, 1.5f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f, 9.f, 10.f}) {
+        CAPTURE(pixels);
+        const ExactEllipse shape{Vec2{4.3f, -2.6f} * unit, Vec2{pixels, pixels} * unit, 0};
+        const auto &drawn =
+            stage.picture([&] { stage.renderer.circle(shape.center, pixels * unit, {1, 1, 1}); });
+        CHECK(difference(stage, shape).largest < 0.2f);
+        CHECK(ink(drawn) == doctest::Approx(3.14159265f * (pixels * pixels + 1.f / 12)).epsilon(0.04));
+    }
+}
+
+TEST_CASE("a growing circle gains light evenly, whatever its size") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    float before = 0;
+    for (int step = 0; step <= 240; ++step) {
+        const float pixels = float(step) / 20;
+        CAPTURE(pixels);
+        const float light = ink(
+            stage.picture([&] { stage.renderer.circle(Vec2{0.3f, 0.4f} * unit, pixels * unit, {1, 1, 1}); }));
+        CHECK(light > before);
+        if (pixels >= 1) {
+            const float share = light / (3.14159265f * (pixels * pixels + 1.f / 12));
+            CHECK(share > 0.97f);
+            CHECK(share < 1.02f);
+        }
+        before = light;
+    }
+}
+
+TEST_CASE("a small circle keeps its light and its middle wherever it stands between the pixels") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float pixels : {0.6f, 1.f, 1.6f, 2.f, 2.6f, 3.4f, 5.f, 7.f, 9.f}) {
+        CAPTURE(pixels);
+        float least = std::numeric_limits<float>::max(), most = 0;
+        for (int place = 0; place < 25; ++place) {
+            const Vec2 center = Vec2{float(place % 5), float(place / 5)} / 5;
+            CAPTURE(center.x);
+            CAPTURE(center.y);
+            stage.picture([&] { stage.renderer.circle(center * unit, pixels * unit, {1, 1, 1}); });
+            const FramePixels &frame = stage.runtime.reader().frame();
+            float light = 0;
+            Vec2 middle{};
+            for (int y = 0; y < frame.height; ++y)
+                for (int x = 0; x < frame.width; ++x) {
+                    const float level = float(frame.pixel(x, y)[1]) / 255;
+                    light += level;
+                    middle += Vec2{float(x) + 0.5f - 160, 120 - float(y) - 0.5f} * level;
+                }
+            REQUIRE(light > 0);
+            CHECK(length(middle / light - center) < 0.06f);
+            least = std::min(least, light);
+            most = std::max(most, light);
+        }
+        CHECK(most - least < 0.5f * std::sqrt(pixels));
+    }
+}
+
+TEST_CASE("a small circle keeps its pixels at another zoom, place and density of the picture") {
+    EllipseStage stage;
+    const float zoom = stage.runtime.camera.pixels_per_unit;
+    const auto draw = [&](Vec2 middle, float unit) {
+        float across = -120;
+        for (const float pixels : {0.3f, 1.2f, 2.4f, 4.3f, 6.7f, 8.6f, 14.f, 33.f}) {
+            stage.renderer.circle(middle + Vec2{across + 0.3f, 7.6f} * unit, pixels * unit, {1, 1, 1});
+            across += 30;
+        }
+    };
+    const auto wanted = stage.picture([&] { draw({}, 1 / zoom); });
+    CHECK(brightest(wanted) == 255);
+    for (const float scale : {1.f / 64, 1.f / 4, 32.f}) {
+        CAPTURE(scale);
+        stage.runtime.camera.pixels_per_unit = zoom * scale;
+        stage.runtime.camera.position = Vec2{4, -2.5f} / scale;
+        const Vec2 middle = stage.runtime.camera.position;
+        CHECK(largest_step(wanted, stage.picture([&] { draw(middle, 1 / (zoom * scale)); })) <= 4);
+    }
+    stage.runtime.camera.position = {};
+    stage.runtime.camera.pixels_per_unit = zoom;
+    for (const float density : {0.5f, 2.f, 3.f}) {
+        CAPTURE(density);
+        Camera2D inner = stage.runtime.camera;
+        inner.viewport = stage.runtime.camera.viewport / density;
+        inner.pixels_per_unit = zoom / density;
+        CHECK(largest_step(wanted, stage.picture([&] {
+                  stage.runtime.draw_into({{0, 0}, {320, 240}}, inner, [&] {
+                      stage.runtime.begin({0, 0, 0});
+                      draw({}, 1 / zoom);
+                      stage.runtime.end();
+                  });
+              })) <= 4);
+    }
+}
+
+TEST_CASE("a small disc keeps its light as it starts to turn over") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const Vec2 center = Vec2{0.3f, -0.8f} * unit;
+    for (const float pixels : {1.f, 1.5f, 2.f, 3.f, 4.5f, 6.f, 8.f, 9.f, 10.f}) {
+        CAPTURE(pixels);
+        const float radius = pixels * unit;
+        const float disc = ink(stage.picture([&] { stage.renderer.circle(center, radius, {1, 1, 1}); }));
+        const float turning = ink(stage.picture(
+            [&] { stage.renderer.ellipse(center, {radius, radius * 0.9999f}, 0.4f, {1, 1, 1}); }));
+        CHECK(turning == doctest::Approx(disc).epsilon(0.03));
+    }
+}
+
+TEST_CASE("a small translucent circle covers no pixel twice and leaves no gap in its middle") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float pixels : {0.f, 0.4f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f, 9.f}) {
+        CAPTURE(pixels);
+        const auto &drawn = stage.picture(
+            [&] { stage.renderer.circle(Vec2{0.5f, 0.5f} * unit, pixels * unit, {1, 1, 1, 0.5f}); });
+        CHECK(brightest(drawn) <= 128);
+        const FramePixels &frame = stage.runtime.reader().frame();
+        const int solid = int(pixels - 1.5f);
+        for (int y = -solid; y <= solid; ++y)
+            for (int x = -solid; x <= solid; ++x)
+                if (pixels >= 2 && x * x + y * y <= solid * solid)
+                    CHECK(int(frame.pixel(160 + x, 119 + y)[1]) >= 127);
+    }
+}
+
 TEST_CASE("an ellipse with equal radii has the pixels of the circle at any angle") {
     EllipseStage stage;
     const Vec2 center = Vec2{3.3f, -7.8f} * stage.unit();

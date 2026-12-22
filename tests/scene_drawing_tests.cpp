@@ -891,6 +891,48 @@ TEST_CASE("an ellipse and its outline lie on the floor where the scene camera pu
     }
 }
 
+TEST_CASE("a small circle that perspective draws larger is still round") {
+    Stage stage;
+    const float unit = 1 / stage.runtime.camera.pixels_per_unit;
+    const auto level = [&](Vec2 point) {
+        const auto &frame = stage.runtime.reader().frame();
+        const Vec2 from = point - pixel_center;
+        const int x = int(std::floor(from.x)), y = int(std::floor(from.y));
+        const float right = from.x - float(x), down = from.y - float(y);
+        const auto green_at = [&](int column, int row) { return float(frame.pixel(column, row)[1]) / 255; };
+        return (green_at(x, y) * (1 - right) + green_at(x + 1, y) * right) * (1 - down) +
+               (green_at(x, y + 1) * (1 - right) + green_at(x + 1, y + 1) * right) * down;
+    };
+    for (const SceneView &view : {perspective_view, wide_view})
+        for (const float share : {0.f, 0.3f, 0.6f})
+            for (const float pixels : {1.f, 2.f, 3.f, 4.f, 5.f, 6.f}) {
+                CAPTURE(view.tilt);
+                CAPTURE(share);
+                CAPTURE(pixels);
+                const SceneCamera eye = stage.eye(view);
+                const float height = share * eye.ray(stage.runtime.camera.viewport / 2).origin.z;
+                const Vec2 center = eye.ground({160.3f, 190.6f}, height);
+                const float nearness = eye.pixels_per_unit(at_height(center, height)) * unit;
+                REQUIRE(nearness > 1.2f);
+                stage.scene_frame(view, [&] {
+                    const auto raised = stage.runtime.raised(height);
+                    stage.runtime.renderer().circle(center, pixels * unit, white);
+                });
+                for (int step = 0; step < 90; ++step) {
+                    CAPTURE(step);
+                    const Vec2 direction = rotated({1, 0}, float(step) * std::numbers::pi_v<float> / 45);
+                    float inside = 0, outside = pixels + 1;
+                    for (int i = 0; i < 12; ++i) {
+                        const float middle = (inside + outside) / 2;
+                        const Vec2 point =
+                            *eye.screen(at_height(center + direction * (middle * unit), height));
+                        (level(point) > 0.5f ? inside : outside) = middle;
+                    }
+                    CHECK(std::abs(inside - pixels) * nearness < 0.55f);
+                }
+            }
+}
+
 TEST_CASE("an ellipse in a tilted scene is the circle at equal radii and evenly covered when faded") {
     Stage stage;
     const auto brightest = [&] {
