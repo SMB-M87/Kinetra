@@ -1984,12 +1984,14 @@ TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page"
     CHECK_MESSAGE(button(layout.exit_button), "EXIT beside it");
 }
 
-TEST_CASE("the error panel draws its title bar, red lines in order and a lit close button") {
+TEST_CASE("the error panel draws a card with an amber mark, its lines in order in the theme's text colour "
+          "and a lit close button") {
     LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
     Runtime runtime("Error panel", 640, 480);
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
     const std::optional<Aabb> footer{};
+    const auto colors = ui::default_theme().colors;
     std::string error;
     for (std::size_t count = 20; error_panel::lines(error, viewport, footer).size() != 2; ++count)
         error = std::string(count, 'E') + " 12EE";
@@ -2011,14 +2013,21 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     menu.update(pointer.move_to({1, 1}).next_frame(), viewport, error);
     menu.draw(runtime, error);
     menu.draw(runtime, error);
-    CHECK_MESSAGE(inked(runtime, line_box(0, lines[0]), hud::error_color) > 0, "the first line in red");
-    CHECK_MESSAGE(inked(runtime, past_second(0), hud::error_color) > 0, "the long line first");
-    CHECK_MESSAGE(inked(runtime, line_box(1, lines[1]), hud::error_color) > 0, "the second line below it");
-    CHECK_MESSAGE(inked(runtime, past_second(1), hud::error_color) == 0,
+    CHECK_MESSAGE(inked(runtime, line_box(0, lines[0]), colors.text) > 0,
+                  "the first line in the theme's text colour");
+    CHECK_MESSAGE(inked(runtime, past_second(0), colors.text) > 0, "the long line first");
+    CHECK_MESSAGE(inked(runtime, line_box(1, lines[1]), colors.text) > 0, "the second line below it");
+    CHECK_MESSAGE(inked(runtime, past_second(1), colors.text) == 0,
                   "the short second line ends where its text does");
+    const Aabb card{panel.min, panel.max};
+    CHECK_MESSAGE(inked(runtime, card, hud::error_color) == 0, "nothing in red");
     CHECK_MESSAGE(
-        presented(runtime, {(panel.min.x + panel.max.x) / 2, panel.min.y + 12}, overlay::title_color),
-        "the title bar");
+        inked(runtime, {panel.min + Vec2{200, 4}, panel.min + Vec2{400, 22}}, overlay::title_color, 3) == 0,
+        "no title bar");
+    CHECK_MESSAGE(inked(runtime, {panel.min + Vec2{8, 4}, panel.min + Vec2{28, 24}}, colors.warning) > 0,
+                  "the amber mark");
+    CHECK_MESSAGE(inked(runtime, {panel.min + Vec2{36, 0}, panel.min + Vec2{100, 24}}, colors.bright) > 0,
+                  "the title");
     CHECK_MESSAGE(presented(runtime, close.min + Vec2{1.5f, 1.5f}, overlay::button_color),
                   "the close button");
 
