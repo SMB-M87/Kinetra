@@ -250,6 +250,10 @@ if(BUILD_TESTING)
         LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_view_switch_tests PREFIX kinetra_view_switch
         SOURCES tests/view_switch_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_eye_camera_tests PREFIX kinetra_eye_camera
+        SOURCES tests/eye_camera_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_camera_rig_tests PREFIX kinetra_camera_rig
+        SOURCES tests/camera_rig_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_mesh_tests PREFIX kinetra_mesh
         SOURCES tests/mesh_tests.cpp LIBRARIES Kinetra::Simulation)
     add_test(NAME kinetra_label_stack:empty_filter_fails
