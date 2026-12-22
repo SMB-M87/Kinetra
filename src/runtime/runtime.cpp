@@ -77,8 +77,17 @@ void Runtime::title(const std::string &text) {
     impl_->window.title(text);
 }
 
+bool Runtime::can_open_file() const {
+    return impl_->window.file_dialog().available();
+}
+bool Runtime::open_file(const FileRequest &request) {
+    return impl_->window.file_dialog().open(request);
+}
+
 bool Runtime::poll(bool close_on_escape) {
     const bool open = impl_->window.poll();
+    if (const auto &file = impl_->window.input().file; file && file->outcome == FileOutcome::failed)
+        impl_->log.warn("runtime.file_dialog", "The file dialog failed", {{"reason", file->reason}});
     impl_->actions = read_actions(impl_->window.input(), impl_->bindings, impl_->actions);
     const auto size = impl_->window.size();
     camera.viewport = {float(std::max(size.width, 1)), float(std::max(size.height, 1))};

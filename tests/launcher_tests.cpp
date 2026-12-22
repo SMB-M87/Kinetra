@@ -742,6 +742,35 @@ TEST_CASE("a nested menu shows LAUNCHER on every page and reports it") {
     CHECK_MESSAGE(list.launcher_requested(), "LAUNCHER on the list of a nested menu");
 }
 
+TEST_CASE("a hosted session gets a file dialog's answer in one frame, and never the one of its selection") {
+    struct FileSession : Session {
+        std::vector<FileAnswer> &answers;
+        explicit FileSession(std::vector<FileAnswer> &read) : answers(read) {}
+        void advance(double, const Input &input, Camera2D &) override {
+            if (input.file)
+                answers.push_back(*input.file);
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "FILES"; }
+    };
+    std::vector<FileAnswer> answers;
+    SessionHost host({{{"FILES", "READS ONE", {}, 0},
+                       [&](Camera2D &, std::size_t) { return std::make_unique<FileSession>(answers); }}});
+    LaunchMenu menu(host.choices());
+    Camera2D camera;
+    SyntheticInput device;
+    host.start({0, 0}, camera);
+    CHECK(host.step(0.1, device.choose_file("/tmp/for the menu.txt").next_frame(), camera, menu) ==
+          SessionStep::running);
+    CHECK(answers.empty());
+    CHECK(host.step(0, device.choose_file("/tmp/run.txt").next_frame(), camera, menu) ==
+          SessionStep::running);
+    CHECK(host.step(0.1, device.next_frame(), camera, menu) == SessionStep::running);
+    REQUIRE(answers.size() == 1);
+    CHECK(answers.front().outcome == FileOutcome::chosen);
+    CHECK(answers.front().path == "/tmp/run.txt");
+}
+
 TEST_CASE("session host isolates transitions and releases sessions") {
     int destroyed = 0;
     bool fail = false;

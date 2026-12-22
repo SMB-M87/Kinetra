@@ -862,6 +862,16 @@ TEST_CASE("an input without keys keeps the pointer and drops keys and text") {
     CHECK(stripped.wheel == 1);
 }
 
+TEST_CASE("an input without keys keeps the files a person gave") {
+    kinetra::SyntheticInput device;
+    device.type("1").drop("/tmp/dropped.txt").choose_file("/tmp/chosen.txt");
+    const auto stripped = kinetra::without_keys(device.next_frame());
+    CHECK(stripped.dropped == std::vector<std::string>{"/tmp/dropped.txt"});
+    REQUIRE(stripped.file);
+    CHECK(stripped.file->outcome == kinetra::FileOutcome::chosen);
+    CHECK(stripped.file->path == "/tmp/chosen.txt");
+}
+
 TEST_CASE("a modal panel pauses and then restores a running application") {
     kinetra::ModalPause pause;
     CHECK_FALSE(pause.update(false, false));
