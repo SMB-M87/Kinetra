@@ -3009,6 +3009,39 @@ TEST_CASE("a panel with many rows and both help sections open is drawn inside th
     }
 }
 
+TEST_CASE("the row under the pointer lights up in a panel taller than the window's fit, first and last") {
+    for (const Vec2 size : {Vec2{1280, 800}, Vec2{932, 430}}) {
+        CAPTURE(size.x);
+        Runtime runtime("Kinetra tall settings hover", static_cast<int>(size.x), static_cast<int>(size.y));
+        runtime.reader().read_back(true);
+        REQUIRE(runtime.poll());
+        const Vec2 viewport = runtime.camera.viewport;
+        REQUIRE(viewport == size);
+        std::array<bool, 24> flags{};
+        std::vector<kinetra::SettingsRow> rows;
+        for (bool &flag : flags)
+            rows.emplace_back(ToggleRow{"FLAG", &flag});
+        SettingsOverlay overlay(std::move(rows));
+        SyntheticInput device;
+        REQUIRE(overlay.update(device.tap(Key::control).next_frame(), runtime.camera));
+        REQUIRE(overlay.half_extent().y * 2 > 440);
+        for (const std::size_t hovered : {std::size_t{0}, std::size_t{12}, flags.size() - 1}) {
+            CAPTURE(hovered);
+            overlay.update(device.move_to(overlay.row_point(viewport, hovered, 150)).next_frame(),
+                           runtime.camera);
+            runtime.begin({0, 0, 0, 1});
+            overlay.draw(runtime);
+            runtime.end();
+            for (std::size_t row = 0; row < flags.size(); ++row) {
+                CAPTURE(row);
+                CHECK(presented(runtime, overlay.row_point(viewport, row, 180),
+                                row == hovered ? overlay::band_color : overlay::panel_color));
+            }
+        }
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+}
+
 TEST_CASE("the toolbar leaves the help cell empty and ends at the DEBUG cell") {
     Runtime runtime("Kinetra toolbar", 640, 480);
     runtime.reader().read_back(true);
