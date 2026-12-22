@@ -1761,6 +1761,62 @@ class WikiShelvesTest(unittest.TestCase):
             ],
         )
 
+    def test_two_sections_with_one_title_fail(self) -> None:
+        problems = self.check({}, ("<b>Evo</b>", "<b>Engine</b>"))
+        self.assertTrue(problems)
+        for problem in problems:
+            self.assertRegex(problem, r"^_Sidebar\.md:\d+: .*'Engine'")
+
+    def test_a_section_or_group_without_a_title_fails(self) -> None:
+        for summary in ("<summary>Routes</summary>\n", "<summary><b>Evo</b></summary>\n"):
+            with self.subTest(summary):
+                problems = self.check({}, (summary, ""))
+                self.assertTrue(problems)
+                for problem in problems:
+                    self.assertRegex(problem, r"^_Sidebar\.md:\d+: ")
+
+    def test_a_generic_title_in_any_emphasis_fails(self) -> None:
+        for title in ("*Overview*", "**Overview**", "_Overview_", "__Overview__"):
+            with self.subTest(title):
+                problems = self.check({"engine/Engine-runtime.md": f"# {title}\n"}, ("[Runtime]", f"[{title}]"))
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("engine/Engine-runtime.md: title", problems[0])
+                self.assertIn("is generic", problems[0])
+
+    def test_an_entry_may_name_its_page_by_its_wiki_address(self) -> None:
+        wiki = "https://github.com/SMB-M87/Kinetra/wiki"
+        self.assertEqual(self.check({}, ("(Engine-runtime)", f"({wiki}/Engine-runtime)")), [])
+        problems = self.check({}, ("- [Runtime]", f"- [Runtime]({wiki}/Engine-runtime)\n- [Runtime]"))
+        self.assertEqual(problems, ["_Sidebar.md:8: Engine-runtime is already on line 7; keep one entry"])
+
+    def test_an_entry_of_another_wiki_or_site_is_free(self) -> None:
+        links = "- [Overview](https://github.com/SMB-M87/Kinetra-Lab/wiki/Evo)\n- [Site](https://example.com/Gone)\n"
+        self.assertEqual(self.check({}, ("- [Runtime]", f"{links}- [Runtime]")), [])
+
+    def test_an_entry_in_another_case_is_the_same_page(self) -> None:
+        problems = self.check({}, ("- [Runtime]", "- [Runtime](engine-runtime)\n- [Runtime]"))
+        self.assertEqual(problems, ["_Sidebar.md:8: Engine-runtime is already on line 7; keep one entry"])
+
+    def test_a_link_the_publisher_does_not_list_is_missing(self) -> None:
+        for prefix in ("1. ", ""):
+            with self.subTest(prefix):
+                problems = self.check({}, ("- [Runtime]", f"\n{prefix}[Runtime]"))
+                self.assertEqual(
+                    problems, ["engine/Engine-runtime.md: not in _Sidebar.md; add it to the group of its folder"]
+                )
+
+    def test_two_folders_of_a_theme_each_have_their_own_group(self) -> None:
+        sound = {
+            "engine/sound/Engine-sound.md": "# Playing sound\n",
+            "engine/sound/Engine-sound-mix.md": "# Mixing sound\n",
+        }
+        group = (
+            "<details>\n<summary>Sound</summary>\n\n- [Playing sound](Engine-sound)\n"
+            "- [Mixing sound](Engine-sound-mix)\n\n</details>\n\n"
+        )
+        routes = "<details>\n<summary>Routes</summary>"
+        self.assertEqual(self.check(sound, (routes, group + routes)), [])
+
     def test_without_the_themes_file_the_rules_are_off(self) -> None:
         self.assertEqual(self.check({"Loose.md": "# Overview\n"}, drop=(".docs-themes",)), [])
 
