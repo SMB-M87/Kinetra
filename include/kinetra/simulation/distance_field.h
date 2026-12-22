@@ -26,6 +26,8 @@ class DistanceField {
     Vec2 keep_out(int own, Vec2 d) const;
     void march(const WeightedGrid &grid, std::span<const Vec2> goals, Vec2 half_extents);
     const Vec2 *goal_of(int cell) const;
+    const Vec2 *goal_in_sight(Vec2 position, float reach) const;
+    bool straight(int own, Vec2 from, int other, Vec2 to) const;
 
     int width_{}, height_{};
     Vec2 cell_size_{};

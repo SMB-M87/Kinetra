@@ -251,17 +251,57 @@ void DistanceField::walk(Vec2 position, float length, float step, std::vector<Ve
     const double steps = std::ceil(length / step);
     for (double taken = 0; taken < steps; ++taken) {
         const float stride = std::min(step, float(double(length) - taken * double(step)));
-        Vec2 next = position + direction(position) * stride;
-        const Vec2 *goal = goal_of(cell(position));
-        if (!goal)
-            goal = goal_of(cell(next));
-        if (goal && distance(position, *goal) <= stride)
-            next = *goal;
+        const Vec2 *goal = goal_in_sight(position, stride);
+        const Vec2 next = goal ? *goal : position + direction(position) * stride;
         if (next == position)
             return;
         route.push_back(next);
         position = next;
     }
+}
+
+const Vec2 *DistanceField::goal_in_sight(Vec2 position, float reach) const {
+    const int own = cell(position);
+    if (own < 0)
+        return nullptr;
+    const int own_x = own % width_;
+    const int own_y = own / width_;
+    const Vec2 *nearest = nullptr;
+    float shortest = reach;
+    for (int y = std::max(0, own_y - 1); y <= std::min(height_ - 1, own_y + 1); ++y) {
+        const int first = y * width_ + std::max(0, own_x - 1);
+        const int last = y * width_ + std::min(width_ - 1, own_x + 1);
+        for (auto at = std::lower_bound(goal_cells_.begin(), goal_cells_.end(), first);
+             at != goal_cells_.end() && *at <= last; ++at) {
+            const Vec2 &goal = cell_goals_[std::size_t(at - goal_cells_.begin())];
+            const float away = distance(position, goal);
+            if (away <= shortest && straight(own, position, *at, goal)) {
+                nearest = &goal;
+                shortest = away;
+            }
+        }
+    }
+    return nearest;
+}
+
+bool DistanceField::straight(int own, Vec2 from, int other, Vec2 to) const {
+    const int column = own % width_;
+    const int row = own / width_;
+    const int side_x = row * width_ + other % width_;
+    const int side_y = other / width_ * width_ + column;
+    if (side_x == own || side_y == own)
+        return own == other || joined(own, other);
+    const bool past_x = joined(own, side_x) && joined(side_x, other);
+    const bool past_y = joined(own, side_y) && joined(side_y, other);
+    if (past_x == past_y)
+        return past_x;
+    const double corner_x = double(std::max(column, other % width_)) * double(cell_size_.x);
+    const double corner_y = double(std::max(row, other / width_)) * double(cell_size_.y);
+    const double dx = std::abs(double(to.x) - double(from.x));
+    const double dy = std::abs(double(to.y) - double(from.y));
+    const double lead = std::abs(corner_y - double(from.y)) * dx - std::abs(corner_x - double(from.x)) * dy;
+    const double rounding = double(std::numeric_limits<float>::epsilon()) * (corner_x + corner_y) * (dx + dy);
+    return past_x ? lead > rounding : -lead > rounding;
 }
 
 Vec2 DistanceField::keep_out(int own, Vec2 d) const {
