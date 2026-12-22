@@ -211,9 +211,17 @@ class SolidMesh {
             vertex.normal = checked_normal(vertex);
         require_outward_faces();
         require_closed();
+        low_ = high_ = position(0);
+        for (std::size_t i = 1; i < mesh_.indices.size(); ++i) {
+            const Vec3 p = position(i);
+            low_ = {std::min(low_.x, p.x), std::min(low_.y, p.y), std::min(low_.z, p.z)};
+            high_ = {std::max(high_.x, p.x), std::max(high_.y, p.y), std::max(high_.z, p.z)};
+        }
     }
 
     const Mesh &mesh() const { return mesh_; }
+    Vec3 low() const { return low_; }
+    Vec3 high() const { return high_; }
 
   private:
     struct Exact {
@@ -283,6 +291,7 @@ class SolidMesh {
     Vec3 position(std::size_t corner) const { return mesh_.vertices[mesh_.indices[corner]].position; }
 
     Mesh mesh_;
+    Vec3 low_, high_;
 };
 
 }

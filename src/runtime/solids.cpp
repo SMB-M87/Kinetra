@@ -3,6 +3,7 @@
 #include <kinetra/runtime/detail/batch_renderer.h>
 #include <kinetra/runtime/detail/solid_renderer.h>
 #include <kinetra/view/mesh.h>
+#include <kinetra/view/solid_picker.h>
 
 #include <array>
 #include <cmath>
@@ -15,14 +16,6 @@ namespace {
 void require_scene(const Renderer &renderer) {
     if (!renderer.in_scene())
         throw std::logic_error("Solids can only be drawn inside a scene");
-}
-
-void require_solid(const Renderer &renderer, bool shape_is_valid, SolidHeight rise) {
-    require_scene(renderer);
-    if (!shape_is_valid)
-        throw std::invalid_argument("A solid needs a finite place and a finite size of 0 or more");
-    if (!std::isfinite(rise.base) || !std::isfinite(rise.height) || rise.height < 0)
-        throw std::invalid_argument("A solid needs a finite base and a finite height of 0 or more");
 }
 
 Color faded(const Renderer &renderer, Color color) {
@@ -53,10 +46,8 @@ void draw_from_above(Renderer &renderer, const Mesh &mesh, Vec2 center, Vec2 sca
 }
 
 void Solids::box(Vec2 center, Vec2 half_extents, float angle, SolidHeight rise, Color color) const {
-    require_solid(renderer_,
-                  finite(center) && finite(half_extents) && half_extents.x >= 0 && half_extents.y >= 0 &&
-                      std::isfinite(angle),
-                  rise);
+    require_scene(renderer_);
+    detail::require_box(center, half_extents, angle, rise);
     if (!renderer_.draws_on_floor()) {
         renderer_.box(center, half_extents, angle, color);
         return;
@@ -67,7 +58,8 @@ void Solids::box(Vec2 center, Vec2 half_extents, float angle, SolidHeight rise, 
 }
 
 void Solids::circle(Vec2 center, float radius, SolidHeight rise, Color color) const {
-    require_solid(renderer_, finite(center) && std::isfinite(radius) && radius >= 0, rise);
+    require_scene(renderer_);
+    detail::require_circle(center, radius, rise);
     if (!renderer_.draws_on_floor()) {
         renderer_.circle(center, radius, color);
         return;
@@ -78,7 +70,8 @@ void Solids::circle(Vec2 center, float radius, SolidHeight rise, Color color) co
 }
 
 void Solids::polygon(std::span<const Vec2> outline, SolidHeight rise, Color color) const {
-    require_solid(renderer_, true, rise);
+    require_scene(renderer_);
+    detail::require_solid(true, rise);
     const int winding = detail::convex_winding_within_rounding(outline);
     if (!renderer_.draws_on_floor()) {
         renderer_.polygon(outline, color);
@@ -89,14 +82,28 @@ void Solids::polygon(std::span<const Vec2> outline, SolidHeight rise, Color colo
         renderer_.batch_.solids().prism(detail::prism(outline, winding), rise, color);
 }
 
+void Solids::line(Vec2 from, Vec2 to, float width, SolidHeight rise, Color color) const {
+    require_scene(renderer_);
+    detail::require_line(from, to, width, rise);
+    if (!renderer_.draws_on_floor()) {
+        renderer_.line(from, to, width, color);
+        return;
+    }
+    color = faded(renderer_, color);
+    const Vec2 along = normalized(to - from);
+    if (!visible(color) || along == Vec2{})
+        return;
+    Rotation rotation{0};
+    rotation.cosine = along.x;
+    rotation.sine = along.y;
+    renderer_.batch_.solids().box((from + to) / 2, {distance(from, to) / 2, width / 2}, rotation, rise,
+                                  color);
+}
+
 void Solids::mesh(const std::shared_ptr<const SolidMesh> &mesh, Vec3 place, Vec3 scale, float angle,
                   Color color) const {
     require_scene(renderer_);
-    if (!mesh)
-        throw std::invalid_argument("A solid needs a mesh");
-    if (!finite(place) || !finite(scale) || scale.x < 0 || scale.y < 0 || scale.z < 0 ||
-        !std::isfinite(angle))
-        throw std::invalid_argument("A mesh needs a finite place and angle and a finite scale of 0 or more");
+    detail::require_mesh(mesh, place, scale, angle);
     const Rotation rotation{angle};
     if (!renderer_.draws_on_floor()) {
         draw_from_above(renderer_, mesh->mesh(), {place.x, place.y}, {scale.x, scale.y}, rotation, color);

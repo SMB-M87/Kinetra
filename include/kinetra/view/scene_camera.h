@@ -68,6 +68,10 @@ inline SceneView turned(SceneView view, float turn, float tilt) {
     return limited(view);
 }
 
+struct DrawnRange {
+    float nearest, farthest;
+};
+
 class SceneCamera {
   public:
     explicit SceneCamera(const Camera2D &camera, SceneView view = {})
@@ -92,7 +96,7 @@ class SceneCamera {
     const Camera2D &camera() const { return camera_; }
     const SceneView &view() const { return view_; }
 
-    Mat4 matrix() const {
+    Mat4 matrix(float nearer = 0) const {
         const float width = 2 * camera_.pixels_per_unit / camera_.viewport.x;
         const float height = 2 * camera_.pixels_per_unit / camera_.viewport.y;
         const Vec4 share = row(toward_eye_, -inverse_eye_distance_, 1);
@@ -103,6 +107,15 @@ class SceneCamera {
             const float scale = (farthest + nearest) / range;
             depth = {share.x * scale, share.y * scale, share.z * scale,
                      share.w * scale - 2 * farthest * (nearest * inverse_eye_distance_) / range};
+        }
+        if (nearer != 0) {
+            const float step =
+                2 * nearer / range *
+                (view_.mode == ViewMode::perspective ? (1 + nearest_depth_ * inverse_eye_distance_) *
+                                                           (1 + farthest_depth_ * inverse_eye_distance_)
+                                                     : 1);
+            depth = {depth.x - step * share.x, depth.y - step * share.y, depth.z - step * share.z,
+                     depth.w - step * share.w};
         }
         return Mat4::from_rows(row(right_, width, 0), row(up_, height, 0), depth, share);
     }
@@ -115,23 +128,37 @@ class SceneCamera {
         return project(point);
     }
 
-    Vec2 ground(Vec2 pixel) const {
+    Vec2 ground(Vec2 pixel, float height = 0) const {
         if (view_.mode == ViewMode::flat)
             return camera_.screen_to_world(pixel);
         const Vec2 offset = view_offset(pixel);
         const float away = floor_distance(offset.y);
-        const float across = offset.x * (1 + away * up_.z * inverse_eye_distance_);
-        const Vec2 along{right_.x, right_.y};
-        return camera_.position + along * across + perpendicular(along) * away;
+        const float eye_distances = 1 + away * up_.z * inverse_eye_distance_;
+        const float across = offset.x * eye_distances;
+        const Vec2 along{right_.x, right_.y}, ahead = perpendicular(along);
+        const Vec2 floor = along * across + ahead * away;
+        if (height == 0)
+            return camera_.position + floor;
+        const float back = up_.z / toward_eye_.z;
+        if (view_.mode != ViewMode::perspective)
+            return camera_.position + floor - ahead * (back * height);
+        const float eye_height = toward_eye_.z * eye_distance_;
+        const float highest_share = 1 - (1 + nearest_depth_ * inverse_eye_distance_) / eye_distances;
+        const float share = std::min(height / eye_height, highest_share);
+        return camera_.position + floor * (1 - share) - ahead * (back * eye_height * share);
     }
 
     Ray3 ray(Vec2 pixel) const {
         const Vec2 offset = view_offset(pixel);
-        const Vec3 through = focus() + right_ * offset.x + up_ * offset.y;
+        const Vec3 aside = right_ * offset.x + up_ * offset.y;
         if (view_.mode != ViewMode::perspective)
-            return {through - toward_eye_ * nearest_depth_, -toward_eye_};
-        const Vec3 eye = focus() + toward_eye_ * eye_distance_;
-        return {eye, normalized(through - eye)};
+            return {focus() + aside - toward_eye_ * nearest_depth_, -toward_eye_};
+        return {focus() + toward_eye_ * eye_distance_, normalized(aside - toward_eye_ * eye_distance_)};
+    }
+
+    DrawnRange drawn_range(const Ray3 &ray) const {
+        const float from = depth(ray.origin), step = -dot(toward_eye_, ray.direction);
+        return {(nearest_depth_ - from) / step, (farthest_depth_ - from) / step};
     }
 
     float depth(Vec3 point) const { return -dot(toward_eye_, point - focus()); }
@@ -141,6 +168,7 @@ class SceneCamera {
     }
 
     friend std::optional<ui::Rect> screen_bounds(const SceneCamera &eye, Aabb box, float base, float height);
+    friend Camera2D fitted(const SceneCamera &eye, Aabb box, float height, ui::Rect area);
 
   private:
     static constexpr float farthest_sight = radians(85);
@@ -209,6 +237,162 @@ inline std::optional<ui::Rect> screen_bounds(const SceneCamera &eye, Aabb box, f
     if (!bounds)
         return std::nullopt;
     return ui::Rect{bounds->min, bounds->max - bounds->min};
+}
+
+inline Aabb floor_in_view(const SceneCamera &eye, float tallest = 0) {
+    if (!std::isfinite(tallest) || tallest < 0)
+        throw std::invalid_argument("The floor in view needs a finite height of 0 or more");
+    const Vec2 window = eye.camera().viewport;
+    const Vec2 low = eye.ground({0, window.y}), high = eye.ground({window.x, 0});
+    if (eye.view().mode == ViewMode::flat)
+        return {low, high};
+    Aabb bounds = Aabb{low, low}.merged({high, high});
+    for (const Vec2 corner : {Vec2{0, 0}, Vec2{window.x, 0}, window, Vec2{0, window.y}})
+        for (const float height : {0.f, tallest}) {
+            const Vec2 point = eye.ground(corner, height);
+            bounds = bounds.merged({point, point});
+        }
+    return bounds;
+}
+
+namespace detail {
+struct ViewSpan {
+    double low{std::numeric_limits<double>::infinity()}, high{-std::numeric_limits<double>::infinity()};
+    void include(double value) {
+        low = std::min(low, value);
+        high = std::max(high, value);
+    }
+    double middle() const { return (low + high) / 2; }
+    double size() const { return high - low; }
+};
+
+struct ViewCorner {
+    double across, up, toward;
+};
+using ViewCorners = std::array<ViewCorner, 8>;
+
+inline double least_distance(const ViewCorners &corners, double ViewCorner::*axis, ViewSpan sight) {
+    ViewSpan low, high;
+    for (const auto &corner : corners) {
+        high.include(corner.*axis + sight.low * corner.toward);
+        low.include(corner.*axis + sight.high * corner.toward);
+    }
+    return (low.high - high.low) / sight.size();
+}
+
+inline double centered_eye(const ViewCorners &corners, double ViewCorner::*axis, ViewSpan sight,
+                           double distance) {
+    ViewSpan places;
+    for (const auto &corner : corners)
+        for (const double edge : {sight.low, sight.high})
+            places.include(corner.*axis - edge * (distance - corner.toward));
+    constexpr int halvings = 60;
+    for (int i = 0; i < halvings; ++i) {
+        const double place = places.middle();
+        ViewSpan seen;
+        for (const auto &corner : corners)
+            seen.include((corner.*axis - place) / (distance - corner.toward));
+        (seen.middle() > sight.middle() ? places.low : places.high) = place;
+    }
+    return places.middle();
+}
+
+inline ui::Rect inside_window(ui::Rect area, Vec2 window) {
+    const auto part = [](float from, float to, float end) {
+        const float least = std::min(1.f, end);
+        const float low = std::max(0.f, std::min(from, end - least));
+        return Vec2{low, std::min(end, std::max(to, low + least))};
+    };
+    const Vec2 across = part(area.left(), area.right(), window.x);
+    const Vec2 down = part(area.top(), area.bottom(), window.y);
+    return {{across.x, down.x}, {across.y - across.x, down.y - down.x}};
+}
+}
+
+inline Camera2D fitted(const SceneCamera &eye, Aabb box, float height, ui::Rect area) {
+    if (!finite(box.min) || !finite(box.max) || box.min.x > box.max.x || box.min.y > box.max.y ||
+        box.min == box.max || !std::isfinite(height) || height < 0)
+        throw std::invalid_argument(
+            "Fitting needs a finite box with a size and a finite height of 0 or more");
+    if (!finite(area.corner) || !finite(area.size))
+        throw std::invalid_argument("Fitting needs a finite area of the screen");
+    const Vec2 window = eye.camera_.viewport, center = box.center();
+    const ui::Rect room = detail::inside_window(area, window);
+    if (eye.view_.mode == ViewMode::flat) {
+        const float zoom = *fitting_zoom(room.size, box.max - box.min);
+        const Vec2 aside = room.center() - window / 2;
+        const Camera2D camera{center + Vec2{-aside.x, aside.y} / zoom, zoom, window};
+        camera.validate();
+        return camera;
+    }
+
+    using detail::ViewCorner;
+    detail::ViewCorners corners;
+    detail::ViewSpan across, up, toward;
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const Vec2 half = box.half_extents();
+        const Vec3 corner{i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? height : 0};
+        corners[i] = {dot(eye.right_, corner), dot(eye.up_, corner), dot(eye.toward_eye_, corner)};
+        across.include(corners[i].across);
+        up.include(corners[i].up);
+        toward.include(corners[i].toward);
+    }
+    const bool perspective = eye.view_.mode == ViewMode::perspective;
+    const double unit =
+        perspective ? 2. * SceneCamera::tangent(eye.view_.field_of_view / 2) / double(window.y) : 1;
+    const Vec2 middle = window / 2;
+    const detail::ViewSpan sight_across{(double(room.left()) - middle.x) * unit,
+                                        (double(room.right()) - middle.x) * unit};
+    const detail::ViewSpan sight_up{(middle.y - double(room.bottom())) * unit,
+                                    (middle.y - double(room.top())) * unit};
+    const double back = double(eye.up_.z) / eye.toward_eye_.z;
+    const auto placed = [&](double distance) -> std::optional<Camera2D> {
+        double eye_across, eye_up, zoom, reach;
+        if (perspective) {
+            eye_across = detail::centered_eye(corners, &ViewCorner::across, sight_across, distance);
+            eye_up = detail::centered_eye(corners, &ViewCorner::up, sight_up, distance);
+            const double eye_distance = distance + eye_up * back;
+            zoom = 1 / (eye_distance * unit);
+            reach = eye_distance * (1 - SceneCamera::nearest_share);
+        } else {
+            eye_across = across.middle() - sight_across.middle() * distance;
+            eye_up = up.middle() - sight_up.middle() * distance;
+            zoom = 1 / distance;
+            reach = std::numeric_limits<double>::infinity();
+        }
+        constexpr double cut_slack = 1e-4;
+        reach = std::min(reach, SceneCamera::depth_span_in_view_heights * double(window.y) / zoom);
+        if (toward.high + back * eye_up > reach * (1 - cut_slack))
+            return std::nullopt;
+        const Vec2 along{eye.right_.x, eye.right_.y};
+        Camera2D camera{center + along * static_cast<float>(eye_across) +
+                            perpendicular(along) * static_cast<float>(eye_up / eye.toward_eye_.z),
+                        static_cast<float>(zoom), window};
+        camera.validate();
+        return camera;
+    };
+    constexpr double least_share = 1e-3;
+    double distance = perspective
+                          ? std::max({detail::least_distance(corners, &ViewCorner::across, sight_across),
+                                      detail::least_distance(corners, &ViewCorner::up, sight_up),
+                                      toward.high + least_share * (across.size() + up.size())})
+                          : std::max(across.size() / sight_across.size(), up.size() / sight_up.size());
+    std::optional<Camera2D> camera = placed(distance);
+    if (camera)
+        return *camera;
+    double cut = distance;
+    while (!(camera = placed(distance *= 2)))
+        cut = distance;
+    constexpr int halvings = 20;
+    for (int i = 0; i < halvings; ++i) {
+        const double middle_distance = (cut + distance) / 2;
+        if (const auto closer = placed(middle_distance)) {
+            camera = closer;
+            distance = middle_distance;
+        } else
+            cut = middle_distance;
+    }
+    return *camera;
 }
 
 }
