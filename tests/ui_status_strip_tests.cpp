@@ -105,6 +105,58 @@ TEST_CASE("a status item's meter is a thin bar under its value, filled to its sh
             }
 }
 
+TEST_CASE("every metered status item shows its own share, clear of the lines under it when the strip wraps") {
+    std::vector<ui::StatusRow> rows{{{"FPS", "60"}, {"UPS", "30 / 120"}, {"", "Running", theme.colors.on}},
+                                    {{"Agents", "8 / 8"}, {"Load", "75 %"}, {"Food", "3 / 5"}}};
+    const std::vector<std::vector<double>> shares{{0.5, 0.25, 0.125},
+                                                  {std::numeric_limits<double>::infinity(), 0.75, 0.6}};
+    for (std::size_t r = 0; r < rows.size(); ++r)
+        for (std::size_t i = 0; i < rows[r].size(); ++i)
+            rows[r][i].meter = shares[r][i];
+    for (const float scale : {1.f, 1.5f, 3.f})
+        for (const float width : {160.f, 390.f, 2000.f}) {
+            CAPTURE(scale);
+            CAPTURE(width);
+            const auto layout = ui::status_strip_layout(theme, rows, {10, 700}, width * scale, scale);
+            std::vector<ui::StatusPlace> places;
+            for (std::size_t r = 0; r < rows.size(); ++r)
+                for (std::size_t i = 0; i < rows[r].size(); ++i) {
+                    const auto &place = layout.rows[r][i];
+                    REQUIRE(place.meter.has_value());
+                    REQUIRE(place.meter->track.size.x > 0);
+                    CHECK(place.meter->filled / place.meter->track.size.x ==
+                          doctest::Approx(std::min(shares[r][i], 1.0)));
+                    CHECK(inside(place.meter->track, layout.panel));
+                    places.push_back(place);
+                }
+            for (const auto &metered : places)
+                for (const auto &other : places)
+                    if (other.item.top() > metered.item.top() + 0.01f)
+                        CHECK(metered.meter->track.bottom() <= other.item.top());
+        }
+}
+
+TEST_CASE("a metered value that still shows beside a shortened name keeps its meter under it") {
+    const ui::StatusItem item{"Contacts", "30 / 120", {}, 0.5};
+    const float scale = 1.5f;
+    const float full = (body_width("Contacts") + body_width(" ") + body_width("30 / 120")) * scale;
+    for (const float share : {0.9f, 0.7f, 0.5f}) {
+        CAPTURE(share);
+        const float width = full * share + 2 * theme.metrics.padding * scale;
+        const auto layout = ui::status_strip_layout(theme, {{item}}, {0, 800}, width, scale);
+        const auto &place = layout.rows[0][0];
+        const auto texts = ui::status_item_texts(item, place, scale, body_width);
+        REQUIRE_FALSE(texts.value.empty());
+        REQUIRE(texts.name != item.name);
+        REQUIRE(place.meter.has_value());
+        const auto &meter = *place.meter;
+        CHECK(meter.track.left() <= texts.value_origin.x + 0.02f);
+        CHECK(meter.track.right() >= texts.value_origin.x + body_width(texts.value) * scale - 0.02f);
+        CHECK(meter.filled == doctest::Approx(meter.track.size.x / 2));
+        CHECK(meter.filled > 0);
+    }
+}
+
 TEST_CASE("a status strip without items has no panel") {
     const auto layout = ui::status_strip_layout(theme, {{}, {}}, {10, 700}, 400, 1);
     CHECK(layout.panel.size.x == 0);
