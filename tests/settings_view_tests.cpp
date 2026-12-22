@@ -399,6 +399,181 @@ TEST_CASE(
     CHECK(tallest > 434);
 }
 
+TEST_CASE("a panel up to 440 panel pixels high keeps the scale of the window alone") {
+    for (std::size_t toggles = 0; toggles <= 8; ++toggles)
+        for (std::size_t lines = 0;; ++lines) {
+            const GrowingPanel panel(toggles, lines);
+            const Vec2 half = panel.overlay.half_extent();
+            if (half.y * 2 > 440)
+                break;
+            for (const Vec2 viewport : fitting_windows) {
+                CAPTURE(half.y);
+                CAPTURE(viewport.x);
+                CAPTURE(viewport.y);
+                const float scale = std::min({2.f, viewport.x / 228, viewport.y / 440});
+                for (const Vec2 point : {Vec2{0, 0}, half * 2, Vec2{SettingsOverlay::exit_x, 40}})
+                    CHECK(panel.overlay.screen_point(viewport, point) ==
+                          viewport / 2 + (point - half) * scale);
+            }
+        }
+    CHECK(SettingsOverlay::scale({1280, 800}, 1, 440) == SettingsOverlay::scale({1280, 800}));
+    CHECK(SettingsOverlay::scale({1280, 800}, 1, 441) < SettingsOverlay::scale({1280, 800}));
+}
+
+namespace {
+struct CrowdedPanel {
+    std::vector<char> pressed;
+    float volume = 0.5f;
+    Vec2 viewport;
+    float density;
+    kinetra::Camera2D camera;
+    SettingsOverlay overlay;
+    SyntheticInput device;
+
+    std::vector<kinetra::SettingsRow> rows() {
+        std::vector<kinetra::SettingsRow> result{kinetra::SliderRow{"VOLUME", &volume}};
+        for (char &each : pressed)
+            result.emplace_back(kinetra::ActionRow{.label = "PRESS", .on_press = [&each] { ++each; }});
+        result.emplace_back(HelpSection{"SIM CONTROLS", std::vector<std::string>(5, "LINE")});
+        result.emplace_back(HelpSection{"DEBUG CONTROLS", std::vector<std::string>(8, "LINE")});
+        return result;
+    }
+
+    CrowdedPanel(std::size_t actions, Vec2 size, float display_density)
+        : pressed(actions, 0), viewport(size), density(display_density), overlay(rows()) {
+        camera.viewport = size;
+        device.tap(Key::control);
+        frame();
+        REQUIRE(overlay.visible());
+        for (const std::size_t section : {actions + 1, actions + 2}) {
+            device.move_to(overlay.row_point(viewport, section)).click();
+            frame();
+            REQUIRE(overlay.expanded(section));
+        }
+    }
+    CrowdedPanel(const CrowdedPanel &) = delete;
+    CrowdedPanel &operator=(const CrowdedPanel &) = delete;
+
+    bool frame() {
+        kinetra::Input input = device.next_frame();
+        input.density = density;
+        return overlay.update(input, camera);
+    }
+    void press(Vec2 point, bool finger) {
+        CHECK(kinetra::ui::Rect{{0, 0}, viewport}.contains(point));
+        if (finger)
+            device.touch_tap(2, point);
+        else
+            device.move_to(point).click();
+        frame();
+    }
+    Vec2 button(float x) const { return overlay.screen_point(viewport, {x, overlay.actions_y()}); }
+};
+
+void for_each_crowded_panel(const std::function<void(std::size_t, Vec2, float)> &check) {
+    for (const std::size_t actions : {std::size_t{9}, std::size_t{11}, std::size_t{24}})
+        for (const auto &[viewport, density] :
+             {std::pair{Vec2{1280, 800}, 1.f}, std::pair{Vec2{932, 430}, 1.f},
+              std::pair{Vec2{2532, 1170}, 3.f}, std::pair{Vec2{1170, 2532}, 3.f}}) {
+            CAPTURE(actions);
+            CAPTURE(viewport.x);
+            CAPTURE(viewport.y);
+            check(actions, viewport, density);
+        }
+}
+}
+
+TEST_CASE("a panel taller than 440 panel pixels lies inside the window with both help sections open") {
+    for_each_crowded_panel([](std::size_t actions, Vec2 viewport, float density) {
+        const CrowdedPanel panel(actions, viewport, density);
+        const Vec2 size = panel.overlay.half_extent() * 2;
+        REQUIRE(size.y > 440);
+        const Vec2 top_left = panel.overlay.screen_point(viewport, {0, 0});
+        const Vec2 bottom_right = panel.overlay.screen_point(viewport, size);
+        CHECK(top_left.x >= 0);
+        CHECK(top_left.y >= 0);
+        CHECK(bottom_right.x <= viewport.x);
+        CHECK(bottom_right.y <= viewport.y);
+        CHECK(top_left.y + bottom_right.y == doctest::Approx(viewport.y));
+    });
+}
+
+TEST_CASE("every row and button of a panel taller than the window's fit answers a click and a finger") {
+    for (const bool finger : {false, true})
+        for_each_crowded_panel([&](std::size_t actions, Vec2 viewport, float density) {
+            CAPTURE(finger);
+            CrowdedPanel panel(actions, viewport, density);
+            for (std::size_t i = 0; i < actions; ++i) {
+                CAPTURE(i);
+                panel.press(panel.overlay.row_point(viewport, i + 1), finger);
+                CHECK(std::count(panel.pressed.begin(), panel.pressed.end(), 1) ==
+                      static_cast<std::ptrdiff_t>(i + 1));
+                CHECK(panel.pressed[i] == 1);
+            }
+            const float quarter = SettingsOverlay::slider_left +
+                                  (SettingsOverlay::slider_right - SettingsOverlay::slider_left) / 4;
+            panel.press(panel.overlay.row_point(viewport, 0, quarter), finger);
+            CHECK(panel.volume == doctest::Approx(0.25f).epsilon(0.001));
+            panel.frame();
+
+            panel.press(panel.button(SettingsOverlay::exit_x), finger);
+            CHECK(panel.overlay.request() == SessionRequest::exit);
+            panel.overlay.clear_request();
+            panel.press(panel.button(SettingsOverlay::resume_x), finger);
+            CHECK_FALSE(panel.overlay.visible());
+
+            CrowdedPanel left(actions, viewport, density);
+            left.press(left.button(SettingsOverlay::leave_x), finger);
+            CHECK(left.overlay.request() == SessionRequest::menu);
+
+            CrowdedPanel folded(actions, viewport, density);
+            folded.press(folded.overlay.row_point(viewport, actions + 1), finger);
+            CHECK_FALSE(folded.overlay.expanded(actions + 1));
+            CHECK(folded.overlay.expanded(actions + 2));
+        });
+}
+
+TEST_CASE("a finger's target in a panel taller than 440 panel pixels grows by the panel's own scale") {
+    const float grown = kinetra::ui::touch_minimum(kinetra::Device::touch, 3) / 2;
+    const auto exits = [](float beside, bool finger) {
+        CrowdedPanel panel(24, {2532, 1170}, 3);
+        panel.press(panel.button(SettingsOverlay::exit_x) + Vec2{beside, 0}, finger);
+        return panel.overlay.request() == SessionRequest::exit;
+    };
+    CHECK(exits(grown - 2, true));
+    CHECK_FALSE(exits(grown + 2, true));
+    CHECK_FALSE(exits(grown - 2, false));
+}
+
+TEST_CASE("the cards of a panel taller than 440 panel pixels lie where its rows and buttons are") {
+    namespace ui = kinetra::ui;
+    for_each_crowded_panel([](std::size_t actions, Vec2 viewport, float density) {
+        CrowdedPanel panel(actions, viewport, density);
+        const ui::Theme theme = ui::default_theme();
+        ui::FrameState state;
+        kinetra::Input input = panel.device.next_frame();
+        input.density = density;
+        ui::Frame frame(input, theme, 1, state);
+        panel.overlay.explain(frame, viewport,
+                              {.panel = "panel", .leave = "leave", .resume = "resume", .exit = "exit"});
+        const auto &entries = frame.explained().entries();
+        REQUIRE(entries.size() == actions + 7);
+        CHECK(entries[0].rect.top() >= 0);
+        CHECK(entries[0].rect.bottom() <= viewport.y);
+        const std::array middles{SettingsOverlay::leave_x, SettingsOverlay::resume_x,
+                                 SettingsOverlay::exit_x};
+        for (std::size_t i = 0; i < middles.size(); ++i) {
+            CAPTURE(i);
+            const Vec2 middle =
+                panel.overlay.screen_point(viewport, {middles[i], panel.overlay.actions_y() - 5.5f + 9});
+            const ui::Rect rect = entries[actions + 4 + i].rect;
+            CHECK((rect.left() + rect.right()) / 2 == doctest::Approx(middle.x));
+            CHECK((rect.top() + rect.bottom()) / 2 == doctest::Approx(middle.y));
+            CHECK(rect.bottom() < entries[0].rect.bottom());
+        }
+    });
+}
+
 TEST_CASE("the panel stays centered in the window, collapsed and with its sections expanded") {
     const GrowingPanel growing(8, 8);
     std::array<bool, 8> flags{};
