@@ -649,6 +649,7 @@ TEST_CASE("input drawing and resizing reach SDL and OpenGL") {
                                     std::pair{SDLK_c, Key::c},
                                     std::pair{SDLK_b, Key::b},
                                     std::pair{SDLK_u, Key::u},
+                                    std::pair{SDLK_F9, Key::f9},
                                     std::pair{SDLK_RETURN, Key::enter},
                                     std::pair{SDLK_m, Key::m},
                                     std::pair{SDLK_LSHIFT, Key::shift},
@@ -3108,6 +3109,21 @@ TEST_CASE("the toolbar leaves the help cell empty and ends at the DEBUG cell") {
     CHECK_MESSAGE(presented(runtime, help, {0, 0, 0}), "the help cell stays empty in debug mode");
     CHECK_MESSAGE(presented(runtime, debug_cell, overlay::button_color), "DEBUG beside the help cell");
     CHECK_MESSAGE(presented(runtime, after, {0, 0, 0}), "the row ends at debug_button_right");
+
+    INFO("the GIF button takes the cell beside the help cell, and DEBUG moves right of it");
+    const auto start_of = [](kinetra::ui::Rect cell) { return cell.corner + Vec2{inside, inside}; };
+    const auto shown = kinetra::GifButton::shown;
+    const Vec2 gif_cell = start_of(SettingsOverlay::gif_cell(shown)),
+               moved = start_of(SettingsOverlay::debug_cell(shown));
+    overlay.show_gif_button(shown);
+    draw();
+    CHECK_MESSAGE(presented(runtime, help, {0, 0, 0}), "the help cell stays empty beside the GIF button");
+    CHECK_MESSAGE(presented(runtime, gif_cell, overlay::button_color), "GIF");
+    CHECK_MESSAGE(presented(runtime, moved, overlay::button_color), "DEBUG right of GIF");
+    debug = false;
+    draw();
+    CHECK_MESSAGE(presented(runtime, gif_cell, overlay::button_color), "GIF without the debug mode");
+    CHECK_MESSAGE(presented(runtime, moved, {0, 0, 0}), "no DEBUG button without the debug mode");
     CHECK(glGetError() == GL_NO_ERROR);
 }
 

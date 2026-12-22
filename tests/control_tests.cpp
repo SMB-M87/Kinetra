@@ -687,6 +687,7 @@ TEST_CASE("the interpreter knows every key by name") {
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::one)] == "one");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::b)] == "b");
     CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::u)] == "u");
+    CHECK(kinetra::ControlInterpreter::key_names[static_cast<std::size_t>(kinetra::Key::f9)] == "f9");
 }
 
 TEST_CASE("a new key keeps the indices of the keys before it") {
@@ -694,7 +695,8 @@ TEST_CASE("a new key keeps the indices of the keys before it") {
     CHECK(static_cast<std::size_t>(kinetra::Key::pad_right) == 38);
     CHECK(static_cast<std::size_t>(kinetra::Key::b) == 39);
     CHECK(static_cast<std::size_t>(kinetra::Key::u) == 40);
-    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 41);
+    CHECK(static_cast<std::size_t>(kinetra::Key::f9) == 41);
+    CHECK(static_cast<std::size_t>(kinetra::Key::count) == 42);
 }
 
 #if !defined(__EMSCRIPTEN__)
@@ -966,7 +968,8 @@ TEST_CASE("input names each key as the Key enumeration does") {
                                                              {"pad_left", Key::pad_left},
                                                              {"pad_right", Key::pad_right},
                                                              {"b", Key::b},
-                                                             {"u", Key::u}};
+                                                             {"u", Key::u},
+                                                             {"f9", Key::f9}};
     REQUIRE(keys.size() == static_cast<std::size_t>(Key::count));
     Run run;
     kinetra::ControlInterpreter control(run.target());

@@ -174,7 +174,7 @@ class ControlInterpreter {
         "right",    "space",    "r",         "g",   "tab",     "f",         "p",         "t",     "c",
         "escape",   "h",        "enter",     "m",   "shift",   "v",         "backquote", "one",   "two",
         "three",    "four",     "five",      "six", "control", "backspace", "pad_a",     "pad_b", "pad_up",
-        "pad_down", "pad_left", "pad_right", "b",   "u"};
+        "pad_down", "pad_left", "pad_right", "b",   "u",       "f9"};
 
   private:
     using Words = std::vector<std::string_view>;
