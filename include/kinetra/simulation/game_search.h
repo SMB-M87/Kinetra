@@ -213,8 +213,9 @@ AlphaBetaResult<typename Game::Move> AlphaBetaSearch<Game>::search(const Game &g
 
 template <SearchGame Game> void AlphaBetaSearch<Game>::start(const Game &game, const State &root) {
     game_ = nullptr;
+    const State &kept_root = frame(0).state.emplace(root);
     result_ = {};
-    if (const std::optional<GameValue> end = game.terminal_value(root)) {
+    if (const std::optional<GameValue> end = game.terminal_value(kept_root)) {
         result_.value = checked(*end);
         result_.solved = true;
         result_.nodes = 1;
@@ -226,7 +227,6 @@ template <SearchGame Game> void AlphaBetaSearch<Game>::start(const Game &game, c
     }
     ply_ = 0;
     depth_ = 1;
-    frame(0).state.emplace(root);
     open_root();
     game_ = &game;
 }
@@ -269,16 +269,18 @@ template <SearchGame Game> void AlphaBetaSearch<Game>::open_root() {
 }
 
 template <SearchGame Game> void AlphaBetaSearch<Game>::finish_depth(const Outcome &outcome) {
-    const Frame &root = frames_[0];
+    Frame &root = frames_[0];
+    std::vector<RootValue<Move>> root_values;
+    if (settings_.root_values) {
+        root_values.reserve(root.moves.size());
+        for (std::size_t index = 0; index < root.moves.size(); ++index)
+            root_values.push_back({root.moves[index], root_values_[index]});
+    }
     result_.value = outcome.value;
-    result_.principal_variation = root.line;
+    result_.principal_variation.swap(root.line);
     result_.depth = depth_;
     result_.solved = !outcome.horizon;
-    if (settings_.root_values) {
-        result_.root_values.clear();
-        for (std::size_t index = 0; index < root.moves.size(); ++index)
-            result_.root_values.push_back({root.moves[index], root_values_[index]});
-    }
+    result_.root_values.swap(root_values);
     if (result_.solved || depth_ == settings_.max_depth) {
         game_ = nullptr;
         return;

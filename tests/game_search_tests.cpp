@@ -159,6 +159,10 @@ template <class Move> bool same_root_values(const AlphaBetaResult<Move> &a, cons
                       });
 }
 
+template <class Move> bool same_in_full(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
+    return same(a, b) && same_root_values(a, b);
+}
+
 std::vector<AlphaBetaSettings> every_way(std::size_t max_depth, std::uint64_t node_budget) {
     std::vector<AlphaBetaSettings> ways;
     for (const bool prune : {true, false})
@@ -332,14 +336,47 @@ WatchedGame random_watched_dag(std::mt19937 &random, std::size_t n, bool rounds)
     return game;
 }
 
-template <class Move> bool same_in_full(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
-    return same(a, b) && same_root_values(a, b);
-}
-
 template <class Move> bool same_answer(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
     return a.value == b.value && a.principal_variation == b.principal_variation && a.depth == b.depth &&
            a.solved == b.solved && same_root_values(a, b);
 }
+
+struct CopyLimitedGame {
+    struct Failure {};
+    struct Move {
+        std::size_t to;
+        std::uint64_t *copies_left;
+
+        Move(std::size_t target, std::uint64_t *left) : to(target), copies_left(left) {}
+        Move(const Move &other) : to(other.to), copies_left(other.copies_left) { count(); }
+        Move &operator=(const Move &other) {
+            to = other.to;
+            copies_left = other.copies_left;
+            count();
+            return *this;
+        }
+        ~Move() = default;
+        bool operator==(const Move &other) const { return to == other.to; }
+        void count() const {
+            if (*copies_left > 0 && --*copies_left == 0)
+                throw Failure{};
+        }
+    };
+    using State = std::size_t;
+
+    GraphGame graph;
+    mutable std::uint64_t copies_left = 0;
+
+    bool maximizing(State s) const { return graph.maximizing(s); }
+    void moves(State s, std::vector<Move> &out) const {
+        for (const std::size_t to : graph.vertices[s].next)
+            out.emplace_back(to, &copies_left);
+    }
+    State apply(State, const Move &move) const { return move.to; }
+    std::optional<GameValue> terminal_value(State s) const { return graph.terminal_value(s); }
+    GameValue evaluate(State s) const { return graph.evaluate(s); }
+    std::uint64_t hash(State s) const { return graph.hash(s); }
+};
 
 struct TreeSize {
     std::uint64_t positions{};
@@ -830,8 +867,7 @@ TEST_CASE("one search object reports each search on its own") {
             for (const std::size_t root : {std::size_t{0}, end, std::size_t{1}}) {
                 const auto reused = search.search(game, root);
                 const auto fresh = alpha_beta_search(game, root, settings);
-                CHECK(same(reused, fresh));
-                CHECK(same_root_values(reused, fresh));
+                CHECK(same_in_full(reused, fresh));
                 if (game.terminal_value(root)) {
                     CHECK(reused.solved);
                     CHECK(reused.depth == 0);
@@ -867,8 +903,7 @@ TEST_CASE("a sliced search equals the uninterrupted one for every slice size") {
                                       (finished || used == slice);
                     }
                     CHECK(full_slices);
-                    CHECK(same(search.result(), whole));
-                    CHECK(same_root_values(search.result(), whole));
+                    CHECK(same_in_full(search.result(), whole));
                     if (!game.terminal_value(0))
                         CHECK(calls == (whole.nodes + slice - 1) / slice);
                     slices += static_cast<int>(calls);
@@ -928,8 +963,7 @@ TEST_CASE("an abandoned search leaves nothing behind for the next one") {
                     continue;
             }
             CHECK(search.done());
-            CHECK(same(search.result(), fresh));
-            CHECK(same_root_values(search.result(), fresh));
+            CHECK(same_in_full(search.result(), fresh));
         }
     }
 }
@@ -1174,6 +1208,70 @@ TEST_CASE("a start that ends or fails at once still drops the search that was ru
     CHECK(search.result().principal_variation.empty());
     CHECK(search.advance(unlimited));
     CHECK(search.result().nodes == 0);
+}
+
+TEST_CASE("a search can start from a move read out of its own result") {
+    std::mt19937 random(706);
+    int followed = 0;
+    for (int trial = 0; trial < 40; ++trial) {
+        const RankedGraphGame game = random_ranked_dag(random, 20, trial % 2 == 1);
+        if (game.terminal_value(0))
+            continue;
+        for (const AlphaBetaSettings &settings : every_way(4, 200)) {
+            AlphaBetaSearch<RankedGraphGame> search(settings);
+            const auto first = search.search(game, 0);
+            const std::size_t next = first.principal_variation.front();
+            const auto fresh = alpha_beta_search(game, next, settings);
+
+            search.start(game, search.result().principal_variation.front());
+            search.advance(unlimited);
+            CHECK(same_in_full(search.result(), fresh));
+
+            search.search(game, 0);
+            CHECK(same_in_full(search.search(game, search.result().principal_variation.front()), fresh));
+            ++followed;
+        }
+    }
+    CHECK(followed > 50);
+}
+
+TEST_CASE("a move whose copy throws never leaves a result of two depths") {
+    std::mt19937 random(70607);
+    std::set<std::size_t> depths;
+    for (int trial = 0; trial < 6; ++trial) {
+        CopyLimitedGame game;
+        game.graph = random_tree(random, 4);
+        if (game.terminal_value(0))
+            continue;
+        for (const AlphaBetaSettings &settings : every_way(4, unlimited)) {
+            std::vector<AlphaBetaResult<CopyLimitedGame::Move>> to(1);
+            for (std::size_t depth = 1; depth <= 4 && !to.back().solved; ++depth) {
+                AlphaBetaSettings shallow = settings;
+                shallow.max_depth = depth;
+                to.push_back(alpha_beta_search(game, std::size_t{0}, shallow));
+            }
+            AlphaBetaSearch<CopyLimitedGame> search(settings);
+            bool threw = true;
+            for (std::uint64_t limit = 1; threw; ++limit) {
+                search.start(game, 0);
+                game.copies_left = limit;
+                try {
+                    search.advance(unlimited);
+                    threw = false;
+                } catch (const CopyLimitedGame::Failure &) {
+                    threw = true;
+                }
+                game.copies_left = 0;
+                REQUIRE(search.done());
+                REQUIRE(search.result().depth < to.size());
+                CHECK(same_answer(search.result(), to[search.result().depth]));
+                depths.insert(search.result().depth);
+            }
+            CHECK(same_in_full(search.result(), to.back()));
+        }
+    }
+    CHECK(depths.contains(0));
+    CHECK(depths.size() > 3);
 }
 
 TEST_CASE("the same search gives the same result twice") {
