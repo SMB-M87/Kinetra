@@ -69,6 +69,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When Lab `main` moves the pointer while a Lab pull request records its own, merge Kinetra `main` into the Kinetra branch, follow it, and merge Lab `main` before review.**
 - **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
+- **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job builds Lab but runs none of its tests.
 
 ## Code and tests
 
