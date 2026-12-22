@@ -356,6 +356,224 @@ TEST_CASE("the master volume scales the voices' sum before the mix clips it to [
     CHECK(peak == float(4.0 * double(0.2f)));
 }
 
+namespace {
+
+using kinetra::HeldControls;
+using kinetra::HeldTone;
+using kinetra::HeldToneId;
+
+constexpr HeldTone held_sine(float hz = 200.0f, float volume = 0.5f) {
+    return {.wave = Waveform::sine, .controls = {.hz = hz, .volume = volume}};
+}
+
+float largest_step(const std::vector<float> &samples) {
+    float largest = 0.0f, before = 0.0f;
+    for (float sample : samples) {
+        largest = std::max(largest, std::abs(sample - before));
+        before = sample;
+    }
+    return largest;
+}
+
+float peak_of(const std::vector<float> &samples) {
+    float peak = 0.0f;
+    for (float sample : samples)
+        peak = std::max(peak, std::abs(sample));
+    return peak;
+}
+
+void append(std::vector<float> &all, const std::vector<float> &more) {
+    all.insert(all.end(), more.begin(), more.end());
+}
+
+float smooth_step(float hz, float volume) {
+    return volume * (2.0f * 3.1416f * hz / float(rate) + 1.0f / (kinetra::held_glide_seconds * float(rate)));
+}
+
+}
+
+TEST_CASE("a held tone sounds until it is released, longer than any effect, then ends in exact silence") {
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId id = mixer.hold(held_sine());
+    REQUIRE(id != HeldToneId::none);
+    render(mixer, double(kinetra::max_sound_seconds) + 1.0);
+    CHECK(peak_of(render(mixer, 0.1)) == doctest::Approx(0.5).epsilon(0.001));
+    CHECK(mixer.holding() == 1);
+    mixer.release(id);
+    CHECK(mixer.holding() == 0);
+    const auto tail = render(mixer, 0.1);
+    CHECK(sounding(tail).second > 0);
+    CHECK(sounding(tail).second <= std::size_t(kinetra::held_glide_seconds * float(rate)));
+}
+
+TEST_CASE("a held tone starts, changes and stops without a click") {
+    for (const auto filter : {kinetra::Filter::none, kinetra::Filter::lowpass})
+        for (const bool stops_all : {false, true}) {
+            CAPTURE(int(filter));
+            CAPTURE(stops_all);
+            SoundMixer mixer = loud_mixer();
+            HeldTone tone = held_sine(200.0f, 0.8f);
+            tone.filter = filter;
+            const HeldToneId id = mixer.hold(tone);
+            std::vector<float> all = render(mixer, 0.1053);
+            mixer.change(id, {.hz = 50.0f, .volume = 0.1f, .cutoff_hz = 300.0f});
+            append(all, render(mixer, 0.0031));
+            mixer.change(id, {.hz = 300.0f, .volume = 0.8f, .cutoff_hz = 5000.0f});
+            append(all, render(mixer, 0.0517));
+            mixer.set_volume(0.2f);
+            append(all, render(mixer, 0.0513));
+            mixer.set_on(false);
+            append(all, render(mixer, 0.0511));
+            mixer.set_on(true);
+            mixer.set_volume(1.0f);
+            append(all, render(mixer, 0.0519));
+            if (stops_all)
+                mixer.stop();
+            else
+                mixer.release(id);
+            append(all, render(mixer, 0.05));
+            CHECK(peak_of(all) > 0.7f);
+            CHECK(largest_step(all) < 1.3f * smooth_step(300.0f, 0.8f));
+            CHECK(all.back() == 0.0f);
+        }
+}
+
+TEST_CASE("a held tone follows its pitch, volume and filter while it plays") {
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId id = mixer.hold(held_sine(200.0f, 0.2f));
+    render(mixer, 0.1);
+    mixer.change(id, {.hz = 800.0f, .volume = 0.6f});
+    render(mixer, 0.1);
+    const auto changed = render(mixer, 1.0);
+    CHECK(zero_crossings(changed, 0, changed.size()) == doctest::Approx(1600).epsilon(0.01));
+    CHECK(peak_of(changed) == doctest::Approx(0.6).epsilon(0.001));
+
+    HeldTone dull = held_sine(4000.0f);
+    dull.filter = kinetra::Filter::lowpass;
+    dull.controls.cutoff_hz = 200.0f;
+    SoundMixer filtered = loud_mixer();
+    const HeldToneId through = filtered.hold(dull);
+    render(filtered, 0.1);
+    const float before = peak_of(render(filtered, 0.1));
+    dull.controls.cutoff_hz = 20000.0f;
+    filtered.change(through, dull.controls);
+    render(filtered, 0.1);
+    CHECK(before < 0.01f);
+    CHECK(peak_of(render(filtered, 0.1)) > 0.45f);
+}
+
+TEST_CASE("effects never take a held tone's place, nor a held tone an effect's") {
+    SoundMixer mixer = loud_mixer();
+    const SoundEffect silent = one(Tone{.hold = 1.0f, .volume = 0.0f});
+    for (std::size_t i = 0; i < SoundMixer::max_voices; ++i)
+        mixer.play(silent);
+    const HeldToneId id = mixer.hold(held_sine());
+    CHECK(mixer.playing() == SoundMixer::max_voices);
+    for (std::size_t i = 0; i < 3 * SoundMixer::max_voices; ++i)
+        mixer.play(silent);
+    CHECK(mixer.holding() == 1);
+    SoundMixer alone = loud_mixer();
+    alone.hold(held_sine());
+    CHECK(render(mixer, 0.2) == render(alone, 0.2));
+    mixer.release(id);
+    CHECK(mixer.holding() == 0);
+}
+
+TEST_CASE("held tones beyond the limit are refused, and a released one makes room at once") {
+    SoundMixer mixer = loud_mixer();
+    std::vector<HeldToneId> ids;
+    for (std::size_t i = 0; i < kinetra::max_held_tones; ++i)
+        ids.push_back(mixer.hold(held_sine()));
+    render(mixer, 0.05);
+    CHECK(mixer.hold(held_sine()) == HeldToneId::none);
+    for (int round = 0; round < 5; ++round) {
+        for (HeldToneId &id : ids) {
+            mixer.release(id);
+            id = mixer.hold(held_sine());
+            CHECK(id != HeldToneId::none);
+        }
+        render(mixer, 0.001);
+        CHECK(mixer.holding() == kinetra::max_held_tones);
+    }
+}
+
+TEST_CASE("an id of a released tone, and none, change and release nothing") {
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId gone = mixer.hold(held_sine());
+    mixer.release(gone);
+    const HeldToneId id = mixer.hold(held_sine());
+    CHECK(id != gone);
+    for (HeldToneId stale : {gone, HeldToneId::none}) {
+        mixer.change(stale, {.hz = 5000.0f, .volume = 1.0f});
+        mixer.release(stale);
+    }
+    CHECK(mixer.holding() == 1);
+    SoundMixer untouched = loud_mixer();
+    untouched.hold(held_sine());
+    CHECK(render(mixer, 0.1) == render(untouched, 0.1));
+}
+
+TEST_CASE("a held tone is silent while muted and comes back when sound goes on") {
+    SoundMixer mixer = loud_mixer();
+    SUBCASE("muted by the switch") {
+        mixer.set_on(false);
+    }
+    SUBCASE("muted by volume 0") {
+        mixer.set_volume(0.0f);
+    }
+    const HeldToneId id = mixer.hold(held_sine());
+    mixer.change(id, held_sine(300.0f, 1.0f).controls);
+    CHECK(peak_of(render(mixer, 0.2)) == 0.0f);
+    CHECK(mixer.holding() == 1);
+    mixer.apply({.on = true, .volume = 0.5f});
+    render(mixer, 0.05);
+    CHECK(peak_of(render(mixer, 0.1)) == doctest::Approx(0.5).epsilon(0.001));
+    mixer.set_on(false);
+    render(mixer, double(kinetra::held_glide_seconds) + 0.001);
+    CHECK(peak_of(render(mixer, 0.2)) == 0.0f);
+}
+
+TEST_CASE("held tones give the same samples in pieces as in one piece, noise included") {
+    const auto run = [](std::size_t piece) {
+        SoundMixer mixer = loud_mixer();
+        mixer.hold({.wave = Waveform::noise,
+                    .filter = kinetra::Filter::bandpass,
+                    .controls = {.hz = 9000.0f, .cutoff_hz = 700.0f}});
+        mixer.play(kinetra::sounds::hit());
+        std::vector<float> out(rate / 2);
+        for (std::size_t at = 0; at < out.size(); at += piece)
+            mixer.mix(std::span<float>(out).subspan(at, std::min(piece, out.size() - at)));
+        return out;
+    };
+    const auto whole = run(rate);
+    CHECK(sounding(whole).second == whole.size());
+    CHECK(run(512) == whole);
+    CHECK(run(333) == whole);
+}
+
+TEST_CASE("invalid controls keep a held tone finite and in range, and NaN volume is silence") {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    for (const auto filter : {kinetra::Filter::none, kinetra::Filter::lowpass, kinetra::Filter::bandpass,
+                              kinetra::Filter::highpass}) {
+        SoundMixer mixer = loud_mixer();
+        const HeldToneId id = mixer.hold(
+            {.wave = Waveform::square, .duty = nan, .filter = filter, .controls = {nan, inf, nan, nan}});
+        std::vector<float> all = render(mixer, 0.05);
+        for (float value : {inf, -inf, 0.0f, -5.0f, 1e9f}) {
+            mixer.change(id, {value, 1.0f, value, value});
+            append(all, render(mixer, 0.03));
+        }
+        for (float sample : all) {
+            REQUIRE(std::isfinite(sample));
+            REQUIRE(std::abs(sample) <= 1.0f);
+        }
+        mixer.change(id, {.volume = nan});
+        render(mixer, 0.03);
+        CHECK(peak_of(render(mixer, 0.05)) == 0.0f);
+    }
+}
+
 TEST_CASE("invalid input gives no NaN and no crash") {
     constexpr float nan = std::numeric_limits<float>::quiet_NaN();
     constexpr float inf = std::numeric_limits<float>::infinity();

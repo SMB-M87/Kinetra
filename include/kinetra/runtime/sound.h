@@ -40,6 +40,25 @@ struct SoundEffect {
     std::size_t count{};
 };
 
+struct HeldControls {
+    float hz{440.0f};
+    float volume{0.5f};
+    float cutoff_hz{1000.0f};
+    float resonance{0.707f};
+};
+
+struct HeldTone {
+    Waveform wave{Waveform::noise};
+    float duty{0.5f};
+    Filter filter{Filter::none};
+    HeldControls controls{};
+};
+
+inline constexpr std::size_t max_held_tones = 8;
+inline constexpr float held_glide_seconds = 0.02f;
+
+enum class HeldToneId : std::uint64_t { none = 0 };
+
 struct SoundSettings {
     bool on{true};
     float volume{0.3f};
@@ -211,24 +230,17 @@ class SoundMixer {
         for (std::size_t i = 0; i < voice.count; ++i) {
             const Tone &tone = effect.tones[i];
             ToneState &state = voice.tones[i];
-            state.wave = tone.wave;
+            state.oscillator.wave = tone.wave;
             state.start = samples(tone.delay);
             state.attack = samples(tone.attack);
             state.hold = samples(tone.hold);
             state.release = samples(tone.release);
             state.volume = unit(tone.volume);
-            state.duty = std::isnan(tone.duty) ? 0.5f : std::clamp(tone.duty, 0.05f, 0.95f);
+            state.oscillator.duty = duty(tone.duty);
             state.decay = tone.decay;
-            state.filter = tone.filter;
-            if (tone.filter != Filter::none) {
-                const double q =
-                    std::isnan(tone.resonance) ? 0.707 : std::clamp(double(tone.resonance), 0.5, 40.0);
-                const double g = std::tan(std::numbers::pi * hz(tone.cutoff_hz) / rate_);
-                state.k = 1.0 / q;
-                state.a1 = 1.0 / (1.0 + g * (g + state.k));
-                state.a2 = g * state.a1;
-                state.a3 = g * state.a2;
-            }
+            state.filter.kind = tone.filter;
+            if (tone.filter != Filter::none)
+                state.filter.tune(filter_gain(tone.cutoff_hz), damping(tone.resonance));
             const double from = hz(tone.start_hz);
             const double to = hz(tone.end_hz);
             const std::int64_t length = state.attack + state.hold + state.release;
@@ -241,8 +253,62 @@ class SoundMixer {
             voice.active = false;
     }
 
+    HeldToneId hold(const HeldTone &tone) {
+        if (holding() == max_held_tones)
+            return HeldToneId::none;
+        HeldVoice *slot = &held_[0];
+        for (auto &voice : held_) {
+            if (voice.stage == HeldStage::free) {
+                slot = &voice;
+                break;
+            }
+            if (slot->stage == HeldStage::holding ||
+                (voice.stage == HeldStage::fading && voice.id < slot->id))
+                slot = &voice;
+        }
+        HeldVoice &voice = *slot;
+        voice = HeldVoice{};
+        voice.stage = HeldStage::holding;
+        voice.id = ++held_count_;
+        voice.noise_state = std::uint32_t(voice.id * 0x9E3779B9u) | 1u;
+        voice.oscillator.wave = tone.wave;
+        voice.oscillator.duty = duty(tone.duty);
+        voice.oscillator.noise = noise_value(voice.noise_state);
+        voice.filter.kind = tone.filter;
+        const HeldControls &controls = tone.controls;
+        voice.volume = unit(controls.volume);
+        voice.step = Glide{hz(controls.hz) / rate_};
+        voice.filter_gain = Glide{filter_gain(controls.cutoff_hz)};
+        voice.damping = Glide{damping(controls.resonance)};
+        voice.level.towards(voice.volume * double(master_volume()), glide_samples());
+        return HeldToneId{voice.id};
+    }
+
+    void change(HeldToneId id, const HeldControls &controls) {
+        HeldVoice *voice = find(id);
+        if (!voice)
+            return;
+        const int glide = glide_samples();
+        voice->volume = unit(controls.volume);
+        voice->level.towards(voice->volume * double(master_volume()), glide);
+        voice->step.towards(hz(controls.hz) / rate_, glide);
+        voice->filter_gain.towards(filter_gain(controls.cutoff_hz), glide);
+        voice->damping.towards(damping(controls.resonance), glide);
+    }
+
+    void release(HeldToneId id) {
+        if (HeldVoice *voice = find(id))
+            fade(*voice);
+    }
+
+    std::size_t holding() const {
+        return std::size_t(std::count_if(held_.begin(), held_.end(), [](const HeldVoice &voice) {
+            return voice.stage == HeldStage::holding;
+        }));
+    }
+
     void mix(std::span<float> out) {
-        const float master = on_ ? volume_ : 0.0f;
+        const float master = master_volume();
         for (float &sample : out) {
             double sum = 0.0;
             for (auto &voice : voices_)
@@ -250,13 +316,23 @@ class SoundMixer {
                     const float voiced = voice.gain * next_sample(voice);
                     sum += voiced;
                 }
-            sample = float(std::clamp(sum * master, -1.0, 1.0));
+            double held = 0.0;
+            for (auto &voice : held_)
+                if (voice.stage != HeldStage::free)
+                    held += next_sample(voice);
+            sample = float(std::clamp(sum * master + held, -1.0, 1.0));
         }
     }
 
-    void set_volume(float volume) { volume_ = unit(volume); }
+    void set_volume(float volume) {
+        volume_ = unit(volume);
+        level_held();
+    }
     float volume() const { return volume_; }
-    void set_on(bool on) { on_ = on; }
+    void set_on(bool on) {
+        on_ = on;
+        level_held();
+    }
     bool on() const { return on_; }
     void apply(const SoundSettings &settings) {
         set_on(settings.on);
@@ -269,19 +345,77 @@ class SoundMixer {
     void stop() {
         for (auto &voice : voices_)
             voice.active = false;
+        for (auto &voice : held_)
+            if (voice.stage == HeldStage::holding)
+                fade(voice);
     }
 
   private:
-    struct ToneState {
+    struct Oscillator {
         Waveform wave{};
-        std::int64_t start{}, attack{}, hold{}, release{};
-        float volume{}, duty{};
-        Decay decay{};
-        Filter filter{};
-        double fall{1.0}, level{1.0};
-        double k{}, a1{}, a2{}, a3{}, ic1{}, ic2{};
-        double phase{}, step{}, ratio{1.0};
+        float duty{};
+        double phase{};
         float noise{};
+
+        double value() const {
+            switch (wave) {
+            case Waveform::sine:
+                return std::sin(2.0 * std::numbers::pi * phase);
+            case Waveform::square:
+                return phase < duty ? 1.0 : -1.0;
+            case Waveform::triangle:
+                return 4.0 * std::abs(phase - 0.5) - 1.0;
+            case Waveform::saw:
+                return 2.0 * phase - 1.0;
+            case Waveform::noise:
+                return noise;
+            }
+            return 0.0;
+        }
+
+        void advance(double step, std::uint32_t &noise_state) {
+            phase += step;
+            if (phase >= 1.0) {
+                phase -= std::floor(phase);
+                if (wave == Waveform::noise)
+                    noise = noise_value(noise_state);
+            }
+        }
+    };
+    struct FilterState {
+        Filter kind{};
+        double k{}, a1{}, a2{}, a3{}, ic1{}, ic2{};
+
+        void tune(double g, double damping) {
+            k = damping;
+            a1 = 1.0 / (1.0 + g * (g + k));
+            a2 = g * a1;
+            a3 = g * a2;
+        }
+
+        double pass(double value) {
+            if (kind == Filter::none)
+                return value;
+            const double v3 = value - ic2;
+            const double v1 = a1 * ic1 + a2 * v3;
+            const double v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = 2.0 * v1 - ic1;
+            ic2 = 2.0 * v2 - ic2;
+            if (kind == Filter::lowpass)
+                return v2;
+            if (kind == Filter::bandpass)
+                return k * v1;
+            return value - k * v1 - v2;
+        }
+    };
+    struct ToneState {
+        Oscillator oscillator{};
+        std::int64_t start{}, attack{}, hold{}, release{};
+        float volume{};
+        Decay decay{};
+        FilterState filter{};
+        double fall{1.0}, level{1.0};
+        double step{}, ratio{1.0};
     };
     struct Voice {
         std::array<ToneState, max_tones> tones{};
@@ -291,6 +425,37 @@ class SoundMixer {
         std::uint32_t noise_state{1};
         std::uint64_t serial{};
         bool active{};
+    };
+    struct Glide {
+        double now{};
+        double target{now};
+        double step{};
+        int left{};
+
+        void towards(double value, int samples) {
+            if (value == target)
+                return;
+            target = value;
+            left = samples;
+            step = (target - now) / samples;
+        }
+
+        void advance() {
+            if (left == 0)
+                return;
+            --left;
+            now = left == 0 ? target : now + step;
+        }
+    };
+    enum class HeldStage : std::uint8_t { free, holding, fading };
+    struct HeldVoice {
+        HeldStage stage{};
+        std::uint64_t id{};
+        std::uint32_t noise_state{1};
+        Oscillator oscillator{};
+        FilterState filter{};
+        double volume{};
+        Glide level{}, step{}, filter_gain{}, damping{};
     };
 
     static constexpr double fall_floor = 0.001;
@@ -305,6 +470,36 @@ class SoundMixer {
     double hz(float value) const {
         const double top = 0.45 * rate_;
         return std::isnan(value) ? double(min_tone_hz) : std::clamp(double(value), double(min_tone_hz), top);
+    }
+
+    static float duty(float value) { return std::isnan(value) ? 0.5f : std::clamp(value, 0.05f, 0.95f); }
+
+    static double damping(float resonance) {
+        return 1.0 / (std::isnan(resonance) ? 0.707 : std::clamp(double(resonance), 0.5, 40.0));
+    }
+
+    double filter_gain(float cutoff_hz) const { return std::tan(std::numbers::pi * hz(cutoff_hz) / rate_); }
+
+    float master_volume() const { return on_ ? volume_ : 0.0f; }
+
+    int glide_samples() const { return int(samples(held_glide_seconds)); }
+
+    HeldVoice *find(HeldToneId id) {
+        for (auto &voice : held_)
+            if (voice.stage == HeldStage::holding && HeldToneId{voice.id} == id)
+                return &voice;
+        return nullptr;
+    }
+
+    void level_held() {
+        for (auto &voice : held_)
+            if (voice.stage == HeldStage::holding)
+                voice.level.towards(voice.volume * double(master_volume()), glide_samples());
+    }
+
+    void fade(HeldVoice &voice) {
+        voice.level.towards(0.0, glide_samples());
+        voice.stage = voice.level.now == 0.0 ? HeldStage::free : HeldStage::fading;
     }
 
     static float noise_value(std::uint32_t &state) {
@@ -333,46 +528,11 @@ class SoundMixer {
                     envelope = double(length - k) / double(tone.release);
                 }
             }
-            if (k == 0 && tone.wave == Waveform::noise)
-                tone.noise = noise_value(voice.noise_state);
-            double value = 0.0;
-            switch (tone.wave) {
-            case Waveform::sine:
-                value = std::sin(2.0 * std::numbers::pi * tone.phase);
-                break;
-            case Waveform::square:
-                value = tone.phase < tone.duty ? 1.0 : -1.0;
-                break;
-            case Waveform::triangle:
-                value = 4.0 * std::abs(tone.phase - 0.5) - 1.0;
-                break;
-            case Waveform::saw:
-                value = 2.0 * tone.phase - 1.0;
-                break;
-            case Waveform::noise:
-                value = tone.noise;
-                break;
-            }
-            if (tone.filter != Filter::none) {
-                const double v3 = value - tone.ic2;
-                const double v1 = tone.a1 * tone.ic1 + tone.a2 * v3;
-                const double v2 = tone.ic2 + tone.a2 * tone.ic1 + tone.a3 * v3;
-                tone.ic1 = 2.0 * v1 - tone.ic1;
-                tone.ic2 = 2.0 * v2 - tone.ic2;
-                if (tone.filter == Filter::lowpass)
-                    value = v2;
-                else if (tone.filter == Filter::bandpass)
-                    value = tone.k * v1;
-                else
-                    value = value - tone.k * v1 - v2;
-            }
+            if (k == 0 && tone.oscillator.wave == Waveform::noise)
+                tone.oscillator.noise = noise_value(voice.noise_state);
+            const double value = tone.filter.pass(tone.oscillator.value());
             sum += tone.volume * envelope * value;
-            tone.phase += tone.step;
-            if (tone.phase >= 1.0) {
-                tone.phase -= std::floor(tone.phase);
-                if (tone.wave == Waveform::noise)
-                    tone.noise = noise_value(voice.noise_state);
-            }
+            tone.oscillator.advance(tone.step, voice.noise_state);
             tone.step *= tone.ratio;
         }
         if (++voice.at >= voice.end)
@@ -380,8 +540,22 @@ class SoundMixer {
         return float(sum);
     }
 
+    double next_sample(HeldVoice &voice) {
+        if (voice.filter.kind != Filter::none)
+            voice.filter.tune(voice.filter_gain.now, voice.damping.now);
+        const double sample = voice.level.now * voice.filter.pass(voice.oscillator.value());
+        voice.oscillator.advance(voice.step.now, voice.noise_state);
+        for (Glide *glide : {&voice.level, &voice.step, &voice.filter_gain, &voice.damping})
+            glide->advance();
+        if (voice.stage == HeldStage::fading && voice.level.now == 0.0)
+            voice.stage = HeldStage::free;
+        return sample;
+    }
+
     std::array<Voice, max_voices> voices_{};
+    std::array<HeldVoice, 2 * max_held_tones> held_{};
     std::uint64_t played_{};
+    std::uint64_t held_count_{};
     int rate_;
     float volume_{SoundSettings{}.volume};
     bool on_{SoundSettings{}.on};
