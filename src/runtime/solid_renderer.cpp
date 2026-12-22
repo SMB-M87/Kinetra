@@ -4,7 +4,6 @@
 
 #include <glad/glad.h>
 
-#include <algorithm>
 #include <cstddef>
 
 namespace kinetra::detail {
@@ -119,10 +118,6 @@ void SolidRenderer::destroy(Shape &shape) {
     glDeleteVertexArrays(1, &shape.vao);
 }
 
-void SolidRenderer::begin_scene() {
-    depth_is_clear_ = false;
-}
-
 void SolidRenderer::free_released_meshes() {
     std::erase_if(free_shapes_, [](FreeShape &free) {
         if (!free.owner.expired())
@@ -133,11 +128,12 @@ void SolidRenderer::free_released_meshes() {
 }
 
 void SolidRenderer::box(Vec2 center, Vec2 half_extents, Rotation rotation, SolidHeight rise, Color color) {
-    boxes_.queue.of(color).push_back({center, rotation.cosine, rotation.sine, half_extents, rise, color});
+    queued(boxes_.queue, color)
+        .push_back({center, rotation.cosine, rotation.sine, half_extents, rise, color});
 }
 
 void SolidRenderer::cylinder(Vec2 center, float radius, SolidHeight rise, Color color) {
-    cylinders_.queue.of(color).push_back({center, 1, 0, {radius, radius}, rise, color});
+    queued(cylinders_.queue, color).push_back({center, 1, 0, {radius, radius}, rise, color});
 }
 
 SolidRenderer::Shape &SolidRenderer::shape_of(const std::shared_ptr<const SolidMesh> &mesh) {
@@ -151,22 +147,22 @@ SolidRenderer::Shape &SolidRenderer::shape_of(const std::shared_ptr<const SolidM
 
 void SolidRenderer::mesh(const std::shared_ptr<const SolidMesh> &mesh, Vec3 place, Vec3 scale,
                          Rotation rotation, Color color) {
-    shape_of(mesh).queue.of(color).push_back(
-        {{place.x, place.y}, rotation.cosine, rotation.sine, {scale.x, scale.y}, {place.z, scale.z}, color});
+    queued(shape_of(mesh).queue, color)
+        .push_back({{place.x, place.y},
+                    rotation.cosine,
+                    rotation.sine,
+                    {scale.x, scale.y},
+                    {place.z, scale.z},
+                    color});
 }
 
 void SolidRenderer::prism(const Mesh &mesh, SolidHeight rise, Color color) {
-    auto &vertices = loose_.of(color);
+    auto &vertices = queued(loose_, color);
     for (const auto index : mesh.indices) {
         MeshVertex vertex = mesh.vertices[index];
         vertex.position.z = rise.base + vertex.position.z * rise.height;
         vertices.push_back({vertex.position, vertex.normal, color});
     }
-}
-
-bool SolidRenderer::pending() const {
-    return !boxes_.queue.empty() || !cylinders_.queue.empty() || !loose_.empty() ||
-           std::ranges::any_of(free_shapes_, [](const FreeShape &free) { return !free.shape.queue.empty(); });
 }
 
 void SolidRenderer::flush(const Mat4 &matrix) {
@@ -196,6 +192,7 @@ void SolidRenderer::flush(const Mat4 &matrix) {
     glDisable(GL_DEPTH_TEST);
     each_shape([](Shape &shape) { shape.queue.clear(); });
     loose_.clear();
+    pending_ = false;
 }
 
 void SolidRenderer::upload_translucent() {
