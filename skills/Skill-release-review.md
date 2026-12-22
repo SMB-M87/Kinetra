@@ -1,4 +1,4 @@
-# release-review
+# The release-review skill
 
 An agent that did not build a version tries its release as a newcomer would, files each bug it finds as an issue, and posts a review in a fixed form in the release's discussion. Later sessions turn that review into work.
 

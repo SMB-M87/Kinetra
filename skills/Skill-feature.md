@@ -1,4 +1,4 @@
-# feature
+# The feature skill
 
 You want something changed in Kinetra or Kinetra-Lab, and you want it done properly from start to finish. This skill takes a session through it: plan the tests, build, prove that it works, review the result, and hand it over. What remains is one pull request, whose description is the record. For a design choice that starts with a plan, and it links the sessions that worked on it ([trace](Work-usage-tracing)).
 

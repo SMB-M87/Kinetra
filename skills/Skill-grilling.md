@@ -1,4 +1,4 @@
-# grilling
+# The grilling skill
 
 Sometimes several good answers would each lead to a different design. This skill asks you about them, in rounds of short forms, until nothing important is open. You get the decisions, the reasons for them, and a plan you can confirm before anything is built.
 

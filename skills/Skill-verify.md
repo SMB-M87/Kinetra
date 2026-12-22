@@ -1,4 +1,4 @@
-# verify
+# The verify skill
 
 You changed something; what do you have to run before you may call it done? This skill finds out which checks the change needs, and runs them. Its report names the commands, the results, and any check that is still blocked or pending.
 
