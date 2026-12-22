@@ -115,6 +115,7 @@ if(KINETRA_BUILD_RUNTIME)
         src/runtime/renderer.cpp
         src/runtime/runtime.cpp
         src/runtime/scene.cpp
+        src/runtime/scene_target.cpp
         src/runtime/session.cpp
         src/runtime/shader_program.cpp
         src/runtime/solid_renderer.cpp
@@ -365,7 +366,7 @@ if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
         OpenGL::GL
         LABELS graphics)
     kinetra_add_doctest(kinetra_scene_drawing_tests PREFIX kinetra_scene_graphics
-        SOURCES tests/scene_drawing_tests.cpp tests/view_switch_drawing_tests.cpp
+        SOURCES tests/scene_drawing_tests.cpp tests/smooth_edges_tests.cpp tests/view_switch_drawing_tests.cpp
         LIBRARIES Kinetra::Runtime Kinetra::Simulation SDL2::SDL2 OpenGL::GL
         LABELS graphics)
     if(KINETRA_GLES3)
