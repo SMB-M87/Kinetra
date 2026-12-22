@@ -14,7 +14,7 @@ A board rolls into a bowl, climbs the far side almost as high as it started, jum
 - [Invariants and contracts](#invariants-and-contracts)
 - [Limits](#limits)
 
-[Math and physics](Engine-math-physics) · [Many solids in one scene](Engine-math-physics-solid-scene) · [Documentation index](Home)
+[Math and physics](Engine-math-physics) · [Helping it keep its balance](Engine-math-physics-rolling-body-help) · [Many solids in one scene](Engine-math-physics-solid-scene) · [Documentation index](Home)
 
 ## A first ride
 
@@ -82,12 +82,9 @@ With `slide` on, an edge may catch the board: a [slide edge](Engine-math-physics
 
 ## Help, or strict riding
 
-By default nobody helps the board: balancing it is up to the controls. Two settings change that, both a limit in newton meters:
+By default nobody helps the board: balancing it is up to the controls. Three settings change that, each for its own moment: `balance_help` on the ground, `settle_help` while only one axle is down, and `landing_help` in the air. What they do, what they cost and which values to start with is in [helping the body keep its balance](Engine-math-physics-rolling-body-help).
 
-- **`balance_help`** keeps the board upright on its wheels beyond what the load on them allows. 200 to 300 suits the default board.
-- **`landing_help`** turns a falling board toward the surface it will land on and toward its course. It looks `landing_sight` seconds ahead; 150 is a good start.
-
-Even without help the board rights itself after a lean, as quickly as `lean_rate` says and as far as the load on its wheels allows. That adds a little energy, because something must do the work. On blocks it is up to about 0.25 meters of height, on a `Field` up to about 0.6. With `lean_rate` 0 only a push, a moved weight or help adds energy, apart from a few centimeters at a crease when the steps are as long as 1/60 second.
+Even without help the board rights itself after a lean, as quickly as `lean_rate` says and as far as the load on its wheels allows. That adds [a little energy](Engine-math-physics-rolling-body-help#what-adds-energy).
 
 ## Reading what happened
 
@@ -116,5 +113,6 @@ A contact tells what was touched *during* the step. A step that pushes the body 
 - Each wheel meets one surface per solid, as everywhere in a scene.
 - A body that lies on the ground cannot move its weight.
 - A moved weight can pass its target by a few millimeters before it settles.
-- The `load` of a wheel that hits a wall is too high in that one step.
+- On a curved surface the `load` of a wheel can, rarely, be zero in the step in which it hits. The motion is right.
+- Very rarely, beside a `Field`, a wheel ends a few centimeters inside a block. The body then stays in place while its reported speed grows, sometimes for good.
 - Solids do not move: the body pushes nothing away.
