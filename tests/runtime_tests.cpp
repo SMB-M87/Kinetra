@@ -84,6 +84,31 @@ DeviceAction button_action(Uint8 sdl_button, MouseButton button, bool down) {
         },
         [=](SyntheticInput &device) { down ? device.press_button(button) : device.release_button(button); }};
 }
+DeviceAction other_key_action(SDL_Keycode code, bool down, bool repeat = false) {
+    return {[=] {
+                SDL_Event event{};
+                event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+                event.key.keysym.sym = code;
+                event.key.repeat = repeat ? 1 : 0;
+                send(event);
+            },
+            [=](SyntheticInput &device) {
+                if (down && !repeat)
+                    device.press_other();
+            }};
+}
+DeviceAction other_button_action(Uint32 type, Uint8 button) {
+    return {[=] {
+                SDL_Event event{};
+                event.type = type;
+                if (type == SDL_CONTROLLERBUTTONDOWN)
+                    event.cbutton.button = button;
+                else
+                    event.button.button = button;
+                send(event);
+            },
+            [](SyntheticInput &device) { device.press_other(); }};
+}
 DeviceAction wheel_action(int notches) {
     return {[=] {
                 SDL_Event event{};
@@ -231,6 +256,12 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         {},
         {dropped("/tmp/a run.txt"), dropped("C:\\replays\\b.txt")},
         {},
+        {other_key_action(SDLK_F5, true)},
+        {other_key_action(SDLK_F5, true, true)},
+        {other_key_action(SDLK_F5, false)},
+        {other_button_action(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_MIDDLE)},
+        {other_button_action(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_START)},
+        {},
     };
     SyntheticInput device;
     for (std::size_t frame = 0; frame < frames.size(); ++frame) {
@@ -252,6 +283,7 @@ TEST_CASE("a SyntheticInput gives the Input the window fills for the same events
         CHECK(scripted.text == window.text);
         CHECK(scripted.dropped == window.dropped);
         CHECK(scripted.focus_lost == window.focus_lost);
+        CHECK(scripted.other_pressed == window.other_pressed);
     }
 }
 
@@ -3048,6 +3080,93 @@ TEST_CASE("an application's own cues play with UI sounds off, at the default vol
         SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
     else
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
+}
+
+TEST_CASE("run_launcher plays its attract scenes in turn over an untouched menu, until a key returns to it") {
+    Runtime runtime("Kinetra launcher", 320, 240);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    ui::Theme own = ui::default_theme();
+    own.colors.surface = {0.6f, 0.1f, 0.1f, 1};
+    ScriptedApplication application;
+    std::vector<std::string> shown;
+    std::vector<Vec2> viewports;
+    int destroyed = 0;
+    std::optional<ui::Theme> seen_theme;
+    const auto scene = [&](Camera2D &camera) -> std::unique_ptr<Session> {
+        viewports.push_back(camera.viewport);
+        auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true, &destroyed, nullptr);
+        session->on_render = [&](Runtime &target) {
+            seen_theme = target.theme();
+            shown.emplace_back(SDL_GetWindowTitle(SDL_GL_GetCurrentWindow()));
+            if (shown.size() == 6) {
+                SDL_Event event{};
+                event.type = SDL_KEYDOWN;
+                event.key.keysym.sym = SDLK_RETURN;
+                send(event);
+            }
+        };
+        return session;
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"FIRST", scene, own}, {"SECOND", scene, own}},
+                        .idle_seconds = 1e-9,
+                        .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 10, bindings) == 10);
+    REQUIRE(shown.size() >= 6);
+    CHECK_MESSAGE(application.created == 0, "the key that stops the scene does not start a card");
+    CHECK_MESSAGE(viewports.size() == 2, "the menu's next quiet moment plays the next scene");
+    CHECK(viewports[0] == AttractLayout(runtime.camera.viewport).picture.size);
+    CHECK(destroyed == 2);
+    REQUIRE(seen_theme);
+    CHECK_MESSAGE(seen_theme->colors.surface.r == doctest::Approx(0.6f), "a scene draws in its lab's theme");
+    CHECK_MESSAGE(runtime.theme().colors.surface.r == doctest::Approx(ui::default_theme().colors.surface.r),
+                  "and the launcher keeps its own");
+    CHECK(shown.back() == "SCRIPTED SESSION");
+}
+
+TEST_CASE("an attract scene fills the window above a bar with its caption") {
+    Runtime runtime("Kinetra launcher", 640, 480);
+    runtime.reader().read_back(true);
+    REQUIRE(runtime.poll());
+    constexpr Color painted{0.1f, 0.7f, 0.2f, 1};
+    struct Painted final : Session {
+        void advance(double, const Input &, Camera2D &) override {}
+        void render(Runtime &target) override {
+            target.begin(painted);
+            target.end();
+        }
+        std::string title() override { return "PAINTED"; }
+    };
+    const auto draw = [&](std::string caption) {
+        AttractMode attract(
+            {.scenes = {{std::move(caption), [](Camera2D &) { return std::make_unique<Painted>(); }}},
+             .idle_seconds = 1});
+        const Vec2 viewport = runtime.camera.viewport;
+        attract.step(0, {}, viewport);
+        REQUIRE(attract.step(1, {}, viewport) == AttractStep::started);
+        attract.draw(runtime);
+    };
+    const AttractLayout layout(runtime.camera.viewport);
+    const auto bar = runtime.theme().colors.title_bar;
+    const auto ink = [&] {
+        int count = 0;
+        for (float x = layout.bar.left() + 1; x < layout.bar.right() - 1; ++x)
+            count += !presented(runtime, {x, std::round(layout.bar.center().y)}, bar);
+        return count;
+    };
+    draw("");
+    CHECK(presented(runtime, {2, 2}, painted));
+    CHECK(presented(runtime, {layout.picture.right() - 2, layout.picture.bottom() - 2}, painted));
+    CHECK(presented(runtime, {2, layout.bar.top() + 2}, bar));
+    CHECK(ink() == 0);
+    draw("PAINTED - PRESS ANY KEY OR TAP");
+    CHECK(ink() > 0);
+    CHECK_MESSAGE(presented(runtime, {2, layout.bar.top() + 2}, bar), "the caption is centered in the bar");
+    draw(std::string(400, 'M'));
+    CHECK_MESSAGE(presented(runtime, {1, std::round(layout.bar.center().y)}, bar),
+                  "a caption too long for the window shrinks to fit it");
+    CHECK(glGetError() == GL_NO_ERROR);
 }
 
 TEST_CASE("run_launcher titles the window after the menu or the running session from the first frame") {
