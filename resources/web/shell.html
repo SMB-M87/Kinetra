@@ -45,6 +45,7 @@
   document.addEventListener('visibilitychange', () => {
     const context = Module.SDL2 && Module.SDL2.audioContext;
     if (!context) return;
+    context.onstatechange = () => { if (document.hidden && context.state === 'running') context.suspend(); };
     if (document.hidden) context.suspend();
     else context.resume();
   });
