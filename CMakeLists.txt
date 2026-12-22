@@ -48,6 +48,7 @@ add_library(kinetra_simulation
     src/simulation/roadmap.cpp
     src/simulation/slot_tracking.cpp
     src/simulation/solid3.cpp
+    src/simulation/solid_scene.cpp
     src/simulation/point_index.cpp
     src/simulation/clusters.cpp
     src/simulation/spatial_grid.cpp
@@ -313,6 +314,8 @@ if(BUILD_TESTING)
         SOURCES tests/quaternion_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_solid3_tests PREFIX kinetra_solid3
         SOURCES tests/solid3_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_solid_scene_tests PREFIX kinetra_solid_scene
+        SOURCES tests/solid_scene_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_graph_tests PREFIX kinetra_graph
         SOURCES tests/graph_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_assignment_tests PREFIX kinetra_assignment
