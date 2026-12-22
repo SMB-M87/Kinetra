@@ -38,7 +38,7 @@ inline constexpr SceneView angled_view{ViewMode::angled, radians(45), 0, 0};
 inline constexpr SceneView perspective_view{ViewMode::perspective, radians(50), 0, radians(45)};
 
 inline constexpr float steepest_sight = radians(80);
-inline constexpr float minimum_field_of_view = radians(1);
+inline constexpr float minimum_field_of_view = radians(0.05f);
 inline constexpr float maximum_field_of_view = radians(120);
 
 inline SceneView limited(SceneView view) {
