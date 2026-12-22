@@ -221,21 +221,44 @@ float safe_step(const Clearance &at, Vec3 direction, float allowed) {
     return outward < 0 ? squared / (root - outward) : root + outward;
 }
 
+bool stays_free(float start, float end, float allowed, float step) {
+    const float before = (start - allowed) * (start + allowed), after = (end - allowed) * (end + allowed);
+    const float lowest = (before - after + step * step) / (2 * step);
+    return after >= 0 && (lowest <= 0 || lowest >= step || before >= lowest * lowest);
+}
+
 template <class Nearest>
 std::optional<float> first_touch(const Path &path, float radius, float tolerance, Nearest nearest) {
-    constexpr int step_limit = 512;
+    constexpr int step_limit = 1 << 20;
     const float allowed = radius - tolerance;
     float along = path.start;
-    for (int step = 0; step < step_limit; ++step) {
-        const Clearance at = nearest(path.at(along));
+    Clearance at = nearest(path.at(along));
+    for (int count = 0; count < step_limit; ++count) {
         if (at.distance <= allowed + tolerance / 2) {
             const float toward = -dot(path.direction, at.normal);
             const float back = toward > 0 ? std::max(radius - at.distance, 0.f) / toward : 0;
             return std::max(path.start, along - back);
         }
-        along += safe_step(at, path.direction, allowed);
-        if (!(along <= path.end))
+        const float proven = safe_step(at, path.direction, allowed);
+        if (!(along + proven <= path.end))
             return std::nullopt;
+        float next = along + proven;
+        Clearance there = nearest(path.at(next));
+        if (allowed > 0)
+            for (float step = 1.9f * std::sqrt((at.distance - allowed) * (at.distance + allowed));
+                 step > 2 * proven; step /= 2) {
+                const float further = std::min(along + step, path.end);
+                const Clearance end = nearest(path.at(further));
+                if (!stays_free(at.distance, end.distance, allowed, further - along))
+                    continue;
+                if (further >= path.end)
+                    return std::nullopt;
+                next = further;
+                there = end;
+                break;
+            }
+        along = next;
+        at = there;
     }
     return along;
 }
@@ -497,8 +520,11 @@ std::optional<SceneHit> SolidScene::cast(const Ray3 &ray, float reach) const {
 std::optional<SceneHit> SolidScene::sweep(Vec3 from, Vec3 to, float radius) const {
     require(finite(from) && finite(to), "A swept ball needs a finite start and end");
     require(std::isfinite(radius) && radius >= 0, "A swept ball needs a radius that is not negative");
-    const Vec3 motion = to - from;
-    return first_hit(from, normalized(motion), length(motion), radius);
+    const Vec3 half = to / 2 - from / 2;
+    const float size = largest(half);
+    if (!(size > 0))
+        return first_hit(from, {}, 0, radius);
+    return first_hit(from, normalized(half / size), length(half / size) * size * 2, radius);
 }
 
 }
