@@ -15,6 +15,8 @@ struct AnyAngleOptions {
     std::function<bool(int cell, Vec2 from, Vec2 to)> forbidden;
 };
 
+enum class RouteTies { index, travel };
+
 class WeightedGrid {
   public:
     WeightedGrid(Vec2 dimension, Vec2 cell_size);
@@ -27,8 +29,9 @@ class WeightedGrid {
     void block(int cell, bool blocked = true);
     void weights(std::span<const float> values);
     float weight(int cell) const;
-    bool clear(Vec2 start, Vec2 goal, Vec2 half_extents = {}) const;
-    std::vector<Vec2> path(Vec2 start, Vec2 goal, Vec2 half_extents = {}) const;
+    bool clear(Vec2 start, Vec2 goal, Vec2 half_extents = {}, RouteTies ties = RouteTies::index) const;
+    std::vector<Vec2> path(Vec2 start, Vec2 goal, Vec2 half_extents = {},
+                           RouteTies ties = RouteTies::index) const;
     std::vector<Vec2> any_angle_path(Vec2 start, Vec2 goal, const AnyAngleOptions &options = {}) const;
     std::vector<Vec2> search(Vec2 start, const std::function<bool(int cell)> &accept,
                              const std::function<bool(int cell)> &enter = {}, Vec2 half_extents = {}) const;
@@ -38,6 +41,8 @@ class WeightedGrid {
     void restore_state(StateReader &in);
 
   private:
+    std::vector<int> open_cells(Vec2 position) const;
+    std::vector<Vec2> path_by_travel(Vec2 start, Vec2 goal, Vec2 half_extents) const;
     template <typename Point, typename Heuristic, typename Accept, typename Enter, typename Shortcut>
     std::vector<Vec2> expand(int first, Vec2 half_extents, Point point, Heuristic heuristic, Accept accept,
                              Enter enter, Shortcut shortcut) const;
@@ -53,6 +58,7 @@ struct GridRouteOptions {
     float lookahead{};
     Vec2 half_extents{};
     Predicates predicates{Predicates::filtered};
+    RouteTies ties{RouteTies::index};
 };
 
 Vec2 route_target(Vec2 position, std::vector<Vec2> &route, const WeightedGrid &grid,
