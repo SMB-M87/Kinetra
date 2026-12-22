@@ -91,5 +91,5 @@ This means that the mixer may do nothing that takes unknown time. It takes no me
 ## Limits
 
 - Use `audio()` on the main thread only. The mixer itself is not safe for two threads; `Audio` guards it with the device's lock.
-- In a browser, a held tone can go on while its tab is hidden: the frames stop there, so your code does not get the chance to stop it.
+- In a browser, all sound [pauses while its tab is hidden](Engine-runtime-web#sound-in-a-tab) and goes on from the same point. Your code has nothing to do for that.
 - Videos made with the capture tool have no sound of the game.
