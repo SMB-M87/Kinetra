@@ -5,6 +5,7 @@ Some worlds are grids to begin with: a maze, a factory floor. There a cell is fr
 ## Table of contents
 
 - [Cells with a price](#cells-with-a-price)
+- [Routes of equal cost](#routes-of-equal-cost)
 - [Straight lines while searching](#straight-lines-while-searching)
 - [Looking for a place, not a goal](#looking-for-a-place-not-a-goal)
 - [Following a grid route](#following-a-grid-route)
@@ -22,9 +23,19 @@ A step costs its length times one plus the weight of the cell it enters. Take ce
 
 Steps go in eight directions. A diagonal one is allowed only when both cells beside it are free, so a route never cuts the corner of a wall.
 
-`path(start, goal, half_extents)` gives the route. The last argument is half the size of the mover, a box that does not turn; leave it out and the mover is a point. The box may touch a wall. Start and goal keep their exact position. An unreachable or blocked end gives an empty route.
+`path(start, goal, half_extents)` gives the route. `half_extents` is half the size of the mover, a box that does not turn; leave it out and the mover is a point. The box may touch a wall. Start and goal keep their exact position. An unreachable or blocked end gives an empty route.
 
 The grid differs from [`Navigation`](Engine-navigation-planning) in what it knows. `Navigation` takes a photograph of round and turned bodies anywhere. The weighted grid knows only cells, but cells with a price, and you change them one by one.
+
+## Routes of equal cost
+
+On an open floor many routes cost the same, and the planner has to pick one. By default the numbering of the cells decides. That is repeatable, but it depends on how the floor lies: turn the whole floor by a quarter, and two movers that meet head-on may pass each other on the other side.
+
+Give `path()` the last argument `RouteTies::travel` when a turned floor must give the turned route. The direction of travel then decides: of two equal routes it takes the one further to the right of the line from start to goal, so two movers that meet, each with such a choice, both keep right. Right is toward +y for a mover that travels toward +x, which is your right hand when y points down.
+
+The option also changes what happens on the edge between two cells. By default such a point belongs to the cell toward +x or +y, so a point on the far border lies outside the grid. By travel it belongs to every open cell it touches: the route may start or end in any of them, and the far border counts as inside.
+
+*The rule:* use the same `RouteTies` for a whole route. `clear()` takes it as its last argument, and `route_target` reads it from `GridRouteOptions::ties`. With the default there, a mover may not see a goal on such an edge that its route does reach. `any_angle_path()` and `search()` do not have the option.
 
 ## Straight lines while searching
 
@@ -45,7 +56,7 @@ The order is fixed, so `accept` may count. Dotio uses that to skip a few hiding 
 
 ## Following a grid route
 
-A route over cells has a point in each cell. `route_target(position, route, grid, options)` removes the points that can be seen past, and returns the point to steer toward. `GridRouteOptions` holds the size of the box and a `lookahead`: how far past a coming corner the mover may aim. With zero it still skips the points in sight.
+A route over cells has a point in each cell. `route_target(position, route, grid, options)` removes the points that can be seen past, and returns the point to steer toward. `GridRouteOptions` holds the size of the box, the [rule for ties](#routes-of-equal-cost) with which the route was planned, and a `lookahead`: how far past a coming corner the mover may aim. With zero it still skips the points in sight.
 
 Beware: this looks at walls only. It ignores weights and the rules you gave to `search` or `forbidden`, so a shortcut may cross a crowded or a forbidden cell. Where such rules must hold, follow the points as they are.
 
@@ -68,6 +79,7 @@ A game with a maze has two views of the same walls: one for collisions, one for 
 - At most 100,000 cells along one side and a million in all; the world must hold at least one whole cell. A last row or column that does not fit whole is left out.
 - `OccupancyRaster` refuses a size where that would lose a cell. That happens sooner than you would think: 15 cells of 0.3 make 4.5, but in single precision only 14.99 cells fit in 4.5.
 - `cell(position)` gives −1 outside the grid, and `blocked()` calls such a cell blocked. `center`, `block` and `weight` throw for it.
+- With `RouteTies::travel`, costs that differ by no more than rounding count as equal. That margin grows with the longest side of the grid, so on a very long grid with small weights a route can cost slightly more than the cheapest one.
 - `accept`, `enter` and `forbidden` may be called any number of times, and must not change the grid.
 
 The code is in [weighted_grid.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/weighted_grid.h) and [occupancy_raster.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/occupancy_raster.h). [Decision 0011](https://github.com/SMB-M87/Kinetra/wiki/2026-11-15-decision-0011-weighted-navigation-and-priority-steering) tells why this grid exists beside `Navigation`.

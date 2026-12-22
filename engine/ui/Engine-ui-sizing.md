@@ -48,7 +48,7 @@ The help button in the toolbar is 18 pixels square. A mouse hits that easily, a 
 
 Grown areas can overlap: SETTINGS and `?` lie next to each other. A press must still go to one button. `touch_hit(drawn, point, minimum)` in [touch_target.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/touch_target.h) takes the drawn rectangles of all buttons that could be meant and picks one: the button whose drawn area holds the finger, otherwise the nearest one whose grown area does. An empty rectangle counts as a hidden button and is never picked.
 
-How much an area grows comes from `touch_minimum(device, density)`. For a mouse it is zero, so nothing changes there.
+How much an area grows comes from `touch_minimum(input)`. For a mouse it is zero, so nothing changes there. It asks what points in this frame, a finger or a mouse, and not which device was used last: a key pressed in the same frame must not shrink the target under a finger. `pointing_device(input)` gives that answer by itself, for `touch_minimum(device, density)`.
 
 *The rule:* list every control that may take the press in one call, and pass the rectangles as they are drawn. Growing them is the function's job.
 

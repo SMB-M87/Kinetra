@@ -67,7 +67,17 @@ A player who dies is usually still pressing something. If the first key counted,
 
 While the screen shows, a click in its area belongs to it, also during the lock. But widgets answer in the order in which you call them. A button that you call *before* the end screen still takes its click first, and would act on the frozen run behind it. So call none of your own widgets inside the area before it.
 
-A panel that must stay usable on top of the end screen covers its place with [`Frame::cover`](Engine-ui-frame#when-something-lies-on-top); the end screen leaves clicks there alone.
+Some controls stay usable on top of the end screen, such as `?` and the toolbar. You call them after it, so it has to know about them, or a press on `?` would start the next round. Pass their rectangles, as they are drawn, in the last argument:
+
+```cpp
+const std::array above{help_rect, settings_rect};
+if (ui::end_screen(frame, area, screen, state, above))
+    start_next_round();
+```
+
+A press that belongs to one of them is left alone, even where it lies over the action button. The end screen decides this with `touch_hit`, so a finger just beside a small button counts as well ([touch targets](Engine-ui-sizing#touch-targets)). Name only controls that use `touch_hit` themselves, as `help_button` and the toolbar do. A plain `ui::button` answers only where it is drawn, so a finger beside it would reach neither of the two.
+
+A whole panel on top covers its place with [`Frame::cover`](Engine-ui-frame#when-something-lies-on-top) instead; the end screen leaves clicks there alone.
 
 ## More buttons beside the action
 
