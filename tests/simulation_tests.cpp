@@ -2420,3 +2420,17 @@ TEST_CASE("the named turns are the angles that the arcsine gives") {
     CHECK(kinetra::half_turn == 2 * kinetra::quarter_turn);
     CHECK(kinetra::half_turn == std::numbers::pi_v<float>);
 }
+
+TEST_CASE("a blend of two numbers never turns back as its share grows") {
+    for (const auto &[a, b] :
+         {std::pair{0.1f, 0.3f}, {1.f, std::nextafter(1.f, 2.f)}, {-3.f, 1e6f}, {0.7f, -0.2f}}) {
+        float before = a;
+        for (int i = 1; i <= 100000; ++i) {
+            const float here = kinetra::lerp(a, b, static_cast<float>(i) / 100000);
+            if (a < b ? here < before : here > before)
+                FAIL("turned back at step ", i, " between ", a, " and ", b);
+            before = here;
+        }
+        CHECK(before == b);
+    }
+}

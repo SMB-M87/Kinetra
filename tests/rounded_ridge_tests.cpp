@@ -1,5 +1,6 @@
 #include <kinetra/simulation/random.h>
 #include <kinetra/simulation/rounded_ridge.h>
+#include <kinetra/simulation/solid_scene.h>
 
 #include <doctest/doctest.h>
 
@@ -193,4 +194,115 @@ TEST_CASE("a ridge refuses sizes that describe no solid") {
     }
     refused([](RidgeSize &size) { size.crest_layers = 0; });
     refused([](RidgeSize &size) { size.height = 1e-6f; });
+}
+
+TEST_CASE("a steep ridge with a sharp crest reaches its height however wide its feet are asked") {
+    for (const float height : {1.5f, 3.f, 8.f})
+        for (const float foot_radius : {0.5f, 0.9f, 1.f, 50.f}) {
+            CAPTURE(height);
+            CAPTURE(foot_radius);
+            const auto solids =
+                rounded_ridge({.half_run = 1, .height = height, .width = 1, .foot_radius = foot_radius});
+            CHECK(std::abs(distance_to(solids, {0, 0, height})) <= 1e-3f);
+        }
+}
+
+TEST_CASE("a steep ridge carries its crest down to the ground without a gap") {
+    for (const float crest_radius : {0.0005f, 0.001f, 0.01f, 0.1f}) {
+        CAPTURE(crest_radius);
+        const RidgeSize size{
+            .half_run = 0.5f, .height = 3, .width = 20, .foot_radius = 50, .crest_radius = crest_radius};
+        const auto solids = rounded_ridge(size);
+        for (int i = 0; i <= 60; ++i) {
+            const float height = size.height * static_cast<float>(i) / 60;
+            CAPTURE(height);
+            CHECK(distance_to(solids, {0, 0, height}) <= 2e-3f);
+        }
+    }
+}
+
+TEST_CASE("feet wider than fit under a sharp crest climb to it in one arc") {
+    for (const float height : {0.2f, 0.6f, 0.9f}) {
+        CAPTURE(height);
+        const auto solids = rounded_ridge({.half_run = 1, .height = height, .width = 1, .foot_radius = 1e6f});
+        const float radius = (1 + height * height) / (2 * height);
+        const float climb = kinetra::asin(1 / radius);
+        for (int i = 0; i <= 40; ++i) {
+            const Vec2 on =
+                Vec2{1, radius} + rotated({0, -1}, lerp(0.f, -climb, static_cast<float>(i) / 40)) * radius;
+            CHECK(std::abs(distance_to(solids, {on.x, 0, on.y})) <= 1e-4f);
+            CHECK(std::abs(distance_to(solids, {-on.x, 0, on.y})) <= 1e-4f);
+        }
+    }
+}
+
+TEST_CASE("a crest wider than fits becomes the arc through both ends and the top") {
+    constexpr int layers = 40;
+    for (const float height : {0.2f, 0.6f, 1.f, 2.5f}) {
+        CAPTURE(height);
+        const auto solids = rounded_ridge(
+            {.half_run = 1, .height = height, .width = 1, .crest_radius = 1e6f, .crest_layers = layers});
+        const float radius = height > 1 ? 1 : (1 + height * height) / (2 * height);
+        const Vec2 crown{0, height - radius};
+        const float start = height > 1 ? 0 : quarter_turn - kinetra::asin(1 / radius);
+        const float sag = radius * (1 - kinetra::cos((quarter_turn - start) / (2 * layers)));
+        for (int i = 0; i <= 50; ++i) {
+            const Vec2 on =
+                crown + unit_vector(lerp(start, quarter_turn, static_cast<float>(i) / 50)) * radius;
+            for (const float side : {-1.f, 1.f}) {
+                const float off = distance_to(solids, {side * on.x, 0, on.y});
+                CHECK(off >= -1e-4f);
+                CHECK(off <= sag + 1e-4f);
+            }
+        }
+    }
+}
+
+TEST_CASE("the solids of a ridge together fill exactly the box of its sizes") {
+    for (const float height : {0.2f, 1.f, 4.f})
+        for (const float foot_radius : {0.f, 0.3f, 40.f})
+            for (const float crest_radius : {0.2f, 40.f}) {
+                CAPTURE(height);
+                CAPTURE(foot_radius);
+                CAPTURE(crest_radius);
+                const RidgeSize size{.half_run = 1.5f,
+                                     .height = height,
+                                     .width = 2.5f,
+                                     .foot_radius = foot_radius,
+                                     .crest_radius = crest_radius};
+                Vec3 low{9, 9, 9}, high{-9, -9, -9};
+                for (const auto &solid : rounded_ridge(size)) {
+                    const auto box = bounds(solid);
+                    low = {std::min(low.x, box.min.x), std::min(low.y, box.min.y),
+                           std::min(low.z, box.min.z)};
+                    high = {std::max(high.x, box.max.x), std::max(high.y, box.max.y),
+                            std::max(high.z, box.max.z)};
+                    CHECK(std::abs(box.min.y + size.width / 2) <= 1e-4f);
+                    CHECK(std::abs(box.max.y - size.width / 2) <= 1e-4f);
+                }
+                CHECK(std::abs(low.x + size.half_run) <= 1e-4f);
+                CHECK(std::abs(high.x - size.half_run) <= 1e-4f);
+                CHECK(std::abs(low.z) <= 1e-4f);
+                CHECK(std::abs(high.z - size.height) <= 1e-3f);
+            }
+}
+
+TEST_CASE("a crest takes any positive number of layers and stays below its own arc") {
+    for (const int layers : {1, 2, 1000, std::numeric_limits<int>::max()}) {
+        CAPTURE(layers);
+        auto size = bump;
+        size.crest_layers = layers;
+        const auto solids = rounded_ridge(size);
+        CHECK(std::abs(distance_to(solids, {0, 0, size.height})) <= 1e-4f);
+        const Vec2 crown{0, size.height - size.crest_radius};
+        for (int i = 0; i <= 40; ++i) {
+            const Vec2 on =
+                crown + unit_vector(lerp(quarter_turn / 2, quarter_turn, static_cast<float>(i) / 40)) *
+                            size.crest_radius;
+            CHECK(distance_to(solids, {on.x, 0, on.y}) >= -1e-4f);
+        }
+    }
+    auto negative = bump;
+    negative.crest_layers = std::numeric_limits<int>::min();
+    CHECK_THROWS_AS(rounded_ridge(negative), std::invalid_argument);
 }
