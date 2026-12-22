@@ -148,7 +148,8 @@ AlphaBetaSettings to_depth(std::size_t depth, unsigned table_bits = 16) {
 
 template <class Move> bool same(const AlphaBetaResult<Move> &a, const AlphaBetaResult<Move> &b) {
     return a.value == b.value && a.principal_variation == b.principal_variation && a.depth == b.depth &&
-           a.solved == b.solved && a.nodes == b.nodes;
+           a.solved == b.solved && a.nodes == b.nodes && a.cut_branches == b.cut_branches &&
+           a.table_hits == b.table_hits;
 }
 
 struct Nim {
@@ -230,6 +231,32 @@ struct TicTacToe {
         return h;
     }
 };
+
+struct RankedGraphGame : RoundGraphGame {
+    std::vector<std::int64_t> ranks;
+    std::int64_t move_rank(State, Move m) const { return ranks[m]; }
+};
+
+struct RankedTicTacToe : TicTacToe {
+    std::int64_t move_rank(const State &, Move m) const { return m == 4 ? 2 : m % 2 == 0 ? 1 : 0; }
+};
+
+static_assert(!RankedGame<RoundGraphGame> && !RankedGame<TicTacToe>);
+static_assert(RankedGame<RankedGraphGame> && RankedGame<RankedTicTacToe>);
+
+template <class Game>
+void check_root_values(const Game &game, const typename Game::State &root,
+                       const AlphaBetaResult<typename Game::Move> &result) {
+    std::vector<typename Game::Move> moves;
+    game.moves(root, moves);
+    REQUIRE(result.root_values.size() == moves.size());
+    for (std::size_t i = 0; i < moves.size(); ++i) {
+        const std::size_t cost = reference_cost(game, root, moves[i]);
+        const std::size_t remaining = result.depth - std::min(result.depth, cost);
+        CHECK(result.root_values[i].move == moves[i]);
+        CHECK(result.root_values[i].value == minimax(game, game.apply(root, moves[i]), remaining).value);
+    }
+}
 
 TicTacToe::State board(const char *cells, bool x_to_move) {
     TicTacToe::State s;
@@ -340,6 +367,163 @@ TEST_CASE("tic-tac-toe is a draw, and its known wins are found") {
     CHECK(alpha_beta_search(game, board("X O O   X", true), to_depth(9)).value == 1);
     CHECK(alpha_beta_search(game, board("XO       ", true), to_depth(9)).value == 1);
     CHECK(alpha_beta_search(game, board("X   O    ", true), to_depth(9)).value == 0);
+}
+
+TEST_CASE("root values equal plain minimax for every root move") {
+    std::mt19937 random(695);
+    for (int trial = 0; trial < 200; ++trial) {
+        const RoundGraphGame game = random_dag(random, 10 + random() % 30, trial % 2 == 1);
+        if (game.terminal_value(0))
+            continue;
+        for (std::size_t depth = 1; depth <= 6; ++depth) {
+            AlphaBetaSettings settings = to_depth(depth);
+            const auto without = alpha_beta_search(game, std::size_t{0}, settings);
+            CHECK(without.root_values.empty());
+            settings.root_values = true;
+            const auto with = alpha_beta_search(game, std::size_t{0}, settings);
+            check_root_values(game, 0, with);
+            CHECK(with.value == without.value);
+            CHECK(with.principal_variation == without.principal_variation);
+            settings.prune = false;
+            check_root_values(game, 0, alpha_beta_search(game, std::size_t{0}, settings));
+        }
+    }
+}
+
+TEST_CASE("root values belong to the last completed depth") {
+    std::mt19937 random(31);
+    const GraphGame game = random_tree(random, 7);
+    AlphaBetaSettings settings{7, 0, 16};
+    settings.root_values = true;
+    std::set<std::size_t> depths;
+    for (settings.node_budget = 0; settings.node_budget < 400; ++settings.node_budget) {
+        const auto result = alpha_beta_search(game, std::size_t{0}, settings);
+        check_root_values(game, 0, result);
+        depths.insert(result.depth);
+    }
+    CHECK(depths.size() > 3);
+}
+
+TEST_CASE("a search without pruning agrees with alpha-beta and visits no fewer positions") {
+    std::mt19937 random(1300);
+    bool saved = false;
+    for (int trial = 0; trial < 200; ++trial) {
+        const RoundGraphGame game = random_dag(random, 10 + random() % 30, trial % 2 == 1);
+        for (std::size_t depth = 1; depth <= 6; ++depth) {
+            AlphaBetaSettings settings = to_depth(depth);
+            const auto pruned = alpha_beta_search(game, std::size_t{0}, settings);
+            settings.prune = false;
+            const auto plain = alpha_beta_search(game, std::size_t{0}, settings);
+            const auto expected = minimax(game, std::size_t{0}, depth);
+            CHECK(plain.value == expected.value);
+            CHECK(plain.principal_variation == expected.moves);
+            CHECK(plain.value == pruned.value);
+            CHECK(plain.nodes >= pruned.nodes);
+            CHECK(plain.cut_branches == 0);
+            CHECK(plain.table_hits == 0);
+            saved = saved || plain.nodes > pruned.nodes;
+        }
+    }
+    CHECK(saved);
+}
+
+TEST_CASE("the counts tell what a small tree's search skipped and remembered") {
+    GraphGame game;
+    game.vertices.resize(7);
+    game.vertices[0].maximizing = true;
+    game.vertices[0].next = {1, 2};
+    game.vertices[1].next = {3, 4};
+    game.vertices[2].next = {5, 6, 4};
+    game.vertices[3].value = 5;
+    game.vertices[4].value = 6;
+    game.vertices[5].value = 3;
+    game.vertices[6].value = 9;
+    game.keys = ZobristKeys(7);
+    AlphaBetaSettings settings = to_depth(2);
+    const auto pruned = alpha_beta_search(game, std::size_t{0}, settings);
+    CHECK(pruned.value == 5);
+    CHECK(pruned.cut_branches == 2);
+    CHECK(pruned.table_hits == 0);
+    CHECK(pruned.nodes == 3 + 6);
+    settings.prune = false;
+    CHECK(alpha_beta_search(game, std::size_t{0}, settings).nodes == 3 + 8);
+
+    GraphGame meeting;
+    meeting.vertices.resize(5);
+    meeting.vertices[0].maximizing = true;
+    meeting.vertices[0].next = {1, 2};
+    meeting.vertices[1].next = {3};
+    meeting.vertices[2].next = {3};
+    meeting.vertices[3].next = {4};
+    meeting.keys = ZobristKeys(5);
+    const auto met = alpha_beta_search(meeting, std::size_t{0}, to_depth(3));
+    CHECK(met.solved);
+    CHECK(met.table_hits == 1);
+    CHECK(met.nodes == 3 + 5 + 6);
+}
+
+TEST_CASE("a game's move ranks change the counts and never the result") {
+    std::mt19937 random(1302);
+    bool differs = false;
+    for (int trial = 0; trial < 200; ++trial) {
+        RankedGraphGame ranked;
+        static_cast<RoundGraphGame &>(ranked) = random_dag(random, 10 + random() % 30, trial % 2 == 1);
+        for (std::size_t i = 0; i < ranked.vertices.size(); ++i)
+            ranked.ranks.push_back(small_value(random));
+        const RoundGraphGame &unranked = ranked;
+        for (std::size_t depth = 1; depth <= 6; ++depth) {
+            AlphaBetaSettings settings = to_depth(depth);
+            settings.root_values = trial % 4 >= 2;
+            const auto a = alpha_beta_search(unranked, std::size_t{0}, settings);
+            const auto b = alpha_beta_search(ranked, std::size_t{0}, settings);
+            CHECK(a.value == b.value);
+            CHECK(a.principal_variation == b.principal_variation);
+            if (settings.root_values && !ranked.terminal_value(0))
+                check_root_values(ranked, 0, b);
+            differs = differs || a.nodes != b.nodes;
+        }
+    }
+    CHECK(differs);
+
+    const auto plain = alpha_beta_search(TicTacToe{}, TicTacToe::State{}, to_depth(9));
+    const auto centre_first = alpha_beta_search(RankedTicTacToe{}, TicTacToe::State{}, to_depth(9));
+    CHECK(centre_first.value == plain.value);
+    CHECK(centre_first.principal_variation == plain.principal_variation);
+    CHECK(centre_first.nodes < plain.nodes);
+}
+
+TEST_CASE("a search without a depth limit proves the result only when it reaches the end") {
+    const TicTacToe game;
+    const TicTacToe::State start = board("X   O    ", true);
+    const auto proven = alpha_beta_search(game, start, to_depth(no_depth_limit));
+    CHECK(proven.solved);
+    CHECK(proven.depth == 7);
+    CHECK(proven.value == minimax(game, start, 9).value);
+    const auto stopped =
+        alpha_beta_search(game, start, AlphaBetaSettings{no_depth_limit, proven.nodes - 1, 16});
+    CHECK_FALSE(stopped.solved);
+    CHECK(stopped.depth == 6);
+
+    std::mt19937 random(1306);
+    int proofs = 0;
+    int estimates = 0;
+    for (int trial = 0; trial < 200; ++trial) {
+        const RoundGraphGame graph = random_dag(random, 10 + random() % 20, trial % 2 == 1);
+        const GameValue truth = minimax(graph, std::size_t{0}, graph.vertices.size()).value;
+        for (const bool prune : {true, false})
+            for (const std::uint64_t budget : {std::uint64_t{20}, std::uint64_t{80}, unlimited}) {
+                AlphaBetaSettings settings{no_depth_limit, budget, 16};
+                settings.prune = prune;
+                const auto result = alpha_beta_search(graph, std::size_t{0}, settings);
+                if (budget == unlimited)
+                    CHECK(result.solved);
+                if (result.solved)
+                    CHECK(result.value == truth);
+                ++(result.solved ? proofs : estimates);
+            }
+    }
+    CHECK(proofs > 400);
+    CHECK(estimates > 50);
 }
 
 TEST_CASE("the same search gives the same result twice") {
