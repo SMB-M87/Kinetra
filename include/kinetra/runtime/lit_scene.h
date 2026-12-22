@@ -18,6 +18,8 @@ struct Surface {
 class LitMesh {
   public:
     explicit LitMesh(SurfaceMesh shape, const std::vector<float> &sky_seen = {});
+    LitMesh(const LitMesh &) = default;
+    LitMesh &operator=(const LitMesh &) = delete;
 
     const Mesh &mesh() const { return shape_.mesh; }
     const std::vector<Vec2> &places() const { return shape_.places; }

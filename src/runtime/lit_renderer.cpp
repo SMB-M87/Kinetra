@@ -130,7 +130,9 @@ Air air(const Daylight &light, const EyeCamera &eye) {
     constexpr float sunset = 0.05f;
     const float sun_strength = light.sun_strength * std::clamp(toward_sun.z / sunset, 0.f, 1.f);
     const Vec3 zenith = linear(light.zenith), horizon = linear(light.horizon);
-    const float nearer = std::min(1.f, eye.range().farthest / light.haze.full);
+    const float full = std::min(light.haze.full, eye.range().farthest);
+    const float latest = std::max(full / 2, full - (light.haze.full - light.haze.begins));
+    const float begins = std::min(light.haze.begins, latest);
     return {eye.matrix(),
             four(eye.eye()),
             four(edge({viewport.x, viewport.y / 2})),
@@ -142,7 +144,7 @@ Air air(const Daylight &light, const EyeCamera &eye) {
             four(linear(light.ground) * light.sky_strength),
             four(zenith),
             four(horizon),
-            {1 / (light.haze.begins * nearer), 1 / (light.haze.full * nearer), 0, 0}};
+            {1 / begins, 1 / full, 0, 0}};
 }
 
 unsigned int air_program(const char *vertex, const char *fragment) {

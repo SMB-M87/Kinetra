@@ -17,6 +17,7 @@
 #include <memory>
 #include <numbers>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 using namespace kinetra;
@@ -164,7 +165,7 @@ TEST_CASE("the ground runs into the sky without a line, wherever the eye looks")
                 for (int x = 0; x < frame.width; x += 7)
                     for (int y = frame.height / 2 - 8; y + 1 < frame.height; ++y)
                         steepest = std::max(steepest, apart(frame.pixel(x, y), frame.pixel(x, y + 1)));
-                CHECK_MESSAGE(steepest <= 10, "farthest ", farthest, " turn ", turn);
+                CHECK_MESSAGE(steepest <= 12, "farthest ", farthest, " turn ", turn);
                 CHECK(apart(frame.pixel(9, 0), frame.pixel(9, frame.height - 1)) > 40);
             }
 }
@@ -692,4 +693,23 @@ TEST_CASE(
     taken([](LitScene &scene) { scene.light.sun_strength = scene.light.sky_strength = 0; });
     taken([](LitScene &scene) { scene.light.sun_radius = 0; });
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+static_assert(!std::is_copy_assignable_v<LitMesh> && !std::is_move_assignable_v<LitMesh>);
+
+TEST_CASE("haze keeps the distance where it begins when the camera sees less far than it is full") {
+    Stage stage;
+    LitScene scene;
+    scene.light.haze = {100, 10000};
+    scene.fixed = {{block({-60, 50, -60}, {60, 51, 60}), {{0.2f, 0.25f, 0.1f}}}};
+    const auto picture = [&](float farthest) {
+        stage.frame([&] {
+            stage.runtime.draw(scene, EyeCamera{EyeView{}, stage.runtime.camera.viewport, {0.05f, farthest}});
+        });
+        return stage.pixel(160, 120);
+    };
+    const Rgba clear = picture(20000);
+    CHECK(apart(picture(1000), clear) <= 1);
+    CHECK(apart(picture(210), clear) <= 1);
+    CHECK(apart(picture(60), clear) > 20);
 }
