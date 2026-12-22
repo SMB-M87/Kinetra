@@ -45,7 +45,7 @@ const runs = [
 ];
 
 const browser = await chromium.launch({
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=user-gesture-required'],
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=document-user-activation-required'],
 });
 let failed = false;
 for (const run of runs) {
@@ -63,21 +63,40 @@ for (const run of runs) {
     lines.some((seen) => seen.includes('FAIL')) ||
     errors.length > 0;
   while (!finished() && Date.now() < deadline) await page.waitForTimeout(100);
+  const missing = run.expect.filter((line) => !lines.some((seen) => seen.startsWith(line)));
+  let audio = '';
+  if (run.audio) {
+    const cdp = await page.context().newCDPSession(page);
+    const withoutGesture = async (expression) =>
+      (await cdp.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: false })).result.value;
+    const state = () => withoutGesture(`Module.SDL2?.audioContext?.state ?? 'no AudioContext'`);
+    const turn = async (visibility) => {
+      await withoutGesture(`
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: '${visibility}' });
+        Object.defineProperty(document, 'hidden', { configurable: true, value: ${visibility === 'hidden'} });
+        document.dispatchEvent(new Event('visibilitychange'));`);
+      await page.waitForTimeout(500);
+      return state();
+    };
+    const before = await state();
+    await turn('hidden');
+    const early = await turn('visible');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    const after = await state();
+    const hidden = await turn('hidden');
+    const shown = await turn('visible');
+    audio = `, audio ${before} then ${after} after a key, ${hidden} while hidden, ${shown} when shown again`;
+    if (before !== 'suspended' || early !== 'suspended')
+      missing.push(`a suspended AudioContext before a key, not ${before} and ${early} after hiding and showing the page`);
+    if (after !== 'running') missing.push('a running AudioContext after a key');
+    if (hidden !== 'suspended') missing.push('a suspended AudioContext while the page is hidden');
+    if (shown !== 'running') missing.push('a running AudioContext when the page is shown again');
+  }
   const version = await page.evaluate(() => {
     const gl = document.getElementById('canvas').getContext('webgl2');
     return gl ? gl.getParameter(gl.VERSION) : 'no WebGL 2 context';
   });
-  const missing = run.expect.filter((line) => !lines.some((seen) => seen.startsWith(line)));
-  let audio = '';
-  if (run.audio) {
-    const state = () => page.evaluate(() => Module.SDL2?.audioContext?.state ?? 'no AudioContext');
-    const before = await state();
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(500);
-    const after = await state();
-    audio = `, audio ${before} then ${after} after a key`;
-    if (after !== 'running') missing.push('a running AudioContext after a key');
-  }
   const ok = missing.length === 0 && errors.length === 0 && !lines.some((seen) => seen.includes('FAIL'));
   console.log(`${ok ? 'PASS' : 'FAIL'} ${run.mode} (${version}${audio})`);
   for (const line of lines) console.log(`  ${line}`);
