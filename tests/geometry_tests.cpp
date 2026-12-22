@@ -808,3 +808,78 @@ TEST_CASE("At a corner, however sharp, a shape may hang out by at most one and a
         }
     }
 }
+
+TEST_CASE("A shape that is one of its own covers is covered at tolerance 0, in any order and turned") {
+    const std::array corners{Vec2{-1, -4}, Vec2{0, -3}, Vec2{4, 4}, Vec2{-1, 0}};
+    const std::array others{Vec2{2, -3}, Vec2{4, -3}, Vec2{4, -1}, Vec2{2, -2}};
+    const auto shape = convex_hull(corners), other = convex_hull(others);
+    CHECK(covered(shape, std::vector{shape, other}));
+    CHECK(covered(shape, std::vector{other, shape}));
+
+    std::mt19937 random{440};
+    for (const Vec2 forward : {Vec2{1, 0}, Vec2{0.70710678f, 0.70710678f}, Vec2{0.8f, 0.6f}}) {
+        CAPTURE(forward.x);
+        const auto grid_hull = [&] {
+            ConvexShape hull;
+            while (hull.count < 3) {
+                std::vector<Vec2> around;
+                for (int i = 0; i < 4; ++i) {
+                    const int x = uniform_index(random, 9) - 4;
+                    const int y = uniform_index(random, 9) - 4;
+                    around.emplace_back(float(x), float(y));
+                }
+                hull = convex_hull(around);
+            }
+            for (auto &point : hull.points)
+                point = forward * point.x + perpendicular(forward) * point.y;
+            return hull;
+        };
+        int refused = 0;
+        for (int trial = 0; trial < 60000; ++trial) {
+            const auto whole = grid_hull();
+            const std::array covers{grid_hull(), grid_hull(), whole};
+            refused += !covered(whole, covers);
+        }
+        CHECK(refused == 0);
+    }
+}
+
+TEST_CASE("A turned shape with short edges far from the origin covers itself and what lies inside it") {
+    std::mt19937 random{743};
+    int refused = 0;
+    for (int trial = 0; trial < 500; ++trial) {
+        const float turn = uniform_between(random, 0, 6.2831853f);
+        const Vec2 forward{std::cos(turn), std::sin(turn)};
+        const auto rounded_box = [&](float size) {
+            ConvexShape shape;
+            constexpr int around_a_corner = 8;
+            constexpr float radius = 0.01f, quarter = 1.57079633f;
+            for (int corner = 0; corner < 4; ++corner)
+                for (int i = 0; i < around_a_corner; ++i) {
+                    const float angle = quarter * (float(corner) + float(i) / (around_a_corner - 1));
+                    const Vec2 center{corner == 0 || corner == 3 ? 2 - radius : radius - 2,
+                                      corner < 2 ? 1.5f - radius : radius - 1.5f};
+                    const Vec2 local = (center + Vec2{std::cos(angle), std::sin(angle)} * radius) * size;
+                    shape.points.at(shape.count++) =
+                        Vec2{10000, 10000} + forward * local.x + perpendicular(forward) * local.y;
+                }
+            return shape;
+        };
+        const std::vector floor{rounded_box(1)};
+        refused += !covered(floor.front(), floor, 0.01f);
+        refused += !covered(rounded_box(0.8f), floor, 0.01f);
+    }
+    CHECK(refused == 0);
+}
+
+TEST_CASE("A line stored as more than two points is covered like the same line of two") {
+    const std::vector floor{turned_box({0, 0}, {1, 1})};
+    ConvexShape line;
+    for (const Vec2 at : {Vec2{0, 0}, Vec2{0.5f, 0}, Vec2{1, 0}})
+        line.points.at(line.count++) = at;
+    CHECK(covered(line, floor));
+    CHECK(covered(segment({0, 0}, {1, 0}), floor));
+    line.points.at(2) = {1.5f, 0};
+    CHECK_FALSE(covered(line, floor));
+    CHECK_FALSE(covered(turned_box({0, 0}, {1, 1}), std::vector{line}, 0.1f));
+}
