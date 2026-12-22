@@ -42,7 +42,7 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **Bodies that fall, bump and bounce.** [physics.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/physics.h) holds bodies, the world, contacts, sweeps, and moves of a box with a gap. Start at [math and physics](Engine-math-physics).
 
-**How far apart, how deep, when do they meet.** [geometry.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/geometry.h), in [distance and time of impact](Engine-math-physics-shapes).
+**How far apart, how deep, when do they meet, do these cover that.** [geometry.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/geometry.h), in [distance and time of impact](Engine-math-physics-shapes).
 
 **How far a ramp, a bowl or a rail is in 3D.** [solid3.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/solid3.h), in [solid shapes in 3D](Engine-math-physics-solids). **What is near or hit among many of them.** [solid_scene.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/solid_scene.h), in [many solids in one scene](Engine-math-physics-solid-scene). **A board that rides, jumps and slides over them.** [rolling_body.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/rolling_body.h), in [a body on four wheels](Engine-math-physics-rolling-body). **Turning in space, and a bending arm.** [quaternion.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/quaternion.h), in [turning in 3D](Engine-math-physics-turning).
 
