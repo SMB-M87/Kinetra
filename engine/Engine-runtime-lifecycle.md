@@ -61,7 +61,7 @@ The rest of the engine must never see SDL, which opens the window, or OpenGL, wh
 
 | Internal part | Does | Knows about |
 | --- | --- | --- |
-| `Window` | The window, its events as an `Input`, showing a frame | SDL |
+| `Window` | The window, its events as an `Input`, showing a frame, and the [file dialog](Engine-runtime-file-dialog) | SDL |
 | `BatchRenderer` | Triangles, images and letters | OpenGL |
 | `FrameReader` | Copies a drawn frame into memory | OpenGL, only while it reads |
 | `FramePacer` | How long to wait between frames | Neither |

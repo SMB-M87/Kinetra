@@ -32,13 +32,14 @@ overlay.update(keys.release(Key::control).next_frame(), camera); // released: th
 | `touch_down`, `touch_move`, `touch_up` | A finger does that | Down until it lifts |
 | `touch_tap(id, position)` | A finger went down and up | Gone |
 | `drop(path)` | A file was dropped | Nothing |
+| `choose_file(path)`, `cancel_file()`, `fail_file(reason)` | The [file dialog](Engine-runtime-file-dialog) gave this answer | Nothing |
 | `lose_focus()` | Everything is released | Nothing is held |
 
 *Takeaway:* an event is in exactly one frame, and a state lasts until you change it.
 
 ## It refuses the impossible
 
-On a real keyboard a key that is down cannot go down again. Here `press` on such a key throws `std::logic_error`, as does releasing a key that is up or moving a finger that does not touch. That sounds strict, but it catches a wrong test at the line where it goes wrong.
+On a real keyboard a key that is down cannot go down again. Here `press` on such a key throws `std::logic_error`, as does releasing a key that is up moving a finger that does not touch, or giving two answers of a file dialog in one frame. That sounds strict, but it catches a wrong test at the line where it goes wrong.
 
 `lose_focus()` releases everything, so a release *after* it throws too: there is nothing left to release.
 
@@ -48,7 +49,7 @@ Keep one device for all frames that belong together. A new device has nothing do
 
 ## Is it really the same?
 
-One test plays the same script twice: as real SDL events sent to a window, and as calls to this device. It then compares the two inputs of every frame, with keys, mouse buttons, the wheel, text, a dropped file and a lost focus. The one thing it does not compare is the position of the mouse, because an event cannot move the real mouse.
+One test plays the same script twice: as real SDL events sent to a window, and as calls to this device. It then compares the two inputs of every frame, with keys, mouse buttons, the wheel, text, a dropped file and a lost focus. The one thing it does not compare is the position of the mouse, because an event cannot move the real mouse. The answer of a file dialog is no SDL event, so it has [tests of its own](Engine-runtime-file-dialog#testing-it).
 
 So a new field in `Input` takes three steps: fill it in the window, give this device a call for it, and add it to that comparison.
 

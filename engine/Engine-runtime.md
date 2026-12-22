@@ -12,7 +12,7 @@ This is the half of Kinetra that you see and hear. It opens a window, tells you 
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-Subpages: [Opening, closing and the inside](Engine-runtime-lifecycle) · [Drawing and reading back](Engine-runtime-drawing) · [Keyboard, mouse and controller](Engine-runtime-input) · [Actions and bindings](Engine-runtime-actions) · [Fingers and gestures](Engine-runtime-touch) · [On-screen controls](Engine-runtime-touch-controls) · [Scripted input](Engine-runtime-scripted-input) · [From frame time to ticks](Engine-runtime-clocks) · [Pause, step and slow motion](Engine-runtime-time-control) · [Frame times and pacing](Engine-runtime-pacing) · [Sound](Engine-runtime-sound) · [OpenGL ES and the web build](Engine-runtime-web)
+Subpages: [Opening, closing and the inside](Engine-runtime-lifecycle) · [Drawing and reading back](Engine-runtime-drawing) · [Keyboard, mouse and controller](Engine-runtime-input) · [Actions and bindings](Engine-runtime-actions) · [Fingers and gestures](Engine-runtime-touch) · [On-screen controls](Engine-runtime-touch-controls) · [Opening a file](Engine-runtime-file-dialog) · [Scripted input](Engine-runtime-scripted-input) · [From frame time to ticks](Engine-runtime-clocks) · [Pause, step and slow motion](Engine-runtime-time-control) · [Frame times and pacing](Engine-runtime-pacing) · [Sound](Engine-runtime-sound) · [OpenGL ES and the web build](Engine-runtime-web)
 
 ## The smallest program
 
@@ -43,7 +43,7 @@ flowchart TD
 
 *Takeaway:* input first, then computing, then drawing; the waiting happens inside `end`.
 
-**Reading the player.** `poll` gives the keys, the mouse, the fingers and a controller as [one plain value](Engine-runtime-input). A game rarely looks at keys, however. It names what a player can do, such as "fire", and reads those [actions](Engine-runtime-actions). [Fingers](Engine-runtime-touch) end up in the same actions, and for games that need keys there are [sticks and buttons on the screen](Engine-runtime-touch-controls). Tests and tools press [pretend keys](Engine-runtime-scripted-input).
+**Reading the player.** `poll` gives the keys, the mouse, the fingers and a controller as [one plain value](Engine-runtime-input). A game rarely looks at keys, however. It names what a player can do, such as "fire", and reads those [actions](Engine-runtime-actions). [Fingers](Engine-runtime-touch) end up in the same actions, and for games that need keys there are [sticks and buttons on the screen](Engine-runtime-touch-controls). A file the player [picks in a dialog](Engine-runtime-file-dialog) arrives the same way. Tests and tools press [pretend keys](Engine-runtime-scripted-input).
 
 **Computing.** The frame tells how much time has passed. A [clock](Engine-runtime-clocks) turns that into a whole number of equal steps, so a fast and a slow computer compute the same. The player can [hold or slow down](Engine-runtime-time-control) that time.
 

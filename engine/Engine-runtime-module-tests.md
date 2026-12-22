@@ -34,9 +34,10 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 | `kinetra_synthetic_input` | The scripted input: an event in one frame, a state until it changes, no impossible presses |
 | `kinetra_actions` | Bindings and chords, click or drag, gestures, long press, and the fixed keys of the overlays |
 | `kinetra_ui_touch_controls` | Sticks and buttons on the screen, two thumbs at once, floating sticks, hiding after a key |
+| `kinetra_file_dialog` | The [file dialog](Engine-runtime-file-dialog): what the program is asked, each answer once, one dialog at a time, and nothing left behind; on Windows with the real dialog |
 | `kinetra_sound` | The mixer sample by sample: shape, pitch, filters, volume, how many play at once, and the ready-made sounds |
 
-*Takeaway:* none of these needs a window or a sound device.
+*Takeaway:* none of these needs a window of the engine or a sound device.
 
 ## The UI kit
 
