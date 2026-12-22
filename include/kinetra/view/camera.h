@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <kinetra/simulation/math.h>
+#include <optional>
 #include <stdexcept>
 
 namespace kinetra {
@@ -52,6 +53,15 @@ inline void zoom(Camera2D &camera, float steps, ZoomLimits limits) {
 inline float pan_step(const Camera2D &camera, double elapsed, float pixels_per_second,
                       double longest_frame = 0.1) {
     return static_cast<float>(std::min(elapsed, longest_frame)) * pixels_per_second / camera.pixels_per_unit;
+}
+
+inline std::optional<float> fitting_zoom(Vec2 room, Vec2 size) {
+    std::optional<float> zoom;
+    if (size.x > 0)
+        zoom = room.x / size.x;
+    if (size.y > 0)
+        zoom = std::min(zoom.value_or(room.y / size.y), room.y / size.y);
+    return zoom;
 }
 
 class ScopedCameraShift {

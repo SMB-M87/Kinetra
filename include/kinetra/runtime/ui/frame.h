@@ -112,6 +112,9 @@ class Frame {
     void explain_world(std::span<const Vec2> core, float radius, std::string_view card) {
         explained_.add_world(core, radius, card);
     }
+    void explain_world(std::span<const Vec2> core, float radius, SolidHeight rise, std::string_view card) {
+        explained_.add_world(core, radius, card, rise);
+    }
     const ExplainRegistry &explained() const { return explained_; }
 
   private:
