@@ -27,7 +27,6 @@ constexpr float swept_part = 0.85f;
 constexpr int most_pieces = 8;
 constexpr float least_piece = 1.f / 16;
 constexpr float shorter_piece = 0.25f;
-constexpr float steepest_turn = 0.3f;
 constexpr int place_rounds = 8;
 constexpr float place_accuracy = 1e-6f;
 constexpr int impulse_rounds = 24;
@@ -203,6 +202,11 @@ bool turns_along(const Contact &before, const Contact &after) {
         return false;
     const float same = dot(before.normal, after.normal);
     return same >= same_plane || ((before.smooth || after.smooth) && same >= smooth_turn);
+}
+
+float lift_into(Vec3 velocity, Vec3 from, Vec3 to) {
+    const float same = dot(from, to);
+    return std::max(0.f, -dot(velocity, to - from * same)) / (1 + same);
 }
 
 class Stepper {
@@ -723,7 +727,11 @@ class Stepper {
                 if (missing > 0 || result.rows[i].normal.impulse != 0)
                     worst = std::max(worst, std::abs(missing));
                 const Vec3 along = result.motion.velocity + cross(result.motion.turning, before.arm);
-                targets[i] = std::min(speed + missing / seconds, steepest_turn * length(along));
+                const float bent =
+                    length(cross(result.motion.turning, cross(result.motion.turning, before.arm)));
+                const float most = lift_into(along, before.normal, after->normal) + bent * seconds / 2 +
+                                   place_accuracy / seconds;
+                targets[i] = std::min(speed + missing / seconds, most);
             }
             if (worst <= place_accuracy)
                 break;
