@@ -52,6 +52,20 @@ float furthest_move(const std::vector<Vec2> &before, const std::vector<Vec2> &af
     return furthest;
 }
 
+float furthest_floor_move(const SceneCamera &before, const SceneCamera &after) {
+    const Vec2 viewport = before.camera().viewport;
+    float furthest = 0;
+    for (const float across : {0.f, 0.5f, 1.f})
+        for (const float down : {0.f, 0.25f, 0.5f, 0.75f, 1.f}) {
+            const Vec2 pixel{viewport.x * across, viewport.y * down};
+            const Vec2 floor = before.ground(pixel);
+            const auto now = after.screen({floor.x, floor.y, 0});
+            REQUIRE(now.has_value());
+            furthest = std::max(furthest, distance(*now, pixel));
+        }
+    return furthest;
+}
+
 template <typename Check> void for_each_way(Check &&check) {
     for (const ViewMode from : view_modes)
         for (const ViewMode to : view_modes) {
@@ -165,7 +179,8 @@ TEST_CASE("going back or on to a third view halfway starts from where the camera
     });
 }
 
-TEST_CASE("between 2.5D and 3D the field of view grows from 1 degree, and 2D to 2.5D never leaves 2.5D") {
+TEST_CASE(
+    "between 2.5D and 3D the field of view grows from the narrowest, and 2D to 2.5D never leaves 2.5D") {
     ViewSwitch view{ViewMode::angled};
     view.follow(ViewMode::perspective);
     view.advance(1e-6, moving);
@@ -254,22 +269,50 @@ TEST_CASE("no floor point in the window, up to its corners, moves 4 px or more i
             const SceneCamera before{camera, view.view()};
             view.advance(ViewSwitch::seconds / steps, moving);
             const SceneCamera after{camera, view.view()};
-            for (const float across : {0.f, 0.5f, 1.f})
-                for (const float down : {0.f, 0.25f, 0.5f, 0.75f, 1.f}) {
-                    const Vec2 pixel{camera.viewport.x * across, camera.viewport.y * down};
-                    const Vec2 floor = before.ground(pixel);
-                    const auto now = after.screen({floor.x, floor.y, 0});
-                    REQUIRE(now.has_value());
-                    if (distance(*now, pixel) > furthest) {
-                        furthest = distance(*now, pixel);
-                        at = step;
-                    }
-                }
+            const float moved = furthest_floor_move(before, after);
+            if (moved > furthest) {
+                furthest = moved;
+                at = step;
+            }
         }
         REQUIRE(view.settled());
         CAPTURE(at);
         CHECK(furthest < 4);
     });
+}
+
+TEST_CASE("the change of projection does not show for an application's own tilt either, up to the steepest") {
+    for (const Vec2 viewport : {Vec2{1280, 720}, Vec2{412, 915}})
+        for (const float tilt : {60.f, 80.f})
+            for (const float turn : {0.f, 30.f})
+                for (const bool back : {false, true}) {
+                    CAPTURE(viewport.x);
+                    CAPTURE(tilt);
+                    CAPTURE(turn);
+                    CAPTURE(back);
+                    Camera2D camera;
+                    camera.viewport = viewport;
+                    camera.pixels_per_unit = 40;
+                    const SceneViews own{.angled = {ViewMode::angled, radians(tilt), radians(turn), 0}};
+                    ViewSwitch view{back ? ViewMode::perspective : ViewMode::angled, own};
+                    view.follow(back ? ViewMode::angled : ViewMode::perspective);
+                    int changes = 0;
+                    float change = 0, furthest = 0;
+                    while (!view.settled()) {
+                        const SceneCamera before{camera, view.view()};
+                        view.advance(ViewSwitch::seconds / 400, moving);
+                        const SceneCamera after{camera, view.view()};
+                        const float moved = furthest_floor_move(before, after);
+                        if (before.view().mode != after.view().mode) {
+                            ++changes;
+                            change = moved;
+                        } else
+                            furthest = std::max(furthest, moved);
+                    }
+                    CHECK(changes == 1);
+                    CHECK(change < 4);
+                    CHECK(change < furthest);
+                }
 }
 
 TEST_CASE("all the way the place looked at stays in the middle at its zoom, and a pixel finds its floor") {

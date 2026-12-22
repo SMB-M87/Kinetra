@@ -274,7 +274,7 @@ TEST_CASE("the tilt plus half the field of view stays at 80 degrees or less") {
     CHECK(limited(ViewMode::perspective, 57, 45).tilt == radians(57));
     CHECK(limited(ViewMode::perspective, 89, 179).field_of_view == radians(120));
     CHECK(limited(ViewMode::perspective, 89, 179).tilt == doctest::Approx(radians(20)));
-    CHECK(limited(ViewMode::perspective, 10, 0).field_of_view == radians(1));
+    CHECK(limited(ViewMode::perspective, 10, 0).field_of_view == radians(0.05f));
     CHECK(kinetra::limited({ViewMode::angled, 0, radians(380), 0}).turn == doctest::Approx(radians(20)));
 }
 
@@ -300,6 +300,45 @@ TEST_CASE("a perspective view of one degree looks like the angled view it starts
         const auto seen = narrow.screen(at_height(angled.ground(pixel), 0));
         CHECK(pixels_between(*seen, pixel) < 0.01f * camera.viewport.x);
     }
+}
+
+TEST_CASE("the narrowest field of view is as exact as an angled view, at any zoom and far from the origin") {
+    constexpr float distinct_height = 0.001f;
+    for (const Camera2D &camera :
+         {Camera2D{{0, 0}, 0.001f, {1280, 720}}, Camera2D{{3, 2}, 2000, {1280, 720}},
+          Camera2D{{2000, -1500}, 8, {1280, 720}}, Camera2D{{-37.5f, 412.25f}, 4, {390, 844}}})
+        for (const float tilt : {0.f, 45.f, 60.f, 79.9f})
+            for (const float turn : turns) {
+                CAPTURE(camera.pixels_per_unit);
+                CAPTURE(tilt);
+                CAPTURE(turn);
+                const SceneCamera angled{camera, {ViewMode::angled, radians(tilt), radians(turn), 0}};
+                const SceneCamera narrow{
+                    camera,
+                    {ViewMode::perspective, radians(tilt), radians(turn), kinetra::minimum_field_of_view}};
+                const float window = camera.world_length(camera.viewport.y);
+                for (const Vec2 pixel : window_grid(camera.viewport)) {
+                    CAPTURE(pixel.x);
+                    CAPTURE(pixel.y);
+                    const Vec3 floor = at_height(narrow.ground(pixel), 0);
+                    const auto seen = narrow.screen(floor);
+                    REQUIRE(seen);
+                    CHECK(pixels_between(*seen, pixel) < 0.01f);
+                    CHECK(pixels_between(drawn_pixel(narrow, floor), pixel) < 0.01f);
+                    CHECK(pixels_between(*angled.screen(floor), pixel) < 0.004f * camera.viewport.y);
+                    const auto ray = narrow.ray(pixel);
+                    const Vec3 hit = ray.at(-ray.origin.z / ray.direction.z);
+                    CHECK(pixels_between(*narrow.screen(hit), pixel) < 0.2f);
+                    float drawn = 1;
+                    for (const float height : {0.f, distinct_height, 1.f, 1 + distinct_height}) {
+                        const Vec3 point = at_height({floor.x, floor.y}, height * window);
+                        const float next = clip_position(narrow.matrix(), point).z;
+                        CHECK(next < drawn);
+                        CHECK(next > -1);
+                        drawn = next;
+                    }
+                }
+            }
 }
 
 TEST_CASE("a view or camera that is not finite, or has no viewport, is refused") {
