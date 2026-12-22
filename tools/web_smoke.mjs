@@ -238,9 +238,127 @@ const smallerViewports = [
 }
 failed ||= !(await touchCheck(browser));
 failed = !(await viewCheck(browser)) || failed;
+failed = !(await visibilityCheck(browser)) || failed;
+failed = !(await hiddenTabCheck()) || failed;
 await browser.close();
 server.close();
 process.exit(failed ? 1 : 0);
+
+async function visibilityCheck(browser) {
+  const page = await browser.newPage();
+  const problems = [];
+  page.on('pageerror', (error) => problems.push(`error: ${error.message}`));
+  await page.addInitScript(() => {
+    window.showAs = (...states) => {
+      for (const state of states) {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+        Object.defineProperty(document, 'hidden', { configurable: true, value: state === 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+      window.soundAtFirstTurn = Boolean(window.Module?.SDL2?.audioContext);
+      window.showAs('hidden', 'visible');
+    });
+  });
+  await page.goto(base);
+  const clock = () =>
+    page.evaluate(() => {
+      const context = Module.SDL2?.audioContext;
+      return { state: context?.state ?? 'no AudioContext', time: context?.currentTime ?? 0 };
+    });
+  const advances = async () => {
+    const from = await clock();
+    await page.waitForTimeout(400);
+    const to = await clock();
+    return to.state === 'running' && to.time > from.time;
+  };
+  const opened = await page
+    .waitForFunction(() => Module.SDL2?.audioContext, null, { timeout: 10000 })
+    .then(() => true, () => false);
+  if (await page.evaluate(() => window.soundAtFirstTurn)) problems.push('the page had sound before its first turn');
+  if (!opened) problems.push('no sound after the page was hidden and shown before it had any');
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(400);
+  if (!(await advances())) problems.push('a key did not start the sound');
+  await page.evaluate(() => window.showAs('hidden', 'visible'));
+  await page.waitForTimeout(400);
+  if (!(await advances())) problems.push('the sound stays off after the page was hidden and shown at once');
+  await page.evaluate(() => window.showAs('hidden', 'visible', 'hidden'));
+  await page.waitForTimeout(400);
+  if (await advances()) problems.push('the sound goes on after the page was hidden, shown and hidden at once');
+  console.log(`${problems.length ? 'FAIL' : 'PASS'} visibility: turns before the first sound and turns at once`);
+  for (const problem of problems) console.log(`  ${problem}`);
+  await page.close();
+  return problems.length === 0;
+}
+
+async function hiddenTabCheck() {
+  const full = await chromium.launch({
+    channel: 'chromium',
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=document-user-activation-required'],
+  });
+  const problems = [];
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+  try {
+    const cdp = await full.newBrowserCDPSession();
+    const { browserContextId } = await cdp.send('Target.createBrowserContext');
+    const { targetId } = await cdp.send('Target.createTarget', { url: base, browserContextId });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: false });
+    const waiting = new Map();
+    cdp.on('Target.receivedMessageFromTarget', ({ message }) => {
+      const reply = JSON.parse(message);
+      waiting.get(reply.id)?.(reply);
+      waiting.delete(reply.id);
+    });
+    let last = 0;
+    const send = (method, params) =>
+      new Promise((done) => {
+        waiting.set(++last, done);
+        cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id: last, method, params }) });
+      });
+    const evaluate = async (expression) =>
+      (await send('Runtime.evaluate', { expression, returnByValue: true, userGesture: false })).result?.result?.value;
+    const read = () =>
+      evaluate(`({ tab: document.visibilityState, frames: window.kinetraFrames,
+                   sound: Module.SDL2.audioContext.state, time: Module.SDL2.audioContext.currentTime })`);
+    const over = async (ms) => {
+      await pause(400);
+      const from = await read();
+      await pause(ms);
+      const to = await read();
+      return { tab: to.tab, sound: to.sound, at: to.time, frames: to.frames - from.frames, time: to.time - from.time };
+    };
+    const deadline = Date.now() + 30000;
+    while (!(await evaluate(`Boolean(window.Module?.SDL2?.audioContext)`)) && Date.now() < deadline) await pause(100);
+    await evaluate(`window.kinetraFrames = 0;
+      (function count() { ++window.kinetraFrames; requestAnimationFrame(count); })();`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+    let shown = await over(500);
+    if (shown.tab !== 'visible' || shown.sound !== 'running' || shown.time <= 0)
+      problems.push(`no running sound in the shown tab: ${JSON.stringify(shown)}`);
+    const { targetId: other } = await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
+    for (const round of ['first', 'second']) {
+      await cdp.send('Target.activateTarget', { targetId: other });
+      const hidden = await over(500);
+      if (hidden.tab !== 'hidden' || hidden.frames !== 0)
+        problems.push(`${round} time: the tab was not hidden, so this proves nothing: ${JSON.stringify(hidden)}`);
+      if (hidden.sound !== 'suspended' || hidden.time !== 0)
+        problems.push(`${round} time: the sound goes on in the hidden tab: ${JSON.stringify(hidden)}`);
+      await cdp.send('Target.activateTarget', { targetId });
+      shown = await over(500);
+      if (shown.tab !== 'visible' || shown.sound !== 'running' || shown.time <= 0 || shown.at <= hidden.at)
+        problems.push(`${round} time: the sound does not go on in the tab shown again: ${JSON.stringify(shown)}`);
+    }
+  } catch (error) {
+    problems.push(`error: ${error.message}`);
+  }
+  await full.close();
+  console.log(`${problems.length ? 'FAIL' : 'PASS'} hidden tab: another tab in front pauses the sound, twice`);
+  for (const problem of problems) console.log(`  ${problem}`);
+  return problems.length === 0;
+}
 
 async function viewCheck(browser) {
   const page = await browser.newPage();
