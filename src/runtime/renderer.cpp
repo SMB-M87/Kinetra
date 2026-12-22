@@ -5,6 +5,7 @@
 #include <kinetra/view/scene_camera.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace kinetra {
 
@@ -87,11 +89,115 @@ Vec2 Renderer::clip_point(Vec2 world) const {
     return {screen.x * 2 / view.viewport.x - 1, 1 - screen.y * 2 / view.viewport.y};
 }
 
+namespace {
+constexpr float full_turn = 6.28318530718f;
+constexpr int most_segments = 256;
+
+int round_segments(float pixel_radius) {
+    return int(std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)), 24.f,
+                          float(most_segments)));
+}
+
+class EllipseRim {
+  public:
+    EllipseRim(Vec2 center, Vec2 radii, float angle, float scale, float widest_offset) : center_(center) {
+        major_ = rotated({1, 0}, radii.x == radii.y ? 0 : angle);
+        if (radii.y > radii.x) {
+            std::swap(radii.x, radii.y);
+            major_ = perpendicular(major_);
+        }
+        minor_ = perpendicular(major_);
+        radii_ = radii;
+        flatness_ = radii.y / radii.x;
+        const float tip_radius = radii.y * flatness_;
+        const float sharpest_turn =
+            full_turn / static_cast<float>(round_segments((tip_radius + widest_offset) * scale));
+        const int steps = (round_segments((radii.x + widest_offset) * scale) + 3) / 4;
+        float direction = 0;
+        add({1, 0}, {1, 0});
+        for (int i = 1; i <= steps; ++i) {
+            const Vec2 unit =
+                i == steps
+                    ? Vec2{0, 1}
+                    : rotated({1, 0}, static_cast<float>(i) * full_turn / static_cast<float>(4 * steps));
+            const Vec2 normal = normalized(Vec2{flatness_ * unit.x, unit.y});
+            const float next = atan2(normal.y, normal.x);
+            const int turns = std::max(1, int(std::ceil((next - direction) / sharpest_turn)));
+            for (int turn = 1; turn < turns; ++turn) {
+                const Vec2 between =
+                    rotated({1, 0}, direction + (next - direction) * static_cast<float>(turn) /
+                                                    static_cast<float>(turns));
+                add(normalized(Vec2{between.x, flatness_ * between.y}), between);
+            }
+            add(unit, normal);
+            direction = next;
+        }
+    }
+
+    int size() const { return 4 * last_; }
+    float room(int index) const { return at(index).room; }
+    Vec2 inside(int index, float depth) const {
+        const Point &point = at(index);
+        if (depth >= room(index))
+            return placed(index, {radii_.x * point.unit.x * (1 - flatness_ * flatness_), 0});
+        return placed(index, edge(point) - point.normal * depth);
+    }
+    Vec2 outside(int index, float distance) const {
+        const Point &point = at(index);
+        return placed(index, edge(point) + point.normal * distance);
+    }
+
+  private:
+    struct Point {
+        Vec2 unit, normal;
+        float room{};
+    };
+
+    void add(Vec2 unit, Vec2 normal) {
+        points_[static_cast<std::size_t>(++last_)] = {unit, normal,
+                                                      radii_.y * length({flatness_ * unit.x, unit.y})};
+    }
+    const Point &at(int index) const {
+        const int step = index % last_;
+        return points_[static_cast<std::size_t>(index / last_ % 2 == 0 ? step : last_ - step)];
+    }
+    Vec2 edge(const Point &point) const { return {radii_.x * point.unit.x, radii_.y * point.unit.y}; }
+    Vec2 placed(int index, Vec2 local) const {
+        const int quarter = index / last_ % 4;
+        const float x = quarter == 1 || quarter == 2 ? -local.x : local.x;
+        const float y = quarter >= 2 ? -local.y : local.y;
+        return center_ + major_ * x + minor_ * y;
+    }
+
+    Vec2 center_, major_, minor_, radii_;
+    float flatness_{};
+    int last_{-1};
+    std::array<Point, most_segments / 2 + 2> points_{};
+};
+
+template <typename Tint, typename Triangle>
+void fill_core(const EllipseRim &rim, float depth, const Tint &tinted, const Triangle &triangle) {
+    for (int i = 0; i < rim.size() / 2; ++i) {
+        const int next = i + 1, opposite = rim.size() - i, opposite_next = rim.size() - next;
+        const Color tint = tinted(i), next_tint = tinted(next);
+        if ((rim.room(i) <= depth && rim.room(next) <= depth) || (tint.a == 0 && next_tint.a == 0))
+            continue;
+        const Vec2 a = rim.inside(i, depth), b = rim.inside(next, depth);
+        const Vec2 c = rim.inside(opposite, depth), d = rim.inside(opposite_next, depth);
+        triangle(a, b, d, tint, next_tint, next_tint);
+        triangle(a, d, c, tint, next_tint, tint);
+    }
+}
+
+void check_ellipse(Vec2 center, Vec2 radii, float angle) {
+    if (!finite(center) || !finite(radii) || !std::isfinite(angle) || radii.x < 0 || radii.y < 0)
+        throw std::invalid_argument("An ellipse needs a finite place and angle and radii of zero or more");
+}
+}
+
 void Renderer::circle(Vec2 center, float radius, Color color) {
     const float scale = camera().pixels_per_unit * drawable_scale_;
-    const float pixel_radius = radius * scale;
-    const int segments = int(
-        std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)), 24.f, 256.f));
+    const int segments = round_segments(radius * scale);
     const float inner = std::max(0.f, radius - 0.5f / scale);
     const float outer = radius + 0.5f / scale;
     Color transparent = color;
@@ -99,15 +205,75 @@ void Renderer::circle(Vec2 center, float radius, Color color) {
     Vec2 previous{1, 0};
     for (int i = 1; i <= segments; ++i) {
         const Vec2 next =
-            i == segments
-                ? Vec2{1, 0}
-                : rotated({1, 0}, static_cast<float>(i) * 6.28318530718f / static_cast<float>(segments));
+            i == segments ? Vec2{1, 0}
+                          : rotated({1, 0}, static_cast<float>(i) * full_turn / static_cast<float>(segments));
         const Vec2 a = center + previous * inner, b = center + next * inner;
         const Vec2 c = center + previous * outer, d = center + next * outer;
         triangle(center, a, b, color);
         triangle(a, c, d, color, transparent, transparent);
         triangle(a, d, b, color, transparent, color);
         previous = next;
+    }
+}
+
+void Renderer::ellipse(Vec2 center, Vec2 radii, float angle, Color color) {
+    check_ellipse(center, radii, angle);
+    const float scale = camera().pixels_per_unit * drawable_scale_;
+    const float half_pixel = 0.5f / scale;
+    const float thinnest = std::min(half_pixel, std::max(radii.x, radii.y));
+    radii = {std::max(radii.x, thinnest), std::max(radii.y, thinnest)};
+    if (radii.x == radii.y) {
+        circle(center, radii.x, color);
+        return;
+    }
+    const EllipseRim rim(center, radii, angle, scale, 0);
+    const float nearest_full = std::min({half_pixel, radii.x, radii.y});
+    const auto tinted = [&](int index) {
+        return faded(color, 0.5f + 0.5f * std::min(1.f, rim.room(index) / nearest_full));
+    };
+    fill_core(rim, half_pixel, tinted,
+              [&](Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) { triangle(a, b, c, ca, cb, cc); });
+    const Color transparent = faded(color, 0);
+    for (int i = 0; i < rim.size(); ++i) {
+        const int next = i + 1;
+        const Vec2 a = rim.inside(i, half_pixel), b = rim.inside(next, half_pixel);
+        const Vec2 c = rim.outside(i, half_pixel), d = rim.outside(next, half_pixel);
+        triangle(a, c, d, tinted(i), transparent, transparent);
+        triangle(a, d, b, tinted(i), transparent, tinted(next));
+    }
+}
+
+void Renderer::ellipse_outline(Vec2 center, Vec2 radii, float angle, float width, Color color) {
+    check_ellipse(center, radii, angle);
+    if (!std::isfinite(width) || width < 0)
+        throw std::invalid_argument("An ellipse outline needs a finite width of zero or more");
+    const float scale = camera().pixels_per_unit * drawable_scale_;
+    const float half_pixel = 0.5f / scale;
+    const float half_width = std::max(width / 2, half_pixel);
+    if (radii.x == 0 && radii.y == 0) {
+        circle(center, half_width, color);
+        return;
+    }
+    const float solid = half_width - half_pixel, faint = half_width + half_pixel;
+    const EllipseRim rim(center, radii, angle, scale, half_width);
+    const auto tinted = [&](int index) {
+        return faded(color, std::clamp((faint - rim.room(index)) / half_pixel, 0.f, 1.f));
+    };
+    fill_core(rim, faint, tinted,
+              [&](Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc) { triangle(a, b, c, ca, cb, cc); });
+    const Color transparent = faded(color, 0);
+    for (int i = 0; i < rim.size(); ++i) {
+        const int next = i + 1;
+        const Vec2 a = rim.inside(i, faint), b = rim.inside(next, faint);
+        const Vec2 c = rim.inside(i, solid), d = rim.inside(next, solid);
+        const Vec2 e = rim.outside(i, solid), f = rim.outside(next, solid);
+        const Vec2 g = rim.outside(i, faint), h = rim.outside(next, faint);
+        triangle(a, c, d, tinted(i), color, color);
+        triangle(a, d, b, tinted(i), color, tinted(next));
+        triangle(c, e, f, color);
+        triangle(c, f, d, color);
+        triangle(e, g, h, color, transparent, transparent);
+        triangle(e, h, f, color, transparent, color);
     }
 }
 

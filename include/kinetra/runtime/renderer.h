@@ -45,6 +45,8 @@ class Renderer {
     Renderer &operator=(const Renderer &) = delete;
 
     void circle(Vec2 center, float radius, Color color);
+    void ellipse(Vec2 center, Vec2 radii, float angle, Color color);
+    void ellipse_outline(Vec2 center, Vec2 radii, float angle, float width, Color color);
     void box(Vec2 center, Vec2 half_extents, float angle, Color color);
     void polygon(std::span<const Vec2> vertices, Color color);
     void faded_polygon(std::span<const Vec2> inner, std::span<const Vec2> outer, Color color);
