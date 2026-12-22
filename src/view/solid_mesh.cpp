@@ -443,12 +443,14 @@ struct LoftCorner {
     Vec3 position;
     Vec2 place;
     std::size_t point;
+    float perimeter{};
 };
 
 struct LoftFace {
     std::vector<LoftCorner> corners;
     Vec3 normal;
     bool has_area{true};
+    bool is_end{false};
 };
 
 Vec3 loop_area(std::span<const LoftCorner> loop) {
@@ -564,7 +566,7 @@ class LoftBuilder {
 
     LoftCorner corner(Vec3 position, Vec2 place) {
         const auto [known, fresh] = points_.try_emplace({position.x, position.y, position.z}, points_.size());
-        return {position, place, known->second};
+        return {.position = position, .place = place, .point = known->second};
     }
 
     void close_tiny_outlines() {
@@ -589,6 +591,7 @@ class LoftBuilder {
             return sum / static_cast<float>(count);
         };
         std::vector<std::vector<LoftCorner>> rows;
+        std::vector<bool> is_point;
         float along = 0;
         for (std::size_t row = 0; row < outlines_.size(); ++row) {
             const auto &outline = outlines_[row];
@@ -600,10 +603,26 @@ class LoftBuilder {
                 corners.push_back(corner(outline[i % count], {along, round}));
                 round += length(outline[(i + 1) % count] - outline[i % count]);
             }
+            for (auto &at : corners)
+                at.perimeter = corners.back().place.y;
+            is_point.push_back(corners.back().place.y == 0);
         }
         for (std::size_t row = 0; row + 1 < rows.size(); ++row)
-            for (std::size_t i = 0; i < count; ++i)
-                add({rows[row][i], rows[row][i + 1], rows[row + 1][i + 1], rows[row + 1][i]});
+            for (std::size_t i = 0; i < count; ++i) {
+                std::array low{rows[row][i], rows[row][i + 1]}, high{rows[row + 1][i], rows[row + 1][i + 1]};
+                if (is_point[row])
+                    place_between(low, high);
+                else if (is_point[row + 1])
+                    place_between(high, low);
+                add({low[0], low[1], high[1], high[0]});
+            }
+    }
+
+    static void place_between(std::array<LoftCorner, 2> &point, const std::array<LoftCorner, 2> &side) {
+        for (auto &at : point) {
+            at.place.y = (side[0].place.y + side[1].place.y) * 0.5f;
+            at.perimeter = side[0].perimeter;
+        }
     }
 
     void measure(LoftFace &face) const {
@@ -661,17 +680,16 @@ class LoftBuilder {
         const Vec3 across = any_perpendicular(normal), up = cross(normal, across);
         std::vector<ExactPoint> flat;
         float size = 0, off = 0;
-        for (auto &at : loop) {
+        for (const auto &at : loop) {
             const Vec3 arm = at.position - loop[0].position;
             flat.push_back({dot(arm, across), dot(arm, up)});
             size = std::max(size, length(arm));
             off = std::max(off, std::abs(dot(arm, normal)));
-            at.place = flat_place(at.position, normal);
         }
         constexpr float flat_enough = 1e-3f;
         require(off <= flat_enough * size, "A loft's first and last outline need to be flat");
         for (const auto &[a, b, c] : clipped_ears(flat))
-            faces_.push_back({.corners = {loop[a], loop[b], loop[c]}, .normal = normal});
+            faces_.push_back({.corners = {loop[a], loop[b], loop[c]}, .normal = normal, .is_end = true});
     }
 
     void face_outward() {
@@ -685,12 +703,21 @@ class LoftBuilder {
                 extent = std::max({extent, double(length(a)), double(length(b)), double(length(c))});
             }
         require(std::abs(volume) > 1e-9 * extent * extent * extent, "A loft needs to enclose a volume");
-        if (volume > 0)
-            return;
-        for (auto &face : faces_) {
-            std::ranges::reverse(face.corners);
-            face.normal = -face.normal;
-        }
+        if (volume < 0)
+            for (auto &face : faces_) {
+                std::ranges::reverse(face.corners);
+                face.normal = -face.normal;
+            }
+        place_outward(volume > 0);
+    }
+
+    void place_outward(bool sides_are_mirrored) {
+        for (auto &face : faces_)
+            for (auto &at : face.corners)
+                if (face.is_end)
+                    at.place = flat_place(at.position, face.normal);
+                else if (sides_are_mirrored)
+                    at.place.y = at.perimeter - at.place.y;
     }
 
     void borrow_normals() {

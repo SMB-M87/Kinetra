@@ -100,6 +100,21 @@ double volume(const Mesh &mesh) {
     return sum;
 }
 
+std::size_t mirrored_or_empty(const SurfaceMesh &surface) {
+    std::size_t wrong = 0;
+    const auto &[mesh, places] = surface;
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const Vec2 a = places[mesh.indices[i]], b = places[mesh.indices[i + 1]],
+                   c = places[mesh.indices[i + 2]];
+        const double drawn =
+            (double(b.x) - a.x) * (double(c.y) - a.y) - (double(b.y) - a.y) * (double(c.x) - a.x);
+        const Exact face =
+            cross(arm(corner(mesh, i), corner(mesh, i + 1)), arm(corner(mesh, i), corner(mesh, i + 2)));
+        wrong += std::sqrt(dot(face, face)) > 1e-6 && !(drawn > 0);
+    }
+    return wrong;
+}
+
 void check_closed_and_outward(const SurfaceMesh &surface) {
     const Mesh &mesh = surface.mesh;
     REQUIRE_FALSE(mesh.indices.empty());
@@ -465,7 +480,7 @@ TEST_CASE("meshes are the same on every platform") {
     for (const auto &[name, shape] : every_shape())
         add(solid_mesh(Solid{shape, turned}, {0.005f, 0.4f}));
     add(loft_mesh(board()));
-    CHECK(fingerprint.value() == 16448512874786804965u);
+    CHECK(fingerprint.value() == 7860229648568178639u);
 }
 
 TEST_CASE("shapes of any size have a closed mesh on their collision surface") {
@@ -662,5 +677,71 @@ TEST_CASE("a loft's side that bends more than the crease angle has a real edge a
     for (const float crease : {0.1f, default_crease_angle, 1.4f}) {
         CAPTURE(crease);
         check_closed_and_outward(loft_mesh(outlines, crease));
+    }
+}
+
+TEST_CASE("every shape's places read the same way round from outside") {
+    const Pose pose{{12, -7, 3}, rotation_about({1, 2, -0.5f}, 1.3f)};
+    for (const auto &[name, shape] : every_shape())
+        for (const auto &fineness : finenesses) {
+            CAPTURE(name);
+            CAPTURE(fineness.deviation);
+            CAPTURE(fineness.longest_edge);
+            CHECK(mirrored_or_empty(solid_mesh(shape, fineness)) == 0);
+            CHECK(mirrored_or_empty(solid_mesh(Solid{shape, pose}, fineness)) == 0);
+        }
+}
+
+TEST_CASE("a loft's places read the same way round from outside, whatever the order of its outlines") {
+    const auto square = [](float x) { return std::vector<Vec3>{{x, 0, 0}, {x, 1, 0}, {x, 1, 1}, {x, 0, 1}}; };
+    using Row = std::vector<std::vector<Vec3>>;
+    const std::vector<std::pair<const char *, Row>> lofts{
+        {"bar", {square(0), square(2)}},
+        {"wheel",
+         {ring(32, 0.012f, 0), ring(32, 0.022f, 0), ring(32, 0.022f, 0.03f), ring(32, 0.012f, 0.03f)}},
+        {"ball",
+         {ring(12, 0, -1), ring(12, 0.8f, -0.6f), ring(12, 1, 0), ring(12, 0.8f, 0.6f), ring(12, 0, 1)}},
+        {"hourglass", {ring(8, 1, 0), ring(8, 0, 1), ring(8, 1, 2)}},
+        {"board", board()}};
+    for (const auto &[name, outlines] : lofts)
+        for (const bool other_order : {false, true})
+            for (const bool other_direction : {false, true}) {
+                CAPTURE(name);
+                CAPTURE(other_order);
+                CAPTURE(other_direction);
+                Row row = outlines;
+                if (other_order)
+                    std::ranges::reverse(row);
+                if (other_direction)
+                    for (auto &outline : row)
+                        std::ranges::reverse(outline);
+                const auto loft = loft_mesh(row);
+                check_closed_and_outward(loft);
+                CHECK(mirrored_or_empty(loft) == 0);
+            }
+}
+
+TEST_CASE("where a loft closes at a point its places are as long as the surface") {
+    std::vector<std::vector<Vec3>> outlines;
+    for (int row = 0; row <= 16; ++row) {
+        const float angle = pi * static_cast<float>(row) / 16;
+        outlines.push_back(ring(32, row % 16 == 0 ? 0 : kinetra::sin(angle), -kinetra::cos(angle)));
+    }
+    for (const bool other_order : {false, true}) {
+        CAPTURE(other_order);
+        if (other_order)
+            std::ranges::reverse(outlines);
+        const auto [mesh, places] = loft_mesh(outlines);
+        std::size_t at_a_pole = 0;
+        for (std::size_t i = 0; i < mesh.indices.size(); ++i) {
+            const std::size_t next = i % 3 == 2 ? i - 2 : i + 1;
+            const Vec3 from = corner(mesh, i), to = corner(mesh, next);
+            if (std::abs(from.x) != 1 && std::abs(to.x) != 1)
+                continue;
+            ++at_a_pole;
+            const float drawn = length(places[mesh.indices[next]] - places[mesh.indices[i]]);
+            CHECK(drawn == doctest::Approx(length(to - from)).epsilon(0.02));
+        }
+        CHECK(at_a_pole == 2 * 2 * 32);
     }
 }
