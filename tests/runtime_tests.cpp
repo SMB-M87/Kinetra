@@ -17,6 +17,7 @@
 #include <kinetra/runtime/ui/cards.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/end_screen.h>
+#include <kinetra/runtime/ui/status_strip.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/simulation/log.h>
@@ -2125,12 +2126,14 @@ TEST_CASE("the drawn top bar shows EXIT, and LAUNCHER on the configuration page"
     CHECK_MESSAGE(button(layout.exit_button), "EXIT beside it");
 }
 
-TEST_CASE("the error panel draws its title bar, red lines in order and a lit close button") {
+TEST_CASE("the error panel draws a card with an amber mark, its lines in order in the theme's text colour "
+          "and a lit close button") {
     LaunchMenu menu({{"ONE", "", {}, 0}, {"TWO", "", {}, 0}});
     Runtime runtime("Error panel", 640, 480);
     runtime.reader().read_back(true);
     const auto viewport = runtime.camera.viewport;
     const std::optional<Aabb> footer{};
+    const auto colors = ui::default_theme().colors;
     std::string error;
     for (std::size_t count = 20; error_panel::lines(error, viewport, footer).size() != 2; ++count)
         error = std::string(count, 'E') + " 12EE";
@@ -2152,14 +2155,21 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     menu.update(pointer.move_to({1, 1}).next_frame(), viewport, error);
     menu.draw(runtime, error);
     menu.draw(runtime, error);
-    CHECK_MESSAGE(inked(runtime, line_box(0, lines[0]), hud::error_color) > 0, "the first line in red");
-    CHECK_MESSAGE(inked(runtime, past_second(0), hud::error_color) > 0, "the long line first");
-    CHECK_MESSAGE(inked(runtime, line_box(1, lines[1]), hud::error_color) > 0, "the second line below it");
-    CHECK_MESSAGE(inked(runtime, past_second(1), hud::error_color) == 0,
+    CHECK_MESSAGE(inked(runtime, line_box(0, lines[0]), colors.text) > 0,
+                  "the first line in the theme's text colour");
+    CHECK_MESSAGE(inked(runtime, past_second(0), colors.text) > 0, "the long line first");
+    CHECK_MESSAGE(inked(runtime, line_box(1, lines[1]), colors.text) > 0, "the second line below it");
+    CHECK_MESSAGE(inked(runtime, past_second(1), colors.text) == 0,
                   "the short second line ends where its text does");
+    const Aabb card{panel.min, panel.max};
+    CHECK_MESSAGE(inked(runtime, card, hud::error_color) == 0, "nothing in red");
     CHECK_MESSAGE(
-        presented(runtime, {(panel.min.x + panel.max.x) / 2, panel.min.y + 12}, overlay::title_color),
-        "the title bar");
+        inked(runtime, {panel.min + Vec2{200, 4}, panel.min + Vec2{400, 22}}, overlay::title_color, 3) == 0,
+        "no title bar");
+    CHECK_MESSAGE(inked(runtime, {panel.min + Vec2{8, 4}, panel.min + Vec2{28, 24}}, colors.warning) > 0,
+                  "the amber mark");
+    CHECK_MESSAGE(inked(runtime, {panel.min + Vec2{36, 0}, panel.min + Vec2{100, 24}}, colors.bright) > 0,
+                  "the title");
     CHECK_MESSAGE(presented(runtime, close.min + Vec2{1.5f, 1.5f}, overlay::button_color),
                   "the close button");
 
@@ -2168,6 +2178,111 @@ TEST_CASE("the error panel draws its title bar, red lines in order and a lit clo
     menu.draw(runtime, error);
     CHECK_MESSAGE(presented(runtime, close.min + Vec2{1.5f, 1.5f}, overlay::accent_color),
                   "the close button lights under the pointer");
+}
+
+TEST_CASE(
+    "a long error on a phone scrolls under a mark and title that stay, all in the colours of the set theme") {
+    Runtime runtime("Error card", 390, 640);
+    runtime.reader().read_back(true);
+    const auto viewport = runtime.camera.viewport;
+    auto theme = ui::default_theme();
+    Color &body_color = theme.colors.text;
+    body_color = {0, 1, 1};
+    theme.colors.warning = {1, 0, 1};
+    theme.colors.bright = {0, 1, 0};
+    runtime.set_theme(theme);
+    const auto &colors = theme.colors;
+    std::string wide, error;
+    std::vector<std::string> lines;
+    do {
+        wide += 'E';
+        error = wide;
+        for (int line = 0; line < 40; ++line)
+            error += " EE " + wide;
+        lines = error_panel::lines(error, viewport);
+    } while (lines[0] != wide || lines[1] != "EE");
+    REQUIRE(lines.size() > error_panel::visible_lines(error, viewport));
+    const auto panel = error_panel::bounds(error, viewport);
+    const float body = panel.min.y + 28;
+    const Aabb first_line{{panel.min.x + 60, body}, {panel.max.x - 8, body + hud::line_height}};
+    const Aabb mark{panel.min + Vec2{4, 2}, {panel.min.x + 32, body}};
+    const Aabb title{{mark.max.x, panel.min.y + 2}, {panel.max.x - 24, body}};
+    const auto draw = [&](double scrolled) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            error_panel::draw(runtime, error, {1, 1}, {}, scrolled);
+            runtime.end();
+        }
+    };
+    draw(0);
+    CHECK(inked(runtime, first_line, colors.text) > 0);
+    const int amber = inked(runtime, mark, colors.warning);
+    const int bright = inked(runtime, title, colors.bright);
+    CHECK(amber > 0);
+    CHECK(bright > 0);
+    draw(1);
+    CHECK_MESSAGE(inked(runtime, first_line, colors.text) == 0, "the first line scrolled away");
+    CHECK(inked(runtime, mark, colors.warning) == amber);
+    CHECK(inked(runtime, title, colors.bright) == bright);
+}
+
+TEST_CASE("a drawn status strip fills a meter to its share and draws none for an item without one") {
+    Runtime runtime("Status meter", 640, 480);
+    runtime.reader().read_back(true);
+    const auto theme = ui::default_theme();
+    const float scale = 4;
+    const auto draw = [&](std::optional<double> share) {
+        const std::vector<ui::StatusRow> rows{{{"", "30 / 120", {}, share}}};
+        const auto layout = ui::status_strip_layout(theme, rows, {10, 400}, 600, scale);
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            ui::draw_status_strip(runtime, theme, rows, layout, scale);
+            runtime.end();
+        }
+        return layout.rows[0][0];
+    };
+    const auto place = draw(0.25);
+    REQUIRE(place.meter.has_value());
+    const auto track = place.meter->track;
+    const auto at = [&](float share) { return Vec2{track.left() + share * track.size.x, track.center().y}; };
+    const auto accent = theme.colors.accent, border = theme.colors.border;
+    CHECK(presented(runtime, at(0.05f), accent));
+    CHECK(presented(runtime, at(0.2f), accent));
+    CHECK(presented(runtime, at(0.3f), border));
+    CHECK(presented(runtime, at(0.95f), border));
+    draw(-1);
+    CHECK_MESSAGE(presented(runtime, at(0.05f), border), "empty below zero");
+    draw(3);
+    CHECK_MESSAGE(presented(runtime, at(0.95f), accent), "full from one on");
+    CHECK_MESSAGE(!presented(runtime, {track.right() + 4, track.center().y}, accent), "never past its track");
+    CHECK_FALSE(draw({}).meter.has_value());
+    for (const float share : {0.05f, 0.5f, 0.95f}) {
+        CHECK_FALSE(presented(runtime, at(share), accent));
+        CHECK_FALSE(presented(runtime, at(share), border));
+    }
+}
+
+TEST_CASE("a message card's amber mark fades together with its card") {
+    Runtime runtime("Message mark", 640, 480);
+    runtime.reader().read_back(true);
+    const auto theme = ui::default_theme();
+    const auto layout = ui::message_card_layout(theme, {"Saved", "In the folder"}, {{0, 0}, {640, 480}}, 2);
+    const auto amber = theme.colors.warning;
+    const Aabb mark{layout.mark.corner, layout.mark.corner + layout.mark.size};
+    const auto draw = [&](float opacity) {
+        for (int frame = 0; frame < 2; ++frame) {
+            runtime.begin({0, 0, 0, 1});
+            ui::draw_message_card(runtime, theme, layout, 2, opacity);
+            runtime.end();
+        }
+    };
+    draw(1);
+    CHECK(inked(runtime, mark, amber, 8) > 0);
+    draw(0.5f);
+    CHECK_MESSAGE(inked(runtime, mark, amber, 8) == 0, "no full amber on a half faded card");
+    draw(0);
+    CHECK_MESSAGE(inked(runtime, mark, Color{0, 0, 0}, 0) == inked(runtime, mark, Color{0, 0, 0}, 255),
+                  "nothing left of the mark");
 }
 
 TEST_CASE("a HUD error puts its first line on the higher HUD line") {
