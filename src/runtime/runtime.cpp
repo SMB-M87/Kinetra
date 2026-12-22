@@ -95,6 +95,8 @@ bool Runtime::poll(bool close_on_escape) {
 }
 
 void Runtime::begin(Color background) {
+    if (renderer_.in_scene())
+        throw std::logic_error("begin() inside a scene");
     camera.validate();
     if (const auto &inset = impl_->inset) {
         renderer_.drawable_scale_ =
@@ -112,6 +114,8 @@ void Runtime::begin(Color background) {
 }
 
 void Runtime::end() {
+    if (renderer_.in_scene())
+        throw std::logic_error("end() inside a scene");
     impl_->renderer.flush();
     if (impl_->inset)
         return;
@@ -124,6 +128,8 @@ void Runtime::end() {
 void Runtime::draw_into(ui::Rect rect, Camera2D &view, const std::function<void()> &draw) {
     if (impl_->inset)
         throw std::logic_error("draw_into() inside draw_into()");
+    if (renderer_.in_scene())
+        throw std::logic_error("draw_into() inside a scene");
     if (!finite(rect.corner) || !finite(rect.size) || rect.size.x <= 0 || rect.size.y <= 0)
         throw std::invalid_argument("draw_into() needs a nonempty finite rectangle");
     const float sx = float(impl_->frame_width) / camera.viewport.x;

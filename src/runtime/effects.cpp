@@ -26,6 +26,7 @@ Vec2 shake_shift(const Camera2D &camera, const Shake &shake, const ui::Motion &m
 }
 
 void draw_flash(Runtime &runtime, const Flash &flash, Color color, ui::Rect area, float scale) {
+    runtime.renderer().require_screen("A flash");
     const ui::Motion &motion = runtime.theme().motion;
     if (const float intensity = flash.intensity(motion); intensity > 0) {
         color.a *= intensity;
@@ -69,6 +70,7 @@ void draw_pulse_ring(Runtime &runtime, Vec2 world_center, float radius, const Pu
 
 void draw_text_pop(Runtime &runtime, std::string_view text, Vec2 screen_center, float scale, Color color,
                    const TextPop &pop, TextEffects effects, Color highlight) {
+    runtime.renderer().require_screen("Text");
     const ui::Motion &motion = runtime.theme().motion;
     const float opacity = pop.opacity(motion);
     if (!pop.started() || !(opacity > 0) || !(scale > 0))

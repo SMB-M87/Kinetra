@@ -4,10 +4,16 @@
 #include <kinetra/view/camera.h>
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace kinetra {
+class SceneCamera;
+struct Vec3;
+}
 
 namespace kinetra::ui {
 
@@ -97,8 +103,12 @@ void named_bar(Frame &frame, Rect rect, std::string_view label, float value, flo
                std::string_view unit, Color color, std::string_view card);
 
 Rect tag_rect(const Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text);
+std::optional<Rect> tag_rect(const Frame &frame, const SceneCamera &eye, Vec3 point, float radius,
+                             std::string_view text);
 
 Rect tag(Frame &frame, const Camera2D &camera, Vec2 point, float radius, std::string_view text, Color color,
          std::string_view card);
+std::optional<Rect> tag(Frame &frame, const SceneCamera &eye, Vec3 point, float radius, std::string_view text,
+                        Color color, std::string_view card);
 
 }
