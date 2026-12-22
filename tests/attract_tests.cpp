@@ -21,6 +21,7 @@ struct Trace {
     int destroyed{};
     SessionRequest request{SessionRequest::none};
     bool touched{};
+    bool pointed{};
 };
 
 struct Scene final : Session {
@@ -30,6 +31,7 @@ struct Scene final : Session {
     void advance(double elapsed, const Input &input, Camera2D &) override {
         trace.advances.push_back(elapsed);
         trace.touched = trace.touched || presses_anything(input);
+        trace.pointed = trace.pointed || AttractLayout(window).picture.contains(input.mouse);
     }
     void render(Runtime &) override {}
     std::string title() override { return "SCENE"; }
@@ -148,6 +150,7 @@ TEST_CASE("the scenes play in turn, each for its time, and start over after the 
     CHECK(trace.played == std::vector<std::string>{"A", "B", "A"});
     CHECK_MESSAGE(trace.destroyed == 2, "one scene lives at a time");
     CHECK_FALSE_MESSAGE(trace.touched, "a scene gets no input");
+    CHECK_FALSE_MESSAGE(trace.pointed, "no button in a scene looks hovered");
 }
 
 TEST_CASE("a key, a click or a tap stops the scene, a moving pointer does not") {

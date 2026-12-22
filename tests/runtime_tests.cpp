@@ -3131,7 +3131,7 @@ TEST_CASE("an attract scene fills the window above a bar with its caption") {
     Runtime runtime("Kinetra launcher", 640, 480);
     runtime.reader().read_back(true);
     REQUIRE(runtime.poll());
-    constexpr Color painted{0.1f, 0.7f, 0.2f, 1};
+    static constexpr Color painted{0.1f, 0.7f, 0.2f, 1};
     struct Painted final : Session {
         void advance(double, const Input &, Camera2D &) override {}
         void render(Runtime &target) override {

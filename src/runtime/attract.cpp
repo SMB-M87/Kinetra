@@ -17,6 +17,12 @@ bool pointer_down(const Input &input) {
     return input.mouse_down || input.right_mouse_down || !input.fingers.empty();
 }
 
+Input scene_input() {
+    Input input;
+    input.mouse = {-1, -1};
+    return input;
+}
+
 double frame_seconds(double real_seconds) {
     return std::isfinite(real_seconds) ? std::clamp(real_seconds, 0.0, longest_attract_frame) : 0;
 }
@@ -72,7 +78,7 @@ bool AttractMode::play_from(std::size_t scene, Vec2 viewport) {
             session_.reset();
         }
         if (session_) {
-            session_->advance(0, {}, camera_);
+            session_->advance(0, scene_input(), camera_);
             return true;
         }
     }
@@ -92,7 +98,7 @@ AttractStep AttractMode::step(double real_seconds, const Input &input, Vec2 view
         played_ += seconds;
         if (played_ < settings_.scene_seconds) {
             camera_.viewport = AttractLayout(viewport).picture.size;
-            session_->advance(seconds, {}, camera_);
+            session_->advance(seconds, scene_input(), camera_);
             if (session_->request() == SessionRequest::none)
                 return AttractStep::playing;
         }
