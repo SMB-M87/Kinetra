@@ -221,7 +221,7 @@ def with_note(body: str, note: str) -> str:
 
 
 SUMMARY = re.compile(r"<summary><b>(.+?)</b>")
-FOLD_TAG = re.compile(r"<details\b[^>]*>|</details>|<summary>(.*?)</summary>", re.IGNORECASE)
+FOLD_TAG = re.compile(r"<details\b[^>]*>|</details>|<summary\b[^>]*>(.*?)</summary>", re.IGNORECASE)
 FOLD_COUNT = re.compile(r"\s*\(\d+\)\s*$")
 LISTED = re.compile(r"\s*[-*+] ")
 
@@ -240,7 +240,7 @@ class Entry:
 
 
 def fold_title(summary: str) -> str:
-    return FOLD_COUNT.sub("", re.sub(r"</?b>", "", summary)).strip()
+    return FOLD_COUNT.sub("", re.sub(r"<[^>]+>", "", summary)).strip()
 
 
 def sidebar_entries(text: str) -> list[Entry]:

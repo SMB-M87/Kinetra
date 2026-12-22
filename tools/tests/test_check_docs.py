@@ -1775,6 +1775,9 @@ class WikiShelvesTest(unittest.TestCase):
                 for problem in problems:
                     self.assertRegex(problem, r"^_Sidebar\.md:\d+: ")
 
+    def test_a_summary_with_an_attribute_names_its_group(self) -> None:
+        self.assertEqual(self.check({}, ("<summary>Routes", '<summary class="x">Routes')), [])
+
     def test_a_generic_title_in_any_emphasis_fails(self) -> None:
         for title in ("*Overview*", "**Overview**", "_Overview_", "__Overview__"):
             with self.subTest(title):

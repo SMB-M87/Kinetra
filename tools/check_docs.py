@@ -548,13 +548,17 @@ class Listed:
         return f"{SIDEBAR}:{self.line}"
 
 
-def listed_pages(wiki: Path, repository: str) -> list[Listed]:
+def sidebar_entries(wiki: Path) -> list:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.dont_write_bytecode = True
     import wiki_publish
 
+    return wiki_publish.sidebar_entries((wiki / SIDEBAR).read_text(encoding="utf-8"))
+
+
+def listed_pages(entries: list, repository: str) -> list[Listed]:
     found = []
-    for entry in wiki_publish.sidebar_entries((wiki / SIDEBAR).read_text(encoding="utf-8")):
+    for entry in entries:
         for label, raw in SIDEBAR_LINK.findall(entry.text):
             target = raw.strip("<>")
             named = wiki_page_of(target, repository)
@@ -577,7 +581,9 @@ def shelf_problems(wiki: Path, pages: list[Path], repository: str) -> list[str]:
     problems = title_problems(held, titles) + root_problems(held)
     if not (wiki / SIDEBAR).is_file():
         return problems + [f"{SIDEBAR}: missing; list every page in it, by section and group"]
-    listed = listed_pages(wiki, repository)
+    entries = sidebar_entries(wiki)
+    problems += fold_problems(entries)
+    listed = listed_pages(entries, repository)
     known = {page.stem.lower(): page.relative_to(wiki) for page in pages}
     problems += entry_problems(listed, held, known, titles)
     first: dict[str, Listed] = {}
@@ -585,6 +591,16 @@ def shelf_problems(wiki: Path, pages: list[Path], repository: str) -> list[str]:
         if entry.page.lower() in held:
             first.setdefault(entry.page.lower(), entry)
     return problems + place_problems(list(first.values()), held, list(read_themes(wiki)[0]))
+
+
+def fold_problems(entries: list) -> list[str]:
+    problems = []
+    for folds in dict.fromkeys(entry.folds[:depth] for entry in entries for depth in range(1, len(entry.folds) + 1)):
+        fold = folds[-1]
+        kind = "section" if len(folds) == 1 else "group"
+        if not fold.title:
+            problems.append(f"{SIDEBAR}:{fold.line}: {kind} without a title; give it a <summary> on one line")
+    return problems
 
 
 def title_problems(held: dict[str, Path], titles: dict[str, str | None]) -> list[str]:

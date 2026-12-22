@@ -492,6 +492,15 @@ class DocsBranchTest(unittest.TestCase):
         out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
         self.assertIn("0 pages written and 0 removed", out)
 
+    def test_a_summary_with_an_attribute_keeps_its_name(self) -> None:
+        text = (
+            '<details>\n<summary class="x"><b class="y">Engine</b></summary>\n\n'
+            '<details>\n<summary class="x">Routes</summary>\n\n- [a](a)\n\n</details>\n\n</details>\n'
+        )
+        sections = wiki_publish.sidebar_sections(text)
+        self.assertEqual(list(sections), ["Engine"])
+        self.assertIn("<summary>Routes (1)</summary>", sections["Engine"])
+
     def test_a_published_sidebar_reads_back_as_the_same_sections(self) -> None:
         text = (
             "<details>\n<summary><b>Engine</b></summary>\n\n- [a](a)\n  - [b](b)\n\n"
