@@ -1,6 +1,7 @@
 #include <kinetra/runtime/detail/lit_renderer.h>
 
 #include <kinetra/runtime/detail/shader_program.h>
+#include <kinetra/runtime/detail/surface_shader.h>
 #include <kinetra/simulation/log.h>
 
 #include <glad/glad.h>
@@ -23,10 +24,17 @@ enum Attribute : GLuint {
     tint,
     turn,
     place,
+    grain,
+    painted,
+    part,
+    kind,
+    mural_across,
+    mural_up,
+    mural_ahead,
 };
 
 constexpr GLuint air_binding = 0;
-constexpr GLint fixed_map_unit = 1, moving_map_unit = 2;
+constexpr GLint mural_unit = 0, fixed_map_unit = 1, moving_map_unit = 2;
 
 struct Air {
     Mat4 scene;
@@ -34,6 +42,7 @@ struct Air {
     Vec4 toward_sun, sun, sky, ground, zenith, horizon, haze;
     Mat4 fixed_shadow, moving_shadow;
     Vec4 shadow_texels;
+    Vec4 detail;
 };
 
 constexpr const char *air_shader = R"(precision highp float;
@@ -43,6 +52,7 @@ layout(std140) uniform Air {
     vec4 toward_sun, sun, sky, ground, zenith, horizon, haze;
     mat4 fixed_shadow, moving_shadow;
     vec4 shadow_texels;
+    vec4 detail;
 };
 vec3 linear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 shown(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
@@ -81,15 +91,34 @@ layout(location=3) in vec4 color;
 layout(location=4) in vec4 tint;
 layout(location=5) in vec4 turn;
 layout(location=6) in vec4 place;
+layout(location=7) in vec3 grain;
+layout(location=8) in vec4 painted;
+layout(location=9) in vec4 part;
+layout(location=10) in vec2 kind;
+layout(location=11) in vec4 mural_across;
+layout(location=12) in vec4 mural_up;
+layout(location=13) in vec4 mural_ahead;
 centroid out vec3 world;
 centroid out vec3 facing;
 centroid out float openness;
 centroid out vec4 surface;
+centroid out vec3 grain_at;
+centroid out vec3 grain_facing;
+centroid out vec4 on_mural;
+flat out vec4 mural_part;
+flat out vec2 made_of;
 void main() {
     world = turned(position, turn) + place.xyz;
     facing = turned(normal, turn);
     openness = open * place.w;
     surface = vec4(linear(color.rgb * tint.rgb), color.a * tint.a);
+    grain_at = grain;
+    grain_facing = normal;
+    vec4 own = vec4(position, 1);
+    on_mural = painted + vec4(dot(mural_across, own), dot(mural_up, own), dot(mural_ahead, own),
+                              dot(mural_ahead.xyz, normal));
+    mural_part = part;
+    made_of = kind;
     gl_Position = scene * vec4(world, 1);
 }
 )";
@@ -126,17 +155,33 @@ centroid in vec3 world;
 centroid in vec3 facing;
 centroid in float openness;
 centroid in vec4 surface;
+centroid in vec3 grain_at;
+centroid in vec3 grain_facing;
+centroid in vec4 on_mural;
+flat in vec4 mural_part;
+flat in vec2 made_of;
 out vec4 pixel;
 void main() {
     vec3 outward = normalize(facing);
     float sky_seen = openness * (0.5 + 0.5 * outward.z);
     float straight = max(dot(outward, toward_sun.xyz), 0.0);
-    vec3 light = mix(ground.rgb, sky.rgb, sky_seen) + sun.rgb * straight * sun_reaching(world, outward, straight);
+    float reached = sun_reaching(world, outward, straight);
+    vec3 light = mix(ground.rgb, sky.rgb, sky_seen) + sun.rgb * straight * reached;
     vec3 ray = world - eye.xyz;
     float away = length(ray);
     float hazed = 1.0 - smoothstep(haze.y, haze.x, 1.0 / max(away, 1e-6));
     vec3 air = sky_toward(ray / max(away, 1e-6));
-    pixel = vec4(shown(mix(surface.rgb * light, air, hazed)), surface.a);
+    vec3 base = surface.rgb;
+    float grain_pixel = length(max(abs(dFdx(grain_at)), abs(dFdy(grain_at))));
+    vec4 paint = painted(on_mural, mural_part, made_of.y, dFdx(on_mural.xy), dFdy(on_mural.xy));
+    if (paint.a > 0.0)
+        base = base * (1.0 - paint.a) + paint.rgb;
+    int material = int(made_of.x + 0.5);
+    if (material > 0)
+        base *= pattern(material, grain_at, normalize(grain_facing), grain_pixel, detail.x > 0.5);
+    if (material == metal)
+        light = metal_light(ray / max(away, 1e-6), outward, light, openness, reached);
+    pixel = vec4(shown(mix(base * light, air, hazed)), surface.a);
 }
 )";
 
@@ -175,7 +220,8 @@ float sun_strength(const Daylight &light) {
     return light.sun_strength * std::clamp(normalized(light.toward_sun).z / sunset, 0.f, 1.f);
 }
 
-Air air(const Daylight &light, const EyeCamera &eye, const ShadowView &fixed, const ShadowView &moving) {
+Air air(const LitScene &scene, const EyeCamera &eye, const ShadowView &fixed, const ShadowView &moving) {
+    const Daylight &light = scene.light;
     const Vec2 viewport = eye.viewport();
     const auto edge = [&](Vec2 pixel) {
         const Vec3 ray = eye.ray(pixel).direction;
@@ -200,7 +246,8 @@ Air air(const Daylight &light, const EyeCamera &eye, const ShadowView &fixed, co
             {1 / begins, 1 / full, 0, 0},
             fixed.matrix,
             moving.matrix,
-            {fixed.texel, moving.texel, 0, 0}};
+            {fixed.texel, moving.texel, 0, 0},
+            {scene.fine_grain ? 1.f : 0.f, 0, 0, 0}};
 }
 
 unsigned int air_program(const std::string &vertex, const std::string &fragment) {
@@ -212,7 +259,7 @@ unsigned int air_program(const std::string &vertex, const std::string &fragment)
 
 unsigned int piece_program(const char *sun_reaching) {
     return air_program(std::string(turned_shader) + piece_vertex_shader,
-                       std::string(sun_reaching) + piece_fragment_shader);
+                       std::string(surface_shader) + sun_reaching + piece_fragment_shader);
 }
 
 void attribute(Attribute index, int components, std::size_t stride, std::size_t offset, GLuint divisor = 0) {
@@ -226,8 +273,22 @@ bool same(Color a, Color b) {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
+bool same(const Mural &a, const Mural &b) {
+    return a.center == b.center && a.across == b.across && a.up == b.up && a.depth == b.depth &&
+           a.image_corner == b.image_corner && a.image_size == b.image_size;
+}
+
+bool same(const Surface &a, const Surface &b) {
+    return same(a.color, b.color) && a.material == b.material && a.mural.has_value() == b.mural.has_value() &&
+           (!a.mural || same(*a.mural, *b.mural));
+}
+
+bool grain_runs_along(Material material) {
+    return material == Material::wood || material == Material::metal;
+}
+
 bool same(const LitPiece &a, const LitPiece &b) {
-    return a.mesh == b.mesh && same(a.surface.color, b.surface.color) && a.pose == b.pose && a.sky == b.sky;
+    return a.mesh == b.mesh && same(a.surface, b.surface) && a.pose == b.pose && a.sky == b.sky;
 }
 
 bool translucent(const LitPiece &piece) {
@@ -262,6 +323,7 @@ LitRenderer::~LitRenderer() {
 }
 
 void LitRenderer::begin_frame() {
+    murals_.free_released();
     std::erase_if(fixed_sets_, [](FixedSet &set) {
         if (std::exchange(set.drawn, false))
             return false;
@@ -277,6 +339,7 @@ void LitRenderer::begin_frame() {
 }
 
 void LitRenderer::prepare(const LitScene &scene, const EyeCamera &eye) {
+    mural_image_ = murals_.of(scene.murals);
     for (MovingShape &moving : moving_shapes_) {
         moving.opaque.clear();
         moving.translucent.clear();
@@ -295,7 +358,7 @@ void LitRenderer::prepare(const LitScene &scene, const EyeCamera &eye) {
         upload(moving.translucent_instances, moving.translucent);
     }
     cast_shadows(scene, eye.eye());
-    const Air shared = air(scene.light, eye, fixed_map_ ? fixed_map_->view() : ShadowView{},
+    const Air shared = air(scene, eye, fixed_map_ ? fixed_map_->view() : ShadowView{},
                            moving_map_ ? moving_map_->view() : ShadowView{});
     glBindBuffer(GL_UNIFORM_BUFFER, air_);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(Air), &shared, GL_STREAM_DRAW);
@@ -326,9 +389,24 @@ void LitRenderer::keep_fixed(std::vector<LitPiece> pieces) {
     fixed_ = &added;
 }
 
+LitRenderer::Projection LitRenderer::projection(const Surface &surface) {
+    if (!surface.mural)
+        return {};
+    const Mural &mural = *surface.mural;
+    const Vec3 across = mural.across / dot(mural.across, mural.across),
+               up = mural.up / dot(mural.up, mural.up);
+    const Vec3 ahead = normalized(cross(normalized(mural.across), normalized(mural.up)));
+    return {four(across, -dot(across, mural.center)),
+            four(up, -dot(up, mural.center)),
+            four(ahead, -dot(ahead, mural.center)),
+            {mural.image_corner.x, mural.image_corner.y, mural.image_size.x, mural.image_size.y},
+            mural.depth};
+}
+
 LitRenderer::Extent LitRenderer::extent(std::span<const Vertex> vertices) {
     Extent found{vertices[0].position, vertices[0].position};
-    for (const auto &[at, normal, open, color] : vertices) {
+    for (const Vertex &vertex : vertices) {
+        const Vec3 at = vertex.position;
         found.low = {std::min(found.low.x, at.x), std::min(found.low.y, at.y), std::min(found.low.z, at.z)};
         found.high = {std::max(found.high.x, at.x), std::max(found.high.y, at.y),
                       std::max(found.high.z, at.z)};
@@ -341,10 +419,24 @@ void LitRenderer::append(const LitPiece &piece, std::vector<Vertex> &vertices,
     const auto first = static_cast<std::uint32_t>(vertices.size());
     const Pose pose{piece.pose.position, normalized(piece.pose.rotation)};
     const Mesh &mesh = piece.mesh->mesh();
-    for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
-        vertices.push_back({to_world(pose, mesh.vertices[i].position),
-                            rotated(mesh.vertices[i].normal, pose.rotation),
-                            piece.mesh->openness()[i] * piece.sky, piece.surface.color});
+    const auto &[across, up, ahead, part, depth] = projection(piece.surface);
+    const Kind kind{static_cast<float>(piece.surface.material), depth};
+    const auto along = [](Vec4 row, Vec3 v, float w) {
+        return row.x * v.x + row.y * v.y + row.z * v.z + row.w * w;
+    };
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const auto [own, normal] = mesh.vertices[i];
+        const Vec3 at = to_world(pose, own);
+        vertices.push_back(
+            {at,
+             rotated(normal, pose.rotation),
+             piece.mesh->openness()[i] * piece.sky,
+             piece.surface.color,
+             grain_runs_along(piece.surface.material) ? to_local({{}, pose.rotation}, at) : at,
+             {along(across, own, 1), along(up, own, 1), along(ahead, own, 1), along(ahead, normal, 0)},
+             part,
+             kind});
+    }
     for (const auto index : mesh.indices)
         indices.push_back(first + index);
 }
@@ -364,6 +456,10 @@ LitRenderer::Shape LitRenderer::created(std::span<const Vertex> vertices,
     attribute(normal, 3, sizeof(Vertex), offsetof(Vertex, normal));
     attribute(open, 1, sizeof(Vertex), offsetof(Vertex, open));
     attribute(color, 4, sizeof(Vertex), offsetof(Vertex, color));
+    attribute(grain, 3, sizeof(Vertex), offsetof(Vertex, grain));
+    attribute(painted, 4, sizeof(Vertex), offsetof(Vertex, painted));
+    attribute(part, 4, sizeof(Vertex), offsetof(Vertex, part));
+    attribute(kind, 2, sizeof(Vertex), offsetof(Vertex, kind));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, shape.indices);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size_bytes()), indices.data(),
                  GL_STATIC_DRAW);
@@ -407,8 +503,17 @@ void LitRenderer::queue(const LitPiece &piece) {
     if (piece.surface.color.a <= 0)
         return;
     MovingShape &moving = moving_shape(piece.mesh);
+    const auto &[across, up, ahead, part, depth] = projection(piece.surface);
     (translucent(piece) ? moving.translucent : moving.opaque)
-        .push_back({piece.surface.color, normalized(piece.pose.rotation), piece.pose.position, piece.sky});
+        .push_back({piece.surface.color,
+                    normalized(piece.pose.rotation),
+                    piece.pose.position,
+                    piece.sky,
+                    part,
+                    {static_cast<float>(piece.surface.material), depth},
+                    across,
+                    up,
+                    ahead});
 }
 
 void LitRenderer::upload(unsigned int buffer, const std::vector<Instance> &instances) {
@@ -540,6 +645,8 @@ void LitRenderer::draw_fixed() const {
     glVertexAttrib4f(tint, 1, 1, 1, 1);
     glVertexAttrib4f(turn, 1, 0, 0, 0);
     glVertexAttrib4f(place, 0, 0, 0, 1);
+    for (const Attribute row : {mural_across, mural_up, mural_ahead})
+        glVertexAttrib4f(row, 0, 0, 0, 0);
     glDrawElements(GL_TRIANGLES, fixed_->shape.index_count, GL_UNSIGNED_INT, nullptr);
 }
 
@@ -553,6 +660,8 @@ void LitRenderer::draw() {
     const unsigned int piece_program = shadowed ? shadowed_program_ : program_;
     if (shadowed)
         bind_shadows(fixed_map_, moving_map_);
+    glActiveTexture(GL_TEXTURE0 + mural_unit);
+    glBindTexture(GL_TEXTURE_2D, mural_image_);
     glBindBufferBase(GL_UNIFORM_BUFFER, air_binding, air_);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
@@ -567,6 +676,8 @@ void LitRenderer::draw() {
     draw_translucent(piece_program);
     if (shadowed)
         bind_shadows(nullptr, nullptr);
+    glActiveTexture(GL_TEXTURE0 + mural_unit);
+    glBindTexture(GL_TEXTURE_2D, 0);
     glBindVertexArray(0);
     glDisable(GL_CULL_FACE);
     glDepthFunc(GL_LESS);
@@ -594,6 +705,11 @@ void LitRenderer::draw(const MovingShape &moving, unsigned int buffer,
     attribute(tint, 4, sizeof(Instance), offsetof(Instance, tint), 1);
     attribute(turn, 4, sizeof(Instance), offsetof(Instance, turn), 1);
     attribute(place, 4, sizeof(Instance), offsetof(Instance, place), 1);
+    attribute(part, 4, sizeof(Instance), offsetof(Instance, part), 1);
+    attribute(kind, 2, sizeof(Instance), offsetof(Instance, kind), 1);
+    attribute(mural_across, 4, sizeof(Instance), offsetof(Instance, across), 1);
+    attribute(mural_up, 4, sizeof(Instance), offsetof(Instance, up), 1);
+    attribute(mural_ahead, 4, sizeof(Instance), offsetof(Instance, ahead), 1);
     glDrawElementsInstanced(GL_TRIANGLES, moving.shape.index_count, GL_UNSIGNED_INT, nullptr,
                             static_cast<GLsizei>(instances.size()));
 }
