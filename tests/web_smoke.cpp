@@ -30,6 +30,7 @@ constexpr Vec2 block_offset{-4, 1};
 constexpr float block_height = 1;
 constexpr Vec2 disc_offset{-1, -0.6f};
 constexpr Vec2 disc_radii{0.2f, 0.7f};
+constexpr Vec2 mark_offset{0.3f, 0};
 constexpr Vec2 ball_offset{4, 1};
 constexpr float ball_radius = 1;
 
@@ -63,6 +64,12 @@ class SmokeSession final : public Session {
             runtime.renderer().ellipse(block + disc_offset, disc_radii, 0, {0, 0, 1});
             runtime.solids().box(block, {0.5f, 0.5f}, 0, {0, block_height}, {1, 0, 0});
             runtime.solids().circle(block + Vec2{0, 1}, 0.5f, {0, block_height}, {0, 1, 0});
+            {
+                const auto on_floor = runtime.raised(0, BehindSolids::hidden);
+                runtime.renderer().box(block + Vec2{0, block_height}, {0.1f, 0.1f}, 0, {0, 0, 1});
+            }
+            const auto on_top = runtime.raised(block_height, BehindSolids::hidden);
+            runtime.renderer().box(block + mark_offset, {0.1f, 0.1f}, 0, {0, 0, 1});
         }
         {
             const auto scene = runtime.scene(perspective_view);
@@ -75,7 +82,8 @@ class SmokeSession final : public Session {
         if (++frames_ != checked_frame)
             return;
         check_scene(runtime, *eye.screen(at_height(block, block_height)),
-                    *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)));
+                    *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)),
+                    *eye.screen(at_height(block + mark_offset, block_height)));
         check_disc(runtime, *eye.screen(at_height(block + disc_offset + Vec2{0, 0.5f}, 0)),
                    *eye.screen(at_height(block + disc_offset + Vec2{0.35f, 0}, 0)));
         check_mesh(runtime, *near_eye.screen(at_height(ball, 2 * ball_radius)),
@@ -104,11 +112,13 @@ class SmokeSession final : public Session {
                                        int(point.y * float(frame.height) / runtime.camera.viewport.y));
         return {pixel[0], pixel[1], pixel[2]};
     }
-    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden) {
+    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 mark) {
         if (at(runtime, top)[0] != 255 || at(runtime, top)[1] != 0)
             fail("the block's top face has another color");
         if (at(runtime, hidden)[1] != 0)
             fail("a far solid shines through the near block");
+        if (at(runtime, mark) != std::array{0, 0, 255})
+            fail("the mark on the block has another color");
     }
     void check_disc(const Runtime &runtime, Vec2 inside, Vec2 beside) {
         if (at(runtime, inside) != std::array{0, 0, 255} || at(runtime, beside) != std::array{0, 0, 0})

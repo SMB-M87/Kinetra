@@ -12,9 +12,11 @@
 #include <vector>
 
 using kinetra::Aabb;
+using kinetra::angled_view;
 using kinetra::at_height;
 using kinetra::Camera2D;
 using kinetra::Mat4;
+using kinetra::perspective_view;
 using kinetra::radians;
 using kinetra::SceneCamera;
 using kinetra::SceneView;
@@ -37,7 +39,7 @@ std::vector<SceneView> tilted_views() {
     for (const float turn : turns)
         for (const float tilt : {0.f, 30.f, 45.f, 57.5f, 80.f}) {
             views.push_back({ViewMode::angled, radians(tilt), radians(turn), 0});
-            for (const float field_of_view : {1.f, 45.f, 100.f})
+            for (const float field_of_view : {0.05f, 1.f, 45.f, 100.f})
                 views.push_back(
                     {ViewMode::perspective, radians(tilt), radians(turn), radians(field_of_view)});
         }
@@ -254,8 +256,9 @@ TEST_CASE("a ray runs from the eye's side through every point seen at its pixel"
                 CHECK(ray.direction.z < 0);
                 const float reach = -ray.origin.z / ray.direction.z;
                 CHECK(reach > 0);
-                for (const float share : {0.9f, 1.f}) {
-                    const auto seen = eye.screen(ray.at(reach * share));
+                const float between = (eye.drawn_range(ray).nearest + reach) / 2;
+                for (const float distance : {std::max(0.9f * reach, between), reach}) {
+                    const auto seen = eye.screen(ray.at(distance));
                     REQUIRE(seen);
                     CHECK(pixels_between(*seen, pixel) < 0.2f);
                 }
@@ -748,4 +751,236 @@ TEST_CASE("a solid without height or width still has screen bounds") {
     REQUIRE(point);
     CHECK(pixels_between(point->corner, {450, 300}) < pixel_tolerance);
     CHECK(point->size == Vec2{});
+}
+
+TEST_CASE("the point under a pixel at a height is seen at that pixel, in every view, tilt and turn") {
+    for (const Camera2D &camera : cameras)
+        for (const SceneView &view : tilted_views()) {
+            const SceneCamera eye{camera, view};
+            const float tall = camera.world_length(camera.viewport.y);
+            for (const Vec2 pixel : window_grid(camera.viewport)) {
+                CHECK(eye.ground(pixel, 0) == eye.ground(pixel));
+                for (const float height : {-0.3f * tall, 0.01f * tall, 0.2f * tall}) {
+                    CAPTURE(view.tilt);
+                    CAPTURE(view.turn);
+                    CAPTURE(view.field_of_view);
+                    CAPTURE(height);
+                    const auto back = eye.screen(at_height(eye.ground(pixel, height), height));
+                    if (back)
+                        CHECK(pixels_between(*back, pixel) < 0.05f);
+                    else
+                        CHECK(view.field_of_view > radians(45));
+                }
+            }
+        }
+}
+
+TEST_CASE("in a flat view a height changes nothing about the point under a pixel") {
+    for (const Camera2D &camera : cameras)
+        for (const Vec2 pixel : window_grid(camera.viewport))
+            CHECK(SceneCamera{camera}.ground(pixel, 7) == camera.screen_to_world(pixel));
+}
+
+TEST_CASE("on a plane at or above the eye the point is the nearest one the pixel shows") {
+    const Camera2D camera{{12, -7}, 20, {1280, 800}};
+    for (const SceneView &view : tilted_views()) {
+        if (view.mode != ViewMode::perspective)
+            continue;
+        CAPTURE(view.tilt);
+        CAPTURE(view.field_of_view);
+        const SceneCamera eye{camera, view};
+        for (const Vec2 pixel : window_grid(camera.viewport)) {
+            const kinetra::Ray3 ray = eye.ray(pixel);
+            const Vec3 nearest = ray.at(eye.drawn_range(ray).nearest);
+            const float slack = 1e-3f * ray.origin.z;
+            for (const float height : {ray.origin.z, 2 * ray.origin.z, 1e6f * ray.origin.z}) {
+                const Vec2 point = eye.ground(pixel, height);
+                CHECK(kinetra::length(point - Vec2{nearest.x, nearest.y}) < slack);
+            }
+        }
+    }
+}
+
+TEST_CASE("the floor in view is the rectangle between two Camera2D corners in a flat view") {
+    for (const Camera2D &camera : cameras) {
+        const Aabb floor = floor_in_view(SceneCamera{camera}, 3);
+        CHECK(floor.min == camera.screen_to_world({0, camera.viewport.y}));
+        CHECK(floor.max == camera.screen_to_world({camera.viewport.x, 0}));
+    }
+}
+
+TEST_CASE("the floor in view holds the floor point of every pixel and is no larger than it must be") {
+    for (Camera2D camera : cameras) {
+        camera.viewport = {64, 40};
+        for (const SceneView &view : tilted_views()) {
+            CAPTURE(view.tilt);
+            CAPTURE(view.turn);
+            CAPTURE(view.field_of_view);
+            const SceneCamera eye{camera, view};
+            const Aabb floor = floor_in_view(eye);
+            Aabb seen{eye.ground({0, 0}), eye.ground({0, 0})};
+            for (int y = 0; y <= 40; ++y)
+                for (int x = 0; x <= 64; ++x) {
+                    const Vec2 point = eye.ground({float(x), float(y)});
+                    CHECK(floor.overlaps({point, point}));
+                    seen = seen.merged({point, point});
+                }
+            const float slack = 1e-4f * kinetra::length(floor.max - floor.min);
+            CHECK(kinetra::length(floor.min - seen.min) < slack);
+            CHECK(kinetra::length(floor.max - seen.max) < slack);
+        }
+    }
+}
+
+TEST_CASE("the floor in view for tall solids holds the foot of everything whose top is in the window") {
+    const Camera2D camera{{5, 9}, 10, {640, 400}};
+    for (const SceneView &view : tilted_views()) {
+        CAPTURE(view.tilt);
+        CAPTURE(view.turn);
+        CAPTURE(view.field_of_view);
+        const SceneCamera eye{camera, view};
+        const float tall = 6;
+        const Aabb floor = floor_in_view(eye, tall).expanded({0.01f, 0.01f});
+        for (int y = -60; y <= 60; ++y)
+            for (int x = -60; x <= 60; ++x) {
+                const Vec2 foot = camera.position + Vec2{float(x), float(y)} * 1.5f;
+                for (const float height : {0.f, tall / 2, tall}) {
+                    const auto pixel = eye.screen(at_height(foot, height));
+                    if (pixel && Aabb{{0, 0}, camera.viewport}.overlaps({*pixel, *pixel}))
+                        CHECK(floor.overlaps({foot, foot}));
+                }
+            }
+    }
+    CHECK_THROWS_AS(floor_in_view(SceneCamera{camera}, -1), std::invalid_argument);
+    CHECK_THROWS_AS(floor_in_view(SceneCamera{camera}, not_a_number), std::invalid_argument);
+}
+
+namespace {
+struct Margins {
+    float left, right, top, bottom;
+    float least() const { return std::min({left, right, top, bottom}); }
+};
+
+Margins margins(const SceneCamera &eye, Aabb box, float height, kinetra::ui::Rect area) {
+    const auto shown = screen_bounds(eye, box, 0, height);
+    REQUIRE(shown);
+    return {shown->left() - area.left(), area.right() - shown->right(), shown->top() - area.top(),
+            area.bottom() - shown->bottom()};
+}
+}
+
+TEST_CASE(
+    "a fitted box lies inside its area, touches two opposite sides and is centered between the others") {
+    const kinetra::ui::Rect window{{0, 0}, {1280, 800}}, beside{{40, 90}, {700, 640}},
+        wide{{0, 500}, {1280, 220}};
+    const Aabb factory{{-3, 12}, {57, 48}}, tower{{100, -40}, {102, -38}}, far{{19000, 7000}, {19400, 7200}};
+    for (const SceneView &view : tilted_views())
+        for (const auto &area : {window, beside, wide})
+            for (const auto &[box, height] : {std::pair{factory, 0.f}, std::pair{factory, 5.f},
+                                              std::pair{tower, 3.f}, std::pair{far, 9.f}}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.tilt);
+                CAPTURE(view.turn);
+                CAPTURE(view.field_of_view);
+                CAPTURE(area.size.x);
+                CAPTURE(box.min.x);
+                CAPTURE(height);
+                const SceneCamera eye{Camera2D{{7, 7}, 3, window.size}, view};
+                const Camera2D camera = fitted(eye, box, height, area);
+                CHECK(camera.viewport == window.size);
+                const Margins left = margins(SceneCamera{camera, view}, box, height, area);
+                constexpr float slack = 0.2f;
+                CHECK(left.least() > -slack);
+                const bool touches =
+                    std::min(std::max(left.left, left.right), std::max(left.top, left.bottom)) < slack;
+                const SceneCamera fit{camera, view};
+                float nearest = 1;
+                for (const float x : {box.min.x, box.max.x})
+                    for (const float y : {box.min.y, box.max.y})
+                        nearest = std::min(nearest, clip_position(fit.matrix(), {x, y, height}).z);
+                CAPTURE(nearest);
+                CHECK_MESSAGE((touches || nearest < -0.9f), "closer would cut the top away");
+                CHECK(std::abs(left.left - left.right) < 2 * slack);
+                CHECK(std::abs(left.top - left.bottom) < 2 * slack);
+            }
+}
+
+TEST_CASE("in a flat view a box fits as the labs fit it today, whatever its height") {
+    const Camera2D before{{7, 7}, 3, {1280, 800}};
+    const Aabb floor{{0, -36}, {60, 0}};
+    const Camera2D whole = fitted(SceneCamera{before}, floor, 4, {{0, 0}, before.viewport});
+    CHECK(whole.position == floor.center());
+    CHECK(whole.pixels_per_unit == std::min(1280.f / 60, 800.f / 36));
+
+    constexpr float margin = 24, footer = 96;
+    const Camera2D above_footer =
+        fitted(SceneCamera{before}, floor, 0, {{margin, margin}, {1280 - 2 * margin, 800 - margin - footer}});
+    const float zoom = std::min((1280 - 2 * margin) / 60, (800 - margin - footer) / 36);
+    CHECK(above_footer.pixels_per_unit == zoom);
+    CHECK(above_footer.position.x == floor.center().x);
+    CHECK(above_footer.position.y == doctest::Approx(floor.center().y - (footer - margin) / (2 * zoom)));
+}
+
+TEST_CASE("a tower seen from straight above is fitted from far enough that nothing of it is cut") {
+    for (const SceneView &view : {SceneView{ViewMode::angled}, SceneView{ViewMode::angled, radians(2), 0, 0},
+                                  SceneView{ViewMode::perspective, 0, 0, radians(45)},
+                                  SceneView{ViewMode::perspective, 0, 0, kinetra::minimum_field_of_view},
+                                  SceneView{ViewMode::perspective, radians(20), 1, radians(120)}}) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.field_of_view);
+        const Aabb box{{-1, -1}, {1, 1}};
+        const kinetra::ui::Rect area{{0, 0}, {640, 400}};
+        const SceneCamera eye{fitted(SceneCamera{Camera2D{{}, 1, area.size}, view}, box, 200, area), view};
+        CHECK(margins(eye, box, 200, area).least() > -0.2f);
+        for (const float x : {-1.f, 1.f})
+            for (const float y : {-1.f, 1.f})
+                for (const float z : {0.f, 200.f})
+                    CHECK(std::abs(clip_position(eye.matrix(), {x, y, z}).z) < 1);
+    }
+}
+
+TEST_CASE("a box still fits when the window leaves no room, and when it is a line") {
+    const Camera2D small{{0, 0}, 20, {30, 20}};
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view}) {
+        const Camera2D camera =
+            fitted(SceneCamera{small, view}, {{0, 0}, {10, 10}}, 1, {{24, 24}, {-18, -100}});
+        CHECK(camera.pixels_per_unit > 0);
+        CHECK(camera.pixels_per_unit <= 0.2f);
+        const Camera2D line = fitted(SceneCamera{small, view}, {{2, 0}, {2, 10}}, 0, {{0, 0}, {30, 20}});
+        CHECK(line.position.x == doctest::Approx(2));
+        CHECK(line.pixels_per_unit > 1);
+    }
+}
+
+TEST_CASE("fitting refuses a box without size, a bad height and a bad area") {
+    const kinetra::ui::Rect area{{0, 0}, {100, 100}};
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view}) {
+        const SceneCamera eye{Camera2D{}, view};
+        CHECK_THROWS_AS(fitted(eye, {{1, 1}, {1, 1}}, 2, area), std::invalid_argument);
+        CHECK_THROWS_AS(fitted(eye, {{1, 1}, {0, 2}}, 2, area), std::invalid_argument);
+        CHECK_THROWS_AS(fitted(eye, {{0, 0}, {not_a_number, 2}}, 2, area), std::invalid_argument);
+        CHECK_THROWS_AS(fitted(eye, {{0, 0}, {1, 1}}, -1, area), std::invalid_argument);
+        CHECK_THROWS_AS(fitted(eye, {{0, 0}, {1, 1}}, infinity, area), std::invalid_argument);
+        CHECK_THROWS_AS(fitted(eye, {{0, 0}, {1, 1}}, 1, {{0, 0}, {infinity, 1}}), std::invalid_argument);
+    }
+}
+
+TEST_CASE("a matrix brought nearer moves depths toward the eye by that much and moves no pixel") {
+    const Camera2D camera{{3, 4}, 20, {1280, 800}};
+    for (const SceneView &view : tilted_views()) {
+        CAPTURE(view.tilt);
+        CAPTURE(view.field_of_view);
+        const SceneCamera eye{camera, view};
+        const float nearer = 0.5f;
+        const Vec3 middle = at_height(camera.position, 0);
+        const Vec3 moved = middle + eye.ray(camera.viewport / 2).direction * -nearer;
+        CHECK(eye.matrix(0) == eye.matrix());
+        const Vec3 before = clip_position(eye.matrix(), middle),
+                   after = clip_position(eye.matrix(nearer), middle);
+        CHECK(after.x == before.x);
+        CHECK(after.y == before.y);
+        const float wanted = clip_position(eye.matrix(), moved).z - before.z;
+        CHECK(wanted < 0);
+        CHECK(after.z - before.z == doctest::Approx(wanted).epsilon(0.05));
+    }
 }

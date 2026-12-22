@@ -11,9 +11,11 @@
 #include <vector>
 
 using kinetra::angled_view;
+using kinetra::at_height;
 using kinetra::Camera2D;
 using kinetra::perspective_view;
 using kinetra::radians;
+using kinetra::rotated;
 using kinetra::SceneCamera;
 using kinetra::SceneView;
 using kinetra::turned;
@@ -111,4 +113,72 @@ TEST_CASE("a tag stands above the object's circle at its height, and not for one
     const std::size_t entries = frame.explained().entries().size();
     CHECK_FALSE(ui::tag(frame, perspective, {3, -500, 0}, 1, "SEEKING", theme.colors.on, "test.crate"));
     CHECK(frame.explained().entries().size() == entries);
+}
+
+TEST_CASE("of explained shapes the one nearest the eye comes first, whatever the order") {
+    const std::vector<Vec2> square{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    const std::vector<Vec2> middle{{0, 0}};
+    for (const SceneView &view : views) {
+        if (view.mode == kinetra::ViewMode::flat)
+            continue;
+        CAPTURE(view.turn);
+        const SceneCamera eye{camera, view};
+        const auto behind = [&](float distance) { return rotated({0, distance}, view.turn); };
+        const Vec2 far = behind(2.5f);
+        const std::vector<Vec2> spot{far};
+        for (const bool tower_first : {true, false}) {
+            ui::ExplainRegistry registry;
+            if (tower_first)
+                registry.add_world(middle, 1, "tower", kinetra::SolidHeight{0, 4});
+            registry.add_world(square, 20, "floor");
+            registry.add_world(spot, 0.5f, "spot");
+            if (!tower_first)
+                registry.add_world(middle, 1, "tower", kinetra::SolidHeight{0, 4});
+            const auto card = [&](Vec3 point) -> std::string {
+                const auto *entry = ui::explained_at(registry, *eye.screen(point), eye);
+                return entry ? entry->card : "";
+            };
+            CHECK(card({0, 0, 4}) == "tower");
+            CHECK_MESSAGE(card(at_height(behind(1.2f), 0)) == "tower",
+                          "the floor behind the tower is hidden");
+            CHECK(card(at_height(behind(-1.1f), 0)) == "floor");
+            CHECK(card(at_height(behind(-1.1f), 0.5f)) == "tower");
+        }
+    }
+}
+
+TEST_CASE("an explained shape on a top comes before the solid under it, and the screen before the world") {
+    const std::vector<Vec2> square{{4, 0}, {8, 0}, {8, 4}, {4, 4}}, spot{{6, 2}};
+    for (const SceneView &view : views) {
+        const SceneCamera eye{camera, view};
+        kinetra::SyntheticInput device;
+        const kinetra::Input input = device.next_frame();
+        ui::FrameState state;
+        ui::Frame frame(input, theme, 1, state);
+        kinetra::Body body;
+        body.position = {6, 2};
+        ui::explain(frame, kinetra::convex_shape(body), {0.1f + 0.2f, 0}, "ring");
+        frame.explain_world(square, 0, {0.1f, 0.2f}, "block");
+        frame.explain_world(spot, 0.5f, {0.1f + 0.2f, 0}, "arrow");
+        const Vec2 pixel = *eye.screen({6, 2, 0.1f + 0.2f});
+        const auto card = [&] { return ui::explained_at(frame.explained(), pixel, eye)->card; };
+        CHECK(card() == "arrow");
+        frame.explain({pixel - Vec2{5, 5}, {10, 10}}, "panel");
+        CHECK(card() == "panel");
+        frame.explain_world(spot, 0.5f, "over the panel");
+        CHECK(card() == "over the panel");
+    }
+}
+
+TEST_CASE("a height changes nothing about explaining in 2D") {
+    ui::ExplainRegistry registry;
+    const std::vector<Vec2> square{{4, 0}, {8, 0}, {8, 4}, {4, 4}};
+    registry.add_world(square, 0.5f, "tall", kinetra::SolidHeight{0, 9});
+    registry.add_world(square, 0.25f, "low", kinetra::SolidHeight{0, 1});
+    for (const Vec2 at : {Vec2{6, 2}, Vec2{8.3f, 2}, Vec2{8.2f, 4.1f}, Vec2{9, 2}}) {
+        const Vec2 pixel = camera.world_to_screen(at);
+        const auto *in_2d = ui::explained_at(registry, pixel, camera);
+        CHECK(in_2d == ui::explained_at(registry, pixel, SceneCamera{camera}));
+        CHECK((in_2d ? in_2d->card : "") == (at.x < 8.25f ? "low" : at.x < 8.5f ? "tall" : ""));
+    }
 }

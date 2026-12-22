@@ -1,6 +1,7 @@
 #include <SDL2/SDL.h>
 #include <glad/glad.h>
 #include <kinetra/runtime/bitmap_text.h>
+#include <kinetra/runtime/body_view.h>
 #include <kinetra/runtime/debug_shapes.h>
 #include <kinetra/runtime/effects.h>
 #include <kinetra/runtime/error_view.h>
@@ -13,10 +14,10 @@
 #include <kinetra/runtime/ui/grip.h>
 #include <kinetra/runtime/ui/minimap.h>
 #include <kinetra/runtime/ui/status_strip.h>
-#include <kinetra/runtime/ui/time_controls.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/mesh.h>
+#include <kinetra/view/solid_picker.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
@@ -60,6 +61,7 @@ const std::array<SceneView, 5> tilted_views{angled(0), angled(20), angled(45), p
 const std::array<SceneView, 4> perspective_views{perspective_view, turned(perspective_view, radians(20), 0),
                                                  turned(perspective_view, radians(-130), radians(90)),
                                                  turned(perspective_view, radians(75), radians(-40))};
+const SceneView narrowest_view{ViewMode::perspective, radians(45), radians(20), minimum_field_of_view};
 
 struct Stage {
     Runtime runtime{"Kinetra scenes", 320, 240};
@@ -574,6 +576,9 @@ TEST_CASE("text and images do not belong in a scene, in any view") {
                 CHECK(stage.runtime.renderer().in_scene());
                 CHECK_THROWS_AS(draw_text(stage.runtime, "NO", {10, 10}, 1, white), std::logic_error);
                 CHECK_THROWS_AS(draw_text(stage.runtime, "", {10, 10}, 1, white), std::logic_error);
+                CHECK_THROWS_AS(stage.runtime.renderer().image(image, {0, 0}, {1, 1}), std::logic_error);
+                const auto top = stage.runtime.raised(2);
+                CHECK_THROWS_AS(draw_text(stage.runtime, "NO", {10, 10}, 1, white), std::logic_error);
                 CHECK_THROWS_AS(stage.runtime.renderer().image(image, {0, 0}, {1, 1}), std::logic_error);
             });
             CHECK_FALSE(stage.runtime.renderer().in_scene());
@@ -1112,7 +1117,7 @@ TEST_CASE("of overlapping solids the highest top shows, from the smallest differ
     turned_perspective.turn = radians(20);
     std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
     views.push_back(turned_perspective);
-    views.push_back({ViewMode::perspective, radians(45), radians(20), minimum_field_of_view});
+    views.push_back(narrowest_view);
     for (const Vec2 position : {Vec2{0, 0}, Vec2{300, -200}})
         for (const SceneView &view : views)
             for (const Vec2 spot : {Vec2{160, 120}, Vec2{160, 60}}) {
@@ -1221,8 +1226,7 @@ TEST_CASE("nothing of the interface belongs in a scene, in any view, and a refus
          }},
         {"no message card", [&] { ui::draw_message_card(runtime, theme, {}, 1, 1); }},
         {"message mark", [&] { ui::draw_message_mark(runtime, theme, area); }},
-        {"time button",
-         [&] { ui::draw_time_button(runtime, theme, area, ui::TimeButton::pause, {}, 1, false); }},
+        {"icon button", [&] { ui::draw_icon_button(runtime, theme, area, ui::Icon::pause, 1, false); }},
         {"button widget", widget([&](ui::Frame &frame) { ui::button(frame, area, "GO", "card"); })},
         {"slider widget", widget([&](ui::Frame &frame) {
              float value = 0.5f;
@@ -1253,6 +1257,11 @@ TEST_CASE("nothing of the interface belongs in a scene, in any view, and a refus
             CAPTURE(std::string(name));
             stage.scene_frame(view, [&] { CHECK_THROWS_AS(call(), std::logic_error); });
             CHECK_MESSAGE(stage.pixels() == blank, "a refused call drew something");
+            stage.scene_frame(view, [&] {
+                const auto top = stage.runtime.raised(1, BehindSolids::hidden);
+                CHECK_THROWS_AS(call(), std::logic_error);
+            });
+            CHECK_MESSAGE(stage.pixels() == blank, "a refused call at a height drew something");
             stage.frame([&] { CHECK_NOTHROW(call()); });
         }
 }
@@ -1775,6 +1784,409 @@ TEST_CASE("a free mesh is refused without a mesh, with a bad place or scale, or 
             CHECK_THROWS_AS(solids.mesh(box, {0, 0, 0}, {1, 1, 1}, nan, red), std::invalid_argument);
         });
         CHECK_FALSE(stage.inked());
+    }
+}
+
+TEST_CASE("a raised shape stands where the scene camera puts its height") {
+    Stage stage;
+    stage.runtime.camera.position = {13, -7};
+    for (const SceneView &view : tilted_views)
+        for (const BehindSolids behind : {BehindSolids::shown, BehindSolids::hidden})
+            for (const float height : {-1.f, 0.f, 1.25f, 3.f}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(height);
+                const SceneCamera eye = stage.eye(view);
+                const Vec2 place{14, -8};
+                stage.scene_frame(view, [&] {
+                    const auto raised = stage.runtime.raised(height, behind);
+                    stage.runtime.renderer().circle(place, 0.3f, white);
+                });
+                const auto drawn = stage.inked();
+                REQUIRE(drawn);
+                CHECK(length(drawn->center() - *eye.screen(at_height(place, height))) < 1.5f);
+            }
+}
+
+TEST_CASE("a raised shape lies over every solid before it, or is hidden by the ones in front") {
+    Stage stage;
+    for (const SceneView &view : tilted_views)
+        for (const BehindSolids behind : {BehindSolids::shown, BehindSolids::hidden}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            const Vec2 tower = toward_viewer(view, 1.5f);
+            stage.scene_frame(view, [&] {
+                stage.runtime.solids().box({0, 0}, {1, 1}, view.turn, {0, 1}, red);
+                stage.runtime.solids().box(tower, {0.2f, 0.2f}, view.turn, {0, 4}, blue);
+                const auto top = stage.runtime.raised(1, behind);
+                stage.runtime.renderer().box({0, 0}, {1, 1}, view.turn, green);
+            });
+            const SceneCamera eye = stage.eye(view);
+            const Vec2 aside = rotated({0.8f, 0}, view.turn);
+            CHECK(stage.at(*eye.screen(at_height(aside, 1))) == solid_pixel(green));
+            const Rgba before_tower = stage.at(*eye.screen(at_height({0, 0}, 1)));
+            if (behind == BehindSolids::shown)
+                CHECK(before_tower == solid_pixel(green));
+            else
+                CHECK(only(before_tower, 2));
+        }
+}
+
+TEST_CASE("a shape at the height of a top covers it without speckles, for every solid, place and zoom") {
+    Stage stage;
+    const auto brick = shared_mesh(box_mesh());
+    for (const Vec2 view_heights : {Vec2{0.03f, -0.02f}, Vec2{100, -35}, Vec2{-1000, 450}})
+        for (const float zoom : {4.f, 20.f, 61.7f})
+            for (const float tilt : {0.f, 35.f, 57.5f, 80.f})
+                for (const SceneView &shape :
+                     {angled(20), turned(perspective_view, radians(-35), 0), narrowest_view}) {
+                    SceneView view = shape;
+                    view.tilt = radians(tilt);
+                    const Vec2 position = view_heights * (240 / zoom);
+                    stage.runtime.camera.position = position;
+                    stage.runtime.camera.pixels_per_unit = zoom;
+                    const float size = 60 / zoom;
+                    const SolidHeight rise{0.1f * size, 0.2f * size};
+                    for (int solid = 0; solid < 4; ++solid) {
+                        CAPTURE(position.x);
+                        CAPTURE(zoom);
+                        CAPTURE(tilt);
+                        CAPTURE(int(view.mode));
+                        CAPTURE(solid);
+                        std::vector<Vec2> outline;
+                        for (const Vec2 point : pentagon)
+                            outline.push_back(position + point * size);
+                        stage.scene_frame(view, [&] {
+                            const Solids solids = stage.runtime.solids();
+                            if (solid == 0)
+                                solids.box(position, {size, size}, 0.3f, rise, red);
+                            else if (solid == 1)
+                                solids.circle(position, size, rise, red);
+                            else if (solid == 2)
+                                solids.polygon(outline, rise, red);
+                            else
+                                solids.mesh(brick, at_height(position, rise.base), {size, size, rise.height},
+                                            0.3f, red);
+                            const auto top =
+                                stage.runtime.raised(rise.base + rise.height, BehindSolids::hidden);
+                            stage.runtime.renderer().circle(position, 0.7f * size, green);
+                        });
+                        const SceneCamera eye = stage.eye(view);
+                        int wrong = 0;
+                        for (int y = 0; y < 240; ++y)
+                            for (int x = 0; x < 320; ++x) {
+                                const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
+                                if (length(eye.ground(pixel, rise.top()) - position) < 0.65f * size)
+                                    wrong += stage.at(pixel) != solid_pixel(green);
+                            }
+                        CHECK(wrong == 0);
+                    }
+                }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE(
+    "a hidden shape below a top by the difference the contract names does not show, all over the window") {
+    Stage stage;
+    for (const SceneView &view :
+         {angled(0), angled(45), perspective_view, turned(perspective_view, radians(-130), radians(90)),
+          SceneView{ViewMode::perspective, radians(40), 0, radians(80)}, narrowest_view}) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.tilt);
+        const Camera2D &camera = stage.runtime.camera;
+        const float difference = distinct_height_in_view_heights * camera.world_length(camera.viewport.y);
+        for (const float below : {difference, 0.f}) {
+            stage.scene_frame(view, [&] {
+                stage.runtime.solids().box({0, 0}, {400, 400}, view.turn, {0, 1}, red);
+                const auto low = stage.runtime.raised(1 - below, BehindSolids::hidden);
+                stage.runtime.renderer().box({0, 0}, {390, 390}, view.turn, green);
+            });
+            int seen = 0;
+            for (int y = 0; y < 240; ++y)
+                for (int x = 0; x < 320; ++x)
+                    seen += stage.at(Vec2{float(x), float(y)} + pixel_center) == solid_pixel(green);
+            CHECK(seen == (below > 0 ? 0 : 320 * 240));
+        }
+    }
+}
+
+TEST_CASE("a hidden shape hides nothing itself, and needs no solid to be drawn") {
+    Stage stage;
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const SceneCamera eye = stage.eye(view);
+        stage.scene_frame(view, [&] {
+            stage.runtime.solids().box({5, 0}, {0.2f, 0.2f}, 0, {0, 1}, red);
+            {
+                const auto high = stage.runtime.raised(3, BehindSolids::hidden);
+                stage.runtime.renderer().box({0, 0}, {2, 2}, 0, green);
+            }
+            stage.runtime.solids().box({0, 0}, {0.5f, 0.5f}, 0, {0, 1}, blue);
+        });
+        CHECK_MESSAGE(stage.at(*eye.screen({0, 0, 1})) == solid_pixel(blue), "a later solid lies over it");
+        stage.scene_frame(view, [&] { stage.runtime.solids().box({0, 0}, {9, 9}, 0, {0, 4}, red); });
+        stage.scene_frame(view, [&] {
+            const auto low = stage.runtime.raised(0.5f, BehindSolids::hidden);
+            stage.runtime.renderer().circle({0, 0}, 1, green);
+        });
+        CHECK_MESSAGE(stage.at(*eye.screen({0, 0, 0.5f})) == solid_pixel(green),
+                      "the solids of the scene before it are gone");
+    }
+}
+
+namespace {
+int draw_calls = 0;
+PFNGLDRAWARRAYSPROC real_draw_arrays = nullptr;
+void APIENTRY counted_draw_arrays(GLenum mode, GLint first, GLsizei count) {
+    ++draw_calls;
+    real_draw_arrays(mode, first, count);
+}
+
+struct CountedDraws {
+    CountedDraws() {
+        real_draw_arrays = glad_glDrawArrays;
+        glad_glDrawArrays = counted_draw_arrays;
+        draw_calls = 0;
+    }
+    ~CountedDraws() { glad_glDrawArrays = real_draw_arrays; }
+    CountedDraws(const CountedDraws &) = delete;
+    CountedDraws &operator=(const CountedDraws &) = delete;
+};
+}
+
+TEST_CASE("raised shapes cost one draw call per run, whatever their heights") {
+    Stage stage;
+    for (const SceneView &view : tilted_views) {
+        const CountedDraws counted;
+        stage.scene_frame(view, [&] {
+            for (int i = 0; i < 40; ++i)
+                stage.runtime.solids().box({float(i % 8), float(i) / 8}, {0.2f, 0.2f}, 0, {0, float(i) / 40},
+                                           red);
+            for (int i = 0; i < 40; ++i) {
+                const auto top = stage.runtime.raised(float(i) / 40, BehindSolids::hidden);
+                stage.runtime.renderer().circle({float(i % 8), float(i) / 8}, 0.1f, green);
+            }
+        });
+        CHECK(draw_calls == 1);
+        draw_calls = 0;
+        stage.scene_frame(view, [&] {
+            stage.runtime.renderer().circle({0, 0}, 1, green);
+            for (int i = 0; i < 40; ++i) {
+                const auto top = stage.runtime.raised(float(i) / 40);
+                stage.runtime.renderer().circle({float(i % 8), float(i) / 8}, 0.1f, white);
+            }
+        });
+        CHECK_MESSAGE(draw_calls == 1, "the floor and the heights above it share a run");
+    }
+}
+
+TEST_CASE("a raised scope ends where it ends, one inside another too, and changes nothing in 2D") {
+    Stage stage;
+    const auto dot = [&] { stage.runtime.renderer().circle({0, 0}, 0.4f, white); };
+    for (const SceneView &view : tilted_views) {
+        const SceneCamera eye = stage.eye(view);
+        stage.scene_frame(view, [&] {
+            {
+                const auto high = stage.runtime.raised(3);
+                {
+                    const auto higher = stage.runtime.raised(4.5f, BehindSolids::hidden);
+                }
+                stage.runtime.renderer().circle({0, 0}, 0.4f, red);
+            }
+            stage.runtime.renderer().circle({0, 0}, 0.4f, blue);
+        });
+        CHECK(stage.at(*eye.screen({0, 0, 3})) == solid_pixel(red));
+        CHECK(stage.at(*eye.screen({0, 0, 0})) == solid_pixel(blue));
+        CHECK(stage.at(*eye.screen({0, 0, 4.5f})) == solid_pixel(black));
+    }
+    stage.frame(dot);
+    const auto flat = stage.pixels();
+    stage.scene_frame({}, [&] {
+        const auto high = stage.runtime.raised(3, BehindSolids::hidden);
+        dot();
+    });
+    CHECK(stage.pixels() == flat);
+}
+
+TEST_CASE("a height is refused outside a scene and when it is not finite, in every view") {
+    Stage stage;
+    CHECK_THROWS_AS((void)stage.runtime.raised(1), std::logic_error);
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view})
+        stage.scene_frame(view, [&] {
+            CHECK_THROWS_AS((void)stage.runtime.raised(std::numeric_limits<float>::infinity()),
+                            std::invalid_argument);
+            CHECK_THROWS_AS((void)stage.runtime.raised(std::numeric_limits<float>::quiet_NaN()),
+                            std::invalid_argument);
+        });
+}
+
+TEST_CASE("a scene with hidden shapes leaves nothing behind that changes the drawing after it") {
+    Stage stage;
+    const auto after = [&] {
+        stage.runtime.renderer().box({0, 0}, {3, 2}, 0.2f, {0.3f, 0.6f, 0.9f, 0.5f});
+        draw_text(stage.runtime, "AFTER", {40, 40}, 2, white);
+    };
+    stage.frame(after);
+    const auto wanted = stage.pixels();
+    stage.frame([&] {
+        stage.runtime.draw_into({{0, 0}, {320, 240}}, stage.runtime.camera, [&] {
+            const auto scene = stage.runtime.scene(perspective_view);
+            stage.runtime.solids().box({0, 0}, {3, 3}, 0, {0, 3}, black);
+            const auto low = stage.runtime.raised(1, BehindSolids::hidden);
+            stage.runtime.renderer().circle({0, 0}, 1, white);
+        });
+        after();
+    });
+    CHECK(stage.pixels() == wanted);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+namespace {
+int pixels_apart(const std::vector<std::uint8_t> &a, const std::vector<std::uint8_t> &b) {
+    constexpr int tolerance = 2;
+    int apart = 0;
+    for (std::size_t i = 0; i < a.size(); i += 4)
+        apart += std::abs(int(a[i]) - int(b[i])) > tolerance ||
+                 std::abs(int(a[i + 1]) - int(b[i + 1])) > tolerance;
+    return apart;
+}
+}
+
+TEST_CASE("a line as a solid stands on the floor line, and has its exact pixels in 2D") {
+    Stage stage;
+    const Vec2 from{-3.3f, -1.2f}, to{2.6f, 1.9f};
+    stage.frame([&] {
+        stage.runtime.renderer().line(from, to, 0.37f, {0.4f, 0.8f, 0.2f, 0.7f});
+        stage.runtime.renderer().line(to, to, 0.5f, white);
+    });
+    const auto flat = stage.pixels();
+    stage.scene_frame({}, [&] {
+        stage.runtime.solids().line(from, to, 0.37f, {0, 2}, {0.4f, 0.8f, 0.2f, 0.7f});
+        stage.runtime.solids().line(to, to, 0.5f, {0, 2}, white);
+    });
+    CHECK(stage.pixels() == flat);
+
+    const std::vector<Vec2> outline = [&] {
+        const Vec2 side = perpendicular(normalized(to - from)) * (0.6f / 2);
+        return std::vector{from - side, to - side, to + side, from + side};
+    }();
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        stage.scene_frame(view, [&] { stage.runtime.solids().polygon(outline, {0.5f, 1}, red); });
+        const auto wanted = stage.pixels();
+        stage.scene_frame(view, [&] {
+            stage.runtime.solids().line(from, to, 0.6f, {0.5f, 1}, red);
+            stage.runtime.solids().line({3, -2}, {3, -2}, 0.6f, {0.5f, 1}, red);
+        });
+        CHECK(pixels_apart(stage.pixels(), wanted) < 30);
+    }
+    const Solids solids = stage.runtime.solids();
+    CHECK_THROWS_AS(solids.line(from, to, 1, {0, 1}, red), std::logic_error);
+    stage.scene_frame({}, [&] {
+        CHECK_THROWS_AS(solids.line(from, to, -1, {0, 1}, red), std::invalid_argument);
+        CHECK_THROWS_AS(solids.line(from, to, 1, {0, -1}, red), std::invalid_argument);
+    });
+}
+
+TEST_CASE("a body of every shape is drawn as the solid of that shape, and flat in 2D") {
+    Stage stage;
+    Body circle;
+    circle.radius = 0.8f;
+    Body box;
+    box.shape = Shape::box;
+    box.half_extents = {1.2f, 0.4f};
+    Body polygon = regular_polygon(5, 1);
+    for (Body *body : {&circle, &box, &polygon}) {
+        body->position = {1.5f, -0.7f};
+        body->angle = 0.6f;
+        CAPTURE(int(body->shape));
+        stage.frame([&] { draw_body(stage.runtime, *body, green); });
+        const auto flat = stage.pixels();
+        REQUIRE(stage.inked());
+        stage.scene_frame({}, [&] { draw_body(stage.runtime, *body, {1, 2}, green); });
+        CHECK(stage.pixels() == flat);
+        for (const SceneView &view : tilted_views) {
+            stage.scene_frame(view, [&] { draw_body(stage.runtime, *body, {1, 2}, green); });
+            const SceneCamera eye = stage.eye(view);
+            CHECK(stage.at(*eye.screen(at_height(body->position, 3))) == solid_pixel(green));
+            const auto drawn = stage.pixels();
+            const ConvexShape shape = convex_shape(*body);
+            stage.scene_frame(view, [&] {
+                if (body->shape == Shape::circle)
+                    stage.runtime.solids().circle(body->position, body->radius, {1, 2}, green);
+                else
+                    stage.runtime.solids().polygon(shape.core(), {1, 2}, green);
+            });
+            CHECK(pixels_apart(drawn, stage.pixels()) < 30);
+        }
+    }
+}
+
+TEST_CASE("a pick names the solid drawn at the pixel, for every shape, in every view") {
+    Stage stage;
+    const auto ball = shared_mesh(sphere_mesh()), ramp = shared_mesh(ramp_mesh());
+    std::vector<SceneView> views{SceneView{}};
+    views.insert(views.end(), tilted_views.begin(), tilted_views.end());
+    views.insert(views.end(), perspective_views.begin(), perspective_views.end());
+    views.push_back(narrowest_view);
+    const Body body = [] {
+        Body made = regular_polygon(6, 0.8f);
+        made.position = {-2.6f, 2.2f};
+        made.angle = 0.3f;
+        return made;
+    }();
+    for (const SceneView &view : views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        CAPTURE(view.tilt);
+        SolidPicker picker;
+        const auto outline = pentagon_at({-1, -1.4f});
+        picker.box({0, 0}, {1.3f, 0.5f}, 0.4f, {0, 1.7f});
+        picker.circle({1.8f, 0.6f}, 0.9f, {0.2f, 1.1f});
+        picker.polygon(outline, {0, 0.8f});
+        picker.line({-3, 1}, {3, 2}, 0.4f, {0, 2.2f});
+        picker.mesh(ball, {1.5f, -1.8f, 0.1f}, {0.9f, 0.7f, 2}, 0.7f);
+        picker.mesh(ramp, {-2.6f, -1.5f, 0}, {0.6f, 0.9f, 1.4f}, -0.8f);
+        picker.shape(convex_shape(body), {0.5f, 1});
+        const SceneCamera eye = stage.eye(view);
+        const auto alone = [&](std::size_t index) {
+            stage.scene_frame(view, [&] {
+                const Solids solids = stage.runtime.solids();
+                const auto paint = [&](std::size_t i) { return i == index ? white : Color{0, 0, 1}; };
+                solids.box({0, 0}, {1.3f, 0.5f}, 0.4f, {0, 1.7f}, paint(0));
+                solids.circle({1.8f, 0.6f}, 0.9f, {0.2f, 1.1f}, paint(1));
+                solids.polygon(outline, {0, 0.8f}, paint(2));
+                solids.line({-3, 1}, {3, 2}, 0.4f, {0, 2.2f}, paint(3));
+                solids.mesh(ball, {1.5f, -1.8f, 0.1f}, {0.9f, 0.7f, 2}, 0.7f, paint(4));
+                solids.mesh(ramp, {-2.6f, -1.5f, 0}, {0.6f, 0.9f, 1.4f}, -0.8f, paint(5));
+                draw_body(stage.runtime, body, {0.5f, 1}, paint(6));
+            });
+        };
+        const auto picked = [&](Vec2 pixel) { return picker.nearest(eye, pixel); };
+        for (std::size_t index = 0; index < picker.size(); ++index) {
+            CAPTURE(index);
+            alone(index);
+            int wrong = 0, compared = 0, hit = 0;
+            for (int y = 2; y < 238; y += 3)
+                for (int x = 2; x < 318; x += 3) {
+                    const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
+                    const auto wanted = picked(pixel);
+                    bool settled = true;
+                    for (const Vec2 step : {Vec2{-1, -1}, Vec2{1, -1}, Vec2{1, 1}, Vec2{-1, 1}})
+                        settled = settled && picked(pixel + step) == wanted;
+                    if (!settled)
+                        continue;
+                    ++compared;
+                    const bool shown = stage.at(pixel)[0] > 40;
+                    hit += shown;
+                    wrong += shown != (wanted == index);
+                }
+            CHECK(compared > 6000);
+            CHECK(hit > 0);
+            CHECK(wrong == 0);
+        }
     }
 }
 

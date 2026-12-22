@@ -6,6 +6,7 @@
 
 #include <glad/glad.h>
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 
@@ -18,12 +19,12 @@ in vec4 color;
 out vec4 pixel;
 void main() { pixel=color; }
 )";
-constexpr const char *floor_vertex_shader = R"(precision highp float;
-layout(location=0) in vec2 point;
+constexpr const char *scene_vertex_shader = R"(precision highp float;
+layout(location=0) in vec3 point;
 layout(location=1) in vec4 tint;
 uniform mat4 scene;
 out vec4 color;
-void main() { gl_Position=scene*vec4(point,0,1); color=tint; }
+void main() { gl_Position=scene*vec4(point,1); color=tint; }
 )";
 constexpr const char *glyph_vertex_shader = R"(precision highp float;
 layout(location=0) in vec2 point;
@@ -85,7 +86,9 @@ BatchRenderer::~BatchRenderer() {
     glDeleteProgram(image_program_);
     glDeleteBuffers(1, &vbo_);
     glDeleteVertexArrays(1, &vao_);
-    glDeleteProgram(floor_program_);
+    glDeleteBuffers(1, &scene_vbo_);
+    glDeleteVertexArrays(1, &scene_vao_);
+    glDeleteProgram(scene_program_);
     glDeleteProgram(program_);
 }
 
@@ -124,13 +127,23 @@ void BatchRenderer::vertex(Vec2 point, Color color) {
     vertices_.push_back({point.x, point.y, color.r, color.g, color.b, color.a});
 }
 
-void BatchRenderer::begin_scene(const Mat4 &matrix) {
-    if (!floor_program_) {
-        floor_program_ = shader_program(floor_vertex_shader, shape_fragment_shader);
-        floor_scene_ = glGetUniformLocation(floor_program_, "scene");
+void BatchRenderer::begin_scene(const Mat4 &matrix, const Mat4 &on_tops) {
+    if (!scene_program_) {
+        scene_program_ = shader_program(scene_vertex_shader, shape_fragment_shader);
+        scene_matrix_ = glGetUniformLocation(scene_program_, "scene");
+        glGenVertexArrays(1, &scene_vao_);
+        glGenBuffers(1, &scene_vbo_);
+        glBindVertexArray(scene_vao_);
+        glBindBuffer(GL_ARRAY_BUFFER, scene_vbo_);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(SceneVertex),
+                              reinterpret_cast<void *>(offsetof(SceneVertex, point)));
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(SceneVertex),
+                              reinterpret_cast<void *>(offsetof(SceneVertex, color)));
+        glEnableVertexAttribArray(1);
     }
     flush();
-    scene_ = matrix;
+    scene_ = Scene{matrix, on_tops};
     if (solids_)
         solids_->begin_scene();
 }
@@ -145,25 +158,29 @@ void BatchRenderer::free_released_meshes() {
         solids_->free_released_meshes();
 }
 
-void BatchRenderer::floor_vertex(Vec2 world, Color color) {
+void BatchRenderer::scene_vertex(Vec3 point, Color color, BehindSolids behind) {
     flush_solids();
-    vertices_.push_back({world.x, world.y, color.r, color.g, color.b, color.a});
+    if (behind != behind_solids_)
+        flush_scene_shapes();
+    behind_solids_ = behind;
+    scene_vertices_.push_back({point, color});
 }
 
 SolidRenderer &BatchRenderer::solids() {
     if (!solids_)
         solids_ = std::make_unique<SolidRenderer>();
-    flush_shapes();
+    flush_scene_shapes();
     return *solids_;
 }
 
 void BatchRenderer::flush_solids() {
     if (solids_ && scene_)
-        solids_->flush(*scene_);
+        solids_->flush(scene_->matrix);
 }
 
 void BatchRenderer::flush() {
     flush_solids();
+    flush_scene_shapes();
     flush_shapes();
     flush_glyphs();
 }
@@ -171,17 +188,38 @@ void BatchRenderer::flush() {
 void BatchRenderer::flush_shapes() {
     if (vertices_.empty())
         return;
-    if (scene_) {
-        glUseProgram(floor_program_);
-        glUniformMatrix4fv(floor_scene_, 1, GL_FALSE, scene_->columns.data());
-    } else
-        glUseProgram(program_);
+    glUseProgram(program_);
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(vertices_.size() * sizeof(Vertex)), vertices_.data(),
                  GL_STREAM_DRAW);
     glDrawArrays(GL_TRIANGLES, 0, GLsizei(vertices_.size()));
     vertices_.clear();
+}
+
+void BatchRenderer::flush_scene_shapes() {
+    if (scene_vertices_.empty() || !scene_)
+        return;
+    const bool hidden = behind_solids_ == BehindSolids::hidden && solids_ && solids_->drawn_in_scene();
+    if (hidden) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_FALSE);
+    }
+    glUseProgram(scene_program_);
+    glUniformMatrix4fv(scene_matrix_, 1, GL_FALSE,
+                       (hidden ? scene_->on_tops : scene_->matrix).columns.data());
+    glBindVertexArray(scene_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, scene_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(scene_vertices_.size() * sizeof(SceneVertex)),
+                 scene_vertices_.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, GLsizei(scene_vertices_.size()));
+    if (hidden) {
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+        glDisable(GL_DEPTH_TEST);
+    }
+    scene_vertices_.clear();
 }
 
 bool BatchRenderer::glyphs_ready() {

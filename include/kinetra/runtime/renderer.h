@@ -29,6 +29,11 @@ class RgbaImage {
     std::vector<std::uint8_t> pixels_;
 };
 
+enum class BehindSolids {
+    shown,
+    hidden,
+};
+
 struct GlyphQuad {
     Vec2 top_left, bottom_right;
     Vec2 atlas_top_left, atlas_bottom_right;
@@ -63,6 +68,7 @@ class Renderer {
     friend class Runtime;
     friend class ScopedOpacity;
     friend class SceneScope;
+    friend class RaisedScope;
     friend class Solids;
     Renderer(detail::BatchRenderer &batch, const Camera2D &camera) : batch_(batch), camera_(camera) {}
 
@@ -75,6 +81,8 @@ class Renderer {
     detail::BatchRenderer &batch_;
     const Camera2D &camera_;
     const SceneCamera *scene_{};
+    float raised_to_{};
+    BehindSolids behind_solids_{BehindSolids::shown};
     float drawable_scale_{1};
     float opacity_{1};
 };
