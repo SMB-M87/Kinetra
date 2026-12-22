@@ -42,6 +42,12 @@
   };
   for (const type of ['pointerdown', 'keydown', 'touchend'])
     window.addEventListener(type, resumeAudio, { capture: true });
+  document.addEventListener('visibilitychange', () => {
+    const context = Module.SDL2 && Module.SDL2.audioContext;
+    if (!context) return;
+    if (document.hidden) context.suspend();
+    else context.resume();
+  });
   // The canvas covers exactly the visual viewport: the part of the page on screen, without the
   // browser's bars or an on-screen keyboard, also when the browser lets the user zoom. SDL sizes
   // its drawing buffer on the window's resize event, so a change of the visual viewport alone
