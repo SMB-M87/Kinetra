@@ -930,15 +930,24 @@ void require_valid(const RollingControls &controls) {
 }
 
 bool all_finite(const RollingState &state) {
+    const auto contact = [](const std::optional<RollingContact> &held) {
+        return !held || (finite(held->point) && finite(held->normal) && std::isfinite(held->load));
+    };
+    const auto slide = [](const std::optional<SlideHold> &held) {
+        return !held || std::isfinite(held->along);
+    };
     return finite(state.position) && finite(state.rotation) && finite(state.velocity) &&
            finite(state.angular_velocity) && finite(state.weight) && finite(state.weight_velocity) &&
-           std::ranges::all_of(state.axle_lean, [](float lean) { return std::isfinite(lean); });
+           std::ranges::all_of(state.axle_lean, [](float lean) { return std::isfinite(lean); }) &&
+           std::ranges::all_of(state.wheels, contact) && contact(state.weight_contact) &&
+           std::ranges::all_of(state.slides, slide);
 }
 
 RollingState valid(RollingState state) {
-    require(all_finite(state) && dot(state.rotation, state.rotation) > 0,
+    const float size = dot(state.rotation, state.rotation);
+    require(all_finite(state) && size > 0 && std::isfinite(size),
             "A rolling body's state must be finite, with a rotation");
-    if (std::abs(dot(state.rotation, state.rotation) - 1) > 1e-5f)
+    if (std::abs(size - 1) > 1e-5f)
         state.rotation = normalized(state.rotation);
     return state;
 }
