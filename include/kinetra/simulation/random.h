@@ -2,7 +2,10 @@
 
 #include <kinetra/simulation/detail/portable_math.h>
 
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string_view>
@@ -39,6 +42,13 @@ namespace kinetra {
             return u * std::sqrt(-2.0 * detail::portable_log(squared_radius) / squared_radius);
     }
 }
+
+using EngineWords = std::array<std::uint32_t, std::mt19937::state_size>;
+
+[[nodiscard]] EngineWords last_words(const std::mt19937 &engine);
+[[nodiscard]] EngineWords next_words(const std::mt19937 &engine);
+[[nodiscard]] std::optional<std::mt19937> engine_after(const EngineWords &last);
+[[nodiscard]] std::optional<std::mt19937> engine_before(const EngineWords &next);
 
 class StateWriter;
 class StateReader;
