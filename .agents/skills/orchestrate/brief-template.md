@@ -87,7 +87,7 @@ What a worker (or a manager, for a step) writes straight into the `Agent` call t
 ```markdown
 Run the `tester` skill's section "Targeted: test, then review" as a check subagent for <repo>#<n>, in the worktree <path> on branch <branch>, verify <code | lab>.
 
-Read the notes file <path> first, only *Paths* and *Commands that work*, and append your findings under *Findings* before you return. Read the diff and the contract through subagents and stay under 150k context. Test, push your tests, then review the whole diff; post one `**Agent review**` comment on the pull request. Return one line: `checked <sha>: <n> tests, <k> fail; review: approve | changes: …`, or `raise to Full: <why>`.
+Read the notes file <path> first, only *Paths* and *Commands that work*, and append your findings under *Findings* before you return. Read the diff and the contract through subagents and stay under 150k context. Test, push your tests, then review the whole diff, also for what an engine could own or another lab has (the checklist's *Kinetra and Lab*); post one `**Agent review**` comment on the pull request. Return one line: `checked <sha>: <n> tests, <k> fail; review: approve | changes: …`, or `raise to Full: <why>`.
 ```
 
 For the second check after a blocking point, add: "Confirm the fixes since <sha>." The prompt holds only these arguments, never the worker's reasoning or a summary of its tests: that is the independence a tester session gives (SMB-M87/Kinetra#401), at the cost of one subagent (SMB-M87/Kinetra#431).
