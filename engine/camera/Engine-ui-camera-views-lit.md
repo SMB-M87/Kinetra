@@ -12,7 +12,7 @@ Stand in a skatepark and look around: the ramps are light on one side and darker
 - [See-through pieces and fading](#see-through-pieces-and-fading)
 - [Invariants and contracts](#invariants-and-contracts)
 
-[Looking at the world at an angle](Engine-ui-camera-views) · Subpage: [Shadows in a lit world](Engine-ui-camera-views-lit-shadows) · [Making a mesh](Engine-ui-camera-views-meshes) · [A free camera](Engine-ui-camera-views-free) · [Documentation index](Home)
+[Looking at the world at an angle](Engine-ui-camera-views) · Subpages: [Materials and murals in a lit world](Engine-ui-camera-views-lit-materials) · [Shadows in a lit world](Engine-ui-camera-views-lit-shadows) · [Making a mesh](Engine-ui-camera-views-meshes) · [A free camera](Engine-ui-camera-views-free) · [Documentation index](Home)
 
 ## When to use it
 
@@ -40,7 +40,7 @@ const kinetra::EyeCamera eye{view, runtime.camera.viewport};
 runtime.draw(scene, eye);
 ```
 
-A piece, a `LitPiece`, is a mesh with a surface and a pose. The surface holds a color. The [`Pose`](Engine-math-physics-turning) is a place and any rotation, so a board can tilt and roll as it likes.
+A piece, a `LitPiece`, is a mesh with a surface and a pose. The surface holds a color and, if you like, [a material and a mural](Engine-ui-camera-views-lit-materials). The [`Pose`](Engine-math-physics-turning) is a place and any rotation, so a board can tilt and roll as it likes.
 
 The mesh is a `LitMesh`. It takes what [`surface_mesh` and `loft_mesh`](Engine-ui-camera-views-meshes) make and, if you have it, the share of the sky that each corner sees. Without that share every corner counts as open. Unlike a `SolidMesh` it may have holes, so grass or a banner can be a single sheet. Only the front of a triangle is drawn, so such a sheet is visible from one side; give it a second one for the other.
 
@@ -50,8 +50,8 @@ The sky fills the whole picture and covers whatever was drawn before. So draw th
 
 The two lists look the same on the screen. They differ in what they cost:
 
-- **Fixed pieces become one mesh** on the graphics card. A park of thirty parts is one draw call, and nothing of it is sent again while it stays the same.
-- **Moving pieces are sent every frame,** but only their place, rotation, color and share of the sky. All pieces with the same `LitMesh` are one draw call, so let the four wheels share one. Their [shadow](Engine-ui-camera-views-lit-shadows#how-it-works-two-pictures-from-the-sun) takes a second.
+- **Fixed pieces become one mesh** on the graphics card. A park of thirty parts is one draw call, and nothing of it is sent again while it stays the same. Each corner takes 100 bytes there, so 50,000 corners take 5 MB.
+- **Moving pieces are sent every frame,** but only their place, rotation, surface and share of the sky. All pieces with the same `LitMesh` are one draw call, so let the four wheels share one. Their [shadow](Engine-ui-camera-views-lit-shadows#how-it-works-two-pictures-from-the-sun) takes a second.
 
 You do not report a change. The runtime compares the fixed pieces with those of the frame before, and when one differs it builds and sends *all* of them again. A piece that changes often therefore belongs in `moving`. When better meshes come in later, for example once their light has been computed, exchange them together and not one per frame.
 
@@ -101,4 +101,4 @@ Inside a [`ScopedOpacity`](Engine-runtime-drawing#fading-a-whole-element) the sc
 - After a lit scene, everything else is drawn exactly as without it.
 - Several lit scenes may follow each other in a frame; each covers the one before it.
 - The graphics card frees fixed pieces when a frame has passed without them, and a moving mesh at the first frame after its last pointer is gone.
-- `LitMesh` keeps the [places in metres](Engine-ui-camera-views-meshes#places-in-metres), but nothing is drawn with them.
+- `LitMesh` keeps the [places in metres](Engine-ui-camera-views-meshes#places-in-metres), but a lit scene draws nothing with them: a [mural](Engine-ui-camera-views-lit-materials#painting-a-mural) has a place of its own.
