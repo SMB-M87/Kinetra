@@ -165,6 +165,28 @@ class LabJob(unittest.TestCase):
                             self.assertIn(KINETRA_SHA[:7], text)
                             self.assertEqual(BASE_SHA[:7] in text, base is not None)
 
+    def test_only_a_pull_request_on_lab_main_is_sent_to_an_open_lab_fix_first(self) -> None:
+        advice = "first look for an open Lab pull request that moves external/Kinetra"
+        for breaks in ("cmake --build", "ctest"):
+            for base in (BASE_SHA, None):
+                for lab_pull in ("", "1367"):
+                    with self.subTest(breaks=breaks, base=base, lab_pull=lab_pull):
+                        run = self.run_job(breaks, base, lab_pull)
+                        for text in (run.errors[0], run.summary):
+                            self.assertEqual(advice in text, base is not None and not lab_pull)
+                            if advice in text:
+                                self.assertLess(text.index(advice), text.index("Otherwise open the Lab fix"))
+
+    def test_only_failing_tests_of_a_lab_pull_request_mention_a_missing_preset(self) -> None:
+        advice = "has no preset dev-quick yet, merge Lab main into it first"
+        for breaks in ("cmake --build", "ctest"):
+            for base in (BASE_SHA, None):
+                for lab_pull in ("", "1367"):
+                    with self.subTest(breaks=breaks, base=base, lab_pull=lab_pull):
+                        run = self.run_job(breaks, base, lab_pull)
+                        for text in (run.errors[0], run.summary):
+                            self.assertEqual(advice in text, breaks == "ctest" and bool(lab_pull))
+
     def test_a_job_that_never_placed_kinetra_in_lab_blames_no_one(self) -> None:
         run = self.run_job(broken_step="place")
         self.assertTrue(run.red)

@@ -518,7 +518,9 @@ jobs:
           [ -n "$LAB_PULL" ] && lab="Lab pull request SMB-M87/Kinetra-Lab#$LAB_PULL"
           if [ -n "$BASE" ]; then
             built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at this pull request's merge commit ${KINETRA_SHA:0:7} (Kinetra main ${BASE:0:7} plus this change)."
-            next="If the lab job of the latest CI run on main is red as well ($MAIN_RUNS), Lab main already fails against Kinetra main and this change is not the cause: re-run this job after Lab main is fixed. Otherwise open the Lab fix as a pull request that links this one and moves external/Kinetra, then re-run this job ($DOCS)."
+            next="If the lab job of the latest CI run on main is red as well ($MAIN_RUNS), Lab main already fails against Kinetra main and this change is not the cause: re-run this job after Lab main is fixed."
+            [ -z "$LAB_PULL" ] && next="$next If it is green, first look for an open Lab pull request that moves external/Kinetra for a change already on Kinetra main: it may hold the fix, so re-run this job after it merges."
+            next="$next Otherwise open the Lab fix as a pull request that links this one and moves external/Kinetra, then re-run this job ($DOCS)."
           else
             built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra main ${KINETRA_SHA:0:7}."
             next="Lab's pointer pull request will fail the same way: open the Lab fix as a pull request that moves external/Kinetra ($DOCS)."
