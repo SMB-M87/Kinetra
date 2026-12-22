@@ -64,11 +64,11 @@ Choose the lowest level that covers the change. The commands are in [testing](To
 **The merge rule.** The author merges once all of this holds:
 
 - its final review is done, and so is a review the user asked for;
-- the required checks are green on the current head;
+- the required checks are green on the current head; for a [train step](Work-workflow-lab#merge-trains), a pull request into `integration/*`, those are CI's light checks, and its local run in *Verification* is the build evidence;
 - GitHub reports no conflict;
 - every review thread is resolved;
 - every prerequisite pull request has merged;
-- `main` is not red. While the issue `CI red on main` is open, only its repair, a docs-only and a pointer-only pull request merge, and the [merge tool](Tools-merge) refuses the rest ([when main is red](Work-gate#when-main-is-red)).
+- `main` is not red. While the issue `CI red on main` is open, only its repair, a docs-only (not a train step) and a pointer-only pull request merge, and the [merge tool](Tools-merge) refuses the rest ([when main is red](Work-gate#when-main-is-red)).
 
 Merge with a merge commit, never a squash: bottom-up for a stack, Kinetra before Lab. The user checks merged work afterwards.
 

@@ -43,6 +43,7 @@ flowchart LR
 *Takeaway:* the brief names the task, the skill holds the rules, and everything else goes into the pull request and one-line reports.
 
 - It holds the worker's rule set: report moments, claim and close rules, merging a docs-only pull request itself, checking a code pull request by risk level (a check subagent at Targeted, the tester and then the reviewer at Full), the effort line and the pull request description.
+- On a [train step](Work-workflow-lab#merge-trains) CI builds nothing: the worker's local run, with its commands and results in *Verification*, is the build evidence for the tester and the reviewer.
 - It keeps the context small: start from the agent map, read a section by its heading, cap outputs, read no file twice, commit early, end a turn without a recap. A session's cost is its turns times its context.
 - As a manager it writes the plan, runs one step subagent at a time with a step prompt (at most two steps as sessions, with a step brief); each subagent opens, checks and merges its step by risk level, a Full step comes back to the manager, and the manager reports one line per closed issue.
 - At the merge (for a change across both repositories, the last one) it starts the [writer](Skill-writer) in the background with a 20-minute timer, posts `Writer: <line>, <k> tokens` on its pull request and reports `merged #<n>, writer done`, or `writer late on #<n>`; a manager starts one writer per merged step.

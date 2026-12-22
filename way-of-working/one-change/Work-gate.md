@@ -18,9 +18,11 @@ Two changes can each look fine and still break the project. So nothing reaches t
 
 ```mermaid
 flowchart LR
-    PR["pull request:<br/>opened or pushed"] --> Ch{"changes: only Markdown,<br/>docs/ or .agents/?"}
+    PR["pull request into main:<br/>opened or pushed"] --> Ch{"changes: only Markdown,<br/>docs/ or .agents/?"}
     Ch -->|yes| D["changes runs the<br/>docs check itself"]
     Ch -->|"no, or in doubt"| B["linux, windows x2,<br/>web, lab"]
+    Step["train step: pull request<br/>into integration/*"] --> L["light checks only"]
+    L -->|"merge, then the train's<br/>own pull request"| PR
     D --> K["checks: the one<br/>required status"]
     B --> K
     K -->|green on the head| M["merge_pr.py:<br/>all checks, no conflict,<br/>main not red"]
@@ -30,7 +32,7 @@ flowchart LR
     Stop -->|"repair merges"| Main
 ```
 
-*Takeaway:* every pull request ends at one required result, `checks`, whichever path it took. The merge itself also asks whether `main` is red.
+*Takeaway:* every pull request into `main` ends at one required result, `checks`, whichever path it took. The merge itself also asks whether `main` is red. A [train step](Work-workflow-lab#merge-trains) is built only when its whole train goes to `main`.
 
 What each of these jobs builds and tests is on [what CI checks](Tools-testing-ci).
 
@@ -41,16 +43,21 @@ GitHub can refuse a merge until a named check has passed. The rules on Kinetra's
 - **The jobs change, the rule does not.** Only the user can edit the rules on GitHub. When a job is added, only `checks` has to learn about it, and that is an ordinary change to a file.
 - **A skipped job is not a passed one.** GitHub counts a required job that was skipped as passed. That would let a change through that nobody built. So `checks` always runs and reads the result of every other job itself.
 
-It passes in two cases only: `linux`, both `windows` jobs, `web` and `lab` all succeeded, or the pull request took the [docs-only path](#the-docs-only-path) and all of them were skipped for that reason. A cancelled run fails, and so does a job that was skipped for another reason.
+For a pull request into `main` it passes in two cases only: `linux`, both `windows` jobs, `web` and `lab` all succeeded, or the pull request took the [docs-only path](#the-docs-only-path) and all of them were skipped for that reason. A cancelled run fails, and so does a job that was skipped for another reason.
+
+A train step skips the builds too, whatever it changes. Its gate passes on the light checks alone, and therefore has another name: `checks (train step)`. So a head that nobody built never carries the required `checks`.
 
 ## What a merge asks on top
 
 The required check is the floor. Agents merge with one tool, `merge_pr.py`, which asks more:
 
 - the newest run of **every** check on the last commit succeeded, was neutral or was skipped. So the [check of the description](Work-automation#record-the-description-and-the-commits) and CodeQL count too;
+- the gate has run: `checks` for `main`, either gate for a train step;
 - the last commit is still the one that the worker reported;
 - GitHub sees no conflict;
 - `main` is not red.
+
+Always merge with this tool. A repository admin can bypass GitHub's rule in a pull request, so for a session with that role only the tool's refusal stops a merge.
 
 What a tool cannot see, such as an answered review or another pull request that has to go first, remains with whoever merges ([the merge rule](Work-agent-guide#git)). More about the tool is on [merging](Tools-merge).
 
@@ -108,7 +115,7 @@ A run that was cancelled, that built nothing because it was docs-only, or that i
 **The block.** While the issue is open, `merge_pr.py` refuses every pull request in that repository, and names the issue. Three kinds may pass:
 
 - **the repair,** whose description says `Closes #<n>` with the number of that issue;
-- **a docs-only one,** in which every `linux` and `windows` job was skipped;
+- **a docs-only one,** in which every `linux` and `windows` job was skipped, but not a train step, whose skipped builds say nothing about what it changes;
 - **a pointer-only one,** which changes only `external/Kinetra` in Lab.
 
 The last two cannot make `main` any redder.

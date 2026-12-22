@@ -68,7 +68,7 @@ cmake --preset graphics && cmake --build --preset graphics --target <targets>
 ctest --preset graphics -L graphics -R '<regex>'
 ```
 
-The change is *verified* when CI is green. Until then you report it as pushed. When it depends on feel, speed or a real graphics driver, the pull request asks the user for a playtest, which follows after the merge. Screenshots and captures are made only when the user [asks for them](Work-agent-guide#repository-documentation).
+The change is *verified* when CI is green. Until then you report it as pushed. On a [train step](Work-workflow-lab#merge-trains) CI builds nothing, so there your local run is the evidence: write its commands and results in *Verification*. When it depends on feel, speed or a real graphics driver, the pull request asks the user for a playtest, which follows after the merge. Screenshots and captures are made only when the user [asks for them](Work-agent-guide#repository-documentation).
 
 Lab has a few levels and commands of its own ([verification in Lab](https://github.com/SMB-M87/Kinetra-Lab/wiki/Work-agent-guide#verification-in-lab)).
 

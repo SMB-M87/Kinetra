@@ -1,10 +1,11 @@
 # Stacked changes and changes in both repositories
 
-Most changes are one branch and one pull request. Two kinds are not. Some are too large to review in one go and are cut into steps. Others need the engine and a game to change together, in two repositories. In both cases the order matters, and this page tells which order and why.
+Most changes are one branch and one pull request. Some are not. A change can be too large to review in one go, and is then cut into steps. Related changes can travel to the main branch together. Others need the engine and a game to change at once, in two repositories. Each time the order matters, and this page tells which order and why.
 
 ## Table of contents
 
 - [Stacked pull requests](#stacked-pull-requests)
+- [Merge trains](#merge-trains)
 - [Changes across Kinetra and Lab](#changes-across-kinetra-and-lab)
 - [The Lab check](#the-lab-check)
 - [When the Lab check is red](#when-the-lab-check-is-red)
@@ -35,6 +36,25 @@ flowchart LR
 - **Open each pull request against the branch below it.** What does not depend on the stack gets a branch from `main`.
 - **Feedback on a step** is fixed on the branch of that step. Then merge that branch into the one above, and so on up: `git switch <above> && git merge --no-edit <below>`. Never rebase or force-push a step that is on GitHub.
 - **Merge from the bottom,** with merge commits. If GitHub does not point the next one at `main` by itself, do it: `gh pr edit <n> --base main`.
+
+## Merge trains
+
+In a sprint several workers may build parts of one concept, or change the same files. Testing each part in full, and then `main` after each merge, keeps the machines busy for hours while other work waits. So the parts first come together on a branch of their own, `integration/<concept>`, and the builds and tests run once, on the whole. That is a *merge train*, and each pull request into its branch is a *train step*.
+
+```mermaid
+flowchart LR
+    S1["train step"] -->|"light checks"| I["integration/&lt;concept&gt;"]
+    S2["train step"] -->|"light checks"| I
+    I -->|"the train's pull request:<br/>full CI, once"| M[main]
+```
+
+*Takeaway:* a step gets only the light checks of CI; the train's own pull request gets every build and test.
+
+- **The worker's local run is the evidence for a step.** CI checks only comments, documentation links and changed workflows, under the gate `checks (train step)`. So the worker verifies locally and writes the commands and results in *Verification*. The tester and the reviewer read that where they would otherwise read CI.
+- **Open the train's pull request after its last step has merged.** Every step that merges while it is open cancels its run and starts a new one.
+- **A step that moves to `main` must be built first.** GitHub moves it by itself when the integration branch is deleted, and CI does not run at a move. The [merge tool](Tools-merge#what-the-merge-tool-asks) refuses it until you merge `main` into its branch and push.
+
+Only the base decides. A pull request against the branch below it in a stack still gets the full run, unless that branch is an integration branch.
 
 ## Changes across Kinetra and Lab
 

@@ -17,16 +17,18 @@ Your machine is one machine. A change can work there and fail with another compi
 
 ```mermaid
 flowchart LR
-    Ev["pull request,<br/>or push to main"] --> Ch{"only Markdown,<br/>docs/ or .agents/?"}
+    Ev["pull request into main<br/>or a stack, or push to main"] --> Ch{"only Markdown,<br/>docs/ or .agents/?"}
     Ch -->|yes| D["changes: comments<br/>and documentation"]
     Ch -->|"no, or in doubt"| Builds["linux, windows twice,<br/>web, lab"]
     D --> K["checks"]
     Builds --> K
+    T["pull request into<br/>integration/*"] --> L["changes: comments<br/>and documentation"]
+    L --> KT["checks (train step)"]
 ```
 
-*Takeaway:* a change to the documentation costs one short job, anything else runs every build, and `checks` is green only when the path that was taken succeeded.
+*Takeaway:* a change to the documentation or a step of a merge train costs one short job, anything else runs every build, and `checks` is green only when the path that was taken succeeded.
 
-The workflow is [ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml). GitHub requires one name before it lets a pull request merge: `CI / checks`. Keep the workflow's name `CI` and the job's name `checks`, or that rule waits for something that never comes. Why there is one required check instead of six is on [the gate](Work-gate#why-one-required-check).
+The workflow is [ci.yml](https://github.com/SMB-M87/Kinetra/blob/main/.github/workflows/ci.yml). GitHub requires one name before it lets a pull request merge into `main`: `CI / checks`. Keep the workflow's name `CI` and the job's name `checks`, or that rule waits for something that never comes. Why there is one required check instead of six is on [the gate](Work-gate#why-one-required-check).
 
 `main` runs the same jobs again after each merge.
 
@@ -41,6 +43,8 @@ A mistake here would let code through without tests, so every doubt means "build
 - Only a clear "nothing to build" skips. A missing starting point or a crash means a full run.
 
 The check that the code holds no comments runs in this job every time, and so does a check of the workflows when they changed.
+
+A pull request into a branch `integration/*` skips the builds whatever it changes, because they run once on [the whole merge train](Work-workflow-lab#merge-trains). It gets the same light checks, and its gate is called `checks (train step)`. The merge tool reads that name, so change both together.
 
 ## Linux: the reference
 
