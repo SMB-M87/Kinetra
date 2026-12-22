@@ -22,7 +22,8 @@ A train step, a pull request into ``integration/*``, skips the builds too, and i
 TRAIN_STEP instead of GATE (SMB-M87/Kinetra#741). It merges into its integration branch on its
 light checks, once one of the two gates is there, and never counts as docs-only. After a move to
 another base, such as ``main``, its head still has no build, so it is refused until a run for that
-base has given it GATE; from then on the old TRAIN_STEP does not count. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
+base has given it GATE; from then on the old TRAIN_STEP does not count. Into ``main`` every pull
+request needs GATE on its head, because an admin can bypass the ruleset that requires it. With usage numbers, it replaces the last ``Effort: counted by the orchestrator at the merge``
 in the description with the effort line and its hidden usage block (https://github.com/SMB-M87/Kinetra/wiki/Work-usage#the-effort-line).
 ``--step-model`` adds the family of the model a step subagent built the pull request with
 (SMB-M87/Kinetra#560).
@@ -63,6 +64,7 @@ WATCH_TITLES = ("CI red on main", "Windows red on main")
 BOT = "github-actions%5Bbot%5D"
 POINTER = "external/Kinetra"
 BUILDS = ("linux", "windows")
+MAIN = "main"
 TRAINS = "integration/"
 GATE = "checks"
 TRAIN_STEP = "checks (train step)"
@@ -170,6 +172,8 @@ def gate_problem(base: str, runs: list[dict]) -> str | None:
     if only_train_step(runs):
         return ("CI ran only the light checks of a train step on this head, not the builds; "
                 f"merge {base} into the branch and push")
+    if base == MAIN and not has_run(runs, GATE):
+        return f"no '{GATE}' on the head yet"
     return None
 
 

@@ -375,6 +375,14 @@ class TrainStep(unittest.TestCase):
         self.assertIn("CI ran only the light checks of a train step", line)
         self.assertEqual(fake.writes(), [])
 
+    def test_nothing_merges_into_main_before_its_gate_is_there(self):
+        for runs in ([check(4, "record")], skipped_builds()):
+            fake = self.fake("main", runs)
+            self.assertEqual(run(fake, *USAGE), (1, f"not merged {REPO}#7: no '{mp.GATE}' on the head yet"))
+            self.assertEqual(fake.writes(), [])
+            self.assertEqual(run(self.fake("main", runs + [check(5, mp.GATE)]))[0], 0)
+            self.assertEqual(run(self.fake("wiki", [check(4, "docs-check")]))[0], 0)
+
     def test_a_step_moved_to_main_merges_after_a_run_for_main(self):
         gate = {"id": 9, "name": mp.GATE, "status": "completed", "conclusion": "success"}
         self.assertEqual(run(self.fake("main", train_step() + [gate]))[0], 0)
