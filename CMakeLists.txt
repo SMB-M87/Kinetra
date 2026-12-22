@@ -248,6 +248,8 @@ if(BUILD_TESTING)
         SOURCES tests/box_route_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_chunk_cache_tests PREFIX kinetra_chunk_cache
         SOURCES tests/chunk_cache_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_undo_history_tests PREFIX kinetra_undo_history
+        SOURCES tests/undo_history_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_presentation_tests PREFIX kinetra_presentation
         SOURCES tests/presentation_tests.cpp tests/slowdown_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_ui_layout_tests PREFIX kinetra_ui_layout

@@ -26,6 +26,7 @@
 #include <kinetra/simulation/state_machine.h>
 #include <kinetra/simulation/steering.h>
 #include <kinetra/simulation/traffic.h>
+#include <kinetra/simulation/undo_history.h>
 #include <kinetra/simulation/weighted_grid.h>
 #include <kinetra/view/camera.h>
 #include <kinetra/view/edge_mark.h>
@@ -502,6 +503,10 @@ int main() {
     gif.finish();
     if (gif.frames() != 1 || !film.str().starts_with("GIF89a"))
         return 71;
+    kinetra::UndoHistory<std::vector<int>> edits({1}, 8);
+    edits.record({1, 2});
+    if (!edits.undo() || edits.current() != std::vector{1} || !edits.redo())
+        return 72;
     kinetra::Navigation navigation;
     navigation.rebuild({{-2, -2}, {2, 2}}, {});
     return navigation.path({}, {1, 1}).empty() ? 1 : 0;
