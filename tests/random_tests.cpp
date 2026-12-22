@@ -210,6 +210,33 @@ TEST_CASE("the bits of the oldest last word that no draw uses do not change the 
     CHECK(next_words(*engine) == next);
 }
 
+TEST_CASE("last words that only differ from a seed's by their top bit keep their own draws") {
+    EngineWords last = last_words(engine_drawn(7, 0));
+    last.front() ^= upper_bit;
+    const auto engine = engine_after(last);
+    REQUIRE(engine.has_value());
+    const EngineWords next = next_words(*engine);
+    CHECK(next != next_words(engine_drawn(7, 0)));
+    const auto again = engine_after(last_words(*engine));
+    REQUIRE(again.has_value());
+    CHECK(next_words(*again) == next);
+}
+
+TEST_CASE("last words one top bit away from any seed's draw on by the recurrence, not as the seed") {
+    for (const std::uint32_t seed : {0U, 1U, 5489U, upper_bit, 4294967295U}) {
+        CAPTURE(seed);
+        EngineWords last = last_words(engine_drawn(seed, 0));
+        REQUIRE(last.front() == seed);
+        last.front() ^= upper_bit;
+        const auto engine = engine_after(last);
+        REQUIRE(engine.has_value());
+        CHECK(next_words(*engine) == words_following(last));
+        const EngineWords read = last_words(*engine);
+        CHECK((read.front() & upper_bit) == (last.front() & upper_bit));
+        CHECK(std::equal(read.begin() + 1, read.end(), last.begin() + 1));
+    }
+}
+
 TEST_CASE("next words no engine draws are refused and leave the engine as it was") {
     EngineWords ones{};
     ones.fill(1);

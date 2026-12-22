@@ -14,7 +14,6 @@
 #include <kinetra/runtime/ui/grip.h>
 #include <kinetra/runtime/ui/minimap.h>
 #include <kinetra/runtime/ui/status_strip.h>
-#include <kinetra/runtime/ui/time_controls.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/mesh.h>
@@ -1224,8 +1223,7 @@ TEST_CASE("nothing of the interface belongs in a scene, in any view, and a refus
          }},
         {"no message card", [&] { ui::draw_message_card(runtime, theme, {}, 1, 1); }},
         {"message mark", [&] { ui::draw_message_mark(runtime, theme, area); }},
-        {"time button",
-         [&] { ui::draw_time_button(runtime, theme, area, ui::TimeButton::pause, {}, 1, false); }},
+        {"icon button", [&] { ui::draw_icon_button(runtime, theme, area, ui::Icon::pause, 1, false); }},
         {"button widget", widget([&](ui::Frame &frame) { ui::button(frame, area, "GO", "card"); })},
         {"slider widget", widget([&](ui::Frame &frame) {
              float value = 0.5f;
