@@ -97,9 +97,11 @@ flowchart LR
 
 **A sound or a wave.** See [adding to the sound](Engine-runtime-sound#adding-to-it).
 
-**A shader for a scene.** Its colors pass from corner to pixel as `centroid`. Without that, the soft rim of a circle gets too heavy when the [edges are smooth](Engine-ui-camera-views-drawing#smooth-edges); `smooth_edges_tests.cpp` guards it for the shaders there are.
+**A shader for a scene.** Its colors pass from corner to pixel as `centroid`. Without that, the soft rim of a circle gets too heavy when the [edges are smooth](Engine-ui-camera-views-drawing#smooth-edges); `smooth_edges_tests.cpp` guards it for the shaders there are. A value of which the shader asks how fast it changes from pixel to pixel passes without `centroid`: at a half-covered pixel that answer would be wrong.
 
 **A property of a lit surface.** Add it to `Surface` with a default, so existing calls keep compiling. Then add it to what `LitRenderer` sends for each corner and each moving piece, and to its comparison `same`: without that, a [fixed piece](Engine-ui-camera-views-lit#fixed-and-moving-pieces) that changes only there keeps its old look.
+
+**A material.** Add it at the end of `Material`, with a color in `material_color` and a place in `patterned_materials`. Then write its pattern in `surface_shader.cpp`, where the numbers must match, and let the check in `lit_scene.cpp` accept it. Each layer of a pattern goes through `noise` or `wave`, which [fade it far away](Engine-ui-camera-views-lit-materials#far-away-and-on-a-phone). `surface_materials_tests.cpp` then tests it against the others, for [every color vision](Engine-ui-theme#colors-for-every-vision) too.
 
 **Something inside the window.** Change the part that owns it and keep the parts separate. The graphics tests use only the public functions, so they are your safety net.
 

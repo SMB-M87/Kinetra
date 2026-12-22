@@ -76,13 +76,13 @@ You do not mark which edges are sharp. Where the surface bends more than the `cr
 
 ## Places in metres
 
-A mural on a ramp needs to know where on the surface each corner lies. `places` holds that, one `Vec2` for each corner of the mesh, in metres along the surface. A picture a meter wide is therefore a meter wide on the wall and in the bowl.
+To lay a picture along a surface, you need to know where on it each corner lies. `places` holds that, one `Vec2` for each corner of the mesh, in metres along the surface. A picture a meter wide is therefore a meter wide on the wall and in the bowl.
 
 Seen from outside, y always lies a quarter turn counterclockwise from x, as in a picture, so text never comes out mirrored.
 
 On a loft, x runs from the first outline to the last and y runs around the outline, starting at its first point. Where y has gone all the way round there is a seam, so let each outline start where nobody looks: for a deck, in the middle of the underside. The two flat ends have places of their own.
 
-`solids().mesh` uses neither the places nor the light below. A [lit scene](Engine-ui-camera-views-lit) uses the light.
+`solids().mesh` uses neither the places nor the light below. A [lit scene](Engine-ui-camera-views-lit) uses the light. Its [murals](Engine-ui-camera-views-lit-materials#painting-a-mural) do not use the places: they are cast onto a piece from the front, and so also run on over several faces.
 
 ## Light from the sky
 
