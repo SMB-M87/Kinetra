@@ -2,9 +2,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -15,6 +17,7 @@
 #include <vector>
 
 using kinetra::Mesh;
+using kinetra::SolidMesh;
 using kinetra::Vec2;
 using kinetra::Vec3;
 
@@ -105,6 +108,109 @@ TEST_CASE("a prism mesh follows its outline and faces outward for either winding
                 found = found || vertex.position == kinetra::at_height(corner, height);
             CHECK(found);
         }
+}
+
+TEST_CASE("a sphere mesh is closed, stands on the floor and has the normals of a ball of height 1") {
+    for (const std::size_t segments : {3, 4, 5, 32, 256}) {
+        CAPTURE(segments);
+        const Mesh mesh = kinetra::sphere_mesh(segments);
+        check_closed_and_outward(mesh, {0, 0, 0.5f});
+        REQUIRE(mesh.vertices.size() <= SolidMesh::most_vertices);
+        float lowest = 1, highest = 0, widest = 0;
+        for (const auto &[position, normal] : mesh.vertices) {
+            const Vec3 ball{position.x, position.y, 2 * position.z - 1};
+            CHECK(kinetra::length(ball) == doctest::Approx(1));
+            const Vec3 outward = kinetra::normalized({ball.x, ball.y, 2 * ball.z});
+            CHECK(kinetra::length(normal - outward) < 1e-5f);
+            lowest = std::min(lowest, position.z);
+            highest = std::max(highest, position.z);
+            widest = std::max(widest, position.x);
+        }
+        CHECK(lowest == 0);
+        CHECK(highest == 1);
+        CHECK(widest == doctest::Approx(1));
+    }
+    CHECK(volume(kinetra::sphere_mesh(256)) ==
+          doctest::Approx(2 * std::numbers::pi_v<float> / 3).epsilon(0.001));
+    CHECK_THROWS_AS(kinetra::sphere_mesh(2), std::invalid_argument);
+    CHECK_THROWS_AS(kinetra::sphere_mesh(257), std::invalid_argument);
+}
+
+TEST_CASE("a solid mesh takes every built-in shape, wherever it stands and however large it is") {
+    constexpr std::array<Vec2, 3> triangle{Vec2{0, 0}, Vec2{3, 1}, Vec2{1, 2}};
+    for (const Mesh &mesh : {kinetra::box_mesh(), kinetra::cylinder_mesh(), kinetra::sphere_mesh(),
+                             kinetra::prism_mesh(triangle)})
+        for (const float size : {0.01f, 1.f, 500.f})
+            for (const Vec3 center : {Vec3{0, 0, 0}, Vec3{-3000, 2000, 50}}) {
+                CAPTURE(size);
+                CAPTURE(center.x);
+                if (size < 1 && center.x != 0)
+                    continue;
+                Mesh placed = mesh;
+                for (auto &[position, normal] : placed.vertices) {
+                    position = center + position * size;
+                    normal = normal * 7;
+                }
+                const SolidMesh solid{placed};
+                CHECK(solid.mesh().indices == mesh.indices);
+                for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+                    CHECK(solid.mesh().vertices[i].position == placed.vertices[i].position);
+                    CHECK(kinetra::length(solid.mesh().vertices[i].normal - mesh.vertices[i].normal) < 1e-5f);
+                }
+            }
+}
+
+TEST_CASE("a solid mesh may have a triangle without area, two parts and a hollow") {
+    Mesh mesh = kinetra::box_mesh();
+    const auto append = [&](const Mesh &part, Vec3 center, float size, bool hollow) {
+        const auto first = static_cast<std::uint16_t>(mesh.vertices.size());
+        for (const auto &[position, normal] : part.vertices)
+            mesh.vertices.push_back({center + position * size, hollow ? -normal : normal});
+        for (std::size_t i = 0; i < part.indices.size(); i += 3)
+            for (const std::size_t j :
+                 {std::size_t{0}, std::size_t{hollow ? 2u : 1u}, std::size_t{hollow ? 1u : 2u}})
+                mesh.indices.push_back(static_cast<std::uint16_t>(first + part.indices[i + j]));
+    };
+    append(kinetra::sphere_mesh(8), {5, 0, 0}, 1, false);
+    append(kinetra::box_mesh(), {0, 0, 0.25f}, 0.5f, true);
+    for (const std::uint16_t index : {0, 1, 1})
+        mesh.indices.push_back(index);
+    CHECK_NOTHROW(SolidMesh{mesh});
+}
+
+TEST_CASE("a mesh that is no solid is refused where it is made") {
+    const Mesh good = kinetra::box_mesh();
+    const auto refused = [&](auto &&spoil) {
+        Mesh mesh = good;
+        spoil(mesh);
+        CHECK_THROWS_AS(SolidMesh{mesh}, std::invalid_argument);
+    };
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    CHECK_NOTHROW(SolidMesh{good});
+    refused([](Mesh &mesh) { mesh = {}; });
+    refused([](Mesh &mesh) { mesh.indices.clear(); });
+    refused([](Mesh &mesh) { mesh.indices.pop_back(); });
+    refused([](Mesh &mesh) { mesh.indices[4] = static_cast<std::uint16_t>(mesh.vertices.size()); });
+    refused([](Mesh &mesh) { mesh.vertices[2].position.z = nan; });
+    refused([](Mesh &mesh) { mesh.vertices[2].position.x = infinity; });
+    refused([](Mesh &mesh) { mesh.vertices[2].normal.y = nan; });
+    refused([](Mesh &mesh) { mesh.vertices[2].normal = {}; });
+    refused([](Mesh &mesh) { mesh.vertices[2].normal = -mesh.vertices[2].normal; });
+    refused([](Mesh &mesh) { std::swap(mesh.indices[0], mesh.indices[1]); });
+    refused([](Mesh &mesh) {
+        for (std::size_t i = 0; i < mesh.indices.size(); i += 3)
+            std::swap(mesh.indices[i], mesh.indices[i + 1]);
+    });
+    refused([](Mesh &mesh) {
+        for (std::size_t i = 0; i < mesh.indices.size(); i += 3)
+            std::swap(mesh.indices[i], mesh.indices[i + 1]);
+        for (auto &vertex : mesh.vertices)
+            vertex.normal = -vertex.normal;
+    });
+    refused([](Mesh &mesh) { mesh.indices.resize(mesh.indices.size() - 3); });
+    refused([](Mesh &mesh) { mesh.vertices[0].position.x += 0.01f; });
+    refused([](Mesh &mesh) { mesh.vertices.resize(SolidMesh::most_vertices + 1, mesh.vertices.front()); });
 }
 
 TEST_CASE("meshes that cannot be closed are refused") {
