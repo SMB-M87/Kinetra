@@ -308,6 +308,8 @@ TEST_CASE("the interpreter scripts input, sets log levels, logs commands and qui
     CHECK_FALSE(run.input.next_frame().file);
     CHECK(answer(control, "input choose-file").find("usage: input choose-file <path>") != std::string::npos);
     CHECK(answer(control, "input fail-file").find("usage: input fail-file <reason>") != std::string::npos);
+    CHECK(answer(control, "input cancel-file now").find(R"("ok":false)") != std::string::npos);
+    CHECK_MESSAGE(!run.input.next_frame().file, "a refused event leaves the frame without an answer");
     CHECK(frame.hit(kinetra::Key::space));
     CHECK_FALSE(frame.down(kinetra::Key::space));
     CHECK(frame.mouse.y == doctest::Approx(20.5));
