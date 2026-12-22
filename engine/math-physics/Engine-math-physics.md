@@ -9,11 +9,12 @@ A ball falls, rolls against a crate and pushes it into a wall. Kinetra's physics
 - [Bodies and worlds](#bodies-and-worlds)
 - [Collision and queries](#collision-and-queries)
 - [Calculating with places and time](#calculating-with-places-and-time)
+- [Shapes and turning in 3D](#shapes-and-turning-in-3d)
 - [Limits](#limits)
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-Subpages: [vectors, angles and aiming](Engine-math-physics-vectors) · [bodies](Engine-math-physics-bodies) · [bodies in a world](Engine-math-physics-world) · [what happens in a step](Engine-math-physics-step) · [moving with time](Engine-math-physics-integration) · [contacts and sweeps](Engine-math-physics-contacts) · [moving boxes yourself](Engine-math-physics-box-moves) · [distance and time of impact](Engine-math-physics-shapes) · [finding what may touch](Engine-math-physics-broad-phase)
+Subpages: [vectors, angles and aiming](Engine-math-physics-vectors) · [bodies](Engine-math-physics-bodies) · [bodies in a world](Engine-math-physics-world) · [what happens in a step](Engine-math-physics-step) · [moving with time](Engine-math-physics-integration) · [contacts and sweeps](Engine-math-physics-contacts) · [moving boxes yourself](Engine-math-physics-box-moves) · [distance and time of impact](Engine-math-physics-shapes) · [finding what may touch](Engine-math-physics-broad-phase) · [solid shapes in 3D](Engine-math-physics-solids) · [turning in 3D](Engine-math-physics-turning)
 
 ## One step, told as a story
 
@@ -70,11 +71,19 @@ Time goes in steps, and a step makes an error. [Moving with time](Engine-math-ph
 
 A function that several programs would otherwise each write for themselves, such as the length of a route, belongs here. The scale between a program's own pixels or millimeters and world units stays with that program.
 
+## Shapes and turning in 3D
+
+Bodies and worlds are flat. For a program that computes in space itself, such as a board on ramps and rails, there are two tools beside them, in which z points up:
+
+- *How far is the surface of this ramp, bowl or rail, and which way does it face?* [Solid shapes in 3D](Engine-math-physics-solids).
+- *Which way does something face in space, and where does an arm bend to reach a point?* [Turning in 3D](Engine-math-physics-turning).
+
 ## Limits
 
 - **Turning boxes can still tunnel.** By default only bodies that do not turn are followed along their whole path. `RotationalSweep::on` covers the rest ([turning bodies](Engine-math-physics-step#turning-bodies)).
 - **A contact is one point.** Tall stacks wobble. There are no joints, and no bodies made of several shapes.
 - **A heap placed inside itself is not untangled for sure.** The world pushes overlaps apart, but promises no result.
+- **A world has no height.** It does not move or collide the 3D shapes; they only answer questions.
 - **No collision layers.** You choose which bodies you ask about.
 - **The same result on every computer has conditions.** Kinetra is built so that the same start gives the same bits on every platform it is tested on, but some compiler flags break that. [Same seed, same run](Engine-simulation-determinism) lists them.
 
