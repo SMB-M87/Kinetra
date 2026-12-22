@@ -84,6 +84,10 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Save and restore OpenGL state with the object it belongs to bound** (`GL_READ_BUFFER` belongs to the read framebuffer).
 - **Size a spatial grid's cells from the widest query that runs on it, and test the tuning that widens that query most.**
 - **Count the total cells visited when a query repeats along a route**: a sweep per waypoint can turn cubic.
+- **Trial: when a constant-time check becomes a loop, find its most frequent caller and measure there** (case: SMB-M87/Kinetra#718, where every flat shape asked whether solids wait; look again at the v0.3.0 retro).
+- **Trial: test a margin that is a constant step in window depth at the nearest and the farthest depth the view allows**, with low and high tops (case: SMB-M87/Kinetra#721; look again at the v0.3.0 retro).
+- **Trial: when drawing branches on a value that should be constant or only rise along a shape, test a shape where it is constant (a circle) with the threshold exactly on it** (case: SMB-M87/Kinetra#735, where rounding flipped the branch; look again at the v0.3.0 retro).
+- **Trial: let a benchmark count the work of each case (draw calls, bytes sent) next to its time**: a case that draws nothing only looks fast (case: SMB-M87/Kinetra#739; look again at the v0.3.0 retro).
 - **When a change adds a second path (a storage, a fast path), check which path each existing test now takes, and keep a test on the old one.**
 - **When a policy gates a transition, gate every code path that performs it**: search every caller that sets the goal.
 - **Check a grid id before indexing per-cell data with it**: `WeightedGrid::cell` returns `-1` off the grid.
@@ -93,7 +97,12 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **State the floating-point flags a determinism helper needs, and check the generated code under them.**
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
 - **Trial: when a new type joins the overloads of an existing function, compile the existing braced calls, Lab's included, with its header forced in** (`g++ -fsyntax-only -include <header>`): a type that can be made from fewer values than it has members makes them ambiguous, and CI stays green until something includes the header (case: SMB-M87/Kinetra#677; look again at the v0.3.0 retro).
+- **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
+- **When a branch tests an eased or computed value for exactly 0, test it after the value has eased there, away from the origin**, not only right after a reset: rounding leaves it beside 0.
+- **When a contact is corrected by dividing by the approach speed, test paths that only just graze**: the correction grows without bound there, and random paths almost never graze.
+- **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
 - **Test extracted geometry under translation and another scale of world units.**
+- **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
 - **After a layout change, assert the content whose position must change**, not a control that responds anyway.

@@ -1,11 +1,16 @@
+#include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/end_screen.h>
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -761,4 +766,460 @@ TEST_CASE("an application's button in the row takes a click on it, and a click o
     s.screen.frame(run);
     CHECK(extras == 2);
     CHECK(s.taken == 1);
+}
+
+namespace {
+ui::EndTable ladder(std::size_t reached = 8) {
+    ui::EndTable table{"THE LADDER", {}, ui::EndView{"FAMILY TREE", 0.5f, 1.f}};
+    const char *const names[]{"CHILD", "CAMP", "FIRE", "HUT", "FIELD", "ACROSS", "CART", "MINE"};
+    for (std::size_t i = 0; i < std::size(names); ++i)
+        table.rows.push_back(i < reached ? ui::EndTableRow{{names[i], "38:12", "GEN 22"}, false}
+                                         : ui::EndTableRow{{names[i], "-", ""}, true});
+    return table;
+}
+
+ui::EndScreen table_screen(ui::EndTable table = ladder()) {
+    ui::EndScreen screen;
+    screen.title = "THE MINE STANDS";
+    screen.subtitle = "Sami's line built the mine in 38:12, at generation 22.";
+    screen.badge = "BEST TIME";
+    screen.sections.emplace_back(ui::EndFigures{{{"TIME", "38:12", "", ui::Trend::none},
+                                                 {"GENERATIONS", "22", "", ui::Trend::none},
+                                                 {"MOST ALIVE", "41", "", ui::Trend::none},
+                                                 {"SEED", "42", "", ui::Trend::none}}});
+    screen.sections.emplace_back(std::move(table));
+    screen.action = "AGAIN";
+    screen.hint = "Space, Enter, click or tap";
+    screen.card = "test.end_screen";
+    screen.row = ui::EndRow{{70, 60}, 0};
+    return screen;
+}
+
+ui::EndScreenLayout laid_out(const ui::EndScreen &end, ui::Rect area, float scale) {
+    Screen screen;
+    screen.scale = scale;
+    ui::EndScreenLayout layout;
+    screen.frame([&](ui::Frame &frame) { layout = ui::end_screen_layout(frame, area, end); });
+    return layout;
+}
+
+bool apart(ui::Rect a, ui::Rect b) {
+    constexpr float slack = 0.01f;
+    return a.right() <= b.left() + slack || b.right() <= a.left() + slack || a.bottom() <= b.top() + slack ||
+           b.bottom() <= a.top() + slack;
+}
+
+void check_table(const ui::EndScreenLayout &layout, const ui::EndTable &table, std::size_t index) {
+    const ui::EndTableLayout &parts = layout.tables[index];
+    REQUIRE(parts.rows.size() == table.rows.size());
+    CHECK(inside(parts.table, layout.sections[index]));
+    CHECK(inside(parts.view_frame, layout.sections[index]));
+    CHECK(inside(layout.views[index], parts.view_frame));
+    if (parts.view_frame.size.y > 0)
+        CHECK(apart(parts.table, parts.view_frame));
+    for (std::size_t i = 0; i < parts.rows.size(); ++i) {
+        CHECK(inside(parts.rows[i], parts.table));
+        CHECK(parts.rows[i].size.y == doctest::Approx(parts.rows[0].size.y));
+        if (i > 0)
+            CHECK(parts.rows[i].top() >= parts.rows[i - 1].bottom());
+    }
+    for (std::size_t i = 0; i < parts.columns.size(); ++i) {
+        CHECK(inside(parts.columns[i], parts.table));
+        if (i > 0)
+            CHECK(parts.columns[i].left() >= parts.columns[i - 1].right());
+    }
+}
+}
+
+TEST_CASE("an end screen without a table is laid out as before tables existed") {
+    ui::EndScreen end = full_screen();
+    end.sections.emplace_back(
+        ui::EndSeries{"SPEED", {0.f, 1.f}, 0.f, 1.f, 0.5f, ui::EndView{"B", 0.4f, 2.f}});
+    end.row = ui::EndRow{{74, 60}, 1};
+    struct Case {
+        ui::Rect area;
+        float scale;
+        std::vector<ui::Rect> parts;
+    };
+    const std::vector<Case> cases{Case{{{0, 0}, {360, 640}},
+                                       1.2f,
+                                       {{{0, 0.259979f}, {360, 639.48f}},
+                                        {{16.8f, 17.06f}, {230.869f, 16.8f}},
+                                        {{257.269f, 17.69f}, {85.9314f, 15.54f}},
+                                        {{16.8f, 43.46f}, {326.4f, 26.4f}},
+                                        {{133, 579.8f}, {108, 26.4f}},
+                                        {{16.8f, 611}, {326.4f, 11.94f}},
+                                        {{16.8f, 79.46f}, {326.4f, 85.44f}},
+                                        {{16.8f, 174.5f}, {326.4f, 83.94f}},
+                                        {{16.8f, 268.04f}, {326.4f, 23.88f}},
+                                        {{16.8f, 301.52f}, {326.4f, 268.68f}},
+                                        {{16.8f, 79.46f}, {0, 0}},
+                                        {{16.8f, 174.5f}, {0, 0}},
+                                        {{16.8f, 268.04f}, {0, 0}},
+                                        {{18, 314.66f}, {324, 160.8f}},
+                                        {{54.2f, 579.8f}, {74, 26.4f}},
+                                        {{245.8f, 579.8f}, {60, 26.4f}}}},
+                                  Case{{{0, 0}, {844, 390}},
+                                       1.2f,
+                                       {{{86, 0}, {672, 390}},
+                                        {{102.8f, 16.8f}, {542.869f, 16.8f}},
+                                        {{655.269f, 17.43f}, {85.9314f, 15.54f}},
+                                        {{102.8f, 43.2f}, {638.4f, 13.2f}},
+                                        {{375, 330.06f}, {108, 26.4f}},
+                                        {{102.8f, 361.26f}, {638.4f, 11.94f}},
+                                        {{102.8f, 66}, {638.4f, 37.92f}},
+                                        {{102.8f, 113.52f}, {638.4f, 83.94f}},
+                                        {{102.8f, 207.06f}, {638.4f, 23.88f}},
+                                        {{102.8f, 230.94f}, {638.4f, 0}},
+                                        {{102.8f, 66}, {0, 0}},
+                                        {{102.8f, 113.52f}, {0, 0}},
+                                        {{102.8f, 207.06f}, {0, 0}},
+                                        {{102.8f, 230.94f}, {0, 0}},
+                                        {{296.2f, 330.06f}, {74, 26.4f}},
+                                        {{487.8f, 330.06f}, {60, 26.4f}}}},
+                                  Case{{{0, 0}, {1280, 720}},
+                                       1,
+                                       {{{360, 173.425f}, {560, 373.15f}},
+                                        {{374, 187.425f}, {452.391f, 14}},
+                                        {{834.391f, 187.95f}, {71.6095f, 12.95f}},
+                                        {{374, 209.425f}, {532, 11}},
+                                        {{602, 496.625f}, {90, 22}},
+                                        {{374, 522.625f}, {532, 9.95f}},
+                                        {{374, 228.425f}, {532, 31.6f}},
+                                        {{374, 268.025f}, {532, 69.95f}},
+                                        {{374, 345.975f}, {532, 19.9f}},
+                                        {{374, 373.875f}, {532, 114.75f}},
+                                        {{374, 228.425f}, {0, 0}},
+                                        {{374, 268.025f}, {0, 0}},
+                                        {{374, 345.975f}, {0, 0}},
+                                        {{375, 384.825f}, {207.6f, 102.8f}},
+                                        {{524, 496.625f}, {74, 22}},
+                                        {{696, 496.625f}, {60, 22}}}}};
+    for (const Case &c : cases) {
+        CAPTURE(c.area.size.x);
+        const ui::EndScreenLayout layout = laid_out(end, c.area, c.scale);
+        std::vector<ui::Rect> parts{layout.card,     layout.title,  layout.badge,
+                                    layout.subtitle, layout.action, layout.hint};
+        for (const auto &more : {layout.sections, layout.views, layout.row})
+            parts.insert(parts.end(), more.begin(), more.end());
+        REQUIRE(parts.size() == c.parts.size());
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            CAPTURE(i);
+            CHECK(parts[i].left() == doctest::Approx(c.parts[i].left()));
+            CHECK(parts[i].top() == doctest::Approx(c.parts[i].top()));
+            CHECK(parts[i].size.x == doctest::Approx(c.parts[i].size.x));
+            CHECK(parts[i].size.y == doctest::Approx(c.parts[i].size.y));
+        }
+        for (const ui::EndTableLayout &table : layout.tables)
+            CHECK(table.rows.empty());
+    }
+}
+
+TEST_CASE(
+    "a table and its view fit the card at phone and desktop widths, the view beside or below the table") {
+    const ui::EndScreen end = table_screen();
+    struct Case {
+        ui::Rect area;
+        float scale;
+        bool narrow;
+    };
+    for (const Case c : {Case{{{0, 0}, {360, 760}}, 1.2f, true}, Case{{{0, 0}, {390, 844}}, 1.2f, true},
+                         Case{{{0, 0}, {412, 915}}, 1.4f, true}, Case{{{0, 0}, {1280, 720}}, 1.f, false},
+                         Case{{{0, 0}, {844, 390}}, 1.f, false}, Case{{{30, 20}, {844, 390}}, 1.2f, false}}) {
+        CAPTURE(c.area.size.x);
+        CAPTURE(c.scale);
+        const ui::EndScreenLayout layout = laid_out(end, c.area, c.scale);
+        CHECK(inside(layout.card, c.area));
+        check_table(layout, std::get<ui::EndTable>(end.sections[1]), 1);
+        const ui::EndTableLayout &parts = layout.tables[1];
+        REQUIRE(parts.view_frame.size.y > 0);
+        if (c.narrow) {
+            CHECK(parts.view_frame.top() > parts.table.bottom());
+            CHECK(parts.view_frame.size.x == doctest::Approx(parts.table.size.x));
+        } else {
+            CHECK(parts.view_frame.left() > parts.table.right());
+            CHECK(parts.view_frame.top() == doctest::Approx(parts.rows[0].top()));
+        }
+        std::vector<ui::Rect> all{layout.title, layout.subtitle};
+        all.insert(all.end(), layout.sections.begin(), layout.sections.end());
+        for (const ui::Rect button : {layout.action, layout.row[0], layout.row[1]}) {
+            CHECK(button.size.y ==
+                  doctest::Approx((theme.metrics.row_height + theme.metrics.padding) * c.scale));
+            all.push_back(button);
+        }
+        all.push_back(layout.hint);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            CHECK(inside(all[i], layout.card));
+            CHECK(all[i].size.y > 0);
+            for (std::size_t j = i + 1; j < all.size(); ++j)
+                CHECK(apart(all[i], all[j]));
+        }
+    }
+}
+
+TEST_CASE(
+    "a table keeps its rows when height is short: its view shrinks, then goes, and only then the table") {
+    const ui::EndScreen end = table_screen();
+    const auto &table = std::get<ui::EndTable>(end.sections[1]);
+    const float plot = 4 * theme.metrics.row_height;
+    for (const float width : {400.f, 700.f}) {
+        CAPTURE(width);
+        const ui::EndScreenLayout full = laid_out(end, {{0, 0}, {width, 1200}}, 1);
+        const Vec2 whole = full.tables[1].view_frame.size;
+        const Vec2 rows = full.tables[1].table.size;
+        CHECK(whole.x / whole.y == doctest::Approx(1.f));
+        bool shrunk = false, alone = false, gone = false;
+        float last = whole.y;
+        for (float height = 700; height > 60; height -= 3) {
+            CAPTURE(height);
+            const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, height}}, 1);
+            const ui::EndTableLayout &parts = layout.tables[1];
+            CHECK(inside(layout.action, layout.card));
+            CHECK(layout.action.size.y > 0);
+            CHECK(layout.sections[1].bottom() <= layout.action.top() + 0.01f);
+            CHECK(parts.view_frame.size.y <= last);
+            last = parts.view_frame.size.y;
+            if (layout.sections[1].size.y <= 0) {
+                gone = true;
+                CHECK(parts.rows.empty());
+                CHECK(layout.views[1].size.y == 0);
+                continue;
+            }
+            CHECK_FALSE(gone);
+            check_table(layout, table, 1);
+            CHECK(parts.table.size.y == doctest::Approx(rows.y));
+            if (last > 0) {
+                CHECK_FALSE(alone);
+                CHECK(last >= plot - 0.5f);
+                shrunk = shrunk || last < whole.y - 1;
+            } else {
+                alone = true;
+                CHECK(parts.table.size.x == doctest::Approx(layout.sections[1].size.x));
+                CHECK(layout.views[1].size.x == 0);
+            }
+        }
+        CHECK(gone);
+        CHECK(shrunk);
+        CHECK(alone == (width < end.narrow_width));
+    }
+}
+
+TEST_CASE("a section after a table whose view does not fit keeps its place, and one before it is not moved") {
+    ui::EndTable table = ladder(3);
+    ui::EndScreen end = table_screen(table);
+    end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+    const ui::EndScreenLayout full = laid_out(end, {{0, 0}, {400, 1200}}, 1);
+    const float without = full.card.size.y - full.tables[1].view_frame.size.y;
+    const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {400, without}}, 1);
+    CHECK(layout.tables[1].view_frame.size.y == 0);
+    CHECK(layout.sections[0].size == full.sections[0].size);
+    CHECK(layout.sections[2].size.y > 0);
+    CHECK(layout.sections[2].top() >= layout.tables[1].table.bottom());
+    CHECK(layout.sections[2].bottom() <= layout.action.top());
+}
+
+TEST_CASE("a table's later columns are as wide as their widest cell, and the first takes what is left") {
+    ui::EndTable table{"T", {{{"A", "1"}, false}, {{"A long name of a step", "100:00", "GEN 7"}, true}, {}}};
+    const ui::EndScreenLayout layout = laid_out(table_screen(table), {{0, 0}, {1280, 720}}, 1);
+    const ui::EndTableLayout &parts = layout.tables[1];
+    check_table(layout, table, 1);
+    REQUIRE(parts.columns.size() == 3);
+    const auto wide = [](const char *text) { return ui::text_width(theme, ui::TextRole::body, text); };
+    CHECK(parts.columns[1].size.x == doctest::Approx(wide("100:00")));
+    CHECK(parts.columns[2].size.x == doctest::Approx(wide("GEN 7")));
+    CHECK(parts.columns[0].size.x > wide("A long name of a step"));
+    CHECK(parts.columns[2].right() == doctest::Approx(parts.table.right() - theme.metrics.padding));
+
+    table.rows.push_back({{std::string(200, 'W'), std::string(60, '9'), "GEN 7"}, false});
+    const ui::EndScreenLayout tight = laid_out(table_screen(table), {{0, 0}, {360, 720}}, 1);
+    check_table(tight, table, 1);
+    CHECK(tight.tables[1].columns[0].size.x == 0);
+}
+
+TEST_CASE("a table without rows, cells or a drawable view takes no room for what it lacks") {
+    const ui::Rect area{{0, 0}, {1280, 900}};
+    SUBCASE("no rows and no view") {
+        const ui::EndScreenLayout layout = laid_out(table_screen({"T", {}, {}}), area, 1);
+        CHECK(layout.sections[1].size.y == 0);
+        CHECK(layout.tables[1].rows.empty());
+    }
+    SUBCASE("a view alone") {
+        for (const float width : {400.f, 1280.f}) {
+            const ui::EndScreenLayout layout =
+                laid_out(table_screen({"T", {}, ui::EndView{"V", 0.5f, 1}}), {{0, 0}, {width, 900}}, 1);
+            CHECK(layout.views[1].size.y > 0);
+            CHECK(inside(layout.views[1], layout.sections[1]));
+            CHECK(layout.tables[1].rows.empty());
+        }
+    }
+    SUBCASE("rows without cells") {
+        const ui::EndTable table{"T", {{}, {}}, {}};
+        const ui::EndScreenLayout layout = laid_out(table_screen(table), area, 1);
+        check_table(layout, table, 1);
+        CHECK(layout.tables[1].columns.empty());
+    }
+    SUBCASE("a view without a size leaves the table the full width") {
+        for (const ui::EndView &view : {ui::EndView{"", 0.f}, ui::EndView{"", std::nanf(""), 1.f},
+                                        ui::EndView{"", 0.5f, 0.f}, ui::EndView{"", 0.5f, std::nanf("")}}) {
+            ui::EndTable table = ladder();
+            table.view = view;
+            const ui::EndScreenLayout layout = laid_out(table_screen(table), area, 1);
+            CHECK(layout.views[1].size.y == 0);
+            CHECK(layout.tables[1].table.size.x == doctest::Approx(layout.sections[1].size.x));
+        }
+    }
+}
+
+TEST_CASE("the end screen with a table takes its action and its row's buttons by a press") {
+    Unlocked s;
+    s.end = table_screen();
+    s.area = {{0, 0}, {844, 390}};
+    ui::EndScreenLayout layout;
+    s.screen.frame([&](ui::Frame &frame) { layout = ui::end_screen_layout(frame, s.area, s.end); });
+    int extras = 0;
+    const auto run = [&](ui::Frame &frame) {
+        extras += ui::button(frame, layout.row[0], "LOOK IN LAB", "test.lab") ? 1 : 0;
+        extras += ui::button(frame, layout.row[1], "LAUNCHER", "test.launcher") ? 1 : 0;
+        s.taken += ui::end_screen(frame, s.area, s.end, s.state) ? 1 : 0;
+    };
+    for (const ui::Rect button : layout.row) {
+        s.screen.device.move_to(button.center()).click();
+        s.screen.frame(run);
+    }
+    CHECK(extras == 2);
+    CHECK(s.taken == 0);
+    s.screen.device.move_to(layout.action.center()).click();
+    s.screen.frame(run);
+    CHECK(extras == 2);
+    CHECK(s.taken == 1);
+}
+
+TEST_CASE("a card at exactly the narrow width has the view beside its table, one just below it beneath") {
+    const ui::EndScreen end = table_screen();
+    const ui::EndScreenLayout at = laid_out(end, {{0, 0}, {end.narrow_width, 1200}}, 1);
+    CHECK(at.tables[1].view_frame.left() > at.tables[1].table.right());
+    const ui::EndScreenLayout below = laid_out(end, {{0, 0}, {end.narrow_width - 1, 1200}}, 1);
+    CHECK(below.tables[1].view_frame.top() > below.tables[1].table.bottom());
+}
+
+TEST_CASE("a table's numbers stay whole at every card width from a small phone up, its view beside or not") {
+    const ui::EndTable table = ladder();
+    const ui::EndScreen end = table_screen(table);
+    const float scale = 1.2f;
+    for (float width = 320; width <= 700; width += 20) {
+        CAPTURE(width);
+        const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, 1400}}, scale);
+        const ui::EndTableLayout &parts = layout.tables[1];
+        REQUIRE(parts.columns.size() == 3);
+        CHECK(parts.view_frame.size.y > 0);
+        for (const ui::EndTableRow &row : table.rows)
+            for (std::size_t i = 1; i < row.cells.size(); ++i)
+                CHECK(parts.columns[i].size.x >=
+                      ui::text_width(theme, ui::TextRole::body, row.cells[i]) * scale - 0.01f);
+        CHECK(parts.columns[0].size.x > 0);
+    }
+}
+
+TEST_CASE("sections of every kind keep their own table and view at their own index") {
+    ui::EndScreen end = table_screen(ladder(3));
+    end.sections.insert(end.sections.begin(),
+                        ui::EndSeries{"SPEED", {0.f, 1.f}, 0.f, 1.f, {}, ui::EndView{"B", 0.4f, 2.f}});
+    end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+    end.sections.emplace_back(ui::EndTable{"SECOND", {{{"A", "1"}, false}}, {}});
+    end.sections.emplace_back(ui::EndTable{"THIRD", {{{"B"}, false}, {{"C"}, true}}, ui::EndView{"V"}});
+    for (const float width : {400.f, 700.f}) {
+        CAPTURE(width);
+        const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, 3000}}, 1);
+        REQUIRE(layout.sections.size() == 6);
+        REQUIRE(layout.views.size() == 6);
+        REQUIRE(layout.tables.size() == 6);
+        const std::vector<std::size_t> rows{0, 0, 8, 0, 1, 2};
+        const std::vector<bool> viewed{true, false, true, false, false, true};
+        for (std::size_t i = 0; i < 6; ++i) {
+            CAPTURE(i);
+            CHECK(layout.tables[i].rows.size() == rows[i]);
+            CHECK((layout.views[i].size.y > 0) == viewed[i]);
+            CHECK(inside(layout.views[i], layout.sections[i]));
+            if (i > 0)
+                CHECK(layout.sections[i].top() > layout.sections[i - 1].bottom());
+        }
+        for (const std::size_t i : {2u, 4u, 5u})
+            check_table(layout, std::get<ui::EndTable>(end.sections[i]), i);
+    }
+}
+
+TEST_CASE("a lower card never shows a section that a higher one left out: a table's view gives way first") {
+    const auto lowers = [](const ui::EndScreen &end) {
+        for (const float width : {400.f, 700.f}) {
+            CAPTURE(width);
+            for (std::size_t i = 0; i < end.sections.size(); ++i) {
+                CAPTURE(i);
+                float left_out_at = 0, back_at = 0;
+                for (float height = 1400; height > 60; height -= 4) {
+                    const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, height}}, 1);
+                    if (layout.sections[i].size.y <= 0)
+                        left_out_at = std::max(left_out_at, height);
+                    else if (left_out_at > 0)
+                        back_at = std::max(back_at, height);
+                }
+                CAPTURE(left_out_at);
+                CHECK(left_out_at > 0);
+                CHECK(back_at == 0);
+            }
+        }
+    };
+    SUBCASE("notes after the table") {
+        ui::EndScreen end = table_screen(ladder(3));
+        end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+        lowers(end);
+    }
+    SUBCASE("a second table") {
+        ui::EndScreen end = table_screen(ladder(3));
+        end.sections.emplace_back(ui::EndTable{"SECOND", {{{"A", "1"}, false}}, {}});
+        lowers(end);
+    }
+}
+
+TEST_CASE("a higher card never takes away a section, a table's view or a series' view, whatever stands "
+          "around them") {
+    const ui::EndSeries series{"SPEED", {0.f, 1.f}, 0.f, 1.f, {}, ui::EndView{"B", 0.4f, 2.f}};
+    ui::EndScreen end = table_screen(ladder(3));
+    SUBCASE("a series with a view after the table") {
+        end.sections.emplace_back(series);
+    }
+    SUBCASE("a series with a view before the table and notes after it") {
+        end.sections.insert(end.sections.begin(), series);
+        end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+    }
+    SUBCASE("a second table with a flat view") {
+        end.sections.emplace_back(
+            ui::EndTable{"SECOND", {{{"A", "1"}, false}}, ui::EndView{"FLAT", 0.5f, 12.f}});
+    }
+    SUBCASE("a second table that is a flat view alone") {
+        end.sections.emplace_back(ui::EndTable{"SECOND", {}, ui::EndView{"FLAT", 0.5f, 12.f}});
+        end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+    }
+    for (const float width : {400.f, 700.f}) {
+        CAPTURE(width);
+        const ui::EndScreenLayout full = laid_out(end, {{0, 0}, {width, 1400}}, 1);
+        std::vector<Vec2> sections(end.sections.size()), views(end.sections.size());
+        for (float height = 90; height <= 1400; height += 2) {
+            CAPTURE(height);
+            const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, height}}, 1);
+            for (std::size_t i = 0; i < end.sections.size(); ++i) {
+                CAPTURE(i);
+                CHECK(layout.sections[i].size.y >= sections[i].y - 0.51f);
+                CHECK(layout.views[i].size.y >= views[i].y - 0.51f);
+                CHECK((layout.sections[i].size.y > 0 || sections[i].y <= 0));
+                CHECK((layout.views[i].size.y > 0 || views[i].y <= 0));
+                CHECK(layout.sections[i].bottom() <= layout.action.top() + 0.51f);
+                sections[i] = layout.sections[i].size;
+                views[i] = layout.views[i].size;
+            }
+        }
+        for (std::size_t i = 0; i < end.sections.size(); ++i) {
+            CHECK(sections[i].y == doctest::Approx(full.sections[i].size.y));
+            CHECK(sections[i].y > 0);
+        }
+    }
 }

@@ -47,6 +47,10 @@ inline void explain(Frame &frame, const ConvexShape &shape, std::string_view car
     frame.explain_world(shape.core(), shape.radius, card);
 }
 
+inline void explain(Frame &frame, const ConvexShape &shape, SolidHeight rise, std::string_view card) {
+    frame.explain_world(shape.core(), shape.radius, rise, card);
+}
+
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
                     const Camera2D &camera);
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,

@@ -48,7 +48,7 @@ struct Runtime::Impl {
 
     Impl(const std::string &title, int width, int height, Log *given)
         : own_log(given ? nullptr : stderr_log()), log(given ? *given : *own_log),
-          window(title, width, height, log), pacer(opening_pacer(window, log)) {}
+          window(title, width, height, log), pacer(opening_pacer(window, log)), renderer(log) {}
 
     static std::unique_ptr<Log> stderr_log() {
         auto made = std::make_unique<Log>(LogLevel::warn);
