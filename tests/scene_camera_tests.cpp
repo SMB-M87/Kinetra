@@ -292,7 +292,7 @@ TEST_CASE("a pixel far above the window still has a floor point ahead of the eye
     }
 }
 
-TEST_CASE("a perspective view of one degree looks like the angled view it starts from") {
+TEST_CASE("a perspective view of one degree looks like the angled view at the same tilt and turn") {
     const Camera2D camera{{50, -20}, 2, {1280, 800}};
     const SceneCamera angled{camera, {ViewMode::angled, radians(45), radians(20), 0}};
     const SceneCamera narrow{camera, {ViewMode::perspective, radians(45), radians(20), radians(1)}};
@@ -626,7 +626,8 @@ TEST_CASE("dragging up out of a perspective window only moves the floor point aw
     const Camera2D camera{{60, -35}, 8, {1280, 800}};
     for (const SceneView view :
          {kinetra::perspective_view, SceneView{ViewMode::perspective, 0, 0, radians(120)},
-          SceneView{ViewMode::perspective, radians(79.5f), 0, radians(1)}}) {
+          SceneView{ViewMode::perspective, radians(79.5f), 0, radians(1)},
+          SceneView{ViewMode::perspective, radians(79.975f), 0, kinetra::minimum_field_of_view}}) {
         CAPTURE(view.tilt);
         const SceneCamera eye{camera, view};
         const auto away = [&](float y) { return eye.ground({640, y}).y - camera.position.y; };
