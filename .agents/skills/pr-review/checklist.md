@@ -116,6 +116,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a drawing case checks that a color is absent at a point, first require that point in view and clear of every overlay.**
 - **Change the direction of a repeated-motion fixture before it settles into its pattern.**
 - **When an overlay takes the pointer from a widget below, hide it only from that widget's hit tests and highlights**, and keep movement and hover on the real pointer.
+- **When new code runs before the place where a function drops stale handles, test it with a handle whose object was removed**: the new code reads what the old order never saw, and throws.
 
 ## Applications
 
