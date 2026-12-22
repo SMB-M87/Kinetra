@@ -11,6 +11,8 @@ namespace kinetra {
 
 struct Quaternion {
     float w{1}, x{}, y{}, z{};
+    constexpr Quaternion() = default;
+    constexpr Quaternion(float w_, float x_, float y_, float z_) : w(w_), x(x_), y(y_), z(z_) {}
     constexpr Quaternion operator*(Quaternion q) const {
         return {w * q.w - x * q.x - y * q.y - z * q.z, w * q.x + x * q.w + y * q.z - z * q.y,
                 w * q.y - x * q.z + y * q.w + z * q.x, w * q.z + x * q.y - y * q.x + z * q.w};
@@ -111,12 +113,12 @@ constexpr Mat4 to_matrix(const Pose &pose) {
     return Mat4::from_rows({x.x, y.x, z.x, at.x}, {x.y, y.y, z.y, at.y}, {x.z, y.z, z.z, at.z}, {0, 0, 0, 1});
 }
 
-struct Reach {
+struct JointReach {
     Vec3 joint, end;
     bool reached;
 };
 
-inline Reach two_joint_reach(Vec3 root, Vec3 target, float upper, float lower, Vec3 bend_toward) {
+inline JointReach two_joint_reach(Vec3 root, Vec3 target, float upper, float lower, Vec3 bend_toward) {
     if (!(std::isfinite(upper) && std::isfinite(lower) && upper >= 0 && lower >= 0))
         throw std::invalid_argument("A reach needs finite lengths that are not negative");
     const Vec3 offset = target - root;
