@@ -105,6 +105,71 @@ Followed through_park(double time) {
         left -= size;
     }
 }
+
+struct Moved {
+    Vec3 by{};
+    bool reported{};
+};
+
+template <class Camera, class Goal> Moved covered_by_a_box(Camera camera, const Goal &goal, float half) {
+    SolidScene scene = floor_only();
+    camera.cut(scene, goal);
+    const Vec3 before = camera.view().place;
+    scene.insert(box(before, {half, half, half}));
+    const bool reported = camera.advance(scene, goal, 1. / 60);
+    return {camera.view().place - before, reported};
+}
+
+Vec3 within(std::mt19937 &random, Vec3 least, Vec3 most) {
+    const float x = kinetra::uniform_between(random, least.x, most.x);
+    const float y = kinetra::uniform_between(random, least.y, most.y);
+    const float z = kinetra::uniform_between(random, least.z, most.z);
+    return {x, y, z};
+}
+
+SolidScene clutter(std::mt19937 &random) {
+    SolidScene scene;
+    std::vector<float> heights;
+    for (int i = 0; i < 25 * 25; ++i)
+        heights.push_back(kinetra::uniform_between(random, 0.f, 1.2f));
+    const std::vector<float> lines = kinetra::even_lines(25, 1);
+    scene.insert(Solid{kinetra::Field{{lines, lines, -1}, heights}, Pose{{-12, -12, 0}}});
+    for (int i = 0; i < 16; ++i) {
+        const Vec3 at = within(random, {-8, -8, 0}, {8, 8, 4});
+        const Vec3 half = within(random, {0.02f, 0.02f, 0.02f}, {1.5f, 1.5f, 1.5f});
+        const Vec3 axis = within(random, {-1, -1, 0.3f}, {1, 1, 1});
+        const float angle = kinetra::uniform_between(random, 0.f, 3.f);
+        scene.insert(Solid{kinetra::box_block(half),
+                           Pose{at, kinetra::rotation_about(kinetra::normalized(axis), angle)}});
+    }
+    return scene;
+}
+
+class Wanderer {
+  public:
+    explicit Wanderer(std::mt19937 &random) : random_(random) {
+        point_ = within(random_, {-7, -7, 1.5f}, {7, 7, 3});
+        turn_away();
+    }
+    Followed now() const { return {point_, velocity_, length(velocity_)}; }
+    Followed later(float seconds) {
+        if (kinetra::uniform_between(random_, 0.f, 1.f) < 2 * seconds)
+            turn_away();
+        point_ = point_ + velocity_ * seconds;
+        const auto back = [](float at, float speed, float least, float most) {
+            return (at < least && speed < 0) || (at > most && speed > 0) ? -speed : speed;
+        };
+        velocity_ = {back(point_.x, velocity_.x, -8, 8), back(point_.y, velocity_.y, -8, 8),
+                     back(point_.z, velocity_.z, 0.5f, 4)};
+        return now();
+    }
+
+  private:
+    void turn_away() { velocity_ = within(random_, {-6, -6, -1}, {6, 6, 1}); }
+
+    std::mt19937 &random_;
+    Vec3 point_, velocity_;
+};
 }
 
 TEST_CASE("a follow camera keeps its place behind a board at every speed, and looks ahead of it") {
@@ -446,4 +511,211 @@ TEST_CASE("the camera rules refuse settings and input they cannot use") {
     FlyCamera flying{fly, {}};
     CHECK_THROWS_AS(flying.advance(scene, {not_a_number, 0, 0, 0, 0}, 1), std::invalid_argument);
     CHECK_THROWS_AS(flying.advance(scene, {}, -1), std::invalid_argument);
+}
+
+TEST_CASE("a follow camera right above a board turns with it") {
+    const SolidScene scene = floor_only();
+    FollowSettings above = follow;
+    above.back = above.look_ahead = 0;
+    above.above = 6;
+    const Vec3 point{1, 2, 0.5f};
+    FollowCamera camera{above};
+    camera.cut(scene, {point, {0, 1, 0}, 1});
+    CHECK(camera.view().turn == doctest::Approx(0));
+    for (int i = 0; i < 300; ++i)
+        CHECK_FALSE(camera.advance(scene, {point, {1, 0, 0}, 1}, 1. / 60));
+    CHECK(camera.view().tilt == doctest::Approx(EyeView::straight_down));
+    CHECK(camera.view().turn == doctest::Approx(-pi / 2).epsilon(1e-3));
+}
+
+TEST_CASE("a drag turns an orbit camera that looks straight down") {
+    const SolidScene scene = floor_only();
+    OrbitSettings settings = orbit;
+    settings.least_tilt = EyeView::straight_down;
+    OrbitCamera camera{settings, {0, EyeView::straight_down, 8}};
+    const Vec3 point{1, 2, 0.5f};
+    camera.cut(scene, point);
+    camera.turn(1, 0);
+    for (int i = 0; i < 300; ++i)
+        CHECK_FALSE(camera.advance(scene, point, 1. / 60));
+    CHECK(camera.view().tilt == doctest::Approx(EyeView::straight_down));
+    CHECK(camera.view().turn == doctest::Approx(1).epsilon(1e-3));
+}
+
+TEST_CASE("a camera that jumps out of a shape put on it reports the jump") {
+    const Vec3 point{0, 0, 0.6f};
+    for (const float half : {1.f, 2.f}) {
+        CAPTURE(half);
+        const Moved following = covered_by_a_box(FollowCamera{follow}, Followed{point, {0, 1, 0}, 0}, half);
+        CHECK(length(following.by) > half);
+        CHECK(following.reported);
+        const Moved circling = covered_by_a_box(OrbitCamera{orbit, {0, 1.2f, 6}}, point, half);
+        CHECK(length(circling.by) > half);
+        CHECK(circling.reported);
+    }
+}
+
+TEST_CASE("a camera whose rider walks through a wall reports the frame in which it jumps after it") {
+    SolidScene scene;
+    scene.insert(box({0, 3, 0}, {50, 0.5f, 50}));
+    const auto chase = [&](auto &camera, const auto &rider, Vec3 wanted) {
+        camera.cut(scene, rider(0));
+        int cuts = 0;
+        for (int i = 1; i <= 600; ++i) {
+            const Vec3 before = camera.view().place;
+            const bool cut = camera.advance(scene, rider(std::min(i, 200)), 1. / 60);
+            cuts += cut;
+            CHECK(cut == (length(camera.view().place - before) > 1));
+        }
+        CHECK(cuts == 1);
+        CHECK(length(camera.view().place - wanted) < 0.01f);
+    };
+    const auto point = [](int frame) { return Vec3{0, 0.05f * static_cast<float>(frame), 1}; };
+    FollowCamera following{follow};
+    chase(following, [&](int frame) { return Followed{point(frame), {0, 3, 0}, 3}; }, {0, 5.5f, 3.4f});
+    OrbitCamera circling{orbit, {0, pi / 2, 5}};
+    chase(circling, point, {0, 5, 1});
+}
+
+TEST_CASE("a new camera refuses a first step back in time or without an end") {
+    const SolidScene scene;
+    for (const double bad :
+         {-1., std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        CAPTURE(bad);
+        FollowCamera following{follow};
+        CHECK_THROWS_AS(following.advance(scene, {}, bad), std::invalid_argument);
+        OrbitCamera circling{orbit, {0, 1, 5}};
+        CHECK_THROWS_AS(circling.advance(scene, {}, bad), std::invalid_argument);
+    }
+}
+
+TEST_CASE("a follow camera trails a steady climb by the climb's speed times its easing time") {
+    const SolidScene scene;
+    const Vec3 start{0, 0, 1}, velocity{3, 4, 2};
+    const float lag = 2 * feel.place_seconds * (1 - std::exp(-1 / feel.place_seconds));
+    const Vec3 wanted = start + velocity + Vec3{-0.6f * 4.5f, -0.8f * 4.5f, 2.4f - lag};
+    for (const double rate : {1., 7., 60., 1000.}) {
+        CAPTURE(rate);
+        FollowCamera camera{follow};
+        camera.cut(scene, {start, velocity, 5});
+        for (int i = 1; i <= static_cast<int>(rate); ++i)
+            camera.advance(scene, {start + velocity * static_cast<float>(i / rate), velocity, 5}, 1 / rate);
+        CHECK(length(camera.view().place - wanted) < 1e-3f);
+    }
+}
+
+TEST_CASE("a camera turns the short way past straight back") {
+    const SolidScene scene;
+    const auto heading = [](float turn) { return kinetra::sight_direction(turn, EyeView::level); };
+    FollowCamera following{follow};
+    following.cut(scene, {{}, heading(3), 1});
+    OrbitCamera circling{orbit, {3, 1.2f, 5}};
+    circling.cut(scene, {});
+    circling.go({-3, 1.2f, 5});
+    for (int i = 0; i < 300; ++i) {
+        following.advance(scene, {{}, heading(-3), 1}, 1. / 60);
+        circling.advance(scene, {}, 1. / 60);
+        CHECK(std::abs(following.view().turn) > 2.9f);
+        CHECK(std::abs(circling.view().turn) > 2.9f);
+    }
+    CHECK(following.view().turn == doctest::Approx(-3).epsilon(1e-3));
+    CHECK(circling.view().turn == doctest::Approx(-3).epsilon(1e-3));
+}
+
+TEST_CASE("a frame without time moves no camera and loses nothing") {
+    const SolidScene scene = floor_only();
+    const Followed before{{0, 0, 1}, {0, 1, 0}, 0}, after{{1, 1, 1.5f}, {1, 0, 0}, 5};
+    FollowCamera paused{follow}, steady{follow};
+    paused.cut(scene, before);
+    steady.cut(scene, before);
+    const EyeView still = paused.view();
+    CHECK_FALSE(paused.advance(scene, after, 0));
+    CHECK(paused.view() == still);
+    paused.advance(scene, after, 1. / 60);
+    steady.advance(scene, after, 1. / 60);
+    CHECK(paused.view() == steady.view());
+}
+
+TEST_CASE("refused settings leave a camera with those it had") {
+    FollowCamera following{follow};
+    FollowSettings no_lens = follow;
+    no_lens.back = 9;
+    no_lens.feel.look_seconds = 0;
+    CHECK_THROWS_AS(following.set(no_lens), std::invalid_argument);
+    CHECK(following.settings().back == follow.back);
+    OrbitCamera circling{orbit, {0, 1, 5}};
+    OrbitSettings no_radius = orbit;
+    no_radius.distance = {8, 9};
+    no_radius.feel.radius = 0;
+    CHECK_THROWS_AS(circling.set(no_radius), std::invalid_argument);
+    CHECK(circling.settings().distance.maximum == orbit.distance.maximum);
+    CHECK(circling.goal().distance == 5);
+    FlyCamera flying{fly};
+    FlySettings no_field = fly;
+    no_field.speed = 60;
+    no_field.field_of_view = 0;
+    CHECK_THROWS_AS(flying.set(no_field), std::invalid_argument);
+    CHECK(flying.settings().speed == fly.speed);
+}
+
+TEST_CASE("a flying camera takes a half push at half speed, and goes level to the side") {
+    const SolidScene scene;
+    const EyeView upward{{}, 0, 2.5f, 1};
+    const float reached = 6 * (2 - 0.15f);
+    const auto flown = [&](const FlyInput &input) {
+        FlyCamera camera{fly, upward};
+        for (int i = 0; i < 120; ++i)
+            camera.advance(scene, input, 1. / 60);
+        return camera.view().place;
+    };
+    CHECK(length(flown({0, 0.5f, 0, 0, 0}) - kinetra::sight_direction(0, 2.5f) * (reached / 2)) < 0.01f);
+    CHECK(length(flown({1, 0, 0, 0, 0}) - Vec3{reached, 0, 0}) < 0.01f);
+    CHECK(length(flown({0, 0, -1, 0, 0}) - Vec3{0, 0, -reached}) < 0.01f);
+}
+
+TEST_CASE("a fast flying camera does not pass through a thin wall in one long frame") {
+    SolidScene scene;
+    scene.insert(box({0, 5, 0}, {20, 0.005f, 20}));
+    FlySettings fast = fly;
+    fast.speed = 200;
+    for (const double seconds : {1. / 24, 1., 10.}) {
+        CAPTURE(seconds);
+        FlyCamera camera{fast};
+        for (int i = 0; i < 5; ++i)
+            camera.advance(scene, {0, 1, 0, 0, 0}, seconds);
+        CHECK(camera.view().place.y < 5);
+        CHECK(camera.view().place.y > 4.5f);
+    }
+}
+
+TEST_CASE("in random clutter a camera stays out of every shape and reports every jump") {
+    for (unsigned seed = 0; seed < 12; ++seed) {
+        CAPTURE(seed);
+        std::mt19937 random{seed};
+        const SolidScene scene = clutter(random);
+        const float rate = std::array{24.f, 60.f, 144.f}[seed % 3];
+        Wanderer rider{random};
+        FollowCamera following{follow};
+        OrbitCamera circling{orbit, {0, 1.2f, 6}};
+        following.cut(scene, rider.now());
+        circling.cut(scene, rider.now().point);
+        float room = 1, fastest = 0;
+        for (int i = 0; i < static_cast<int>(3 * rate); ++i) {
+            const Vec3 rider_before = rider.now().point;
+            const Vec3 follow_before = following.view().place, orbit_before = circling.view().place;
+            const Followed now = rider.later(1 / rate);
+            const float ridden = length(now.point - rider_before);
+            circling.turn(kinetra::uniform_between(random, -2.f, 2.f) / rate, 0);
+            const bool follow_cut = following.advance(scene, now, 1. / static_cast<double>(rate));
+            const bool orbit_cut = circling.advance(scene, now.point, 1. / static_cast<double>(rate));
+            room = std::min(
+                {room, clearance(scene, following.view().place), clearance(scene, circling.view().place)});
+            if (!follow_cut)
+                fastest = std::max(fastest, (length(following.view().place - follow_before) - ridden) * rate);
+            if (!orbit_cut)
+                fastest = std::max(fastest, (length(circling.view().place - orbit_before) - ridden) * rate);
+        }
+        CHECK(room > 0.099f);
+        CHECK(fastest < 60);
+    }
 }
