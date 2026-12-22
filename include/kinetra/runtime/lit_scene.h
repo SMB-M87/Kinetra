@@ -53,9 +53,14 @@ struct Daylight {
     Haze haze{};
 };
 
+struct Shadows {
+    int fixed_pixels{2048}, moving_pixels{1024};
+};
+
 struct LitScene {
     Daylight light{};
     std::vector<LitPiece> fixed, moving;
+    Shadows shadows{};
 };
 
 }

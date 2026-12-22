@@ -62,7 +62,12 @@ class BatchRenderer {
     struct Scene {
         Mat4 matrix, on_tops;
     };
+    struct Window {
+        int x, y, width, height;
+        bool inset;
+    };
 
+    void draw_in(const Window &window);
     void flush_shapes();
     void flush_scene_shapes();
     void flush_solids();
@@ -75,6 +80,8 @@ class BatchRenderer {
     unsigned int scene_program_{}, scene_vao_{}, scene_vbo_{};
     int scene_matrix_{};
     std::optional<Scene> scene_;
+    Log &log_;
+    Window window_{};
     SceneTarget scene_target_;
     std::vector<SceneVertex> scene_vertices_;
     BehindSolids behind_solids_{BehindSolids::shown};

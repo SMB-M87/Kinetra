@@ -1,12 +1,14 @@
 #include <kinetra/runtime/detail/lit_renderer.h>
 
 #include <kinetra/runtime/detail/shader_program.h>
+#include <kinetra/simulation/log.h>
 
 #include <glad/glad.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -24,11 +26,14 @@ enum Attribute : GLuint {
 };
 
 constexpr GLuint air_binding = 0;
+constexpr GLint fixed_map_unit = 1, moving_map_unit = 2;
 
 struct Air {
     Mat4 scene;
     Vec4 eye, across, above, ahead;
     Vec4 toward_sun, sun, sky, ground, zenith, horizon, haze;
+    Mat4 fixed_shadow, moving_shadow;
+    Vec4 shadow_texels;
 };
 
 constexpr const char *air_shader = R"(precision highp float;
@@ -36,6 +41,8 @@ layout(std140) uniform Air {
     mat4 scene;
     vec4 eye, across, above, ahead;
     vec4 toward_sun, sun, sky, ground, zenith, horizon, haze;
+    mat4 fixed_shadow, moving_shadow;
+    vec4 shadow_texels;
 };
 vec3 linear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 shown(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
@@ -45,6 +52,31 @@ vec3 sky_toward(vec3 direction) {
     float beside_sun = pow(max(dot(direction, toward_sun.xyz), 0.0), glow_width);
     return mix(zenith.rgb, horizon.rgb, low) + sun.rgb * glow * beside_sun;
 }
+)";
+
+constexpr const char *turned_shader = R"(precision highp float;
+vec3 turned(vec3 v, vec4 turn) {
+    vec3 twice = 2.0 * cross(turn.yzw, v);
+    return v + turn.x * twice + cross(turn.yzw, twice);
+}
+)";
+
+constexpr const char *caster_vertex_shader = R"(
+layout(location=0) in vec3 position;
+layout(location=5) in vec4 turn;
+layout(location=6) in vec4 place;
+uniform mat4 from_sun;
+out float depth;
+void main() {
+    vec4 spot = from_sun * vec4(turned(position, turn) + place.xyz, 1);
+    depth = spot.z * 0.5 + 0.5;
+    gl_Position = vec4(spot.xy, 0, 1);
+}
+)";
+
+constexpr const char *caster_fragment_shader = R"(precision highp float;
+in float depth;
+void main() { gl_FragDepth = clamp(depth, 0.0, 1.0); }
 )";
 
 constexpr const char *piece_vertex_shader = R"(
@@ -59,17 +91,40 @@ centroid out vec3 world;
 centroid out vec3 facing;
 centroid out float openness;
 centroid out vec4 surface;
-vec3 turned(vec3 v) {
-    vec3 twice = 2.0 * cross(turn.yzw, v);
-    return v + turn.x * twice + cross(turn.yzw, twice);
-}
 void main() {
-    world = turned(position) + place.xyz;
-    facing = turned(normal);
+    world = turned(position, turn) + place.xyz;
+    facing = turned(normal, turn);
     openness = open * place.w;
     surface = vec4(linear(color.rgb * tint.rgb), color.a * tint.a);
     gl_Position = scene * vec4(world, 1);
 }
+)";
+
+constexpr const char *shadowed_shader = R"(
+uniform highp sampler2DShadow fixed_map, moving_map;
+float unblocked(highp sampler2DShadow map, mat4 from_sun, float texel, vec3 at, vec3 outward, float slope) {
+    const float toward_light = 1.5, lift_on_slope = 2.2;
+    vec3 lifted = at + texel * (outward * lift_on_slope * slope + toward_sun.xyz * toward_light);
+    vec3 spot = (from_sun * vec4(lifted, 1)).xyz * 0.5 + 0.5;
+    spot.z = clamp(spot.z, 0.0, 1.0);
+    vec2 aside = 0.5 / vec2(textureSize(map, 0));
+    float open = textureLod(map, spot + vec3(-aside.x, -aside.y, 0), 0.0) +
+                 textureLod(map, spot + vec3(aside.x, -aside.y, 0), 0.0) +
+                 textureLod(map, spot + vec3(-aside.x, aside.y, 0), 0.0) +
+                 textureLod(map, spot + vec3(aside.x, aside.y, 0), 0.0);
+    return open / 4.0;
+}
+float sun_reaching(vec3 at, vec3 outward, float straight) {
+    if (straight <= 0.0)
+        return 0.0;
+    float slope = sqrt(max(1.0 - straight * straight, 0.0));
+    return min(unblocked(fixed_map, fixed_shadow, shadow_texels.x, at, outward, slope),
+               unblocked(moving_map, moving_shadow, shadow_texels.y, at, outward, slope));
+}
+)";
+
+constexpr const char *unshadowed_shader = R"(
+float sun_reaching(vec3 at, vec3 outward, float straight) { return 1.0; }
 )";
 
 constexpr const char *piece_fragment_shader = R"(
@@ -81,7 +136,8 @@ out vec4 pixel;
 void main() {
     vec3 outward = normalize(facing);
     float sky_seen = openness * (0.5 + 0.5 * outward.z);
-    vec3 light = mix(ground.rgb, sky.rgb, sky_seen) + sun.rgb * max(dot(outward, toward_sun.xyz), 0.0);
+    float straight = max(dot(outward, toward_sun.xyz), 0.0);
+    vec3 light = mix(ground.rgb, sky.rgb, sky_seen) + sun.rgb * straight * sun_reaching(world, outward, straight);
     vec3 ray = world - eye.xyz;
     float away = length(ray);
     float hazed = 1.0 - smoothstep(haze.y, haze.x, 1.0 / max(away, 1e-6));
@@ -120,15 +176,18 @@ Vec3 linear(Color shown) {
     return {channel(shown.r), channel(shown.g), channel(shown.b)};
 }
 
-Air air(const Daylight &light, const EyeCamera &eye) {
+float sun_strength(const Daylight &light) {
+    constexpr float sunset = 0.05f;
+    return light.sun_strength * std::clamp(normalized(light.toward_sun).z / sunset, 0.f, 1.f);
+}
+
+Air air(const Daylight &light, const EyeCamera &eye, const ShadowView &fixed, const ShadowView &moving) {
     const Vec2 viewport = eye.viewport();
     const auto edge = [&](Vec2 pixel) {
         const Vec3 ray = eye.ray(pixel).direction;
         return ray / dot(ray, eye.ahead()) - eye.ahead();
     };
     const Vec3 toward_sun = normalized(light.toward_sun);
-    constexpr float sunset = 0.05f;
-    const float sun_strength = light.sun_strength * std::clamp(toward_sun.z / sunset, 0.f, 1.f);
     const Vec3 zenith = linear(light.zenith), horizon = linear(light.horizon);
     const float full = std::min(light.haze.full, eye.range().farthest);
     const float latest = std::max(full / 2, full - (light.haze.full - light.haze.begins));
@@ -139,19 +198,27 @@ Air air(const Daylight &light, const EyeCamera &eye) {
             four(edge({viewport.x / 2, 0})),
             four(eye.ahead()),
             four(toward_sun, light.sun_radius),
-            four(linear(light.sun) * sun_strength),
+            four(linear(light.sun) * sun_strength(light)),
             four((zenith + horizon) * (light.sky_strength / 2)),
             four(linear(light.ground) * light.sky_strength),
             four(zenith),
             four(horizon),
-            {1 / begins, 1 / full, 0, 0}};
+            {1 / begins, 1 / full, 0, 0},
+            fixed.matrix,
+            moving.matrix,
+            {fixed.texel, moving.texel, 0, 0}};
 }
 
-unsigned int air_program(const char *vertex, const char *fragment) {
+unsigned int air_program(const std::string &vertex, const std::string &fragment) {
     const std::string shared = air_shader;
     const GLuint program = shader_program((shared + vertex).c_str(), (shared + fragment).c_str());
     glUniformBlockBinding(program, glGetUniformBlockIndex(program, "Air"), air_binding);
     return program;
+}
+
+unsigned int piece_program(const char *sun_reaching) {
+    return air_program(std::string(turned_shader) + piece_vertex_shader,
+                       std::string(sun_reaching) + piece_fragment_shader);
 }
 
 void attribute(Attribute index, int components, std::size_t stride, std::size_t offset, GLuint divisor = 0) {
@@ -175,8 +242,8 @@ bool translucent(const LitPiece &piece) {
 
 }
 
-LitRenderer::LitRenderer() {
-    program_ = air_program(piece_vertex_shader, piece_fragment_shader);
+LitRenderer::LitRenderer(Log &log) : log_(log) {
+    program_ = piece_program(unshadowed_shader);
     try {
         sky_program_ = air_program(sky_vertex_shader, sky_fragment_shader);
     } catch (...) {
@@ -194,6 +261,8 @@ LitRenderer::~LitRenderer() {
         destroy(moving);
     glDeleteBuffers(1, &air_);
     glDeleteVertexArrays(1, &sky_vao_);
+    glDeleteProgram(caster_program_);
+    glDeleteProgram(shadowed_program_);
     glDeleteProgram(sky_program_);
     glDeleteProgram(program_);
 }
@@ -231,7 +300,9 @@ void LitRenderer::prepare(const LitScene &scene, const EyeCamera &eye) {
         upload(moving.opaque_instances, moving.opaque);
         upload(moving.translucent_instances, moving.translucent);
     }
-    const Air shared = air(scene.light, eye);
+    cast_shadows(scene, eye.eye());
+    const Air shared = air(scene.light, eye, fixed_map_ ? fixed_map_->view() : ShadowView{},
+                           moving_map_ ? moving_map_->view() : ShadowView{});
     glBindBuffer(GL_UNIFORM_BUFFER, air_);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(Air), &shared, GL_STREAM_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
@@ -244,17 +315,31 @@ void LitRenderer::keep_fixed(std::vector<LitPiece> pieces) {
     for (FixedSet &set : fixed_sets_)
         if (std::ranges::equal(set.pieces, pieces, [](const auto &a, const auto &b) { return same(a, b); })) {
             set.drawn = true;
-            fixed_ = &set.shape;
+            fixed_ = &set;
             return;
         }
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
-    for (const LitPiece &piece : pieces)
+    std::vector<Extent> extents;
+    for (const LitPiece &piece : pieces) {
+        const std::size_t before = vertices.size();
         append(piece, vertices, indices);
-    FixedSet &added = fixed_sets_.emplace_back(FixedSet{std::move(pieces), {}, true});
+        extents.push_back(extent(std::span(vertices).subspan(before)));
+    }
+    FixedSet &added = fixed_sets_.emplace_back(FixedSet{std::move(pieces), std::move(extents), {}, true});
     added.shape = created(vertices, indices);
     glBindVertexArray(0);
-    fixed_ = &added.shape;
+    fixed_ = &added;
+}
+
+LitRenderer::Extent LitRenderer::extent(std::span<const Vertex> vertices) {
+    Extent found{vertices[0].position, vertices[0].position};
+    for (const auto &[at, normal, open, color] : vertices) {
+        found.low = {std::min(found.low.x, at.x), std::min(found.low.y, at.y), std::min(found.low.z, at.z)};
+        found.high = {std::max(found.high.x, at.x), std::max(found.high.y, at.y),
+                      std::max(found.high.z, at.z)};
+    }
+    return found;
 }
 
 void LitRenderer::append(const LitPiece &piece, std::vector<Vertex> &vertices,
@@ -310,7 +395,13 @@ LitRenderer::MovingShape &LitRenderer::moving_shape(const std::shared_ptr<const 
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
     append({mesh, {{1, 1, 1}}}, vertices, indices);
-    MovingShape &added = moving_shapes_.emplace_back(MovingShape{mesh, mesh.get(), {}, 0, 0, {}, {}});
+    const Extent box = extent(vertices);
+    const Vec3 center = (box.low + box.high) / 2;
+    float radius = 0;
+    for (const Vertex &vertex : vertices)
+        radius = std::max(radius, length(vertex.position - center));
+    MovingShape &added =
+        moving_shapes_.emplace_back(MovingShape{mesh, mesh.get(), center, radius, {}, 0, 0, {}, {}});
     added.shape = created(vertices, indices);
     glBindVertexArray(0);
     glGenBuffers(1, &added.opaque_instances);
@@ -334,26 +425,154 @@ void LitRenderer::upload(unsigned int buffer, const std::vector<Instance> &insta
                  instances.data(), GL_STREAM_DRAW);
 }
 
+void LitRenderer::cast_shadows(const LitScene &scene, Vec3 eye) {
+    fixed_map_ = moving_map_ = nullptr;
+    const auto [fixed_pixels, moving_pixels] = scene.shadows;
+    if (fixed_pixels == 0 && fixed_)
+        fixed_->shadow.reset();
+    if (moving_pixels == 0)
+        moving_shadow_.reset();
+    if (shadows_refused_ || sun_strength(scene.light) <= 0)
+        return;
+    const float sight = scene.light.haze.full;
+    CastersFromSun fixed(scene.light.toward_sun), moving(scene.light.toward_sun);
+    if (fixed_ && fixed_pixels > 0)
+        for (const auto &[low, high] : fixed_->extents)
+            if (high.x - low.x <= sight && high.y - low.y <= sight)
+                for (const float x : {low.x, high.x})
+                    for (const float y : {low.y, high.y})
+                        for (const float z : {low.z, high.z})
+                            fixed.add({x, y, z}, 0);
+    if (moving_pixels > 0)
+        for (const MovingShape &shape : moving_shapes_)
+            for (const Instance &instance : shape.opaque) {
+                const Vec3 center = instance.place + rotated(shape.center, instance.turn);
+                if (2 * shape.radius <= sight && length(center - eye) <= sight + shape.radius)
+                    moving.add(center, shape.radius);
+            }
+    if (fixed.empty() && moving.empty())
+        return;
+    try {
+        make_shadow_programs();
+        if (!fixed.empty()) {
+            const int pixels = drawable_pixels(fixed_pixels);
+            take_unused_map(*fixed_);
+            keep_map(fixed_->shadow, pixels);
+            if (const ShadowView view = fixed.view(pixels); !fixed_->shadow->shows(view)) {
+                open_map(*fixed_->shadow, view);
+                draw_fixed();
+            }
+            fixed_map_ = moving_map_ = fixed_->shadow.get();
+        }
+        if (!moving.empty()) {
+            const int pixels = drawable_pixels(moving_pixels);
+            keep_map(moving_shadow_, pixels);
+            open_map(*moving_shadow_, moving.steady_view(pixels));
+            draw_moving();
+            moving_map_ = moving_shadow_.get();
+            if (!fixed_map_)
+                fixed_map_ = moving_map_;
+        }
+    } catch (const std::runtime_error &refusal) {
+        shadows_refused_ = true;
+        fixed_map_ = moving_map_ = nullptr;
+        moving_shadow_.reset();
+        for (FixedSet &set : fixed_sets_)
+            set.shadow.reset();
+        log_.warn("runtime.scene", "Cast shadows unavailable: lit scenes are drawn without them",
+                  {{"reason", refusal.what()}});
+    }
+    glBindVertexArray(0);
+    glDepthFunc(GL_LESS);
+    glDisable(GL_DEPTH_TEST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void LitRenderer::make_shadow_programs() {
+    if (caster_program_)
+        return;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most_pixels_);
+    if (!shadowed_program_)
+        shadowed_program_ = piece_program(shadowed_shader);
+    glUseProgram(shadowed_program_);
+    glUniform1i(glGetUniformLocation(shadowed_program_, "fixed_map"), fixed_map_unit);
+    glUniform1i(glGetUniformLocation(shadowed_program_, "moving_map"), moving_map_unit);
+    caster_program_ =
+        shader_program((std::string(turned_shader) + caster_vertex_shader).c_str(), caster_fragment_shader);
+    from_sun_ = glGetUniformLocation(caster_program_, "from_sun");
+}
+
+int LitRenderer::drawable_pixels(int asked) const {
+    constexpr int fewest = 16;
+    return std::clamp(asked, fewest, std::max(most_pixels_, fewest));
+}
+
+void LitRenderer::take_unused_map(FixedSet &set) {
+    const auto unused =
+        std::ranges::find_if(fixed_sets_, [](const FixedSet &other) { return !other.drawn && other.shadow; });
+    if (set.shadow || unused == fixed_sets_.end())
+        return;
+    set.shadow = std::move(unused->shadow);
+    set.shadow->outdate();
+}
+
+void LitRenderer::keep_map(std::unique_ptr<ShadowMap> &map, int pixels) {
+    if (map && map->pixels() == pixels)
+        return;
+    map.reset();
+    map = std::make_unique<ShadowMap>(pixels);
+}
+
+void LitRenderer::open_map(ShadowMap &map, const ShadowView &view) const {
+    map.open(view);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glUseProgram(caster_program_);
+    glUniformMatrix4fv(from_sun_, 1, GL_FALSE, view.matrix.columns.data());
+}
+
+void LitRenderer::bind_shadows(const ShadowMap *fixed, const ShadowMap *moving) {
+    glActiveTexture(GL_TEXTURE0 + fixed_map_unit);
+    glBindTexture(GL_TEXTURE_2D, fixed ? fixed->texture() : 0);
+    glActiveTexture(GL_TEXTURE0 + moving_map_unit);
+    glBindTexture(GL_TEXTURE_2D, moving ? moving->texture() : 0);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+void LitRenderer::draw_fixed() const {
+    if (!fixed_)
+        return;
+    glBindVertexArray(fixed_->shape.vao);
+    glVertexAttrib4f(tint, 1, 1, 1, 1);
+    glVertexAttrib4f(turn, 1, 0, 0, 0);
+    glVertexAttrib4f(place, 0, 0, 0, 1);
+    glDrawElements(GL_TRIANGLES, fixed_->shape.index_count, GL_UNSIGNED_INT, nullptr);
+}
+
+void LitRenderer::draw_moving() const {
+    for (const MovingShape &moving : moving_shapes_)
+        draw(moving, moving.opaque_instances, moving.opaque);
+}
+
 void LitRenderer::draw() {
+    const bool shadowed = fixed_map_ != nullptr;
+    const unsigned int piece_program = shadowed ? shadowed_program_ : program_;
+    if (shadowed)
+        bind_shadows(fixed_map_, moving_map_);
     glBindBufferBase(GL_UNIFORM_BUFFER, air_binding, air_);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_CULL_FACE);
-    glUseProgram(program_);
-    if (fixed_) {
-        glBindVertexArray(fixed_->vao);
-        glVertexAttrib4f(tint, 1, 1, 1, 1);
-        glVertexAttrib4f(turn, 1, 0, 0, 0);
-        glVertexAttrib4f(place, 0, 0, 0, 1);
-        glDrawElements(GL_TRIANGLES, fixed_->index_count, GL_UNSIGNED_INT, nullptr);
-    }
-    for (const MovingShape &moving : moving_shapes_)
-        draw(moving, moving.opaque_instances, moving.opaque);
+    glUseProgram(piece_program);
+    draw_fixed();
+    draw_moving();
     glUseProgram(sky_program_);
     glBindVertexArray(sky_vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    draw_translucent();
+    draw_translucent(piece_program);
+    if (shadowed)
+        bind_shadows(nullptr, nullptr);
     glBindVertexArray(0);
     glDisable(GL_CULL_FACE);
     glDepthFunc(GL_LESS);
@@ -361,10 +580,10 @@ void LitRenderer::draw() {
     glBindBufferBase(GL_UNIFORM_BUFFER, air_binding, 0);
 }
 
-void LitRenderer::draw_translucent() const {
+void LitRenderer::draw_translucent(unsigned int program) const {
     if (std::ranges::all_of(moving_shapes_, [](const auto &moving) { return moving.translucent.empty(); }))
         return;
-    glUseProgram(program_);
+    glUseProgram(program);
     for (const bool colored : {false, true}) {
         glColorMask(colored, colored, colored, colored);
         for (const MovingShape &moving : moving_shapes_)
