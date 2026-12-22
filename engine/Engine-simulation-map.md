@@ -44,7 +44,7 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **How far apart, how deep, when do they meet.** [geometry.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/geometry.h), in [distance and time of impact](Engine-math-physics-shapes).
 
-**A chance value that is the same everywhere.** [random.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/random.h), in [same seed, same run](Engine-simulation-determinism).
+**A chance value that is the same everywhere, and storing the generator behind it.** [random.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/random.h), in [same seed, same run](Engine-simulation-determinism).
 
 ## Finding what is near
 

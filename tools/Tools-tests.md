@@ -58,7 +58,7 @@ The names of those folders follow two rules. Only `A-Z a-z 0-9 - _ .` are kept, 
 
 ## External consumer
 
-Kinetra's own tests are built together with Kinetra, so they would not notice if a header were missing for everyone else. [consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a separate CMake project that takes in Kinetra as a game does, with `add_subdirectory`, and turns Kinetra's own tests off. It links only the public targets, `Kinetra::Simulation` and `Kinetra::Experiment`. With `CONSUMER_GRAPHICS=ON` come `Kinetra::Runtime` and `Kinetra::Launcher`.
+Kinetra's own tests are built together with Kinetra, so they would not notice if a header were missing for everyone else. [consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a separate CMake project that takes in Kinetra as a game does, with `add_subdirectory`, and turns Kinetra's own tests off. It links only the public targets, `Kinetra::Simulation`, `Kinetra::Experiment` and `Kinetra::Film`. With `CONSUMER_GRAPHICS=ON` come `Kinetra::Runtime` and `Kinetra::Launcher`.
 
 Its [main.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/main.cpp) uses most public mechanisms and runs a few small cases, such as an experiment on two threads and a body that falls asleep. A library that was not linked then fails at once. It also builds the session and input types without a single header of Lab, which proves that they do not depend on it. It never opens a window, so it does not replace the graphics suites.
 

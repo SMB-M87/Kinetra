@@ -6,6 +6,7 @@ Start a simulation twice with the same seed and the same input, and you get the 
 
 - [Why it matters](#why-it-matters)
 - [Chance without surprises](#chance-without-surprises)
+- [Storing a generator](#storing-a-generator)
 - [Sine and other functions](#sine-and-other-functions)
 - [Checking that two runs are equal](#checking-that-two-runs-are-equal)
 - [What breaks it](#what-breaks-it)
@@ -31,6 +32,21 @@ What the standard does *not* lay down is how to turn those into a number between
 Every uniform function takes exactly **one** draw. `standard_normal` takes an even number, and how many depends on the draws themselves. This matters when you add a feature: one extra draw shifts everything that comes after it. Give a new feature its own generator, with a seed derived from the main one.
 
 A generator that several threads share needs a lock of your own.
+
+## Storing a generator
+
+A run that continues later needs its generator back at the same place. Writing a `std::mt19937` with `<<` does not travel: each standard library writes it in its own form. What is the same everywhere are the 624 words the generator works with, and `random.h` gives them in two forms:
+
+| | The words | Back to a generator |
+| --- | --- | --- |
+| Behind it | `last_words` | `engine_after` |
+| Ahead of it | `next_words` | `engine_before` |
+
+`store_state` and `restore_state` use the words ahead. Whichever form you choose, the generator that comes back draws the same numbers as the original. Compare their draws or words, not the generators with `==`, which may also look at the library's own bookkeeping.
+
+**Words that no generator can have are refused.** `engine_after` and `engine_before` then return nothing, and `restore_state` throws and leaves your generator as it was. All zeros are refused too, because such a generator would draw zero forever. Do not count on this to find damage: most changed words make another valid generator.
+
+**One detail of the last words.** The low 31 bits of the oldest word affect no draw. For a generator seeded with a number they come back exactly, so `last_words(*engine_after(last))` equals `last`. In words from elsewhere those bits may come back different.
 
 ## Sine and other functions
 

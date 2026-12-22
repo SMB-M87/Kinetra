@@ -93,7 +93,7 @@ Details and examples are in the [conventions](Work-conventions).
 
 ## Architecture boundaries
 
-- **Mechanisms belong in Kinetra, game rules in applications.** A mechanism without a game rule that is an engine topic (simulation, view, runtime, launcher) lives in Kinetra even with one user, and its tuning values and labels become parameters ([engine or application](Work-conventions-layout#engine-or-application)). Command-line numbers, program paths, JSON readers, image writers and test helpers stay in Lab.
+- **Mechanisms belong in Kinetra, game rules in applications.** A mechanism without a game rule that is an engine topic (simulation, view, runtime, launcher) lives in Kinetra even with one user, and its tuning values and labels become parameters ([engine or application](Work-conventions-layout#engine-or-application)). Command-line numbers, program paths, JSON readers, image writers (except the GIF writer, `Kinetra::Film`) and test helpers stay in Lab.
 - **A mechanism that comes from one application is made general first.** Tolerances that depend on its unit become arguments, and its tests run moved to another place and at another scale. The move may rename or split public API, with Lab and the consumer test following in the same stack.
 - **Math, physics, collision, spatial queries, navigation and steering stay headless:** no SDL or OpenGL.
 - **The engine never depends on Lab.** Outside projects use `include/kinetra/` and the `Kinetra::` targets. No GLAD, OpenGL or SDL types in public interfaces.
