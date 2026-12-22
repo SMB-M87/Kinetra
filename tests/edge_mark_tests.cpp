@@ -2,9 +2,12 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
+#include <optional>
 #include <stdexcept>
 
 using kinetra::angled_view;
@@ -143,4 +146,55 @@ TEST_CASE("a target behind the eye has a mark on the side one turns to") {
         CHECK(close(edge_mark(eye, inset, at_height(rotated({0, -20}, view.turn), 0))->place, back.place,
                     0.1f));
     }
+}
+
+TEST_CASE("a mark stands on the rectangle and never outside it, for any viewport and way") {
+    constexpr int ways = 360;
+    for (const Vec2 size : {Vec2{1279, 719}, Vec2{333.3f, 1000.1f}, Vec2{4096, 90.7f}})
+        for (const Vec2 room : {Vec2{0, 0}, Vec2{33.3f, 17.7f}, Vec2{0.1f, 45}}) {
+            CAPTURE(size.x);
+            CAPTURE(room.x);
+            const kinetra::ui::Rect area = kinetra::ui::inset(kinetra::ui::Rect{{0, 0}, size}, room);
+            int astray = 0;
+            for (int way = 0; way < ways; ++way) {
+                const float angle = 2 * std::numbers::pi_v<float> * float(way) / ways;
+                const auto mark = edge_mark_toward(size, room, kinetra::unit_vector(angle));
+                REQUIRE(mark);
+                const float to_edge = std::min({mark->place.x - area.left(), area.right() - mark->place.x,
+                                                mark->place.y - area.top(), area.bottom() - mark->place.y});
+                if (edge_mark(size, room, mark->place) || to_edge > 1e-3f)
+                    ++astray;
+            }
+            CHECK(astray == 0);
+        }
+}
+
+TEST_CASE("the mark of a target that moves past the eye slides on without a jump") {
+    const Camera2D camera{{12, -7}, 20, viewport};
+    constexpr int steps = 3000;
+    for (const float turn : {0.f, 2.f, -1.f})
+        for (const float height : {0.f, 3.f})
+            for (const float side : {-20.f, 5.f}) {
+                CAPTURE(turn);
+                CAPTURE(height);
+                CAPTURE(side);
+                const SceneView view = turned(perspective_view, turn, 0);
+                const SceneCamera eye{camera, view};
+                std::optional<EdgeMark> last;
+                int seen = 0, behind = 0;
+                float widest = 0;
+                for (int step = 0; step < steps; ++step) {
+                    const Vec2 floor{side, -20 - 0.01f * float(step)};
+                    const Vec3 point = at_height(camera.position + rotated(floor, view.turn), height);
+                    const auto mark = edge_mark(eye, inset, point);
+                    REQUIRE(mark);
+                    ++(eye.screen(point) ? seen : behind);
+                    if (last)
+                        widest = std::max(widest, kinetra::distance(mark->place, last->place));
+                    last = mark;
+                }
+                CHECK(seen > 0);
+                CHECK(behind > 0);
+                CHECK(widest < 1);
+            }
 }

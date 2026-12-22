@@ -242,6 +242,28 @@ TEST_CASE("a ring that shrinks keeps its other corners in place, down to nothing
     CHECK(places(1.5f) == whole);
 }
 
+TEST_CASE("a ring that runs out clockwise from the top is a solid of the time left in every frame") {
+    constexpr int frames = 900;
+    constexpr float radius = 0.6f, width = 0.12f, top = std::numbers::pi_v<float> / 2;
+    constexpr Vec2 center{300, -200};
+    const float whole = 32 * std::sin(std::numbers::pi_v<float> / 32) * 2 * radius * width;
+    int broken = 0, astray = 0;
+    for (int frame = 0; frame < frames; ++frame) {
+        const float left = 1 - float(frame) / frames;
+        Mesh ring = ring_mesh(center, radius, width, {top, -left});
+        broken += !is_solid(ring);
+        for (auto &vertex : ring.vertices) {
+            vertex.position = vertex.position - kinetra::at_height(center, 0);
+            const bool right = vertex.position.x > -1e-4f, upper = vertex.position.y > -1e-4f;
+            if ((left <= 0.5f && !right) || (left <= 0.25f && !upper))
+                ++astray;
+        }
+        astray += std::abs(volume(ring) - whole * left) > 0.001f * whole;
+    }
+    CHECK(broken == 0);
+    CHECK(astray == 0);
+}
+
 TEST_CASE("a ring as wide as it is large has no hole, and a bad ring is refused") {
     for (const float share : {1.f, 0.25f}) {
         CAPTURE(share);
