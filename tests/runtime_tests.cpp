@@ -9,6 +9,7 @@
 #include <kinetra/runtime/error_view.h>
 #include <kinetra/runtime/frame_time_graph.h>
 #include <kinetra/runtime/hud_text.h>
+#include <kinetra/runtime/inspector_layout.h>
 #include <kinetra/runtime/inspector_view.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/overlay_style.h>
@@ -3794,4 +3795,80 @@ TEST_CASE("a live preview slides up with its card overlay as it fades in, also a
         CHECK(slots[1].corner.y == doctest::Approx(settled.corner.y));
         CHECK(slots[1].size.y == doctest::Approx(settled.size.y));
     }
+}
+
+TEST_CASE("draw_inspector paints where explain_inspector puts its cards") {
+    const InspectorView view;
+    const InspectorSnapshot snapshot{"AGENT", {{"MOTION", {{"SPEED", "1.5"}, {"GOAL", "2, 3"}}}}, true};
+    FrameTimes times;
+    for (int i = 0; i < 300; ++i)
+        times.record(1.0 / 60);
+    struct Edges {
+        int left, top, right, bottom;
+    };
+    constexpr int darker_than_shadow = 128;
+    const auto check = [&](Vec2 window, bool menu_open, const InspectorSnapshot *selected, bool frame_times,
+                           std::size_t parts) {
+        CAPTURE(window.x);
+        CAPTURE(menu_open);
+        CAPTURE(frame_times);
+        Runtime runtime("Kinetra explained inspector", int(window.x), int(window.y));
+        REQUIRE(runtime.poll());
+        runtime.reader().read_back(true);
+        DebugMenu menu;
+        menu.visible = menu_open;
+        menu.screen_origin = {8, 8};
+        const Vec2 viewport = runtime.camera.viewport;
+
+        runtime.begin({1, 1, 1, 1});
+        draw_inspector(runtime, menu, &view, selected, frame_times ? &times : nullptr, 30);
+        runtime.end();
+        const auto &pixels = runtime.reader().frame();
+        const Vec2 density{float(pixels.width) / viewport.x, float(pixels.height) / viewport.y};
+
+        SyntheticInput device;
+        const Input input = device.next_frame();
+        const auto theme = ui::default_theme();
+        ui::FrameState state;
+        ui::Frame frame(input, theme, 1, state);
+        explain_inspector(frame, menu, viewport, &view, selected, frame_times, 30,
+                          {.panel = "panel", .close = "close", .lock = "lock"}, "frame_times");
+        std::vector<ui::Rect> places;
+        for (const auto &entry : frame.explained().entries())
+            if (entry.card == "panel" || entry.card == "frame_times")
+                places.push_back(entry.rect);
+        REQUIRE(places.size() == parts);
+
+        std::vector<Edges> painted(places.size(), {pixels.width, pixels.height, -1, -1});
+        int outside = 0;
+        for (int y = 0; y < pixels.height; ++y)
+            for (int x = 0; x < pixels.width; ++x) {
+                const auto color = pixels.pixel(x, y);
+                const bool backdrop = std::max({color[0], color[1], color[2]}) < darker_than_shadow;
+                if (!backdrop)
+                    continue;
+                const Vec2 at{(float(x) + 0.5f) / density.x, (float(y) + 0.5f) / density.y};
+                bool found = false;
+                for (std::size_t i = 0; i < places.size(); ++i)
+                    if (ui::inset(places[i], -1).contains(at)) {
+                        found = true;
+                        auto &edges = painted[i];
+                        edges = {std::min(edges.left, x), std::min(edges.top, y),
+                                 std::max(edges.right, x + 1), std::max(edges.bottom, y + 1)};
+                    }
+                outside += !found;
+            }
+        CHECK_MESSAGE(outside == 0, "a backdrop is drawn outside the explained places");
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            CAPTURE(i);
+            CHECK(std::abs(float(painted[i].left) - places[i].left() * density.x) <= density.x);
+            CHECK(std::abs(float(painted[i].top) - places[i].top() * density.y) <= density.y);
+            CHECK(std::abs(float(painted[i].right) - places[i].right() * density.x) <= density.x);
+            CHECK(std::abs(float(painted[i].bottom) - places[i].bottom() * density.y) <= density.y);
+        }
+    };
+    check({640, 480}, false, &snapshot, true, 2);
+    check({640, 480}, false, &snapshot, false, 1);
+    check({640, 480}, false, nullptr, true, 1);
+    check({400, 480}, true, nullptr, true, 1);
 }
