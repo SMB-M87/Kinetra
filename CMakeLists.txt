@@ -47,6 +47,7 @@ add_library(kinetra_simulation
     src/simulation/reservations.cpp
     src/simulation/roadmap.cpp
     src/simulation/rolling_body.cpp
+    src/simulation/rounded_ridge.cpp
     src/simulation/slot_tracking.cpp
     src/simulation/solid3.cpp
     src/simulation/solid_scene.cpp
@@ -332,6 +333,8 @@ if(BUILD_TESTING)
     kinetra_add_doctest(kinetra_rolling_body_property_tests PREFIX kinetra_rolling_body_property
         SOURCES tests/rolling_body_property_tests.cpp LIBRARIES Kinetra::Simulation
         LABELS slow TIMEOUT 600)
+    kinetra_add_doctest(kinetra_rounded_ridge_tests PREFIX kinetra_rounded_ridge
+        SOURCES tests/rounded_ridge_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_solid3_tests PREFIX kinetra_solid3
         SOURCES tests/solid3_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_solid_scene_tests PREFIX kinetra_solid_scene
