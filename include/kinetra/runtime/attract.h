@@ -65,10 +65,10 @@ class AttractMode {
     AttractSettings settings_;
     std::unique_ptr<Session> session_;
     Camera2D camera_;
-    std::size_t scene_{};
+    std::size_t scene_{}, ended_early_{};
     double idle_{}, played_{};
     std::optional<Vec2> mouse_;
-    bool settling_{};
+    bool settling_{}, drawing_failed_{};
 
     bool untouched(const Input &input);
     bool play_from(std::size_t scene, Vec2 viewport);

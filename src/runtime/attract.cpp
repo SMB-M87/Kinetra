@@ -67,6 +67,7 @@ bool AttractMode::untouched(const Input &input) {
 bool AttractMode::play_from(std::size_t scene, Vec2 viewport) {
     session_.reset();
     played_ = 0;
+    drawing_failed_ = false;
     const std::size_t count = settings_.scenes.size();
     for (std::size_t tried = 0; tried < count; ++tried) {
         scene_ = (scene + tried) % count;
@@ -86,6 +87,8 @@ bool AttractMode::play_from(std::size_t scene, Vec2 viewport) {
 }
 
 bool AttractMode::plays_on(double seconds) {
+    if (drawing_failed_)
+        return false;
     try {
         session_->advance(seconds, scene_input(), camera_);
         return session_->request() == SessionRequest::none;
@@ -109,8 +112,10 @@ AttractStep AttractMode::step(double real_seconds, const Input &input, Vec2 view
             camera_.viewport = AttractLayout(viewport).picture.size;
             if (plays_on(seconds))
                 return AttractStep::playing;
-        }
-        if (play_from(scene_ + 1, viewport))
+            ++ended_early_;
+        } else
+            ended_early_ = 0;
+        if (ended_early_ < settings_.scenes.size() && play_from(scene_ + 1, viewport))
             return AttractStep::changed;
         rest();
         return AttractStep::stopped;
@@ -131,6 +136,8 @@ void AttractMode::rest() {
     session_.reset();
     idle_ = 0;
     played_ = 0;
+    ended_early_ = 0;
+    drawing_failed_ = false;
     settling_ = false;
 }
 
@@ -145,7 +152,11 @@ void AttractMode::draw(Runtime &runtime, const Accessibility &accessibility) {
         const ThemeRestore restore{runtime, look};
         if (scene.theme)
             runtime.set_theme(ui::theme_for(accessibility, *scene.theme));
-        runtime.draw_into(layout.picture, camera_, [&] { session_->render(runtime); });
+        try {
+            runtime.draw_into(layout.picture, camera_, [&] { session_->render(runtime); });
+        } catch (const std::exception &) {
+            drawing_failed_ = true;
+        }
     }
     ui::draw_frame(runtime, layout.bar, {.fill = look.colors.title_bar}, layout.scale);
     constexpr auto role = ui::TextRole::heading;

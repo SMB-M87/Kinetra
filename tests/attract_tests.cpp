@@ -437,3 +437,70 @@ TEST_CASE("a scene that throws while it plays makes way for the next") {
     CHECK(attract.scene() == std::optional<std::size_t>(1));
     CHECK(wait(attract, device, 1) == AttractStep::playing);
 }
+
+TEST_CASE("when every scene starts but none plays its time, the menu returns and waits its full time again") {
+    struct Failing final : Session {
+        int sound_steps;
+        bool asks;
+        Failing(int steps, bool asking) : sound_steps(steps), asks(asking) {}
+        void advance(double elapsed, const Input &, Camera2D &) override {
+            if (elapsed > 0 && --sound_steps < 0 && !asks)
+                throw std::runtime_error("broken from here");
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "FAILING"; }
+        SessionRequest request() const override {
+            return asks && sound_steps < 0 ? SessionRequest::menu : SessionRequest::none;
+        }
+    };
+    for (const bool asks : {false, true})
+        for (const int sound_steps : {0, 2})
+            for (const std::size_t count : {std::size_t{1}, std::size_t{3}}) {
+                CAPTURE(asks);
+                CAPTURE(sound_steps);
+                CAPTURE(count);
+                const AttractScene failing{
+                    "FAILING", [&](Camera2D &) { return std::make_unique<Failing>(sound_steps, asks); }};
+                AttractMode attract({.scenes = std::vector<AttractScene>(count, failing), .idle_seconds = 5});
+                SyntheticInput device;
+                attract.step(0, device.next_frame(), window);
+                for (int round = 0; round < 2; ++round) {
+                    CAPTURE(round);
+                    CHECK(wait(attract, device, 4) == AttractStep::waiting);
+                    REQUIRE(wait(attract, device, 1) == AttractStep::started);
+                    std::size_t changes = 0;
+                    auto step = AttractStep::playing;
+                    for (int frame = 0; frame < 20 && step != AttractStep::stopped; ++frame) {
+                        step = wait(attract, device, 1);
+                        changes += step == AttractStep::changed;
+                    }
+                    CHECK(step == AttractStep::stopped);
+                    CHECK(changes == count - 1);
+                    CHECK_FALSE(attract.session());
+                    CHECK(attract.idle() == 0);
+                }
+            }
+}
+
+TEST_CASE("one scene that plays its time keeps the round going past the scenes that break") {
+    struct Breaking final : Session {
+        void advance(double elapsed, const Input &, Camera2D &) override {
+            if (elapsed > 0)
+                throw std::runtime_error("broken");
+        }
+        void render(Runtime &) override {}
+        std::string title() override { return "BREAKING"; }
+    };
+    const AttractScene breaking{"BREAKING", [](Camera2D &) { return std::make_unique<Breaking>(); }};
+    Trace trace;
+    AttractMode attract(
+        {.scenes = {breaking, scene(trace, "A"), breaking}, .idle_seconds = 1, .scene_seconds = 3});
+    SyntheticInput device;
+    attract.step(0, device.next_frame(), window);
+    REQUIRE(wait(attract, device, 1) == AttractStep::started);
+    for (int second = 0; second < 60; ++second) {
+        CAPTURE(second);
+        CHECK(wait(attract, device, 1) != AttractStep::stopped);
+    }
+    CHECK(trace.played.size() >= 10);
+}

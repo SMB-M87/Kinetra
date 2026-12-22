@@ -3391,6 +3391,58 @@ TEST_CASE("run_launcher plays its attract scenes in turn over an untouched menu,
     CHECK(shown.back() == "SCRIPTED SESSION");
 }
 
+TEST_CASE("an attract scene that throws while it draws makes way for the next, or for the menu") {
+    Runtime runtime("Kinetra launcher", 320, 240);
+    REQUIRE(runtime.poll());
+    const Vec2 viewport = runtime.camera.viewport;
+    ui::Theme own = ui::default_theme();
+    own.colors.surface = {0.6f, 0.1f, 0.1f, 1};
+    ScriptedApplication application;
+    for (const bool draws_into : {false, true})
+        for (const bool has_sound_scene : {false, true}) {
+            CAPTURE(draws_into);
+            CAPTURE(has_sound_scene);
+            int broken_draws = 0, sound_draws = 0;
+            const auto broken = [&](Camera2D &) -> std::unique_ptr<Session> {
+                auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+                session->on_render = [&](Runtime &target) {
+                    ++broken_draws;
+                    target.begin({0.8f, 0, 0, 1});
+                    if (!draws_into)
+                        throw std::runtime_error("broken in a drawing");
+                    Camera2D inner = target.camera;
+                    target.draw_into({{0, 0}, {20, 20}}, inner, [] {});
+                };
+                return session;
+            };
+            const auto sound = [&](Camera2D &) -> std::unique_ptr<Session> {
+                auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+                session->on_render = [&](Runtime &) { ++sound_draws; };
+                return session;
+            };
+            LauncherBindings bindings;
+            bindings.attract = {
+                .scenes = {{"BROKEN", broken, own}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+            if (has_sound_scene)
+                bindings.attract.scenes.push_back({"SOUND", sound, own});
+            int frames = 0;
+            CHECK_NOTHROW(frames =
+                              run_launcher(runtime, application.registrations(), std::nullopt, 12, bindings));
+            CHECK(frames == 12);
+            if (has_sound_scene) {
+                CHECK(broken_draws == 1);
+                CHECK(sound_draws >= 8);
+            } else {
+                CHECK_MESSAGE(broken_draws >= 2, "the menu tries again after its next wait");
+                CHECK_MESSAGE(broken_draws <= 6, "the menu shows between two tries");
+            }
+            CHECK(runtime.camera.viewport == viewport);
+            CHECK(runtime.theme().colors.surface.r == doctest::Approx(ui::default_theme().colors.surface.r));
+            CHECK(glGetError() == GL_NO_ERROR);
+        }
+    CHECK(application.created == 0);
+}
+
 TEST_CASE("Escape stops an attract scene and leaves the launcher open") {
     Runtime runtime("Kinetra launcher", 160, 120);
     REQUIRE(runtime.poll());
