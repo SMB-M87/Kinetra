@@ -33,7 +33,9 @@ int WeightedGrid::cell(Vec2 p) const {
     if (!finite(p) || p.x < 0 || p.y < 0 || p.x >= static_cast<float>(width_) * cell_size_.x ||
         p.y >= static_cast<float>(height_) * cell_size_.y)
         return -1;
-    return int(p.y / cell_size_.y) * width_ + int(p.x / cell_size_.x);
+    const int column = std::min(width_ - 1, int(p.x / cell_size_.x));
+    const int row = std::min(height_ - 1, int(p.y / cell_size_.y));
+    return row * width_ + column;
 }
 Vec2 WeightedGrid::center(int id) const {
     static_cast<void>(blocked_.at(slot(id)));

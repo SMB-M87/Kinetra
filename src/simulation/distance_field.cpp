@@ -192,7 +192,9 @@ Vec2 DistanceField::direction(Vec2 position) const {
         position.x >= static_cast<float>(width_) * cell_size_.x ||
         position.y >= static_cast<float>(height_) * cell_size_.y)
         return {};
-    const int own = int(position.y / cell_size_.y) * width_ + int(position.x / cell_size_.x);
+    const int own_x = std::min(width_ - 1, int(position.x / cell_size_.x));
+    const int own_y = std::min(height_ - 1, int(position.y / cell_size_.y));
+    const int own = own_y * width_ + own_x;
     if (!reachable(own))
         return {};
     if (const Vec2 *goal = goal_of(own))
@@ -203,8 +205,6 @@ Vec2 DistanceField::direction(Vec2 position) const {
     const int bottom = int(std::floor(v));
     const float tx = u - static_cast<float>(left);
     const float ty = v - static_cast<float>(bottom);
-    const int own_x = own % width_;
-    const int own_y = own / width_;
     Vec2 sum{};
     for (int j = 0; j < 2; ++j)
         for (int i = 0; i < 2; ++i) {
