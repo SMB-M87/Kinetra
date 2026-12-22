@@ -28,7 +28,7 @@ flowchart LR
     Menu["The menu"] -->|the player picks a card| Host["The host starts a session"]
     Host --> Game["The game runs"]
     Game -->|asks for the menu| Menu
-    Game --- Panels["Settings, debug menu,<br/>inspector, help"]
+    Game --- Panels["Settings, debug menu,<br/>inspector"]
 ```
 
 *Takeaway:* there is at most one game at a time, and every way back goes through a question of the game.
