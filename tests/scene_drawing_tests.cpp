@@ -851,6 +851,106 @@ TEST_CASE("an opaque solid shows through a translucent one of the same run") {
         }
 }
 
+TEST_CASE("an ellipse and its outline lie on the floor where the scene camera puts them") {
+    Stage stage;
+    const Vec2 center{0.6f, -0.4f}, radii{3.2f, 1.1f};
+    const float angle = 0.7f, width = 0.4f;
+    const auto around = [&](const SceneCamera &eye, int step, float distance) {
+        const Vec2 unit = rotated({1, 0}, float(step) * std::numbers::pi_v<float> / 8);
+        const Vec2 edge{radii.x * unit.x, radii.y * unit.y};
+        const Vec2 outward = normalized(Vec2{radii.y * unit.x, radii.x * unit.y});
+        return *eye.screen(at_height(center + rotated(edge + outward * distance, angle), 0));
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const SceneCamera eye = stage.eye(view);
+        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse(center, radii, angle, green); });
+        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), green));
+        for (int step = 0; step < 16; ++step) {
+            CAPTURE(step);
+            CHECK(near(stage.at(around(eye, step, -0.25f)), green));
+            CHECK(near(stage.at(around(eye, step, 0.25f)), black));
+        }
+        stage.scene_frame(
+            view, [&] { stage.runtime.renderer().ellipse_outline(center, radii, angle, width, green); });
+        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), black));
+        for (int step = 0; step < 16; ++step) {
+            CAPTURE(step);
+            CHECK(near(stage.at(around(eye, step, 0)), green));
+            CHECK(near(stage.at(around(eye, step, 0.45f)), black));
+        }
+    }
+}
+
+TEST_CASE("an ellipse in a tilted scene is the circle at equal radii and evenly covered when faded") {
+    Stage stage;
+    const auto brightest = [&] {
+        const auto pixels = stage.pixels();
+        int level = 0;
+        for (std::size_t i = 1; i < pixels.size(); i += 4)
+            level = std::max(level, int(pixels[i]));
+        return level;
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        stage.scene_frame(view, [&] { stage.runtime.renderer().circle({1, 1}, 2.3f, red); });
+        const auto circle = stage.pixels();
+        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse({1, 1}, {2.3f, 2.3f}, 0.8f, red); });
+        CHECK(stage.pixels() == circle);
+        for (const float thin : {0.f, 0.02f, 0.4f, 1.5f}) {
+            CAPTURE(thin);
+            stage.scene_frame(view, [&] {
+                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
+                stage.runtime.renderer().ellipse({0, 0}, {thin, 3}, 0.8f, green);
+            });
+            CHECK(brightest() > 60);
+            CHECK(brightest() <= 128);
+            stage.scene_frame(view, [&] {
+                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
+                stage.runtime.renderer().ellipse_outline({0, 0}, {thin, 3}, 0.8f, 0.9f, green);
+            });
+            CHECK(brightest() >= 127);
+            CHECK(brightest() <= 128);
+        }
+    }
+}
+
+TEST_CASE("a raised ellipse lies at its height, on top of the solid under it") {
+    Stage stage;
+    const Vec2 center{0.4f, -0.3f}, radii{0.5f, 1.6f};
+    const float angle = 0.6f;
+    for (const SceneView &view : tilted_views)
+        for (const float height : {0.75f, 1.5f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(height);
+            const SceneCamera eye = stage.eye(view);
+            const auto at = [&](Vec2 part) {
+                const Vec2 place{radii.x * part.x, radii.y * part.y};
+                return stage.at(*eye.screen(at_height(center + rotated(place, angle), height)));
+            };
+            stage.scene_frame(view, [&] {
+                stage.runtime.solids().circle(center, 2.5f, {0, height}, red);
+                {
+                    const auto low = stage.runtime.raised(0, BehindSolids::hidden);
+                    stage.runtime.renderer().ellipse(center, radii, angle, blue);
+                }
+                const auto top = stage.runtime.raised(height, BehindSolids::hidden);
+                stage.runtime.renderer().ellipse(center, radii, angle, green);
+                stage.runtime.renderer().ellipse_outline(center, radii, angle, 0.2f, white);
+            });
+            for (const Vec2 direction : {Vec2{1, 0}, Vec2{-1, 0}, Vec2{0, 1}, Vec2{0, -1}}) {
+                CAPTURE(direction.x);
+                CAPTURE(direction.y);
+                CHECK(near(at(direction * 0.5f), green));
+                CHECK(near(at(direction), white));
+                CHECK(near(at(direction * 1.45f), red));
+            }
+        }
+}
+
 TEST_CASE("a picture is the same in other world units") {
     Stage stage;
     const float zoom = stage.runtime.camera.pixels_per_unit;
@@ -2434,102 +2534,102 @@ TEST_CASE("the ray of a pixel meets a free mesh where the mesh is drawn, in ever
         }
 }
 
-TEST_CASE("an ellipse and its outline lie on the floor where the scene camera puts them") {
+TEST_CASE("a solid that draws nothing is not picked") {
     Stage stage;
-    const Vec2 center{0.6f, -0.4f}, radii{3.2f, 1.1f};
-    const float angle = 0.7f, width = 0.4f;
-    const auto around = [&](const SceneCamera &eye, int step, float distance) {
-        const Vec2 unit = rotated({1, 0}, float(step) * std::numbers::pi_v<float> / 8);
-        const Vec2 edge{radii.x * unit.x, radii.y * unit.y};
-        const Vec2 outward = normalized(Vec2{radii.y * unit.x, radii.x * unit.y});
-        return *eye.screen(at_height(center + rotated(edge + outward * distance, angle), 0));
+    const Vec2 middle = stage.runtime.camera.viewport / 2;
+    const SceneView from_above{ViewMode::angled};
+    const auto nothing_there = [&](const SceneView &view, const auto &add) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.tilt);
+        stage.scene_frame(view, [&] {
+            const Solids solids = stage.runtime.solids();
+            add([&](auto... line) { solids.line(line..., white); },
+                [&](auto... box) { solids.box(box..., white); });
+        });
+        REQUIRE_FALSE(stage.inked());
+        SolidPicker picker;
+        add([&](auto... line) { picker.line(line...); }, [&](auto... box) { picker.box(box...); });
+        CHECK_FALSE(picker.nearest(stage.eye(view), middle));
     };
+    for (const SceneView &view : {SceneView{}, from_above, angled_view})
+        nothing_there(view, [](const auto &line, const auto &) {
+            line(Vec2{0, 0}, Vec2{0, 0}, 0.5f, SolidHeight{0, 2});
+        });
+    for (const SceneView &view : {SceneView{}, from_above}) {
+        nothing_there(view, [](const auto &line, const auto &) {
+            line(Vec2{-2, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 2});
+        });
+        nothing_there(
+            view, [](const auto &, const auto &box) { box(Vec2{0, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 2}); });
+    }
+}
+
+TEST_CASE("solids keep their own heights inside a raised scope") {
+    Stage stage;
+    const auto brick = shared_mesh(box_mesh());
     for (const SceneView &view : tilted_views) {
         CAPTURE(int(view.mode));
         CAPTURE(view.turn);
-        const SceneCamera eye = stage.eye(view);
-        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse(center, radii, angle, green); });
-        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), green));
-        for (int step = 0; step < 16; ++step) {
-            CAPTURE(step);
-            CHECK(near(stage.at(around(eye, step, -0.25f)), green));
-            CHECK(near(stage.at(around(eye, step, 0.25f)), black));
-        }
-        stage.scene_frame(
-            view, [&] { stage.runtime.renderer().ellipse_outline(center, radii, angle, width, green); });
-        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), black));
-        for (int step = 0; step < 16; ++step) {
-            CAPTURE(step);
-            CHECK(near(stage.at(around(eye, step, 0)), green));
-            CHECK(near(stage.at(around(eye, step, 0.45f)), black));
+        const auto solids = [&] {
+            const Solids drawn = stage.runtime.solids();
+            drawn.box({0, 0}, {1, 0.5f}, 0.3f, {0, 1}, red);
+            drawn.circle({2, 1}, 0.6f, {0.5f, 1}, green);
+            drawn.line({-3, -1}, {-1, -2}, 0.4f, {0, 0.5f}, blue);
+            drawn.mesh(brick, {-2, 1.5f, 0}, {0.5f, 0.5f, 1}, 0, white);
+        };
+        stage.scene_frame(view, solids);
+        const auto wanted = stage.pixels();
+        for (const BehindSolids behind : {BehindSolids::shown, BehindSolids::hidden}) {
+            stage.scene_frame(view, [&] {
+                const auto high = stage.runtime.raised(3, behind);
+                solids();
+            });
+            const bool same = stage.pixels() == wanted;
+            CHECK(same);
         }
     }
 }
 
-TEST_CASE("an ellipse in a tilted scene is the circle at equal radii and evenly covered when faded") {
+TEST_CASE("solids of an earlier scene in the same frame hide nothing in the next scene") {
     Stage stage;
-    const auto brightest = [&] {
-        const auto pixels = stage.pixels();
-        int level = 0;
-        for (std::size_t i = 1; i < pixels.size(); i += 4)
-            level = std::max(level, int(pixels[i]));
-        return level;
-    };
-    for (const SceneView &view : tilted_views) {
-        CAPTURE(int(view.mode));
-        CAPTURE(view.turn);
-        stage.scene_frame(view, [&] { stage.runtime.renderer().circle({1, 1}, 2.3f, red); });
-        const auto circle = stage.pixels();
-        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse({1, 1}, {2.3f, 2.3f}, 0.8f, red); });
-        CHECK(stage.pixels() == circle);
-        for (const float thin : {0.f, 0.02f, 0.4f, 1.5f}) {
-            CAPTURE(thin);
-            stage.scene_frame(view, [&] {
-                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
-                stage.runtime.renderer().ellipse({0, 0}, {thin, 3}, 0.8f, green);
-            });
-            CHECK(brightest() > 60);
-            CHECK(brightest() <= 128);
-            stage.scene_frame(view, [&] {
-                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
-                stage.runtime.renderer().ellipse_outline({0, 0}, {thin, 3}, 0.8f, 0.9f, green);
-            });
-            CHECK(brightest() >= 127);
-            CHECK(brightest() <= 128);
-        }
-    }
-}
-
-TEST_CASE("a raised ellipse lies at its height, on top of the solid under it") {
-    Stage stage;
-    const Vec2 center{0.4f, -0.3f}, radii{0.5f, 1.6f};
-    const float angle = 0.6f;
     for (const SceneView &view : tilted_views)
-        for (const float height : {0.75f, 1.5f}) {
+        for (const bool with_own_solid : {false, true}) {
             CAPTURE(int(view.mode));
             CAPTURE(view.turn);
-            CAPTURE(height);
-            const SceneCamera eye = stage.eye(view);
-            const auto at = [&](Vec2 part) {
-                const Vec2 place{radii.x * part.x, radii.y * part.y};
-                return stage.at(*eye.screen(at_height(center + rotated(place, angle), height)));
-            };
-            stage.scene_frame(view, [&] {
-                stage.runtime.solids().circle(center, 2.5f, {0, height}, red);
+            CAPTURE(with_own_solid);
+            stage.frame([&] {
                 {
-                    const auto low = stage.runtime.raised(0, BehindSolids::hidden);
-                    stage.runtime.renderer().ellipse(center, radii, angle, blue);
+                    const auto first = stage.runtime.scene(view);
+                    stage.runtime.solids().box({0, 0}, {4, 4}, 0, {0, 4}, red);
                 }
-                const auto top = stage.runtime.raised(height, BehindSolids::hidden);
-                stage.runtime.renderer().ellipse(center, radii, angle, green);
-                stage.runtime.renderer().ellipse_outline(center, radii, angle, 0.2f, white);
+                const auto second = stage.runtime.scene(view);
+                if (with_own_solid)
+                    stage.runtime.solids().box({3, 3}, {0.2f, 0.2f}, 0, {0, 0.1f}, blue);
+                const auto low = stage.runtime.raised(0.5f, BehindSolids::hidden);
+                stage.runtime.renderer().circle({0, 0}, 0.5f, green);
             });
-            for (const Vec2 direction : {Vec2{1, 0}, Vec2{-1, 0}, Vec2{0, 1}, Vec2{0, -1}}) {
-                CAPTURE(direction.x);
-                CAPTURE(direction.y);
-                CHECK(near(at(direction * 0.5f), green));
-                CHECK(near(at(direction), white));
-                CHECK(near(at(direction * 1.45f), red));
-            }
+            CHECK(stage.at(*stage.eye(view).screen({0, 0, 0.5f})) == solid_pixel(green));
         }
+}
+
+TEST_CASE("flat shapes cover each other in the order of the calls, whatever their heights and hiding") {
+    Stage stage;
+    for (const SceneView &view : tilted_views)
+        for (const BehindSolids first : {BehindSolids::shown, BehindSolids::hidden})
+            for (const BehindSolids second : {BehindSolids::shown, BehindSolids::hidden}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(int(first));
+                CAPTURE(int(second));
+                stage.scene_frame(view, [&] {
+                    stage.runtime.solids().box({0, 0}, {9, 9}, 0, {0, 0.1f}, red);
+                    {
+                        const auto high = stage.runtime.raised(2, first);
+                        stage.runtime.renderer().box({0, 0}, {3, 3}, 0, blue);
+                    }
+                    const auto low = stage.runtime.raised(1, second);
+                    stage.runtime.renderer().circle({0, 0}, 0.5f, green);
+                });
+                CHECK(stage.at(*stage.eye(view).screen({0, 0, 1})) == solid_pixel(green));
+            }
 }

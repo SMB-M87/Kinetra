@@ -984,3 +984,22 @@ TEST_CASE("a matrix brought nearer moves depths toward the eye by that much and 
         CHECK(after.z - before.z == doctest::Approx(wanted).epsilon(0.05));
     }
 }
+
+TEST_CASE("a fit depends on the view and the window, not on where the camera was or how far it was zoomed") {
+    const Aabb factory{{-3, 12}, {57, 48}};
+    const kinetra::ui::Rect area{{40, 90}, {700, 640}};
+    std::vector<SceneView> views = tilted_views();
+    views.push_back({});
+    for (const SceneView &view : views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.tilt);
+        CAPTURE(view.turn);
+        const Camera2D wanted = fitted(SceneCamera{Camera2D{{}, 1, {1280, 800}}, view}, factory, 5, area);
+        for (const Camera2D &before :
+             {Camera2D{{-4000, 900}, 0.02f, {1280, 800}}, Camera2D{{30, 30}, 250, {1280, 800}}, wanted}) {
+            const Camera2D camera = fitted(SceneCamera{before, view}, factory, 5, area);
+            CHECK(camera.position == wanted.position);
+            CHECK(camera.pixels_per_unit == wanted.pixels_per_unit);
+        }
+    }
+}
