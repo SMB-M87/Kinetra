@@ -24,8 +24,7 @@ namespace detail {
 inline void require_solid(bool shape_is_valid, SolidHeight rise) {
     if (!shape_is_valid)
         throw std::invalid_argument("A solid needs a finite place and a finite size of 0 or more");
-    if (!std::isfinite(rise.base) || !std::isfinite(rise.height) || rise.height < 0)
-        throw std::invalid_argument("A solid needs a finite base and a finite height of 0 or more");
+    require_rise(rise);
 }
 inline void require_box(Vec2 center, Vec2 half_extents, float angle, SolidHeight rise) {
     require_solid(finite(center) && finite(half_extents) && half_extents.x >= 0 && half_extents.y >= 0 &&

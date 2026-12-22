@@ -8,7 +8,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -193,6 +196,24 @@ TEST_CASE("an explained shape without a side to the eye does not cover the solid
         REQUIRE(under);
         CHECK(under->card == "plate");
     }
+}
+
+TEST_CASE("explaining refuses a height that is negative or not finite, as drawing a solid does") {
+    kinetra::SyntheticInput device;
+    const kinetra::Input input = device.next_frame();
+    ui::FrameState state;
+    ui::Frame frame(input, theme, 1, state);
+    const std::vector<Vec2> spot{{6, 2}};
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    for (const kinetra::SolidHeight rise : {kinetra::SolidHeight{0, -1},
+                                            {0, infinity},
+                                            {infinity, 1},
+                                            {0, std::nanf("")},
+                                            {std::nanf(""), 1}}) {
+        CHECK_THROWS_AS(frame.explain_world(spot, 0.5f, rise, "test.crate"), std::invalid_argument);
+        CHECK_THROWS_AS(frame.explain_world({}, 0.5f, rise, "test.crate"), std::invalid_argument);
+    }
+    CHECK(frame.explained().entries().empty());
 }
 
 TEST_CASE("a height changes nothing about explaining in 2D") {
