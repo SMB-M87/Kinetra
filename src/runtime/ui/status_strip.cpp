@@ -249,6 +249,7 @@ void draw_message_mark(Runtime &runtime, const Theme &theme, Rect mark) {
 
 void draw_message_card(Runtime &runtime, const Theme &theme, const MessageCardLayout &layout, float scale,
                        float opacity) {
+    runtime.renderer().require_screen("A message");
     if (!(opacity > 0) || !(layout.card.size.x > 0))
         return;
     const ScopedOpacity faded(runtime.renderer(), std::min(opacity, 1.f));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <kinetra/runtime/attract.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/ui/cards.h>
 #include <kinetra/view/accessibility.h>
@@ -192,6 +193,7 @@ struct LauncherBindings {
     bool escape_closes_menu = true;
     bool exits = program_exits;
     std::shared_ptr<const Accessibility> accessibility{};
+    AttractSettings attract{};
 };
 int run_launcher(Runtime &runtime, std::vector<ApplicationRegistration> applications,
                  std::optional<LaunchSelection> initial = std::nullopt, int frame_limit = 0,

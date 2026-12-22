@@ -109,6 +109,7 @@ ErrorPanelInput update(const Input &input, std::string_view message, Vec2 viewpo
 
 void draw(Runtime &runtime, std::string_view message, Vec2 pointer, std::optional<Aabb> keep_clear,
           double first_line) {
+    runtime.renderer().require_screen("An error");
     const auto panel = layout(message, runtime.camera.viewport, keep_clear);
     if (panel.lines.empty())
         return;

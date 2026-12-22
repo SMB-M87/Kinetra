@@ -15,6 +15,7 @@ FrameStyle shaped(FrameStyle style, const Theme &theme, float radius, float scal
 
 void draw_touch_controls(Runtime &runtime, const Theme &theme, std::span<const TouchControlState> controls,
                          float scale) {
+    runtime.renderer().require_screen("A touch control");
     for (const TouchControlState &control : controls) {
         if (control.kind == TouchControlKind::stick) {
             FrameStyle ring = shaped(control_frame(theme, false), theme, control.radius, scale);
