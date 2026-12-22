@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -565,4 +566,227 @@ TEST_CASE("One shape over 196 others is covered, straight and at 45 degrees") {
     auto open = floors;
     open.erase(open.begin() + 97);
     CHECK_FALSE(covered(turned_box({0, 0}, {42, 42}), open, 0.01f));
+}
+
+namespace {
+
+struct Span {
+    double low, high;
+};
+
+std::optional<Span> crossing_at(const ConvexShape &shape, double x) {
+    std::optional<Span> found;
+    for (std::size_t i = 0; i < shape.count; ++i) {
+        const Vec2 from = shape.points[i], to = shape.points[(i + 1) % shape.count];
+        const double start = double(from.x), end = double(to.x);
+        if ((start < x) == (end < x))
+            continue;
+        const double y = double(from.y) + (double(to.y) - double(from.y)) * (x - start) / (end - start);
+        found = found ? Span{std::min(found->low, y), std::max(found->high, y)} : Span{y, y};
+    }
+    return found;
+}
+
+std::vector<double> slab_borders(const std::vector<ConvexShape> &shapes) {
+    struct Edge {
+        double x, y, across, up;
+    };
+    std::vector<Edge> edges;
+    std::vector<double> borders;
+    for (const auto &shape : shapes)
+        for (std::size_t i = 0; i < shape.count; ++i) {
+            const Vec2 from = shape.points[i], to = shape.points[(i + 1) % shape.count];
+            edges.push_back({double(from.x), double(from.y), double(to.x) - double(from.x),
+                             double(to.y) - double(from.y)});
+            borders.push_back(double(from.x));
+        }
+    for (std::size_t i = 0; i < edges.size(); ++i)
+        for (std::size_t j = i + 1; j < edges.size(); ++j) {
+            const Edge &a = edges[i], &b = edges[j];
+            const double turn = a.across * b.up - a.up * b.across;
+            if (turn == 0)
+                continue;
+            const double along = ((b.x - a.x) * b.up - (b.y - a.y) * b.across) / turn;
+            if (along > 0 && along < 1)
+                borders.push_back(a.x + along * a.across);
+        }
+    std::sort(borders.begin(), borders.end());
+    return borders;
+}
+
+double widest_opening(const ConvexShape &shape, const std::vector<ConvexShape> &covers) {
+    auto all = covers;
+    all.push_back(shape);
+    const auto borders = slab_borders(all);
+    double widest = 0;
+    for (std::size_t i = 0; i + 1 < borders.size(); ++i) {
+        const double x = (borders[i] + borders[i + 1]) / 2;
+        const auto needed = crossing_at(shape, x);
+        if (!needed)
+            continue;
+        std::vector<Span> spans;
+        for (const auto &cover : covers)
+            if (const auto span = crossing_at(cover, x))
+                spans.push_back(*span);
+        std::sort(spans.begin(), spans.end(), [](Span a, Span b) { return a.low < b.low; });
+        double reached = needed->low, opening = 0;
+        for (const auto span : spans) {
+            opening = std::max(opening, std::min(span.low, needed->high) - reached);
+            reached = std::max(reached, span.high);
+        }
+        opening = std::max(opening, needed->high - reached);
+        widest = std::max(widest, std::min(opening, borders[i + 1] - borders[i]));
+    }
+    return widest;
+}
+
+ConvexShape random_hull(std::mt19937 &random, int points, float reach, float size) {
+    const float middle_x = uniform_between(random, -reach, reach);
+    const float middle_y = uniform_between(random, -reach, reach);
+    std::vector<Vec2> around;
+    for (int i = 0; i < points; ++i) {
+        const float x = uniform_between(random, -size, size);
+        const float y = uniform_between(random, -size, size);
+        around.push_back({middle_x + x, middle_y + y});
+    }
+    return convex_hull(around);
+}
+
+ConvexShape segment(Vec2 from, Vec2 to) {
+    const std::array ends{from, to};
+    return convex_hull(ends);
+}
+
+ConvexShape spot(Vec2 at) {
+    const std::array point{at};
+    return convex_hull(point);
+}
+
+}
+
+TEST_CASE("A cover test agrees with the openings between random covers at any angle") {
+    std::mt19937 random{797};
+    constexpr double open_from = 1e-4, closed_to = 1e-9;
+    int yes = 0, no = 0;
+    for (int trial = 0; trial < 1500; ++trial) {
+        CAPTURE(trial);
+        const auto shape = random_hull(random, 5, 0.5f, 1);
+        std::vector<ConvexShape> covers;
+        for (int i = 0; i < 7; ++i)
+            covers.push_back(random_hull(random, 6, 1.2f, 2));
+        const double opening = widest_opening(shape, covers);
+        if (opening > closed_to && opening < open_from)
+            continue;
+        const bool expected = opening <= closed_to;
+        REQUIRE(covered(shape, covers) == expected);
+        std::reverse(covers.begin(), covers.end());
+        REQUIRE(covered(shape, covers) == expected);
+        covers.insert(covers.end(), covers.begin(), covers.end());
+        REQUIRE(covered(shape, covers) == expected);
+        ++(expected ? yes : no);
+    }
+    CHECK(yes > 200);
+    CHECK(no > 200);
+}
+
+TEST_CASE("A line or a point on the border of a cover is covered, and one that only touches it is not") {
+    const std::vector floors{turned_box({0, 0}, {1, 1}), turned_box({1, 0}, {2, 1})};
+    CHECK(covered(segment({1, 0}, {1, 1}), floors));
+    CHECK(covered(segment({0, 1}, {2, 1}), floors));
+    CHECK(covered(segment({0, 0}, {2, 1}), floors));
+    CHECK(covered(spot({1, 0.5f}), floors));
+    CHECK(covered(spot({2, 1}), floors));
+    CHECK_FALSE(covered(spot({2.001f, 1}), floors));
+    CHECK_FALSE(covered(segment({1, 1}, {1, 2}), floors));
+    CHECK_FALSE(covered(segment({2, 0.5f}, {3, 0.5f}), floors));
+    CHECK_FALSE(covered(segment({0, 1.001f}, {2, 1.001f}), floors));
+    CHECK_FALSE(covered(turned_box({2, 0}, {3, 1}), floors));
+}
+
+TEST_CASE("A line across a gap is covered only when the gap is at most twice the tolerance") {
+    const std::vector floors{turned_box({-4, -4}, {-0.25f, 4}), turned_box({0.25f, -4}, {4, 4})};
+    const auto across = segment({-2, -1}, {2, 1});
+    CHECK_FALSE(covered(across, floors));
+    CHECK_FALSE(covered(across, floors, 0.249f));
+    CHECK(covered(across, floors, 0.251f));
+    CHECK(covered(spot({-0.25f, 0}), floors));
+    CHECK_FALSE(covered(spot({0, 0}), floors, 0.249f));
+    CHECK(covered(spot({0, 0}), floors, 0.251f));
+}
+
+TEST_CASE("A shape with the most points a shape can have is covered up to its last corner") {
+    std::vector<Vec2> around;
+    for (std::size_t i = 0; i < ConvexShape::capacity; ++i) {
+        const float angle = 6.28318530f * float(i) / float(ConvexShape::capacity);
+        around.push_back({10 * std::cos(angle), 10 * std::sin(angle)});
+    }
+    const auto round = convex_hull(around);
+    REQUIRE(round.count == ConvexShape::capacity);
+    const std::vector same{round};
+    CHECK(covered(round, same));
+    for (std::size_t i = 0; i < round.count; ++i) {
+        CAPTURE(i);
+        auto fewer = around;
+        fewer.erase(fewer.begin() + std::ptrdiff_t(i));
+        const std::vector without{convex_hull(fewer)};
+        CHECK_FALSE(covered(round, without));
+        CHECK(covered(without.front(), same));
+    }
+}
+
+TEST_CASE("A long row of floors covers a strip in any order, and not without one of them") {
+    constexpr int length = 2000;
+    std::vector<ConvexShape> row;
+    for (int i = 0; i < length; ++i)
+        row.push_back(turned_box({float(i), 0}, {float(i + 1), 1}));
+    const auto strip = turned_box({0, 0.25f}, {float(length), 0.75f});
+    CHECK(covered(strip, row));
+    std::reverse(row.begin(), row.end());
+    CHECK(covered(strip, row));
+    row.erase(row.begin() + length / 2);
+    CHECK_FALSE(covered(strip, row));
+}
+
+TEST_CASE("Floors far from the origin cover the same as floors at the origin") {
+    for (const float far : {0.f, 4096.f, -1048576.f}) {
+        CAPTURE(far);
+        std::vector<ConvexShape> floors;
+        for (int column = 0; column < 3; ++column)
+            for (int row = 0; row < 3; ++row) {
+                const Vec2 low{far + float(column), far + float(row)};
+                floors.push_back(turned_box(low, low + Vec2{1, 1}));
+            }
+        const auto part = turned_box({far + 0.5f, far + 0.5f}, {far + 2.5f, far + 2.5f});
+        CHECK(covered(part, floors));
+        CHECK_FALSE(covered(turned_box({far + 0.5f, far + 0.5f}, {far + 3.125f, far + 2.5f}), floors));
+        floors.erase(floors.begin() + 4);
+        CHECK_FALSE(covered(part, floors));
+    }
+}
+
+TEST_CASE("A cover far away does not change whether a shape is covered") {
+    const std::vector floor{turned_box({0, 0}, {4, 4})};
+    const auto inside = turned_box({1, 1}, {2, 2}), hanging_out = turned_box({1, 1}, {5, 2});
+    for (const float far : {1e3f, 1e6f, 1e9f, 1e12f, 1e14f, 1e16f}) {
+        CAPTURE(far);
+        auto floors = floor;
+        floors.push_back(turned_box({far, far}, {2 * far, 2 * far}));
+        CHECK(covered(inside, floors));
+        CHECK_FALSE(covered(hanging_out, floors));
+    }
+}
+
+TEST_CASE("A cover test rejects a bad cover also where the other covers are enough") {
+    const auto shape = turned_box({0, 0}, {1, 1});
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    auto broken = shape;
+    broken.points[1].x = nan;
+    for (const auto &bad : {broken, ConvexShape{}, rounded(spot({9, 9}), 1), rounded(shape, 0.5f)}) {
+        const std::vector covers{shape, bad};
+        CHECK_THROWS_AS(static_cast<void>(covered(shape, covers)), std::invalid_argument);
+    }
+    const std::vector floor{shape};
+    CHECK_THROWS_AS(static_cast<void>(covered(broken, floor)), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(covered(shape, floor, nan)), std::invalid_argument);
+    CHECK_THROWS_AS(static_cast<void>(covered(rounded(spot({0, 0}), 1), {})), std::invalid_argument);
 }
