@@ -709,3 +709,109 @@ TEST_CASE("An agent that aims along its walk reaches a goal on the edge of heavy
         }
     CHECK(stuck == 0);
 }
+
+TEST_CASE("A walk takes the nearest goal in sight within its step and none behind a blocked corner") {
+    int nearest = 0;
+    int several = 0;
+    int hidden = 0;
+    for (const Vec2 size : {Vec2{1, 1}, Vec2{1 / 3.f, 1 / 3.f}, Vec2{0.7f, 0.3f}, Vec2{13.7f, 9.1f}})
+        for (unsigned seed = 1; seed <= 60; ++seed) {
+            const WeightedGrid grid = random_grid(9, 8, size, 0.3, seed % 2 == 0 ? 0.0f : 9.0f, seed + 1300);
+            const float side = std::min(size.x, size.y);
+            const float step = 0.5f * side;
+            std::mt19937 random(seed + 1400);
+            std::uniform_real_distribution<float> unit(0, 1);
+            const auto snapped = [&](float value, float cell) {
+                const float edge = std::round(value / cell) * cell;
+                const float pick = unit(random);
+                return pick < 0.25f ? edge : pick < 0.5f ? std::nextafter(edge, 0.f) : value;
+            };
+            const Vec2 middle{size.x * float(2 + seed % 6), size.y * float(2 + seed % 5)};
+            const auto near_middle = [&] {
+                return Vec2{snapped(middle.x + (unit(random) - 0.5f) * size.x, size.x),
+                            snapped(middle.y + (unit(random) - 0.5f) * size.y, size.y)};
+            };
+            std::vector<Vec2> goals;
+            std::vector<int> cells;
+            for (int i = 0; i < 4; ++i) {
+                const Vec2 goal = near_middle();
+                const int cell = grid.cell(goal);
+                if (grid.blocked(cell) || std::find(cells.begin(), cells.end(), cell) != cells.end())
+                    continue;
+                goals.push_back(goal);
+                cells.push_back(cell);
+            }
+            const DistanceField field(grid, std::span<const Vec2>(goals));
+            for (int i = 0; i < 60; ++i) {
+                const Vec2 start = near_middle();
+                const int own = grid.cell(start);
+                if (!field.reachable(own) || std::find(goals.begin(), goals.end(), start) != goals.end())
+                    continue;
+                float shortest = std::numeric_limits<float>::infinity();
+                int seen = 0;
+                for (std::size_t g = 0; g < goals.size(); ++g) {
+                    const float away = distance(start, goals[g]);
+                    if (away > step)
+                        continue;
+                    if (cells[g] != own && !grid.clear(start, goals[g], Vec2{side, side} * 0.002f)) {
+                        ++hidden;
+                        continue;
+                    }
+                    ++seen;
+                    shortest = std::min(shortest, away);
+                }
+                INFO("cell size " << size.x << ", seed " << seed << ", start " << start.x << ", " << start.y);
+                const auto route = walked(field, start, 8 * side, step);
+                REQUIRE_FALSE(route.empty());
+                if (seen > 0) {
+                    CHECK(route.size() == 1);
+                    CHECK(std::find(goals.begin(), goals.end(), route.front()) != goals.end());
+                    CHECK(distance(start, route.front()) <= shortest);
+                }
+                nearest += seen > 0 ? 1 : 0;
+                several += seen > 1 ? 1 : 0;
+                Vec2 at = start;
+                for (const Vec2 next : route) {
+                    const int from = grid.cell(at);
+                    const int to = grid.cell(next);
+                    CHECK(grid.clear(at, next));
+                    const bool open_side =
+                        !grid.blocked(from / 9 * 9 + to % 9) || !grid.blocked(to / 9 * 9 + from % 9);
+                    CHECK(open_side);
+                    at = next;
+                }
+            }
+        }
+    CHECK(nearest > 1000);
+    CHECK(several > 100);
+    CHECK(hidden > 100);
+}
+
+TEST_CASE("A walk never squeezes between two blocked cells to a goal across their corner") {
+    WeightedGrid grid({4, 4}, {1, 1});
+    grid.block(1 * 4 + 2);
+    grid.block(2 * 4 + 1);
+    const Vec2 goal{2.125f, 2.125f};
+    const Vec2 start{1.875f, 1.875f};
+    const DistanceField field(grid, goal);
+    REQUIRE(field.reachable(grid.cell(start)));
+    const auto route = walked(field, start, 30, 0.5f);
+    REQUIRE(route.size() > 10);
+    CHECK(route.back() == goal);
+}
+
+TEST_CASE("A walk does not graze a blocked corner that rounding puts beside its line") {
+    WeightedGrid grid({4, 4}, {1 / 3.f, 1 / 3.f});
+    grid.block(7 * 12 + 6);
+    const Vec2 goal{1.99999988f, 2.66666651f};
+    const Vec2 start{2.03500319f, 2.73395467f};
+    REQUIRE(grid.cell(goal) == 7 * 12 + 5);
+    REQUIRE(grid.cell(start) == 8 * 12 + 6);
+    REQUIRE_FALSE(grid.clear(start, goal));
+    Vec2 at = start;
+    for (const Vec2 next : walked(DistanceField(grid, goal), start, 5, 1 / 6.f)) {
+        CHECK(grid.clear(at, next));
+        at = next;
+    }
+    CHECK(at == goal);
+}
