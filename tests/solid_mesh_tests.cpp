@@ -1,4 +1,5 @@
 #include <kinetra/simulation/fingerprint.h>
+#include <kinetra/simulation/random.h>
 #include <kinetra/simulation/solid_scene.h>
 #include <kinetra/view/solid_mesh.h>
 
@@ -7,11 +8,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
 #include <map>
 #include <numbers>
+#include <random>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -463,4 +466,123 @@ TEST_CASE("meshes are the same on every platform") {
         add(solid_mesh(Solid{shape, turned}, {0.005f, 0.4f}));
     add(loft_mesh(board()));
     CHECK(fingerprint.value() == 6180197104015942493u);
+}
+
+TEST_CASE("shapes of any size have a closed mesh on their collision surface") {
+    std::mt19937 random{20261222};
+    const auto between = [&](float low, float high) { return uniform_between(random, low, high); };
+    const auto check = [&](const char *name, const SolidShape &shape, float size) {
+        const float deviation = size * between(0.005f, 0.2f);
+        const float longest = size * between(0.4f, 3);
+        CAPTURE(name);
+        CAPTURE(size);
+        CAPTURE(deviation);
+        CAPTURE(longest);
+        const auto surface = solid_mesh(shape, {deviation, longest});
+        const Solid solid{shape};
+        check_closed_and_outward(surface);
+        CHECK(farthest_vertex(surface.mesh, solid) < tenth_of_a_millimetre);
+        CHECK(farthest_on_triangles(surface.mesh, solid) < 1.01f * deviation + tenth_of_a_millimetre);
+    };
+    for (int round = 0; round < 12; ++round) {
+        const float size = between(0.2f, 4);
+        const float flat_x = size * between(0, 2);
+        const float flat_y = size * between(0, 2);
+        const float deck = size * between(1.01f, 1.5f);
+        check("basin",
+              Basin{{.flat_half_extents = {flat_x, flat_y},
+                     .radius = size,
+                     .slab_half_extents = {flat_x + deck, flat_y + deck},
+                     .slab_depth = 1.2f * size}},
+              size);
+        const float height = size * between(0.05f, 1);
+        const float arc = arc_to_height(size, height) * between(0.3f, 1);
+        const float width = size * between(0.2f, 4);
+        check("curve", Curve{{.radius = size, .height = height, .width = width, .arc = arc}}, size);
+        check("tube", Tube{{.radius = size, .length = size * between(0.05f, 8)}}, size);
+        const float bend = size * between(1.1f, 6);
+        check("bent tube", Tube{{.radius = size, .length = bend * between(0.1f, 3), .bend = bend}}, size);
+        check("ring", Tube{{.radius = size, .length = 2 * pi * bend, .bend = bend}}, size);
+    }
+}
+
+TEST_CASE("the mesh of a turned and moved solid lies on that solid") {
+    const Pose pose{{12, -7, 3}, rotation_about({1, 2, -0.5f}, 1.3f)};
+    for (const auto &[name, shape] : every_shape()) {
+        CAPTURE(name);
+        const Solid solid{shape, pose};
+        const MeshFineness fineness{0.01f, 0.5f};
+        const auto local = solid_mesh(shape, fineness);
+        const auto placed = solid_mesh(solid, fineness);
+        check_closed_and_outward(placed);
+        CHECK(farthest_vertex(placed.mesh, solid) < tenth_of_a_millimetre);
+        CHECK(volume(placed.mesh) == doctest::Approx(volume(local.mesh)).epsilon(0.001));
+        CHECK(placed.mesh.indices == local.mesh.indices);
+        CHECK(placed.places == local.places);
+    }
+}
+
+TEST_CASE("a mesh holds as many vertices as 16-bit indices can name and refuses more") {
+    constexpr std::size_t around = 63;
+    const auto pipe = [&](std::size_t rows) {
+        std::vector<std::vector<Vec3>> outlines;
+        for (std::size_t row = 0; row < rows; ++row)
+            outlines.push_back(ring(around, 1, static_cast<float>(row) * 0.125f));
+        return loft_mesh(outlines);
+    };
+    constexpr std::size_t rows = 1022;
+    const auto most = pipe(rows);
+    CHECK(most.mesh.vertices.size() == rows * (around + 1) + 2 * around);
+    check_closed_and_outward(most);
+    CHECK_THROWS_AS(pipe(rows + 1), std::invalid_argument);
+}
+
+TEST_CASE("a loft may repeat an outline or close to a point halfway") {
+    const auto square = [](float x, float half) {
+        return std::vector<Vec3>{{x, -half, -half}, {x, half, -half}, {x, half, half}, {x, -half, half}};
+    };
+    using Row = std::vector<std::vector<Vec3>>;
+    for (const auto &outlines :
+         {Row{square(0, 1), square(0, 1), square(1, 1)}, Row{square(0, 1), square(1, 1), square(1, 1)},
+          Row{square(0, 1), square(0.5f, 1), square(0.5f, 1), square(1, 1)}}) {
+        const auto box = loft_mesh(outlines);
+        check_closed_and_outward(box);
+        CHECK(volume(box.mesh) == doctest::Approx(4));
+    }
+    const auto hourglass = loft_mesh(Row{square(0, 1), square(1, 0), square(2, 1)});
+    check_closed_and_outward(hourglass);
+    CHECK(volume(hourglass.mesh) == doctest::Approx(8. / 3));
+}
+
+TEST_CASE("a loft's edge is real only when it is sharper than the crease angle") {
+    const std::vector outlines{ring(6, 1, 0), ring(6, 1, 1)};
+    const float bend = pi / 3;
+    CHECK(normals_at(loft_mesh(outlines, bend - 0.01f).mesh, outlines[0][2]) == 3);
+    CHECK(normals_at(loft_mesh(outlines, bend + 0.01f).mesh, outlines[0][2]) == 2);
+    CHECK(normals_at(loft_mesh(outlines, pi).mesh, outlines[0][2]) == 1);
+}
+
+TEST_CASE("a loft that widens along a straight side has a normal at every vertex") {
+    const std::vector<std::vector<Vec3>> outlines{{{0, -1, -1}, {0, 1, -1}, {0, 1, 1}, {0, -1, 1}},
+                                                  {{0, -2, -1}, {0, 2, -1}, {0, 1.5f, 1}, {0, -1.5f, 1}},
+                                                  {{1, -2, -1}, {1, 2, -1}, {1, 1.5f, 1}, {1, -1.5f, 1}}};
+    const auto foot = loft_mesh(outlines);
+    check_closed_and_outward(foot);
+    CHECK(volume(foot.mesh) == doctest::Approx(7));
+}
+
+TEST_CASE("the flat side of a lofted wheel has places as wide as the side") {
+    const std::vector outlines{ring(32, 0.012f, 0), ring(32, 0.022f, 0), ring(32, 0.022f, 0.03f),
+                               ring(32, 0.012f, 0.03f)};
+    const auto [mesh, places] = loft_mesh(outlines);
+    std::size_t without_width = 0;
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const Vec2 a = places[mesh.indices[i]], b = places[mesh.indices[i + 1]],
+                   c = places[mesh.indices[i + 2]];
+        const double drawn = std::abs(double(kinetra::cross(b - a, c - a)));
+        const Exact face =
+            cross(arm(corner(mesh, i), corner(mesh, i + 1)), arm(corner(mesh, i), corner(mesh, i + 2)));
+        without_width += drawn < 0.1 * std::sqrt(dot(face, face));
+    }
+    CHECK(without_width == 0);
 }
