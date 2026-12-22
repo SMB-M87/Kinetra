@@ -58,6 +58,13 @@ void press(SDL_Keycode code) {
     event.key.keysym.sym = code;
     send(event);
 }
+void tap(SDL_Keycode code) {
+    press(code);
+    SDL_Event event{};
+    event.type = SDL_KEYUP;
+    event.key.keysym.sym = code;
+    send(event);
+}
 
 struct DeviceAction {
     std::function<void()> to_window;
@@ -3125,6 +3132,104 @@ TEST_CASE("run_launcher plays its attract scenes in turn over an untouched menu,
     CHECK_MESSAGE(runtime.theme().colors.surface.r == doctest::Approx(ui::default_theme().colors.surface.r),
                   "and the launcher keeps its own");
     CHECK(shown.back() == "SCRIPTED SESSION");
+}
+
+TEST_CASE("Escape stops an attract scene and leaves the launcher open") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    int scenes = 0, destroyed = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true, &destroyed);
+        if (++scenes == 1)
+            session->on_render = [](Runtime &) { tap(SDLK_ESCAPE); };
+        return session;
+    };
+    LauncherBindings bindings;
+    REQUIRE(bindings.escape_closes_menu);
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 8, bindings) == 8);
+    CHECK_MESSAGE(scenes == 2, "Escape ended the first scene, and the quiet menu started the next");
+    CHECK(destroyed == 2);
+}
+
+TEST_CASE("a click on a card's place under an attract scene does not start the card") {
+    Runtime runtime("Kinetra launcher", 320, 240);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    const Vec2 card =
+        LaunchMenu({{"SCRIPTED", "TEST", {}, 0}}).layout(runtime.camera.viewport).card(0).center();
+    SDL_WarpMouseInWindow(SDL_GL_GetCurrentWindow(), static_cast<int>(card.x), static_cast<int>(card.y));
+    int scenes = 0, destroyed = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        auto session = std::make_unique<ScriptedSession>(SessionRequest::none, 0, true, &destroyed);
+        if (++scenes == 1)
+            session->on_render = [](Runtime &) {
+                for (const Uint32 type : {SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP}) {
+                    SDL_Event event{};
+                    event.type = type;
+                    event.button.button = SDL_BUTTON_LEFT;
+                    send(event);
+                }
+            };
+        return session;
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 8, bindings) == 8);
+    CHECK_MESSAGE(scenes == 2, "the click ended the first scene");
+    CHECK(application.created == 0);
+}
+
+TEST_CASE("attract scenes never play over a running application, only once it is back in the menu") {
+    Runtime runtime("Kinetra launcher", 160, 120);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    int scenes = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        ++scenes;
+        return std::make_unique<ScriptedSession>(SessionRequest::none, 0, true);
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 6, bindings) == 6);
+    CHECK(application.renders == 6);
+    CHECK(scenes == 0);
+    application.request = SessionRequest::menu;
+    application.request_at = 3;
+    CHECK(run_launcher(runtime, application.registrations(), LaunchSelection{}, 8, bindings) == 8);
+    CHECK(scenes == 1);
+}
+
+TEST_CASE("the menu comes back from an attract scene on the page and the card it was left on") {
+    struct Watched final : Session {
+        std::function<void()> ended;
+        explicit Watched(std::function<void()> end) : ended(std::move(end)) {}
+        ~Watched() override { ended(); }
+        void advance(double, const Input &, Camera2D &) override {}
+        void render(Runtime &target) override {
+            tap(SDLK_F5);
+            target.begin();
+            target.end();
+        }
+        std::string title() override { return "WATCHED"; }
+    };
+    Runtime runtime("Kinetra launcher", 320, 240);
+    REQUIRE(runtime.poll());
+    ScriptedApplication application;
+    application.configurations = {"SMALL", "LARGE"};
+    int scenes = 0;
+    const auto scene = [&](Camera2D &) -> std::unique_ptr<Session> {
+        const SDL_Keycode next = ++scenes == 1 ? SDLK_RIGHT : SDLK_RETURN;
+        return std::make_unique<Watched>([next] { tap(next); });
+    };
+    LauncherBindings bindings;
+    bindings.attract = {.scenes = {{"SCENE", scene}}, .idle_seconds = 1e-9, .scene_seconds = 1e9};
+    tap(SDLK_RETURN);
+    CHECK(run_launcher(runtime, application.registrations(), std::nullopt, 10, bindings) == 10);
+    CHECK_MESSAGE(scenes == 2, "a scene played over the page, and one after another card was chosen");
+    CHECK_MESSAGE(application.started == std::vector<std::size_t>{1},
+                  "Enter starts the configuration chosen between the scenes");
 }
 
 TEST_CASE("an attract scene fills the window above a bar with its caption") {
