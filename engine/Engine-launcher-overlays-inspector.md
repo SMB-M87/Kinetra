@@ -54,8 +54,10 @@ The panel never comes below the middle of the window. The center of the picture,
 
 Use the same area for `update` and for drawing. Otherwise a click lands somewhere else than it seems.
 
+For [explain mode](Engine-ui-explain), call `explain_inspector` with the same menu, viewport and bottom space as `draw_inspector`, and with the ids of your cards. It gives the panel and the graph their cards exactly where they were drawn, because both functions ask `inspector_layout` for the places. Call that one yourself if you need to know where the two stand. It leaves out what is not drawn, such as a panel without room.
+
 ## Limits
 
 - In a window that has no room for a title and one row the panel is not drawn and takes no clicks.
 - A long label or value wraps within its own half of the panel.
-- `explain()` registers the panel, the cross and LOCKED for [explain mode](Engine-ui-explain).
+- `explain()` on the view registers only the panel, the cross and LOCKED. The graph gets its card from `explain_inspector`.

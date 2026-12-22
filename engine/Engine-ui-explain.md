@@ -17,7 +17,7 @@ A simulation shows many things that a newcomer cannot name: a colored line, a ri
 
 1. **Write the card.** Cards live in a documentation page of the application, as [card blocks](Work-documentation#card-blocks). Each has an id such as `demo.layer.velocity`, a title, and three short texts: *what*, *why* and *try*.
 2. **Generate the catalog.** [make_cards.py](Tools#make_cardspy) turns the blocks into a header with a `CardCatalog`. It refuses two cards with the same id. Never edit that header by hand.
-3. **Attach it.** Give the id to the widget as its last argument. For something in the world, call `ui::explain(frame, shape, id)` where you draw it, with its shape in world coordinates.
+3. **Attach it.** Give the id to the widget as its last argument. For something in the world, call `ui::explain(frame, shape, id)` where you draw it, with its shape in world coordinates. The [inspector with its graph](Engine-launcher-overlays-inspector#where-it-stands) and the [on-screen controls](Engine-runtime-touch-controls#keeping-other-things-clear) have a call that places the cards for you.
 4. **Switch it on.** Call `explain_mode` last in the frame, after all widgets and objects, and draw a `help_button` somewhere. Keep one `ExplainModeState` per screen.
 5. **Test it.** Run every scene for a few frames and require that `unexplained(frame.explained(), catalog)` is empty. It lists everything that was drawn without a card.
 

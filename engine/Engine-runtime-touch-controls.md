@@ -57,6 +57,12 @@ A floating stick can be reached from further away: two and a half times its radi
 
 `areas(theme)` gives the rectangles that the controls cover at the moment, and nothing while they are hidden. Use it for anything that must not lie under a thumb. [Explain mode](Engine-ui-explain#where-the-card-stands) puts its card beside them this way.
 
+A line of text at the bottom has another question: how much room is there between the left thumb and the right one? `free_span(viewport)` gives the left and right edge of that room, and its `width()`. While the controls are hidden it is the whole width of the window.
+
+The controls can have cards of their own too. `explain(frame, cards)` takes a list of card ids in the order in which you gave the controls. A control beyond the end of the list gets no card, and hidden controls get none.
+
+Both `free_span` and `explain` use a control's place in its corner. A floating stick that has come to a thumb may stand elsewhere at that moment; `areas(theme)` follows it.
+
 ## Size and look
 
 A stick has a radius of 48 panel pixels and a button 26, 24 pixels away from the edge. All of it is scaled to the window: the scale is 1 for a window that is 400 pixels on its short side, and stays between 0.6 and 1.5. Change a `TouchStyle` for other sizes.
