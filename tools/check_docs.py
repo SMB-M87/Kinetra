@@ -595,11 +595,19 @@ def shelf_problems(wiki: Path, pages: list[Path], repository: str) -> list[str]:
 
 def fold_problems(entries: list) -> list[str]:
     problems = []
+    first: dict[tuple, object] = {}
     for folds in dict.fromkeys(entry.folds[:depth] for entry in entries for depth in range(1, len(entry.folds) + 1)):
         fold = folds[-1]
         kind = "section" if len(folds) == 1 else "group"
         if not fold.title:
             problems.append(f"{SIDEBAR}:{fold.line}: {kind} without a title; give it a <summary> on one line")
+            continue
+        used = first.setdefault((*folds[:-1], fold.title.casefold()), fold)
+        if used != fold:
+            problems.append(
+                f"{SIDEBAR}:{fold.line}: {kind} '{fold.title}' has the title of the {kind} on line {used.line}; "
+                "give each its own"
+            )
     return problems
 
 

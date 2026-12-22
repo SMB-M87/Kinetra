@@ -1767,6 +1767,21 @@ class WikiShelvesTest(unittest.TestCase):
         for problem in problems:
             self.assertRegex(problem, r"^_Sidebar\.md:\d+: .*'Engine'")
 
+    def test_two_groups_of_a_section_with_one_title_fail(self) -> None:
+        sound = {
+            "engine/sound/Engine-sound.md": "# Playing sound\n",
+            "engine/sound/Engine-sound-mix.md": "# Mixing sound\n",
+        }
+        group = (
+            "<details>\n<summary>routes</summary>\n\n- [Playing sound](Engine-sound)\n"
+            "- [Mixing sound](Engine-sound-mix)\n\n</details>\n\n"
+        )
+        routes = "<details>\n<summary>Routes</summary>"
+        self.assertEqual(
+            self.check(sound, (routes, group + routes)),
+            ["_Sidebar.md:17: group 'Routes' has the title of the group on line 9; give each its own"],
+        )
+
     def test_a_section_or_group_without_a_title_fails(self) -> None:
         for summary in ("<summary>Routes</summary>\n", "<summary><b>Evo</b></summary>\n"):
             with self.subTest(summary):
