@@ -1,6 +1,6 @@
 # Kinetra documentation
 
-Kinetra is a small 2D game engine in C++. It moves bodies, finds their way around obstacles, and can open a window to draw them in: flat from above (2D), [at an angle (2.5D) or in perspective (3D)](Engine-ui-camera-views). The games themselves are in a second repository, Kinetra-Lab, and this wiki explains the engine and how it is made.
+Kinetra is a small game engine in C++, mainly for 2D. It moves bodies, also [a board on wheels in 3D](Engine-math-physics-rolling-body), finds their way around obstacles, and can open a window to draw them in: flat from above (2D), [at an angle (2.5D) or in perspective (3D)](Engine-ui-camera-views). The games themselves are in a second repository, Kinetra-Lab, and this wiki explains the engine and how it is made.
 
 ## Table of contents
 

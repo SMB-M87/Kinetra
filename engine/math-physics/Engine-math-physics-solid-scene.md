@@ -12,7 +12,7 @@ A skate park is a few hundred ramps, bowls and rails. What moves through it does
 - [The order of the answers](#the-order-of-the-answers)
 - [Invariants and contracts](#invariants-and-contracts)
 
-[Math and physics](Engine-math-physics) · [Solid shapes in 3D](Engine-math-physics-solids) · [Documentation index](Home)
+[Math and physics](Engine-math-physics) · [Solid shapes in 3D](Engine-math-physics-solids) · [A body on four wheels](Engine-math-physics-rolling-body) · [Documentation index](Home)
 
 ## Filling a scene
 
@@ -77,7 +77,7 @@ In the last case the scene does not choose a way out for you. Ask `nearest`: its
 
 ## A wheel, a ray and a camera
 
-**A wheel.** `sweep` tells how far its center can go, and `surfaces_within` with the radius and a small margin tells what it stands on. In a hollow the straight path of a step cuts into the curve, so the sweep hits again at once. Sweep a ball a few millimeters smaller than the wheel to catch what it would pass, and take the contact itself from `surfaces_within`.
+**A wheel.** The [body on four wheels](Engine-math-physics-rolling-body) does this for you. For a wheel of your own, `sweep` tells how far its center can go, and `surfaces_within` with the radius and a small margin tells what it stands on. In a hollow the straight path of a step cuts into the curve, so the sweep hits again at once. Sweep a ball a few millimeters smaller than the wheel to catch what it would pass, and take the contact itself from `surfaces_within`.
 
 **A ray from a surface.** Start it about a millimeter off that surface. A ray that starts exactly on a `Field` and runs along it may meet it at once.
 
