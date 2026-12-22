@@ -103,6 +103,11 @@ TEST_CASE("a long absence takes at most one second of the film") {
     expected.insert(expected.end(), 10, 2);
     expected.push_back(3);
     CHECK(numbers(ring.frames()) == expected);
+
+    FrameRing between({.seconds = 5, .frames_per_second = 12.5});
+    show(between, 1, 3600);
+    show(between, 2, 0.1);
+    CHECK_MESSAGE(between.frames().size() == 1 + 12 + 1, "12 repeats are 0.96 seconds, 13 are too long");
 }
 
 TEST_CASE("a frame that arrives late, or never, keeps the others at their time") {

@@ -85,7 +85,7 @@ void FrameRing::add(Slot slot, std::shared_ptr<const KeptFrame> frame) {
     if (!frame || (added_ && slot <= *added_))
         throw std::invalid_argument("Kept frames are added in order");
     if (added_ && !frames_.empty()) {
-        const auto most = static_cast<Slot>(std::ceil(longest_repeat * settings_.frames_per_second));
+        const auto most = static_cast<Slot>(std::floor(longest_repeat * settings_.frames_per_second));
         for (Slot missed = std::min(slot - *added_ - 1, most); missed > 0; --missed)
             push(frames_.back());
     }
