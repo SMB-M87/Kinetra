@@ -365,6 +365,44 @@ TEST_CASE("In a queue an agent names the one ahead and not the one that closed u
         }
 }
 
+TEST_CASE("Two neighbors that hold an agent equally are both named, and a wall it slides along is not") {
+    const auto settings = guaranteed_settings(1);
+    const auto stopped_by = [&](const AvoidanceAgent &agent, Vec2 preferred,
+                                std::vector<AvoidanceAgent> neighbors) {
+        for (auto &neighbor : neighbors)
+            neighbor.hard_only = true;
+        return avoid_collisions(agent, preferred, neighbors, dt, settings).bound_by;
+    };
+    const float turn = 0.785398163f;
+    const Vec2 outward = rotated({1, 0}, turn);
+    const auto agent = box_agent(1, {}, {0.25f, 0.25f});
+    const auto ahead = wall(9, outward * (0.25f * std::sqrt(2.f) + 0.350002f), {0.25f, 4}, turn);
+    const auto left = box_agent(5, {-0.25f, 0.600002f}, {0.25f, 0.25f});
+    const auto right = box_agent(6, {0.25f, 0.600002f}, {0.25f, 0.25f});
+    const auto below_left = box_agent(5, {-0.25f, -0.600002f}, {0.25f, 0.25f});
+    const auto below_right = box_agent(6, {0.25f, -0.600002f}, {0.25f, 0.25f});
+    CHECK(stopped_by(agent, {0, 1}, {left, right}) == std::vector<std::uint64_t>{5, 6});
+    CHECK(stopped_by(agent, {1, 0}, {ahead, box_agent(5, {0, -0.600002f}, {0.25f, 0.25f})}) ==
+          std::vector<std::uint64_t>{5, 9});
+    CHECK(stopped_by(agent, {1, 0}, {ahead, below_left, below_right}) == std::vector<std::uint64_t>{5, 6, 9});
+
+    int free = 0;
+    for (int degrees = 0; degrees < 360; ++degrees) {
+        CAPTURE(degrees);
+        const float angle = float(degrees) * 3.14159265f / 180;
+        auto beside = wall(7, rotated({1.100002f, 0}, angle), {0.5f, 4}, angle);
+        beside.hard_only = true;
+        const auto sliding = circle(0, {}, {});
+        const Vec2 along = rotated({0, 1}, angle);
+        const auto with = avoid_collisions(sliding, along, std::vector{beside}, dt, settings);
+        const auto without = avoid_collisions(sliding, along, {}, dt, settings);
+        const bool same = length(with.velocity - without.velocity) <= settings.velocity_tolerance;
+        free += same ? 1 : 0;
+        CHECK(with.bound_by.empty() == same);
+    }
+    CHECK(free > 100);
+}
+
 TEST_CASE("A neighbor that starts too close is named while the agent presses against it") {
     const auto settings = guaranteed_settings(1);
     auto close = wall(7, {1.05f, 0}, {0.5f, 2});

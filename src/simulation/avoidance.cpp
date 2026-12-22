@@ -724,28 +724,53 @@ AvoidanceResult guaranteed(const AvoidanceAgent &agent, Vec2 preferred,
         return std::min(detail::hard_slack(hard[i], agent, at.velocity, at.acceleration, model) / dt,
                         dot_precise(planes[i].normal, at.velocity) - planes[i].minimum);
     };
-    const auto changes_without = [&](std::size_t i) {
-        const auto at = static_cast<std::ptrdiff_t>(i);
-        auto fewer_limits = hard;
-        auto fewer_planes = planes;
-        fewer_limits.erase(fewer_limits.begin() + at);
-        fewer_planes.erase(fewer_planes.begin() + at);
-        const Vec2 free = settle(fewer_limits, fewer_planes).result.velocity;
-        return length(free - settled.velocity) > settings.velocity_tolerance;
+    const auto settled_with = [&](const std::vector<bool> &held, std::size_t added) {
+        std::vector<detail::HardConstraint> limits;
+        std::vector<Plane> all;
+        for (std::size_t i = 0; i < hard.size(); ++i)
+            if (held[i] || i == added) {
+                limits.push_back(hard[i]);
+                all.push_back(planes[i]);
+            }
+        all.insert(all.end(), soft.planes.begin(), soft.planes.end());
+        return settle(limits, all).result.velocity;
     };
+    const auto apart = [&](Vec2 a, Vec2 b) { return length(a - b) > settings.velocity_tolerance; };
+    std::vector<std::size_t> beside;
+    std::vector<bool> holds(hard.size());
     double least = settings.velocity_tolerance;
     for (std::size_t i = 0; i < hard.size(); ++i) {
         result.unguarded += hard[i].guaranteed ? 0u : 1u;
         const double left = slack(i, settled);
-        const bool binds =
-            left <= settings.velocity_tolerance || (!kept && slack(i, aim) <= settings.velocity_tolerance);
-        if (binds && (dot_precise(planes[i].normal, preferred) < 0 || changes_without(i)))
-            result.bound_by.push_back(hard[i].id);
+        if (left <= settings.velocity_tolerance || (!kept && slack(i, aim) <= settings.velocity_tolerance)) {
+            if (dot_precise(planes[i].normal, preferred) < -settings.velocity_tolerance)
+                holds[i] = true;
+            else
+                beside.push_back(i);
+        }
         if (left <= least) {
             least = left;
             result.binding = hard[i].id;
         }
     }
+    while (!beside.empty()) {
+        const Vec2 before = settled_with(holds, hard.size());
+        if (!apart(before, settled.velocity))
+            break;
+        std::vector<std::size_t> found;
+        for (const auto i : beside)
+            if (apart(settled_with(holds, i), before))
+                found.push_back(i);
+        if (found.empty())
+            break;
+        for (const auto i : found) {
+            holds[i] = true;
+            std::erase(beside, i);
+        }
+    }
+    for (std::size_t i = 0; i < hard.size(); ++i)
+        if (holds[i])
+            result.bound_by.push_back(hard[i].id);
     return result;
 }
 }
