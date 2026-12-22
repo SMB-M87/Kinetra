@@ -81,7 +81,7 @@ In the last case the scene does not choose a way out for you. Ask `nearest`: its
 
 **A ray from a surface.** Start it about a millimeter off that surface. A ray that starts exactly on a `Field` and runs along it may meet it at once.
 
-**A camera.** Sweep a ball from what the camera follows to where it would like to be. `hit->center` is where it can stand.
+**A camera.** Sweep a ball from what the camera follows to where it would like to be. `hit->center` is where it can stand. The [cameras that follow, orbit and fly](Engine-ui-camera-views-free#near-a-wall) do this for you, and also find the way around a corner.
 
 ## The order of the answers
 

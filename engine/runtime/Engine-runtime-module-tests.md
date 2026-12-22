@@ -62,7 +62,7 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 
 *Takeaway:* a test finds a row or button through the panel's own functions, so a new layout does not break it.
 
-A few small suites belong to single pages. `kinetra_label_stack` checks that [names above a crowd](Engine-ui-camera#names-above-a-crowd) move out of each other's way. `kinetra_layer_set` covers [debug layers](Engine-launcher-overlays-layers) with their parts and rows. `kinetra_debug_steer` covers the ids of rows, switching systems by name, and the [records of changes](Engine-launcher-overlays-steering). `kinetra_view_switch` covers how the camera [tips over to another view](Engine-ui-camera-views-switch#how-the-camera-moves).
+A few small suites belong to single pages. `kinetra_label_stack` checks that [names above a crowd](Engine-ui-camera#names-above-a-crowd) move out of each other's way. `kinetra_layer_set` covers [debug layers](Engine-launcher-overlays-layers) with their parts and rows. `kinetra_debug_steer` covers the ids of rows, switching systems by name, and the [records of changes](Engine-launcher-overlays-steering). `kinetra_view_switch` covers how the camera [tips over to another view](Engine-ui-camera-views-switch#how-the-camera-moves). `kinetra_eye_camera` and `kinetra_camera_rig` cover the [free camera](Engine-ui-camera-views-free): the first where a point lands on the screen, the second that it stays out of walls and moves alike at every frame rate.
 
 ## Pixels
 
