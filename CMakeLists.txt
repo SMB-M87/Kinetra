@@ -58,6 +58,8 @@ add_library(kinetra_simulation
     src/simulation/right_of_way.cpp
     src/simulation/weighted_grid.cpp
     src/simulation/steering.cpp
+    src/view/sky_light.cpp
+    src/view/solid_mesh.cpp
 )
 add_library(Kinetra::Simulation ALIAS kinetra_simulation)
 target_compile_features(kinetra_simulation PUBLIC cxx_std_20)
@@ -306,6 +308,8 @@ if(BUILD_TESTING)
         SOURCES tests/solid3_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_solid_scene_tests PREFIX kinetra_solid_scene
         SOURCES tests/solid_scene_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_solid_mesh_tests PREFIX kinetra_solid_mesh
+        SOURCES tests/solid_mesh_tests.cpp tests/sky_light_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_graph_tests PREFIX kinetra_graph
         SOURCES tests/graph_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_assignment_tests PREFIX kinetra_assignment
