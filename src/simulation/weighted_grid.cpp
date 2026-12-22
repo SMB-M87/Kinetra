@@ -63,9 +63,9 @@ template <typename Hit> bool WeightedGrid::touches(Vec2 start, Vec2 goal, Vec2 e
     const Vec2 low{std::min(start.x, goal.x) - extent.x, std::min(start.y, goal.y) - extent.y};
     const Vec2 high{std::max(start.x, goal.x) + extent.x, std::max(start.y, goal.y) + extent.y};
     const Vec2 travel = goal - start;
-    const int first_x = std::max(0, int(low.x / cell_size_.x));
+    const int first_x = std::clamp(int(low.x / cell_size_.x), 0, width_ - 1);
     const int last_x = std::min(width_ - 1, int(high.x / cell_size_.x));
-    const int first_y = std::max(0, int(low.y / cell_size_.y));
+    const int first_y = std::clamp(int(low.y / cell_size_.y), 0, height_ - 1);
     const int last_y = std::min(height_ - 1, int(high.y / cell_size_.y));
     for (int y = first_y; y <= last_y; ++y)
         for (int x = first_x; x <= last_x; ++x) {

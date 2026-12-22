@@ -154,6 +154,24 @@ TEST_CASE("a blocked first cell of the next row does not close the far border of
     CHECK_FALSE(grid.clear(start, start));
 }
 
+TEST_CASE("a leg along the far border is stopped by a blocked cell of the last column or row") {
+    const float border = 9 * 0.1f;
+    const float inside = std::nextafter(border, 0.f);
+    WeightedGrid wide({border, 3 * 0.1f}, {0.1f, 0.1f});
+    REQUIRE(wide.width() == 9);
+    REQUIRE(wide.height() == 3);
+    CHECK(wide.clear({inside, 0.05f}, {inside, 0.25f}));
+    wide.block(17);
+    CHECK_FALSE(wide.clear({inside, 0.05f}, {inside, 0.25f}));
+
+    WeightedGrid tall({3 * 0.1f, border}, {0.1f, 0.1f});
+    REQUIRE(tall.width() == 3);
+    REQUIRE(tall.height() == 9);
+    CHECK(tall.clear({0.05f, inside}, {0.25f, inside}));
+    tall.block(25);
+    CHECK_FALSE(tall.clear({0.05f, inside}, {0.25f, inside}));
+}
+
 TEST_CASE("a free weighted path ends exactly at the goal") {
     const auto route = corridor_grid().path({5, 15}, {45, 15});
     REQUIRE(route.size() == 4u);
