@@ -4028,6 +4028,94 @@ TEST_CASE("a held sound lasts as long as its owner, and waits for a device that 
         SDL_setenv("SDL_AUDIODRIVER", "", 1);
 }
 
+TEST_CASE("a held sound's handle controls its own tone only, wherever it moves") {
+    const char *const previous = SDL_getenv("SDL_AUDIODRIVER");
+    const std::optional<std::string> before = previous ? std::optional<std::string>(previous) : std::nullopt;
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    const HeldTone tone{.wave = Waveform::sine, .controls = {.volume = steady_level}};
+    SUBCASE("a default, a moved-from and a refused handle hold nothing and stop nothing") {
+        Audio audio;
+        HeldSound none;
+        CHECK_FALSE(none.held());
+        std::vector<HeldSound> sounds;
+        for (std::size_t i = 0; i < max_held_tones; ++i)
+            sounds.push_back(audio.hold(tone));
+        CHECK(audio.holding() == max_held_tones);
+        HeldSound refused = audio.hold(tone);
+        CHECK_FALSE(refused.held());
+        HeldSound taken = std::move(sounds.front());
+        HeldSound &left = sounds.front();
+        CHECK_FALSE(left.held());
+        CHECK(taken.held());
+        for (HeldSound *idle : {&none, &refused, &left}) {
+            idle->change({.volume = 1.0f});
+            idle->stop();
+        }
+        CHECK(audio.holding() == max_held_tones);
+        taken.stop();
+        taken.stop();
+        CHECK(audio.holding() == max_held_tones - 1);
+        CHECK(audio.hold(tone).held());
+        sounds.clear();
+        CHECK(audio.holding() == 0);
+    }
+    SUBCASE("a handle that is assigned to itself keeps its tone") {
+        Audio audio;
+        HeldSound sound = audio.hold(tone);
+        HeldSound &same = sound;
+        sound = std::move(same);
+        CHECK(sound.held());
+        CHECK(audio.holding() == 1);
+    }
+    SUBCASE("a handle that takes a tone of another audio stops the one it had") {
+        Audio first, second;
+        HeldSound sound = first.hold(tone);
+        sound = second.hold(tone);
+        CHECK(first.holding() == 0);
+        CHECK(second.holding() == 1);
+        CHECK(sound.held());
+    }
+    SUBCASE("a sound stopped while sound is off opens no device when sound goes on") {
+        Audio audio;
+        audio.apply({.on = false});
+        HeldSound sound = audio.hold(tone);
+        sound.stop();
+        audio.apply({.on = true});
+        CHECK_FALSE(audio.available());
+        CHECK(SDL_WasInit(SDL_INIT_AUDIO) == 0);
+    }
+    SUBCASE("a device that fails to open for a held sound is not tried again") {
+        SDL_setenv("SDL_AUDIODRIVER", "kinetra-no-such-driver", 1);
+        Audio audio;
+        audio.apply({.on = false});
+        const HeldSound sound = audio.hold(tone);
+        CHECK(audio.error().empty());
+        audio.apply({.on = true});
+        CHECK_FALSE(audio.available());
+        CHECK_FALSE(audio.error().empty());
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        audio.apply({.on = true});
+        CHECK_FALSE(audio.available());
+        CHECK(sound.held());
+    }
+    SUBCASE("what changed while sound was off is what the device plays") {
+        if (disk_driver_writes_the_mix()) {
+            HeldSound sound;
+            CHECK(loudest_sample([&](Audio &audio) {
+                      audio.apply({.on = false});
+                      sound = audio.hold({.wave = Waveform::square, .controls = {.volume = 1.0f}});
+                      sound.change({.volume = steady_level});
+                      audio.apply({.on = true, .volume = 0.8f});
+                      SDL_Delay(200);
+                  }) == doctest::Approx(0.8f * steady_level));
+        }
+    }
+    if (before)
+        SDL_setenv("SDL_AUDIODRIVER", before->c_str(), 1);
+    else
+        SDL_setenv("SDL_AUDIODRIVER", "", 1);
+}
+
 TEST_CASE("the UI kit's end screen draws a series' marker in the accent color beside its view") {
     Runtime runtime("Kinetra UI end screen marker", 640, 400);
     REQUIRE(runtime.poll());

@@ -574,6 +574,180 @@ TEST_CASE("invalid controls keep a held tone finite and in range, and NaN volume
     }
 }
 
+namespace {
+
+HeldTone held_level(float volume) {
+    return {.wave = Waveform::square, .duty = 0.95f, .controls = {.hz = 20.0f, .volume = volume}};
+}
+
+void check_line(const std::vector<float> &samples, double from, double to, std::size_t glide) {
+    REQUIRE(samples.size() >= glide);
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        CAPTURE(i);
+        const double along = std::min(1.0, double(i) / double(glide));
+        REQUIRE(samples[i] == doctest::Approx(from + (to - from) * along).epsilon(0.0001));
+    }
+}
+
+std::vector<float> render_samples(SoundMixer &mixer, std::size_t count) {
+    std::vector<float> out(count);
+    mixer.mix(out);
+    return out;
+}
+
+constexpr std::size_t glide_length = 960;
+
+}
+
+TEST_CASE("a held tone moves to each new level in a straight line of held_glide_seconds") {
+    for (const int sample_rate : {8000, 44100, 48000, 192000}) {
+        CAPTURE(sample_rate);
+        const auto glide = std::size_t(std::lround(double(kinetra::held_glide_seconds) * sample_rate));
+        SoundMixer mixer(sample_rate);
+        mixer.set_volume(0.5f);
+        const HeldToneId id = mixer.hold(held_level(0.8f));
+        check_line(render_samples(mixer, glide + 10), 0.0, 0.4, glide);
+        mixer.change(id, held_level(0.2f).controls);
+        check_line(render_samples(mixer, glide + 10), 0.4, 0.1, glide);
+    }
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId id = mixer.hold(held_level(0.8f));
+    render_samples(mixer, glide_length / 2);
+    mixer.release(id);
+    check_line(render_samples(mixer, glide_length + 10), 0.4, 0.0, glide_length);
+}
+
+TEST_CASE("a held tone arrives in time while the same controls and settings are set again every frame") {
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId id = mixer.hold(held_level(0.1f));
+    render_samples(mixer, glide_length);
+    std::vector<float> all;
+    for (std::size_t frame = 0; frame < 10; ++frame) {
+        mixer.change(id, held_level(0.9f).controls);
+        mixer.apply({.on = true, .volume = 1.0f});
+        append(all, render_samples(mixer, 100));
+    }
+    check_line(all, 0.1, 0.9, glide_length);
+}
+
+TEST_CASE("a pitch and filter changed while muted are the ones heard when sound goes on") {
+    HeldTone tone{.wave = Waveform::sine,
+                  .filter = kinetra::Filter::lowpass,
+                  .controls = {.hz = 4000.0f, .volume = 0.2f, .cutoff_hz = 200.0f}};
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId id = mixer.hold(tone);
+    render(mixer, 0.05);
+    mixer.set_on(false);
+    render(mixer, 0.05);
+    mixer.change(id, {.hz = 500.0f, .volume = 0.6f, .cutoff_hz = 20000.0f});
+    CHECK(peak_of(render(mixer, 0.05)) == 0.0f);
+    mixer.set_on(true);
+    render(mixer, 0.05);
+    const auto heard = render(mixer, 1.0);
+    CHECK(zero_crossings(heard, 0, heard.size()) == doctest::Approx(1000).epsilon(0.01));
+    CHECK(peak_of(heard) == doctest::Approx(0.6).epsilon(0.01));
+}
+
+TEST_CASE("a released held tone keeps fading and never returns, whatever the settings do") {
+    SoundMixer mixer = loud_mixer();
+    mixer.set_volume(0.5f);
+    const HeldToneId id = mixer.hold(held_level(0.8f));
+    render_samples(mixer, glide_length);
+    SUBCASE("louder during the fade") {
+        mixer.release(id);
+        mixer.set_volume(1.0f);
+        mixer.change(id, held_level(1.0f).controls);
+        check_line(render_samples(mixer, glide_length + 200), 0.4, 0.0, glide_length);
+    }
+    SUBCASE("muted, then released, then on again") {
+        mixer.set_on(false);
+        render_samples(mixer, 300);
+        mixer.release(id);
+        mixer.set_on(true);
+        const auto tail = render_samples(mixer, 2 * glide_length);
+        CHECK(std::is_sorted(tail.rbegin(), tail.rend()));
+        CHECK(sounding(tail).second <= glide_length);
+    }
+    SUBCASE("released while silent") {
+        mixer.set_on(false);
+        render_samples(mixer, glide_length);
+        mixer.release(id);
+        mixer.set_on(true);
+        CHECK(peak_of(render_samples(mixer, 2 * glide_length)) == 0.0f);
+    }
+    CHECK(mixer.holding() == 0);
+}
+
+TEST_CASE("a held tone that replaces another crosses over without a dip or a peak") {
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId id = mixer.hold(held_level(0.6f));
+    render_samples(mixer, glide_length);
+    mixer.release(id);
+    mixer.hold(held_level(0.6f));
+    for (float sample : render_samples(mixer, glide_length))
+        REQUIRE(sample == doctest::Approx(0.6f).epsilon(0.0001));
+}
+
+TEST_CASE("eight held tones that are all replaced every frame at 60 per second never click") {
+    constexpr std::size_t frame = rate / 60;
+    constexpr float volume = 1.0f / float(kinetra::max_held_tones);
+    SoundMixer mixer = loud_mixer();
+    std::array<HeldToneId, kinetra::max_held_tones> ids{};
+    std::vector<float> all;
+    for (int round = 0; round < 6; ++round) {
+        for (HeldToneId &id : ids) {
+            mixer.release(id);
+            id = mixer.hold(held_level(volume));
+            REQUIRE(id != HeldToneId::none);
+        }
+        append(all, render_samples(mixer, frame));
+    }
+    CHECK(largest_step(all) < 3.0f / float(glide_length));
+}
+
+TEST_CASE("a refused held tone changes nothing for the eight that sound") {
+    const auto run = [](bool one_too_many) {
+        SoundMixer mixer = loud_mixer();
+        for (std::size_t i = 0; i < kinetra::max_held_tones; ++i)
+            mixer.hold({.wave = Waveform::noise, .controls = {.hz = 3000.0f, .volume = 0.1f}});
+        std::vector<float> all = render(mixer, 0.03);
+        if (one_too_many)
+            CHECK(mixer.hold(held_sine()) == HeldToneId::none);
+        append(all, render(mixer, 0.1));
+        return all;
+    };
+    CHECK(run(true) == run(false));
+}
+
+TEST_CASE("held tones and effects add up, and the sum is clipped to [-1, 1]") {
+    SoundMixer mixer = loud_mixer();
+    mixer.set_volume(0.5f);
+    mixer.hold(held_level(0.4f));
+    mixer.hold(held_level(0.6f));
+    render_samples(mixer, glide_length);
+    const Tone level{
+        .start_hz = 20.0f, .end_hz = 20.0f, .attack = 0.0f, .hold = 0.02f, .release = 0.0f, .volume = 0.4f};
+    mixer.play(one(level), 0.5f);
+    for (float sample : render_samples(mixer, glide_length))
+        REQUIRE(sample == doctest::Approx(0.6f));
+    for (std::size_t i = 0; i < 4; ++i)
+        mixer.play(
+            one(Tone{.start_hz = 20.0f, .end_hz = 20.0f, .attack = 0.0f, .hold = 0.005f, .volume = 1.0f}));
+    CHECK(peak_of(render_samples(mixer, 200)) == 1.0f);
+}
+
+TEST_CASE("stop() ends the effects at once and lets the held tones fade") {
+    SoundMixer mixer = loud_mixer();
+    const HeldToneId id = mixer.hold(held_level(0.4f));
+    render_samples(mixer, glide_length);
+    mixer.play(one(Tone{.start_hz = 20.0f, .end_hz = 20.0f, .attack = 0.0f, .hold = 1.0f, .volume = 0.5f}));
+    mixer.stop();
+    CHECK(mixer.playing() == 0);
+    CHECK(mixer.holding() == 0);
+    mixer.change(id, held_level(1.0f).controls);
+    check_line(render_samples(mixer, glide_length + 10), 0.4, 0.0, glide_length);
+}
+
 TEST_CASE("invalid input gives no NaN and no crash") {
     constexpr float nan = std::numeric_limits<float>::quiet_NaN();
     constexpr float inf = std::numeric_limits<float>::infinity();
