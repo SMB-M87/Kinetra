@@ -20,9 +20,9 @@ By default nobody helps the [body](Engine-math-physics-rolling-body): balancing 
 | --- | --- | --- | --- |
 | `balance_help` | with an axle on the ground | keeps the board upright sideways, beyond what the load on its wheels allows | 200 to 300 |
 | `settle_help` | while exactly one axle is held | turns the lifted axle down to the ground | 1000 |
-| `landing_help` | in the air, touching nothing | turns the board toward the surface it will land on, and toward its course | 150 |
+| `landing_help` | in the air, touching nothing | turns the board toward the surface it will land on, and toward its course, and slows its own spin | 150 |
 
-The values suit the default board with its rider. `landing_help` looks `landing_sight` seconds ahead for that surface.
+The values suit the default board with its rider. `landing_help` acts once the weight will land within `landing_sight` seconds.
 
 ## One axle in the air
 
@@ -46,13 +46,17 @@ board.settings(settings);
 
 ## What adds energy
 
-Even without help the board rights itself after a lean, as quickly as `lean_rate` says and as far as the load on its wheels allows. That adds a little energy, because something must do the work. In rides at 7 to 11 meters per second it was up to about 0.25 meters of height on blocks, and up to about 0.6 on a `Field`.
+Work from nowhere would let a ride climb higher than it started. `settle_help` avoids that by paying with the ride's speed. `landing_help` avoids it by turning the board about its weight, as a falling cat turns, without giving it spin. A jump gains no height from it, however large the limit.
 
-`landing_help` adds height too, since nothing pays for its work: up to 0.16 meters in a jump out of a quarter pipe. With all three helps on, at 400, 1000 and 500 in the order of the table, it was up to about 0.4 meters.
+That turn is not in `state().angular_velocity`, which holds only the spin the board has of its own. To know how fast a helped board turns in the air, compare its rotation before and after a step.
 
-With `lean_rate` 0 only a push, a moved weight, a wanted spin, `balance_help` or `landing_help` adds energy, apart from a few centimeters at a crease when the steps are as long as 1/60 second.
+Even without help the board rights itself after a lean, as quickly as `lean_rate` says and as far as the load on its wheels allows. That adds practically no height, on blocks or on a `Field`. The exception is a `Field` with creases in both directions and steps as long as 1/60 second: there a few rides in 10,000 gained more than 2 centimeters, and at most 8.
+
+What does add energy is a push, a moved weight, a wanted spin and `balance_help`. Leaning with `balance_help` on gave up to 0.15 meters of height, even on level ground.
 
 ## Limits
 
 - With `settle_help`, a body that rolls off a drop of 0.2 meters at 1 meter per second or slower ends standing still: the turn used up its speed. Without it, the body falls.
 - It makes a fall from standing slower. A body tilted 25 degrees on one axle takes 1.3 seconds to fall instead of 0.5.
+- Even with all three helps on, a slow body whose weight leans back can tip off a low ledge. At 1.0 to 3.4 meters per second almost none falls off a ledge of 0.30 meters, but more than half do at 0.35.
+- In a steep half pipe without a deck behind its lip, a body can come down with the edge between its axles and stay there, standing still. Switching the help off does not free it. With a deck this hardly happens.

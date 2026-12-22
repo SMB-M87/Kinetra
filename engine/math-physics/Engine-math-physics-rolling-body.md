@@ -39,7 +39,7 @@ The *settings* say what the body is and rarely change. The *controls* say what i
 
 ## What the body is
 
-It is one stiff body that turns around its center of mass, with two axles of two wheels each. An axle can tilt sideways, so both its wheels stay down where the ground is twisted.
+It is one stiff body that turns around its center of mass, with two axles of two wheels each. An axle can tilt sideways, so both its wheels stay down where the ground is twisted. It tilts only as far as both wheels stay out of every solid.
 
 The center of mass is not fixed to the board. `weight` is its place above the middle between the axles, 0.6 meters up by default, and the controls can move it. That is how a rider crouches and stretches.
 
@@ -82,9 +82,9 @@ With `slide` on, an edge may catch the board: a [slide edge](Engine-math-physics
 
 ## Help, or strict riding
 
-By default nobody helps the board: balancing it is up to the controls. Three settings change that, each for its own moment: `balance_help` on the ground, `settle_help` while only one axle is down, and `landing_help` in the air. What they do, what they cost and which values to start with is in [helping the body keep its balance](Engine-math-physics-rolling-body-help).
+By default nobody helps the board: balancing it is up to the controls. Three settings change that, each for its own moment: `balance_help` on the ground, `settle_help` while only one axle is down, and `landing_help` in the air. [Helping the body keep its balance](Engine-math-physics-rolling-body-help) tells what they do and cost.
 
-Even without help the board rights itself after a lean, as quickly as `lean_rate` says and as far as the load on its wheels allows. That adds [a little energy](Engine-math-physics-rolling-body-help#what-adds-energy).
+Even without help the board rights itself after a lean, as quickly as `lean_rate` says and as far as the load on its wheels allows. That adds [practically no energy](Engine-math-physics-rolling-body-help#what-adds-energy).
 
 ## Reading what happened
 
@@ -102,6 +102,7 @@ A contact tells what was touched *during* the step. A step that pushes the body 
 
 - The same start, controls and scene give the same ride, bit for bit, under the [conditions for that](Engine-simulation-determinism). Use one fixed step; 1/120 second is what most tests use.
 - `RollingState` is a plain value: a copy goes on exactly as the original. `store` and `restored` write and read it as text, and `fingerprint` compares two rides. Save the settings yourself.
+- A state may start inside a solid. The first step moves the body out, by meters if it is that deep, and takes any height gained from its speed. From the lower half of a floor it leaves through the underside and falls.
 - A state holds handles of solids. After loading, build the scene again in the same order.
 - `step` throws `std::invalid_argument` for a time that is not above zero, a brake outside 0 to 1, or a control that is not finite. The body then stays as it was.
 - Mass, inertia and sizes must be above zero, other settings not negative, except `gravity` and `steer`, which must only be finite. `lean_limit` is at most 1.
@@ -114,5 +115,5 @@ A contact tells what was touched *during* the step. A step that pushes the body 
 - A body that lies on the ground cannot move its weight.
 - A moved weight can pass its target by a few millimeters before it settles.
 - On a curved surface the `load` of a wheel can, rarely, be zero in the step in which it hits. The motion is right.
-- Very rarely, beside a `Field`, a wheel ends a few centimeters inside a block. The body then stays in place while its reported speed grows, sometimes for good.
+- Very rarely, a body that hangs over a narrow ledge is clamped there: it stands still while it reports speed, until its weight moves.
 - Solids do not move: the body pushes nothing away.
