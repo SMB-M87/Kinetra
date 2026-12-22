@@ -201,3 +201,15 @@ TEST_CASE("blending any two rotations covers an even share of the shortest turn"
         }
     }
 }
+
+TEST_CASE("two or three braced numbers still name a vector next to a quaternion") {
+    CHECK(dot({1, 2}, {3, 4}) == 11);
+    CHECK(dot({1, 2, 3}, {4, 5, 6}) == 32);
+    CHECK(dot({1, 2, 3, 4}, {5, 6, 7, 8}) == 70);
+    CHECK(normalized({0, 2}) == Vec2{0, 1});
+    CHECK(normalized({0, 0, 2}) == Vec3{0, 0, 1});
+    CHECK(normalized({0, 0, 0, 2}) == Quaternion{0, 0, 0, 1});
+    CHECK(finite({1, 2}));
+    CHECK(finite({1, 2, 3}));
+    CHECK(finite({1, 2, 3, 4}));
+}
