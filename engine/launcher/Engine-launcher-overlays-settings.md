@@ -42,6 +42,7 @@ overlay.draw(runtime);                                   // last, in render()
 | `ZoomRow` | ZOOM with `[-]` and `[+]` | Zooms one step, within limits you compute at that moment |
 | `ToggleRow` | A check box | Switches a truth value |
 | `SliderRow` | A bar with a number | Sets the number; you can drag it, also with a finger |
+| `ChoiceRow` | Two or more names side by side | Chooses that name |
 | `ActionRow` | A button with a text beside or below it | Calls your function |
 | `HelpSection` | A heading with lines below it | Unfolds or folds the lines |
 
@@ -49,19 +50,22 @@ overlay.draw(runtime);                                   // last, in render()
 
 The declarations are in [settings_view.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/settings_view.h). A new kind of row needs a height in `SettingsOverlay::layout()`, a branch for clicking and one for drawing, and a test.
 
+**Choice rows** suit a choice of a few names that a check box cannot express. You give a function that reads the choice and one that sets it, so the value can be of any type. The row can also name an [action](Engine-runtime-actions#kinetras-own-actions) as its `next`: its key goes to the next name and from the last to the first, also while the panel is shut.
+
 **Action rows** run your function right in the frame of the click. That matters in a browser, which opens a file dialog only while it handles a click. For the same reason there is a rule: the function must not destroy the panel or replace its rows, since the panel is still busy. Note what has to happen and do it after `update`. A label may be about twelve capitals long. The text beside it can be longer and wraps.
 
 ## Rows every application shares
 
-Three rows exist ready-made, so that they are called the same everywhere:
+Four rows exist ready-made, so that they are called the same everywhere:
 
 - `calm_mode_row(accessibility)` is CALM MODE. Keep the `Accessibility` for the whole run, and set the window's theme to `theme_for(accessibility)` so the choice reaches [everything that moves](Engine-ui-theme#calm-mode).
 - `sound_row(sound)` is SOUND, on or off.
 - `volume_row(sound)` is VOLUME, from 0 to 1 in steps of 0.05. Place it directly below SOUND, and hand the settings to [`audio().apply()`](Engine-runtime-sound#settings) after a change.
+- `view_row(view)` is VIEW, with 2D, 2.5D and 3D, and TAB as its key. What the game does with it is on [Switching between 2D, 2.5D and 3D](Engine-ui-camera-views-switch).
 
 ## Without a mouse
 
-The up and down arrows move a focus over the rows; Enter, Space or A does what a click would do. Left and right move a slider or the zoom one step. The focused row looks as if the pointer were on it. In a frame with a click only the click counts, so nothing is ever pressed twice.
+The up and down arrows move a focus over the rows; Enter, Space or A does what a click would do. Left and right move a slider or the zoom one step. In a choice row they go along the names and stop at the ends, while Enter, Space or A goes round. The focused row looks as if the pointer were on it. In a frame with a click only the click counts, so nothing is ever pressed twice.
 
 ## Leaving the game
 
@@ -75,8 +79,10 @@ When a game runs without a launcher, LAUNCHER simply ends the program.
 
 Every row can carry the id of a card for [explain mode](Engine-ui-explain). The panel's own parts get theirs through `SettingsCards`. Call `overlay.explain(frame, viewport, cards)` each frame and the panel registers what it shows.
 
+The VIEW row brings its own card, `kinetra.settings.view`. Its text is in `ui::kinetra_cards()`, from [kinetra_cards.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/view/ui/kinetra_cards.h). Add those cards to your own catalog, or the row shows no card.
+
 ## Limits
 
 - The panel does not scroll. With many rows and long help it [shrinks to fit the window](Engine-launcher-overlays-toolbar#how-the-layout-works), so keep the help short: in a low window the text of a very tall panel becomes hard to read.
-- The constructor throws `std::invalid_argument` for a row without a value or function, for a row after a help section, and for a label that is too long. The left button holds about ten capitals.
+- The constructor throws `std::invalid_argument` for a row without a value or function, for a row after a help section, and for a label that is too long. A choice row also needs at least two names, none of them empty, that fit beside its label. The left button holds about ten capitals.
 - A slider's number is always brought into its range and onto a step.

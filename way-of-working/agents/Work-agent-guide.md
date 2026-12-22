@@ -19,9 +19,9 @@ The short file is the [rule kernel](https://github.com/SMB-M87/Kinetra/blob/main
 
 ## Identity and scope
 
-Kinetra is a 2D engine in C++20: a simulation library without a window, and an optional runtime (SDL2, OpenGL 3.3 or OpenGL ES 3.0) and launcher. The games, the launcher program and their tests are in Kinetra-Lab, which has Kinetra as the submodule `external/Kinetra`.
+Kinetra is a 2D engine in C++20: a windowless simulation library with optional launcher and runtime (SDL2, OpenGL 3.3 or OpenGL ES 3.0) that draws [flat, tilted or in perspective](Engine-ui-camera-views). The games, launcher program and their tests are in Kinetra-Lab, with Kinetra as its submodule `external/Kinetra`.
 
-Both build on Linux and Windows. CI's reference is Ubuntu 24.04 LTS, and MSYS2 with GCC (UCRT64) and Clang (CLANG64).
+Both build on Linux and Windows. CI's references are Ubuntu 24.04 LTS and MSYS2 with GCC (UCRT64) and Clang (CLANG64).
 
 ## Development cycle
 

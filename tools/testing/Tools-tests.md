@@ -22,7 +22,7 @@ What each suite guards is told with its module. This is where to look:
 - **The world without a picture** has by far the most suites, listed under [Simulation](Engine-simulation-tests). They cover bodies and collisions, finding what is near, planning and following a route, steering and avoiding each other, waiting and giving way, searching a game's moves, and storing and restoring a state.
 - **Playing by command**, under [Control](Engine-control-tests#tests): `kinetra_control`, `kinetra_record`, `kinetra_episodes`.
 - **Comparing many runs**, under [Experiment](Engine-experiment#tests): `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
-- **The menu and the panels over a game**, under [Launcher and overlays](Engine-launcher-overlays#tests): `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`.
+- **The menu and the panels over a game**, under [Launcher and overlays](Engine-launcher-overlays#tests): `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`, `kinetra_view_switch`.
 - **Buttons, sliders and cards**, under [UI kit](Engine-ui#tests): `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
 - **Window, input and sound**, under [Runtime](Engine-runtime-module-tests): `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and `kinetra_engine_graphics` and `kinetra_scene_graphics`, which really draw.
 - **The test run itself**, on this page: `kinetra_doctest_guard` and `kinetra_failure_artifacts` ([guards](#guards-on-the-test-run)).

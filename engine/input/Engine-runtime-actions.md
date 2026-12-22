@@ -57,6 +57,7 @@ The menus, the settings panel and the other overlays also read actions, called `
 | `settings` | Ctrl |
 | `debug_menu` | Ctrl and Shift together |
 | `erase` | Backspace |
+| `next_view` | Tab, in a game with the [VIEW row](Engine-ui-camera-views-switch#how-the-player-chooses) |
 
 *Takeaway:* an application cannot change these, so every application's menus work alike.
 

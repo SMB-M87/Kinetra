@@ -59,6 +59,7 @@ Next to its message a record has *fields*, values with a name: `{"seed", 42}`. T
 | Category | Written by | What |
 | --- | --- | --- |
 | `runtime.window` | `Runtime` | What the window has to do without, such as its icon (`warn`) |
+| `runtime.scene` | `Runtime` | That a tilted view keeps [hard edges](Engine-ui-camera-views-drawing#smooth-edges), and why (`warn`) |
 | `runtime.file_dialog` | `Runtime` | Why the [file dialog](Engine-runtime-file-dialog) failed (`warn`) |
 | `runtime.pacer` | `Runtime` | That VSync is not available, and at which rate frames are drawn instead (`warn`) |
 | `debug.swap` | The [debug menu](Engine-launcher-overlays), and switching a system by name | One record per change (`info`): what was changed, how, and the old and new value |

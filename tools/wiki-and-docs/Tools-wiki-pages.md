@@ -43,7 +43,7 @@ When you add a page, add its line there, in the [group of its folder](Work-docum
 
 The rule is short: a file that a build, a test, a tool or a skill reads stays on `main`. Every other page lives on the `wiki` branch. The list of files that stay is `STAYS` in the script, one list per repository. A new Markdown file that is not on it is expected on the `wiki` branch.
 
-- **In Kinetra:** `README.md`, `SECURITY.md`, the files a skill loads, the table of targeted tests and the page on the fonts.
+- **In Kinetra:** `README.md`, `SECURITY.md`, the files a skill loads, the table of targeted tests, the explain cards in `tools/cards/` and the page on the fonts.
 - **In Kinetra-Lab:** `README.md`, `SECURITY.md`, the texts of the releases, the pages with the media, the games' explain cards, the study of Evo's interface, the page on i4sim's blueprints and the table of targeted tests.
 
 `CONTRIBUTING.md` is on `main` in both, but only as a paragraph with a link, because GitHub looks for it there.

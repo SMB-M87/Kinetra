@@ -39,6 +39,6 @@ You do not write down where a card came from. The tool remembers the file and th
 
 Cards are kept in a file that holds nothing else, with one `##` heading per part of the screen. That file stays on `main` beside the code, because the build reads it. The page that explains the module is in the wiki and needs only one sentence about explain mode.
 
-Each game in Lab that has cards keeps them in `labs/<game>/docs/cards.md`. Kinetra has none yet; they would go in `tools/cards/<module>.md`.
+Each game in Lab that has cards keeps them in `labs/<game>/docs/cards.md`. Kinetra has cards only for what it puts on the screen itself, in `tools/cards/<module>.md`.
 
 After you change a card, run the [script that builds them in](Tools-generated#the-explain-cards) and commit the header it writes. CI fails when the two do not match. How a game shows its cards is with the [UI kit](Engine-ui).

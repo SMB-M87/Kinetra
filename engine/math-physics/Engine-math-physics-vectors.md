@@ -23,7 +23,7 @@ Two edge cases have a fixed answer. The direction of a zero vector, `normalized(
 
 To turn several vectors by the same angle, make one `Rotation`: it computes the sine and cosine once and keeps them.
 
-The simulation has no height. Vectors of three numbers exist for drawing alone, and belong to [the camera that looks at an angle](Engine-ui-camera-views#shapes-with-a-height).
+The simulation has no height. Vectors of three numbers exist for drawing alone, and belong to [the camera that looks at an angle](Engine-ui-camera-views#from-the-world-to-the-screen).
 
 ## Angles
 

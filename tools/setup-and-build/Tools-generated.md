@@ -65,4 +65,4 @@ python3 external/Kinetra/tools/make_cards.py --root . --out labs/demo/src/cards.
 
 A block that breaks a rule, or a name used twice, stops the script with the file and line. A block inside a fence of four backticks is an example and is skipped.
 
-Kinetra itself has no cards yet. The script would read them from `tools/cards/*.md`, a folder that does not exist so far, and its header `kinetra_cards.h` returns an empty list. The cards you see today are all Lab's.
+Kinetra's own cards are in `tools/cards/*.md`, for the rows it puts in a [settings panel](Engine-launcher-overlays-settings#explaining-the-rows) itself. They end up in `kinetra_cards.h`, and a game adds them to its own catalog. All other cards you see are Lab's.

@@ -45,7 +45,7 @@ You get an exception when there is no window to work with:
 
 A driver that is too old counts as such a failure. Windows without a graphics driver offers only OpenGL 1.1. Kinetra checks this at once and names the version it found; otherwise the program would crash at its first drawing.
 
-Things you can do without are only noted as warnings in the log: an icon that does not load, a display that cannot be waited for, a driver that refuses [24 bits of depth](Engine-ui-camera-views-drawing#solids-that-overlap). Pass your own `kinetra::Log` as the last argument to collect them, and keep it alive as long as the window. Without one the runtime makes a log that prints to the error output. The [workbench page](Work-workbench-log#categories) lists the categories.
+Things you can do without are only noted as warnings in the log: an icon that does not load, a display that cannot be waited for, a driver that refuses [24 bits of depth](Engine-ui-camera-views-solids#solids-that-overlap). Pass your own `kinetra::Log` as the last argument to collect them, and keep it alive as long as the window. Without one the runtime makes a log that prints to the error output. The [workbench page](Work-workbench-log#categories) lists the categories.
 
 ## Closing
 
@@ -62,7 +62,7 @@ The rest of the engine must never see SDL, which opens the window, or OpenGL, wh
 | Internal part | Does | Knows about |
 | --- | --- | --- |
 | `Window` | The window, its events as an `Input`, showing a frame, and the [file dialog](Engine-runtime-file-dialog) | SDL |
-| `BatchRenderer` | Triangles, images and letters, and through its `SolidRenderer` the [solids of a tilted view](Engine-ui-camera-views-drawing) | OpenGL |
+| `BatchRenderer` | Triangles, images and letters, and through its `SolidRenderer` the [solids of a tilted view](Engine-ui-camera-views-solids) and its `SceneTarget` their [smooth edges](Engine-ui-camera-views-drawing#smooth-edges) | OpenGL |
 | `FrameReader` | Copies a drawn frame into memory | OpenGL, only while it reads |
 | `FramePacer` | How long to wait between frames | Neither |
 
