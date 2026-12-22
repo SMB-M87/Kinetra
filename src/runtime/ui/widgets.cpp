@@ -315,12 +315,8 @@ bool list(Frame &frame, Rect rect, std::span<const std::string> items, ListState
                            {.fill = selected ? theme.colors.band : theme.colors.section,
                             .radius = inner_radius(theme)},
                            scale);
-            const Color color = selected ? theme.colors.bright : theme.style(TextRole::body).color;
-            if (lines <= 1)
-                draw_text(*runtime, theme, TextRole::body, items[row],
-                          text_origin(frame, at, TextRole::body, items[row], padding), scale, color);
-            else
-                draw_row_lines(frame, at, items[row], lines, padding, color);
+            draw_row_lines(frame, at, items[row], std::max<std::size_t>(lines, 1), padding,
+                           selected ? theme.colors.bright : theme.style(TextRole::body).color);
         }
     }
     return state.selected != before;
