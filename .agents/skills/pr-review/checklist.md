@@ -65,6 +65,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 
 ## Kinetra and Lab
 
+- **Trial: ask whether the change adds to Lab something an engine could own, or repeats what another lab has.** What can be shared is made generic in Kinetra, and Lab stays an application of the engine. A finding becomes a Kinetra issue and does not block the pull request, unless the change itself is the duplicate (decided with the user on 2026-12-22, SMB-M87/Kinetra#669; the v0.3.0 retro counts the issues it gave).
 - **When Lab `main` moves the pointer while a Lab pull request records its own, merge Kinetra `main` into the Kinetra branch, follow it, and merge Lab `main` before review.**
 - **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
