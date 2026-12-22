@@ -2,7 +2,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdlib>
+#include <limits>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -63,6 +66,44 @@ TEST_CASE("a dead end in a world without an end stops at the most cells asked fo
     CHECK(dead_end_length({0, 5}, 12, open) == 0);
     CHECK_THROWS_AS(dead_end_length(GridCell{0, 0}, 0, open), std::invalid_argument);
     CHECK_THROWS_AS(dead_end_length(GridCell{0, 0}, -3, open), std::invalid_argument);
+}
+
+TEST_CASE("the most cells asked for cap a longer passage and leave a shorter one as it is") {
+    const Maze junction{{"########", "#......#", "#####.##", "########"}};
+    const Maze wall{{"######", "#....#", "######"}};
+    for (const auto &maze : {junction, wall}) {
+        for (const int most : {1, 2, 3, 4}) {
+            CAPTURE(most);
+            CHECK(dead_end_length({1, 1}, most, maze) == most);
+        }
+        for (const int most : {5, 6, std::numeric_limits<int>::max()}) {
+            CAPTURE(most);
+            CHECK(dead_end_length({1, 1}, most, maze) == 4);
+        }
+    }
+}
+
+TEST_CASE("a dead end never asks about a cell more than the most cells away") {
+    for (int most = 1; most <= 20; ++most) {
+        CAPTURE(most);
+        int farthest = 0;
+        const auto stairs = [&](GridCell cell) {
+            farthest = std::max(farthest, std::abs(cell.row) + std::abs(cell.column));
+            return cell.row >= 0 && (cell.column == cell.row || cell.column == cell.row + 1);
+        };
+        CHECK(dead_end_length({0, 0}, most, stairs) == most);
+        CHECK(farthest <= most);
+    }
+}
+
+TEST_CASE("asking for no cells is refused for any cell, a dead end or not") {
+    const Maze maze{{"#####", "#...#", "#####"}};
+    for (const GridCell cell : {GridCell{1, 1}, GridCell{1, 2}, GridCell{0, 0}, GridCell{-9, 9}})
+        for (const int most : {0, -1, std::numeric_limits<int>::min()}) {
+            CAPTURE(cell.column);
+            CAPTURE(most);
+            CHECK_THROWS_AS(dead_end_length(cell, most, maze), std::invalid_argument);
+        }
 }
 
 TEST_CASE("random mazes: a dead end ends at a junction or a wall and its place does not matter") {
