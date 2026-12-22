@@ -359,6 +359,8 @@ TEST_CASE("a 2D scene has the pixels of the same calls without a scene") {
     const auto flat = [&] {
         stage.runtime.renderer().circle({-3, 0}, 1.3f, veil);
         stage.runtime.renderer().line({-5, -4}, {5, 3}, 0.3f, white);
+        stage.runtime.renderer().ellipse({4, -2}, {1.4f, 0.3f}, 0.5f, veil);
+        stage.runtime.renderer().ellipse_outline({-4, 3}, {0.2f, 1.1f}, 0.5f, 0.6f, veil);
     };
     stage.frame([&] {
         flat();
@@ -2018,4 +2020,70 @@ TEST_CASE("the ray of a pixel meets a free mesh where the mesh is drawn, in ever
             CHECK(drawn > 300);
             CHECK(wrong == 0);
         }
+}
+
+TEST_CASE("an ellipse and its outline lie on the floor where the scene camera puts them") {
+    Stage stage;
+    const Vec2 center{0.6f, -0.4f}, radii{3.2f, 1.1f};
+    const float angle = 0.7f, width = 0.4f;
+    const auto around = [&](const SceneCamera &eye, int step, float distance) {
+        const Vec2 unit = rotated({1, 0}, float(step) * std::numbers::pi_v<float> / 8);
+        const Vec2 edge{radii.x * unit.x, radii.y * unit.y};
+        const Vec2 outward = normalized(Vec2{radii.y * unit.x, radii.x * unit.y});
+        return *eye.screen(at_height(center + rotated(edge + outward * distance, angle), 0));
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const SceneCamera eye = stage.eye(view);
+        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse(center, radii, angle, green); });
+        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), green));
+        for (int step = 0; step < 16; ++step) {
+            CAPTURE(step);
+            CHECK(near(stage.at(around(eye, step, -0.25f)), green));
+            CHECK(near(stage.at(around(eye, step, 0.25f)), black));
+        }
+        stage.scene_frame(
+            view, [&] { stage.runtime.renderer().ellipse_outline(center, radii, angle, width, green); });
+        CHECK(near(stage.at(*eye.screen(at_height(center, 0))), black));
+        for (int step = 0; step < 16; ++step) {
+            CAPTURE(step);
+            CHECK(near(stage.at(around(eye, step, 0)), green));
+            CHECK(near(stage.at(around(eye, step, 0.45f)), black));
+        }
+    }
+}
+
+TEST_CASE("an ellipse in a tilted scene is the circle at equal radii and evenly covered when faded") {
+    Stage stage;
+    const auto brightest = [&] {
+        const auto pixels = stage.pixels();
+        int level = 0;
+        for (std::size_t i = 1; i < pixels.size(); i += 4)
+            level = std::max(level, int(pixels[i]));
+        return level;
+    };
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        stage.scene_frame(view, [&] { stage.runtime.renderer().circle({1, 1}, 2.3f, red); });
+        const auto circle = stage.pixels();
+        stage.scene_frame(view, [&] { stage.runtime.renderer().ellipse({1, 1}, {2.3f, 2.3f}, 0.8f, red); });
+        CHECK(stage.pixels() == circle);
+        for (const float thin : {0.f, 0.02f, 0.4f, 1.5f}) {
+            CAPTURE(thin);
+            stage.scene_frame(view, [&] {
+                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
+                stage.runtime.renderer().ellipse({0, 0}, {thin, 3}, 0.8f, green);
+            });
+            CHECK(brightest() > 60);
+            CHECK(brightest() <= 128);
+            stage.scene_frame(view, [&] {
+                const ScopedOpacity fade(stage.runtime.renderer(), 0.5f);
+                stage.runtime.renderer().ellipse_outline({0, 0}, {thin, 3}, 0.8f, 0.9f, green);
+            });
+            CHECK(brightest() >= 127);
+            CHECK(brightest() <= 128);
+        }
+    }
 }

@@ -28,6 +28,8 @@ constexpr int checked_frame = 3;
 constexpr Color background{0.2f, 0.6f, 0.9f, 1};
 constexpr Vec2 block_offset{-4, 1};
 constexpr float block_height = 1;
+constexpr Vec2 disc_offset{-1, -0.6f};
+constexpr Vec2 disc_radii{0.2f, 0.7f};
 constexpr Vec2 ball_offset{4, 1};
 constexpr float ball_radius = 1;
 
@@ -58,6 +60,7 @@ class SmokeSession final : public Session {
         {
             const auto scene = runtime.scene(angled_view);
             runtime.renderer().box(block, {1.5f, 1.5f}, 0, {0, 0, 0});
+            runtime.renderer().ellipse(block + disc_offset, disc_radii, 0, {0, 0, 1});
             runtime.solids().box(block, {0.5f, 0.5f}, 0, {0, block_height}, {1, 0, 0});
             runtime.solids().circle(block + Vec2{0, 1}, 0.5f, {0, block_height}, {0, 1, 0});
         }
@@ -73,6 +76,8 @@ class SmokeSession final : public Session {
             return;
         check_scene(runtime, *eye.screen(at_height(block, block_height)),
                     *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)));
+        check_disc(runtime, *eye.screen(at_height(block + disc_offset + Vec2{0, 0.5f}, 0)),
+                   *eye.screen(at_height(block + disc_offset + Vec2{0.35f, 0}, 0)));
         check_mesh(runtime, *near_eye.screen(at_height(ball, 2 * ball_radius)),
                    *near_eye.screen(at_height(ball + Vec2{0, 1.2f}, 0.2f)),
                    *near_eye.screen(at_height(ball + Vec2{1.3f, -1.3f}, 0)));
@@ -104,6 +109,10 @@ class SmokeSession final : public Session {
             fail("the block's top face has another color");
         if (at(runtime, hidden)[1] != 0)
             fail("a far solid shines through the near block");
+    }
+    void check_disc(const Runtime &runtime, Vec2 inside, Vec2 beside) {
+        if (at(runtime, inside) != std::array{0, 0, 255} || at(runtime, beside) != std::array{0, 0, 0})
+            fail("the squeezed disc has another shape");
     }
     void check_mesh(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 floor) {
         const auto lit = at(runtime, top);
