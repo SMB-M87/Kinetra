@@ -1,10 +1,12 @@
 #pragma once
 
 #include <kinetra/view/actions.h>
+#include <kinetra/view/solid_height.h>
 #include <kinetra/view/ui/layout.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,18 +22,23 @@ struct ExplainEntry {
     std::size_t first{};
     std::size_t count{};
     float radius{};
+    std::optional<SolidHeight> rise{};
     bool operator==(const ExplainEntry &) const = default;
 };
 
 class ExplainRegistry {
   public:
     void add(Rect rect, std::string_view card) {
-        entries_.push_back({rect, std::string(card), false, 0, 0, 0});
+        entries_.push_back({rect, std::string(card), false, 0, 0, 0, {}});
     }
-    void add_world(std::span<const Vec2> core, float radius, std::string_view card) {
+    void add_world(std::span<const Vec2> core, float radius, std::string_view card,
+                   std::optional<SolidHeight> rise = {}) {
+        if (rise)
+            kinetra::detail::require_rise(*rise);
         if (core.empty())
             return;
-        entries_.push_back({Rect{}, std::string(card), true, world_points_.size(), core.size(), radius});
+        entries_.push_back(
+            {Rect{}, std::string(card), true, world_points_.size(), core.size(), radius, rise});
         world_points_.insert(world_points_.end(), core.begin(), core.end());
     }
     const std::vector<ExplainEntry> &entries() const { return entries_; }

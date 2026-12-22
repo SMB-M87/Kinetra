@@ -19,4 +19,19 @@ class SceneScope {
     const SceneCamera eye_;
 };
 
+class RaisedScope {
+  public:
+    ~RaisedScope();
+    RaisedScope(const RaisedScope &) = delete;
+    RaisedScope &operator=(const RaisedScope &) = delete;
+
+  private:
+    friend class Runtime;
+    RaisedScope(Renderer &renderer, float height, BehindSolids behind);
+
+    Renderer &renderer_;
+    const float previous_height_;
+    const BehindSolids previous_behind_;
+};
+
 }

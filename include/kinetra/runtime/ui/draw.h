@@ -85,6 +85,8 @@ void draw_sign_button(Runtime &runtime, const Theme &theme, Rect rect, const Ico
                       bool lit);
 void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
                       bool lit);
+void draw_text_button(Runtime &runtime, const Theme &theme, Rect rect, std::string_view text, float scale,
+                      const FrameStyle &style, Color color);
 void draw_icon_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, float scale, bool lit);
 void draw_icon_text_button(Runtime &runtime, const Theme &theme, Rect rect, Icon icon, std::string_view text,
                            float scale, bool lit);
