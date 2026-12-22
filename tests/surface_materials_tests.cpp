@@ -28,7 +28,7 @@ constexpr int width = 320, height = 240, seam = height / 4;
 constexpr Color grey{0.5f, 0.5f, 0.5f};
 constexpr Color red{0.8f, 0.1f, 0.1f}, green{0.1f, 0.7f, 0.2f}, blue{0.1f, 0.2f, 0.8f},
     yellow{0.9f, 0.8f, 0.1f};
-constexpr float quarter = std::numbers::pi_v<float> / 2;
+constexpr float half_turn = std::numbers::pi_v<float>, quarter = half_turn / 2;
 
 std::shared_ptr<const LitMesh> lit(Mesh mesh) {
     return std::make_shared<const LitMesh>(SurfaceMesh{std::move(mesh), {}});
@@ -470,6 +470,12 @@ void APIENTRY noted_tex_image(GLenum target, GLint level, GLint format, GLsizei 
     }
     sending_tex_image(target, level, format, across, up, border, layout, type, data);
 }
+void APIENTRY refused_tex_image(GLenum target, GLint level, GLint format, GLsizei across, GLsizei up,
+                                GLint border, GLenum layout, GLenum type, const void *data) {
+    if (format == GL_SRGB8_ALPHA8)
+        across = -1;
+    sending_tex_image(target, level, format, across, up, border, layout, type, data);
+}
 }
 
 TEST_CASE("a still piece and a moving one in the same place show the same material and mural") {
@@ -620,7 +626,7 @@ TEST_CASE("two scenes in one frame each use their own image and their own grain"
     CHECK(stage.picture(second, view) == alone);
 }
 
-TEST_CASE("a part of the image at any place keeps its neighbours out as the mural gets small") {
+TEST_CASE("a third of the image keeps its neighbours out as the mural gets small") {
     Stage stage;
     constexpr int side = 96, third = side / 3;
     std::vector<std::uint8_t> pixels;
@@ -759,4 +765,95 @@ TEST_CASE("a refused surface of a moving piece leaves the next picture as it was
         const std::vector<std::uint8_t> row(static_cast<std::size_t>(most + 1) * 4);
         bad.murals = std::make_shared<const RgbaImage>(most + 1, 1, row);
     });
+}
+
+TEST_CASE("a dark part of a white image stays dark at its edges, at any texel it starts") {
+    Stage stage;
+    constexpr int side = 512, part = 128;
+    constexpr std::uint8_t dark = 26;
+    const auto wall = block({-4, 0, 0}, {4, 1, 8});
+    LitScene plain = clear_day();
+    plain.fixed = {{wall, {{dark / 255.f, dark / 255.f, dark / 255.f}}}};
+    for (const int first : {128, 129, 133, 150, 301}) {
+        CAPTURE(first);
+        std::vector<std::uint8_t> pixels;
+        for (int i = 0; i < side * side; ++i) {
+            const int x = i % side - first, y = i / side - first;
+            const bool inside = x >= 0 && x < part && y >= 0 && y < part;
+            for (int channel = 0; channel < 3; ++channel)
+                pixels.push_back(inside ? dark : 255);
+            pixels.push_back(255);
+        }
+        LitScene scene = clear_day();
+        scene.murals = std::make_shared<const RgbaImage>(side, side, pixels);
+        constexpr float share = static_cast<float>(part) / side;
+        const float corner = static_cast<float>(first) / side;
+        const Mural mural{{0, 0, 4}, {16, 0, 0}, {0, 0, 16}, 0.5f, {corner, corner}, {share, share}};
+        for (const Vec3 size : {Vec3{16, 0, 16}, Vec3{8.2f, 0, 8.2f}}) {
+            scene.fixed = plain.fixed;
+            scene.fixed[0].surface.mural = mural;
+            scene.fixed[0].surface.mural->across.x = size.x;
+            scene.fixed[0].surface.mural->up.z = size.z;
+            for (const float away : {8.f, 10.f, 20.f, 40.f, 80.f, 160.f, 400.f}) {
+                CAPTURE(away);
+                const EyeView view = eye_at({0, -away, 4}, {0, 0, 4});
+                CHECK(most_apart(stage.picture(scene, view), stage.picture(plain, view)) <= 4);
+            }
+        }
+    }
+}
+
+TEST_CASE("metal turned from the sun mirrors no sun, with cast shadows or without") {
+    Stage stage;
+    for (const float degrees : {1.f, 3.f, 6.f, 20.f}) {
+        CAPTURE(degrees);
+        const float turn = degrees * half_turn / 180;
+        LitScene scene = clear_day();
+        scene.light.toward_sun = {std::cos(turn), std::sin(turn), 0.2f};
+        scene.fixed = {{block({-20, 0, -5}, {20, 1, 9}), made_of(Material::metal)}};
+        const EyeView view = eye_at({-6, -1, 1}, {0, 0, 1.5f});
+        const Picture shadowed = stage.picture(scene, view);
+        const Rgba at_wall = stage.at(view, {0, 0, 1.5f});
+        scene.shadows = {0, 0};
+        stage.picture(scene, view);
+        CHECK(apart(at_wall, stage.at(view, {0, 0, 1.5f})) <= 1);
+        scene.light.sun_strength = 0;
+        stage.picture(scene, view);
+        CHECK(apart(at_wall, stage.at(view, {0, 0, 1.5f})) <= 1);
+    }
+}
+
+TEST_CASE("a fixed piece keeps its pattern as it starts to fade, wherever it stands") {
+    Stage stage;
+    const EyeView view = eye_at({0.3f, -1.4f, 1.1f}, {0.2f, 0.4f, 0});
+    const auto floor = block({-8, -8, -1}, {8, 8, 0});
+    for (const Material material : patterned_materials)
+        for (const float turn : {0.f, 0.7f}) {
+            CAPTURE(static_cast<int>(material));
+            CAPTURE(turn);
+            LitScene scene = clear_day();
+            scene.shadows = {0, 0};
+            scene.fixed = {{floor, made_of(material), {{1.5f, -2, 0}, rotation_about({0, 0, 1}, turn)}}};
+            const Picture whole = stage.picture(scene, view);
+            scene.fixed[0].surface.color.a = 0.999f;
+            CHECK(pixels_apart(whole, stage.picture(scene, view)) < seam);
+        }
+}
+
+TEST_CASE("an image that the driver cannot store is refused, and the next one is drawn") {
+    Stage stage;
+    const EyeView front = eye_at({0, -5, 1}, {0, 0, 1});
+    LitScene scene = clear_day();
+    scene.murals = four_colors();
+    scene.fixed = {{block({-1, -1, 0}, {1, 1, 2}), painted({{0, -1, 1}, {2, 0, 0}, {0, 0, 2}})}};
+    const Picture expected = stage.picture(scene, front);
+    scene.murals = four_colors();
+    sending_tex_image = glad_glTexImage2D;
+    glad_glTexImage2D = refused_tex_image;
+    stage.runtime.begin({0, 0, 0});
+    CHECK_THROWS_AS(stage.runtime.draw(scene, stage.eye(front)), std::runtime_error);
+    glad_glTexImage2D = sending_tex_image;
+    stage.runtime.end();
+    CHECK(glGetError() == GL_NO_ERROR);
+    CHECK(stage.picture(scene, front) == expected);
 }

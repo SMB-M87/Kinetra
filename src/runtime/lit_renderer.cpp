@@ -100,7 +100,7 @@ layout(location=6) in vec4 place;
 layout(location=7) in vec3 grain;
 layout(location=8) in vec4 painted;
 layout(location=9) in vec4 part;
-layout(location=10) in vec2 kind;
+layout(location=10) in vec3 kind;
 layout(location=11) in vec4 mural_across;
 layout(location=12) in vec4 mural_up;
 layout(location=13) in vec4 mural_ahead;
@@ -111,6 +111,8 @@ centroid out vec4 surface;
 centroid out vec3 grain_at;
 centroid out vec3 grain_facing;
 centroid out vec4 on_mural;
+out vec3 grain_spread;
+out vec2 mural_spread;
 flat out vec4 mural_part;
 flat out vec2 made_of;
 void main() {
@@ -118,13 +120,18 @@ void main() {
     facing = turned(normal, turn);
     openness = open * place.w;
     surface = vec4(linear(color.rgb * tint.rgb), color.a * tint.a);
-    grain_at = grain;
-    grain_facing = normal;
+    const float in_world = 1.0, along_piece = 2.0;
+    grain_at = kind.z == in_world ? world : grain;
+    grain_facing = kind.z == in_world ? facing : normal;
+    if (kind.z == along_piece)
+        grain_at = turned(world, vec4(turn.x, -turn.yzw));
     vec4 own = vec4(position, 1);
     on_mural = painted + vec4(dot(mural_across, own), dot(mural_up, own), dot(mural_ahead, own),
                               dot(mural_ahead.xyz, normal));
+    grain_spread = grain_at;
+    mural_spread = on_mural.xy;
     mural_part = part;
-    made_of = kind;
+    made_of = kind.xy;
     gl_Position = scene * vec4(world, 1);
 }
 )";
@@ -164,6 +171,8 @@ centroid in vec4 surface;
 centroid in vec3 grain_at;
 centroid in vec3 grain_facing;
 centroid in vec4 on_mural;
+in vec3 grain_spread;
+in vec2 mural_spread;
 flat in vec4 mural_part;
 flat in vec2 made_of;
 out vec4 pixel;
@@ -178,15 +187,15 @@ void main() {
     float hazed = 1.0 - smoothstep(haze.y, haze.x, 1.0 / max(away, 1e-6));
     vec3 air = sky_toward(ray / max(away, 1e-6), 1.0);
     vec3 base = surface.rgb;
-    float grain_pixel = length(max(abs(dFdx(grain_at)), abs(dFdy(grain_at))));
-    vec4 paint = painted(on_mural, mural_part, made_of.y, dFdx(on_mural.xy), dFdy(on_mural.xy));
+    float grain_pixel = length(max(abs(dFdx(grain_spread)), abs(dFdy(grain_spread))));
+    vec4 paint = painted(on_mural, mural_part, made_of.y, dFdx(mural_spread), dFdy(mural_spread));
     if (paint.a > 0.0)
         base = base * (1.0 - paint.a) + paint.rgb;
     int material = int(made_of.x + 0.5);
     if (material > 0)
         base *= pattern(material, grain_at, normalize(grain_facing), grain_pixel, detail.x > 0.5);
     if (material == metal)
-        light = metal_light(ray / max(away, 1e-6), outward, light, openness, reached);
+        light = metal_light(ray / max(away, 1e-6), outward, light, openness, straight, reached);
     pixel = vec4(shown(mix(base * light, air, hazed)), surface.a);
 }
 )";
@@ -353,11 +362,11 @@ void LitRenderer::prepare(const LitScene &scene, const EyeCamera &eye) {
     std::vector<LitPiece> opaque;
     for (const LitPiece &piece : scene.fixed)
         if (translucent(piece))
-            queue(piece);
+            queue(piece, true);
         else
             opaque.push_back(piece);
     for (const LitPiece &piece : scene.moving)
-        queue(piece);
+        queue(piece, false);
     keep_fixed(std::move(opaque));
     for (const MovingShape &moving : moving_shapes_) {
         upload(moving.opaque_instances, moving.opaque);
@@ -426,7 +435,7 @@ void LitRenderer::append(const LitPiece &piece, std::vector<Vertex> &vertices,
     const Pose pose{piece.pose.position, normalized(piece.pose.rotation)};
     const Mesh &mesh = piece.mesh->mesh();
     const auto &[across, up, ahead, part, depth] = projection(piece.surface);
-    const Kind kind{static_cast<float>(piece.surface.material), depth};
+    const Kind kind{static_cast<float>(piece.surface.material), depth, Grain::given};
     const auto along = [](Vec4 row, Vec3 v, float w) {
         return row.x * v.x + row.y * v.y + row.z * v.z + row.w * w;
     };
@@ -465,7 +474,7 @@ LitRenderer::Shape LitRenderer::created(std::span<const Vertex> vertices,
     attribute(grain, 3, sizeof(Vertex), offsetof(Vertex, grain));
     attribute(painted, 4, sizeof(Vertex), offsetof(Vertex, painted));
     attribute(part, 4, sizeof(Vertex), offsetof(Vertex, part));
-    attribute(kind, 2, sizeof(Vertex), offsetof(Vertex, kind));
+    attribute(kind, 3, sizeof(Vertex), offsetof(Vertex, kind));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, shape.indices);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size_bytes()), indices.data(),
                  GL_STATIC_DRAW);
@@ -505,10 +514,13 @@ LitRenderer::MovingShape &LitRenderer::moving_shape(const std::shared_ptr<const 
     return added;
 }
 
-void LitRenderer::queue(const LitPiece &piece) {
+void LitRenderer::queue(const LitPiece &piece, bool fixed) {
     if (piece.surface.color.a <= 0)
         return;
     MovingShape &moving = moving_shape(piece.mesh);
+    const float grain = !fixed                                     ? Grain::given
+                        : grain_runs_along(piece.surface.material) ? Grain::along_piece
+                                                                   : Grain::in_world;
     const auto &[across, up, ahead, part, depth] = projection(piece.surface);
     (translucent(piece) ? moving.translucent : moving.opaque)
         .push_back({piece.surface.color,
@@ -516,7 +528,7 @@ void LitRenderer::queue(const LitPiece &piece) {
                     piece.pose.position,
                     piece.sky,
                     part,
-                    {static_cast<float>(piece.surface.material), depth},
+                    {static_cast<float>(piece.surface.material), depth, grain},
                     across,
                     up,
                     ahead});
@@ -712,7 +724,7 @@ void LitRenderer::draw(const MovingShape &moving, unsigned int buffer,
     attribute(turn, 4, sizeof(Instance), offsetof(Instance, turn), 1);
     attribute(place, 4, sizeof(Instance), offsetof(Instance, place), 1);
     attribute(part, 4, sizeof(Instance), offsetof(Instance, part), 1);
-    attribute(kind, 2, sizeof(Instance), offsetof(Instance, kind), 1);
+    attribute(kind, 3, sizeof(Instance), offsetof(Instance, kind), 1);
     attribute(mural_across, 4, sizeof(Instance), offsetof(Instance, across), 1);
     attribute(mural_up, 4, sizeof(Instance), offsetof(Instance, up), 1);
     attribute(mural_ahead, 4, sizeof(Instance), offsetof(Instance, ahead), 1);

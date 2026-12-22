@@ -100,6 +100,11 @@ vec3 pattern(int material, vec3 at, vec3 outward, float pixel, bool fine) {
 }
 
 vec4 painted(vec4 on, vec4 part, float depth, vec2 aside, vec2 below) {
+    vec2 texels = vec2(textureSize(mural_image, 0));
+    float widest = max(length(aside * part.zw * texels), length(below * part.zw * texels));
+    float narrowest = min(part.z * texels.x, part.w * texels.y);
+    float coarsest = max(floor(log2(max(narrowest, 1.0))) - 1.0, 0.0);
+    float level = clamp(log2(max(widest, 1.0)), 0.0, coarsest);
     const float turned_away = 0.2;
     if (depth <= 0.0 || abs(on.z) > depth || on.w < turned_away)
         return vec4(0);
@@ -107,20 +112,23 @@ vec4 painted(vec4 on, vec4 part, float depth, vec2 aside, vec2 below) {
     vec2 inside = clamp((0.5 - abs(on.xy)) / pixel + 0.5, 0.0, 1.0) * min(vec2(1.0), 1.0 / pixel);
     if (inside.x * inside.y <= 0.0)
         return vec4(0);
-    vec2 texels = vec2(textureSize(mural_image, 0)), flip = vec2(1.0, -1.0);
-    vec2 right = aside * flip * part.zw, down = below * flip * part.zw;
-    float widest = max(length(right * texels), length(down * texels));
-    vec2 half_texel = 0.5 * exp2(ceil(log2(max(widest, 1.0)))) / texels;
-    vec2 border = min(half_texel, 0.5 * part.zw);
-    vec2 spot = clamp(part.xy + (on.xy * flip + 0.5) * part.zw, part.xy + border, part.xy + part.zw - border);
-    return textureGrad(mural_image, spot, right, down) * inside.x * inside.y;
+    const float rounding = 0.001;
+    vec2 cells = vec2(textureSize(mural_image, int(ceil(level))));
+    vec2 first = ceil(part.xy * cells - rounding) + 0.5;
+    vec2 last = floor((part.xy + part.zw) * cells + rounding) - 0.5;
+    vec2 middle = (first + last) * 0.5;
+    vec2 spot = (part.xy + (on.xy * vec2(1.0, -1.0) + 0.5) * part.zw) * cells;
+    spot = clamp(spot, min(first, middle), max(last, middle)) / cells;
+    return textureLod(mural_image, spot, level) * inside.x * inside.y;
 }
 
-vec3 metal_light(vec3 ray, vec3 outward, vec3 light, float open, float reached) {
+vec3 metal_light(vec3 ray, vec3 outward, vec3 light, float open, float straight, float reached) {
     const float mirrored = 0.55, glint_width = 90.0, glint = 2.5;
+    const float grazing = 0.1;
+    float sun_seen = reached * smoothstep(0.0, grazing, straight);
     vec3 seen = reflect(ray, outward);
-    vec3 around = mix(ground.rgb, sky_toward(seen, reached), smoothstep(-0.2, 0.2, seen.z)) * open;
-    vec3 shine = sun.rgb * reached * glint * pow(max(dot(seen, toward_sun.xyz), 0.0), glint_width);
+    vec3 around = mix(ground.rgb, sky_toward(seen, sun_seen), smoothstep(-0.2, 0.2, seen.z)) * open;
+    vec3 shine = sun.rgb * sun_seen * glint * pow(max(dot(seen, toward_sun.xyz), 0.0), glint_width);
     return mix(light, around, mirrored) + shine;
 }
 )";

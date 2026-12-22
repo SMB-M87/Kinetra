@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <string>
 
 namespace kinetra::detail {
 namespace {
@@ -76,6 +77,8 @@ unsigned int MuralTextures::of(const std::shared_ptr<const RgbaImage> &image) {
 }
 
 unsigned int MuralTextures::created(int width, int height, std::span<const std::uint8_t> pixels) {
+    if (const auto error = glGetError(); error != GL_NO_ERROR)
+        throw std::runtime_error("OpenGL error before the murals were sent (" + std::to_string(error) + ")");
     GLuint texture;
     glGenTextures(1, &texture);
     glActiveTexture(GL_TEXTURE0);
@@ -88,6 +91,11 @@ unsigned int MuralTextures::created(int width, int height, std::span<const std::
                  pixels.data());
     glGenerateMipmap(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, 0);
+    if (const auto error = glGetError(); error != GL_NO_ERROR) {
+        glDeleteTextures(1, &texture);
+        throw std::runtime_error("OpenGL could not store the image of the murals (" + std::to_string(error) +
+                                 ")");
+    }
     return texture;
 }
 

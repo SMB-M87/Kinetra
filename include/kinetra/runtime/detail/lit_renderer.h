@@ -26,8 +26,11 @@ class LitRenderer {
     void draw();
 
   private:
+    struct Grain {
+        static constexpr float given = 0, in_world = 1, along_piece = 2;
+    };
     struct Kind {
-        float material{}, mural_depth{};
+        float material{}, mural_depth{}, grain{};
     };
     struct Vertex {
         Vec3 position, normal;
@@ -86,7 +89,7 @@ class LitRenderer {
     static void draw(const MovingShape &moving, unsigned int buffer, const std::vector<Instance> &instances);
     void keep_fixed(std::vector<LitPiece> pieces);
     MovingShape &moving_shape(const std::shared_ptr<const LitMesh> &mesh);
-    void queue(const LitPiece &piece);
+    void queue(const LitPiece &piece, bool fixed);
     void draw_fixed() const;
     void draw_moving() const;
     void draw_translucent(unsigned int program) const;
