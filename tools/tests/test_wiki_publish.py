@@ -461,6 +461,47 @@ class DocsBranchTest(unittest.TestCase):
         wiki = self.wiki("wiki", "--docs", str(self.docs))
         self.assertTrue((wiki / "engine/Media.md").is_file())
 
+    def test_mains_own_pages_follow_the_groups_of_their_section(self) -> None:
+        (self.docs / "_Sidebar.md").write_text(
+            "<details>\n<summary><b>Readme and policies</b> (9)</summary>\n\n"
+            "<details>\n<summary>Films</summary>\n\n- [Media](Media)\n- [Simulation](Sim)\n\n</details>\n\n</details>\n"
+        )
+        sidebar = (self.wiki("wiki", "--docs", str(self.docs)) / "_Sidebar.md").read_text()
+        self.assertIn(
+            "<summary><b>Readme and policies</b> (3)</summary>\n\n"
+            "<details>\n<summary>Films (2)</summary>\n\n- [Media](Media)\n- [Simulation](Sim)\n\n</details>\n\n"
+            "- [Engine](Project-overview)\n\n</details>\n",
+            sidebar,
+        )
+
+    def test_neighbouring_groups_stay_apart_and_a_second_run_writes_nothing(self) -> None:
+        (self.docs / "_Sidebar.md").write_text(
+            "<details>\n<summary><b>Engine</b></summary>\n\n"
+            "<details>\n<summary>Films</summary>\n\n- [Media](Media)\n\n</details>\n"
+            "<details>\n<summary>Films</summary>\n\n- [Simulation](Sim)\n\n</details>\n\n"
+            "- [Architecture](Architecture)\n\n</details>\n"
+        )
+        wiki = self.wiki("wiki", "--docs", str(self.docs))
+        self.assertIn(
+            "<summary><b>Engine</b> (3)</summary>\n\n"
+            "<details>\n<summary>Films (1)</summary>\n\n- [Media](Media)\n\n</details>\n\n"
+            "<details>\n<summary>Films (1)</summary>\n\n- [Simulation](Sim)\n\n</details>\n\n"
+            "- [Architecture](Architecture)\n\n</details>\n",
+            (wiki / "_Sidebar.md").read_text(),
+        )
+        out = self.run_tool("publish", "--root", str(self.root), "--repo", ENGINE, "--wiki", str(wiki), "--docs", str(self.docs))
+        self.assertIn("0 pages written and 0 removed", out)
+
+    def test_a_published_sidebar_reads_back_as_the_same_sections(self) -> None:
+        text = (
+            "<details>\n<summary><b>Engine</b></summary>\n\n- [a](a)\n  - [b](b)\n\n"
+            "<details>\n<summary>Deep</summary>\n\n- [c](c)\n\n</details>\n\n- [d](d)\n\n</details>\n\n"
+            "<details>\n<summary><b>Tools</b></summary>\n\n- [e](e)\n\n</details>\n"
+        )
+        first = wiki_publish.sidebar_sections(text)
+        publisher = wiki_publish.Publisher(self.root, ENGINE, None, [])
+        self.assertEqual(wiki_publish.sidebar_sections(publisher.sidebar(first)), first)
+
     def test_a_skills_files_join_its_entry_inside_a_group(self) -> None:
         (self.docs / "_Sidebar.md").write_text(
             "<details>\n<summary><b>Skills</b></summary>\n\n- [Skills](Skills)\n\n"
