@@ -217,6 +217,10 @@ if(BUILD_TESTING)
         SOURCES tests/layer_set_tests.cpp LIBRARIES Kinetra::Simulation)
     kinetra_add_doctest(kinetra_label_stack_tests PREFIX kinetra_label_stack
         SOURCES tests/label_stack_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_scene_camera_tests PREFIX kinetra_scene_camera
+        SOURCES tests/scene_camera_tests.cpp LIBRARIES Kinetra::Simulation)
+    kinetra_add_doctest(kinetra_mesh_tests PREFIX kinetra_mesh
+        SOURCES tests/mesh_tests.cpp LIBRARIES Kinetra::Simulation)
     add_test(NAME kinetra_label_stack:empty_filter_fails
         COMMAND kinetra_label_stack_tests "--test-case=no case has this name")
     set_tests_properties(kinetra_label_stack:empty_filter_fails

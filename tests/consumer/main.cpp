@@ -29,8 +29,10 @@
 #include <kinetra/view/camera.h>
 #include <kinetra/view/label_stack.h>
 #include <kinetra/view/layer_set.h>
+#include <kinetra/view/mesh.h>
 #include <kinetra/view/modal_pause.h>
 #include <kinetra/view/motion.h>
+#include <kinetra/view/scene_camera.h>
 #include <kinetra/view/synthetic_input.h>
 #include <kinetra/view/timing.h>
 #include <kinetra/view/zoom_control.h>
@@ -323,6 +325,11 @@ int main() {
     bool statistics = false;
     kinetra::SettingsOverlay overlay({kinetra::ToggleRow{"STATISTICS", &statistics}}, nullptr,
                                      {"VARIANTS", kinetra::SessionRequest::configurations});
+    const kinetra::SceneCamera eye{kinetra::Camera2D{}, kinetra::angled_view};
+    const auto solid_bounds = kinetra::screen_bounds(eye, {{-1, -1}, {1, 1}}, 0, 1);
+    if (eye.ground({640, 400}) != kinetra::Vec2{} || !solid_bounds || !solid_bounds->contains({640, 390}) ||
+        kinetra::box_mesh().indices.size() != 36)
+        return 70;
     kinetra::Camera2D camera;
     if (overlay.update(device.next_frame(), camera) || overlay.request() != kinetra::SessionRequest::none)
         return 8;

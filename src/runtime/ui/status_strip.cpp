@@ -1,6 +1,7 @@
 #include <kinetra/runtime/ui/status_strip.h>
 
 #include <kinetra/runtime/engine.h>
+#include <kinetra/runtime/overlay_style.h>
 #include <kinetra/runtime/renderer.h>
 #include <kinetra/runtime/ui/draw.h>
 #include <kinetra/runtime/ui/widgets.h>
@@ -15,6 +16,17 @@
 namespace kinetra::ui {
 
 namespace {
+constexpr float meter_gap = 2;
+constexpr float meter_height = 2;
+constexpr float meter_least = 2;
+constexpr float fit_tolerance = 0.01f;
+
+StatusMeter meter_under(Rect value, double share, float scale) {
+    const Rect track{{value.left(), value.bottom() + meter_gap * scale},
+                     {value.size.x, std::max(meter_least, meter_height * scale)}};
+    return {track, share > 0 ? track.size.x * static_cast<float>(std::min(share, 1.0)) : 0};
+}
+
 float width_of(const Theme &theme, std::string_view text, float scale) {
     return text_width(theme, TextRole::body, text) * scale;
 }
@@ -48,6 +60,13 @@ std::string elided(std::string_view text, float width, const TextMeasure &measur
     return measure(ellipsis) <= width ? std::string(ellipsis) : std::string{};
 }
 
+namespace {
+std::string shown_name(const StatusItem &item, float room, float space, const TextMeasure &at) {
+    const float name_room = std::max(room - space - at(item.value), room / 2);
+    return elided(item.name, name_room + fit_tolerance, at);
+}
+}
+
 StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<StatusRow> &rows,
                                       Vec2 bottom_left, float max_width, float scale) {
     const float padding = theme.metrics.padding * scale;
@@ -56,6 +75,7 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
     const float line = height + 2 * gap;
     const float space = width_of(theme, " ", scale);
     const float item_gap = 3 * space;
+    const auto measure = [&](std::string_view text) { return width_of(theme, text, scale); };
     const float inner = std::max(0.f, max_width - 2 * padding);
     StatusStripLayout layout;
     layout.rows.resize(rows.size());
@@ -68,7 +88,10 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
             const float dot = item.dot ? height + space : 0;
             const float name = item.name.empty() ? 0 : width_of(theme, item.name, scale) + space;
             const float width = std::min(dot + name + width_of(theme, item.value, scale), inner);
-            const float value = std::max(0.f, width - dot - name);
+            const float room = std::max(0.f, width - dot);
+            const std::string shown = shown_name(item, room, space, measure);
+            const float value = std::min(measure(item.value),
+                                         std::max(0.f, room - (shown.empty() ? 0 : measure(shown) + space)));
             if (!started) {
                 ++lines;
                 started = true;
@@ -79,9 +102,12 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
                 x += item_gap;
             }
             const float top = static_cast<float>(lines - 1) * line;
-            StatusPlace place{{{x, top}, {width, height}}, {{x + width - value, top}, {value, height}}, {}};
+            StatusPlace place{
+                {{x, top}, {width, height}}, {{x + width - value, top}, {value, height}}, {}, {}};
             if (item.dot)
                 place.dot = Rect{{x, top}, {height, height}};
+            if (item.meter)
+                place.meter = meter_under(place.value, *item.meter, scale);
             layout.rows[r].push_back(place);
             x += width;
             widest = std::max(widest, x);
@@ -98,6 +124,8 @@ StatusStripLayout status_strip_layout(const Theme &theme, const std::vector<Stat
             place.value.corner = place.value.corner + offset;
             if (place.dot)
                 place.dot->corner = place.dot->corner + offset;
+            if (place.meter)
+                place.meter->track.corner = place.meter->track.corner + offset;
         }
     return layout;
 }
@@ -106,7 +134,6 @@ StatusTexts status_item_texts(const StatusItem &item, const StatusPlace &place, 
                               const TextMeasure &measure) {
     const auto at = [&](std::string_view text) { return measure(text) * scale; };
     const float space = at(" ");
-    const float tolerance = 0.01f;
     const float top = place.item.top();
     const float right = place.item.right();
     float x = place.item.left();
@@ -115,14 +142,13 @@ StatusTexts status_item_texts(const StatusItem &item, const StatusPlace &place, 
     StatusTexts texts;
     if (!item.name.empty()) {
         const float room = std::max(0.f, right - x);
-        const float name_room = std::max(room - space - at(item.value), room / 2);
-        texts.name = elided(item.name, name_room + tolerance, at);
+        texts.name = shown_name(item, room, space, at);
         if (!texts.name.empty()) {
             texts.name_origin = {x, top};
             x += at(texts.name) + space;
         }
     }
-    texts.value = elided(item.value, std::max(0.f, right - x) + tolerance, at);
+    texts.value = elided(item.value, std::max(0.f, right - x) + fit_tolerance, at);
     texts.value_origin = {std::min(right, std::max(x, right - at(texts.value))), top};
     return texts;
 }
@@ -150,6 +176,11 @@ void draw_status_strip(Runtime &runtime, const Theme &theme, const std::vector<S
             if (!texts.value.empty())
                 draw_text(runtime, theme, TextRole::body, texts.value, texts.value_origin, scale,
                           theme.colors.bright);
+            if (item.meter && place.meter) {
+                const auto &[track, filled] = *place.meter;
+                overlay::draw_rectangle(runtime, track.corner, track.size, theme.colors.border);
+                overlay::draw_rectangle(runtime, track.corner, {filled, track.size.y}, theme.colors.accent);
+            }
         }
 }
 
@@ -204,21 +235,25 @@ Vec2 message_mark_origin(const Theme &theme, Rect mark, const TextMeasure &measu
     return mark.center() - size / 2;
 }
 
+void draw_message_mark(Runtime &runtime, const Theme &theme, Rect mark) {
+    const float ring = std::max(1.f, std::round(mark.size.x / 10));
+    draw_frame(runtime, mark, {.fill = theme.colors.warning, .radius = mark.size.x / 2}, 1);
+    const Rect hole = inset(mark, ring);
+    draw_frame(runtime, hole, {.fill = theme.colors.surface, .radius = hole.size.x / 2}, 1);
+    const auto measure = [&](std::string_view text) {
+        return drawn_text_width(runtime, theme, TextRole::body, text);
+    };
+    draw_text(runtime, theme, TextRole::body, "!", message_mark_origin(theme, mark, measure),
+              mark_sign_scale(theme, mark), theme.colors.warning);
+}
+
 void draw_message_card(Runtime &runtime, const Theme &theme, const MessageCardLayout &layout, float scale,
                        float opacity) {
     if (!(opacity > 0) || !(layout.card.size.x > 0))
         return;
     const ScopedOpacity faded(runtime.renderer(), std::min(opacity, 1.f));
     draw_frame(runtime, layout.card, panel_frame(theme), scale);
-    const float ring = std::max(1.f, std::round(layout.mark.size.x / 10));
-    draw_frame(runtime, layout.mark, {.fill = theme.colors.warning, .radius = layout.mark.size.x / 2}, 1);
-    const Rect hole = inset(layout.mark, ring);
-    draw_frame(runtime, hole, {.fill = theme.colors.surface, .radius = hole.size.x / 2}, 1);
-    const auto measure = [&](std::string_view text) {
-        return drawn_text_width(runtime, theme, TextRole::body, text);
-    };
-    draw_text(runtime, theme, TextRole::body, "!", message_mark_origin(theme, layout.mark, measure),
-              mark_sign_scale(theme, layout.mark), theme.colors.warning);
+    draw_message_mark(runtime, theme, layout.mark);
     for (const auto &line : layout.lines)
         draw_text(runtime, theme, TextRole::body, line.text, line.origin, scale,
                   line.title ? theme.colors.bright : theme.colors.dim);

@@ -19,6 +19,7 @@ struct StatusItem {
     std::string name;
     std::string value;
     std::optional<Color> dot{};
+    std::optional<double> meter{};
 };
 
 using StatusRow = std::vector<StatusItem>;
@@ -27,10 +28,16 @@ using TextMeasure = std::function<float(std::string_view)>;
 
 std::string elided(std::string_view text, float width, const TextMeasure &measure);
 
+struct StatusMeter {
+    Rect track{};
+    float filled{};
+};
+
 struct StatusPlace {
     Rect item{};
     Rect value{};
     std::optional<Rect> dot{};
+    std::optional<StatusMeter> meter{};
 };
 
 struct StatusStripLayout {
@@ -82,6 +89,8 @@ MessageCardLayout message_card_layout(const Theme &theme, const StatusMessage &m
 float message_opacity(double age, const Motion &motion = {}, const MessageFade &fade = {});
 
 Vec2 message_mark_origin(const Theme &theme, Rect mark, const TextMeasure &measure);
+
+void draw_message_mark(Runtime &runtime, const Theme &theme, Rect mark);
 
 void draw_message_card(Runtime &runtime, const Theme &theme, const MessageCardLayout &layout, float scale,
                        float opacity);
