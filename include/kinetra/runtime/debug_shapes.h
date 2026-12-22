@@ -117,6 +117,7 @@ class DebugLabels {
 
   private:
     void add_at(std::string_view text, Vec2 anchor) {
+        runtime_.renderer().require_screen("A label");
         const auto &camera = runtime_.camera;
         const float width = drawn_text_width(runtime_, text) * style_.scale;
         const float height = 7 * style_.scale;

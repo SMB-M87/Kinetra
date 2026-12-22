@@ -2,9 +2,21 @@
 #include <glad/glad.h>
 #include <kinetra/runtime/bitmap_text.h>
 #include <kinetra/runtime/debug_shapes.h>
+#include <kinetra/runtime/effects.h>
+#include <kinetra/runtime/error_view.h>
+#include <kinetra/runtime/frame_time_graph.h>
+#include <kinetra/runtime/hud_text.h>
+#include <kinetra/runtime/overlay_style.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/solids.h>
+#include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/grip.h>
+#include <kinetra/runtime/ui/minimap.h>
+#include <kinetra/runtime/ui/status_strip.h>
+#include <kinetra/runtime/ui/time_controls.h>
+#include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
 
@@ -18,6 +30,8 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -1054,4 +1068,113 @@ TEST_CASE("of overlapping solids the highest top shows, from the smallest differ
                                 CHECK(wrong == 0);
                             }
             }
+}
+
+TEST_CASE("nothing of the interface belongs in a scene, in any view, and a refused call draws nothing") {
+    Stage stage;
+    Runtime &runtime = stage.runtime;
+    const ui::Theme &theme = runtime.theme();
+    const ui::Rect area{{100, 60}, {80, 40}}, nothing{{100, 60}, {0, 0}};
+    const Input input = SyntheticInput{}.next_frame();
+    const auto widget = [&](const std::function<void(ui::Frame &)> &draw) {
+        return [&, draw] {
+            ui::FrameState state;
+            ui::Frame frame(input, theme, 1, state, &runtime);
+            draw(frame);
+        };
+    };
+    ui::Motion calm = theme.motion;
+    calm.flashes = false;
+    Flash flash, highlight;
+    const Flash idle;
+    flash.trigger(theme.motion);
+    highlight.trigger(calm);
+    REQUIRE(flash.intensity(theme.motion) > 0);
+    REQUIRE(highlight.highlighted(theme.motion));
+    TextPop pop{0.3, 1.5f};
+    const TextPop waiting{0.3, 1.5f};
+    pop.start();
+    const std::array<ui::TouchControlState, 2> touch{
+        ui::TouchControlState{.kind = ui::TouchControlKind::stick, .origin = {150, 100}, .radius = 30},
+        ui::TouchControlState{.label = "A", .center = {250, 100}, .radius = 20}};
+    FrameTimes times;
+    times.record(0.02);
+    const std::vector<std::pair<const char *, std::function<void()>>> calls{
+        {"frame", [&] { ui::draw_frame(runtime, area, {.fill = white}, 1); }},
+        {"empty frame", [&] { ui::draw_frame(runtime, nothing, {.fill = white}, 1); }},
+        {"border",
+         [&] { ui::draw_frame(runtime, area, {.fill = {}, .border = white, .border_width = 1}, 1); }},
+        {"rounded frame", [&] { ui::draw_frame(runtime, area, {.fill = white, .radius = 6}, 1); }},
+        {"shadow", [&] { ui::draw_frame(runtime, area, {.shadow = white, .shadow_blur = 4}, 1); }},
+        {"rounded top", [&] { ui::draw_top_rounded(runtime, area, white, 6, 1); }},
+        {"empty rounded top", [&] { ui::draw_top_rounded(runtime, nothing, white, 6, 1); }},
+        {"rectangle", [&] { overlay::draw_rectangle(runtime, area.corner, area.size, white); }},
+        {"empty rectangle", [&] { overlay::draw_rectangle(runtime, area.corner, {0, 0}, white); }},
+        {"outline", [&] { overlay::draw_outline(runtime, area.corner, area.size, 2, white); }},
+        {"panel", [&] { overlay::draw_panel(runtime, area.corner, area.size, 14, "P", "", 1); }},
+        {"flash", [&] { draw_flash(runtime, flash, white, area); }},
+        {"highlight", [&] { draw_flash(runtime, highlight, white, area); }},
+        {"idle flash", [&] { draw_flash(runtime, idle, white, area); }},
+        {"text pop", [&] { draw_text_pop(runtime, "GO", {160, 120}, 2, white, pop); }},
+        {"waiting text pop", [&] { draw_text_pop(runtime, "GO", {160, 120}, 2, white, waiting); }},
+        {"touch controls", [&] { ui::draw_touch_controls(runtime, theme, touch, 1); }},
+        {"no touch controls", [&] { ui::draw_touch_controls(runtime, theme, {}, 1); }},
+        {"frame times", [&] { draw_frame_times(runtime, times); }},
+        {"debug labels",
+         [&] {
+             DebugLabels labels(runtime);
+             labels.add("H", Vec2{0, 0});
+         }},
+        {"error panel", [&] { error_panel::draw(runtime, "WRONG", {0, 0}); }},
+        {"no error", [&] { error_panel::draw(runtime, "", {0, 0}); }},
+        {"error lines", [&] { hud::draw_error(runtime, "WRONG", 0, 2); }},
+        {"no error lines", [&] { hud::draw_error(runtime, "", 0, 2); }},
+        {"message card",
+         [&] {
+             const auto layout = ui::message_card_layout(theme, {"DONE", "ALL"}, area, 1);
+             ui::draw_message_card(runtime, theme, layout, 1, 1);
+         }},
+        {"no message card", [&] { ui::draw_message_card(runtime, theme, {}, 1, 1); }},
+        {"message mark", [&] { ui::draw_message_mark(runtime, theme, area); }},
+        {"time button",
+         [&] { ui::draw_time_button(runtime, theme, area, ui::TimeButton::pause, {}, 1, false); }},
+        {"button widget", widget([&](ui::Frame &frame) { ui::button(frame, area, "GO", "card"); })},
+        {"slider widget", widget([&](ui::Frame &frame) {
+             float value = 0.5f;
+             ui::slider(frame, area, "SIZE", value, {0, 1, 0}, "card");
+         })},
+        {"panel widget", widget([&](ui::Frame &frame) { ui::panel(frame, area, "", "card"); })},
+        {"list widget", widget([&](ui::Frame &frame) {
+             ui::ListState state;
+             ui::list(frame, area, {}, state, "card");
+         })},
+        {"text field", widget([&](ui::Frame &frame) {
+             ui::TextFieldState state;
+             ui::text_field(frame, area, "NAME", state, "card");
+         })},
+        {"grip", widget([&](ui::Frame &frame) {
+             ui::GripState state;
+             ui::grip(frame, state, area, {.area = {{0, 0}, {320, 240}}, .bounds = {{0, 0}, {320, 240}}},
+                      "card");
+         })},
+        {"minimap",
+         widget([&](ui::Frame &frame) { ui::minimap(frame, area, {.world = {{0, 0}, {10, 10}}}, "card"); })},
+    };
+    stage.scene_frame({}, [] {});
+    const auto blank = stage.pixels();
+    for (const SceneView &view : {SceneView{}, angled(20), perspective_view})
+        for (const auto &[name, call] : calls) {
+            CAPTURE(int(view.mode));
+            CAPTURE(std::string(name));
+            stage.scene_frame(view, [&] { CHECK_THROWS_AS(call(), std::logic_error); });
+            CHECK_MESSAGE(stage.pixels() == blank, "a refused call drew something");
+            stage.frame([&] { CHECK_NOTHROW(call()); });
+        }
+}
+
+TEST_CASE("a refused debug label takes no place in the stack") {
+    Stage stage;
+    DebugLabels labels(stage.runtime);
+    stage.scene_frame(angled_view, [&] { CHECK_THROWS_AS(labels.add("H", Vec2{0, 0}), std::logic_error); });
+    CHECK(labels.stack().placed().empty());
 }
