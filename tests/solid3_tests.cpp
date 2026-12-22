@@ -357,10 +357,13 @@ TEST_CASE("a field is smooth on top, also across its cells, and has edges at its
 TEST_CASE("a pose moves and turns a solid with its answers") {
     const Pose pose{{12, -7, 3}, rotation_about({1, 1, 0.3f}, 1.1f)};
     std::mt19937 random{16};
-    for (const SolidShape &shape :
-         {SolidShape{Block{wedge_corners}}, SolidShape{Basin{pool}}, SolidShape{hills()},
-          SolidShape{Curve{{.radius = 1, .height = 1, .width = 1, .arc = pi / 2}}},
-          SolidShape{Tube{{.radius = 0.1f, .length = 1, .bend = 0.8f}}}}) {
+    std::vector<SolidShape> shapes;
+    shapes.emplace_back(Block{wedge_corners});
+    shapes.emplace_back(Basin{pool});
+    shapes.emplace_back(hills());
+    shapes.emplace_back(Curve{{.radius = 1, .height = 1, .width = 1, .arc = pi / 2}});
+    shapes.emplace_back(Tube{{.radius = 0.1f, .length = 1, .bend = 0.8f}});
+    for (const SolidShape &shape : shapes) {
         const Solid still{shape}, moved{shape, pose};
         for (int i = 0; i < 50; ++i) {
             const float x = uniform_between(random, -2.f, 2.f);
