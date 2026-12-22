@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <random>
@@ -437,6 +438,27 @@ TEST_CASE("wheels that hit a wall report the momentum the body loses there and n
     }
 }
 
+TEST_CASE("a tilted body reports its hit on a wall, also when the hit turns it past the limit of support") {
+    SolidScene scene;
+    scene.insert(Solid{box_block({0.5f, 5, 3}), Pose{{1.5f, 0, 0}, {}}});
+    for (int degrees = 23; degrees <= 35; ++degrees) {
+        CAPTURE(degrees);
+        const Quaternion tilt = rotation_about({0, 1, 0}, -pi * static_cast<float>(degrees) / 180);
+        RollingBody body = rider_at({}, {0, 0, 1}, tilt, 0.6f, {5, 0, 0});
+        float lost = 0;
+        for (int i = 0; i < 60 && !(lost > 10); ++i) {
+            const float before = body.state().velocity.x;
+            body.step(scene, {}, step);
+            lost = 75 * (before - body.state().velocity.x);
+        }
+        float load = 0;
+        for (const auto &wheel : body.state().wheels)
+            load += wheel ? wheel->load : 0;
+        CHECK(lost > 10);
+        CHECK(load * step == doctest::Approx(lost).epsilon(0.03));
+    }
+}
+
 TEST_CASE("a weight keeps its acceleration when a hit cuts the step") {
     SolidScene scene;
     scene.insert(floor_block());
@@ -794,6 +816,41 @@ TEST_CASE("settling changes nothing with both axles down or no ground within a w
     const RollingState over = ride(lip, 1000, 0.1f, {2, 0, 0}, 5);
     CHECK(over.wheels_touching() == 2);
     CHECK(over == ride(lip, 0, 0.1f, {2, 0, 0}, 5));
+    const auto fall = [&](float help) {
+        RollingSettings settings;
+        settings.settle_help = help;
+        RollingBody body =
+            rider_at(settings, {0, 0, wheel_radius + 0.2f}, rotation_about({0, 1, 0}, 0.1f), 0.6f, {});
+        run(body, flat, holding(0.6f), 15);
+        return body.state();
+    };
+    CHECK(fall(1000).wheels_touching() == 0);
+    CHECK(fall(1000) == fall(0));
+}
+
+TEST_CASE("a slow body on one axle settles with no more work than its ride holds") {
+    SolidScene scene;
+    scene.insert(floor_block());
+    for (const float help : {1000.f, 1e6f})
+        for (const float tilt : {-0.6f, -0.3f, 0.3f, 0.6f})
+            for (const float speed : {0.f, 0.3f, 1.f}) {
+                CAPTURE(help);
+                CAPTURE(tilt);
+                CAPTURE(speed);
+                RollingSettings settings;
+                settings.lean_rate = 0;
+                settings.settle_help = help;
+                const float height = wheel_radius + settings.wheelbase / 2 * std::abs(kinetra::sin(tilt));
+                RollingBody body =
+                    rider_at(settings, {0, 0, height}, rotation_about({0, 1, 0}, tilt), 0.6f, {speed, 0, 0});
+                const float first = energy(body);
+                float most = first;
+                for (int i = 0; i < 240 && !body.state().weight_contact; ++i) {
+                    body.step(scene, holding(0.6f), step);
+                    most = std::max(most, energy(body));
+                }
+                CHECK((most - first) / gravity < 0.01f);
+            }
 }
 
 TEST_CASE("settling adds no height on a ramp from any side, however large its limit") {
@@ -1093,12 +1150,12 @@ TEST_CASE("random rides stay finite and outside the concrete") {
     CHECK(seen.wheels > 25);
 }
 
-TEST_CASE("one ride has one fingerprint on every platform") {
+std::uint64_t ride_fingerprint(float settle_help) {
     const SolidScene scene = scene_of(park());
     std::mt19937 random{2026};
     Fingerprint hash;
     for (int ride = 0; ride < 20; ++ride) {
-        RollingBody body = random_rider(random);
+        RollingBody body = random_rider(random, settle_help);
         RollingControls controls;
         for (int i = 0; i < 240; ++i) {
             if (i % 30 == 0)
@@ -1107,5 +1164,10 @@ TEST_CASE("one ride has one fingerprint on every platform") {
             hash.add(body.state().fingerprint());
         }
     }
-    CHECK(hash.value() == 13303179443910061423u);
+    return hash.value();
+}
+
+TEST_CASE("one ride has one fingerprint on every platform") {
+    CHECK(ride_fingerprint(0) == 13087697192308416417u);
+    CHECK(ride_fingerprint(1000) == 11665094355764105372u);
 }

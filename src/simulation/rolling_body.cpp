@@ -222,15 +222,15 @@ class Stepper {
   public:
     Stepper(const SolidScene &scene, const RollingSettings &settings, const RollingControls &controls,
             RollingState &state, std::vector<SceneSurface> &near)
-        : scene_(scene), set_(settings), controls_(controls), state_(state), near_(near) {
+        : scene_(scene), set_(settings), controls_(controls), state_(state), near_(near),
+          first_up_(state.up()) {
         const float size = length(settings.gravity);
         up_ = size > 0 ? -settings.gravity / size : Vec3{0, 0, 1};
     }
 
     void run(float seconds) {
-        const Vec3 up = state_.up();
         for (std::size_t i = 0; i < wheel_count; ++i)
-            if (const auto &wheel = state_.wheels[i]; wheel && dot(wheel->normal, up) > support_slope)
+            if (const auto &wheel = state_.wheels[i]; wheel && dot(wheel->normal, first_up_) > support_slope)
                 earlier_load_[i / 2] += wheel->load;
         search(seconds);
         keep_slides();
@@ -946,7 +946,7 @@ class Stepper {
     }
 
     float &ball_load(const Contact &contact) {
-        return (dot(contact.normal, state_.up()) > support_slope ? loads_ : side_loads_)[contact.index];
+        return (dot(contact.normal, first_up_) > support_slope ? loads_ : side_loads_)[contact.index];
     }
 
     void note_loads(const Contacts &contacts, const ContactRows &rows) {
@@ -1005,7 +1005,7 @@ class Stepper {
     const RollingControls &controls_;
     RollingState &state_;
     std::vector<SceneSurface> &near_;
-    Vec3 up_{};
+    Vec3 first_up_, up_{};
     std::array<float, axle_count> earlier_load_{}, shift_{};
     std::array<float, wheel_count> loads_{}, side_loads_{};
     float weight_load_{};
