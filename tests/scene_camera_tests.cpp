@@ -1,10 +1,13 @@
+#include <kinetra/view/mesh.h>
 #include <kinetra/view/scene_camera.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -326,4 +329,310 @@ TEST_CASE("screen bounds refuse a box that is not one") {
     refuses({{0, 0}, {not_a_number, 1}}, 0, 1);
     refuses({{0, 0}, {1, 1}}, infinity, 1);
     refuses({{0, 0}, {1, 1}}, 0, -1);
+}
+
+namespace {
+struct Seen {
+    double x, y, distance;
+};
+
+Seen look_at_reference(const Camera2D &camera, double tilt, double turn, double field_of_view, Vec3 point) {
+    const double degree = std::numbers::pi / 180;
+    const double lean = tilt * degree, heading = turn * degree;
+    const double half_height = double(camera.viewport.y) / 2;
+    const double focal_pixels = half_height / std::tan(field_of_view * degree / 2);
+    const double eye_distance = focal_pixels / double(camera.pixels_per_unit);
+    const std::array forward{-std::sin(lean) * std::sin(heading), std::sin(lean) * std::cos(heading),
+                             -std::cos(lean)};
+    const std::array right{std::cos(heading), std::sin(heading), 0.0};
+    const std::array up{right[1] * forward[2] - right[2] * forward[1],
+                        right[2] * forward[0] - right[0] * forward[2],
+                        right[0] * forward[1] - right[1] * forward[0]};
+    const std::array from_eye{double(point.x) - double(camera.position.x) + forward[0] * eye_distance,
+                              double(point.y) - double(camera.position.y) + forward[1] * eye_distance,
+                              double(point.z) + forward[2] * eye_distance};
+    const auto along = [&](const std::array<double, 3> &axis) {
+        return axis[0] * from_eye[0] + axis[1] * from_eye[1] + axis[2] * from_eye[2];
+    };
+    const double distance = along(forward);
+    return {double(camera.viewport.x) / 2 + focal_pixels * along(right) / distance,
+            half_height - focal_pixels * along(up) / distance, distance / eye_distance};
+}
+
+std::vector<SceneView> usual_views() {
+    return {{ViewMode::angled, radians(45), 0, 0},
+            {ViewMode::angled, radians(30), radians(20), 0},
+            {ViewMode::angled, radians(80), radians(-130), 0},
+            {ViewMode::perspective, radians(50), 0, radians(45)},
+            {ViewMode::perspective, radians(35), radians(20), radians(90)},
+            {ViewMode::perspective, radians(57.5f), radians(-130), radians(45)}};
+}
+}
+
+TEST_CASE("a perspective view sees what a camera with that lens, tilt and turn sees") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    struct Angles {
+        float tilt, turn, field_of_view;
+    };
+    for (const auto &[tilt, turn, field_of_view] :
+         {Angles{50, 0, 45}, Angles{0, 0, 60}, Angles{35, 25, 90}, Angles{60, -110, 30}}) {
+        CAPTURE(tilt);
+        CAPTURE(turn);
+        const SceneCamera eye{camera,
+                              {ViewMode::perspective, radians(tilt), radians(turn), radians(field_of_view)}};
+        for (const Vec3 offset : {Vec3{0, 0, 0}, Vec3{20, 5, 0}, Vec3{-15, 30, 4}, Vec3{10, -20, 12},
+                                  Vec3{-25, -10, -6}, Vec3{0, 0, 25}}) {
+            const Vec3 point = at_height(camera.position, 0) + offset;
+            const Seen expected = look_at_reference(camera, tilt, turn, field_of_view, point);
+            const auto seen = eye.screen(point);
+            REQUIRE(seen);
+            CHECK(double(seen->x) == doctest::Approx(expected.x).epsilon(1e-4));
+            CHECK(double(seen->y) == doctest::Approx(expected.y).epsilon(1e-4));
+            CHECK(double(eye.pixels_per_unit(point)) == doctest::Approx(8 / expected.distance).epsilon(1e-4));
+        }
+    }
+}
+
+TEST_CASE("the ray of a pixel meets the floor at the point that ground names") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    std::vector<SceneView> views = usual_views();
+    views.push_back({});
+    for (const SceneView view : views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.tilt);
+        const SceneCamera eye{camera, view};
+        for (const Vec2 pixel : window_grid(camera.viewport)) {
+            const auto ray = eye.ray(pixel);
+            REQUIRE(ray.direction.z < 0);
+            const Vec3 hit = ray.at(-ray.origin.z / ray.direction.z);
+            const Vec2 floor = eye.ground(pixel);
+            const float reach = kinetra::length(hit - at_height(camera.position, 0));
+            CHECK(kinetra::distance({hit.x, hit.y}, floor) < 0.001f + reach * 1e-4f);
+        }
+    }
+}
+
+TEST_CASE("of two points at one pixel the one nearer the eye is drawn in front, by depth and by matrix") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    std::vector<SceneView> views = usual_views();
+    views.push_back({});
+    for (const SceneView view : views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.tilt);
+        const SceneCamera eye{camera, view};
+        const Mat4 matrix = eye.matrix();
+        for (const Vec2 pixel : window_grid(camera.viewport)) {
+            const auto ray = eye.ray(pixel);
+            const float reach = -ray.origin.z / ray.direction.z;
+            float depth = -infinity, drawn = -1;
+            for (const float share : {0.25f, 0.5f, 0.75f, 0.9f, 1.f}) {
+                const Vec3 point = ray.at(reach * share);
+                const float next_depth = eye.depth(point), next_drawn = clip_position(matrix, point).z;
+                CHECK(next_depth > depth);
+                CHECK(next_drawn > drawn);
+                CHECK(next_drawn < 1);
+                depth = next_depth;
+                drawn = next_drawn;
+            }
+        }
+    }
+}
+
+TEST_CASE("a solid ten windows high stays inside the depth range of an angled view") {
+    for (const auto &camera : cameras)
+        for (const float tilt : {0.f, 45.f, 80.f}) {
+            CAPTURE(tilt);
+            const SceneCamera eye{camera, {ViewMode::angled, radians(tilt), radians(20), 0}};
+            const float window = camera.world_length(camera.viewport.y);
+            for (const Vec2 pixel : window_grid(camera.viewport))
+                for (const float height : {-10.f, 10.f}) {
+                    const float drawn =
+                        clip_position(eye.matrix(), at_height(eye.ground(pixel), height * window)).z;
+                    CHECK(drawn > -1);
+                    CHECK(drawn < 1);
+                }
+        }
+}
+
+TEST_CASE("a perspective view gives a pixel exactly where the matrix does not cut the point away") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    for (const float field_of_view : {1.f, 45.f, 120.f}) {
+        CAPTURE(field_of_view);
+        const SceneCamera eye{camera,
+                              {ViewMode::perspective, radians(20), radians(20), radians(field_of_view)}};
+        const Mat4 matrix = eye.matrix();
+        const auto ray = eye.ray(camera.viewport / 2);
+        const float reach = -ray.origin.z / ray.direction.z;
+        int cut = 0, kept = 0;
+        for (int step = -20; step <= 200; ++step) {
+            const Vec3 point = ray.at(reach * (float(step) + 0.5f) / 200);
+            const Vec4 clip = matrix * Vec4{point.x, point.y, point.z, 1};
+            const bool drawn = clip.w > 0 && clip.z >= -clip.w;
+            CAPTURE(step);
+            CHECK(eye.screen(point).has_value() == drawn);
+            CHECK((eye.pixels_per_unit(point) > 0) == drawn);
+            ++(drawn ? kept : cut);
+        }
+        CHECK(cut > 20);
+        CHECK(kept > 20);
+    }
+}
+
+TEST_CASE("turning the view is turning the world the other way around the point looked at") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    for (const SceneView straight : {kinetra::angled_view, kinetra::perspective_view})
+        for (const float degrees : {20.f, 90.f, -160.f}) {
+            CAPTURE(degrees);
+            SceneView turned = straight;
+            turned.turn = radians(degrees);
+            const SceneCamera before{camera, straight}, after{camera, turned};
+            for (const Vec3 offset : {Vec3{20, 5, 0}, Vec3{-15, 30, 4}, Vec3{10, -20, 9}}) {
+                const Vec2 around = kinetra::rotated(Vec2{offset.x, offset.y}, radians(degrees));
+                const auto expected = before.screen(at_height(camera.position, 0) + offset);
+                const auto seen = after.screen(at_height(camera.position + around, offset.z));
+                REQUIRE(expected);
+                REQUIRE(seen);
+                CHECK(pixels_between(*seen, *expected) < pixel_tolerance);
+            }
+        }
+}
+
+TEST_CASE("screen bounds hold the drawn mesh of a solid exactly, in front of the eye") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    const Vec2 half{6, 3};
+    for (const SceneView view : usual_views())
+        for (const Vec2 offset : {Vec2{0, 0}, Vec2{-20, 15}, Vec2{25, -10}}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.tilt);
+            const SceneCamera eye{camera, view};
+            const Vec2 center = camera.position + offset;
+            const float base = -2, height = 7;
+            Vec2 low{infinity, infinity}, high{-infinity, -infinity};
+            for (const auto &vertex : kinetra::box_mesh().vertices) {
+                const Vec3 at = vertex.position;
+                const Vec2 pixel = drawn_pixel(
+                    eye, {center.x + at.x * half.x, center.y + at.y * half.y, base + at.z * height});
+                low = {std::min(low.x, pixel.x), std::min(low.y, pixel.y)};
+                high = {std::max(high.x, pixel.x), std::max(high.y, pixel.y)};
+            }
+            const auto bounds = kinetra::screen_bounds(eye, {center - half, center + half}, base, height);
+            REQUIRE(bounds);
+            CHECK(pixels_between(bounds->corner, low) < 0.05f);
+            CHECK(pixels_between({bounds->right(), bounds->bottom()}, high) < 0.05f);
+        }
+}
+
+TEST_CASE("screen bounds of a solid that reaches past the eye hold every point of it that has a pixel") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    const SceneCamera eye{camera, {ViewMode::perspective, radians(50), radians(20), radians(45)}};
+    const Vec3 origin = eye.ray(camera.viewport / 2).origin;
+    const Vec2 below{origin.x, origin.y};
+    constexpr int steps = 24;
+    for (const Aabb box :
+         {Aabb{below - Vec2{9, 9}, below + Vec2{9, 9}}, Aabb{below + Vec2{5, 5}, below + Vec2{40, 30}},
+          Aabb{below - Vec2{200, 3}, below + Vec2{200, 60}}}) {
+        const float height = 2 * origin.z;
+        const auto bounds = kinetra::screen_bounds(eye, box, 0, height);
+        REQUIRE(bounds);
+        int seen = 0, unseen = 0;
+        for (int x = 0; x <= steps; ++x)
+            for (int y = 0; y <= steps; ++y)
+                for (int z = 0; z <= steps; ++z) {
+                    const Vec3 point{std::lerp(box.min.x, box.max.x, float(x) / steps),
+                                     std::lerp(box.min.y, box.max.y, float(y) / steps),
+                                     height * float(z) / steps};
+                    const auto pixel = eye.screen(point);
+                    ++(pixel ? seen : unseen);
+                    if (!pixel)
+                        continue;
+                    const float slack = 0.5f + kinetra::length(*pixel) * 1e-4f;
+                    CHECK(pixel->x >= bounds->left() - slack);
+                    CHECK(pixel->x <= bounds->right() + slack);
+                    CHECK(pixel->y >= bounds->top() - slack);
+                    CHECK(pixel->y <= bounds->bottom() + slack);
+                }
+        CHECK(seen > 0);
+        CHECK(unseen > 0);
+    }
+}
+
+TEST_CASE("a triangle that runs counterclockwise from outside does so on the screen when it faces the eye") {
+    const Camera2D camera{{0, 0}, 40, {1280, 800}};
+    for (const SceneView view : usual_views()) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const SceneCamera eye{camera, view};
+        const kinetra::Mesh box = kinetra::box_mesh();
+        int front = 0;
+        for (std::size_t i = 0; i < box.indices.size(); i += 3) {
+            const auto corner = [&](std::size_t j) { return box.vertices[box.indices[i + j]]; };
+            const auto a = clip_position(eye.matrix(), corner(0).position);
+            const auto b = clip_position(eye.matrix(), corner(1).position);
+            const auto c = clip_position(eye.matrix(), corner(2).position);
+            const Vec3 middle = (corner(0).position + corner(1).position + corner(2).position) / 3;
+            const Vec3 sight = eye.ray(*eye.screen(middle)).direction;
+            const float facing = -kinetra::dot(corner(0).normal, sight);
+            if (std::abs(facing) < 0.01f)
+                continue;
+            const bool counterclockwise = kinetra::cross(b - a, c - a).z > 0;
+            CHECK(counterclockwise == (facing > 0));
+            front += counterclockwise;
+        }
+        CHECK(front >= 4);
+        CHECK(front <= 6);
+    }
+}
+
+TEST_CASE("dragging up out of a perspective window only moves the floor point away, and then holds it") {
+    const Camera2D camera{{60, -35}, 8, {1280, 800}};
+    for (const SceneView view :
+         {kinetra::perspective_view, SceneView{ViewMode::perspective, 0, 0, radians(120)},
+          SceneView{ViewMode::perspective, radians(79.5f), 0, radians(1)}}) {
+        CAPTURE(view.tilt);
+        const SceneCamera eye{camera, view};
+        const auto away = [&](float y) { return eye.ground({640, y}).y - camera.position.y; };
+        float last = away(800);
+        for (float y = 780; y >= -4000; y -= 20) {
+            CAPTURE(y);
+            const float next = away(y);
+            CHECK(next >= last);
+            last = next;
+        }
+        const Vec2 held = eye.ground({640, -1e6f});
+        CHECK(eye.ground({640, -1e7f}) == held);
+        CHECK(eye.screen(at_height(held, 0)));
+        const float eye_height = eye.ray({640, 400}).origin.z;
+        const float behind = eye_height * std::tan(eye.view().tilt);
+        CHECK((held.y - camera.position.y + behind) / eye_height ==
+              doctest::Approx(std::tan(radians(85))).epsilon(0.001));
+    }
+}
+
+TEST_CASE("a flat view has the camera's zoom at every height, and the higher of two points is nearer") {
+    const SceneCamera eye{Camera2D{{60, -35}, 8, {1280, 800}}, {ViewMode::flat, 1, 1, 1}};
+    for (const float height : {-100.f, 0.f, 3.f, 1000.f})
+        CHECK(eye.pixels_per_unit({200, 10, height}) == 8);
+    CHECK(eye.depth({200, 10, 3}) < eye.depth({-50, 90, 2}));
+    CHECK(eye.depth({200, 10, 0}) == eye.depth({-50, 90, 0}));
+}
+
+TEST_CASE("a flat view refuses angles that are not finite too") {
+    for (const float bad : {not_a_number, infinity})
+        for (const SceneView view :
+             {SceneView{ViewMode::flat, bad, 0, 0}, SceneView{ViewMode::flat, 0, bad, 0},
+              SceneView{ViewMode::flat, 0, 0, bad}})
+            CHECK_THROWS_AS((SceneCamera{Camera2D{}, view}), std::invalid_argument);
+}
+
+TEST_CASE("a solid without height or width still has screen bounds") {
+    const Camera2D camera{{0, 0}, 10, {800, 600}};
+    const SceneCamera eye{camera, {ViewMode::angled, radians(60), 0, 0}};
+    const auto plate = kinetra::screen_bounds(eye, {{-2, -1}, {2, 1}}, 0, 0);
+    REQUIRE(plate);
+    CHECK(pixels_between(plate->corner, {380, 295}) < pixel_tolerance);
+    CHECK(pixels_between(plate->size, {40, 10}) < pixel_tolerance);
+    const auto point = kinetra::screen_bounds(eye, {{5, 0}, {5, 0}}, 0, 0);
+    REQUIRE(point);
+    CHECK(pixels_between(point->corner, {450, 300}) < pixel_tolerance);
+    CHECK(point->size == Vec2{});
 }
