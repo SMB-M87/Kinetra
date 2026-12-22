@@ -194,6 +194,20 @@ TEST_CASE("a state reader refuses a text that does not match its length") {
                 }).empty());
 }
 
+TEST_CASE("a state text refuses unread words on the line before it, before it reads itself") {
+    std::istringstream in("a 1 2\nname 3 a b\n");
+    StateReader reader(in);
+    CHECK(reader.line("a").value<int>() == 1);
+    CHECK_THROWS_WITH_AS(reader.text("name"), "Unexpected words on state line 'a'", std::runtime_error);
+}
+
+TEST_CASE("a state text of a huge stored length ends early, however long a text may be") {
+    constexpr auto any = std::numeric_limits<std::size_t>::max();
+    std::istringstream in("name " + std::to_string(any) + " a b\n");
+    StateReader reader(in);
+    CHECK_THROWS_WITH_AS(reader.text("name", any), "State text 'name' ended early", std::runtime_error);
+}
+
 TEST_CASE("a contact tracker restored continues with the same starts and ends") {
     const std::vector<std::vector<ContactPair>> ticks{
         {{0, 1}, {2, 3}}, {{1, 0}, {1, 2}}, {{1, 2}}, {}, {{0, 3}}};
