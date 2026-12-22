@@ -199,13 +199,14 @@ TEST_CASE("an engine that has not drawn keeps its seed through its last words") 
     CHECK(*read == fresh);
 }
 
-TEST_CASE("the oldest of the last words keeps the bits no draw uses") {
-    EngineWords last = last_words(engine_drawn(7, 1000));
+TEST_CASE("the bits of the oldest last word that no draw uses do not change the engine") {
+    const EngineWords drawn = last_words(engine_drawn(7, 1000));
     const EngineWords next = next_words(engine_drawn(7, 1000));
+    EngineWords last = drawn;
     last.front() ^= lower_bits;
     const auto engine = engine_after(last);
     REQUIRE(engine.has_value());
-    CHECK(last_words(*engine) == last);
+    CHECK(last_words(*engine) == drawn);
     CHECK(next_words(*engine) == next);
 }
 
@@ -305,7 +306,9 @@ TEST_CASE("any last words that are not all zero give the engine that draws on fr
         CAPTURE(i);
         const auto engine = engine_after(cases[i]);
         REQUIRE(engine.has_value());
-        CHECK(last_words(*engine) == cases[i]);
+        const EngineWords last = last_words(*engine);
+        CHECK(((last.front() ^ cases[i].front()) & upper_bit) == 0);
+        CHECK(std::equal(last.begin() + 1, last.end(), cases[i].begin() + 1));
         const EngineWords next = words_following(cases[i]);
         CHECK(next_words(*engine) == next);
         const auto again = engine_before(next);

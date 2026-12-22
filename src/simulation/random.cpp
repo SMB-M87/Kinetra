@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <locale>
 #include <sstream>
-#include <vector>
 
 namespace kinetra {
 namespace {
@@ -27,11 +26,15 @@ std::uint32_t untempered(std::uint32_t output) {
     return word;
 }
 
+std::uint32_t untwisted(std::uint32_t added) {
+    const bool odd = (added & upper_bit) != 0;
+    return ((odd ? added ^ twist_matrix : added) << 1U) | (odd ? 1U : 0U);
+}
+
 EngineWords previous_batch(const EngineWords &batch) {
     EngineWords old{};
     const auto take = [&old](std::size_t k, std::uint32_t added) {
-        const bool odd = (added & upper_bit) != 0;
-        const std::uint32_t y = ((odd ? added ^ twist_matrix : added) << 1U) | (odd ? 1U : 0U);
+        const std::uint32_t y = untwisted(added);
         old[k] |= y & upper_bit;
         if (k + 1 < word_count)
             old[k + 1] |= y & lower_bits;
@@ -43,6 +46,24 @@ EngineWords previous_batch(const EngineWords &batch) {
     return old;
 }
 
+std::optional<std::uint32_t> seed_of(const EngineWords &last) {
+    constexpr auto multiplier = static_cast<std::uint32_t>(std::mt19937::initialization_multiplier);
+    for (std::uint32_t i = 2; i < word_count; ++i)
+        if (last[i] != multiplier * (last[i - 1] ^ (last[i - 1] >> 30U)) + i)
+            return std::nullopt;
+    std::uint32_t inverse = multiplier;
+    for (int i = 0; i < 4; ++i)
+        inverse *= 2U - multiplier * inverse;
+    const std::uint32_t mixed = (last[1] - 1U) * inverse;
+    const std::uint32_t seed = mixed ^ (mixed >> 30U);
+    return ((seed ^ last.front()) & upper_bit) == 0 ? std::optional(seed) : std::nullopt;
+}
+
+bool draw_alike(const EngineWords &one, const EngineWords &other) {
+    return ((one.front() ^ other.front()) & upper_bit) == 0 &&
+           std::equal(one.begin() + 1, one.end(), other.begin() + 1);
+}
+
 bool draws_only_zero(const EngineWords &last) {
     return (last.front() & upper_bit) == 0 &&
            std::all_of(last.begin() + 1, last.end(), [](std::uint32_t word) { return word == 0; });
@@ -51,26 +72,10 @@ bool draws_only_zero(const EngineWords &last) {
 }
 
 EngineWords last_words(const std::mt19937 &engine) {
-    std::stringstream text;
-    text.imbue(std::locale::classic());
-    text << engine;
-    std::vector<std::uint32_t> numbers;
-    for (std::uint32_t number{}; text >> number;)
-        numbers.push_back(number);
-    const bool positioned = numbers.size() == word_count + 1 && numbers.back() <= word_count;
-    if (!text.eof() || (numbers.size() != word_count && !positioned))
-        throw std::logic_error("This standard library writes a random engine in an unknown form");
-    EngineWords batch{};
-    std::copy_n(numbers.begin(), word_count, batch.begin());
-    if (!positioned)
-        return batch;
-    const std::size_t drawn = numbers.back();
-    if (drawn < word_count) {
-        const EngineWords old = previous_batch(batch);
-        std::rotate(batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(drawn), batch.end());
-        std::copy(old.begin() + static_cast<std::ptrdiff_t>(drawn), old.end(), batch.begin());
-    }
-    return batch;
+    EngineWords last = previous_batch(next_words(engine));
+    last.front() |= untwisted(last.back() ^ last[shift - 1]) & lower_bits;
+    last.front() = seed_of(last).value_or(last.front());
+    return last;
 }
 
 EngineWords next_words(const std::mt19937 &engine) {
@@ -90,7 +95,10 @@ std::optional<std::mt19937> engine_after(const EngineWords &last) {
         text << word << ' ';
     text << word_count;
     std::mt19937 engine;
-    if (!(text >> engine) || last_words(engine) != last)
+    text >> engine;
+    if (next_words(engine) == last)
+        engine.discard(word_count);
+    if (!text || !draw_alike(previous_batch(next_words(engine)), last))
         throw std::logic_error("This standard library reads a random engine in an unknown form");
     return engine;
 }
