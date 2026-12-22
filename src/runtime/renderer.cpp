@@ -91,12 +91,23 @@ Vec2 Renderer::clip_point(Vec2 world) const {
 
 namespace {
 constexpr float full_turn = 6.28318530718f;
-constexpr int most_segments = 256;
+constexpr int fewest_circle_segments = 10, fewest_round_segments = 24, most_segments = 256;
 constexpr float smallest_step_in_pixels = 1.f / 32;
 
 int round_segments(float pixel_radius) {
-    return int(std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)), 24.f,
-                          float(most_segments)));
+    return int(std::clamp(std::ceil(3.14159265359f * std::sqrt(std::max(pixel_radius, 1.f) * 2.f)),
+                          float(fewest_round_segments), float(most_segments)));
+}
+
+int circle_segments(float pixel_radius) {
+    const float within_a_twelfth = std::ceil(full_turn * std::sqrt(std::max(pixel_radius, 0.f) * 1.5f));
+    return int(std::min(float(round_segments(pixel_radius)),
+                        std::max(within_a_twelfth, float(fewest_circle_segments))));
+}
+
+float corner_reach(int segments) {
+    const float turn = full_turn / static_cast<float>(segments);
+    return std::sqrt(turn / kinetra::sin(turn));
 }
 
 class EllipseRim {
@@ -211,9 +222,11 @@ void check_ellipse(Vec2 center, Vec2 radii, float angle) {
 
 void Renderer::circle(Vec2 center, float radius, Color color) {
     const float scale = camera().pixels_per_unit * drawable_scale_;
-    const int segments = round_segments(radius * scale);
-    const float inner = std::max(0.f, radius - 0.5f / scale);
-    const float outer = radius + 0.5f / scale;
+    const int segments = circle_segments(radius * scale);
+    const float reach =
+        segments < fewest_round_segments ? corner_reach(segments) / corner_reach(fewest_round_segments) : 1.f;
+    const float inner = std::max(0.f, radius - 0.5f / scale) * reach;
+    const float outer = (radius + 0.5f / scale) * reach;
     Color transparent = color;
     transparent.a = 0;
     Vec2 previous{1, 0};

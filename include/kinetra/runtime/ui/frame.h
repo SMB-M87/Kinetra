@@ -105,7 +105,7 @@ class Frame {
         return rect.contains(pointer) && !covered_.contains(pointer) &&
                (state_.active == 0 || state_.active == widget);
     }
-    void cover(Rect rect) { covered_ = rect; }
+    Rect cover(Rect rect) { return std::exchange(covered_, rect); }
     bool covered(Vec2 point) const { return covered_.contains(point); }
 
     void explain(Rect rect, std::string_view card) { explained_.add(rect, card); }

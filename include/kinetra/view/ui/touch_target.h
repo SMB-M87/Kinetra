@@ -2,6 +2,7 @@
 
 #include <kinetra/view/actions.h>
 #include <kinetra/view/gestures.h>
+#include <kinetra/view/input.h>
 #include <kinetra/view/ui/density.h>
 #include <kinetra/view/ui/layout.h>
 
@@ -14,6 +15,14 @@ namespace kinetra::ui {
 
 constexpr float touch_minimum(Device device, float density = 1) {
     return device == Device::touch ? min_touch_target * clamp_density(density) : 0.f;
+}
+
+inline Device pointing_device(const Input &input) {
+    return read_gestures(input).touched ? Device::touch : Device::mouse;
+}
+
+inline float touch_minimum(const Input &input) {
+    return touch_minimum(pointing_device(input), input.density);
 }
 
 constexpr Rect touch_target(Rect drawn, float minimum = min_touch_target) {
