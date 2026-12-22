@@ -324,3 +324,44 @@ TEST_CASE("a tree fills its area from top to bottom, also when its deepest branc
         CHECK(places.back().cell.bottom() == doctest::Approx(area.bottom()));
     }
 }
+
+TEST_CASE("first nodes stand as far apart as the widest generation asks, not as the limit allows") {
+    const auto widths = [](const std::vector<TreeNode> &nodes, std::size_t widest) {
+        for (const std::size_t columns : {widest, std::size_t{9}, std::size_t{100}, std::size_t{100'000'000},
+                                          std::numeric_limits<std::size_t>::max()}) {
+            CAPTURE(columns);
+            const ui::TreeLimits limits{12, columns};
+            const std::vector<TreePlace> places = ui::tree_rows(area, nodes, limits);
+            REQUIRE(places.size() == nodes.size());
+            check_tree(places, nodes, area, limits);
+            for (const TreePlace &place : places)
+                CHECK(place.cell.size.x == doctest::Approx(area.size.x / static_cast<float>(widest)));
+        }
+    };
+    widths({{}, {}, {0}, {1}}, 2);
+    widths({{}, {}, {0}, {0}, {0}, {1}, {1}, {1}}, 6);
+}
+
+TEST_CASE("a deep branch left out for width leaves its rows to the generations of the branches shown") {
+    std::vector<TreeNode> nodes = line(20);
+    for (std::size_t branch = 0; branch < 2; ++branch) {
+        const std::size_t first = nodes.size();
+        nodes.push_back({});
+        for (std::size_t i = 0; i < 30; ++i)
+            nodes.push_back({first});
+        for (std::size_t i = 0; i < 3; ++i)
+            nodes.push_back({nodes.size() - 1});
+    }
+    const ui::TreeLimits limits{4, 2};
+    const std::vector<TreePlace> places = ui::tree_rows(area, nodes, limits);
+    check_tree(places, nodes, area, limits);
+    REQUIRE(places.size() == 8);
+    for (std::size_t i = 0; i < places.size(); ++i)
+        CHECK(places[i].generation == std::vector<std::size_t>{0, 0, 2, 2, 3, 3, 4, 4}[i]);
+    CHECK(places.back().cell.bottom() == doctest::Approx(area.bottom()));
+
+    nodes[19].marked = true;
+    const std::vector<TreePlace> living = ui::tree_rows(area, nodes, limits);
+    CHECK(living.back().node == 19);
+    CHECK(living.back().cell.bottom() == doctest::Approx(area.bottom()));
+}
