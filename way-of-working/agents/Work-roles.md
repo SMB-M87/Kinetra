@@ -1,4 +1,4 @@
-# Roles
+# Roles: who plans, builds, tests and reviews
 
 One agent could plan the work, write the code and review it. It would do all three badly: it would drag every plan through every edit, and it would check its own mistakes with the same eyes that made them. So the work is divided. This page tells who does what, who checks whom, and how one piece of work goes from a brief to a merge.
 

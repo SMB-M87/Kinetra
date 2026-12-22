@@ -1,4 +1,4 @@
-# Planning by version
+# Planning the work by version
 
 Kinetra-Lab brings out a new version about every week, with a text and a video. Everything that has to be done, in both repositories, is planned by those versions. The plan looks two versions ahead and no further. This page tells how an issue gets its place in that plan and how a session takes one.
 

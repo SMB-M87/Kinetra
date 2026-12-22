@@ -1,4 +1,4 @@
-# Templates for pages
+# Templates for documentation pages
 
 When every page about a module has the same order, you find the answer to "what must never happen here?" in the same place each time. These templates give that order. Use the sections that have something to say and leave out the rest.
 

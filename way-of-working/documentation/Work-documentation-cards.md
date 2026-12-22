@@ -1,4 +1,4 @@
-# Explain cards
+# Writing the cards of explain mode
 
 Rest the pointer on something in a game, and with explain mode on a small card appears: what you are looking at, why it behaves that way, and something to try. The text of a card is written once, in a Markdown file, and built into the game. This page tells how to write one.
 

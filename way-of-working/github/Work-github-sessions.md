@@ -1,4 +1,4 @@
-# What a cloud session reaches
+# What a cloud session reaches on GitHub
 
 An agent's session runs on a computer in the cloud and talks to GitHub with limited rights. Some doors are open, some are locked, and some look open until you try. Knowing which is which saves a lot of attempts. This page lists what was tried, and who opens the locked doors.
 

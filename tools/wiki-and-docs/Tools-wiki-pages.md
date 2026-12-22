@@ -1,4 +1,4 @@
-# Page names, links and the sidebar
+# How a file becomes a wiki page
 
 A file in the repository and a page in the wiki are not the same thing. A file sits in a folder and links to other files by their path; a wiki knows only page names. This page tells how one becomes the other: how a page gets its name, what happens to its links, and which files are pages at all.
 

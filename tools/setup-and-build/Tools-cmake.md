@@ -1,4 +1,4 @@
-# CMake helpers
+# CMake helpers for programs and tests
 
 You add a program to Kinetra or to Kinetra-Lab: a test, a game, a tool. It needs strict warnings, a place in the test run, an icon on Windows, and on the web a page around it. Kinetra has a small function for each of these, so that every program gets them the same way. Lab calls the same functions.
 

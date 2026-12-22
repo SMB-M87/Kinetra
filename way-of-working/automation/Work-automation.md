@@ -1,4 +1,4 @@
-# The automation
+# What GitHub's workflows do by themselves
 
 After a merge a lot has to happen: the games must follow the new engine, the wiki must be brought up to date, the board must show that the work is done. Nobody has to remember any of it. Ten small programs at GitHub, called *workflows*, do it when something happens or when the clock says so. This page walks through them in the order a change meets them.
 

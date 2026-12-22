@@ -1,4 +1,4 @@
-# Generated icon, font and cards
+# The generated icon, font and cards
 
 Some files in the repository were written by a program: the icon, the letters the engine draws with, and the explanations a game shows on screen. They are committed like any other file, so you can build Kinetra without Python. This page says what each generator makes, from what, and what to do when a check says a file is out of date.
 

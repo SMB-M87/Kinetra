@@ -1,4 +1,4 @@
-# Writing to teach
+# Writing a page that teaches
 
 You understand something and want someone else to understand it too. The hard part is that you can no longer see what they do not know. This page gives the habits that help: start from the problem, show a picture, use one real example, and only then give the rule. They hold for pages, issues, skills, videos and an agent's answers.
 

@@ -1,4 +1,4 @@
-# Checking the documentation
+# Checking the documentation for broken links
 
 Documentation breaks silently. Someone renames a heading, and ten links elsewhere now lead nowhere; no compiler complains. One script reads every page and reports such breaks before a change can merge. This page explains what it looks at, why it runs on two branches, and what its messages mean.
 

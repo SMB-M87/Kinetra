@@ -1,4 +1,4 @@
-# Merging, and a red main
+# Merging a pull request, and a red main
 
 A merge is the one step that cannot be taken back quietly: after it, everybody builds on the result. So agents do not press GitHub's button but run a tool that first asks a few questions. A second tool watches the main branch afterwards, and when it breaks, the first one stops letting changes through.
 

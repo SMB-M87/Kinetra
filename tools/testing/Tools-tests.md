@@ -1,4 +1,4 @@
-# Core tests
+# The core test suites
 
 Kinetra's tests are a set of small programs, one per topic: one tests routes, another collisions, another the menu. Such a program is called a *suite*, and each test in it can be run alone. This page is the map of them. It also describes the separate little project that uses Kinetra from outside, and the tests of the development scripts. The tests of the games are in Kinetra-Lab.
 

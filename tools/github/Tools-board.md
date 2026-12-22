@@ -1,4 +1,4 @@
-# Writing the roadmap board
+# How the roadmap board is filled
 
 The [roadmap board](https://github.com/users/SMB-M87/projects/8) shows the work of two repositories in one view: what is being made now, what comes next, what is done. Nobody fills it in. A script reads the issues and writes the board from them, so the board can never say something else than the issues do.
 

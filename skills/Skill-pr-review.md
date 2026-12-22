@@ -1,4 +1,4 @@
-# pr-review
+# The pr-review skill
 
 An author does not see their own blind spots. This skill gives a pull request to a reader who did not write it, who goes through the changed code, checks whether the tests prove what they claim, and posts findings and a conclusion. You can ask for it yourself. In a sprint the worker starts it for a change with a high risk, and for a smaller one its helper reviews after testing ([reviewer mode](Skill-pr-review-steps#reviewer-mode)). The author handles the findings with [pr-feedback](Skill-pr-feedback).
 

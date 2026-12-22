@@ -1,4 +1,4 @@
-# The pull request description
+# Writing the pull request description
 
 After a merge the branch is gone and the session has forgotten everything. What remains is the text you wrote with the pull request. A workflow copies it into the wiki, where someone may read it a year later without having seen the change. So it has to make sense on its own. This page has the template and says what goes into each part.
 

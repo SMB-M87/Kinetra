@@ -1,4 +1,4 @@
-# writer
+# The writer skill
 
 The code has changed, and somewhere a page now says something that is no longer true. After a merge a helper reads the change, decides what a reader must now learn, and rewrites the pages that own it. Most of the time nothing needs explaining, and then it says so in one line and stops. It changes pages only, never code.
 

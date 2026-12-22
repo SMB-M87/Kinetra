@@ -1,4 +1,4 @@
-# Previews and releases
+# From merged changes to a release
 
 After weeks of merged changes there must come a moment when somebody can download the result and try it. This page follows that road: how a few weeks of work are planned, the previews on the way, and the official version at the end with its text, its video and a review by someone who had no part in it. What is released is Kinetra-Lab, the games; the engine comes along inside it.
 

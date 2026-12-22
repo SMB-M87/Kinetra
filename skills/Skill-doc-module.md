@@ -1,4 +1,4 @@
-# doc-module
+# The doc-module skill
 
 A module has a page that only lists its files, or none at all, and you want someone to understand it. This skill reads the whole module and writes the page: what it is for, how it works, what a caller must know and what must stay true. The code itself holds no comments, so this page is where that belongs.
 

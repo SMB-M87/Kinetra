@@ -1,4 +1,4 @@
-# The small checks
+# Small checks for mistakes reviewers kept finding
 
 Reviewers kept finding the same kinds of mistakes: an old name left in one page, a comment in the code, a test that fakes a key press in a way no keyboard does. A mistake that a program can see should not cost a person's attention. Each check on this page looks for one such mistake.
 

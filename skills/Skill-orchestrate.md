@@ -1,4 +1,4 @@
-# orchestrate
+# The orchestrate skill
 
 A version is too much work for one session. This skill makes one session the orchestrator: it gives each issue or step to a session of its own and merges what comes back, one pull request at a time. You also get an issue that logs the course and the cost of the sprint, and lessons that make the next worker faster.
 

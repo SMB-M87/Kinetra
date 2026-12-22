@@ -1,4 +1,4 @@
-# Agent guide
+# Agent guide: the rules and their reasons
 
 Every session of an agent starts with one short file of binding rules. This page gives each rule its reason, so that you can decide what it means in a case nobody thought of. Look something up here by its heading; do not read it from top to bottom.
 

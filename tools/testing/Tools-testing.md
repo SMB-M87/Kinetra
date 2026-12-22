@@ -1,4 +1,4 @@
-# Testing and verification
+# Choosing what to test after a change
 
 After a change you want to know two things: does the new part work, and did anything else break? Running every test for every change would answer both, and take far too long. So this project has cheap tests that run always, expensive ones that run when they matter, and a rule for which is when. This page explains that rule and the kinds of tests behind it.
 

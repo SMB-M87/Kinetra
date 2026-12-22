@@ -1,4 +1,4 @@
-# Triggers, tokens and the API budget
+# Workflow triggers, tokens and the API budget
 
 A workflow needs three things: something that starts it, a key that lets it write, and enough calls to GitHub to do its work. When one of the three is missing, the workflow stops, and what it keeps up to date stands still. This page puts them side by side, for whoever repairs or adds one.
 

@@ -1,4 +1,4 @@
-# Tools
+# The tools that take over repeated work
 
 A lot of small work comes back with every change: checking links, updating the icon, telling the games about a new engine version, putting a page in the wiki. Whatever a program can do should not cost a person or an agent any time. This page introduces the scripts that do that work, for Kinetra and Kinetra-Lab together, and links the page that explains each one.
 

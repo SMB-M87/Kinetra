@@ -1,4 +1,4 @@
-# The gate
+# The gate that guards the main branch
 
 Two changes can each look fine and still break the project. So nothing reaches the main branch without passing a gate: a set of builds and tests that must succeed first. This page explains how that gate works, why it asks for a single result while a dozen programs run behind it, how a change to a page gets through quickly, and what happens when the main branch breaks anyway.
 

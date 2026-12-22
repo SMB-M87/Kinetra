@@ -1,4 +1,4 @@
-# tester
+# The tester skill
 
 Whoever writes code tends to test what they thought of. So another session tests it, one that did not write it. It reads what the change promises, tries to break it, adds tests that stay useful afterwards, and reports what it found. A change with a high risk gets a tester before its reviewer; for a smaller one a single helper [tests and then reviews](Skill-tester-steps#targeted-test-then-review).
 

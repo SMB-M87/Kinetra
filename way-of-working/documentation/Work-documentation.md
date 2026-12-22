@@ -1,4 +1,4 @@
-# Documentation guide
+# Documentation guide: what to write where
 
 Code tells what a program does. It does not tell why it does it that way, or where a newcomer should begin. That is what these pages are for. This guide says what belongs where, why the code itself holds no comments, and how a page stays true when the code changes.
 

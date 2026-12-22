@@ -1,4 +1,4 @@
-# worker
+# The worker skill
 
 In a sprint every issue gets a session of its own: a worker. It takes that one issue to a merged pull request and reports in one line at each milestone. It keeps its memory small, because every step costs as much as there is to remember. For a task of several steps the worker is a manager, which gives each step to a fresh helper.
 

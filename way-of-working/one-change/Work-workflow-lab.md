@@ -1,4 +1,4 @@
-# Stacks and changes in both repositories
+# Stacked changes and changes in both repositories
 
 Most changes are one branch and one pull request. Two kinds are not. Some are too large to review in one go and are cut into steps. Others need the engine and a game to change together, in two repositories. In both cases the order matters, and this page tells which order and why.
 

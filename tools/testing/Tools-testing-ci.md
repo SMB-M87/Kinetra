@@ -1,4 +1,4 @@
-# What CI checks
+# What CI checks on a pull request
 
 Your machine is one machine. A change can work there and fail with another compiler, on Windows or in a browser. So every pull request is built and tested again on fresh computers at GitHub, *continuous integration* or CI. This page lists what is checked and what a red result means.
 

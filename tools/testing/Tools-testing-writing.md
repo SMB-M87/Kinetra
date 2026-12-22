@@ -1,4 +1,4 @@
-# Writing a test
+# Writing a test that earns its place
 
 A test earns its place when it fails at the right moment: when something a player or a developer relies on has broken, and only then. This page shows how to write one, and then the rules that keep tests honest. Each rule is there because a test once passed that should have failed, or the other way around.
 

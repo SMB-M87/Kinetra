@@ -1,4 +1,4 @@
-# Linking and templates
+# Linking issues across repositories, and templates
 
 The engine and the games are in two repositories, and much of the work touches both. If each side opened its own issue, the two would soon say different things. A few rules make sure that whoever finds one piece can find the rest. This page holds them, together with the forms that help people write a good issue.
 

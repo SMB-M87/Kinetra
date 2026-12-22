@@ -1,4 +1,4 @@
-# How agents work here
+# How agents build Kinetra: one day of work
 
 What does it look like when a handful of AI agents build a program together, with one person steering? This page tells it as a story: one day of work, who decides what along the way, and how something learned today is still known tomorrow by a session that was not there.
 

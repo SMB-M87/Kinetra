@@ -1,4 +1,4 @@
-# The run log
+# Kinetra's run log and its channels
 
 A log is most useful when it was already on before something went wrong. That works only when it costs almost nothing and when you can silence the parts you do not care about. Kinetra's log is built for that: each part of a program writes under its own name, and you choose per name how much you want to hear.
 

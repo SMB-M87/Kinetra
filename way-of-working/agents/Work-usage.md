@@ -1,4 +1,4 @@
-# Tokens, effort and limits
+# What agents cost: tokens, effort and limits
 
 Work by agents is paid for in tokens, small pieces of text, and there is a limit per week. When that limit runs out everything stops, and work that is cut off halfway is lost. So it pays to know where the tokens go. The answer surprises most people: not the writing costs most, but reading the same thing again.
 

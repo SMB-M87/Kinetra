@@ -1,4 +1,4 @@
-# Keeping Lab in step
+# Keeping Kinetra-Lab in step with the engine
 
 The games live in Kinetra-Lab, which uses one fixed version of Kinetra. After every change to the engine, somebody would have to tell Lab to use the newer version. And somebody would have to find out whether that breaks a game. Two scripts do this work.
 

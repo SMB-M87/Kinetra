@@ -1,4 +1,4 @@
-# Development and verification
+# Building Kinetra and running its tests
 
 You have the source and want to build it, run the tests and set up your editor. One command does the first two. The rest of this page is for looking things up: what to install on your system, which options and ready-made configurations there are, how to build on Windows, and which tools help you while you write.
 

@@ -1,4 +1,4 @@
-# pr-feedback
+# The pr-feedback skill
 
 Someone reviewed a pull request and left comments. This skill has its author work through them. Each comment gets an answer: the fix, an explanation, or the evidence for a disagreement.
 

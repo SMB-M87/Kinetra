@@ -1,4 +1,4 @@
-# One change
+# One change, from idea to merge
 
 You have an idea, or found a bug. This page follows that one change until it is part of the project. The way is the same for a person and for an agent, and for a one-line fix and a new mechanism; only some steps fall away when the change is small.
 

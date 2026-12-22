@@ -1,4 +1,4 @@
-# Files, layers and CMake
+# Where a new file goes: folders, layers and CMake
 
 Where does a new file go, and what may it include? The answers decide whether the project stays easy to find your way in, and whether the part that computes can still be tested without a window. This page holds the rules for folders, includes and layers, and the one that is asked most: does this belong in the engine or in a game?
 

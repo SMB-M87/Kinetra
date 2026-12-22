@@ -1,4 +1,4 @@
-# Fingerprints, snapshots and run records
+# Comparing runs: fingerprints, snapshots and records
 
 You change the steering a little and want to know whether anything else moved. Or you saw a fault once and want to see it again. Both are possible because a run with the same seed goes the same way every time. This page shows three tools that make use of that: a number to compare runs, a file with the whole state, and a recording that you can play again.
 

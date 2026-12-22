@@ -1,4 +1,4 @@
-# Preparing a session
+# Preparing a cloud session for an agent
 
 An agent works in a fresh computer in the cloud. The first minutes decide a lot: are the build packages there, and does the agent know which file to open? Two scripts take care of that before the agent does anything. A person on a cloud machine can use them too.
 

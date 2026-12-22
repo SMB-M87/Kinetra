@@ -1,4 +1,4 @@
-# Alerts, branches and discussions
+# Scripts for alerts, branches and discussions
 
 An agent in the cloud may do a lot on GitHub, but not everything. It cannot read the security alerts, delete a branch or write in a discussion. For each of these there is a small script that a workflow runs with its own rights. The agent then reads the result, or asks for it.
 

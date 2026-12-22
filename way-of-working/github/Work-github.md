@@ -1,4 +1,4 @@
-# Where what lives
+# Where what lives on GitHub
 
 A session of an agent ends and forgets everything. A person comes back after a week and has forgotten half. So whatever matters is written down on GitHub, and each kind of thing has one fixed place. This page shows those places and how they connect: from an idea in a conversation to a version that people can download.
 

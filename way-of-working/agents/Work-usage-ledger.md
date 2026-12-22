@@ -1,4 +1,4 @@
-# The usage ledger
+# Reading the usage ledger
 
 How much work fits into next week? To answer that you need to know what a pull request costs and what share of the week it takes. Agents leave their numbers in every post. The usage ledger is where those numbers come together, on the wiki page [Usage](https://github.com/SMB-M87/Kinetra/wiki/Usage).
 

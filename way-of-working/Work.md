@@ -1,4 +1,4 @@
-# Way of working
+# How people and agents work on Kinetra
 
 Kinetra and Kinetra-Lab are built by one person and a changing number of AI agents. An agent forgets everything when its session ends, so the way of working has to do what a team's memory does elsewhere: say who does what, what must be checked, and where the result is written down. These pages explain it. They hold for people and agents alike.
 
