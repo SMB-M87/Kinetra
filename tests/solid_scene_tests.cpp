@@ -835,3 +835,56 @@ TEST_CASE("a ball that only just grazes a solid is stopped within half the round
         CHECK(hits > 50);
     }
 }
+
+TEST_CASE("a ray almost along an edge of a turned block does not pass through its corner") {
+    std::mt19937 random{19};
+    int through = 0;
+    for (const float far : {0.f, 30.f})
+        for (int i = 0; i < 20000; ++i) {
+            const Vec3 half{1, 1, i % 4 == 0 ? 0.0636738092f : uniform_between(random, 0.05f, 1)};
+            const Vec3 at = random_direction(random) * far;
+            const std::vector solids{Solid{box_block(half), {at, random_rotation(random)}}};
+            const Pose &pose = solids[0].pose();
+            const float rounding = rounding_of(solids, at);
+            const Vec3 edge = std::array{Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}[random() % 3];
+            const Vec3 corner{random() % 2 ? half.x : -half.x, random() % 2 ? half.y : -half.y,
+                              random() % 2 ? half.z : -half.z};
+            const Vec3 off = random_point(random, {1, 1, 1}, {8, 8, 8}) * rounding;
+            const Vec3 inside = corner - Vec3{std::copysign(off.x, corner.x), std::copysign(off.y, corner.y),
+                                              std::copysign(off.z, corner.z)};
+            const float tilt = uniform_between(random, 0, 3e-4f);
+            const Vec3 along = normalized(edge + random_direction(random) * tilt);
+            const float before = uniform_between(random, -2, 2);
+            const Vec3 from = to_world(pose, inside - along * before);
+            const Vec3 to = to_world(pose, inside + along * before);
+            if (clearance(solids, from) < rounding || clearance(solids, (from + to) / 2) > -rounding)
+                continue;
+            ++through;
+            CAPTURE(far);
+            CAPTURE(i);
+            const SolidScene scene = scene_of(solids);
+            const auto swept = scene.sweep(from, to, 0);
+            const auto seen = scene.cast({from, to - from}, length(to - from));
+            REQUIRE(swept);
+            REQUIRE(seen);
+            CHECK(std::abs(swept->surface.distance) <= rounding);
+            CHECK(std::abs(seen->surface.distance) <= rounding);
+        }
+    CHECK(through > 10000);
+}
+
+TEST_CASE("a ray along a side of a turned block goes on while it is not pressed in") {
+    std::mt19937 random{20};
+    for (int i = 0; i < 2000; ++i) {
+        const Vec3 half{1, 1, uniform_between(random, 0.05f, 1)};
+        const std::vector solids{Solid{box_block(half), {{}, random_rotation(random)}}};
+        const Pose &pose = solids[0].pose();
+        const float rounding = rounding_of(solids, {});
+        const float beside = uniform_between(random, -1.5f, 1.5f);
+        const float above = half.z + rounding * uniform_between(random, 0.5f, 3);
+        CAPTURE(i);
+        const SolidScene scene = scene_of(solids);
+        CHECK(!scene.sweep(to_world(pose, {-2, beside, above}), to_world(pose, {2, beside, above}), 0));
+        CHECK(!scene.sweep(to_world(pose, {beside / 2, 0, above}), to_world(pose, {2, beside, above}), 0));
+    }
+}
