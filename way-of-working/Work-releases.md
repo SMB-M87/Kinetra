@@ -102,6 +102,8 @@ A finished epic is a good moment to propose one, and never a reason to stop. A b
 
 When the user has approved every epic, the orchestrator prepares `vX.Y.0`. A version always has the same parts, all made from one commit: a text that explains the state, a zip to try, and a video. The last issue of the milestone is the version's own, with Lab's steps as its checklist.
 
+A review sees one change at a time, so nobody notices what slowly grows crooked across all of them. That is why each version has a **scrub round** in each repository: one worker reads the whole codebase and delivers a ranked list of issues, without changing any code. The retro of `v0.3.0` weighs what the first round cost against the issues that were taken up.
+
 Before the user is asked for the tag comes the **newcomer test**. A fresh session answers Lab's fixed questions about the game Evo. It may use three sources only: the version's text, the explain cards, and the pages that a newcomer reaches from Lab's front page. The questions are the same for every version, so a hole in the documentation shows, whatever else changed. Each hole is closed with a pull request, or becomes an issue that the version's text names ([the steps](Skill-release-review-steps#the-newcomer-test)).
 
 The tag goes on the commit the user approved. A workflow then publishes the zip and the text and opens a discussion for reactions. All versions and previews are listed in Lab's [releases overview](https://github.com/SMB-M87/Kinetra-Lab/wiki/Releases#versions).
