@@ -326,8 +326,6 @@ void Renderer::ellipse_outline(Vec2 center, Vec2 radii, float angle, float width
 }
 
 void Renderer::ring(Vec2 center, float radius, float width, std::span<const Vec2> directions, Color color) {
-    if (width == 0)
-        return;
     const float half_pixel = 0.5f / (camera().pixels_per_unit * drawable_scale_);
     const float half_width = std::max(width / 2, half_pixel);
     const float inner = std::max(0.f, radius - half_width), outer = radius + half_width;

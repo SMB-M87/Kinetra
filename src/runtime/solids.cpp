@@ -74,6 +74,8 @@ void Solids::ring(Vec2 center, float radius, float width, const RingPart &part, 
     require_scene(renderer_);
     detail::require_ring(center, radius, width, part);
     detail::require_rise(rise);
+    if (width == 0)
+        return;
     if (!renderer_.draws_on_floor()) {
         renderer_.ring(center, radius, width, detail::ring_directions(part), color);
         return;
