@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kinetra/simulation/math.h"
+#include "kinetra/simulation/math3.h"
 
 #include <bit>
 #include <concepts>
@@ -30,6 +31,11 @@ class Fingerprint {
     constexpr void add(Vec2 value) {
         add(value.x);
         add(value.y);
+    }
+    constexpr void add(Vec3 value) {
+        add(value.x);
+        add(value.y);
+        add(value.z);
     }
     constexpr void add(std::string_view text) {
         add(std::uint64_t{text.size()});
