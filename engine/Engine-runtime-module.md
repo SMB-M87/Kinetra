@@ -75,6 +75,7 @@ flowchart LR
 - A widget reads colors and sizes only from the [theme](Engine-ui-theme), and only `ui/draw.cpp` turns a theme into triangles.
 - Every overlay has an `explain()` that registers what its `draw()` shows.
 - Text over the world is drawn with `hud_text.h`, so the red of an error is defined once.
+- A function that draws on the screen with `Renderer` itself calls `require_screen` first, so that a [scene](Engine-ui-camera-views-drawing#what-belongs-inside) refuses it before its first pixel.
 
 ## What to change together
 

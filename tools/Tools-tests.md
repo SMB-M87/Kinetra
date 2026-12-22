@@ -24,10 +24,10 @@ What each suite guards is told with its module. This is where to look:
 - **Comparing many runs**, under [Experiment](Engine-experiment#tests): `kinetra_runner`, `kinetra_statistics`, `kinetra_cma_es`.
 - **The menu and the panels over a game**, under [Launcher and overlays](Engine-launcher-overlays#tests): `kinetra_launcher`, `kinetra_settings_view`, `kinetra_presentation`, `kinetra_label_stack`, `kinetra_layer_set`, `kinetra_debug_steer`.
 - **Buttons, sliders and cards**, under [UI kit](Engine-ui#tests): `kinetra_ui_layout`, `kinetra_ui_widgets`, `kinetra_ui_explain`.
-- **Window, input and sound**, under [Runtime](Engine-runtime-module-tests): `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and `kinetra_engine_graphics`, which really draws.
+- **Window, input and sound**, under [Runtime](Engine-runtime-module-tests): `kinetra_sound`, `kinetra_synthetic_input`, `kinetra_actions`, `kinetra_ui_touch_controls`, and `kinetra_engine_graphics` and `kinetra_scene_graphics`, which really draw.
 - **The test run itself**, on this page: `kinetra_doctest_guard` and `kinetra_failure_artifacts` ([guards](#guards-on-the-test-run)).
 
-Every case has the label `unit`. One suite is `slow`, `kinetra_avoidance_guarantee_property`: about 2 seconds per case in Release and 20 in Debug, with a limit of 600. One is `graphics`, `kinetra_engine_graphics`. Nothing in Kinetra is labelled `soak`. The presets `dev-fast` and `web` leave out all three labels.
+Every case has the label `unit`. One suite is `slow`, `kinetra_avoidance_guarantee_property`: about 2 seconds per case in Release and 20 in Debug, with a limit of 600. Two are `graphics`, `kinetra_engine_graphics` and `kinetra_scene_graphics`. Nothing in Kinetra is labelled `soak`. The presets `dev-fast` and `web` leave out all three labels.
 
 ## Execution
 
@@ -43,7 +43,7 @@ flowchart LR
 
 *Takeaway:* which suites exist depends on the configure options; the consumer is never part of CTest.
 
-The suites are registered in the root [CMakeLists.txt](https://github.com/SMB-M87/Kinetra/blob/main/CMakeLists.txt) when `BUILD_TESTING` is on, each with [one call](Tools-cmake#a-test-suite). The option `KINETRA_BUILD_RUNTIME` adds six that need the runtime: `kinetra_launcher`, `kinetra_sound`, `kinetra_settings_view`, `kinetra_ui_widgets`, `kinetra_ui_explain` and `kinetra_ui_touch_controls`. The graphics suite also needs `KINETRA_TEST_GRAPHICS` and something to draw with; the preset `graphics` brings a software version of OpenGL.
+The suites are registered in the root [CMakeLists.txt](https://github.com/SMB-M87/Kinetra/blob/main/CMakeLists.txt) when `BUILD_TESTING` is on, each with [one call](Tools-cmake#a-test-suite). The option `KINETRA_BUILD_RUNTIME` adds six that need the runtime: `kinetra_launcher`, `kinetra_sound`, `kinetra_settings_view`, `kinetra_ui_widgets`, `kinetra_ui_explain` and `kinetra_ui_touch_controls`. The graphics suites also need `KINETRA_TEST_GRAPHICS` and something to draw with; the preset `graphics` brings a software version of OpenGL.
 
 A web build adds one more program, `kinetra_web_smoke`, the page that the [browser smoke test](Tools-web-smoke) opens. The presets are described in [development](Work-development#presets), and which suites your change needs is in the [table of targeted tests](Tools-verify-impact).
 
@@ -60,7 +60,7 @@ The names of those folders follow two rules. Only `A-Z a-z 0-9 - _ .` are kept, 
 
 Kinetra's own tests are built together with Kinetra, so they would not notice if a header were missing for everyone else. [consumer/](https://github.com/SMB-M87/Kinetra/tree/main/tests/consumer) is a separate CMake project that takes in Kinetra as a game does, with `add_subdirectory`, and turns Kinetra's own tests off. It links only the public targets, `Kinetra::Simulation` and `Kinetra::Experiment`. With `CONSUMER_GRAPHICS=ON` come `Kinetra::Runtime` and `Kinetra::Launcher`.
 
-Its [main.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/main.cpp) uses most public mechanisms and runs a few small cases, such as an experiment on two threads and a body that falls asleep. A library that was not linked then fails at once. It also builds the session and input types without a single header of Lab, which proves that they do not depend on it. It never opens a window, so it does not replace the graphics suite.
+Its [main.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/consumer/main.cpp) uses most public mechanisms and runs a few small cases, such as an experiment on two threads and a body that falls asleep. A library that was not linked then fails at once. It also builds the session and input types without a single header of Lab, which proves that they do not depend on it. It never opens a window, so it does not replace the graphics suites.
 
 CI runs it for every pull request that changes more than documentation. Run it yourself when you change a public header, a target or what a target links ([how](Work-development#external-consumers)).
 
