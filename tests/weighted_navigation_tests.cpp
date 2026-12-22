@@ -496,6 +496,128 @@ TEST_CASE("ties by travel change neither the cost of a route nor the one-leg, em
     CHECK_THROWS_AS(grid.path(corner, {5, 5}, {-1, 0}, RouteTies::travel), std::invalid_argument);
 }
 
+TEST_CASE("of the shortest routes over open floor, ties by travel take the one furthest to the right") {
+    const auto down = open_scene(2, 4, {15, 5}, {5, 35});
+    CHECK(down.route() == std::vector<Vec2>{{5, 15}, {5, 25}, {5, 35}});
+    const auto up = open_scene(2, 4, {5, 35}, {15, 5});
+    CHECK(up.route() == std::vector<Vec2>{{15, 25}, {15, 15}, {15, 5}});
+}
+
+TEST_CASE("ties by travel pass a lone blocked cell on the right in all eight directions") {
+    auto scene = open_scene(7, 7, {}, {});
+    scene.blocked[24] = 1;
+    const Vec2 middle{35, 35};
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0)
+                continue;
+            CAPTURE(dx);
+            CAPTURE(dy);
+            const Vec2 travel{float(dx), float(dy)};
+            scene.start = middle - travel * 20;
+            scene.goal = middle + travel * 20;
+            const auto route = scene.route();
+            REQUIRE(route.size() > 1);
+            CHECK(route.back() == scene.goal);
+            float furthest = 0;
+            for (Vec2 point : route) {
+                const Vec2 offset = point - middle;
+                const float right = travel.x * offset.y - travel.y * offset.x;
+                CHECK(right >= 0);
+                furthest = std::max(furthest, right);
+            }
+            CHECK(furthest > 0);
+        }
+}
+
+TEST_CASE("a footprint on a route with ties by travel overlaps no blocked cell and stays on the grid") {
+    int routes = 0;
+    for (unsigned seed = 1; seed <= 1500; ++seed) {
+        CAPTURE(seed);
+        std::mt19937 random(seed);
+        const auto pick = [&](int low, int high) {
+            return std::uniform_int_distribution<int>(low, high)(random);
+        };
+        auto scene = open_scene(pick(1, 7), pick(1, 7), {}, {});
+        scene.size = {8, 8};
+        for (auto &blocked : scene.blocked)
+            blocked = pick(0, 99) < 30 ? 1 : 0;
+        const auto point = [&] {
+            return Vec2{4 * float(pick(0, 2 * scene.columns)), 4 * float(pick(0, 2 * scene.rows))};
+        };
+        scene.start = point();
+        scene.goal = point();
+        const float half = float(pick(0, 2));
+        scene.half_extents = {half, half};
+        const auto route = scene.route();
+        if (route.empty())
+            continue;
+        ++routes;
+        CHECK(route.back() == scene.goal);
+        int overlaps = 0, outside = 0;
+        Vec2 from = scene.start;
+        for (Vec2 to : route) {
+            for (int part = 0; part <= 16; ++part) {
+                const Vec2 at = from + (to - from) * (float(part) / 16);
+                outside += at.x < half || at.y < half || at.x + half > 8 * float(scene.columns) ||
+                                   at.y + half > 8 * float(scene.rows)
+                               ? 1
+                               : 0;
+                for (int id = 0; id < scene.columns * scene.rows; ++id) {
+                    const float left = 8 * float(id % scene.columns), top = 8 * float(id / scene.columns);
+                    overlaps += scene.blocked[std::size_t(id)] && at.x + half > left &&
+                                        at.x - half < left + 8 && at.y + half > top && at.y - half < top + 8
+                                    ? 1
+                                    : 0;
+                }
+            }
+            from = to;
+        }
+        CHECK(overlaps == 0);
+        CHECK(outside == 0);
+    }
+    CHECK(routes > 300);
+}
+
+TEST_CASE("on a weighted grid ties by travel cost what the route by index costs") {
+    int routes = 0;
+    for (unsigned seed = 1; seed <= 200; ++seed) {
+        CAPTURE(seed);
+        const auto scene = random_scene(seed, true);
+        const auto cost = [&](const std::vector<Vec2> &route) {
+            double total = 0;
+            Vec2 from = scene.start;
+            for (Vec2 to : route) {
+                total += double(distance(from, to)) * (1.0 + scene.grid.weight(scene.grid.cell(to)));
+                from = to;
+            }
+            return total;
+        };
+        const auto by_index = scene.grid.path(scene.start, scene.goal);
+        const auto by_travel = scene.grid.path(scene.start, scene.goal, {}, RouteTies::travel);
+        REQUIRE(by_index.empty() == by_travel.empty());
+        if (by_index.empty())
+            continue;
+        ++routes;
+        CHECK(cost(by_travel) == doctest::Approx(cost(by_index)).epsilon(1e-6));
+    }
+    CHECK(routes > 50);
+}
+
+TEST_CASE("the far border for ties by travel is that of the last whole cell") {
+    const WeightedGrid grid({35, 28}, {10, 10});
+    REQUIRE(grid.width() == 3);
+    REQUIRE(grid.height() == 2);
+    const Vec2 far_corner{30, 20};
+    CHECK(grid.path({5, 5}, far_corner, {}, RouteTies::travel) == std::vector<Vec2>{{15, 15}, {30, 20}});
+    CHECK(grid.path(far_corner, {5, 5}, {}, RouteTies::travel) == std::vector<Vec2>{{15, 15}, {5, 5}});
+    CHECK(grid.path({5, 5}, far_corner).empty());
+    CHECK(grid.path(far_corner, {5, 5}).empty());
+    CHECK(grid.path({5, 5}, {32, 15}, {}, RouteTies::travel).empty());
+    CHECK(grid.path({5, 5}, {25, 24}, {}, RouteTies::travel).empty());
+    CHECK(grid.path({5, 5}, far_corner, {1, 1}, RouteTies::travel).empty());
+}
+
 TEST_CASE("an any-angle route crosses open floor in one straight leg where A* follows the grid") {
     const WeightedGrid grid({100, 100}, {10, 10});
     const auto route = grid.any_angle_path({5, 5}, {95, 35});
