@@ -14,7 +14,7 @@ A ball falls, rolls against a crate and pushes it into a wall. Kinetra's physics
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-Subpages: [vectors, angles and aiming](Engine-math-physics-vectors) · [bodies](Engine-math-physics-bodies) · [bodies in a world](Engine-math-physics-world) · [what happens in a step](Engine-math-physics-step) · [moving with time](Engine-math-physics-integration) · [contacts and sweeps](Engine-math-physics-contacts) · [moving boxes yourself](Engine-math-physics-box-moves) · [distance and time of impact](Engine-math-physics-shapes) · [finding what may touch](Engine-math-physics-broad-phase) · [solid shapes in 3D](Engine-math-physics-solids) · [turning in 3D](Engine-math-physics-turning)
+Subpages: [vectors, angles and aiming](Engine-math-physics-vectors) · [bodies](Engine-math-physics-bodies) · [bodies in a world](Engine-math-physics-world) · [what happens in a step](Engine-math-physics-step) · [moving with time](Engine-math-physics-integration) · [contacts and sweeps](Engine-math-physics-contacts) · [moving boxes yourself](Engine-math-physics-box-moves) · [distance and time of impact](Engine-math-physics-shapes) · [finding what may touch](Engine-math-physics-broad-phase) · [solid shapes in 3D](Engine-math-physics-solids) · [many solids in one scene](Engine-math-physics-solid-scene) · [turning in 3D](Engine-math-physics-turning)
 
 ## One step, told as a story
 
@@ -73,9 +73,10 @@ A function that several programs would otherwise each write for themselves, such
 
 ## Shapes and turning in 3D
 
-Bodies and worlds are flat. For a program that computes in space itself, such as a board on ramps and rails, there are two tools beside them, in which z points up:
+Bodies and worlds are flat. For a program that computes in space itself, such as a board on ramps and rails, there are three tools beside them, in which z points up:
 
 - *How far is the surface of this ramp, bowl or rail, and which way does it face?* [Solid shapes in 3D](Engine-math-physics-solids).
+- *Which of these hundreds of solids is near, and what does a ray or a moving ball meet first?* [Many solids in one scene](Engine-math-physics-solid-scene).
 - *Which way does something face in space, and where does an arm bend to reach a point?* [Turning in 3D](Engine-math-physics-turning).
 
 ## Limits
