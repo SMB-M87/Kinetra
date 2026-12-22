@@ -173,6 +173,28 @@ TEST_CASE("an explained shape on a top comes before the solid under it, and the 
     }
 }
 
+TEST_CASE("an explained shape without a side to the eye does not cover the solid behind it") {
+    const std::vector<Vec2> block{{2, -0.5f}, {4, -0.5f}, {4, 0.5f}, {2, 0.5f}};
+    const std::vector<Vec2> wall{{3, -4}, {3, 0}}, line{{0, -2}, {6, -2}};
+    const std::vector<Vec2> plate{{0, -4}, {6, -4}, {6, 0}, {0, 0}};
+    for (const SceneView &view : {angled_view, perspective_view}) {
+        CAPTURE(int(view.mode));
+        const SceneCamera eye{Camera2D{{3, -2}, 20, {800, 600}}, view};
+        ui::ExplainRegistry registry;
+        registry.add_world(block, 0, "block", kinetra::SolidHeight{0, 1});
+        registry.add_world(wall, 0, "wall", kinetra::SolidHeight{0, 2});
+        const auto *seen = ui::explained_at(registry, *eye.screen({3, -0.5f, 0.5f}), eye);
+        REQUIRE(seen);
+        CHECK(seen->card == "block");
+        ui::ExplainRegistry flat;
+        flat.add_world(plate, 0, "plate", kinetra::SolidHeight{0, 0});
+        flat.add_world(line, 0, "line", kinetra::SolidHeight{0, 0});
+        const auto *under = ui::explained_at(flat, *eye.screen({2, -2, 0}), eye);
+        REQUIRE(under);
+        CHECK(under->card == "plate");
+    }
+}
+
 TEST_CASE("a height changes nothing about explaining in 2D") {
     ui::ExplainRegistry registry;
     const std::vector<Vec2> square{{4, 0}, {8, 0}, {8, 4}, {4, 4}};

@@ -2460,6 +2460,16 @@ TEST_CASE("a solid that draws nothing is not picked") {
         nothing_there(
             view, [](const auto &, const auto &box) { box(Vec2{0, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 2}); });
     }
+    SceneView turned_view = perspective_view;
+    turned_view.turn = radians(25);
+    for (const SceneView &view : {angled_view, perspective_view, angled(-70), turned_view}) {
+        nothing_there(view, [&](const auto &, const auto &box) {
+            box(toward_viewer(view, 0.5f), Vec2{0, 2}, view.turn, SolidHeight{0, 2});
+        });
+        nothing_there(view, [](const auto &line, const auto &) {
+            line(Vec2{-2, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 0});
+        });
+    }
 }
 
 TEST_CASE("solids keep their own heights inside a raised scope") {
