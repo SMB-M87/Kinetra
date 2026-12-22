@@ -82,8 +82,9 @@ Block::Face hull_face(std::span<const Vec3> corners, const HullPlane &plane) {
         const double angle = std::atan2(dot(arm, second), dot(arm, first));
         return angle < 0 ? angle + 2 * std::numbers::pi : angle;
     };
-    std::sort(face.loop.begin() + 1, face.loop.begin() + face.count,
-              [&](std::uint8_t a, std::uint8_t b) { return turn(a) < turn(b); });
+    for (std::size_t sorted = 2; sorted < face.count; ++sorted)
+        for (std::size_t i = sorted; i > 1 && turn(face.loop[i]) < turn(face.loop[i - 1]); --i)
+            std::swap(face.loop[i], face.loop[i - 1]);
     Exact3 area{0, 0, 0};
     for (std::size_t i = 0; i < face.count; ++i)
         area = area + cross(Exact3{corners[face.loop[i]]} - center,
