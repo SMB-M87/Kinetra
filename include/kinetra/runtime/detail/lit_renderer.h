@@ -1,5 +1,6 @@
 #pragma once
 
+#include <kinetra/runtime/detail/mural_textures.h>
 #include <kinetra/runtime/detail/shadow_map.h>
 #include <kinetra/runtime/lit_scene.h>
 
@@ -25,16 +26,33 @@ class LitRenderer {
     void draw();
 
   private:
+    struct Grain {
+        static constexpr float given = 0, in_world = 1, along_piece = 2;
+    };
+    struct Kind {
+        float material{}, mural_depth{}, grain{};
+    };
     struct Vertex {
         Vec3 position, normal;
         float open;
         Color color;
+        Vec3 grain;
+        Vec4 painted;
+        Vec4 part;
+        Kind kind;
     };
     struct Instance {
         Color tint;
         Quaternion turn;
         Vec3 place;
         float sky;
+        Vec4 part;
+        Kind kind;
+        Vec4 across, up, ahead;
+    };
+    struct Projection {
+        Vec4 across, up, ahead, part;
+        float depth;
     };
     struct Shape {
         unsigned int vao{}, vertices{}, indices{};
@@ -60,6 +78,7 @@ class LitRenderer {
         std::vector<Instance> opaque, translucent;
     };
 
+    static Projection projection(const Surface &surface);
     static Extent extent(std::span<const Vertex> vertices);
     static void append(const LitPiece &piece, std::vector<Vertex> &vertices,
                        std::vector<std::uint32_t> &indices);
@@ -70,7 +89,7 @@ class LitRenderer {
     static void draw(const MovingShape &moving, unsigned int buffer, const std::vector<Instance> &instances);
     void keep_fixed(std::vector<LitPiece> pieces);
     MovingShape &moving_shape(const std::shared_ptr<const LitMesh> &mesh);
-    void queue(const LitPiece &piece);
+    void queue(const LitPiece &piece, bool fixed);
     void draw_fixed() const;
     void draw_moving() const;
     void draw_translucent(unsigned int program) const;
@@ -92,5 +111,7 @@ class LitRenderer {
     std::unique_ptr<ShadowMap> moving_shadow_;
     const ShadowMap *fixed_map_{}, *moving_map_{};
     bool shadows_refused_{};
+    MuralTextures murals_;
+    unsigned int mural_image_{};
 };
 }
