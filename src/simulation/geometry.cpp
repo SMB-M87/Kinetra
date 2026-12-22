@@ -509,24 +509,36 @@ Outline cut(const Outline &points, const Line &line, double side) {
     return kept;
 }
 
-bool rest_covered(Outline rest, std::span<const Cover> covers, bool has_area) {
-    for (std::size_t next = 0; next < covers.size(); ++next) {
-        const auto &[edges, rounding] = covers[next];
-        const double apart = has_area ? rounding : -rounding;
-        if (std::ranges::any_of(edges, [&](const Line &edge) {
+struct Remainder {
+    Outline outline;
+    std::size_t next_cover;
+};
+
+bool nothing_left(Outline whole, std::span<const Cover> covers, bool has_area) {
+    std::vector<Remainder> remainders;
+    remainders.push_back({std::move(whole), 0});
+    while (!remainders.empty()) {
+        auto rest = std::move(remainders.back().outline);
+        std::size_t next = remainders.back().next_cover;
+        remainders.pop_back();
+        const auto misses = [&rest, has_area](const Cover &cover) {
+            const double apart = has_area ? cover.rounding : -cover.rounding;
+            return std::ranges::any_of(cover.edges, [&](const Line &edge) {
                 return farthest_beyond(rest, {edge.normal * -1, -edge.offset}) <= apart;
-            }))
-            continue;
-        for (const auto &edge : edges) {
-            if (farthest_beyond(rest, edge) <= rounding)
+            });
+        };
+        while (next < covers.size() && misses(covers[next]))
+            ++next;
+        if (next == covers.size())
+            return false;
+        for (const auto &edge : covers[next].edges) {
+            if (farthest_beyond(rest, edge) <= covers[next].rounding)
                 continue;
-            if (!rest_covered(cut(rest, edge, 1), covers.subspan(next + 1), has_area))
-                return false;
+            remainders.push_back({cut(rest, edge, 1), next + 1});
             rest = cut(rest, edge, -1);
         }
-        return true;
     }
-    return false;
+    return true;
 }
 
 }
@@ -732,7 +744,7 @@ bool covered(const ConvexShape &shape, std::span<const ConvexShape> covers, floa
             grown.push_back({std::move(edges), expansion_epsilons * double_epsilon * magnitude});
     }
     const bool has_area = shape.count > 2;
-    return rest_covered(outline(shape), grown, has_area);
+    return nothing_left(outline(shape), grown, has_area);
 }
 
 std::optional<TimeOfImpact> time_of_impact(const Body &a, const Body &b, float seconds,
