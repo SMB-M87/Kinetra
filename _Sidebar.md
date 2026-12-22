@@ -46,6 +46,7 @@
 - [Finding quickly which bodies may touch](Engine-math-physics-broad-phase)
 - [Solid shapes in 3D and the way to their surface](Engine-math-physics-solids)
 - [Many solids in one scene: what is near, what is hit](Engine-math-physics-solid-scene)
+- [A body on four wheels that rolls, jumps and slides in 3D](Engine-math-physics-rolling-body)
 - [Turning in 3D: rotations, poses and a bending arm](Engine-math-physics-turning)
 
 </details>
