@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
@@ -1091,4 +1092,90 @@ TEST_CASE("the end screen with a table takes its action and its row's buttons by
     s.screen.frame(run);
     CHECK(extras == 2);
     CHECK(s.taken == 1);
+}
+
+TEST_CASE("a card at exactly the narrow width has the view beside its table, one just below it beneath") {
+    const ui::EndScreen end = table_screen();
+    const ui::EndScreenLayout at = laid_out(end, {{0, 0}, {end.narrow_width, 1200}}, 1);
+    CHECK(at.tables[1].view_frame.left() > at.tables[1].table.right());
+    const ui::EndScreenLayout below = laid_out(end, {{0, 0}, {end.narrow_width - 1, 1200}}, 1);
+    CHECK(below.tables[1].view_frame.top() > below.tables[1].table.bottom());
+}
+
+TEST_CASE("a table's numbers stay whole at every card width from a small phone up, its view beside or not") {
+    const ui::EndTable table = ladder();
+    const ui::EndScreen end = table_screen(table);
+    const float scale = 1.2f;
+    for (float width = 320; width <= 700; width += 20) {
+        CAPTURE(width);
+        const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, 1400}}, scale);
+        const ui::EndTableLayout &parts = layout.tables[1];
+        REQUIRE(parts.columns.size() == 3);
+        CHECK(parts.view_frame.size.y > 0);
+        for (const ui::EndTableRow &row : table.rows)
+            for (std::size_t i = 1; i < row.cells.size(); ++i)
+                CHECK(parts.columns[i].size.x >=
+                      ui::text_width(theme, ui::TextRole::body, row.cells[i]) * scale - 0.01f);
+        CHECK(parts.columns[0].size.x > 0);
+    }
+}
+
+TEST_CASE("sections of every kind keep their own table and view at their own index") {
+    ui::EndScreen end = table_screen(ladder(3));
+    end.sections.insert(end.sections.begin(),
+                        ui::EndSeries{"SPEED", {0.f, 1.f}, 0.f, 1.f, {}, ui::EndView{"B", 0.4f, 2.f}});
+    end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+    end.sections.emplace_back(ui::EndTable{"SECOND", {{{"A", "1"}, false}}, {}});
+    end.sections.emplace_back(ui::EndTable{"THIRD", {{{"B"}, false}, {{"C"}, true}}, ui::EndView{"V"}});
+    for (const float width : {400.f, 700.f}) {
+        CAPTURE(width);
+        const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, 3000}}, 1);
+        REQUIRE(layout.sections.size() == 6);
+        REQUIRE(layout.views.size() == 6);
+        REQUIRE(layout.tables.size() == 6);
+        const std::vector<std::size_t> rows{0, 0, 8, 0, 1, 2};
+        const std::vector<bool> viewed{true, false, true, false, false, true};
+        for (std::size_t i = 0; i < 6; ++i) {
+            CAPTURE(i);
+            CHECK(layout.tables[i].rows.size() == rows[i]);
+            CHECK((layout.views[i].size.y > 0) == viewed[i]);
+            CHECK(inside(layout.views[i], layout.sections[i]));
+            if (i > 0)
+                CHECK(layout.sections[i].top() > layout.sections[i - 1].bottom());
+        }
+        for (const std::size_t i : {2u, 4u, 5u})
+            check_table(layout, std::get<ui::EndTable>(end.sections[i]), i);
+    }
+}
+
+TEST_CASE("a lower card never shows a section that a higher one left out: a table's view gives way first") {
+    const auto lowers = [](const ui::EndScreen &end) {
+        for (const float width : {400.f, 700.f}) {
+            CAPTURE(width);
+            for (std::size_t i = 0; i < end.sections.size(); ++i) {
+                CAPTURE(i);
+                float left_out_at = 0, back_at = 0;
+                for (float height = 1400; height > 60; height -= 4) {
+                    const ui::EndScreenLayout layout = laid_out(end, {{0, 0}, {width, height}}, 1);
+                    if (layout.sections[i].size.y <= 0)
+                        left_out_at = std::max(left_out_at, height);
+                    else if (left_out_at > 0)
+                        back_at = std::max(back_at, height);
+                }
+                CAPTURE(left_out_at);
+                CHECK(left_out_at > 0);
+                CHECK(back_at == 0);
+            }
+        }
+    };
+    SUBCASE("notes after the table") {
+        ui::EndScreen end = table_screen(ladder(3));
+        end.sections.emplace_back(ui::EndNotes{{"Not counted: a slower speed."}});
+        lowers(end);
+    }
+    SUBCASE("a second table") {
+        ui::EndScreen end = table_screen(ladder(3));
+        end.sections.emplace_back(ui::EndTable{"SECOND", {{{"A", "1"}, false}}, {}});
+        lowers(end);
+    }
 }
