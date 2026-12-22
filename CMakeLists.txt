@@ -89,6 +89,13 @@ if(WIN32)
 endif()
 set_target_properties(kinetra_control PROPERTIES CXX_EXTENSIONS OFF)
 
+add_library(kinetra_film src/film/gif.cpp)
+add_library(Kinetra::Film ALIAS kinetra_film)
+target_compile_features(kinetra_film PUBLIC cxx_std_20)
+target_include_directories(kinetra_film PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+set_target_properties(kinetra_film PROPERTIES CXX_EXTENSIONS OFF)
+
 if(KINETRA_BUILD_RUNTIME)
     if(NOT EMSCRIPTEN)
         find_package(SDL2 2.0.18 REQUIRED)
@@ -337,6 +344,8 @@ if(BUILD_TESTING)
         SOURCES tests/statistics_tests.cpp LIBRARIES Kinetra::Experiment)
     kinetra_add_doctest(kinetra_cma_es_tests PREFIX kinetra_cma_es
         SOURCES tests/cma_es_tests.cpp LIBRARIES Kinetra::Experiment)
+    kinetra_add_doctest(kinetra_film_tests PREFIX kinetra_film
+        SOURCES tests/film_tests.cpp LIBRARIES Kinetra::Film)
     kinetra_add_doctest(kinetra_tests PREFIX kinetra_behavior
         SOURCES tests/simulation_tests.cpp LIBRARIES Kinetra::Simulation)
 endif()
