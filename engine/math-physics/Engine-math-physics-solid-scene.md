@@ -11,6 +11,7 @@ A skate park is a few hundred ramps, bowls and rails. What moves through it does
 - [A wheel, a ray and a camera](#a-wheel-a-ray-and-a-camera)
 - [The order of the answers](#the-order-of-the-answers)
 - [Invariants and contracts](#invariants-and-contracts)
+- [Known limits](#known-limits)
 
 [Math and physics](Engine-math-physics) · [Solid shapes in 3D](Engine-math-physics-solids) · [A body on four wheels](Engine-math-physics-rolling-body) · [Documentation index](Home)
 
@@ -61,6 +62,8 @@ flowchart LR
 
 *Takeaway:* no thin part is skipped, and the hit is at the contact itself rather than at the nearest sample.
 
+A ray, or a ball of radius 0, goes the same way, except against a `Block`: its sides are flat, so the scene computes directly where the ray enters.
+
 A hit means that going on would press the ball in. A ball that comes to rest exactly against a wall at the end of its path therefore hits nothing, while `nearest` and `surfaces_within` do include a surface exactly at their reach.
 
 ## Starting in touch, sunk in or inside
@@ -92,6 +95,10 @@ Two solids can be equally far away. Which comes first must not depend on the ord
 - `remove` and `solid` throw `std::out_of_range` for a handle whose solid is gone; `contains` asks first. A reference from `solid(handle)` lasts until the next `insert` or `remove`.
 - `surfaces_within` empties the list you pass before it fills it, so one list can serve every step.
 - Points, paths and directions must be finite, a direction must not be zero, a sweep's radius and a ray's reach must not be negative, and no reach may be NaN. Anything else throws `std::invalid_argument`.
+- `bounds(solid)` gives the box around a solid in the world, an `Aabb3`. The scene compares each question with these boxes one by one, which is enough for a few hundred solids: among 300, a wheel's step takes a few microseconds.
+
+## Known limits
+
 - Contact is found within four millionths of the largest coordinate, in the world or in the solid's own frame: 0.12 millimeters at 30 meters. A ray can meet a `Field` up to three times that far above it. Keep a scene near the origin.
 - A path that clips a corner by less than that rounding may, very rarely, get the normal of the side it leaves through.
-- `bounds(solid)` gives the box around a solid in the world, an `Aabb3`. The scene compares each question with these boxes one by one, which is enough for a few hundred solids: among 300, a wheel's step takes a few microseconds.
+- A ball with a radius of about 0.03 millimeters or less, but not 0, can pass through the corner of a turned `Block` when it moves almost along an edge. So close to a corner, rounding tilts the direction to the surface, and the ball seems to be moving away. Use a radius of at least 0.1 millimeters, or a ray.
