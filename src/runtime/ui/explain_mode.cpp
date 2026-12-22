@@ -4,6 +4,7 @@
 #include <kinetra/runtime/ui/widgets.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/scene_camera.h>
+#include <kinetra/view/solid_picker.h>
 #include <kinetra/view/ui/touch_target.h>
 
 #include <algorithm>
@@ -48,60 +49,91 @@ bool contains(std::span<const Vec2> core, float radius, Vec2 point) {
     return nearest <= radius * radius;
 }
 
-}
-
-namespace {
-
 Vec2 viewport_of(const Camera2D &camera) {
     return camera.viewport;
 }
 Vec2 viewport_of(const SceneCamera &eye) {
     return eye.camera().viewport;
 }
-Vec2 floor_point(const Camera2D &camera, Vec2 pointer) {
-    return camera.screen_to_world(pointer);
-}
-Vec2 floor_point(const SceneCamera &eye, Vec2 pointer) {
-    return eye.ground(pointer);
+
+class FloorLook {
+  public:
+    FloorLook(const Camera2D &camera, Vec2 pointer) : camera_(camera), pointer_(pointer) {}
+    std::optional<double> distance(std::span<const Vec2> core, const ExplainEntry &entry) const {
+        if (!kinetra::detail::in_window(pointer_, camera_.viewport) ||
+            !contains(core, entry.radius, camera_.screen_to_world(pointer_)))
+            return std::nullopt;
+        return 0;
+    }
+    double undecided() const { return 0; }
+
+  private:
+    const Camera2D &camera_;
+    Vec2 pointer_;
+};
+
+class SceneLook {
+  public:
+    SceneLook(const SceneCamera &eye, Vec2 pointer)
+        : sight_(eye, pointer), floor_(eye.ground(pointer)),
+          in_window_(kinetra::detail::in_window(pointer, eye.camera().viewport)) {}
+    std::optional<double> distance(std::span<const Vec2> core, const ExplainEntry &entry) const {
+        if (!in_window_)
+            return std::nullopt;
+        if (entry.rise && !sight_.flat())
+            return sight_.extruded(core, entry.radius, *entry.rise);
+        if (!contains(core, entry.radius, floor_))
+            return std::nullopt;
+        return sight_.distance_at(0);
+    }
+    double undecided() const { return sight_.undecided(); }
+
+  private:
+    kinetra::detail::Sight sight_;
+    Vec2 floor_;
+    bool in_window_;
+};
+
+template <typename Look>
+bool explains(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer, const Look &look) {
+    return entry.world ? look.distance(registry.core(entry), entry).has_value()
+                       : entry.rect.contains(pointer);
 }
 
-template <typename Eye>
-bool explains(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer, const Eye &eye) {
-    if (!entry.world)
-        return entry.rect.contains(pointer);
-    const Vec2 viewport = viewport_of(eye);
-    if (pointer.x < 0 || pointer.y < 0 || pointer.x >= viewport.x || pointer.y >= viewport.y)
-        return false;
-    return contains(registry.core(entry), entry.radius, floor_point(eye, pointer));
-}
-
-template <typename Eye>
-const ExplainEntry *topmost_at(const ExplainRegistry &registry, Vec2 pointer, const Eye &eye) {
+template <typename Look>
+const ExplainEntry *topmost_at(const ExplainRegistry &registry, Vec2 pointer, const Look &look) {
     const auto &entries = registry.entries();
-    for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry)
-        if (explains(registry, *entry, pointer, eye))
-            return &*entry;
-    return nullptr;
+    std::size_t first = entries.size();
+    while (first > 0 && (entries[first - 1].world || !entries[first - 1].rect.contains(pointer)))
+        --first;
+    kinetra::detail::NearestSolid nearest;
+    for (std::size_t i = first; i < entries.size(); ++i)
+        if (entries[i].world)
+            if (const auto distance = look.distance(registry.core(entries[i]), entries[i]))
+                nearest.meet(i, *distance, look.undecided());
+    if (nearest.index)
+        return &entries[*nearest.index];
+    return first > 0 ? &entries[first - 1] : nullptr;
 }
 
 }
 
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
                     const Camera2D &camera) {
-    return explains(registry, entry, pointer, camera);
+    return explains(registry, entry, pointer, FloorLook{camera, pointer});
 }
 
 bool explains_point(const ExplainRegistry &registry, const ExplainEntry &entry, Vec2 pointer,
                     const SceneCamera &eye) {
-    return explains(registry, entry, pointer, eye);
+    return explains(registry, entry, pointer, SceneLook{eye, pointer});
 }
 
 const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const Camera2D &camera) {
-    return topmost_at(registry, pointer, camera);
+    return topmost_at(registry, pointer, FloorLook{camera, pointer});
 }
 
 const ExplainEntry *explained_at(const ExplainRegistry &registry, Vec2 pointer, const SceneCamera &eye) {
-    return topmost_at(registry, pointer, eye);
+    return topmost_at(registry, pointer, SceneLook{eye, pointer});
 }
 
 std::vector<ExplainEntry> unexplained(const ExplainRegistry &registry, const CardCatalog &catalog) {

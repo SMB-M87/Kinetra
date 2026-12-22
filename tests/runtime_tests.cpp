@@ -40,6 +40,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -4755,4 +4756,613 @@ TEST_CASE("draw_inspector paints where explain_inspector puts its cards") {
     check({640, 480}, false, &snapshot, false, 1);
     check({640, 480}, false, nullptr, true, 1);
     check({400, 480}, true, nullptr, true, 1);
+}
+
+namespace {
+struct EllipseStage {
+    Runtime runtime{"Kinetra ellipses", 320, 240};
+    Renderer &renderer = runtime.renderer();
+
+    EllipseStage() { runtime.reader().read_back(true); }
+
+    float unit() const { return 1 / runtime.camera.pixels_per_unit; }
+    const std::vector<std::uint8_t> &picture(const std::function<void()> &draw) {
+        runtime.begin({0, 0, 0});
+        draw();
+        runtime.end();
+        return runtime.reader().frame().rgba;
+    }
+};
+
+struct ExactEllipse {
+    Vec2 center, radii;
+    float angle{};
+    float half_width{-1};
+
+    Vec2 local(Vec2 point) const {
+        const Vec2 turned_back = rotated(point - center, -angle);
+        return {std::abs(turned_back.x), std::abs(turned_back.y)};
+    }
+    float distance(Vec2 point) const {
+        const Vec2 place = local(point);
+        const auto edge = [&](float direction) {
+            const Vec2 around = rotated({1, 0}, direction);
+            return Vec2{radii.x * around.x, radii.y * around.y};
+        };
+        float low = 0, high = 1.5707964f;
+        for (int i = 0; i < 16; ++i) {
+            const float middle = (low + high) / 2;
+            const Vec2 at = edge(middle), ahead = edge(middle + 1.5707964f);
+            (dot(place - at, ahead) > 0 ? low : high) = middle;
+        }
+        return length(place - edge(low));
+    }
+    bool contains(Vec2 point) const {
+        if (half_width >= 0)
+            return distance(point) <= half_width;
+        const Vec2 place = local(point);
+        const Vec2 part{place.x / radii.x, place.y / radii.y};
+        return dot(part, part) <= 1;
+    }
+    float coverage(const Camera2D &camera, int x, int y) const {
+        const auto within = [&](float right, float down) {
+            return contains(camera.screen_to_world({float(x) + right, float(y) + down}));
+        };
+        const float unit = 1 / camera.pixels_per_unit;
+        const Vec2 middle = camera.screen_to_world({float(x) + 0.5f, float(y) + 0.5f}), place = local(middle);
+        const float reach = std::max(half_width, 0.f) + unit;
+        if (place.x > radii.x + reach || place.y > radii.y + reach)
+            return 0;
+        if (std::abs(distance(middle) - std::max(half_width, 0.f)) > unit)
+            return contains(middle) ? 1.f : 0.f;
+        constexpr int samples = 8;
+        int covered = 0;
+        for (int row = 0; row < samples; ++row)
+            for (int column = 0; column < samples; ++column)
+                covered +=
+                    within((float(column) + 0.5f) / float(samples), (float(row) + 0.5f) / float(samples));
+        return float(covered) / float(samples * samples);
+    }
+};
+
+struct Difference {
+    float largest{}, mean{};
+    int edge_pixels{};
+};
+
+Difference difference(const EllipseStage &stage, const ExactEllipse &shape) {
+    const FramePixels &frame = stage.runtime.reader().frame();
+    Difference result;
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x) {
+            const float wanted = shape.coverage(stage.runtime.camera, x, y);
+            const float drawn = float(frame.pixel(x, y)[1]) / 255;
+            const float off = std::abs(drawn - wanted);
+            result.largest = std::max(result.largest, off);
+            if ((wanted > 0 && wanted < 1) || off > 0.01f) {
+                ++result.edge_pixels;
+                result.mean += off;
+            }
+        }
+    result.mean /= float(std::max(result.edge_pixels, 1));
+    return result;
+}
+
+int largest_step(const std::vector<std::uint8_t> &before, const std::vector<std::uint8_t> &after) {
+    int largest = 0;
+    for (std::size_t i = 0; i < before.size(); ++i)
+        largest = std::max(largest, std::abs(int(before[i]) - int(after[i])));
+    return largest;
+}
+
+int brightest(const std::vector<std::uint8_t> &rgba) {
+    int level = 0;
+    for (std::size_t i = 0; i < rgba.size(); i += 4)
+        level = std::max(level, int(rgba[i + 1]));
+    return level;
+}
+
+float ink(const std::vector<std::uint8_t> &rgba) {
+    float sum = 0;
+    for (std::size_t i = 0; i < rgba.size(); i += 4)
+        sum += float(rgba[i + 1]) / 255;
+    return sum;
+}
+}
+
+TEST_CASE("an ellipse with equal radii has the pixels of the circle at any angle") {
+    EllipseStage stage;
+    const Vec2 center = Vec2{3.3f, -7.8f} * stage.unit();
+    const Color veil{0.9f, 0.7f, 0.2f, 0.6f};
+    for (const float pixels : {0.f, 0.2f, 0.5f, 0.9f, 3.f, 17.4f, 80.f, 700.f}) {
+        const float radius = pixels * stage.unit();
+        const auto circle = stage.picture([&] {
+            const ScopedOpacity fade(stage.renderer, 0.8f);
+            stage.renderer.circle(center, radius, veil);
+        });
+        for (const float angle : {0.f, 0.4f, -2.7f, 90.f}) {
+            CAPTURE(pixels);
+            CAPTURE(angle);
+            CHECK(stage.picture([&] {
+                const ScopedOpacity fade(stage.renderer, 0.8f);
+                stage.renderer.ellipse(center, {radius, radius}, angle, veil);
+            }) == circle);
+        }
+        const auto nearly = stage.picture([&] {
+            const ScopedOpacity fade(stage.renderer, 0.8f);
+            stage.renderer.ellipse(center, {radius, radius * 0.9999f}, 0.4f, veil);
+        });
+        CHECK_MESSAGE(largest_step(circle, nearly) <= 60, "a disc jumps as it starts to turn over");
+    }
+}
+
+TEST_CASE("a squeezed and turned ellipse covers each pixel as far as the exact shape does") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const Vec2 pixels : {Vec2{100, 40}, Vec2{40, 100}, Vec2{60, 55}, Vec2{90, 6}, Vec2{3, 70},
+                              Vec2{110, 1.5f}, Vec2{6, 3}, Vec2{2.5f, 1.2f}})
+        for (const float angle : {0.f, 0.6f, -2.1f}) {
+            CAPTURE(pixels.x);
+            CAPTURE(pixels.y);
+            CAPTURE(angle);
+            const ExactEllipse shape{Vec2{4.3f, -2.6f} * unit, pixels * unit, angle};
+            stage.picture([&] { stage.renderer.ellipse(shape.center, shape.radii, shape.angle, {1, 1, 1}); });
+            const Difference off = difference(stage, shape);
+            CHECK(off.edge_pixels > 8);
+            CHECK(off.largest < 0.4f);
+            CHECK(off.mean < 0.15f);
+        }
+}
+
+TEST_CASE("the edge of a large ellipse stays smooth where it bends most and where it is flat") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const Vec2 radii = Vec2{2400, 700} * unit;
+    for (const Vec2 edge : {Vec2{1, 0}, Vec2{0, 1}, Vec2{-0.6f, 0.8f}}) {
+        CAPTURE(edge.x);
+        const float angle = 0.3f;
+        const ExactEllipse shape{rotated({-edge.x * radii.x, -edge.y * radii.y}, angle), radii, angle};
+        stage.picture([&] { stage.renderer.ellipse(shape.center, shape.radii, angle, {1, 1, 1}); });
+        const Difference off = difference(stage, shape);
+        CHECK(off.edge_pixels > 100);
+        CHECK(off.largest < 0.4f);
+    }
+}
+
+TEST_CASE("a disc that turns over goes through a line of a pixel without a jump") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float radius : {5.f, 60.f})
+        for (const float angle : {0.f, 0.5f})
+            for (const Vec2 at : {Vec2{0, 0}, Vec2{0.5f, 0.5f}, Vec2{0.3f, 0.8f}}) {
+                CAPTURE(radius);
+                CAPTURE(angle);
+                CAPTURE(at.x);
+                const auto drawn = [&](float width) {
+                    return stage.picture([&] {
+                        stage.renderer.ellipse(at * unit, Vec2{width, radius} * unit, angle, {1, 1, 1});
+                    });
+                };
+                auto before = drawn(0);
+                const float line = ink(before);
+                CHECK(line > 1.5f * radius);
+                CHECK(line < 2.2f * radius);
+                int largest = 0;
+                for (int step = 1; step <= 40; ++step) {
+                    const auto after = drawn(0.1f * float(step));
+                    largest = std::max(largest, largest_step(before, after));
+                    before = after;
+                }
+                CHECK(largest <= 30);
+            }
+}
+
+TEST_CASE("an outline that closes over a thinning ellipse does so without a jump") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float width : {0.f, 1.f, 5.f})
+        for (const float angle : {0.f, 0.5f}) {
+            CAPTURE(width);
+            CAPTURE(angle);
+            const auto drawn = [&](float thickness) {
+                return stage.picture([&] {
+                    stage.renderer.ellipse_outline(Vec2{0.5f, 0.5f} * unit, Vec2{thickness, 60} * unit, angle,
+                                                   width * unit, {1, 1, 1});
+                });
+            };
+            auto before = drawn(0);
+            CHECK(brightest(before) > 200);
+            int largest = 0;
+            for (int step = 1; step <= 50; ++step) {
+                const auto after = drawn(0.1f * float(step));
+                largest = std::max(largest, largest_step(before, after));
+                before = after;
+            }
+            CHECK(largest <= 60);
+        }
+}
+
+TEST_CASE("a translucent ellipse or outline covers no pixel twice and leaves no gap") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const Color veil{1, 1, 1, 0.5f};
+    for (const Vec2 pixels : {Vec2{100, 60}, Vec2{100, 8}, Vec2{100, 0.7f}, Vec2{100, 0.2f}, Vec2{100, 0},
+                              Vec2{9, 90}, Vec2{0.6f, 0.4f}, Vec2{4, 2}})
+        for (const float angle : {0.f, 0.3f, 1.2f, 4.4f}) {
+            CAPTURE(pixels.x);
+            CAPTURE(pixels.y);
+            CAPTURE(angle);
+            const Vec2 center = Vec2{0.5f, 0.5f} * unit, radii = pixels * unit;
+            const auto filled = stage.picture([&] { stage.renderer.ellipse(center, radii, angle, veil); });
+            CHECK(brightest(filled) <= 128);
+            const ExactEllipse inner{center, (pixels - Vec2{1.5f, 1.5f}) * unit, angle};
+            if (pixels.x > 2 && pixels.y > 2) {
+                int uneven = 0;
+                for (int y = 0; y < 240; ++y)
+                    for (int x = 0; x < 320; ++x)
+                        uneven += inner.contains(stage.runtime.camera.screen_to_world(
+                                      {float(x) + 0.5f, float(y) + 0.5f})) &&
+                                  stage.runtime.reader().frame().pixel(x, y)[1] < 126;
+                CHECK(uneven == 0);
+            }
+            for (const float width : {0.f, 0.5f, 3.f, 16.f, 40.f}) {
+                CAPTURE(width);
+                CHECK(brightest(stage.picture([&] {
+                          stage.renderer.ellipse_outline(center, radii, angle, width * unit, veil);
+                      })) <= 128);
+            }
+        }
+}
+
+TEST_CASE("a translucent outline of a circle covers no pixel twice where its hole closes") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (int radius = 2; radius <= 110; ++radius)
+        for (const int beyond : {-1, 0, 1}) {
+            CAPTURE(radius);
+            CAPTURE(beyond);
+            CHECK(brightest(stage.picture([&] {
+                      stage.renderer.ellipse_outline({}, Vec2{float(radius), float(radius)} * unit, 0,
+                                                     float(2 * radius + beyond) * unit, {1, 1, 1, 0.5f});
+                  })) <= 128);
+        }
+}
+
+TEST_CASE("an ellipse outline is centered on the edge and fills an ellipse thinner than itself") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    struct Case {
+        Vec2 radii;
+        float width;
+    };
+    for (const Case &drawn :
+         {Case{{90, 50}, 6}, Case{{40, 95}, 12}, Case{{100, 12}, 3}, Case{{100, 12}, 16}, Case{{100, 9}, 18},
+          Case{{80, 5}, 30}, Case{{90, 1}, 20}, Case{{70, 70}, 9}, Case{{4, 2}, 30}})
+        for (const float angle : {0.f, 0.7f}) {
+            CAPTURE(drawn.radii.x);
+            CAPTURE(drawn.radii.y);
+            CAPTURE(drawn.width);
+            CAPTURE(angle);
+            const ExactEllipse shape{Vec2{1.3f, 0.6f} * unit, drawn.radii * unit, angle,
+                                     drawn.width / 2 * unit};
+            stage.picture([&] {
+                stage.renderer.ellipse_outline(shape.center, shape.radii, angle, drawn.width * unit,
+                                               {1, 1, 1});
+            });
+            const Difference off = difference(stage, shape);
+            CHECK(off.edge_pixels > 8);
+            CHECK(off.largest < 0.4f);
+            CHECK(off.mean < 0.15f);
+        }
+    const auto point =
+        stage.picture([&] { stage.renderer.ellipse_outline({}, {}, 1, 20 * unit, {1, 1, 1}); });
+    CHECK(point == stage.picture([&] { stage.renderer.circle({}, 10 * unit, {1, 1, 1}); }));
+    const auto level = stage.picture([&] { stage.renderer.ellipse_outline({}, {2, 2}, 0, 0.2f, {1, 1, 1}); });
+    CHECK(level == stage.picture([&] { stage.renderer.ellipse_outline({}, {2, 2}, 1.1f, 0.2f, {1, 1, 1}); }));
+}
+
+TEST_CASE("an ellipse refuses negative and endless values and draws nothing of them") {
+    EllipseStage stage;
+    constexpr float endless = std::numeric_limits<float>::infinity();
+    constexpr float undefined = std::numeric_limits<float>::quiet_NaN();
+    const auto empty = stage.picture([] {});
+    CHECK(empty == stage.picture([&] {
+        for (const float bad : {-0.1f, endless, undefined}) {
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {bad, 1}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {1, bad}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {bad, bad}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({}, {bad, 1}, 0, 1, {1, 1, 1}),
+                            std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({}, {2, 1}, 0, bad, {1, 1, 1}),
+                            std::invalid_argument);
+        }
+        for (const float bad : {endless, undefined}) {
+            CHECK_THROWS_AS(stage.renderer.ellipse({bad, 0}, {2, 1}, 0, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse({}, {2, 1}, bad, {1, 1, 1}), std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({0, bad}, {2, 1}, 0, 1, {1, 1, 1}),
+                            std::invalid_argument);
+            CHECK_THROWS_AS(stage.renderer.ellipse_outline({}, {2, 1}, bad, 1, {1, 1, 1}),
+                            std::invalid_argument);
+        }
+    }));
+}
+
+TEST_CASE("a wide outline around a speck covers no pixel twice, wherever its corners fall") {
+    EllipseStage stage;
+    std::mt19937 random(7);
+    const auto between = [&](float low, float high) {
+        return low + (high - low) * float(random() % 10000) / 10000;
+    };
+    int doubled = 0;
+    for (int i = 0; i < 400; ++i) {
+        const float unit = stage.unit();
+        const float right = between(-9, 9), up = between(-9, 9), longest = between(0.1f, 3);
+        const float thinnest = longest * between(0, 1), angle = between(-3, 3), width = between(60, 200);
+        doubled += brightest(stage.picture([&] {
+                       stage.renderer.ellipse_outline(Vec2{right, up} * unit, Vec2{longest, thinnest} * unit,
+                                                      angle, width * unit, {1, 1, 1, 0.5f});
+                   })) > 128;
+    }
+    CHECK(doubled == 0);
+}
+
+namespace {
+int blurred(const EllipseStage &stage, const ExactEllipse &shape) {
+    const FramePixels &frame = stage.runtime.reader().frame();
+    const float edge = std::max(shape.half_width, 0.f), room = 1.5f * stage.unit();
+    int count = 0;
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x) {
+            const Vec2 point = stage.runtime.camera.screen_to_world({float(x) + 0.5f, float(y) + 0.5f});
+            if (std::abs(shape.distance(point) - edge) > room)
+                count += std::abs(int(frame.pixel(x, y)[1]) - (shape.contains(point) ? 255 : 0)) > 25;
+        }
+    return count;
+}
+}
+
+TEST_CASE("an ellipse is the same one after half a turn, and with its radii exchanged after a quarter") {
+    EllipseStage stage;
+    const float unit = stage.unit(), half_turn = 3.14159265f;
+    const Vec2 center = Vec2{5.4f, -3.7f} * unit;
+    for (const Vec2 pixels : {Vec2{90, 30}, Vec2{20, 100}, Vec2{70, 1.4f}, Vec2{80, 0}})
+        for (const float angle : {0.35f, -1.9f}) {
+            CAPTURE(pixels.x);
+            CAPTURE(pixels.y);
+            CAPTURE(angle);
+            const Vec2 radii = pixels * unit, exchanged{radii.y, radii.x};
+            const auto filled = [&](Vec2 sizes, float turned) {
+                return stage.picture(
+                    [&] { stage.renderer.ellipse(center, sizes, turned, {0.2f, 1, 0.5f, 0.8f}); });
+            };
+            const auto outlined = [&](Vec2 sizes, float turned) {
+                return stage.picture([&] {
+                    stage.renderer.ellipse_outline(center, sizes, turned, 5 * unit, {0.2f, 1, 0.5f, 0.8f});
+                });
+            };
+            CHECK(largest_step(filled(radii, angle), filled(radii, angle + half_turn)) <= 3);
+            CHECK(largest_step(filled(radii, angle), filled(exchanged, angle + half_turn / 2)) <= 3);
+            CHECK(largest_step(outlined(radii, angle), outlined(radii, angle + half_turn)) <= 3);
+            CHECK(largest_step(outlined(radii, angle), outlined(exchanged, angle + half_turn / 2)) <= 3);
+        }
+}
+
+TEST_CASE("a disc that turns over shows the area of its ellipse at every moment") {
+    EllipseStage stage;
+    const float unit = stage.unit(), radius = 80;
+    for (const bool upright : {false, true})
+        for (const float angle : {0.f, 0.9f}) {
+            float before = 0;
+            for (const float thin : {0.f, 0.5f, 1.f, 2.f, 4.f, 9.f, 20.f, 41.f, 66.f, 79.f, 80.f}) {
+                CAPTURE(upright);
+                CAPTURE(angle);
+                CAPTURE(thin);
+                const Vec2 pixels = upright ? Vec2{thin, radius} : Vec2{radius, thin};
+                stage.picture([&] {
+                    stage.renderer.ellipse(Vec2{0.4f, 0.7f} * unit, pixels * unit, angle, {1, 1, 1});
+                });
+                const float area = ink(stage.runtime.reader().frame().rgba);
+                CHECK(area >= before - 1);
+                if (thin >= 2)
+                    CHECK(area == doctest::Approx(3.14159265f * thin * radius).epsilon(0.03));
+                before = area;
+            }
+        }
+}
+
+TEST_CASE("an ellipse smaller than a pixel is the dot of the circle around it") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const Vec2 pixels : {Vec2{0.4f, 0}, Vec2{0, 0.4f}, Vec2{0.1f, 0.3f}, Vec2{0.02f, 0.01f}}) {
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        const Vec2 center = Vec2{0.6f, 0.4f} * unit, radii = pixels * unit;
+        const auto dot =
+            stage.picture([&] { stage.renderer.circle(center, std::max(radii.x, radii.y), {1, 1, 1}); });
+        CHECK(brightest(dot) > 0);
+        CHECK(stage.picture([&] { stage.renderer.ellipse(center, radii, 0.7f, {1, 1, 1}); }) == dot);
+    }
+}
+
+TEST_CASE("an ellipse outline narrower than a pixel is one of a whole pixel") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const float circumference = 2 * 3.14159265f * 70;
+    for (const Vec2 pixels : {Vec2{70, 70}, Vec2{90, 25}, Vec2{40, 0}, Vec2{}}) {
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        const auto outlined = [&](float width) {
+            return stage.picture(
+                [&] { stage.renderer.ellipse_outline({}, pixels * unit, 0.4f, width * unit, {1, 1, 1}); });
+        };
+        const auto one_pixel = outlined(1);
+        if (pixels.x == pixels.y && pixels.x > 0)
+            CHECK(ink(one_pixel) == doctest::Approx(circumference).epsilon(0.03));
+        CHECK(brightest(one_pixel) > 64);
+        CHECK(outlined(0) == one_pixel);
+        CHECK(outlined(0.6f) == one_pixel);
+        CHECK(outlined(2) != one_pixel);
+    }
+}
+
+TEST_CASE("no background shows between an ellipse and its outline") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const Vec2 pixels : {Vec2{100, 100}, Vec2{110, 45}, Vec2{12, 90}, Vec2{100, 3}, Vec2{100, 0}})
+        for (const float angle : {0.f, 0.8f})
+            for (const float width : {1.f, 2.f, 8.f}) {
+                CAPTURE(pixels.x);
+                CAPTURE(pixels.y);
+                CAPTURE(angle);
+                CAPTURE(width);
+                const Vec2 center = Vec2{1.2f, 0.3f} * unit, radii = pixels * unit;
+                stage.picture([&] {
+                    stage.renderer.box({}, Vec2{200, 200} * unit, 0, {0, 0, 1});
+                    stage.renderer.ellipse(center, radii, angle, {1, 0, 0});
+                    stage.renderer.ellipse_outline(center, radii, angle, width * unit, {0, 1, 0});
+                });
+                const ExactEllipse inside{center, pixels * unit, angle};
+                const FramePixels &frame = stage.runtime.reader().frame();
+                int seen = 0, checked = 0;
+                for (int y = 0; y < frame.height; ++y)
+                    for (int x = 0; x < frame.width; ++x)
+                        if (inside.coverage(stage.runtime.camera, x, y) == 1) {
+                            ++checked;
+                            seen += frame.pixel(x, y)[2] > 32;
+                        }
+                CHECK((checked > 100 || pixels.y < 4));
+                CHECK(seen == 0);
+            }
+}
+
+TEST_CASE("an ellipse keeps its pixels at another zoom, place and density of the picture") {
+    EllipseStage stage;
+    const float zoom = stage.runtime.camera.pixels_per_unit;
+    const auto draw = [&](Vec2 middle, float unit) {
+        const Vec2 center = middle + Vec2{-20.3f, 11.6f} * unit;
+        stage.renderer.ellipse(center, Vec2{90, 22} * unit, 0.5f, {1, 0.6f, 0.1f});
+        stage.renderer.ellipse(center, Vec2{0.2f, 60} * unit, 0.5f, {0.1f, 0.6f, 1});
+        stage.renderer.ellipse_outline(center, Vec2{60, 100} * unit, -0.4f, 7 * unit, {0.3f, 1, 0.3f});
+        stage.renderer.ellipse_outline(center, Vec2{30, 20} * unit, 1.4f, 0, {1, 1, 1});
+    };
+    const auto wanted = stage.picture([&] { draw({}, 1 / zoom); });
+    CHECK(brightest(wanted) == 255);
+    for (const float scale : {1.f / 64, 1.f / 4, 32.f}) {
+        CAPTURE(scale);
+        stage.runtime.camera.pixels_per_unit = zoom * scale;
+        stage.runtime.camera.position = Vec2{4, -2.5f} / scale;
+        const Vec2 middle = stage.runtime.camera.position;
+        CHECK(largest_step(wanted, stage.picture([&] { draw(middle, 1 / (zoom * scale)); })) <= 4);
+    }
+    stage.runtime.camera.position = {};
+    stage.runtime.camera.pixels_per_unit = zoom;
+    for (const float density : {0.5f, 2.f, 3.f}) {
+        CAPTURE(density);
+        Camera2D inner = stage.runtime.camera;
+        inner.viewport = stage.runtime.camera.viewport / density;
+        inner.pixels_per_unit = zoom / density;
+        CHECK(largest_step(wanted, stage.picture([&] {
+                  stage.runtime.draw_into({{0, 0}, {320, 240}}, inner, [&] {
+                      stage.runtime.begin({0, 0, 0});
+                      draw({}, 1 / zoom);
+                      stage.runtime.end();
+                  });
+              })) <= 4);
+    }
+}
+
+TEST_CASE("an ellipse far larger than the window fills it, and the hole of its outline leaves it alone") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    for (const float size : {2000.f, 100000.f})
+        for (const float angle : {0.f, 1.1f}) {
+            CAPTURE(size);
+            CAPTURE(angle);
+            const Vec2 center = Vec2{120, -70} * unit, radii = Vec2{size, size * 0.4f} * unit;
+            const auto filled =
+                stage.picture([&] { stage.renderer.ellipse(center, radii, angle, {1, 1, 1}); });
+            CHECK(std::all_of(filled.begin(), filled.end(), [](std::uint8_t level) { return level == 255; }));
+            CHECK(brightest(stage.picture([&] {
+                      stage.renderer.ellipse_outline(center, radii, angle, size * 0.1f * unit, {1, 1, 1});
+                  })) == 0);
+            CHECK(ink(stage.picture([&] {
+                      stage.renderer.ellipse_outline(center, radii, angle, size * unit, {1, 1, 1});
+                  })) == doctest::Approx(320 * 240));
+        }
+}
+
+TEST_CASE("fading a squeezed ellipse or its outline is the same as giving it the faded color") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    const Color veil{1, 0.5f, 0.2f, 0.8f}, fainter{1, 0.5f, 0.2f, 0.4f};
+    for (const Vec2 pixels : {Vec2{90, 40}, Vec2{70, 2}, Vec2{0, 50}}) {
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        const auto draw = [&](Color color) {
+            stage.renderer.ellipse(Vec2{-60, 0} * unit, pixels * unit, 0.4f, color);
+            stage.renderer.ellipse_outline(Vec2{60, 0} * unit, pixels * unit, 0.4f, 6 * unit, color);
+        };
+        const auto faded = stage.picture([&] {
+            const ScopedOpacity half(stage.renderer, 0.5f);
+            draw(veil);
+        });
+        CHECK(brightest(faded) > 40);
+        CHECK(largest_step(faded, stage.picture([&] { draw(fainter); })) <= 1);
+        CHECK(brightest(stage.picture([&] { draw({1, 1, 1, 0}); })) == 0);
+    }
+}
+
+TEST_CASE("the soft edge of an ellipse or its outline is no wider than a pixel at any proportions") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    std::mt19937 random(723);
+    const auto between = [&](float low, float high) {
+        return low + (high - low) * float(random() % 10000) / 10000;
+    };
+    for (int i = 0; i < 16; ++i) {
+        const float right = between(-20, 20), up = between(-20, 20);
+        const float longest = between(6, 95), share = between(0, 1), angle = between(-4, 4);
+        const float shortest = std::max(1.f, longest * share * share), width = between(1.5f, 50);
+        const Vec2 pixels = i % 2 == 0 ? Vec2{longest, shortest} : Vec2{shortest, longest};
+        CAPTURE(pixels.x);
+        CAPTURE(pixels.y);
+        CAPTURE(angle);
+        CAPTURE(width);
+        ExactEllipse shape{Vec2{right, up} * unit, pixels * unit, angle};
+        const auto compare = [&](const std::function<void(Color)> &draw) {
+            stage.picture([&] { draw({1, 1, 1}); });
+            CHECK(difference(stage, shape).mean < 0.15f);
+            CHECK(blurred(stage, shape) == 0);
+            CHECK(brightest(stage.picture([&] { draw({1, 1, 1, 0.5f}); })) <= 128);
+        };
+        compare([&](Color color) { stage.renderer.ellipse(shape.center, shape.radii, angle, color); });
+        shape.half_width = width / 2 * unit;
+        compare([&](Color color) {
+            stage.renderer.ellipse_outline(shape.center, shape.radii, angle, width * unit, color);
+        });
+    }
+}
+
+TEST_CASE("the hole of a thick outline ends in a sharp point on a large ellipse too") {
+    EllipseStage stage;
+    const float unit = stage.unit();
+    struct Case {
+        Vec2 radii;
+        float width, point;
+    };
+    for (const Case &drawn : {Case{{100, 25}, 30, 75.7f}, Case{{400, 100}, 120, 302.8f},
+                              Case{{1000, 250}, 300, 757.1f}, Case{{3000, 750}, 900, 2271.2f}})
+        for (const float angle : {0.f, 0.6f}) {
+            CAPTURE(drawn.radii.x);
+            CAPTURE(angle);
+            const ExactEllipse shape{rotated({-drawn.point * unit, 0}, angle), drawn.radii * unit, angle,
+                                     drawn.width / 2 * unit};
+            const auto picture = stage.picture([&] {
+                stage.renderer.ellipse_outline(shape.center, shape.radii, angle, drawn.width * unit,
+                                               {1, 1, 1});
+            });
+            CHECK(ink(picture) > 1000);
+            CHECK(ink(picture) < 320 * 240 - 1000);
+            CHECK(blurred(stage, shape) == 0);
+        }
 }
