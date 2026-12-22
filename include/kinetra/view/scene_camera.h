@@ -103,15 +103,8 @@ class SceneCamera {
             depth = {share.x * scale, share.y * scale, share.z * scale,
                      share.w * scale - 2 * farthest * (nearest * inverse_eye_distance_) / range};
         }
-        if (nearer != 0) {
-            const float step =
-                2 * nearer / range *
-                (view_.mode == ViewMode::perspective ? (1 + nearest_depth_ * inverse_eye_distance_) *
-                                                           (1 + farthest_depth_ * inverse_eye_distance_)
-                                                     : 1);
-            depth = {depth.x - step * share.x, depth.y - step * share.y, depth.z - step * share.z,
-                     depth.w - step * share.w};
-        }
+        depth.w -= 2 * nearer / range * (1 + nearest_depth_ * inverse_eye_distance_) *
+                   (1 + farthest_depth_ * inverse_eye_distance_);
         return Mat4::from_rows(row(right_, width, 0), row(up_, height, 0), depth, share);
     }
 

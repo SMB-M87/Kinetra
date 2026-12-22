@@ -981,7 +981,38 @@ TEST_CASE("a matrix brought nearer moves depths toward the eye by that much and 
         CHECK(after.y == before.y);
         const float wanted = clip_position(eye.matrix(), moved).z - before.z;
         CHECK(wanted < 0);
-        CHECK(after.z - before.z == doctest::Approx(wanted).epsilon(0.05));
+        CHECK(std::abs((after.z - before.z) / wanted - 1) < 0.05f);
+    }
+}
+
+TEST_CASE("in perspective a matrix is brought nearer in proportion to the distance to the eye") {
+    const Camera2D camera{{3, 4}, 20, {320, 240}};
+    const float view_height = camera.world_length(camera.viewport.y), nearer = 0.001f * view_height;
+    for (const SceneView &view :
+         {perspective_view, SceneView{ViewMode::perspective, radians(40), 0, radians(80)},
+          SceneView{ViewMode::perspective, radians(20), radians(70), kinetra::maximum_field_of_view}}) {
+        const SceneCamera eye{camera, view};
+        const float eye_distance = length(eye.ray({0, 0}).origin - at_height(camera.position, 0));
+        for (const float row : {2.f, 60.f, 120.f, 238.f})
+            for (const float share : {-0.3f, 0.f, 0.5f, 0.8f}) {
+                const Vec2 pixel{100, row};
+                const kinetra::Ray3 ray = eye.ray(pixel);
+                const float height = share * ray.origin.z;
+                const Vec3 point = ray.at((height - ray.origin.z) / ray.direction.z);
+                const float step = nearer * (1 + eye.depth(point) / eye_distance);
+                const float along = dot(ray.direction, eye.ray(camera.viewport / 2).direction);
+                const Vec3 moved = point - ray.direction * (step / along);
+                CAPTURE(view.tilt);
+                CAPTURE(row);
+                CAPTURE(share);
+                const Vec3 before = clip_position(eye.matrix(), point);
+                const Vec3 after = clip_position(eye.matrix(nearer), point);
+                const float wanted = clip_position(eye.matrix(), moved).z - before.z;
+                CHECK(after.x == before.x);
+                CHECK(after.y == before.y);
+                CHECK(wanted < 0);
+                CHECK(std::abs((after.z - before.z) / wanted - 1) < 0.02f);
+            }
     }
 }
 

@@ -2,6 +2,7 @@
 
 #include <kinetra/runtime/detail/batch_renderer.h>
 #include <kinetra/runtime/solids.h>
+#include <kinetra/simulation/math.h>
 
 #include <cmath>
 #include <stdexcept>
@@ -9,8 +10,10 @@
 namespace kinetra {
 
 namespace {
-float top_margin(const Camera2D &camera) {
-    return camera.world_length(camera.viewport.y) * distinct_height_in_view_heights / 2;
+float top_margin(const SceneCamera &eye) {
+    const Camera2D &camera = eye.camera();
+    const float half = camera.world_length(camera.viewport.y) * distinct_height_in_view_heights / 2;
+    return eye.view().mode == ViewMode::perspective ? half / kinetra::cos(eye.view().tilt) : half;
 }
 }
 
@@ -20,8 +23,7 @@ SceneScope::SceneScope(Renderer &renderer, const SceneView &view)
         throw std::logic_error("A scene inside a scene");
     renderer_.batch_.free_released_meshes();
     if (eye_.view().mode != ViewMode::flat)
-        renderer_.batch_.begin_scene(eye_.matrix(), eye_.matrix(top_margin(eye_.camera())),
-                                     renderer_.smooth_edges_);
+        renderer_.batch_.begin_scene(eye_.matrix(), eye_.matrix(top_margin(eye_)), renderer_.smooth_edges_);
     renderer_.scene_ = &eye_;
 }
 

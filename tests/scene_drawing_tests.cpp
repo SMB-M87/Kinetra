@@ -62,6 +62,14 @@ const std::array<SceneView, 4> perspective_views{perspective_view, turned(perspe
                                                  turned(perspective_view, radians(-130), radians(90)),
                                                  turned(perspective_view, radians(75), radians(-40))};
 const SceneView narrowest_view{ViewMode::perspective, radians(45), radians(20), minimum_field_of_view};
+const SceneView wide_view{ViewMode::perspective, radians(40), 0, radians(80)};
+
+float highest_drawn(const SceneCamera &eye) {
+    constexpr float drawn_view_heights = 16;
+    const Camera2D &camera = eye.camera();
+    return std::min(eye.ray(camera.viewport / 2).origin.z,
+                    drawn_view_heights * camera.world_length(camera.viewport.y) * std::cos(eye.view().tilt));
+}
 
 struct Stage {
     Runtime runtime{"Kinetra scenes", 320, 240};
@@ -1831,56 +1839,69 @@ TEST_CASE("a raised shape lies over every solid before it, or is hidden by the o
         }
 }
 
-TEST_CASE("a shape at the height of a top covers it without speckles, for every solid, place and zoom") {
+TEST_CASE(
+    "a shape at the height of a top covers it without speckles, for every solid, place, height and zoom") {
     Stage stage;
     const auto brick = shared_mesh(box_mesh());
-    for (const Vec2 view_heights : {Vec2{0.03f, -0.02f}, Vec2{100, -35}, Vec2{-1000, 450}})
-        for (const float zoom : {4.f, 20.f, 61.7f})
-            for (const float tilt : {0.f, 35.f, 57.5f, 80.f})
-                for (const SceneView &shape :
-                     {angled(20), turned(perspective_view, radians(-35), 0), narrowest_view}) {
-                    SceneView view = shape;
-                    view.tilt = radians(tilt);
-                    const Vec2 position = view_heights * (240 / zoom);
-                    stage.runtime.camera.position = position;
-                    stage.runtime.camera.pixels_per_unit = zoom;
-                    const float size = 60 / zoom;
-                    const SolidHeight rise{0.1f * size, 0.2f * size};
-                    for (int solid = 0; solid < 4; ++solid) {
-                        CAPTURE(position.x);
-                        CAPTURE(zoom);
-                        CAPTURE(tilt);
-                        CAPTURE(int(view.mode));
-                        CAPTURE(solid);
-                        std::vector<Vec2> outline;
-                        for (const Vec2 point : pentagon)
-                            outline.push_back(position + point * size);
-                        stage.scene_frame(view, [&] {
-                            const Solids solids = stage.runtime.solids();
-                            if (solid == 0)
-                                solids.box(position, {size, size}, 0.3f, rise, red);
-                            else if (solid == 1)
-                                solids.circle(position, size, rise, red);
-                            else if (solid == 2)
-                                solids.polygon(outline, rise, red);
-                            else
-                                solids.mesh(brick, at_height(position, rise.base), {size, size, rise.height},
-                                            0.3f, red);
-                            const auto top =
-                                stage.runtime.raised(rise.base + rise.height, BehindSolids::hidden);
-                            stage.runtime.renderer().circle(position, 0.7f * size, green);
-                        });
-                        const SceneCamera eye = stage.eye(view);
-                        int wrong = 0;
-                        for (int y = 0; y < 240; ++y)
-                            for (int x = 0; x < 320; ++x) {
-                                const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
-                                if (length(eye.ground(pixel, rise.top()) - position) < 0.65f * size)
-                                    wrong += stage.at(pixel) != solid_pixel(green);
-                            }
-                        CHECK(wrong == 0);
-                    }
+    const auto covered = [&](const SceneView &view, float share_of_highest) {
+        const Camera2D &camera = stage.runtime.camera;
+        const SceneCamera eye = stage.eye(view);
+        const float window_size = 60 / camera.pixels_per_unit;
+        const float top = share_of_highest > 0 ? share_of_highest * highest_drawn(eye) : 0.3f * window_size;
+        const Vec2 position = share_of_highest > 0 ? eye.ground(camera.viewport / 2, top) : camera.position;
+        const float size =
+            share_of_highest > 0 ? 60 / eye.pixels_per_unit(at_height(position, top)) : window_size;
+        const SolidHeight rise{top - 0.2f * size, 0.2f * size};
+        std::vector<Vec2> outline;
+        for (const Vec2 point : pentagon)
+            outline.push_back(position + point * size);
+        for (int solid = 0; solid < 4; ++solid) {
+            CAPTURE(camera.position.x);
+            CAPTURE(camera.pixels_per_unit);
+            CAPTURE(int(view.mode));
+            CAPTURE(view.tilt);
+            CAPTURE(view.field_of_view);
+            CAPTURE(share_of_highest);
+            CAPTURE(solid);
+            stage.scene_frame(view, [&] {
+                const Solids solids = stage.runtime.solids();
+                if (solid == 0)
+                    solids.box(position, {size, size}, 0.3f, rise, red);
+                else if (solid == 1)
+                    solids.circle(position, size, rise, red);
+                else if (solid == 2)
+                    solids.polygon(outline, rise, red);
+                else
+                    solids.mesh(brick, at_height(position, rise.base), {size, size, rise.height}, 0.3f, red);
+                const auto raised = stage.runtime.raised(rise.top(), BehindSolids::hidden);
+                stage.runtime.renderer().circle(position, 0.7f * size, green);
+            });
+            int wrong = 0;
+            for (int y = 0; y < 240; ++y)
+                for (int x = 0; x < 320; ++x) {
+                    const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
+                    if (length(eye.ground(pixel, rise.top()) - position) < 0.65f * size)
+                        wrong += stage.at(pixel) != solid_pixel(green);
                 }
+            CHECK(wrong == 0);
+        }
+    };
+    for (const Vec2 view_heights : {Vec2{0.03f, -0.02f}, Vec2{100, -35}, Vec2{-450, 200}, Vec2{-1000, 450}})
+        for (const float zoom : {4.f, 20.f, 61.7f}) {
+            stage.runtime.camera.position = view_heights * (240 / zoom);
+            stage.runtime.camera.pixels_per_unit = zoom;
+            for (const float tilt : {0.f, 35.f, 57.5f, 80.f}) {
+                const auto tilted = [&](SceneView view) {
+                    view.tilt = radians(tilt);
+                    return limited(view);
+                };
+                covered(tilted(angled(20)), 0);
+                covered(tilted(narrowest_view), 0);
+                for (const SceneView &view : {turned(perspective_view, radians(-35), 0), wide_view})
+                    for (const float share_of_highest : {0.f, 0.5f, 0.8f})
+                        covered(tilted(view), share_of_highest);
+            }
+        }
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
@@ -1889,23 +1910,31 @@ TEST_CASE(
     Stage stage;
     for (const SceneView &view :
          {angled(0), angled(45), perspective_view, turned(perspective_view, radians(-130), radians(90)),
-          SceneView{ViewMode::perspective, radians(40), 0, radians(80)}, narrowest_view}) {
-        CAPTURE(int(view.mode));
-        CAPTURE(view.tilt);
+          wide_view, narrowest_view, SceneView{ViewMode::perspective, 0, 0, maximum_field_of_view},
+          SceneView{ViewMode::perspective, radians(20), 0, maximum_field_of_view},
+          SceneView{ViewMode::perspective, radians(75), 0, radians(10)}}) {
         const Camera2D &camera = stage.runtime.camera;
-        const float difference = distinct_height_in_view_heights * camera.world_length(camera.viewport.y);
-        for (const float below : {difference, 0.f}) {
-            stage.scene_frame(view, [&] {
-                stage.runtime.solids().box({0, 0}, {400, 400}, view.turn, {0, 1}, red);
-                const auto low = stage.runtime.raised(1 - below, BehindSolids::hidden);
-                stage.runtime.renderer().box({0, 0}, {390, 390}, view.turn, green);
-            });
-            int seen = 0;
-            for (int y = 0; y < 240; ++y)
-                for (int x = 0; x < 320; ++x)
-                    seen += stage.at(Vec2{float(x), float(y)} + pixel_center) == solid_pixel(green);
-            CHECK(seen == (below > 0 ? 0 : 320 * 240));
-        }
+        const float view_height = camera.world_length(camera.viewport.y);
+        const float difference = distinct_height_in_view_heights * view_height;
+        const float highest = highest_drawn(stage.eye(view));
+        for (const float top : {-std::min(0.3f * view_height, 0.5f * highest), 0.f, difference, 1.f,
+                                0.5f * highest, 0.8f * highest})
+            for (const float below : {difference, 0.f}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.tilt);
+                CAPTURE(view.field_of_view);
+                CAPTURE(top);
+                stage.scene_frame(view, [&] {
+                    stage.runtime.solids().box({0, 0}, {400, 400}, view.turn, {top - 1, 1}, red);
+                    const auto low = stage.runtime.raised(top - below, BehindSolids::hidden);
+                    stage.runtime.renderer().box({0, 0}, {390, 390}, view.turn, green);
+                });
+                int seen = 0;
+                for (int y = 0; y < 240; ++y)
+                    for (int x = 0; x < 320; ++x)
+                        seen += stage.at(Vec2{float(x), float(y)} + pixel_center) == solid_pixel(green);
+                CHECK(seen == (below > 0 ? 0 : 320 * 240));
+            }
     }
 }
 
@@ -2462,6 +2491,16 @@ TEST_CASE("a solid that draws nothing is not picked") {
         });
         nothing_there(
             view, [](const auto &, const auto &box) { box(Vec2{0, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 2}); });
+    }
+    SceneView turned_view = perspective_view;
+    turned_view.turn = radians(25);
+    for (const SceneView &view : {angled_view, perspective_view, angled(-70), turned_view}) {
+        nothing_there(view, [&](const auto &, const auto &box) {
+            box(toward_viewer(view, 0.5f), Vec2{0, 2}, view.turn, SolidHeight{0, 2});
+        });
+        nothing_there(view, [](const auto &line, const auto &) {
+            line(Vec2{-2, 0}, Vec2{2, 0}, 0.f, SolidHeight{0, 0});
+        });
     }
 }
 

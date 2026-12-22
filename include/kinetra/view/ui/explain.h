@@ -33,6 +33,8 @@ class ExplainRegistry {
     }
     void add_world(std::span<const Vec2> core, float radius, std::string_view card,
                    std::optional<SolidHeight> rise = {}) {
+        if (rise)
+            kinetra::detail::require_rise(*rise);
         if (core.empty())
             return;
         entries_.push_back(

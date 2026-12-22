@@ -24,8 +24,7 @@ namespace detail {
 inline void require_solid(bool shape_is_valid, SolidHeight rise) {
     if (!shape_is_valid)
         throw std::invalid_argument("A solid needs a finite place and a finite size of 0 or more");
-    if (!std::isfinite(rise.base) || !std::isfinite(rise.height) || rise.height < 0)
-        throw std::invalid_argument("A solid needs a finite base and a finite height of 0 or more");
+    require_rise(rise);
 }
 inline void require_box(Vec2 center, Vec2 half_extents, float angle, SolidHeight rise) {
     require_solid(finite(center) && finite(half_extents) && half_extents.x >= 0 && half_extents.y >= 0 &&
@@ -173,20 +172,16 @@ class Sight {
             }
             meet(piece);
         }
-        if (radius == 0 && doubled_area == 0 && shows_no_side(core))
+        if (radius == 0 && doubled_area == 0 && rise.height == 0)
             return std::nullopt;
         if (radius > 0 || doubled_area == 0)
             for (std::size_t i = 0; i < core.size(); ++i) {
-                meet(disc(seen(core[i]), radius));
+                if (radius > 0)
+                    meet(disc(seen(core[i]), radius));
                 if (core.size() > 1)
                     meet(band(seen(core[i]), seen(core[(i + 1) % core.size()]), radius));
             }
         return first;
-    }
-
-    bool shows_no_side(std::span<const Vec2> core) const {
-        return (along_.x == 0 && along_.y == 0) ||
-               std::ranges::all_of(core, [&](Vec2 point) { return point == core.front(); });
     }
 
     Stretch disc(Point center, double radius) const {
@@ -212,6 +207,9 @@ class Sight {
         const double x = side.x / length, y = side.y / length;
         const double passed = -(a.x * x + a.y * y), pass = along_.x * x + along_.y * y;
         const double aside = -(a.y * x - a.x * y), stray = along_.y * x - along_.x * y;
+        constexpr double edge_on = 1e-6;
+        if (radius == 0 && std::abs(stray) < edge_on)
+            return {1, 0};
         Stretch piece;
         piece.keep(passed, pass);
         piece.keep(length - passed, -pass);
