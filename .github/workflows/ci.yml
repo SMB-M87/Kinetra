@@ -523,6 +523,9 @@ jobs:
             built="Built $lab at ${LAB_SHA:0:7} with external/Kinetra at Kinetra main ${KINETRA_SHA:0:7}."
             next="Lab's pointer pull request will fail the same way: open the Lab fix as a pull request that moves external/Kinetra ($DOCS)."
           fi
+          if [ "$BUILD" = success ] && [ -n "$LAB_PULL" ]; then
+            next="If ctest does not know the preset dev-quick, merge Lab main into that Lab pull request first. $next"
+          fi
           echo "::error title=Lab $fault::$built $next"
           printf '### Lab %s\n\n%s\n\n%s\n' "$fault" "$built" "$next" >> "$GITHUB_STEP_SUMMARY"
 

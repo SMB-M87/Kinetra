@@ -70,7 +70,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **When a merge moves the pointer after measurements, record the new pointer and the engine changes its range brings, and measure again only what a decision still needs.**
 - **Merge Lab `main` before review when it changed captures or text the branch changes too, and render those captures again on the merged head.**
 - **When an application builds a second `ui::Frame` with a changed theme to bend a Kinetra widget, add the missing option to the widget in Kinetra**: the second frame has its own state and no longer sees what is active in the first.
-- **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job builds Lab but runs none of its tests.
+- **When a Kinetra goal names a Lab test, run it in Lab with the branch in `external/Kinetra` and record it**: CI's `lab` job runs Lab's quick tests only (`dev-quick`), not those labelled `long` or `gate`.
 
 ## Code and tests
 
