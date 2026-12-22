@@ -111,7 +111,7 @@ TEST_CASE("a prism mesh follows its outline and faces outward for either winding
 }
 
 TEST_CASE("a sphere mesh is closed, stands on the floor and has the normals of a ball of height 1") {
-    for (const std::size_t segments : {3, 4, 5, 32, 256}) {
+    for (const std::size_t segments : {3u, 4u, 5u, 32u, 256u}) {
         CAPTURE(segments);
         const Mesh mesh = kinetra::sphere_mesh(segments);
         check_closed_and_outward(mesh, {0, 0, 0.5f});
@@ -173,7 +173,7 @@ TEST_CASE("a solid mesh may have a triangle without area, two parts and a hollow
     };
     append(kinetra::sphere_mesh(8), {5, 0, 0}, 1, false);
     append(kinetra::box_mesh(), {0, 0, 0.25f}, 0.5f, true);
-    for (const std::uint16_t index : {0, 1, 1})
+    for (const std::uint16_t index : {std::uint16_t{0}, std::uint16_t{1}, std::uint16_t{1}})
         mesh.indices.push_back(index);
     CHECK_NOTHROW(SolidMesh{mesh});
 }
