@@ -2499,3 +2499,37 @@ TEST_CASE("an ellipse in a tilted scene is the circle at equal radii and evenly 
         }
     }
 }
+
+TEST_CASE("a raised ellipse lies at its height, on top of the solid under it") {
+    Stage stage;
+    const Vec2 center{0.4f, -0.3f}, radii{0.5f, 1.6f};
+    const float angle = 0.6f;
+    for (const SceneView &view : tilted_views)
+        for (const float height : {0.75f, 1.5f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(height);
+            const SceneCamera eye = stage.eye(view);
+            const auto at = [&](Vec2 part) {
+                const Vec2 place{radii.x * part.x, radii.y * part.y};
+                return stage.at(*eye.screen(at_height(center + rotated(place, angle), height)));
+            };
+            stage.scene_frame(view, [&] {
+                stage.runtime.solids().circle(center, 2.5f, {0, height}, red);
+                {
+                    const auto low = stage.runtime.raised(0, BehindSolids::hidden);
+                    stage.runtime.renderer().ellipse(center, radii, angle, blue);
+                }
+                const auto top = stage.runtime.raised(height, BehindSolids::hidden);
+                stage.runtime.renderer().ellipse(center, radii, angle, green);
+                stage.runtime.renderer().ellipse_outline(center, radii, angle, 0.2f, white);
+            });
+            for (const Vec2 direction : {Vec2{1, 0}, Vec2{-1, 0}, Vec2{0, 1}, Vec2{0, -1}}) {
+                CAPTURE(direction.x);
+                CAPTURE(direction.y);
+                CHECK(near(at(direction * 0.5f), green));
+                CHECK(near(at(direction), white));
+                CHECK(near(at(direction * 1.45f), red));
+            }
+        }
+}
