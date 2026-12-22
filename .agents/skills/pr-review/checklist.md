@@ -93,6 +93,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Trial: when a new type joins the overloads of an existing function, compile the existing braced calls, Lab's included, with its header forced in** (`g++ -fsyntax-only -include <header>`): a type that can be made from fewer values than it has members makes them ambiguous, and CI stays green until something includes the header (case: SMB-M87/Kinetra#677; look again at the v0.3.0 retro).
 - **Test a nearest-point query at each shape's own center, axis and middle line, and just beside them, at offsets below the code's tolerance and below 1e-22**: a skipped candidate or an underflowed length gives infinity or NaN there, and random points never land on it.
 - **When a contact is corrected by dividing by the approach speed, test paths that only just graze**: the correction grows without bound there, and random paths almost never graze.
+- **When a query steps along a path, prove the whole step free, not only the place it lands on**: a check at the end alone lets a shallow path jump over a thin part.
 - **Test extracted geometry under translation and another scale of world units.**
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
