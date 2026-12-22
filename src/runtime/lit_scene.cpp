@@ -38,10 +38,29 @@ void require_light(const Daylight &light) {
             "Haze needs to begin beyond 0 and to be full at a finite distance beyond that");
 }
 
-void require_pieces(const std::vector<LitPiece> &pieces) {
+void require_mural(const Mural &mural, const LitScene &scene) {
+    require(scene.murals != nullptr, "A lit piece with a mural needs the image of the murals in its scene");
+    const auto &[center, across, up, depth, corner, size] = mural;
+    constexpr float smallest = 1e-4f, square = 1e-3f;
+    const float width = length(across), height = length(up);
+    require(finite(center) && std::isfinite(width) && std::isfinite(height) && width >= smallest &&
+                height >= smallest && std::abs(dot(across / width, up / height)) <= square,
+            "A mural needs a finite center, and sides across and up that stand square on each other");
+    require(std::isfinite(depth) && depth > 0, "A mural needs a finite depth above 0");
+    constexpr float rounding = 1e-5f;
+    require(corner.x >= 0 && corner.y >= 0 && size.x > 0 && size.y > 0 && corner.x + size.x <= 1 + rounding &&
+                corner.y + size.y <= 1 + rounding,
+            "A mural needs a part of the image between 0 and 1");
+}
+
+void require_pieces(const std::vector<LitPiece> &pieces, const LitScene &scene) {
     for (const LitPiece &piece : pieces) {
         require(piece.mesh != nullptr, "A lit piece needs a mesh");
         require(drawable(piece.surface.color), "A lit piece needs a finite color that is not negative");
+        require(piece.surface.material >= Material::plain && piece.surface.material <= Material::sand,
+                "A lit piece needs a known material");
+        if (piece.surface.mural)
+            require_mural(*piece.surface.mural, scene);
         require(finite(piece.pose.position) && finite(piece.pose.rotation),
                 "A lit piece needs a finite pose");
         require(piece.sky >= 0 && piece.sky <= 1, "A lit piece sees a share of the sky from 0 to 1");
@@ -81,8 +100,8 @@ void Runtime::draw(const LitScene &scene, const EyeCamera &eye) {
     require_light(scene.light);
     require(scene.shadows.fixed_pixels >= 0 && scene.shadows.moving_pixels >= 0,
             "Shadows need a map of 0 pixels or more");
-    require_pieces(scene.fixed);
-    require_pieces(scene.moving);
+    require_pieces(scene.fixed, scene);
+    require_pieces(scene.moving, scene);
     if (renderer_.opacity() > 0)
         renderer_.batch_.lit_scene(scene, eye, renderer_.smooth_edges(), renderer_.opacity());
 }

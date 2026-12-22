@@ -13,6 +13,7 @@ namespace kinetra {
 class SceneCamera;
 namespace detail {
 class BatchRenderer;
+class MuralTextures;
 }
 
 class RgbaImage {
@@ -25,6 +26,7 @@ class RgbaImage {
 
   private:
     friend class Renderer;
+    friend class detail::MuralTextures;
     int width_, height_;
     std::vector<std::uint8_t> pixels_;
 };

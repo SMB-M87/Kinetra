@@ -3,6 +3,7 @@
 #include <kinetra/runtime/engine.h>
 #include <kinetra/runtime/launcher.h>
 #include <kinetra/runtime/lit_scene.h>
+#include <kinetra/runtime/renderer.h>
 #include <kinetra/runtime/scene.h>
 #include <kinetra/runtime/session.h>
 #include <kinetra/runtime/settings_view.h>
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -41,6 +43,7 @@ constexpr ui::Rect lit_window{{0, 0}, {64, 48}};
 constexpr EyeView lit_eye{{0, -6, 1}};
 constexpr ui::Rect horizon_window{{0, 180}, {80, 60}};
 constexpr EyeView horizon_eye{{0, 0, 4}};
+constexpr ui::Rect mural_window{{0, 130}, {64, 48}};
 
 class SmokeSession final : public Session {
   public:
@@ -90,6 +93,7 @@ class SmokeSession final : public Session {
         }
         draw_lit(runtime, lit_window, lit_scene_, lit_eye);
         draw_lit(runtime, horizon_window, horizon_scene_, horizon_eye);
+        draw_lit(runtime, mural_window, mural_scene_, lit_eye);
         runtime.end();
         if (++frames_ > checked_frame)
             check_history(runtime);
@@ -105,6 +109,7 @@ class SmokeSession final : public Session {
                    *near_eye.screen(at_height(ball + Vec2{1.3f, -1.3f}, 0)));
         check_lit_scene(runtime);
         check_horizon(runtime);
+        check_mural(runtime);
         const FramePixels &frame = runtime.reader().frame();
         const auto pixel = frame.pixel(frame.width / 2, frame.height / 2);
         if (is_background(pixel[0], pixel[1], pixel[2]))
@@ -210,6 +215,18 @@ class SmokeSession final : public Session {
         if (lit_at({-3, -1, 0})[0] - lit_at({-0.2f, -1.8f, 0})[0] < 20)
             fail("a block of the lit scene casts no shadow");
     }
+    void check_mural(const Runtime &runtime) {
+        const EyeCamera eye{lit_eye, mural_window.size};
+        const auto seen = [&](Vec3 point) {
+            return at(runtime, mural_window.corner + eye.screen(point).value());
+        };
+        const auto left = seen({-0.5f, -1, 0.5f}), right = seen({0.5f, -1, 0.5f}),
+                   wood = seen({0, -1, 0.05f});
+        if (left[0] <= 2 * left[2] || right[2] <= 2 * right[0])
+            fail("the mural of the lit scene has other colors");
+        if (wood[0] <= wood[2] || wood[2] < 10)
+            fail("the wood below the mural has another color");
+    }
     void fail(const std::string &why) {
         std::printf("kinetra-web-smoke: FAIL %s %s\n", mode_.c_str(), why.c_str());
         done_ = true;
@@ -241,8 +258,19 @@ class SmokeSession final : public Session {
         return scene;
     }
 
+    static LitScene mural_scene() {
+        constexpr std::array<std::uint8_t, 8> red_and_blue{230, 30, 30, 255, 30, 30, 230, 255};
+        Surface surface = made_of(Material::wood);
+        surface.mural = Mural{{0, -1, 0.5f}, {1.8f, 0, 0}, {0, 0, 0.7f}};
+        LitScene scene;
+        scene.light.toward_sun = {0.2f, -1, 0.6f};
+        scene.murals = std::make_shared<const RgbaImage>(2, 1, red_and_blue);
+        scene.fixed = {{std::make_shared<const LitMesh>(SurfaceMesh{box_mesh(), {}}), surface}};
+        return scene;
+    }
+
     std::shared_ptr<const SolidMesh> ball_ = std::make_shared<const SolidMesh>(sphere_mesh());
-    LitScene lit_scene_ = lit_scene(), horizon_scene_ = horizon_scene();
+    LitScene lit_scene_ = lit_scene(), horizon_scene_ = horizon_scene(), mural_scene_ = mural_scene();
     int frames_ = 0;
     bool done_ = false;
     bool exit_seen_ = false;
