@@ -248,6 +248,25 @@ TEST_CASE("a body between walls closer than itself leaves by the nearest free wa
         }
 }
 
+TEST_CASE("a body between walls with its nose up leaves by the open end and not through a wall") {
+    const float end = 0.6f;
+    const auto solids = narrow_passage(end, 1.5f, 3);
+    for (const float slanted : {-0.01f, -0.001f, 0.f, 0.001f, 0.01f}) {
+        CAPTURE(slanted);
+        RollingBody body = rider_at(
+            {}, {0, 0, 0.5f},
+            rotation_about(normalized({1, 1, 0}), slanted) * rotation_about({0, 1, 0}, -pi / 2), 0.6f);
+        REQUIRE(depth(solids, body) > 0.2f * wheel_radius);
+        const Vec3 before = body.state().position;
+        body.step(scene_of(solids), {}, step);
+        const Vec3 moved = body.state().position - before;
+        CHECK(depth(solids, body) <= 0.2f * wheel_radius);
+        CHECK(moved.x == doctest::Approx(-end - wheel_radius).epsilon(0.05));
+        CHECK(std::abs(moved.y) < 0.01f);
+        CHECK(std::abs(moved.z) < 0.01f);
+    }
+}
+
 TEST_CASE("a way out over the walls costs its height in speed and a level way out costs none") {
     const float speed = 5, height = 0.7f;
     RollingBody over = rider_at(without_losses(), {0, 0, wheel_radius}, {}, 0.6f, {speed, 0, 0});

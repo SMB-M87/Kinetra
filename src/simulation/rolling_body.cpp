@@ -923,7 +923,8 @@ class Stepper {
             out.rotation = start.rotation;
             search(out.position, seconds);
         }
-        const Motion motion = lifted({state_.velocity, state_.angular_velocity}, start, out);
+        const Vec3 own_turning = rotated(state_.angular_velocity, conjugate(start.rotation));
+        const Motion motion = lifted({state_.velocity, rotated(own_turning, out.rotation)}, start, out);
         state_.position = out.position;
         state_.rotation = out.rotation;
         state_.velocity = motion.velocity;
@@ -931,7 +932,8 @@ class Stepper {
     }
 
     Vec3 nearest_way_out(const Place &start, float seconds) {
-        const Vec3 ahead = normalized(across(start.forward(), up_)), left = cross(up_, ahead);
+        const Vec3 nose = across(start.forward(), up_), top = across(start.up(), up_);
+        const Vec3 ahead = normalized(length(nose) >= length(top) ? nose : top), left = cross(up_, ahead);
         Vec3 best = start.position;
         float least = unbounded;
         for (const Vec3 direction : {up_, ahead, -ahead, left, -left}) {
