@@ -48,7 +48,7 @@ gif.frame(rgba);
 gif.finish();
 ```
 
-The last argument is the time each frame stays, in hundredths of a second. A frame is four bytes per pixel, the top row first, which is how `FrameReader` in Runtime returns a drawn frame. The GIF repeats forever.
+The last argument is the time each frame stays, in hundredths of a second. A frame is four bytes per pixel, the top row first, which is how Runtime returns a [drawn frame](Engine-runtime-drawing#reading-a-frame-back) and the [last seconds of frames](Engine-runtime-history#making-a-film-of-it). The GIF repeats forever.
 
 - **Call `finish()` yourself.** The destructor does not, and without it the file has no end. The stream must live as long as the writer.
 - **Each frame is written at once,** so a long film does not fill the memory.

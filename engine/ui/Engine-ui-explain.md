@@ -53,7 +53,7 @@ Therefore `explain_mode` accepts a list of rectangles to avoid, such as those of
 
 ## The help button beside its neighbors
 
-The `?` in the toolbar is small, and SETTINGS lies next to it. For a finger, the area that answers is [larger than the drawn button](Engine-ui-sizing#touch-targets), and those areas overlap. Pass the drawn rectangles of the neighbors to `help_button` as its `rivals`; a press between them then goes to one button only. The settings panel gives the right rectangles for this with `toolbar_targets()`.
+The `?` in the toolbar is small, and SETTINGS lies next to it. For a finger, the area that answers is [larger than the drawn button](Engine-ui-sizing#touch-targets), and those areas overlap. Pass the drawn rectangles of the neighbors to `help_button` as its `rivals`; a press between them then goes to one button only. The settings panel gives the right rectangles for this with [`toolbar_targets()`](Engine-launcher-overlays-toolbar#small-buttons-and-one-finger).
 
 ## Limits
 

@@ -75,7 +75,7 @@ const FramePixels &frame = runtime.reader().frame();
 
 From then on every `end` copies the frame into memory before it is shown. `pixel(x, y)` gives one pixel, counted from the top left. The size is in the real pixels of the drawing, so on a sharp monitor it is larger than the window's own size.
 
-It is off by default, because every copy has to wait for the graphics card.
+It is off by default, because every copy has to wait for the graphics card. A game that wants pictures all the time asks for the [last seconds of frames](Engine-runtime-history) instead, which come later and smaller but without a wait.
 
 Why copy *before* the frame is shown? Afterwards the content of the buffer is no longer guaranteed. By reading what was just drawn, a test without a screen and a program in a window get the same pixels.
 

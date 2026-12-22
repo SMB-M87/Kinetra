@@ -5,7 +5,7 @@ Nearly everything about menus, buttons and input can be tested without opening a
 ## Table of contents
 
 - [Running them](#running-them)
-- [Input and sound](#input-and-sound)
+- [Input, sound and kept frames](#input-sound-and-kept-frames)
 - [The UI kit](#the-ui-kit)
 - [Menu and overlays](#menu-and-overlays)
 - [Pixels](#pixels)
@@ -28,7 +28,7 @@ The graphics tests need no screen: a software driver draws into memory. That dri
 
 Which level you need for which change is in [testing](Tools-testing), and how a group is named and added in [core tests](Tools-tests).
 
-## Input and sound
+## Input, sound and kept frames
 
 | Suite | Guards |
 | --- | --- |
@@ -36,6 +36,7 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 | `kinetra_actions` | Bindings and chords, click or drag, gestures, long press, and the fixed keys of the overlays |
 | `kinetra_ui_touch_controls` | Sticks and buttons on the screen, two thumbs at once, floating sticks, hiding after a key |
 | `kinetra_file_dialog` | The [file dialog](Engine-runtime-file-dialog): what the program is asked, each answer once, one dialog at a time, and nothing left behind; on Windows with the real dialog |
+| `kinetra_frame_history` | Which frames the [last seconds](Engine-runtime-history) hold: their order and pace, slow stretches, late or lost pictures, and the size that fits the budget |
 | `kinetra_sound` | The mixer sample by sample: shape, pitch, filters, volume, how many play at once, held tones without clicks, and the ready-made sounds |
 
 *Takeaway:* none of these needs a window of the engine or a sound device.
@@ -57,7 +58,7 @@ Which level you need for which change is in [testing](Tools-testing), and how a 
 | Suite | Guards |
 | --- | --- |
 | `kinetra_launcher` | The menu's pages, focus and overlay, the host and its requests, previews, the fade, clicks in the debug menu, and the [scenes over an untouched menu](Engine-launcher-overlays-loop#when-nobody-touches-the-menu) |
-| `kinetra_settings_view` | The settings panel: layout, keys, Ctrl and Ctrl with Shift, fingers, and a toolbar without time controls |
+| `kinetra_settings_view` | The settings panel: layout, keys, Ctrl and Ctrl with Shift, fingers, and a toolbar with its GIF button and without time controls |
 | `kinetra_presentation` | Fonts and wrapping, zooming, the frame limiter, debug rows, the inspector, arrows, trails, pausing and slow motion |
 
 *Takeaway:* a test finds a row or button through the panel's own functions, so a new layout does not break it.
@@ -66,7 +67,7 @@ A few small suites belong to single pages. `kinetra_label_stack` checks that [na
 
 ## Pixels
 
-`kinetra_engine_graphics` ([runtime_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/runtime_tests.cpp)) draws for real and reads the pixels back. It covers what no other test can: whether shapes, images and letters appear where they should, whether an element fades as a whole, and whether panels, widgets and effects have the colors of their theme.
+`kinetra_engine_graphics` ([runtime_tests.cpp](https://github.com/SMB-M87/Kinetra/blob/main/tests/runtime_tests.cpp)) draws for real and reads the pixels back. It covers what no other test can: whether shapes, images and letters appear where they should, whether an element fades as a whole, and whether panels, widgets and effects have the colors of their theme. A second file, `frame_history_drawing_tests.cpp`, compares the [kept frames](Engine-runtime-history) with the drawn ones, also with a graphics card that falls behind or refuses.
 
 It also opens, resizes and closes real windows, runs the launcher's loop with its fade and previews, and compares the window's own events with the [scripted input](Engine-runtime-scripted-input#is-it-really-the-same).
 

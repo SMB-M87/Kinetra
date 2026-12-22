@@ -128,6 +128,7 @@
 - [The runtime: window, input, drawing and sound](Engine-runtime)
 - [Opening and closing the window](Engine-runtime-lifecycle)
 - [Drawing shapes and reading frames back](Engine-runtime-drawing)
+- [Keeping the last seconds of frames](Engine-runtime-history)
 - [Making sounds without sound files](Engine-runtime-sound)
 - [Letting the player open a file](Engine-runtime-file-dialog)
 - [OpenGL ES and the web build](Engine-runtime-web)

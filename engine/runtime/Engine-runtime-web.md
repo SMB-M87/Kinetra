@@ -51,7 +51,7 @@ A browser keeps sound silent until someone touches the page. The page therefore 
 
 Computers use OpenGL 3.3. Browsers and Android use OpenGL ES 3.0, a smaller relative. A build picks one: ES when `KINETRA_GLES3` is on, which the web build does by itself.
 
-Only three things differ: the kind of context the window asks for, the loader of its functions, and the first line of every shader. All the rest is written in what both understand.
+Only three things differ: the kind of context the window asks for, the loader of its functions, and the first line of every shader. All the rest is written in what both understand. The browser has one exception of its own: it cannot show a program the memory of the graphics card, so the [last seconds of frames](Engine-runtime-history) are copied out of it by another call there.
 
 *The rule:* a new shader line or OpenGL call has to be valid in both. The preset `gles3` runs the graphics tests on the second dialect, and CI runs both.
 

@@ -12,7 +12,7 @@ This is the half of Kinetra that you see and hear. It opens a window, tells you 
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-Subpages: [Opening, closing and the inside](Engine-runtime-lifecycle) · [Drawing and reading back](Engine-runtime-drawing) · [Keyboard, mouse and controller](Engine-runtime-input) · [Actions and bindings](Engine-runtime-actions) · [Fingers and gestures](Engine-runtime-touch) · [On-screen controls](Engine-runtime-touch-controls) · [Opening a file](Engine-runtime-file-dialog) · [Scripted input](Engine-runtime-scripted-input) · [From frame time to ticks](Engine-runtime-clocks) · [Pause, step and slow motion](Engine-runtime-time-control) · [Frame times and pacing](Engine-runtime-pacing) · [Sound](Engine-runtime-sound) · [OpenGL ES and the web build](Engine-runtime-web)
+Subpages: [Opening, closing and the inside](Engine-runtime-lifecycle) · [Drawing and reading back](Engine-runtime-drawing) · [Keeping the last seconds](Engine-runtime-history) · [Keyboard, mouse and controller](Engine-runtime-input) · [Actions and bindings](Engine-runtime-actions) · [Fingers and gestures](Engine-runtime-touch) · [On-screen controls](Engine-runtime-touch-controls) · [Opening a file](Engine-runtime-file-dialog) · [Scripted input](Engine-runtime-scripted-input) · [From frame time to ticks](Engine-runtime-clocks) · [Pause, step and slow motion](Engine-runtime-time-control) · [Frame times and pacing](Engine-runtime-pacing) · [Sound](Engine-runtime-sound) · [OpenGL ES and the web build](Engine-runtime-web)
 
 ## The smallest program
 
@@ -55,16 +55,17 @@ flowchart TD
 
 ## The parts of the window
 
-`Runtime` ([engine.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/engine.h)) hands out four helpers. They belong to it and disappear with it:
+`Runtime` ([engine.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/runtime/engine.h)) hands out five helpers. They belong to it and disappear with it:
 
 | Part | For |
 | --- | --- |
 | `renderer()` | Drawing shapes, images and letters |
 | `pacer()` | Spacing the frames, and how long they took |
 | `reader()` | Getting a drawn frame back into memory |
+| `history()` | Keeping the [last seconds](Engine-runtime-history) of frames as small pictures |
 | `audio()` | Playing and holding sounds |
 
-*Takeaway:* what is about the window itself is on `Runtime`; everything else is on one of these four.
+*Takeaway:* what is about the window itself is on `Runtime`; everything else is on one of these five.
 
 The window also holds the `camera` and the `theme()` in which the application draws. No header of the runtime mentions SDL or OpenGL, the libraries below it. That is deliberate: your code does not depend on them, and they can be replaced in one place.
 
