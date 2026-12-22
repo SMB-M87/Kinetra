@@ -265,6 +265,7 @@ bool Window::poll() {
     in.clicked = false;
     in.right_clicked = false;
     in.focus_lost = false;
+    in.other_pressed = false;
     in.text.clear();
     in.dropped.clear();
     in.file = file_dialog_.poll();
@@ -307,7 +308,8 @@ bool Window::poll() {
                 in.held[index] = event.type == SDL_KEYDOWN;
                 if (event.type == SDL_KEYDOWN && !event.key.repeat)
                     in.pressed[index] = true;
-            }
+            } else if (event.type == SDL_KEYDOWN && !event.key.repeat)
+                in.other_pressed = true;
         }
         if (event.type == SDL_TEXTINPUT)
             in.text += event.text.text;
@@ -355,7 +357,8 @@ bool Window::poll() {
                 controller(event.cbutton.which).buttons[*pad] = down;
                 if (down)
                     in.pressed[static_cast<std::size_t>(Key::pad_a) + *pad] = true;
-            }
+            } else if (event.type == SDL_CONTROLLERBUTTONDOWN)
+                in.other_pressed = true;
         }
         if (event.type == SDL_CONTROLLERAXISMOTION) {
             constexpr int lean = 16384;
@@ -377,6 +380,9 @@ bool Window::poll() {
             in.right_clicked = true;
             in.right_mouse_down = true;
         }
+        if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button != SDL_BUTTON_LEFT &&
+            event.button.button != SDL_BUTTON_RIGHT)
+            in.other_pressed = true;
         if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_RIGHT)
             in.right_mouse_down = false;
         if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT)

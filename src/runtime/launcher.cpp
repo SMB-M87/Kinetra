@@ -784,7 +784,7 @@ class LauncherLoop {
                  std::optional<LaunchSelection> initial, int frame_limit, LauncherBindings bindings)
         : restore_{runtime, runtime.theme()}, themes_(themes_of(applications)),
           host_(std::move(applications), bindings.exits), menu_(host_.choices()),
-          bindings_(std::move(bindings)), frame_limit_(frame_limit) {
+          bindings_(std::move(bindings)), attract_(bindings_.attract), frame_limit_(frame_limit) {
         menu_.show_exit(bindings_.exits);
         if (initial)
             host_.start(*initial, runtime.camera);
@@ -794,8 +794,9 @@ class LauncherLoop {
 
     bool frame(int &frames) {
         Runtime &runtime = restore_.runtime;
-        if (!runtime.poll(bindings_.exits && (host_.session() ? host_.session()->close_on_escape()
-                                                              : bindings_.escape_closes_menu)))
+        const bool escape_closes = host_.session() ? host_.session()->close_on_escape()
+                                                   : bindings_.escape_closes_menu && !attract_.session();
+        if (!runtime.poll(bindings_.exits && escape_closes))
             return false;
         const auto now = Clock::now();
         const double elapsed = std::chrono::duration<double>(now - previous_).count();
@@ -810,28 +811,16 @@ class LauncherLoop {
                 host_.refresh(ran->application, menu_);
             switched = true;
         } else if (!host_.session()) {
-            const bool listing = !menu_.configuring();
-            const auto selection = menu_.update(runtime.input(), runtime.camera.viewport);
-            if (listing && menu_.configuring())
-                host_.refresh(menu_.application(), menu_);
-            menu_.advance(elapsed, runtime.theme().motion);
-            const auto overlay = menu_.overlay_card();
-            const bool hovered = overlay && overlay != overlay_seen_;
-            overlay_seen_ = overlay;
-            if (runtime.audio().settings().ui) {
-                if (selection)
-                    runtime.audio().play(sounds::ui::start());
-                else if (menu_.took_click())
-                    runtime.audio().play(sounds::ui::click());
-                else if (hovered)
-                    runtime.audio().play(sounds::ui::hover());
-            }
-            if (selection) {
-                host_.start(*selection, runtime.camera);
-                switched = true;
-            } else
-                host_.preview(menu_.overlay_selection(), elapsed, runtime.camera);
+            const AttractStep attract = attract_.step(elapsed, runtime.input(), runtime.camera.viewport);
+            if (attract == AttractStep::waiting)
+                switched = menu_frame(runtime, elapsed);
+            else
+                switched = attract != AttractStep::playing && attract != AttractStep::settling;
+            if (attract == AttractStep::started)
+                host_.release_preview();
         }
+        if (host_.session())
+            attract_.rest();
         if (menu_.exit_requested())
             return false;
         if (switched)
@@ -849,7 +838,8 @@ class LauncherLoop {
             fade_.advance(elapsed, runtime.theme().motion);
         draw(runtime);
         if (switched || !last_title_ || now - *last_title_ > title_refresh) {
-            runtime.title(host_.session() ? host_.session()->title() : std::string(launcher_window_title));
+            Session *shown = host_.session() ? host_.session() : attract_.session();
+            runtime.title(shown ? shown->title() : std::string(launcher_window_title));
             last_title_ = now;
         }
         return ++frames != frame_limit_;
@@ -879,6 +869,31 @@ class LauncherLoop {
     }
     bool calm() const { return accessibility().calm; }
 
+    bool menu_frame(Runtime &runtime, double elapsed) {
+        const bool listing = !menu_.configuring();
+        const auto selection = menu_.update(runtime.input(), runtime.camera.viewport);
+        if (listing && menu_.configuring())
+            host_.refresh(menu_.application(), menu_);
+        menu_.advance(elapsed, runtime.theme().motion);
+        const auto overlay = menu_.overlay_card();
+        const bool hovered = overlay && overlay != overlay_seen_;
+        overlay_seen_ = overlay;
+        if (runtime.audio().settings().ui) {
+            if (selection)
+                runtime.audio().play(sounds::ui::start());
+            else if (menu_.took_click())
+                runtime.audio().play(sounds::ui::click());
+            else if (hovered)
+                runtime.audio().play(sounds::ui::hover());
+        }
+        if (selection) {
+            host_.start(*selection, runtime.camera);
+            return true;
+        }
+        host_.preview(menu_.overlay_selection(), elapsed, runtime.camera);
+        return false;
+    }
+
     void apply_theme() {
         const auto selection = host_.selection();
         const std::optional<ui::Theme> *theme = selection ? &themes_.at(selection->application) : nullptr;
@@ -896,6 +911,8 @@ class LauncherLoop {
         ScopedOpacity fade(runtime.renderer(), fade_.opacity());
         if (host_.session())
             host_.session()->render(runtime);
+        else if (attract_.session())
+            attract_.draw(runtime, accessibility());
         else if (host_.preview_ready())
             menu_.draw(runtime, {}, [this](Runtime &target, ui::Rect picture) {
                 host_.draw_preview(target, picture, accessibility());
@@ -909,6 +926,7 @@ class LauncherLoop {
     SessionHost host_;
     LaunchMenu menu_;
     LauncherBindings bindings_;
+    AttractMode attract_;
     int frame_limit_;
     Clock::time_point previous_{};
     std::optional<std::size_t> overlay_seen_{};

@@ -138,13 +138,13 @@ if(KINETRA_BUILD_RUNTIME)
     if(KINETRA_GLES3)
         target_compile_definitions(kinetra_runtime PRIVATE KINETRA_GLES3)
     endif()
-    add_library(kinetra_launcher src/runtime/launcher.cpp)
+    add_library(kinetra_launcher src/runtime/attract.cpp src/runtime/launcher.cpp)
     add_library(Kinetra::Launcher ALIAS kinetra_launcher)
     target_compile_features(kinetra_launcher PUBLIC cxx_std_20)
     target_link_libraries(kinetra_launcher PUBLIC Kinetra::Runtime)
     if(BUILD_TESTING)
         kinetra_add_doctest(kinetra_launcher_tests PREFIX kinetra_launcher
-            SOURCES tests/launcher_tests.cpp LIBRARIES Kinetra::Launcher)
+            SOURCES tests/launcher_tests.cpp tests/attract_tests.cpp LIBRARIES Kinetra::Launcher)
         kinetra_add_doctest(kinetra_sound_tests PREFIX kinetra_sound
             SOURCES tests/sound_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_file_dialog_tests PREFIX kinetra_file_dialog
