@@ -12,7 +12,7 @@ Stand in a skatepark and look around: the ramps are light on one side and darker
 - [See-through pieces and fading](#see-through-pieces-and-fading)
 - [Invariants and contracts](#invariants-and-contracts)
 
-[Looking at the world at an angle](Engine-ui-camera-views) · [Making a mesh](Engine-ui-camera-views-meshes) · [A free camera](Engine-ui-camera-views-free) · [Documentation index](Home)
+[Looking at the world at an angle](Engine-ui-camera-views) · Subpage: [Shadows in a lit world](Engine-ui-camera-views-lit-shadows) · [Making a mesh](Engine-ui-camera-views-meshes) · [A free camera](Engine-ui-camera-views-free) · [Documentation index](Home)
 
 ## When to use it
 
@@ -51,7 +51,7 @@ The sky fills the whole picture and covers whatever was drawn before. So draw th
 The two lists look the same on the screen. They differ in what they cost:
 
 - **Fixed pieces become one mesh** on the graphics card. A park of thirty parts is one draw call, and nothing of it is sent again while it stays the same.
-- **Moving pieces are sent every frame,** but only their place, rotation, color and share of the sky. All pieces with the same `LitMesh` are one draw call, so let the four wheels share one.
+- **Moving pieces are sent every frame,** but only their place, rotation, color and share of the sky. All pieces with the same `LitMesh` are one draw call, so let the four wheels share one. Their [shadow](Engine-ui-camera-views-lit-shadows#how-it-works-two-pictures-from-the-sun) takes a second.
 
 You do not report a change. The runtime compares the fixed pieces with those of the frame before, and when one differs it builds and sends *all* of them again. A piece that changes often therefore belongs in `moving`. When better meshes come in later, for example once their light has been computed, exchange them together and not one per frame.
 
@@ -71,7 +71,7 @@ The share of the sky comes from [`sky_seen`](Engine-ui-camera-views-meshes#light
 
 A moving piece has no such share for the place where it is now. Set its `sky`, from 0 to 1, to darken it as a whole: a rider deep in a bowl sees less sky than one on the edge.
 
-The sun casts no shadows: a face behind a wall is as light as one in the open, except for its share of the sky. Just above the horizon the sun weakens, and below it the sun gives no light. The sky keeps its colors then, so an evening needs colors of its own.
+What stands between a face and the sun [casts a shadow](Engine-ui-camera-views-lit-shadows) on it, and only the light of the sky and the ground is left there. Just above the horizon the sun weakens, and below it the sun gives no light. The sky keeps its colors then, so an evening needs colors of its own.
 
 Colors are the ones you see on the screen, as everywhere in Kinetra. The runtime converts them to amounts of light, adds those up and converts the sum back.
 
@@ -81,7 +81,7 @@ The sky runs from the color of the horizon to that of the zenith, with a glow ar
 
 A world also ends somewhere, and nobody should see that edge. Haze hides it. From `haze.begins` on, a surface takes on the color of the sky behind it, and at `haze.full` nothing else is left of it. The ground then runs into the sky without a line. Both are distances from the eye in world units, 60 and 400 by default.
 
-**Let the ground reach farther than `haze.full`,** or its edge shows after all.
+**Let the ground reach farther than `haze.full`,** or its edge shows after all. Make it a piece of its own, which also [keeps shadows sharp](Engine-ui-camera-views-lit-shadows#keeping-shadows-sharp).
 
 A camera sees no farther than its [`SightRange`](Engine-ui-camera-views-free#looking-from-a-place). When that ends before `haze.full`, the haze is full there instead, so nothing is cut off in plain view. If little room is left for it, the haze also begins nearer, but never before half that distance.
 
