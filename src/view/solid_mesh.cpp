@@ -41,19 +41,19 @@ Spot flat_spot(Vec3 position, Vec3 normal) {
     return {position, normal, flat_place(position, normal)};
 }
 
-float straight_length(Vec3 start, Vec3 end) {
-    const Vec3 side = end - start;
-    const bool diagonal = (side.x != 0) + (side.y != 0) + (side.z != 0) > 1;
-    return diagonal ? length(side) / std::numbers::sqrt2_v<float> : length(side);
-}
-
 bool splits(Vec3 start, Vec3 end, float longest) {
     constexpr float rounding = 1.001f, still_distinct = 1e-6f;
-    const float size = straight_length(start, end);
-    if (size <= longest * rounding)
+    const Vec3 side = end - start;
+    const float size = length(side);
+    const bool diagonal = (side.x != 0) + (side.y != 0) + (side.z != 0) > 1;
+    if (size <= longest * rounding * (diagonal ? std::numbers::sqrt2_v<float> : 1))
         return false;
     require(size > still_distinct * std::max(length(start), length(end)), too_fine);
     return true;
+}
+
+float length_to_split(Vec3 start, Vec3 end, float longest) {
+    return splits(start, end, longest) ? length(end - start) : 0;
 }
 
 void halve(float start, float end, float longest, std::vector<float> &lines) {
@@ -92,9 +92,9 @@ class MeshBuilder {
     }
 
     void refined(const Spot &a, const Spot &b, const Spot &c, float longest) {
-        const float ab = straight_length(a.position, b.position),
-                    bc = straight_length(b.position, c.position),
-                    ca = straight_length(c.position, a.position);
+        const float ab = length_to_split(a.position, b.position, longest),
+                    bc = length_to_split(b.position, c.position, longest),
+                    ca = length_to_split(c.position, a.position, longest);
         if (ab >= bc && ab >= ca)
             refined_across(a, b, c, longest);
         else if (bc >= ca)
@@ -366,8 +366,7 @@ void add_shape(MeshBuilder &builder, const Tube &tube, const MeshFineness &finen
     for (std::size_t i = 0; i <= steps; ++i) {
         const float along =
             i == steps ? size.length : size.length * (static_cast<float>(i) / static_cast<float>(steps));
-        const bool back_at_start = tube.closed() && i == steps;
-        rings.push_back({back_at_start ? start : slide_edge_at(solid, 0, along), 0, 1, along});
+        rings.push_back({slide_edge_at(solid, 0, along), 0, 1, along});
     }
     if (!tube.closed())
         for (std::size_t i = 1; i <= quarter_steps; ++i)

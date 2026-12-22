@@ -210,6 +210,14 @@ TEST_CASE("every shape's mesh is closed and faces outward at every fineness") {
         }
 }
 
+TEST_CASE("a rail bent to a ring closes on itself at any size") {
+    for (int size = 1; size <= 40; ++size) {
+        const float bend = 0.13f * static_cast<float>(size);
+        CAPTURE(bend);
+        check_closed_and_outward(solid_mesh(Tube{{.radius = 0.04f, .length = 2 * pi * bend, .bend = bend}}));
+    }
+}
+
 TEST_CASE("every drawn point lies on the collision surface and every triangle within the deviation") {
     const Pose turned{{31, -18, 1.5f}, rotation_about({0.2f, -0.4f, 1}, 2.1f)};
     for (const auto &[name, shape] : every_shape())
@@ -268,6 +276,7 @@ TEST_CASE("allowing more deviation gives fewer triangles, and longer edges fewer
     CHECK(triangles({0.05f, 0.2f}) > triangles({0.05f, 1}));
     CHECK(solid_mesh(box_block({1, 1, 1})).mesh.indices.size() == 36);
     CHECK(solid_mesh(box_block({1, 1, 1})).mesh.vertices.size() == 24);
+    CHECK(solid_mesh(box_block({1, 1, 1}), {1, 1}).mesh.indices.size() == 3 * 6 * 8);
     for (const auto &[name, shape] : every_shape()) {
         CAPTURE(name);
         constexpr float longest = 0.3f, diagonal = std::numbers::sqrt2_v<float>;
@@ -398,6 +407,15 @@ TEST_CASE("a loft's ends may be hollow and hold points on a straight side") {
     CHECK(normals_at(trough.mesh, {0, 2, 2}) == 3);
 }
 
+TEST_CASE("a loft's end may have a corner on the line between two others") {
+    const auto notched = [](float x) {
+        return std::vector<Vec3>{{x, 0, 0}, {x, 2, 0}, {x, 2, 2}, {x, 1, 1}, {x, 0, 2}};
+    };
+    const auto bar = loft_mesh(std::vector{notched(0), notched(1)});
+    check_closed_and_outward(bar);
+    CHECK(volume(bar.mesh) == doctest::Approx(3));
+}
+
 TEST_CASE("a loft's place runs along the row and around its outline") {
     const auto square = [](float x) { return std::vector<Vec3>{{x, 0, 0}, {x, 1, 0}, {x, 1, 1}, {x, 0, 1}}; };
     const auto bar = loft_mesh(std::vector{square(0), square(2), square(5)});
@@ -444,5 +462,5 @@ TEST_CASE("meshes are the same on every platform") {
     for (const auto &[name, shape] : every_shape())
         add(solid_mesh(Solid{shape, turned}, {0.005f, 0.4f}));
     add(loft_mesh(board()));
-    CHECK(fingerprint.value() == 15039069092578424204u);
+    CHECK(fingerprint.value() == 6180197104015942493u);
 }

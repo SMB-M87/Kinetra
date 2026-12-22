@@ -79,6 +79,17 @@ TEST_CASE("points inside a solid and faces that touch see no sky") {
     CHECK_THROWS_AS(sky_seen(scene, {0, 0, 5}, {0, 0, 1}, {}), std::invalid_argument);
 }
 
+TEST_CASE("a foot sunk a little into the ground still sees its sky") {
+    const auto scene = scene_of({ground, box_at({1, 1, 1}, {0, 0, 0.9995f})});
+    CHECK(sky_seen(scene, {1, 0, -0.0005f}, {1, 0, 0}, sky_directions(256)) ==
+          doctest::Approx(0.5).epsilon(0.02));
+}
+
+TEST_CASE("no point sees more than all of the sky") {
+    const auto single = sky_directions(1);
+    CHECK(sky_seen(scene_of({ground}), {0, 0, 0}, single[0], single) == 1);
+}
+
 TEST_CASE("the floor of a bowl sees the share of the sky its rim leaves open") {
     const Solid bowl{Basin{{.radius = 2, .slab_half_extents = {3, 3}, .slab_depth = 2.5f}}};
     const auto scene = scene_of({bowl});
