@@ -40,6 +40,8 @@ Engine mechanisms that change while they run, such as a route follower or a cloc
 
 - **The rules are not stored.** A mechanism was built with settings, and those are not in the file. So first build it with the same settings and then restore into it. For a `WeightedGrid` the size is such a setting, and it must match.
 - **Anything unexpected is refused** with `std::runtime_error`: a missing value, a word too many, an unknown choice, an index that does not exist, or by default a count above 2^24. When you read a whole state yourself, call `end_line()` after the last value, so that a word too many is noticed.
+- **A name or another free text** goes through `text(tag, value)` and comes back with `text(tag)`. The line holds the length in bytes before the text, as in `name 14 Loading dock 2`, so the text may contain spaces and line ends. A text whose length does not match, or is above 2^24 bytes, is refused; a second argument sets another limit.
+- **A random generator** is stored as its next 624 words, the same on every platform ([storing a generator](Engine-simulation-determinism#storing-a-generator)).
 - **Some things are left out because no result depends on them:** caches (`BoundsCache`, `OverlapSweep`) and the `EventLog`. A `ContactTracker` stores the pairs of its last update only.
 
 ## When a tick throws

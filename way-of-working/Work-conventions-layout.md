@@ -31,7 +31,7 @@ Kinetra and every module of Kinetra-Lab are laid out the same way:
 
 - **A `.h` is always under an include folder.** Not in `src/`, not loose in `tests/`.
 - **Every include begins with the module's name:** `"i4sim/simulation/simulation.h"` in a game, `<kinetra/view/camera.h>` for Kinetra. Never `"../"`, and never a bare `"session.h"`, which another module may have as well.
-- **Layers come before topics.** What draws goes in `presentation/`. Kinetra's own layers are `simulation/`, `experiment/`, `control/`, `view/` and `runtime/`, and these are its topics too.
+- **Layers come before topics.** What draws goes in `presentation/`. Kinetra's own layers are `simulation/`, `experiment/`, `control/`, `film/`, `view/` and `runtime/`, and these are its topics too.
 - **Every header is in a topic folder,** and its `.cpp` in the folder of the same name under `src/`. The only exceptions are the entry headers, such as Demo's `application.h` and i4sim's `controller.h`.
 - **A topic has at least two files.** One file is not a topic: put it with the topic it serves most. A module so small that every topic would hold one file stays flat, as the launcher does.
 - **`detail/`** holds what no header outside it includes. Code outside the module leaves it alone.
@@ -77,7 +77,7 @@ The short rule: Kinetra holds the mechanism, the game holds the rule. "Find the 
 
 **A game rule belongs to the application:** making a world, what an AI decides, combat, difficulty, spawning, which key does what, the text of a label, fixed rates, the tuning values of one game. A mechanism that needs such a value takes it as a parameter. What counts as a rule is decided case by case, in the pull request that moves the code.
 
-**What is no engine topic stays in Lab's shared code:** numbers from the command line, the path of the program, reading JSON, writing images, helpers for tests. Kinetra gets no new dependency because something moves in.
+**What is no engine topic stays in Lab's shared code:** numbers from the command line, the path of the program, reading JSON, writing images, helpers for tests. The GIF writer is the exception: it is in Kinetra as [Film](Engine-architecture-libraries#writing-a-gif), because every game can record a film and games never include each other's code. Kinetra gets no new dependency because something moves in.
 
 **Code that was shaped by one game is made general before it moves.** Tolerances that depend on the game's unit become arguments, and the tests in the engine run it moved to another place and in another scale.
 

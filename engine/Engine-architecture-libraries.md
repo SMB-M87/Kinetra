@@ -1,10 +1,11 @@
-# The five libraries
+# The libraries
 
-Kinetra is built as five libraries, so that a program links only what it needs. The split follows one question: does this code need a screen? This page tells what each library links to, which parts are headers you only include, and the rules that keep the graphics code in one place. The [architecture](Engine-architecture) introduces the five.
+Kinetra is built as six libraries, so that a program links only what it needs. The split follows one question: does this code need a screen? This page tells what each library links to, which parts are headers you only include, and the rules that keep the graphics code in one place. The [architecture](Engine-architecture) introduces the six.
 
 ## Table of contents
 
 - [Who links to whom](#who-links-to-whom)
+- [Writing a GIF](#writing-a-gif)
 - [Parts that are only headers](#parts-that-are-only-headers)
 - [Build boundaries](#build-boundaries)
 - [Kinetra inside another project](#kinetra-inside-another-project)
@@ -15,7 +16,7 @@ Kinetra is built as five libraries, so that a program links only what it needs. 
 
 ```mermaid
 flowchart TD
-    App["A game"] --> Launcher & Runtime & Control & Simulation & Experiment
+    App["A game"] --> Launcher & Runtime & Control & Simulation & Experiment & Film
     Launcher --> Runtime
     Control --> Simulation
     Control -.->|private| Experiment
@@ -31,10 +32,30 @@ Each library has its own folder under `include/kinetra/`, except the launcher, w
 - **Simulation** needs nothing but the C++ standard library.
 - **Experiment** needs only threads, because it runs many rounds at the same time. It borrows the random number generator of the simulation, but that is a header, so the two are not linked.
 - **Control** builds on Simulation, because the commands it takes reach into a running world: its debug rows, its clock, its inspector. It uses Experiment inside, to play several rounds in parallel. The connection to an agent is the project's own code on top of the system's sockets.
+- **Film** needs nothing but the C++ standard library, and no other library of Kinetra links it.
 - **Runtime** draws through OpenGL 3.3, or OpenGL ES 3.0 if you build for that, and uses SDL2 for the window, the input and the sound. It does not link Simulation.
 - **Launcher** builds on Runtime.
 
 [CMakeLists.txt](https://github.com/SMB-M87/Kinetra/blob/main/CMakeLists.txt) has the last word on what is in which library.
+
+## Writing a GIF
+
+A short film of a run shows more than a description. Film makes one from pixels in memory, so it works in a test without a window as well. [gif.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/film/gif.h) has two parts: `GifWriter` writes the file, and `shrunk` makes a frame smaller first.
+
+```cpp
+kinetra::GifWriter gif(out, width, height, 4);
+gif.frame(rgba);
+gif.finish();
+```
+
+The last argument is the time each frame stays, in hundredths of a second. A frame is four bytes per pixel, the top row first, which is how `FrameReader` in Runtime returns a drawn frame. The GIF repeats forever.
+
+- **Call `finish()` yourself.** The destructor does not, and without it the file has no end. The stream must live as long as the writer.
+- **Each frame is written at once,** so a long film does not fill the memory.
+- **A frame shows at most 255 colors.** Shades that lie very close become one, and a color that does not fit becomes the nearest that does. Transparency is ignored.
+- **The same frames give the same bytes.** Pixels that did not change are left out, so a still scene stays small.
+- **`shrunk` divides by a whole factor** and averages each block. Pixels at the right and bottom that fill no whole block are dropped.
+- **Wrong input is refused.** Sizes and the delay go from 1 to 65535, and a frame must have the size of the GIF; otherwise `std::invalid_argument`. A frame after `finish()` throws `std::logic_error`.
 
 ## Parts that are only headers
 
@@ -52,7 +73,7 @@ One header crosses the gap. `body_view.h` belongs to Runtime but draws a body of
 
 The rules below keep the world free of graphics code. They matter most when you add an `#include`.
 
-**SDL and OpenGL stay inside Runtime.** Only its source files include them. Simulation, Experiment, Control and everything in `view/` never do, and neither do Runtime's own public headers. That is why most of the engine can be built and tested on a machine without a display.
+**SDL and OpenGL stay inside Runtime.** Only its source files include them. Simulation, Experiment, Control, Film and everything in `view/` never do, and neither do Runtime's own public headers. That is why most of the engine can be built and tested on a machine without a display.
 
 **Control needs no window either.** Every lab can link it, also in a test. It reads and writes streams and leaves files to its caller.
 

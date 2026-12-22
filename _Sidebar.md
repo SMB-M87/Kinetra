@@ -5,7 +5,7 @@
 
 - [Overview](Engine)
 - [Architecture](Engine-architecture)
-  - [The five libraries](Engine-architecture-libraries)
+  - [The libraries](Engine-architecture-libraries)
   - [Who owns what](Engine-architecture-ownership)
 
 <details>

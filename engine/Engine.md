@@ -24,15 +24,16 @@ flowchart TD
     L --> R
     C --> S
     C --> E["Experiment:<br/>many runs compared"]
+    G --> F["Film:<br/>a GIF from frames"]
 ```
 
-*Takeaway:* an arrow means "needs". Simulation needs nobody, so everything a game computes can also be tested without a screen.
+*Takeaway:* an arrow means "needs". Simulation needs nobody else, so everything a game computes can also be tested without a screen.
 
 That separation is why a test can play a whole run without drawing anything.
 
 ## Where to start
 
-Read the [architecture](Engine-architecture) first. It walks through one frame and shows where the engine stops and a game begins. Two pages go deeper: [the five libraries](Engine-architecture-libraries), for what to link, and [who owns what](Engine-architecture-ownership), for who frees an object.
+Read the [architecture](Engine-architecture) first. It walks through one frame and shows where the engine stops and a game begins. Two pages go deeper: [the libraries](Engine-architecture-libraries), for what to link, and [who owns what](Engine-architecture-ownership), for who frees an object.
 
 After that it depends on what you came for.
 
@@ -44,6 +45,7 @@ Open one of these when you *change* that part. It has the concepts, what must al
 - [Experiment](Engine-experiment): is this version really better than the last? Many seeded runs, compared with statistics, and a search for better settings.
 - [Control](Engine-control): lets a program play and inspect a run by sending lines of text.
 - [Runtime and launcher](Engine-runtime-module): the window, the sessions, the overlays and the menu.
+- [Film](Engine-architecture-libraries#writing-a-gif): turns drawn frames into a GIF.
 
 ## A guide per mechanism
 

@@ -12,7 +12,7 @@ Kinetra is a small 2D game engine. It moves bodies, finds their way around obsta
 
 [Project overview](Project-overview) · [Documentation index](Home)
 
-Subpages: [The five libraries](Engine-architecture-libraries) · [Who owns what](Engine-architecture-ownership)
+Subpages: [The libraries](Engine-architecture-libraries) · [Who owns what](Engine-architecture-ownership)
 
 ## System context
 
@@ -34,11 +34,12 @@ A game takes Kinetra in as source code, not as an installed package. Kinetra-Lab
 
 ## Components and build dependencies
 
-The two halves are built as five libraries. A game links the ones it uses:
+Kinetra is built as six libraries. A game links the ones it uses:
 
 - **Simulation** (`Kinetra::Simulation`) is the world without a picture: bodies and collisions, routes, steering, and a clock that cuts time into equal steps.
 - **Experiment** (`Kinetra::Experiment`) runs something many times with different random seeds and compares the results, so that "this is better" is a number instead of an impression. It can also search for good settings by itself.
 - **Control** (`Kinetra::Control`) lets a program play. An AI agent sends short text commands to a running game and reads back what happened.
+- **Film** (`Kinetra::Film`) writes a GIF from frames that were already drawn. It needs no window itself.
 - **Runtime** (`Kinetra::Runtime`) opens the window, reads keyboard, mouse and touch, draws and plays sound.
 - **Launcher** (`Kinetra::Launcher`) is the start menu: it lists the games, starts one, and brings you back when you leave it.
 
@@ -50,11 +51,11 @@ flowchart TD
     Control -->|to play rounds in parallel| Experiment
 ```
 
-*Takeaway:* an arrow means "needs". There is no arrow between Simulation and Runtime. That gap is the most important line in the design: the world does not know whether anyone is watching, so it gives the same result with a window and without.
+*Takeaway:* an arrow means "needs"; Film needs none of the others, so it is not in the picture. There is no arrow between Simulation and Runtime. That gap is the most important line in the design: the world does not know whether anyone is watching, so it gives the same result with a window and without.
 
 What connects the two halves is a set of small headers that belong to no library: the camera, the state of the keys and the mouse, the rows of the debug menu. They need no window themselves, so both sides may use them.
 
-[The five libraries](Engine-architecture-libraries) tells what each one links to, which parts are headers only, and the rules that keep the graphics code in one place.
+[The libraries](Engine-architecture-libraries) tells what each one links to, which parts are headers only, and the rules that keep the graphics code in one place.
 
 ## Frame interaction
 
