@@ -16,6 +16,7 @@
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace kinetra;
@@ -433,6 +434,154 @@ TEST_CASE("a strict body gains nothing at the creases of a field, also at 60 ste
         }
         REQUIRE(crossed > rides / 4);
         CHECK(most < 0.01f);
+    }
+}
+
+struct Leaning {
+    float gained{};
+    int crossings{};
+};
+
+Leaning lean_both_ways(RollingBody body, const SolidScene &scene, float lean) {
+    RollingControls controls = holding(body.state().weight.z);
+    Leaning seen;
+    float least = energy(body);
+    for (int i = 0; i < 144 && !body.state().weight_contact; ++i) {
+        controls.lean = i / 24 % 2 == 0 ? lean : -lean;
+        body.step(scene, controls, step);
+        const float now = energy(body);
+        seen.gained = std::max(seen.gained, (now - least) / gravity);
+        least = std::min(least, now);
+        const auto &wheels = body.state().wheels;
+        for (std::size_t axle = 0; axle < RollingState::axle_count; ++axle) {
+            const auto &left = wheels[2 * axle], &right = wheels[2 * axle + 1];
+            seen.crossings += left && right && dot(left->normal, right->normal) < 0.999f &&
+                              std::abs(body.state().axle_lean[axle]) > 0.05f;
+        }
+    }
+    return seen;
+}
+
+SolidScene bumps(std::mt19937 &random) {
+    constexpr std::size_t columns = 24, rows = 40;
+    const float spacing = uniform_between(random, 0.5f, 1.5f);
+    const float highest = 0.35f * spacing;
+    FieldGrid grid{.x = {-8}, .y = {}, .bottom = -2};
+    for (std::size_t column = 1; column < columns; ++column)
+        grid.x.push_back(static_cast<float>(column - 1) * spacing);
+    for (std::size_t row = 0; row < rows; ++row)
+        grid.y.push_back((static_cast<float>(row) - static_cast<float>(rows) / 2) * spacing);
+    std::vector<float> heights;
+    for (std::size_t row = 0; row < rows; ++row)
+        for (std::size_t column = 0; column < columns; ++column)
+            heights.push_back(column < 2 ? 0 : uniform_between(random, -highest, highest));
+    SolidScene scene;
+    scene.insert(Solid{Field{std::move(grid), std::move(heights)}, Pose{}});
+    return scene;
+}
+
+TEST_CASE("leaning to and fro over a field with creases in every direction adds no height at any speed") {
+    std::mt19937 random{4790};
+    constexpr int rides = 80;
+    int crossed = 0;
+    float most = 0;
+    for (int i = 0; i < rides; ++i) {
+        const SolidScene scene = bumps(random);
+        const float heading = uniform_between(random, -1, 1);
+        const float speed = uniform_between(random, 1, 11);
+        const float lean = uniform_between(random, 0.1f, 0.5f);
+        const float turned = i % 2 == 0 ? heading : heading + pi;
+        const RollingBody body = rider_at({}, {-0.6f, 0, wheel_radius}, yawed(turned), 0.6f,
+                                          rotated({speed, 0, 0}, yawed(heading)));
+        const Leaning seen = lean_both_ways(body, scene, lean);
+        crossed += seen.crossings > 0;
+        most = std::max(most, seen.gained);
+    }
+    REQUIRE(crossed > rides / 4);
+    CHECK(most < 0.04f);
+}
+
+TEST_CASE("a body of another build gains no height either when it leans over the creases of a field") {
+    RollingSettings wide, longer, slim, stout;
+    wide.track = 0.4f;
+    longer.wheelbase = 0.9f;
+    slim.inertia = {1.5f, 1.5f, 0.6f};
+    stout.inertia = {12, 12, 5};
+    for (const RollingSettings &build : {wide, longer, slim, stout})
+        for (const float weight_height : {0.6f, 0.95f}) {
+            CAPTURE(build.track);
+            CAPTURE(build.wheelbase);
+            CAPTURE(build.inertia.x);
+            CAPTURE(weight_height);
+            std::mt19937 random{5790};
+            constexpr int rides = 24;
+            int crossed = 0;
+            float most = 0;
+            for (int i = 0; i < rides; ++i) {
+                const SlopeRide ride = SlopeRide::drawn(random);
+                const RollingState start = ride.rider(build).state();
+                const RollingBody body =
+                    rider_at(build, start.pose().position, start.rotation, weight_height, start.velocity);
+                const Leaning seen = lean_both_ways(body, ride.field(), ride.lean);
+                crossed += seen.crossings > 0;
+                most = std::max(most, seen.gained);
+            }
+            REQUIRE(crossed > rides / 4);
+            CHECK(most < 0.04f);
+        }
+}
+
+TEST_CASE("a leaning body that lands askew on slopes keeps none of the hit as height") {
+    std::mt19937 random{6790};
+    constexpr int rides = 100;
+    int crossed = 0;
+    float most = 0;
+    for (int i = 0; i < rides; ++i) {
+        const SlopeRide ride = SlopeRide::drawn(random);
+        const float drop = uniform_between(random, 0.05f, 0.8f);
+        const float tilt = uniform_between(random, -0.3f, 0.3f);
+        const float facing = ride.backward ? ride.heading + pi : ride.heading;
+        const RollingBody body = rider_at({}, {ride.start, 0, wheel_radius + drop},
+                                          yawed(facing) * rotation_about({1, 0, 0}, tilt), 0.6f,
+                                          rotated({ride.speed, 0, 0}, yawed(ride.heading)));
+        const Leaning on_field = lean_both_ways(body, ride.field(), ride.lean);
+        const Leaning on_blocks = lean_both_ways(body, ride.blocks(), ride.lean);
+        crossed += on_field.crossings > 0;
+        most = std::max({most, on_field.gained, on_blocks.gained});
+    }
+    REQUIRE(crossed > rides / 8);
+    CHECK(most < 0.04f);
+}
+
+TEST_CASE("leaning through a bowl and up a curve adds no height") {
+    SolidScene bowl, curve;
+    bowl.insert(Bowl{}.solid);
+    curve.insert(floor_block());
+    curve.insert(Solid{Curve{{.radius = 1.5f, .height = 1.2f, .width = 8, .arc = arc_to_height(1.5f, 1.2f)}},
+                       Pose{{2, 0, 0}, {}}});
+    std::mt19937 random{7790};
+    for (const SolidScene *scene : {&bowl, &curve}) {
+        CAPTURE((scene == &bowl));
+        float most = 0, highest = 0;
+        for (int i = 0; i < 60; ++i) {
+            const float heading = uniform_between(random, -0.9f, 0.9f);
+            const float speed = uniform_between(random, 3, 8);
+            const float lean = uniform_between(random, -0.5f, 0.5f);
+            RollingBody body = rider_at({}, {0, 0, wheel_radius}, yawed(heading), 0.6f,
+                                        rotated({speed, 0, 0}, yawed(heading)));
+            RollingControls controls = holding(0.6f);
+            controls.lean = lean;
+            float least = energy(body);
+            for (int steps = 0; steps < 240 && !body.state().weight_contact; ++steps) {
+                body.step(*scene, controls, step);
+                const float now = energy(body);
+                most = std::max(most, (now - least) / gravity);
+                least = std::min(least, now);
+                highest = std::max(highest, body.state().pose().position.z);
+            }
+        }
+        REQUIRE(highest > 0.5f);
+        CHECK(most < 0.025f);
     }
 }
 

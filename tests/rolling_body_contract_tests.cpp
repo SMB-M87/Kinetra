@@ -58,6 +58,15 @@ Vec3 quarter_turned(Vec3 v) {
     return {-v.y, v.x, v.z};
 }
 
+SolidScene valley_and_ridge(const Pose &pose = {}) {
+    const std::vector<float> across{-30, 30};
+    SolidScene scene;
+    scene.insert(Solid{Field{{.x = {-8, 0, 1.2f, 2.4f, 30}, .y = across, .bottom = -2},
+                             {0, 0, 0.3f, 0, 0, 0, 0, 0.3f, 0, 0}},
+                       pose});
+    return scene;
+}
+
 RollingControls carving() {
     RollingControls controls;
     controls.lean = 0.25f;
@@ -109,6 +118,45 @@ TEST_CASE("mass alone changes no ride when inertia, push and torque grow with it
     run(two, scene, heavy_push, 120);
     check_near(two.state().position, one.state().position, 0.002f);
     check_near(two.state().velocity, one.state().velocity, 0.002f);
+}
+
+TEST_CASE(
+    "a leaning ride over creases is the same mirrored, turned with its ground, or with twice the mass") {
+    RollingSettings light = without_drag();
+    light.balance_help = 300;
+    RollingSettings heavy = light;
+    heavy.mass *= 2;
+    heavy.inertia = heavy.inertia * 2.f;
+    heavy.balance_help *= 2;
+    const SolidScene scene = valley_and_ridge();
+    const Quaternion quarter = yawed(pi / 2);
+    const SolidScene turned_scene = valley_and_ridge(Pose{{}, quarter});
+    for (const float speed : {3.f, 6.f, 9.f})
+        for (const float heading : {0.2f, 0.5f, 0.8f})
+            for (const float lean : {-0.3f, 0.3f}) {
+                CAPTURE(speed);
+                CAPTURE(heading);
+                CAPTURE(lean);
+                const Vec3 start{-0.6f, 0, wheel_radius}, velocity = rotated({speed, 0, 0}, yawed(heading));
+                RollingControls controls;
+                controls.weight = {0, 0, height};
+                controls.lean = lean;
+                RollingControls other_side = controls;
+                other_side.lean = -lean;
+                RollingBody ride = rider_at(light, start, yawed(heading), height, velocity);
+                RollingBody mirror = rider_at(light, start, yawed(-heading), height, mirrored(velocity));
+                RollingBody turned = rider_at(light, quarter_turned(start), quarter * yawed(heading), height,
+                                              quarter_turned(velocity));
+                RollingBody massive = rider_at(heavy, start, yawed(heading), height, velocity);
+                run(ride, scene, controls, 60);
+                run(mirror, scene, other_side, 60);
+                run(turned, turned_scene, controls, 60);
+                run(massive, scene, controls, 60);
+                CHECK(ride.state().position.x > 0);
+                check_near(mirror.state().position, mirrored(ride.state().position), 0.005f);
+                check_near(turned.state().position, quarter_turned(ride.state().position), 0.005f);
+                check_near(massive.state().position, ride.state().position, 0.005f);
+            }
 }
 
 TEST_CASE("a seam between two level blocks costs no speed and lifts no wheel") {
