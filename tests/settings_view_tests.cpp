@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -1882,6 +1883,136 @@ TEST_CASE("a press on the GIF button is told once, is the overlay's, and leaves 
     h.device.move_to(gif).click();
     update();
     CHECK_FALSE_MESSAGE(h.overlay.gif_pressed(), "the open panel hides the button");
+}
+
+TEST_CASE("without the GIF button every press on the top bar goes where it went before there was one") {
+    using kinetra::Device;
+    using kinetra::ToolbarButton;
+    namespace ui = kinetra::ui;
+    const std::array before{ui::Rect{{0, 0}, {64, 24}}, ui::Rect{{67, 3}, {18, 18}},
+                            ui::Rect{{88, 0}, {48, 24}}};
+    const auto targets = SettingsOverlay::toolbar_targets();
+    CHECK(std::equal(before.begin(), before.end(), targets.begin()));
+    CHECK_MESSAGE(targets.back().size == Vec2{}, "a hidden button has no place");
+    std::size_t differences = 0;
+    for (const Device device : {Device::mouse, Device::touch})
+        for (const float density : {1.f, 2.f})
+            for (float y = -40; y <= 80; y += 1)
+                for (float x = -40; x <= 220; x += 1) {
+                    const auto hit = ui::touch_hit(before, {x, y}, ui::touch_minimum(device, density));
+                    const auto expected =
+                        hit ? std::optional{std::array{ToolbarButton::settings, ToolbarButton::help,
+                                                       ToolbarButton::debug}[*hit]}
+                            : std::nullopt;
+                    differences += SettingsOverlay::toolbar_at({x, y}, device, density) != expected;
+                }
+    CHECK(differences == 0);
+}
+
+TEST_CASE("the GIF button and DEBUG share no pixel and leave no gap, and a tap between them goes to the "
+          "nearest") {
+    using kinetra::Device;
+    using kinetra::ToolbarButton;
+    const auto at = [](Vec2 point, Device device, float density = 1) {
+        return SettingsOverlay::toolbar_at(point, device, density, kinetra::GifButton::shown);
+    };
+    for (const float y : {0.f, 23.5f}) {
+        CAPTURE(y);
+        CHECK(at({63.5f, y}, Device::mouse) == ToolbarButton::settings);
+        CHECK_FALSE(at({87.5f, y}, Device::mouse));
+        CHECK(at({88, y}, Device::mouse) == ToolbarButton::gif);
+        CHECK(at({121.5f, y}, Device::mouse) == ToolbarButton::gif);
+        CHECK(at({122, y}, Device::mouse) == ToolbarButton::debug);
+        CHECK(at({169.5f, y}, Device::mouse) == ToolbarButton::debug);
+        CHECK_FALSE(at({170, y}, Device::mouse));
+    }
+    for (const float y : {-0.5f, 24.f}) {
+        CAPTURE(y);
+        CHECK_FALSE(at({105, y}, Device::mouse));
+        CHECK_FALSE(at({146, y}, Device::mouse));
+    }
+    CHECK(at({121, 32}, Device::touch) == ToolbarButton::gif);
+    CHECK(at({123, 32}, Device::touch) == ToolbarButton::debug);
+    CHECK_MESSAGE(at({76, 32}, Device::touch) == ToolbarButton::help, "the help cell keeps its own taps");
+    INFO("a finger's target is 44 pixels high at density 1 and 88 at density 2, around the middle at 12");
+    CHECK(at({105, 33.5f}, Device::touch) == ToolbarButton::gif);
+    CHECK_FALSE(at({105, 34}, Device::touch));
+    CHECK(at({105, 55.5f}, Device::touch, 2) == ToolbarButton::gif);
+    CHECK_FALSE(at({105, 56}, Device::touch, 2));
+}
+
+TEST_CASE("a press elsewhere on the top bar is no press on the GIF button, and hiding it gives DEBUG its "
+          "place back") {
+    DebugHarness h;
+    h.debug = true;
+    h.overlay.show_gif_button(kinetra::GifButton::shown);
+    const auto told_at = [&](Vec2 point) {
+        h.device.move_to(point).click();
+        h.frame();
+        return h.overlay.gif_pressed();
+    };
+    CHECK_FALSE_MESSAGE(told_at({76, 12}), "the help cell");
+    CHECK_FALSE_MESSAGE(told_at({300, 12}), "beside the bar");
+    CHECK_FALSE_MESSAGE(told_at({105, 60}), "below the bar");
+    CHECK_FALSE(h.menu.visible);
+    CHECK(told_at({105, 12}));
+    CHECK_FALSE_MESSAGE(h.menu.visible, "the old place of DEBUG is the GIF button's now");
+
+    INFO("a mouse button that went down in the game and moves onto the button presses nothing");
+    h.device.move_to({600, 400}).press_button(kinetra::MouseButton::left);
+    h.frame();
+    h.device.move_to({105, 12});
+    h.frame();
+    CHECK_FALSE(h.overlay.gif_pressed());
+    h.device.release_button(kinetra::MouseButton::left);
+    h.frame();
+    CHECK_FALSE(h.overlay.gif_pressed());
+
+    h.overlay.show_gif_button(kinetra::GifButton::hidden);
+    CHECK_FALSE(told_at({105, 12}));
+    CHECK_MESSAGE(h.menu.visible, "DEBUG is back at its own place");
+
+    h.debug = false;
+    h.overlay.show_gif_button(kinetra::GifButton::shown);
+    CHECK_MESSAGE(told_at({105, 12}), "the button works without the debug mode");
+    CHECK_FALSE(h.menu.visible);
+}
+
+TEST_CASE("a finger that rests on the GIF button for some frames presses it once, as it lifts") {
+    Harness phone(4, {412, 915});
+    phone.overlay.show_gif_button(kinetra::GifButton::shown);
+    std::size_t told = 0;
+    const auto frame = [&] {
+        const bool taken = phone.frame();
+        told += phone.overlay.gif_pressed();
+        return taken;
+    };
+    phone.device.touch_down(1, {105, 32});
+    for (int resting = 0; resting < 4; ++resting)
+        frame();
+    phone.device.touch_up(1);
+    CHECK_MESSAGE(frame(), "the tap is the overlay's");
+    CHECK(told == 1);
+    CHECK_FALSE(frame());
+    CHECK(told == 1);
+    CHECK_FALSE(phone.overlay.visible());
+}
+
+TEST_CASE("a mouse button held down on the GIF button stays the overlay's until it is released") {
+    Harness h(4, {1280, 800});
+    h.overlay.show_gif_button(kinetra::GifButton::shown);
+    h.device.move_to({105, 12}).press_button(kinetra::MouseButton::left);
+    CHECK(h.frame());
+    CHECK(h.overlay.gif_pressed());
+    for (int held = 1; held <= 3; ++held) {
+        CAPTURE(held);
+        CHECK_MESSAGE(h.frame(), "a game that acts on a held button must not see this press");
+        CHECK_FALSE_MESSAGE(h.overlay.gif_pressed(), "holding the button does not repeat the press");
+    }
+    h.device.release_button(kinetra::MouseButton::left);
+    h.frame();
+    CHECK_FALSE(h.frame());
+    CHECK_FALSE(h.overlay.gif_pressed());
 }
 
 namespace {
