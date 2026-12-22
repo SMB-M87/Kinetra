@@ -229,6 +229,12 @@ TEST_CASE("a solid mesh may have a triangle without area, two parts and a hollow
     CHECK_NOTHROW(SolidMesh{mesh});
 }
 
+TEST_CASE("a solid mesh cannot change once it is made, and a copy keeps its shape") {
+    static_assert(!std::is_copy_assignable_v<SolidMesh> && !std::is_move_assignable_v<SolidMesh>);
+    const SolidMesh solid{kinetra::box_mesh()}, copy{solid};
+    CHECK(copy.mesh().indices == solid.mesh().indices);
+}
+
 TEST_CASE("a mesh that is no solid is refused where it is made") {
     const Mesh good = kinetra::box_mesh();
     const auto refused = [&](auto &&spoil) {

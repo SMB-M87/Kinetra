@@ -212,6 +212,8 @@ class SolidMesh {
         require_outward_faces();
         require_closed();
     }
+    SolidMesh(const SolidMesh &) = default;
+    SolidMesh &operator=(const SolidMesh &) = delete;
 
     const Mesh &mesh() const { return mesh_; }
 
