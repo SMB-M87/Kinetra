@@ -223,6 +223,30 @@ TEST_CASE("Direction at the goal and outside the field") {
     CHECK(field.time(25) == infinity);
 }
 
+TEST_CASE("Direction one float inside the far border is that of the last column and the last row") {
+    const float size = 0.1f;
+    const float border = 9 * size;
+    const float inside = std::nextafter(border, 0.f);
+    REQUIRE(int(inside / size) == 9);
+
+    WeightedGrid wide({border, 2 * size}, {size, size});
+    wide.block(9);
+    const Vec2 west = DistanceField(wide, {0.05f, 0.05f}).direction({inside, 0.05f});
+    CHECK(west.x == doctest::Approx(-1));
+    CHECK(west.y == doctest::Approx(0));
+
+    const WeightedGrid tall({2 * size, border}, {size, size});
+    const DistanceField down(tall, {0.05f, 0.05f});
+    const Vec2 south = down.direction({0.05f, inside});
+    CHECK(south.x == doctest::Approx(0));
+    CHECK(south.y == doctest::Approx(-1));
+    CHECK(down.direction({0.05f, border}) == Vec2{});
+
+    const DistanceField from_border(wide, {inside, 0.05f});
+    CHECK(from_border.reachable(8));
+    CHECK(from_border.direction({0.05f, 0.05f}).x == doctest::Approx(1));
+}
+
 TEST_CASE("A goal outside the grid or blocked reaches nothing") {
     WeightedGrid grid({5, 5}, {1, 1});
     grid.block(12);
