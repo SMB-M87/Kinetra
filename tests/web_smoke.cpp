@@ -207,31 +207,37 @@ class SmokeSession final : public Session {
             fail("a lit face turned away from the sun is black");
         if (ball[0] < 60 || ball[0] <= 2 * ball[2])
             fail("the moving piece of the lit scene has another color");
+        if (lit_at({-3, -1, 0})[0] - lit_at({-0.2f, -1.8f, 0})[0] < 20)
+            fail("a block of the lit scene casts no shadow");
     }
     void fail(const std::string &why) {
         std::printf("kinetra-web-smoke: FAIL %s %s\n", mode_.c_str(), why.c_str());
         done_ = true;
     }
     std::string mode_;
+    static Mesh ground_mesh() {
+        Mesh ground = box_mesh();
+        for (auto &vertex : ground.vertices)
+            vertex.position = {vertex.position.x * 1000, vertex.position.y * 1000, vertex.position.z - 1};
+        return ground;
+    }
+
     static LitScene lit_scene() {
         const auto lit = [](Mesh mesh) {
             return std::make_shared<const LitMesh>(SurfaceMesh{std::move(mesh), {}});
         };
         LitScene scene;
         scene.light.toward_sun = {0.2f, 1, 0.6f};
-        scene.fixed = {{lit(box_mesh()), {}}};
+        scene.fixed = {{lit(box_mesh()), {}}, {lit(ground_mesh()), {}}};
         scene.moving = {{lit(sphere_mesh()), {{1, 0.3f, 0.2f}}, {{1.5f, 0, 1}, {}}}};
         return scene;
     }
 
     static LitScene horizon_scene() {
-        Mesh ground = box_mesh();
-        for (auto &vertex : ground.vertices)
-            vertex.position = {vertex.position.x * 1000, vertex.position.y * 1000, vertex.position.z - 1};
         LitScene scene;
         scene.light.haze = {8, 300};
         scene.fixed = {
-            {std::make_shared<const LitMesh>(SurfaceMesh{std::move(ground), {}}), {{0.2f, 0.25f, 0.1f}}}};
+            {std::make_shared<const LitMesh>(SurfaceMesh{ground_mesh(), {}}), {{0.2f, 0.25f, 0.1f}}}};
         return scene;
     }
 
