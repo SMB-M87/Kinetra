@@ -78,6 +78,7 @@ class Renderer {
 
     const Camera2D &camera() const;
     bool draws_on_floor() const;
+    void ring(Vec2 center, float radius, float width, std::span<const Vec2> directions, Color color);
     Vec2 clip_point(Vec2 world) const;
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color color);
     void triangle(Vec2 a, Vec2 b, Vec2 c, Color ca, Color cb, Color cc);

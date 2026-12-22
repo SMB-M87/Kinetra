@@ -69,6 +69,22 @@ void Solids::circle(Vec2 center, float radius, SolidHeight rise, Color color) co
         renderer_.batch_.solids().cylinder(center, radius, rise, color);
 }
 
+void Solids::ring(Vec2 center, float radius, float width, const RingPart &part, SolidHeight rise,
+                  Color color) const {
+    require_scene(renderer_);
+    detail::require_ring(center, radius, width, part);
+    detail::require_rise(rise);
+    if (width == 0)
+        return;
+    if (!renderer_.draws_on_floor()) {
+        renderer_.ring(center, radius, width, detail::ring_directions(part), color);
+        return;
+    }
+    color = faded(renderer_, color);
+    if (visible(color))
+        renderer_.batch_.solids().prism(ring_mesh(center, radius, width, part), rise, color);
+}
+
 void Solids::polygon(std::span<const Vec2> outline, SolidHeight rise, Color color) const {
     require_scene(renderer_);
     detail::require_solid(true, rise);
