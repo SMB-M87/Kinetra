@@ -378,6 +378,32 @@ struct CopyLimitedGame {
     std::uint64_t hash(State s) const { return graph.hash(s); }
 };
 
+struct FragileStateGame {
+    struct Failure {};
+    struct State {
+        std::size_t at;
+        const bool *failing;
+
+        State(std::size_t vertex, const bool *fails) : at(vertex), failing(fails) {}
+        State(const State &other) : at(other.at), failing(other.failing) {
+            if (*failing)
+                throw Failure{};
+        }
+        State &operator=(const State &) = default;
+        ~State() = default;
+    };
+    using Move = std::size_t;
+
+    GraphGame graph;
+
+    bool maximizing(const State &s) const { return graph.maximizing(s.at); }
+    void moves(const State &s, std::vector<Move> &out) const { graph.moves(s.at, out); }
+    State apply(const State &s, Move m) const { return State(m, s.failing); }
+    std::optional<GameValue> terminal_value(const State &s) const { return graph.terminal_value(s.at); }
+    GameValue evaluate(const State &s) const { return graph.evaluate(s.at); }
+    std::uint64_t hash(const State &s) const { return graph.hash(s.at); }
+};
+
 struct TreeSize {
     std::uint64_t positions{};
     bool horizon{};
@@ -1272,6 +1298,30 @@ TEST_CASE("a move whose copy throws never leaves a result of two depths") {
     }
     CHECK(depths.contains(0));
     CHECK(depths.size() > 3);
+}
+
+TEST_CASE("a start whose root cannot be copied leaves no result of the search before it") {
+    std::mt19937 random(70608);
+    FragileStateGame game;
+    do
+        game.graph = random_tree(random, 4);
+    while (game.graph.terminal_value(0));
+    bool failing = false;
+    const FragileStateGame::State root(0, &failing);
+    for (const AlphaBetaSettings &settings : every_way(4, unlimited))
+        for (const std::uint64_t slice : {std::uint64_t{0}, std::uint64_t{9}, unlimited}) {
+            AlphaBetaSearch<FragileStateGame> search(settings);
+            const auto whole = search.search(game, root);
+            CHECK(whole.depth > 1);
+            search.start(game, root);
+            search.advance(slice);
+            failing = true;
+            CHECK_THROWS_AS(search.start(game, root), FragileStateGame::Failure);
+            failing = false;
+            CHECK(search.done());
+            CHECK(same_in_full(search.result(), AlphaBetaResult<std::size_t>{}));
+            CHECK(same_in_full(search.search(game, root), whole));
+        }
 }
 
 TEST_CASE("the same search gives the same result twice") {

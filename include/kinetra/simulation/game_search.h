@@ -10,6 +10,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace kinetra {
@@ -213,8 +214,8 @@ AlphaBetaResult<typename Game::Move> AlphaBetaSearch<Game>::search(const Game &g
 
 template <SearchGame Game> void AlphaBetaSearch<Game>::start(const Game &game, const State &root) {
     game_ = nullptr;
+    const AlphaBetaResult<Move> previous = std::exchange(result_, {});
     const State &kept_root = frame(0).state.emplace(root);
-    result_ = {};
     if (const std::optional<GameValue> end = game.terminal_value(kept_root)) {
         result_.value = checked(*end);
         result_.solved = true;
