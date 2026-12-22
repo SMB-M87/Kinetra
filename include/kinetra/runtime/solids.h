@@ -12,6 +12,8 @@ struct SolidHeight {
     float base, height;
 };
 
+inline constexpr float distinct_height_in_view_heights = 0.001f;
+
 class Solids {
   public:
     void box(Vec2 center, Vec2 half_extents, float angle, SolidHeight rise, Color color) const;

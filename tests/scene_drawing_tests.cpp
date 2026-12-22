@@ -995,3 +995,63 @@ TEST_CASE("icons and buttons do not belong in a scene, in any view, and leave no
             stage.frame([&] { CHECK_NOTHROW(calls[i]()); });
         }
 }
+
+TEST_CASE("of overlapping solids the highest top shows, from the smallest difference the contract names") {
+    Stage stage;
+    const auto draw = [&](std::size_t shape, Vec2 center, float size, SolidHeight rise, Color color) {
+        const Solids solids = stage.runtime.solids();
+        std::vector<Vec2> outline;
+        for (const Vec2 point : pentagon)
+            outline.push_back(center + point * size);
+        if (shape == 0)
+            solids.box(center, {size, size}, 0.3f, rise, color);
+        else if (shape == 1)
+            solids.circle(center, size, rise, color);
+        else
+            solids.polygon(outline, rise, color);
+    };
+    SceneView turned_perspective = perspective_view;
+    turned_perspective.turn = radians(20);
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.push_back(turned_perspective);
+    for (const Vec2 position : {Vec2{0, 0}, Vec2{300, -200}})
+        for (const SceneView &view : views)
+            for (const Vec2 spot : {Vec2{160, 120}, Vec2{160, 60}}) {
+                stage.runtime.camera.position = position;
+                const SceneCamera eye = stage.eye(view);
+                const Vec2 center = eye.ground(spot);
+                const float difference = distinct_height_in_view_heights *
+                                         stage.runtime.camera.world_length(stage.runtime.camera.viewport.y);
+                const SolidHeight low{0, 1}, high{0.25f, 0.75f + difference};
+                for (std::size_t lower = 0; lower < 3; ++lower)
+                    for (std::size_t upper = 0; upper < 3; ++upper)
+                        for (const float alpha : {1.f, 0.5f})
+                            for (const bool upper_first : {false, true}) {
+                                CAPTURE(position.x);
+                                CAPTURE(int(view.mode));
+                                CAPTURE(view.turn);
+                                CAPTURE(spot.y);
+                                CAPTURE(lower);
+                                CAPTURE(upper);
+                                CAPTURE(alpha);
+                                CAPTURE(upper_first);
+                                stage.scene_frame(view, [&] {
+                                    if (upper_first)
+                                        draw(upper, center, 1, high, blue);
+                                    draw(lower, center, 1.8f, low, {1, 0, 0, alpha});
+                                    if (!upper_first)
+                                        draw(upper, center, 1, high, blue);
+                                });
+                                int wrong = 0;
+                                for (int y = -10; y <= 10; ++y)
+                                    for (int x = -10; x <= 10; ++x) {
+                                        const Vec2 point{float(x) * 0.05f, float(y) * 0.05f};
+                                        if (length(point) > 0.7f)
+                                            continue;
+                                        const Vec3 top = at_height(center + point, 1 + difference);
+                                        wrong += stage.at(*eye.screen(top)) != solid_pixel(blue);
+                                    }
+                                CHECK(wrong == 0);
+                            }
+            }
+}
