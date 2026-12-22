@@ -297,6 +297,17 @@ TEST_CASE("the interpreter scripts input, sets log levels, logs commands and qui
     CHECK(frame.dropped == std::vector<std::string>{"/tmp/my run.txt"});
     CHECK(run.input.next_frame().dropped.empty());
     CHECK(answer(control, "input drop").find("usage: input drop <path>") != std::string::npos);
+    CHECK(answer(control, "input choose-file /tmp/my run.txt") ==
+          R"({"ok":true,"tick":0,"command":"input","event":"choose-file /tmp/my run.txt"})");
+    CHECK(answer(control, "input cancel-file").find("already has") != std::string::npos);
+    CHECK(run.input.next_frame().file->path == "/tmp/my run.txt");
+    answer(control, "input cancel-file");
+    CHECK(run.input.next_frame().file->outcome == kinetra::FileOutcome::cancelled);
+    answer(control, "input fail-file no program");
+    CHECK(run.input.next_frame().file->reason == "no program");
+    CHECK_FALSE(run.input.next_frame().file);
+    CHECK(answer(control, "input choose-file").find("usage: input choose-file <path>") != std::string::npos);
+    CHECK(answer(control, "input fail-file").find("usage: input fail-file <reason>") != std::string::npos);
     CHECK(frame.hit(kinetra::Key::space));
     CHECK_FALSE(frame.down(kinetra::Key::space));
     CHECK(frame.mouse.y == doctest::Approx(20.5));
