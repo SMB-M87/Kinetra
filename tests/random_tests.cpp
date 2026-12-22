@@ -13,6 +13,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace kinetra;
 
@@ -100,6 +101,41 @@ void check_both_forms(std::uint32_t seed, int drawn) {
     REQUIRE(restores(text, restored));
     CHECK(stored(restored) == text);
     CHECK(draw_alike(restored, original));
+}
+
+std::uint32_t word_after(std::uint32_t oldest, std::uint32_t second, std::uint32_t middle) {
+    const std::uint32_t joined = (oldest & upper_bit) | (second & lower_bits);
+    return middle ^ (joined >> 1U) ^ ((joined & 1U) != 0 ? 0x9908b0dfU : 0U);
+}
+
+void extend(std::vector<std::uint32_t> &sequence, std::size_t size) {
+    while (sequence.size() < size) {
+        const std::size_t oldest = sequence.size() - 624;
+        sequence.push_back(word_after(sequence[oldest], sequence[oldest + 1], sequence[oldest + 397]));
+    }
+}
+
+std::vector<std::uint32_t> standard_sequence(std::uint32_t seed, std::size_t size) {
+    std::vector<std::uint32_t> sequence{seed};
+    for (std::uint32_t i = 1; i < 624; ++i) {
+        const std::uint32_t before = sequence.back();
+        sequence.push_back(1812433253U * (before ^ (before >> 30U)) + i);
+    }
+    extend(sequence, size);
+    return sequence;
+}
+
+EngineWords words_from(const std::vector<std::uint32_t> &sequence, std::size_t start) {
+    EngineWords words{};
+    for (std::size_t i = 0; i < words.size(); ++i)
+        words[i] = sequence.at(start + i);
+    return words;
+}
+
+EngineWords words_following(const EngineWords &last) {
+    std::vector<std::uint32_t> sequence(last.begin(), last.end());
+    extend(sequence, 2 * last.size());
+    return words_from(sequence, last.size());
 }
 
 class Grouped : public std::numpunct<char> {
@@ -217,4 +253,143 @@ TEST_CASE("an engine's words do not follow a locale that groups digits") {
         CHECK(draw_alike(*after, engine_drawn(7, drawn)));
         CHECK(draw_alike(*before, engine_drawn(7, drawn)));
     }
+}
+
+TEST_CASE("an engine's words are those of the recurrence the C++ standard defines") {
+    for (const std::uint32_t seed : {0U, 1U, 5489U, 4294967295U}) {
+        const auto sequence = standard_sequence(seed, 1900 + 2 * EngineWords{}.size());
+        for (const int drawn : {0, 1, 2, 227, 228, 622, 623, 624, 625, 1247, 1248, 1249, 1900}) {
+            CAPTURE(seed);
+            CAPTURE(drawn);
+            const auto start = static_cast<std::size_t>(drawn);
+            const std::mt19937 engine = engine_drawn(seed, drawn);
+            CHECK(last_words(engine) == words_from(sequence, start));
+            CHECK(next_words(engine) == words_from(sequence, start + EngineWords{}.size()));
+        }
+    }
+}
+
+TEST_CASE("an engine handed on through both forms still draws the standard's 10000th value") {
+    std::mt19937 engine;
+    std::uint32_t value = 0;
+    for (int draw = 1; draw <= 10000; ++draw) {
+        value = static_cast<std::uint32_t>(engine());
+        if (draw % 101 != 0)
+            continue;
+        CAPTURE(draw);
+        const auto handed_on =
+            draw % 2 == 0 ? engine_after(last_words(engine)) : engine_before(next_words(engine));
+        REQUIRE(handed_on.has_value());
+        engine = *handed_on;
+    }
+    CHECK(value == 4123659995U);
+}
+
+TEST_CASE("any last words that are not all zero give the engine that draws on from them") {
+    std::vector<EngineWords> cases;
+    for (const std::uint32_t fill : {1U, upper_bit, lower_bits, 0xaaaaaaaaU, 0xffffffffU}) {
+        EngineWords words{};
+        words.fill(fill);
+        cases.push_back(words);
+    }
+    for (const std::size_t place : {1U, 2U, 396U, 397U, 622U, 623U})
+        for (const std::uint32_t word : {1U, upper_bit}) {
+            EngineWords words{};
+            words[place] = word;
+            cases.push_back(words);
+        }
+    EngineWords only_top_bit{};
+    only_top_bit.front() = upper_bit;
+    cases.push_back(only_top_bit);
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        CAPTURE(i);
+        const auto engine = engine_after(cases[i]);
+        REQUIRE(engine.has_value());
+        CHECK(last_words(*engine) == cases[i]);
+        const EngineWords next = words_following(cases[i]);
+        CHECK(next_words(*engine) == next);
+        const auto again = engine_before(next);
+        REQUIRE(again.has_value());
+        CHECK(next_words(*again) == next);
+    }
+}
+
+TEST_CASE("next words are refused for each bit that breaks the recurrence and for no other") {
+    const EngineWords drawn = next_words(engine_drawn(7, 1000));
+    const auto flipped = [&drawn](std::size_t place, std::uint32_t bit) {
+        EngineWords words = drawn;
+        words[place] ^= 1U << bit;
+        return words;
+    };
+    const auto accepted_exactly = [](const EngineWords &words) {
+        const auto engine = engine_before(words);
+        return engine.has_value() && next_words(*engine) == words;
+    };
+    for (std::uint32_t bit = 0; bit < 32; ++bit) {
+        CAPTURE(bit);
+        CHECK(engine_before(flipped(0, bit)).has_value() == (bit == 31));
+        CHECK(engine_before(flipped(396, bit)).has_value() == (bit == 30));
+        CHECK(engine_before(flipped(623, bit)).has_value() == (bit == 30));
+    }
+    for (const std::size_t place : {1U, 226U, 227U, 395U, 397U, 622U})
+        for (const std::uint32_t bit : {0U, 31U}) {
+            CAPTURE(place);
+            CAPTURE(bit);
+            CHECK(accepted_exactly(flipped(place, bit)));
+        }
+}
+
+TEST_CASE("a stored engine with a word too large or a word too few or too many leaves the engine as it was") {
+    const std::mt19937 before = engine_drawn(5, 10);
+    const EngineWords words = next_words(engine_drawn(7, 1000));
+    const auto line_of = [&words](std::size_t count, std::uint64_t added) {
+        std::string line = "random " + std::to_string(count);
+        for (std::size_t i = 0; i < count; ++i)
+            line += ' ' + std::to_string(words[i % words.size()] + (i + 1 == words.size() ? added : 0U));
+        return line + '\n';
+    };
+    std::mt19937 engine = before;
+    for (const std::string &text :
+         {line_of(624, std::uint64_t{1} << 32U), line_of(623, 0), line_of(625, 0)}) {
+        CHECK_FALSE(restores(text, engine));
+        CHECK(engine == before);
+    }
+    CHECK(restores(line_of(624, 0), engine));
+    CHECK(next_words(engine) == words);
+}
+
+TEST_CASE("engines stored one after the other are each read back in their place") {
+    std::ostringstream out;
+    {
+        StateWriter writer(out);
+        store_state(writer, "first", engine_drawn(1, 0));
+        store_state(writer, "second", engine_drawn(2, 700));
+        writer.line("after") << 42;
+    }
+    std::istringstream in(out.str());
+    StateReader reader(in);
+    std::mt19937 first;
+    std::mt19937 second;
+    restore_state(reader, "first", first);
+    restore_state(reader, "second", second);
+    CHECK(reader.line("after").value<int>() == 42);
+    reader.end_line();
+    CHECK(draw_alike(first, engine_drawn(1, 0)));
+    CHECK(draw_alike(second, engine_drawn(2, 700)));
+}
+
+TEST_CASE("a stored engine that lacks a last word of zero is refused") {
+    EngineWords words = next_words(engine_drawn(7, 1000));
+    words[396] ^= words[623];
+    words[623] = 0;
+    const std::string line = stored_line(words);
+    std::mt19937 engine;
+    REQUIRE(restores(line, engine));
+    CHECK(next_words(engine) == words);
+
+    std::string shortened = line.substr(0, line.size() - std::string(" 0\n").size()) + '\n';
+    shortened.replace(0, std::string("random 624").size(), "random 623");
+    std::mt19937 kept = engine_drawn(5, 10);
+    CHECK_FALSE(restores(shortened, kept));
+    CHECK(kept == engine_drawn(5, 10));
 }
