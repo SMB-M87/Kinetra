@@ -1,6 +1,7 @@
 #pragma once
 
 #include <kinetra/runtime/ui/draw.h>
+#include <kinetra/runtime/ui/frame.h>
 #include <kinetra/simulation/math.h>
 #include <kinetra/view/actions.h>
 #include <kinetra/view/input.h>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -48,6 +50,12 @@ struct TouchControlState {
     Vec2 knob{};
     Vec2 direction{};
     bool held{}, started{};
+};
+
+struct FreeSpan {
+    float left{}, right{};
+
+    float width() const { return std::max(0.f, right - left); }
 };
 
 void draw_touch_controls(Runtime &runtime, const Theme &theme, std::span<const TouchControlState> controls,
@@ -137,6 +145,25 @@ class TouchControls {
             areas.push_back({low, high - low});
         }
         return areas;
+    }
+    void explain(Frame &frame, std::span<const std::string_view> cards) const {
+        if (!shown_)
+            return;
+        for (std::size_t i = 0; i < states_.size() && i < cards.size(); ++i) {
+            const Vec2 reach{states_[i].radius, states_[i].radius};
+            frame.explain({states_[i].center - reach, reach * 2}, cards[i]);
+        }
+    }
+    FreeSpan free_span(Vec2 viewport) const {
+        FreeSpan span{0, viewport.x};
+        if (!shown_)
+            return span;
+        for (const TouchControlState &state : states_)
+            if (state.center.x < viewport.x / 2)
+                span.left = std::max(span.left, state.center.x + state.radius);
+            else
+                span.right = std::min(span.right, state.center.x - state.radius);
+        return span;
     }
     bool holds(std::int64_t id) const {
         return std::any_of(states_.begin(), states_.end(),
