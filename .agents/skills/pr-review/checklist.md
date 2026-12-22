@@ -92,6 +92,7 @@ Mistakes that reviews and CI found in Kinetra and Kinetra-Lab and that can happe
 - **Pass every input of a C-library test through a run-time value**: constant arguments test the compiler's folding.
 - **Trial: when a new type joins the overloads of an existing function, compile the existing braced calls, Lab's included, with its header forced in** (`g++ -fsyntax-only -include <header>`): a type that can be made from fewer values than it has members makes them ambiguous, and CI stays green until something includes the header (case: SMB-M87/Kinetra#677; look again at the v0.3.0 retro).
 - **Test extracted geometry under translation and another scale of world units.**
+- **Trial: when an exact geometric check guards a call made every frame, test it on a valid shape after turning it and moving it far from the origin**: rounding can break a property that the caller's own data has (case: SMB-M87/Kinetra#700; look again at the v0.3.0 retro).
 - **Keep assertion operands printable** when replacing scalar checks with value types, so failures show values.
 - **Compare a text file a test reads by its content, never its bytes**: Windows writes `\r\n`.
 - **After a layout change, assert the content whose position must change**, not a control that responds anyway.

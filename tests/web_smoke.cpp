@@ -8,10 +8,12 @@
 #include <kinetra/runtime/solids.h>
 #include <kinetra/runtime/sound.h>
 #include <kinetra/runtime/ui/touch_controls.h>
+#include <kinetra/view/mesh.h>
 #include <kinetra/view/view_switch.h>
 
 #include <emscripten.h>
 
+#include <array>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -26,6 +28,8 @@ constexpr int checked_frame = 3;
 constexpr Color background{0.2f, 0.6f, 0.9f, 1};
 constexpr Vec2 block_offset{-4, 1};
 constexpr float block_height = 1;
+constexpr Vec2 ball_offset{4, 1};
+constexpr float ball_radius = 1;
 
 class SmokeSession final : public Session {
   public:
@@ -48,18 +52,30 @@ class SmokeSession final : public Session {
         runtime.reader().read_back(true);
         runtime.begin(background);
         const SceneCamera eye{runtime.camera, angled_view};
+        const SceneCamera near_eye{runtime.camera, perspective_view};
         const Vec2 block = runtime.camera.position + block_offset;
+        const Vec2 ball = runtime.camera.position + ball_offset;
         {
             const auto scene = runtime.scene(angled_view);
             runtime.renderer().box(block, {1.5f, 1.5f}, 0, {0, 0, 0});
             runtime.solids().box(block, {0.5f, 0.5f}, 0, {0, block_height}, {1, 0, 0});
             runtime.solids().circle(block + Vec2{0, 1}, 0.5f, {0, block_height}, {0, 1, 0});
         }
+        {
+            const auto scene = runtime.scene(perspective_view);
+            runtime.renderer().box(ball, {1.5f, 1.5f}, 0, {0, 0, 0});
+            runtime.solids().mesh(ball_, at_height(ball, 0), {ball_radius, ball_radius, 2 * ball_radius}, 0,
+                                  {0, 1, 0});
+            runtime.solids().box(ball + Vec2{0, 1.2f}, {0.5f, 0.1f}, 0, {0, 0.5f}, {1, 0, 0});
+        }
         runtime.end();
         if (++frames_ != checked_frame)
             return;
         check_scene(runtime, *eye.screen(at_height(block, block_height)),
                     *eye.screen(at_height(block + Vec2{0, 0.5f}, 0.2f)));
+        check_mesh(runtime, *near_eye.screen(at_height(ball, 2 * ball_radius)),
+                   *near_eye.screen(at_height(ball + Vec2{0, 1.2f}, 0.2f)),
+                   *near_eye.screen(at_height(ball + Vec2{1.3f, -1.3f}, 0)));
         const FramePixels &frame = runtime.reader().frame();
         const auto pixel = frame.pixel(frame.width / 2, frame.height / 2);
         const auto near = [](int value, int expected) {
@@ -77,22 +93,33 @@ class SmokeSession final : public Session {
     SessionRequest request() const override { return done_ ? SessionRequest::exit : SessionRequest::none; }
 
   private:
-    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden) {
+    static std::array<int, 3> at(const Runtime &runtime, Vec2 point) {
         const FramePixels &frame = runtime.reader().frame();
-        const auto at = [&](Vec2 point) {
-            return frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
-                               int(point.y * float(frame.height) / runtime.camera.viewport.y));
-        };
-        if (at(top)[0] != 255 || at(top)[1] != 0)
+        const auto pixel = frame.pixel(int(point.x * float(frame.width) / runtime.camera.viewport.x),
+                                       int(point.y * float(frame.height) / runtime.camera.viewport.y));
+        return {pixel[0], pixel[1], pixel[2]};
+    }
+    void check_scene(const Runtime &runtime, Vec2 top, Vec2 hidden) {
+        if (at(runtime, top)[0] != 255 || at(runtime, top)[1] != 0)
             fail("the block's top face has another color");
-        if (at(hidden)[1] != 0)
+        if (at(runtime, hidden)[1] != 0)
             fail("a far solid shines through the near block");
+    }
+    void check_mesh(const Runtime &runtime, Vec2 top, Vec2 hidden, Vec2 floor) {
+        const auto lit = at(runtime, top);
+        if (lit[0] != 0 || lit[1] < 250 || lit[2] != 0)
+            fail("the top of the free mesh has another color");
+        if (at(runtime, hidden)[0] != 0)
+            fail("a far solid shines through the free mesh");
+        if (at(runtime, floor) != std::array{0, 0, 0})
+            fail("the floor under the free mesh has another color");
     }
     void fail(const std::string &why) {
         std::printf("kinetra-web-smoke: FAIL %s %s\n", mode_.c_str(), why.c_str());
         done_ = true;
     }
     std::string mode_;
+    std::shared_ptr<const SolidMesh> ball_ = std::make_shared<const SolidMesh>(sphere_mesh());
     int frames_ = 0;
     bool done_ = false;
     bool exit_seen_ = false;

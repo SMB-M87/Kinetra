@@ -11,6 +11,7 @@ SceneScope::SceneScope(Renderer &renderer, const SceneView &view)
     : renderer_(renderer), eye_(renderer.camera_, view) {
     if (renderer_.in_scene())
         throw std::logic_error("A scene inside a scene");
+    renderer_.batch_.free_released_meshes();
     if (eye_.view().mode != ViewMode::flat)
         renderer_.batch_.begin_scene(eye_.matrix());
     renderer_.scene_ = &eye_;

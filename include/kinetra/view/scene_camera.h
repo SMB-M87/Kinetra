@@ -61,6 +61,13 @@ inline SceneView limited(SceneView view) {
     return view;
 }
 
+inline SceneView turned(SceneView view, float turn, float tilt) {
+    view = limited(view);
+    view.turn += turn;
+    view.tilt += tilt;
+    return limited(view);
+}
+
 class SceneCamera {
   public:
     explicit SceneCamera(const Camera2D &camera, SceneView view = {})

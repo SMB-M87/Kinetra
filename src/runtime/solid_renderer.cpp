@@ -28,9 +28,16 @@ out vec4 color;
 const vec3 light = vec3(-2, -3, 6) / 7.0;
 const float contrast = 0.45;
 vec2 turned(vec2 v) { return vec2(place.z * v.x - place.w * v.y, place.w * v.x + place.z * v.y); }
+vec3 scaled_normal() {
+    const float thinnest = 1e-6;
+    if (size.w <= 0.0)
+        return vec3(0, 0, 1);
+    vec3 scale = max(size.xyw / max(size.x, max(size.y, size.w)), thinnest);
+    return normalize(normal * scale.yxx * scale.zzy);
+}
 void main() {
-    vec3 facing = normal * size.yxx * size.wwy;
-    facing = normalize(vec3(turned(facing.xy), facing.z));
+    vec3 facing = scaled_normal();
+    facing.xy = turned(facing.xy);
     float shade = 1.0 - contrast * (light.z - dot(facing, light));
     color = vec4(tint.rgb * shade, tint.a);
     gl_Position = scene * vec4(place.xy + turned(position.xy * size.xy), size.z + position.z * size.w, 1);
@@ -78,8 +85,7 @@ SolidRenderer::SolidRenderer() {
 SolidRenderer::~SolidRenderer() {
     glDeleteBuffers(1, &loose_vertices_);
     glDeleteVertexArrays(1, &loose_vao_);
-    destroy(cylinders_);
-    destroy(boxes_);
+    each_shape([](Shape &shape) { destroy(shape); });
     glDeleteProgram(program_);
 }
 
@@ -112,25 +118,51 @@ void SolidRenderer::destroy(Shape &shape) {
     glDeleteVertexArrays(1, &shape.vao);
 }
 
+void SolidRenderer::free_released_meshes() {
+    std::erase_if(free_shapes_, [](FreeShape &free) {
+        if (!free.owner.expired())
+            return false;
+        destroy(free.shape);
+        return true;
+    });
+}
+
 void SolidRenderer::box(Vec2 center, Vec2 half_extents, Rotation rotation, SolidHeight rise, Color color) {
-    boxes_.queue.of(color).push_back({center, rotation.cosine, rotation.sine, half_extents, rise, color});
+    queued(boxes_.queue, color)
+        .push_back({center, rotation.cosine, rotation.sine, half_extents, rise, color});
 }
 
 void SolidRenderer::cylinder(Vec2 center, float radius, SolidHeight rise, Color color) {
-    cylinders_.queue.of(color).push_back({center, 1, 0, {radius, radius}, rise, color});
+    queued(cylinders_.queue, color).push_back({center, 1, 0, {radius, radius}, rise, color});
+}
+
+SolidRenderer::Shape &SolidRenderer::shape_of(const std::shared_ptr<const SolidMesh> &mesh) {
+    for (auto &free : free_shapes_)
+        if (free.mesh == mesh.get() && !free.owner.owner_before(mesh) && !mesh.owner_before(free.owner))
+            return free.shape;
+    auto &added = free_shapes_.emplace_back(FreeShape{mesh, mesh.get(), {}});
+    create(added.shape, mesh->mesh());
+    return added.shape;
+}
+
+void SolidRenderer::mesh(const std::shared_ptr<const SolidMesh> &mesh, Vec3 place, Vec3 scale,
+                         Rotation rotation, Color color) {
+    queued(shape_of(mesh).queue, color)
+        .push_back({{place.x, place.y},
+                    rotation.cosine,
+                    rotation.sine,
+                    {scale.x, scale.y},
+                    {place.z, scale.z},
+                    color});
 }
 
 void SolidRenderer::prism(const Mesh &mesh, SolidHeight rise, Color color) {
-    auto &vertices = loose_.of(color);
+    auto &vertices = queued(loose_, color);
     for (const auto index : mesh.indices) {
         MeshVertex vertex = mesh.vertices[index];
         vertex.position.z = rise.base + vertex.position.z * rise.height;
         vertices.push_back({vertex.position, vertex.normal, color});
     }
-}
-
-bool SolidRenderer::pending() const {
-    return !boxes_.queue.empty() || !cylinders_.queue.empty() || !loose_.empty();
 }
 
 void SolidRenderer::flush(const Mat4 &matrix) {
@@ -145,8 +177,9 @@ void SolidRenderer::flush(const Mat4 &matrix) {
         glClear(GL_DEPTH_BUFFER_BIT);
     depth_is_clear_ = true;
     draw_opaque();
-    if (!boxes_.queue.translucent.empty() || !cylinders_.queue.translucent.empty() ||
-        !loose_.translucent.empty()) {
+    bool translucent = !loose_.translucent.empty();
+    each_shape([&](Shape &shape) { translucent = translucent || !shape.queue.translucent.empty(); });
+    if (translucent) {
         upload_translucent();
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         draw_translucent();
@@ -157,29 +190,27 @@ void SolidRenderer::flush(const Mat4 &matrix) {
     glDisable(GL_CULL_FACE);
     glDepthFunc(GL_LESS);
     glDisable(GL_DEPTH_TEST);
-    boxes_.queue.clear();
-    cylinders_.queue.clear();
+    each_shape([](Shape &shape) { shape.queue.clear(); });
     loose_.clear();
+    pending_ = false;
 }
 
-void SolidRenderer::upload_translucent() const {
-    upload(boxes_.instances, boxes_.queue.translucent);
-    upload(cylinders_.instances, cylinders_.queue.translucent);
+void SolidRenderer::upload_translucent() {
+    each_shape([](Shape &shape) { upload(shape.instances, shape.queue.translucent); });
     upload(loose_vertices_, loose_.translucent);
 }
 
-void SolidRenderer::draw_opaque() const {
-    upload(boxes_.instances, boxes_.queue.opaque);
-    draw(boxes_, boxes_.queue.opaque);
-    upload(cylinders_.instances, cylinders_.queue.opaque);
-    draw(cylinders_, cylinders_.queue.opaque);
+void SolidRenderer::draw_opaque() {
+    each_shape([](Shape &shape) {
+        upload(shape.instances, shape.queue.opaque);
+        draw(shape, shape.queue.opaque);
+    });
     upload(loose_vertices_, loose_.opaque);
     draw(loose_.opaque);
 }
 
-void SolidRenderer::draw_translucent() const {
-    draw(boxes_, boxes_.queue.translucent);
-    draw(cylinders_, cylinders_.queue.translucent);
+void SolidRenderer::draw_translucent() {
+    each_shape([](Shape &shape) { draw(shape, shape.queue.translucent); });
     draw(loose_.translucent);
 }
 

@@ -16,6 +16,7 @@
 #include <kinetra/runtime/ui/time_controls.h>
 #include <kinetra/runtime/ui/touch_controls.h>
 #include <kinetra/runtime/ui/widgets.h>
+#include <kinetra/view/mesh.h>
 #include <kinetra/view/synthetic_input.h>
 
 #include <doctest/doctest.h>
@@ -26,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -53,7 +55,11 @@ SceneView angled(float turn_degrees) {
     return view;
 }
 
-const std::array<SceneView, 4> tilted_views{angled(0), angled(20), angled(45), perspective_view};
+const std::array<SceneView, 5> tilted_views{angled(0), angled(20), angled(45), perspective_view,
+                                            turned(perspective_view, radians(-35), 0)};
+const std::array<SceneView, 4> perspective_views{perspective_view, turned(perspective_view, radians(20), 0),
+                                                 turned(perspective_view, radians(-130), radians(90)),
+                                                 turned(perspective_view, radians(75), radians(-40))};
 
 struct Stage {
     Runtime runtime{"Kinetra scenes", 320, 240};
@@ -132,11 +138,86 @@ bool only(Rgba pixel, std::size_t channel) {
 const std::array<Vec2, 5> pentagon{Vec2{1, 0}, Vec2{0.3f, 0.9f}, Vec2{-0.8f, 0.6f}, Vec2{-0.8f, -0.6f},
                                    Vec2{0.3f, -0.9f}};
 
+std::shared_ptr<const SolidMesh> shared_mesh(Mesh mesh) {
+    return std::make_shared<const SolidMesh>(std::move(mesh));
+}
+
+int vertex_arrays() {
+    int count = 0;
+    for (GLuint name = 1; name < 200; ++name)
+        count += glIsVertexArray(name) == GL_TRUE;
+    return count;
+}
+
+Mesh ramp_mesh() {
+    const Vec3 slope = normalized({-1, 0, 2}), left{0, -1, 0}, right{0, 1, 0}, back{1, 0, 0}, down{0, 0, -1};
+    const Vec3 a{-1, -1, 0}, b{1, -1, 0}, c{1, 1, 0}, d{-1, 1, 0}, e{1, -1, 1}, f{1, 1, 1};
+    Mesh mesh;
+    const auto face = [&](std::initializer_list<Vec3> corners, Vec3 normal) {
+        const std::size_t first = mesh.vertices.size();
+        for (const Vec3 corner : corners)
+            mesh.vertices.push_back({corner, normal});
+        for (std::size_t i = 1; i + 1 < corners.size(); ++i)
+            for (const std::size_t index : {first, first + i, first + i + 1})
+                mesh.indices.push_back(static_cast<std::uint16_t>(index));
+    };
+    face({a, e, f, d}, slope);
+    face({a, b, e}, left);
+    face({c, d, f}, right);
+    face({b, c, f, e}, back);
+    face({a, d, c, b}, down);
+    return mesh;
+}
+
+std::optional<Vec3> first_hit(const Ray3 &ray, Aabb box, float base, float height) {
+    const std::array<std::array<float, 4>, 3> slabs{
+        std::array{ray.origin.x, ray.direction.x, box.min.x, box.max.x},
+        std::array{ray.origin.y, ray.direction.y, box.min.y, box.max.y},
+        std::array{ray.origin.z, ray.direction.z, base, base + height}};
+    float enter = -std::numeric_limits<float>::infinity(), leave = -enter;
+    for (const auto &[from, along, low, high] : slabs) {
+        if (along == 0) {
+            if (from < low || from > high)
+                return std::nullopt;
+            continue;
+        }
+        const float a = (low - from) / along, b = (high - from) / along;
+        enter = std::max(enter, std::min(a, b));
+        leave = std::min(leave, std::max(a, b));
+    }
+    if (enter > leave)
+        return std::nullopt;
+    return ray.at(enter);
+}
+
 std::vector<Vec2> pentagon_at(Vec2 center) {
     std::vector<Vec2> outline;
     for (const Vec2 point : pentagon)
         outline.push_back(center + point);
     return outline;
+}
+
+Mesh gem_mesh() {
+    Mesh mesh;
+    for (const Vec3 direction :
+         {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{-1, 0, 0}, Vec3{0, -1, 0}, Vec3{0, 0, 1}, Vec3{0, 0, -1}})
+        mesh.vertices.push_back({{direction.x, direction.y, (1 + direction.z) / 2}, direction});
+    mesh.indices = {0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4, 1, 0, 5, 2, 1, 5, 3, 2, 5, 0, 3, 5};
+    return mesh;
+}
+
+bool ray_meets(const Ray3 &ray, const Mesh &mesh, const std::function<Vec3(Vec3)> &placed) {
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        std::array<Vec3, 3> corners;
+        for (std::size_t j = 0; j < 3; ++j)
+            corners[j] = placed(mesh.vertices[mesh.indices[i + j]].position) - ray.origin;
+        bool inside = true;
+        for (std::size_t j = 0; j < 3; ++j)
+            inside = inside && dot(cross(corners[j], corners[(j + 1) % 3]), ray.direction) <= 0;
+        if (inside)
+            return true;
+    }
+    return false;
 }
 }
 
@@ -1281,4 +1362,660 @@ TEST_CASE("a dented, crossing or twice drawn outline is refused at any angle, fa
                 CHECK(accepted == 0);
                 CHECK_MESSAGE(!stage.inked(), "a refused solid drew something");
             }
+}
+
+TEST_CASE("a floor that passes behind the eye fills the window, each color on its own side") {
+    Stage stage;
+    for (const Vec2 position : {Vec2{0, 0}, Vec2{120, -75}})
+        for (const SceneView &view : perspective_views)
+            for (const float reach : {100.f, 5000.f}) {
+                CAPTURE(position.x);
+                CAPTURE(view.turn);
+                CAPTURE(view.tilt);
+                CAPTURE(reach);
+                stage.runtime.camera.position = position;
+                const SceneCamera eye = stage.eye(view);
+                REQUIRE_FALSE(eye.screen(at_height(position + toward_viewer(view, reach), 0)));
+                const Vec2 side = rotated({reach, 0}, view.turn);
+                const auto floor = [&] {
+                    stage.runtime.renderer().box(position - side, {reach, reach}, view.turn, red);
+                    stage.runtime.renderer().box(position + side, {reach, reach}, view.turn, green);
+                };
+                const auto plates = [&] {
+                    stage.runtime.solids().box(position - side, {reach, reach}, view.turn, {0, 0}, red);
+                    stage.runtime.solids().box(position + side, {reach, reach}, view.turn, {0, 0}, green);
+                };
+                for (const std::function<void()> &draw : {std::function<void()>{floor}, {plates}}) {
+                    stage.scene_frame(view, draw, blue);
+                    int wrong = 0;
+                    for (int y = 0; y < 240; ++y)
+                        for (int x = 0; x < 320; ++x)
+                            if (x < 159 || x > 160)
+                                wrong += stage.at(Vec2{float(x), float(y)} + pixel_center) !=
+                                         solid_pixel(x < 160 ? red : green);
+                    CHECK(wrong == 0);
+                }
+            }
+}
+
+TEST_CASE("the floor point of a pixel is the tile drawn there, all over a perspective window") {
+    Stage stage;
+    stage.runtime.camera.position = {13.3f, -7.1f};
+    constexpr float half = 0.6f;
+    constexpr int reach = 45;
+    const auto tile = [](Vec2 point) { return Vec2{std::floor(point.x), std::floor(point.y)}; };
+    const auto odd = [](Vec2 corner) { return (int(corner.x) + int(corner.y)) % 2 != 0; };
+    for (const SceneView &view : perspective_views) {
+        CAPTURE(view.turn);
+        CAPTURE(view.tilt);
+        const SceneCamera eye = stage.eye(view);
+        const Vec2 middle = tile(stage.runtime.camera.position / (2 * half));
+        stage.scene_frame(view, [&] {
+            for (int y = -reach; y <= reach; ++y)
+                for (int x = -reach; x <= reach; ++x) {
+                    const Vec2 corner = middle + Vec2{float(x), float(y)};
+                    stage.runtime.renderer().box((corner + Vec2{0.5f, 0.5f}) * (2 * half), {half, half}, 0,
+                                                 odd(corner) ? red : green);
+                }
+        });
+        int compared = 0, wrong = 0;
+        for (int y = 2; y < 238; y += 4)
+            for (int x = 2; x < 318; x += 4) {
+                const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
+                const Vec2 corner = tile(eye.ground(pixel) / (2 * half));
+                bool inside = true;
+                for (const Vec2 step : {Vec2{-1, -1}, Vec2{1, -1}, Vec2{1, 1}, Vec2{-1, 1}})
+                    inside = inside && tile(eye.ground(pixel + step) / (2 * half)) == corner;
+                if (!inside)
+                    continue;
+                ++compared;
+                wrong += stage.at(pixel) != solid_pixel(odd(corner) ? red : green);
+            }
+        CHECK(compared > 1000);
+        CHECK(wrong == 0);
+    }
+}
+
+TEST_CASE("the ray of a pixel meets a block where the block is drawn, and a block at the eye is cut") {
+    Stage stage;
+    for (const SceneView &view : perspective_views) {
+        const SceneCamera eye = stage.eye(view);
+        const Vec3 eye_place = eye.ray({160, 120}).origin;
+        const Vec2 below{eye_place.x, eye_place.y};
+        const Vec2 beside = below + rotated({1.2f, 1.5f}, view.turn);
+        const auto around = [](Vec2 center, Vec2 half) { return Aabb{center - half, center + half}; };
+        struct Block {
+            Aabb box;
+            float base, height;
+            bool cut;
+        };
+        const std::array blocks{Block{around({0.4f, -0.3f}, {1.5f, 0.6f}), 0, 1.2f, false},
+                                Block{around(toward_viewer(view, -3), {0.5f, 0.5f}), 0.7f, 2.f, false},
+                                Block{around(beside, {0.8f, 0.8f}), 0, 40, true},
+                                Block{around(below, {0.5f, 0.5f}), 0, 40, true},
+                                Block{around(below * 0.5f, {30, 30}), -1, 1.5f, false}};
+        for (std::size_t i = 0; i < blocks.size(); ++i) {
+            CAPTURE(view.turn);
+            CAPTURE(view.tilt);
+            CAPTURE(i);
+            const auto &[box, base, height, cut] = blocks[i];
+            stage.scene_frame(view, [&] {
+                stage.runtime.solids().box(box.center(), (box.max - box.min) / 2, 0, {base, height}, white);
+            });
+            const auto drawn_at = [&](Vec2 pixel) {
+                const auto hit = first_hit(eye.ray(pixel), box, base, height);
+                return hit && eye.screen(*hit);
+            };
+            int compared = 0, wrong = 0, drawn = 0, was_cut = 0;
+            for (int y = 1; y < 239; y += 3)
+                for (int x = 1; x < 319; x += 3) {
+                    const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
+                    const bool wanted = drawn_at(pixel);
+                    bool settled = true;
+                    for (const Vec2 step : {Vec2{-1, -1}, Vec2{1, -1}, Vec2{1, 1}, Vec2{-1, 1}})
+                        settled = settled && drawn_at(pixel + step) == wanted;
+                    if (!settled)
+                        continue;
+                    ++compared;
+                    drawn += wanted;
+                    was_cut += !wanted && first_hit(eye.ray(pixel), box, base, height).has_value();
+                    wrong += (stage.at(pixel) != solid_pixel(black)) != wanted;
+                }
+            CHECK(compared > 7000);
+            CHECK(wrong == 0);
+            if (!cut)
+                CHECK(drawn > 50);
+            CHECK((was_cut > 0) == cut);
+        }
+    }
+}
+
+TEST_CASE("in perspective the nearer of two equal blocks is drawn larger, by the ratio of their zooms") {
+    Stage stage;
+    const auto width_at = [&](const SceneView &view, float toward) {
+        const Vec2 center = toward_viewer(view, toward);
+        stage.scene_frame(
+            view, [&] { stage.runtime.solids().box(center, {1, 0.1f}, view.turn, {0, 0.1f}, white); });
+        const auto drawn = stage.inked();
+        REQUIRE(drawn);
+        return drawn->size.x;
+    };
+    for (const SceneView &view : perspective_views) {
+        CAPTURE(view.turn);
+        CAPTURE(view.tilt);
+        const SceneCamera eye = stage.eye(view);
+        const float near_width = width_at(view, 2), far_width = width_at(view, -2);
+        CHECK(near_width > far_width + 1);
+        CHECK(std::abs(near_width - 2 * eye.pixels_per_unit(at_height(toward_viewer(view, 2.1f), 0.1f))) < 2);
+        CHECK(std::abs(far_width - 2 * eye.pixels_per_unit(at_height(toward_viewer(view, -1.9f), 0.1f))) < 2);
+    }
+    CHECK(std::abs(width_at(angled(20), 2) - width_at(angled(20), -2)) <= 1);
+}
+
+TEST_CASE("depth holds from the farthest to the nearest zoom, up to the corners of the window") {
+    Stage stage;
+    stage.runtime.camera.position = {7, -3};
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.insert(views.end(), perspective_views.begin(), perspective_views.end());
+    for (const float zoom : {0.001f, 0.3f, 32.f, 2000.f})
+        for (const SceneView &view : views) {
+            stage.runtime.camera.pixels_per_unit = zoom;
+            const SceneCamera eye = stage.eye(view);
+            const float window = stage.runtime.camera.world_length(stage.runtime.camera.viewport.y);
+            const float step = distinct_height_in_view_heights * window, size = 0.1f * window;
+            for (const Vec2 spot : {Vec2{160, 120}, Vec2{12, 12}, Vec2{308, 12}, Vec2{12, 228}}) {
+                CAPTURE(zoom);
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(view.tilt);
+                CAPTURE(spot.x);
+                CAPTURE(spot.y);
+                const Vec2 center = eye.ground(spot);
+                stage.scene_frame(view, [&] {
+                    stage.runtime.solids().circle(center, size, {0, step}, blue);
+                    stage.runtime.solids().box(center, {3 * size, 3 * size}, 0, {0, 0}, red);
+                });
+                CHECK(stage.at(*eye.screen(at_height(center, step))) == solid_pixel(blue));
+                if (spot.y > 120)
+                    continue;
+                const Vec2 in_front = center + toward_viewer(view, 1.1f * size);
+                const Vec2 behind = center + toward_viewer(view, -size);
+                for (const bool front_first : {true, false}) {
+                    stage.scene_frame(view, [&] {
+                        const auto block = [&](Vec2 place, Color color) {
+                            stage.runtime.solids().box(place, {size, size}, view.turn, {0, size}, color);
+                        };
+                        if (front_first)
+                            block(in_front, blue);
+                        block(behind, red);
+                        if (!front_first)
+                            block(in_front, blue);
+                    });
+                    CHECK_MESSAGE(only(stage.at(*eye.screen(at_height(center, 0.02f * size))), 2),
+                                  "the foot of the block behind is hidden");
+                }
+            }
+        }
+}
+
+TEST_CASE("a built-in shape drawn as a free mesh gives the same picture, and its outline in 2D") {
+    Stage stage;
+    const auto box = shared_mesh(box_mesh()), cylinder = shared_mesh(cylinder_mesh());
+    for (const SceneView &view : tilted_views)
+        for (const float alpha : {1.f, 0.5f}) {
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(alpha);
+            const Color warm{0.9f, 0.6f, 0.2f, alpha}, cold{0.2f, 0.6f, 0.9f, alpha};
+            const auto solids = stage.runtime.solids();
+            stage.scene_frame(view, [&] {
+                solids.box({-1.5f, 0}, {1.6f, 0.4f}, 0.7f, {0.5f, 1.5f}, warm);
+                solids.circle({1.5f, 0.5f}, 1.2f, {0, 2}, cold);
+            });
+            const auto wanted = stage.pixels();
+            stage.scene_frame(view, [&] {
+                solids.mesh(box, {-1.5f, 0, 0.5f}, {1.6f, 0.4f, 1.5f}, 0.7f, warm);
+                solids.mesh(cylinder, {1.5f, 0.5f, 0}, {1.2f, 1.2f, 2}, 0, cold);
+            });
+            const auto drawn = stage.pixels();
+            std::size_t apart = 0;
+            for (std::size_t i = 0; i < wanted.size(); ++i)
+                apart += std::abs(int(drawn[i]) - int(wanted[i])) > 1;
+            CHECK(apart <= 40);
+        }
+    for (const float alpha : {1.f, 0.5f}) {
+        CAPTURE(alpha);
+        const Color color{0.9f, 0.6f, 0.2f, alpha};
+        stage.scene_frame({}, [&] { stage.runtime.renderer().box({1, 0.5f}, {1.6f, 0.4f}, 0.7f, color); });
+        const auto wanted = stage.pixels();
+        stage.scene_frame(
+            {}, [&] { stage.runtime.solids().mesh(box, {1, 0.5f, 3}, {1.6f, 0.4f, 1.5f}, 0.7f, color); });
+        CHECK_MESSAGE(stage.pixels() == wanted, "the 2D picture of a box");
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a free mesh keeps the right light when it is stretched and turned") {
+    Stage stage;
+    const auto ramp = shared_mesh(ramp_mesh());
+    const Color color = bytes(240, 200, 120);
+    const float angle = 0.4f;
+    const Vec3 stretched{0.6f, 1.4f, 2.5f};
+    Mesh by_hand = ramp_mesh();
+    for (auto &[position, normal] : by_hand.vertices) {
+        const Vec2 flat = rotated({position.x * stretched.x, position.y * stretched.y}, angle);
+        position = at_height(flat, position.z * stretched.z);
+    }
+    for (std::size_t i = 0; i < by_hand.indices.size(); i += 3) {
+        const auto corner = [&](std::size_t j) -> MeshVertex & {
+            return by_hand.vertices[by_hand.indices[i + j]];
+        };
+        const Vec3 face = normalized(
+            cross(corner(1).position - corner(0).position, corner(2).position - corner(0).position));
+        for (std::size_t j = 0; j < 3; ++j)
+            corner(j).normal = face;
+    }
+    const auto lit_by_hand = shared_mesh(by_hand);
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    for (const float turn : {90.f, 180.f, 270.f})
+        views.push_back(turned(perspective_view, radians(turn), 0));
+    for (const SceneView &view : views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        stage.scene_frame(
+            view, [&] { stage.runtime.solids().mesh(ramp, {0.3f, -0.2f, 0}, stretched, angle, color); });
+        const auto drawn = stage.pixels();
+        stage.scene_frame(
+            view, [&] { stage.runtime.solids().mesh(lit_by_hand, {0.3f, -0.2f, 0}, {1, 1, 1}, 0, color); });
+        const auto wanted = stage.pixels();
+        std::size_t inked = 0, apart = 0;
+        for (std::size_t i = 0; i < wanted.size(); i += 4) {
+            inked += wanted[i] > 0;
+            apart += std::abs(int(drawn[i]) - int(wanted[i])) > 1;
+        }
+        CHECK(inked > 1000);
+        CHECK(apart <= 20);
+    }
+}
+
+TEST_CASE("a ball is round, has the given color on top and the shade of a wall that faces the same way") {
+    Stage stage;
+    const auto ball = shared_mesh(sphere_mesh());
+    const Color color = bytes(240, 200, 120);
+    const float radius = 1.5f;
+    for (const SceneView &view : tilted_views) {
+        CAPTURE(int(view.mode));
+        CAPTURE(view.turn);
+        const SceneCamera eye = stage.eye(view);
+        stage.scene_frame(view, [&] {
+            stage.runtime.solids().mesh(ball, {0, 0, 0}, {radius, radius, 2 * radius}, 0, color);
+        });
+        const auto drawn = stage.inked();
+        REQUIRE(drawn);
+        const float diameter = 2 * radius * eye.pixels_per_unit({0, 0, radius});
+        CHECK(std::abs(drawn->size.x - diameter) < 0.05f * diameter);
+        CHECK(std::abs(drawn->size.y - diameter) < 0.05f * diameter);
+        CHECK(near(stage.at(*eye.screen({0, 0, 2 * radius})), color, 4));
+        const Vec2 front = toward_viewer(view, 1);
+        const Rgba belly = stage.at(*eye.screen(at_height(front * radius, radius)));
+        stage.scene_frame(view, [&] {
+            stage.runtime.solids().box({0, 0}, {radius, radius}, view.turn, {0, 2 * radius}, color);
+        });
+        const Rgba wall = stage.at(*eye.screen(at_height(front * radius, radius)));
+        for (std::size_t i = 0; i < 3; ++i)
+            CHECK(std::abs(int(belly[i]) - int(wall[i])) <= 6);
+    }
+    stage.scene_frame({}, [&] {
+        stage.runtime.solids().mesh(ball, {0, 0, 0}, {radius, radius, 2 * radius}, 0, {1, 1, 1, 0.5f});
+    });
+    CHECK_MESSAGE(near(stage.at({160.5f, 120.5f}), bytes(128, 128, 128)), "2D blends the ball once");
+    REQUIRE(stage.inked());
+    CHECK(std::abs(stage.inked()->size.x - 2 * radius * stage.runtime.camera.pixels_per_unit) <= 2);
+}
+
+TEST_CASE("free meshes sort by depth with every other solid, and hide what is behind when translucent") {
+    Stage stage;
+    const auto ramp = shared_mesh(ramp_mesh());
+    const auto ball = shared_mesh(sphere_mesh());
+    for (const SceneView &view : tilted_views)
+        for (const float alpha : {1.f, 0.5f})
+            for (const bool mesh_first : {false, true}) {
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(alpha);
+                CAPTURE(mesh_first);
+                const Vec2 near_place = toward_viewer(view, 1), far_place = toward_viewer(view, -1);
+                const auto near_ball = [&] {
+                    stage.runtime.solids().mesh(ball, at_height(near_place, 0), {0.8f, 0.8f, 2}, 0,
+                                                {1, 0, 0, alpha});
+                };
+                stage.scene_frame(view, [&] {
+                    if (mesh_first)
+                        near_ball();
+                    stage.runtime.solids().mesh(ramp, at_height(far_place, 0), {0.5f, 0.5f, 1}, view.turn,
+                                                {0, 1, 0, alpha});
+                    stage.runtime.solids().box(far_place, {0.3f, 0.3f}, view.turn, {0, 1.2f},
+                                               {0, 0, 1, alpha});
+                    if (!mesh_first)
+                        near_ball();
+                });
+                const Vec2 front = near_place + toward_viewer(view, 0.8f);
+                CHECK(only(stage.at(*stage.eye(view).screen(at_height(front, 1))), 0));
+                CHECK(only(stage.at(*stage.eye(view).screen(at_height(near_place, 1.6f))), 0));
+            }
+}
+
+TEST_CASE("a free mesh may go as soon as it is drawn, and the card frees it with the next scene") {
+    Stage stage;
+    stage.scene_frame(angled_view, [&] { stage.runtime.solids().box({0, 0}, {1, 1}, 0, {0, 1}, red); });
+    const int before = vertex_arrays();
+    const auto kept = shared_mesh(box_mesh());
+    for (int i = 0; i < 20; ++i) {
+        CAPTURE(i);
+        const Color color = i % 2 ? green : blue;
+        stage.scene_frame(angled_view, [&] {
+            stage.runtime.solids().mesh(kept, {-2, 0, 0}, {1, 1, 1}, 0, red);
+            auto passing = shared_mesh(i % 2 ? sphere_mesh() : cylinder_mesh());
+            stage.runtime.solids().mesh(passing, {2, 0, 0}, {1, 1, 0}, 0, color);
+            passing.reset();
+        });
+        const SceneCamera eye = stage.eye(angled_view);
+        CHECK(stage.at(*eye.screen({-2, 0, 1})) == solid_pixel(red));
+        CHECK(stage.at(*eye.screen({2, 0, 0})) == solid_pixel(color));
+        CHECK(vertex_arrays() <= before + 2);
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a 2D scene frees the meshes the lab let go of and keeps its pixels") {
+    Stage stage;
+    const auto draw_flat = [&] {
+        stage.frame([&] {
+            stage.runtime.renderer().circle({-2, 0}, 1, red);
+            const auto scene = stage.runtime.scene(SceneView{});
+            stage.runtime.solids().box({2, 0}, {1, 0.5f}, 0.3f, {0, 1}, green);
+        });
+        return stage.pixels();
+    };
+    const auto wanted = draw_flat();
+    stage.scene_frame(angled_view, [&] { stage.runtime.solids().box({0, 0}, {1, 1}, 0, {0, 1}, red); });
+    const int before = vertex_arrays();
+    std::vector<std::shared_ptr<const SolidMesh>> meshes;
+    for (int i = 0; i < 5; ++i)
+        meshes.push_back(shared_mesh(box_mesh()));
+    stage.scene_frame(angled_view, [&] {
+        for (const auto &mesh : meshes)
+            stage.runtime.solids().mesh(mesh, {0, 0, 0}, {1, 1, 1}, 0, red);
+    });
+    CHECK(vertex_arrays() == before + 5);
+    meshes.resize(2);
+    const bool same = draw_flat() == wanted;
+    CHECK(same);
+    CHECK(vertex_arrays() == before + 2);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("a free mesh is refused without a mesh, with a bad place or scale, or outside a scene") {
+    Stage stage;
+    const Solids solids = stage.runtime.solids();
+    const auto box = shared_mesh(box_mesh());
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_THROWS_AS(solids.mesh(box, {0, 0, 0}, {1, 1, 1}, 0, red), std::logic_error);
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view}) {
+        stage.scene_frame(view, [&] {
+            CHECK_THROWS_AS(solids.mesh(nullptr, {0, 0, 0}, {1, 1, 1}, 0, red), std::invalid_argument);
+            for (const Vec3 bad : {Vec3{nan, 0, 0}, Vec3{0, nan, 0}, Vec3{0, 0, nan}}) {
+                CHECK_THROWS_AS(solids.mesh(box, bad, {1, 1, 1}, 0, red), std::invalid_argument);
+                CHECK_THROWS_AS(solids.mesh(box, {0, 0, 0}, bad, 0, red), std::invalid_argument);
+            }
+            for (const Vec3 bad : {Vec3{-1, 1, 1}, Vec3{1, -1, 1}, Vec3{1, 1, -1}})
+                CHECK_THROWS_AS(solids.mesh(box, {0, 0, 0}, bad, 0, red), std::invalid_argument);
+            CHECK_THROWS_AS(solids.mesh(box, {0, 0, 0}, {1, 1, 1}, nan, red), std::invalid_argument);
+        });
+        CHECK_FALSE(stage.inked());
+    }
+}
+
+TEST_CASE("two meshes kept alive by one owner are drawn as two shapes") {
+    struct Kit {
+        SolidMesh low{box_mesh()}, round{sphere_mesh()};
+    };
+    Stage stage;
+    const auto kit = std::make_shared<const Kit>();
+    const std::shared_ptr<const SolidMesh> low{kit, &kit->low}, round{kit, &kit->round};
+    const auto own_low = shared_mesh(box_mesh()), own_round = shared_mesh(sphere_mesh());
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view}) {
+        CAPTURE(int(view.mode));
+        const auto picture = [&](const auto &first, const auto &second) {
+            stage.scene_frame(view, [&] {
+                stage.runtime.solids().mesh(first, {-2, 0, 0}, {1, 1, 1}, 0, red);
+                stage.runtime.solids().mesh(second, {2, 0, 0}, {1, 1, 2}, 0, green);
+            });
+            return stage.pixels();
+        };
+        const bool same = picture(low, round) == picture(own_low, own_round);
+        CHECK(same);
+    }
+}
+
+TEST_CASE("a mesh that only the lab keeps alive is refused in every view") {
+    Stage stage;
+    const SolidMesh block{box_mesh()};
+    const std::shared_ptr<const SolidMesh> borrowed{std::shared_ptr<void>{}, &block};
+    for (const SceneView &view : {SceneView{}, angled_view, perspective_view}) {
+        CAPTURE(int(view.mode));
+        stage.scene_frame(view, [&] {
+            CHECK_THROWS_AS(stage.runtime.solids().mesh(borrowed, {0, 0, 0}, {1, 1, 1}, 0, red),
+                            std::invalid_argument);
+        });
+        CHECK_FALSE(stage.inked());
+    }
+}
+
+TEST_CASE("one mesh drawn many times, solid, faded and around flat shapes, is as many boxes") {
+    Stage stage;
+    const auto block = shared_mesh(box_mesh());
+    std::vector<SceneView> views(tilted_views.begin(), tilted_views.end());
+    views.push_back({});
+    for (const Vec2 place : {Vec2{0, 0}, Vec2{-4000, 2500}})
+        for (const SceneView &view : views) {
+            CAPTURE(place.x);
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            stage.runtime.camera.position = place;
+            const auto picture = [&](const auto &solid) {
+                stage.scene_frame(view, [&] {
+                    for (int i = 0; i < 6; ++i)
+                        solid(place + Vec2{float(i) * 1.5f - 4, 1.5f}, 0.3f * float(i),
+                              Color{0.9f, 0.15f * float(i), 0.2f, i % 2 ? 0.5f : 1.f});
+                    stage.runtime.renderer().circle(place, 1, blue);
+                    for (int i = 0; i < 3; ++i)
+                        solid(place + Vec2{float(i) * 2 - 2, -0.5f}, 1, Color{0.2f, 0.9f, 0.3f * float(i)});
+                    const ScopedOpacity fade{stage.runtime.renderer(), 0.4f};
+                    solid(place + Vec2{0, -2}, 0.2f, white);
+                    const ScopedOpacity gone{stage.runtime.renderer(), 0};
+                    solid(place + Vec2{0, -2.5f}, 0, red);
+                });
+                return stage.pixels();
+            };
+            const auto wanted = picture([&](Vec2 center, float angle, Color color) {
+                stage.runtime.solids().box(center, {0.8f, 0.3f}, angle, {0.25f, 1.5f}, color);
+            });
+            const auto drawn = picture([&](Vec2 center, float angle, Color color) {
+                stage.runtime.solids().mesh(block, at_height(center, 0.25f), {0.8f, 0.3f, 1.5f}, angle,
+                                            color);
+            });
+            std::size_t apart = 0;
+            for (std::size_t i = 0; i < wanted.size(); ++i)
+                apart += std::abs(int(drawn[i]) - int(wanted[i])) > 2;
+            CHECK(apart <= 60);
+        }
+}
+
+TEST_CASE("every mesh of a crowd keeps its own shape while others come and go") {
+    Stage stage;
+    constexpr int count = 40;
+    const auto plate = [](int i) {
+        Mesh mesh = box_mesh();
+        for (auto &vertex : mesh.vertices)
+            vertex.position.x += float(i % 8) * 2.4f - 8.4f, vertex.position.y += float(i / 8) * 2.4f - 4.8f;
+        return shared_mesh(std::move(mesh));
+    };
+    const auto color = [](int i) { return bytes(55 + 5 * i, 255 - 5 * i, i % 2 ? 40 : 200); };
+    std::vector<std::shared_ptr<const SolidMesh>> meshes;
+    for (int i = 0; i < count; ++i)
+        meshes.push_back(plate(i));
+    stage.runtime.camera.pixels_per_unit = 14;
+    const SceneCamera eye = stage.eye(angled_view);
+    for (int step = 0; step < 6; ++step) {
+        CAPTURE(step);
+        const auto shown = [&](int i) { return step == 0 || i % 6 != step; };
+        for (int i = 0; i < count; ++i)
+            if (!shown(i))
+                meshes[std::size_t(i)].reset();
+            else if (!meshes[std::size_t(i)])
+                meshes[std::size_t(i)] = plate(i);
+        stage.scene_frame(angled_view, [&] {
+            for (int i = count - 1; i >= 0; --i)
+                if (shown(i))
+                    stage.runtime.solids().mesh(meshes[std::size_t(i)], {0, 0, 0}, {1, 1, 0}, 0, color(i));
+        });
+        for (int i = 0; i < count; ++i) {
+            CAPTURE(i);
+            const Vec3 center{float(i % 8) * 2.4f - 8.4f, float(i / 8) * 2.4f - 4.8f, 0};
+            CHECK(stage.at(*eye.screen(center)) == solid_pixel(shown(i) ? color(i) : black));
+        }
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("one mesh shows in each of two scenes in a frame") {
+    Stage stage;
+    const auto gem = shared_mesh(gem_mesh());
+    const auto draw = [&](Vec2 center, Color color) {
+        const auto scene = stage.runtime.scene(perspective_view);
+        stage.runtime.solids().mesh(gem, at_height(center, 0), {1, 1, 2}, 0, color);
+    };
+    stage.frame([&] {
+        draw({-2, 0}, red);
+        draw({2, 0}, green);
+    });
+    const SceneCamera eye = stage.eye(perspective_view);
+    CHECK(only(stage.at(*eye.screen({-2, 0, 1})), 0));
+    CHECK(only(stage.at(*eye.screen({2, 0, 1})), 1));
+}
+
+TEST_CASE("a mesh with rounded light pressed flat is a plate without garbage") {
+    Stage stage;
+    const Color color = bytes(240, 200, 120);
+    for (const Mesh &mesh : {gem_mesh(), sphere_mesh()})
+        for (const SceneView &view : tilted_views) {
+            CAPTURE(mesh.vertices.size());
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            const auto solid = shared_mesh(mesh);
+            stage.scene_frame(view,
+                              [&] { stage.runtime.solids().mesh(solid, {0, 0, 0}, {2, 2, 0}, 0, color); });
+            const SceneCamera eye = stage.eye(view);
+            CHECK(near(stage.at(*eye.screen({0, 0, 0})), color, 8));
+            for (const Vec2 spot :
+                 {Vec2{0.6f, 0.6f}, Vec2{-0.6f, 0.6f}, Vec2{-0.6f, -0.6f}, Vec2{0.6f, -0.6f}}) {
+                CAPTURE(spot.x);
+                CAPTURE(spot.y);
+                const Rgba pixel = stage.at(*eye.screen(at_height(spot, 0)));
+                for (std::size_t i = 0; i < 3; ++i)
+                    CHECK(pixel[i] > solid_pixel(color)[i] / 3);
+            }
+        }
+}
+
+TEST_CASE("a mesh without height is a plate in the color of the lab up to its edge") {
+    Stage stage;
+    const Color color = bytes(240, 200, 120);
+    for (const Mesh &mesh : {gem_mesh(), sphere_mesh(), cylinder_mesh()})
+        for (const SceneView &view : tilted_views) {
+            CAPTURE(mesh.vertices.size());
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            const auto solid = shared_mesh(mesh);
+            stage.scene_frame(view,
+                              [&] { stage.runtime.solids().mesh(solid, {0, 0, 0}, {2, 2, 0}, 0.4f, color); });
+            int plate = 0, other = 0;
+            for (int y = 0; y < 240; ++y)
+                for (int x = 0; x < 320; ++x) {
+                    const Rgba pixel = stage.at(Vec2{float(x), float(y)} + pixel_center);
+                    if (near(pixel, color))
+                        ++plate;
+                    else if (pixel != solid_pixel(black))
+                        ++other;
+                }
+            CHECK(plate > 500);
+            CHECK(other == 0);
+        }
+}
+
+TEST_CASE("a mesh without width on either axis is lit as a very thin one") {
+    Stage stage;
+    stage.runtime.camera.pixels_per_unit = 40;
+    const Color color = bytes(240, 200, 120);
+    for (const Mesh &mesh : {gem_mesh(), sphere_mesh(), ramp_mesh()})
+        for (const SceneView &view : tilted_views)
+            for (const bool along_x : {true, false}) {
+                CAPTURE(mesh.vertices.size());
+                CAPTURE(int(view.mode));
+                CAPTURE(view.turn);
+                CAPTURE(along_x);
+                const auto solid = shared_mesh(mesh);
+                const auto picture = [&](float width) {
+                    const Vec3 scale = along_x ? Vec3{width, 1.5f, 2} : Vec3{1.5f, width, 2};
+                    stage.scene_frame(
+                        view, [&] { stage.runtime.solids().mesh(solid, {0, 0, 0}, scale, 0.6f, color); });
+                    return stage.pixels();
+                };
+                const auto thin = picture(0.00001f), flat = picture(0);
+                CHECK(stage.inked());
+                std::size_t apart = 0;
+                for (std::size_t i = 0; i < flat.size(); ++i)
+                    apart += std::abs(int(flat[i]) - int(thin[i])) > 2;
+                CHECK(apart <= 60);
+            }
+}
+
+TEST_CASE("the ray of a pixel meets a free mesh where the mesh is drawn, in every view") {
+    Stage stage;
+    stage.runtime.camera.position = {-81.2f, 53.3f};
+    std::vector<SceneView> views(perspective_views.begin(), perspective_views.end());
+    views.insert(views.end(), {angled(20), SceneView{}});
+    const float angle = 0.9f;
+    const Vec3 scale{2.5f, 0.8f, 3},
+        place = at_height(stage.runtime.camera.position + Vec2{0.7f, -0.4f}, 0.6f);
+    const auto placed = [&](Vec3 point) {
+        return place + at_height(rotated({point.x * scale.x, point.y * scale.y}, angle), point.z * scale.z);
+    };
+    for (const Mesh &mesh : {ramp_mesh(), gem_mesh()})
+        for (const SceneView &view : views) {
+            CAPTURE(mesh.vertices.size());
+            CAPTURE(int(view.mode));
+            CAPTURE(view.turn);
+            CAPTURE(view.tilt);
+            const SceneCamera eye = stage.eye(view);
+            const auto solid = shared_mesh(mesh);
+            stage.scene_frame(view, [&] { stage.runtime.solids().mesh(solid, place, scale, angle, white); });
+            const auto meets = [&](Vec2 pixel) { return ray_meets(eye.ray(pixel), mesh, placed); };
+            int drawn = 0, wrong = 0;
+            for (int y = 1; y < 239; y += 2)
+                for (int x = 1; x < 319; x += 2) {
+                    const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
+                    const bool wanted = meets(pixel);
+                    bool settled = true;
+                    for (const Vec2 step : {Vec2{-1, -1}, Vec2{1, -1}, Vec2{1, 1}, Vec2{-1, 1}})
+                        settled = settled && meets(pixel + step) == wanted;
+                    if (!settled)
+                        continue;
+                    drawn += wanted;
+                    wrong += (stage.at(pixel) != solid_pixel(black)) != wanted;
+                }
+            CHECK(drawn > 300);
+            CHECK(wrong == 0);
+        }
 }
