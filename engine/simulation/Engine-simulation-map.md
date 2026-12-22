@@ -44,6 +44,8 @@ All files are in [include/kinetra/simulation](https://github.com/SMB-M87/Kinetra
 
 **How far apart, how deep, when do they meet.** [geometry.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/geometry.h), in [distance and time of impact](Engine-math-physics-shapes).
 
+**How far a ramp, a bowl or a rail is in 3D.** [solid3.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/solid3.h), in [solid shapes in 3D](Engine-math-physics-solids). **Turning in space, and a bending arm.** [quaternion.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/quaternion.h), in [turning in 3D](Engine-math-physics-turning).
+
 **A chance value that is the same everywhere, and storing the generator behind it.** [random.h](https://github.com/SMB-M87/Kinetra/blob/main/include/kinetra/simulation/random.h), in [same seed, same run](Engine-simulation-determinism).
 
 ## Finding what is near
