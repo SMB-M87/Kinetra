@@ -98,6 +98,64 @@ class TrainStepCi(unittest.TestCase):
                 with self.subTest(job=job, result=result):
                     self.assertNotEqual(self.gate("false", "success", "false", "success", **{job: result}), 0)
 
+    def test_the_pull_request_of_the_train_runs_everything(self) -> None:
+        values = context("main")
+        values["github"]["head_ref"] = "integration/views"
+        values["github"]["event"]["pull_request"]["head"] = {"ref": "integration/views"}
+        self.assertEqual(self.heavy(values), set(HEAVY))
+        self.assertEqual(render(self.jobs["checks"]["name"], values), mp.GATE)
+        self.assertNotEqual(self.reported(values, "skipped"), 0)
+        self.assertEqual(self.reported(values, "success"), 0)
+
+    def reported(self, values: dict, result: str) -> int:
+        for job in HEAVY:
+            values["needs"][job] = {"result": result}
+        step = self.jobs["checks"]["steps"][0]
+        env = {name: render(str(value), values) for name, value in step["env"].items()}
+        with tempfile.TemporaryDirectory() as folder:
+            return run_step(step["run"], Path(folder), env).returncode
+
+    def test_the_gate_accepts_skipped_builds_by_the_base_of_the_event(self) -> None:
+        for base, skip_build, passes in (("integration/views", "false", True), ("integration/views", "", True),
+                                         ("integration/views", "true", True), ("main", "true", True),
+                                         ("main", "false", False), ("main", "", False),
+                                         ("feat/x", "false", False), (None, "false", False)):
+            with self.subTest(base=base, skip_build=skip_build):
+                self.assertEqual(self.reported(context(base, skip_build=skip_build), "skipped") == 0, passes)
+
+    def test_a_red_light_check_fails_the_gate_of_a_step(self) -> None:
+        for changes in ("failure", "cancelled", "skipped"):
+            for skip_build in ("true", "false", ""):
+                with self.subTest(changes=changes, skip_build=skip_build):
+                    self.assertNotEqual(self.reported(context("integration/views", changes, skip_build), "skipped"), 0)
+
+    def test_a_build_that_ran_and_failed_fails_the_gate_of_a_step(self) -> None:
+        for job in HEAVY:
+            for result in ("failure", "cancelled"):
+                with self.subTest(job=job, result=result):
+                    self.assertNotEqual(self.gate("true", "success", "false", "skipped", **{job: result}), 0)
+
+    def test_the_gate_reports_after_any_result_of_every_job(self) -> None:
+        gate = self.jobs["checks"]
+        self.assertEqual(set(gate["needs"]), set(self.jobs) - {"checks"})
+        for base in ("integration/views", "main"):
+            for cancelled in (False, True):
+                with self.subTest(base=base, cancelled=cancelled):
+                    values = context(base, "failure")
+                    values["functions"]["cancelled"] = cancelled
+                    self.assertTrue(holds(gate["if"], values))
+
+    def test_a_step_keeps_the_comment_check_and_actionlint(self) -> None:
+        values = context("integration/views")
+        values["steps"]["decide"]["outputs"]["workflows"] = "true"
+        self.assertTrue(holds(self.jobs["changes"].get("if", "true"), values))
+        for tool in ("tools/check_comments.py", "RUNNER_TEMP/actionlint", "tools/check_docs.py"):
+            with self.subTest(tool=tool):
+                steps = [step for step in self.jobs["changes"]["steps"] if tool in step.get("run", "")]
+                self.assertEqual(len(steps), 1)
+                self.assertTrue(holds(steps[0].get("if", "true"), values))
+                self.assertNotIn("continue-on-error", steps[0])
+
 
 if __name__ == "__main__":
     unittest.main()
