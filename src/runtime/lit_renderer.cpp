@@ -66,11 +66,17 @@ layout(location=0) in vec3 position;
 layout(location=5) in vec4 turn;
 layout(location=6) in vec4 place;
 uniform mat4 from_sun;
-void main() { gl_Position = from_sun * vec4(turned(position, turn) + place.xyz, 1); }
+out float depth;
+void main() {
+    vec4 spot = from_sun * vec4(turned(position, turn) + place.xyz, 1);
+    depth = spot.z * 0.5 + 0.5;
+    gl_Position = vec4(spot.xy, 0, 1);
+}
 )";
 
 constexpr const char *caster_fragment_shader = R"(precision highp float;
-void main() {}
+in float depth;
+void main() { gl_FragDepth = clamp(depth, 0.0, 1.0); }
 )";
 
 constexpr const char *piece_vertex_shader = R"(
