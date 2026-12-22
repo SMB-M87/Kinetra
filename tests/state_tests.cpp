@@ -28,6 +28,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace kinetra;
@@ -121,6 +122,76 @@ TEST_CASE("a state reader refuses text it did not expect") {
     CHECK(reader_error("n 3\n", [](StateReader &in) { in.count("n", 2); }).find("Too many 'n'") !=
           std::string::npos);
     CHECK_FALSE(reader_error("n 2\nn 1\n", [](StateReader &in) { in.list<int>("n"); }).empty());
+}
+
+TEST_CASE("a state holds any text by its length in bytes") {
+    const std::vector<std::string> texts{
+        "",           " ",           "Two  floors, one lift ",      " 3 abc", "first\nname 5 fake!\n\n", "\n",
+        "tab\tand\r", "caf\xc3\xa9", std::string("nul\0inside", 10)};
+    std::ostringstream out;
+    {
+        StateWriter writer(out);
+        writer.line("before") << 1;
+        for (const auto &text : texts)
+            writer.text("name", text);
+        writer.line("after") << 2;
+    }
+    std::istringstream in(out.str());
+    StateReader reader(in);
+    CHECK(reader.line("before").value<int>() == 1);
+    for (const auto &text : texts)
+        CHECK(reader.text("name") == text);
+    CHECK(reader.line("after").value<int>() == 2);
+    reader.end_line();
+}
+
+TEST_CASE("a state text is stored as its tag, its length and its bytes") {
+    std::ostringstream out;
+    StateWriter(out).text("name", "Loading dock 2").text("id", "").text("id", "a\nb");
+    const std::string stored = "name 14 Loading dock 2\nid 0 \nid 3 a\nb\n";
+    CHECK(out.str() == stored);
+    std::istringstream in(stored);
+    StateReader reader(in);
+    CHECK(reader.text("name") == "Loading dock 2");
+    CHECK(reader.text("id").empty());
+    CHECK(reader.text("id") == "a\nb");
+}
+
+TEST_CASE("a state reader refuses a text that does not match its length") {
+    const auto name = [](StateReader &in) { in.text("name"); };
+    const auto says = [&](const std::string &stored, std::string_view what) {
+        return reader_error(stored, name).find(what) != std::string::npos;
+    };
+    CHECK(reader_error("name 3 a b\n", name).empty());
+    CHECK(reader_error("name 3 a b", name).empty());
+    CHECK(says("", "State ended before 'name'"));
+    CHECK(says("\n", "Expected state line 'name'"));
+    CHECK(says("name\n", "Expected state line 'name'"));
+    CHECK(says("names 3 a b\n", "Expected state line 'name'"));
+    CHECK(says("name \n", "ended early"));
+    CHECK(says("name 3\n", "ended early"));
+    CHECK(says("name 0\n", "ended early"));
+    CHECK(says("name 4 a b", "ended early"));
+    CHECK(says("name 4 a b\n", "ended early"));
+    CHECK(says("name 9 a b\n", "ended early"));
+    CHECK(says("name 2 a b\n", "longer than its length"));
+    CHECK(says("name 0 a\n", "longer than its length"));
+    CHECK(says("name 5 a b\nafter 1\n", "longer than its length"));
+    for (const std::string length : {"", "-1", "+3", "3.0", "0x3", "three", "18446744073709551616"})
+        CHECK(says("name " + length + " a b\n", "Invalid name"));
+    CHECK(says("name 18446744073709551615 a b\n", "Too long a text 'name'"));
+    CHECK(says("name 16777217 a b\n", "Too long a text 'name'"));
+    CHECK(says("name 16777216 a b\n", "ended early"));
+    CHECK(reader_error("name 3 a b\n", [](StateReader &in) { in.text("name", 3); }).empty());
+    CHECK_FALSE(reader_error("name 3 a b\n", [](StateReader &in) { in.text("name", 2); }).empty());
+    CHECK_FALSE(reader_error("a 1 2\nname 3 a b\n", [](StateReader &in) {
+                    in.line("a").value<int>();
+                    in.text("name");
+                }).empty());
+    CHECK_FALSE(reader_error("name 3 a b\n", [](StateReader &in) {
+                    in.text("name");
+                    in.value<int>();
+                }).empty());
 }
 
 TEST_CASE("a contact tracker restored continues with the same starts and ends") {
