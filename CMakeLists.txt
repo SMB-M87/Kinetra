@@ -155,7 +155,8 @@ if(KINETRA_BUILD_RUNTIME)
             SOURCES tests/ui_widgets_tests.cpp tests/ui_cards_tests.cpp tests/ui_grip_tests.cpp tests/ui_end_screen_tests.cpp
                     tests/ui_status_strip_tests.cpp LIBRARIES Kinetra::Runtime)
         kinetra_add_doctest(kinetra_ui_explain_tests PREFIX kinetra_ui_explain
-            SOURCES tests/ui_explain_tests.cpp tests/ui_scene_tests.cpp LIBRARIES Kinetra::Runtime)
+            SOURCES tests/ui_explain_tests.cpp tests/ui_scene_tests.cpp
+            LIBRARIES Kinetra::Runtime Kinetra::Simulation)
         kinetra_add_doctest(kinetra_ui_touch_controls_tests PREFIX kinetra_ui_touch_controls
             SOURCES tests/ui_touch_controls_tests.cpp LIBRARIES Kinetra::Runtime)
     endif()
@@ -351,7 +352,8 @@ if(BUILD_TESTING AND KINETRA_BUILD_RUNTIME AND KINETRA_TEST_GRAPHICS)
         OpenGL::GL
         LABELS graphics)
     kinetra_add_doctest(kinetra_scene_drawing_tests PREFIX kinetra_scene_graphics
-        SOURCES tests/scene_drawing_tests.cpp LIBRARIES Kinetra::Runtime SDL2::SDL2 OpenGL::GL
+        SOURCES tests/scene_drawing_tests.cpp LIBRARIES Kinetra::Runtime Kinetra::Simulation SDL2::SDL2
+        OpenGL::GL
         LABELS graphics)
     if(KINETRA_GLES3)
         target_compile_definitions(kinetra_engine_runtime_tests PRIVATE KINETRA_GLES3)
