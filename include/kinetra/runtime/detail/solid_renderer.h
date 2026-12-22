@@ -16,6 +16,7 @@ class SolidRenderer {
     SolidRenderer &operator=(const SolidRenderer &) = delete;
 
     void begin_scene();
+    void free_released_meshes();
     void box(Vec2 center, Vec2 half_extents, Rotation rotation, SolidHeight rise, Color color);
     void cylinder(Vec2 center, float radius, SolidHeight rise, Color color);
     void mesh(const std::shared_ptr<const SolidMesh> &mesh, Vec3 place, Vec3 scale, Rotation rotation,

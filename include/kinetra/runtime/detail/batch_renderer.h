@@ -27,6 +27,7 @@ class BatchRenderer {
     void vertex(Vec2 point, Color color);
     void begin_scene(const Mat4 &matrix);
     void end_scene();
+    void free_released_meshes();
     void floor_vertex(Vec2 world, Color color);
     SolidRenderer &solids();
     void flush();

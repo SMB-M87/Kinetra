@@ -121,6 +121,9 @@ void SolidRenderer::destroy(Shape &shape) {
 
 void SolidRenderer::begin_scene() {
     depth_is_clear_ = false;
+}
+
+void SolidRenderer::free_released_meshes() {
     std::erase_if(free_shapes_, [](FreeShape &free) {
         if (!free.owner.expired())
             return false;

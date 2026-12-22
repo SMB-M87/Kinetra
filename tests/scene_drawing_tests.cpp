@@ -1721,6 +1721,40 @@ TEST_CASE("a free mesh may go as soon as it is drawn, and the card frees it with
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+TEST_CASE("a 2D scene frees the meshes the lab let go of and keeps its pixels") {
+    Stage stage;
+    const auto vertex_arrays = [] {
+        int count = 0;
+        for (GLuint name = 1; name < 200; ++name)
+            count += glIsVertexArray(name) == GL_TRUE;
+        return count;
+    };
+    const auto draw_flat = [&] {
+        stage.frame([&] {
+            stage.runtime.renderer().circle({-2, 0}, 1, red);
+            const auto scene = stage.runtime.scene(SceneView{});
+            stage.runtime.solids().box({2, 0}, {1, 0.5f}, 0.3f, {0, 1}, green);
+        });
+        return stage.pixels();
+    };
+    const auto wanted = draw_flat();
+    stage.scene_frame(angled_view, [&] { stage.runtime.solids().box({0, 0}, {1, 1}, 0, {0, 1}, red); });
+    const int before = vertex_arrays();
+    std::vector<std::shared_ptr<const SolidMesh>> meshes;
+    for (int i = 0; i < 5; ++i)
+        meshes.push_back(shared_mesh(box_mesh()));
+    stage.scene_frame(angled_view, [&] {
+        for (const auto &mesh : meshes)
+            stage.runtime.solids().mesh(mesh, {0, 0, 0}, {1, 1, 1}, 0, red);
+    });
+    CHECK(vertex_arrays() == before + 5);
+    meshes.resize(2);
+    const bool same = draw_flat() == wanted;
+    CHECK(same);
+    CHECK(vertex_arrays() == before + 2);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 TEST_CASE("a free mesh is refused without a mesh, with a bad place or scale, or outside a scene") {
     Stage stage;
     const Solids solids = stage.runtime.solids();
