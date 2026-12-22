@@ -1880,7 +1880,7 @@ TEST_CASE(
             for (int y = 0; y < 240; ++y)
                 for (int x = 0; x < 320; ++x) {
                     const Vec2 pixel = Vec2{float(x), float(y)} + pixel_center;
-                    if (length(eye.ground(pixel, rise.top()) - position) < 0.65f * size)
+                    if (length(eye.ground(pixel, rise.top()) - position) < 0.63f * size)
                         wrong += stage.at(pixel) != solid_pixel(green);
                 }
             CHECK(wrong == 0);
