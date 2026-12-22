@@ -28,7 +28,7 @@ While the [settings panel](Engine-launcher-overlays-settings) is closed it draws
 
 These numbers are window pixels and are named in `SettingsOverlay`, such as `help_button_right`. The row is 24 pixels high.
 
-There are no buttons for time here. A game that wants pause and slow motion as buttons draws them [itself](Engine-ui-widgets#time-controls). Kinetra-Lab puts them on keys, in debug mode only.
+There are no buttons for time here. A game that wants pause and slow motion as buttons draws its own [buttons](Engine-ui-widgets#choosing-and-setting) and passes each press to its [`TimeControl`](Engine-runtime-time-control). Kinetra-Lab puts them on keys, in debug mode only.
 
 ## Three buttons and one finger
 
