@@ -484,3 +484,219 @@ TEST_CASE("invalid sizes are refused") {
     CHECK_THROWS_AS((Solid{box, Pose{{}, {0, 0, 0, 0}}}), std::invalid_argument);
     CHECK_THROWS_AS(nearest_surface(Solid{box}, {0, nan, 0}), std::invalid_argument);
 }
+
+namespace {
+
+using Occupied = std::function<bool(Vec3)>;
+
+struct Occupancy {
+    SolidShape shape;
+    Occupied occupied;
+    Vec3 low, high;
+};
+
+Vec3 random_point(std::mt19937 &random, Vec3 low, Vec3 high) {
+    const float x = uniform_between(random, low.x, high.x);
+    const float y = uniform_between(random, low.y, high.y);
+    const float z = uniform_between(random, low.z, high.z);
+    return {x, y, z};
+}
+
+bool on_boundary(const Occupied &occupied, Vec3 point, float reach) {
+    bool solid = false, free = false;
+    for (const float x : {-1.f, -0.5f, 0.f, 0.5f, 1.f})
+        for (const float y : {-1.f, -0.5f, 0.f, 0.5f, 1.f})
+            for (const float z : {-1.f, -0.5f, 0.f, 0.5f, 1.f})
+                (occupied(point + normalized(Vec3{x, y, z}) * reach) ? solid : free) = true;
+    return solid && free;
+}
+
+void check_against_occupancy(const Occupancy &known, const Pose &pose, int queries, unsigned seed) {
+    const Solid solid{known.shape, pose};
+    std::mt19937 random{seed};
+    int solid_count = 0;
+    for (int i = 0; i < queries; ++i) {
+        const Vec3 point = random_point(random, known.low, known.high);
+        CAPTURE(point.x);
+        CAPTURE(point.y);
+        CAPTURE(point.z);
+        const auto found = nearest_surface(solid, to_world(pose, point));
+        const float away = std::abs(found.distance);
+        const bool inside = known.occupied(point);
+        solid_count += inside;
+        CHECK(length(found.normal) == doctest::Approx(1).epsilon(1e-5));
+        if (away > 1e-4f)
+            CHECK((found.distance < 0) == inside);
+        CHECK(on_boundary(known.occupied, to_local(pose, found.on_surface(to_world(pose, point))), 1e-3f));
+        int nearer = 0;
+        for (int sample = 0; sample < 100 && away > 1e-3f; ++sample) {
+            const Vec3 step = normalized(random_point(random, {-1, -1, -1}, {1, 1, 1}));
+            nearer += known.occupied(point + step * ((away - 2e-4f) * uniform_unit(random))) != inside;
+        }
+        CHECK(nearer == 0);
+    }
+    CHECK(solid_count > queries / 50);
+    CHECK(solid_count < queries);
+}
+
+Occupancy bent_tube(float radius, float length, float bend) {
+    const float turn = length / bend, reach = bend + 2 * radius;
+    return {Tube{{.radius = radius, .length = length, .bend = bend}},
+            [=](Vec3 p) {
+                const float angle = std::atan2(p.x, bend - p.y),
+                            positive = angle < 0 ? angle + 2 * pi : angle;
+                const Vec3 end{bend * std::sin(turn), bend - bend * std::cos(turn), 0};
+                const float beside = std::hypot(p.x, p.y - bend) - bend;
+                return kinetra::length(p) <= radius || kinetra::length(p - end) <= radius ||
+                       (positive <= turn && std::hypot(beside, p.z) <= radius);
+            },
+            {-reach, bend - reach, -2 * radius},
+            {reach, bend + reach, 2 * radius}};
+}
+
+}
+
+TEST_CASE("a query names a place on the surface and nothing lies nearer") {
+    const Vec3 tip{0.3f, 0, 1.5f};
+    const Curve bank{{.radius = 2, .height = 1.3f, .width = 1.6f, .arc = 0.9f}};
+    const Field saddle{{.columns = 3, .rows = 3, .spacing = 0.5f, .bottom = -0.4f},
+                       {0.6f, 0, 0.5f, 0.1f, 0.3f, 0, 0.7f, -0.1f, 0.4f}};
+    const std::vector<Occupancy> shapes{
+        {Block{std::array{Vec3{-1, -1, 0}, Vec3{1, 1, 0}, tip, Vec3{1, -1, 0}, Vec3{-1, 1, 0}}},
+         [=](Vec3 p) {
+             const float up = p.z / tip.z;
+             return up >= 0 && up <= 1 && std::abs(p.x - tip.x * up) <= 1 - up && std::abs(p.y) <= 1 - up;
+         },
+         {-1.5f, -1.5f, -0.6f},
+         {1.5f, 1.5f, 2}},
+        {Basin{{.flat_half_extents = {}, .radius = 1, .slab_half_extents = {1.2f, 1.4f}, .slab_depth = 1.3f}},
+         [](Vec3 p) {
+             return std::abs(p.x) <= 1.2f && std::abs(p.y) <= 1.4f && p.z <= 0 && p.z >= -1.3f &&
+                    length(p) >= 1;
+         },
+         {-1.8f, -1.8f, -1.8f},
+         {1.8f, 1.8f, 1}},
+        {bank,
+         [run = 2 * std::sin(0.9f), foot = 1.3f - 2 * (1 - std::cos(0.9f))](Vec3 p) {
+             return p.x >= 0 && p.x <= run && std::abs(p.y) <= 0.8f && p.z >= 0 &&
+                    p.z <= foot + 2 - std::sqrt(4 - p.x * p.x);
+         },
+         {-0.6f, -1.2f, -0.5f},
+         {2.2f, 1.2f, 2}},
+        bent_tube(0.2f, 2, 0.7f),
+        {saddle,
+         [saddle](Vec3 p) {
+             return p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && p.z >= -0.4f &&
+                    p.z <= saddle.height_at({p.x, p.y});
+         },
+         {-0.5f, -0.5f, -0.8f},
+         {1.5f, 1.5f, 1.2f}}};
+    unsigned seed = 40;
+    for (const auto &shape : shapes) {
+        CAPTURE(shape.shape.index());
+        check_against_occupancy(shape, {}, 400, ++seed);
+        check_against_occupancy(shape, {{4, -3, 2}, rotation_about({1, -2, 0.5f}, 2.3f)}, 200, ++seed);
+    }
+}
+
+TEST_CASE("a bent tube whose ends run into each other still names its surface") {
+    auto nearly_round = bent_tube(0.2f, 2 * pi - 0.2f, 1), hook = bent_tube(0.2f, 0.25f * 1.5f * pi, 0.25f);
+    nearly_round.low = {-0.4f, -0.3f, -0.3f};
+    nearly_round.high = {0.2f, 0.3f, 0.3f};
+    hook.low = {-0.4f, -0.2f, -0.3f};
+    hook.high = {0.2f, 0.4f, 0.3f};
+    check_against_occupancy(nearly_round, {}, 400, 60);
+    check_against_occupancy(hook, {}, 400, 61);
+}
+
+TEST_CASE("a block of corners that were already turned is the turned block") {
+    std::mt19937 random{62};
+    for (int i = 0; i < 100; ++i) {
+        const Vec3 half = random_point(random, {0.02f, 0.02f, 0.02f}, {4, 2, 1});
+        const Pose pose{random_point(random, {-60, -60, -5}, {60, 60, 5}),
+                        rotation_about(random_point(random, {-1, -1, -1}, {1, 1, 1}), 2.5f)};
+        const auto box = box_block(half);
+        std::vector<Vec3> corners;
+        for (const Vec3 corner : box.corners())
+            corners.push_back(to_world(pose, corner));
+        for (std::size_t last = corners.size() - 1; last > 0; --last)
+            std::swap(corners[last],
+                      corners[static_cast<std::size_t>(uniform_index(random, static_cast<int>(last) + 1))]);
+        const Block turned{corners};
+        CHECK(turned.faces().size() == 6);
+        const Vec3 query = to_world(pose, random_point(random, half * -1.5f, half * 1.5f));
+        CHECK(std::abs(nearest_surface(Solid{turned}, query).distance -
+                       nearest_surface(Solid{box, pose}, query).distance) <= 5e-5f);
+    }
+}
+
+TEST_CASE("a point with many nearest places still gets one of them") {
+    const Solid bowl{
+        Basin{{.flat_half_extents = {}, .radius = 1, .slab_half_extents = {1.5f, 1.5f}, .slab_depth = 1.5f}}};
+    const Solid ring{Tube{{.radius = 0.2f, .length = 2 * pi, .bend = 1}}};
+    const Solid bent{Tube{{.radius = 0.2f, .length = 1, .bend = 1}}};
+    const Solid pipe{Tube{{.radius = 0.2f, .length = 1, .bend = 0}}};
+    struct Case {
+        const Solid &solid;
+        Vec3 point;
+        float distance;
+    };
+    const Solid cube{box_block({1, 1, 1})};
+    for (const auto &[solid, point, distance] :
+         {Case{bowl, {}, 1}, Case{bowl, {0, 0, -1e-7f}, 1}, Case{ring, {0, 1, 0}, 0.8f},
+          Case{bent, {0, 1, 0}, 0.8f}, Case{pipe, {0.5f, 0, 0}, -0.2f}, Case{ring, {0, 2, 0}, -0.2f},
+          Case{cube, {}, -1}}) {
+        const auto found = nearest_surface(solid, point);
+        CAPTURE(point.y);
+        CHECK(found.distance == doctest::Approx(distance));
+        CHECK(length(found.normal) == doctest::Approx(1));
+        CHECK(std::abs(nearest_surface(solid, found.on_surface(point)).distance) <= 1e-5f);
+    }
+}
+
+TEST_CASE("a curve that climbs its whole height starts at the floor, whatever its size") {
+    std::mt19937 random{63};
+    for (int i = 0; i < 2000; ++i) {
+        const float radius = uniform_between(random, 0.1f, 8.f);
+        const float height = i % 10 == 0 ? radius : radius * uniform_between(random, 0.01f, 1.f);
+        const Curve curve{
+            {.radius = radius, .height = height, .width = 1, .arc = arc_to_height(radius, height)}};
+        CAPTURE(radius);
+        CAPTURE(height);
+        CHECK(curve.foot() == 0);
+        CHECK(curve.size().height == doctest::Approx(height).epsilon(1e-4));
+        CHECK(curve.run() == doctest::Approx(std::sqrt(height * (2 * radius - height))).epsilon(1e-3));
+    }
+}
+
+TEST_CASE("the nearest slide edge is the nearest of all, in the direction its pair was given") {
+    const std::array<Block::CornerPair, 5> pairs{{{4, 5}, {5, 4}, {6, 5}, {7, 6}, {0, 4}}};
+    const Pose pose{{3, -8, 1}, rotation_about({0.2f, 1, 0.4f}, 0.8f)};
+    const auto box = box_block({1.5f, 0.7f, 0.4f});
+    const Solid solid{Block{box.corners(), pairs}, pose};
+    for (std::size_t edge = 0; edge < pairs.size(); ++edge) {
+        const auto line = slide_edge(solid, edge);
+        CHECK(length(slide_edge_at(solid, edge, -1).point -
+                     to_world(pose, box.corners()[pairs[edge].start])) <= 1e-5f);
+        CHECK(length(slide_edge_at(solid, edge, line.length).point -
+                     to_world(pose, box.corners()[pairs[edge].end])) <= 1e-5f);
+    }
+    std::mt19937 random{64};
+    for (int i = 0; i < 300; ++i) {
+        const Vec3 point = to_world(pose, random_point(random, {-2.5f, -1.5f, -1}, {2.5f, 1.5f, 1.5f}));
+        const auto found = nearest_slide_edge(solid, point);
+        REQUIRE(found);
+        float nearest = std::numeric_limits<float>::infinity();
+        for (std::size_t edge = 0; edge < pairs.size(); ++edge)
+            for (int step = 0; step <= 200; ++step) {
+                const float along = slide_edge(solid, edge).length * static_cast<float>(step) / 200;
+                nearest = std::min(nearest, length(slide_edge_at(solid, edge, along).point - point));
+            }
+        CHECK(found->distance <= nearest + 1e-5f);
+        CHECK(found->distance >= nearest - 0.01f);
+        CHECK(length(found->at.point - point) == doctest::Approx(found->distance).epsilon(1e-4));
+        const auto named = slide_edge_at(solid, found->edge, found->along);
+        CHECK(length(named.point - found->at.point) <= 1e-5f);
+        CHECK(length(named.direction - found->at.direction) <= 1e-5f);
+    }
+}
